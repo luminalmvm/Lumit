@@ -338,6 +338,8 @@ fn a_source_layer_is_planned_and_named_with_the_original_only() {
                 f.source_layer = Some(lumit_core::file_layer::FileLayer {
                     place: layer,
                     id: None,
+                    matted: false,
+                    artboard: 0,
                 });
             }
         }
@@ -356,7 +358,7 @@ fn a_source_layer_is_planned_and_named_with_the_original_only() {
     let (fourth, fourth_key) = planned(&reading(4));
     assert_eq!(
         (flat, third, fourth),
-        (None, Some((3, None)), Some((4, None)))
+        (None, Some((3, None, false, 0)), Some((4, None, false, 0)))
     );
     assert_ne!(third_key, flat_key, "a layer is not the flattened picture");
     assert_ne!(third_key, fourth_key, "and two layers are two pictures");

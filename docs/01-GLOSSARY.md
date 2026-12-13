@@ -44,6 +44,7 @@ composites over it.
 | **Sequence layer** | Clips cut back to back on one row, each with its own source, trim and Retime. The layer's own effects apply to the whole output |
 | **Precomp layer** | Another comp as a source. The verb is **precompose**. Has Retime |
 | **Solid**, **Text**, **Shape**, **Null** layers | Flat colour, styled text, vector shapes, a transform-only rig |
+| **Vertical type** | A Text layer set in columns, top to bottom, the columns right to left. Chinese, Japanese and Korean letters stand upright, others lie on their side. `TextOrientation::Vertical` in code |
 | **Caption layer** | A Text layer that shows **captions**: a few timed words at a time, styled like any text. One made from a layer follows that layer's clips, trims and Retime, so its words stay on the speech through any edit. In code one caption is a `Cue` |
 | **Adjustment layer** | Applies its effects to everything below. Also a switch any drawing layer can carry |
 | **Layer group** | A header row folding layers together in the Timeline. Organisation only, the render never reads it |

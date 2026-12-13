@@ -18419,10 +18419,6 @@
   "@trayQuit": {
     "description": "Row on the menu of Lumit's icon in the system tray (the menu bar on macOS): ends Lumit, asking first about unsaved work as closing the window would."
   },
-  "typeVerticalNotBuilt": "O texto vertical ainda não foi implementado",
-  "@typeVerticalNotBuilt": {
-    "description": "Notice when the vertical type tool is used."
-  },
   "unitFps": "fps",
   "@unitFps": {
     "description": "The frames-per-second unit, shown after a rate such as 25 fps. Lower case."

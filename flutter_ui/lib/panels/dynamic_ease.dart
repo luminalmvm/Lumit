@@ -2,9 +2,7 @@ import 'dart:math' as math;
 
 import 'package:lumit_flutter/src/rust/api/effect/dynamic_side.dart';
 
-const double _backStrength = 1.70158;
-const double _bounceN = 7.5625;
-const double _bounceD = 2.75;
+const double backStrength = 1.70158;
 
 final List<(BridgeDynamicKind, BridgeEaseDirection)> dynamicShapes = [
   for (final kind in const [
@@ -36,7 +34,7 @@ double dynamicShape(BridgeDynamicSide ease, double u) {
   if (u >= 1) return 1;
   return switch (ease.kind) {
     BridgeDynamicKind.back => _back(ease, u),
-    BridgeDynamicKind.bounce => _bounce(ease.direction, u),
+    BridgeDynamicKind.bounce => _bounce(ease, u),
     BridgeDynamicKind.elastic => _elastic(ease, u),
   };
 }
@@ -48,7 +46,7 @@ double dynamicSlope(BridgeDynamicSide ease, double u) {
 }
 
 double _back(BridgeDynamicSide ease, double u) {
-  final s = _backStrength * math.max(ease.amplitude, 0.0);
+  final s = backStrength * math.max(ease.amplitude, 0.0);
   switch (ease.direction) {
     case BridgeEaseDirection.in_:
       return u * u * ((s + 1) * u - s);
@@ -86,27 +84,37 @@ double _elastic(BridgeDynamicSide ease, double u) {
   };
 }
 
-double _bounceOut(double u) {
-  const n = _bounceN, d = _bounceD;
-  if (u < 1 / d) return n * u * u;
-  if (u < 2 / d) {
-    final w = u - 1.5 / d;
-    return n * w * w + 0.75;
+double _bounceFall(double e, int n) {
+  var sum = 0.0;
+  for (var k = 1; k <= n; k++) {
+    sum += math.pow(e, k);
   }
-  if (u < 2.5 / d) {
-    final w = u - 2.25 / d;
-    return n * w * w + 0.9375;
-  }
-  final w = u - 2.625 / d;
-  return n * w * w + 0.984375;
+  return 1 / (1 + 2 * sum);
 }
 
-double _bounce(BridgeEaseDirection direction, double u) {
-  double bounceIn(double u) => 1 - _bounceOut(1 - u);
-  return switch (direction) {
-    BridgeEaseDirection.out => _bounceOut(u),
+double _bounceOut(double e, int n, double u) {
+  final fall = _bounceFall(e, n);
+  if (u < fall) return math.pow(u / fall, 2).toDouble();
+  var start = fall;
+  for (var k = 1; k <= n; k++) {
+    final half = fall * math.pow(e, k);
+    if (u < start + 2 * half || k == n) {
+      final x = (u - start - half) / half;
+      return 1 - math.pow(e, 2 * k) * (1 - x * x);
+    }
+    start += 2 * half;
+  }
+  return 1;
+}
+
+double _bounce(BridgeDynamicSide ease, double u) {
+  final e = (0.5 * ease.amplitude).clamp(0.05, 0.95).toDouble();
+  final n = (ease.period * 10).round().clamp(1, 12);
+  double bounceIn(double u) => 1 - _bounceOut(e, n, 1 - u);
+  return switch (ease.direction) {
+    BridgeEaseDirection.out => _bounceOut(e, n, u),
     BridgeEaseDirection.in_ => bounceIn(u),
     BridgeEaseDirection.inOut when u < 0.5 => 0.5 * bounceIn(2 * u),
-    BridgeEaseDirection.inOut => 0.5 * _bounceOut(2 * u - 1) + 0.5,
+    BridgeEaseDirection.inOut => 0.5 * _bounceOut(e, n, 2 * u - 1) + 0.5,
   };
 }

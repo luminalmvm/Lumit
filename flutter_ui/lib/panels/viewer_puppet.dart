@@ -36,6 +36,7 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/layer/puppet.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:uuid/uuid.dart';
 
@@ -44,6 +45,7 @@ import '../state/puppet_ghost.dart';
 import '../state/staged_edit.dart';
 import '../widgets/controls.dart';
 import '../widgets/escape_ladder.dart';
+import 'effect_param_row_frb.dart' show scalarValueAt;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'layer_fold_frb.dart' show puppetPinCopy;
 import '../shell/theme_name_dialog.dart' show askThemeName;
@@ -75,22 +77,11 @@ String puppetKindLabel(BridgePuppetPinKind kind) => switch (kind) {
 double? _still(BridgeScalar s) => s is BridgeScalar_Static ? s.field0 : null;
 
 /// Where a pin stands at the frame on screen, in layer pixels.
-///
-/// The read model evaluates every scalar at the playhead, so a *keyed* pin's
-/// `x`/`y` still arrive as the numbers it holds now — but a keyed scalar comes
-/// across as its curve, so the value has to be read out of it. Falling back to
-/// the first key rather than to zero: a pin at the origin would be drawn in the
-/// corner of the layer, which reads as a bug rather than as a missing value.
-Offset puppetPinAt(BridgePuppetPin pin) => Offset(
-      _still(pin.x) ?? _firstKey(pin.x),
-      _still(pin.y) ?? _firstKey(pin.y),
+Offset puppetPinAt(BridgePuppetPin pin, CompositionReference comp, int frame) =>
+    Offset(
+      scalarValueAt(pin.x, comp, frame) ?? 0,
+      scalarValueAt(pin.y, comp, frame) ?? 0,
     );
-
-double _firstKey(BridgeScalar s) => switch (s) {
-      BridgeScalar_Keyframed(:final field0) =>
-        field0.isEmpty ? 0 : field0.first.value,
-      _ => 0,
-    };
 
 class ViewerPuppetLayer extends StatefulWidget {
   /// Whether a puppet tool is armed. Inert otherwise — and standing down is
@@ -308,7 +299,8 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     BridgePuppetPin? best;
     var nearest = puppetPinGrab;
     for (final pin in box.puppet?.pins ?? const <BridgePuppetPin>[]) {
-      final at = puppetPinAt(pin);
+      final at =
+          puppetPinAt(pin, widget.comp, widget.uiState.playheadFrame.value);
       final d = (box.map.toScreen(at.dx, at.dy) - screen).distance;
       if (d <= nearest) {
         nearest = d;
@@ -367,6 +359,8 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
                           pins: box?.puppet?.pins ?? const [],
                           dragging: _dragging,
                           dragTo: _dragTo,
+                          comp: widget.comp,
+                          frame: widget.uiState.playheadFrame.value,
                           mesh: t.hairline,
                           pin: t.accent,
                           outline: t.surface0,
@@ -410,19 +404,21 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     final kind = puppetKindFor(widget.tool);
     final number = (box.puppet?.pins.length ?? 0) + 1;
     try {
-      box.layer.addPuppetPinAt(
+      switch (box.layer.addPuppetPinAt(
         frame: widget.uiState.playheadFrame.value,
         kind: kind,
         name: '${puppetKindLabel(kind)} $number',
         x: at.dx,
         y: at.dy,
-      );
-      widget.onChanged();
-    } catch (_) {
-      widget.state.postNotice(
-        _ghosts.ghost == null ? l10n.puppetNoMesh : l10n.puppetOutsideMesh,
-      );
-    }
+      )) {
+        case BridgePuppetPinOutcome_Placed():
+          widget.onChanged();
+        case BridgePuppetPinOutcome_NoMesh():
+          widget.state.postNotice(l10n.puppetNoMesh);
+        case BridgePuppetPinOutcome_OutsideMesh():
+          widget.state.postNotice(l10n.puppetOutsideMesh);
+      }
+    } catch (_) {}
   }
 
   void _onSecondaryTapUp(TapUpDetails details) {
@@ -474,7 +470,8 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     setState(() {
       _dragging = pin.id;
       _held = pin;
-      _dragTo = puppetPinAt(pin);
+      _dragTo =
+          puppetPinAt(pin, widget.comp, widget.uiState.playheadFrame.value);
       _dragRotation = _still(pin.rotation);
       _dragScale = _still(pin.scale);
     });
@@ -496,7 +493,8 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     if (box == null || id == null) return;
     final pin = box.puppet?.pins.where((p) => p.id == id).firstOrNull;
     if (pin == null) return;
-    final centre = puppetPinAt(pin);
+    final centre =
+        puppetPinAt(pin, widget.comp, widget.uiState.playheadFrame.value);
     // The bend tool on a bend pin turns the region round the pin instead of
     // moving it: the angle is the pointer's about the pin, and `Alt` swaps the
     // turn for a size (docs/impl/puppet.md §5).
@@ -576,6 +574,9 @@ class PuppetOverlayPainter extends CustomPainter {
   final UuidValue? dragging;
   final Offset? dragTo;
 
+  final CompositionReference comp;
+  final int frame;
+
   final Color mesh;
   final Color pin;
   final Color outline;
@@ -587,6 +588,8 @@ class PuppetOverlayPainter extends CustomPainter {
     required this.pins,
     required this.dragging,
     required this.dragTo,
+    required this.comp,
+    required this.frame,
     required this.mesh,
     required this.pin,
     required this.outline,
@@ -600,7 +603,9 @@ class PuppetOverlayPainter extends CustomPainter {
     _paintMesh(canvas, m);
     for (final p in pins) {
       final held = p.id == dragging;
-      final at = held ? (dragTo ?? puppetPinAt(p)) : puppetPinAt(p);
+      final at = held
+          ? (dragTo ?? puppetPinAt(p, comp, frame))
+          : puppetPinAt(p, comp, frame);
       final screen = m.toScreen(at.dx, at.dy);
       // The reach of a starch, overlap or bend pin, while it is being dragged
       // (docs/impl/puppet.md §5): a faint circle in the layer's own pixels, so
@@ -700,6 +705,7 @@ class PuppetOverlayPainter extends CustomPainter {
       old.pins != pins ||
       old.dragging != dragging ||
       old.dragTo != dragTo ||
+      old.frame != frame ||
       old.mesh != mesh ||
       old.pin != pin;
 }

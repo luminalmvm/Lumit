@@ -34,6 +34,7 @@ use std::path::{Path, PathBuf};
 use lumit_ingress::{Budget, Limits};
 use yaml_rust2::parser::{Event, Parser, Tag};
 
+use crate::context::Context;
 use crate::error::{ColourError, Result};
 use crate::op::Direction;
 
@@ -568,6 +569,7 @@ pub struct Config {
     /// to it (nothing absolute is ever written back).
     pub dir: PathBuf,
     pub search_paths: Vec<String>,
+    pub context: Context,
     pub roles: BTreeMap<String, String>,
     pub spaces: BTreeMap<String, ColourSpace>,
     pub space_order: Vec<String>,
@@ -1025,7 +1027,9 @@ impl Config {
     pub fn load(path: &Path) -> Result<Self> {
         let text = lumit_ingress::read_to_string_capped(path, CONFIG_FILE_BYTES)?;
         let dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
-        Self::parse(&dir, &text)
+        let mut config = Self::parse(&dir, &text)?;
+        config.context.read_process_environment();
+        Ok(config)
     }
 
     pub fn parse(dir: &Path, text: &str) -> Result<Self> {
@@ -1064,6 +1068,12 @@ impl Config {
                 .unwrap_or_default(),
             dir: dir.to_path_buf(),
             search_paths: root.string_list("search_path", &[':']),
+            context: Context::from_config(root.get("environment").map(|env| {
+                env.entries()
+                    .iter()
+                    .map(|(k, v)| (k.clone(), v.scalar().unwrap_or_default().to_string()))
+                    .collect()
+            })),
             active_displays: root.string_list("active_displays", &[',']),
             active_views: root.string_list("active_views", &[',']),
             default_view_transform: root.string("default_view_transform"),
@@ -1247,26 +1257,6 @@ impl Config {
             .iter()
             .find(|v| v.name == view)
             .or(Some(found))
-    }
-
-    /// Where a look-up table named by a `FileTransform` actually lives:
-    /// each `search_path` entry in order, relative to the config's directory,
-    /// first hit wins (§4.4).
-    pub fn resolve_lut_path(&self, src: &str) -> Result<PathBuf> {
-        if src.contains('$') || src.contains('%') {
-            return Err(ColourError::ContextVariable {
-                path: src.to_string(),
-            });
-        }
-        for entry in &self.search_paths {
-            let candidate = self.dir.join(entry).join(src);
-            if candidate.is_file() {
-                return Ok(candidate);
-            }
-        }
-        Err(ColourError::LutFileNotFound {
-            name: src.to_string(),
-        })
     }
 }
 

@@ -22,7 +22,11 @@ The hearing runs on your own computer.
 
 <Shot file="use-captions-create.webp" caption="Create captions, with the Plain style picked." />
 
-The first time, Lumit asks to install the speech model. See [Addons](/use/addons/#captions-whisper).
+With the **Model runtime** or a Whisper pack not installed, a transcription started here, in
+the Project panel or in the [Transcript panel](/use/editing-by-transcript/) opens **Speech
+model** first. It lists what is missing with its size. **Install** fetches it and the
+transcription starts. **Cancel** leaves the footage unheard. See
+[Addons](/use/addons/#captions-whisper).
 
 Footage that has not been heard yet is transcribed first. The list under the ring on the
 [top line](/use/workspaces/#activity) shows how far it
@@ -31,31 +35,36 @@ file already finished. A file is only heard once: making captions from it again 
 words already written down.
 
 The new caption layer goes at the top of the stack, and the **Captions** panel opens on it.
-**Window ▸ Captions** opens the panel at any time.
+**Window ▸ Panels ▸ Captions** opens the panel at any time. With no caption layer in the
+composition it shows **Create captions**, for the selected layer, and **Import captions…**.
 
 | Control | What it does |
 | --- | --- |
 | **Language** | The language spoken. **Detect** hears it from the first speech. |
-| **Speakers** | **Detect** tells the voices apart. **One** puts every word to one speaker. A number tells that many apart. |
+| **Speakers** | **Detect** tells the voices apart. **One** puts every word to one speaker. A number, up to 6, tells that many apart. |
 | **Audio stream** | Which of the file's sounds to hear, for a file that carries several. |
 | **Style** | How the captions look. See [styles](#styles). |
 | **Lines** | One or two lines a caption. |
-| **Characters per line** | The longest a line may be. |
+| **Characters per line** | The longest a line may be, from 8 to 80. |
 
 **More** shows the rest:
 
 | Control | What it does |
 | --- | --- |
-| **Words per caption** | The most words a caption holds. **1** shows one word at a time. |
-| **Gap** | Frames left empty between two captions. |
-| **Shortest**, **Longest** | How long a caption stays up, in seconds. |
-| **Reading speed** | Characters a second. A caption stays up longer to meet it, when there is room. |
-| **Speaker names** | **Names** puts the speaker's name in front when the speaker changes. **Dashes** puts a dash in front of each speaker's line when two share a caption. |
+| **Words per caption** | The most words a caption holds, up to 10. **Any** sets no limit. **1** shows one word at a time. |
+| **Gap** | Frames left empty between two captions, up to 60. |
+| **Shortest**, **Longest** | How long a caption stays up, in seconds: from 0.1 to 10, and from 1 to 20. |
+| **Reading speed** | Characters a second, up to 40. A caption stays up longer to meet it, when there is room. **Off** leaves it out. |
+| **Speaker names** | **Names** puts the speaker's name in front when the speaker changes. **Dashes** puts a dash in front of each speaker's line when two share a caption. **Off** shows neither. |
 | **Keep um and uh** | Keeps the sounds people make between words. |
 | **Words to expect** | Names and words the speakers use, so they are heard and spelt right. |
 | **Into English** | Writes what was said in English. Only with a speech pack that translates. |
 
 <Shot file="use-captions-create-more.webp" caption="Create captions, with More open." />
+
+**Language**, **Speakers**, **Audio stream**, **Words to expect** and **Into English** show
+only when some of the footage has not been heard yet. Picking a **Language** sets
+**Characters per line** and **Reading speed** to that language's usual.
 
 Captions break at pauses, at the ends of sentences and where the speaker changes, and never
 run past the limits.
@@ -81,44 +90,53 @@ Captions imported from a file keep their own times on the caption layer.
 ## Edit captions
 
 The **Captions** panel lists the captions of the selected caption layer, or of the top one
-in the composition, in the order they show. The caption being said is marked. Click one to
-move the playhead to it.
+in the composition, in the order they show. With several caption layers, the list at the
+left of the panel's bar picks one. The caption being said is marked. Click one to move the
+playhead to it.
 
+- `↑` and `↓` step through the captions. `Shift`+click and `Ctrl`+click select several.
 - Double-click a caption, or press `Enter`, to retype it. `Shift+Enter` starts a new line.
   Words you keep keep their timing.
 - Double-click a time to change it.
 - **Split** cuts the caption at the playhead, between the words either side of it.
-- **Join** makes the selected captions one.
+- **Join** makes the selected captions one, or one caption and the next.
 - **Add** puts a new caption at the playhead.
 - `Delete` removes the selected captions.
-- **Find** searches the captions. **Replace** changes what it finds, one at a time or **All**.
-  **Match case** and **Whole word** narrow what is found.
+- **Find** searches the captions, and `Enter` and `Shift+Enter` go to the next and previous
+  match. **Replace** changes what it finds, one at a time or **All**. **Match case** and
+  **Whole word** narrow what is found.
 
 The figure beside each caption is its reading speed, in characters a second. It turns
 amber above the layer's **Reading speed**.
 
 <Shot file="use-captions-retype.webp" caption="The Captions panel with a caption open for retyping, and each caption's reading speed at the right." />
 
-Twirl a caption layer open in the Timeline to see its captions as blocks. Drag an end to
-retime one, or the middle to move it. Double-click one to retype it in the Captions panel.
-Right-click one for **Split at the playhead**, **Join with next**, **Raise to top** and
-**Delete**. Double-clicking a caption layer in the Viewer retypes the caption showing.
+Double-click a caption layer's name or bar in the Timeline to see its captions as blocks
+under the bar. Double-clicking the row's empty ground shuts it. Click a block to move the
+playhead to its first frame, `Shift`+click and `Ctrl`+click to select several, and `Esc` to
+let them go. Drag an end to retime one, or the middle to move it, as far as the blocks either
+side. With the [Razor](/panels/toolbar/) armed, a click splits the caption under it.
+Double-click one to retype it in the Captions panel. Right-click one for **Split at the
+playhead**, **Join with next**, **Raise to top** and **Delete**, and `Delete` removes the
+selected ones. Double-clicking a caption layer in the Viewer retypes the caption showing.
 
-<Shot file="use-captions-blocks.webp" caption="A caption layer twirled open in the Timeline, with its captions as blocks along its bar." />
+<Shot file="use-captions-blocks.webp" caption="A caption layer opened in the Timeline, with its captions as blocks under its bar." />
 
 **Raise to top** moves the selected captions to the top of the picture, off a title at the
 bottom. **Put back down** returns them. **Position…** moves them by a number of pixels.
 
-Right-click a word in a caption to **Emphasise** it. The built-in styles colour it.
+Right-click a word in a caption to **Emphasise** it. The built-in styles colour it. **Stop
+emphasising** puts it back.
 
 <Shot file="use-captions-word-menu.webp" caption="A word's right-click menu in the Captions panel." />
 
-**Limits** sets the lines, characters per line and timing the layer keeps. **Make captions
-again** cuts the captions again from their words, under those limits. Splits, joins and
-retiming done by hand are not kept.
+**Limits** sets the lines, up to three, the characters per line, the words per caption and
+the timing the layer keeps. **Make captions again** cuts the captions again from their words,
+under those limits. Splits, joins and retiming done by hand are not kept.
 
 **More** holds **Import captions…**, the layer's **Language**, which subtitle files are
-written with, **Speaker names** and **Make captions again**.
+written with, **Speaker names** and **Make captions again**. Changing **Speaker names** cuts
+the captions again too.
 
 [Captioning a talking clip](/tutorials/captions/) goes through it step by step.
 
@@ -130,7 +148,7 @@ written with, **Speaker names** and **Make captions again**.
 | `Ctrl+Alt+↑`, `Ctrl+Alt+↓` | Go to the previous or next caption |
 
 The first three work while the Captions panel has focus. All of them change in
-[Settings ▸ Keymap](/use/settings/).
+[Settings ▸ Shortcuts](/use/settings/#shortcuts).
 
 ## Styles
 
@@ -150,9 +168,12 @@ follow the words as they are said.
 | **Word box** | Bold capitals, with a box round the word being said. |
 | **One word** | One large word at a time. |
 
-<Shot file="use-captions-viewer.webp" caption="The Highlight style in the Viewer, with the words being said in yellow." />
+<Shot file="use-captions-viewer.webp" caption="The Highlight style in the Viewer, with the word being said in yellow." />
 
-**Save style…** keeps the current caption layer's look in the list.
+**Save style…** keeps the current caption layer's look in the list. Right-click a saved style
+for **Rename…** and **Delete**.
+
+<Shot file="use-captions-saved-style.webp" caption="Style in the Captions panel, with a saved style's right-click menu open." />
 
 ## Subtitle files
 
@@ -160,7 +181,7 @@ follow the words as they are said.
 or plain **Text**, on the composition's clock. WebVTT carries the time of every word.
 
 **File ▸ Import ▸ Captions…** makes a caption layer from an `.srt`, `.vtt`, `.ttml`, `.dfxp`,
-`.ass`, `.ssa` or `.lrc` file. Words without their own times are spread over each caption by
+`.xml`, `.ass`, `.ssa` or `.lrc` file. Words without their own times are spread over each caption by
 length.
 
 The [export](/use/export/) dialog's **Captions** row chooses how caption layers leave with

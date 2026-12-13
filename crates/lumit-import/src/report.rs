@@ -257,9 +257,10 @@ pub enum Reason {
     // --- masks ---
     /// AE feathers a mask separately in x and y; Lumit has one width.
     MaskFeatherAxesDiffer { x: f64, y: f64 },
-    /// A RotoBezier mask: AE computes its tangents rather than storing them,
-    /// so the imported path is the polygon through its vertices.
+    /// A RotoBezier mask, whose tangents AE computes: the polygon through its vertices.
     MaskRotoBezierFlattened,
+    /// Feather points along an AE mask, each vertex taking the nearest one's width.
+    MaskFeatherPointsApproximated,
 
     // --- effects ---
     /// No mapping for this match name yet, so the instance is inert and keeps
@@ -417,6 +418,9 @@ impl std::fmt::Display for Reason {
                 write!(f, "Feather {x} × {y} imported as the average")
             }
             Self::MaskRotoBezierFlattened => write!(f, "The RotoBezier mask imported as a polygon"),
+            Self::MaskFeatherPointsApproximated => {
+                write!(f, "Feather points imported as a feather per point")
+            }
             Self::EffectPlaceholder { match_name } => {
                 write!(f, "{match_name} imported as a placeholder")
             }

@@ -5,10 +5,10 @@
 //! An `.ai` file saved the usual way holds the artwork twice: once in
 //! Illustrator's own form, and once as a PDF, which is the copy every other
 //! program reads. ffmpeg opens neither. This module reads the PDF. [`open`]
-//! lists the top-level layers of the first artboard with their names and
-//! whether they are switched on, and [`read_layer`] draws one of them as an
-//! ordinary RGBA frame the size of the artboard, so a layer sits where it sat
-//! in Illustrator with no transform at all.
+//! lists each artboard, a page of the PDF, with its top-level layers, their
+//! names and whether they are switched on. [`read_layer`] draws one of them
+//! as an ordinary RGBA frame the size of its artboard, so a layer sits where
+//! it sat in Illustrator with no transform at all.
 //!
 //! Illustrator writes each top-level layer as a part of the page that a PDF
 //! reader can switch off. A layer is drawn on its own by switching the others
@@ -36,6 +36,7 @@ use hayro::hayro_interpret::util::TransformExt;
 use hayro::hayro_interpret::InterpreterSettings;
 use hayro::hayro_syntax::content::ops::TypedInstruction;
 use hayro::hayro_syntax::object::{Array, Dict, Name, Object, ObjectIdentifier};
+use hayro::hayro_syntax::page::Page;
 use hayro::hayro_syntax::Pdf;
 use hayro::kurbo::Affine;
 use hayro::vello_cpu::color::palette::css::TRANSPARENT;
@@ -78,13 +79,25 @@ pub struct AiLayer {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct AiDocument {
+pub struct AiArtboard {
     pub width: u32,
     pub height: u32,
     /// Bottom first. A layer's place in this list is the index [`read_layer`]
     /// takes. Empty for a file whose layers can't be told apart, which is
     /// still a picture: [`read_layer`] draws all of it.
     pub layers: Vec<AiLayer>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct AiDocument {
+    pub artboards: Vec<AiArtboard>,
+}
+
+impl AiDocument {
+    #[must_use]
+    pub fn artboard(&self, at: u32) -> Option<&AiArtboard> {
+        self.artboards.get(usize::try_from(at).ok()?)
+    }
 }
 
 fn bad(what: &'static str) -> MediaError {
@@ -123,8 +136,9 @@ fn open_here(path: &Path) -> Result<AiDocument, MediaError> {
     guarded(move || Ok(parse(bytes)?.1))
 }
 
-pub fn probe(path: &Path) -> Result<MediaProbe, MediaError> {
+pub fn probe(path: &Path, artboard: u32) -> Result<MediaProbe, MediaError> {
     let doc = open(path)?;
+    let doc = doc.artboard(artboard).ok_or_else(|| bad("no artboard"))?;
     Ok(MediaProbe {
         duration_seconds: 0.0,
         container: "ai".into(),
@@ -142,55 +156,66 @@ pub fn probe(path: &Path) -> Result<MediaProbe, MediaError> {
     })
 }
 
-/// One layer drawn on a transparent frame the size of the artboard, or every
+/// One layer of `artboard` drawn on a transparent frame its size, or every
 /// layer that is switched on when `index` is `None`.
 ///
-/// `index` counts through [`AiDocument::layers`]. The layer is drawn whether
+/// `index` counts through [`AiArtboard::layers`]. The layer is drawn whether
 /// or not it is switched on in the file. `target_width` draws the frame that
 /// much narrower, keeping its shape. It never draws it wider. `run` draws
 /// only that run of the layer's objects, counted through
 /// [`AiLayer::blends`], and is passed over for a layer of one run.
 pub fn read_layer(
     path: &Path,
+    artboard: u32,
     index: Option<u32>,
     run: Option<u32>,
     target_width: Option<u32>,
 ) -> Result<DecodedFrame, MediaError> {
-    helper::read_layer(path, index, run, target_width, helper::DEADLINE)
+    helper::read_layer(path, artboard, index, run, target_width, helper::DEADLINE)
 }
 
 #[cfg(any(test, feature = "test-fixtures"))]
 pub fn read_layer_within(
     path: &Path,
+    artboard: u32,
     index: Option<u32>,
     run: Option<u32>,
     target_width: Option<u32>,
     deadline: std::time::Duration,
 ) -> Result<DecodedFrame, MediaError> {
-    helper::read_layer(path, index, run, target_width, deadline)
+    helper::read_layer(path, artboard, index, run, target_width, deadline)
 }
 
 /// [`read_layer`], in this process. Only the helper does this to a file it is
 /// given.
 fn read_layer_here(
     path: &Path,
+    artboard: u32,
     index: Option<u32>,
     run: Option<u32>,
     target_width: Option<u32>,
 ) -> Result<DecodedFrame, MediaError> {
     let bytes = lumit_ingress::read_capped(path, MAX_FILE)?;
-    guarded(move || draw(bytes, index, run, target_width))
+    guarded(move || draw(bytes, artboard, index, run, target_width))
 }
 
-pub fn read_paths(path: &Path, index: Option<u32>) -> Result<Vec<paths::AiPath>, MediaError> {
-    helper::read_paths(path, index)
+pub fn read_paths(
+    path: &Path,
+    artboard: u32,
+    index: Option<u32>,
+) -> Result<Vec<paths::AiPath>, MediaError> {
+    helper::read_paths(path, artboard, index)
 }
 
 /// [`read_paths`], in this process. Only the helper does this to a file it
 /// is given.
-fn read_paths_here(path: &Path, index: Option<u32>) -> Result<Vec<paths::AiPath>, MediaError> {
+fn read_paths_here(
+    path: &Path,
+    artboard: u32,
+    index: Option<u32>,
+) -> Result<Vec<paths::AiPath>, MediaError> {
     let bytes = lumit_ingress::read_capped(path, MAX_FILE)?;
-    guarded(move || paths::paths(bytes, index))
+    guarded(move || paths::paths(bytes, artboard, index))
 }
 
 /// Run `read`, turning a panic inside the PDF reader into an error. The
@@ -201,21 +226,34 @@ fn guarded<T>(read: impl FnOnce() -> Result<T, MediaError>) -> Result<T, MediaEr
         .unwrap_or_else(|_| Err(bad(UNREADABLE)))
 }
 
-fn parse(bytes: Vec<u8>) -> Result<(Pdf, AiDocument), MediaError> {
+fn load(bytes: Vec<u8>) -> Result<Pdf, MediaError> {
     if !bytes.starts_with(b"%PDF-") {
         return Err(bad("the file has no PDF copy of the artwork to read"));
     }
-    let pdf = Pdf::new(bytes).map_err(|_| bad("the file is damaged, or locked with a password"))?;
-    let doc = describe(&pdf)?;
-    Ok((pdf, doc))
+    Pdf::new(bytes).map_err(|_| bad("the file is damaged, or locked with a password"))
 }
 
-fn frame_size(pdf: &Pdf) -> Result<(u32, u32), MediaError> {
-    let page = pdf
-        .pages()
-        .iter()
-        .next()
-        .ok_or_else(|| bad("no artboard"))?;
+fn parse(bytes: Vec<u8>) -> Result<(Pdf, AiDocument), MediaError> {
+    let pdf = load(bytes)?;
+    let mut budget = Budget::new(LIMITS);
+    let mut artboards = Vec::new();
+    for page in pdf.pages().iter() {
+        budget.take_items(1)?;
+        artboards.push(describe(&pdf, page)?);
+    }
+    if artboards.is_empty() {
+        return Err(bad("no artboard"));
+    }
+    Ok((pdf, AiDocument { artboards }))
+}
+
+fn page(pdf: &Pdf, artboard: u32) -> Result<&Page<'_>, MediaError> {
+    let at = usize::try_from(artboard).ok();
+    at.and_then(|at| pdf.pages().get(at))
+        .ok_or_else(|| bad("no artboard"))
+}
+
+fn frame_size(page: &Page<'_>) -> Result<(u32, u32), MediaError> {
     let (width, height) = page.render_dimensions();
     let side = |points: f32| {
         let pixels = points.round();
@@ -228,9 +266,9 @@ fn frame_size(pdf: &Pdf) -> Result<(u32, u32), MediaError> {
         .ok_or_else(|| bad("the artboard size is out of range"))
 }
 
-fn describe(pdf: &Pdf) -> Result<AiDocument, MediaError> {
-    let (width, height) = frame_size(pdf)?;
-    let mut doc = AiDocument {
+fn describe(pdf: &Pdf, page: &Page<'_>) -> Result<AiArtboard, MediaError> {
+    let (width, height) = frame_size(page)?;
+    let mut doc = AiArtboard {
         width,
         height,
         layers: Vec::new(),
@@ -239,9 +277,6 @@ fn describe(pdf: &Pdf) -> Result<AiDocument, MediaError> {
     if startxref(pdf.data().as_ref()).is_none() {
         return Ok(doc);
     }
-    let Some(page) = pdf.pages().iter().next() else {
-        return Ok(doc);
-    };
     let catalog: Dict<'_> = pdf.xref().get(pdf.xref().root_id()).unwrap_or_default();
     let config = catalog
         .get::<Dict<'_>>("OCProperties")
@@ -363,7 +398,8 @@ fn startxref(data: &[u8]) -> Option<usize> {
 /// given, takes the place of the page's drawing instructions.
 fn only(
     pdf: &Pdf,
-    doc: &AiDocument,
+    page: &Page<'_>,
+    doc: &AiArtboard,
     keep: usize,
     content: Option<Vec<u8>>,
 ) -> Result<Vec<u8>, MediaError> {
@@ -406,7 +442,7 @@ fn only(
     if let Some(content) = content {
         // The first of the page's streams holds all of it, and the rest are
         // left empty.
-        for (at, (n, g)) in contents(pdf).into_iter().enumerate() {
+        for (at, (n, g)) in contents(page).into_iter().enumerate() {
             let body: &[u8] = if at == 0 { &content } else { &[] };
             let mut object = format!("<</Length {}>>\nstream\n", body.len()).into_bytes();
             object.extend_from_slice(body);
@@ -443,11 +479,8 @@ fn only(
     Ok(out)
 }
 
-/// The objects that hold the first page's drawing instructions.
-fn contents(pdf: &Pdf) -> Vec<(i32, i32)> {
-    let Some(page) = pdf.pages().iter().next() else {
-        return Vec::new();
-    };
+/// The objects that hold the page's drawing instructions.
+fn contents(page: &Page<'_>) -> Vec<(i32, i32)> {
     let raw = page.raw();
     if let Some(one) = raw.get_ref("Contents") {
         return vec![(one.obj_number, one.gen_number)];
@@ -465,12 +498,11 @@ fn contents(pdf: &Pdf) -> Vec<(i32, i32)> {
 /// The page's instructions with the painting of every run of layer `keep`
 /// but `run` taken out, or `None` for a layer of one run, or one whose
 /// drawing can't be read.
-fn one_run(pdf: &Pdf, doc: &AiDocument, keep: usize, run: u32) -> Option<Vec<u8>> {
+fn one_run(page: &Page<'_>, doc: &AiArtboard, keep: usize, run: u32) -> Option<Vec<u8>> {
     let layer = doc.layers.get(keep)?;
     if layer.blends.len() < 2 {
         return None;
     }
-    let page = pdf.pages().iter().next()?;
     let data = page.page_stream()?;
     let ops = runs::ops(data)?;
     let paints = layer_paints(page, data, &ops, layer.switch);
@@ -487,7 +519,7 @@ fn one_run(pdf: &Pdf, doc: &AiDocument, keep: usize, run: u32) -> Option<Vec<u8>
 
 /// The painting instructions of the layer that `switch` switches, in order.
 fn layer_paints(
-    page: &hayro::hayro_syntax::page::Page<'_>,
+    page: &Page<'_>,
     data: &[u8],
     ops: &[runs::Op],
     switch: (i32, i32),
@@ -517,17 +549,20 @@ fn took(pdf: &Pdf, layers: usize) -> bool {
 
 fn picked(
     bytes: Vec<u8>,
+    artboard: u32,
     index: Option<u32>,
     run: Option<u32>,
-) -> Result<(Pdf, AiDocument), MediaError> {
-    let (mut pdf, doc) = parse(bytes)?;
+) -> Result<(Pdf, AiArtboard), MediaError> {
+    let mut pdf = load(bytes)?;
+    let doc = describe(&pdf, page(&pdf, artboard)?)?;
     if let Some(index) = index.filter(|_| !doc.layers.is_empty()) {
         let keep = usize::try_from(index)
             .ok()
             .filter(|keep| *keep < doc.layers.len())
             .ok_or_else(|| bad("no such layer"))?;
-        let content = run.and_then(|run| one_run(&pdf, &doc, keep, run));
-        pdf = Pdf::new(only(&pdf, &doc, keep, content)?)
+        let page = page(&pdf, artboard)?;
+        let content = run.and_then(|run| one_run(page, &doc, keep, run));
+        pdf = Pdf::new(only(&pdf, page, &doc, keep, content)?)
             .map_err(|_| bad("the layers can't be told apart"))?;
         if !took(&pdf, doc.layers.len()) {
             return Err(bad("the layers can't be told apart"));
@@ -538,16 +573,13 @@ fn picked(
 
 fn draw(
     bytes: Vec<u8>,
+    artboard: u32,
     index: Option<u32>,
     run: Option<u32>,
     target_width: Option<u32>,
 ) -> Result<DecodedFrame, MediaError> {
-    let (pdf, doc) = picked(bytes, index, run)?;
-    let page = pdf
-        .pages()
-        .iter()
-        .next()
-        .ok_or_else(|| bad("no artboard"))?;
+    let (pdf, doc) = picked(bytes, artboard, index, run)?;
+    let page = page(&pdf, artboard)?;
 
     let width = target_width
         .filter(|w| *w < doc.width && *w >= 1)
@@ -634,18 +666,27 @@ pub mod fixture {
 
     #[must_use]
     pub fn document(width: u32, height: u32, layers: &[Layer]) -> Vec<u8> {
-        // Objects 1 to 4 are the catalog, the page list, the page and what
-        // the page draws. A layer's switch is object 5 and up.
-        let switch = |i: usize| format!("{} 0 R", 5 + i);
+        artboards(&[(width, height, layers)])
+    }
+
+    #[must_use]
+    pub fn artboards(boards: &[(u32, u32, &[Layer])]) -> Vec<u8> {
+        // Objects 1 and 2 are the catalog and the page list, then each page
+        // and what it draws. The layers' switches come after all of those.
+        let all: Vec<&Layer> = boards.iter().flat_map(|board| board.2).collect();
+        let switch = |i: usize| format!("{} 0 R", 3 + 2 * boards.len() + i);
         let refs = |want: bool| {
-            let listed = layers.iter().enumerate();
+            let listed = all.iter().enumerate();
             let refs: Vec<String> = listed
                 .filter(|(_, l)| l.visible == want)
                 .map(|(i, _)| switch(i))
                 .collect();
             refs.join(" ")
         };
-        let every: Vec<String> = (0..layers.len()).map(switch).collect();
+        let every: Vec<String> = (0..all.len()).map(switch).collect();
+        let kids: Vec<String> = (0..boards.len())
+            .map(|i| format!("{} 0 R", 3 + 2 * i))
+            .collect();
         let mut objects = vec![
             format!(
                 "<</Type/Catalog/Pages 2 0 R/OCProperties<</OCGs[{}]/D<</ON[{}]/OFF[{}]>>>>>>",
@@ -653,45 +694,54 @@ pub mod fixture {
                 refs(true),
                 refs(false),
             ),
-            "<</Type/Pages/Kids[3 0 R]/Count 1>>".to_owned(),
+            format!(
+                "<</Type/Pages/Kids[{}]/Count {}>>",
+                kids.join(" "),
+                kids.len()
+            ),
         ];
-        let properties: Vec<String> = (0..layers.len())
-            .map(|i| format!("/MC{i} {}", switch(i)))
-            .collect();
-        objects.push(format!(
-            "<</Type/Page/Parent 2 0 R/MediaBox[0 0 {width} {height}]/Contents 4 0 R\
-             /Resources<</ExtGState<</GS9<</BM/Screen>>>>/Properties<<{}>>>>>>",
-            properties.join(""),
-        ));
-        let mut content = String::new();
-        for (i, layer) in layers.iter().enumerate() {
-            let [top, left, bottom, right] = layer.rect;
-            let [red, green, blue] = layer.colour.map(|c| f64::from(c) / 255.0);
-            // A PDF measures up from the bottom left.
-            let (low, wide, high) = (
-                height.saturating_sub(bottom),
-                right.saturating_sub(left),
-                bottom.saturating_sub(top),
-            );
-            let (square, end) = if layer.screen {
-                let row = height.saturating_sub(top + 1);
-                (
-                    format!("0 1 0 rg\n{left} {row} 1 1 re\nf\nq /GS9 gs\n"),
-                    "Q\n",
-                )
-            } else {
-                (String::new(), "")
-            };
-            content.push_str(&format!(
-                "/OC /MC{i} BDC\n{square}{red} {green} {blue} rg\n\
-                 {left} {low} {wide} {high} re\nf\n{end}EMC\n",
+        let mut first = 0;
+        for (width, height, layers) in boards {
+            let properties: Vec<String> = (0..layers.len())
+                .map(|i| format!("/MC{i} {}", switch(first + i)))
+                .collect();
+            objects.push(format!(
+                "<</Type/Page/Parent 2 0 R/MediaBox[0 0 {width} {height}]/Contents {} 0 R\
+                 /Resources<</ExtGState<</GS9<</BM/Screen>>>>/Properties<<{}>>>>>>",
+                objects.len() + 2,
+                properties.join(""),
             ));
+            let mut content = String::new();
+            for (i, layer) in layers.iter().enumerate() {
+                let [top, left, bottom, right] = layer.rect;
+                let [red, green, blue] = layer.colour.map(|c| f64::from(c) / 255.0);
+                // A PDF measures up from the bottom left.
+                let (low, wide, high) = (
+                    height.saturating_sub(bottom),
+                    right.saturating_sub(left),
+                    bottom.saturating_sub(top),
+                );
+                let (square, end) = if layer.screen {
+                    let row = height.saturating_sub(top + 1);
+                    (
+                        format!("0 1 0 rg\n{left} {row} 1 1 re\nf\nq /GS9 gs\n"),
+                        "Q\n",
+                    )
+                } else {
+                    (String::new(), "")
+                };
+                content.push_str(&format!(
+                    "/OC /MC{i} BDC\n{square}{red} {green} {blue} rg\n\
+                     {left} {low} {wide} {high} re\nf\n{end}EMC\n",
+                ));
+            }
+            objects.push(format!(
+                "<</Length {}>>\nstream\n{content}endstream",
+                content.len()
+            ));
+            first += layers.len();
         }
-        objects.push(format!(
-            "<</Length {}>>\nstream\n{content}endstream",
-            content.len()
-        ));
-        for layer in layers {
+        for layer in all {
             // The name as Illustrator writes one: UTF-16 behind its mark.
             let name: String = std::iter::once(0xfeff)
                 .chain(layer.name.encode_utf16())
@@ -726,7 +776,7 @@ pub mod fixture {
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
-    use super::fixture::{document, Layer};
+    use super::fixture::{artboards, document, Layer};
     use super::*;
 
     const RED: [u8; 3] = [255, 0, 0];
@@ -756,6 +806,7 @@ mod tests {
     #[test]
     fn the_layer_list_carries_names_and_switches_bottom_first() {
         let (_, doc) = parse(sample()).unwrap();
+        let doc = &doc.artboards[0];
         assert_eq!((doc.width, doc.height), (8, 6));
         let layers: Vec<(&str, bool)> = doc
             .layers
@@ -774,26 +825,26 @@ mod tests {
 
     #[test]
     fn a_layer_is_drawn_alone_where_it_sat() {
-        let frame = draw(sample(), Some(1), None, None).unwrap();
+        let frame = draw(sample(), 0, Some(1), None, None).unwrap();
         assert_eq!((frame.width, frame.height), (8, 6));
         assert_eq!(px(&frame, 2, 1), [0, 0, 255, 255]);
         assert_eq!(px(&frame, 5, 2), [0, 0, 255, 255]);
         assert_eq!(px(&frame, 0, 0), [0; 4], "the background is another layer");
         assert_eq!(px(&frame, 2, 3), [0; 4], "below the square is empty");
 
-        let hidden = draw(sample(), Some(2), None, None).unwrap();
+        let hidden = draw(sample(), 0, Some(2), None, None).unwrap();
         assert_eq!(px(&hidden, 1, 1), [0, 255, 0, 255]);
         assert_eq!(px(&hidden, 4, 4), [0; 4]);
 
         assert!(matches!(
-            draw(sample(), Some(3), None, None),
+            draw(sample(), 0, Some(3), None, None),
             Err(MediaError::Ai(_))
         ));
     }
 
     #[test]
     fn the_whole_artboard_is_drawn_as_the_file_has_it() {
-        let frame = draw(sample(), None, None, None).unwrap();
+        let frame = draw(sample(), 0, None, None, None).unwrap();
         assert_eq!(px(&frame, 2, 1), [0, 0, 255, 255]);
         assert_eq!(
             px(&frame, 0, 0),
@@ -809,7 +860,7 @@ mod tests {
         let layers = [Layer::solid("Background", [0, 0, 6, 8], RED), hat];
         let bytes = document(8, 6, &layers);
         let (_, doc) = parse(bytes.clone()).unwrap();
-        let blends: Vec<&[String]> = doc.layers.iter().map(|l| l.blends.as_slice()).collect();
+        let blends: Vec<&[String]> = doc.artboards[0].layers.iter().map(|l| l.blends.as_slice()).collect();
         assert_eq!(
             blends,
             [
@@ -818,7 +869,7 @@ mod tests {
             ]
         );
 
-        let normal = draw(bytes.clone(), Some(1), Some(0), None).unwrap();
+        let normal = draw(bytes.clone(), 0, Some(1), Some(0), None).unwrap();
         assert_eq!(
             px(&normal, 2, 1),
             [0, 255, 0, 255],
@@ -826,7 +877,7 @@ mod tests {
         );
         assert_eq!(px(&normal, 4, 2), [0; 4], "the Screen run is left out");
 
-        let screen = draw(bytes.clone(), Some(1), Some(1), None).unwrap();
+        let screen = draw(bytes.clone(), 0, Some(1), Some(1), None).unwrap();
         assert_eq!(
             px(&screen, 4, 2),
             [0, 0, 255, 255],
@@ -838,16 +889,36 @@ mod tests {
             "and the square is left out"
         );
 
-        let whole = draw(bytes, Some(1), None, None).unwrap();
+        let whole = draw(bytes, 0, Some(1), None, None).unwrap();
         assert_eq!(px(&whole, 4, 2), [0, 0, 255, 255]);
     }
 
     #[test]
+    fn each_artboard_is_listed_and_drawn_on_its_own() {
+        let small = [Layer::solid("Dot", [1, 1, 3, 3], BLUE)];
+        let wide = [Layer::solid("Sky", [0, 0, 6, 8], RED)];
+        let bytes = artboards(&[(8, 6, &wide), (4, 4, &small)]);
+        let (_, doc) = parse(bytes.clone()).unwrap();
+        let boards: Vec<(u32, u32, &str)> = doc
+            .artboards
+            .iter()
+            .map(|a| (a.width, a.height, a.layers[0].name.as_str()))
+            .collect();
+        assert_eq!(boards, [(8, 6, "Sky"), (4, 4, "Dot")]);
+
+        let frame = draw(bytes.clone(), 1, Some(0), None, None).unwrap();
+        assert_eq!((frame.width, frame.height), (4, 4));
+        assert_eq!(px(&frame, 1, 1), [0, 0, 255, 255]);
+        assert_eq!(px(&frame, 0, 0), [0; 4]);
+        assert!(matches!(draw(bytes, 2, None, None, None), Err(MediaError::Ai(_))));
+    }
+
+    #[test]
     fn a_narrower_frame_is_drawn_small_and_keeps_its_shape() {
-        let frame = draw(sample(), Some(0), None, Some(4)).unwrap();
+        let frame = draw(sample(), 0, Some(0), None, Some(4)).unwrap();
         assert_eq!((frame.width, frame.height), (4, 3));
         assert_eq!(px(&frame, 3, 2), [255, 0, 0, 255]);
-        assert_eq!(draw(sample(), Some(0), None, Some(64)).unwrap().width, 8);
+        assert_eq!(draw(sample(), 0, Some(0), None, Some(64)).unwrap().width, 8);
     }
 
     #[test]
@@ -856,8 +927,8 @@ mod tests {
             .unwrap()
             .replace("/Properties", "/Propertiez");
         let (_, doc) = parse(bytes.clone().into_bytes()).unwrap();
-        assert!(doc.layers.is_empty());
-        let frame = draw(bytes.into_bytes(), Some(0), None, None).unwrap();
+        assert!(doc.artboards[0].layers.is_empty());
+        let frame = draw(bytes.into_bytes(), 0, Some(0), None, None).unwrap();
         assert_eq!(px(&frame, 0, 5), [255, 0, 0, 255]);
     }
 
@@ -878,7 +949,7 @@ mod tests {
         let good = sample();
         let read_all = |bytes: &[u8]| {
             for index in [None, Some(0), Some(2)] {
-                let _ = guarded(|| draw(bytes.to_vec(), index, None, None));
+                let _ = guarded(|| draw(bytes.to_vec(), 0, index, None, None));
             }
         };
         for cut in (0..good.len()).step_by(7) {
@@ -909,7 +980,7 @@ mod tests {
         let index = crate::index::build_frame_index(path.as_path()).unwrap();
         assert_eq!(index.frame_count(), 1);
 
-        assert_eq!(open(&path).unwrap().layers.len(), 3);
+        assert_eq!(open(&path).unwrap().artboards[0].layers.len(), 3);
         let frame = crate::read_own(&crate::sequence::MediaSource::file(&path), 0, None).unwrap();
         assert_eq!(frame.unwrap().rgba.len(), 8 * 6 * 4);
     }

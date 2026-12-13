@@ -56,6 +56,8 @@ use crate::ipc::spawn::{
 use crate::quirks::Quirks;
 use crate::render::{RenderRequest, SOURCE_CLIP};
 
+mod heard;
+
 pub const STRIKES_BEFORE_DISABLED: u32 = 3;
 
 /// How long the host waits for a freshly spawned broker to connect and say
@@ -831,7 +833,7 @@ impl Broker {
         deadline: Duration,
         source: Option<&FrameSource<'_>>,
     ) -> Result<BrokerMessage, Fault> {
-        let expiry = Instant::now() + deadline;
+        let mut expiry = Instant::now() + deadline;
         self.send(message).map_err(|_| Fault::Gone)?;
         let mut raised = false;
         loop {
@@ -850,11 +852,9 @@ impl Broker {
                 Ok(BrokerMessage::NeedFrames { frames }) => {
                     self.ship(&frames, source)?;
                 }
-                Ok(BrokerMessage::Note { kind, text }) => {
-                    if self.notes.len() >= MAX_NOTES {
-                        self.notes.remove(0);
-                    }
-                    self.notes.push((kind, text));
+                Ok(BrokerMessage::Note { kind, text }) => self.note(kind, text),
+                Ok(BrokerMessage::Ask { text }) => {
+                    expiry += self.answer(message, text)?;
                 }
                 Ok(reply) => return Ok(reply),
                 Err(fault) => return Err(fault),
@@ -930,12 +930,7 @@ impl Broker {
         loop {
             let left = expiry.saturating_duration_since(Instant::now());
             match self.wait_for(left) {
-                Ok(BrokerMessage::Note { kind, text }) => {
-                    if self.notes.len() >= MAX_NOTES {
-                        self.notes.remove(0);
-                    }
-                    self.notes.push((kind, text));
-                }
+                Ok(BrokerMessage::Note { kind, text }) => self.note(kind, text),
                 Ok(BrokerMessage::RingOpened) => {
                     self.ring.unlink_now_it_is_shared();
                     return;

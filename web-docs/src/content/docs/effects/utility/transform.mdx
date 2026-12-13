@@ -16,7 +16,11 @@ Transform is a [Utility](/effects/#utility) effect.
 ## What it does
 
 The layer transform group (anchor, position, scale, rotation and opacity) as an
-effect. 
+effect. Scale is applied first, then skew, then rotation, all about the anchor, and the
+anchor is put at the position.
+
+What it moves past the layer's edges is cut off, and what it uncovers is transparent. On a
+box in a [node graph](/use/node-graphs/) it keeps what it moves out of the frame.
 
 ## Parameters
 
@@ -52,8 +56,9 @@ In the Effect Controls panel:
 - **Position x** and **Position y**: slides the frame left/right and up/down.
 - **Scale x %** and **Scale y %**: scale size as a percentage. The two start chained:
   changing one scales the other by the same factor. The chain between the two wells unties
-  them.
-- **Skew** and **Skew axis**: shear the frame, along the axis the dial sets.
+  them. A negative value flips the picture, and 0 leaves nothing.
+- **Skew** and **Skew axis**: shear the frame, along the axis the dial sets. Skew is the
+  lean in degrees.
 - **Rotation**: turn a set number of degrees.
 - **Opacity %**: how much of the transformed picture there is.
 - **Mix**: how much of the result replaces the original.

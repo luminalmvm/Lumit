@@ -33,7 +33,7 @@ bool Any();
 // watched for moves. A |quiet| one gives the keyboard back to |main| once it
 // first shows: a window reopened at start is not one the user just made.
 void Adopt(HWND window, HWND main, bool own_title, bool on_top, bool quiet,
-           Tell tell);
+           int min_width, int min_height, Tell tell);
 
 // Where |window| is, as lib/shell/pop_out.dart's NativeFrame reads it.
 flutter::EncodableMap Frame(HWND window);

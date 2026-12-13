@@ -17,8 +17,10 @@ Tile is a **Distortion** effect.
 
 Tile cuts a rectangle out of the layer and repeatedly stamps it side by side until the frame is filled.
 
-Push **Output width** or **Output height** past the frame's own size and the
-stamping carries on past the layer's edges, and the layer grows to hold it.
+Push **Output width** or **Output height** past the frame's own size, or move the tile
+centre off the middle, and the stamping carries on past the layer's edges, and the layer
+grows to hold it, up to **Largest picture** in
+[Settings ▸ Preview and cache](/use/settings/#preview-and-cache).
 Effects after Tile keep their points where they were on the layer. A Transform after
 it scales and turns about the layer's middle.
 
@@ -51,12 +53,17 @@ In the Effect Controls panel:
 
 ## What each control does
 
-- **Tile centre x** and **Tile centre y**: the centre point to begin repeating from.
-- **Tile width** and **Tile height**: how large the tile rectangle is.
-- **Output width** and **Output height**: how much gets stamped, in pixels.
+- **Tile centre x** and **Tile centre y**: the centre of the rectangle that is cut, and of
+  the stamped area.
+- **Tile width** and **Tile height**: how large the tile rectangle is. Past the layer's
+  edge it holds the border pixel.
+- **Output width** and **Output height**: how much gets stamped, in pixels, spread evenly
+  about the tile centre. Outside it the result is clear.
 - **Mirror edges**: flips alternate stamps, so copies meet without a seam.
-- **Phase**: slides every row of tiles sideways by a fraction of a tile.
-- **Horizontal phase shift**: decides if Phase slides vertically or horizontally.
+- **Phase**: slides each row of tiles along by this much more than the row above, as a
+  turn of one tile. 180° gives a brick pattern.
+- **Horizontal phase shift**: on, **Phase** slides the columns up and down instead of the
+  rows sideways.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.
 - **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).

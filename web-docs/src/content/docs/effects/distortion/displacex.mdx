@@ -25,7 +25,7 @@ effect draws. With the defaults it changes nothing.
 | **Ramp shape** | Dropdown | Radial · Linear | Radial | - |
 | **Ramp origin X (%)**, **Ramp origin Y (%)** | Slider | -50 to 150 | 50 | - |
 | **Ramp scale** | Slider | 1 to 4000; any value by typing | 500 | Pixels at composition size |
-| **Ramp angle** | Dial | Any angle | 0° | Degrees |
+| **Ramp angle** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
 | **Map interpretation** | Dropdown | Standard · Legacy | Standard | - |
 | **Invert map** | Checkbox | On or off | Off | - |
 | **Map mix input** | Slider | 0 to 100 | 0 | - |
@@ -34,7 +34,7 @@ effect draws. With the defaults it changes nothing.
 | **Displacement offset (%)** | Slider | -200 to 200; any value by typing | 0 | - |
 | **Displacement easing** | Dropdown | Linear · Ease in · Ease out · Ease in and out | Linear | - |
 | **Translate X**, **Translate Y** | Slider | -2000 to 2000; any value by typing | 0 | Pixels at composition size |
-| **Rotate** | Dial | Any angle | 0° | Degrees |
+| **Rotate** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
 | **Uniform scale** | Checkbox | On or off | On | - |
 | **Scale (%)** | Slider | -400 to 400; any value by typing | 100 | - |
 | **Scale X (%)**, **Scale Y (%)** | Slider | -400 to 400; any value by typing | 100 | - |
@@ -63,8 +63,8 @@ In the Effect Controls panel:
 
 ## What each control does
 
-- **Map layer**: the layer read as the map while **Map** is set to Map layer. With none
-  picked, the layer itself is read.
+- **Map layer**: the layer read as the map while **Map** is set to Map layer, stretched
+  over this layer. With none picked, the layer itself is read.
 - **Map**: where the map comes from. **Gradient ramp** draws one from the Ramp rows.
 - **Channel**: what of the map's picture is read.
 - **Ramp shape**: **Radial** runs the ramp outward from its origin, and **Linear** along

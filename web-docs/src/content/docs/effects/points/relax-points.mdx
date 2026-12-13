@@ -21,7 +21,16 @@ is done **Iterations** times.
 
 Nothing is remembered between frames. Every frame starts from the places the wire brings.
 
+A pass tests each point against at most 256 of its neighbours, and no pass starts after
+50,000,000 tests in a frame.
+
 The moved points go out on its own Points socket and are drawn as discs.
+
+On a Shape or Text layer its points are cut at the art's box when the layer has a layer
+style, or when [Scatter](/effects/points/scatter/),
+[Emit from image](/effects/points/emit-from-image/) or an effect that is not a points
+effect changes the picture below it. See
+[Points along path](/effects/points/points-along-path/).
 
 ## Parameters
 

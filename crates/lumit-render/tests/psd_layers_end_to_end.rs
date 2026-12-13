@@ -57,6 +57,8 @@ fn comp_of(path: &str, records: &[u32]) -> (Arc<Document>, Uuid) {
             source_layer: Some(lumit_core::file_layer::FileLayer {
                 place: *record,
                 id: None,
+                matted: false,
+                artboard: 0,
             }),
             interpretation: Default::default(),
         }));

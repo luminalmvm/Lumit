@@ -5,8 +5,23 @@ use flutter_rust_bridge::frb;
 
 use super::{
     colour_of, linear_of, BridgeAxisSpacing, BridgeCaps, BridgeFontAxisValue, BridgeKerning,
-    BridgeParagraphStyle, BridgeScript, BridgeTextAlign, BridgeTextStyle, BridgeVerticalAlign,
+    BridgeParagraphStyle, BridgeScript, BridgeTextAlign, BridgeTextStyle,
 };
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BridgeTextOrientation {
+    Horizontal,
+    Vertical,
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BridgeVerticalAlign {
+    Top,
+    Middle,
+    Bottom,
+}
 
 #[frb(ignore)]
 pub(super) fn read_style(style: &lumit_core::text::TextStyle) -> BridgeTextStyle {
@@ -123,7 +138,10 @@ pub(super) fn style_of(style: BridgeTextStyle) -> lumit_core::text::TextStyle {
 
 #[frb(ignore)]
 pub(super) fn read_paragraph(paragraph: &lumit_core::text::ParagraphStyle) -> BridgeParagraphStyle {
-    use lumit_core::text::{TextAlign, VerticalAlign};
+    use lumit_core::text::{
+        orientation::{TextOrientation, VerticalAlign},
+        TextAlign,
+    };
     BridgeParagraphStyle {
         align: match paragraph.align {
             TextAlign::Left => BridgeTextAlign::Left,
@@ -144,13 +162,20 @@ pub(super) fn read_paragraph(paragraph: &lumit_core::text::ParagraphStyle) -> Br
             VerticalAlign::Middle => BridgeVerticalAlign::Middle,
             VerticalAlign::Bottom => BridgeVerticalAlign::Bottom,
         },
+        orientation: match paragraph.orientation {
+            TextOrientation::Horizontal => BridgeTextOrientation::Horizontal,
+            TextOrientation::Vertical => BridgeTextOrientation::Vertical,
+        },
     }
 }
 
 #[frb(ignore)]
 #[allow(clippy::cast_possible_truncation)] // the box height, px held in f32
 pub(super) fn paragraph_of(paragraph: BridgeParagraphStyle) -> lumit_core::text::ParagraphStyle {
-    use lumit_core::text::{TextAlign, VerticalAlign};
+    use lumit_core::text::{
+        orientation::{TextOrientation, VerticalAlign},
+        TextAlign,
+    };
     let size = |v: Option<f64>| v.filter(|v| v.is_finite() && *v > 0.0).unwrap_or(0.0);
     lumit_core::text::ParagraphStyle {
         align: match paragraph.align {
@@ -171,6 +196,10 @@ pub(super) fn paragraph_of(paragraph: BridgeParagraphStyle) -> lumit_core::text:
             BridgeVerticalAlign::Top => VerticalAlign::Top,
             BridgeVerticalAlign::Middle => VerticalAlign::Middle,
             BridgeVerticalAlign::Bottom => VerticalAlign::Bottom,
+        },
+        orientation: match paragraph.orientation {
+            BridgeTextOrientation::Horizontal => TextOrientation::Horizontal,
+            BridgeTextOrientation::Vertical => TextOrientation::Vertical,
         },
         extra: serde_json::Map::new(),
     }

@@ -388,27 +388,41 @@ impl ShaderProgram {
             .count()
             .saturating_sub(self.prologue_lines as usize)
             .saturating_sub(EPILOGUE.lines().count());
+        let users = |line: usize| {
+            line.checked_sub(self.prologue_lines as usize)
+                .filter(|moved| (1..=user_lines).contains(moved))
+        };
         let mut out = String::with_capacity(message.len());
         let mut host = false;
         for chunk in message.split_inclusive('\n') {
             match chunk.find("wgsl:") {
-                None => out.push_str(chunk),
+                None => {
+                    let number = chunk.trim_start_matches(' ');
+                    let lead = chunk.len() - number.len();
+                    let rest = number.trim_start_matches(|c: char| c.is_ascii_digit());
+                    let digits = number.len() - rest.len();
+                    let gutter = rest.trim_start_matches(' ').starts_with(['│', '|']);
+                    match number.get(..digits).and_then(|d| d.parse::<usize>().ok()) {
+                        Some(line) if gutter => match users(line) {
+                            Some(moved) => {
+                                out.push_str(&format!("{moved:>width$}", width = lead + digits));
+                                out.push_str(rest);
+                            }
+                            None => out.push_str(chunk),
+                        },
+                        _ => out.push_str(chunk),
+                    }
+                }
                 Some(at) => {
                     let rest = chunk.get(at + 5..).unwrap_or("");
                     let digits: String = rest.chars().take_while(char::is_ascii_digit).collect();
-                    match digits.parse::<usize>() {
-                        Ok(line) if line > self.prologue_lines as usize => {
-                            let moved = line - self.prologue_lines as usize;
-                            if moved > user_lines {
-                                host = true;
-                                out.push_str(chunk);
-                            } else {
-                                out.push_str(chunk.get(..at + 5).unwrap_or(""));
-                                out.push_str(&moved.to_string());
-                                out.push_str(rest.get(digits.len()..).unwrap_or(""));
-                            }
+                    match digits.parse::<usize>().ok().and_then(users) {
+                        Some(moved) => {
+                            out.push_str(chunk.get(..at + 5).unwrap_or(""));
+                            out.push_str(&moved.to_string());
+                            out.push_str(rest.get(digits.len()..).unwrap_or(""));
                         }
-                        _ => {
+                        None => {
                             host = true;
                             out.push_str(chunk);
                         }
@@ -573,6 +587,7 @@ fn build_with(source: &str, passes: &[&str]) -> Result<ShaderProgram, ShaderRefu
         Some(d) => {
             let mut s = String::with_capacity(source.len());
             s.push_str(source.get(..d.start).unwrap_or(""));
+            s.extend(source.get(d.start..d.end).unwrap_or("").matches('\n'));
             s.push_str(source.get(d.end..).unwrap_or(""));
             s
         }

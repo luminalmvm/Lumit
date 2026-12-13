@@ -795,7 +795,7 @@ impl Vst3Instance {
         }
         self.load_changes(events);
 
-        let (input, output) = block.planes();
+        let (input, output, context) = block.planes();
         // Separate in and out, always: in-place is where plugin bugs live (§9).
         let (in_left, in_right) = input.split_at_mut(BLOCK_FRAMES);
         let (out_left, out_right) = output.split_at_mut(BLOCK_FRAMES);
@@ -825,7 +825,7 @@ impl Vst3Instance {
             outputParameterChanges: std::ptr::null_mut(),
             inputEvents: std::ptr::null_mut(),
             outputEvents: std::ptr::null_mut(),
-            processContext: std::ptr::null_mut(),
+            processContext: context,
         };
 
         // Denormals off for the call and restored after it, as both standards

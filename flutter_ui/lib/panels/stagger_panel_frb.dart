@@ -130,7 +130,11 @@ class _StaggerPanelFrbState extends State<StaggerPanelFrb> {
     } catch (_) {
       return;
     }
-    if (opacity is BridgeScalar_Expression) return;
+    if (opacity is BridgeScalar_Expression ||
+        entry.info.kind == BridgeLayerKind.audio ||
+        entry.info.kind == BridgeLayerKind.bus) {
+      return;
+    }
     double frameOf(BridgeKeyframe key) => rationalSeconds(key.time) * fps;
     final level = evaluateScalar(opacity, (rising ? to : from) / fps);
     BridgeKeyframe key(int frame, double value) => BridgeKeyframe(

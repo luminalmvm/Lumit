@@ -192,103 +192,119 @@ class CompTabsFrb extends StatelessWidget {
       color: t.m.panel,
       padding: const EdgeInsets.symmetric(horizontal: 10) + room,
       child: Stack(
-        alignment: Alignment.centerLeft,
         children: [
-          // Behind the controls, so the words centre on the line itself. The
-          // empty line round them lifts the pane.
+          const Positioned.fill(
+              child: DockPaneHandle(child: SizedBox.expand())),
           Positioned.fill(
-            child: DockPaneHandle(
-              child: Center(
-                child: Container(
-                  height: Segment.height,
-                  padding: const EdgeInsets.symmetric(horizontal: 10),
-                  decoration: t.m.raisedBox(context, const {}),
-                  child: Center(
-                    widthFactor: 1,
-                    child: Text(
-                        t.paneTitleCase(title ?? l10n.panelTimeline),
-                        key: const ValueKey('tl-title'),
-                        style: t.paneTitleOn),
-                  ),
-                ),
-              ),
-            ),
-          ),
-          Row(
-            children: [
-              DockPaneFocus(
-                builder: (context, focused) => Container(
-                  width: 6,
-                  height: 6,
-                  decoration: BoxDecoration(
-                      color: focused ? t.m.accentLine : t.m.lineStrong,
-                      shape: BoxShape.circle),
-                ),
-              ),
-              const SizedBox(width: 6),
-              Expanded(
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: EdgeFade(
-                    child: SingleChildScrollView(
-                      scrollDirection: Axis.horizontal,
-                      child: SizedBox(
-                        key: const ValueKey('tl-comp-tabs'),
-                        height: Segment.height,
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: _tabs(context, t, comps, selected),
+            child: CustomMultiChildLayout(
+              delegate: _LanternLine(Directionality.of(context)),
+              children: [
+                LayoutId(
+                  id: _LinePart.tabs,
+                  child: Row(
+                    children: [
+                      DockPaneFocus(
+                        builder: (context, focused) => Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                              color: focused ? t.m.accentLine : t.m.lineStrong,
+                              shape: BoxShape.circle),
                         ),
                       ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: EdgeFade(
+                            child: SingleChildScrollView(
+                              scrollDirection: Axis.horizontal,
+                              child: SizedBox(
+                                key: const ValueKey('tl-comp-tabs'),
+                                height: Segment.height,
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: _tabs(context, t, comps, selected),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                LayoutId(
+                  id: _LinePart.title,
+                  child: DockPaneHandle(
+                    child: Container(
+                      height: Segment.height,
+                      padding: const EdgeInsets.symmetric(horizontal: 10),
+                      decoration: t.m.raisedBox(context, const {}),
+                      child: Center(
+                        widthFactor: 1,
+                        child: Text(
+                            t.paneTitleCase(title ?? l10n.panelTimeline),
+                            key: const ValueKey('tl-title'),
+                            style: t.paneTitleOn),
+                      ),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 6),
-              if (mode != null && onMode != null) ...[
-                Segment(key: const ValueKey('tl-mode-tabs'), children: [
-                  for (final (keyName, label, tip, which) in [
-                    (
-                      'tl-view-lanes',
-                      l10n.timelineModeLayers,
-                      l10n.tipLaneView,
-                      TimelineMode.layers
-                    ),
-                    (
-                      'tl-graph',
-                      l10n.timelineModeGraph,
-                      l10n.tipGraphView,
-                      TimelineMode.graph
-                    ),
-                  ])
-                    LumitTooltip(
-                      message: tip,
-                      action: 'graph.toggle',
-                      child: SegmentOption(
-                        key: ValueKey<String>(keyName),
-                        active: mode == which,
-                        onTap: () => onMode(which),
-                        child: Text(t.kickerCase(label),
-                            style: mode == which ? t.kickerOn : t.kicker),
+                LayoutId(
+                  id: _LinePart.controls,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (mode != null && onMode != null) ...[
+                        Segment(key: const ValueKey('tl-mode-tabs'), children: [
+                          for (final (keyName, label, tip, which) in [
+                            (
+                              'tl-view-lanes',
+                              l10n.timelineModeLayers,
+                              l10n.tipLaneView,
+                              TimelineMode.layers
+                            ),
+                            (
+                              'tl-graph',
+                              l10n.timelineModeGraph,
+                              l10n.tipGraphView,
+                              TimelineMode.graph
+                            ),
+                          ])
+                            LumitTooltip(
+                              message: tip,
+                              action: 'graph.toggle',
+                              child: SegmentOption(
+                                key: ValueKey<String>(keyName),
+                                active: mode == which,
+                                onTap: () => onMode(which),
+                                child: Text(t.kickerCase(label),
+                                    style:
+                                        mode == which ? t.kickerOn : t.kicker),
+                              ),
+                            ),
+                        ]),
+                        const SizedBox(width: 6),
+                      ],
+                      LumitTooltip(
+                        message: l10n.keyExportTheComposition,
+                        action: 'file.export',
+                        child: HouseButton(
+                          key: const ValueKey('tl-export'),
+                          small: true,
+                          primary: true,
+                          padding: const EdgeInsets.symmetric(
+                              horizontal: 12, vertical: 4),
+                          onPressed: onExport,
+                          child: Text(l10n.exportAction),
+                        ),
                       ),
-                    ),
-                ]),
-                const SizedBox(width: 6),
-              ],
-              LumitTooltip(
-                message: l10n.keyExportTheComposition,
-                action: 'file.export',
-                child: HouseButton(
-                  key: const ValueKey('tl-export'),
-                  small: true,
-                  primary: true,
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-                  onPressed: onExport,
-                  child: Text(l10n.exportAction),
+                    ],
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ],
       ),
@@ -367,6 +383,47 @@ class CompTabsFrb extends StatelessWidget {
           ),
     ];
   }
+}
+
+enum _LinePart { tabs, title, controls }
+
+class _LanternLine extends MultiChildLayoutDelegate {
+  final TextDirection direction;
+
+  _LanternLine(this.direction);
+
+  @override
+  void performLayout(Size size) {
+    final controls = layoutChild(_LinePart.controls,
+        BoxConstraints(maxWidth: size.width, maxHeight: size.height));
+    final title = layoutChild(
+        _LinePart.title,
+        BoxConstraints(
+            maxWidth: max(0, size.width - controls.width),
+            maxHeight: size.height));
+    const gap = 12.0;
+    final titleAt = max(
+        0.0,
+        min((size.width - title.width) / 2,
+            size.width - controls.width - gap - title.width));
+    final tabs = layoutChild(
+        _LinePart.tabs,
+        BoxConstraints.tightFor(width: max(0, titleAt - gap))
+            .copyWith(maxHeight: size.height));
+    void place(_LinePart part, Size own, double x) => positionChild(
+          part,
+          Offset(
+            direction == TextDirection.rtl ? size.width - x - own.width : x,
+            (size.height - own.height) / 2,
+          ),
+        );
+    place(_LinePart.tabs, tabs, 0);
+    place(_LinePart.title, title, titleAt);
+    place(_LinePart.controls, controls, size.width - controls.width);
+  }
+
+  @override
+  bool shouldRelayout(_LanternLine old) => old.direction != direction;
 }
 
 /// A segmented switch: a sunk tray with the options inside it, the one in
@@ -891,6 +948,25 @@ class _CompTab extends StatefulWidget {
 
 class _CompTabState extends State<_CompTab> {
   bool _hover = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _reveal();
+  }
+
+  @override
+  void didUpdateWidget(_CompTab old) {
+    super.didUpdateWidget(old);
+    if (!old.active) _reveal();
+  }
+
+  void _reveal() {
+    if (!widget.active) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) Scrollable.ensureVisible(context);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -3324,7 +3400,7 @@ class _BeatTickPainter extends CustomPainter {
 }
 
 /// Where the beat band's bar numbers land: each labelled bar and the
-/// frame it starts on, from the confirmed grid — four beats to the bar, the
+/// frame it starts on, from the confirmed grid, its own beats to the bar, the
 /// labelling step doubling (1, 2, 4, 8 bars…) until neighbouring numbers
 /// clear each other at the current zoom.
 ///
@@ -3337,10 +3413,14 @@ List<({int bar, double frame})> beatBarLabels({
   required double untilFrame,
   double minLabelPx = 34,
 }) {
-  if (grid.bpm <= 0 || fps <= 0 || perFrame <= 0 || untilFrame <= 0) {
+  if (grid.bpm <= 0 ||
+      grid.beatsPerBar <= 0 ||
+      fps <= 0 ||
+      perFrame <= 0 ||
+      untilFrame <= 0) {
     return const [];
   }
-  final secondsPerBar = 240.0 / grid.bpm;
+  final secondsPerBar = 60.0 * grid.beatsPerBar / grid.bpm;
   final barPx = secondsPerBar * fps * perFrame;
   if (barPx <= 0) return const [];
   var step = 1;

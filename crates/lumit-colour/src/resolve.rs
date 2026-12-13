@@ -334,7 +334,30 @@ impl LoadedConfig {
         }
         Ok(self
             .to_reference_at(from, depth)?
+            .then(self.across(Some(from), Some(to), depth + 1)?)
             .then(self.from_reference_at(to, depth)?))
+    }
+
+    fn across(&self, from: Option<&str>, to: Option<&str>, depth: usize) -> Result<Chain> {
+        let display = |name: Option<&str>| {
+            name.is_some_and(|n| self.space(n).is_ok_and(|s| s.display_referred))
+        };
+        let (from, to) = (display(from), display(to));
+        let Some(transform) = self
+            .config
+            .default_view_transform
+            .as_deref()
+            .and_then(|name| self.config.view_transforms.get(name))
+            .filter(|_| from != to)
+        else {
+            return Ok(Chain::identity());
+        };
+        let chain = self.scene_to_display(transform, depth)?;
+        if from {
+            chain.inverted(&transform.name)
+        } else {
+            Ok(chain)
+        }
     }
 
     pub fn from_space(&self, name: &str) -> Result<Chain> {
@@ -355,7 +378,10 @@ impl LoadedConfig {
         if self.names_data(from) || self.names_data(to) {
             return Ok(Chain::identity());
         }
-        Ok(self.reference_from(from)?.then(self.reference_to(to)?))
+        Ok(self
+            .reference_from(from)?
+            .then(self.across(from, to, 0)?)
+            .then(self.reference_to(to)?))
     }
 
     /// A look applied between two spaces (`None` is the working space, as in
@@ -368,7 +394,9 @@ impl LoadedConfig {
         }
         Ok(self
             .reference_from(from)?
+            .then(self.across(from, None, 0)?)
             .then(self.looks(spec)?)
+            .then(self.across(None, to, 0)?)
             .then(self.reference_to(to)?))
     }
 
@@ -398,14 +426,18 @@ impl LoadedConfig {
     /// top. Treating "states nothing" as the identity leaves out the whole
     /// scene-to-display rendering, which is a picture in the wrong primaries
     /// that still looks like a picture.
-    fn scene_to_display(&self, transform: &crate::config::ViewTransform) -> Result<Chain> {
+    fn scene_to_display(
+        &self,
+        transform: &crate::config::ViewTransform,
+        depth: usize,
+    ) -> Result<Chain> {
         match (
             &transform.from_scene_reference,
             &transform.to_scene_reference,
         ) {
-            (Some(spec), _) => self.resolve_spec(&transform.name, spec, 0),
+            (Some(spec), _) => self.resolve_spec(&transform.name, spec, depth),
             (None, Some(spec)) => self
-                .resolve_spec(&transform.name, spec, 0)?
+                .resolve_spec(&transform.name, spec, depth)?
                 .inverted(&transform.name),
             (None, None) => match self
                 .config
@@ -415,7 +447,9 @@ impl LoadedConfig {
             {
                 // `!=` on the name, so a default that names itself cannot
                 // recurse for ever.
-                Some(default) if default.name != transform.name => self.scene_to_display(default),
+                Some(default) if default.name != transform.name => {
+                    self.scene_to_display(default, depth)
+                }
                 _ => Ok(Chain::identity()),
             },
         }
@@ -458,7 +492,9 @@ impl LoadedConfig {
             return Ok(Chain::identity());
         }
 
-        let mut chain = self.reference_from(input)?;
+        let mut chain = self
+            .reference_from(input)?
+            .then(self.across(input, None, 0)?);
         chain = chain.then(self.looks(&view.looks)?);
 
         if let Some(name) = &view.view_transform {
@@ -467,7 +503,7 @@ impl LoadedConfig {
                     name: name.to_string(),
                 }
             })?;
-            chain = chain.then(self.scene_to_display(transform)?);
+            chain = chain.then(self.scene_to_display(transform, 0)?);
             // Then the view transform's own display-referred leg, if it states
             // one. It runs in the display-referred domain, before the display
             // colour space's encoding, and it is why "Video (colorimetric)"
@@ -515,7 +551,9 @@ impl LoadedConfig {
                 display: display.to_string(),
                 view: view.name.clone(),
             })?;
-        Ok(chain.then(self.from_reference(space)?))
+        Ok(chain
+            .then(self.across(None, Some(space), 0)?)
+            .then(self.from_reference(space)?))
     }
 
     /// A view's `looks:` field: comma-separated names, `+` forward (the

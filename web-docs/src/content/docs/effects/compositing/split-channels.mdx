@@ -3,6 +3,8 @@ title: Split channels
 description: "Hands out a picture's red, green, blue and alpha as four greyscale pictures."
 ---
 
+import Shot from "../../../../components/Shot.astro";
+
 Split channels is a **Compositing** effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -18,7 +20,9 @@ socket of its own: **Red**, **Green**, **Blue** and **Alpha**. Each is an opaque
 picture of that channel, read before the colour is multiplied by the alpha. It is a box in
 a [node graph composition](/use/node-graphs/) and is not offered on a layer's stack. Wire
 the four back into [Combine channels](/effects/compositing/combine-channels/) to get the
-picture back.
+picture back. A bypassed Split channels hands its input on at all four sockets.
+
+<Shot file="split-channels-graph.webp" caption="Split channels wired into a Switch with Index at 1, and the green channel in the Viewer." eager/>
 
 ## Parameters
 

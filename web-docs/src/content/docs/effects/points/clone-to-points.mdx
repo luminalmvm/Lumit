@@ -32,6 +32,12 @@ One Clone to points asks for at most 32 pictures of its clone layers: layers tim
 or one a clone. With several layers set, **Time samples** gives way, and four layers get
 eight moments each.
 
+On a Shape or Text layer its stamps are cut at the art's box when the layer has a layer
+style, or when [Scatter](/effects/points/scatter/),
+[Emit from image](/effects/points/emit-from-image/) or an effect that is not a points
+effect changes the picture below it. See
+[Points along path](/effects/points/points-along-path/).
+
 ## Parameters
 
 {/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
@@ -151,7 +157,8 @@ In the Effect Controls panel:
   ages.
 - **Name**, under **Time offset**: which of a point's numbers Number steps back by. Left
   empty, it is the number the point carries.
-- **Time step**: how far apart two steps are.
+- **Time step**: how far apart two steps are. Below 0 each step is later rather than
+  earlier. Under Point age, 0 or less holds every stamp at the layer's start.
 - **Time samples**: the most moments a layer is rendered at. Steps past the last wrap round
   to the first, and a point older than the last holds it. Each moment is another render of
   the layer.
@@ -180,9 +187,9 @@ In the Effect Controls panel:
 - **Copy blend**: the blend mode the stamps are laid over each other with. They go over the
   picture together.
 - **Depth sort**: draws the stamps furthest from the camera first, and near ones cover far
-  ones. Off draws them in the stream's own order. It shows only on a 3D layer with a camera.
-- **Max clones**: the most stamps that may be drawn. Under Every layer a point counts once
-  for each layer.
+  ones. Off draws them in the stream's own order. The two differ only on a 3D layer.
+- **Max clones**: the most stamps that may be drawn. A longer stream keeps its newest
+  points. Under Every layer a point counts once for each layer.
 - **Mix**: how much of the result replaces the picture underneath.
 - **Blend**: the blend mode the result is laid over the original with.
 - **Matte** and **Invert** drive the strength of the effect from another layer's brightness.
@@ -190,8 +197,9 @@ In the Effect Controls panel:
 - **Channel**: the channel of the Matte layer that is read.
 
 Wire a driver that reads the copy, such as [Stagger](/effects/siceliot/stagger/) or
-[Clone index](/effects/drivers/clone-index/), into Scale, Rotation or Opacity and each stamp
-gets its own value.
+[Clone index](/effects/drivers/clone-index/), into Scale, Scale x, Scale y, Rotation,
+Offset x, Offset y, Opacity, Tint or Layer index and each stamp gets its own value. Past
+4,096 points the rest take the value of the last of them.
 
 ## Related
 
