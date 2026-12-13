@@ -304,8 +304,14 @@ fn a_panned_and_faded_clip_mixes_the_same_in_both_paths() {
     let stop = std::sync::atomic::AtomicBool::new(false);
     let first = 12513;
     let size = frames - first + 201;
-    let slice = super::render::render_range(plan, rate, true, first, size, &stop, &mut |_| {})
-        .expect("range mix");
+    let mut run = super::render::MixRange::new(plan, rate, true, first, size);
+    let mut slice = Vec::new();
+    for through in (0..size).step_by(1601).chain([size]) {
+        while let Some(block) = run.read(through, &stop).expect("range mix") {
+            slice.extend_from_slice(block);
+        }
+        assert_eq!(slice.len(), through * 2);
+    }
     assert_eq!(&slice[..(frames - first) * 2], &whole[first * 2..]);
     assert!(slice[(frames - first) * 2..]
         .iter()

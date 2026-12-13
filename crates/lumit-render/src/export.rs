@@ -9,7 +9,7 @@
 //! streams back; cancel is checked every frame.
 
 use crate::mix::jobs::AudioJob;
-use format::{AudioFormat, ExportFormat};
+use format::ExportFormat;
 use lumit_core::model::{Document, ProjectItem};
 use lumit_media::encode::BitDepth;
 use std::collections::HashMap;

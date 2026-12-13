@@ -83,7 +83,7 @@ pub(super) fn frames(
     comp_id: Uuid,
     span: &frame::Span,
     outs: &mut [Out],
-    audio_mix: Option<&[f32]>,
+    mut audio_mix: Option<frame::Sound>,
     tx: &Sender<ExportEvent>,
     cancel: &AtomicBool,
 ) -> Result<(), String> {
@@ -93,7 +93,6 @@ pub(super) fn frames(
     let (out_fps, total) = (span.out_fps, span.total);
     let (depth, quality) = (first.spec.depth, first.spec.render.quality);
     let rate = first.spec.audio_rate;
-    let chans = usize::from(first.spec.audio_layout.channels());
     #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
     let encoder_pool = match outs {
         [one] => match &one.sink {
@@ -118,13 +117,9 @@ pub(super) fn frames(
         let mut writers = writers;
         let writer = std::thread::Builder::new()
             .name("lumit-export-writer".into())
-            .spawn_scoped(s, move || -> Result<usize, String> {
-                let mut audio_fed = 0usize;
+            .spawn_scoped(s, move || -> Result<(), String> {
                 for (frame_n, packed) in queued.iter().enumerate() {
-                    let upto = audio_mix.map(|mix| {
-                        audio_samples_through(frame_n + 1, out_fps, rate).min(mix.len() / chans)
-                    });
-                    for ((sink, subtitles, sound), rgba) in writers.iter_mut().zip(packed) {
+                    for ((sink, subtitles, _), rgba) in writers.iter_mut().zip(packed) {
                         match rgba {
                             Picture::Bytes(bytes) => sink.write_rgba(&bytes)?,
                             #[cfg(all(
@@ -138,24 +133,29 @@ pub(super) fn frames(
                                 _ => return Err("Vulkan picture on a non-video output".into()),
                             },
                         }
-                        if let (Some(mix), Some(upto), true, Sink::Video { encoder, .. }) =
-                            (audio_mix, upto, *sound, &mut **sink)
-                        {
-                            if upto > audio_fed {
-                                encoder
-                                    .write_audio(&mix[audio_fed * chans..upto * chans])
-                                    .map_err(|e| e.to_string())?;
-                            }
-                        }
                         subtitles.feed(sink, (frame_n + 1) as f64 / out_fps)?;
                     }
-                    audio_fed = audio_fed.max(upto.unwrap_or(0));
+                    if let Some(mix) = &mut audio_mix {
+                        let through = if frame_n + 1 == total {
+                            usize::MAX
+                        } else {
+                            audio_samples_through(frame_n + 1, out_fps, rate)
+                        };
+                        mix.through(through, cancel, |block, _| {
+                            for (sink, _, sound) in &mut writers {
+                                if let (true, Sink::Video { encoder, .. }) = (*sound, &mut **sink) {
+                                    encoder.write_audio(block).map_err(|e| e.to_string())?;
+                                }
+                            }
+                            Ok(())
+                        })?;
+                    }
                     let _ = tx.send(ExportEvent::Progress {
                         frame: frame_n + 1,
                         total,
                     });
                 }
-                Ok(audio_fed)
+                Ok(())
             })
             .map_err(|e| format!("export writer: {e}"))?;
         // Crop in composition pixels first, then letterbox into each file's
@@ -473,18 +473,8 @@ pub(super) fn frames(
     if cancel.load(Ordering::Relaxed) {
         return Ok(());
     }
-    let audio_fed = written?;
+    written?;
     for out in outs.iter_mut() {
-        // Any samples the per-frame rounding left behind.
-        if let (Some(mix), true, Sink::Video { encoder, .. }) =
-            (audio_mix, frame::carries_sound(&out.spec), &mut out.sink)
-        {
-            if mix.len() / chans > audio_fed {
-                encoder
-                    .write_audio(&mix[audio_fed * chans..])
-                    .map_err(|e| e.to_string())?;
-            }
-        }
         out.subtitles.feed(&mut out.sink, f64::INFINITY)?;
         out.sink.finish()?;
     }

@@ -17,7 +17,7 @@ pub(super) fn run(
     beside: &mut Vec<PathBuf>,
 ) -> Result<(), String> {
     // The render settings that change the document do it on this export's own
-    // throwaway snapshot, never on the project (docs/06 Â§7.2).
+    // throwaway snapshot, never on the project (docs/06 §7.2).
     // Files beside this one are refused before anything is drawn.
     outputs::check(spec)?;
     let overridden = apply_render_overrides(doc, &spec.render_options());
@@ -41,11 +41,12 @@ pub(super) fn run(
     let (out_fps, total) = (span.out_fps, span.total);
     let _ = tx.send(ExportEvent::Progress { frame: 0, total });
 
-    // Sound alone counts its mixing runs as the export's progress, the
-    // writing taking the last share.
     let alone = matches!(spec.format, ExportFormat::Audio(_));
-    let runs = if spec.loudness.is_some() { 2 } else { 1 };
-    let mixed = total * runs / (runs + 1);
+    let mixed = if spec.loudness.is_some() {
+        total / 2
+    } else {
+        0
+    };
     // Mixed once, for the first file that carries sound: a still sequence
     // carries none, so a video beside one still has its sound.
     let sounding = specs
@@ -57,20 +58,18 @@ pub(super) fn run(
             let frame = (f * mixed as f64) as usize;
             let _ = tx.send(ExportEvent::Progress { frame, total });
         }
-    });
+    })?;
     if cancel.load(Ordering::Relaxed) {
         return Ok(());
     }
 
-    // Sound with no picture needs no compositor and no graphics card at all:
-    // the mix is already made, and there is nothing to render.
     if let ExportFormat::Audio(format) = spec.format {
         opened.store(true, Ordering::Relaxed);
         return sound_only::run_audio_only(
             out_path,
             format,
             spec,
-            audio_mix.as_deref(),
+            audio_mix.ok_or_else(|| crate::mix::graph::GraphError::MissingLayer.to_string())?,
             (mixed, total),
             tx,
             cancel,
@@ -96,9 +95,7 @@ pub(super) fn run(
                 &begun[i],
             ),
         };
-        let sound = audio_mix
-            .as_deref()
-            .filter(|_| frame::carries_sound(&out_spec));
+        let sound = audio_mix.is_some() && frame::carries_sound(&out_spec);
         match sink::open(
             &out_spec,
             comp,
@@ -126,7 +123,7 @@ pub(super) fn run(
             comp_id,
             &span,
             &mut outs,
-            audio_mix.as_deref(),
+            audio_mix,
             tx,
             cancel,
         );

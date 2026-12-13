@@ -207,10 +207,11 @@ pub fn add_placed(out: &mut [f32], src: &PlacedAudio) {
 /// mean. An odd trailing sample (a buffer that is not whole stereo frames) is
 /// dropped rather than guessed at.
 pub fn downmix_to_mono(interleaved: &[f32]) -> Vec<f32> {
-    interleaved
-        .chunks_exact(2)
-        .map(|f| (f[0] + f[1]) * 0.5)
-        .collect()
+    mono_samples(interleaved).collect()
+}
+
+pub fn mono_samples(interleaved: &[f32]) -> impl Iterator<Item = f32> + '_ {
+    interleaved.chunks_exact(2).map(|f| (f[0] + f[1]) * 0.5)
 }
 
 /// Where one layer's decoded audio lands on the comp strip. The footage

@@ -6,7 +6,7 @@ pub(super) fn open(
     comp: &lumit_core::model::Composition,
     out_path: &std::path::Path,
     out_fps: f64,
-    audio_mix: Option<&[f32]>,
+    has_audio: bool,
     subtitles: &captions::Embedded,
     tx: &Sender<ExportEvent>,
     opened: &AtomicBool,
@@ -23,14 +23,12 @@ pub(super) fn open(
         ExportFormat::Video(codec) => {
             let (tw, th) = (delivered.0 & !1, delivered.1 & !1);
             let (tw, th) = (tw.max(2), th.max(2));
-            let audio_settings = audio_mix
-                .as_ref()
-                .map(|_| lumit_media::encode::AudioSettings {
-                    rate,
-                    bit_rate: spec.audio_bit_rate,
-                    codec: spec.format.audio_codec(spec.audio_depth),
-                    channels: spec.audio_layout.channels(),
-                });
+            let audio_settings = has_audio.then(|| lumit_media::encode::AudioSettings {
+                rate,
+                bit_rate: spec.audio_bit_rate,
+                codec: spec.format.audio_codec(spec.audio_depth),
+                channels: spec.audio_layout.channels(),
+            });
             let (bit_rate, max_rate) = match spec.resolved_bitrate((tw, th), out_fps) {
                 Some((target, peak)) => (Some(target), peak),
                 None => (None, None),

@@ -6,26 +6,20 @@ use std::sync::Arc;
 use lumit_core::model::Document;
 use uuid::Uuid;
 
-use super::frame::{carries_sound, desk, range_sound, Span};
-use super::{AudioFormat, ExportEvent, ExportFormat, ExportSpec};
+use super::format::AudioFormat;
+use super::frame::{carries_sound, desk, range_sound, Sound, Span};
+use super::{ExportEvent, ExportFormat, ExportSpec};
 use crate::mix::jobs::AudioJob;
 
-/// Write the comp's mix with no picture at all (docs/06 §7.4). No compositor,
-/// no graphics card: the comp's mixdown is the whole export, so this feeds it
-/// to the muxer in one-second helpings and reports progress from `progress.0`
-/// to `progress.1`, the frame count a video export would have written.
 pub(super) fn run_audio_only(
     out_path: &Path,
     format: AudioFormat,
     spec: &ExportSpec,
-    mix: Option<&[f32]>,
+    mix: Sound,
     (from, total): (usize, usize),
     tx: &Sender<ExportEvent>,
     cancel: &AtomicBool,
 ) -> Result<(), String> {
-    // A comp with no audible layer still exports a file — of silence, of the
-    // right length. An empty .wav would look like a failure that wasn't one.
-    let mix = mix.unwrap_or(&[]);
     write_sound(
         out_path,
         format,
@@ -52,14 +46,11 @@ pub(super) fn run_audio_only(
     Ok(())
 }
 
-/// Write `mix` (interleaved, in the spec's layout) to `out_path` in one-second
-/// helpings, naming the encoder to `on_encoder` and handing `on_progress` how
-/// much is written, 0 to 1. A stop leaves the file unfinished for the caller.
 fn write_sound(
     out_path: &Path,
     format: AudioFormat,
     spec: &ExportSpec,
-    mix: &[f32],
+    mut mix: Sound,
     cancel: &AtomicBool,
     on_encoder: &mut dyn FnMut(&'static str),
     on_progress: &mut dyn FnMut(f64),
@@ -79,16 +70,16 @@ fn write_sound(
     )
     .map_err(|e| e.to_string())?;
     on_encoder(encoder.encoder_label());
-    let chunk = rate as usize * chans;
-    for (n, block) in mix.chunks(chunk).enumerate() {
+    let total = mix.len().max(1);
+    mix.through(usize::MAX, cancel, |block, at| {
         super::held::wait(cancel);
         if cancel.load(Ordering::Relaxed) {
-            return Ok(());
+            return Err(crate::mix::graph::GraphError::Cancelled.to_string());
         }
         encoder.write_audio(block).map_err(|e| e.to_string())?;
-        let done = ((n + 1) * chunk).min(mix.len());
-        on_progress(done as f64 / mix.len().max(1) as f64);
-    }
+        on_progress((at + block.len() / chans) as f64 / total as f64);
+        Ok(())
+    })?;
     encoder.finish().map_err(|e| e.to_string())
 }
 
@@ -111,9 +102,7 @@ pub(super) fn write_stems(
     }
     let comp = doc.comp(comp_id).ok_or("composition missing")?;
     let span = Span::of(comp, spec);
-    let Some((plan, info)) = desk(spec, doc, comp, jobs, cancel) else {
-        return Ok(());
-    };
+    let (plan, info) = desk(spec, doc, comp, jobs, cancel)?;
     let format = stem_format(spec.format);
     let mut written: Vec<PathBuf> = Vec::new();
     let tidy = |written: &[PathBuf]| {
@@ -128,9 +117,7 @@ pub(super) fn write_stems(
         let Some(stem) = crate::mix::render::stem(&plan, i as u16) else {
             continue;
         };
-        let Some(audio) = range_sound(spec, &span, stem, false, cancel, &mut |_| {}) else {
-            break;
-        };
+        let audio = range_sound(spec, &span, stem, false);
         let name = comp
             .layers
             .iter()
@@ -138,15 +125,7 @@ pub(super) fn write_stems(
             .map_or("Bus", |l| l.name.as_str());
         let path = stem_path(out_path, name, format.extension());
         written.push(path.clone());
-        let result = write_sound(
-            &path,
-            format,
-            spec,
-            &audio,
-            cancel,
-            &mut |_| {},
-            &mut |_| {},
-        );
+        let result = write_sound(&path, format, spec, audio, cancel, &mut |_| {}, &mut |_| {});
         if let Err(e) = result {
             tidy(&written);
             return Err(e);

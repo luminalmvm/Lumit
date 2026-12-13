@@ -124,50 +124,76 @@ pub fn render(
     out
 }
 
-pub(crate) fn render_range(
-    plan: Arc<MixPlan>,
-    rate: u32,
-    limit: bool,
+pub(crate) struct MixRange {
+    run: Render,
+    block: Vec<f32>,
+    block_end: usize,
     first: usize,
     frames: usize,
-    cancel: &AtomicBool,
-    on_progress: &mut dyn FnMut(f64),
-) -> Option<Vec<f32>> {
-    if cancel.load(Ordering::Relaxed) {
-        return None;
+    sent: usize,
+}
+
+impl MixRange {
+    pub(crate) fn new(
+        plan: Arc<MixPlan>,
+        rate: u32,
+        limit: bool,
+        first: usize,
+        frames: usize,
+    ) -> Self {
+        Self {
+            run: Render::new(plan, rate, limit),
+            block: vec![0.0; STEP_FRAMES * 2],
+            block_end: 0,
+            first,
+            frames,
+            sent: 0,
+        }
     }
-    let total = plan.total_frames;
-    let end = first.saturating_add(frames).min(total);
-    let mut out = vec![0.0; frames.checked_mul(2)?];
-    if first >= end || (plan.clips.is_empty() && plan.racks.is_empty()) {
-        on_progress(1.0);
-        return Some(out);
+
+    pub(crate) fn len(&self) -> usize {
+        self.frames
     }
-    let mut run = Render::new(plan, rate, limit);
-    let mut scratch = vec![0.0; STEP_FRAMES.min(total) * 2];
-    for at in (0..end).step_by(STEP_FRAMES) {
+
+    pub(crate) fn sent(&self) -> usize {
+        self.sent
+    }
+
+    pub(crate) fn read(
+        &mut self,
+        through: usize,
+        cancel: &AtomicBool,
+    ) -> Result<Option<&[f32]>, super::graph::GraphError> {
+        let remaining = self.frames.min(through).saturating_sub(self.sent);
+        if remaining == 0 {
+            return Ok(None);
+        }
         if cancel.load(Ordering::Relaxed) {
-            return None;
+            return Err(super::graph::GraphError::Cancelled);
         }
-        let next = at.saturating_add(STEP_FRAMES).min(total);
-        if first <= at && next <= end {
-            if !run.fill_until(&mut out[(at - first) * 2..(next - first) * 2], cancel) {
-                return None;
-            }
-        } else {
-            if !run.fill_until(&mut scratch[..(next - at) * 2], cancel) {
-                return None;
-            }
-            let begin = first.max(at);
-            let stop = end.min(next);
-            if begin < stop {
-                out[(begin - first) * 2..(stop - first) * 2]
-                    .copy_from_slice(&scratch[(begin - at) * 2..(stop - at) * 2]);
-            }
+        let at = self.first.saturating_add(self.sent);
+        let plan = self.run.plan();
+        let total = plan.total_frames;
+        if at >= total || (plan.clips.is_empty() && plan.racks.is_empty()) {
+            let count = remaining.min(STEP_FRAMES);
+            self.block[..count * 2].fill(0.0);
+            self.sent += count;
+            return Ok(Some(&self.block[..count * 2]));
         }
-        on_progress(next.min(end) as f64 / end as f64);
+        while at >= self.block_end {
+            let count = STEP_FRAMES.min(total - self.block_end);
+            if cancel.load(Ordering::Relaxed)
+                || !self.run.fill_until(&mut self.block[..count * 2], cancel)
+            {
+                return Err(super::graph::GraphError::Cancelled);
+            }
+            self.block_end += count;
+        }
+        let offset = at % STEP_FRAMES;
+        let count = remaining.min(self.block_end - at);
+        self.sent += count;
+        Ok(Some(&self.block[offset * 2..(offset + count) * 2]))
     }
-    Some(out)
 }
 
 #[derive(Debug, Clone, Copy)]

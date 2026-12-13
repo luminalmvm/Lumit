@@ -37,9 +37,7 @@ pub struct WebExport {
     renderer: HeadlessRenderer,
     page: Page,
     name: PathBuf,
-    sound: Option<Vec<f32>>,
-    channels: usize,
-    fed: usize,
+    sound: Option<frame::Sound>,
     started: usize,
     written: usize,
     coming: VecDeque<lumit_gpu::PendingReadback>,
@@ -86,7 +84,7 @@ pub fn start(
         &span,
         &AtomicBool::new(false),
         &mut |_| {},
-    );
+    )?;
     let mut renderer = HeadlessRenderer::new().map_err(|e| format!("export renderer: {e}"))?;
     renderer.refuse_substitution();
     renderer.sync_colour(&doc);
@@ -123,7 +121,6 @@ pub fn start(
     });
     let export = WebExport {
         pack: Pack::new(&spec, c, size),
-        channels: usize::from(spec.audio_layout.channels()),
         doc,
         comp,
         spec,
@@ -132,7 +129,6 @@ pub fn start(
         page,
         name,
         sound,
-        fed: 0,
         started: 0,
         written: 0,
         coming: VecDeque::new(),
@@ -241,14 +237,10 @@ impl WebExport {
     }
 
     fn feed(&mut self, through: usize) -> Result<(), String> {
-        let Some(sound) = &self.sound else {
-            return Ok(());
-        };
-        let upto = through.min(sound.len() / self.channels);
-        if upto > self.fed {
-            let samples = &sound[self.fed * self.channels..upto * self.channels];
-            self.page.sound(samples, self.fed)?;
-            self.fed = upto;
+        if let Some(sound) = &mut self.sound {
+            sound.through(through, &self.cancel, |samples, at| {
+                self.page.sound(samples, at)
+            })?;
         }
         Ok(())
     }
