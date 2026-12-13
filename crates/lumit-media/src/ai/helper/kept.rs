@@ -1,3 +1,5 @@
+use std::sync::TryLockError;
+
 use super::*;
 
 struct Server {
@@ -194,7 +196,11 @@ fn watch_idle() {
             .spawn(|| loop {
                 std::thread::sleep(Duration::from_secs(1));
                 for slot in &SERVERS {
-                    let mut slot = slot.lock().unwrap_or_else(PoisonError::into_inner);
+                    let mut slot = match slot.try_lock() {
+                        Ok(slot) => slot,
+                        Err(TryLockError::Poisoned(slot)) => slot.into_inner(),
+                        Err(TryLockError::WouldBlock) => continue,
+                    };
                     if slot
                         .as_ref()
                         .is_some_and(|kept| kept.used.elapsed() >= IDLE)
