@@ -57,16 +57,7 @@ fn spoken_row() -> (
     })
     .expect("transcribed");
     let span = |n: i64| BridgeRational { num: n, den: 1 };
-    let done = comp.cut_place(
-        None,
-        &footage,
-        span(0),
-        span(4),
-        0,
-        false,
-        true,
-        None,
-    );
+    let done = comp.cut_place(None, &footage, span(0), span(4), 0, false, true, None);
     assert_eq!(done.expect("placed"), BridgeCutResult::Done);
     let row = comp.get_layers().expect("layers").remove(0);
     (project, comp, row, footage)
@@ -77,7 +68,7 @@ fn clips(row: &LayerReference) -> Vec<Clip> {
         panic!("a Sequence layer");
     };
     clips.sort_by_key(|c| c.place_start);
-    clips
+    clips.into_vec()
 }
 
 /// The token saying `text`.

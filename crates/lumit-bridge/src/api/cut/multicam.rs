@@ -204,6 +204,7 @@ impl Edit<'_> {
                     continue;
                 }
                 let (left, mut right) = clip.cut(at).ok_or(BridgeCutResult::Uncuttable)?;
+                self.divisions.separate(&mut right, at);
                 right.group = right.group.map(|g| {
                     let found = regrouped.iter().find(|(old, _)| *old == g);
                     found.map_or_else(Uuid::now_v7, |(_, new)| *new)
@@ -212,7 +213,7 @@ impl Edit<'_> {
                 cut.push((clip.id, right.id));
                 next.extend([left, right]);
             }
-            row.clips = next;
+            row.clips = next.into();
         }
         Ok(cut)
     }
@@ -557,10 +558,13 @@ impl Edit<'_> {
         } else if onto_sound {
             target
         } else {
-            Some(self.sound_landing(picture_row, at, end, insert, &[]).unwrap_or_else(|| {
-                let (w, h) = (f64::from(self.comp.width), f64::from(self.comp.height));
-                self.add_row(None, true, w, h)
-            }))
+            Some(
+                self.sound_landing(picture_row, at, end, insert, &[])
+                    .unwrap_or_else(|| {
+                        let (w, h) = (f64::from(self.comp.width), f64::from(self.comp.height));
+                        self.add_row(None, true, w, h)
+                    }),
+            )
         };
         let rows: Vec<usize> = picture_row.into_iter().chain(sound_row).collect();
         if rows.is_empty() {
@@ -586,7 +590,7 @@ impl Edit<'_> {
             let dropped = clip.id;
             let row = &mut self.rows[r];
             row.clips.push(clip);
-            row.clips = placed(std::mem::take(&mut row.clips), dropped, false);
+            row.clips = self.divisions.overwrite(&row.clips, dropped).into();
         }
         self.commit()
     }
@@ -724,14 +728,7 @@ impl CompositionReference {
         let target = target.map(|l| l.id());
         cut(self, |edit| {
             edit.place_multicam(
-                target,
-                comp.id,
-                source_in,
-                source_out,
-                at_frame,
-                insert,
-                picture,
-                sound,
+                target, comp.id, source_in, source_out, at_frame, insert, picture, sound,
             )
         })
     }

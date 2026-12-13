@@ -99,11 +99,15 @@ pub struct BridgeEffectInfo {
 #[frb(sync)]
 pub fn list_effects() -> Vec<BridgeEffectInfo> {
     let disabled = lumit_aplug::ipc::broker::session_disabled()
-        .lock().map(|list| list.clone()).unwrap_or_default();
+        .lock()
+        .map(|list| list.clone())
+        .unwrap_or_default();
     catalogue(|category| category != lumit_core::fx::schema::FxCategory::Compositing)
         .into_iter()
-        .filter(|entry| lumit_core::fx::builtins::audio_plugin_id(&entry.name)
-            .is_none_or(|id| !disabled.contains(id)))
+        .filter(|entry| {
+            lumit_core::fx::builtins::audio_plugin_id(&entry.name)
+                .is_none_or(|id| !disabled.contains(id))
+        })
         .filter(|entry| entry.name != lumit_core::comp_graph::NODE_GRAPH)
         // What a copy of a graphics template keeps is never added by hand.
         .filter(|entry| entry.name != lumit_core::fx::effects::template::MATCH_NAME)
@@ -461,7 +465,13 @@ pub fn rescan_plugins(progress: Option<StreamSink<BridgeScanProgress>>) -> Bridg
         skipped: lfx_skipped.into_iter().chain(outcome.skipped).collect(),
     };
     if let Ok(audio) = super::audio_plugins::scan(None, &|| false, &mut |binary, done, total| {
-        say(BridgeScanStage::Audio, &bundle_name(binary), "", done, total);
+        say(
+            BridgeScanStage::Audio,
+            &bundle_name(binary),
+            "",
+            done,
+            total,
+        );
     }) {
         scan.registered.extend(audio.registered);
         scan.skipped.extend(audio.skipped);
@@ -533,7 +543,6 @@ pub fn set_plugin_enabled(effect: String, enabled: bool) -> Result<(), BridgeErr
     })
     .map(|_| ())
     .map_err(|_| BridgeError::WriteFailed)
-
 }
 
 /// What plugins have asked Lumit to say since this was last called, oldest

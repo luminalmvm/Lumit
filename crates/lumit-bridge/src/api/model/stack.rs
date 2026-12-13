@@ -1,0 +1,87 @@
+use crate::api::layer::{InstanceHome, LayerReference};
+use crate::api::BridgeError;
+use flutter_rust_bridge::frb;
+use lumit_core::model::{Document, EffectInstance, LayerKind};
+use lumit_core::ops::{sequence::Splice, Op};
+use std::sync::Arc;
+
+impl LayerReference {
+    #[frb(ignore)]
+    pub(crate) fn stack_op(
+        &self,
+        doc: &Arc<Document>,
+        home: InstanceHome,
+        edit: impl FnOnce(&mut Vec<EffectInstance>) -> Result<(), BridgeError>,
+    ) -> Result<Option<(Op, bool)>, BridgeError> {
+        let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidItem)?;
+        let layer = comp
+            .layers
+            .iter()
+            .find(|item| item.id == self.layer_id)
+            .ok_or(BridgeError::InvalidLayer)?;
+        let mut projection = None;
+        let sequence = match home {
+            InstanceHome::Effects => None,
+            InstanceHome::Clip(id) => {
+                let clips = if let LayerKind::Sequence { clips } = &layer.kind {
+                    clips
+                } else {
+                    projection = crate::editorial_placement::layer(layer)?;
+                    let Some(LayerKind::Sequence { clips }) = projection.as_ref().map(|l| &l.kind)
+                    else {
+                        return Err(BridgeError::NotSequence);
+                    };
+                    clips
+                };
+                let index = clips
+                    .iter()
+                    .position(|c| c.id == id)
+                    .ok_or(BridgeError::InvalidEffect)?;
+                Some((clips, index))
+            }
+            _ => return Err(BridgeError::InvalidEffect),
+        };
+        let before = sequence.map_or(&layer.effects, |(clips, index)| &clips[index].effects);
+        let mut list = before.clone();
+        edit(&mut list)?;
+        lumit_core::fx::settle::settle(before, &mut list);
+        if &list == before {
+            return Ok(None);
+        }
+        let sounds =
+            |e: &&EffectInstance| crate::api::effect::is_audio_effect(&e.effect.match_name);
+        let audio = before.iter().filter(sounds).ne(list.iter().filter(sounds));
+        let op = if let Some((clips, index)) = sequence {
+            let mut next = clips[index].clone();
+            next.effects = list;
+            if projection.is_some() {
+                let ops = self.clip_ops(vec![next], layer.start_offset)?;
+                Op::Batch { ops }
+            } else {
+                let edit = Splice::one(clips, index, next).ok_or(BridgeError::InvalidEffect)?;
+                Op::SpliceSequence {
+                    comp: comp.id,
+                    layer: layer.id,
+                    edit,
+                }
+            }
+        } else {
+            lumit_core::fx::effects::depth_points::set_effects(doc, comp, layer, list)
+        };
+        Ok(Some((op, audio)))
+    }
+
+    #[frb(ignore)]
+    pub(crate) fn commit_stack(&self, doc: &Arc<Document>, op: Op) -> Result<(), BridgeError> {
+        let project = self.project()?;
+        let state = project.write().map_err(|_| BridgeError::WriteFailed)?;
+        if !state
+            .store
+            .commit_if_current(doc, op)
+            .map_err(BridgeError::OpError)?
+        {
+            return Err(BridgeError::StaleEffectStack);
+        }
+        Ok(())
+    }
+}

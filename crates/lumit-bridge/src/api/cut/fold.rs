@@ -100,7 +100,9 @@ impl Edit<'_> {
             copy.start_offset = CompTime(zero);
             copy.in_point = CompTime(zero.checked_add(start)?);
             copy.out_point = CompTime(zero.checked_add(end)?);
-            copy.kind = LayerKind::Sequence { clips };
+            copy.kind = LayerKind::Sequence {
+                clips: clips.into(),
+            };
             copy.switches = Switches {
                 locked: false,
                 ..copy.switches
@@ -153,7 +155,7 @@ impl Edit<'_> {
                 }
             };
             if let Some(why) =
-                boundary::issue(&self, &doc, &chosen, &moving, from, to, true, carrier)
+                boundary::issue(&self, &doc, &chosen, &moving, from..to, true, carrier)
             {
                 *issue = Some(why);
                 return Err(BridgeCutResult::Nothing.into());
@@ -166,7 +168,11 @@ impl Edit<'_> {
                     && audio.layer_has_audio(&doc, layer)
             });
             for layer in &mut inner {
-                layer.audio_routes = Default::default();
+                layer.audio_routes = lumit_core::routes::AudioRoutes {
+                    sidechains: std::mem::take(&mut layer.audio_routes.sidechains),
+                    layout: layer.audio_routes.layout,
+                    ..Default::default()
+                };
                 if Some(layer.id) == carrier {
                     layer.parent = None;
                     layer.matte = None;
@@ -210,7 +216,10 @@ impl Edit<'_> {
             .rows
             .iter()
             .position(|row| holds(row) && row.audio_only == sound_only);
-        let picked_sound = self.rows.iter().position(|row| row.audio_only && holds(row));
+        let picked_sound = self
+            .rows
+            .iter()
+            .position(|row| row.audio_only && holds(row));
         for row in &mut self.rows {
             row.clips.retain(|c| !chosen.contains(&c.id));
         }
@@ -247,15 +256,27 @@ impl Edit<'_> {
             let sound = if sound_only {
                 r
             } else {
-                picked_sound.filter(|&index| {
-                    let row = &self.rows[index];
-                    !row.locked && !row.clips.iter().any(|clip| covers(clip, from, to))
-                        && self.comp.layers.iter().find(|layer| layer.id == row.id)
-                            .is_some_and(|layer| plain_row(layer, &self.comp))
-                        && routes.is_master()
-                }).unwrap_or_else(|| {
-                    self.add_row(None, true, f64::from(self.comp.width), f64::from(self.comp.height))
-                })
+                picked_sound
+                    .filter(|&index| {
+                        let row = &self.rows[index];
+                        !row.locked
+                            && !row.clips.iter().any(|clip| covers(clip, from, to))
+                            && self
+                                .comp
+                                .layers
+                                .iter()
+                                .find(|layer| layer.id == row.id)
+                                .is_some_and(|layer| plain_row(layer, &self.comp))
+                            && routes.is_master()
+                    })
+                    .unwrap_or_else(|| {
+                        self.add_row(
+                            None,
+                            true,
+                            f64::from(self.comp.width),
+                            f64::from(self.comp.height),
+                        )
+                    })
             };
             if let Some(layer) = self.rows[sound].fresh.as_mut() {
                 layer.audio_routes = routes;
@@ -307,7 +328,9 @@ impl Edit<'_> {
             }
             ClipSource::Footage(item) => item,
             // A colour has nothing inside it to open.
-            ClipSource::Solid(_) | ClipSource::Adjustment => return Err(BridgeCutResult::Nothing.into()),
+            ClipSource::Solid(_) | ClipSource::Adjustment => {
+                return Err(BridgeCutResult::Nothing.into())
+            }
         };
         if self.rows[r].locked {
             return Err(BridgeCutResult::Locked.into());

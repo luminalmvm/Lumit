@@ -91,7 +91,9 @@ impl ProjectReference {
         for audio in [false, true] {
             let mut layer = crate::edits::base_layer(
                 super::cut::place::track_name(comp.layers.iter().map(|l| l.name.as_str()), audio),
-                LayerKind::Sequence { clips: Vec::new() },
+                LayerKind::Sequence {
+                    clips: Default::default(),
+                },
                 comp.duration.0,
                 crate::edits::centred_transform(
                     f64::from(comp.width),

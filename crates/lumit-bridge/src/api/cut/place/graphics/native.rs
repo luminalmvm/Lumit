@@ -2,17 +2,15 @@ use super::*;
 use crate::api::assets::BridgeTextDocument;
 use crate::api::layer::BridgeShapeItem;
 
-const ARTWORK: &str = "placement_artwork";
-
-pub(crate) fn is_artwork(comp: &Composition) -> bool {
-    comp.extra.get(ARTWORK).and_then(|value| value.as_bool()) == Some(true)
-}
+use lumit_core::sequence::ownership::{is_artwork, ARTWORK};
 
 pub(crate) fn artwork_content(comp: &Composition) -> Option<&Layer> {
     is_artwork(comp)
-        .then(|| comp.layers.iter().find(|layer| {
-            layer.extra.get(ARTWORK).and_then(|value| value.as_bool()) == Some(true)
-        }))
+        .then(|| {
+            comp.layers.iter().find(|layer| {
+                layer.extra.get(ARTWORK).and_then(|value| value.as_bool()) == Some(true)
+            })
+        })
         .flatten()
 }
 
@@ -22,15 +20,18 @@ pub(in crate::api::cut) fn artwork_source_ops(
     mut content: Layer,
     duration: Rational,
 ) -> Result<(Uuid, Vec<Op>), BridgeError> {
-    let (source, mut ops) = ProjectReference::new_comp_ops(
-        doc, content.name.clone(), Some(settings), None)?;
-    let comp = ops.iter_mut().find_map(|op| match op {
-        Op::AddItem { item, .. } => match item.as_mut() {
-            ProjectItem::Composition(comp) if comp.id == source => Some(comp),
+    let (source, mut ops) =
+        ProjectReference::new_comp_ops(doc, content.name.clone(), Some(settings), None)?;
+    let comp = ops
+        .iter_mut()
+        .find_map(|op| match op {
+            Op::AddItem { item, .. } => match item.as_mut() {
+                ProjectItem::Composition(comp) if comp.id == source => Some(comp),
+                _ => None,
+            },
             _ => None,
-        },
-        _ => None,
-    }).ok_or(BridgeError::InvalidComp)?;
+        })
+        .ok_or(BridgeError::InvalidComp)?;
     content.out_point = CompTime(duration);
     content.extra.insert(ARTWORK.into(), true.into());
     comp.layers.push(content);
@@ -174,12 +175,15 @@ impl CompositionReference {
         layer: Uuid,
         clip: Uuid,
     ) -> Result<Option<LayerReference>, BridgeError> {
-        let Some(content) = self.artwork_layer(layer, clip)? else {
-            if super::super::adjustment::add_coverage(self, layer, clip)? {
-                return self.artwork_layer(layer, clip);
-            }
-            return Ok(None);
-        };
+        Ok(self.prepare_artwork_edit(layer, clip)?.map(|e| e.content))
+    }
+
+    #[frb(sync)]
+    pub fn prepare_artwork_edit(
+        &self,
+        layer: Uuid,
+        clip: Uuid,
+    ) -> Result<Option<BridgeArtworkEdit>, BridgeError> {
         let doc = self.document()?;
         let row = doc
             .comp(self.id())
@@ -188,13 +192,34 @@ impl CompositionReference {
         if row.switches.locked {
             return Err(BridgeError::InvalidLayer);
         }
-        let source = CompositionReference::new(self.project_id(), content.comp_id);
-        if source.composition_use_count()? > 1 {
-            if self.cut_make_independent(clip)? != BridgeCutResult::Done {
+        let placement = crate::editorial_placement::find(row, clip)?;
+        let mut ids = Default::default();
+        if let Some(source) = placement.artwork_source() {
+            let Some(content) = doc.comp(source).and_then(artwork_content) else {
+                return Ok(None);
+            };
+            if content.switches.locked {
                 return Err(BridgeError::InvalidLayer);
             }
-            return self.artwork_layer(layer, clip);
+            if lumit_core::sequence::ownership::count_uses(&doc, source, true, 2) > 1 {
+                if self.copy_placement(clip, Some(&doc), &mut ids)? != BridgeCutResult::Done {
+                    return Err(BridgeError::InvalidLayer);
+                }
+            }
+        } else if !super::super::adjustment::add_coverage(self, layer, clip)? {
+            return Ok(None);
         }
-        Ok(Some(content))
+        Ok(self
+            .artwork_layer(layer, clip)?
+            .map(|content| BridgeArtworkEdit {
+                content,
+                ids: ids.into_iter().collect(),
+            }))
     }
+}
+
+#[frb(non_opaque)]
+pub struct BridgeArtworkEdit {
+    pub content: LayerReference,
+    pub ids: Vec<(Uuid, Uuid)>,
 }

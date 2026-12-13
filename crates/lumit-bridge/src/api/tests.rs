@@ -1607,16 +1607,18 @@ fn cut_waveform_places_a_one_sample_transient_on_the_trimmed_clip_clock() {
         at(48_000),
         at(4),
     );
-    let peaks = crate::wave_tiles::read(
-        &source,
-        1.0,
-        1.0 + 4.0 / f64::from(rate),
-        4,
-        true,
-        false,
-        |t| clip.held_source_time(t),
-    )
-    .unwrap();
+    let peaks = crate::wave_tiles::Readers::default()
+        .read(
+            &source,
+            crate::wave_tiles::Query {
+                range: 1.0..1.0 + 4.0 / f64::from(rate),
+                buckets: 4,
+                stereo: true,
+                multiwave: false,
+            },
+            |t| clip.held_source_time(t),
+        )
+        .unwrap();
     assert_eq!((peaks.channels, peaks.buckets), (1, 4));
     let loud: Vec<_> = peaks.values.chunks_exact(3).map(|p| p[1] > 0.1).collect();
     assert_eq!(loud, [false, false, true, false]);
@@ -1635,14 +1637,34 @@ fn waveform_crossover_keeps_its_tail_across_a_page_seek() {
     std::fs::write(&path, wav(rate, &samples)).unwrap();
     let source = SoundSource::file(path);
     let at = |frame: usize| frame as f64 / f64::from(rate);
-    let after =
-        crate::wave_tiles::read(&source, at(edge), at(edge + 8), 8, true, true, |t| t).unwrap();
+    let after = crate::wave_tiles::Readers::default()
+        .read(
+            &source,
+            crate::wave_tiles::Query {
+                range: at(edge)..at(edge + 8),
+                buckets: 8,
+                stereo: true,
+                multiwave: true,
+            },
+            |t| t,
+        )
+        .unwrap();
     assert_eq!((after.channels, after.bands, after.buckets), (1, 3, 8));
     for band in after.values.chunks_exact(8 * 3) {
         assert!(band.chunks_exact(3).any(|p| p[2] > 1e-6));
     }
-    let reverse =
-        crate::wave_tiles::read(&source, 0.0, at(8), 8, true, true, |t| at(edge + 8) - t).unwrap();
+    let reverse = crate::wave_tiles::Readers::default()
+        .read(
+            &source,
+            crate::wave_tiles::Query {
+                range: 0.0..at(8),
+                buckets: 8,
+                stereo: true,
+                multiwave: true,
+            },
+            |t| at(edge + 8) - t,
+        )
+        .unwrap();
     for (forward, backward) in after
         .values
         .chunks_exact(24)
@@ -4432,16 +4454,7 @@ fn a_linked_ripple_delete_closes_both_layers_in_one_step() {
         .expect("imported");
     let span = |n: i64| BridgeRational { num: n, den: 1 };
     let place = |target: Option<LayerReference>, at: i64| {
-        let done = comp.cut_place(
-            target,
-            &footage,
-            span(0),
-            span(2),
-            at,
-            false,
-            true,
-            None,
-        );
+        let done = comp.cut_place(target, &footage, span(0), span(2), at, false, true, None);
         assert_eq!(done.expect("placed"), BridgeCutResult::Done);
     };
 
@@ -4469,7 +4482,7 @@ fn a_linked_ripple_delete_closes_both_layers_in_one_step() {
         row.commit(Op::SetSequenceClips {
             comp: comp.id(),
             layer: row.id(),
-            clips,
+            clips: clips.into_vec(),
         })
         .expect("linked");
     }
@@ -4504,7 +4517,7 @@ fn row_clips(row: &LayerReference) -> Vec<lumit_core::sequence::Clip> {
         panic!("a Sequence layer");
     };
     clips.sort_by_key(|c| c.place_start);
-    clips
+    clips.into_vec()
 }
 
 /// Where a Sequence layer's clips start and end, in comp frames.
@@ -4527,16 +4540,7 @@ pub(super) fn cut_row(clips: i64) -> (ProjectReference, CompositionReference, La
         .expect("imported");
     let span = |n: i64| BridgeRational { num: n, den: 1 };
     let place = |target: Option<LayerReference>, at: i64| {
-        let done = comp.cut_place(
-            target,
-            &footage,
-            span(1),
-            span(3),
-            at,
-            false,
-            true,
-            None,
-        );
+        let done = comp.cut_place(target, &footage, span(1), span(3), at, false, true, None);
         assert_eq!(done.expect("placed"), BridgeCutResult::Done);
     };
     place(None, 0);
@@ -4677,7 +4681,7 @@ fn region_clipboard_preserves_trailing_space_and_restores_the_playhead() {
         project.take_history_playhead().unwrap(),
         Some((comp.id, start))
     );
-    let pasted = comp.cut_ripple_paste(start / 2, Some(row.clone())).unwrap();
+    let pasted = comp.cut_ripple_paste(start / 2, Some(row)).unwrap();
     assert_eq!(pasted.result, BridgeCutResult::Done);
     assert_eq!(pasted.end_frame, start / 2 + end - start);
     assert_eq!(row_frames(&row).last().unwrap().0, pasted.end_frame);
@@ -5670,7 +5674,9 @@ fn dropping_a_comp_in_copies_its_markers_onto_the_layer() {
         }])
         .expect("marked");
 
-    let placed = outer.add_precomp_layer(&source, None, None).expect("placed");
+    let placed = outer
+        .add_precomp_layer(&source, None, None)
+        .expect("placed");
     let on_layer = placed.get_markers().expect("layer markers");
     assert_eq!(on_layer.len(), 1, "the marker came along");
     assert_eq!(on_layer[0].label, "Drop");
@@ -9974,8 +9980,7 @@ fn audio_streams_split_onto_rows_and_merge_back_sounding_the_same() {
     let Some((project, comp, footage)) = two_stream_recording(dir.path()) else {
         return; // no ffmpeg on this machine
     };
-    comp.add_audio_layer(&footage, None)
-        .expect("placed");
+    comp.add_audio_layer(&footage, None).expect("placed");
     let layer = comp.get_layers().expect("layers").remove(0);
 
     let has = layer.audio_streams().expect("asked");
@@ -10078,7 +10083,10 @@ fn a_recording_arrives_with_its_streams_as_the_setting_says() {
     assert!(!picture.audible && sound.audible);
     assert!(picture.link.is_some() && picture.link == sound.link);
     let before = mix_of(&project, &comp);
-    let link = |on| comp.cut_set_link(vec![picture.id, sound.id], on).expect("link");
+    let link = |on| {
+        comp.cut_set_link(vec![picture.id, sound.id], on)
+            .expect("link")
+    };
     assert_eq!(link(false), BridgeCutResult::Done);
     let move_sound = |frames| {
         comp.cut_move(
@@ -10087,7 +10095,12 @@ fn a_recording_arrives_with_its_streams_as_the_setting_says() {
             frames,
             None,
             true,
-            BridgeCutMove { overlap: false, ripple: false, nudge_ticks: 0, transition: None },
+            BridgeCutMove {
+                overlap: false,
+                ripple: false,
+                nudge_ticks: 0,
+                transition: None,
+            },
         )
         .expect("move")
     };
@@ -10097,7 +10110,10 @@ fn a_recording_arrives_with_its_streams_as_the_setting_says() {
     assert_eq!(link(true), BridgeCutResult::Done);
     assert_eq!(row_frames(&rows[1])[0].0, moved);
     assert_eq!(move_sound(5), BridgeCutResult::Done);
-    assert_eq!((row_frames(&rows[0])[0].0, row_frames(&rows[1])[0].0), (5, 17));
+    assert_eq!(
+        (row_frames(&rows[0])[0].0, row_frames(&rows[1])[0].0),
+        (5, 17)
+    );
     for _ in 0..4 {
         project.undo().expect("undone");
     }
@@ -10108,7 +10124,13 @@ fn a_recording_arrives_with_its_streams_as_the_setting_says() {
         .expect("placed apart");
     let rows = comp.get_layers().expect("layers");
     assert_eq!(rows.len(), 3);
-    assert_eq!((clip_of(&rows[1]).audio_streams.places(), clip_of(&rows[2]).audio_streams.places()), (&[0][..], &[1][..]));
+    assert_eq!(
+        (
+            clip_of(&rows[1]).audio_streams.places(),
+            clip_of(&rows[2]).audio_streams.places()
+        ),
+        (&[0][..], &[1][..])
+    );
     assert_eq!(rows[1].get_kind().expect("kind"), BridgeLayerKind::Audio);
     // One placement, one undo step.
     project.undo().expect("undone");
@@ -10130,12 +10152,17 @@ fn a_recording_arrives_with_its_streams_as_the_setting_says() {
     assert_eq!(clip_of(&rows[1]).audio_streams.places(), [0, 1]);
     assert!(!clip_of(&rows[0]).audible);
     let nested = add_comp(&project, "Nested");
-    nested.add_precomp_layer(&comp, None, Some(12)).expect("nested");
+    nested
+        .add_precomp_layer(&comp, None, Some(12))
+        .expect("nested");
     let rows = nested.get_layers().expect("nested layers");
     assert_eq!(rows.len(), 2);
     let (picture, sound) = (clip_of(&rows[0]), clip_of(&rows[1]));
     assert!(picture.link.is_some() && picture.link == sound.link);
-    assert_eq!((row_frames(&rows[0])[0].0, row_frames(&rows[1])[0].0), (12, 12));
+    assert_eq!(
+        (row_frames(&rows[0])[0].0, row_frames(&rows[1])[0].0),
+        (12, 12)
+    );
     assert!(!picture.audible && sound.audible);
 }
 
@@ -10153,16 +10180,7 @@ fn a_cut_places_splits_and_merges_a_recordings_streams_as_linked_clips() {
     };
     let span = |n: i64| BridgeRational { num: n, den: 1 };
     let arrival = Some(BridgeStreamsArrival::Split);
-    let placed = comp.cut_place(
-        None,
-        &footage,
-        span(0),
-        span(4),
-        0,
-        false,
-        true,
-        arrival,
-    );
+    let placed = comp.cut_place(None, &footage, span(0), span(4), 0, false, true, arrival);
     assert_eq!(placed.expect("placed"), BridgeCutResult::Done);
 
     // The picture's track, silent, over a sound track to each stream.

@@ -80,8 +80,11 @@ composites over it.
   a Transition kind runs on the outgoing clip, or on both clips, across the overlap. A
   kind's named variants are its **looks**. A fade at an end nothing overlaps
   runs to transparent, or to silence. A cut between clips is an **edit point**.
-- **Linked clips**: a picture clip and its sound clip, on two Sequence layers, that move,
-  trim and cut together while Linked is on.
+- **Placement components** are the picture and sound of a single placement on different
+  Sequence layers. They can have different trims. Making that placement independent
+  changes the source for both. Unlinking separates their ownership.
+- **Linked clips** move, trim and cut together while Linked is on. Linking clips by hand
+  couples their edits and leaves their sources independent.
 - **Adjustment clip**: a timed clip that processes **Picture below**, the composited
   picture beneath its layer. Its effects and keyframes belong to the clip.
 - **Multicam clip**: a clip that plays one angle of a multicam comp, its picture on a picture

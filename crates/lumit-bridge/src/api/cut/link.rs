@@ -48,6 +48,7 @@ impl Edit<'_> {
                         return Err(BridgeCutResult::Locked.into());
                     }
                     clip.link = link;
+                    clip.linked_by_user = linked;
                 }
             }
         }

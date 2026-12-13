@@ -600,8 +600,7 @@ pub fn with_new_defaults(stored: Keymap) -> Keymap {
             .unbound
             .iter()
             .any(|(_, a)| a.0 == "cut.playhead.cursor");
-    if !knows_cursor {
-        let c: Chord = "C".parse().unwrap();
+    if let (false, Ok(c)) = (knows_cursor, "C".parse::<Chord>()) {
         out.bindings.retain(|b| {
             !(b.chord == c
                 && matches!(
@@ -610,17 +609,18 @@ pub fn with_new_defaults(stored: Keymap) -> Keymap {
                 ))
         });
     }
-    let ripple: ActionId = "cut.paste.ripple".into();
-    let paste: Chord = "Mod+Shift+V".parse().unwrap();
-    if out.lookup(KeyContext::Cut, &"Shift+V".parse().unwrap()) == Some(&"cut.tool.select".into())
-        && out.binding_for(KeyContext::Cut, &ripple).is_none()
-        && !out.unbound.contains(&(KeyContext::Cut, ripple))
-    {
-        out.bindings.retain(|b| {
-            !(b.context == KeyContext::Cut
-                && b.chord == paste
-                && b.action.0 == "cut.paste.attributes")
-        });
+    if let (Ok(paste), Ok(select)) = ("Mod+Shift+V".parse::<Chord>(), "Shift+V".parse::<Chord>()) {
+        let ripple: ActionId = "cut.paste.ripple".into();
+        if out.lookup(KeyContext::Cut, &select) == Some(&"cut.tool.select".into())
+            && out.binding_for(KeyContext::Cut, &ripple).is_none()
+            && !out.unbound.contains(&(KeyContext::Cut, ripple))
+        {
+            out.bindings.retain(|b| {
+                !(b.context == KeyContext::Cut
+                    && b.chord == paste
+                    && b.action.0 == "cut.paste.attributes")
+            });
+        }
     }
     for (context, action) in UNBOUND {
         let known = out.bindings.iter().any(|b| b.action.0 == *action)

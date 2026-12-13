@@ -518,7 +518,9 @@ pub fn gpu_kind() -> BridgeGpuKind {
 
 /// The active rendering adapter's graphics memory budget in bytes.
 #[frb(sync)]
-pub fn video_memory_bytes() -> u64 { lumit_gpu::video_memory_bytes() }
+pub fn video_memory_bytes() -> u64 {
+    lumit_gpu::video_memory_bytes()
+}
 
 #[cfg(test)]
 mod memory_tests {
@@ -642,7 +644,10 @@ pub async fn prepare_graphics() -> bool {
     #[cfg(target_arch = "wasm32")]
     return lumit_gpu::device::prepare_web().await.is_ok();
     #[cfg(not(target_arch = "wasm32"))]
-    flutter_rust_bridge::spawn_blocking_with(super::worker_thread::viewer_engines::prepare_viewer_engines, ())
-        .await
-        .unwrap_or(false)
+    flutter_rust_bridge::spawn_blocking_with(
+        super::worker_thread::viewer_engines::prepare_viewer_engines,
+        (),
+    )
+    .await
+    .unwrap_or(false)
 }

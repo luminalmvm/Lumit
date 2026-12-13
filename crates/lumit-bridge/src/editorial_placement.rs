@@ -15,7 +15,11 @@ pub(crate) fn layer(native: &Layer) -> Result<Option<Layer>, BridgeError> {
     lumit_core::sequence::placement::as_sequence(native).map_err(|_| BridgeError::InvalidTime)
 }
 
-pub(crate) fn composition_has_audio(doc: &Document, host: &Composition, source: &Composition) -> bool {
+pub(crate) fn composition_has_audio(
+    doc: &Document,
+    host: &Composition,
+    source: &Composition,
+) -> bool {
     let precomp = crate::edits::precomp_layer(doc, host, source);
     lumit_render::headless::AudioJobsBuilder::new().layer_has_audio(doc, &precomp)
 }
@@ -48,7 +52,9 @@ pub(crate) fn split_precomp_sound(
     sound_clip.audible = true;
     let mut sound = crate::edits::base_layer(
         audio_name,
-        LayerKind::Sequence { clips: Vec::new() },
+        LayerKind::Sequence {
+            clips: Default::default(),
+        },
         picture.out_point.0,
         Default::default(),
     );
@@ -62,10 +68,23 @@ pub(crate) fn split_precomp_sound(
     sound.volume_db = std::mem::replace(&mut picture.volume_db, Property::zero());
     sound.pan = std::mem::replace(&mut picture.pan, Property::zero());
     sound.audio_routes = std::mem::take(&mut picture.audio_routes);
+    sound.duck = picture.duck.take();
+    let (rack, visual) = std::mem::take(&mut picture.effects)
+        .into_iter()
+        .partition(|fx| crate::api::effect::is_audio_effect(&fx.effect.match_name));
+    sound.effects = rack;
+    picture.effects = visual;
+    if !sound.effects.is_empty() {
+        sound.graph = picture.graph.clone();
+        sound.graph.prune_rows(&sound.effects);
+        picture.graph.prune_rows(&picture.effects);
+    }
     sound.audio_gain_db = std::mem::take(&mut picture.audio_gain_db);
     sound.pitch_follows_speed = std::mem::take(&mut picture.pitch_follows_speed);
     for (layer, clip) in [(&mut picture, picture_clip), (&mut sound, sound_clip)] {
-        layer.kind = LayerKind::Sequence { clips: vec![clip] };
+        layer.kind = LayerKind::Sequence {
+            clips: vec![clip].into(),
+        };
         layer.graph_inputs = None;
         layer.retime = None;
     }

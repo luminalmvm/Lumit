@@ -215,7 +215,7 @@ impl LayerReference {
                 self.commit(Op::SetSequenceClips {
                     comp: self.comp_id,
                     layer: self.layer_id,
-                    clips,
+                    clips: clips.into_vec(),
                 })
             }
             _ => Err(BridgeError::NotFootage),
@@ -256,19 +256,23 @@ impl LayerReference {
     #[frb(sync)]
     pub fn set_clip_audio_streams(&self, clip: Uuid, streams: Vec<u32>) -> Result<(), BridgeError> {
         let layer = self.item()?;
-        let LayerKind::Sequence { mut clips } = layer.kind else {
+        let LayerKind::Sequence { clips } = layer.kind else {
             return Err(BridgeError::NotSequence);
         };
-        let found = clips
-            .iter_mut()
-            .find(|c| c.id == clip)
+        let at = clips
+            .iter()
+            .position(|c| c.id == clip)
             .ok_or(BridgeError::InvalidLayer)?;
-        found.audio_streams = AudioStreams::of(&streams);
-        self.commit(Op::SetSequenceClips {
-            comp: self.comp_id,
-            layer: self.layer_id,
-            clips,
-        })
+        let mut next = clips[at].clone();
+        next.audio_streams = AudioStreams::of(&streams);
+        if let Some(edit) = lumit_core::ops::sequence::Splice::one(&clips, at, next) {
+            self.commit(Op::SpliceSequence {
+                comp: self.comp_id,
+                layer: self.layer_id,
+                edit,
+            })?;
+        }
+        Ok(())
     }
 
     /// **Split audio streams**: give every audio stream this layer sounds a

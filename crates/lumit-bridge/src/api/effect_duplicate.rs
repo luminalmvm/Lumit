@@ -59,27 +59,78 @@ impl LayerReference {
                 stack.extend(copies.next());
             }
         }
-        let Some(mut graph) = graph else {
-            self.with_effects(move |effects| {
-                *effects = stack;
-                Ok(())
-            })?;
-            return Ok(made);
-        };
-        graph.prune_rows(&stack);
-        self.commit(lumit_core::ops::Op::Batch {
-            ops: vec![
-                lumit_core::fx::effects::particulate::rows::set_effects(
-                    self.comp_id,
-                    &layer,
-                    stack,
-                ),
-                lumit_core::ops::Op::SetLayerGraph {
-                    comp: self.comp_id,
-                    layer: self.layer_id,
-                    graph: Box::new(graph),
-                },
-            ],
+        let mut routes = layer.audio_routes.clone();
+        for (old, copy) in ids.iter().zip(&made) {
+            if let Some(source) = layer.audio_routes.sidechain_for(*old) {
+                routes.set_sidechain(*copy, Some(source));
+            }
+        }
+        let mut graph = graph;
+        if let Some(graph) = &mut graph {
+            graph.prune_rows(&stack);
+        }
+        let mut ops = vec![lumit_core::fx::effects::particulate::rows::set_effects(
+            self.comp_id,
+            &layer,
+            stack,
+        )];
+        if let Some(graph) = graph {
+            ops.push(lumit_core::ops::Op::SetLayerGraph {
+                comp: self.comp_id,
+                layer: self.layer_id,
+                graph: Box::new(graph),
+            });
+        }
+        if layer.audio_routes != routes {
+            ops.push(lumit_core::ops::Op::SetLayerRoutes {
+                comp: self.comp_id,
+                layer: self.layer_id,
+                routes,
+            });
+        }
+        self.commit(lumit_core::ops::Op::Batch { ops })?;
+        Ok(made)
+    }
+
+    #[frb(sync)]
+    pub fn duplicate_clip_effects(
+        &self,
+        clip: Uuid,
+        effects: Vec<Uuid>,
+    ) -> Result<Vec<Uuid>, BridgeError> {
+        use crate::api::layer::{clip_transform::is_intrinsic, InstanceHome};
+        let selected = effects
+            .into_iter()
+            .collect::<std::collections::HashSet<_>>();
+        let mut made = Vec::new();
+        self.with_instances(InstanceHome::Clip(clip), |stack| {
+            let mut copies: Vec<_> = stack
+                .iter()
+                .filter(|e| selected.contains(&e.id))
+                .cloned()
+                .collect();
+            if copies.is_empty()
+                || copies.len() != selected.len()
+                || copies.iter().any(is_intrinsic)
+            {
+                return Err(BridgeError::InvalidEffect);
+            }
+            for effect in &mut copies {
+                effect.id = Uuid::now_v7();
+                made.push(effect.id);
+            }
+            lumit_core::fx::names::name_copies(stack, &mut copies);
+            let mut copies = copies.into_iter();
+            let original = std::mem::take(stack);
+            stack.reserve(original.len() + made.len());
+            for effect in original {
+                let picked = selected.contains(&effect.id);
+                stack.push(effect);
+                if picked {
+                    stack.extend(copies.next());
+                }
+            }
+            Ok(())
         })?;
         Ok(made)
     }

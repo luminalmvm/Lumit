@@ -7,8 +7,10 @@ impl Row {
         };
         let offset = layer.start_offset.0;
         let mut clips = clips.clone();
-        for c in &mut clips {
-            c.place_start = c.place_start.checked_add(offset)?;
+        if !offset.is_zero() {
+            for c in &mut clips {
+                c.place_start = c.place_start.checked_add(offset)?;
+            }
         }
         Ok(Some(Row {
             id: layer.id,
@@ -26,8 +28,17 @@ impl Row {
 
 impl<'a> Edit<'a> {
     pub(super) fn open(of: &'a CompositionReference) -> Cut<Self> {
-        let comp = of.composition()?;
-        Self::from_comp(of, comp)
+        let (base, revision) = of
+            .project()?
+            .read()
+            .map_err(|_| BridgeError::ReadFailed)?
+            .store
+            .snapshot_and_revision();
+        let comp = base.comp(of.id()).ok_or(BridgeError::InvalidComp)?.clone();
+        let mut edit = Self::from_comp(of, comp)?;
+        edit.base = Some(base);
+        edit.revision = revision;
+        Ok(edit)
     }
 
     pub(super) fn from_comp(of: &'a CompositionReference, mut comp: Composition) -> Cut<Self> {
@@ -40,6 +51,9 @@ impl<'a> Edit<'a> {
         }
         Ok(Edit {
             of,
+            base: None,
+            revision: 0,
+            divisions: Default::default(),
             comp,
             rows,
             carried: Vec::new(),

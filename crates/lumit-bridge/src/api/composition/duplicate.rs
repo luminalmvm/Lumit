@@ -7,6 +7,15 @@ pub(crate) fn ops(
     source: Uuid,
     separate: bool,
 ) -> Result<(Uuid, Vec<Op>), BridgeError> {
+    let (id, ops, _) = with_ids(doc, source, separate)?;
+    Ok((id, ops))
+}
+
+pub(crate) fn with_ids(
+    doc: &Document,
+    source: Uuid,
+    separate: bool,
+) -> Result<(Uuid, Vec<Op>, lumit_core::edits::identity::Remap), BridgeError> {
     use lumit_core::model::ProjectItem;
     use std::collections::HashMap;
 
@@ -70,7 +79,7 @@ pub(crate) fn ops(
             children.insert(at, copy);
         }
     }
-    lumit_render::passes::fresh_ids_keeping_parts(doc, &mut made)
+    let mut ids = lumit_render::passes::fresh_ids_keeping_parts(doc, &mut made)
         .ok_or(BridgeError::InvalidComp)?;
     let mut ops: Vec<Op> = made
         .into_iter()
@@ -91,5 +100,6 @@ pub(crate) fn ops(
     for (folder, children) in folders {
         ops.push(Op::SetFolderChildren { folder, children });
     }
-    Ok((root, ops))
+    ids.extend(copies);
+    Ok((root, ops, ids))
 }

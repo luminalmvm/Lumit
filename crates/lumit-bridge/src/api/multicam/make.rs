@@ -368,7 +368,7 @@ impl ProjectReference {
             let mut layer = lumit_core::edits::base_layer(
                 row.name.clone(),
                 LayerKind::Sequence {
-                    clips: row.clips.clone(),
+                    clips: row.clips.clone().into(),
                 },
                 plan.length,
                 transform,
@@ -864,7 +864,7 @@ impl ProjectReference {
                 unsynced: mine.0.iter().map(|f| f.name.clone()).collect(),
             });
         };
-        let mut clips = our_clips.clone();
+        let mut clips = our_clips.to_vec();
         let (mut synced, mut uncertain, mut unsynced) = (0, Vec::new(), Vec::new());
         for (f, d) in mine.0.iter().zip(refs.0) {
             let now = zero(our_clips, ours.start_offset.0, f.item);
@@ -907,7 +907,7 @@ impl ProjectReference {
             }
         }
         clips.sort_by_key(|c| c.place_start);
-        if clips != *our_clips {
+        if clips != **our_clips {
             // The row's span follows its clips and the comp grows to hold
             // them, as every other clip edit does, in one undo step.
             let end = lumit_core::sequence::clips_span(&clips)

@@ -41,11 +41,11 @@ pub(super) fn issue(
     doc: &Document,
     clips: &HashSet<Uuid>,
     layers: &HashSet<Uuid>,
-    from: Rational,
-    to: Rational,
+    time: std::ops::Range<Rational>,
     carry_routes: bool,
     carrier: Option<Uuid>,
 ) -> Option<BridgeFoldIssue> {
+    let (from, to) = (time.start, time.end);
     let comp = &edit.comp;
     let partial: HashSet<_> = edit
         .rows
@@ -85,6 +85,12 @@ pub(super) fn issue(
             }
         }
     }
+    let boundary = Boundary {
+        doc,
+        layers,
+        clips,
+        partial: &partial,
+    };
     for layer in &comp.layers {
         let moving = layers.contains(&layer.id);
         let split = partial.contains(&layer.id);
@@ -92,6 +98,10 @@ pub(super) fn issue(
             .duck
             .as_ref()
             .is_some_and(|duck| moving || layers.contains(&duck.behind))
+            || layer.audio_routes.sidechains.iter().any(|route| {
+                moving != layers.contains(&route.source)
+                    || moving && (split || partial.contains(&route.source))
+            })
             || moving && !carry_routes && !layer.audio_routes.is_master()
         {
             return Some(BridgeFoldIssue::SoundRouting);
@@ -119,9 +129,7 @@ pub(super) fn issue(
         }
         let external = |effect: &EffectInstance, inside, shared| {
             let mut seen = HashSet::new();
-            crosses(
-                doc, effect, inside, shared, false, layers, &partial, clips, &mut seen,
-            )
+            boundary.crosses(effect, inside, shared, false, &mut seen)
         };
         if layer
             .effects
@@ -150,52 +158,59 @@ pub(super) fn issue(
     None
 }
 
-fn crosses(
-    doc: &Document,
-    effect: &EffectInstance,
-    inside: bool,
-    shared: bool,
-    graph: bool,
-    layers: &HashSet<Uuid>,
-    partial: &HashSet<Uuid>,
-    clips: &HashSet<Uuid>,
-    seen: &mut HashSet<Uuid>,
-) -> bool {
-    if inside
-        && effect.effect.match_name == "audio_level"
-        && effect.effect.version >= 2
-        && effect.param("source").is_none_or(|v| {
-            matches!(
-                v,
-                EffectValue::Choice(lumit_core::fx::drivers::audio_level::SOURCE_THIS_COMP)
-            )
-        })
-    {
-        return true;
-    }
-    if effect.params.iter().any(|p| match &p.value {
-        EffectValue::Layer(Some(id)) => {
-            inside != layers.contains(id) || inside && (graph || shared || partial.contains(id))
-        }
-        EffectValue::Clip(Some(id)) => inside != clips.contains(id) || inside && (graph || shared),
-        _ => false,
-    }) {
-        return true;
-    }
-    let Some(id) = lumit_core::fx::effects::node_graph::comp_of(effect) else {
-        return false;
-    };
-    if !seen.insert(id) {
-        return false;
-    }
-    doc.comp(id)
-        .and_then(|c| c.graph.as_ref())
-        .is_some_and(|g| {
-            g.nodes.iter().any(|node| match node {
-                GraphNode::Fx(e) => {
-                    crosses(doc, e, inside, shared, true, layers, partial, clips, seen)
-                }
-                _ => false,
+struct Boundary<'a> {
+    doc: &'a Document,
+    layers: &'a HashSet<Uuid>,
+    clips: &'a HashSet<Uuid>,
+    partial: &'a HashSet<Uuid>,
+}
+impl Boundary<'_> {
+    fn crosses(
+        &self,
+        effect: &EffectInstance,
+        inside: bool,
+        shared: bool,
+        graph: bool,
+        seen: &mut HashSet<Uuid>,
+    ) -> bool {
+        if inside
+            && effect.effect.match_name == "audio_level"
+            && effect.effect.version >= 2
+            && effect.param("source").is_none_or(|v| {
+                matches!(
+                    v,
+                    EffectValue::Choice(lumit_core::fx::drivers::audio_level::SOURCE_THIS_COMP)
+                )
             })
-        })
+        {
+            return true;
+        }
+        if effect.params.iter().any(|p| match &p.value {
+            EffectValue::Layer(Some(id)) => {
+                inside != self.layers.contains(id)
+                    || inside && (graph || shared || self.partial.contains(id))
+            }
+            EffectValue::Clip(Some(id)) => {
+                inside != self.clips.contains(id) || inside && (graph || shared)
+            }
+            _ => false,
+        }) {
+            return true;
+        }
+        let Some(id) = lumit_core::fx::effects::node_graph::comp_of(effect) else {
+            return false;
+        };
+        if !seen.insert(id) {
+            return false;
+        }
+        self.doc
+            .comp(id)
+            .and_then(|c| c.graph.as_ref())
+            .is_some_and(|g| {
+                g.nodes.iter().any(|node| match node {
+                    GraphNode::Fx(e) => self.crosses(e, inside, shared, true, seen),
+                    _ => false,
+                })
+            })
+    }
 }

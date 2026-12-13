@@ -145,7 +145,7 @@ pub(crate) fn op_scope(op: &lumit_core::ops::Op) -> (Option<Uuid>, Option<Uuid>,
         | Op::SetLayerGraph { comp, layer, .. }
         | Op::SetLayerFx { comp, layer, .. }
         | Op::SetLayerThreeD { comp, layer, .. }
-        | Op::SetSequenceClips { comp, layer, .. }
+        | Op::SetSequenceClips { comp, layer, .. } | Op::SpliceSequence { comp, layer, .. }
         | Op::SetLayerPitchFollowsSpeed { comp, layer, .. }
         | Op::SetLayerAudible { comp, layer, .. }
         | Op::SetLayerVisible { comp, layer, .. }

@@ -64,14 +64,28 @@ pub(super) fn shared(
         {
             continue;
         }
-        let current = &layer.audio_routes;
+        let mut current = layer.audio_routes.clone();
+        current.sidechains.clear();
+        current.layout = Default::default();
         if current.sends.iter().any(|s| {
             s.pre || !matches!(s.level_db.animation, lumit_core::anim::Animation::Static(_))
-        }) || routes.is_some_and(|r| r != current)
+        }) || routes.as_ref().is_some_and(|r| r != &current)
         {
             return Err(BridgeFoldIssue::SoundRouting);
         }
         routes = Some(current);
     }
-    Ok(routes.cloned().unwrap_or_default())
+    Ok(routes.unwrap_or_default())
+}
+
+impl BridgeError {
+    #[frb(sync)]
+    pub fn changes_sound_routing(&self) -> bool {
+        matches!(
+            self,
+            Self::OpError(lumit_core::ops::OpError::InvalidRoute(
+                lumit_core::routes::RouteError::CompositionBoundary
+            ))
+        )
+    }
 }

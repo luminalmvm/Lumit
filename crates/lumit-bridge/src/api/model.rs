@@ -481,38 +481,31 @@ impl LayerReference {
         edit: impl FnOnce(&mut Vec<EffectInstance>) -> Result<(), BridgeError>,
         light_names: Option<&[String]>,
     ) -> Result<(), BridgeError> {
-        let audio_changed = std::cell::Cell::new(false);
-        // A plugin on the list answers the edit in the same undo step.
+        if matches!(home, InstanceHome::Effects | InstanceHome::Clip(_)) {
+            let doc = self.document()?;
+            if let Some((op, audio)) = self.stack_op(&doc, home, edit)? {
+                self.commit_stack(&doc, op)?;
+                self.refresh_edited_audio(audio);
+            }
+            return Ok(());
+        }
         let edit = |list: &mut Vec<EffectInstance>| {
             let before = list.clone();
             edit(list)?;
             lumit_core::fx::settle::settle(&before, list);
-            if matches!(home, InstanceHome::Effects | InstanceHome::Clip(_)) {
-                let sounds = |effect: &&EffectInstance| {
-                    crate::api::effect::is_audio_effect(&effect.effect.match_name)
-                };
-                audio_changed.set(before.iter().filter(sounds).ne(list.iter().filter(sounds)));
-            }
-            Ok(())
+            Ok::<_, BridgeError>(())
         };
         let op = match home {
-            InstanceHome::Effects | InstanceHome::Styles => {
-                let layer = self.item()?;
-                let mut list = if home == InstanceHome::Styles {
-                    layer.styles.clone()
-                } else {
-                    layer.effects.clone()
-                };
-                edit(&mut list)?;
-                if home == InstanceHome::Styles {
-                    lumit_core::ops::Op::SetLayerStyles {
-                        comp: self.comp_id,
-                        layer: self.layer_id,
-                        styles: list,
-                    }
-                } else {
-                    let (doc, comp) = (self.document()?, self.composition()?);
-                    lumit_core::fx::effects::depth_points::set_effects(&doc, &comp, &layer, list)
+            InstanceHome::Effects | InstanceHome::Clip(_) => {
+                return Err(BridgeError::InvalidEffect)
+            }
+            InstanceHome::Styles => {
+                let mut styles = self.item()?.styles;
+                edit(&mut styles)?;
+                lumit_core::ops::Op::SetLayerStyles {
+                    comp: self.comp_id,
+                    layer: self.layer_id,
+                    styles,
                 }
             }
             InstanceHome::Group(group) => {
@@ -530,19 +523,6 @@ impl LayerReference {
                     effects: list,
                 }
             }
-            // Through `commit_clips`, like every other clip write, so the
-            // whole-list replace and the row's bar stay one undo step. The
-            // op's inverse clones every clip's stack, plugin state and all;
-            // ponytail: that is the ceiling, and reusing the untouched clips
-            // is the upgrade if an edit ever breaks the docs/13 budget.
-            InstanceHome::Clip(clip) => {
-                let (mut clips, index) = self.clips_and_index(clip)?;
-                edit(&mut clips[index].effects)?;
-                self.commit_clips(clips)?;
-                self.refresh_edited_audio(audio_changed.get());
-                return Ok(());
-            }
-            // One instance, carried as a list of at most one, as the Inputs are.
             InstanceHome::ClipTransition(clip) => {
                 let (mut clips, index) = self.clips_and_index(clip)?;
                 let mut list: Vec<_> = clips[index].transition.take().into_iter().collect();
@@ -612,7 +592,6 @@ impl LayerReference {
         let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
         proj.store.commit(op).map_err(BridgeError::OpError)?;
         drop(proj);
-        self.refresh_edited_audio(audio_changed.get());
         Ok(())
     }
 
@@ -710,3 +689,5 @@ pub fn material_preset(
     lumit_core::preset::to_json(&name, &[material.get_effects()])
         .map_err(|_| BridgeError::InvalidPreset)
 }
+
+mod stack;

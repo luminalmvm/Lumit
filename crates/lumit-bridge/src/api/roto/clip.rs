@@ -13,7 +13,10 @@ fn placement(layer: &Layer, id: Uuid) -> Result<&Clip, BridgeError> {
     let LayerKind::Sequence { clips } = &layer.kind else {
         return Err(BridgeError::NotFootage);
     };
-    clips.iter().find(|clip| clip.id == id).ok_or(BridgeError::InvalidLayer)
+    clips
+        .iter()
+        .find(|clip| clip.id == id)
+        .ok_or(BridgeError::InvalidLayer)
 }
 
 fn source(layer: &LayerReference, clip: &Clip) -> Result<Source, BridgeError> {
@@ -24,7 +27,8 @@ fn source(layer: &LayerReference, clip: &Clip) -> Result<Source, BridgeError> {
 }
 
 fn brush(clip: &Clip, id: Uuid) -> Result<&EffectInstance, BridgeError> {
-    clip.effects.iter()
+    clip.effects
+        .iter()
         .find(|fx| fx.id == id && fx.effect.match_name == ROTO_BRUSH)
         .ok_or(BridgeError::InvalidEffect)
 }
@@ -42,9 +46,9 @@ impl LayerReference {
         source(self, placement(&self.item()?, clip)?)?;
         let stroke = super::stroke_of(&points, radius, kind, frame)?;
         let (width, height) = self.clip_picture_size(clip)?;
-        let mut instance = lumit_core::fx::builtins::instantiate_for_raster(
-            ROTO_BRUSH, width, height,
-        ).ok_or(BridgeError::UnknownEffectName)?;
+        let mut instance =
+            lumit_core::fx::builtins::instantiate_for_raster(ROTO_BRUSH, width, height)
+                .ok_or(BridgeError::UnknownEffectName)?;
         lumit_core::fx::builtins::point_self_layer_params_at(&mut instance, self.id());
         instance.roto = Some(RotoBlock {
             base_frame: Some(frame),
@@ -63,9 +67,14 @@ impl LayerReference {
     pub fn clip_roto_source_frame(&self, clip: Uuid, frame: i64) -> Result<i64, BridgeError> {
         let item = self.item()?;
         let clip = placement(&item, clip)?;
-        let time = self.composition()?.frame_rate.time_of_frame(frame)
+        let time = self
+            .composition()?
+            .frame_rate
+            .time_of_frame(frame)
             .map_err(|_| BridgeError::InvalidTime)?;
-        let at = time.0.checked_sub(item.start_offset.0)
+        let at = time
+            .0
+            .checked_sub(item.start_offset.0)
             .map_err(|_| BridgeError::InvalidTime)?;
         if at < clip.place_start || at >= clip.place_end() {
             return Err(BridgeError::InvalidTime);
@@ -74,25 +83,40 @@ impl LayerReference {
     }
 
     #[frb(sync)]
-    pub fn clip_roto_status(&self, clip: Uuid, effect: Uuid) -> Result<BridgeRotoStatus, BridgeError> {
+    pub fn clip_roto_status(
+        &self,
+        clip: Uuid,
+        effect: Uuid,
+    ) -> Result<BridgeRotoStatus, BridgeError> {
         let item = self.item()?;
         super::status_of(brush(placement(&item, clip)?, effect)?)
     }
 
     #[frb(sync)]
-    pub fn clip_roto_solve_frame(&self, clip: Uuid, effect: Uuid, frame: i64)
-        -> Result<bool, BridgeError> {
+    pub fn clip_roto_solve_frame(
+        &self,
+        clip: Uuid,
+        effect: Uuid,
+        frame: i64,
+    ) -> Result<bool, BridgeError> {
         let item = self.item()?;
         let clip = placement(&item, clip)?;
         super::solve_frame(source(self, clip)?, brush(clip, effect)?, frame)
     }
 }
 
-pub(in crate::api) fn try_press(layer: &LayerReference, effect: Uuid, param: &str)
-    -> Option<Result<(), BridgeError>> {
+pub(in crate::api) fn try_press(
+    layer: &LayerReference,
+    effect: Uuid,
+    param: &str,
+) -> Option<Result<(), BridgeError>> {
     let item = layer.item().ok()?;
-    let LayerKind::Sequence { clips } = &item.kind else { return None };
-    let (clip, fx) = clips.iter().find_map(|clip| brush(clip, effect).ok().map(|fx| (clip, fx)))?;
+    let LayerKind::Sequence { clips } = &item.kind else {
+        return None;
+    };
+    let (clip, fx) = clips
+        .iter()
+        .find_map(|clip| brush(clip, effect).ok().map(|fx| (clip, fx)))?;
     let source = source(layer, clip);
     let range = super::analysis_range(
         &source,

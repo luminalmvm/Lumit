@@ -19,13 +19,13 @@ use crate::api::{
     BridgeError,
 };
 
-mod timeline_model;
 pub(crate) mod duplicate;
 mod graph_preview;
 mod groups;
-pub(crate) mod text;
 pub(crate) mod shape_artwork;
 pub(crate) mod switches;
+pub(crate) mod text;
+pub mod timeline_model;
 
 /// One timeline marker (docs/03 §11): a cue on the comp's timebase, and — when
 /// it spans — how long it runs for.
@@ -964,7 +964,9 @@ impl CompositionReference {
                         let mut l = crate::edits::base_layer(
                             doc.item(source)
                                 .map_or_else(|| row.name.clone(), |i| i.name().to_string()),
-                            LayerKind::Sequence { clips: vec![clip] },
+                            LayerKind::Sequence {
+                                clips: vec![clip].into(),
+                            },
                             end,
                             centred(),
                         );
@@ -1188,20 +1190,29 @@ impl CompositionReference {
         }
         let mut layer = crate::edits::precomp_layer(&doc, &outer, &inner);
         if let Some(frame) = start_frame {
-            let start = outer.frame_rate.time_of_frame(frame).map_err(|_| BridgeError::InvalidTime)?;
+            let start = outer
+                .frame_rate
+                .time_of_frame(frame)
+                .map_err(|_| BridgeError::InvalidTime)?;
             super::place::shift(&mut layer, lumit_core::time::Duration(start.0))?;
         }
         let (picture, sound) = crate::editorial_placement::separate_precomp_sound(
-            &doc, layer,
+            &doc,
+            layer,
             super::cut::place::track_name(outer.layers.iter().map(|l| l.name.as_str()), true),
         )?;
         let index = insert_row(row, outer.layers.len());
         let id = picture.id;
         self.commit(lumit_core::ops::Op::Batch {
-            ops: std::iter::once(picture).chain(sound).enumerate()
+            ops: std::iter::once(picture)
+                .chain(sound)
+                .enumerate()
                 .map(|(offset, layer)| lumit_core::ops::Op::AddLayer {
-                    comp: self.id, index: index + offset, layer: Box::new(layer),
-                }).collect(),
+                    comp: self.id,
+                    index: index + offset,
+                    layer: Box::new(layer),
+                })
+                .collect(),
         })?;
         Ok(LayerReference::new(self.project, self.id, id))
     }
@@ -1410,7 +1421,9 @@ impl CompositionReference {
         let comp = self.composition()?;
         let layer = crate::edits::base_layer(
             super::cut::place::track_name(comp.layers.iter().map(|l| l.name.as_str()), false),
-            lumit_core::model::LayerKind::Sequence { clips: Vec::new() },
+            lumit_core::model::LayerKind::Sequence {
+                clips: Default::default(),
+            },
             comp.duration.0,
             crate::edits::centred_transform(
                 f64::from(comp.width),
@@ -1564,18 +1577,20 @@ impl CompositionReference {
             layer: lumit_core::model::Layer,
         }
         let copied: Copied = serde_json::from_str(&text).map_err(|_| BridgeError::InvalidItem)?;
-        let mut layer = copied.layer.clone();
+        let mut layer =
+            lumit_core::edits::identity::layer(&copied.layer).ok_or(BridgeError::InvalidItem)?;
         let comp = self.composition()?;
-
-        layer.id = Uuid::now_v7();
-        for effect in &mut layer.effects {
-            effect.id = Uuid::now_v7();
-        }
-        lumit_core::grade::versions::respawn(&mut layer.grade_versions);
         lumit_render::passes::follow_copy(&*self.document()?, &copied.layer, &mut layer);
         // A reference only survives if what it names is here, which is only in
         // the comp it was copied from.
         let here = |id: Uuid| copied.comp == self.id && comp.layers.iter().any(|l| l.id == id);
+        layer.audio_routes.output = layer.audio_routes.output.filter(|id| here(*id));
+        layer.audio_routes.sends.retain(|send| here(send.bus));
+        layer
+            .audio_routes
+            .sidechains
+            .retain(|route| here(route.source));
+        layer.duck = layer.duck.filter(|duck| here(duck.behind));
         if layer.parent.is_some_and(|p| !here(p)) {
             layer.parent = None;
         }
@@ -1864,8 +1879,10 @@ impl CompositionReference {
         };
 
         let kind = if sequenced {
+            let mut first = clip_of(&first);
+            first.audible = false;
             lumit_core::model::LayerKind::Sequence {
-                clips: vec![Clip { audible: false, ..clip_of(&first) }],
+                clips: vec![first].into(),
             }
         } else {
             lumit_core::model::LayerKind::Footage { item }
@@ -1898,7 +1915,7 @@ impl CompositionReference {
                 }
                 if sequenced {
                     sound.kind = lumit_core::model::LayerKind::Sequence {
-                        clips: vec![clip_of(plays)],
+                        clips: vec![clip_of(plays)].into(),
                     };
                     // The label an Audio layer starts on, as a sound row
                     // made by a cut wears.

@@ -18,11 +18,11 @@ use crate::api::{
     BridgeError,
 };
 
-pub(crate) mod clip_transform;
-mod editorial_clips;
 pub mod clip_peaks;
-mod duplicate;
+pub(crate) mod clip_transform;
+pub mod editorial_clips;
 mod puppet;
+pub(crate) mod read;
 use editorial_clips::bridge_clip;
 
 /// The layer-styles seam's own tests. Its own file beside the module
@@ -1085,6 +1085,8 @@ impl TryFrom<BridgeClipFade> for lumit_core::sequence::Fade {
 #[derive(Debug, Clone, PartialEq)]
 pub struct BridgeClip {
     pub id: Uuid,
+    pub source_map: Option<BridgeSourceMap>,
+    pub component_link: Option<Uuid>,
     pub place_start: BridgeRational,
     pub place_duration: BridgeRational,
     /// Where the clip sits on the **comp's** own clock, in frames — so the
@@ -1202,6 +1204,13 @@ pub struct BridgeClip {
     pub waveform_streams: Option<Vec<u32>>,
 }
 
+#[frb(non_opaque)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct BridgeSourceMap {
+    pub unclamped: bool,
+    pub turns: Vec<BridgeRational>,
+}
+
 /// How long a clip's source runs, which is the one thing
 /// [`lumit_core::sequence::Clip::source_reach`] cannot work out for itself: a
 /// nested comp's length is on the comp, and a footage item's comes from the
@@ -1218,7 +1227,8 @@ pub(crate) fn clip_source_duration(
     match source {
         lumit_core::sequence::ClipSource::Comp(id) => Some(doc.comp(id)?.duration.0),
         // A colour is the same for ever, so it can be stretched as far as asked.
-        lumit_core::sequence::ClipSource::Solid(_) | lumit_core::sequence::ClipSource::Adjustment => None,
+        lumit_core::sequence::ClipSource::Solid(_)
+        | lumit_core::sequence::ClipSource::Adjustment => None,
         lumit_core::sequence::ClipSource::Footage(id) => {
             let lumit_core::model::ProjectItem::Footage(footage) = doc.item(id)? else {
                 return None;
@@ -1265,9 +1275,6 @@ pub struct BridgeLayerInfo {
     /// The span at the comp's own rate, so drawing needs no time↔frame trips.
     pub in_frame: i64,
     pub out_frame: i64,
-    /// Sequence clip starts as comp frames (empty on other kinds) — what the
-    /// bar draws its split lines from.
-    pub clip_frames: Vec<i64>,
     /// Every clip on a Sequence layer, in list order (empty on other kinds) —
     /// what the expanded sequence view draws.
     ///
@@ -1501,285 +1508,6 @@ pub struct BridgeMotionPath {
     /// through a camera. Empty on a 2D layer.
     pub depths: Vec<f64>,
     pub keys: Vec<BridgeMotionKey>,
-}
-
-/// Build one layer's [`BridgeLayerInfo`] from an already-fetched composition —
-/// the shared body of [`LayerReference::get_info`] and the comp-wide
-/// [`crate::api::composition::CompositionReference::get_model`].
-#[frb(ignore)]
-pub(crate) fn read_layer_info(
-    project: Uuid,
-    state: &LumitBridgeState,
-    doc: &lumit_core::model::Document,
-    comp: &lumit_core::model::Composition,
-    layer: &Layer,
-) -> BridgeLayerInfo {
-    use lumit_core::model::LayerKind as K;
-    // The same match [`LayerReference::get_source_item`] makes, so a layer's
-    // source cannot read one way through the model and another through a call.
-    let source_item = match layer.kind {
-        K::Footage { item, .. } => Some(item),
-        K::Precomp { comp } => Some(comp),
-        K::Solid { def } => Some(def),
-        _ => None,
-    };
-    let clips: Vec<BridgeClip> = match &layer.kind {
-        K::Sequence { clips } => clips
-            .iter()
-            .map(|c| bridge_clip(state, doc, comp, layer, c))
-            .collect(),
-        _ => Vec::new(),
-    };
-    // Read straight off the clips, so a split line cannot land anywhere but on
-    // the box it belongs to. A clip's own place is layer time, and it is
-    // [`bridge_clip`] that carries it out by the row's start offset.
-    let clip_frames = clips.iter().map(|c| c.start_frame).collect();
-    BridgeLayerInfo {
-        name: layer.name.clone(),
-        kind: bridge_kind(layer),
-        switches: bridge_switches(layer),
-        blend: lumit_core::model::BlendMode::ALL
-            .iter()
-            .position(|b| *b == layer.blend)
-            .unwrap_or(0) as u32,
-        span: BridgeSpan {
-            in_point: rational_of(layer.in_point.0),
-            out_point: rational_of(layer.out_point.0),
-            start_offset: rational_of(layer.start_offset.0),
-        },
-        in_frame: comp.frame_rate.frame_at(layer.in_point),
-        out_frame: comp.frame_rate.frame_at(layer.out_point),
-        clip_frames,
-        clips,
-        parent: layer.parent,
-        parent_name: layer.parent.and_then(|p| {
-            comp.layers
-                .iter()
-                .find(|l| l.id == p)
-                .map(|l| l.name.clone())
-        }),
-        transform: BridgeTransform::read_layer(layer),
-        axis_modes: BridgeAxisModes::of(layer.transform.axis_modes),
-        effects: layer
-            .effects
-            .iter()
-            .map(|e| {
-                crate::api::effect::read_instance_info(
-                    &crate::api::effect::with_live_inputs(e, doc),
-                    layer.start_offset.0,
-                    !layer.is_adjustment(),
-                )
-            })
-            .collect(),
-        styles: layer
-            .styles
-            .iter()
-            .map(|s| {
-                crate::api::effect::read_instance_info(
-                    &crate::api::effect::with_live_inputs(s, doc),
-                    layer.start_offset.0,
-                    !layer.is_adjustment(),
-                )
-            })
-            .collect(),
-        drivers: layer
-            .graph
-            .nodes
-            .iter()
-            .map(|d| {
-                crate::api::effect::BridgeEffectInstance::new(d.clone(), layer.start_offset.0)
-                    .get_info()
-            })
-            .collect(),
-        graph_inputs: match crate::api::template::copy::placed_template_of(doc, layer) {
-            // A copy of a graphics template shows a row for every control,
-            // set or not.
-            Some(comp) => {
-                crate::api::template::copy::shown(doc, comp, layer.graph_inputs.as_ref(), layer.id)
-                    .map(|inst| {
-                        crate::api::effect::read_instance_info(
-                            &inst,
-                            layer.start_offset.0,
-                            !layer.is_adjustment(),
-                        )
-                    })
-            }
-            None => layer.graph_inputs.as_ref().map(|inputs| {
-                crate::api::effect::read_instance_info(
-                    &crate::api::effect::with_live_inputs(inputs, doc),
-                    layer.start_offset.0,
-                    !layer.is_adjustment(),
-                )
-            }),
-        },
-        copy: crate::api::template::copy::placed_template_of(doc, layer).and_then(|comp| {
-            crate::api::template::copy::bridge_copy(doc, comp, layer.graph_inputs.as_ref())
-        }),
-        materials: lumit_render::model_material::rows(doc, layer).map(|rows| {
-            let read = |r| crate::api::effect::read_instance_info(r, layer.start_offset.0, true);
-            rows.iter().map(read).collect()
-        }),
-        model_rows: crate::api::model_rows::read_model_rows(doc, layer),
-        collapse_forced: lumit_core::model::collapse_state(
-            doc,
-            comp,
-            layer,
-            lumit_core::time::layer_time(layer.in_point.0.to_f64(), layer.start_offset.0),
-        ) == lumit_core::model::CollapseState::Forced,
-        label: layer.label,
-        matte: layer.matte.as_ref().map(|m| BridgeMatte {
-            layer: m.layer,
-            luma: matches!(m.channel, lumit_core::model::MatteChannel::Luma),
-            inverted: m.inverted,
-        }),
-        retime: layer
-            .retime
-            .as_ref()
-            .map(|r| BridgeScalar::read_at(r, layer.start_offset.0)),
-        pitch_follows_speed: layer.pitch_follows_speed,
-        output: layer.audio_routes.output,
-        sends: crate::api::routes::bridge_sends(layer),
-        audio_gain_db: layer.audio_gain_db,
-        automation_mode: crate::api::mixer::BridgeAutomationMode::of(layer.automation),
-        solo_safe: layer.switches.solo_safe,
-        duck: layer.duck.as_ref().map(crate::api::mixer::BridgeDuck::of),
-        masks: layer
-            .masks
-            .iter()
-            .map(|m| BridgeMask::read_at(m, layer.start_offset.0))
-            .collect(),
-        paint: layer
-            .paint
-            .iter()
-            .map(|s| BridgeStroke::read_at(s, layer.start_offset.0))
-            .collect(),
-        puppet: layer
-            .puppet
-            .as_ref()
-            .map(|p| BridgePuppet::read_at(p, layer.start_offset.0)),
-        markers: layer
-            .markers
-            .iter()
-            .map(|m| BridgeLayerMarker {
-                marker: bridge_marker(m, comp.frame_rate),
-                // A layer marker's time is the layer's own, so where it lands
-                // on the comp is that time carried out by the layer's start
-                // offset — exactly as a Sequence clip's is. That is what makes
-                // markers travel when the layer is dragged along the timeline.
-                frame: comp.frame_rate.frame_at(CompTime(
-                    layer
-                        .start_offset
-                        .0
-                        .checked_add(m.time.0)
-                        .unwrap_or(m.time.0),
-                )),
-            })
-            .collect(),
-        shape_contents: match &layer.kind {
-            lumit_core::model::LayerKind::Shape { contents } => {
-                crate::api::shape::read_entries(contents, layer.start_offset.0)
-            }
-            _ => Vec::new(),
-        },
-        flow: matches!(
-            layer.interpolation,
-            lumit_core::retime::Interpolation::Flow(_)
-        ),
-        flow_input_rate: BridgeScalar::read_at(
-            match &layer.interpolation {
-                lumit_core::retime::Interpolation::Flow(p) => &p.input_fps,
-                _ => &ZERO_RATE,
-            },
-            layer.start_offset.0,
-        ),
-        // The camera's own lane, or — on a tracked layer — any camera in this
-        // comp that follows it. The scan happens only for a layer wearing a
-        // Camera track, which is one layer in a comp at most times and none in
-        // most comps, so the ordinary read model pays a `matches!` and nothing.
-        track_corrected: lumit_core::track::has_correction(layer)
-            || (lumit_core::track::wears_camera_track(layer)
-                && comp.layers.iter().any(|l| {
-                    matches!(
-                        l.kind,
-                        lumit_core::model::LayerKind::Camera {
-                            solve_link: Some(tracked),
-                            ..
-                        } if tracked == layer.id
-                    ) && lumit_core::track::has_correction(l)
-                })),
-        text_animators: match &layer.kind {
-            K::Text { document } => document
-                .animators
-                .iter()
-                .map(|a| crate::api::assets::animators::read_animator(a, layer.start_offset.0))
-                .collect(),
-            _ => Vec::new(),
-        },
-        text_source: match &layer.kind {
-            K::Text { document } => Some(crate::api::text_keys::source(
-                document,
-                layer.start_offset.0,
-            )),
-            _ => None,
-        },
-        source: source_item.and_then(|id| {
-            doc.item(id)
-                .map(|item| crate::api::project_item::item_reference(project, item))
-        }),
-        // A Precomp is the size of the comp inside it and a Solid is the size
-        // it was made at; both are in the document already. Footage is not — a
-        // file's dimensions are known only by opening it — so it stays None and
-        // the frontend's session-long probe cache answers for it.
-        source_size: match &layer.kind {
-            K::Precomp { comp: inner } => {
-                doc.comp(*inner)
-                    .map(|c| crate::api::composition::BridgeCompSize {
-                        width: c.width,
-                        height: c.height,
-                    })
-            }
-            K::Solid { def } => match doc.item(*def) {
-                Some(lumit_core::model::ProjectItem::Solid(solid)) => {
-                    Some(crate::api::composition::BridgeCompSize {
-                        width: solid.width,
-                        height: solid.height,
-                    })
-                }
-                _ => None,
-            },
-            _ => None,
-        },
-        // At *this* comp's rate, because that is the ruler the bar is drawn
-        // against: a 25 fps precomp on a 60 fps comp is as many frames long as
-        // this comp counts in its seconds, never as many as its own does.
-        source_frames: match &layer.kind {
-            K::Precomp { comp: inner } => doc
-                .comp(*inner)
-                .map(|c| comp.frame_rate.frame_at(CompTime(c.duration.0))),
-            _ => None,
-        },
-        volume_db: BridgeScalar::read_at(&layer.volume_db, layer.start_offset.0),
-        pan: BridgeScalar::read_at(&layer.pan, layer.start_offset.0),
-        wired: !layer.graph.edges.is_empty(),
-        camera: match &layer.kind {
-            lumit_core::model::LayerKind::Camera { options, .. } => {
-                Some(BridgeCameraSettings::of(options.settings()))
-            }
-            _ => None,
-        },
-        light: match &layer.kind {
-            lumit_core::model::LayerKind::Light { light } => Some(BridgeLightSettings {
-                in_air: light.haze.shows(),
-                noisy: light.haze.noisy(),
-                ..BridgeLightSettings::of(light.settings())
-            }),
-            _ => None,
-        },
-        material: (layer.switches.three_d && layer.can_adjust())
-            .then(|| BridgeMaterialSettings::of(layer.transform.material.settings())),
-        waveform_streams: (!layer.audio_streams.places().is_empty())
-            .then(|| layer.audio_streams.places().to_vec()),
-    }
 }
 
 /// A shared Auto rate for layers with no flow, so the read model always has a
@@ -2928,7 +2656,7 @@ impl LayerReference {
             .iter()
             .find(|l| l.id == self.layer_id)
             .ok_or(BridgeError::InvalidLayer)?;
-        Ok(read_layer_info(self.project_id, &state, &doc, comp, layer))
+        Ok(read::info(self.project_id, &state, &doc, comp, layer, None))
     }
 
     #[frb(sync)]
@@ -4234,7 +3962,7 @@ impl LayerReference {
         .unwrap_or(comp.duration.0);
 
         let at = self.layer_time_of_frame(&comp, &layer, at_frame)?;
-        let mut clips = clips.clone();
+        let mut clips = clips.to_vec();
         let clip = lumit_core::sequence::Clip::new(source, Rational::ZERO, duration, at, duration);
         let dropped = clip.id;
         clips.push(clip);
@@ -4289,7 +4017,7 @@ impl LayerReference {
                 let lumit_core::model::LayerKind::Sequence { clips: theirs } = &onto.kind else {
                     return Err(BridgeError::NotSequence);
                 };
-                let mut theirs = theirs.clone();
+                let mut theirs = theirs.to_vec();
                 let mut moved = moved;
                 moved.place_start = self.layer_time_of_frame(&comp, &onto, to_frame)?;
                 let dropped = moved.id;
@@ -4314,7 +4042,9 @@ impl LayerReference {
                 let (start, end) = (moved.place_start, moved.place_end());
                 let mut row = crate::edits::base_layer(
                     layer.name.clone(),
-                    lumit_core::model::LayerKind::Sequence { clips: vec![moved] },
+                    lumit_core::model::LayerKind::Sequence {
+                        clips: vec![moved].into(),
+                    },
                     end,
                     crate::edits::centred_transform(
                         f64::from(comp.width),
@@ -4684,7 +4414,7 @@ impl LayerReference {
         };
         let taken: Vec<_> = match clip {
             Some(id) => clips.iter().filter(|c| c.id == id).cloned().collect(),
-            None => clips.clone(),
+            None => clips.to_vec(),
         };
         serde_json::to_string(&lumit_core::sequence::SequenceShape::of(&taken))
             .map_err(|_| BridgeError::InvalidItem)
@@ -4745,103 +4475,30 @@ impl LayerReference {
     /// changes what plays.
     #[frb(sync)]
     pub fn cut_clip_at(&self, frame: i64) -> Result<(), BridgeError> {
-        let (mut clips, index, tau) = self.clip_under(frame)?;
-        let (left, right) = clips[index].cut(tau).ok_or(BridgeError::UncuttableClip)?;
-        clips.splice(index..=index, [left, right]);
-        self.commit_clips(clips)
+        let comp =
+            crate::api::composition::CompositionReference::new(self.project_id, self.comp_id);
+        comp.cut_one_clip(*self, frame)
     }
 
-    /// Razor: split this layer in two at `frame` (docs/07 §4.4).
-    ///
-    /// After Effects' split, not a clip cut: the layer keeps everything it has —
-    /// its source, effects, masks, parent, label and keyframes — and the copy
-    /// takes the tail. Both halves keep the **same `start_offset`**, which is
-    /// what makes the cut invisible: layer time is measured from that offset,
-    /// so each half shows exactly the frames it showed before and every
-    /// keyframe stays where it was on the comp's clock.
-    ///
-    /// One `Batch`, so it is one undo step — docs/07 §4.7 requires that of every
-    /// destructive-feeling action, and a razor that took two would be two.
-    ///
-    /// The copy goes directly above the original, where a duplicate goes, and
-    /// is handed back so the caller can select it: the tail is the half you go
-    /// on working with after a cut.
-    /// `frame` must land strictly inside the layer's span: cutting at either end
-    /// would make a layer of no length, so it is a calm error rather than a
-    /// zero-length layer nobody asked for.
     #[frb(sync)]
     pub fn split_at(&self, frame: i64) -> Result<LayerReference, BridgeError> {
-        let comp = self.composition()?;
-        let layer = self.item()?;
+        let doc = self.document()?;
+        let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidComp)?;
+        let (index, layer) = comp
+            .layers
+            .iter()
+            .enumerate()
+            .find(|(_, l)| l.id == self.layer_id)
+            .ok_or(BridgeError::InvalidLayer)?;
         let t = comp
             .frame_rate
             .time_of_frame(frame)
             .map_err(|_| BridgeError::InvalidTime)?;
-        if t.0 <= layer.in_point.0 || t.0 >= layer.out_point.0 {
-            return Err(BridgeError::NothingToSplit);
-        }
-        let index = comp
-            .layers
-            .iter()
-            .position(|l| l.id == self.layer_id)
-            .ok_or(BridgeError::InvalidLayer)?;
-
-        // A retimed layer gets a keyframe *at the cut*, on both halves.
-        //
-        // Both halves keep the whole map, so a key at the cut stops one half's
-        // speed bending the other's. It keeps the shape, and goes in before the
-        // clone to land on both. Only on a layer actually retimed: a map nobody
-        // has shaped needs none, and the user would have to notice and remove it.
-        let retimed = layer
-            .retime
-            .as_ref()
-            .is_some_and(|r| !lumit_core::model::Layer::is_identity_retime(r));
-        let mut head = layer.clone();
-        if let Some(retime) = head.retime.as_mut().filter(|_| retimed) {
-            // Layer time, not comp time: keyframes live in the layer's own
-            // clock, measured from its start offset.
-            // An unrepresentable time leaves the map alone rather than taking
-            // the cut down with it.
-            if let Ok(local) = t.0.checked_sub(head.start_offset.0) {
-                retime.insert_key_preserving_shape(local);
-            }
-        }
-
-        let mut tail = head.clone();
-        tail.id = Uuid::now_v7();
-        let tail_id = tail.id;
-        for effect in &mut tail.effects {
-            effect.id = Uuid::now_v7();
-        }
-        lumit_core::grade::versions::respawn(&mut tail.grade_versions);
-        tail.in_point = t;
-        lumit_render::passes::follow_copy(&*self.document()?, &layer, &mut tail);
-
-        let mut ops = vec![lumit_core::ops::Op::SetLayerSpan {
-            comp: self.comp_id,
-            layer: self.layer_id,
-            in_point: layer.in_point,
-            out_point: t,
-            // Untouched: the offset is what makes both halves show the frames
-            // they showed before the cut.
-            start_offset: layer.start_offset,
-        }];
-        // The head keeps its id, so its new map is written to it by name; the
-        // tail carries its copy of the map in the layer being added.
-        if head.retime != layer.retime {
-            ops.push(lumit_core::ops::Op::SetRetimeProperty {
-                comp: self.comp_id,
-                layer: self.layer_id,
-                retime: head.retime.clone(),
-            });
-        }
-        ops.push(lumit_core::ops::Op::AddLayer {
-            comp: self.comp_id,
-            index,
-            layer: Box::new(tail),
-        });
+        let host =
+            crate::api::composition::CompositionReference::new(self.project_id, self.comp_id);
+        let (tail, ops) = host.split_layer_ops(&doc, index, layer, t)?;
         self.commit(lumit_core::ops::Op::Batch { ops })?;
-        Ok(LayerReference::new(self.project_id, self.comp_id, tail_id))
+        Ok(tail)
     }
 
     /// Delete the clip under `frame`, leaving a gap.
@@ -4987,7 +4644,7 @@ impl LayerReference {
             .iter()
             .position(|c| c.contains(tau.to_f64()))
             .ok_or(BridgeError::NoClipThere)?;
-        Ok((clips.clone(), index, tau))
+        Ok((clips.to_vec(), index, tau))
     }
 
     #[frb(ignore)]
@@ -5125,7 +4782,10 @@ impl LayerReference {
             return self.set_adjustment(on);
         }
         self.commit(crate::api::composition::switches::switch_op(
-            self.comp_id, self.layer_id, switch, on,
+            self.comp_id,
+            self.layer_id,
+            switch,
+            on,
         ))
     }
 
@@ -5323,7 +4983,7 @@ impl LayerReference {
     /// a layer ambiguous.
     #[frb(sync)]
     pub fn duplicate(&self) -> Result<LayerReference, BridgeError> {
-        let mut copy = self.item()?;
+        let original = self.item()?;
         let comp = self.composition()?;
         let index = comp
             .layers
@@ -5331,16 +4991,11 @@ impl LayerReference {
             .position(|l| l.id == self.layer_id)
             .ok_or(BridgeError::InvalidLayer)?;
 
-        copy.id = Uuid::now_v7();
-        duplicate::renew_clips(&mut copy);
+        let mut copy =
+            lumit_core::edits::identity::layer(&original).ok_or(BridgeError::WriteFailed)?;
         lumit_core::fx::names::name_layer_copy(&comp.layers, &mut copy);
-        for effect in &mut copy.effects {
-            effect.id = Uuid::now_v7();
-        }
-        lumit_core::grade::versions::respawn(&mut copy.grade_versions);
-        // It isn't pointed *at* as its original was, but keeps what that points at.
         let new_id = copy.id;
-        lumit_render::passes::follow_copy(&*self.document()?, &self.item()?, &mut copy);
+        lumit_render::passes::follow_copy(&*self.document()?, &original, &mut copy);
 
         self.commit(lumit_core::ops::Op::AddLayer {
             comp: self.comp_id,
@@ -5533,34 +5188,28 @@ impl LayerReference {
             // The read lock goes no further than resolving the path: building a
             // summary means decoding the file, and holding the project across
             // that stalls every other reader (docs/14 §3).
-            let path = {
-                let proj = self.project()?;
-                let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-                let snapshot = proj.store.snapshot();
-                let Some(lumit_core::model::ProjectItem::Footage(footage)) = snapshot.item(item)
-                else {
-                    return Ok(BridgeAudioPeaks::empty());
-                };
-                crate::api::footage::FootageReference::resolve_path(&proj, footage)
-            };
-            let Some(path) = path else {
+            let Some(source) = self.peak_source(item)? else {
                 return Ok(BridgeAudioPeaks::empty());
             };
+            let path = source.path;
             // The streams this layer sounds are the ones its wave is of.
             let sound =
                 lumit_media::audio::SoundSource::streams_of(path, layer.audio_streams.places());
             #[cfg(not(target_arch = "wasm32"))]
             if end_seconds > start_seconds && buckets > 0 {
-                return Ok(crate::wave_tiles::read(
-                    &sound,
-                    start_seconds,
-                    end_seconds,
-                    buckets.min(MAX_PEAK_BUCKETS) as usize,
-                    false,
-                    multiwave,
-                    |t| layer.source_time_at(t),
-                )
-                .unwrap_or_else(BridgeAudioPeaks::empty));
+                return Ok(source
+                    .readers
+                    .read(
+                        &sound,
+                        crate::wave_tiles::Query {
+                            range: start_seconds..end_seconds,
+                            buckets: buckets.min(MAX_PEAK_BUCKETS) as usize,
+                            stereo: false,
+                            multiwave,
+                        },
+                        |t| layer.source_time_at(t),
+                    )
+                    .unwrap_or_else(BridgeAudioPeaks::empty));
             }
             let Some(pyramid) = crate::peaks::pyramid_for(&sound) else {
                 return Ok(BridgeAudioPeaks::empty());
@@ -5736,7 +5385,14 @@ impl LayerReference {
             let (a, b) = (start_seconds, end_seconds);
             return crate::api::multicam::wave::of(self, &clip, a, b, buckets, multiwave, stereo);
         }
-        self.footage_peaks(&clip, start_seconds, end_seconds, buckets, multiwave, stereo)
+        self.footage_peaks(
+            &clip,
+            start_seconds,
+            end_seconds,
+            buckets,
+            multiwave,
+            stereo,
+        )
     }
 
     /// One Sequence clip's audio as a **spectrogram** - the twin of
@@ -6661,7 +6317,10 @@ impl LayerReference {
             if let Some(clip) = clips.iter().find(overlap) {
                 return Ok(InstanceHome::ClipTransition(clip.id));
             }
-            if let Some(clip) = clips.iter().find(|c| c.id == id && clip_transform::is_intrinsic(instance)) {
+            if let Some(clip) = clips
+                .iter()
+                .find(|c| c.id == id && clip_transform::is_intrinsic(instance))
+            {
                 return Ok(InstanceHome::Clip(clip.id));
             }
             if let Some(clip) = crate::api::template::copy::clip_of_inputs(&layer, instance) {
@@ -7003,7 +6662,11 @@ impl LayerReference {
             (None, None) => InstanceHome::Effects,
         };
         let default_transform = match home {
-            InstanceHome::Clip(id) if staged.first().is_some_and(|fx| fx.id == id && clip_transform::is_intrinsic(fx)) => {
+            InstanceHome::Clip(id)
+                if staged
+                    .first()
+                    .is_some_and(|fx| fx.id == id && clip_transform::is_intrinsic(fx)) =>
+            {
                 self.default_clip_transform(id)?
             }
             _ => None,
@@ -7070,13 +6733,21 @@ impl LayerReference {
         };
         let mut read = Vec::new();
         if include_transform == Some(true)
-            && !clips[index].effects.iter().any(clip_transform::is_intrinsic)
+            && !clips[index]
+                .effects
+                .iter()
+                .any(clip_transform::is_intrinsic)
         {
             if let Some(fx) = self.default_clip_transform(clip)? {
                 read.push(BridgeEffectInstance::new(fx, offset));
             }
         }
-        read.extend(clips[index].effects.iter().map(|e| BridgeEffectInstance::new(e.clone(), offset)));
+        read.extend(
+            clips[index]
+                .effects
+                .iter()
+                .map(|e| BridgeEffectInstance::new(e.clone(), offset)),
+        );
         Ok(read)
     }
 

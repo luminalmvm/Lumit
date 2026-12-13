@@ -371,7 +371,7 @@ pub(crate) fn stack_holding(
         LayerKind::Sequence { clips } => clips
             .into_iter()
             .find(|c| c.effects.iter().any(|e| ids.contains(&e.id)))
-            .map_or(effects, |c| c.effects),
+            .map_or(effects, |c| c.effects.clone()),
         _ => effects,
     }
 }

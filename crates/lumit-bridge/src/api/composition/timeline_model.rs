@@ -1,15 +1,37 @@
 use super::*;
 
+#[frb(non_opaque)]
+pub struct BridgeClipChange {
+    pub index: u32,
+    pub start: u32,
+    pub removed: u32,
+    pub total: u32,
+}
+
+#[frb(non_opaque)]
+pub struct BridgeTimelineRead {
+    pub revision: u64,
+    pub model: BridgeCompModel,
+    pub changes: Option<Vec<BridgeClipChange>>,
+}
+
 impl CompositionReference {
     #[frb(sync)]
     pub fn get_model(&self) -> Result<BridgeCompModel, BridgeError> {
+        Ok(self.read_timeline(None)?.model)
+    }
+
+    #[frb(sync)]
+    pub fn read_timeline(&self, since: Option<u64>) -> Result<BridgeTimelineRead, BridgeError> {
         let proj = self.project()?;
         let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-        let doc = state.store.snapshot();
+        let read = state.store.timeline(self.id, since);
+        let doc = read.snapshot;
         let Some(lumit_core::model::ProjectItem::Composition(comp)) = doc.item(self.id) else {
             return Err(BridgeError::InvalidComp);
         };
-        Ok(BridgeCompModel {
+        let mut changes = read.changes.as_ref().map(|_| Vec::new());
+        let model = BridgeCompModel {
             duration_frames: comp
                 .frame_rate
                 .frame_at(lumit_core::time::CompTime(comp.duration.0)),
@@ -39,9 +61,45 @@ impl CompositionReference {
             layers: comp
                 .layers
                 .iter()
-                .map(|layer| {
+                .enumerate()
+                .filter(|(_, l)| {
+                    read.changes
+                        .as_ref()
+                        .is_none_or(|rows| rows.contains_key(&l.id))
+                })
+                .map(|(index, layer)| {
+                    let range = match read.changes.as_ref().and_then(|rows| rows.get(&layer.id)) {
+                        Some(change) => {
+                            let lumit_core::model::LayerKind::Sequence { clips } = &layer.kind
+                            else {
+                                return Err(BridgeError::ReadFailed);
+                            };
+                            let end = change
+                                .start
+                                .checked_add(change.inserted)
+                                .filter(|v| *v <= clips.len())
+                                .ok_or(BridgeError::ReadFailed)?;
+                            if let Some(changes) = &mut changes {
+                                changes.push(BridgeClipChange {
+                                    index: index as u32,
+                                    start: change.start as u32,
+                                    removed: change.removed as u32,
+                                    total: clips.len() as u32,
+                                });
+                            }
+                            Some(change.start..end)
+                        }
+                        None => None,
+                    };
                     let read = |layer: &lumit_core::model::Layer| {
-                        crate::api::layer::read_layer_info(self.project, &state, &doc, comp, layer)
+                        crate::api::layer::read::info(
+                            self.project,
+                            &state,
+                            &doc,
+                            comp,
+                            layer,
+                            range.clone(),
+                        )
                     };
                     let cut_info = crate::editorial_placement::layer(layer)?
                         .as_ref()
@@ -54,6 +112,11 @@ impl CompositionReference {
                 })
                 .collect::<Result<_, BridgeError>>()?,
             groups: groups::read_groups(comp),
+        };
+        Ok(BridgeTimelineRead {
+            model,
+            revision: read.revision,
+            changes,
         })
     }
 }

@@ -13,7 +13,11 @@ use lumit_core::model::{EffectInstance, EffectValue};
 use std::collections::HashSet;
 
 pub(crate) fn track_name<'a>(names: impl IntoIterator<Item = &'a str>, audio_only: bool) -> String {
-    let prefix = if audio_only { "Audio Track " } else { "Video Track " };
+    let prefix = if audio_only {
+        "Audio Track "
+    } else {
+        "Video Track "
+    };
     let taken: HashSet<_> = names.into_iter().collect();
     (1..)
         .map(|n| format!("{prefix}{n}"))
@@ -74,7 +78,10 @@ impl Edit<'_> {
     /// layer in the composition, or made by this edit, already has with it.
     pub(super) fn row_name(&self, audio_only: bool) -> String {
         let made = self.rows.iter().filter_map(|r| r.fresh.as_ref());
-        track_name(self.comp.layers.iter().chain(made).map(|l| l.name.as_str()), audio_only)
+        track_name(
+            self.comp.layers.iter().chain(made).map(|l| l.name.as_str()),
+            audio_only,
+        )
     }
 
     pub(super) fn sound_landing(
@@ -95,17 +102,23 @@ impl Edit<'_> {
             })
         };
         let paired = open().find(|(_, row)| {
-            row.clips.iter().any(|clip| clip.link.is_some_and(|id| links.contains(&id)))
+            row.clips
+                .iter()
+                .any(|clip| clip.link.is_some_and(|id| links.contains(&id)))
         });
-        paired.or_else(|| open().find(|(_, row)| {
-            !row.clips.iter().any(|clip| {
-                if insert {
-                    clip.place_start < at && at < clip.place_end()
-                } else {
-                    covers(clip, at, end)
-                }
+        paired
+            .or_else(|| {
+                open().find(|(_, row)| {
+                    !row.clips.iter().any(|clip| {
+                        if insert {
+                            clip.place_start < at && at < clip.place_end()
+                        } else {
+                            covers(clip, at, end)
+                        }
+                    })
+                })
             })
-        })).map(|(index, _)| index)
+            .map(|(index, _)| index)
     }
 
     /// `target` is the row's layer. `span`, when given, is where on the row
@@ -125,16 +138,7 @@ impl Edit<'_> {
         span: Option<(Rational, Rational)>,
     ) -> Cut {
         self.place_only(
-            target,
-            footage,
-            source_in,
-            source_out,
-            at_frame,
-            insert,
-            linked,
-            arrival,
-            span,
-            None,
+            target, footage, source_in, source_out, at_frame, insert, linked, arrival, span, None,
         )?;
         self.commit()
     }
@@ -224,7 +228,11 @@ impl Edit<'_> {
                 continue;
             }
             landings.push(self.sound_landing(
-                if n == 0 { picture_row } else { None }, at, end, insert, &landings,
+                if n == 0 { picture_row } else { None },
+                at,
+                end,
+                insert,
+                &landings,
             ));
         }
         // The rows to make, the last stream's first: each new sound row goes
@@ -236,9 +244,7 @@ impl Edit<'_> {
             }
             let (w, h) = (f64::from(self.comp.width), f64::from(self.comp.height));
             let name = match plays.places() {
-                [place] if n > 0 => {
-                    Some(crate::streams::split_name(&name, *place, &streams))
-                }
+                [place] if n > 0 => Some(crate::streams::split_name(&name, *place, &streams)),
                 _ => None,
             };
             landings[n] = Some(self.add_row(name, true, w, h));
@@ -305,7 +311,7 @@ impl Edit<'_> {
             }
             let dropped = clip.id;
             row.clips.push(clip);
-            row.clips = placed(std::mem::take(&mut row.clips), dropped, false);
+            row.clips = self.divisions.overwrite(&row.clips, dropped).into();
         }
         Ok(())
     }
@@ -360,11 +366,17 @@ impl Edit<'_> {
             (None, target)
         } else {
             let picture = Some(target.unwrap_or_else(|| self.add_row(None, false, width, height)));
-            let sound = has_audio.then(|| self.sound_landing(picture, at, end, false, &[])
-                .unwrap_or_else(|| self.add_row(None, true, width, height)));
+            let sound = has_audio.then(|| {
+                self.sound_landing(picture, at, end, false, &[])
+                    .unwrap_or_else(|| self.add_row(None, true, width, height))
+            });
             (picture, sound)
         };
-        if picture.into_iter().chain(sound).any(|r| self.rows[r].locked) {
+        if picture
+            .into_iter()
+            .chain(sound)
+            .any(|r| self.rows[r].locked)
+        {
             return Err(BridgeCutResult::Locked.into());
         }
         let link = (picture.is_some() && sound.is_some()).then(Uuid::now_v7);
@@ -375,7 +387,7 @@ impl Edit<'_> {
             let dropped = clip.id;
             let row = &mut self.rows[r];
             row.clips.push(clip);
-            row.clips = placed(std::mem::take(&mut row.clips), dropped, false);
+            row.clips = self.divisions.overwrite(&row.clips, dropped).into();
         }
         self.commit()
     }

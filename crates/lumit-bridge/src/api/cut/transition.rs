@@ -256,7 +256,7 @@ impl Edit<'_> {
                 }
             }
             spans.extend(Span::of(outgoing, coming, &next));
-            self.rows[r].clips = next;
+            self.rows[r].clips = next.into();
         }
         for (id, end_edge) in alone {
             self.fade_alone(id, end_edge, length, &spans)?;
@@ -347,7 +347,8 @@ impl Edit<'_> {
                     frame,
                     room,
                 )
-                .ok_or(BridgeCutResult::Limit)?;
+                .ok_or(BridgeCutResult::Limit)?
+                .into();
             }
             let (going, coming) = if end_edge {
                 (&this, &other)

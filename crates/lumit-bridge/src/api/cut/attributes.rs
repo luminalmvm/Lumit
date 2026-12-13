@@ -19,18 +19,17 @@ fn given(from: &Clip, to: &Clip) -> Option<Clip> {
         None => (None, to.source_in.checked_add(to.place_duration).ok()?),
         Some(map) => laid(map, from.place_duration, to)?,
     };
-    Some(Clip {
-        effects: from.duplicate().effects,
-        fx: from.fx,
-        gain_db: from.gain_db,
-        opacity: from.opacity,
-        blend: from.blend,
-        fade_in: fade(from.fade_in),
-        fade_out: fade(from.fade_out),
-        retime,
-        source_out,
-        ..to.clone()
-    })
+    let mut applied = to.clone();
+    applied.effects = std::mem::take(&mut from.duplicate().effects);
+    applied.fx = from.fx;
+    applied.gain_db = from.gain_db;
+    applied.opacity = from.opacity;
+    applied.blend = from.blend;
+    applied.fade_in = fade(from.fade_in);
+    applied.fade_out = fade(from.fade_out);
+    applied.retime = retime;
+    applied.source_out = source_out;
+    Some(applied)
 }
 
 /// A clip's map `length` long laid along `to`: each key at the same share of

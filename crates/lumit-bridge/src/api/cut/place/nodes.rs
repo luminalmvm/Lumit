@@ -81,13 +81,15 @@ impl CompositionReference {
                             "Picture below"
                         } else {
                             "Picture"
-                        }.into(),
+                        }
+                        .into(),
                         kind: InputKind::Picture,
                         default: [0.0; 4],
                         min: 0.0,
                         max: 1.0,
                         unit: lumit_core::fx::params::Unit::Raw,
-                        preview: (placement.source != ClipSource::Adjustment).then(|| placement.source.id()),
+                        preview: (placement.source != ClipSource::Adjustment)
+                            .then(|| placement.source.id()),
                     },
                 },
             );

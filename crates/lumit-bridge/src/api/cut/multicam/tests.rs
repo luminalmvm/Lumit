@@ -18,7 +18,7 @@ fn clips(row: &LayerReference) -> Vec<Clip> {
         panic!("a Sequence layer");
     };
     clips.sort_by_key(|c| c.place_start);
-    clips
+    clips.into_vec()
 }
 
 /// Each clip's angle on a row, earliest first.
@@ -56,7 +56,9 @@ fn placed() -> (
         );
         let mut layer = crate::edits::base_layer(
             (*name).into(),
-            LayerKind::Sequence { clips: vec![clip] },
+            LayerKind::Sequence {
+                clips: vec![clip].into(),
+            },
             ten,
             crate::edits::centred_transform(1920.0, 1080.0, 1920, 1080),
         );
@@ -184,13 +186,25 @@ fn a_multicam_clip_cuts_and_switches_its_halves() {
         .flat_map(clips)
         .find(|c| c.audible && c.link == shot.link)
         .expect("linked sound");
-    let next_angle = if sound.angle == Some(recorder) { b } else { recorder };
+    let next_angle = if sound.angle == Some(recorder) {
+        b
+    } else {
+        recorder
+    };
     assert_eq!(
-        edit.cut_to_angle(610, next_angle, BridgeAngleSwitch::Sound, Some(rows[0]), true)
-            .expect("answered"),
+        edit.cut_to_angle(
+            610,
+            next_angle,
+            BridgeAngleSwitch::Sound,
+            Some(rows[0]),
+            true
+        )
+        .expect("answered"),
         BridgeCutResult::Done
     );
-    assert!(clips(&rows[0]).iter().all(|c| c.angle == shot.angle && !c.audible));
+    assert!(clips(&rows[0])
+        .iter()
+        .all(|c| c.angle == shot.angle && !c.audible));
 }
 
 #[test]

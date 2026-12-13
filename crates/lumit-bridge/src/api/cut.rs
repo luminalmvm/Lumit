@@ -23,7 +23,7 @@ use crate::api::{
     composition::{BridgeCompSettings, CompositionReference},
     effect::BridgeRational,
     footage::FootageReference,
-    layer::{clip_source_duration, placed, trimmed, LayerReference},
+    layer::{clip_source_duration, trimmed, LayerReference},
     project::ProjectReference,
     state::LumitBridgeState,
     streams::BridgeStreamsArrival,
@@ -32,21 +32,22 @@ use crate::api::{
 };
 
 mod attributes;
-mod rows;
+mod commit;
 pub(crate) mod fold;
 pub(crate) mod freeze;
 pub(crate) mod join;
+mod link;
 pub(crate) mod multicam;
 mod paste;
 pub(crate) mod place;
-mod link;
 pub(crate) mod razor;
+pub mod recording;
 mod ripple;
-mod relink;
+mod rows;
+pub mod selection;
 mod solids;
 mod streams;
 mod takes;
-pub mod recording;
 pub mod transcript;
 pub(crate) mod transition;
 
@@ -75,6 +76,7 @@ pub enum BridgeCutResult {
     /// The layer cannot take the clip: a picture on a sound layer, or sound
     /// on a picture layer.
     WrongLayer,
+    Stale,
 }
 
 /// The grid a part-frame move is counted on: forty-eight thousand to the
@@ -139,7 +141,9 @@ struct Held {
 /// ponytail: one slot for the whole process, and a paste into another project
 /// finds nothing. Carrying clips between projects wants their footage items
 /// brought across with them.
-static COPIED: Mutex<Option<(Uuid, Vec<Held>, Option<Rational>)>> = Mutex::new(None);
+type Clipboard = (Uuid, Vec<Held>, Option<Rational>);
+
+static COPIED: Mutex<Option<Clipboard>> = Mutex::new(None);
 
 /// Empty the copied clips if they came from `project`, which is closing.
 #[frb(ignore)]
@@ -281,7 +285,7 @@ struct Row {
     audible: bool,
     /// The layer's own zero as it was read.
     offset: Rational,
-    clips: Vec<Clip>,
+    clips: lumit_core::sequence::list::Clips,
     /// A layer this edit makes, added with its clips when the edit commits.
     fresh: Option<Layer>,
     /// Where in the stack a layer this edit makes goes.
@@ -290,13 +294,12 @@ struct Row {
 
 /// An edit in progress: the composition as it was read, and its rows as they
 /// will be written. Nothing reaches the document until [`Edit::commit`].
-///
-/// ponytail: every row is read and compared whole on each edit, and a link is
-/// found by scanning. Fine at a few hundred clips; it wants an index when
-/// `SetSequenceClips` stops carrying whole lists.
 #[frb(ignore)]
 struct Edit<'a> {
     of: &'a CompositionReference,
+    base: Option<std::sync::Arc<lumit_core::model::Document>>,
+    revision: u64,
+    divisions: sequence::ownership::Divisions,
     comp: Composition,
     rows: Vec<Row>,
     /// Layers of other kinds a ripple has carried, moved in `comp` itself.
@@ -396,22 +399,7 @@ fn follows(before: &Clip, after: &Clip) -> bool {
 /// to each other and not to what they were copied from.
 #[frb(ignore)]
 fn renew<'c>(clips: impl Iterator<Item = &'c mut Clip>) {
-    let mut links: Vec<(Uuid, Uuid)> = Vec::new();
-    for clip in clips {
-        *clip = clip.duplicate();
-        let Some(was) = clip.link else {
-            continue;
-        };
-        let link = match links.iter().find(|(old, _)| *old == was) {
-            Some((_, new)) => *new,
-            None => {
-                let new = Uuid::now_v7();
-                links.push((was, new));
-                new
-            }
-        };
-        clip.link = Some(link);
-    }
+    lumit_core::edits::identity::clips(clips);
 }
 
 /// One clip with its edges moved by `by_start` and `by_end`. With `ripple` a
@@ -484,28 +472,8 @@ impl<'a> Edit<'a> {
     /// The named clips, and with `linked` every clip sharing a link or a
     /// group with one of them, and so on, so a group brings its sound along.
     fn with_linked(&self, clips: &[Uuid], linked: bool) -> Cut<Vec<Uuid>> {
-        let mut ids: Vec<Uuid> = Vec::new();
-        for id in clips {
-            self.find(*id)?;
-            if !ids.contains(id) {
-                ids.push(*id);
-            }
-        }
-        let all = || self.rows.iter().flat_map(|row| &row.clips);
-        let ties = |c: &Clip| c.link.into_iter().chain(c.group);
-        loop {
-            let held: Vec<Uuid> = all()
-                .filter(|c| ids.contains(&c.id))
-                .flat_map(ties)
-                .collect();
-            let tied = |c: &&Clip| !ids.contains(&c.id) && ties(c).any(|t| held.contains(&t));
-            let more: Vec<Uuid> = all().filter(tied).map(|c| c.id).collect();
-            if more.is_empty() || !linked {
-                break;
-            }
-            ids.extend(more);
-        }
-        Ok(ids)
+        sequence::selection::resolve(self.rows.iter().flat_map(|r| &r.clips), clips, linked)
+            .ok_or(Stop::Refused(BridgeCutResult::Stale))
     }
 
     /// [`Self::with_linked`] for an edit that changes the clips: refused when
@@ -513,9 +481,10 @@ impl<'a> Edit<'a> {
     fn chosen(&self, clips: &[Uuid], linked: bool) -> Cut<Vec<Uuid>> {
         let ids = self.with_linked(clips, linked)?;
         let locked = self.rows.iter().filter(|row| row.locked);
+        let picked: std::collections::HashSet<_> = ids.iter().copied().collect();
         if locked
             .flat_map(|row| &row.clips)
-            .any(|c| ids.contains(&c.id))
+            .any(|c| picked.contains(&c.id))
         {
             return Err(BridgeCutResult::Locked.into());
         }
@@ -527,7 +496,9 @@ impl<'a> Edit<'a> {
     fn add_row(&mut self, name: Option<String>, audio_only: bool, w: f64, h: f64) -> usize {
         let mut layer = crate::edits::base_layer(
             name.unwrap_or_else(|| self.row_name(audio_only)),
-            LayerKind::Sequence { clips: Vec::new() },
+            LayerKind::Sequence {
+                clips: Default::default(),
+            },
             self.comp.duration.0,
             crate::edits::centred_transform(w, h, self.comp.width, self.comp.height),
         );
@@ -547,7 +518,7 @@ impl<'a> Edit<'a> {
             exclude_from_ripple: false,
             audible: true,
             offset: Rational::ZERO,
-            clips: Vec::new(),
+            clips: Default::default(),
             fresh: Some(layer),
             // A sound row at the bottom of the stack and a picture row on top.
             at: if audio_only {
@@ -585,15 +556,20 @@ impl<'a> Edit<'a> {
                         .any(|b| covers(a, b.place_start, b.place_end()))
                 });
                 // Anything else is overwritten, as Vegas does.
-                if (met.is_empty() || (clip.source != ClipSource::Adjustment
-                        && met.iter().all(|other| other.source != ClipSource::Adjustment)))
-                    && met.iter().all(crossing) && met.len() <= 2 && !crowded
+                if (met.is_empty()
+                    || (clip.source != ClipSource::Adjustment
+                        && met
+                            .iter()
+                            .all(|other| other.source != ClipSource::Adjustment)))
+                    && met.iter().all(crossing)
+                    && met.len() <= 2
+                    && !crowded
                 {
                     continue;
                 }
             }
             row.clips.push(clip.clone());
-            row.clips = placed(std::mem::take(&mut row.clips), clip.id, false);
+            row.clips = self.divisions.overwrite(&row.clips, clip.id).into();
             row.clips.retain(|c| c.id != clip.id);
         }
         for (landing, clip) in clips {
@@ -614,7 +590,7 @@ impl<'a> Edit<'a> {
             .iter()
             .flat_map(|r| &self.rows[*r].clips)
             .filter(|c| inside(c));
-        let cut = self.with_linked(&under.map(|c| c.id).collect::<Vec<_>>(), linked)?;
+        let cut = self.chosen(&under.map(|c| c.id).collect::<Vec<_>>(), linked)?;
         let mut regrouped: Vec<(Uuid, Uuid)> = Vec::new();
         let mut count = 0;
         for (r, row) in self.rows.iter_mut().enumerate() {
@@ -626,6 +602,7 @@ impl<'a> Edit<'a> {
                 if inside(c) && cut.contains(&c.id) {
                     row.exclude_from_ripple = false;
                     let (left, mut right) = c.cut(at).ok_or(BridgeCutResult::Uncuttable)?;
+                    self.divisions.separate(&mut right, at);
                     right.group = right.group.map(|g| {
                         let found = regrouped.iter().find(|(old, _)| *old == g);
                         found.map_or_else(Uuid::now_v7, |(_, new)| *new)
@@ -637,114 +614,9 @@ impl<'a> Edit<'a> {
                     next.push(c.clone());
                 }
             }
-            row.clips = next;
+            row.clips = next.into();
         }
         Ok(count)
-    }
-
-    /// Write the edit: one `Batch` of every row that changed, every layer a
-    /// ripple carried and every layer made. Nothing changed writes nothing.
-    fn commit(self) -> Cut {
-        let of = self.of;
-        if let Some(op) = self.batch()? {
-            let proj = of.project()?;
-            let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
-            proj.store.commit(op).map_err(BridgeError::OpError)?;
-        }
-        Ok(())
-    }
-
-    fn batch(mut self) -> Cut<Option<Op>> {
-        place::adjustment::validate(&self.rows)?;
-        self.settle_transitions()?;
-        relink::relink(&mut self.rows);
-        let (project, comp) = (self.of.project_id(), self.comp.id);
-        let ends = self.rows.iter().flat_map(|row| &row.clips);
-        let last = ends.map(Clip::place_end).max();
-        let grown = match last.filter(|last| *last > self.comp.duration.0) {
-            Some(last) => Some(self.time(self.frame_up(last)?)?),
-            None => None,
-        };
-        let mut ops = self.first;
-        let mut added: Vec<(usize, Layer)> = Vec::new();
-        for row in self.rows {
-            if self.gone.contains(&row.id) {
-                continue;
-            }
-            let mut clips = row.clips;
-            for clip in &mut clips {
-                clip.place_start = clip.place_start.checked_sub(row.offset)?;
-            }
-            if let Some(original) = self.comp.layers.iter().find(|layer| layer.id == row.id) {
-                if row.audible && !original.switches.audible {
-                    ops.push(Op::SetLayerAudible { comp, layer: row.id, audible: true });
-                }
-                if matches!(&original.kind, LayerKind::Sequence { clips: was } if *was == clips) {
-                    continue;
-                }
-            }
-            let mut offset = row.offset;
-            if let Some(first) = clips.iter().map(|clip| clip.place_start).min().filter(|t| t.is_negative()) {
-                offset = offset.checked_add(first)?;
-                for clip in &mut clips {
-                    clip.place_start = clip.place_start.checked_sub(first)?;
-                }
-            }
-            if let Some(mut layer) = row.fresh {
-                if let Some((start, end)) = sequence::clips_span(&clips) {
-                    layer.in_point = CompTime(start);
-                    layer.out_point = CompTime(end);
-                }
-                layer.kind = LayerKind::Sequence { clips };
-                added.push((row.at, layer));
-                continue;
-            }
-            let layer = LayerReference::new(project, comp, row.id);
-            ops.extend(layer.clip_ops(clips, CompTime(offset))?);
-        }
-        for layer in &self.comp.layers {
-            if self.carried.contains(&layer.id) {
-                ops.push(Op::SetLayerSpan {
-                    comp,
-                    layer: layer.id,
-                    in_point: layer.in_point,
-                    out_point: layer.out_point,
-                    start_offset: layer.start_offset,
-                });
-            }
-        }
-        // A sound row goes in at the bottom before a picture row goes in
-        // above it, so neither index is moved by the other.
-        added.sort_by_key(|(_, layer)| !layer.audio_only);
-        for (index, layer) in added {
-            ops.push(Op::AddLayer {
-                comp,
-                index,
-                layer: Box::new(layer),
-            });
-        }
-        for layer in self.gone {
-            ops.push(Op::RemoveLayer { comp, layer });
-        }
-        if ops.is_empty() {
-            return Ok(None);
-        }
-        // A composition has a fixed length, and a clip past its end would be
-        // out of sight. So it grows to the last clip's end, on to the next
-        // whole frame, in the same batch and so the same undo step. It is
-        // never shortened, and its work area is left as it stands.
-        if let Some(end) = grown {
-            ops.push(Op::SetCompSettings {
-                comp,
-                name: self.comp.name.clone(),
-                width: self.comp.width,
-                height: self.comp.height,
-                frame_rate: self.comp.frame_rate,
-                duration: Duration(end),
-                background: self.comp.background,
-            });
-        }
-        Ok(Some(Op::Batch { ops }))
     }
 
     /// Make a silent picture row heard without changing what is heard: its
@@ -988,7 +860,7 @@ impl<'a> Edit<'a> {
             let (go, stay): (Vec<Clip>, Vec<Clip>) = std::mem::take(&mut self.rows[r].clips)
                 .into_iter()
                 .partition(|c| moving.contains(&c.id));
-            self.rows[r].clips = stay;
+            self.rows[r].clips = stay.into();
             if copy {
                 // The originals stay where they are and copies make the move.
                 self.rows[r].clips.extend(go.iter().cloned());
@@ -1080,48 +952,6 @@ impl<'a> Edit<'a> {
         self.commit()
     }
 
-    fn stretch(
-        mut self,
-        clip: Uuid,
-        start_frame: i64,
-        end_frame: i64,
-        ripple: bool,
-        linked: bool,
-    ) -> Cut {
-        let (r, c) = self.find(clip)?;
-        let was = self.rows[r].clips[c].clone();
-        let by_start = self.time(start_frame)?.checked_sub(was.place_start)?;
-        let by_end = self.time(end_frame)?.checked_sub(was.place_end())?;
-        for id in self.chosen(&[clip], linked)? {
-            let (r, c) = self.find(id)?;
-            self.rows[r].exclude_from_ripple = false;
-            let row = &self.rows[r];
-            let old = &row.clips[c];
-            let (start, end) = (
-                old.place_start.checked_add(by_start)?,
-                old.place_end().checked_add(by_end)?,
-            );
-            let next = old.stretched(start, end).ok_or(BridgeCutResult::Limit)?;
-            // A picture row shows one clip at a time, so a stretch is not
-            // pulled over a neighbour unless a ripple moves it out of the way.
-            let picture = !ripple && !row.audio_only;
-            if picture
-                && row.clips.iter().any(|o| {
-                    o.id != id
-                        && covers(o, start, end)
-                        && !covers(o, old.place_start, old.place_end())
-                })
-            {
-                return Err(BridgeCutResult::Overlap.into());
-            }
-            self.rows[r].clips[c] = next;
-        }
-        if ripple {
-            self.ripple(was.place_end(), by_end.checked_sub(by_start)?)?;
-        }
-        self.commit()
-    }
-
     fn roll(mut self, clip: Uuid, end_edge: bool, to_frame: i64, linked: bool) -> Cut {
         let to = self.time(to_frame)?;
         let (r, c) = self.find(clip)?;
@@ -1150,8 +980,9 @@ impl<'a> Edit<'a> {
         let (left, left_link, right, right_link) = (left.id, left.link, right.id, right.link);
 
         let partners = self.chosen(&[left, right], linked)?;
-        self.rows[r].clips =
-            sequence::roll(&self.rows[r].clips, left, right, to).ok_or(BridgeCutResult::Limit)?;
+        self.rows[r].clips = sequence::roll(&self.rows[r].clips, left, right, to)
+            .ok_or(BridgeCutResult::Limit)?
+            .into();
         // A linked clip whose own edge sits on the same edit point goes with
         // it: the left clip's by its end, the right clip's by its start. One
         // that was cut somewhere else keeps its own edit point.
@@ -1188,7 +1019,8 @@ impl<'a> Edit<'a> {
         for id in self.chosen(&[clip], linked)? {
             let (r, _) = self.find(id)?;
             self.rows[r].clips = sequence::slide_between(&self.rows[r].clips, id, delta)
-                .ok_or(BridgeCutResult::Limit)?;
+                .ok_or(BridgeCutResult::Limit)?
+                .into();
         }
         self.commit()
     }
@@ -1567,8 +1399,9 @@ impl CompositionReference {
         ripple: bool,
         linked: bool,
     ) -> Result<BridgeCutResult, BridgeError> {
-        cut(self, |edit| {
-            edit.stretch(clip, start_frame, end_frame, ripple, linked)
+        cut(self, |mut edit| {
+            edit.stretch_in_place(clip, start_frame, end_frame, ripple, linked)?;
+            edit.commit()
         })
     }
 

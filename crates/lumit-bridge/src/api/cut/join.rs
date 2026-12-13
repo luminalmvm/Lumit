@@ -29,8 +29,13 @@ fn joined(a: &Clip, b: &Clip) -> Option<Clip> {
         && a.label == b.label
         && a.takes == b.takes
         && a.extra == b.extra;
-    if a.source != b.source || a.adjustment_coverage != b.adjustment_coverage
-        || !meet || !plain || !open || !alike {
+    if a.source != b.source
+        || a.adjustment_coverage != b.adjustment_coverage
+        || !meet
+        || !plain
+        || !open
+        || !alike
+    {
         return None;
     }
     // The later piece's keys sit on its own clock, which starts where `a`'s
@@ -47,12 +52,11 @@ fn joined(a: &Clip, b: &Clip) -> Option<Clip> {
     if !same {
         return None;
     }
-    Some(Clip {
-        source_out: b.source_out,
-        place_duration: a.place_duration.checked_add(b.place_duration).ok()?,
-        fade_out: b.fade_out,
-        ..a.clone()
-    })
+    let mut joined = a.clone();
+    joined.source_out = b.source_out;
+    joined.place_duration = a.place_duration.checked_add(b.place_duration).ok()?;
+    joined.fade_out = b.fade_out;
+    Some(joined)
 }
 
 impl Edit<'_> {
@@ -123,7 +127,7 @@ impl Edit<'_> {
                 }
                 last = Some(id);
             }
-            row.clips = out;
+            row.clips = out.into();
         }
         self.commit()
     }

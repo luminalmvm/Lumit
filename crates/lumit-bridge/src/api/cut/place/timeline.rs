@@ -29,33 +29,67 @@ impl CompositionReference {
 
     #[frb(sync)]
     pub fn cut_make_independent(&self, clip: Uuid) -> Result<BridgeCutResult, BridgeError> {
+        self.copy_placement(clip, None, &mut Default::default())
+    }
+
+    #[frb(ignore)]
+    pub(crate) fn copy_placement(
+        &self,
+        clip: Uuid,
+        base: Option<&std::sync::Arc<Document>>,
+        remap: &mut lumit_core::edits::identity::Remap,
+    ) -> Result<BridgeCutResult, BridgeError> {
         cut(self, |mut edit| {
+            if let Some(expected) = base {
+                if !edit
+                    .base
+                    .as_ref()
+                    .is_some_and(|doc| std::sync::Arc::ptr_eq(doc, expected))
+                {
+                    return Err(BridgeCutResult::Stale.into());
+                }
+            }
             let (r, c) = edit.find(clip)?;
-            if edit.rows[r].locked {
-                return Err(BridgeCutResult::Locked.into());
+            let selected = &edit.rows[r].clips[c];
+            let source = selected
+                .artwork_source()
+                .ok_or(BridgeCutResult::WrongLayer)?;
+            let mut members = Vec::new();
+            for (row_index, row) in edit.rows.iter().enumerate() {
+                for (index, member) in row.clips.iter().enumerate() {
+                    if !selected.shares_placement(member) {
+                        continue;
+                    }
+                    if row.locked {
+                        return Err(BridgeCutResult::Locked.into());
+                    }
+                    if member.angle.is_some() {
+                        return Err(BridgeCutResult::WrongLayer.into());
+                    }
+                    members.push((row_index, index));
+                }
             }
-            let placement = &mut edit.rows[r].clips[c];
-            let Some(source) = placement.artwork_source() else {
-                return Err(BridgeCutResult::WrongLayer.into());
-            };
-            if placement.angle.is_some() {
-                return Err(BridgeCutResult::WrongLayer.into());
-            }
-            let doc = self.document()?;
-            let (copy, ops) = crate::api::composition::duplicate::ops(&doc, source, false)?;
-            match placement.source {
-                ClipSource::Adjustment => placement.adjustment_coverage = Some(copy),
-                _ => placement.source = ClipSource::Comp(copy),
-            }
-            if let Some(inputs) = &mut placement.inputs {
-                lumit_core::fx::effects::template::rebind(inputs, copy);
-                if lumit_core::fx::effects::node_graph::comp_of(inputs) == Some(source) {
-                    if let Some(graph) = ops.iter().find_map(|op| match op {
-                        Op::AddItem { item, .. } => match item.as_ref() {
-                            ProjectItem::Composition(c) if c.id == copy => c.graph.as_ref(),
-                            _ => None,
-                        },
-                        _ => None,
+            let doc = edit.base.as_deref().ok_or(BridgeError::InvalidComp)?;
+            let (copy, ops, ids) =
+                crate::api::composition::duplicate::with_ids(doc, source, false)?;
+            *remap = ids;
+            let graph = ops.iter().find_map(|op| match op {
+                Op::AddItem { item, .. } => match item.as_ref() {
+                    ProjectItem::Composition(c) if c.id == copy => c.graph.as_ref(),
+                    _ => None,
+                },
+                _ => None,
+            });
+            for (row, index) in members {
+                let placement = &mut edit.rows[row].clips[index];
+                match placement.source {
+                    ClipSource::Adjustment => placement.adjustment_coverage = Some(copy),
+                    _ => placement.source = ClipSource::Comp(copy),
+                }
+                if let Some(inputs) = &mut placement.inputs {
+                    lumit_core::fx::effects::template::rebind(inputs, copy);
+                    if let Some(graph) = graph.filter(|_| {
+                        lumit_core::fx::effects::node_graph::comp_of(inputs) == Some(source)
                     }) {
                         lumit_core::fx::effects::node_graph::bind(inputs, copy, graph);
                     }
@@ -96,7 +130,9 @@ impl CompositionReference {
                         super::track_name(std::iter::empty(), true),
                     )?;
                     if sound.is_none() {
-                        picture.kind = LayerKind::Sequence { clips: vec![clip] };
+                        picture.kind = LayerKind::Sequence {
+                            clips: vec![clip].into(),
+                        };
                     }
                     timeline.layers.push(picture);
                     timeline.layers.extend(sound);

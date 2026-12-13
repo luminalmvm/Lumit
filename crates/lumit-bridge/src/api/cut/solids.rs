@@ -2,7 +2,7 @@
 
 use super::place::graphics::BridgeGraphicPlacement;
 use super::*;
-use crate::api::assets::{BridgeSolidDef, linear_of};
+use crate::api::assets::{linear_of, BridgeSolidDef};
 
 /// How long a solid is when it is put down, in seconds, as long as a still.
 const SOLID_SECONDS: i64 = 5;
@@ -37,7 +37,7 @@ impl Edit<'_> {
         let dropped = clip.id;
         let row = &mut self.rows[r];
         row.clips.push(clip);
-        row.clips = placed(std::mem::take(&mut row.clips), dropped, false);
+        row.clips = self.divisions.overwrite(&row.clips, dropped).into();
         self.commit()
     }
 }

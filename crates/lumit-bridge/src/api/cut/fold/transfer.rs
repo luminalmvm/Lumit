@@ -1,5 +1,6 @@
 use super::*;
 use lumit_core::model::Document;
+use lumit_core::sequence::ownership::{contains_source, count_uses};
 
 type Steps = Result<Vec<Op>, BridgeFoldIssue>;
 
@@ -13,7 +14,7 @@ fn transparent_placement(wrapper: &Clip) -> bool {
         && wrapper.opacity == 1.0
         && wrapper.gain_db == 0.0
         && wrapper.blend.is_none()
-        && wrapper.link.is_none()
+        && !wrapper.linked_by_user
         && wrapper.group.is_none()
 }
 
@@ -62,101 +63,6 @@ fn visible_during(
     }
 }
 
-fn references(comp: &Composition, mut visit: impl FnMut(Uuid)) {
-    use lumit_core::comp_graph::GraphNode;
-    use lumit_core::fx::effects::node_graph::comp_of;
-    for layer in &comp.layers {
-        for effect in layer
-            .effects
-            .iter()
-            .chain(&layer.styles)
-            .chain(&layer.graph.nodes)
-        {
-            if let Some(id) = comp_of(effect) {
-                visit(id);
-            }
-        }
-        match &layer.kind {
-            LayerKind::Precomp { comp } => visit(*comp),
-            LayerKind::Sequence { clips } => {
-                for c in clips {
-                    for source in c.sources() {
-                        if let ClipSource::Comp(id) = source {
-                            visit(id);
-                        }
-                    }
-                    for effect in c.effects.iter().chain(&c.transition) {
-                        if let Some(id) = comp_of(effect) {
-                            visit(id);
-                        }
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-    for effect in comp.groups.iter().flat_map(|group| &group.effects) {
-        if let Some(id) = comp_of(effect) {
-            visit(id);
-        }
-    }
-    if let Some(graph) = &comp.graph {
-        for node in &graph.nodes {
-            match node {
-                GraphNode::Read { item, .. } => visit(*item),
-                GraphNode::Input { input, .. } => {
-                    if let Some(id) = input.preview {
-                        visit(id);
-                    }
-                }
-                GraphNode::Fx(effect) => {
-                    if let Some(id) = comp_of(effect) {
-                        visit(id);
-                    }
-                }
-                GraphNode::Output { .. } => {}
-            }
-        }
-    }
-}
-
-fn reused(doc: &Document, wanted: Uuid) -> bool {
-    count_uses(doc, wanted, 2) >= 2
-}
-
-fn count_uses(doc: &Document, wanted: Uuid, limit: u32) -> u32 {
-    let mut count = 0u32;
-    for item in &doc.items {
-        if let ProjectItem::Composition(comp) = item {
-            references(comp, |id| {
-                if id == wanted {
-                    count = count.saturating_add(1);
-                }
-            });
-            if count >= limit {
-                break;
-            }
-        }
-    }
-    count
-}
-
-fn contains_source(doc: &Document, source: Uuid, destination: Uuid) -> bool {
-    let mut seen = HashSet::new();
-    let mut pending = vec![source];
-    while let Some(id) = pending.pop() {
-        if id == destination {
-            return true;
-        }
-        if seen.insert(id) {
-            if let Some(comp) = doc.comp(id) {
-                references(comp, |nested| pending.push(nested));
-            }
-        }
-    }
-    false
-}
-
 struct Crossing<'a> {
     doc: &'a Document,
     source: &'a Edit<'a>,
@@ -199,15 +105,19 @@ impl Crossing<'_> {
         if from < self.from || to > self.to {
             return Err(OccurrenceTiming);
         }
-        let fade_in_end = self.from.checked_add(self.wrapper.fade_in.seconds)
+        let fade_in_end = self
+            .from
+            .checked_add(self.wrapper.fade_in.seconds)
             .map_err(|_| OccurrenceTiming)?;
-        let fade_out_start = self.to.checked_sub(self.wrapper.fade_out.seconds)
+        let fade_out_start = self
+            .to
+            .checked_sub(self.wrapper.fade_out.seconds)
             .map_err(|_| OccurrenceTiming)?;
         if from < fade_in_end || to > fade_out_start {
             return Err(PlacementEffects);
         }
         if let Some(issue) =
-            boundary::issue(edit, self.doc, &self.selected, &rows, from, to, false, None)
+            boundary::issue(edit, self.doc, &self.selected, &rows, from..to, false, None)
         {
             return Err(issue);
         }
@@ -299,7 +209,7 @@ impl Crossing<'_> {
             out.in_point = CompTime(lo.checked_add(offset).map_err(|_| OccurrenceTiming)?);
             out.out_point = CompTime(hi.checked_add(offset).map_err(|_| OccurrenceTiming)?);
             out.start_offset = CompTime(offset);
-            out.kind = LayerKind::Sequence { clips: take };
+            out.kind = LayerKind::Sequence { clips: take.into() };
             moved.push(out);
         }
         let at = if self.into { 0 } else { self.wrap_row };
@@ -317,7 +227,12 @@ impl Crossing<'_> {
 impl CompositionReference {
     #[frb(sync)]
     pub fn composition_use_count(&self) -> Result<u32, BridgeError> {
-        Ok(count_uses(self.document()?.as_ref(), self.id(), u32::MAX))
+        Ok(count_uses(
+            self.document()?.as_ref(),
+            self.id(),
+            false,
+            u32::MAX,
+        ))
     }
 
     #[frb(sync)]
@@ -381,7 +296,7 @@ impl CompositionReference {
             } else if length != wrapper.place_duration || inner.frame_rate != parent.comp.frame_rate
             {
                 Some(BridgeFoldIssue::OccurrenceTiming)
-            } else if reused(&doc, id) {
+            } else if count_uses(&doc, id, true, 2) >= 2 {
                 Some(BridgeFoldIssue::SharedSource)
             } else {
                 None
@@ -443,13 +358,13 @@ impl CompositionReference {
             let frame = rate.frame_at(CompTime(at)).clamp(0, last);
             let handle = self.project()?;
             let project = handle.write().map_err(|_| BridgeError::WriteFailed)?;
-            if !std::sync::Arc::ptr_eq(&doc, &project.store.snapshot()) {
+            if !project
+                .store
+                .commit_if_current(&doc, Op::Batch { ops })
+                .map_err(BridgeError::OpError)?
+            {
                 return Err(BridgeError::WriteFailed.into());
             }
-            project
-                .store
-                .commit(Op::Batch { ops })
-                .map_err(BridgeError::OpError)?;
             drop(project);
             outcome.frame = Some(frame);
             outcome.composition =

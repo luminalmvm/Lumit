@@ -1,6 +1,6 @@
 use super::super::*;
-use super::graphics::BridgeGraphicPlacement;
 use super::graphics::native::artwork_source_ops;
+use super::graphics::BridgeGraphicPlacement;
 
 pub(in crate::api::cut) fn validate(rows: &[Row]) -> Cut {
     for row in rows {
@@ -41,9 +41,17 @@ fn coverage_ops(
     length: Rational,
 ) -> Result<(Uuid, Vec<Op>), BridgeError> {
     let duration = comp.duration.0.max(length);
-    settings.duration = BridgeRational { num: duration.num(), den: duration.den() };
+    settings.duration = BridgeRational {
+        num: duration.num(),
+        den: duration.den(),
+    };
     settings.background = [0.0; 4];
-    artwork_source_ops(host.document()?.as_ref(), settings, crate::edits::adjustment_layer(comp), duration)
+    artwork_source_ops(
+        host.document()?.as_ref(),
+        settings,
+        crate::edits::adjustment_layer(comp),
+        duration,
+    )
 }
 
 pub(in crate::api::cut) fn add_coverage(

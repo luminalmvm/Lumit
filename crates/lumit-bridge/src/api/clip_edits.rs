@@ -6,7 +6,6 @@ use flutter_rust_bridge::frb;
 use lumit_core::anim::{Animation, Keyframe, SideInterp};
 use lumit_core::model::LayerKind;
 use lumit_core::sequence::transition::{swept_rows, Group, TABLE};
-use lumit_core::sequence::Clip;
 use lumit_core::time::{CompTime, Rational};
 use uuid::Uuid;
 
@@ -91,14 +90,7 @@ impl CompositionReference {
         arrival: Option<BridgeStreamsArrival>,
     ) -> Result<BridgeCutResult, BridgeError> {
         let arrival = arrival.unwrap_or(BridgeStreamsArrival::First);
-        cut::place::replace_clip(
-            self,
-            clip,
-            footage,
-            source_in,
-            linked,
-            arrival,
-        )
+        cut::place::replace_clip(self, clip, footage, source_in, linked, arrival)
     }
 
     /// **Fit to fill**: put the source from `source_in` to `source_out` over
@@ -299,24 +291,9 @@ impl LayerReference {
             Rational::from_f64_on_grid(v / 100.0, Rational::FLICK_DEN)
                 .map_err(|_| BridgeError::InvalidTime)
         };
-        let backwards = clips[index].source_out < clips[index].source_in;
-        if backwards != (percent + end_percent < 0.0) {
-            clips[index].source_in = clips[index].source_out;
-        }
-        let was = &clips[index];
-        clips[index] = if percent == 100.0 && end_percent == 100.0 {
-            let source_out = was
-                .source_in
-                .checked_add(was.place_duration)
-                .map_err(|_| BridgeError::InvalidTime)?;
-            Clip {
-                retime: None,
-                source_out,
-                ..was.clone()
-            }
-        } else {
-            was.with_ramp(rate(percent)?, rate(end_percent)?)
-        };
+        clips[index]
+            .set_speed(rate(percent)?, rate(end_percent)?)
+            .ok_or(BridgeError::InvalidTime)?;
         self.commit_clips(clips)
     }
 }

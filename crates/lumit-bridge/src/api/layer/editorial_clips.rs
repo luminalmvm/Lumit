@@ -35,7 +35,7 @@ impl LayerReference {
             .iter()
             .position(|c| c.id == clip)
             .ok_or(BridgeError::InvalidLayer)?;
-        Ok((clips, index))
+        Ok((clips.into_vec(), index))
     }
 
     #[frb(ignore)]
@@ -87,14 +87,20 @@ impl LayerReference {
             ops.push(Op::SetLayerKind {
                 comp: comp.id,
                 layer: layer.id,
-                kind: Box::new(LayerKind::Sequence { clips }),
+                kind: Box::new(LayerKind::Sequence {
+                    clips: clips.into(),
+                }),
             });
         } else {
-            ops.push(Op::SetSequenceClips {
-                comp: comp.id,
-                layer: layer.id,
-                clips,
-            });
+            if let LayerKind::Sequence { clips: old } = &layer.kind {
+                if let Some(edit) = lumit_core::ops::sequence::Splice::between(old, clips) {
+                    ops.push(Op::SpliceSequence {
+                        comp: comp.id,
+                        layer: layer.id,
+                        edit,
+                    });
+                }
+            }
         }
         if let Some((start, end)) = span {
             let at = |t| {
@@ -194,6 +200,11 @@ pub(super) fn bridge_clip(
     };
     BridgeClip {
         id: clip.id,
+        component_link: clip.component_link(),
+        source_map: clip.retime.as_ref().map(|map| BridgeSourceMap {
+            unclamped: lumit_core::sequence::placement::uses_source_clock(map),
+            turns: clip.source_turns().into_iter().map(rational_of).collect(),
+        }),
         place_start: rational_of(clip.place_start),
         place_duration: rational_of(clip.place_duration),
         start_frame: at(clip.place_start),
@@ -234,7 +245,11 @@ pub(super) fn bridge_clip(
         source_is_comp: matches!(clip.source, lumit_core::sequence::ClipSource::Comp(_)),
         source_is_solid: matches!(clip.source, lumit_core::sequence::ClipSource::Solid(_)),
         source_is_adjustment: clip.source == lumit_core::sequence::ClipSource::Adjustment,
-        transform_effect: clip.effects.iter().find(|e| clip_transform::is_intrinsic(e)).map(|e| e.id),
+        transform_effect: clip
+            .effects
+            .iter()
+            .find(|e| clip_transform::is_intrinsic(e))
+            .map(|e| e.id),
         source: clip.adjustment_coverage.unwrap_or_else(|| clip.source.id()),
         blend: clip.blend.map(|blend| {
             lumit_core::model::BlendMode::ALL
@@ -252,10 +267,13 @@ pub(super) fn bridge_clip(
                 Some(lumit_core::model::LayerKind::Solid { def }.default_label())
             }
             lumit_core::sequence::ClipSource::Adjustment => Some(
-                clip.adjustment_coverage.and_then(|source| doc.comp(source))
+                clip.adjustment_coverage
+                    .and_then(|source| doc.comp(source))
                     .and_then(crate::api::cut::place::graphics::native::artwork_content)
-                    .map_or_else(|| lumit_core::model::LayerKind::Adjustment.default_label(),
-                        |coverage| coverage.label),
+                    .map_or_else(
+                        || lumit_core::model::LayerKind::Adjustment.default_label(),
+                        |coverage| coverage.label,
+                    ),
             ),
             _ => None,
         },
@@ -268,5 +286,62 @@ pub(super) fn bridge_clip(
         }),
         waveform_streams: (!clip.audio_streams.places().is_empty())
             .then(|| clip.audio_streams.places().to_vec()),
+    }
+}
+
+#[frb(non_opaque)]
+pub struct BridgeSourceVisit {
+    pub source: BridgeRational,
+    pub first: BridgeRational,
+    pub last: BridgeRational,
+    pub speed: f64,
+}
+
+impl LayerReference {
+    #[frb(sync)]
+    pub fn project_clip_keys(
+        &self,
+        clip: Uuid,
+        times: Vec<BridgeRational>,
+    ) -> Result<Vec<BridgeSourceVisit>, BridgeError> {
+        let doc = self.document()?;
+        let clip = self.clip_in(&doc, clip)?;
+        let times = times
+            .into_iter()
+            .map(comp_time)
+            .collect::<Result<Vec<_>, _>>()?;
+        Ok(clip
+            .source_visits(&times)
+            .ok_or(BridgeError::InvalidTime)?
+            .into_iter()
+            .map(|visit| BridgeSourceVisit {
+                source: rational_of(visit.source),
+                first: rational_of(visit.first),
+                last: rational_of(visit.last),
+                speed: visit.speed,
+            })
+            .collect())
+    }
+
+    #[frb(sync)]
+    pub fn clip_source_times(
+        &self,
+        clip: Uuid,
+        local: Vec<BridgeRational>,
+    ) -> Result<Vec<BridgeRational>, BridgeError> {
+        let doc = self.document()?;
+        let clip = self.clip_in(&doc, clip)?;
+        local
+            .into_iter()
+            .map(|time| {
+                let at = clip
+                    .place_start
+                    .checked_add(comp_time(time)?)
+                    .map_err(|_| BridgeError::InvalidTime)?;
+                clip.source_at(at)
+                    .map(rational_of)
+                    .ok_or(BridgeError::InvalidTime)
+            })
+            .collect()
     }
 }

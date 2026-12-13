@@ -70,7 +70,8 @@ fn folding_keeps_a_shared_post_fader_send_on_a_dedicated_parent_layer() {
         pre,
         muted: false,
     };
-    sound.set_audio_routes(None, vec![send(false)])
+    sound
+        .set_audio_routes(None, vec![send(false)])
         .expect("route");
     let chosen = vec![clips[1].id, clips[2].id];
     let child = comp
@@ -88,7 +89,10 @@ fn folding_keeps_a_shared_post_fader_send_on_a_dedicated_parent_layer() {
         .find(|r| r.id() != sound.id() && r.get_kind().expect("kind") == BridgeLayerKind::Audio)
         .expect("sound placement");
     assert!(!row_clips(picture_wrapper)[0].audible && row_clips(sound_wrapper)[0].audible);
-    assert_eq!(row_clips(picture_wrapper)[0].link, row_clips(sound_wrapper)[0].link);
+    assert_eq!(
+        row_clips(picture_wrapper)[0].link,
+        row_clips(sound_wrapper)[0].link
+    );
     assert_eq!(
         sound_wrapper.item().expect("wrapper").audio_routes,
         sound.item().expect("original row").audio_routes
@@ -101,7 +105,8 @@ fn folding_keeps_a_shared_post_fader_send_on_a_dedicated_parent_layer() {
     assert_eq!(row_clips(&row), vec![clips[0].clone()]);
     project.undo().expect("undo");
     assert_eq!(row_clips(&row), clips);
-    sound.set_audio_routes(None, vec![send(true)])
+    sound
+        .set_audio_routes(None, vec![send(true)])
         .expect("pre-fader");
     let result = comp
         .cut_fold_selection(chosen, true, "Montage".into())
@@ -395,7 +400,7 @@ fn folding_keeps_internal_mattes_and_parents_and_refuses_to_sever_external_ones(
             .layer,
         lower.layer.id()
     );
-    let inner = external.get_layers().expect("inner")[0].clone();
+    let inner = external.get_layers().expect("inner")[0];
     assert_eq!(inner.get_parent().expect("applied in parent"), None);
     assert_eq!(inner.get_matte().expect("applied in parent"), None);
     project.undo().expect("undo");
@@ -508,7 +513,8 @@ fn moving_an_overlay_into_a_shot_and_back_preserves_its_clock_words_and_undo() {
     };
     row.set_clip_fade(occurrence, Some(fade(2.0)), Some(fade(0.25)))
         .expect("fade at each edge");
-    let crossed = edit.cut_move_across_composition(occurrence, vec![title.clip], true, true, 44)
+    let crossed = edit
+        .cut_move_across_composition(occurrence, vec![title.clip], true, true, 44)
         .expect("check overlapping fade");
     assert_eq!(crossed.issue, Some(BridgeFoldIssue::PlacementEffects));
     row.set_clip_fade(occurrence, Some(fade(0.0)), None)
@@ -586,4 +592,285 @@ fn moving_an_overlay_into_a_shot_and_back_preserves_its_clock_words_and_undo() {
         .expect("refused");
     assert_eq!(refused.issue, Some(BridgeFoldIssue::SharedSource));
     assert_eq!(row_clips(&title.layer), clips);
+}
+
+#[test]
+#[cfg(feature = "media")]
+fn independent_nested_sound_follows_only_its_picture_through_a_split(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::api::cut::place::graphics::native::{BridgeArtwork, BridgeArtworkSpan};
+    use crate::api::layer::BridgeLayerSwitch;
+
+    let dir = tempfile::tempdir()?;
+    let path = dir.path().join("cue.wav");
+    std::fs::write(&path, click_wav())?;
+    let project = LumitBridgeState::new_project(None)?;
+    let source = project.new_composition("Bumper".into(), None)?;
+    let dialogue = project.import_footage(path.to_string_lossy().into_owned())?;
+    source.add_audio_layer(&dialogue, None)?;
+    source.create_artwork(
+        BridgeArtwork::Title {
+            name: "Original".into(),
+        },
+        None,
+    )?;
+    let edit = project.new_composition("Programme".into(), None)?;
+    assert_eq!(
+        edit.cut_place_comp(None, &source, 0)?,
+        BridgeCutResult::Done
+    );
+    assert_eq!(source.composition_use_count()?, 1);
+    let rows = edit.get_layers()?;
+    assert_eq!(rows.len(), 2);
+    let (picture, sound) = (rows[0], rows[1]);
+    let first = row_clips(&picture)[0].id;
+    let title = edit
+        .create_artwork(
+            BridgeArtwork::Title {
+                name: "Overlay".into(),
+            },
+            Some(BridgeArtworkSpan {
+                target: None,
+                start_frame: 2,
+                end_frame: Some(12),
+            }),
+        )?
+        .clip
+        .ok_or("no title")?;
+    let moved = edit.cut_move_across_composition(first, vec![title], true, true, 5)?;
+    assert_eq!(moved.result, BridgeCutResult::Done, "{:?}", moved.issue);
+    project.undo()?;
+    assert_eq!(
+        edit.cut_razor(vec![picture], 20, true)?,
+        BridgeCutResult::Done
+    );
+    assert_eq!(source.composition_use_count()?, 2);
+    let before = (row_clips(&picture), row_clips(&sound));
+    let right = before.0[1].id;
+    use crate::api::cut::selection::BridgeSelectionEdit;
+    let speed = || BridgeSelectionEdit::Speed {
+        clips: vec![right, before.1[1].id],
+        percent: 200.0,
+        keep_direction: true,
+    };
+    let revision = edit.document_revision()?;
+    sound.set_switch(BridgeLayerSwitch::Locked, true)?;
+    assert_eq!(
+        edit.edit_selection(speed(), Some(revision))?,
+        BridgeCutResult::Stale
+    );
+    assert_eq!(edit.edit_selection(speed(), None)?, BridgeCutResult::Locked);
+    assert_eq!(
+        edit.edit_selection(
+            BridgeSelectionEdit::Group {
+                clips: vec![right, before.1[1].id],
+                join: true
+            },
+            None
+        )?,
+        BridgeCutResult::Locked
+    );
+    assert_eq!(edit.cut_make_independent(right)?, BridgeCutResult::Locked);
+    assert_eq!(before, (row_clips(&picture), row_clips(&sound)));
+    sound.set_switch(BridgeLayerSwitch::Locked, false)?;
+    let revision = edit.document_revision()?;
+    assert_eq!(
+        edit.edit_selection(speed(), Some(revision))?,
+        BridgeCutResult::Done
+    );
+    let delta = edit.read_timeline(Some(revision))?;
+    assert_eq!(delta.revision, revision + 1);
+    let full = edit.get_model()?;
+    let changes = delta.changes.ok_or("expected incremental clip read")?;
+    assert_eq!(changes.len(), 2);
+    for (change, entry) in changes.iter().zip(delta.model.layers) {
+        assert_eq!((change.start, change.removed, change.total), (1, 1, 2));
+        let changed = &entry.info.clips;
+        assert_eq!(changed.len(), 1);
+        assert!((changed[0].speed_percent.ok_or("clip speed")? - 200.).abs() < 1e-8);
+        assert_eq!(changed[0], full.layers[change.index as usize].info.clips[1]);
+    }
+    project.undo()?;
+    assert_eq!(before, (row_clips(&picture), row_clips(&sound)));
+    assert_eq!(
+        edit.read_timeline(Some(delta.revision))?
+            .changes
+            .ok_or("undo read")?
+            .len(),
+        2
+    );
+    assert!(edit.read_timeline(Some(revision))?.changes.is_none());
+    assert_eq!(edit.cut_make_independent(right)?, BridgeCutResult::Done);
+    let after = (row_clips(&picture), row_clips(&sound));
+    assert_eq!(after.0[0], before.0[0]);
+    assert_eq!(after.1[0], before.1[0]);
+    assert_ne!(after.0[1].source, before.0[1].source);
+    assert_eq!(after.0[1].source, after.1[1].source);
+    assert_eq!(after.0[1].link, after.1[1].link);
+    assert_eq!(source.composition_use_count()?, 1);
+    project.undo()?;
+    assert_eq!(before, (row_clips(&picture), row_clips(&sound)));
+    project.redo()?;
+    assert_eq!(after, (row_clips(&picture), row_clips(&sound)));
+    let saved = dir.path().join("nested.lum");
+    project.save(saved.to_string_lossy().into_owned())?;
+    let (doc, _) = lumit_project::open(&saved)?;
+    assert_eq!(
+        lumit_core::sequence::ownership::count_uses(&doc, source.id(), false, 10),
+        1
+    );
+    assert_eq!(
+        lumit_core::sequence::ownership::count_uses(&doc, after.0[1].source.id(), false, 10),
+        1
+    );
+    assert_eq!(
+        edit.cut_set_link(vec![right], false)?,
+        BridgeCutResult::Done
+    );
+    assert_eq!(
+        edit.cut_set_link(vec![right, after.1[1].id], true)?,
+        BridgeCutResult::Done
+    );
+    assert_eq!(edit.cut_make_independent(right)?, BridgeCutResult::Done);
+    assert_eq!(row_clips(&sound)[1].source, after.1[1].source);
+    project.close()?;
+    Ok(())
+}
+
+#[test]
+fn deleted_artwork_leaves_the_saved_file_but_undo_and_recovery_keep_it(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::api::cut::place::graphics::native::{BridgeArtwork, BridgeArtworkSpan};
+    let dir = tempfile::tempdir()?;
+    let _journals = crate::api::state::journals_in(dir.path());
+    let project = LumitBridgeState::new_project(None)?;
+    let edit = project.new_composition("Cut".into(), None)?;
+    let title = edit.create_artwork(
+        BridgeArtwork::Title {
+            name: "Removed text".into(),
+        },
+        Some(BridgeArtworkSpan {
+            target: None,
+            start_frame: 2,
+            end_frame: Some(42),
+        }),
+    )?;
+    let id = row_clips(&title.row)[0].source.id();
+    let path = dir.path().join("private.lum");
+    edit.cut_razor(vec![title.row], 20, true)?;
+    for (n, remaining) in [true, false].into_iter().enumerate() {
+        let clip = row_clips(&title.row)[0].id;
+        assert_eq!(
+            edit.cut_delete(vec![clip], false, true)?,
+            BridgeCutResult::Done
+        );
+        project.save(path.to_string_lossy().into_owned())?;
+        let (doc, _) = lumit_project::open(&path)?;
+        assert_eq!(doc.comp(id).is_some(), remaining, "delete {n}");
+    }
+    let (mut saved, _) = lumit_project::open(&path)?;
+    assert!(!serde_json::to_string(&saved)?.contains("Removed text"));
+    project.undo()?;
+    assert_eq!(row_clips(&title.row)[0].source.id(), id);
+    let journal = project
+        .state()?
+        .read()
+        .map_err(|_| "state")?
+        .journal
+        .clone();
+    let ops = journal
+        .lock()
+        .map_err(|_| "journal")?
+        .as_ref()
+        .ok_or("missing journal")?
+        .read()?;
+    for op in ops {
+        lumit_core::ops::apply(&mut saved, &op)?;
+    }
+    assert!(saved.comp(id).is_some());
+    assert!(saved.item_is_used(id));
+    project.close()?;
+    Ok(())
+}
+
+#[test]
+fn copying_a_layer_keeps_the_routing_on_its_own_effect() -> Result<(), Box<dyn std::error::Error>> {
+    let (project, comp, original, length) = cut_row(2);
+    let source = comp.add_bus_layer(None)?;
+    original.add_effect("audio_compressor".into())?;
+    let effect = original.item()?.effects.first().ok_or("effect missing")?.id;
+    let mut routes = original.item()?.audio_routes;
+    routes.set_sidechain(effect, Some(source.id()));
+    original.commit(lumit_core::ops::Op::SetLayerRoutes {
+        comp: comp.id(),
+        layer: original.id(),
+        routes,
+    })?;
+    let before = comp.document_revision()?;
+    assert!(comp
+        .precompose(vec![original.id()], "Invalid".into(), false, false, None)
+        .is_err());
+    assert_eq!(comp.document_revision()?, before);
+    let nested = comp.precompose(
+        vec![original.id(), source.id()],
+        "Internal".into(),
+        false,
+        false,
+        None,
+    )?;
+    let nested_id = match nested.item()?.kind {
+        lumit_core::model::LayerKind::Precomp { comp } => comp,
+        lumit_core::model::LayerKind::Sequence { clips } => clips[0].source.id(),
+        _ => return Err("unexpected placement".into()),
+    };
+    let doc = comp.document()?;
+    let inner = doc.comp(nested_id).ok_or("nested composition")?;
+    let rack = inner
+        .layers
+        .iter()
+        .find(|l| !l.effects.is_empty())
+        .ok_or("compressor")?;
+    let key = inner.layers.iter().find(|l| l.is_bus()).ok_or("key bus")?;
+    assert_eq!(
+        rack.audio_routes.sidechain_for(rack.effects[0].id),
+        Some(key.id)
+    );
+    project.undo()?;
+    let effects = original.duplicate_effects(vec![effect])?;
+    assert_eq!(
+        original.item()?.audio_routes.sidechain_for(effects[0]),
+        Some(source.id())
+    );
+    project.undo()?;
+    assert_eq!(original.item()?.audio_routes.sidechains.len(), 1);
+    original.commit(lumit_core::ops::Op::SetLayerEffects {
+        comp: comp.id(),
+        layer: original.id(),
+        effects: Vec::new(),
+    })?;
+    assert!(original.item()?.audio_routes.sidechains.is_empty());
+    project.undo()?;
+    assert_eq!(
+        original.item()?.audio_routes.sidechain_for(effect),
+        Some(source.id())
+    );
+    let copied = comp.paste_layer(original.copy_layer()?, None)?;
+    let duplicate = original.duplicate()?;
+    let tail = original.split_at(length)?;
+    let mut effects = std::collections::BTreeSet::new();
+    let mut pieces = std::collections::BTreeSet::new();
+    for row in [original, copied, duplicate, tail] {
+        let l = row.item()?;
+        let fx = l.effects.first().ok_or("effect missing")?;
+        assert!(effects.insert(fx.id));
+        assert_eq!(l.audio_routes.sidechain_for(fx.id), Some(source.id()));
+        for clip in row_clips(&row) {
+            assert!(pieces.insert(clip.id));
+        }
+    }
+    let other = project.new_composition("Other".into(), None)?;
+    let outside = other.paste_layer(original.copy_layer()?, None)?;
+    assert!(outside.item()?.audio_routes.sidechains.is_empty());
+    project.close()?;
+    Ok(())
 }

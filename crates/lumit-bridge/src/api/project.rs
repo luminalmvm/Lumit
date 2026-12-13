@@ -132,17 +132,20 @@ pub fn comps_in_file(path: String) -> Option<Vec<BridgeFileComp>> {
     let (doc, _) = lumit_project::open(std::path::Path::new(&path)).ok()?;
     let comps = doc.items.iter().filter_map(|item| match item {
         lumit_core::model::ProjectItem::Composition(comp)
-            if !super::cut::place::graphics::native::is_artwork(comp) => Some(BridgeFileComp {
-            id: comp.id,
-            name: comp.name.clone(),
-            width: comp.width,
-            height: comp.height,
-            fps_num: comp.frame_rate.num(),
-            fps_den: comp.frame_rate.den(),
-            duration_frames: comp
-                .frame_rate
-                .frame_at(lumit_core::time::CompTime(comp.duration.0)),
-        }),
+            if !lumit_core::sequence::ownership::is_artwork(comp) =>
+        {
+            Some(BridgeFileComp {
+                id: comp.id,
+                name: comp.name.clone(),
+                width: comp.width,
+                height: comp.height,
+                fps_num: comp.frame_rate.num(),
+                fps_den: comp.frame_rate.den(),
+                duration_frames: comp
+                    .frame_rate
+                    .frame_at(lumit_core::time::CompTime(comp.duration.0)),
+            })
+        }
         _ => None,
     });
     Some(comps.collect())
@@ -278,7 +281,7 @@ impl ProjectReference {
         Ok(snapshot
             .items
             .iter()
-            .filter(|i| !filed.contains(&i.id()) && !matches!(i, lumit_core::model::ProjectItem::Composition(comp) if super::cut::place::graphics::native::is_artwork(comp)))
+            .filter(|i| !filed.contains(&i.id()) && !matches!(i, lumit_core::model::ProjectItem::Composition(comp) if lumit_core::sequence::ownership::is_artwork(comp)))
             .map(|i| item_reference(self.id, i))
             .collect())
     }
@@ -1139,7 +1142,7 @@ impl ProjectReference {
                 .journal
                 .lock()
                 .ok()
-                .and_then(|journal| journal.as_ref().map(lumit_project::JournalFile::size))
+                .and_then(|journal| journal.as_ref().map(lumit_project::JournalFile::checkpoint))
                 .unwrap_or(0);
             let target = if path.trim().is_empty() {
                 // Never saved and no path given: the caller has to pick one.
@@ -1180,7 +1183,9 @@ impl ProjectReference {
         // would share its journal.
         let claim = crate::claim::take(&target).map_err(|_| BridgeError::WriteFailed)?;
         let dir = target.parent().unwrap_or_else(|| std::path::Path::new(""));
-        let doc = lumit_project::rebase_for_save(&document, dir);
+        let mut doc = lumit_project::rebase_for_save(&document, dir);
+        let restore =
+            lumit_project::publication::prepare(&mut doc).map_err(|_| BridgeError::WriteFailed)?;
         let is_footage = |doc: &lumit_core::model::Document, id: Uuid| {
             matches!(
                 doc.item(id),
@@ -1279,15 +1284,17 @@ impl ProjectReference {
         // edit made while the disk was busy stays, and the journal carries on
         // for the edits after this save.
         if let Ok(mut journal) = state.journal.lock() {
-            if let Some(file) = journal.as_ref() {
-                let _ = file.forget(journalled);
+            if let Some(file) = journal.as_mut() {
+                file.saved(journalled, &restore)
+                    .map_err(|_| BridgeError::WriteFailed)?;
             }
             // A journal belongs to the file its edits were made on. Saved
             // under a new name, or for the first time, the edits still in it
             // go with the document to that file's own journal, and the name
             // it had is left with none.
             let document = state.store.snapshot().id;
-            if let Some(named) = crate::api::state::journal_file(document, Some(&target)) {
+            if let Some(mut named) = crate::api::state::journal_file(document, Some(&target)) {
+                named.carry_snapshot(restore);
                 if let Some(was) = journal.as_ref().filter(|was| !was.same_as(&named)) {
                     was.hand_to(&named);
                 }

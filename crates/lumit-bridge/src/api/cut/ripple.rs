@@ -9,8 +9,9 @@ impl Row {
 impl Edit<'_> {
     pub(super) fn ripple(&mut self, at: Rational, delta: Rational) -> Cut {
         for row in self.rows.iter_mut().filter(|r| r.ripples()) {
-            row.clips =
-                sequence::shift_from(&row.clips, at, delta).ok_or(BridgeCutResult::Overlap)?;
+            row.clips = sequence::shift_from(&row.clips, at, delta)
+                .ok_or(BridgeCutResult::Overlap)?
+                .into();
         }
         for layer in &mut self.comp.layers {
             let sequence = matches!(layer.kind, LayerKind::Sequence { .. });

@@ -49,28 +49,20 @@ impl Edit<'_> {
         let moment = this.source_at(at).ok_or(BridgeCutResult::Uncuttable)?;
         // A clip's effects are keyed from its own start, and the hold starts here.
         let mut frozen = this.duplicate();
-        lumit_core::preset::shift_keys(&mut frozen.effects, this.place_start.checked_sub(at)?);
-        frozen.grade_versions = lumit_core::grade::versions::respawned(
-            &frozen.grade_versions,
-            this.place_start.checked_sub(at)?,
-        );
+        frozen.shift_keys(this.place_start.checked_sub(at)?);
         let sound = self.rows[r].audio_only;
-        frozen = Clip {
-            source_in: moment,
-            source_out: moment,
-            place_start: at,
-            place_duration: hold,
-            retime: Some(held(moment.to_f64(), hold)),
-            fade_in: Fade::default(),
-            fade_out: Fade::default(),
-            link: None,
-            // A picture held has no sound to give, and a sound row's hold is
-            // the silence of no time passing.
-            audible: sound,
-            takes: Vec::new(),
-            transition: None,
-            ..frozen
-        };
+        frozen.source_in = moment;
+        frozen.source_out = moment;
+        frozen.place_start = at;
+        frozen.place_duration = hold;
+        frozen.retime = Some(held(moment.to_f64(), hold));
+        frozen.fade_in = Fade::default();
+        frozen.fade_out = Fade::default();
+        frozen.link = None;
+        frozen.linked_by_user = false;
+        frozen.audible = sound;
+        frozen.takes.clear();
+        frozen.transition = None;
         self.rows[r].exclude_from_ripple = false;
         self.razor(&[r], at, linked)?;
         self.ripple(at, hold)?;
