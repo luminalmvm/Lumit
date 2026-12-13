@@ -17,6 +17,11 @@ pub enum BridgeOtioIssueKind {
     Feature,
     Transition,
     Settings,
+    Picture,
+    Mix,
+    Retime,
+    Placeholder,
+    Omitted,
 }
 
 #[frb(non_opaque)]
@@ -29,6 +34,17 @@ pub struct BridgeOtioIssue {
 pub struct BridgeOtioImport {
     pub composition: CompositionReference,
     pub issues: Vec<BridgeOtioIssue>,
+}
+
+#[frb(non_opaque)]
+pub struct BridgeOtioExport {
+    pub issues: Vec<BridgeOtioIssue>,
+    pub timeline: OtioTimeline,
+}
+
+#[frb(opaque)]
+pub struct OtioTimeline {
+    data: Vec<u8>,
 }
 
 #[frb(opaque)]
@@ -119,22 +135,42 @@ impl OtioTransfer {
         }))
     }
 
-    pub fn write_timeline(
+    pub fn prepare_timeline(
         &self,
         composition: &CompositionReference,
-        path: String,
         on_progress: Option<StreamSink<f64>>,
-    ) -> Result<Option<Vec<BridgeOtioIssue>>, BridgeError> {
-        let path = timeline_path(&path)?;
+    ) -> Result<Option<BridgeOtioExport>, BridgeError> {
         let doc = composition.document()?;
         let comp = doc.comp(composition.id).ok_or(BridgeError::InvalidComp)?;
         let mut tell = |fraction| report_progress(&on_progress, fraction);
         let mut progress = Progress::new(&self.cancelled, &mut tell);
-        let issues = answer(otio::write::write(&doc, comp, path, &mut progress))?;
-        if issues.is_some() {
-            report_progress(&on_progress, 1.0);
+        let Some((data, issues)) = answer(otio::write::prepare(&doc, comp, &mut progress))? else {
+            return Ok(None);
+        };
+        report_progress(&on_progress, 1.0);
+        Ok(Some(BridgeOtioExport {
+            issues: bridge_issues(issues),
+            timeline: OtioTimeline { data },
+        }))
+    }
+
+    pub fn write_timeline(
+        &self,
+        timeline: &OtioTimeline,
+        path: String,
+        on_progress: Option<StreamSink<f64>>,
+    ) -> Result<bool, BridgeError> {
+        let path = timeline_path(&path)?;
+        let mut tell = |fraction| report_progress(&on_progress, fraction);
+        let mut progress = Progress::new(&self.cancelled, &mut tell);
+        match otio::write::save(&timeline.data, path, &mut progress) {
+            Ok(()) => {
+                report_progress(&on_progress, 1.0);
+                Ok(true)
+            }
+            Err(Error::Cancelled) => Ok(false),
+            Err(_) => Err(BridgeError::WriteFailed),
         }
-        Ok(issues.map(bridge_issues))
     }
 }
 
@@ -181,6 +217,11 @@ fn bridge_issues(issues: Issues) -> Vec<BridgeOtioIssue> {
                 Issue::Feature => BridgeOtioIssueKind::Feature,
                 Issue::Transition => BridgeOtioIssueKind::Transition,
                 Issue::Settings => BridgeOtioIssueKind::Settings,
+                Issue::Picture => BridgeOtioIssueKind::Picture,
+                Issue::Mix => BridgeOtioIssueKind::Mix,
+                Issue::Retime => BridgeOtioIssueKind::Retime,
+                Issue::Placeholder => BridgeOtioIssueKind::Placeholder,
+                Issue::Omitted => BridgeOtioIssueKind::Omitted,
             },
             name,
         })

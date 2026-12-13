@@ -29,6 +29,11 @@ pub(crate) enum Issue {
     Feature,
     Transition,
     Settings,
+    Picture,
+    Mix,
+    Retime,
+    Placeholder,
+    Omitted,
 }
 
 pub(crate) type Issues = BTreeSet<(Issue, String)>;

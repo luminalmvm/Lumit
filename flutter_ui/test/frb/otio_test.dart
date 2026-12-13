@@ -49,11 +49,17 @@ void main() {
       },
       'tracks': {
         'OTIO_SCHEMA': 'Stack.1',
+        'source_range': range(11, 162),
         'markers': [
           {
             'OTIO_SCHEMA': 'Marker.2',
             'name': 'Review',
-            'marked_range': range(40, 4),
+            'marked_range': range(51, 4),
+          },
+          {
+            'OTIO_SCHEMA': 'Marker.2',
+            'name': 'Out',
+            'marked_range': range(173, 0),
           },
         ],
         'children': [
@@ -61,8 +67,21 @@ void main() {
             'OTIO_SCHEMA': 'Track.1',
             'name': 'V1',
             'kind': 'Video',
+            'source_range': range(23, 173),
+            'markers': [
+              {
+                'OTIO_SCHEMA': 'Marker.2',
+                'name': 'Lead',
+                'marked_range': range(25, 20),
+              },
+              {
+                'OTIO_SCHEMA': 'Marker.2',
+                'name': 'Sync',
+                'marked_range': range(55, 0),
+              },
+            ],
             'children': [
-              {'OTIO_SCHEMA': 'Gap.1', 'source_range': range(0, 12)},
+              {'OTIO_SCHEMA': 'Gap.1', 'source_range': range(0, 46)},
               shot('One', 1024, 60),
               {
                 'OTIO_SCHEMA': 'Transition.1',
@@ -77,7 +96,11 @@ void main() {
             'OTIO_SCHEMA': 'Track.1',
             'name': 'A1',
             'kind': 'Audio',
-            'children': [shot('Sound', 1024, 162)],
+            'source_range': range(9, 173),
+            'children': [
+              {'OTIO_SCHEMA': 'Gap.1', 'source_range': range(0, 20)},
+              shot('Sound', 1024, 162),
+            ],
           },
         ],
       },
@@ -109,15 +132,32 @@ void main() {
       expect(picture.first.source, sound.source);
       expect(sound.audible, isTrue);
       expect(picture.first.audible, isFalse);
+      final cues = rows.first.getInfo().markers;
+      expect(cues.map((cue) => cue.frame), [0, 21]);
+      expect(cues.first.marker.durationFrames, 11);
       final marker = timeline.getMarkers().single;
       expect(marker.time, timeline.timeOfFrame(frame: 40));
       expect(marker.durationFrames, 4);
     }
 
     check(imported.composition);
-    final written = await OtioTransfer()
-        .writeTimeline(composition: imported.composition, path: output.path);
-    expect(written, isNotNull);
+    final transfer = OtioTransfer();
+    final prepared =
+        (await transfer.prepareTimeline(composition: imported.composition))!;
+    expect(prepared.issues.map((issue) => issue.kind),
+        isNot(contains(BridgeOtioIssueKind.picture)));
+    expect(output.existsSync(), isFalse);
+    expect(
+        await transfer.writeTimeline(
+            timeline: prepared.timeline, path: output.path),
+        isTrue);
+    final committed = output.readAsBytesSync();
+    transfer.cancel();
+    expect(
+        await transfer.writeTimeline(
+            timeline: prepared.timeline, path: output.path),
+        isFalse);
+    expect(output.readAsBytesSync(), committed);
     final returned =
         await OtioTransfer().readTimeline(project: p, path: output.path);
     check(returned!.composition);

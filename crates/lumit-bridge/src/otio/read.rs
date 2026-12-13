@@ -91,7 +91,15 @@ pub(crate) fn read(path: &Path, progress: &mut Progress<'_>) -> Result<Import> {
             Some("Audio") => true,
             _ => return Err(Error::Structure),
         };
-        let (clips, length) = clips(row, sound, parent, &mut assets, &mut issues, progress)?;
+        let (mut clips, mut length) =
+            clips(row, sound, parent, &mut assets, &mut issues, progress)?;
+        let mut cues = markers(row, progress)?;
+        if !row["source_range"].is_null() {
+            let (start, trimmed) = range(&row["source_range"])?;
+            trim(&mut clips, start, trimmed, progress)?;
+            trim_markers(&mut cues, start, trimmed, progress)?;
+            length = trimmed;
+        }
         duration = duration.max(length);
         let mut layer = base_layer(
             name(row).to_owned(),
@@ -109,7 +117,7 @@ pub(crate) fn read(path: &Path, progress: &mut Progress<'_>) -> Result<Import> {
         layer.audio_only = sound;
         layer.switches.audible = sound && enabled(row) && enabled(stack);
         layer.switches.visible = !sound && enabled(row) && enabled(stack);
-        layer.markers = markers(row, progress)?;
+        layer.markers = cues;
         if sound {
             audio.push(layer);
         } else {
@@ -119,13 +127,16 @@ pub(crate) fn read(path: &Path, progress: &mut Progress<'_>) -> Result<Import> {
             issues.insert((Issue::Feature, name(row).to_owned()));
         }
     }
+    let mut cues = markers(stack, progress)?;
     if !stack["source_range"].is_null() {
         let (start, length) = range(&stack["source_range"])?;
         for layer in video.iter_mut().chain(audio.iter_mut()) {
             if let LayerKind::Sequence { clips } = &mut layer.kind {
                 trim(clips, start, length, progress)?;
+                trim_markers(&mut layer.markers, start, length, progress)?;
             }
         }
+        trim_markers(&mut cues, start, length, progress)?;
         duration = length;
     }
     duration = duration.max(fps.frame_duration()?.0);
@@ -144,7 +155,7 @@ pub(crate) fn read(path: &Path, progress: &mut Progress<'_>) -> Result<Import> {
             time(start_time)?
         },
         layers,
-        markers: markers(stack, progress)?,
+        markers: cues,
         media: assets.footage,
         issues,
     })
@@ -346,6 +357,9 @@ fn clips(
             .and_then(|id| Uuid::parse_str(id).ok())
         {
             clip.link = Some(*assets.links.entry(id).or_insert_with(Uuid::now_v7));
+            clip.linked_by_user = item["metadata"]["lumit"]["linked_by_user"]
+                .as_bool()
+                .unwrap_or(false);
         }
         if !objects(&item["effects"]).is_empty() || !objects(&item["markers"]).is_empty() {
             issues.insert((Issue::Feature, name(item).to_owned()));
@@ -360,11 +374,6 @@ fn clips(
     }
     if pending.is_some() {
         issues.insert((Issue::Transition, name(row).to_owned()));
-    }
-    if !row["source_range"].is_null() {
-        let (start, length) = range(&row["source_range"])?;
-        trim(&mut clips, start, length, progress)?;
-        cursor = length;
     }
     Ok((clips, cursor))
 }
@@ -399,6 +408,36 @@ fn dissolve(clips: &mut [Clip], clip: &mut Clip, transition: &Value) -> Result<b
     clip.place_duration = clip.place_duration.checked_add(before)?;
     clip.source_in = clip.source_in.checked_sub(before)?;
     Ok(true)
+}
+
+fn trim_markers(
+    markers: &mut Vec<Marker>,
+    start: Rational,
+    duration: Rational,
+    progress: &mut Progress<'_>,
+) -> Result<()> {
+    let end = start.checked_add(duration)?;
+    let mut visible = Vec::with_capacity(markers.len());
+    for mut cue in markers.drain(..) {
+        progress.check()?;
+        let at = cue.time.0;
+        if let Some(length) = cue.duration {
+            let to = at.checked_add(length)?.min(end);
+            let from = at.max(start);
+            if to <= from {
+                continue;
+            }
+            cue.duration = Some(to.checked_sub(from)?);
+            cue.time = CompTime(from.checked_sub(start)?);
+        } else if at >= start && at < end {
+            cue.time = CompTime(at.checked_sub(start)?);
+        } else {
+            continue;
+        }
+        visible.push(cue);
+    }
+    *markers = visible;
+    Ok(())
 }
 
 fn trim(

@@ -3,7 +3,7 @@ use super::{
 };
 use lumit_core::anim::Property;
 use lumit_core::markers::Marker;
-use lumit_core::model::{Composition, Document, Layer, LayerKind, ProjectItem};
+use lumit_core::model::{BlendMode, Composition, Document, Layer, LayerKind, ProjectItem};
 use lumit_core::sequence::{Clip, ClipSource, Fade};
 use lumit_core::time::{FrameRate, Rational};
 use serde_json::{json, Value};
@@ -11,12 +11,11 @@ use std::io::Write;
 use std::path::Path;
 use uuid::Uuid;
 
-pub(crate) fn write(
+pub(crate) fn prepare(
     doc: &Document,
     comp: &Composition,
-    path: &Path,
     progress: &mut Progress<'_>,
-) -> Result<Issues> {
+) -> Result<(Vec<u8>, Issues)> {
     progress.extent(
         comp.layers
             .iter()
@@ -27,19 +26,19 @@ pub(crate) fn write(
             .sum(),
     );
     let mut issues = Issues::new();
-    if comp.graph.is_some()
-        || comp.master_volume_db != 0.0
-        || comp.master_keys.is_some()
-        || comp.loudness_target.is_some()
+    if comp.graph.is_some() {
+        issues.insert((Issue::Picture, comp.name.clone()));
+    }
+    if comp.master_volume_db != 0.0 || comp.master_keys.is_some() || comp.loudness_target.is_some()
     {
-        issues.insert((Issue::Feature, comp.name.clone()));
+        issues.insert((Issue::Mix, comp.name.clone()));
     }
     let mut video = Vec::new();
     let mut audio = Vec::new();
     for layer in &comp.layers {
         progress.step()?;
         if layer.is_bus() {
-            issues.insert((Issue::Feature, layer.name.clone()));
+            issues.insert((Issue::Omitted, layer.name.clone()));
             continue;
         }
         let track = track(doc, comp, layer, &mut issues, progress)?;
@@ -57,7 +56,7 @@ pub(crate) fn write(
             "children": [gap(comp.duration.0, comp.frame_rate)]}),
         );
     }
-    let markers = marker_list(&comp.markers, comp.frame_rate, progress)?;
+    let markers = marker_list(&comp.markers, Rational::ZERO, comp.frame_rate, progress)?;
     let timeline = json!({
         "OTIO_SCHEMA": "Timeline.1",
         "name": comp.name,
@@ -69,15 +68,27 @@ pub(crate) fn write(
             "enabled": true, "color": null, "children": tracks}
     });
     progress.check()?;
+    let mut data = serde_json::to_vec_pretty(&timeline)?;
+    data.push(b'\n');
+    progress.check()?;
+    Ok((data, issues))
+}
+
+pub(crate) fn save(data: &[u8], path: &Path, progress: &mut Progress<'_>) -> Result<()> {
+    progress.check()?;
     let tmp = path.with_extension(format!("otio-{}.tmp", Uuid::now_v7()));
     let written = (|| {
         let file = std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
             .open(&tmp)?;
-        let mut writer = std::io::BufWriter::new(file);
-        serde_json::to_writer_pretty(&mut writer, &timeline)?;
-        writer.write_all(b"\n")?;
+        let mut writer = file;
+        let blocks = data.chunks(64 * 1024);
+        progress.extent(blocks.len());
+        for block in blocks {
+            progress.step()?;
+            writer.write_all(block)?;
+        }
         writer.flush()?;
         drop(writer);
         progress.check()?;
@@ -87,7 +98,34 @@ pub(crate) fn write(
     if written.is_err() {
         let _ = std::fs::remove_file(&tmp);
     }
-    written.map(|()| issues)
+    written
+}
+
+fn loses_picture(comp: &Composition, layer: &Layer) -> bool {
+    let identity = crate::edits::centred_transform(
+        comp.width.into(),
+        comp.height.into(),
+        comp.width,
+        comp.height,
+    );
+    layer.transform != identity
+        || !layer.effects.is_empty()
+        || !layer.masks.is_empty()
+        || !layer.paint.is_empty()
+        || layer.puppet.is_some()
+        || !layer.styles.is_empty()
+        || layer.parent.is_some()
+        || layer.matte.is_some()
+        || layer.blend != BlendMode::Normal
+        || layer.grade_versions.is_some()
+        || layer.graph_inputs.is_some()
+        || layer.graph != Default::default()
+        || layer.switches.three_d
+        || layer.switches.motion_blur
+        || layer.switches.solo
+        || layer.switches.guide
+        || layer.adjustment
+        || layer.interpolation != Default::default()
 }
 
 fn track(
@@ -102,18 +140,25 @@ fn track(
         _ => (&[][..], lumit_core::sequence::placement::from_layer(layer)?),
     };
     let unsupported = !matches!(&layer.kind, LayerKind::Sequence { .. }) && native.is_none();
-    if unsupported
-        || !layer.effects.is_empty()
-        || layer.matte.is_some()
-        || layer.parent.is_some()
-        || !layer.audio_routes.is_master()
+    if unsupported && layer.out_point <= layer.in_point {
+        issues.insert((Issue::Omitted, layer.name.clone()));
+    }
+    let picture = !layer.audio_only;
+    if picture && !unsupported && loses_picture(comp, layer) {
+        issues.insert((Issue::Picture, layer.name.clone()));
+    }
+    if !layer.audio_routes.is_master()
         || layer.volume_db != Property::zero()
         || layer.pan != Property::zero()
         || layer.audio_gain_db != 0.0
-        || layer.retime.is_some()
-        || layer.switches.solo
+        || layer.duck.is_some()
+        || layer.pitch_follows_speed
+        || (layer.audio_only && (!layer.effects.is_empty() || layer.switches.solo))
     {
-        issues.insert((Issue::Feature, layer.name.clone()));
+        issues.insert((Issue::Mix, layer.name.clone()));
+    }
+    if layer.retime.is_some() {
+        issues.insert((Issue::Retime, layer.name.clone()));
     }
     let placeholder = (unsupported && layer.out_point > layer.in_point)
         .then(|| {
@@ -200,7 +245,7 @@ fn track(
     Ok(json!({
         "OTIO_SCHEMA": "Track.1", "metadata": {}, "name": layer.name,
         "kind": if layer.audio_only { "Audio" } else { "Video" },
-        "source_range": null, "effects": [], "markers": marker_list(&layer.markers, comp.frame_rate, progress)?,
+        "source_range": null, "effects": [], "markers": marker_list(&layer.markers, layer.start_offset.0, comp.frame_rate, progress)?,
         "enabled": if layer.audio_only { layer.switches.audible } else { layer.switches.visible },
         "color": null, "children": children,
     }))
@@ -250,16 +295,27 @@ fn clip_json(
     } else {
         clip.opacity == 0.0
     };
-    if clip.retime.is_some()
-        || !clip.effects.is_empty()
+    if clip.retime.is_some() && layer.retime.is_none() {
+        issues.insert((Issue::Retime, label.to_owned()));
+    }
+    if !clip.effects.is_empty()
         || clip.gain_db != 0.0
         || (!disabled && clip.opacity != 1.0)
         || clip.fade_in != Fade::default()
         || clip.fade_out != Fade::default()
         || clip.angle.is_some()
+        || !clip.takes.is_empty()
         || clip.blend.is_some()
+        || clip.inputs.is_some()
+        || clip.grade_versions.is_some()
+        || clip.interpolation != Default::default()
     {
-        issues.insert((Issue::Feature, label.to_owned()));
+        let kind = if layer.audio_only {
+            Issue::Mix
+        } else {
+            Issue::Picture
+        };
+        issues.insert((kind, label.to_owned()));
     }
     let available = clip.extra.get("otio_available_range");
     let source_rate = available
@@ -272,6 +328,12 @@ fn clip_json(
         Some(ProjectItem::Footage(item))
             if !item.media.absolute_path.is_empty() && item.sequence.is_none() =>
         {
+            if !item.interpretation.is_default()
+                || item.colour_space.is_some()
+                || item.source_layer.is_some()
+            {
+                issues.insert((Issue::Feature, label.to_owned()));
+            }
             let path = Path::new(&item.media.absolute_path);
             if !path.is_file() {
                 issues.insert((Issue::Media, label.to_owned()));
@@ -284,7 +346,7 @@ fn clip_json(
                 if matches!(source, Some(ProjectItem::Footage(item)) if item.sequence.is_none()) {
                     Issue::Media
                 } else {
-                    Issue::Feature
+                    Issue::Placeholder
                 },
                 label.to_owned(),
             ));
@@ -293,7 +355,7 @@ fn clip_json(
         }
     };
     Ok(json!({
-        "OTIO_SCHEMA": "Clip.2", "metadata": {"lumit": {"link": clip.link, "audio_streams": clip.audio_streams}}, "name": label,
+        "OTIO_SCHEMA": "Clip.2", "metadata": {"lumit": {"link": clip.link, "linked_by_user": clip.linked_by_user, "audio_streams": clip.audio_streams}}, "name": label,
         "source_range": range_json(start, duration, source_rate), "effects": [], "markers": [],
         "enabled": !disabled, "color": null,
         "media_references": {"DEFAULT_MEDIA": media}, "active_media_reference_key": "DEFAULT_MEDIA",
@@ -308,6 +370,7 @@ fn gap(duration: Rational, fps: FrameRate) -> Value {
 
 fn marker_list(
     markers: &[Marker],
+    start: Rational,
     fps: FrameRate,
     progress: &mut Progress<'_>,
 ) -> Result<Vec<Value>> {
@@ -315,6 +378,6 @@ fn marker_list(
         progress.step()?;
         Ok(json!({"OTIO_SCHEMA": "Marker.2", "name": marker.label, "comment": "", "color": "RED",
             "metadata": {"lumit": {"colour": marker.colour}},
-            "marked_range": range_json(marker.time.0, marker.duration.unwrap_or(Rational::ZERO), fps)}))
+            "marked_range": range_json(start.checked_add(marker.time.0)?, marker.duration.unwrap_or(Rational::ZERO), fps)}))
     }).collect()
 }
