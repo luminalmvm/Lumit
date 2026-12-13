@@ -5,7 +5,6 @@ import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../widgets/controls.dart';
-import 'dialog_frame.dart';
 import 'question_window.dart';
 
 void installAiImportQuestion(BuildContext context) {
@@ -24,13 +23,6 @@ String aiImportLabel(BridgeAiImport how) => switch (how) {
       BridgeAiImport.layersAndSublayers => l10n.aiImportSublayers,
       BridgeAiImport.layersSublayersAndGroups => l10n.aiImportGroups,
       BridgeAiImport.shapes => l10n.aiImportShapes,
-    };
-
-String aiImportHint(BridgeAiImport how) => switch (how) {
-      BridgeAiImport.layers => l10n.aiImportLayersHint,
-      BridgeAiImport.layersAndSublayers => l10n.aiImportSublayersHint,
-      BridgeAiImport.layersSublayersAndGroups => l10n.aiImportGroupsHint,
-      BridgeAiImport.shapes => l10n.aiImportShapesHint,
     };
 
 class AiImportDialog extends StatefulWidget {
@@ -53,29 +45,18 @@ class _AiImportDialogState extends State<AiImportDialog> {
       keyPrefix: 'ai-import',
       width: 420,
       onClose: () => widget.onChoose(null),
-      content: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
+      content: Row(
         children: [
-          Row(
-            children: [
-              Text(l10n.aiImportAs, style: t.body),
-              const SizedBox(width: 12),
-              Expanded(
-                child: BareDropdown<BridgeAiImport>(
-                  key: const ValueKey<String>('ai-import-as'),
-                  value: how,
-                  options: BridgeAiImport.values,
-                  label: aiImportLabel,
-                  onChanged: (next) => setState(() => how = next),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: dialogPadding),
-          Text(
-            aiImportHint(how),
-            style: t.body.copyWith(color: t.textSecondary, height: 1.4),
+          Text(l10n.aiImportAs, style: t.body),
+          const SizedBox(width: 12),
+          Expanded(
+            child: BareDropdown<BridgeAiImport>(
+              key: const ValueKey<String>('ai-import-as'),
+              value: how,
+              options: BridgeAiImport.values,
+              label: aiImportLabel,
+              onChanged: (next) => setState(() => how = next),
+            ),
           ),
         ],
       ),
