@@ -535,7 +535,7 @@ mod tests {
     fn a_still_a_video_and_a_sound_are_told_apart() {
         let still = probe_of(0.0, Some(video(25, 1, "png")), None);
         assert!(still.has_picture(), "a still image carries a picture");
-        assert!(!still.ais_as_video(), "one frame is not something to cut");
+        assert!(!still.runs_as_video(), "one frame is not something to cut");
 
         let clip = probe_of(12.0, Some(video(30000, 1001, "h264")), Some(stereo()));
         assert!(clip.has_picture());

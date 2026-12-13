@@ -104,7 +104,7 @@ pub enum AiKind {
     LivePaint,
 }
 
-pub const OBJECTS: u32 = 1 << 30;
+pub const OBJECTS: AiPart = AiPart::BlendRun(1 << 30);
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AiPiece {
