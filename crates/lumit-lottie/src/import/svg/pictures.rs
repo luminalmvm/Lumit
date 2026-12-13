@@ -75,7 +75,7 @@ pub(super) fn picture_layer(
         return Ok(None);
     }
 
-    let file = unique(cx, &safe_name(&name, ext));
+    let file = unique(cx, &safe_name(&name, ext), data);
     cx.files.push((file.clone(), data.to_vec()));
     let path = file.to_string_lossy().into_owned();
     let item = Uuid::now_v7();
@@ -149,7 +149,7 @@ fn safe_name(name: &str, ext: &str) -> String {
     format!("{safe}.{ext}")
 }
 
-fn unique(cx: &Sx, file: &str) -> PathBuf {
+fn unique(cx: &Sx, file: &str, bytes: &[u8]) -> PathBuf {
     let (stem, ext) = file.rsplit_once('.').unwrap_or((file, ""));
     let mut n = 1;
     loop {
@@ -159,7 +159,9 @@ fn unique(cx: &Sx, file: &str) -> PathBuf {
             format!("{stem}_{n}.{ext}")
         };
         let path = cx.folder.join(name);
-        if !cx.files.iter().any(|(taken, _)| *taken == path) {
+        if !cx.files.iter().any(|(taken, _)| *taken == path)
+            && !lumit_ingress::files::read(&path).is_ok_and(|old| old != bytes)
+        {
             return path;
         }
         n += 1;
