@@ -8,5 +8,7 @@ pub mod seidel;
 pub mod sensor;
 pub mod stack;
 pub mod state;
+#[cfg(test)]
+mod tests;
 pub mod vignette;
 pub mod warp;
