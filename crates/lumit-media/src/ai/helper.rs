@@ -131,24 +131,26 @@ pub(super) fn read_paths(
     path: &Path,
     artboard: u32,
     index: Option<u32>,
+    run: Option<u32>,
 ) -> Result<Vec<AiPath>, MediaError> {
     let Some(exe) = broker_exe() else {
-        return without_helper(|| read_paths_here(path, artboard, index));
+        return without_helper(|| read_paths_here(path, artboard, index, run));
     };
-    let index = index.map_or_else(|| "-".to_owned(), |n| n.to_string());
-    let artboard = artboard.to_string();
+    let number = |n: Option<u32>| n.map_or_else(|| "-".to_owned(), |n| n.to_string());
+    let (index, run, artboard) = (number(index), number(run), artboard.to_string());
     let args = [
         OsStr::new("ai-paths"),
         path.as_os_str(),
         OsStr::new(&index),
         OsStr::new(&artboard),
+        OsStr::new(&run),
     ];
     ask(&exe, &args, DEADLINE, |from| listed(from, MAX_PATHS))
 }
 
 /// All the helper does: read what `args` ask for and write the answer to
 /// `out`. The arguments are `ai-open <path>`, `ai-paths <path>` with a layer
-/// index and an artboard after it, or `ai-read <path>` with a layer index, a
+/// index, an artboard and a run after it, or `ai-read <path>` with a layer index, a
 /// target width, an artboard and a run after it, each a number or `-` for none.
 pub fn serve(args: &[OsString], out: &mut dyn Write) -> Result<(), MediaError> {
     cap_own_memory();
@@ -157,7 +159,8 @@ pub fn serve(args: &[OsString], out: &mut dyn Write) -> Result<(), MediaError> {
     match (text(0), args.get(1)) {
         (Some("ai-open"), Some(path)) => list(out, &open_here(Path::new(path))?)?,
         (Some("ai-paths"), Some(path)) => {
-            let paths = read_paths_here(Path::new(path), number(3).unwrap_or(0), number(2))?;
+            let artboard = number(3).unwrap_or(0);
+            let paths = read_paths_here(Path::new(path), artboard, number(2), number(4))?;
             list(out, &paths)?;
         }
         (Some("ai-read"), Some(path)) => {

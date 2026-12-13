@@ -197,8 +197,9 @@ pub fn read_paths(
     path: &Path,
     artboard: u32,
     index: Option<u32>,
+    run: Option<u32>,
 ) -> Result<Vec<paths::AiPath>, MediaError> {
-    helper::read_paths(path, artboard, index)
+    helper::read_paths(path, artboard, index, run)
 }
 
 /// [`read_paths`], in this process. Only the helper does this to a file it
@@ -207,9 +208,10 @@ fn read_paths_here(
     path: &Path,
     artboard: u32,
     index: Option<u32>,
+    run: Option<u32>,
 ) -> Result<Vec<paths::AiPath>, MediaError> {
     let bytes = lumit_ingress::read_capped(path, MAX_FILE)?;
-    guarded(move || paths::paths(bytes, artboard, index))
+    guarded(move || paths::paths(bytes, artboard, index, run))
 }
 
 /// Run `read`, turning a panic inside the PDF reader into an error. The
