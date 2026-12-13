@@ -133,10 +133,11 @@ pub fn read_own(
     } else if ai::is_ai(path) {
         let (artboard, layer, run) = src
             .source_layer
-            .map_or((0, None, None), |l| (l.3, Some(l.0), l.1));
+            .map_or((0, None, None), |l| (l.artboard, Some(l.place), l.run));
         ai::read_layer(path, artboard, layer, run, target_width)
-    } else if let Some((place, id, matted, _)) = src.source_layer {
-        psd::read_layer(path, (place, id, matted)).map(|frame| psd::downsample(frame, target_width))
+    } else if let Some(layer) = src.source_layer {
+        psd::read_layer(path, (layer.place, layer.id, layer.matted))
+            .map(|frame| psd::downsample(frame, target_width))
     } else if reads_still(path) {
         read_still(path).map(|frame| psd::downsample(frame, target_width))
     } else {

@@ -460,8 +460,7 @@ fn layer_item(
     id: Uuid,
     (index, artboard): (usize, u32),
     name: &str,
-    file_id: Option<u32>,
-    matted: bool,
+    layer: FileLayer,
 ) -> ProjectItem {
     let file_name = path
         .file_name()
@@ -483,9 +482,8 @@ fn layer_item(
         sequence: None,
         source_layer: u32::try_from(index).ok().map(|place| FileLayer {
             place,
-            id: file_id,
-            matted,
             artboard,
+            ..layer
         }),
         interpretation: Default::default(),
         extra: serde_json::Map::new(),
@@ -573,7 +571,16 @@ fn ai_ops(
         };
         for (run, name, blend) in pieces {
             let id = Uuid::now_v7();
-            items.push(layer_item(path, id, (index, artboard), &name, run, false));
+            items.push(layer_item(
+                path,
+                id,
+                (index, artboard),
+                &name,
+                FileLayer {
+                    run,
+                    ..Default::default()
+                },
+            ));
             let mut layer = crate::edits::base_layer(
                 name,
                 LayerKind::Footage { item: id },
@@ -720,7 +727,17 @@ fn psd_ops(
     first_index: usize,
 ) -> (Vec<Op>, u32) {
     let footage = |id: Uuid, index: usize, record: &PsdLayer, matted: bool| {
-        layer_item(path, id, (index, 0), &record.name, record.id(), matted)
+        layer_item(
+            path,
+            id,
+            (index, 0),
+            &record.name,
+            FileLayer {
+                id: record.id(),
+                matted,
+                ..Default::default()
+            },
+        )
     };
     let centred = |width: u32, height: u32| {
         let (width, height) = (f64::from(width), f64::from(height));

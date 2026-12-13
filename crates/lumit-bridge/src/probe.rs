@@ -258,10 +258,13 @@ fn unqueue(src: &MediaSource) {
 /// the artboard's own size, so every layer of one artboard shares one answer.
 #[cfg(feature = "media")]
 fn whole_file(mut src: MediaSource) -> MediaSource {
-    src.source_layer = src
-        .source_layer
-        .filter(|l| l.3 != 0)
-        .map(|l| (0, None, false, l.3));
+    src.source_layer =
+        src.source_layer
+            .filter(|l| l.artboard != 0)
+            .map(|l| lumit_core::file_layer::FileLayer {
+                artboard: l.artboard,
+                ..Default::default()
+            });
     src
 }
 

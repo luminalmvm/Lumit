@@ -167,7 +167,7 @@ pub(crate) fn vector_source(
     let path = crate::api::footage::FootageReference::resolve_path(&state, footage)?;
     let layer = footage.source_layer;
     let artboard = layer.map_or(0, |l| l.artboard);
-    let (index, run) = (layer.map(|l| l.place), layer.and_then(|l| l.id));
+    let (index, run) = (layer.map(|l| l.place), layer.and_then(|l| l.run));
     lumit_media::ai::is_ai(&path).then_some((path, artboard, index, run))
 }
 

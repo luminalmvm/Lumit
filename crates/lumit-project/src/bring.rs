@@ -179,15 +179,9 @@ fn same_file(a: &FootageItem, b: &FootageItem) -> bool {
                 && Path::new(a.media.on_disk()) == Path::new(b.media.on_disk())
         }
     };
-    let ai = Path::new(a.media.on_disk())
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("ai"));
-    let layer = if ai {
-        a.source_layer == b.source_layer
-    } else {
-        lumit_core::file_layer::FileLayer::same(a.source_layer, b.source_layer)
-    };
-    file && a.sequence == b.sequence && layer && a.colour_space == b.colour_space
+    file && a.sequence == b.sequence
+        && lumit_core::file_layer::FileLayer::same(a.source_layer, b.source_layer)
+        && a.colour_space == b.colour_space
 }
 
 fn strings(value: &Value, f: &mut impl FnMut(&str)) {

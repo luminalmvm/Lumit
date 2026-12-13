@@ -1,8 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::model::FootageItem;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, Hash, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FileLayer {
     #[serde(rename = "source_layer")]
     pub place: u32,
@@ -24,6 +22,12 @@ pub struct FileLayer {
         skip_serializing_if = "first_artboard"
     )]
     pub artboard: u32,
+    #[serde(
+        rename = "source_blend_run",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub run: Option<u32>,
 }
 
 fn first_artboard(artboard: &u32) -> bool {
@@ -36,7 +40,7 @@ impl FileLayer {
         if a.map(|l| l.matted) != b.map(|l| l.matted) {
             return false;
         }
-        if a.map(|l| l.artboard) != b.map(|l| l.artboard) {
+        if a.map(|l| (l.artboard, l.run)) != b.map(|l| (l.artboard, l.run)) {
             return false;
         }
         match (a, b) {
@@ -58,14 +62,9 @@ impl std::fmt::Display for FileLayer {
         if self.artboard != 0 {
             write!(f, "a{}", self.artboard)?;
         }
+        if let Some(run) = self.run {
+            write!(f, "r{run}")?;
+        }
         Ok(())
-    }
-}
-
-impl FootageItem {
-    #[must_use]
-    pub fn file_layer(&self) -> Option<(u32, Option<u32>, bool, u32)> {
-        self.source_layer
-            .map(|l| (l.place, l.id, l.matted, l.artboard))
     }
 }
