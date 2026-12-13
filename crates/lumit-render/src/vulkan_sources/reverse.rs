@@ -446,7 +446,8 @@ impl VideoSources {
                             }
                             _ => None,
                         });
-                let (count, end) = length(job.layer, frame, waiting.unwrap_or(cap));
+                let first_batch = cap.min(16);
+                let (count, end) = length(job.layer, frame, waiting.unwrap_or(first_batch));
                 let adjacent = frame.checked_sub(count as u64).map_or(Next::End, |at| {
                     let (size, _) = length(job.layer, at, cap);
                     if !end {
