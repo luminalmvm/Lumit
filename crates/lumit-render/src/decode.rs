@@ -1436,13 +1436,7 @@ fn decode_comp(
         } else {
             // The last layer this frame that reads these pixels may take
             // them, and any before it copies.
-            let last = !jobs.get(i + 1..).unwrap_or_default().iter().any(|j| {
-                !j.slate
-                    && j.item == job.item
-                    && j.source_frame == job.source_frame
-                    && j.target_width == job.target_width
-                    && j.channels == job.channels
-            });
+            let last = job.last_read(jobs.get(i + 1..).unwrap_or_default());
             decode(decoders, cache, &req, last)?
         };
         // Neighbour frames for a temporal effect, and the motion fields the
