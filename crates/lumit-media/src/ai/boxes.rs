@@ -1,5 +1,5 @@
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::SystemTime;
 
 use super::AiDocument;
@@ -52,14 +52,26 @@ pub(super) fn of(path: &Path, artboard: u32, index: u32, run: u32) -> Option<[u3
             .get(usize::try_from(index).ok()?)?
             .get(usize::try_from(piece).ok()?)?
     };
-    static READING: Mutex<()> = Mutex::new(());
     if let Some(found) = look(&held().lock().ok()?) {
         return Some(found);
     }
-    let _one = READING.lock().ok()?;
+    let reading = reading(&key)?;
+    let _one = reading.lock().ok()?;
     if let Some(found) = look(&held().lock().ok()?) {
         return Some(found);
     }
     super::open_sublayers(path, key.1).ok()?;
     look(&held().lock().ok()?)
+}
+
+fn reading(key: &Key) -> Option<Arc<Mutex<()>>> {
+    static READING: Mutex<Vec<(Key, Arc<Mutex<()>>)>> = Mutex::new(Vec::new());
+    let mut all = READING.lock().ok()?;
+    all.retain(|(_, lock)| Arc::strong_count(lock) > 1);
+    if let Some((_, lock)) = all.iter().find(|(k, _)| k == key) {
+        return Some(Arc::clone(lock));
+    }
+    let lock = Arc::new(Mutex::new(()));
+    all.push((key.clone(), Arc::clone(&lock)));
+    Some(lock)
 }
