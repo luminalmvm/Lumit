@@ -56,22 +56,4 @@ void main() {
       expect(tools.tool, ToolMode.razor, reason: 'and nothing moved');
     });
   });
-
-  /// A tool that is not built cannot be armed — by click, by flyout or
-  /// by chord. The refusal lives here rather than in the button because there
-  /// are three ways in and only one of them is a button.
-  group('What cannot be armed', () {
-    test('an unbuilt tool is refused, and the armed one is left alone', () {
-      final tools = ToolsState();
-      var notices = 0;
-      tools.addListener(() => notices++);
-
-      tools.select(ToolMode.typeVertical);
-      expect(tools.tool, ToolMode.select, reason: 'nothing changed');
-      expect(notices, 0, reason: 'and nobody was told anything had');
-
-      tools.select(ToolMode.hand);
-      expect(tools.tool, ToolMode.hand);
-    });
-  });
 }

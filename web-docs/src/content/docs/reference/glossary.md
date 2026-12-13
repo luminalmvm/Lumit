@@ -24,13 +24,19 @@ areas and components of Lumit.
 | **[Shared project](/use/projects/#shared-projects)** | A project several people edit at once. The **host** shares it and the **guests** join with an **invite link**. One that is **kept online** is held by Lumit's server, so nobody's machine has to be on. |
 | **Relay** | A server that passes a shared project's edits between a host and guests who cannot reach each other. It cannot read them. |
 | **[Shared preview](/use/review-links/)** | An address where an export of a composition is watched in a browser and commented on. The window that lists them is **Previews**. The people watching are **reviewers**, and each upload is a **version**. |
+| **[Portfolio](/use/portfolio/)** | A public page of shared previews its maker chose, at an address of its own. The one shown large at the top is the **Feature**, a **heading** splits the page into parts, and the people looking are **visitors**. |
 | **Folder** | A grouping item in the Project panel. |
 | **[Transcript](/use/captions/#transcripts)** | The words said in a footage item, each with when it is said and who says it. |
+| **[Speaker](/use/editing-by-transcript/#speakers)** | Someone who speaks in a transcript. |
 | **Comment** | A line of text kept on an asset. |
 | **Composition** | A resolution, frame rate, duration and background, holding a layer stack or a node graph. |
 | **[Node graph](/use/node-graphs/)** (composition) | A composition whose picture is made by boxes and wires instead of a layer stack. |
-| **[Multicam comp](/use/multicam/)** | A composition holding the cameras and recorders of one shoot, in step. |
-| **Angle** | One camera or recorder in a multicam comp. A **sound angle** has no picture. |
+| **[Multicam comp](/use/multicam/)** | A composition holding the cameras and recorders of one shoot, in step. **New multicam comp…** makes one from footage and **syncs** the files by their sound, timecode, marks or markers. |
+| **Angle** | One Sequence layer of a multicam comp, numbered from the top: one camera or recorder. A **sound angle** has no picture. |
+| **[Graphics template](/use/graphics-templates/)** | A composition with **controls**, saved to the library as a `.lumt` file to place in any project. |
+| **Control** | A row inside a composition that every Precomp layer or clip placing it can set for itself. **Add to controls** makes a row one. Each placing is a **copy**, and a copy that has not set a control follows the template. |
+| **[Data](/use/graphics-templates/#data)** | Rows from a CSV, TSV or JSON file feeding a graphics template's controls. A copy can **follow** a row. |
+| **Intro**, **Outro** | The stretch at a graphics template's start and at its end that keeps its speed when a copy is longer or shorter than the template. |
 
 ## Layers
 
@@ -40,7 +46,7 @@ areas and components of Lumit.
 | **Footage layer** | A layer showing one footage item. |
 | **[Sequence layer](/use/sequence-layers/)** | Clips cut back to back on one row. |
 | **Clip** | One item within a Sequence layer. A cut between two clips is an **edit point**. |
-| **Multicam clip** | A clip that plays one angle of a multicam comp. |
+| **Multicam clip** | A clip that plays one angle of a multicam comp. To **cut to** an angle cuts the clip at the playhead and switches the piece after it, to **switch** changes its angle without a cut, and to **flatten** puts the angle's own footage clips in its place. |
 | **Dissolve**, **transition** | Two clips overlapping on a picture layer: the later comes in as the earlier goes out, or a Transition effect runs over the earlier one. On an audio-only layer the overlap is a crossfade. |
 | **Linked clips** | A picture clip and its sound clip, on two Sequence layers, that move, trim and cut together. |
 | **Precomp layer** | A layer showing another composition. The verb is **precompose**, and the command is **Layer ▸ Precompose…**. |
@@ -61,7 +67,7 @@ areas and components of Lumit.
 | **Anchor point** | The point a layer's transform pivots around. |
 | **Orient** | Whether a layer turns by itself, along its motion path or towards the camera. |
 | **Parenting** | A layer following another layer's transform. |
-| **Switches** | A layer's toggles: visible, audible, solo, lock, shy, quality, motion blur, adjustment, 3D, collapse. |
+| **Switches** | A layer's toggles: visible, audible, solo, lock, shy, guide, disable effects, motion blur, adjustment, 3D, flow, collapse. |
 | **Ripple** | An edit that moves everything after it by the same amount. **Insert** places a clip and ripples, **overwrite** places it over what is there. |
 | **Roll**, **slip**, **slide** | Roll moves one edit point, slip changes which part of its source a clip shows, slide moves a clip between its neighbours. |
 | **Lift**, **extract** | Lift removes a span and leaves the gap. Extract removes it and closes the gap. |
@@ -77,6 +83,7 @@ areas and components of Lumit.
 | **[Expression](/use/expressions/)** | A script on a property that computes its value each frame, written in JavaScript or Rhai. |
 | **Custom controls** | An effect holding a named set of controls for expressions to read. |
 | **[Marker](/use/markers/)** | A labelled point or span. **Beat markers** come from detecting beats in audio. |
+| **Source time**, **clip time**, **layer time**, **comp time** | [The four clocks](/engine/time/#references-to-time) a time is read on: from the start of the media file, of a clip, of a layer and of the composition. |
 | **Retime** | The one retiming system: a map from layer or clip time to source time. |
 | **Speed** | How fast a value changes. On Retime, 100% is normal, 0% is a freeze and a negative speed runs backwards. |
 | **Freeze** | A region of speed 0. |
@@ -94,11 +101,18 @@ areas and components of Lumit.
 | **Roto brush** | Builds a matte from painted strokes. **Refine edge** is its soft boundary. |
 | **Blend mode** | How a layer composites over what is below. |
 | **Effect** | One item in a layer's effect stack, or one box in a node graph. |
+| **Edge behaviour** | What an effect shows past the picture's border, set on its **Edges** or **Edge behaviour** row: **None** leaves it transparent, **Edge repeat** holds the border pixel outward and **Mirror repeat** reflects the picture. **Repeat**, where an effect offers it, starts the picture again. |
 | **Source layer** | Another layer an effect reads as an input. |
 | **Scene pass** | What a 3D precomp knows about its pixels, handed to effects: **Normals**, **Position**, **Part id** and **Depth**. |
+| **Part** (of a scene pass) | A node of a 3D model, each material of a node with more than one, or a whole 3D layer. **[Part matte](/effects/utility/part-matte/)** keeps the parts picked. |
 | **Driver** | A box that makes a value rather than a picture and drives a parameter through a wire. |
 | **Wire**, **port** | A connection on the Node graph panel, and the socket it plugs into. |
 | **Points stream** | The points an effect produces for each frame. Never stored. |
+| **Simulate** | [Particulate](/effects/generate/particulate/) working each frame out from the frame before, on the graphics card. |
+| **Collide with** | The layer whose shapes and masks Particulate's particles hit. |
+| **Flock** | Particulate's particles steering by their neighbours. |
+| **Sparks** | Small particles Particulate throws out as one of its particles dies, hits something or flies. |
+| **Trails** | Particulate drawing each frame's particles over the picture kept from the frame before. |
 | **Shapes** | Paths on a wire. A Read box hands out the paths of the shape layers in the composition it reads. |
 | **Read box** | A box bringing a project item into a node graph. |
 | **Input box** | A box standing for a value or a picture handed into a node graph from outside. |
@@ -111,8 +125,25 @@ areas and components of Lumit.
 | **Node graph effect** | The effect that applies a node graph to a layer, with the graph's Inputs as its rows. |
 | **Volumetric light** | A light seen in the air it shines through: its beam, the shafts 3D layers cut in it, its glow. |
 | **Environment light** | A light from a picture of everything round the scene, which lights 3D layers and models and can show behind them. |
+| **[Smoke and fire](/effects/generate/smoke-and-fire/)** | An effect that turns a 3D layer into a box of simulated gas. A `.vdb` file opens as a Model layer and is drawn the same way. |
+| **[Depth points](/effects/generate/depth-points/)** | An effect that draws a shot as points in the composition's 3D space, each on its ray from a camera, placed by its depth. |
 | **Working space** | The colour space pictures are composited in: scene-linear and premultiplied. |
 | **OCIO config** | An OpenColorIO configuration a project can name. |
+
+## Grading
+
+| Term | Meaning |
+| --- | --- |
+| **[Shot](/use/grading/#shots)** | A picture clip on a Sequence layer, or any other layer with a picture of its own. The **current shot** is the one the Colour panels follow. |
+| **Grade** | The Colour effects in a shot's own stack. |
+| **[Grade node](/use/grading/#nodes)** | One effect in a shot's stack, as the Colour panels show it: **Serial**, **Parallel**, **Layer** or **Outside**. Its **key** is where its grade lands. |
+| **[Shared node](/use/grading/#shared-nodes)** | One node used by several shots. |
+| **[Version](/use/grading/#versions)** (of a grade) | One of the grades a shot keeps. One is live, in the stack, and the others are kept aside. |
+| **[Grade group](/use/grading/#groups)** | A set of shots sharing a grade laid on before their own and one laid on after. |
+| **[Memory](/use/grading/#memories)** | One of a project's eight numbered slots, each keeping a grade. |
+| **[Still](/use/grading/#stills-and-the-gallery)** | A frame as the Viewer showed it, kept with the grade that made it. |
+| **[Reference](/use/grading/#comparing-against-a-reference)** | A still, or another shot's frame, that the Viewer compares the picture against. |
+| **[Matte view](/use/grading/#the-matte-view)** | The current node's key shown on the Viewer: **Off**, **Highlight** or **Key**. |
 
 ## Render, preview and export
 
@@ -120,7 +151,10 @@ areas and components of Lumit.
 | --- | --- |
 | **Render** | The engine making pixels, for anything. |
 | **Preview** | Playback inside Lumit. |
-| **Export** | Renders and outputs a composition as a file. |
+| **Export** | Writing a composition to a file. |
+| **[Vector export](/use/lottie-and-svg/)** | Writing a composition as a Lottie, a dotLottie or an animated SVG rather than as pixels. Its **check** lists, layer by layer, what won't come across. |
+| **Lottie** | An animation written as shapes and keys that a player draws in an app or on a page. Its file is a `.json`, and a **dotLottie** (`.lottie`) is one zipped with its pictures. |
+| **Animated SVG** | An SVG file whose animation plays by itself in a browser. |
 | **[Remote export](/use/remote-export/)** | An export one of an account's computers does for another. |
 | **Cache** | Rendered frames kept in VRAM, RAM and on disk. |
 | **[Proxy](/use/proxies/)** | A smaller copy of a footage file, kept beside the original and read in its place while working. |
@@ -133,22 +167,39 @@ areas and components of Lumit.
 | Term | Meaning |
 | --- | --- |
 | **Panel** | A dockable piece of the interface. |
+| **[Window](/use/workspaces/#floating-windows)** | The **main window** has the menu bar. A **floating window** holds panels taken out of it, arranged as the main window's are. |
+| **[Video monitor](/use/workspaces/#video-monitor)** | The Viewer's picture alone, filling a display of its own. |
 | **[Workspace](/use/workspaces/)** | A saved arrangement of panels. |
 | **[Stack](/use/workspaces/#stack-a-group)** | A group of panels drawn one above another, each under a header, instead of as tabs. |
 | **[Profile](/use/profiles/)** | One person's settings on a machine: appearance, shortcuts, layout, preferences and what they have saved. |
 | **Account** | A Lumit account, which a profile can be signed in to. Optional. |
-| **Lumit Pro** | The paid plan on an account: sharing in one click, projects kept online, shared previews, the phone app, remote export, backup and sync. |
+| **Lumit Pro** | The paid plan on an account: sharing in one click, projects kept online, shared previews, a portfolio, the phone app, remote export, backup and sync. |
 | **[Backup](/use/backup/)** | A copy of a project that Lumit Pro keeps each time it is saved. Its earlier saves are its **history**. |
 | **Viewer** | Shows a composition, footage or a layer. Holds one, two or four **views**. |
 | **Source view** | A Viewer view of one footage item, with **In** and **Out** marks. |
+| **[Angle viewer](/use/multicam/#the-angle-viewer)** | The source view showing every angle of a multicam comp at once, in a grid. Clicking an angle cuts to it. |
 | **Timeline** | A composition's layers against time. |
 | **Cut timeline** | The same layers as tracks of clips, for cutting. |
+| **[Audio timeline](/panels/audio/#audio-timeline)** | The layers that make a sound as tracks, each with its wave or spectrogram and its clips. |
+| **[Mixer](/panels/audio/#mixer)** | A strip for each layer that makes a sound, with its fader, pan, meters, mute and solo, then the buses and the Master strip. |
+| **[Transcript panel](/use/editing-by-transcript/)** | What the Cut timeline's composition says, or the source view's footage, as text. Deleting, moving or copying words cuts the composition to match. |
+| **[Filler words](/use/editing-by-transcript/#filler-words)** | Hesitations such as *um*, phrases said only to fill, and words said twice in a row, which the Transcript panel finds and takes out. |
+| **[Pause](/use/editing-by-transcript/#pauses)** | A silence between two words while transcribed speech plays on. A stretch with no transcribed speech under it is a **break**. |
+| **[Captions panel](/use/captions/#edit-captions)** | Lists a caption layer's captions to read, retype, retime, split and join. |
+| **[Graphics template panel](/use/graphics-templates/#the-graphics-template-panel)** | The front composition's controls as a copy shows them, to set, rename, group and reorder. |
 | **Node graph** panel | Draws a layer's effects as boxes and wires. |
+| **[Properties panel](/panels/properties/)** | The selected layer's own properties: its transform, and what its kind adds. |
+| **[Hierarchy panel](/panels/hierarchy/)** | The active composition as a tree of its layers, with Precomp layers opening to show what is inside them. |
+| **[Align panel](/panels/align/)** | Moves the selected layers' anchor points, or lines the layers up with the composition or each other. |
+| **[Notes panel](/panels/notes/)** | One page of text kept in the project. |
 | **Work area** | The span used for preview and for an export by default. |
 | **Playhead** | The current-time marker. |
-| **Scopes** | Waveform, RGB parade, vectorscope and histogram. |
-| **Grade panel** | The selected layer's grade as wheels, primaries, curves and a look, over its Colour effects. |
-| **Look** | A preset of Colour effects, picked from the Grade panel. It takes the place of the layer's grade. |
+| **[Scopes](/panels/scopes/)** | Waveform, RGB parade, vectorscope, histogram and CIE chromaticity. One, two or four in a panel. |
+| **[Grade panel](/panels/grade/)** | The current shot's current node, a page at a time: wheels, adjustments, curves, a qualifier, windows, matching and a look. |
+| **[Grade nodes panel](/panels/grade-nodes/)** | The current shot's stack drawn as nodes, from the source picture to what the shot shows. |
+| **[Shots panel](/panels/shots/)** | Every shot of the composition in time order, each with its graded picture. The **Lightbox** fills the window with it. |
+| **[Gallery](/panels/gallery/)** | Stills in albums, kept in the library, and the project's memories. |
+| **[Look](/use/grading/#looks-and-luts)** | A grade kept as a preset in the library's **Looks** group, picked on the Grade panel's Look page. It takes the place of the grade on every picked shot. |
 | **Easing panel** | One curve shape applied to selected keyframe spans. |
 | **Retime panel** | The selected layer's speed, length, freeze, reverse and in-between frames. |
 | **Text panel**, **Paragraph panel** | A text layer's font, size, spacing and outline, and how its lines are aligned and spaced. |
@@ -180,6 +231,23 @@ areas and components of Lumit.
 | **[Lower behind](/use/mixing/#lower-behind)** | A sound's level brought down while another is heard. |
 | **[Loudness target](/use/mixing/#loudness)** | The loudness a composition's mix is made for. |
 | **Stem** | One bus's sound, exported to a file of its own. |
+
+## Words Lumit does not use
+
+| Not | But |
+| --- | --- |
+| Track, for a row of the Timeline | Layer, Sequence layer |
+| Velocity | Speed |
+| Time remap | Retime |
+| Bin | Folder |
+| CTI | Playhead |
+| Render, for writing a file | Export |
+| Event | Clip |
+| Pre-render | Cache, bake |
+
+- To **track** something through a shot stays. A track there is one followed feature.
+- To **clip** stays in keying and colour: clip black, clipped highlights.
+- The Audio timeline and the Cut timeline call their rows **tracks**.
 
 ## Related
 

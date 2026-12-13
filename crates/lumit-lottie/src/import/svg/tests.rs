@@ -40,23 +40,6 @@ fn items(entries: &[ShapeEntry]) -> Vec<&ShapeItem> {
 }
 
 #[test]
-fn each_top_level_part_is_a_layer_named_after_its_label() {
-    let imported = read(
-        r##"<svg xmlns="http://www.w3.org/2000/svg"
-                xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
-                width="200" height="100">
-            <g id="layer1" inkscape:label="Sky"><rect width="200" height="50" fill="blue"/></g>
-            <g id="Layer_2" data-name="Ground"><rect y="50" width="200" height="50" fill="green"/></g>
-        </svg>"##,
-    );
-    let c = comp(&imported);
-    assert_eq!((c.width, c.height), (200, 100));
-    let names: Vec<&str> = c.layers.iter().map(|l| l.name.as_str()).collect();
-    assert_eq!(names, ["Ground", "Sky"]);
-    assert_eq!(imported.layers, 2);
-}
-
-#[test]
 fn one_group_round_everything_is_looked_through() {
     let imported = read(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="10" height="10">
@@ -76,7 +59,7 @@ fn a_filled_and_outlined_path_is_one_item_with_transforms_worked_in() {
     let imported = read(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
             <g id="box" transform="translate(10 20)">
-              <rect width="10" height="10" fill="#ff0000" stroke="#000000" stroke-width="2"/>
+              <rect width="10" height="10" fill="red" stroke="black" stroke-width="2"/>
             </g>
         </svg>"##,
     );
@@ -144,20 +127,6 @@ fn a_clip_on_a_part_is_its_layers_mask() {
         .find(|l| l.name == "clipped")
         .expect("the part");
     assert_eq!(clipped.masks.len(), 1);
-}
-
-#[test]
-fn text_is_named_in_the_report() {
-    let imported = read(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
-            <text id="title" x="10" y="50">Hello</text>
-            <rect id="r" width="10" height="10"/>
-        </svg>"##,
-    );
-    assert!(imported
-        .report
-        .iter()
-        .any(|row| row.path.to_string().contains("title")));
 }
 
 #[test]

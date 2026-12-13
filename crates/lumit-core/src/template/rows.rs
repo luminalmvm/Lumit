@@ -187,6 +187,10 @@ pub fn read(doc: &Document, comp: &Composition, target: &Target) -> Option<Value
                 ShapeRow::Height => Value::Number(primitive?.height.value_at(0.0)),
                 ShapeRow::Roundness => Value::Number(primitive?.roundness.value_at(0.0)),
                 ShapeRow::Rotation => Value::Number(primitive?.rotation.value_at(0.0)),
+                ShapeRow::Size => {
+                    let p = primitive?;
+                    Value::Point(vec![p.width.value_at(0.0), p.height.value_at(0.0)])
+                }
             }
         }
         Target::Mask { mask, value, .. } => {
@@ -378,6 +382,12 @@ fn write_layer(layer: &mut Layer, target: &Target, value: &Value) -> Option<()> 
                 }
                 (ShapeRow::Rotation, Value::Number(v)) => {
                     s.primitive.as_mut()?.rotation = Property::fixed(*v);
+                }
+                (ShapeRow::Size, Value::Point(p)) => {
+                    let (w, h) = (*p.first()?, *p.get(1)?);
+                    let primitive = s.primitive.as_mut()?;
+                    primitive.width = Property::fixed(w);
+                    primitive.height = Property::fixed(h);
                 }
                 _ => return None,
             }

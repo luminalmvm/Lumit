@@ -36,18 +36,20 @@ the same composition opens in the [Timeline](/panels/timeline/) and the
 
 A track's header carries the layer's name and switches: audible, solo, visible and lock on
 a picture track, audible, solo and lock on a sound track, and visible and lock on a plain
-bar. A footage layer's own sound track has no solo. Click the name to select the layer.
-Double-click it, or press `Enter`, to rename the layer.
+bar. A footage layer's own sound track has no solo. Solo and lock are drawn while they are
+on, or with the pointer over the header. On headers narrower than 150 pixels a
+picture track's solo is on its menu, and shows on the header only while it is on. Click the
+name to select the layer. Double-click it, or press `Enter`, to rename the layer.
 
 With **Settings ▸ Timeline ▸ Cut tracks in any order** on, the tracks stand in the
 composition's layer order and there is no line. Drag a track's name up or down to move it.
 With the setting off, a track moves only among the tracks on its side of the line, and a bus
 track only among the bus tracks.
 
-Drag the lower edge of a track's header to make the track taller or shorter. Double-click
-the edge to put it back. Heights are saved with the project. Drag the headers' right edge to
-make them wider or narrower, from 120 to 480 pixels. Double-click that edge, or right-click
-it for **Reset width**, to put them back.
+Drag the lower edge of a track's header to make the track taller or shorter, from half to
+four times the usual height. Double-click the edge to put it back. Heights are saved with the
+project. Drag the headers' right edge to make them wider or narrower, from 120 to 480
+pixels. Double-click that edge, or right-click it for **Reset width**, to put them back.
 
 A track's header has a **Vol** and a **Pan** slider on a sound track or a bus track and a
 **Level** slider on a picture track, where the track is tall enough. Drag across one to
@@ -73,13 +75,25 @@ colour of their own, and **Track colour** hands it back.
 A picture clip shows a strip of its frames. A retimed clip's frames follow its speed. A sound
 clip draws its waveform, the left channel over the right where the sound is stereo.
 
+A clip's name line carries what the clip has of its own. Its gain follows the name where it
+is off 0 dB, and its blend mode and **fx**, for its effects, are at the right. Before the
+name, a held frame has two bars, a multicam clip four squares, and a clip that plays a
+composition the composition's icon.
+
+<Shot file="use-cutting-clip-names.webp" caption="Name lines with a gain reading, a blend mode, fx, a held frame's two bars, a composition's icon and a multicam clip's four squares." />
+
 Right-click the empty ground under the tracks for **Insert title** (`Ctrl`+`T`), **Insert
 solid**, **Insert audio layer**, **Insert bus**, **Insert Sequence layer** and **Insert
 adjustment layer**. Each adds a track above the selected one, or at the top. The first two
-are also under **Layer ▸ New**. With nothing selected an audio layer goes to the bottom. A
-title or a solid is five seconds long from the playhead, and a title opens for typing with
-the composition's name in it. A gap on a track has the title and the solid too, at the frame
-under the pointer.
+are also under **Layer ▸ New**. With nothing selected an audio layer or a bus goes to the
+bottom. A title or a solid is five seconds long from the playhead, and a title opens for
+typing with the composition's name in it. With a
+[graphics template](/use/graphics-templates/) set to **Use for Insert title**, that template
+is placed as a clip instead, on the selected picture track or a new one. The clip is five
+seconds long where the template has an intro or an outro, and the template's own length
+otherwise. The cursor goes to its first text box in
+[Effect controls](/panels/effect-controls/). A gap on a track has the title and the solid
+too, at the frame under the pointer.
 
 <Shot file="use-cutting-ground-menu.webp" caption="The menu on the empty ground under the tracks." />
 
@@ -95,7 +109,7 @@ composition has the Viewer back. Drag along the strip under the picture to move 
 
 | Control | What it does |
 | --- | --- |
-| **Play** | Plays the footage from the frame shown, with its sound. |
+| **Play this footage** | Plays the footage from the frame shown, with its sound. |
 | **Previous frame**, **Next frame** | Step the footage a frame. |
 | **Go to In**, **Go to Out** | Stand the source on its marks. |
 | **In**, `I` | Marks the frame shown as the start of the stretch to place. |
@@ -106,16 +120,28 @@ composition has the Viewer back. Drag along the strip under the picture to move 
 | **Fit to fill**, `Shift+F` | Places the marked stretch over the work area, at whatever speed fills it. |
 
 A [multicam comp](/use/multicam/) loads as the angle viewer, which shows every angle at
-once. `M` puts a marker on the footage at the frame shown.
+once.
+
+The bar gives the time of the frame shown, counted from the file's own start timecode. With
+a mark set, **In**, **Out** and the marked length stand before it, the length in the accent
+colour. In a narrow bar only the length stays, with In and Out in its tooltip.
+
+`Shift+M` or `*` puts a marker on the footage at the frame shown, while the Viewer is active
+with the source view in front. The strip shows the markers. **Add marker** and **Clear
+markers** are on the source view's right-click menu, and right-clicking a marker on the strip
+offers **Delete marker**. The menu also has **Reveal in Project panel** and **Close source**.
 
 With no marks set, the whole item is placed. The clip lands on the selected picture track,
 or the lowest one, or a new track when the composition has none. The playhead moves to the
 end of the placed clip. Replace lands on the picked clip's own track, and is **refused**
-where the footage ends before the clip does. Each is one undo step. In a narrow source view
-**Replace** and **Fit to fill** are on its menu only, and narrower still the steps go.
+where the footage ends before the clip does. Each is one undo step. **Replace** needs one
+clip picked in the Cut timeline, and **Fit to fill** a work area. In a narrow source view
+**Replace** and **Fit to fill** are on its menu only, and the steps and the jumps to the marks
+show where the bar has room for them.
 
 In and Out are kept on the footage item and saved with the project. Setting them is one
-undo step, **Mark In and Out**. An Out that is not after the In is **refused**.
+undo step, **Mark In and Out**. An In marked after the Out clears the Out, and an Out marked
+before the In clears the In.
 
 A video with marks brings only its marked stretch wherever it is placed. Dropped in the
 Timeline, its In lands where it is dropped. Dropped on a track, the clip holds the
@@ -174,8 +200,9 @@ lands on the target and the rest keep their balance. **Keep pitch** is the
 
 Right-click a picture clip for **Detach audio**, which puts its sound on a sound track as a
 linked clip, and **Attach audio**, which puts it back. **Attach audio** needs the sound clip
-to cover the same stretch as the picture. Where a picture clip has several rows about its
-sound, they are under **Sound ▸**.
+to cover the same stretch as the picture. A retimed clip, and a clip that plays a composition
+or a solid, has neither. Where a picture clip has several rows about its sound, they are
+under **Sound ▸**.
 
 A sound file dropped on a picture track plays on that track, and sound clips move between
 sound tracks and picture tracks. A picture clip never goes on a sound track.
@@ -207,14 +234,21 @@ tool before on release.
 | **Slip** | `Y` | The clip shows earlier or later source, keeping its place and length. |
 | **Slide** | `U` | The clip moves between its neighbours, which trim and extend to meet it. |
 
+`Shift`+click or `Ctrl`+click a clip to add it to the selection, with its linked clips while
+**Linked** is on, or to take that one clip out. A click on one clip of a larger selection,
+let go without a drag, narrows the selection to that clip, with its linked clips while
+**Linked** is on. A click on empty ground deselects.
+
 Pressing `B` during an edge drag with **Select** turns the ripple on for that drag, and
 releasing it turns it off.
 
 While an edge is dragged the Viewer shows the frame at the edge, the clip draws a faint
 outline of its whole source, and a readout beside the pointer counts the frames moved.
+During a stretch the readout gives the speed, in per cent.
 
-**Snap** holds a dragged edge to the start and end of every clip, the playhead and markers.
-`S` turns it on and off, and `Ctrl` suspends it. `Esc` abandons a drag, and with no drag
+**Snap** holds a dragged edge to the start and end of every clip, the playhead, markers and
+the ends of the work area. It is on to begin with. `S` turns it on and off, and `Ctrl`
+suspends it. `Esc` abandons a drag, and with no drag
 under way it deselects the clips.
 
 ## Vegas drags
@@ -248,7 +282,8 @@ Cut** and **Auto crossfade**.
 | **Auto crossfade** | `Shift`+`X` | A clip dragged across the end of another keeps the overlap, which dissolves or crossfades. A clip dropped over the whole of another, or inside one, overwrites it. An edge pulled into the clip it meets dissolves into it. |
 | **Quantise** | `Alt`+`F8` | Sound clips move in whole frames. Off, a sound clip dragged alone lands where the pointer is, between frames. |
 
-With **Auto crossfade** off, a moved clip overwrites what it lands on.
+With **Auto crossfade** off, a moved clip overwrites what it lands on. **Quantise** is on to
+begin with, and the other two off.
 
 A switch turned on or off from the keyboard says so in a notice.
 
@@ -283,14 +318,16 @@ the Audio timeline and Audio layers in the Timeline follow it.
 - **Trim to playhead ▸** on a clip's menu has **Trim start**, **Trim end**, **Ripple trim
   start** and **Ripple trim end**, the same edits as `Alt`+`Q`, `Alt`+`W`, `Q` and `W`.
 - A cut that changed nothing, where the clip after carries straight on from the clip
-  before, is drawn dotted. **Join** on either clip's menu takes it away.
+  before, is drawn dotted. **Join** on either clip's menu takes it away. A cut with a
+  retimed clip on either side is never dotted, and has no **Join**.
 - Right-click a gap for **Paste**, **Close gap**, **Insert title**, **Insert solid**,
   **Select layer**, **Select all**, **Add marker here**, **Work area starts here**, **Work
   area ends here** and **Clear work area**.
 - Right-click the ground under the last track for **Paste**, the insert rows, **Select all**
   and the same marker and work area rows.
 - `;` lifts the work area: everything inside it is removed and the gap is left. `'` extracts
-  it: the gap is closed. **Lift work area** and **Extract work area** on the ruler's menu do
+  it: the gap is closed. Both act on the selected clips' tracks, or on every track with
+  nothing selected. **Lift work area** and **Extract work area** on the ruler's menu do
   the same, and **Split all tracks**, `Ctrl`+`Shift`+`K`, cuts every track at the playhead.
 - `Ctrl`+`C` copies the selected clips, `Ctrl`+`X` cuts them, and `Ctrl`+`V` pastes at the
   playhead, onto the selected track when there is one. The playhead moves to the end of what
@@ -372,18 +409,22 @@ repeat** at 100.
 A clip carries an effect stack of its own, which runs ahead of its track's. Selecting one
 clip shows its stack in [Effect controls](/panels/effect-controls/), marked **Clip**. An
 effect or a preset dragged from [Effects & presets](/panels/effects-presets/) onto a clip
-lands on that clip, and a double-click there applies to the selected clip. The Effect menu and
-the [Effects console](/use/fx-console/) add to the selected clip too. Click a track's name to see
-the track's own stack.
+lands on that clip, and a double-click there applies to the selected clip. An effect chosen
+from the Effect menu or the [Effects console](/use/fx-console/) is added to the selected clip
+too. Click a track's name to see the track's own stack.
 
-Every clip has an **fx** button at its top right, lit while the clip has effects that are on.
-Clicking it selects the clip and shows its stack, as **Effect controls** on the clip's menu
-does. **Bypass effects** on the clip's menu turns the stack off, and **Use effects** turns it
-back on.
+A selected clip, or the one under the pointer, has an **fx** button at its top right, lit
+while the clip has effects that are on. Clicking it with **Select** selects the clip and shows
+its stack, as **Effect controls** on the clip's menu does. **Bypass effects** on the clip's
+menu turns the stack off, and **Use effects** turns it back on, on a clip that has effects.
+A clip's buttons are not drawn under an overlap with the next clip.
 
-A picture clip also has a **Pan/Crop** button, and **Pan/Crop…** on its menu. It puts a
-[Crop](/effects/utility/crop/) and a **Transform** on the clip, where it has none, and opens
-the **Pan/Crop** window: the clip's frame with a box over the part that fills the picture.
+<Shot file="use-cutting-clip-buttons.webp" caption="A selected picture clip, with the Pan/Crop and fx buttons at its right end." />
+
+A picture clip also has a **Pan/Crop** button beside it, and **Pan/Crop…** on its menu. It
+puts a [Crop](/effects/utility/crop/) and a **Transform** on the clip, where it has none, and
+opens the **Pan/Crop** window: the clip's frame with a box over the part that fills the
+picture.
 
 - Drag inside the box to pan, a corner or an edge to zoom, and the knob above it to turn it.
 - **X**, **Y**, **Width**, **Height** and **Rotation** type the box exactly.
@@ -396,8 +437,8 @@ the **Pan/Crop** window: the clip's frame with a box over the part that fills th
 The box writes the Transform's anchor, scale and rotation, at the playhead on a keyed
 property. The Crop's edges are set in Effect controls.
 
-**Blend mode** on a picture clip's menu gives the clip a blend mode of its own. **From
-layer** hands it back to the track's.
+**Blend mode** on a picture clip's menu, or under the header of Effect controls with the clip
+selected, gives the clip a blend mode of its own. **From layer** hands it back to the track's.
 
 Keyframes on a clip's effects move with the clip. A cut gives each piece its own copy of
 the stack.
@@ -414,8 +455,8 @@ half of the picture.
 Each picture clip carries its speed as a line across it, in per cent, which is edited where it
 lies. The **Speed** switch on the strip, `Shift`+`E`, shows the lines on every clip. It is
 off to begin with. **Speed line** on a clip's **Speed** menu shows the line on that clip
-alone, and a retimed clip shows its line either way. The points and curves behave as in the
-[speed envelope](/use/retime/#speed-on-a-clip).
+alone, and a retimed clip shows its line either way. The lines show while **Select** is the
+tool. The points and curves behave as in the [speed envelope](/use/retime/#speed-on-a-clip).
 
 <Shot file="use-cutting-speed-line.webp" caption="The Speed switch on: a line across each picture clip, with a ramp in the second." />
 
@@ -428,7 +469,8 @@ alone, and a retimed clip shows its line either way. The points and curves behav
 
 <Shot file="use-cutting-speed-menu.webp" caption="A picture clip's menu, with Speed open." />
 
-A picture clip's linked sound clip plays at normal speed.
+A speed line changes the picture clip alone, and its linked sound clip plays at normal speed.
+A stretch with **Linked** on stretches both.
 
 ## Gain
 
@@ -457,18 +499,21 @@ same footage changes take with it.
 ## Paste attributes
 
 **Paste attributes** on a clip's menu, or `Ctrl`+`Alt`+`V`, gives the selected clips the
-copied clip's effects, gain, opacity, blend mode, fades and speed. Copy the clip first with
-`Ctrl`+`C`.
+copied clip's effects, whether they are bypassed, gain, opacity, blend mode, fades and speed.
+A fade longer than a clip is held to the clip's length, and the speed line is laid along it
+at the same speeds. Copy the clip first with `Ctrl`+`C`. With several clips copied, the
+first one's are given.
 
 ## Envelopes
 
 A sound track's volume and pan can be drawn as lines across the whole track, as in the
 [Audio timeline](/panels/audio/#audio-timeline). `Shift`+`V` shows and hides the volume envelope
 and `Shift`+`P` the pan envelope, on the selected clips' tracks or the track last clicked.
-**Volume envelope** and **Pan envelope** on a sound track's header menu do the same for that
-track. A track whose volume or pan has keys shows its envelope to begin with.
+**Volume envelope** and **Pan envelope** on a sound track's header menu, and on the menu of
+its **Vol** or **Pan** slider, do the same for that track. A track whose volume or pan has
+keys shows its envelope to begin with.
 
-<Shot file="use-cutting-envelope.webp" caption="A sound track's volume envelope, dipping between four keys." />
+<Shot file="use-cutting-envelope.webp" caption="A sound track's volume envelope, with keys that dip the volume and bring it back." />
 
 - Drag the line up or down. Between two keys both move.
 - Drag a key to move it in time and value. `Shift` or `Alt` held moves it in time only, and
@@ -484,7 +529,8 @@ the stretch under the pointer (**Linear**, **Fast**, **Slow**, **Smooth**, **Sha
 volume** (or pan), **Reset volume** or **Reset pan**, and the envelope's own switch, which
 hides it. **Thin points** takes away the keys the line does not need.
 
-An envelope shows on a track tall enough to take it, under the fade handles. A locked
+An envelope shows while **Select** is the tool, on a track tall enough to take it, under the
+fade handles. A locked
 track's envelope cannot be dragged, and a property driven by an expression has none.
 
 ## Groups
@@ -500,12 +546,20 @@ original's group.
 **New composition from clip** on a clip's menu turns the clip's footage into a composition and
 opens it. The clip plays that composition from then on, showing what it showed. Its linked
 sound clip is left as it was. On a clip that already plays a composition the row reads
-**Open composition**, and double-clicking the clip does the same.
+**Open composition**, and double-clicking the clip does the same. Double-clicking a copy of a
+[graphics template](/use/graphics-templates/#editing-a-copy) with words puts the cursor in its
+first text box instead.
+
+A [multicam clip](/use/multicam/#afterwards) has neither row. Its menu has **Angle ▸**,
+**Sound angle ▸**, **Add sound ▸**, **Show angles**, **Open multicam comp** and **Flatten**,
+and double-clicking it shows its angles.
 
 With more than one clip picked, the row reads **New composition from selection**. The clips
 move into a new composition as long as their span, on the same tracks with their effects, fades
 and speed, and their linked sound comes too. One clip playing it takes their place. It goes on
 the first of their tracks if nothing there would act on it twice, and on a new track otherwise.
+**Layer ▸ New composition from selection** does the same for the picture clips picked in the
+Cut timeline, in a composition that holds clips.
 
 ## Freezing a frame
 
@@ -563,6 +617,8 @@ The keys on this page are Lumit's own. The **Vegas** preset in
 | `Ctrl`+`Shift`+`V` | Pastes a clip's attributes onto the selected clips. |
 | `G`, `U` | Groups and ungroups the selected clips. |
 | `Q` | Turns looping on and off. |
+| `M` | Adds a marker, in place of `Shift`+`M` and `*`. |
+| `Ctrl`+`Q`, `Ctrl`+`Shift`+`Q`, `Ctrl`+`Alt`+`Shift`+`Q` | Adds an empty Audio, Sequence or Adjustment layer. Not on macOS. |
 
 **Slide** has no key in the Vegas preset.
 
@@ -582,7 +638,7 @@ composition with a window on the part in view. The slider on the bottom bar zoom
 middle-button drag pans.
 
 :::note[Not built yet]
-Captions, and EDL, XML or AAF interchange. Trimming with `J`, `K` and `L`.
+EDL, XML or AAF interchange. Trimming with `J`, `K` and `L`.
 :::
 
 ## Related
@@ -592,6 +648,7 @@ Captions, and EDL, XML or AAF interchange. Trimming with `J`, `K` and `L`.
 - [Mixing](/use/mixing/)
 - [Audio, Mixer and Audio timeline](/panels/audio/)
 - [Editing by transcript](/use/editing-by-transcript/)
+- [Captions](/use/captions/)
 - [Multicam](/use/multicam/)
 - [Cutting to the beat](/tutorials/cut-to-the-beat/)
 - [Workspaces and panels](/use/workspaces/)

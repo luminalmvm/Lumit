@@ -33,18 +33,23 @@ Pressing or dragging a marker does not move the playhead. `Esc` while a marker i
 dragged puts it back.
 
 **Edit marker…** opens a dialogue with what the marker says, its **Duration** in frames
-and its **Colour**. Cancelling the dialogue of a marker made by a double-click leaves the
-marker, with nothing written on it.
+and its **Colour**. A layer marker has no **Duration**, and a beat marker has neither.
+Cancelling the dialogue of a marker made by a double-click leaves the marker, with nothing
+written on it.
 
 <Shot file="markers-edit-dialog.webp" caption="The Edit marker dialogue on a region 70 frames long." />
 
 **Markers…**, on the Timeline's **More commands** menu and on a right-click of empty lane
 ground, lists every marker of the composition by frame, an unlabelled one as **(no
 label)**. Type a label and press **Add at playhead** to add one, and press the button on a
-marker's line to remove it.
+marker's line to remove it. A marker added with a label takes the place of any marker
+already carrying that label, as a [numbered marker](#numbered-markers) does.
+
+<Shot file="markers-list-dialog.webp" caption="The Markers dialogue on a composition with four markers, one of them unlabelled." />
 
 Footage carries markers of its own, set in the
-[source view](/use/multicam/#markers-on-footage).
+[source view](/use/multicam/#markers-on-footage). With the Viewer active and that view in
+front, `*` and `Shift+M` mark the footage at the frame shown.
 
 Each comp marker draws a line in its colour down through the rows of the Timeline, the Cut
 timeline and the Audio timeline. Beat markers draw theirs once the view is zoomed in far
@@ -111,8 +116,9 @@ macOS) [sounds the mix](/use/audio/#scrubbing) as the playhead moves.
 - **Composition ▸ Detect beats** analyses the comp's audio and writes beat markers.
 - **Composition ▸ Clear beat markers** removes only the generated ones.
 
-Detection runs in the background. Where nothing in the composition is sounding, the status
-line says so.
+While detection runs, a card over the window reads **Detecting beats** with its progress.
+A notice then gives the count of markers placed, with the tempo where one was found. Where
+nothing in the composition is sounding, a notice says so.
 
 A beat marker stays a beat marker once you drag it or rename it.
 

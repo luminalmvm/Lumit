@@ -268,7 +268,22 @@ class _HouseTextFieldState extends State<HouseTextField>
     _focus.addListener(_redraw);
   }
 
+  String? _submitted;
+
+  void _submit() {
+    if (!widget.submitOnLostFocus || _submitted == widget.controller.text) {
+      return;
+    }
+    _submitted = widget.controller.text;
+    widget.onSubmitted?.call(_submitted!);
+  }
+
   void _redraw() {
+    if (_focus.hasFocus) {
+      _submitted = null;
+    } else {
+      _submit();
+    }
     if (mounted) setState(() {});
   }
 
@@ -303,6 +318,7 @@ class _HouseTextFieldState extends State<HouseTextField>
     if (event is KeyDownEvent &&
         event.logicalKey == LogicalKeyboardKey.escape &&
         widget.onCancelled != null) {
+      _submitted = widget.controller.text;
       widget.onCancelled!();
       return KeyEventResult.handled;
     }
@@ -576,12 +592,13 @@ class _HouseTextFieldState extends State<HouseTextField>
                     cursorColor: m.accentLine,
                     backgroundCursorColor: t.surface2,
                     selectionColor: t.accent.withValues(alpha: 0.5),
-                    onSubmitted: widget.onSubmitted,
+                    onSubmitted: (text) {
+                      _submitted = text;
+                      widget.onSubmitted?.call(text);
+                    },
                     selectionControls: desktopTextSelectionHandleControls,
                     onTapOutside: (event) {
-                      if (widget.submitOnLostFocus) {
-                        widget.onSubmitted?.call(widget.controller.text);
-                      }
+                      _submit();
                       widget.onTapOutside?.call();
                       _focus.unfocus();
                       hideOverlay();

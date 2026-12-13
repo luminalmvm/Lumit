@@ -31,8 +31,6 @@ pub struct DynamicEase {
 }
 
 const BACK_STRENGTH: f64 = 1.70158;
-const BOUNCE_N: f64 = 7.5625;
-const BOUNCE_D: f64 = 2.75;
 const ELASTIC_STEPS_PER_PERIOD: f64 = 8.0;
 const MAX_BAKED_STEPS: usize = 256;
 
@@ -57,7 +55,7 @@ impl DynamicEase {
         }
         match self.kind {
             DynamicKind::Back => self.back(u),
-            DynamicKind::Bounce => bounce(self.direction, u),
+            DynamicKind::Bounce => self.bounce(u),
             DynamicKind::Elastic => self.elastic(u),
         }
     }
@@ -80,6 +78,23 @@ impl DynamicEase {
                     0.5 * (p * p * ((s2 + 1.0) * p + s2) + 2.0)
                 }
             }
+        }
+    }
+
+    fn bounce_params(self) -> (f64, usize) {
+        let e = (0.5 * self.amplitude).clamp(0.05, 0.95);
+        let n = (self.period * 10.0).round().clamp(1.0, 12.0) as usize;
+        (e, n)
+    }
+
+    fn bounce(self, u: f64) -> f64 {
+        let (e, n) = self.bounce_params();
+        let bounce_in = |u: f64| 1.0 - bounce_out(e, n, 1.0 - u);
+        match self.direction {
+            EaseDirection::Out => bounce_out(e, n, u),
+            EaseDirection::In => bounce_in(u),
+            EaseDirection::InOut if u < 0.5 => 0.5 * bounce_in(2.0 * u),
+            EaseDirection::InOut => 0.5 * bounce_out(e, n, 2.0 * u - 1.0) + 0.5,
         }
     }
 
@@ -120,7 +135,8 @@ impl DynamicEase {
         let mut points: Vec<f64> = match self.kind {
             DynamicKind::Back => Vec::new(),
             DynamicKind::Bounce => {
-                let out = [1.0 / BOUNCE_D, 2.0 / BOUNCE_D, 2.5 / BOUNCE_D];
+                let (e, n) = self.bounce_params();
+                let out = bounce_contacts(e, n);
                 match self.direction {
                     EaseDirection::Out => out.to_vec(),
                     EaseDirection::In => out.iter().map(|k| 1.0 - k).collect(),
@@ -147,30 +163,36 @@ impl DynamicEase {
     }
 }
 
-fn bounce_out(u: f64) -> f64 {
-    let (n, d) = (BOUNCE_N, BOUNCE_D);
-    if u < 1.0 / d {
-        n * u * u
-    } else if u < 2.0 / d {
-        let u = u - 1.5 / d;
-        n * u * u + 0.75
-    } else if u < 2.5 / d {
-        let u = u - 2.25 / d;
-        n * u * u + 0.9375
-    } else {
-        let u = u - 2.625 / d;
-        n * u * u + 0.984375
-    }
+fn bounce_fall(e: f64, n: usize) -> f64 {
+    1.0 / (1.0 + 2.0 * (1..=n).map(|k| e.powi(k as i32)).sum::<f64>())
 }
 
-fn bounce(direction: EaseDirection, u: f64) -> f64 {
-    let bounce_in = |u: f64| 1.0 - bounce_out(1.0 - u);
-    match direction {
-        EaseDirection::Out => bounce_out(u),
-        EaseDirection::In => bounce_in(u),
-        EaseDirection::InOut if u < 0.5 => 0.5 * bounce_in(2.0 * u),
-        EaseDirection::InOut => 0.5 * bounce_out(2.0 * u - 1.0) + 0.5,
+fn bounce_contacts(e: f64, n: usize) -> Vec<f64> {
+    let fall = bounce_fall(e, n);
+    let mut at = fall;
+    let mut out = vec![at];
+    for k in 1..n {
+        at += 2.0 * fall * e.powi(k as i32);
+        out.push(at);
     }
+    out
+}
+
+fn bounce_out(e: f64, n: usize, u: f64) -> f64 {
+    let fall = bounce_fall(e, n);
+    if u < fall {
+        return (u / fall).powi(2);
+    }
+    let mut start = fall;
+    for k in 1..=n {
+        let half = fall * e.powi(k as i32);
+        if u < start + 2.0 * half || k == n {
+            let x = (u - start - half) / half;
+            return 1.0 - e.powi(2 * k as i32) * (1.0 - x * x);
+        }
+        start += 2.0 * half;
+    }
+    1.0
 }
 
 fn plain(side: SideInterp) -> SideInterp {

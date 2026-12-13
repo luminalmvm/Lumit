@@ -16,7 +16,6 @@ class QuestionWindow extends StatelessWidget {
   final String keyPrefix;
   final VoidCallback onClose;
   final List<Widget> actions;
-
   final Widget? leading;
   final double width;
 

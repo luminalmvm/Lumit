@@ -1,5 +1,7 @@
 //! Commands: the named edits scripts, the command line and MCP make.
 //!
+//! # In plain terms
+//!
 //! A command is one name, some JSON arguments and a JSON answer:
 //! `layer.add` with `{"comp": "Main", "kind": "camera"}` adds a camera and
 //! answers with the layer it made. Each one becomes one op, or one
@@ -115,16 +117,14 @@ pub trait Host {
         ))
     }
 
-    /// Bring the Lottie at `path` (a `.json` or a `.lottie`) in as comps, or
-    /// the SVG (an `.svg`) as a comp of Shape layers, as one step: its
-    /// precomps go in a folder named after the file, and its pictures are
-    /// written beside it. Answers the main comp and what didn't come across,
-    /// a line each.
+    /// Bring the Lottie at `path` (a `.json` or a `.lottie`) in as comps, or an
+    /// `.svg` as a comp of Shape layers, as one step: its precomps go in a
+    /// folder named after the file, and its pictures are written beside it.
+    /// Answers the main comp and what didn't come across, a line each.
     fn import_lottie(&self, path: &Path) -> Result<(Uuid, Vec<String>), ScriptError> {
         self.import_vector(path, lumit_lottie::import::svg::SvgLayers::Parts)
     }
 
-    /// [`Host::import_lottie`], an SVG making a layer of what `layers` says.
     fn import_vector(
         &self,
         path: &Path,

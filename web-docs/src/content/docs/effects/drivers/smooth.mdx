@@ -15,9 +15,12 @@ Smooth is a **Drivers** effect.
 
 Averages its input over a short stretch of time centred on the frame.
 
-The input is read nine times across the window, however long the window is. Past about an
-eighth of a second those readings sit further apart than a frame, so a long Time on a
-fast-moving input can start stepping rather than smoothing.
+The input is read nine times across the window, however long the window is, so the readings
+sit an eighth of Time apart. Once that is longer than a frame, a fast-moving input can start
+stepping rather than smoothing.
+
+With nothing wired into Value, or with Time at 0, the value comes out unchanged. Keyframes
+on Value are not smoothed.
 
 Several Smooths can be wired one into the next, each smoothing what the last hands it.
 
@@ -34,8 +37,8 @@ Several Smooths can be wired one into the next, each smoothing what the last han
 
 ## What each control does
 
-- **Value**: the values coming in.
-- **Time**: how long a time to average over.
+- **Value**: the number coming in.
+- **Time**: how long a stretch to average over, centred on the frame.
 
 ## Related
 

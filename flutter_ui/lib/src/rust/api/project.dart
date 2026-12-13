@@ -734,10 +734,6 @@ class ProjectReference {
       BridgeLib.instance.api
           .crateApiProjectProjectReferenceImportLottie(that: this, path: path);
 
-  /// Bring the SVG at `path` into this project as a comp of Shape layers,
-  /// one for each part the drawing is made of, or for each path when
-  /// `per_path`, as one undo step. Its pictures are written beside the
-  /// file, in a folder named after it.
   Future<BridgeLottieImport> importSvg(
           {required String path, required bool perPath}) =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceImportSvg(
@@ -853,14 +849,6 @@ class ProjectReference {
   /// field and the making cannot disagree.
   String nextNodeGraphName() =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceNextNodeGraphName(
-        that: this,
-      );
-
-  /// The name a solid made right now would get, "White solid 3" when the
-  /// project holds two. What New solid puts in its Name field, read off the
-  /// same call that names the solid, so the two cannot disagree.
-  String nextSolidName() =>
-      BridgeLib.instance.api.crateApiProjectProjectReferenceNextSolidName(
         that: this,
       );
 

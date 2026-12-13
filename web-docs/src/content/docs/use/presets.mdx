@@ -14,9 +14,10 @@ keyframes. It can also hold a layer's transform keys and a text layer's animator
 
 ## The .lumfx file
 
-A preset is saved as a `.lumfx` file. The Windows and macOS installers register the extension,
-so double-clicking one opens Lumit. With Lumit running, a double-clicked preset is applied
-to the selected layer, and with none selected a notice reads **Select a layer**.
+A preset is saved as a `.lumfx` file. The Windows and macOS installers and the Linux Flatpak
+register the extension, so double-clicking one opens Lumit. With Lumit running, a
+double-clicked preset is applied to the selected layer, and with none selected a notice
+reads **No layer selected**.
 
 A preset that uses effects your copy of Lumit doesn't have will still load. Unknown effects come
 in as placeholders with their parameters preserved, so if you later install the effect, it will
@@ -33,28 +34,34 @@ begin to work.
 
 <Shot file="presets-save.webp" caption="The Save preset dialogue, on a layer with transform keys." />
 
-The preset is listed under the file's name.
+The preset is listed under the file's name. Any of `/ \ : * ? " < > |` in the name typed
+is saved as `-`. It keeps the [drivers](/use/nodes/#drivers) wired into its effects.
 
 **Save preset…** is also on the right-click menu of
 [Effect controls](/panels/effect-controls/), where it saves the whole stack.
-**Animation ▸ Save animation preset…** asks for the parts in the same way, and then for
-where to write the file.
+**Animation ▸ Save animation preset…** opens the same dialogue for the primary selected
+layer.
 
-To save one effect alone, right-click its heading in Effect controls and choose
-**Save preset…**. A notice reads **Preset saved**. An effect on a layer group's
-header has no **Save preset…**.
+To save one effect alone, right-click its heading in Effect controls, choose
+**Save preset…** and name it. A notice reads **Preset saved**. It is saved without its
+drivers. An effect on a layer group's header has no **Save preset…**.
+
+**Save as preset…** and **Save all as preset…** on a text animator's **More** menu save a
+different kind of preset. It is kept in a folder of its own and listed under **My presets**
+in **Add animator**, not in the Effects & presets panel. See [Text](/use/text/#animators).
 
 ## Apply a preset
 
-- Double-click a preset under **Saved presets** at the top of the Effects & presets
+- Double-click a preset under **Saved presets** in the Effects & presets
   panel, or right-click it and choose **Add to selected**. Its whole stack is applied to
   every selected layer, or to the clip selected in the
   [Cut timeline](/use/cutting/#effects-and-blend-mode-on-a-clip).
 - Or drag it onto a layer in the Timeline, onto Effect controls, or onto a clip in the Cut
   timeline.
 - Or choose **Load preset…**, or **Animation ▸ Apply animation preset…**, to apply a
-  `.lumfx` file from anywhere on disk to the primary selected layer. Both also open an
-  After Effects `.ffx`. See [Effects & presets](/panels/effects-presets/#after-effects-presets).
+  `.lumfx` file from anywhere on disk to the primary selected layer. **Load preset…** on
+  the right-click menu of Effect controls applies it to the layer that panel is showing.
+  All three also open an After Effects `.ffx`. See [Effects & presets](/panels/effects-presets/#after-effects-presets).
 - Or press `Ctrl+Space` and pick it from the [Effects console](/use/fx-console/), where
   saved presets are listed under **Presets**. It goes on the primary selected layer.
 
@@ -63,7 +70,8 @@ step.
 
 The first key lands at the playhead and the rest keep their spacing. Transform keys replace the
 row's own, and text animators join the layer's. A preset's transform keys are skipped on a
-layer with no picture, its animators on anything but a text layer, and both on a clip.
+layer with no picture, its animators on anything but a text layer, and both, with its
+drivers, on a clip.
 
 A preset that carries transform keys or animators wears a key mark in the panel.
 

@@ -1,3 +1,7 @@
+// Lottie and SVG files on their way in. Import footage and a drop on the
+// window hand every path here first: those go to the engine's own imports,
+// which make a composition of each, and the rest carry on to the footage.
+
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/vector.dart';
 import 'package:provider/provider.dart';
@@ -9,9 +13,8 @@ import 'ae_report_frb.dart';
 import 'question_window.dart';
 
 /// Import the Lottie and SVG files among [paths] and answer the others. The
-/// last Lottie composition made is fronted; an SVG's composition is filed
-/// without being opened. An import that changed or left something out shows
-/// the import report.
+/// last Lottie composition made is fronted, an SVG's is only filed, and an
+/// import that changed or left something out shows the import report.
 Future<List<String>> importLottieFrb(
     BuildContext context, LumitState app, List<String> paths) async {
   final project = app.project;
@@ -22,8 +25,7 @@ Future<List<String>> importLottieFrb(
   var skipSvg = false;
   for (final path in paths) {
     // Only a .json, a .lottie or an .svg can be one, so only those are asked
-    // about: the rest go on their way without a round trip, in the order
-    // they came.
+    // about: the rest go on in the order they came, without a round trip.
     final dot = path.lastIndexOf('.');
     final ext = dot < 0 ? '' : path.substring(dot + 1).toLowerCase();
     final svg = ext == 'svg';
@@ -34,8 +36,7 @@ Future<List<String>> importLottieFrb(
       continue;
     }
     if (svg && perPath == null) {
-      if (!context.mounted) break;
-      perPath = await _askSvgLayers(context);
+      perPath = context.mounted ? await _askSvgLayers(context) : null;
       if (perPath == null) {
         perPath = false;
         skipSvg = true;
@@ -62,13 +63,11 @@ Future<List<String>> importLottieFrb(
   return rest;
 }
 
-/// A layer per group or per path (true), or null when the question was closed.
 Future<bool?> _askSvgLayers(BuildContext context) async {
   return showLumitModal<bool>(
     context: context,
     builder: (close) => QuestionWindow(
       title: l10n.svgImportTitle,
-      body: l10n.svgImportQuestion,
       width: 460,
       keyPrefix: 'svg-import',
       onClose: () => close(null),
@@ -77,7 +76,7 @@ Future<bool?> _askSvgLayers(BuildContext context) async {
       actions: [
         questionPlain(
             'svg-import-paths', l10n.svgImportPaths, () => close(true)),
-        questionPlain(
+        questionFilled(
             'svg-import-parts', l10n.svgImportParts, () => close(false)),
       ],
     ),

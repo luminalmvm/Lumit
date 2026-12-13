@@ -347,10 +347,6 @@ impl ProjectReference {
         self.add_imported(imported)
     }
 
-    /// Bring the SVG at `path` into this project as a comp of Shape layers,
-    /// one for each part the drawing is made of, or for each path when
-    /// `per_path`, as one undo step. Its pictures are written beside the
-    /// file, in a folder named after it.
     pub fn import_svg(
         &self,
         path: String,
@@ -374,6 +370,8 @@ impl ProjectReference {
         imported: lumit_lottie::import::Imported,
     ) -> Result<BridgeLottieImport, BridgeError> {
         for (file, data) in &imported.files {
+            // The same picture from an earlier import of the same file is
+            // left as it is.
             if lumit_ingress::files::read(file).is_ok_and(|old| old == *data) {
                 continue;
             }
@@ -438,10 +436,12 @@ fn read_vector(source: &Path) -> Result<Vec<u8>, BridgeError> {
     })
 }
 
+/// An export's or an import's failure, as the window shows it.
 fn failed(e: lumit_lottie::LottieError) -> BridgeError {
     BridgeError::ExportFailed(e.to_string())
 }
 
+/// `name` as a file name: the characters no file system takes are dropped.
 fn file_name(name: &str) -> String {
     let clean: String = name
         .chars()

@@ -146,7 +146,7 @@ pub(super) fn image(
     let path = if let Some(data) = p.strip_prefix("data:") {
         match decoded(cx, place, id, data)? {
             Some((file, bytes)) => {
-                let path = unique(cx, &file, &bytes);
+                let path = unique(&cx.folder, &cx.files, &file, &bytes);
                 cx.files.push((path.clone(), bytes));
                 path
             }
@@ -164,7 +164,7 @@ pub(super) fn image(
                     .get_mut(&entry)
                     .map(std::mem::take)
                     .unwrap_or_default();
-                let path = unique(cx, &safe_name(p, "png"), &bytes);
+                let path = unique(&cx.folder, &cx.files, &safe_name(p, "png"), &bytes);
                 cx.files.push((path.clone(), bytes));
                 cx.written.insert(entry, path.clone());
                 path
@@ -273,7 +273,12 @@ fn safe_name(name: &str, ext: &str) -> String {
     safe
 }
 
-fn unique(cx: &Cx<'_>, file: &str, bytes: &[u8]) -> std::path::PathBuf {
+pub(super) fn unique(
+    folder: &std::path::Path,
+    files: &[(std::path::PathBuf, Vec<u8>)],
+    file: &str,
+    bytes: &[u8],
+) -> std::path::PathBuf {
     let (stem, ext) = file.rsplit_once('.').unwrap_or((file, ""));
     let mut n = 1;
     loop {
@@ -282,12 +287,24 @@ fn unique(cx: &Cx<'_>, file: &str, bytes: &[u8]) -> std::path::PathBuf {
         } else {
             format!("{stem}_{n}.{ext}")
         };
-        let path = cx.folder.join(name);
-        if !cx.files.iter().any(|(taken, _)| *taken == path)
-            && !lumit_ingress::files::read(&path).is_ok_and(|old| old != bytes)
-        {
+        let path = folder.join(name);
+        let lower = path.to_string_lossy().to_lowercase();
+        let taken = files
+            .iter()
+            .any(|(taken, _)| taken.to_string_lossy().to_lowercase() == lower);
+        if !taken && !holds_other(&path, bytes) {
             return path;
         }
         n += 1;
+    }
+}
+
+fn holds_other(path: &std::path::Path, bytes: &[u8]) -> bool {
+    match lumit_ingress::files::len(path) {
+        Ok(len) if len == bytes.len() as u64 => {
+            !lumit_ingress::files::read(path).is_ok_and(|old| old == bytes)
+        }
+        Ok(_) => true,
+        Err(_) => false,
     }
 }

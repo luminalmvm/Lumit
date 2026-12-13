@@ -9,8 +9,8 @@
 //! layer's pixels as an ordinary RGBA frame the size of the document, so a
 //! layer sits where it sat in Photoshop with no transform at all.
 //!
-//! A layer mask and a clipping mask are baked into the alpha, since both are
-//! part of what the layer looks like. A vector mask is too when the file holds
+//! A layer mask is baked into the alpha, and a clipping mask is too unless a
+//! matte in the comp does its work. A vector mask is too when the file holds
 //! a drawn copy of it, as Photoshop's own do, and is handed over as an outline
 //! when it does not. A solid colour fill layer has no pixels in the file, so
 //! its picture is made here from its colour.
@@ -226,25 +226,25 @@ pub fn open(path: &Path) -> Result<PsdDocument, MediaError> {
     parse(&mut r, &mut Budget::new(LIMITS))
 }
 
-/// One layer's pixels on a transparent frame the size of the document. `layer` is a
-/// place in [`PsdDocument::layers`] and an id. A record with no picture reads as an
-/// empty frame, and an adjustment layer reads as where it acts.
-pub fn read_layer(path: &Path, layer: (u32, Option<u32>)) -> Result<DecodedFrame, MediaError> {
+/// One layer's pixels on a transparent frame the size of the document. `at` is a
+/// place in [`PsdDocument::layers`], an id, and true when a matte does its clipping mask.
+/// A record with no picture reads as an empty frame, and an adjustment as where it acts.
+pub fn read_layer(path: &Path, at: (u32, Option<u32>, bool)) -> Result<DecodedFrame, MediaError> {
     let mut r = Reader::new(BufReader::new(lumit_ingress::files::open(path)?))?;
-    read_layer_from(&mut r, layer)
+    read_layer_from(&mut r, at)
 }
 
 fn read_layer_from<R: Read + Seek>(
     r: &mut Reader<R>,
-    layer: (u32, Option<u32>),
+    (place, id, matted): (u32, Option<u32>, bool),
 ) -> Result<DecodedFrame, MediaError> {
     let mut budget = Budget::new(LIMITS);
     let doc = parse(r, &mut budget)?;
-    let index = doc.place_of(layer);
+    let index = doc.place_of((place, id));
     let mut rgba = layer_rgba(&doc, r, &mut budget, index)?;
 
     let sample = doc.sample();
-    if doc.layers.get(index).is_some_and(PsdLayer::bakes_clip) {
+    if !matted && doc.layers.get(index).is_some_and(PsdLayer::bakes_clip) {
         if let Some(base) = clip_base(&doc, index) {
             let base = layer_rgba(&doc, r, &mut budget, base)?;
             let pairs = rgba
@@ -1507,7 +1507,7 @@ mod tests {
 
     fn pixels(bytes: &[u8], index: u32) -> DecodedFrame {
         let mut r = Reader::new(Cursor::new(bytes)).unwrap();
-        read_layer_from(&mut r, (index, None)).unwrap()
+        read_layer_from(&mut r, (index, None, false)).unwrap()
     }
 
     fn px(frame: &DecodedFrame, x: usize, y: usize) -> [u8; 4] {
@@ -1737,7 +1737,7 @@ mod tests {
         let read_all = |bytes: &[u8]| {
             for index in 0..3 {
                 if let Ok(mut r) = Reader::new(Cursor::new(bytes)) {
-                    let _ = read_layer_from(&mut r, (index, None));
+                    let _ = read_layer_from(&mut r, (index, None, false));
                 }
             }
         };
@@ -1766,7 +1766,7 @@ mod tests {
         bytes[record + 4..record + 8].copy_from_slice(&i32::MAX.to_be_bytes());
         let mut r = Reader::new(Cursor::new(&bytes)).unwrap();
         assert!(matches!(
-            read_layer_from(&mut r, (0, None)),
+            read_layer_from(&mut r, (0, None, false)),
             Err(MediaError::TooLarge(_))
         ));
     }
@@ -1787,7 +1787,7 @@ mod tests {
 
         let doc = open(&path).unwrap();
         assert_eq!(doc.layers.len(), 4);
-        assert_eq!(read_layer(&path, (2, None)).unwrap().rgba.len(), 4 * 3 * 4);
+        assert_eq!(read_layer(&path, (2, None, false)).unwrap().rgba.len(), 48);
     }
 
     #[test]

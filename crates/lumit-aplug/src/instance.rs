@@ -562,8 +562,8 @@ impl Instance {
     /// One block: the input planes in, the output planes out.
     ///
     /// `steady` is the running count of frames since the chain started, which
-    /// is what CLAP's `steady_time` means and what lets a tempo-synced plugin
-    /// know where it is.
+    /// is what CLAP's `steady_time` means. The tempo and the place in the comp
+    /// a tempo-synced plugin reads ride on `block`, as its transport.
     ///
     /// # Errors
     ///
@@ -577,7 +577,7 @@ impl Instance {
             return Err(HostError::NotProcessing);
         };
 
-        let (input, output, events) = block.parts();
+        let (input, output, events, transport) = block.parts();
         let mut slot: &[_] = events;
         let incoming = input_events(&mut slot);
         let outgoing = output_events();
@@ -606,7 +606,7 @@ impl Instance {
         let call = clap_process {
             steady_time: steady,
             frames_count: u32::try_from(BLOCK_FRAMES).unwrap_or(u32::MAX),
-            transport: std::ptr::null(),
+            transport,
             audio_inputs: &incoming_audio,
             audio_outputs: &mut outgoing_audio,
             audio_inputs_count: 1,

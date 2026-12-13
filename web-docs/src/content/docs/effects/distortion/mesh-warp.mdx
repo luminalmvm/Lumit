@@ -3,11 +3,13 @@ title: Mesh warp
 description: "Bends the picture with a grid of points that drag in the Viewer."
 ---
 
+import Compare from "../../../../components/Compare.astro";
+
 Mesh warp is a **Distortion** effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
 
-
+<Compare label="Mesh warp" category="distortion" slug="mesh-warp" />
 
 {/* END GENERATED */}
 
@@ -16,7 +18,7 @@ Mesh warp is a **Distortion** effect.
 Lays a grid over the layer, **Rows** by **Columns** cells, and bends the picture as the
 grid's points are moved. Each point has two handles, one along its row and one along its
 column, that curve the picture between it and its neighbours. It works on any kind of
-layer.
+layer. Outside the bent grid the picture is clear.
 
 A new effect starts with a flat grid and changes nothing.
 

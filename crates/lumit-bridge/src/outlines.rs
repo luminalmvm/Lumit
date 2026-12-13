@@ -29,6 +29,9 @@ pub(crate) fn add_above(
     let parts = if apart {
         let mut at = contents.as_slice();
         while let [ShapeEntry::Group(group)] = at {
+            if group.hidden || !matches!(layer.kind, LayerKind::Shape { .. }) {
+                break;
+            }
             at = &group.entries;
         }
         parts(at)
@@ -161,7 +164,7 @@ pub(crate) fn text_art(
 pub(crate) fn vector_source(
     source: &LayerReference,
     layer: &Layer,
-) -> Option<(std::path::PathBuf, Option<u32>)> {
+) -> Option<(std::path::PathBuf, u32, Option<u32>)> {
     let LayerKind::Footage { item } = layer.kind else {
         return None;
     };
@@ -172,7 +175,9 @@ pub(crate) fn vector_source(
         return None;
     };
     let path = crate::api::footage::FootageReference::resolve_path(&state, footage)?;
-    lumit_media::ai::is_ai(&path).then_some((path, footage.source_layer.map(|l| l.place)))
+    let layer = footage.source_layer;
+    let artboard = layer.map_or(0, |l| l.artboard);
+    lumit_media::ai::is_ai(&path).then_some((path, artboard, layer.map(|l| l.place)))
 }
 
 /// An Illustrator layer's paths as shape art, a group for each path, in

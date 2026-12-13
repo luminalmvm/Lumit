@@ -75,9 +75,9 @@ final class FoldGroupRow extends LayerFoldRow {
 
   final bool? waveform;
 
-  /// The rows a shut group of an effect's rows holds, so its lane can draw
-  /// their keys as a shut layer's bar does ([keysOfRows]). Empty everywhere
-  /// else.
+  /// The rows a shut heading holds, so its lane can draw their keys as a
+  /// shut layer's bar does ([keysOfRows]). Empty on an open heading, and
+  /// on a heading that holds no keyed rows.
   final List<LayerFoldRow> inside;
   const FoldGroupRow({
     required this.path,
@@ -1169,6 +1169,8 @@ enum RevealFilter {
   modified,
 
   picked,
+
+  waveform,
 }
 
 /// The rows of [rows] that [filter] admits, and the headings that lead down to
@@ -1249,6 +1251,15 @@ List<LayerFoldRow> withHeadingsShut(
         enabled: row.enabled,
         named: row.named,
       ));
+    } else if (row is FoldGroupRow &&
+        row.waveform == true &&
+        shut.contains('${row.path}/waveform')) {
+      out.add(FoldGroupRow(
+          path: row.path,
+          label: row.label,
+          open: true,
+          depth: row.depth,
+          waveform: false));
     } else if (row is FoldShapeRow &&
         shut.any((p) => p.endsWith('/contents/${row.item.id}'))) {
       under = row.depth;
@@ -1277,6 +1288,7 @@ bool foldRowRevealed(
   double compWidth = 0,
   double compHeight = 0,
 }) {
+  if (filter == RevealFilter.waveform) return row is FoldWaveformRow;
   if (laneKeysOf(row).isNotEmpty) return true;
   if (filter == RevealFilter.keyframed) return false;
   // Moving without diamonds: an expression writes the value at every frame,
@@ -3197,6 +3209,12 @@ List<LayerFoldRow> layerFoldRows({
       label: l10n.flowSection,
       open: flowOpen,
       depth: 1,
+      inside: flowOpen
+          ? const []
+          : [
+              FoldFlowRow(FlowRowKind.inputRate,
+                  rate: info.flowInputRate, params: flowParams, depth: 2),
+            ],
     ));
     if (flowOpen) {
       for (final kind in FlowRowKind.values) {
@@ -3217,16 +3235,26 @@ List<LayerFoldRow> layerFoldRows({
       label: l10n.sourceSection,
       open: textOpen,
       depth: 1,
+      inside: textOpen ? const [] : [FoldTextRow(source, depth: 2)],
     ));
     if (textOpen) rows.add(FoldTextRow(source, depth: 2));
   }
 
-  rows.add(FoldGroupRow(
-    path: transformPath(id),
-    label: l10n.transformSection,
-    open: transformOpen,
-    depth: 1,
-  ));
+  if (groups.isNotEmpty) {
+    rows.add(FoldGroupRow(
+      path: transformPath(id),
+      label: l10n.transformSection,
+      open: transformOpen,
+      depth: 1,
+      inside: transformOpen
+          ? const []
+          : [
+              for (final g in groups)
+                if (g.section != TransformSection.material)
+                  FoldTransformRow(g, info.transform, depth: 2),
+            ],
+    ));
+  }
   if (transformOpen &&
       layerSettings(
               kind: meshKindOf(info),
@@ -3262,6 +3290,12 @@ List<LayerFoldRow> layerFoldRows({
         label: label,
         open: optionsOpen,
         depth: 2,
+        inside: optionsOpen
+            ? const []
+            : [
+                for (final g in options)
+                  FoldTransformRow(g, info.transform, depth: 3),
+              ],
       ));
     }
     if (optionsOpen) {
@@ -3293,6 +3327,12 @@ List<LayerFoldRow> layerFoldRows({
       label: l10n.materialOptions,
       open: materialOpen,
       depth: 1,
+      inside: materialOpen
+          ? const []
+          : [
+              for (final g in material)
+                FoldTransformRow(g, info.transform, depth: 2),
+            ],
     ));
     if (materialOpen) {
       for (final setting in settings) {
@@ -3764,12 +3804,30 @@ List<LayerFoldRow> layerFoldRows({
   }
 
   if (info.effects.isNotEmpty) {
+    List<LayerFoldRow> paramRows(
+        BridgeEffectInstanceInfo fx, Set<String> opened) {
+      final path = effectPath(id, fx.id.toString());
+      final values = {for (final v in fx.values) v.id: v.value};
+      return effectFoldRows(fx, values,
+          path: path,
+          depth: 3,
+          open: opened,
+          row: (param, depth) => FoldEffectParamRow(
+              fx, param, values[param.id],
+              depth: depth, driven: driven['${fx.id}/${param.id}']));
+    }
+
     final effectsOpen = open.contains(effectsPath(id));
     rows.add(FoldGroupRow(
       path: effectsPath(id),
       label: l10n.workspaceEffects,
       open: effectsOpen,
       depth: 1,
+      inside: effectsOpen
+          ? const []
+          : [
+              for (final fx in info.effects) ...paramRows(fx, everyFoldPath),
+            ],
     ));
     if (effectsOpen) {
       for (final fx in info.effects) {
@@ -3783,17 +3841,9 @@ List<LayerFoldRow> layerFoldRows({
           open: effectOpen,
           depth: 2,
           named: fx.customName != null,
+          inside: effectOpen ? const [] : paramRows(fx, everyFoldPath),
         ));
-        if (effectOpen) {
-          final values = {for (final v in fx.values) v.id: v.value};
-          rows.addAll(effectFoldRows(fx, values,
-              path: path,
-              depth: 3,
-              open: open,
-              row: (param, depth) => FoldEffectParamRow(
-                  fx, param, values[param.id],
-                  depth: depth, driven: driven['${fx.id}/${param.id}'])));
-        }
+        if (effectOpen) rows.addAll(paramRows(fx, open));
       }
     }
   }
@@ -3880,7 +3930,7 @@ List<LayerFoldRow> layerFoldRows({
     }
   }
 
-  if (hasAudio) {
+  if (hasAudio || groups.isEmpty) {
     final audioOpen = open.contains(audioPath(id));
     rows.add(FoldGroupRow(
       path: audioPath(id),
@@ -3891,7 +3941,7 @@ List<LayerFoldRow> layerFoldRows({
     ));
     if (audioOpen) {
       final bus = info.kind == BridgeLayerKind.bus;
-      rows.add(FoldVolumeRow(scalar: volumeDb, depth: 2));
+      rows.add(FoldVolumeRow(scalar: volumeDb ?? info.volumeDb, depth: 2));
       rows.add(FoldPanRow(info.pan, depth: 2));
       if (!bus) rows.add(FoldGainRow(info.audioGainDb, depth: 2));
       if (info.sends.isNotEmpty) {

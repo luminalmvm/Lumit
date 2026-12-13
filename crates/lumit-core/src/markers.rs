@@ -107,6 +107,36 @@ pub fn with_regenerated_beats(existing: &[Marker], beats: Vec<Marker>) -> Vec<Ma
     out
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct BeatGrid {
+    pub bpm: f64,
+    pub phase: Rational,
+    #[serde(default = "BeatGrid::four", skip_serializing_if = "BeatGrid::is_four")]
+    pub beats_per_bar: u32,
+}
+
+impl BeatGrid {
+    pub fn new(bpm: f64, phase: Rational) -> Self {
+        Self {
+            bpm,
+            phase,
+            beats_per_bar: Self::four(),
+        }
+    }
+
+    pub fn holds(&self) -> bool {
+        self.bpm.is_finite() && self.bpm > 0.0 && self.beats_per_bar > 0
+    }
+
+    fn four() -> u32 {
+        4
+    }
+
+    fn is_four(beats_per_bar: &u32) -> bool {
+        *beats_per_bar == Self::four()
+    }
+}
+
 /// A marker as a panel hands it back: what it can edit, with the span in
 /// whole frames of the owner's rate.
 #[derive(Debug, Clone, PartialEq)]
@@ -269,5 +299,20 @@ mod tests {
         }
         assert_eq!(merged[4].kind, MarkerKind::User);
         assert!(merged[4].extra.is_empty());
+    }
+
+    #[test]
+    fn a_grid_saved_before_beats_per_bar_opens_at_four() {
+        let old = BeatGrid::new(120.0, rat(1, 4));
+        let saved = serde_json::to_value(old).unwrap();
+        assert!(saved.get("beats_per_bar").is_none());
+        let opened: BeatGrid = serde_json::from_value(saved).unwrap();
+        assert_eq!(opened.beats_per_bar, 4);
+        let three = BeatGrid {
+            beats_per_bar: 3,
+            ..old
+        };
+        let saved = serde_json::to_value(three).unwrap();
+        assert_eq!(serde_json::from_value::<BeatGrid>(saved).unwrap(), three);
     }
 }

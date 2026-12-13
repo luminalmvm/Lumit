@@ -30,6 +30,8 @@ use super::props::{child, display_name, from_node, match_name_of, starting_value
 use super::shape_paths::{ellipse, rect, star, Bake, Op};
 use super::{linear_colour, Conv};
 
+mod rectangle;
+
 pub(super) fn contents(
     conv: &mut Conv<'_>,
     path: &ItemPath,
@@ -92,48 +94,6 @@ fn entries(items: Vec<Art>) -> Vec<ShapeEntry> {
 pub(super) fn origin(contents: &[ShapeEntry]) -> Option<(f64, f64)> {
     let (x, y, ..) = lumit_core::shape::contents_bounds(contents, 0.0)?;
     Some((-x, -y))
-}
-
-/// Art that moves takes its top-left corner with it, so the anchor follows the
-/// corner on every frame the art is keyed on, and the art stays where After
-/// Effects draws it.
-pub(super) fn follow(contents: &[ShapeEntry], transform: &mut lumit_core::model::TransformGroup) {
-    let items = lumit_core::shape::modifier::items(contents);
-    let span = items
-        .iter()
-        .filter_map(|item| Some((item.path_keys.first()?.time, item.path_keys.last()?.time)))
-        .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)));
-    let (Some((first, last)), Some((x0, y0, ..))) =
-        (span, lumit_core::shape::contents_bounds(contents, 0.0))
-    else {
-        return;
-    };
-    let mut times: Vec<Rational> = items
-        .iter()
-        .flat_map(|item| item.path_keys.iter().map(|k| k.time))
-        .collect();
-    times.sort();
-    times.dedup();
-    let times: Vec<Rational> = times
-        .into_iter()
-        .filter(|t| *t >= first && *t <= last)
-        .collect();
-    for (axis, anchor) in [(0, &mut transform.anchor_x), (1, &mut transform.anchor_y)] {
-        let keys = times
-            .iter()
-            .filter_map(|t| {
-                let (x, y, ..) = lumit_core::shape::contents_bounds(contents, t.to_f64())?;
-                let moved = [x0 - x, y0 - y][axis];
-                Some(lumit_core::anim::Keyframe {
-                    time: *t,
-                    value: anchor.value_at(t.to_f64()) + moved,
-                    interp_in: lumit_core::anim::SideInterp::Linear,
-                    interp_out: lumit_core::anim::SideInterp::Linear,
-                })
-            })
-            .collect();
-        anchor.animation = Animation::Keyframed(keys);
-    }
 }
 
 #[derive(Clone)]
@@ -444,10 +404,15 @@ fn paint(conv: &mut Conv<'_>, node: &Property, drawn: &Drawn) -> Option<Art> {
     };
     let colour = colour_of(props, colour_name).unwrap_or(default);
 
-    let (still, keys) = geometry(conv, drawn);
+    let primitive = rectangle::rectangle(drawn);
+    let (still, keys) = match &primitive {
+        Some(p) => (p.path_at(0.0), Vec::new()),
+        None => geometry(conv, drawn),
+    };
     let mut item = ShapeItem::filled(drawn.name.clone(), still, linear_colour(Some(&colour)));
     item.name = drawn.name.clone();
     item.path_keys = keys;
+    item.primitive = primitive;
     item.opacity = LumProperty::fixed(still_value(props, opacity_name, 100.0));
     if stroke {
         item.stroke = item.fill.take();

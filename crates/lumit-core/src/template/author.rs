@@ -163,6 +163,12 @@ pub fn control_for(
                 control.unit = Unit::Px;
                 control.slider = Some((0.0, width));
             }
+            ShapeRow::Size => {
+                control.kind = ControlKind::Point;
+                control.axes = 2;
+                control.unit = Unit::Px;
+                control.slider = Some((0.0, width));
+            }
         },
         Target::Mask { value: row, .. } => match row {
             MaskRow::Opacity => {

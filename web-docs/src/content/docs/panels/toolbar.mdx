@@ -16,7 +16,7 @@ The highlight slides to the tool armed, or jumps with **Motion** at **None** in
 In a narrow window the tools that do not fit go into **⋯** at the end of the row. Selection
 and the armed tool always stay on the row.
 
-<Shot file="toolbar.png" caption="The toolbar. One tool is active at a time; groups open a flyout." eager/>
+<Shot file="toolbar.png" caption="The toolbar, with the Brush armed and its options after the tools." eager/>
 
 Shortcuts below are the defaults, rebindable in **Settings ▸ Shortcuts**. A tool's tooltip
 gives its shortcut as it is bound now.
@@ -58,10 +58,10 @@ ticked, **Reset tool options** where the tool has options, and **Change shortcut
 | **Hand** | A drag pans. |
 | **Zoom** | A click zooms in, `Alt` zooms out, and a dragged box becomes the view. |
 | **Rotation** | A drag anywhere turns the selected layers, each about its own anchor point. `Shift` turns in 45° steps. `Shift`-click adds to the selection. |
-| **Anchor point** | A click or a drag places the anchor point. `Shift` keeps a drag to one axis. `Ctrl` snaps to the layer's corners, edge midpoints and centre. |
+| **Anchor point** | A click or a drag places the anchor point. `Shift` keeps a drag to one axis. `Ctrl` snaps to the layer's corners, edge midpoints and centre. `Shift`-click adds to the selection. |
 | **Razor** | Nothing in the Viewer. Click a layer in the Timeline to cut it there. `Shift` cuts every layer at that frame. |
 | **Shape** | `Shift` keeps the width and height equal. `Alt` draws a mask on a selected shape layer. |
-| **Pen** | A drag pulls out a point's handles, and `Alt` pulls out one only. `Backspace` removes the last point. `Esc` or `Enter` ends the path and leaves it open. |
+| **Pen** | A drag pulls out a point's handles, and `Alt` pulls out one only. `Shift` holds a new point or a handle to a horizontal, vertical or 45° line. `Backspace` or `Ctrl+Z` removes the last point. `Esc` or `Enter` ends the path and leaves it open. With a **Path** row selected in the Timeline it draws no new path: a click on that path's line adds a point, and `Alt` on a point converts it. |
 | **Add vertex** | A click on a path's line adds a point there. |
 | **Delete vertex** | A click on a point removes it. |
 | **Convert vertex** | A click on a point switches it between corner and smooth. A drag on a point pulls out a pair of handles, and a drag on a handle moves that handle alone. |
@@ -104,6 +104,8 @@ inside its highlight. They close when another tool is armed. Armed with the poin
 tools, the earlier tool's options stay open until the pointer leaves. The switch is off as
 shipped, and does nothing with the toolbar on the left.
 
+<Shot file="toolbar-options-beside.webp" caption="Options beside the tool on, with Fill, Stroke and Width inside the Star tool's highlight." />
+
 | Tool | Options | As shipped |
 | --- | --- | --- |
 | **Selection**, **Rotation** | **Local axes**, **World axes**, **View axes**. The Rotation tool adds **Orientation** and **Rotation**. Shown while the composition has a 3D layer, a light or a camera. See [3D handles](/use/camera/#3d-handles). | Local axes, Orientation |
@@ -114,7 +116,8 @@ shipped, and does nothing with the toolbar on the left.
 | **Puppet** | **Density**, 2 to 500 px, and **Expansion**, 0 to 100 px. | 24 px, 3 px |
 | **Camera** | **Orbit around**: **Point of interest**, **Cursor**, **Scene** or **Selection**. | Cursor |
 
-- **Fill** and **Stroke** are colour wells. Click one for the colour picker.
+- **Fill** and **Stroke** are colour wells. Click one for the colour picker, or right-click
+  it for **Reset**, **Copy colour**, **Paste colour** and **Copy hex**.
 - With a Shape tool or the Pen, click the word **Fill** or **Stroke** to choose **Solid
   colour** or **None**. A well set to None wears a red slash.
 - With shape layers selected, **Fill**, **Stroke** and **Width** show and set those layers'
@@ -130,8 +133,8 @@ tool options** in a tool's right-click menu puts that tool's back as shipped.
 
 ## Snapping
 
-The magnet at the end of the tools switches snapping for drags in the Viewer. It is the
-same switch as **Snap to guides** in the Viewer's
+The magnet after the tools and their options switches snapping for drags in the Viewer. It
+is the same switch as **Snap to guides** in the Viewer's
 [Guides menu](/panels/viewer/#guides-grid-and-rulers). Holding `Ctrl` suspends it for one
 drag.
 

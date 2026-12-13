@@ -43,6 +43,9 @@ An edit in the Grade panel lands on the current shot and on every other picked s
 kind: the picked clips for a clip, the selected layers for a layer. See
 [Grade](/panels/grade/#the-pages).
 
+`Ctrl`+click and `Shift`+click on a tile in the Shots panel pick shots beside the current
+one. See [Picking shots](/panels/shots/#picking-shots).
+
 ## Nodes
 
 Every effect in a shot's stack is a node, in stack order. The usual one is
@@ -90,6 +93,8 @@ current shot.
 **Delete node** act on this shot's use of it. **Unshare** gives every shot using it its own
 copy, where it stood.
 
+Keys in a shared node keep their time in the composition, wherever each shot starts.
+
 ## The Grade panel
 
 The [Grade panel](/panels/grade/) edits the current node, a page at a time: **Wheels**,
@@ -97,6 +102,10 @@ The [Grade panel](/panels/grade/) edits the current node, a page at a time: **Wh
 shows the wheels as **Wheels**, **Bars**, **Log** or **HDR**, six zones by brightness in
 stops. A node that is not a Correction shows its own rows, and a
 [Colour warper](/effects/colour/colour-warper/) its mesh.
+
+A Correction's **Space** is where its grade is worked: **Video**, **Log** or **Linear**. The
+Grade panel has no control for it, nor for **Combine**, **Mix** and **Blend**.
+[Effect controls](/panels/effect-controls/) sets them.
 
 Holding **Before** shows the shot without its grade.
 
@@ -113,11 +122,12 @@ coming into the node, set the ranges:
 - **Subtract from pick** pulls the nearest edge of one range in past them.
 
 A click reads a few pixels. On a qualifier that is off, Pick and Add to pick turn HSL on,
-and Subtract from pick does nothing.
+and Subtract from pick does nothing. With no Correction current, the drag adds one after the
+shot's grade and keys that, in the same undo step.
 
 The ranges show as the drag goes, in Highlight when the matte view is off, and the release
-writes them as one undo step. The tool stays armed until its button is pressed again or the
-picture is right-clicked.
+writes them as one undo step. The tool stays armed until its button is pressed again, the
+picture is right-clicked, or another shot becomes current.
 
 ### The 3D qualifier
 
@@ -134,6 +144,8 @@ keeps its strokes while the project is open, and the Viewer shows them faintly w
 is armed. The key is white near a kept colour, as far as **Size** and **Softness** reach,
 and black near a dropped one. With nothing kept, every colour is kept.
 
+<Shot file="grading-3d-qualifier.webp" caption="A node keyed in 3D with Subtract from pick armed: its strokes drawn faintly on the Viewer, and the key in Highlight." />
+
 ### The matte view
 
 The matte view shows the current node's key on the Viewer, on the shot alone:
@@ -146,9 +158,10 @@ The matte view shows the current node's key on the Viewer, on the shot alone:
 
 `Shift+H` steps through them. **Highlight** on the Qualifier page turns it on and off, and
 a right-click there offers all three. A chip on the Viewer's bar names it while it is on: a
-click turns it off, and a right-click picks what Highlight shows around the key, kept until
-Lumit closes. The matte view is never exported, and it turns off when the current node is
-not a Correction.
+click turns it off, and a right-click offers the three views, then what Highlight shows
+around the key: **Over grey**, **Over black**, **Over white** or **Over black and white**,
+kept until Lumit closes. The matte view is never exported, and it turns off when the current
+node is not a Correction.
 
 <Shot file="grading-matte-highlight.webp" caption="A key in Highlight over mid grey, with the chip on the Viewer's bar." />
 
@@ -213,8 +226,9 @@ current one. **Auto balance** is also on **Layer ▸ Grade**.
 ## Looks and LUTs
 
 A **look** is a grade kept as a preset in the library's **Looks** group, which every
-project sees. **Save look…** writes the current shot's grade as one. Picking a look on the
-Look page puts its grade in place of the grade on every picked shot.
+project sees. **Save look…** writes the current shot's grade as one. It offers the shot's
+name, without its extension, and asks before replacing a look of the same name. Picking a
+look on the Look page puts its grade in place of the grade on every picked shot.
 
 The Look page's **LUT** row reads a `.cube` file into the shot's first LUT node, added after
 the grade.
@@ -257,18 +271,24 @@ stack, and the others are kept aside. The version button in the Grade panel's he
 - **Versions in a grid**, on the version button, shows them in the Viewer's
   [grid](#the-grid).
 
-A group's grade has no versions.
+A duplicate of a shot, and both pieces of a cut one, keep its versions. A group's grade has
+no versions.
 
 ## Groups
 
 A **grade group** is a set of shots sharing a grade laid on before their own and one laid
 on after. **Group ▸** on a tile's menu in the Shots panel makes one from the picked shots,
-puts them in another, or takes them out. A shot is in one group at a time.
+puts them in another, or takes them out. A shot is in one group at a time. A new group is
+named *Group* and a number.
+
+Groups belong to the project. **Group ▸** lists the groups of every composition, and a
+group can hold shots from several.
 
 Each member carries two [Group grade](/effects/colour/group-grade/) effects, a Pre and a
 Post. In the [Grade nodes panel](/panels/grade-nodes/), **Group pre** and **Group post**
 show the group's nodes, edited once for every member. The Grade panel and the Viewer's
-grading tools follow, and the first touch adds a Correction to the group's grade.
+grading tools follow, and the first touch adds a Correction to the group's grade. Keys in a
+group's grade keep their time in the composition, wherever each member starts.
 
 **Rename group…** and **Delete group**, on **Group ▸** while the picked shots share one
 group, name it or delete it. Deleting a group takes its grades out of every member, after
@@ -277,8 +297,9 @@ asking.
 ## Copying grades
 
 - **Copy grade**, `Alt+Shift+C`, puts the current shot's grade on the clipboard.
-- **Paste grade**, `Alt+Shift+V`, puts it in place of the grade on every picked shot. Both
-  are on the **Edit** menu.
+- **Paste grade**, `Alt+Shift+V`, puts it in place of the grade on every picked shot. It is
+  greyed unless every effect on the clipboard is a Colour effect. Both are on the **Edit**
+  menu.
 - **Apply grade from previous shot**, `=`, puts the grade of the shot before the current
   one in time in place of the grade on every picked shot. **Apply grade from two shots
   back**, `-`, takes the one two before it. Where that shot has no grade, the picked shots
@@ -287,9 +308,14 @@ asking.
   the Grade panel, a keyed row keeps its keys and takes its default at the playhead. From
   the Grade nodes panel, the Shots panel and **Layer ▸ Grade**, the keys go.
 - **Bypass grade** switches the whole grade off, and on again.
+- **Remove grade**, on the Grade panel's menu, takes the grade out of every picked shot.
 
 A grade copied, pasted, versioned, kept in a memory or saved as a look is the shot's Colour
 effects. It never carries the shot's group or its shared nodes.
+
+On a layer, a grade put on by Paste grade, either Apply grade row, a memory, a look or a
+still has its keys moved: the earliest lands at the playhead, and the rest keep their
+spacing.
 
 ### Memories
 
@@ -303,7 +329,9 @@ puts a memory's grade in place of the grade on every picked shot. The
 A **still** is a frame as the Viewer showed it, kept with the grade that made it. **Grab
 still**, `Ctrl+Alt+G`, keeps the composition's frame at the playhead, with the current
 shot's grade, in the [Gallery's](/panels/gallery/) open album, named by its shot and the
-Viewer's clock. Stills live in the library, and every project sees them.
+Viewer's clock. The picture is the composition's size, through the Viewer's colour view,
+without the Viewer's exposure or tone mapping. Stills live in the library, and every project
+sees them.
 
 A still's grade goes on a shot from the Gallery, or by dragging the still onto a tile in
 the Shots panel. **Export still…** writes a still's picture as a PNG, and **Export grade as

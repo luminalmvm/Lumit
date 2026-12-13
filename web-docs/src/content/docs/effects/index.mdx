@@ -31,7 +31,8 @@ A few conventions run through the whole catalogue:
   or its red, green or blue.
 - **Distances** are counted in pixels. They adapt to resizes, including exporting at a
   different resolution.
-- **Every parameter animates.** Turn on its stopwatch. See [Keyframes](/use/keyframes/).
+- **Numbers, angles, points and colours animate.** Turn on the stopwatch beside one.
+  Checkboxes and menus do not. See [Keyframes](/use/keyframes/).
 - Effects that require a **file or another layer** as input do nothing until you supply one.
 
 ## Effect categories
@@ -81,7 +82,7 @@ Colour grading and correction.
 | [Contrast](/effects/colour/contrast/) | Increase or reduce contrast. |
 | [Gamma](/effects/colour/gamma/) | Lift or lower mid-tones. |
 | [sRGB curve](/effects/colour/srgb-curve/) | Put a layer onto the sRGB curve, or take it back off. |
-| [Temperature](/effects/colour/temperature/) | Warm and cool shift. |
+| [Temperature](/effects/colour/temperature/) | Warm and cool shift, with a green and magenta tint. |
 | [LUT](/effects/colour/lut/) | Apply a LUT from a .cube file. |
 | [OCIO colour space transform](/effects/colour/ocio-colour-space-transform/) | Convert a layer between two colour spaces of the project's OCIO config. |
 | [OCIO display transform](/effects/colour/ocio-display-transform/) | Show a layer through a display and view of the project's OCIO config. |
@@ -91,18 +92,18 @@ Colour grading and correction.
 | [Tint](/effects/colour/tint/) | Map brightness onto two colours. |
 | [Curves](/effects/colour/curves/) | Adjust the tone curve. |
 | [Correction](/effects/colour/correction/) | A whole grade node: wheels, adjustments, curves, a qualifier and windows. |
+| [CDL](/effects/colour/cdl/) | The ASC CDL's slope, offset, power and saturation, as version 1.2 writes them. |
+| [Colour warper](/effects/colour/colour-warper/) | A mesh over the colour wheel whose points move whole families of colour. |
 | [Levels](/effects/colour/levels/) | Adjust black point, white point and gamma. |
 | [Brightness](/effects/colour/brightness/) | Brighten or darken the image. |
 | [Hue and saturation](/effects/colour/hue-and-saturation/) | Adjust hues, saturation, or lightness. |
 | [Posterize](/effects/colour/posterize/) | Reduce the colour depth of an input. |
 | [Threshold](/effects/colour/threshold/) | Values above threshold white, otherwise black. |
 | [Tritone](/effects/colour/tritone/) | Map brightness onto 3 colours. |
-| [Photo filter](/effects/colour/photo-filter/) | Warms or cools the input. |
+| [Photo filter](/effects/colour/photo-filter/) | Tints the input as coloured glass in front of the lens would. |
 | [Black and white](/effects/colour/black-and-white/) | Converts to greyscale. |
 | [Shadow highlight](/effects/colour/shadow-highlight/) | Adjust shadows and highlights. |
 | [Group grade](/effects/colour/group-grade/) | Where a grade group's shared grade runs in a member shot. |
-| [CDL](/effects/colour/cdl/) | The ASC CDL's slope, offset, power and saturation, as version 1.2 writes them. |
-| [Colour warper](/effects/colour/colour-warper/) | A mesh over the colour wheel whose points move whole families of colour. |
 
 {/* END GENERATED */}
 
@@ -120,7 +121,7 @@ Warps, reshapes, twists, and glitches.
 
 | Effect | What it does |
 | --- | --- |
-| [RGB split](/effects/distortion/rgb-split/) | Offset the colour channels. |
+| [RGB split](/effects/distortion/rgb-split/) | Offsets the colour channels from one another. |
 | [Chromatic aberration](/effects/distortion/chromatic-aberration/) | Radial colour fringing. |
 | [Shake](/effects/distortion/shake/) | Seeded camera wobble. |
 | [Jolt](/effects/distortion/jolt/) | Sudden random hits of blur, colour, light, scale and slide. |
@@ -133,7 +134,7 @@ Warps, reshapes, twists, and glitches.
 | [Mirror](/effects/distortion/mirror/) | Reflects one half of the frame. |
 | [Lens distort](/effects/distortion/lens-distort/) | Bends the edges of a layer. |
 | [Corner pin](/effects/distortion/corner-pin/) | Pulls the four corners to four placed points. |
-| [Displacement map](/effects/distortion/displacement-map/) | Warps a layer's pixels using a brightness map. |
+| [Displacement map](/effects/distortion/displacement-map/) | Warps a layer's pixels by the channels of another layer. |
 | [Polar coordinates](/effects/distortion/polar-coordinates/) | Wraps the frame around its centre. |
 | [Twirl](/effects/distortion/twirl/) | Wrings the picture round a point. |
 | [Spherize](/effects/distortion/spherize/) | Magnifies a circle of the picture. |
@@ -142,6 +143,7 @@ Warps, reshapes, twists, and glitches.
 | [Bezier warp](/effects/distortion/bezier-warp/) | Warp with twelve draggable points. |
 | [Warp](/effects/distortion/warp/) | Multiple ways of bending a picture. |
 | [Mesh warp](/effects/distortion/mesh-warp/) | Bends the picture with a grid of points that drag in the Viewer. |
+| [Stabilise](/effects/distortion/stabilise/) | Takes the shake out of a shot, or puts it back on another layer. |
 
 {/* END GENERATED */}
 
@@ -371,8 +373,9 @@ Useful tools for specific tasks.
 
 ### Compositing
 
-The boxes only a node graph composition can hold: they join, pick between, or shift
-pictures that arrive on wires. See [node graph compositions](/use/node-graphs/).
+The boxes only a node graph composition can hold: they join, pick between, shift or split
+pictures that arrive on wires, or run other boxes several times. See
+[node graph compositions](/use/node-graphs/).
 
 {/* GENERATED:list:compositing - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
 
@@ -402,6 +405,7 @@ Values for expressions to read.
 | [Colour control](/effects/controls/colour-control/) | A colour for expressions to read. |
 | [Point control](/effects/controls/point-control/) | A position for expressions to read. |
 | [Custom controls](/effects/controls/custom-controls/) | A named set of controls for expressions to read. |
+| [Graphics template](/effects/controls/graphics-template/) | The values a copy of a graphics template sets for itself. |
 
 {/* END GENERATED */}
 

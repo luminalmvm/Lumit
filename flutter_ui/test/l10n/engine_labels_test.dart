@@ -65,6 +65,12 @@ Set<String> _engineLabels() {
       .allMatches(ops.readAsStringSync())) {
     labels.add(m.group(1)!);
   }
+  final solids = File('../crates/lumit-core/src/solid_name.rs');
+  expect(solids.existsSync(), isTrue);
+  for (final m in RegExp(r'"([A-Z][a-z]+ solid)"')
+      .allMatches(solids.readAsStringSync())) {
+    labels.add(m.group(1)!);
+  }
 
   return labels;
 }

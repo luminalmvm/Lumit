@@ -9,6 +9,7 @@ import 'package:lumit_flutter/src/rust/api/audio.dart'
 import 'package:lumit_flutter/src/rust/api/effect.dart' show pluginMessages;
 import 'package:lumit_flutter/src/rust/api/export.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
+import 'package:lumit_flutter/src/rust/api/plugin_questions.dart';
 import 'package:lumit_flutter/src/rust/api/remote.dart';
 import 'package:lumit_flutter/src/rust/api/shell.dart' show revealInFolder;
 import 'package:provider/provider.dart';
@@ -22,6 +23,7 @@ import '../widgets/controls.dart';
 import '../widgets/notice_stack.dart';
 import 'export_queue_frb.dart' show exportTimeLeft;
 import 'portfolio_window.dart' show showPortfolio;
+import 'question_window.dart';
 import 'share_dialog_frb.dart';
 import 'speech_install_dialog_frb.dart'
     show footageItemName, transcriptionStep, transcriptionTimeLeft;
@@ -91,6 +93,11 @@ class _ActivityHostState extends State<ActivityHost> {
 
   List<BridgeRemoteJob> _sent = const [];
 
+  StreamSubscription<BridgePluginAsk>? _questions;
+  final Map<int, void Function(bool?)> _asking = {};
+  final Set<int> _withdrawn = {};
+  Future<void> _asked = Future.value();
+
   late final LumitUiState _ui;
   late final LumitState _app;
 
@@ -117,6 +124,7 @@ class _ActivityHostState extends State<ActivityHost> {
     proxyJobChanged.addListener(_tick);
     _ui.playing.addListener(_tick);
     _ui.multicam.working.addListener(_list);
+    _questions = pluginQuestions().listen(_pluginAsks, onError: (_) {});
     _list();
     _syncTimer();
   }
@@ -233,6 +241,48 @@ class _ActivityHostState extends State<ActivityHost> {
     for (final message in said) {
       _app.postNotice(message);
     }
+  }
+
+  void _pluginAsks(BridgePluginAsk ask) {
+    switch (ask) {
+      case BridgePluginAsk_Question(:final id, :final plugin, :final text):
+        _asked = _asked
+            .then((_) => _askForPlugin(id, plugin, text))
+            .catchError((Object _) {});
+      case BridgePluginAsk_Withdrawn(:final id):
+        final close = _asking.remove(id);
+        if (close == null) {
+          _withdrawn.add(id);
+        } else {
+          close(null);
+        }
+    }
+  }
+
+  Future<void> _askForPlugin(int id, String plugin, String text) async {
+    if (_withdrawn.remove(id)) return;
+    final yes = !mounted
+        ? null
+        : await showLumitModal<bool>(
+            context: context,
+            builder: (close) {
+              _asking[id] = close;
+              return QuestionWindow(
+                title: plugin.isEmpty ? text : plugin,
+                body: plugin.isEmpty ? null : text,
+                keyPrefix: 'plugin-question',
+                onClose: () => close(null),
+                actions: [
+                  questionPlain('plugin-question-no', l10n.pluginQuestionNo,
+                      () => close(false)),
+                  questionFilled('plugin-question-yes', l10n.pluginQuestionYes,
+                      () => close(true)),
+                ],
+              );
+            },
+          );
+    _asking.remove(id);
+    answerPluginQuestion(id: id, yes: yes);
   }
 
   void _syncTimer() {
@@ -423,6 +473,7 @@ class _ActivityHostState extends State<ActivityHost> {
     _ui.playing.removeListener(_tick);
     _ui.multicam.working.removeListener(_list);
     _timer?.cancel();
+    unawaited(_questions?.cancel());
     super.dispose();
   }
 

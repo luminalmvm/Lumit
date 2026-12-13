@@ -164,16 +164,8 @@ pub struct BridgeParagraphStyle {
     pub space_after: f64,
     /// Px the block is tall. Unset grows it with its lines.
     pub box_height: Option<f64>,
-    pub vertical: BridgeVerticalAlign,
-}
-
-/// Where the lines sit in a box of fixed height.
-#[frb(non_opaque)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum BridgeVerticalAlign {
-    Top,
-    Middle,
-    Bottom,
+    pub vertical: style::BridgeVerticalAlign,
+    pub orientation: style::BridgeTextOrientation,
 }
 
 /// The style a text layer has before anything is styled.

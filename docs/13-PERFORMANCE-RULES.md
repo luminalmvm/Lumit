@@ -164,7 +164,7 @@ with Undo when an edit caused it. Export draws it anyway.
 ## 7. CI
 
 - A frame submits one command buffer however many layers it has. A test holds that.
-- `lumit-bench` runs B3 to B7, B11, B12 to B31, B33 to B41 and compares each with
+- `lumit-bench` runs B3 to B7, B11, B12 to B31, B33 to B41 and compares each that has an entry in
   `crates/lumit-bench/baselines/<os>.json`. It fails at 1.6x worse. Under 1 ms isn't
   ratio-gated. Regenerate a baseline by running the harness and committing the file.
 - The absolute budgets are only asserted under `LUMIT_REFERENCE_HW=1`.
