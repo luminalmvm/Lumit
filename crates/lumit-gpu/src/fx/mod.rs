@@ -119,7 +119,7 @@ pub struct FxEngine {
     /// The lighting pass (docs/06). Not an effect — the realiser calls
     /// it directly, between a layer's effect stack and its composite. Its own
     /// layout, for the shadow casters it reads.
-    pub(crate) lighting: OnFirstUse<lighting::LightingFx>,
+    pub(crate) lighting: std::sync::Arc<OnFirstUse<lighting::LightingFx>>,
     haze: OnFirstUse<volumetric::HazeFx>,
     ground: EffectPipeline,
     temperature: EffectPipeline,

@@ -683,7 +683,7 @@ impl FxEngine {
             matte_mask,
             vignette,
             exposure,
-            lighting: super::lighting::LightingFx::deferred(ctx),
+            lighting: std::sync::Arc::new(super::lighting::LightingFx::deferred(ctx)),
             haze: super::volumetric::HazeFx::deferred(ctx),
             ground,
             temperature,

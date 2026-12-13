@@ -208,6 +208,106 @@ struct Scratch {
     held: Option<lumit_budget::Reservation>,
 }
 
+impl Scratch {
+    fn bytes(w: u32, h: u32, samples: u32) -> u64 {
+        let pixel_bytes = crate::texture_bytes(DEPTH, w, h)
+            + if samples > 1 {
+                crate::texture_bytes(COLOUR, w, h)
+            } else {
+                0
+            };
+        pixel_bytes.saturating_mul(u64::from(samples))
+    }
+
+    fn new(
+        ctx: &GpuContext,
+        (w, h, samples): (u32, u32, u32),
+        held: Option<lumit_budget::Reservation>,
+    ) -> Self {
+        use wgpu::TextureUsages as U;
+        let make = |label, format, usage| {
+            ctx.device.create_texture(&wgpu::TextureDescriptor {
+                label: Some(label),
+                size: wgpu::Extent3d {
+                    width: w,
+                    height: h,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: samples,
+                dimension: wgpu::TextureDimension::D2,
+                format,
+                usage,
+                view_formats: &[],
+            })
+        };
+        Self {
+            shape: (w, h, samples),
+            msaa: (samples > 1).then(|| make("mesh-msaa", COLOUR, U::RENDER_ATTACHMENT)),
+            z: make(
+                "mesh-depth",
+                DEPTH,
+                U::RENDER_ATTACHMENT | U::TEXTURE_BINDING,
+            ),
+            held,
+        }
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub struct MeshPreparation {
+    mesh: Arc<OnceLock<MeshFx>>,
+    lighting: Arc<crate::OnFirstUse<LightingFx>>,
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl MeshPreparation {
+    pub fn warm_targets(&self, ctx: &GpuContext, (w, h): (u32, u32), samples: u32) {
+        if ctx.device_lost() || ctx.vram_pressure().should_trim() {
+            return;
+        }
+        let fx = self.mesh.get_or_init(|| MeshFx::new(ctx));
+        if !fx.scratch.lock().is_ok_and(|scratch| scratch.is_none()) {
+            return;
+        }
+        let samples = ctx.cut_sample_count(samples).max(1);
+        let Ok(held) = ctx
+            .ledger()
+            .reserve(lumit_budget::Tier::Vram, Scratch::bytes(w, h, samples))
+        else {
+            return;
+        };
+        let warm = Scratch::new(ctx, (w, h, samples), Some(held));
+        if let Ok(mut scratch) = fx.scratch.lock() {
+            if scratch.is_none() {
+                *scratch = Some(warm);
+            }
+        }
+    }
+
+    pub fn prepare(&self, ctx: &GpuContext, scene: &Arc<ModelScene>, shadows: bool) {
+        if ctx.device_lost() || ctx.vram_pressure().should_trim() {
+            return;
+        }
+        std::sync::LazyLock::force(&self.lighting);
+        let fx = self.mesh.get_or_init(|| MeshFx::new(ctx));
+        if shadows {
+            fx.shadow_pipeline(&ctx.device, false);
+        }
+        let _ = fx.model_for(ctx, scene);
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl FxEngine {
+    pub fn mesh_preparation(&self) -> MeshPreparation {
+        MeshPreparation {
+            mesh: Arc::clone(&self.mesh),
+            lighting: Arc::clone(&self.lighting),
+        }
+    }
+}
+
 impl MeshFx {
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn prepare(ctx: &GpuContext, mesh: &OnceLock<MeshFx>, samples: u32) {
@@ -285,7 +385,12 @@ impl MeshFx {
             Arc::new(make(set == 2 || set == 3, cull, writes))
         };
         let key = (samples, set);
-        if let Some(pipeline) = self.sets.lock().ok().and_then(|sets| sets.get(&key).cloned()) {
+        if let Some(pipeline) = self
+            .sets
+            .lock()
+            .ok()
+            .and_then(|sets| sets.get(&key).cloned())
+        {
             return pipeline;
         }
         let built = build();
@@ -388,28 +493,12 @@ impl MeshFx {
         let scratch = match kept.filter(|k| k.shape == shape) {
             Some(kept) => kept,
             None => {
-                let wanted = bytes(DEPTH, samples)
-                    + if samples > 1 {
-                        bytes(COLOUR, samples)
-                    } else {
-                        0
-                    };
+                let wanted = Scratch::bytes(tw, th, samples);
                 let held = ctx.ledger().reserve(lumit_budget::Tier::Vram, wanted).ok();
                 if held.is_none() {
                     ctx.charge_vram(wanted);
                 }
-                Scratch {
-                    shape,
-                    msaa: (samples > 1)
-                        .then(|| texture("mesh-msaa", COLOUR, samples, U::RENDER_ATTACHMENT)),
-                    z: texture(
-                        "mesh-depth",
-                        DEPTH,
-                        samples,
-                        U::RENDER_ATTACHMENT | U::TEXTURE_BINDING,
-                    ),
-                    held,
-                }
+                Scratch::new(ctx, shape, held)
             }
         };
         let (msaa, z) = (&scratch.msaa, &scratch.z);

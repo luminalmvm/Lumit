@@ -228,24 +228,22 @@ impl HeadlessRenderer {
                                 lumit_core::multicam::angle_items(doc, clip),
                             );
                             #[cfg(not(target_arch = "wasm32"))]
-                            if items.is_empty()
-                                && doc.comp(nested).is_some_and(|c| c.motion_blur.enabled)
-                                && !self.pool.ram_pressure().should_trim()
-                            {
+                            if layer.switches.visible {
                                 if let Some(at) = comp
                                     .frame_rate
                                     .time_of_frame(first as i64)
                                     .ok()
-                                    .and_then(|at| at.0.checked_sub(layer.start_offset.0).ok())
+                                    .and_then(|at| at.0.checked_sub(offset).ok())
                                     .and_then(|at| clip.source_at(at))
                                 {
-                                    if self.graphics_ahead.is_none() {
-                                        self.graphics_ahead =
-                                            super::prepare_graphics::GraphicsAhead::start();
-                                    }
-                                    if let Some(ahead) = &mut self.graphics_ahead {
-                                        ahead.prepare(doc, nested, CompTime(at));
-                                    }
+                                    self.prepare_graphics(
+                                        doc,
+                                        nested,
+                                        CompTime(at),
+                                        items.is_empty(),
+                                        quality,
+                                        doc.anti_aliasing.samples_for(comp.width, comp.height),
+                                    );
                                 }
                             }
                             items
@@ -302,6 +300,49 @@ impl HeadlessRenderer {
         #[cfg(target_arch = "wasm32")]
         let _ = quality;
         angles.unwrap_or_else(|| lumit_core::model::comp_footage_items(doc, comp))
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn prepare_graphics(
+        &mut self,
+        doc: &Arc<Document>,
+        id: Uuid,
+        time: CompTime,
+        no_footage: bool,
+        quality: Quality,
+        samples: u32,
+    ) {
+        let Some(comp) = doc.comp(id) else { return };
+        if self.pool.ram_pressure().should_trim() {
+            return;
+        }
+        let mesh = comp.layers.iter().any(|layer| {
+            layer.switches.visible
+                && matches!(layer.kind, LayerKind::Mesh { .. } | LayerKind::Model { .. })
+        });
+        let models = if mesh && !self.gpu.vram_pressure().should_trim() {
+            let format = lumit_gpu::working_format_for(doc.colour_depth.bits());
+            self.parts
+                .as_ref()
+                .and_then(|parts| parts.fx.get(&format))
+                .map(|fx| super::prepare_graphics::ModelPreparation {
+                    gpu: self.gpu.clone_handle(),
+                    preparation: fx.mesh_preparation(),
+                    scale: composite_scale(quality),
+                    samples: self.gpu.sample_count(samples),
+                })
+        } else {
+            None
+        };
+        if models.is_none() && !(no_footage && comp.motion_blur.enabled) {
+            return;
+        }
+        if self.graphics_ahead.is_none() {
+            self.graphics_ahead = super::prepare_graphics::GraphicsAhead::start();
+        }
+        if let Some(ahead) = &mut self.graphics_ahead {
+            ahead.prepare(doc, id, time, models);
+        }
     }
 
     #[cfg(not(target_arch = "wasm32"))]
