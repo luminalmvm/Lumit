@@ -10,7 +10,9 @@ fn s(n: i64) -> Rational {
 fn angle(name: &str, clips: Vec<Clip>, audio_only: bool) -> Layer {
     let mut layer = base_layer(
         name.into(),
-        LayerKind::Sequence { clips },
+        LayerKind::Sequence {
+            clips: clips.into(),
+        },
         s(60),
         centred_transform(1920.0, 1080.0, 1920, 1080),
     );

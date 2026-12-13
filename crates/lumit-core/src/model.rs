@@ -2094,7 +2094,6 @@ pub fn any_picture_solo(comp: &Composition) -> bool {
     comp.layers.iter().any(|l| l.switches.solo && !l.audio_only)
 }
 
-
 /// Which moment of `nested` a Precomp `layer` shows at layer-local time `lt`
 /// (docs/impl/node-graph-comp.md §5.6, docs/04-RETIMING.md §11).
 ///
@@ -2284,7 +2283,7 @@ pub enum LayerKind {
     /// [`crate::sequence`].
     Sequence {
         #[serde(default)]
-        clips: Vec<crate::sequence::Clip>,
+        clips: crate::sequence::list::Clips,
     },
     /// An adjustment layer (docs/01-GLOSSARY.md): no source of its own — its
     /// masks and effect stack apply to the accumulated composite of every layer
@@ -2687,11 +2686,7 @@ impl Composition {
                 .chain(&mut layer.styles)
                 .chain(&mut layer.graph_inputs)
                 .chain(&mut layer.graph.nodes)
-                .chain(
-                    clips
-                        .iter_mut()
-                        .flat_map(|clip| clip.effects.iter_mut().chain(&mut clip.inputs)),
-                )
+                .chain(clips.iter_mut().flat_map(|clip| clip.instances_mut()))
         });
         boxes.chain(headers).chain(layers)
     }
@@ -3676,7 +3671,8 @@ fn collect_comp_footage(
                         crate::sequence::ClipSource::Comp(nested) => {
                             descend_into_comp(doc, nested, found, walked);
                         }
-                        crate::sequence::ClipSource::Solid(_) | crate::sequence::ClipSource::Adjustment => {}
+                        crate::sequence::ClipSource::Solid(_)
+                        | crate::sequence::ClipSource::Adjustment => {}
                     }
                 }
             }
@@ -5471,7 +5467,8 @@ mod tests {
                 Rational::new(2, 1).unwrap(),
                 Rational::new(0, 1).unwrap(),
                 Rational::new(2, 1).unwrap(),
-            )],
+            )]
+            .into(),
         }));
         outer
             .layers
@@ -5543,7 +5540,8 @@ mod tests {
                 Rational::new(2, 1).unwrap(),
                 Rational::new(0, 1).unwrap(),
                 Rational::new(2, 1).unwrap(),
-            )],
+            )]
+            .into(),
         }));
         doc.items.push(ProjectItem::Composition(one));
         doc.items.push(ProjectItem::Composition(two));
@@ -5585,7 +5583,8 @@ mod tests {
                 Rational::new(1, 1).unwrap(),
                 Rational::new(0, 1).unwrap(),
                 Rational::new(1, 1).unwrap(),
-            )],
+            )]
+            .into(),
         };
         let leaf = bare_comp("leaf");
         let mut deep = bare_comp("deep");

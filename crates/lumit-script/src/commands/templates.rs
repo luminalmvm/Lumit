@@ -384,7 +384,7 @@ pub(super) fn layer_values(host: &dyn Host, a: ValuesArgs) -> Result<Value, Scri
         let inputs = (!values::is_bare(&inst)).then_some(inst);
         let op = match (copy.at.clip, &layer.kind) {
             (Some(clip), LayerKind::Sequence { clips }) => {
-                let mut clips = clips.clone();
+                let mut clips = clips.to_vec();
                 if let Some(clip) = clips.iter_mut().find(|c| c.id == clip) {
                     clip.inputs = inputs;
                 }

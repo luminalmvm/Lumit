@@ -20,7 +20,10 @@ pub fn adjustment_coverage<'a>(
         return None;
     };
     let coverage = doc.comp(clip.adjustment_coverage?)?;
-    let layer = coverage.layers.first().filter(|layer| layer.is_adjustment())?;
+    let layer = coverage
+        .layers
+        .first()
+        .filter(|layer| layer.is_adjustment())?;
     Some((coverage, layer, clip.nested_time(coverage, lt)))
 }
 
@@ -47,9 +50,9 @@ pub(crate) fn worn_for_picture(
     layer: &Layer,
     picture: Shown<'_>,
 ) -> Option<Layer> {
-    let (shares, lead): (Vec<(&Clip, f64)>, &Clip) = match picture {
+    let (shares, lead) = match picture {
         Shown::Nothing => return None,
-        Shown::One { clip, .. } => (vec![(clip, 1.0)], clip),
+        Shown::One { clip, .. } => ([Some((clip, 1.0)), None], clip),
         Shown::Two {
             outgoing,
             incoming,
@@ -57,34 +60,42 @@ pub(crate) fn worn_for_picture(
             ..
         } => (
             if transition::drawn_apart(doc, layer, outgoing, incoming) {
-                Vec::new()
+                [None, None]
             } else {
-                vec![(outgoing, 1.0 - gain), (incoming, gain)]
+                [Some((outgoing, 1.0 - gain)), Some((incoming, gain))]
             },
             if gain >= 0.5 { incoming } else { outgoing },
         ),
     };
     let stacked = |clip: &Clip| clip.fx && !clip.effects.is_empty();
     let adjustment = lead.source == ClipSource::Adjustment;
-    if !adjustment && !shares.iter().any(|(clip, _)| stacked(clip)) && lead.blend.is_none() {
+    if !adjustment
+        && !shares.iter().flatten().any(|(clip, _)| stacked(clip))
+        && lead.blend.is_none()
+    {
         return None;
     }
     let mut worn = layer.clone();
     worn.adjustment |= adjustment;
     let mut effects = Vec::new();
-    for (clip, share) in shares {
+    for (clip, share) in shares.into_iter().flatten() {
         if !stacked(clip) {
             continue;
         }
-        let mut stack = clip.effects.clone();
-        crate::preset::shift_keys(&mut stack, clip.place_start);
-        if share < 1.0 {
-            scale_mix(&mut stack, share);
+        let from = effects.len();
+        effects.extend_from_slice(&clip.effects);
+        let stack = &mut effects[from..];
+        if !clip.place_start.is_zero() {
+            crate::preset::shift_keys(stack, clip.place_start);
         }
-        effects.extend(stack);
+        if share < 1.0 {
+            scale_mix(stack, share);
+        }
     }
-    effects.extend(worn.effects);
-    worn.effects = effects;
+    if !effects.is_empty() {
+        effects.append(&mut worn.effects);
+        worn.effects = effects;
+    }
     if let Some(blend) = lead.blend {
         worn.blend = blend;
     }

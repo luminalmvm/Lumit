@@ -634,8 +634,37 @@ fn a_cut_divides_the_fades_and_freshens_the_effects() {
     c.fx = false;
     c.gain_db = -6.0;
     c.effects = vec![instance()];
+    let mut inputs = instance();
+    let key = |at| Keyframe {
+        time: rat(at, 1),
+        value: 10.0 * at as f64,
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    };
+    for e in c.effects.iter_mut().chain(std::iter::once(&mut inputs)) {
+        let prop = e
+            .params
+            .iter_mut()
+            .find_map(|p| match &mut p.value {
+                crate::model::EffectValue::Float(prop) => Some(prop),
+                _ => None,
+            })
+            .expect("scalar");
+        prop.animation = Animation::Keyframed(vec![key(0), key(4)]);
+    }
+    c.inputs = Some(inputs);
+    let trimmed = c.trim_start(rat(2, 1)).expect("trimmed");
+    let restored = trimmed.extend_start(rat(0, 1)).expect("extended");
+    assert_eq!(restored.effects, c.effects);
+    assert_eq!(restored.inputs, c.inputs);
     let (left, right) = c.cut(rat(2, 1)).expect("a cut inside the clip");
 
+    assert_eq!(trimmed.effects[0].params, right.effects[0].params);
+    assert_eq!(
+        trimmed.inputs.as_ref().map(|e| &e.params),
+        right.inputs.as_ref().map(|e| &e.params)
+    );
+    assert_ne!(trimmed.effects[0].params, c.effects[0].params);
     assert_eq!(left.fade_in, c.fade_in, "the left keeps the fade in");
     assert_eq!(left.fade_out, Fade::default(), "and no fade at the cut");
     assert_eq!(right.fade_in, Fade::default());
@@ -777,5 +806,56 @@ fn a_peak_row_is_nothing_at_both_ends_and_stored_in_the_middle() {
         );
         assert_eq!(k.time, rat(20 + i64::from(step), 20), "key time at {u}");
         assert!((k.value - want).abs() < 1e-6, "blocks at {u}");
+    }
+}
+
+#[test]
+fn source_keys_survive_a_round_trip_and_a_hold_across_a_split() {
+    let mut placed = clip(Uuid::now_v7(), 7, 3);
+    let mut curve = placed.effective_retime();
+    let mut peak = Keyframe {
+        time: rat(1, 1),
+        value: 2.,
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    };
+    let zero = Keyframe {
+        time: Rational::ZERO,
+        value: 0.,
+        ..peak
+    };
+    peak.interp_out = SideInterp::Hold;
+    curve.animation = Animation::Keyframed(vec![
+        zero,
+        peak,
+        Keyframe {
+            time: rat(2, 1),
+            interp_out: SideInterp::Linear,
+            ..peak
+        },
+        Keyframe {
+            time: rat(3, 1),
+            ..zero
+        },
+    ]);
+    placement::set_retime_map(&mut placed, curve).unwrap();
+    let visits = placed.source_visits(&[rat(1, 1), rat(2, 1)]).unwrap();
+    assert_eq!(
+        visits.iter().map(|v| (v.first, v.last)).collect::<Vec<_>>(),
+        [
+            (rat(1, 2), rat(1, 2)),
+            (rat(1, 1), rat(2, 1)),
+            (rat(5, 2), rat(5, 2))
+        ]
+    );
+    assert!(visits[0].speed > 0. && visits[2].speed < 0.);
+    let (a, b) = placed.cut(rat(17, 2)).unwrap();
+    for piece in [a, b] {
+        let visit = piece.source_visits(&[rat(1, 1)]).unwrap();
+        assert_eq!(visit.len(), 1);
+        assert_eq!(
+            piece.source_at(piece.place_start.checked_add(visit[0].first).unwrap()),
+            Some(rat(1, 1))
+        );
     }
 }

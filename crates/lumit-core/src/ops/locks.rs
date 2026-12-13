@@ -35,6 +35,7 @@ pub(super) fn lock_guards(op: &Op) -> Option<(Uuid, Uuid)> {
         | Op::SetLayerFx { comp, layer, .. }
         | Op::SetLayerThreeD { comp, layer, .. }
         | Op::SetSequenceClips { comp, layer, .. }
+        | Op::SpliceSequence { comp, layer, .. }
         | Op::SetLayerKind { comp, layer, .. }
         | Op::SetLayerOrient { comp, layer, .. }
         | Op::SetLayerMotionPath { comp, layer, .. }

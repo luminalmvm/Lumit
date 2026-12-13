@@ -14,10 +14,11 @@ use uuid::Uuid;
 mod comp_presentation;
 mod folders;
 mod guards;
-mod locks;
 mod layer_kind;
+mod locks;
 mod mixer;
 mod reshape;
+pub mod sequence;
 mod switches;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -304,6 +305,11 @@ pub enum Op {
         comp: Uuid,
         layer: Uuid,
         clips: Vec<crate::sequence::Clip>,
+    },
+    SpliceSequence {
+        comp: Uuid,
+        layer: Uuid,
+        edit: sequence::Splice,
     },
     /// Flip a layer between **Solid** and **Adjustment** — the one
     /// kind change the document has, and the whole of the Modes column's
@@ -968,7 +974,10 @@ pub enum Op {
         width: u32,
         height: u32,
     },
-    SetCompTimeline { comp: Uuid, timeline: bool },
+    SetCompTimeline {
+        comp: Uuid,
+        timeline: bool,
+    },
 }
 
 impl Op {
@@ -1025,7 +1034,7 @@ impl Op {
             Op::SetLayerGraph { .. } => "Edit drivers",
             Op::SetLayerFx { .. } => "Fx switch",
             Op::SetLayerThreeD { .. } => "3D switch",
-            Op::SetSequenceClips { .. } => "Edit clips",
+            Op::SetSequenceClips { .. } | Op::SpliceSequence { .. } => "Edit clips",
             Op::SetLayerKind { .. } => "Change layer kind",
             Op::SetLayerOrient { .. } => "Set orient",
             Op::SetLayerMotionPath { .. } => "Set motion path",
@@ -1486,37 +1495,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 .iter_mut()
                 .find(|l| l.id == *layer)
                 .ok_or(OpError::UnknownLayer)?;
-            let previous = std::mem::replace(&mut l.effects, effects.clone());
-            let inverse = Op::SetLayerEffects {
-                comp: *comp,
-                layer: *layer,
-                effects: previous,
-            };
-            // **The wires go with the box**. Removing an effect is
-            // this op, and the graph's edges, positions and `E` badges may name
-            // it; left behind they would name a box that is not there, and the
-            // next `SetLayerGraph` would be refused for a dangling edge nobody
-            // drew. An empty graph — the overwhelming case — costs nothing to
-            // check and is not cloned.
-            if l.graph.is_empty() {
-                return Ok(inverse);
-            }
-            let restored = l.graph.clone();
-            if !l.graph.prune_to(&l.effects) {
-                return Ok(inverse);
-            }
-            // Still one undo step, and the stack goes back first so the wires
-            // have their boxes again by the time the graph is validated.
-            Ok(Op::Batch {
-                ops: vec![
-                    inverse,
-                    Op::SetLayerGraph {
-                        comp: *comp,
-                        layer: *layer,
-                        graph: Box::new(restored),
-                    },
-                ],
-            })
+            Ok(mixer::replace_effects(*comp, l, effects.clone()))
         }
         Op::SetLayerStyles {
             comp,
@@ -1613,23 +1592,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 fx: previous,
             })
         }
-        Op::SetSequenceClips { comp, layer, clips } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let l = c
-                .layers
-                .iter_mut()
-                .find(|l| l.id == *layer)
-                .ok_or(OpError::UnknownLayer)?;
-            let crate::model::LayerKind::Sequence { clips: slot } = &mut l.kind else {
-                return Err(OpError::UnknownLayer);
-            };
-            let previous = std::mem::replace(slot, clips.clone());
-            Ok(Op::SetSequenceClips {
-                comp: *comp,
-                layer: *layer,
-                clips: previous,
-            })
-        }
+        Op::SetSequenceClips { .. } | Op::SpliceSequence { .. } => sequence::apply(doc, op),
         Op::SetLayerKind { comp, layer, kind } => layer_kind::set(doc, *comp, *layer, kind),
         Op::SetLayerAdjustment {
             comp,
@@ -2675,7 +2638,9 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
         // rollback is the one already written, so a command that reshapes a
         // whole comp adds no new way for the document to go wrong.
         Op::SetCompStart { comp, start } => comp_presentation::set_start(doc, *comp, *start),
-        Op::SetCompTimeline { comp, timeline } => comp_presentation::set_timeline(doc, *comp, *timeline),
+        Op::SetCompTimeline { comp, timeline } => {
+            comp_presentation::set_timeline(doc, *comp, *timeline)
+        }
         Op::SetCompMulticam { comp, multicam } => crate::multicam::set_mark(doc, *comp, multicam),
         Op::SetCompTemplate { comp, template } => {
             crate::template::set_template(doc, *comp, template)
@@ -2881,7 +2846,7 @@ pub fn delete_item_ops(doc: &Document, item: Uuid) -> Option<Vec<Op>> {
                         c
                     })
                     .collect();
-                if !kept.is_empty() && kept != *clips {
+                if !kept.is_empty() && kept != **clips {
                     ops.push(Op::SetSequenceClips {
                         comp: comp.id,
                         layer: layer.id,

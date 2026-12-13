@@ -344,7 +344,7 @@ fn evaluate_span(keys: &[Keyframe], i: usize, t: f64) -> f64 {
     }
 }
 
-fn span_cubic(keys: &[Keyframe], i: usize) -> CubicSpan {
+pub(crate) fn span_cubic(keys: &[Keyframe], i: usize) -> CubicSpan {
     let (a, b) = (&keys[i], &keys[i + 1]);
     let (t1, t2) = (a.time.to_f64(), b.time.to_f64());
     // Mixed linear/bezier sides: a linear side is a bezier whose handle lies

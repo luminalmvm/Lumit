@@ -43,6 +43,24 @@ impl PictureIndex {
         Some(Self(spans))
     }
 
+    pub fn covers(&self, clips: &[Clip]) -> bool {
+        if self.0.len() != clips.len() {
+            return false;
+        }
+        let mut furthest = None;
+        self.0.iter().all(|span| {
+            let clip = &clips[span.clip];
+            if clip.place_start != span.start {
+                return false;
+            }
+            let end = clip.place_end();
+            if furthest.is_none_or(|t: Rational| t.to_f64() < end.to_f64()) {
+                furthest = Some(end);
+            }
+            furthest == Some(span.furthest_end)
+        })
+    }
+
     pub fn starting_in(
         &self,
         after: Rational,
@@ -118,6 +136,15 @@ mod tests {
             index.starting_in(at(3), at(9)).collect::<Vec<_>>(),
             [5, 0, 3]
         );
+
+        assert!(index.covers(&clips));
+        clips[2].fx = false;
+        assert!(index.covers(&clips));
+        clips[2].place_start = at(21);
+        assert!(!index.covers(&clips));
+        clips[2].place_start = at(3);
+        clips[2].place_duration = at(30);
+        assert!(!index.covers(&clips));
 
         clips[0].place_start = Rational::new(9_007_199_254_740_995, 4_503_599_627_370_504).unwrap();
         clips[1].place_start = Rational::new(9_007_199_254_740_997, 4_503_599_627_370_505).unwrap();

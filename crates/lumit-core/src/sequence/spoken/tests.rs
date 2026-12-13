@@ -75,7 +75,14 @@ fn layer(doc: &mut Document, comp: Uuid, kind: LayerKind, audio_only: bool) -> U
 }
 
 fn row(doc: &mut Document, comp: Uuid, clips: Vec<Clip>) -> Uuid {
-    layer(doc, comp, LayerKind::Sequence { clips }, true)
+    layer(
+        doc,
+        comp,
+        LayerKind::Sequence {
+            clips: clips.into(),
+        },
+        true,
+    )
 }
 
 fn clip(item: Uuid, source_in: i64, source_out: i64, place: i64) -> Clip {
@@ -127,7 +134,7 @@ fn a_cut_says_the_words_its_heard_clips_play() {
         &mut doc,
         c,
         LayerKind::Sequence {
-            clips: vec![picture],
+            clips: vec![picture].into(),
         },
         false,
     );
@@ -182,7 +189,7 @@ fn retimed_clips_say_their_words_where_the_map_puts_them() {
         extra: serde_json::Map::new(),
     });
     if let LayerKind::Sequence { clips } = &mut layer_mut(&mut doc, c, r).kind {
-        *clips = vec![ramp.clone()];
+        *clips = vec![ramp.clone()].into();
     }
     let words = said(&doc, c);
     assert_eq!(
@@ -197,7 +204,7 @@ fn retimed_clips_say_their_words_where_the_map_puts_them() {
         extra: serde_json::Map::new(),
     });
     if let LayerKind::Sequence { clips } = &mut layer_mut(&mut doc, c, r).kind {
-        *clips = vec![ramp];
+        *clips = vec![ramp].into();
     }
     assert!(said(&doc, c).is_empty());
 }
@@ -484,7 +491,7 @@ fn two_microphones_pause_between_speakers_and_restore_once() {
         &mut doc,
         c,
         LayerKind::Sequence {
-            clips: vec![broll, after],
+            clips: vec![broll, after].into(),
         },
         false,
     );

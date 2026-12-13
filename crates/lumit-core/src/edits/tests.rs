@@ -50,7 +50,12 @@ fn each_kind_starts_on_its_own_label() {
         (LayerKind::Solid { def: id }, 2),
         (LayerKind::Precomp { comp: id }, 3),
         (LayerKind::Text { document: text }, 4),
-        (LayerKind::Sequence { clips: Vec::new() }, 6),
+        (
+            LayerKind::Sequence {
+                clips: Default::default(),
+            },
+            6,
+        ),
         (LayerKind::Adjustment, 7),
         (LayerKind::Null, 8),
         (
@@ -466,7 +471,12 @@ fn nested_comps_are_found_everywhere_and_can_be_repointed() {
         precomp(a),
         precomp(a),
         precomp(Uuid::now_v7()),
-        layer("s", LayerKind::Sequence { clips: vec![clip] }),
+        layer(
+            "s",
+            LayerKind::Sequence {
+                clips: vec![clip].into(),
+            },
+        ),
         fx_layer,
     ];
     nest.groups.push(lumit_core::group::LayerGroup {

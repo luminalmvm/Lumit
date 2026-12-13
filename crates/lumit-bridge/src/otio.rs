@@ -64,7 +64,7 @@ impl<'a> Progress<'a> {
     fn step(&mut self) -> Result<()> {
         self.check()?;
         self.done += 1;
-        if self.done % 64 == 0 {
+        if self.done.is_multiple_of(64) {
             (self.update)((self.done as f64 / self.total as f64).min(1.0) * 0.9);
         }
         Ok(())

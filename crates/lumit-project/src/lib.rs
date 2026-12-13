@@ -3,9 +3,10 @@ mod dirs;
 pub mod fixtures;
 pub mod library_home;
 mod open_claim;
-mod placement_ids;
 pub mod pack;
+mod placement_ids;
 pub mod plugins;
+pub mod publication;
 pub mod template_file;
 pub mod videos;
 
@@ -1541,15 +1542,16 @@ pub fn collect_for_sharing(
 #[derive(Clone)]
 pub struct JournalFile {
     path: PathBuf,
+    restore: std::sync::Arc<str>,
 }
 
 impl JournalFile {
     pub fn for_document(doc_id: Uuid) -> Option<Self> {
-        journal_path(doc_id).map(|path| Self { path })
+        journal_path(doc_id).map(Self::at_path)
     }
 
     pub fn for_project(doc_id: Uuid, project: Option<&Path>) -> Option<Self> {
-        journal_path_for(doc_id, project).map(|path| Self { path })
+        journal_path_for(doc_id, project).map(Self::at_path)
     }
 
     #[must_use]
@@ -1572,7 +1574,10 @@ impl JournalFile {
     }
 
     pub fn at_path(path: PathBuf) -> Self {
-        Self { path }
+        Self {
+            path,
+            restore: Default::default(),
+        }
     }
 
     pub fn append(&self, op: &Op) -> Result<(), ProjectError> {
@@ -1587,7 +1592,12 @@ impl JournalFile {
             let _ = lumit_ingress::files::remove_file(&self.path);
             let _ = lumit_ingress::files::remove_file(&closed);
         }
-        let mut line = serde_json::to_string(op)?;
+        let mut line = if !self.restore.is_empty() && self.size() == 0 {
+            self.restore.to_string()
+        } else {
+            String::new()
+        };
+        line.push_str(&serde_json::to_string(op)?);
         line.push('\n');
         lumit_ingress::files::append(&self.path, line.as_bytes())?;
         Ok(())
@@ -1624,24 +1634,7 @@ impl JournalFile {
     /// Drop the first `bytes` of the journal, which a save has just written
     /// into the project file, and keep the edits made after them.
     pub fn forget(&self, bytes: u64) -> Result<(), ProjectError> {
-        let mut all = match lumit_ingress::files::open(&self.path) {
-            Ok(all) => all,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(e) => return Err(e.into()),
-        };
-        if bytes >= lumit_ingress::files::len(&self.path)? {
-            drop(all);
-            return self.clear();
-        }
-        // Written beside the journal and moved over it, so a crash part way
-        // leaves the old journal and not half of the new one. Copied across
-        // and never read whole: a long day's journal is a long file.
-        let beside = self.path.with_extension("tmp");
-        all.seek(SeekFrom::Start(bytes))?;
-        std::io::copy(&mut all, &mut lumit_ingress::files::create(&beside)?)?;
-        drop(all);
-        lumit_ingress::files::rename(&beside, &self.path)?;
-        Ok(())
+        self.keep_after(bytes, "")
     }
 
     /// Note that the project was closed on purpose. The edits still in the

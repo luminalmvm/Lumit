@@ -4,7 +4,7 @@ use uuid::Uuid;
 
 use crate::anim::{Animation, Property};
 
-use super::{Clip, ClipSource, Fade, Shown};
+use super::{Clip, ClipData, ClipSource, Fade, Shown};
 use crate::model::{Layer, LayerKind};
 use crate::retime::Interpolation;
 use crate::time::Rational;
@@ -35,7 +35,7 @@ impl Clip {
         place_start: Rational,
         place_duration: Rational,
     ) -> Self {
-        Self {
+        Clip::from(ClipData {
             id,
             source,
             adjustment_coverage: None,
@@ -54,6 +54,7 @@ impl Clip {
             fx: true,
             gain_db: 0.0,
             link: None,
+            linked_by_user: false,
             audio_streams: crate::model::AudioStreams::default(),
             audible: true,
             blend: None,
@@ -63,7 +64,7 @@ impl Clip {
             takes: Vec::new(),
             transition: None,
             extra: serde_json::Map::new(),
-        }
+        })
     }
 }
 
@@ -178,7 +179,9 @@ pub fn as_sequence(native: &Layer) -> Result<Option<Layer>, crate::time::TimeErr
         return Ok(None);
     };
     let mut row = native.clone();
-    row.kind = LayerKind::Sequence { clips: vec![clip] };
+    row.kind = LayerKind::Sequence {
+        clips: vec![clip].into(),
+    };
     row.audio_streams = Default::default();
     row.graph_inputs = None;
     row.retime = None;
@@ -204,7 +207,35 @@ pub fn source_on_grid(map: &Property, at: Rational) -> Result<Rational, crate::t
     Rational::from_f64_on_grid(mapped_time(map, at.to_f64()), Rational::FLICK_DEN)
 }
 
-pub fn set_retime_map(clip: &mut Clip, map: Property) -> Result<(), crate::time::TimeError> {
+pub fn set_retime_map(clip: &mut Clip, mut map: Property) -> Result<(), crate::time::TimeError> {
+    if !uses_source_clock(&map)
+        && matches!(
+            &map.animation,
+            Animation::Expression(_) | Animation::Keyframed(_)
+        )
+    {
+        let turns = match &map.animation {
+            Animation::Keyframed(keys) => keys
+                .windows(2)
+                .filter_map(|pair| pair[1].value.partial_cmp(&pair[0].value))
+                .filter(|order| !order.is_eq())
+                .try_fold(None, |last, dir| {
+                    if last.is_some_and(|prev| prev != dir) {
+                        None
+                    } else {
+                        Some(Some(dir))
+                    }
+                })
+                .is_none(),
+            _ => true,
+        };
+        if turns {
+            map.extra.insert(
+                COMPOSITION_CLOCK.into(),
+                serde_json::json!([Rational::ZERO, clip.place_start]),
+            );
+        }
+    }
     if uses_source_clock(&map) {
         clip.source_in = source_on_grid(&map, Rational::ZERO)?;
         clip.source_out = source_on_grid(&map, clip.place_duration)?;
@@ -227,12 +258,25 @@ pub(super) fn extend_mapped(
     by: Rational,
 ) -> Option<Clip> {
     let retime = rebase_map(map, by)?;
-    Some(Clip {
+    Some(Clip::from(ClipData {
         place_start: clip.place_start.checked_add(by).ok()?,
         place_duration: duration,
         source_in: source_on_grid(&retime, Rational::ZERO).ok()?,
         source_out: source_on_grid(&retime, duration).ok()?,
         retime: Some(retime),
-        ..clip.clone()
-    })
+        ..(**clip).clone()
+    }))
+}
+
+pub fn layer_map(
+    mut property: Property,
+    start: Rational,
+) -> Result<Property, crate::time::TimeError> {
+    property.extra.remove(COMPOSITION_CLOCK);
+    if let Animation::Keyframed(keys) = &mut property.animation {
+        for key in keys {
+            key.time = key.time.checked_add(start)?;
+        }
+    }
+    Ok(property)
 }

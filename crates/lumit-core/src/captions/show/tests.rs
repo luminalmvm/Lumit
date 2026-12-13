@@ -173,7 +173,8 @@ fn edit(item: Uuid) -> (Arc<Document>, Uuid, Uuid) {
                     s(5200),
                     s(4400),
                 ),
-            ],
+            ]
+            .into(),
         },
     );
     let cue = Cue {

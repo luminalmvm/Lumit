@@ -95,7 +95,9 @@ pub(crate) fn read(path: &Path, progress: &mut Progress<'_>) -> Result<Import> {
         duration = duration.max(length);
         let mut layer = base_layer(
             name(row).to_owned(),
-            LayerKind::Sequence { clips },
+            LayerKind::Sequence {
+                clips: clips.into(),
+            },
             length,
             centred_transform(
                 dimensions.0.into(),

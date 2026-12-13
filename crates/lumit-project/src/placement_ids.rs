@@ -78,7 +78,7 @@ mod tests {
             Rational::ONE,
         );
         let kind = LayerKind::Sequence {
-            clips: vec![clip.clone()],
+            clips: vec![clip.clone()].into(),
         };
         comp.layers[0].kind = kind.clone();
         comp.layers[0].audio_only = true;

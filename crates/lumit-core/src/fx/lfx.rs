@@ -158,6 +158,12 @@ static BUILT: RwLock<BTreeMap<u64, &'static Built>> = RwLock::new(BTreeMap::new(
 /// Every def made since Lumit started, installed or not. Never shrinks.
 static DEFS: Mutex<BTreeMap<&'static str, &'static LfxDef>> = Mutex::new(BTreeMap::new());
 
+static REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+pub fn revision() -> u64 {
+    REVISION.load(Ordering::Acquire)
+}
+
 /// `lfx:<extension>/<effect>`.
 #[must_use]
 pub fn match_name(extension: &str, id: &str) -> String {
@@ -218,16 +224,21 @@ pub fn install(effect: LfxEffect) -> Result<&'static dyn EffectDef, LfxError> {
             poisoned.into_inner().insert(def.match_name, entry);
         }
     }
+    REVISION.fetch_add(1, Ordering::Release);
     Ok(def)
 }
 
 /// Take an effect out of the table, as removing its extension does. Its def
 /// stays and renders its input unchanged. `false` when it was not installed.
 pub fn uninstall(match_name: &str) -> bool {
-    TABLE
+    let removed = TABLE
         .write()
         .map(|mut table| table.remove(match_name).is_some())
-        .unwrap_or(false)
+        .unwrap_or(false);
+    if removed {
+        REVISION.fetch_add(1, Ordering::Release);
+    }
+    removed
 }
 
 #[must_use]

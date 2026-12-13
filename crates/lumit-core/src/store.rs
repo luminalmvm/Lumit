@@ -478,10 +478,7 @@ impl DocumentStore {
                     (
                         comp,
                         before,
-                        moves
-                            .filter(|(id, _, _)| *id == comp)
-                            .last()
-                            .map_or(after, |m| m.2),
+                        moves.rfind(|(id, _, _)| *id == comp).map_or(after, |m| m.2),
                     )
                 });
                 JournalEntry {
@@ -570,60 +567,6 @@ impl DocumentStore {
             self.notify(applied, true);
         }
         Ok(())
-    }
-
-    pub fn commit(&self, op: Op) -> Result<Arc<Document>, OpError> {
-        self.commit_as(op, None)
-    }
-
-    /// [`Self::commit`] for an edit made against an older document, such as
-    /// one a merge held back. Only what its author changed from `was` is
-    /// written ([`land`]).
-    pub fn commit_over(&self, op: Op, was: &Op) -> Result<Arc<Document>, OpError> {
-        self.commit_as(op, Some(was))
-    }
-
-    fn commit_as(&self, op: Op, was: Option<&Op>) -> Result<Arc<Document>, OpError> {
-        let mut journal = self.journal.lock();
-        let mut doc = Document::clone(&self.snapshot());
-        let (op, inverse) = match was {
-            Some(_) => land(&mut doc, &op, was)?,
-            None => {
-                let inverse = apply(&mut doc, &op)?;
-                (op, inverse)
-            }
-        };
-
-        let observed = op.clone();
-        let name = op.name().into();
-        journal.moved_locally(&op, &inverse);
-        let at = self.revision() + 1;
-        let entry = JournalEntry {
-            playhead: None,
-            op,
-            inverse,
-            name,
-            at,
-        };
-        // Inside a group the entry waits to be folded; outside one it is the
-        // step. Redo is cleared either way — the document has moved, so the
-        // forward history is gone whether or not a gesture is still running.
-        // A group keeps it aside until it folds, in case it is taken back.
-        match journal.group {
-            Some(ref mut held) => held.push(entry),
-            None => Self::push_step(&mut journal, entry),
-        }
-        if journal.group.is_some() && journal.group_redo.is_none() {
-            journal.group_redo = Some(std::mem::take(&mut journal.redo));
-        }
-        journal.redo.clear();
-        let arc = Arc::new(doc);
-        self.current.store(arc.clone());
-        self.bump_revision();
-        drop(journal);
-        self.notify(observed, true);
-
-        Ok(arc)
     }
 
     pub fn remember_playhead(&self, comp: uuid::Uuid, before: i64, after: i64) {
@@ -1090,8 +1033,10 @@ impl DocumentStore {
     }
 }
 
+mod commit;
 mod history;
 mod journal;
+pub mod timeline;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -1843,7 +1788,7 @@ mod tests {
                     id: seq_id,
                     name: "Seq".into(),
                     kind: LayerKind::Sequence {
-                        clips: vec![one.clone()],
+                        clips: vec![one.clone()].into(),
                     },
                     in_point: CompTime(r(0)),
                     out_point: CompTime(r(4)),

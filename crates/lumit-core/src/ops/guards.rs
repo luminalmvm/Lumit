@@ -32,6 +32,7 @@ pub(super) fn comp_guards(op: &Op) -> Option<Uuid> {
         | Op::SetLayerFx { comp, .. }
         | Op::SetLayerThreeD { comp, .. }
         | Op::SetSequenceClips { comp, .. }
+        | Op::SpliceSequence { comp, .. }
         | Op::SetLayerKind { comp, .. }
         | Op::SetLayerOrient { comp, .. }
         | Op::SetLayerMotionPath { comp, .. }
