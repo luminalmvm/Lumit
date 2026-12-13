@@ -1,7 +1,7 @@
 
 import '../state/text_documents.dart';
 import 'package:flutter/widgets.dart';
-import 'package:lumit_flutter/src/rust/api/assets.dart' show BridgeSelectorKind, BridgeTextDocument;
+import 'package:lumit_flutter/src/rust/api/assets.dart' show BridgeSelectorKind;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -11,6 +11,7 @@ import '../l10n/strings.dart';
 import '../state/copies.dart' show shownClipName;
 import 'effect_param_row_frb.dart';
 import 'graph_maths.dart';
+import '../state/property_changes.dart';
 import 'clip_curve_clock.dart';
 import 'artwork_edit_target.dart';
 import 'layer_fold_frb.dart';
@@ -129,16 +130,15 @@ class GraphChannel {
   /// True for the layer's Retime channel, which is neither a transform
   /// property nor an effect parameter but reads and writes like both.
   final bool retime;
-  final ClipCurveWriter? writeClips;
+  final PropertyScope? scope;
 
-  /// True for the layer's Volume channel, in dB, written back through
-  /// `setVolumeDb` the way the Retime goes through its own setter.
-  final bool volume;
+  bool get volume => property is FoldVolumeRow || property is FoldSendRow;
+  final LayerFoldRow? property;
 
-  final BridgeTextDocument? text;
-  final LayerFoldRow? toolProperty;
-
-  bool get isWords => text != null && !text!.counts;
+  bool get isWords => switch (property) {
+    FoldTextRow(:final source) => !source.counts,
+    _ => false,
+  };
 
   final BridgeMask? mask;
   final MaskValue? maskValue;
@@ -210,10 +210,8 @@ class GraphChannel {
     this.param,
     this.linkedParam,
     this.retime = false,
-    this.writeClips,
-    this.volume = false,
-    this.text,
-    this.toolProperty,
+    this.scope,
+    this.property,
     this.mask,
     this.maskValue,
     this.maskVertex = -1,
@@ -249,10 +247,8 @@ class GraphChannel {
       param: source.param,
       linkedParam: source.linkedParam,
       retime: source.retime,
-      writeClips: source.writeClips,
-      volume: source.volume,
-      text: source.text,
-      toolProperty: source.toolProperty,
+      scope: source.scope,
+      property: source.property,
       mask: source.mask,
       maskValue: source.maskValue,
       maskVertex: source.maskVertex,
@@ -329,7 +325,7 @@ List<GraphChannel> graphChannels({
   required List<BridgeLayerEntry> layers,
   required List<String> selected,
   ArtworkEditTarget? Function(String clipId)? artworkOf,
-  ClipCurveWriter? writeClips,
+  PropertyScope? scope,
 }) {
   final out = <GraphChannel>[];
   for (final path in selected) {
@@ -339,7 +335,7 @@ List<GraphChannel> graphChannels({
           target.owner.info.switches.locked || target.info.switches.locked) {
         continue;
       }
-      final native = graphChannels(layers: [target.entry], selected: [target.layerPath(path)]);
+      final native = graphChannels(scope: scope, layers: [target.entry], selected: [target.layerPath(path)]);
       for (final channel in native) {
         out.add(GraphChannel.forArtwork(target, channel, out.length));
       }
@@ -365,7 +361,26 @@ List<GraphChannel> graphChannels({
     }
     if (entry == null) continue;
 
-    final toolRows = [
+    String busName(String id) =>
+        layers.where((e) => e.layer.internallayerId.toString() == id)
+            .firstOrNull?.info.name ?? l10n.audioSends;
+    final info = entry.info;
+    final properties = [
+      if (path.startsWith('${audioPath(layerId)}/')) ...[
+        (FoldVolumeRow(scalar: info.volumeDb, depth: 2), l10n.volume),
+        (FoldPanRow(info.pan, depth: 2), l10n.audioPan),
+      ],
+      if (path.startsWith('${sendsPath(layerId)}/'))
+        for (final send in info.sends)
+          (FoldSendRow(send, bus: busName(send.bus.toString()), depth: 3),
+            busName(send.bus.toString())),
+      if (path.startsWith('${flowPath(layerId)}/') &&
+          info.flow != null)
+        (FoldFlowRow(FlowRowKind.inputRate, rate: info.flowInputRate,
+            params: info.flow!, depth: 2), l10n.flowInputRate),
+      if (path.startsWith('${textSourcePath(layerId)}/') && info.textSource != null)
+        (FoldTextRow(info.textSource!, depth: 2),
+          info.textSource!.counts ? l10n.sourceTextValue : l10n.sourceText),
       if (path.startsWith('${paintPath(layerId)}/'))
         for (final stroke in entry.info.paint)
           for (final value in StrokeValue.values)
@@ -375,16 +390,17 @@ List<GraphChannel> graphChannels({
           for (final value in puppetValuesFor(pin.kind))
             (FoldPuppetValueRow(pin, value, depth: 3), puppetValueLabel(value)),
     ];
-    if (toolRows.where((item) => foldRowPath(layerId, item.$1) == path).firstOrNull
+    if (properties.where((item) => foldRowPath(layerId, item.$1) == path).firstOrNull
         case (final row, final label)?) {
       out.add(GraphChannel(
+        scope: scope,
         path: path,
         id: path,
         label: '${entry.info.name} · $label',
         colourIndex: out.length,
         scalar: foldRowScalar(row)!,
         entry: entry,
-        toolProperty: row,
+        property: row,
       ));
       continue;
     }
@@ -395,6 +411,7 @@ List<GraphChannel> graphChannels({
       final scalar = placement == null ? entry.info.retime : clipCurveClock(placement.displayedRetime, entry, placement);
       if (scalar != null) {
         out.add(GraphChannel(
+          scope: scope,
           path: path,
           id: path,
           label: '${placement?.sourceName ?? entry.info.name} · ${l10n.retime}',
@@ -402,40 +419,7 @@ List<GraphChannel> graphChannels({
           scalar: scalar,
           entry: entry,
           retime: true,
-          writeClips: writeClips,
           clip: placement,
-        ));
-      }
-      continue;
-    }
-
-    // Volume: one channel in dB. The lane's diamonds, the rubber band and
-    // this curve are three views of `volumeDb`, so a key deleted or eased
-    // here is gone from all of them.
-    if (path == '${audioPath(layerId)}/volume') {
-      out.add(GraphChannel(
-        path: path,
-        id: path,
-        label: '${entry.info.name} · ${l10n.volume}',
-        colourIndex: out.length,
-        scalar: entry.info.volumeDb,
-        entry: entry,
-        volume: true,
-      ));
-      continue;
-    }
-
-    if (path == '${textSourcePath(layerId)}/words') {
-      if (entry.info.textSource case final source?) {
-        out.add(GraphChannel(
-          path: path,
-          id: path,
-          label: '${entry.info.name} · '
-              '${source.counts ? l10n.sourceTextValue : l10n.sourceText}',
-          colourIndex: out.length,
-          scalar: source.scalar,
-          entry: entry,
-          text: source,
         ));
       }
       continue;
@@ -462,6 +446,7 @@ List<GraphChannel> graphChannels({
         ]);
         for (final axis in axes) {
           out.add(GraphChannel(
+            scope: scope,
             path: path,
             id: '$path@${axis.prop.name}',
             label: axes.length == 1
@@ -560,6 +545,7 @@ List<GraphChannel> graphChannels({
               final param = rows.where((row) => row.id == name).firstOrNull;
               if (param == null) continue;
               out.add(GraphChannel(
+                scope: scope,
                 path: path,
                 id: '$head/$effectId/$name',
                 label: '$owner · ${param.label}',
@@ -629,6 +615,7 @@ List<GraphChannel> graphChannels({
                 : const ['X', 'Y'];
             for (var i = 0; i < parts.length; i++) {
               out.add(GraphChannel(
+                scope: scope,
                 path: path,
                 id: '$channelId#$i',
                 label: '$owner · $effectName · '
@@ -647,6 +634,7 @@ List<GraphChannel> graphChannels({
           }
           if (scalar == null) continue;
           out.add(GraphChannel(
+            scope: scope,
             path: path,
             id: channelId,
             label: '$owner · '
@@ -701,6 +689,7 @@ List<GraphChannel> graphChannels({
         }
       }
       out.add(GraphChannel(
+        scope: scope,
         path: path,
         id: path,
         label: '${entry.info.name} · ${animator.name} · '
@@ -732,6 +721,7 @@ List<GraphChannel> graphChannels({
       for (final modifier in entry.info.shapeContents.modifiers) {
         if (modifier.id.toString() != owner) continue;
         out.add(GraphChannel(
+          scope: scope,
           path: path,
           id: path,
           label: '${entry.info.name} · ${modifier.name} · '
@@ -749,6 +739,7 @@ List<GraphChannel> graphChannels({
         if (isColourValue(value)) {
           for (final (channel, letter) in const ['R', 'G', 'B'].indexed) {
             out.add(GraphChannel(
+              scope: scope,
               path: path,
               id: '$path#$channel',
               label: '${entry.info.name} · ${item.name} · '
@@ -765,6 +756,7 @@ List<GraphChannel> graphChannels({
           break;
         }
         out.add(GraphChannel(
+          scope: scope,
           path: path,
           id: path,
           label: '${entry.info.name} · ${item.name} · '
@@ -805,6 +797,7 @@ List<GraphChannel> graphChannels({
         // parameter; a still shape has none and draws nothing.
         if (value == MaskValue.path && mask.pathKeys.isEmpty) break;
         out.add(GraphChannel(
+          scope: scope,
           path: path,
           id: path,
           label: '${entry.info.name} · ${mask.name} · '

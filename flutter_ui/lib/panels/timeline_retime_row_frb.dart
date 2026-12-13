@@ -3,9 +3,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
-import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
-import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:provider/provider.dart';
 import '../l10n/strings.dart';
 import '../state/comp_time.dart';
@@ -74,47 +72,6 @@ class _RetimeRowState extends State<RetimeRow> {
     super.dispose();
   }
 
-  /// The footage's own rate, probed once when the row mounts. Null until the
-  /// probe answers, or when the source is not footage (or carries no video
-  /// stream) — the comp rate stands in then, so the clock is always usable.
-  (int, int)? _sourceFps;
-
-  @override
-  void initState() {
-    super.initState();
-    _probeSourceFps();
-  }
-
-  @override
-  void didUpdateWidget(RetimeRow oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.layer != oldWidget.layer ||
-        widget.placement?.clip.source != oldWidget.placement?.clip.source) {
-      _sourceFps = null;
-      _probeSourceFps();
-    }
-  }
-
-  Future<void> _probeSourceFps() async {
-    final layer = widget.layer;
-    final clip = widget.placement?.clip;
-    final source = clip == null
-        ? switch (layer.getSourceItem()) {
-            ItemReference_Footage(:final field0) => field0,
-            _ => null,
-          }
-        : clip.sourceIsComp || clip.solid != null
-            ? null
-            : FootageReference(internalproject: layer.internalprojectId, internalid: clip.source);
-    if (source == null) return;
-    final info = await source.mediaInfo();
-    if (!mounted || layer != widget.layer || clip?.source != widget.placement?.clip.source ||
-        info == null || info.fpsNum <= 0 || info.fpsDen <= 0) {
-      return;
-    }
-    setState(() => _sourceFps = (info.fpsNum, info.fpsDen));
-  }
-
   void _write(BridgeScalar value) =>
       writeRetimeCurve(widget.layer, value, placement: widget.placement,
           writeClips: Provider.of<LumitUiState>(context, listen: false).writeClipCurves);
@@ -163,7 +120,9 @@ class _RetimeRowState extends State<RetimeRow> {
     final seconds = ui.workspace.interface.retimeInSeconds;
     // The clock face counts *source* frames, so it runs at the footage's own
     // rate — 600 fps footage counts to :599 whatever the comp's rate says.
-    final (fpsNum, fpsDen) = _sourceFps ?? ui.model.fpsExact;
+    final source = widget.placement?.clip.source ??
+        ui.model.byId(widget.layer.internallayerId)?.cutInfo?.clips.firstOrNull?.source;
+    final (fpsNum, fpsDen) = ui.model.media.rate(source) ?? ui.model.fpsExact;
 
     return ValueListenableBuilder<int>(
       valueListenable: playhead,

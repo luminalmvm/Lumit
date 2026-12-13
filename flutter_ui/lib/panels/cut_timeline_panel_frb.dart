@@ -3009,17 +3009,15 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       return;
     }
     final linked = linkedForClip(pressed.id.toString());
-    // Shift on an edge: the clip plays faster or slower to fill its new
-    // length.
     if (stretch && drag.grab != BarGrab.move) {
       final into = drag.grab == BarGrab.trimIn;
-      _afterCut(_cut(() => comp.cutStretch(
-            clip: pressed.id,
-            startFrame: pressed.startFrame + (into ? drag.shift : 0),
-            endFrame: pressed.endFrame + (into ? 0 : drag.shift),
-            ripple: drag.tool == CutTool.ripple,
-            linked: linked,
-          )));
+      _ui!.commitClipEdit(BridgeSelectionEdit.stretch(
+        clips: [pressed.id],
+        frames: pressed.endFrame - pressed.startFrame + (into ? -drag.shift : drag.shift),
+        fromStart: into,
+        ripple: drag.tool == CutTool.ripple,
+        linked: linked,
+      ));
       return;
     }
     final result = _cut(() => switch ((drag.tool, drag.grab)) {

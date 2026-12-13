@@ -1315,8 +1315,9 @@ void main() {
           reason: 'with the magnet on it sits exactly on a frame');
       expect(keys(), hasLength(2), reason: 'no key added or lost');
 
-      p.state.project!.undo();
+      p.state.undo();
       expect(p.comp.frameAtTime(time: keys().first.time), 600);
+      expect(p.uiState.model.heldRevision, p.comp.documentRevision());
 
       await tester.tap(find.byKey(const ValueKey('tl-magnet')));
       await tester.pump();

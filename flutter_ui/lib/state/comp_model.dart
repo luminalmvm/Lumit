@@ -278,6 +278,7 @@ class CompModel extends ChangeNotifier {
                 next.layers[i].cutInfo != null);
       }
       _revision = update.revision;
+      media.readRates(update);
       media.read(comp, next.layers, notifyListeners, sourcesChanged: sourcesChanged);
       _whileReading(reads);
     } catch (_) {

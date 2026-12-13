@@ -4,7 +4,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:uuid/uuid.dart';
 
-import '../state/text_documents.dart' show TextDocumentCopy, writeTextSourceScalar;
+import '../state/property_changes.dart';
 import 'artwork_edit_target.dart';
 import 'easing_curve.dart';
 import 'effect_param_row_frb.dart' show graphInputsOf;
@@ -45,6 +45,7 @@ Map<GraphChannel, BridgeScalar> withLinkedPartners(
       }
       if (channel.clip case final clip?) was = clipCurveClock(was, channel.entry, clip);
       out[GraphChannel(
+        scope: channel.scope,
         path: channel.path,
         id: '${channel.id}@${half.id}',
         label: channel.label,
@@ -66,6 +67,7 @@ Map<GraphChannel, BridgeScalar> withLinkedPartners(
       return;
     }
     out[GraphChannel(
+      scope: channel.scope,
       path: channel.path,
       id: '${channel.path}@${partner.name}',
       label: channel.label,
@@ -156,39 +158,50 @@ BridgeScalar keptUnderExpression(BridgeScalar was, BridgeScalar next) =>
 /// [replace] writes each edit over an expression rather than under it, and to
 /// its own row alone: the expression editor's, whose keys or number take the
 /// expression off.
-void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
-    {bool replace = false}) {
+bool commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
+    {bool replace = false, PropertyChanges? changes}) {
+  if (edits.isEmpty) return false;
+  final first = edits.keys.first;
+  final scope = first.scope ?? first.artwork?.target.scope;
+  if (changes == null) {
+    return PropertyChanges.run(first.entry.layer,
+        (draft) => commitChannelEdits(edits, replace: replace, changes: draft),
+        scope: scope);
+  }
   final ordinary = <GraphChannel, BridgeScalar>{};
-  final timing = <ClipCurveWriter, List<BridgeClipCurve>>{};
+  final timing = <BridgeClipCurve>[];
   final artwork = <ArtworkEditTarget, Map<GraphChannel, BridgeScalar>>{};
   for (final MapEntry(key: channel, value: scalar) in edits.entries) {
     if (channel.artwork case (target: final target, source: final source)) {
       (artwork[target] ??= {})[source] = target.onSourceClock(scalar,source.scalar);
     } else if (channel.retime && channel.clip != null) {
-      final write = channel.writeClips;
-      if (write == null) return;
-      (timing[write] ??= []).add(localCurve(
+      timing.add(localCurve(
           (entry: channel.entry, clip: channel.clip!),
           replace ? scalar : keptUnderExpression(channel.scalar, scalar)));
     } else {
       ordinary[channel] = scalar;
     }
   }
-  for (final entry in timing.entries) {
-    if (!entry.key(entry.value)) return;
+  if (timing.isNotEmpty &&
+      (scope == null || !scope.stageCurves(changes.draft, timing))) {
+    return false;
   }
-  _commitChannelEdits(ordinary, replace: replace);
+  _commitChannelEdits(ordinary, replace: replace, changes: changes);
   for (final MapEntry(key: target, value: channels) in artwork.entries) {
-    target.edit((layer) {
+    if (!target.edit((layer) {
       final ids = target.idsFor(layer);
-      _commitChannelEdits(channels,
-          replace: replace, artworkLayer: layer, shapeIds: ids);
-    }, group: channels.length > 1);
+      _commitChannelEdits(channels, replace: replace, changes: changes,
+          artworkLayer: layer, shapeIds: ids);
+    }, changes: changes)) {
+      return false;
+    }
   }
+  return true;
 }
 
 void _commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     {required bool replace,
+    required PropertyChanges changes,
     LayerReference? artworkLayer,
     Map<UuidValue, UuidValue> shapeIds = const {}}) {
   final transforms = <String,
@@ -203,7 +216,7 @@ void _commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
   (replace ? edits : withLinkedPartners(edits)).forEach((channel, edited) {
     final next =
         replace ? edited : keptUnderExpression(channel.scalar, edited);
-    final writer = artworkLayer ?? channel.entry.layer;
+    final writer = artworkLayer ?? changes.bind(channel.entry.layer);
     final layerId = writer.internallayerId.toString();
     if (channel.prop != null) {
       final slot = transforms[layerId] ??= (writer, [], []);
@@ -211,18 +224,10 @@ void _commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
       slot.$3.add(next);
     } else if (channel.retime) {
       writer.setRetimeProperty(value: next);
-    } else if (channel.volume) {
-      writer.setVolumeDb(value: next);
-    } else if (channel.text case final source?) {
-      writeTextSourceScalar(writer, source.counts, next);
-    } else if (channel.toolProperty case FoldStrokeValueRow(:final stroke, :final value)) {
-      final id = shapeIds[stroke.id] ?? stroke.id;
-      final current = writer.getPaint().where((item) => item.id == id).firstOrNull;
-      if (current != null) writer.setStroke(stroke: strokeWithScalar(current, value, next));
-    } else if (channel.toolProperty case FoldPuppetValueRow(:final pin, :final value)) {
-      final id = shapeIds[pin.id] ?? pin.id;
-      final current = writer.getPuppet()?.pins.where((item) => item.id == id).firstOrNull;
-      if (current != null) writer.setPuppetPin(pin: puppetPinWithScalar(current, value, next));
+    } else if (channel.property case final row?) {
+      if (!writeRowScalar(writer, row, next, ids: shapeIds)) {
+        PropertyChanges.refuse();
+      }
     } else if (channel.effect != null && channel.param != null) {
       final clip = channel.clip;
       final byEffect = clip != null
@@ -266,9 +271,8 @@ void _commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
       );
     } else if (channel.mask case final mask?) {
       final id = shapeIds[mask.id] ?? mask.id;
-      final current = artworkLayer == null
-          ? mask
-          : writer.getMasks().firstWhere((candidate) => candidate.id == id);
+      final current = writer.getMasks().where((candidate) =>
+          candidate.id == id).firstOrNull ?? PropertyChanges.refuse();
       writer.setMask(
         mask:
             maskWithScalar(current, channel.maskValue!, next, channel.maskVertex),
@@ -279,37 +283,45 @@ void _commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
   for (final (layer, props, values) in transforms.values) {
     layer.setTransforms(props: props, values: values);
   }
+  void writeStack(LayerReference layer, List<BridgeEffectInstance> staged,
+      Map<String, Map<String, BridgeScalar>> pending) {
+    var touched = false;
+    for (final instance in staged) {
+      final wanted = pending.remove(instance.id().toString());
+      if (wanted == null) continue;
+      touched = true;
+      wanted.forEach((id, value) => setChannelValue(instance, id, value));
+    }
+    if (touched) layer.setEffects(effects: staged);
+  }
+
   for (final slot in clipEffects.entries) {
     final (layer, clip) = slot.key;
-    final staged = layer.getClipEffects(clip: clip, onCompClock: true);
-    for (final instance in staged) {
-      slot.value[instance.id().toString()]?.forEach((id, value) => setChannelValue(instance, id, value));
-    }
-    layer.setEffects(effects: staged);
+    writeStack(layer, layer.getClipEffects(
+        clip: clip, onCompClock: true), slot.value);
+    if (slot.value.isNotEmpty) PropertyChanges.refuse();
   }
-  for (final (layer, byEffect) in effects.values) {
-    for (final staged in [
-      layer.getEffects(),
-      layer.getStyles(),
-      layer.getMaterials(),
-      graphInputsOf(layer),
-      layer.getGraphDrivers(),
+  for (final (layer, pending) in effects.values) {
+    for (final stack in [
+      layer.getEffects,
+      layer.getStyles,
+      layer.getMaterials,
+      () => graphInputsOf(layer),
+      layer.getGraphDrivers,
+      layer.getModelRows,
     ]) {
-      var touched = false;
-      for (final instance in staged) {
-        final wanted = byEffect[instance.id().toString()];
-        if (wanted == null) continue;
-        touched = true;
-        wanted.forEach(
-            (paramId, scalar) => setChannelValue(instance, paramId, scalar));
-      }
-      if (touched) layer.setEffects(effects: staged);
+      if (pending.isEmpty) break;
+      writeStack(layer, stack(), pending);
     }
+    if (pending.isNotEmpty) PropertyChanges.refuse();
   }
   for (final (layer, writes) in shapes.values) {
     var entries = layer.getShapeContents();
     for (final (id, value, stop, scalar) in writes) {
       final owner = UuidValue.fromString(id);
+      if (!entries.any((entry) => shapeEntryId(entry) == owner)) {
+        PropertyChanges.refuse();
+      }
       entries = shapeModifierOf(value) != null
           ? entries.withModifier(
               owner, (m) => modifierWith(m, value: value, to: scalar))
@@ -788,6 +800,7 @@ List<double> selectedKeyFrames({
 /// pointing the way it was. Stagger does not: a stagger is a shift, and a shift
 /// changes nothing about how the movement runs.
 bool moveSelectedKeys({
+  PropertyChanges? changes,
   required List<GraphChannel> channels,
   required Set<String> selectedKeys,
   required double fps,
@@ -826,21 +839,14 @@ bool moveSelectedKeys({
       next.sort(
           (a, b) => rationalSeconds(a.time).compareTo(rationalSeconds(b.time)));
     }
-    // Two keys landing on one time is a curve the engine must refuse, so the
-    // channel keeps what it had rather than being written into a state that
-    // cannot be saved.
-    var clash = false;
     for (var i = 1; i < next.length; i++) {
       if (rationalSeconds(next[i].time) <= rationalSeconds(next[i - 1].time)) {
-        clash = true;
-        break;
+        return false;
       }
     }
-    if (!clash) edits[channel] = BridgeScalar.keyframed(next);
+    edits[channel] = BridgeScalar.keyframed(next);
   }
-  if (edits.isEmpty) return false;
-  commitChannelEdits(edits);
-  return true;
+  return commitChannelEdits(edits, changes: changes);
 }
 
 /// Reverse the selection in time: the block plays backwards where it stands

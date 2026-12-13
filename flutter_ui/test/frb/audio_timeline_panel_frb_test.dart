@@ -90,7 +90,7 @@ class _Calls extends BaseHandler {
     'composition_reference_cut_move',
     'composition_reference_cut_move_to_new_sound_layer',
     'composition_reference_cut_trim',
-    'composition_reference_cut_stretch',
+    'composition_reference_edit_selection',
     'layer_reference_slide_clip',
     'layer_reference_move_clip',
     'layer_reference_trim_clip',
@@ -373,19 +373,34 @@ void main() {
     Object timing(BridgeClip c) => (c.id, c.link, c.componentLink, c.source, c.sourceIn,
         c.sourceOut, c.startFrame, c.endFrame, c.retime, c.retimed);
     final original = timing(picture.getClips().single);
-    Future<void> ramp() async {
+    Future<void> ramp({bool blocked = false}) async {
       final path = retimePath('c:${start.id}');
       final channel = graphChannels(layers: ui.model.layers, selected: [path],
-          writeClips: ui.writeClipCurves).single;
+          scope: ui.propertyScope).single;
       final keys = channel.keys;
-      commitChannelEdits({channel: BridgeScalar.keyframed([
+      final other = blocked ? picture : sound;
+      final pan = graphChannels(layers: ui.model.layers, scope: ui.propertyScope,
+          selected: ['${other.internallayerId}/audio/pan']).single;
+      final rev = scene.documentRevision();
+      final applied = commitChannelEdits({
+        pan: const BridgeScalar.static_(.25),
+        channel: BridgeScalar.keyframed([
         keys.first,
         BridgeKeyframe(time: keys.last.time, value: keys.last.value * .5,
             interpIn: keys.last.interpIn, interpOut: keys.last.interpOut),
       ])});
       await settleFrb(tester);
-      expect(sound.getClips().single.retimed, isTrue);
+      expect(applied, !blocked);
+      expect(scene.documentRevision(), rev + (blocked ? 0 : 1));
+      expect(sound.getClips().single.retimed, !blocked);
+      expect(other.getInfo().pan, BridgeScalar.static_(blocked ? 0 : .25));
     }
+    picture.setSwitch(switch_: BridgeLayerSwitch.locked, on_: true);
+    ui.model.refresh();
+    await ramp(blocked: true);
+    expect(timing(sound.getClips().single), timing(start));
+    project.undo();
+    ui.model.refresh();
     await ramp();
     expect(timing(picture.getClips().single), original);
     project.undo();

@@ -1,5 +1,5 @@
 
-import 'clip_curve_clock.dart' show ClipCurveWriter;
+import '../state/property_changes.dart';
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -12,7 +12,6 @@ import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/drag_escape.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
-import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'key_block.dart';
 import 'timeline_extras_frb.dart';
 import 'layer_fold_frb.dart';
@@ -67,11 +66,10 @@ class KeyBlockOverlay extends StatefulWidget {
   final List<SnapTarget> snapTargets;
   final int fpsNum;
   final int fpsDen;
-  final ProjectReference? project;
 
   /// For a group header's rows, whose stack lives on the comp.
   final CompositionReference? comp;
-  final ClipCurveWriter writeClips;
+  final PropertyScope scope;
   final ValueChanged<Offset> onEase;
   final VoidCallback onChanged;
 
@@ -90,9 +88,8 @@ class KeyBlockOverlay extends StatefulWidget {
     required this.snapTargets,
     required this.fpsNum,
     required this.fpsDen,
-    required this.project,
     this.comp,
-    required this.writeClips,
+    required this.scope,
     required this.onEase,
     required this.onChanged,
     required this.onSelectKey,
@@ -160,13 +157,12 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
   /// list rather than one key at a time.
   void commit(KeyStretch moved) {
     if (commitKeyGesture(
-      writeClips: widget.writeClips,
+      scope: widget.scope,
       places: widget.places,
       moved: moved,
       whole: _whole,
       fpsNum: widget.fpsNum,
       fpsDen: widget.fpsDen,
-      project: widget.project,
       comp: widget.comp,
     )) {
       widget.onChanged();

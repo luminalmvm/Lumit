@@ -1,14 +1,14 @@
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
-import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:uuid/uuid.dart';
 
 import '../state/comp_model.dart';
+import '../state/property_changes.dart';
 import '../state/timeline_selection.dart';
 import 'clip_curve_clock.dart';
 import 'artwork_clock.dart';
-import 'layer_fold_frb.dart' show asOneUndoStep, clipFoldPrefix;
+import 'layer_fold_frb.dart' show clipFoldPrefix;
 
 export '../state/timeline_selection.dart' show ClipSelection;
 
@@ -30,11 +30,12 @@ class ArtworkEditTarget {
   final BridgeLayerEntry entry;
   final BridgeCompSettings sourceSettings;
   final bool shared;
+  final PropertyScope scope;
   final ArtworkEditTargets _targets;
   Map<UuidValue, UuidValue> idsFor(LayerReference copy) =>
       _targets.idsFor(selection, layer, copy);
   UuidValue? copiedId(LayerReference copy, UuidValue id) =>
-      layer == copy ? id : idsFor(copy)[id];
+      layer == copy.unbound ? id : idsFor(copy)[id];
   final BridgeRational programmeStart;
   final ArtworkClock clock;
   (int, int)? _sourceFrame;
@@ -48,6 +49,7 @@ class ArtworkEditTarget {
     required this.entry,
     required this.sourceSettings,
     required this.shared,
+    required this.scope,
     required this.programmeStart,
     required this.clock,
   }) : _targets = targets;
@@ -94,42 +96,38 @@ class ArtworkEditTarget {
   bool editMask(UuidValue id, void Function(LayerReference, UuidValue) write) {
     if (!info.masks.any((mask) => mask.id == id)) return false;
     return edit((layer) {
-      if (copiedId(layer, id) case final next?) write(layer, next);
+      write(layer, copiedId(layer, id) ?? PropertyChanges.refuse());
     });
   }
 
-  bool edit(void Function(LayerReference) write, {bool group = false}) {
-    if (owner.info.switches.locked ||
-        info.switches.locked ||
-        host.artworkLayer(layer: owner.layer.internallayerId, clip: clip.id) !=
-            layer) {
-      return false;
+  bool edit(void Function(LayerReference) write, {PropertyChanges? changes}) {
+    if (changes == null) {
+      return PropertyChanges.run(layer, (change) => edit(write, changes: change),
+          scope: scope);
     }
-    var changed = false;
-    asOneUndoStep(
-        shared || group
-            ? ProjectReference(internalid: host.internalproject)
-            : null, () {
-      final editable = host.prepareArtworkEdit(
-          layer: owner.layer.internallayerId, clip: clip.id);
-      if (editable == null) return;
-      if (editable.content != layer) {
-        _targets._copies[selection] = (
-          from: layer,
-          to: editable.content,
-          ids: {
-            for (final (old, copy) in editable.ids) old: copy,
-          }
-        );
-      }
-      write(editable.content);
-      changed = true;
-    });
-    return changed;
+    final editable = changes.draft.stageArtwork(
+      host: host,
+      layer: owner.layer.internallayerId,
+      clip: clip.id,
+      expected: layer,
+    );
+    if (editable.content != layer) {
+      _targets._copies[selection] = (
+        from: layer,
+        to: editable.content,
+        ids: {for (final (old, copy) in editable.ids) old: copy}
+      );
+    }
+    write(changes.bind(editable.content));
+    return true;
   }
 }
 
 class ArtworkEditTargets {
+  final PropertyScope Function(int) scopeAt;
+
+  ArtworkEditTargets(this.scopeAt);
+
   final _copies = <ClipSelection,
       ({
     LayerReference from,
@@ -141,8 +139,8 @@ class ArtworkEditTargets {
       ClipSelection pick, LayerReference from, LayerReference to) {
     final copy = _copies[pick];
     if (copy == null) return const {};
-    if (copy.from == from && copy.to == to) return copy.ids;
-    if (copy.to == from && copy.from == to) {
+    if (copy.from == from && copy.to == to.unbound) return copy.ids;
+    if (copy.to == from && copy.from == to.unbound) {
       return {for (final e in copy.ids.entries) e.value: e.key};
     }
     return const {};
@@ -175,31 +173,24 @@ class ArtworkEditTargets {
         host.internalproject != pick.layer.internalprojectId) {
       return null;
     }
-    final row = model.heldCutLayers
-        .where((entry) => entry.layer == pick.layer)
-        .firstOrNull;
-    final clip =
-        row?.info.clips.where((clip) => clip.id == pick.clip).firstOrNull;
-    if (row == null ||
-        clip == null ||
+    final placement = model.placement(pick.clip.toString());
+    if (placement == null) return null;
+    final (:entry, :clip) = placement;
+    final row = entry;
+    if (row.layer != pick.layer ||
         (!clip.sourceIsComp && !clip.sourceIsAdjustment) ||
         clip.angle != null) {
       return null;
     }
-    final layer =
-        host.artworkLayer(layer: row.layer.internallayerId, clip: clip.id);
-    if (layer == null) return null;
-    final info = layer.getInfo();
-    if (info.kind != BridgeLayerKind.text &&
-        info.kind != BridgeLayerKind.shape &&
-        info.kind != BridgeLayerKind.adjustment) {
-      return null;
-    }
+    final read = host.readArtwork(layer: row.layer.internallayerId,
+        clip: clip.id, revision: model.heldRevision);
+    if (read == null) return null;
+    final content = read.entry;
+    final layer = content.layer;
     final source = CompositionReference(
         internalproject: layer.internalprojectId,
         internalid: layer.internalcompId);
     final start = addCurveTime(row.info.span.startOffset, clip.placeStart);
-    final content = BridgeLayerEntry(layer: layer, info: info);
     return ArtworkEditTarget._(
       targets: this,
       host: host,
@@ -207,8 +198,9 @@ class ArtworkEditTargets {
       owner: row,
       clip: clip,
       entry: content,
-      sourceSettings: source.getSettings(),
-      shared: source.compositionUseCount() > 1,
+      sourceSettings: read.source,
+      scope: scopeAt(read.revision),
+      shared: read.shared,
       programmeStart: start,
       clock: ArtworkClock(clip, start, content),
     );

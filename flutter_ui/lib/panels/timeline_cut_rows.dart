@@ -660,7 +660,7 @@ class TimelineProperties {
                             return;
                           }
                         final channels = graphChannels(
-                          writeClips: _ui.writeClipCurves,
+                          scope: _ui.propertyScope,
                             layers: [layer.entry],
                             selected: [layer.pathOf(row)],
                             artworkOf: (_) => artwork);
@@ -707,7 +707,7 @@ class TimelineProperties {
                         if (places.length > 1)
                           Positioned.fill(
                               child: KeyBlockOverlay(
-                                writeClips: _ui.writeClipCurves,
+                                scope: _ui.propertyScope,
                                   places: places,
                                   axis: axis,
                                   stretch: _panel._keyStretch,
@@ -715,7 +715,6 @@ class TimelineProperties {
                                   snapTargets: targets,
                                   fpsNum: n,
                                   fpsDen: d,
-                                  project: _panel._project,
                                   comp: _ui.selectedComp,
                                   onEase: _panel._openEasePopover,
                                   onChanged: _ui.model.refresh,
@@ -793,7 +792,7 @@ class TimelineProperties {
       for (final layer in _rows.values) ..._places(layer, selected: moved.keys)
     ];
     if (commitKeyGesture(
-        writeClips: _ui.writeClipCurves,
+        scope: _ui.propertyScope,
         places: places,
         moved: moved,
         whole: magnet &&
@@ -801,7 +800,6 @@ class TimelineProperties {
                 controlPressed: HardwareKeyboard.instance.isControlPressed),
         fpsNum: n,
         fpsDen: d,
-        project: _panel._project,
         comp: _ui.selectedComp!)) {
       _ui.model.refresh();
     }

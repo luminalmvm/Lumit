@@ -226,7 +226,7 @@ class _ViewerArtworkReaderState extends State<ViewerArtworkReader> {
   void _schedule() {
     if (_queued) return;
     _queued = true;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
+    WidgetsBinding.instance.scheduleFrameCallback((_) {
       _queued = false;
       if (!mounted) return;
       final ui = widget.ui;

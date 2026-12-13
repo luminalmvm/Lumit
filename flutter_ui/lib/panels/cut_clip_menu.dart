@@ -1037,7 +1037,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
             }, enabled: !track.entry.info.switches.locked),
           if (one && clip.sourceIsComp && clip.angle == null)
             _cell(close, 'ctl-menu-independent', l10n.cutMakeIndependent,
-                () => _afterCut(_cut(() => comp.cutMakeIndependent(clip: clip.id))),
+                () => ui.commitClipEdit(BridgeSelectionEdit.makeIndependent(clip: clip.id)),
                 enabled: !track.entry.info.switches.locked),
           const MenuDivider(),
           _cell(close, 'ctl-menu-cut', l10n.menuCut,

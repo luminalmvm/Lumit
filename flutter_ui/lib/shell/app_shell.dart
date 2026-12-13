@@ -875,13 +875,9 @@ class _LumitAppViewState extends State<LumitAppView> {
     var handled = true;
     switch (action) {
       case 'edit.redo':
-        state.settleHistory();
-        project?.redo();
-        state.notifyDocumentChanged();
+        state.redo();
       case 'edit.undo':
-        state.settleHistory();
-        project?.undo();
-        state.notifyDocumentChanged();
+        state.undo();
       case 'playback.toggle':
         ui.requestTogglePlay();
       case 'playback.frame.prev':

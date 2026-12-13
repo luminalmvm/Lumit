@@ -2396,6 +2396,35 @@ void asOneUndoStep(ProjectReference? project, void Function() body,
   }
 }
 
+bool writeRowScalar(LayerReference layer, LayerFoldRow row, BridgeScalar next,
+    {Map<UuidValue, UuidValue> ids = const {}}) {
+  switch (row) {
+    case FoldVolumeRow():
+      layer.setVolumeDb(value: next);
+    case FoldPanRow():
+      layer.setPan(value: next);
+    case FoldSendRow(:final send):
+      writeSend(layer, send.bus, level: next);
+    case FoldTextRow(:final source):
+      return writeTextSourceScalar(layer, source.counts, next);
+    case FoldFlowRow(kind: FlowRowKind.inputRate):
+      layer.setFlowInputRate(value: next);
+    case FoldStrokeValueRow(:final stroke, :final value):
+      final id = ids[stroke.id] ?? stroke.id;
+      final current = layer.getPaint().where((item) => item.id == id).firstOrNull;
+      if (current == null) return false;
+      layer.setStroke(stroke: strokeWithScalar(current, value, next));
+    case FoldPuppetValueRow(:final pin, :final value):
+      final id = ids[pin.id] ?? pin.id;
+      final current = layer.getPuppet()?.pins.where((item) => item.id == id).firstOrNull;
+      if (current == null) return false;
+      layer.setPuppetPin(pin: puppetPinWithScalar(current, value, next));
+    default:
+      return false;
+  }
+  return true;
+}
+
 /// Move **several** of a lane row's keyframes at once, as one op per row — the
 /// block stretch, Reverse and the Ease popover's Stagger all land here.
 ///
@@ -2577,26 +2606,20 @@ bool moveLaneKeys({
       return writeRetimeCurve(entry.layer, withKeys(scalar, next, 0),
           placement: placement, writeClips: writeClips);
 
-    case FoldVolumeRow(:final scalar):
-      if (scalar is! BridgeScalar_Keyframed) return false;
-      final next = moved(scalar.field0);
+    case FoldVolumeRow() ||
+          FoldPanRow() ||
+          FoldSendRow() ||
+          FoldTextRow() ||
+          FoldFlowRow() ||
+          FoldStrokeValueRow() ||
+          FoldPuppetValueRow():
+      final scalar = foldRowScalar(row);
+      if (scalar == null) return false;
+      final keys = keysOfScalar(scalar);
+      if (keys == null) return false;
+      final next = moved(keys);
       if (next == null) return false;
-      entry.layer.setVolumeDb(value: BridgeScalar.keyframed(next));
-      return true;
-
-    case FoldPanRow(:final scalar):
-      if (scalar is! BridgeScalar_Keyframed) return false;
-      final next = moved(scalar.field0);
-      if (next == null) return false;
-      entry.layer.setPan(value: BridgeScalar.keyframed(next));
-      return true;
-
-    case FoldSendRow(:final send):
-      if (send.level is! BridgeScalar_Keyframed) return false;
-      final next = moved((send.level as BridgeScalar_Keyframed).field0);
-      if (next == null) return false;
-      writeSend(entry.layer, send.bus, level: BridgeScalar.keyframed(next));
-      return true;
+      return writeRowScalar(entry.layer, row, withKeys(scalar, next, 0));
 
     case FoldMaskValueRow(:final mask, :final value, :final vertex):
       if (value == MaskValue.path) {
@@ -2622,8 +2645,11 @@ bool moveLaneKeys({
       if (scalar is! BridgeScalar_Keyframed) return false;
       final next = moved(scalar.field0);
       if (next == null) return false;
+      final current = entry.layer.getMasks().where((m) =>
+          m.id == mask.id).firstOrNull;
+      if (current == null) return false;
       entry.layer.setMask(
-        mask: maskWithScalar(mask, value, BridgeScalar.keyframed(next), vertex),
+        mask: maskWithScalar(current, value, BridgeScalar.keyframed(next), vertex),
         at: null,
       );
       return true;
@@ -2661,7 +2687,12 @@ bool moveLaneKeys({
         );
         return true;
       }
-      var written = item!;
+      if (item == null) return false;
+      final contents = entry.layer.getShapeContents();
+      final current = contents.where((entry) =>
+          shapeEntryId(entry) == item.id).firstOrNull?.kind;
+      if (current is! BridgeShapeEntryKind_Item) return false;
+      var written = current.field0;
       final slots = isColourValue(value)
           ? [for (final channel in const [0, 1, 2]) shapeSlot(value, stop, channel)]
           : [stop];
@@ -2676,7 +2707,7 @@ bool moveLaneKeys({
       }
       entry.layer.setShapeContents(
         contents:
-            entry.layer.getShapeContents().withItem(item.id, (_) => written),
+            contents.withItem(item.id, (_) => written),
         at: null,
       );
       return true;
@@ -2697,26 +2728,6 @@ bool moveLaneKeys({
         value: value,
         to: BridgeScalar.keyframed(next),
         selector: selector,
-      );
-      return true;
-
-    case FoldStrokeValueRow(:final stroke, :final value):
-      final scalar = strokeScalarOf(stroke, value);
-      if (scalar is! BridgeScalar_Keyframed) return false;
-      final next = moved(scalar.field0);
-      if (next == null) return false;
-      entry.layer.setStroke(
-        stroke: strokeWithScalar(stroke, value, BridgeScalar.keyframed(next)),
-      );
-      return true;
-
-    case FoldPuppetValueRow(:final pin, :final value):
-      final scalar = puppetScalarOf(pin, value);
-      if (scalar is! BridgeScalar_Keyframed) return false;
-      final next = moved(scalar.field0);
-      if (next == null) return false;
-      entry.layer.setPuppetPin(
-        pin: puppetPinWithScalar(pin, value, BridgeScalar.keyframed(next)),
       );
       return true;
 

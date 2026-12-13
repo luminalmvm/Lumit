@@ -17,6 +17,8 @@ import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import '../panels/artwork_edit_target.dart';
+import '../src/rust/api/layer/property_edit.dart';
+import 'property_changes.dart';
 import 'package:lumit_flutter/panels/easing_curve.dart'
     show ApplyEasing, EasingCurve;
 import 'package:lumit_flutter/panels/effect_param_row_frb.dart'
@@ -2204,7 +2206,7 @@ class LumitUiState extends ChangeNotifier {
   /// The fronted comp as the panels draw it — refreshed by one bridge
   /// call when the engine reports a change, read by everything else for free.
   final CompModel model = CompModel();
-  final artworkTargets = ArtworkEditTargets();
+  late final artworkTargets = ArtworkEditTargets((revision) => PropertyScope(_app, model, revision, _stageClipCurves));
 
   ArtworkEditTarget? heldArtwork(String clipId) {
     final pick = cutClip.value;
@@ -3299,6 +3301,7 @@ class LumitUiState extends ChangeNotifier {
     this.workspace.presetApplied.addListener(_onPresetApplied);
     _app.addListener(_sourceNames.clear);
     _app.addListener(_followTrims);
+    _app.historyMoved.addListener(_onHistory);
     _app.addListener(_sourceMarkers.clear);
     _app.addListener(_followMulticam);
     playheadFrame.addListener(_followMulticam);
@@ -3481,14 +3484,7 @@ class LumitUiState extends ChangeNotifier {
         _refreshTimelinePath(event.items);
       }
       _primeFirstAudio();
-      final restored = _app.project?.takeHistoryPlayhead();
-      if (restored != null) {
-        if (restored.$1 == selectedComp?.internalid) {
-          scrubTo(restored.$2);
-        } else {
-          rememberCompView(restored.$1.toString(), frame: restored.$2);
-        }
-      }
+      _restoreHistoryPlayhead();
     });
     sub = state.onWorkerResponse.listen((msg) {
       // The opening card waits for the first frame and its bar follows that
@@ -3811,6 +3807,7 @@ class LumitUiState extends ChangeNotifier {
     _app.removeListener(refreshColourSummary);
     _app.removeListener(_sourceNames.clear);
     _app.removeListener(_followTrims);
+    _app.historyMoved.removeListener(_onHistory);
     _app.removeListener(_sourceMarkers.clear);
     _app.removeListener(_followMulticam);
     playheadFrame.removeListener(_followMulticam);
@@ -4390,6 +4387,23 @@ class LumitUiState extends ChangeNotifier {
     _app.notifyDocumentChanged();
   }
 
+  void _onHistory() {
+    clearCompTimeCache(rate: true);
+    model.refreshIfMoved();
+    _restoreHistoryPlayhead();
+  }
+
+  void _restoreHistoryPlayhead() {
+    final restored = _app.project?.takeHistoryPlayhead();
+    if (restored != null) {
+      if (restored.$1 == selectedComp?.internalid) {
+        scrubTo(restored.$2);
+      } else {
+        rememberCompView(restored.$1.toString(), frame: restored.$2);
+      }
+    }
+  }
+
   void _followTrims() {
     for (final view in views.views) {
       if (view.mode != ViewMode.footage) continue;
@@ -4448,11 +4462,36 @@ class LumitUiState extends ChangeNotifier {
   bool commitClipEdit(BridgeSelectionEdit action) {
     final comp = selectedComp;
     if (comp == null) return false;
-    final result = comp.editSelection(action: action, revision: model.heldRevision);
-    reportCut(result);
-    if (result == BridgeCutResult.done) _app.notifyDocumentChanged();
+    final response = comp.editSelection(action: action, revision: model.heldRevision);
+    final changed = _selectionResult(response);
+    if (changed) _app.notifyDocumentChanged();
     model.refresh();
-    return result == BridgeCutResult.done;
+    return changed;
+  }
+
+  bool _selectionResult(BridgeSelectionOutcome response) {
+    final id = response.lockedLayer;
+    final name = id == null ? null : model.byId(id)?.info.name;
+    if (name != null && name.isNotEmpty) {
+      _app.postNotice(l10n.cutLockedTrack(name));
+    } else {
+      reportCut(response.result);
+    }
+    return response.result == BridgeCutResult.done;
+  }
+
+  PropertyScope get propertyScope =>
+      PropertyScope(_app, model, model.heldRevision, _stageClipCurves);
+
+  bool _stageClipCurves(PropertyEdit draft, List<BridgeClipCurve> curves) {
+    final host = selectedComp;
+    if (host == null || curves.isEmpty) return false;
+    final result = draft.stageClipCurves(
+      host: host,
+      curves: curves,
+      linked: carryTiming(curves.map((c) => c.clip)),
+    );
+    return _selectionResult(result);
   }
 
   bool writeClipCurves(List<BridgeClipCurve> curves) =>

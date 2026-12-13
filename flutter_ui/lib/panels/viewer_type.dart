@@ -1227,7 +1227,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
       asOneUndoStep(widget.state.project, () => write(original));
     } else if (widget.uiState.selectedComp == artwork.host &&
         selectedViewerClip(widget.uiState) == artwork.target) {
-      artwork.editTarget.edit(write, group: true);
+      artwork.editTarget.edit(write);
     }
   }
 

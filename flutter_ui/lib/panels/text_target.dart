@@ -11,7 +11,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
-import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:provider/provider.dart';
@@ -23,6 +22,7 @@ import '../state/text_documents.dart';
 import '../state/tools.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import '../state/property_changes.dart';
 import 'artwork_target.dart';
 import 'clip_artwork_binding.dart';
 import 'fx_section.dart' show fxKeyColumnWidth, fxRowHeight, fxTwoColumnRow;
@@ -98,9 +98,7 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
 
   BridgeTextDocument? _staged;
   LumitUiState? _ui;
-  ({ViewerClipTarget clip, LayerReference layer, BridgeTextDocument text, String name,
-    bool canPreview})?
-      _artwork;
+  ClipArtworkBinding? _artwork;
   bool _queued = false;
 
   void _animateArtwork(
@@ -113,11 +111,10 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
       return;
     }
     try {
-      final layer = target.layers.single;
-      final source = CompositionReference(internalproject: layer.internalprojectId,
-          internalid: layer.internalcompId);
-      final frame = host.cutNestedFrame(layer: clip.layer.internallayerId,
-          clip: clip.clip, frame: ui.playheadFrame.value);
+      final binding = target.binding;
+      if (binding == null) return;
+      final source = binding.source;
+      final frame = binding.placement.sourceFrame(ui.playheadFrame.value);
       final animators = textPresetAnimators(preset, source, frame);
       commitText(ui, target, (current) =>
           current.copyWith(animators: [...current.animators, ...animators]));
@@ -158,22 +155,13 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
       if (!mounted || ui == null) return;
       final clip = selectedViewerClip(ui);
       final comp = ui.selectedComp;
-      var next = _artwork;
-      next = null;
-      if (clip != null && comp != null) {
-        try {
-          final layer = comp.artworkLayer(
-              layer: clip.layer.internallayerId, clip: clip.clip);
-          final text = layer?.getText();
-          if (layer != null && text != null) {
-            final source = CompositionReference(internalproject: layer.internalprojectId,
-                internalid: layer.internalcompId);
-            next = (clip: clip, layer: layer, text: text, name: layer.getName(),
-                canPreview: source.compositionUseCount() <= 1);
-          }
-        } catch (_) {}
+      final read = clip == null || comp == null
+          ? null
+          : ui.artworkTargets.read(comp, ui.model, clip);
+      if (_artwork?.placement != read) {
+        setState(() => _artwork =
+            read == null ? null : ClipArtworkBinding.read(ui, read));
       }
-      if (_artwork != next) setState(() => _artwork = next);
     });
   }
 
@@ -185,7 +173,8 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
   }
 
   TextTarget targetOf(LumitUiState ui) {
-    final binding = clipArtwork;
+    final binding = clipArtwork ??
+        (_artwork?.target == selectedViewerClip(ui) ? _artwork : null);
     if (binding?.text case final text?) {
       return TextTarget(
           layers: [binding!.layer],
@@ -195,32 +184,17 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
           artwork: binding.target,
           binding: binding);
     }
-    final artwork = _artwork;
-    if (artwork != null && artwork.clip == selectedViewerClip(ui)) {
-      return TextTarget(layers: [artwork.layer], name: artwork.name,
-          held: artwork.text, document: _staged ?? artwork.text,
-          artwork: artwork.clip);
-    }
     final selected = ui.selectedLayerIds;
     final layers = <LayerReference>[];
     String? name;
     BridgeTextDocument? document;
     for (final entry in ui.model.heldLayers) {
-      if (entry.info.kind != BridgeLayerKind.text) continue;
       if (!selected.contains(entry.layer.internallayerId)) continue;
-      try {
-        // The first one's document is the one shown, and the only one read:
-        // this runs on every build, and a drag with thirty layers selected
-        // was thirty reads across the bridge for each move of the pointer.
-        if (document == null) {
-          final read = entry.layer.getText();
-          if (read == null) continue;
-          document = read;
-        }
-        name ??= entry.info.name;
-        layers.add(entry.layer);
-      } catch (_) {
-      }
+      final text = entry.info.textSource;
+      if (text == null) continue;
+      document ??= text;
+      name ??= entry.info.name;
+      layers.add(entry.layer);
     }
     final held = document ?? _newText(ui.tools);
     return TextTarget(
@@ -249,7 +223,7 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
     final comp = ui.selectedComp;
     if (target.layers.isEmpty || comp == null) return;
     if (target.artwork != null &&
-        (target.binding?.shared ?? _artwork?.canPreview != true)) {
+        target.binding?.shared != false) {
       return;
     }
     final layer = target.layers.first;
@@ -302,42 +276,29 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
       return;
     }
     final app = context.read<LumitState>();
-    if (target.binding case final binding?) {
-      binding.edit((layer) {
-        final current = layer.getText();
-        if (current != null) layer.setText(document: change(current));
-      });
-      app.notifyDocumentChanged();
-      ui.model.refresh();
+    void write(LayerReference layer) {
+      final current = layer.getText() ?? PropertyChanges.refuse();
+      layer.setText(document: change(current));
+    }
+
+    final binding = target.binding;
+    if (binding != null &&
+        (binding.host != ui.selectedComp ||
+            (clipArtwork == null && binding.target != selectedViewerClip(ui)))) {
       return;
     }
-    final project = app.project;
-    final placement = target.artwork;
-    final group = (target.layers.length > 1 || placement != null) && project != null;
-    if (group) project.beginUndoGroup();
-    try {
-      var layers = target.layers;
-      if (placement != null) {
-        if (placement != selectedViewerClip(ui)) return;
-        final content = ui.selectedComp?.editArtworkLayer(
-            layer: placement.layer.internallayerId, clip: placement.clip);
-        if (content == null) return;
-        layers = [content];
-      }
-      for (final layer in layers) {
-        try {
-          final current = layer.getText();
-          if (current != null) layer.setText(document: change(current));
-        } catch (_) {
-        }
-      }
-    } catch (_) {
-      app.postNotice(l10n.couldNotAddTextLayer, error: true);
-    } finally {
-      if (group) project.endUndoGroup();
+    final changed = binding != null
+        ? binding.placement.edit(write)
+        : PropertyChanges.run(target.layers.first, (changes) {
+            for (final layer in target.layers) {
+              write(changes.bind(layer));
+            }
+            return true;
+          }, scope: ui.propertyScope);
+    if (changed) {
+      app.notifyDocumentChanged();
+      ui.model.refresh();
     }
-    if (placement != null) app.notifyDocumentChanged();
-    ui.model.refresh();
   }
 }
 

@@ -327,7 +327,7 @@ void main() {
         BridgeClipCurve(
             clip: right,
             value: BridgeScalar.expression('(${map.field0})', language, map.field2)),
-      ])), BridgeCutResult.done);
+      ])).result, BridgeCutResult.done);
       await project.save(path: path);
       project.close();
       project = (await LumitBridgeState.openProject(path: path)
@@ -950,6 +950,7 @@ void main() {
     expect(layer.getSpan(), original);
     await drag(120, -48, inset: -1);
     expect(layer.getSpan().outPoint, programme.timeOfFrame(frame: 72));
+    expect(layer.getSourceItem(), isA<ItemReference_Composition>());
     expect(ui.activeCutTimeSelection, isNull);
     await drag(72, 48, inset: -1);
     expect(layer.getSpan(), original);
@@ -958,7 +959,10 @@ void main() {
     await drag(0, 24, inset: 1);
     expect(layer.getSpan().inPoint, programme.timeOfFrame(frame: 24));
     expect(layer.getSpan().startOffset, zero);
+    expect(layer.getSourceItem(), isA<ItemReference_Composition>());
     await drag(60, 48);
+    expect(layer.getSpan().startOffset, programme.timeOfFrame(frame: 48));
+    expect(layer.getSourceItem(), isA<ItemReference_Composition>());
     expect(layer.getClips().single.startFrame, 72);
     expect(layer.getSpan().outPoint, programme.timeOfFrame(frame: 168));
     final beforeStretch = layer.getSpan();
@@ -970,6 +974,9 @@ void main() {
     expect(layer.getSpan().inPoint, beforeStretch.inPoint);
     final stretched = layer.getClips().single;
     expect(stretched.retimed, isTrue);
+    expect(layer.getSourceItem(), isA<ItemReference_Composition>());
+    expect(layer.getRetimeProperty(), isA<BridgeScalar_Keyframed>());
+    expect(stretched.id, projected.id);
     int sourceFrame(int frame) => programme.cutNestedFrame(
         layer: layer.internallayerId, clip: stretched.id, frame: frame);
     expect(sourceFrame(72), 24);

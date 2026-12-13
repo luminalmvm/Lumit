@@ -12,12 +12,16 @@ List<LayerReference>? editLayers(LumitState app, CompositionReference comp,
     final ids = targets.map((t) => t.internallayerId).toList();
     return comp.editLayers(layers: ids, action: action, revision: revision);
   } on BridgeError catch (error) {
-    app.postNotice(switch (error.editFailure()) {
+    reportEditFailure(app, error);
+    return null;
+  }
+}
+
+void reportEditFailure(LumitState app, BridgeError error) {
+  app.postNotice(switch (error.editFailure()) {
       BridgeEditFailure.locked => l10n.cutRefusedLocked,
       BridgeEditFailure.stale => l10n.cutRefusedStale,
       BridgeEditFailure.route => l10n.audioRouteRefused,
       BridgeEditFailure.invalid => l10n.layerEditRefused,
-    });
-    return null;
-  }
+  });
 }

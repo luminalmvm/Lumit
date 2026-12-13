@@ -588,7 +588,7 @@ List<Widget> _rows(
   // expression row, which works on curves, can't reach it either.
   final path = menu.graphPath;
   final hasCurve = path != null &&
-      graphChannels(writeClips: ui.writeClipCurves, layers: ui.model.layers, selected: [path],
+      graphChannels(scope: ui.propertyScope, layers: ui.model.layers, selected: [path],
           artworkOf: ui.heldArtwork).isNotEmpty;
   return menuGroups([
     menu.own?.call(done) ?? const [],

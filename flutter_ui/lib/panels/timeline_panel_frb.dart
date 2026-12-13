@@ -2651,7 +2651,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
 
   List<GraphChannel> _channelsFor(LumitUiState ui, List<String> paths) {
     return graphChannels(
-      writeClips: ui.writeClipCurves,
+      scope: ui.propertyScope,
       layers: ui.model.layers,
       selected: paths,
       artworkOf: (id) {
@@ -6089,7 +6089,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                     fit: StackFit.passthrough,
                     children: [
                     LayerArea(
-                      writeClips: ui.writeClipCurves,
+                      scope: ui.propertyScope,
                       comp: comp,
                       razorSnap: _razorSnap,
                       rows: rows,
@@ -6138,8 +6138,6 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                       marquee: _laneMarquee,
                       sharing: _sharing,
                       stretch: _keyStretch,
-                      project: Provider.of<LumitState>(context, listen: false)
-                          .project,
                       onEase: _openEasePopover,
                       onDeselectAll: () => _deselectAll(ui),
                       work: work,

@@ -10175,6 +10175,13 @@
   "@cutRefusedBeforeStart": {
     "description": "Status-line notice when an edit in the Cut timeline is refused because it would move a clip before the start of the composition."
   },
+  "cutLockedTrack": "{name} is locked.",
+  "@cutLockedTrack": {
+    "description": "Shown when an edit includes a locked track, including linked sound.",
+    "placeholders": {
+      "name": { "type": "String" }
+    }
+  },
   "cutRefusedLocked": "A track this edit needs is locked.",
   "@cutRefusedLocked": {
     "description": "Status-line notice when an edit in the Cut timeline is refused because it needs to change a locked track."

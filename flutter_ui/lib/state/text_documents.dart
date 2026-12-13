@@ -99,12 +99,12 @@ extension TextDocumentCopy on BridgeTextDocument {
       );
 }
 
-void writeTextSourceScalar(
+bool writeTextSourceScalar(
     LayerReference layer, bool counts, BridgeScalar next) {
   final document = layer.getText();
   final number = document?.number;
   final keys = document?.keys;
-  if (document == null) return;
+  if (document == null) return false;
   if (counts && number != null) {
     layer.setText(
         document: document.copyWith(
@@ -118,7 +118,10 @@ void writeTextSourceScalar(
     layer.setText(
         document: document.copyWith(
             keys: BridgeTextKeys(words: keys.words, index: next)));
+  } else {
+    return false;
   }
+  return true;
 }
 
 extension TextStyleCopy on BridgeTextStyle {

@@ -14,13 +14,12 @@ import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
 import '../widgets/marquee.dart';
-import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'artwork_edit_target.dart' show ArtworkEditTarget;
 import 'expression_editor.dart';
 import 'key_block.dart';
 import 'graph_editor_frb.dart';
 import 'graph_maths.dart';
-import 'clip_curve_clock.dart' show ClipCurveWriter;
+import '../state/property_changes.dart';
 import '../src/rust/api/cut/selection.dart';
 import 'timeline_source_wave.dart';
 import 'timeline_extras_frb.dart';
@@ -82,13 +81,12 @@ class SelectedKey {
 ///
 /// Returns whether anything was written.
 bool commitKeyGesture({
-  required ClipCurveWriter writeClips,
+  required PropertyScope scope,
   required List<SelectedKey> places,
   required KeyStretch moved,
   required bool whole,
   required int fpsNum,
   required int fpsDen,
-  required ProjectReference? project,
   // Only a group header's rows read it — their list lives on the
   // comp, not on any layer.
   CompositionReference? comp,
@@ -101,18 +99,19 @@ bool commitKeyGesture({
         timeOfSubframe(frame, fpsNum, fpsDen);
   }
   if (byRow.isEmpty) return false;
-  var changed = false;
-  asOneUndoStep(project, () {
+  return PropertyChanges.run(byRow.values.first.$1.entry.layer, (changes) {
     final channels = <GraphChannel>[];
     final curves = <BridgeClipCurve>[];
     final picked = <String>{};
     for (final (place, times) in byRow.values) {
       if (place.artwork case final target?) {
         final bindings = graphChannels(
+          scope: scope,
           layers: [target.entry],
           selected: [place.rowId],
           artworkOf: (_) => target,
         );
+        if (bindings.isEmpty) return false;
         for (final channel in bindings) {
           for (final index in times.keys) {
             if (channel.ownKeyIndex(index) case final own?) {
@@ -121,19 +120,27 @@ bool commitKeyGesture({
           }
         }
         channels.addAll(bindings);
-      } else if (moveLaneKeys(
-          writeClips: (values) {
-            curves.addAll(values);
-            return false;
-          },
-          entry: place.entry, row: place.row, times: times, comp: comp)) {
-        changed = true;
+      } else {
+        final entry = place.entry;
+        final staged = BridgeLayerEntry(
+            layer: changes.bind(entry.layer), info: entry.info, cutInfo: entry.cutInfo);
+        if (!moveLaneKeys(
+            writeClips: (values) {
+              curves.addAll(values);
+              return true;
+            },
+            entry: staged, row: place.row, times: times, comp: comp)) {
+          return false;
+        }
       }
     }
-    if (curves.isNotEmpty && writeClips(curves)) changed = true;
+    if (curves.isNotEmpty && !scope.stageCurves(changes.draft, curves)) {
+      return false;
+    }
     if (picked.isNotEmpty) {
       final fps = fpsNum / fpsDen;
-      changed = moveSelectedKeys(
+      return moveSelectedKeys(
+        changes: changes,
         channels: channels,
         selectedKeys: picked,
         fps: fps,
@@ -142,10 +149,10 @@ bool commitKeyGesture({
         preserveOrder: true,
         frameOf: (channel, frame) =>
             moved.frameOf(frame, whole: whole, row: channel.path),
-      ) || changed;
+      );
     }
-  });
-  return changed;
+    return true;
+  }, scope: scope);
 }
 
 /// Everything a drag on the Timeline can land on (docs/07 §4.5), built from
@@ -197,7 +204,7 @@ List<SnapTarget> timelineSnapTargets({
 
 class LayerArea extends StatelessWidget {
   final CompositionReference comp;
-  final ClipCurveWriter writeClips;
+  final PropertyScope scope;
   final RazorSnap razorSnap;
 
   /// The layers as the panel decided them — the same [LayerRow] list the
@@ -316,7 +323,6 @@ class LayerArea extends StatelessWidget {
   /// The project the block tools commit against, for the undo group that makes
   /// a stretch across several rows one step. Null in a widget test with
   /// no project open, where [asOneUndoStep] simply runs the writes.
-  final ProjectReference? project;
 
   /// The Ease popover asked for from the block's badge, at the badge's own
   /// position in global coordinates — the drawing anchors the popover to the
@@ -377,7 +383,7 @@ class LayerArea extends StatelessWidget {
   const LayerArea({
     super.key,
     required this.comp,
-    required this.writeClips,
+    required this.scope,
     required this.razorSnap,
     required this.rows,
     this.barNames = false,
@@ -416,7 +422,6 @@ class LayerArea extends StatelessWidget {
     required this.marquee,
     required this.onKeyMenu,
     required this.stretch,
-    required this.project,
     required this.onEase,
     required this.onDeselectAll,
     required this.work,
@@ -509,7 +514,7 @@ class LayerArea extends StatelessWidget {
         ? axis.frameAt(local.dx).toDouble()
         : axis.frameAtExact(local.dx);
     final planted = plantKeyOnChannels(
-      channels: graphChannels(writeClips: writeClips, layers: [at.layer.entry], selected: [at.rowId],
+      channels: graphChannels(scope: scope, layers: [at.layer.entry], selected: [at.rowId],
           artworkOf: (_) => at.layer.artwork[at.row]?.placement),
       frame: frame,
       fps: fps,
@@ -546,7 +551,7 @@ class LayerArea extends StatelessWidget {
   /// block stretch commits here.
   void _moveHeldKeys(KeyStretch moved) {
     if (commitKeyGesture(
-      writeClips: writeClips,
+      scope: scope,
       places: _selectedKeyPlaces(),
       moved: moved,
       whole: magnet &&
@@ -554,7 +559,6 @@ class LayerArea extends StatelessWidget {
               controlPressed: HardwareKeyboard.instance.isControlPressed),
       fpsNum: fpsNum,
       fpsDen: fpsDen,
-      project: project,
       comp: comp,
     )) {
       onChanged();
@@ -1201,7 +1205,7 @@ class LayerArea extends StatelessWidget {
                                     valueListenable: selectedKeys,
                                     builder: (context, _, __) =>
                                         KeyBlockOverlay(
-                                          writeClips: writeClips,
+                                          scope: scope,
                                           places: _selectedKeyPlaces(),
                                           axis: axis,
                                           stretch: stretch,
@@ -1209,7 +1213,6 @@ class LayerArea extends StatelessWidget {
                                           snapTargets: snap,
                                           fpsNum: fpsNum,
                                           fpsDen: fpsDen,
-                                          project: project,
                                           comp: comp,
                                           onEase: onEase,
                                           onChanged: onChanged,
@@ -1387,7 +1390,7 @@ class LayerArea extends StatelessWidget {
     // pressed to open it, as a row with no keys shows it in its own lane.
     if (row case FoldExpressionRow(:final parent)) {
       final channels = graphChannels(
-        writeClips: writeClips,
+        scope: scope,
         layers: [entry],
         selected: [owner?.pathOf(parent) ?? foldRowPath(id, parent)],
         artworkOf: (_) => artwork,
@@ -1432,7 +1435,7 @@ class LayerArea extends StatelessWidget {
           row is! FoldTransformRow) {
         return null;
       }
-      final channels = graphChannels(writeClips: writeClips, layers: [entry], selected: [rowId],
+      final channels = graphChannels(scope: scope, layers: [entry], selected: [rowId],
           artworkOf: (_) => artwork);
       final driven = [
         for (final channel in channels)

@@ -7,6 +7,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/panels_frb.dart';
+import 'package:lumit_flutter/panels/graph_channels.dart' show graphChannels;
+import 'package:lumit_flutter/panels/graph_edits.dart' show commitChannelEdits;
 import 'package:lumit_flutter/panels/timeline_source_wave.dart';
 import 'package:lumit_flutter/panels/volume_band_frb.dart';
 import 'package:lumit_flutter/panels/spectral_lane_frb.dart';
@@ -226,6 +228,29 @@ void main() {
     await settleFrb(tester);
     final level = layer.getInfo().sends.single.level as BridgeScalar_Keyframed;
     expect(comp.frameAtTime(time: level.field0.single.time), target);
+
+    p.uiState.model.refresh();
+    final id = layer.internallayerId;
+    final curves = graphChannels(
+        scope: p.uiState.propertyScope,
+        layers: p.uiState.model.layers,
+        selected: ['$id/sends/${bus.internallayerId}', '$id/audio/pan']);
+    expect(curves.length, 2);
+    expect(curves.first.keys.single.time, level.field0.single.time);
+    final revision = comp.documentRevision();
+    expect(commitChannelEdits({
+      curves.first: const BridgeScalar.static_(-18),
+      curves.last: const BridgeScalar.static_(.25),
+    }), isTrue);
+    expect(comp.documentRevision(), revision + 1);
+    expect(layer.getInfo().sends.single.level, const BridgeScalar.static_(-18));
+    expect(layer.getInfo().pan, const BridgeScalar.static_(.25));
+    expect(commitChannelEdits({curves.first: level}), isFalse);
+    p.state.project!.undo();
+    p.uiState.model.refresh();
+    expect(layer.getInfo().sends.single.level, level);
+    expect(layer.getInfo().pan, const BridgeScalar.static_(0));
+    await settleFrb(tester);
 
     final mute = find.byKey(ValueKey('ctl-audible-${layer.internallayerId}'));
     await tester.tap(mute);

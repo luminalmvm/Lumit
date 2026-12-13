@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/composition/timeline_model.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:uuid/uuid.dart';
@@ -10,6 +11,7 @@ class TimelineMedia {
   Map<String, bool> _layers = const {};
   Map<UuidValue, Object> _queries = const {};
   Set<UuidValue> _audioOnly = const {};
+  final _rates = <UuidValue, (int, int)>{};
   int _request = 0;
   int _generation = 0;
 
@@ -26,7 +28,17 @@ class TimelineMedia {
   bool hasPicture(BridgeLayerEntry entry) =>
       timelinePicture(entry.info, _audioOnly);
 
+  (int, int)? rate(UuidValue? source) => _rates[source];
+
+  void readRates(BridgeTimelineRead update) {
+    if (update.changes == null) _rates.clear();
+    for (final rate in update.rates) {
+      _rates[rate.source] = (rate.num, rate.den);
+    }
+  }
+
   void clear() {
+    _rates.clear();
     _request++;
     _queries = const {};
     _layers = const {};

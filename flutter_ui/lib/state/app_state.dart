@@ -110,6 +110,25 @@ class LumitState extends ChangeNotifier {
   /// notches, so Undo, Redo and the History window never land inside it.
   VoidCallback? closeOpenStep;
 
+  final _history = ValueNotifier(0);
+  Listenable get historyMoved => _history;
+
+  void undo() => _moveHistory((project) => project.undo());
+
+  void redo() => _moveHistory((project) => project.redo());
+
+  void jumpHistory(int applied) =>
+      _moveHistory((project) => project.jumpHistory(applied: applied));
+
+  void _moveHistory(void Function(ProjectReference) action) {
+    settleHistory();
+    final current = project;
+    if (current == null) return;
+    action(current);
+    _history.value++;
+    notifyDocumentChanged();
+  }
+
   void settleHistory() {
     final close = closeOpenStep;
     closeOpenStep = null;

@@ -1361,13 +1361,13 @@ List<MenuSection> lumitMenus(
                 steps.undo == null
                     ? l10n.menuUndo
                     : l10n.menuUndoStep(steps.undo!),
-                (history?.canUndo ?? false) ? () => undoFrb(app) : null,
+                (history?.canUndo ?? false) ? app.undo : null,
                 action: 'edit.undo'),
             MenuEntry(
                 steps.redo == null
                     ? l10n.menuRedo
                     : l10n.menuRedoStep(steps.redo!),
-                (history?.canRedo ?? false) ? () => redoFrb(app) : null,
+                (history?.canRedo ?? false) ? app.redo : null,
                 action: 'edit.redo'),
             MenuEntry(l10n.menuHistory,
                 project == null ? null : () => showHistoryFrb(context, app)),
@@ -2917,18 +2917,6 @@ Future<void> exportRemoteFrb(BuildContext context) async {
   if (comp == null) return;
   await showExportDialogFrb(
       context: context, comp: comp, on: exportLastComputer ?? '*');
-}
-
-void undoFrb(LumitState app) {
-  app.settleHistory();
-  app.project?.undo();
-  app.notifyDocumentChanged();
-}
-
-void redoFrb(LumitState app) {
-  app.settleHistory();
-  app.project?.redo();
-  app.notifyDocumentChanged();
 }
 
 /// What Undo and Redo would each do, in the History window's own words, or

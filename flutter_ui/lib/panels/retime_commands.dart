@@ -286,10 +286,13 @@ void setClipsSpeedAtPlayhead(
 void stretchClipsToLength(BuildContext context, List<RetimeClip> clips, int frames) {
   final ui = _uiOf(context);
   if (clips.isEmpty || frames < 1) return;
+  final ids = [for (final item in clips) item.clip.id];
   ui.commitClipEdit(BridgeSelectionEdit.stretch(
-    clips: [for (final item in clips) item.clip.id],
-    frames: frames, ripple: ui.workspace.interface.cutAutoRipple,
-    linked: ui.linkedForEdit,
+    clips: ids,
+    frames: frames,
+    fromStart: false,
+    ripple: ui.workspace.interface.cutAutoRipple,
+    linked: ui.carryTiming(ids),
   ));
 }
 
