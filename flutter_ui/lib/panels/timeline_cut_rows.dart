@@ -71,21 +71,116 @@ class TimelineCutRows {
     }
     _panel._laneKeySelection.removeWhere(stale);
     _panel._graphKeySelection.removeWhere(stale);
-    if (pick != null && _panel._isOpen('${pick.layer.internallayerId}')) {
-      _panel._setOpen(prefix!, true);
+    _panel._editClipFold = pick != null && _panel._isOpen(pick.layer.internallayerId.toString())
+        ? prefix : null;
+  }
+
+  void Function(String layer, String? path)? holdHeader;
+  List<BridgeLayerEntry>? _clipLayers;
+  Set<String> _clipPaths = {};
+  Map<String, List<BridgeClip>> _openedClips = {};
+
+  Map<String, List<BridgeClip>> get openedClips {
+    final layers = _ui.model.heldLayers;
+    final paths = _panel._open.where((p) => p.startsWith('c:') && !p.contains('/')).toSet();
+    if (identical(layers, _clipLayers) && setEquals(paths, _clipPaths)) return _openedClips;
+    _clipLayers = layers;
+    _clipPaths = paths;
+    final found = <String, List<BridgeClip>>{};
+    if (paths.isNotEmpty) {
+      for (final entry in layers) {
+        for (final clip in entry.cutInfo?.clips ?? entry.info.clips) {
+          if (paths.contains(clipFoldPrefix(clip.id))) {
+            (found[entry.layer.internallayerId.toString()] ??= []).add(clip);
+          }
+        }
+      }
     }
+    return _openedClips = found;
+  }
+
+  String? ownerOf(String path) {
+    if (!path.startsWith('c:')) return null;
+    final id = path.split('/').first;
+    for (final entry in revealedClips.entries) {
+      if (clipFoldPrefix(entry.value) == id) return entry.key;
+    }
+    for (final entry in _openedClips.entries) {
+      if (entry.value.any((c) => clipFoldPrefix(c.id) == id)) return entry.key;
+    }
+    return null;
+  }
+
+  final revealedClips = <String, UuidValue>{};
+  Set<String> _shownClips = const {};
+  Set<String> get openClipPaths => _shownClips;
+  bool clipOpen(UuidValue id) => _shownClips.contains(clipFoldPrefix(id));
+
+  void captureReveal(Iterable<BridgeLayerEntry> layers) {
+    final pick = _ui.cutClip.value;
+    for (final entry in layers) {
+      final id = entry.layer.internallayerId.toString();
+      if (entry.layer == pick?.layer) {
+        revealedClips[id] = pick!.clip;
+      } else {
+        revealedClips.remove(id);
+      }
+    }
+  }
+
+  int indexOfProperty(String id, String path) =>
+      properties(id).indexWhere((row) => foldRowPath(id, row) == path);
+
+  void toggleClip(String layer, UuidValue id) {
+    final path = clipFoldPrefix(id);
+    holdHeader?.call(layer, null);
+    _panel._setCutClipOpen(layer, path, !clipOpen(id));
   }
 
   final _flow = <String, BridgeFlowParams>{};
   final _driven = <String, Map<String, DrivenParam>>{};
   final _loaded = <String>{};
+  final _summaries = <String, ({List<BridgeKeyframe> keys, List<double> frames})>{};
+  final _pendingSummaries = <String, BridgeLayerEntry>{};
+  final _projectedInputs = <String, BridgeEffectInstanceInfo>{};
   (CompositionReference?, int?)? _revision;
+
+  ({List<BridgeKeyframe> keys, List<double> frames}) summary(BridgeLayerEntry entry) {
+    final id = entry.layer.internallayerId.toString();
+    if (_summaries[id] case final cached?) return cached;
+    if (_pendingSummaries.isEmpty) {
+      final revision = _revision;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!_panel.mounted || revision != _revision) return;
+        var changed = false;
+        for (final item in _pendingSummaries.entries) {
+          final layer = item.value;
+          if (layer.info.flow && !_flow.containsKey(item.key)) {
+            _panel._readFoldExtras(layer, _flow, _driven);
+          }
+          final keys = [
+            ...layerKeys(entry: layer, flowParams: _flow[item.key],
+                volumeDb: layer.info.volumeDb),
+            if (_projectedInputs[item.key] case final inputs?)
+              for (final param in inputs.values) ...effectValueKeys(param.value),
+          ];
+          _summaries[item.key] = (keys: keys, frames: summaryFrames(keys, _ui.model.heldFps));
+          changed |= keys.isNotEmpty;
+        }
+        _pendingSummaries.clear();
+        if (changed) _panel._foldExtrasReady();
+      });
+    }
+    _pendingSummaries[id] = entry;
+    return (keys: const [], frames: const []);
+  }
 
   void update(Iterable<BridgeLayerEntry> entries, double height,
       Map<String, bool> audio) {
+    final clips = openedClips;
     final openedIds = {
       for (final e in entries)
-        if (_panel._isOpen('${e.layer.internallayerId}') ||
+        if (clips.containsKey(e.layer.internallayerId.toString()) || _panel._isOpen('${e.layer.internallayerId}') ||
             _panel._revealed.containsKey('${e.layer.internallayerId}') ||
             _panel._animatedOnly)
           e.layer.internallayerId
@@ -101,6 +196,16 @@ class TimelineCutRows {
       _flow.clear();
       _driven.clear();
       _loaded.clear();
+      _summaries.clear();
+      _pendingSummaries.clear();
+      _projectedInputs
+        ..clear()
+        ..addEntries([
+          for (final layer in _ui.model.heldLayers)
+            if (layer.cutInfo != null)
+              if (layer.info.graphInputs case final inputs?)
+                MapEntry(layer.layer.internallayerId.toString(), inputs),
+        ]);
     }
     final missing = [
       for (final e in opened)
@@ -127,6 +232,8 @@ class TimelineCutRows {
             e.layer.internallayerId.toString(): e.info.volumeDb
         },
         selectedClip: _ui.cutClip.value,
+        cutClips: clips,
+        revealedClips: revealedClips,
         flowParams: _flow,
         driven: _driven,
         reveal: _panel._animatedOnly ? everyLayerKeyframed : _panel._revealed,
@@ -143,6 +250,12 @@ class TimelineCutRows {
     _rows
       ..clear()
       ..addEntries(rows.where((r) => r.open).map((r) => MapEntry(r.id, r)));
+    final shown = {
+      for (final layer in _rows.values)
+        for (final row in layer.drawnRows)
+          if (row is FoldGroupRow && row.open && row.effectTarget?.clip != null) row.path,
+    };
+    if (!setEquals(shown, _shownClips)) _shownClips = shown;
     _panel._visibleKeyCounts = {
       for (final r in rows)
         for (final prop in r.drawnRows)
@@ -165,21 +278,11 @@ class TimelineCutRows {
   }
 
   List<LayerFoldRow> properties(String id) => _rows[id]?.drawnRows ?? const [];
-  bool isOpen(String id) => _rows.containsKey(id);
+  bool isOpen(String id) => _panel._isOpen(id) || _panel._animatedOnly && _rows.containsKey(id);
 
   void toggleLayer(String id) {
-    final pick = _ui.cutClip.value;
-    if (!_panel._isOpen(id) &&
-        pick != null &&
-        '${pick.layer.internallayerId}' == id) {
-      _panel._setOpen(clipFoldPrefix(pick.clip), true);
-    }
-    if (_panel._isOpen(id) &&
-        pick != null &&
-        '${pick.layer.internallayerId}' == id) {
-      _panel._dropSelectionUnder(clipFoldPrefix(pick.clip));
-      leaveProperties();
-    }
+    holdHeader?.call(id, null);
+    leaveProperties();
     _panel._toggle(id);
   }
 
@@ -187,7 +290,7 @@ class TimelineCutRows {
     final entry = _rows[id]!.entry;
     final path = foldRowPath(id, row);
     return Listener(
-        onPointerDown: (_) => _onProperty = true,
+        onPointerDown: _touchProperty,
         child: ValueListenableBuilder<TimelineSelection>(
             valueListenable: _panel._rowSelection,
             builder: (_, selection, __) => FoldRow(
@@ -206,8 +309,19 @@ class TimelineCutRows {
                 keysPickedOn: _panel._keysPickedOn,
                 playheadFrame: _ui.playheadFrame.value,
                 onSeek: _ui.scrubTo,
-                onToggle: _panel._toggle,
-                onFoldPaths: _panel._foldPaths,
+                onToggle: (toggled) {
+                  final clip = row is FoldGroupRow ? row.effectTarget?.clip : null;
+                  if (clip != null) {
+                    toggleClip(id, clip);
+                  } else {
+                    holdHeader?.call(id, path);
+                    _panel._toggle(toggled);
+                  }
+                },
+                onFoldPaths: (paths, open) {
+                  holdHeader?.call(id, path);
+                  _panel._foldPaths(paths, open);
+                },
                 onChanged: _ui.model.refresh,
                 locked: entry.info.switches.locked)));
   }
@@ -247,6 +361,10 @@ class TimelineCutRows {
     }
   }
 
+  void _touchProperty(PointerDownEvent event) {
+    if (event.buttons != kMiddleMouseButton) _onProperty = true;
+  }
+
   Widget lanes(
       String id, TimelineAxis axis, bool magnet, List<SnapTarget> targets) {
     final layer = _rows[id]!;
@@ -256,7 +374,7 @@ class TimelineCutRows {
         height: rows.length * layer.rowHeight,
         width: axis.width,
         child: Listener(
-            onPointerDown: (_) => _onProperty = true,
+            onPointerDown: _touchProperty,
             behavior: HitTestBehavior.opaque,
             child: IgnorePointer(
                 ignoring: layer.entry.info.switches.locked,

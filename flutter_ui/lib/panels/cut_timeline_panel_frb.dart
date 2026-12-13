@@ -29,7 +29,7 @@ import 'package:lumit_flutter/src/rust/api/cut.dart';
 import 'package:lumit_flutter/src/rust/api/cut/multicam.dart';
 import 'package:lumit_flutter/src/rust/api/multicam.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart'
-    show BridgeRational, BridgeScalar, BridgeScalar_Static;
+    show BridgeKeyframe, BridgeRational, BridgeScalar, BridgeScalar_Static;
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -106,7 +106,7 @@ import 'layer_fold_frb.dart' show asOneUndoStep, timeOfSubframe;
 import 'normalise_commands.dart';
 import 'placeholder.dart';
 import 'speed_envelope.dart';
-import 'timeline_bar_frb.dart' show Bar, BarBounds, BarDragPreview, BarGrab;
+import 'timeline_bar_frb.dart' show Bar, BarBounds, BarDragPreview, BarGrab, summaryInk;
 import 'timeline_extras_frb.dart';
 import 'timeline_lane_bottom_bar_frb.dart';
 import 'timeline_metrics_frb.dart';
@@ -171,6 +171,8 @@ class CutTimelinePanelFrb extends StatefulWidget {
 class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     with TickerProviderStateMixin, CutClipMenu<CutTimelinePanelFrb> {
   TimelineCutRows? _propertyRows;
+  @override
+  TimelineCutRows? get cutRows => _propertyRows;
   TimelineCutRows? get _focusedRows => _propertyRows?.ownsKeys == true ? _propertyRows : null;
 
   @override
@@ -199,10 +201,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   LayerReference? cutPasteTarget(LumitUiState ui) => _selectedTrackLayer(ui);
 
   /// The two halves' vertical scrolls, kept in step: they are one table.
-  final ScrollController _vOutline = ScrollController();
-  final ScrollController _vLane = ScrollController();
-  final ScrollController _audioOutline = ScrollController();
-  final ScrollController _audioLane = ScrollController();
+  final _vOutline = ZoomAnchoredScrollController();
+  final _vLane = ZoomAnchoredScrollController();
+  final _audioOutline = ZoomAnchoredScrollController();
+  final _audioLane = ZoomAnchoredScrollController();
   bool _syncingScroll = false;
 
   /// The lanes' horizontal scroll, anchored so a zoom holds a frame still.
@@ -217,6 +219,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
 
   double _laneViewport = 0;
   double _laneHeight = 0;
+  ({String layer, String? path, double y})? _foldAnchor;
+  final _paneSpace = <bool, (double, double)>{};
   int _laneFrames = 1;
 
   /// The height a track has until it is dragged to another, each track's
@@ -2112,6 +2116,21 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     }
   }
 
+  void _timelineWheel(PointerSignalEvent event, TimelineAxis axis,
+      {bool outline = false}) {
+    if (event is! PointerScrollEvent) return;
+    final keymap = _ui!.keymap;
+    if (!_heightWheel && !keymap.wheelHeld(BridgeWheelAction.zoomTime) &&
+        !keymap.wheelHeld(BridgeWheelAction.scrollSideways)) return;
+    GestureBinding.instance.pointerSignalResolver.register(event, (resolved) {
+      if (resolved is! PointerScrollEvent) return;
+      final x = outline && _hLane.hasClients
+          ? _hLane.offset + _hLane.position.viewportDimension / 2
+          : resolved.localPosition.dx;
+      _wheel(resolved, x, axis);
+    });
+  }
+
   /// The axis the lanes were last drawn with: what a drag and a drop are
   /// measured against.
   TimelineAxis get _laneAxis =>
@@ -2146,6 +2165,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// recogniser: the lanes sit inside two scroll views, which would win the
   /// arena from one.
   void _down(PointerDownEvent event, LumitUiState ui) {
+    if (event.buttons == kMiddleMouseButton) return;
     _propertyRows?.leaveProperties();
     if (_press != null) return;
     _endCursorScrub();
@@ -2182,6 +2202,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         index != null &&
         track != null) {
       if (_badgeAt(track, index, hit.clip, at) case final kind?) {
+        if (kind == CutBadge.properties) {
+          _propertyRows!.toggleClip(track.id, hit.clip.id);
+          return;
+        }
         final id = hit.clip.id.toString();
         _lastPressed = id;
         setState(() => _selected = _withMates(id));
@@ -2401,6 +2425,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         _laneAxis, clip.startFrame.toInt(), clip.endFrame.toInt());
     final box = Rect.fromLTWH(left, _tops[index] + cutClipInset, width,
         _heightOf(track) - cutClipInset * 2);
+    if (cutClipChevron(box)?.contains(at) == true) return CutBadge.properties;
     final picture =
         !(track.sound || _soundOnPicture.contains(clip.id.toString()));
     for (final (kind, rect)
@@ -2633,16 +2658,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       _gainMove(_pointOnLanes(event.position) ?? event.localPosition, event.delta.dy);
       return;
     }
-    if (event.buttons == kMiddleMouseButton) {
-      _scrollBy(_hLane, -event.delta.dx);
-      final box = _laneContent.currentContext?.findRenderObject() as RenderBox?;
-      final panes = _panes(_laneHeight);
-      final audio = panes.length == 2 && box != null &&
-          box.globalToLocal(event.position).dy >= panes.last.top;
-      _scrollBy(audio ? _audioLane : _vLane,
-          panes.first.fromBottom && !audio ? event.delta.dy : -event.delta.dy);
-      return;
-    }
     final held = _press;
     if (held == null || !_escape.running) return;
     final at = _pointOnLanes(event.position) ?? event.localPosition;
@@ -2682,12 +2697,13 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       return;
     }
     final held = _press;
+    if (held == null) return;
     final ranging = _ranging;
     final range = _rangePreview.value;
     final drag = _drag.value;
     final commit = _escape.end();
     _clearDrag();
-    if (held == null || !commit) return;
+    if (!commit) return;
     if (ranging && held.moved) {
       final comp = ui.selectedComp;
       if (comp != null && range != null && range.end > range.start) {
@@ -4106,6 +4122,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     // rebuild.
     return TimelinePanelFrb(cutLanes: (rows) {
       _propertyRows = rows;
+      rows.holdHeader = _holdFoldHeader;
       rows.cutScroll = _hLane;
       rows.showCutWindow = (start, span) {
         _navigateTo(start, span, pan: false);
@@ -4123,6 +4140,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final frames = ui.model.durationFrames;
     final fps = ui.model.fps;
     _bindTools(ui);
+    if (_tracksComp != comp) {
+      _foldAnchor = null;
+      _paneSpace.clear();
+    }
     _refreshTracks(ui.model, comp,
         anyOrder: ui.workspace.interface.cutTracksAnyOrder);
     _setNameStyle(t.small.copyWith(color: t.textSecondary));
@@ -4133,6 +4154,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final heights = [for (final track in _tracks)
       _heightOf(track) + rows.properties(track.id).length * t.density.laneRow];
     _tops = cutTrackTops(heights);
+    _restoreFoldHeader();
 
     final markers = markersOf(comp);
     final inputs = (_tracks, markers, fps, ui.playheadFrame);
@@ -4612,9 +4634,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           return SingleChildScrollView(
             controller: controller, reverse: pane.fromBottom,
             child: ConstrainedBox(
-              constraints: BoxConstraints(minHeight: pane.viewport),
+              constraints: BoxConstraints(minHeight: pane.height),
               child: Listener(
                 behavior: HitTestBehavior.translucent,
+                onPointerSignal: (e) => _timelineWheel(e, _laneAxis, outline: true),
                 onPointerDown: (e) {
                   if (e.buttons != kSecondaryMouseButton ||
                       e.pointer == cutMixMenuPointer) {
@@ -4634,7 +4657,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                       controller: controller,
                       heights: heights.sublist(pane.first, pane.end),
                       viewport: pane.viewport,
-                      bottomExtent: pane.fromBottom ? pane.extent : null,
+                      bottomExtent: pane.fromBottom ? pane.extent + pane.after : null,
+                      leadingInset: pane.leading,
                       builder: (context, local) {
                         final i = pane.first + local;
                         final track = _tracks[i];
@@ -4686,8 +4710,51 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _ui?.workspace.settingsChanged();
   }
 
-  List<CutTrackPane> _panes(double height) => cutTrackPanes(_tops,
-      _anyOrder ? 0 : cutPictureCount(_tracks), height, _settings.cutVideoFraction);
+  List<CutTrackPane> _panes(double height) => [
+    for (final pane in cutTrackPanes(_tops, _anyOrder ? 0 : cutPictureCount(_tracks),
+        height, _settings.cutVideoFraction))
+      if (_paneSpace[pane.audio] case final space?) pane.withSpace(space.$1, space.$2)
+      else pane,
+  ];
+
+  double _foldHeaderTop(int index, String? path) {
+    final track = _tracks[index];
+    final row = path == null ? -1 : _propertyRows!.indexOfProperty(track.id, path);
+    if (row < 0) return _tops[index];
+    return _tops[index] + _heightOf(track) + row * (_trackHeight / 2);
+  }
+
+  void _holdFoldHeader(String id, String? path) {
+    final index = _tracks.indexWhere((track) => track.id == id);
+    if (index < 0 || _laneHeight <= 0) return;
+    final pane = _panes(_laneHeight).firstWhere((p) => p.first <= index && index < p.end);
+    final controller = pane.audio ? _audioLane : _vLane;
+    final pixels = positionOf(controller)?.pixels;
+    if (pixels == null) return;
+    _foldAnchor = (layer: id, path: path,
+        y: _foldHeaderTop(index, path) - pane.contentTop(pixels));
+  }
+
+  void _restoreFoldHeader() {
+    final anchor = _foldAnchor;
+    if (anchor == null) return;
+    _foldAnchor = null;
+    final index = _tracks.indexWhere((track) => track.id == anchor.layer);
+    if (index < 0) return;
+    final pane = _panes(_laneHeight).firstWhere((p) => p.first <= index && index < p.end);
+    final top = _foldHeaderTop(index, anchor.path) - anchor.y;
+    final local = top - pane.origin;
+    final natural = pane.withSpace(0, 0);
+    final offset = natural.pixelsForTop(top);
+    final space = offset >= -0.01 && offset <= natural.scrollExtent + 0.01
+        ? (0.0, 0.0)
+        : (max(0.0, -local), max(0.0, local + pane.viewport - pane.extent));
+    _paneSpace[pane.audio] = space;
+    final pixels = pane.withSpace(space.$1, space.$2).pixelsForTop(top);
+    for (final controller in pane.audio ? [_audioLane, _audioOutline] : [_vLane, _vOutline]) {
+      controller.holdPixels(pixels);
+    }
+  }
 
   Widget _trackPanes(LumitTheme t, String part, Widget Function(CutTrackPane) build) =>
       LayoutBuilder(
@@ -4699,11 +4766,25 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             _laneHeight = height;
             _queueRefresh();
           }
-          if (panes.length == 1) return build(panes.first);
+          Widget content(CutTrackPane pane) {
+            final child = build(pane);
+            if (part == 'gutter') return child;
+            return Listener(
+              behavior: HitTestBehavior.translucent,
+              onPointerMove: (event) {
+                if (event.buttons != kMiddleMouseButton) return;
+                _scrollBy(_hLane, -event.delta.dx);
+                _scrollBy(pane.audio ? _audioLane : _vLane,
+                    pane.fromBottom ? event.delta.dy : -event.delta.dy);
+              },
+              child: child,
+            );
+          }
+          if (panes.length == 1) return content(panes.first);
           final video = panes.first, audio = panes.last;
           final handle = audio.top - video.viewport;
           return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-            SizedBox(height: video.viewport, child: build(video)),
+            SizedBox(height: video.viewport, child: content(video)),
             SizedBox(height: handle, child: MouseRegion(
               cursor: SystemMouseCursors.resizeUpDown,
               child: GestureDetector(
@@ -4730,7 +4811,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                 ])),
               ),
             )),
-            Expanded(child: build(audio)),
+            Expanded(child: content(audio)),
           ]);
         },
       );
@@ -4940,7 +5021,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             behavior: HitTestBehavior.opaque,
             // The track itself: its clips are let go, so Effect controls
             // shows the track's own stack.
-            onPointerDown: (_) {
+            onPointerDown: (event) {
+              if (event.buttons == kMiddleMouseButton) return;
               _propertyRows?.leaveProperties();
               if (_selected.isNotEmpty) setState(() => _selected = {});
               _headPicked = true;
@@ -5192,11 +5274,14 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   Widget _layerBar(LumitUiState ui, CompositionReference comp, CutTrack row,
       TimelineAxis axis, double fps, bool razor) {
     final entry = row.entry;
+    final keys = _propertyRows!.isOpen(row.id)
+        ? const <BridgeKeyframe>[] : _propertyRows!.summary(entry).keys;
     return ValueListenableBuilder<List<LayerReference>>(
       valueListenable: ui.selectedLayers,
       builder: (context, selected, _) => Bar(
         key: ValueKey('ctl-layer-bar-${row.id}'),
         comp: comp, entry: entry, axis: axis, fps: fps,
+        summaryKeys: keys,
         razor: razor, razorFrameAt: _razorFrameAt,
         selected: selected.contains(entry.layer),
         playheadFrame: () => ui.playheadFrame.value,
@@ -5284,24 +5369,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                     return SingleChildScrollView(
                       controller: controller, reverse: pane.fromBottom,
                       child: ConstrainedBox(
-                        constraints: BoxConstraints(minHeight: pane.viewport),
+                        constraints: BoxConstraints(minHeight: pane.height),
                         child: Listener(
-                          onPointerSignal: (event) {
-                            if (event is! PointerScrollEvent) return;
-                            final keymap = ui.keymap;
-                            if (!_heightWheel && !keymap.wheelHeld(BridgeWheelAction.zoomTime) &&
-                                !keymap.wheelHeld(
-                                    BridgeWheelAction.scrollSideways)) {
-                              return;
-                            }
-                            GestureBinding.instance.pointerSignalResolver
-                                .register(event, (resolved) {
-                              if (resolved is PointerScrollEvent) {
-                                _wheel(resolved, resolved.localPosition.dx,
-                                    axis);
-                              }
-                            });
-                          },
+                          onPointerSignal: (event) => _timelineWheel(event, axis),
                           child: Stack(
                             children: [
                               Positioned.fill(
@@ -5321,7 +5391,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                 controller: controller,
                                 heights: heights.sublist(pane.first, pane.end),
                                 viewport: pane.viewport,
-                                bottomExtent: pane.fromBottom ? pane.extent : null,
+                                bottomExtent: pane.fromBottom ? pane.extent + pane.after : null,
+                                leadingInset: pane.leading,
                                 builder: (context, local) {
                                   final i = pane.first + local;
                                   if (layerBars && _tracks[i].kind == CutTrackKind.plain) {
@@ -5334,6 +5405,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                     size: Size(axis.width, _heightOf(_tracks[i])),
                                     painter: CutTrackPainter(
                                       track: _tracks[i],
+                                      openClips: _propertyRows!.openClipPaths,
+                                      layerKeyFrames: _propertyRows!.isOpen(_tracks[i].id) ||
+                                          _tracks[i].kind == CutTrackKind.layerSound
+                                          ? const [] : _propertyRows!.summary(_tracks[i].entry).frames,
+                                      keyInk: summaryInk(t),
                                       index: i,
                                       tracks: _tracks,
                                       moveRows: _moveRows,
@@ -5543,7 +5619,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                     controller: controller,
                                     heights: heights.sublist(pane.first, pane.end),
                                     viewport: pane.viewport,
-                                    bottomExtent: pane.fromBottom ? pane.extent : null,
+                                    bottomExtent: pane.fromBottom ? pane.extent + pane.after : null,
+                                    leadingInset: pane.leading,
                                     builder: (context, local) {
                                       final i = pane.first + local;
                                       final row = _tracks[i];
@@ -5620,12 +5697,14 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                               if (_propertyRows!.expanded)
                                 Padding(padding: EdgeInsets.only(top: pane.leading), child: LazyBlocks(
                                   controller: controller, heights: heights.sublist(pane.first, pane.end),
-                                  viewport: pane.viewport, bottomExtent: pane.fromBottom ? pane.extent : null,
+                                  viewport: pane.viewport,
+                                  bottomExtent: pane.fromBottom ? pane.extent + pane.after : null,
+                                  leadingInset: pane.leading,
                                   builder: (context, local) {
                                     final track = _tracks[pane.first + local];
                                     return Column(children: [
                                       SizedBox(height: _heightOf(track)),
-                                      if (_propertyRows!.isOpen(track.id))
+                                      if (_propertyRows!.properties(track.id).isNotEmpty)
                                         _propertyRows!.lanes(track.id, axis, _snap, _keyTargets),
                                     ]);
                                   },

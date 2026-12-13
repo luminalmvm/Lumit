@@ -67,6 +67,26 @@ uses that heading's owner. Selection commands use the selected clip, the pressed
 member of a linked selection, the explicitly selected clips, or the selected layers.
 Graph curves and Effect controls carry the same ownership through edits and Undo.
 
+### Names editors see
+
+| Label | Where it leads |
+| --- | --- |
+| **Clip · Interview** | The selected clip's properties in Cut and Edit. Each picture clip has **Transform** under its chevron, with **Position**, **Scale**, **Rotation** and **Anchor point**. Scale is linked by default. **Clip effects** holds the effects added to that clip. |
+| **Layer · Picture 1** | Controls for the entire picture layer. Its **Layer effects** heading contains the layer's Transform and effects. Use the layer name to identify these controls when clip properties are also open. |
+| **Open in Source** | The original footage in the Source view, on the frame used by the selected clip. |
+| **Open composition** | The editable contents of the composition used by the selected clip. Changes inside apply to every use of that composition. |
+
+Use **Clip** for a shot, title, sound or composition placed on a Sequence layer.
+Reserve **placement** for the data model. Use **Speed** for the everyday adjustment
+and keep **Retime** for the group that holds the speed curve and source-time mapping.
+**Timeline** is what the editor creates to start a cut. **Composition** is what
+they open to work on its contents. Both can be edited in any workspace.
+
+Cut and Edit use the same labels and property editors. In Edit, expand a Sequence
+layer to reach its clips. When switching layouts with a clip or keyframe selected,
+keep its name, property and playhead position. Clicking a clip selects it. Its
+chevron controls whether its properties are open.
+
 ### One set of Cut operations
 
 Cut asks the engine for the placements in the open composition. Project drops, in-place
@@ -120,6 +140,44 @@ Keep editing safeguards with the operation. Placing a clip in the programme stop
 Some structures genuinely express different things. A branching graph can feed one image into three effects, and a sound bus can sum several speakers. An ordered row of clips cannot describe either topology by itself. In a layer edit, propose adding a node branch at the selected point in the effect stack. Keep the upstream picture feeding it and its output feeding the existing downstream effects. Clicking back into Cut leaves the branch editable. Lumit's Node graph effect already provides a layer-level insertion point. Extending this to the selected clip is a concrete prototype. [Node graph effect](../web-docs/src/content/docs/effects/utility/node-graph.mdx)
 
 The reverse journey matters just as much. Someone who starts by building a node graph should be able to add dialogue at a time or cut to a second shot. The proposed first implementation would let them start an edit around the existing graph in one action. It would place the graph live at its original start, dimensions, rate and duration, and keep it available for editing. Creating that containing composition is a visible structural edit with one Undo. Opening Cut alone creates nothing. Test this path before considering any change to the stored graph and layer composition types.
+
+### One edit across Cut, Edit, Nodes and Audio
+
+Cut presents Video and Audio tracks. In Edit, the same tracks appear in the layer
+stack, with their clips available inside them. A clip has the same trim, speed,
+effects and curves in either view. Its effects and keys travel with it when moved
+to another track. The layer's own effects, automation and routing stay with the
+layer. A track with zero clips shows an empty lane and remains a drop target.
+
+An adjustment clip is a timed item on a Video track. During its span it processes
+the composited picture below that track. A title above it stays outside the
+adjustment. Drag the adjustment above the title and the preview shows the new
+result. On that same Video track, a title or a shot can occupy another span.
+In Edit, the adjustment opens from the same clip and exposes the same effects
+and curves. In Nodes, its graph gets the live **Picture below** input and the
+Viewer keeps showing the programme. A node effect on a footage clip instead
+gets the picture at its insertion point in that clip's effect stack.
+
+Effects, Colour and Retiming open on the same selected clip or layer. Audio
+opens on the linked sound clip when the picture selection has one, retaining
+the picture selection for the return to Cut. Clip gain, fades and timing
+follow that sound clip. Track faders and bus automation stay with the mix.
+The display can use frames or samples while all panels address the same
+underlying times.
+
+Existing compositions open with their authored layers and connections intact.
+A camera, light or null stays available through the scene controls, which can
+be opened from Cut. A 3D scene can be placed as a clip and opened at the source
+frame used there. **Open composition** works on that shared scene. **Clip
+effects** works on the selected use.
+
+Verify the workflow with a shot, a title, an adjustment clip and linked sound.
+Move the adjustment across the title's layer and compare the picture, then trim
+and split it. Edit one of its keys in Edit and refine its input in Nodes while
+viewing the same frame. Adjust a linked audio fade and return to Cut. Check that
+the same items and keys are selected on return, the preview and mix agree across
+pages, and Undo steps through the edits in order. Layout changes produce zero
+document edits.
 
 ## An everyday edit in Cut
 

@@ -32,6 +32,7 @@ void openClipInSource(LumitUiState ui, CompositionReference comp,
 
 mixin CutClipMenu<W extends StatefulWidget> on State<W> {
   LumitUiState? get cutUi;
+  TimelineCutRows? get cutRows => null;
 
   List<CutTrack> get cutTracks;
   Map<String, int> get cutTrackOf;
@@ -952,6 +953,10 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
             _cell(close, 'ctl-menu-open-source', l10n.cutOpenInSource,
                 () => _openClip(ui, comp, track, clip),
                 enabled: one),
+          if (cutRows case final rows?)
+            _cell(close, 'ctl-menu-clip-properties',
+                rows.clipOpen(clip.id) ? l10n.tipHideProperties : l10n.tipProperties,
+                () => rows.toggleClip(track.id, clip.id)),
           _cell(close, 'ctl-menu-effects', l10n.effectControls,
               () => _badge(ui, track, clip, CutBadge.fx),
               enabled: one),

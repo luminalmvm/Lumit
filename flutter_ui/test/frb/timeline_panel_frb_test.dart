@@ -1473,7 +1473,9 @@ void main() {
       await mount(tester, p);
       final id = layer.internallayerId;
 
-      await openFold(tester, id, group: 'Effects');
+      await openFold(tester, id);
+      await tester.tap(find.byKey(ValueKey('tl-twirl-$id/effects')));
+      await tester.pump();
       await tester.tap(find.byKey(ValueKey<String>(
           'tl-twirl-$id/effects/${layer.getEffects().single.id()}')));
       await tester.pump();
@@ -2007,8 +2009,8 @@ void main() {
       expect(find.text('Transform'), findsOneWidget);
       expect(find.text('Position'), findsNothing,
           reason: 'the heading opens first, not every property under it');
-      expect(find.text('Effects'), findsNothing,
-          reason: 'a layer with no effects has no Effects group to offer');
+      expect(find.byKey(ValueKey('tl-add-effect-${layer.internallayerId}/effects')),
+          findsOneWidget);
       expect(find.text('Audio'), findsNothing,
           reason: 'a solid cannot be heard, so it has no volume to set');
 
@@ -2406,10 +2408,7 @@ void main() {
       await mount(tester, p);
 
       await openFold(tester, layer.internallayerId);
-      expect(find.text('Effects'), findsOneWidget,
-          reason: 'the group appears because there is something in it');
-
-      await tester.tap(find.text('Effects'));
+      await tester.tap(find.byKey(ValueKey('tl-twirl-${layer.internallayerId}/effects')));
       await tester.pump();
       expect(find.text('Gaussian blur'), findsOneWidget,
           reason: 'one row per effect, by label');

@@ -15,10 +15,13 @@ import 'dart:ui' show Offset, Rect;
 
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:uuid/uuid.dart' show UuidValue;
 
 import 'clip_fades.dart' show clipFadeEdge;
-import 'timeline_bar_frb.dart' show BarGrab, barGrabAt;
-import 'timeline_extras_frb.dart' show TimelineAxis;
+import 'keyframe_controls_frb.dart' show keysOfScalar;
+import 'layer_fold_frb.dart' show effectValueKeys;
+import 'timeline_bar_frb.dart' show BarGrab, barGrabAt, summaryFrames;
+import 'timeline_extras_frb.dart' show TimelineAxis, clipEdgeWidth;
 import 'timeline_snap.dart' show SnapTarget;
 
 /// The tools the strip offers, in the strip's order. Select moves and trims
@@ -89,6 +92,7 @@ class CutTrack {
   final List<BridgeClip> clips;
   final List<int> _reach;
   late final bool hasRetime = clips.any((c) => c.retimed);
+  late final bool mayHaveClipKeys = hasRetime || clips.any((c) => c.effects.isNotEmpty);
   late final _clipsById = {for (final clip in clips) clip.id.toString(): clip};
   late final bool allSolid = clips.every((c) => c.sourceIsSolid);
   late final bool hasFades =
@@ -98,6 +102,17 @@ class CutTrack {
   late final bool hasOverlaps = _overlaps();
   late final List<bool> throughAt = List.generate(clips.length,
       (i) => i > 0 && cutThroughEdit(clips[i - 1], clips[i]));
+  late final _clipKeyFrames = <(UuidValue, double), List<double>>{};
+
+  List<double> clipKeyFrames(BridgeClip clip, double fps) {
+    if (!clip.retimed && clip.effects.isEmpty) return const [];
+    return _clipKeyFrames.putIfAbsent((clip.id, fps), () =>
+        summaryFrames([
+          if (clip.retimed) ...?keysOfScalar(clip.retime),
+          for (final effect in clip.effects)
+            for (final param in effect.values) ...effectValueKeys(param.value),
+        ], fps));
+  }
 
   bool _overlaps() {
     for (var i = 1; i < clips.length; i++) {
@@ -808,7 +823,13 @@ int cutClampShift({
   return shift.clamp(lo, hi);
 }
 
-enum CutBadge { fx, panCrop }
+enum CutBadge { properties, fx, panCrop }
+
+Rect? cutClipChevron(Rect box) {
+  if (box.width < 42 || box.height < 14) return null;
+  final side = min(16.0, box.height - 2);
+  return Rect.fromLTWH(box.left + clipEdgeWidth + 2, box.top + 1, side, side);
+}
 
 /// Where a clip's buttons sit in its [box]: fx at the top right of every
 /// clip, and Pan/Crop beside it on a picture clip. None on a box too small to

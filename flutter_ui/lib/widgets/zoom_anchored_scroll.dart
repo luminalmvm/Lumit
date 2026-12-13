@@ -72,6 +72,9 @@ class ZoomAnchor {
 /// next tick, which it does anyway because every tick is a new width.
 class ZoomAnchoredScrollController extends ScrollController {
   ZoomAnchor? _anchor;
+  double? _pendingPixels;
+  double? get pendingPixels => _pendingPixels;
+  void holdPixels(double pixels) => _pendingPixels = pixels;
 
   void hold(ZoomAnchor anchor) => _anchor = anchor;
 
@@ -130,6 +133,13 @@ class _ZoomAnchoredScrollPosition extends ScrollPositionWithSingleContext {
   bool applyContentDimensions(double minScrollExtent, double maxScrollExtent) {
     final settled =
         super.applyContentDimensions(minScrollExtent, maxScrollExtent);
+    if (owner._pendingPixels case final offset?) {
+      owner._pendingPixels = null;
+      final want = offset.clamp(minScrollExtent, maxScrollExtent);
+      if ((want - pixels).abs() < 0.01) return settled;
+      correctPixels(want);
+      return false;
+    }
     final anchor = owner.anchor;
     if (anchor == null || anchor.frames <= 0 || !hasViewportDimension) {
       return settled;

@@ -1076,18 +1076,7 @@ List<BridgeKeyframe> laneKeysOf(LayerFoldRow row) => switch (row) {
           BridgeScalar_Keyframed(:final field0) => field0,
           _ => const [],
         },
-      FoldEffectParamRow(:final value) => switch (value) {
-          BridgeEffectValue_Float(:final field0) ||
-          BridgeEffectValue_Seed(:final field0) =>
-            keysOfScalar(field0) ?? const [],
-          // A Colour's and a Point's channels key together, from one
-          // stopwatch, so the first keyed channel's times are the row's.
-          BridgeEffectValue_Colour(:final field0) =>
-            rowKeysOf([field0.r, field0.g, field0.b, field0.a].map(asKeyed)),
-          BridgeEffectValue_Point(:final field0) =>
-            rowKeysOf([field0.x, field0.y].map(asKeyed)),
-          _ => const [],
-        },
+      FoldEffectParamRow(:final value) => effectValueKeys(value),
       // A mask's numbers key like any other scalar; its **shape** keys as whole
       // paths, and those keys carry their own eases and a counted-up value,
       // so the lane draws their diamonds and the graph can draw the
@@ -1692,6 +1681,16 @@ List<BridgeKeyframe> layerKeys({
       flowParams: flowParams,
       volumeDb: volumeDb,
     ));
+
+List<BridgeKeyframe> effectValueKeys(BridgeEffectValue? value) => switch (value) {
+      BridgeEffectValue_Float(:final field0) ||
+      BridgeEffectValue_Seed(:final field0) => keysOfScalar(field0) ?? const [],
+      BridgeEffectValue_Colour(:final field0) =>
+        rowKeysOf([field0.r, field0.g, field0.b, field0.a].map(asKeyed)),
+      BridgeEffectValue_Point(:final field0) =>
+        rowKeysOf([field0.x, field0.y].map(asKeyed)),
+      _ => const [],
+    };
 
 /// Every key on [rows], one for each instant, for a summary of them.
 List<BridgeKeyframe> keysOfRows(Iterable<LayerFoldRow> rows) {
@@ -3135,6 +3134,7 @@ String waveformPath(String layerId) => '$layerId/audio/waveform';
 /// by bus id.
 List<LayerFoldRow> layerFoldRows({
   required BridgeLayerEntry entry,
+  bool layerEffectsTransform = false,
   required Set<String> open,
   required bool hasAudio,
   BridgeFlowParams? flowParams,
@@ -3213,11 +3213,13 @@ List<LayerFoldRow> layerFoldRows({
     if (textOpen) rows.add(FoldTextRow(source, depth: 2));
   }
 
-  rows.add(FoldGroupRow(
+  final transformDepth = layerEffectsTransform ? 2 : 1;
+  final transformRows = layerEffectsTransform ? <LayerFoldRow>[] : rows;
+  transformRows.add(FoldGroupRow(
     path: transformPath(id),
     label: l10n.transformSection,
     open: transformOpen,
-    depth: 1,
+    depth: transformDepth,
   ));
   if (transformOpen &&
       layerSettings(
@@ -3226,12 +3228,12 @@ List<LayerFoldRow> layerFoldRows({
               threeD: info.switches.threeD,
               twoNode: info.camera?.twoNode ?? false)
           .contains(LayerSetting.orient)) {
-    rows.add(FoldSettingRow(LayerSetting.orient, info, depth: 2));
+    transformRows.add(FoldSettingRow(LayerSetting.orient, info, depth: transformDepth + 1));
   }
   for (final group in groups) {
     if (group.section != TransformSection.transform) continue;
     if (transformOpen || picked(group)) {
-      rows.add(FoldTransformRow(group, info.transform, depth: 2));
+      transformRows.add(FoldTransformRow(group, info.transform, depth: transformDepth + 1));
     }
   }
 
@@ -3249,23 +3251,23 @@ List<LayerFoldRow> layerFoldRows({
     if (options.isEmpty) continue;
     final optionsOpen = open.contains(path);
     if (transformOpen) {
-      rows.add(FoldGroupRow(
+      transformRows.add(FoldGroupRow(
         path: path,
         label: label,
         open: optionsOpen,
-        depth: 2,
+        depth: transformDepth + 1,
       ));
     }
     if (optionsOpen) {
       for (final setting in settings) {
         if (setting.section == section) {
-          rows.add(FoldSettingRow(setting, info, depth: 3));
+          transformRows.add(FoldSettingRow(setting, info, depth: transformDepth + 2));
         }
       }
     }
     for (final group in options) {
       if (optionsOpen || picked(group)) {
-        rows.add(FoldTransformRow(group, info.transform, depth: 3));
+        transformRows.add(FoldTransformRow(group, info.transform, depth: transformDepth + 2));
       }
     }
   }
@@ -3757,16 +3759,17 @@ List<LayerFoldRow> layerFoldRows({
 
   final holdsClips = entry.cutInfo != null || info.kind == BridgeLayerKind.sequence ||
       info.kind == BridgeLayerKind.audio && info.clips.isNotEmpty;
-  if (info.effects.isNotEmpty || holdsClips) {
+  if (info.effects.isNotEmpty || holdsClips || layerEffectsTransform) {
     final effectsOpen = open.contains(effectsPath(id));
     rows.add(FoldGroupRow(
       path: effectsPath(id),
-      label: holdsClips ? l10n.effectsLayerStack : l10n.workspaceEffects,
-      effectTarget: holdsClips ? (layer: entry.layer, clip: null) : null,
+      label: holdsClips || layerEffectsTransform ? l10n.effectsLayerStack : l10n.workspaceEffects,
+      effectTarget: holdsClips || layerEffectsTransform ? (layer: entry.layer, clip: null) : null,
       open: effectsOpen,
       depth: 1,
     ));
     if (effectsOpen) {
+      if (layerEffectsTransform) rows.addAll(transformRows);
       for (final fx in info.effects) {
         final path = effectPath(id, fx.id.toString());
         final effectOpen = open.contains(path);

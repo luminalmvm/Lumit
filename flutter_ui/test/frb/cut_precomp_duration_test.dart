@@ -5,10 +5,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/cut_timeline_lane.dart';
+import 'package:lumit_flutter/panels/cut_timeline_tracks.dart';
 import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/panels/graph_editor_frb.dart';
 import 'package:lumit_flutter/panels/timeline_key_lane_frb.dart';
+import 'package:lumit_flutter/panels/timeline_metrics_frb.dart' show LazyBlocks;
 import 'package:lumit_flutter/panels/timeline_navigator.dart';
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart' show CompTabsFrb;
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart'
@@ -26,6 +28,11 @@ import 'package:lumit_flutter/src/rust/api/state.dart';
 
 import 'frb_test_support.dart';
 
+class _StripCanvas extends TestRecordingCanvas {
+  @override
+  Rect getLocalClipBounds() => Rect.largest;
+}
+
 Iterable<CompositionReference> compositions(List<ItemReference> items) sync* {
   for (final item in items) {
     if (item case ItemReference_Composition(:final field0)) yield field0;
@@ -33,6 +40,18 @@ Iterable<CompositionReference> compositions(List<ItemReference> items) sync* {
       yield* compositions(field0.getChildren());
     }
   }
+}
+
+Future<void> tapClipChevron(WidgetTester tester, LayerReference layer, BridgeClip clip) async {
+  final lane = find.byKey(ValueKey('ctl-lane-${layer.internallayerId}'));
+  final rect = tester.getRect(lane);
+  final painter = tester.widget<CustomPaint>(lane).painter! as CutTrackPainter;
+  final placed = painter.track.clip(clip.id.toString())!;
+  final (left, width) = cutClipBox(painter.axis, placed.startFrame, placed.endFrame);
+  final box = Rect.fromLTWH(rect.left + left, rect.top + cutClipInset, width,
+      rect.height - cutClipInset * 2);
+  await tester.tapAt(cutClipChevron(box)!.center);
+  await tester.pumpAndSettle();
 }
 
 void main() {
@@ -95,6 +114,10 @@ void main() {
     final layerId = layer.internallayerId;
     layer.cutClipAt(frame: 40);
     final first = layer.getClips().first, last = layer.getClips().last;
+    comp.addFootageLayer(footage: project.importFootage(path: file.path), asSequence: true);
+    final otherLayer = comp.getLayers().firstWhere((l) => l != layer);
+    final otherClip = otherLayer.getClips().single;
+    comp.addBusLayer();
     ui.setSelectedComp(comp);
     ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
     await tester.pumpWidget(hostPanel(size: size, state: session.state, uiState: ui,
@@ -110,8 +133,17 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await tap(keyed('tl-twirl-$layerId'));
     final lane = keyed('ctl-lane-$layerId');
+    final header = keyed('tl-twirl-$layerId');
+    final initialY = tester.getCenter(header).dy;
+    expect(tester.widget<LazyBlocks>(keyed('ctl-lane-blocks')).controller.position.axisDirection, AxisDirection.up);
+    await tester.tap(header);
+    await tester.pumpAndSettle();
+    expect(tester.getCenter(header).dy, closeTo(initialY, 0.01));
+    final zoom = tester.widget<TimelineNavigator>(find.byType(TimelineNavigator).first);
+    zoom.onWindow(0, 120, pan: false);
+    zoom.onWindowEnd?.call();
+    await tester.pumpAndSettle();
     final axis = (tester.widget<CustomPaint>(lane).painter! as CutTrackPainter).axis;
     final rect = tester.getRect(lane);
     final middle = (last.startFrame.toInt() + 16).clamp(last.startFrame.toInt(), last.endFrame.toInt() - 1);
@@ -125,6 +157,32 @@ void main() {
       await tap(keyed('fx-category-blur_sharpen'));
       await tap(find.text('Gaussian blur').last);
     }
+    expect(keyed(clipRack), findsNothing);
+    expect(keyed('tl-twirl-$layerId/transform'), findsNothing);
+    await tap(keyed('tl-twirl-$layerId/effects'));
+    expect(keyed('tl-twirl-$layerId/transform'), findsOneWidget);
+    final headerY = tester.getTopLeft(lane).dy;
+    await tapClipChevron(tester, layer, last);
+    expect(tester.getTopLeft(lane).dy, closeTo(headerY, 0.01));
+    Future<void> selectBody(LayerReference owner, BridgeClip clip) async {
+      final item = keyed('ctl-lane-${owner.internallayerId}');
+      final r = tester.getRect(item);
+      final x = (tester.widget<CustomPaint>(item).painter! as CutTrackPainter).axis.xOf(clip.startFrame + 18);
+      await tester.tapAt(Offset(r.left + x, r.center.dy));
+      await tester.pumpAndSettle();
+      expect(ui.cutClip.value?.clip, clip.id);
+      expect(tester.getTopLeft(lane).dy, closeTo(headerY, 0.01));
+    }
+    await selectBody(otherLayer, otherClip);
+    expect(keyed(clipRack), findsOneWidget);
+    expect(keyed('tl-add-effect-c:${otherClip.id}'), findsNothing);
+    await selectBody(layer, last);
+    await tapClipChevron(tester, layer, first);
+    expect(ui.cutClip.value?.clip, last.id);
+    expect(keyed('tl-add-effect-c:${first.id}'), findsOneWidget);
+    expect(keyed(clipRack), findsOneWidget);
+    await tapClipChevron(tester, layer, first);
+    expect(keyed('tl-add-effect-c:${first.id}'), findsNothing);
     await addBlur(clipRack);
     final clipBlur = layer.getClips().last.effects.single;
     expect(layer.getClips().first.effects, isEmpty);
@@ -139,11 +197,57 @@ void main() {
     expect(keyed('tl-twirl-$layerId/effects/$trackBlur'), findsOneWidget);
     final clipPath = 'c:${last.id}/effects/${clipBlur.id}';
     final layerPath = '$layerId/effects/$trackBlur';
-    await tap(keyed('tl-twirl-$clipPath'));
-    await tap(keyed('tl-twirl-$layerPath'));
+    await tap(header);
+    expect(keyed('tl-twirl-$layerId/transform'), findsNothing);
+    expect(keyed(clipRack), findsOneWidget);
+    await tap(header);
+    expect(keyed('tl-twirl-$layerId/transform'), findsOneWidget);
+    for (final path in [clipPath, layerPath]) {
+      final effect = keyed('tl-twirl-$path');
+      await Scrollable.ensureVisible(tester.element(effect), alignment: 0.5);
+      await tester.pumpAndSettle();
+      final y = tester.getCenter(effect).dy;
+      await tester.tap(effect);
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(effect).dy, closeTo(y, 0.01));
+    }
     final radius = clipBlur.values.firstWhere((v) => v.value is BridgeEffectValue_Float).id;
     Finder name(String path) => find.descendant(of: keyed('tl-keys-prop-$path/$radius'),
         matching: find.text('Radius'));
+    tester.view.physicalSize = const Size(1600, 420);
+    await tester.pumpAndSettle();
+    final nav = tester.widget<TimelineNavigator>(find.byType(TimelineNavigator).first);
+    nav.onWindow(40, 30, pan: false);
+    nav.onWindowEnd?.call();
+    await tester.pumpAndSettle();
+    final history = project.historyEntries().length;
+    final vertical = tester.widget<LazyBlocks>(keyed('ctl-lane-blocks')).controller;
+    await tester.ensureVisible(name(layerPath));
+    await tester.pumpAndSettle();
+    for (final onName in [false, true]) {
+      await Scrollable.ensureVisible(tester.element(name(layerPath)), alignment: 0.5);
+      await tester.pumpAndSettle();
+      final label = tester.getCenter(name(layerPath));
+      final at = onName ? label : Offset(700, label.dy);
+      final x = nav.hScroll.offset, y = vertical.offset;
+      final dx = x > 20 ? 18.0 : -18.0;
+      final scroll = vertical.position;
+      expect(scroll.maxScrollExtent, greaterThan(20));
+      final travel = y > scroll.maxScrollExtent / 2 ? -10.0 : 10.0;
+      final dy = scroll.axisDirection == AxisDirection.up ? travel : -travel;
+      final pan = await tester.startGesture(at,
+          kind: PointerDeviceKind.mouse, buttons: kMiddleMouseButton);
+      await pan.moveBy(Offset(dx, dy));
+      await pan.up();
+      await pan.removePointer();
+      await tester.pump();
+      expect(nav.hScroll.offset, closeTo(x - dx, 0.01));
+      expect(vertical.offset, closeTo(y + travel, 0.01));
+      expect(ui.cutClip.value?.clip, last.id);
+      expect(project.historyEntries().length, history);
+    }
+    tester.view.physicalSize = size;
+    await tester.pumpAndSettle();
     await tap(name(clipPath));
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tap(name(layerPath));
@@ -323,6 +427,12 @@ void main() {
       expect(find.byType(GraphEditorFrb), findsNothing);
       expect(control('tl-keys-$retime'), findsNothing);
       await tapControl(twirl);
+      expect(control('tl-keys-$retime'), findsNothing);
+      final initialWindow = tester.widget<TimelineNavigator>(find.byType(TimelineNavigator).first);
+      initialWindow.onWindow(0, 220, pan: false);
+      initialWindow.onWindowEnd?.call();
+      await tester.pumpAndSettle();
+      await tapClipChevron(tester, layer, right);
       expect(control('tl-keys-$retime'), findsOneWidget);
       await tapControl('tl-retime-name');
       await tapControl('tl-graph');
@@ -421,6 +531,20 @@ void main() {
       final lane = find.byKey(ValueKey('ctl-lane-${layer.internallayerId}'));
       CutTrackPainter painter() =>
           tester.widget<CustomPaint>(lane).painter! as CutTrackPainter;
+      Set<int> stripDiamonds() {
+        final strip = painter();
+        final canvas = _StripCanvas();
+        strip.paint(canvas, tester.getSize(lane));
+        return {
+          for (final call in canvas.invocations.map((r) => r.invocation))
+            if (call.memberName == #drawPath &&
+                (call.positionalArguments[1] as Paint).color.toARGB32() == strip.keyInk.colour.toARGB32())
+              strip.axis.frameAt((call.positionalArguments[0] as Path).getBounds().center.dx),
+        };
+      }
+
+      expect(stripDiamonds(), contains(78));
+      expect(stripDiamonds(), isNot(contains(24)));
       Future<void> command(String id) async {
         final rect = tester.getRect(lane);
         await tester.tapAt(
@@ -441,7 +565,7 @@ void main() {
         await tester.pumpAndSettle();
       }
 
-      final afterKey = project.historyEntries().length;
+      final beforeGraph = project.historyEntries().length;
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
       await tapControl('tl-retime-name');
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
@@ -455,6 +579,25 @@ void main() {
               [retime, 'c:${right.id}/effects/${effect.id}/${parameter.id}']));
       await tapControl('tl-view-lanes');
       await tapControl(twirl);
+      expect(project.historyEntries().length, beforeGraph);
+      layer.setTransform(prop: BridgeTransformProp.opacity,
+          value: BridgeScalar.keyframed([key(70, 0.8)]));
+      ui.model.refresh();
+      await tester.pumpAndSettle();
+      expect(stripDiamonds(), containsAll([70, 78]));
+      expect(comp.cutMove(clips: [right.id], grabbed: right.id, byFrames: 8,
+          target: layer, linked: false,
+          how: const BridgeCutMove(overlap: false, ripple: false, nudgeTicks: 0)),
+          BridgeCutResult.done);
+      ui.model.refresh();
+      await tester.pumpAndSettle();
+      expect(stripDiamonds(), containsAll([70, 86]));
+      expect(stripDiamonds(), isNot(contains(78)));
+      project.undo();
+      project.undo();
+      ui.model.refresh();
+      await tester.pumpAndSettle();
+      final afterKey = project.historyEntries().length;
       await command('ctl-mark-selected');
       expect(ui.activeCutTimeSelection,
           (comp: comp.internalid, start: 54, end: 90));

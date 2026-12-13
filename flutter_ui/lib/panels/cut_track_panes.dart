@@ -6,15 +6,25 @@ class CutTrackPane {
   final int first, end;
   final double top, viewport, origin, extent;
   final bool fromBottom, audio;
+  final double before, after;
 
   const CutTrackPane(
       this.first, this.end, this.top, this.viewport, this.origin, this.extent,
-      {this.fromBottom = false, this.audio = false});
+      {this.fromBottom = false, this.audio = false, this.before = 0, this.after = 0});
 
-  double get leading => fromBottom ? max(0.0, viewport - extent) : 0;
+  CutTrackPane withSpace(double before, double after) => CutTrackPane(
+      first, end, top, viewport, origin, extent, fromBottom: fromBottom,
+      audio: audio, before: before, after: after);
+
+  double get leading => fromBottom ? max(before, viewport - extent - after) : before;
+  double get height => max(viewport, leading + extent + after);
+  double get scrollExtent => height - viewport;
+  double pixelsForTop(double top) => fromBottom
+      ? scrollExtent - (top + shift)
+      : top + shift;
   double get shift => leading - origin;
   double contentTop(double pixels) =>
-      (fromBottom ? max(0.0, extent - viewport) - pixels : pixels) - shift;
+      (fromBottom ? scrollExtent - pixels : pixels) - shift;
 }
 
 List<CutTrackPane> cutTrackPanes(

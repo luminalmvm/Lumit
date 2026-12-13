@@ -1,5 +1,6 @@
 
 import 'dart:math';
+import 'package:collection/collection.dart' show lowerBound;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -20,7 +21,7 @@ import 'timeline_captions_frb.dart' show CaptionMarksPainter;
 import 'timeline_extras_frb.dart';
 import 'layer_fold_frb.dart';
 import 'timeline_snap.dart';
-import 'timeline_key_block_frb.dart';
+import 'timeline_metrics_frb.dart' show KeyShape, keyMarkPath;
 import 'timeline_layer_drag.dart' show LayerLift;
 import 'timeline_outline_row_frb.dart' show showLayerRowMenu;
 import 'stagger.dart';
@@ -1395,69 +1396,73 @@ class KeySummary extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final frames = [for (final k in keys) laneKeyFrame(k, fps) + shift];
     return IgnorePointer(
       child: CustomPaint(
-        // Lantern draws the marks as outlined diamonds in the secondary
-        // text colour. Desk's were the same, and too faint on its bar to
-        // find, so it fills them as Studio does.
-        painter: t.shape != ThemeShape.lantern
-            ? LaneKeysPainter(
-                frames: frames,
-                selected: const {},
-                axis: axis,
-                colour: t.animated,
-                chosen: t.textPrimary,
-                half: _summaryKeyHalf,
-              )
-            : OutlinedKeysPainter(
-                frames: frames, axis: axis, colour: t.textSecondary),
+        painter: KeySummaryPainter(
+          frames: summaryFrames(keys, fps),
+          axis: axis,
+          ink: summaryInk(t),
+          shift: shift,
+        ),
       ),
     );
   }
 }
 
-/// A shut layer's keys as outlined diamonds on its bar, Lantern's mark: 7px
-/// across, a 1px stroke, one per frame.
-class OutlinedKeysPainter extends CustomPainter {
+typedef SummaryInk = ({Color colour, bool outlined});
+
+SummaryInk summaryInk(LumitTheme t) => t.shape == ThemeShape.lantern
+    ? (colour: t.textSecondary, outlined: true)
+    : (colour: t.animated, outlined: false);
+
+List<double> summaryFrames(Iterable<BridgeKeyframe> keys, double fps) =>
+    {for (final key in keys) laneKeyFrame(key, fps)}.toList()..sort();
+
+void paintSummaryFrames(Canvas canvas, Rect band, TimelineAxis axis,
+    List<double> frames, SummaryInk ink, {double shift = 0}) {
+  if (frames.isEmpty || band.isEmpty || axis.perFrame <= 0) return;
+  final half = ink.outlined ? 3.5 : _summaryKeyHalf;
+  final view = canvas.getLocalClipBounds().inflate(half).intersect(band);
+  if (view.isEmpty) return;
+  final first = axis.frameAtExact(view.left) - shift;
+  final last = axis.frameAtExact(view.right) - shift;
+  final paint = Paint()
+    ..color = ink.colour
+    ..style = ink.outlined ? PaintingStyle.stroke : PaintingStyle.fill
+    ..strokeWidth = 1;
+  double previous = double.negativeInfinity;
+  for (var i = lowerBound(frames, first); i < frames.length; i++) {
+    final frame = frames[i];
+    if (frame > last) break;
+    final x = axis.xOf(frame + shift);
+    if (x - previous < 1) continue;
+    canvas.drawPath(keyMarkPath((KeyShape.diamond, KeyShape.diamond),
+        x, band.center.dy, half), paint);
+    previous = x;
+  }
+}
+
+class KeySummaryPainter extends CustomPainter {
   final List<double> frames;
   final TimelineAxis axis;
-  final Color colour;
+  final SummaryInk ink;
+  final int shift;
 
-  static const double half = 3.5;
-
-  const OutlinedKeysPainter(
-      {required this.frames, required this.axis, required this.colour});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final mid = size.height / 2;
-    final clip = canvas.getLocalClipBounds();
-    final paint = Paint()
-      ..color = colour
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    for (final frame in frames) {
-      final x = axis.xOf(frame);
-      if (x < clip.left - half || x > clip.right + half) continue;
-      canvas.drawPath(
-        Path()
-          ..moveTo(x, mid - half)
-          ..lineTo(x + half, mid)
-          ..lineTo(x, mid + half)
-          ..lineTo(x - half, mid)
-          ..close(),
-        paint,
-      );
-    }
-  }
+  const KeySummaryPainter({
+    required this.frames, required this.axis, required this.ink, required this.shift,
+  });
 
   @override
-  bool shouldRepaint(OutlinedKeysPainter old) =>
+  void paint(Canvas canvas, Size size) =>
+      paintSummaryFrames(canvas, Offset.zero & size, axis, frames, ink,
+          shift: shift.toDouble());
+
+  @override
+  bool shouldRepaint(KeySummaryPainter old) =>
       !listEquals(old.frames, frames) ||
-      old.colour != colour ||
-      old.axis.frames != axis.frames ||
-      old.axis.width != axis.width;
+      old.ink != ink || old.shift != shift ||
+      old.axis.frames != axis.frames || old.axis.width != axis.width ||
+      old.axis.inset != axis.inset;
 
   // The marks are a statement, not a target: the marquee under them keeps
   // the pointer.

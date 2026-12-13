@@ -8,6 +8,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
 import '../state/timeline_columns.dart';
+import '../widgets/zoom_anchored_scroll.dart';
 import 'graph_panel.dart' show DrivenParam;
 import 'layer_fold_frb.dart';
 import 'timeline_group_row_frb.dart';
@@ -504,6 +505,8 @@ List<LayerRow> layerRows({
   Map<String, bool> hasPicture = const {},
   Map<String, double> sequenceExtra = const {},
   ({LayerReference layer, UuidValue clip})? selectedClip,
+  Map<String, List<BridgeClip>>? cutClips,
+  Map<String, UuidValue> revealedClips = const {},
   Set<String> captionLayers = const {},
   Map<String, BridgeFlowParams> flowParams = const {},
   Map<String, BridgeScalar> volumeDb = const {},
@@ -520,17 +523,29 @@ List<LayerRow> layerRows({
   for (final entry in layers) {
     final id = entry.layer.internallayerId.toString();
     final filter = reveal[id];
-    final clip = selectedClip?.layer == entry.layer
-        ? (entry.cutInfo?.clips ?? entry.info.clips).where((c) => c.id == selectedClip!.clip).firstOrNull
-        : null;
+    final clipId = cutClips == null
+        ? (selectedClip?.layer == entry.layer ? selectedClip?.clip : null)
+        : (filter == null ? null : revealedClips[id]);
+    final clip = clipId == null ? null
+        : (entry.cutInfo?.clips ?? entry.info.clips).where((c) => c.id == clipId).firstOrNull;
     final paths = filter != null ? everyFoldPath : open;
+    final layerOpen = filter != null || open.contains(id);
+    final clips = cutClips == null
+        ? [if (clip != null && layerOpen) clip]
+        : [
+            ...?cutClips[id],
+            if (filter != null && clip != null &&
+                !(cutClips[id]?.any((c) => c.id == clip.id) ?? false)) clip,
+          ];
     final built = [
-      if (clip != null && (filter != null || open.contains(id)))
-        ...clipFoldRows(clip: clip, open: paths, programmeLayer: entry)
-            .where((row) => filter == null || clip.retimed || row is! FoldRetimeRow),
-      ...layerFoldRows(
+      for (final placement in clips)
+        ...clipFoldRows(clip: placement, open: paths, programmeLayer: entry)
+            .where((row) => filter == null || placement.retimed || row is! FoldRetimeRow),
+      if (cutClips == null || layerOpen)
+        ...layerFoldRows(
         entry: entry,
         open: paths,
+        layerEffectsTransform: cutClips != null,
         hasAudio: hasAudio[id] ?? false,
         flowParams: flowParams[id],
         volumeDb: volumeDb[id],
@@ -546,7 +561,7 @@ List<LayerRow> layerRows({
                 layerId: id,
                 picked: revealPicked),
             revealShut);
-    final isOpen = filter != null ? fold.isNotEmpty : open.contains(id);
+    final isOpen = filter != null ? fold.isNotEmpty : layerOpen || clips.isNotEmpty;
     out.add(LayerRow(
       entry: entry,
       id: id,
@@ -671,6 +686,7 @@ class LazyBlocks extends StatefulWidget {
     required this.builder,
     this.raised,
     this.bottomExtent,
+    this.leadingInset = 0,
   });
 
   /// The scroll this stack sits in. Listened to rather than rebuilt from
@@ -684,6 +700,7 @@ class LazyBlocks extends StatefulWidget {
 
   /// Content height for a bottom-anchored scroll, measured in layout order.
   final double? bottomExtent;
+  final double leadingInset;
 
   final Widget Function(BuildContext context, int index) builder;
 
@@ -773,11 +790,13 @@ class _LazyBlocksState extends State<LazyBlocks> {
   }
 
   (int, int) _windowNow() {
-    final pixels = positionOf(widget.controller)?.pixels;
+    final controller = widget.controller;
+    final pixels = (controller is ZoomAnchoredScrollController ? controller.pendingPixels : null)
+        ?? positionOf(controller)?.pixels;
     if (widget.bottomExtent case final extent?) {
       _offset = max(0.0, extent - widget.viewport - (pixels ?? 0));
     } else {
-      _offset = pixels ?? _offset;
+      if (pixels != null) _offset = max(0.0, pixels - widget.leadingInset);
     }
     return blockWindow(widget.heights, _offset, widget.viewport);
   }

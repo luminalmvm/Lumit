@@ -22,7 +22,7 @@ import 'audio_timeline_fades_frb.dart' show ClipFadePainter;
 import 'clip_fades.dart' show ClipFadeRamp, clipFadeGain;
 import 'copy_ends.dart';
 import 'cut_timeline_tracks.dart';
-import 'timeline_bar_frb.dart' show BarGrab;
+import 'timeline_bar_frb.dart' show BarGrab, SummaryInk, paintSummaryFrames;
 import 'timeline_extras_frb.dart'
     show
         TimelineAxis,
@@ -73,6 +73,9 @@ typedef CutHover = ({Set<String> clips, BarGrab grab, bool? fade});
 
 class CutTrackPainter extends CustomPainter {
   final CutTrack track;
+  final Set<String> openClips;
+  final List<double> layerKeyFrames;
+  final SummaryInk keyInk;
 
   /// This track's place in [tracks], which a move across tracks reads to
   /// draw the travelling clips on the track they will land on.
@@ -129,6 +132,9 @@ class CutTrackPainter extends CustomPainter {
 
   CutTrackPainter({
     required this.track,
+    this.openClips = const {},
+    required this.layerKeyFrames,
+    required this.keyInk,
     required this.index,
     required this.tracks,
     required this.moveRows,
@@ -161,6 +167,10 @@ class CutTrackPainter extends CustomPainter {
     // frame zero, and unclipped it drew over the track names.
     canvas.save();
     canvas.clipRect(Offset.zero & size);
+    if (hScroll.hasClients) {
+      canvas.clipRect(Rect.fromLTWH(hScroll.offset, 0,
+          hScroll.position.viewportDimension, size.height));
+    }
     _paintLane(canvas, size);
     canvas.restore();
   }
@@ -210,6 +220,16 @@ class CutTrackPainter extends CustomPainter {
           track.longestClip * axis.perFrame <= clipEdgeWidth &&
           !track.hasOverlaps && !track.hasFades) {
         _paintColourEdges(canvas, size.height, lo, hi, viewLeft);
+        if (layerKeyFrames.isNotEmpty || track.mayHaveClipKeys) {
+          for (var i = lo; i < hi; i++) {
+            final clip = track.clips[i];
+            if (layerKeyFrames.isEmpty && !clip.retimed && clip.effects.isEmpty) continue;
+            final (left, width) = cutClipBox(axis, clip.startFrame, clip.endFrame);
+            _clipKeys(canvas, track, clip,
+                Rect.fromLTWH(left, cutClipInset, width, size.height - cutClipInset * 2),
+                sound: false);
+          }
+        }
         return;
       }
       // Each visible clip's span with the drag in it, read again by the
@@ -368,7 +388,7 @@ class CutTrackPainter extends CustomPainter {
       final box = Rect.fromLTWH(
           left, cutClipInset, width, size.height - cutClipInset * 2);
       if (overwrite) canvas.drawRect(box, Paint()..color = colours.edge);
-      _clipBox(canvas, clip, box, held, null, sound: sound);
+      _clipBox(canvas, clip, box, held, null, sound: sound, owner: other);
     }
   }
 
@@ -564,6 +584,8 @@ class CutTrackPainter extends CustomPainter {
     final header = own || bus ? _soundHeader(box) : 0.0;
     _name(canvas, info.name, box,
         gainDb: 0, from: clipEdgeWidth + 4, band: header > 0 ? header : null);
+    paintSummaryFrames(canvas, box, axis, layerKeyFrames, keyInk,
+        shift: bus ? 0 : (start - info.inFrame).toDouble());
   }
 
   /// The outline of the clip's whole source behind its box while an edge is
@@ -675,7 +697,29 @@ class CutTrackPainter extends CustomPainter {
 
   void _clipBox(Canvas canvas, BridgeClip clip, Rect box, CutDrag? held,
       CutHover? mark,
-      {required bool sound, bool seamLeft = false, bool seamRight = false}) {
+      {required bool sound, bool seamLeft = false, bool seamRight = false,
+      CutTrack? owner}) {
+    _clipBody(canvas, clip, box, held, mark,
+        sound: sound, seamLeft: seamLeft, seamRight: seamRight);
+    _clipKeys(canvas, owner ?? track, clip, box, sound: sound);
+  }
+
+  void _clipKeys(Canvas canvas, CutTrack owner, BridgeClip clip, Rect box,
+      {required bool sound}) {
+    final local = owner.clipKeyFrames(clip, fps);
+    if (layerKeyFrames.isEmpty && local.isEmpty) return;
+    final origin = axis.frameAtExact(box.left) +
+        (sound ? 0 : clip.startExact - clip.startFrame);
+    canvas.save();
+    canvas.clipRect(box);
+    paintSummaryFrames(canvas, box, axis, layerKeyFrames, keyInk);
+    paintSummaryFrames(canvas, box, axis, local, keyInk, shift: origin);
+    canvas.restore();
+  }
+
+  void _clipBody(Canvas canvas, BridgeClip clip, Rect box, CutDrag? held,
+      CutHover? mark,
+      {required bool sound, required bool seamLeft, required bool seamRight}) {
     final id = clip.id.toString();
     // The clip's own colour where it has one, else its angle's, else its
     // track's.
@@ -822,6 +866,15 @@ class CutTrackPainter extends CustomPainter {
       canvas.drawRRect(RRect.fromRectAndRadius(at, Radius.circular(radius)),
           Paint()..color = colours.handleFill.withValues(alpha: 0.85));
       switch (kind) {
+        case CutBadge.properties:
+          final c = at.center;
+          final open = openClips.contains('c:${clip.id}');
+          final triangle = Path()
+            ..moveTo(c.dx - (open ? 4 : 2), c.dy - (open ? 2 : 4))
+            ..relativeLineTo(open ? 8 : 5, open ? 0 : 4)
+            ..relativeLineTo(open ? -4 : -5, open ? 5 : 4)
+            ..close();
+          canvas.drawPath(triangle, Paint()..color = colours.handle);
         case CutBadge.fx:
           final text = nameOf('fx');
           final lit = clip.effects.isNotEmpty && clip.fx;
@@ -917,6 +970,10 @@ class CutTrackPainter extends CustomPainter {
   /// then starts.
   double _glyph(Canvas canvas, BridgeClip clip, Rect box,
       {required double from, double? band, bool ground = false}) {
+    if (cutClipChevron(box) case final rect? when handles) {
+      _badges(canvas, clip, [(CutBadge.properties, rect)]);
+      from = rect.right - box.left + 2;
+    }
     if (clipHolds(clip)) {
       return _mark(canvas, clip, box, from, band, ground: ground, draw: _bars);
     }
@@ -1031,6 +1088,9 @@ class CutTrackPainter extends CustomPainter {
   @override
   bool shouldRepaint(CutTrackPainter old) =>
       old.track != track ||
+      old.openClips != openClips ||
+      old.layerKeyFrames != layerKeyFrames ||
+      old.keyInk != keyInk ||
       old.index != index ||
       old.tracks != tracks ||
       old.axis.frames != axis.frames ||
