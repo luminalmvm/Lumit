@@ -169,7 +169,7 @@ def verify(args):
     if [version >> 16, (version >> 8) & 255, version & 255] != list(map(int, PIN["avutil"].split("."))):
         raise SystemExit("Packaged libavutil has the wrong ABI")
     bridge = ctypes.CDLL(str(folder / ("lumit_bridge.dll" if windows else "liblumit_bridge.so")))
-    for name in ("lumit_vulkan_acquire_frame", "lumit_vulkan_frame_event_v1"):
+    for name in ("lumit_vulkan_acquire_after_v1", "lumit_vulkan_frame_event_v1"):
         if not hasattr(bridge, name):
             raise SystemExit(f"Missing Vulkan bridge function {name}")
     shell = folder / ("flutter_windows.dll" if windows else "libflutter_linux_gtk.so")

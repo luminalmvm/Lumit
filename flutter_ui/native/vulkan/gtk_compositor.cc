@@ -37,7 +37,7 @@ std::unique_ptr<GtkCompositor> GtkCompositor::Open() {
   h->close_ = reinterpret_cast<LumitCloseDesktop>(
       dlsym(h->bridge_, "lumit_vulkan_close_desktop"));
   h->acquire_ = reinterpret_cast<LumitAcquireFrame>(
-      dlsym(h->bridge_, "lumit_vulkan_acquire_frame"));
+      dlsym(h->bridge_, "lumit_vulkan_acquire_after_v1"));
   h->release_ = reinterpret_cast<LumitReleaseFrame>(
       dlsym(h->bridge_, "lumit_vulkan_release_frame"));
   h->reads_ = reinterpret_cast<decltype(h->reads_)>(

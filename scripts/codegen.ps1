@@ -52,6 +52,7 @@ Push-Location "$repo\flutter_ui"
 try {
     Run 'flutter pub get'
     Run 'flutter_rust_bridge_codegen generate'
+    Run 'dart format --line-length 80 lib/src/rust'
 } finally {
     Pop-Location
 }

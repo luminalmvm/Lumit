@@ -21,7 +21,8 @@ def checked(path):
     if not path.is_file():
         raise SystemExit(f"Missing Vulkan Flutter shell at {path}. Run desktop_shell.py build for this configuration.")
     with path.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as image:
-        if image.find(EXPORT + b"\0") == -1 or image.find(b"lumit_vulkan_frame_event_v1\0") == -1:
+        required = (EXPORT, b"lumit_vulkan_frame_event_v1", b"lumit_vulkan_acquire_after_v1")
+        if any(image.find(symbol + b"\0") == -1 for symbol in required):
             raise SystemExit(f"{path} lacks the native Vulkan viewer API")
     return path
 

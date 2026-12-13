@@ -80,7 +80,7 @@ std::unique_ptr<CompositorVulkan> CompositorVulkan::Create(
   host->close_ = reinterpret_cast<LumitCloseDesktop>(
       GetProcAddress(host->bridge_, "lumit_vulkan_close_desktop"));
   host->acquire_ = reinterpret_cast<LumitAcquireFrame>(
-      GetProcAddress(host->bridge_, "lumit_vulkan_acquire_frame"));
+      GetProcAddress(host->bridge_, "lumit_vulkan_acquire_after_v1"));
   host->release_ = reinterpret_cast<LumitReleaseFrame>(
       GetProcAddress(host->bridge_, "lumit_vulkan_release_frame"));
   host->presentation_.report = reinterpret_cast<LumitReportFrame>(

@@ -26,7 +26,7 @@ struct LumitVulkanImage {
   uint64_t image, timeline, ready;
   uint32_t width, height, format;
 };
-using LumitAcquireFrame = void* (*)(uint64_t, const LumitVulkanImage**);
+using LumitAcquireFrame = void* (*)(uint64_t, uint64_t, const LumitVulkanImage**);
 using LumitReleaseFrame = void (*)(void*);
 
 enum class LumitFrameEvent : uint32_t {

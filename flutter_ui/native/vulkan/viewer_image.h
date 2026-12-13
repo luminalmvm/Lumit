@@ -12,9 +12,6 @@ inline bool AcquireViewerImage(const VulkanDispatch& vk, VkDevice device,
                                LumitReleaseFrame release, Presentation& presentation,
                                int64_t token,
                                FlutterVulkanExternalImage* out) {
-  const LumitVulkanImage* image{};
-  void* owned = acquire(static_cast<uint64_t>(token), &image);
-  if (!owned || !image) return false;
   struct RasterLease {
     VkDevice device;
     PFN_vkWaitForFences wait;
@@ -26,6 +23,11 @@ inline bool AcquireViewerImage(const VulkanDispatch& vk, VkDevice device,
     uint64_t token;
     uint64_t serial;
   };
+  const auto* previous = static_cast<const RasterLease*>(out->draw_context);
+  const LumitVulkanImage* image{};
+  void* owned = acquire(static_cast<uint64_t>(token),
+                        previous ? previous->serial : 0, &image);
+  if (!owned || !image) return false;
   const auto start = FrameClock::now();
   VkSemaphore ready = reinterpret_cast<VkSemaphore>(image->timeline);
   VkTimelineSemaphoreSubmitInfo timeline{

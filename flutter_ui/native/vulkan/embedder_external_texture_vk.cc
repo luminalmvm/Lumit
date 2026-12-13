@@ -13,8 +13,8 @@ void EmbedderExternalTextureVK::Paint(PaintContext& context,
                                       const DlRect& bounds, bool freeze,
                                       DlImageSampling sampling) {
   FlutterVulkanExternalImage acquired{};
-  if (!last_ && context.gr_context) {
-    if (!callback_(Id(), &acquired)) return;
+  if (last_) acquired.draw_context = draw_context_;
+  if ((!freeze || !last_) && context.gr_context && callback_(Id(), &acquired)) {
     GrVkImageInfo info{};
     info.fImage = reinterpret_cast<VkImage>(acquired.image);
     info.fImageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL;
@@ -33,10 +33,11 @@ void EmbedderExternalTextureVK::Paint(PaintContext& context,
     auto image = SkImages::BorrowTextureFrom(
         context.gr_context, backend, kTopLeft_GrSurfaceOrigin, colour,
         kPremul_SkAlphaType, nullptr, acquired.release, acquired.user_data);
-    if (!image) return;
-    last_ = DlImageSkia::Make(std::move(image));
-    draw_context_ = acquired.draw_context;
-    did_draw_ = acquired.did_draw;
+    if (image) {
+      last_ = DlImageSkia::Make(std::move(image));
+      draw_context_ = acquired.draw_context;
+      did_draw_ = acquired.did_draw;
+    }
   }
   if (last_) {
     context.canvas->DrawImageRect(last_, DlRect::Make(last_->GetBounds()),

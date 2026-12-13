@@ -14,7 +14,7 @@ class EmbedderExternalTextureVK final : public Texture {
              DlImageSampling) override;
   void OnGrContextCreated() override {}
   void OnGrContextDestroyed() override { last_.reset(); }
-  void MarkNewFrameAvailable() override { last_.reset(); }
+  void MarkNewFrameAvailable() override {}
   void OnTextureUnregistered() override { last_.reset(); }
 
  private:
