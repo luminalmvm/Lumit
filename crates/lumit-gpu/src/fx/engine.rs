@@ -2,6 +2,8 @@ use crate::GpuContext;
 
 use super::{at_depth, EffectPipeline, FxEngine};
 
+type DeferredModule = std::sync::Arc<super::OnFirstUse<wgpu::ShaderModule>>;
+
 impl FxEngine {
     pub fn new(ctx: &GpuContext) -> Self {
         let layout = ctx
@@ -271,18 +273,20 @@ impl FxEngine {
                 bind_group_layouts: &[&ocio_layout],
                 push_constant_ranges: &[],
             });
-        let module = |wgsl: &str, name: &str| {
-            ctx.device
-                .create_shader_module(wgpu::ShaderModuleDescriptor {
+        // A shared module with several entry points is parsed once, only when
+        // the timeline or the warmer asks for its first pipeline.
+        let module = |wgsl: &'static str, name: &'static str| -> DeferredModule {
+            let device = ctx.device.clone();
+            let working = ctx.working();
+            std::sync::Arc::new(std::sync::LazyLock::new(Box::new(move || {
+                device.create_shader_module(wgpu::ShaderModuleDescriptor {
                     label: Some(name),
-                    source: wgpu::ShaderSource::Wgsl(at_depth(ctx.working(), wgsl).into()),
+                    source: wgpu::ShaderSource::Wgsl(at_depth(working, wgsl).into()),
                 })
+            })))
         };
-        // A footage-only composition never dispatches these effects. Keep the
-        // shader and its depth-specific layout ready, then compile each entry
-        // point once when an effect actually dispatches it.
         let pipeline_zeroed = |layout: &wgpu::PipelineLayout,
-                               shader: &wgpu::ShaderModule,
+                               shader: &DeferredModule,
                                name: &'static str,
                                entry: &'static str,
                                zeroed: bool|
@@ -303,12 +307,12 @@ impl FxEngine {
             }))
         };
         let pipeline_on = |layout: &wgpu::PipelineLayout,
-                           shader: &wgpu::ShaderModule,
+                           shader: &DeferredModule,
                            name: &'static str,
                            entry: &'static str| {
             pipeline_zeroed(layout, shader, name, entry, true)
         };
-        let pipeline = |shader: &wgpu::ShaderModule, name: &'static str, entry: &'static str| {
+        let pipeline = |shader: &DeferredModule, name: &'static str, entry: &'static str| {
             pipeline_on(&pipeline_layout, shader, name, entry)
         };
         let blur_mod = module(include_str!("../fx_blur.wgsl"), "fx-blur");
@@ -367,9 +371,8 @@ impl FxEngine {
         // reads the noise field, which is WGSL's only way of having a shared
         // module (docs/08 §3.37, §3.38). One twin of `lumit_core::fx::noise`,
         // not one per effect.
-        let noise_core = include_str!("../fx_noise_core.wgsl");
         let fractal_noise_mod = module(
-            &format!("{noise_core}{}", include_str!("../fx_fractal_noise.wgsl")),
+            concat!(include_str!("../fx_noise_core.wgsl"), include_str!("../fx_fractal_noise.wgsl")),
             "fx-fractal-noise",
         );
         let beam_mod = module(include_str!("../fx_beam.wgsl"), "fx-beam");
@@ -380,17 +383,17 @@ impl FxEngine {
         // Scribble's waver is the shared lattice read as a displacement, so
         // the noise core is prepended exactly as Fractal noise's is.
         let path_draw_mod = module(
-            &format!("{noise_core}{}", include_str!("../fx_pathdraw.wgsl")),
+            concat!(include_str!("../fx_noise_core.wgsl"), include_str!("../fx_pathdraw.wgsl")),
             "fx-path-draw",
         );
         // The grain is the shared lattice, so the noise core is prepended
         // exactly as Fractal noise's is.
         let add_grain_mod = module(
-            &format!("{noise_core}{}", include_str!("../fx_addgrain.wgsl")),
+            concat!(include_str!("../fx_noise_core.wgsl"), include_str!("../fx_addgrain.wgsl")),
             "fx-add-grain",
         );
         let turbdisplace_mod = module(
-            &format!("{noise_core}{}", include_str!("../fx_turbdisplace.wgsl")),
+            concat!(include_str!("../fx_noise_core.wgsl"), include_str!("../fx_turbdisplace.wgsl")),
             "fx-turbulent-displace",
         );
         let tile_mod = module(include_str!("../fx_tile.wgsl"), "fx-tile");
@@ -409,7 +412,7 @@ impl FxEngine {
         let mesh_warp_mod = module(include_str!("../fx_meshwarp.wgsl"), "fx-mesh-warp");
         let warp_mod = module(include_str!("../fx_warp.wgsl"), "fx-warp");
         let roughen_edges_mod = module(
-            &format!("{noise_core}{}", include_str!("../fx_roughenedges.wgsl")),
+            concat!(include_str!("../fx_noise_core.wgsl"), include_str!("../fx_roughenedges.wgsl")),
             "fx-roughen-edges",
         );
         let median_mod = module(include_str!("../fx_median.wgsl"), "fx-median");
@@ -418,11 +421,11 @@ impl FxEngine {
         let emboss_mod = module(include_str!("../fx_emboss.wgsl"), "fx-emboss");
         let texturize_mod = module(include_str!("../fx_texturize.wgsl"), "fx-texturize");
         let mood_lighting_mod = module(
-            &format!("{noise_core}{}", include_str!("../fx_mood_lighting.wgsl")),
+            concat!(include_str!("../fx_noise_core.wgsl"), include_str!("../fx_mood_lighting.wgsl")),
             "fx-mood-lighting",
         );
         let pixel_sort_mod = module(
-            &format!("{noise_core}{}", include_str!("../fx_pixelsort.wgsl")),
+            concat!(include_str!("../fx_noise_core.wgsl"), include_str!("../fx_pixelsort.wgsl")),
             "fx-pixel-sort",
         );
         let broadcast_safe_mod = module(
@@ -442,14 +445,14 @@ impl FxEngine {
         );
         let iris_wipe_mod = module(include_str!("../fx_iriswipe.wgsl"), "fx-iris-wipe");
         let luma_fade_mod = module(
-            &format!("{noise_core}{}", include_str!("../fx_lumafade.wgsl")),
+            concat!(include_str!("../fx_noise_core.wgsl"), include_str!("../fx_lumafade.wgsl")),
             "fx-luma-fade",
         );
         let srgb_curve_mod = module(include_str!("../fx_srgbcurve.wgsl"), "fx-srgb-curve");
         // The per-card shuffle is the shared hash, so the noise core is
         // prepended exactly as Fractal noise's and Roughen edges' are.
         let card_wipe_mod = module(
-            &format!("{noise_core}{}", include_str!("../fx_cardwipe.wgsl")),
+            concat!(include_str!("../fx_noise_core.wgsl"), include_str!("../fx_cardwipe.wgsl")),
             "fx-card-wipe",
         );
         let transform_mod = module(include_str!("../fx_transform.wgsl"), "fx-transform");
@@ -458,11 +461,11 @@ impl FxEngine {
         let flicker_mod = module(include_str!("../fx_flicker.wgsl"), "fx-flicker");
         let premultiply_mod = module(include_str!("../fx_premultiply.wgsl"), "fx-premultiply");
         let light_leak_mod = module(
-            &format!("{noise_core}{}", include_str!("../fx_light_leak.wgsl")),
+            concat!(include_str!("../fx_noise_core.wgsl"), include_str!("../fx_light_leak.wgsl")),
             "fx-light-leak",
         );
         let slices_mod = module(
-            &format!("{noise_core}{}", include_str!("../fx_slices.wgsl")),
+            concat!(include_str!("../fx_noise_core.wgsl"), include_str!("../fx_slices.wgsl")),
             "fx-slices",
         );
         let glow_mod = module(include_str!("../fx_glow.wgsl"), "fx-glow");
@@ -482,9 +485,8 @@ impl FxEngine {
             module(include_str!("../fx_matte_prepare.wgsl"), "fx-matte-prepare");
         // The layer modes' maths is shared with Particulate's Particle blend,
         // so it is prepended the way the noise core is.
-        let blend_core = include_str!("../fx_blend_core.wgsl");
         let blend_mix_mod = module(
-            &format!("{blend_core}{}", include_str!("../fx_blend_mix.wgsl")),
+            concat!(include_str!("../fx_blend_core.wgsl"), include_str!("../fx_blend_mix.wgsl")),
             "fx-blend-mix",
         );
         let lut_mod = module(include_str!("../fx_lut.wgsl"), "fx-lut");
