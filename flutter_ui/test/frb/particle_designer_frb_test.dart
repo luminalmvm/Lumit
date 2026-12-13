@@ -62,35 +62,31 @@ void main() {
       await tester.pump(const Duration(milliseconds: 50));
     }
 
-    Future<void> randomise() async {
-      final rows = find.byWidgetPredicate((w) =>
-          w.key is ValueKey<String> &&
-          (w.key! as ValueKey<String>)
-              .value
-              .startsWith('particle-designer-rows'));
-      String shown() => [
-            for (final t in tester.widgetList<RichText>(
-                find.descendant(of: rows, matching: find.byType(RichText))))
-              t.text.toPlainText(),
-          ].join();
-      final was = shown();
-      await press('particle-designer-randomise');
-      for (var i = 0; i < 100 && shown() == was; i++) {
-        await tester.runAsync(
-            () => Future<void>.delayed(const Duration(milliseconds: 100)));
-        await tester.pump();
-      }
+    Future<void> editAmount() async {
+      final field = find.byKey(ValueKey('fx-float-$head-overall_amount'));
+      await tester.ensureVisible(field);
+      await tester.pump();
+      await tester.tap(field);
+      await tester.pump();
+      await tester.enterText(find.byType(EditableText).first, '75');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pump();
     }
+
+    const edited = BridgeEffectValue.float(BridgeScalar.static_(75));
+    BridgeEffectValue amount() =>
+        layer.getEffects().first.getValue(id: 'overall_amount');
 
     final before = values();
     final steps = project.appliedSteps();
 
     await open();
-    await randomise();
+    await editAmount();
     expect(values(), before, reason: 'an edit stays in the window');
     await press('fx-system-add');
     await press('fx-system-new');
     expect(layer.getEffects(), hasLength(2));
+    expect(amount(), edited, reason: 'adding a system lands the staged edit');
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyZ);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
@@ -105,10 +101,10 @@ void main() {
     expect(project.appliedSteps(), steps);
 
     await open();
-    await randomise();
+    await editAmount();
     await press('particle-designer-use');
     expect(await shown, isTrue);
-    expect(values(), isNot(before));
+    expect(amount(), edited);
     expect(project.appliedSteps(), steps + 1, reason: 'Use is one step');
     project.undo();
     expect(values(), before);
