@@ -24,6 +24,7 @@ use uuid::Uuid;
 use super::bake::{file_badge, open_links, rows_of};
 use super::analysis::ResultSlot;
 use super::jobs::AudioChain;
+use super::rack_preview::RackPreview;
 
 pub(crate) fn sounds(effects: &[EffectInstance]) -> bool {
     effects.iter().filter(|e| e.enabled).any(audio_effect)
@@ -40,6 +41,7 @@ pub struct NodeRack {
     chain: Arc<AudioChain>,
     identity: u64,
     prepared: Option<(Uuid, i64, ResultSlot)>,
+    preview: Option<Arc<RackPreview>>,
 }
 
 pub(super) enum ClipProcessing {
@@ -80,7 +82,13 @@ impl NodeRack {
             chain,
             identity: u64::from_le_bytes(first),
             prepared: None,
+            preview: None,
         }
+    }
+
+    pub(super) fn with_preview(mut self, preview: Option<Arc<RackPreview>>) -> Self {
+        self.preview = preview;
+        self
     }
 
     /// Whether one of its built-in effects has to hear its whole input
@@ -164,6 +172,9 @@ impl NodeRack {
             src: Vec::new(),
             dst: Vec::new(),
             prepared: self.prepared.clone().map(|(id, start, slot)| (id, start, slot, false)),
+            preview: if live { self.preview.clone() } else { None },
+            overrides: Vec::new(),
+            values: Vec::new(),
         };
         stream.hold_values();
         Some(Box::new(stream))
@@ -188,6 +199,9 @@ impl RackOpener for NodeRack {
             return false;
         };
         stream.chain = Arc::clone(&self.chain);
+        if stream.preview.is_some() {
+            stream.preview = self.preview.clone();
+        }
         stream.hold_values();
         true
     }
@@ -216,6 +230,9 @@ struct NodeStream {
     src: Vec<f32>,
     dst: Vec<f32>,
     prepared: Option<(Uuid, i64, ResultSlot, bool)>,
+    preview: Option<Arc<RackPreview>>,
+    overrides: Vec<(ParamId, f64)>,
+    values: Vec<(ParamId, f64)>,
 }
 
 impl NodeStream {
@@ -235,8 +252,9 @@ impl NodeStream {
 }
 
 impl RackStream for NodeStream {
-    fn editor_is_open(&self) -> bool {
-        self.links.iter().any(|link| link.processor.editor_is_open())
+    fn has_live_controls(&self) -> bool {
+        self.preview.as_ref().is_some_and(|preview| preview.active())
+            || self.links.iter().any(|link| link.processor.editor_is_open())
     }
 
     fn latency(&self) -> u32 {
@@ -268,6 +286,9 @@ impl RackStream for NodeStream {
             src,
             dst,
             prepared,
+            preview,
+            overrides,
+            values: scratch,
         } = self;
         if let Some((id, start, slot, installed)) = prepared {
             let Some(result) = slot.get() else { return false; };
@@ -305,9 +326,23 @@ impl RackStream for NodeStream {
                         .map_or_else(Vec::new, |rows| rows.at(chain, link.id, at, *rate)),
                 ),
             };
+            let mut effective = values.as_ref();
+            if let Some(preview) = preview {
+                preview.values(link.id, overrides);
+                if !overrides.is_empty() {
+                    scratch.clear();
+                    scratch.extend_from_slice(effective);
+                    for (id, value) in overrides.iter() {
+                        if let Some((_, current)) = scratch.iter_mut().find(|row| row.0 == *id) {
+                            *current = *value;
+                        }
+                    }
+                    effective = scratch;
+                }
+            }
             let sidechain = sidechains.iter().find(|tap| tap.effect == link.id.as_u128())
                 .map(|tap| tap.samples.as_slice());
-            let wet = link.processor.process_with_sidechain(src, sidechain, dst, &values, *steady);
+            let wet = link.processor.process_with_sidechain(src, sidechain, dst, effective, *steady);
             if wet {
                 if !link.wet {
                     // Out of a dry stretch: ramp the wet sound in over the

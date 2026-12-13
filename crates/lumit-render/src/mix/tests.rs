@@ -393,6 +393,37 @@ fn loudest(samples: &[f32]) -> f32 {
     samples.iter().fold(0.0f32, |top, s| top.max(s.abs()))
 }
 
+#[test]
+fn a_held_effect_value_reaches_playback_and_stays_out_of_offline_audio() {
+    use lumit_audio::rack::RackOpener;
+    use lumit_core::fx::params::ParamId;
+
+    let chain = audio_rack("audio_gain", &[("gain", 0.0)]);
+    let effect = chain.effects[0].id;
+    let preview = Arc::new(super::rack_preview::RackPreview::default());
+    let rack = super::rack_stream::NodeRack::new(chain, 0).with_preview(Some(Arc::clone(&preview)));
+    let mut playing = rack.open_live(48_000).expect("playback rack");
+    let mut offline = rack.open(48_000, true).expect("offline rack");
+    let input = [0.25; 1024];
+    let mut output = [0.0; 1024];
+    preview.hold(effect, ParamId::new("gain"), -12.0);
+    assert!(playing.process(&input, &mut output, 0));
+    assert!(output[1023] < 0.1, "held gain left output at {}", output[1023]);
+    for at in (512..4096).step_by(512) {
+        assert!(playing.process(&input, &mut output, at));
+    }
+    assert!((output[1023] - 0.25 * 10_f32.powf(-12.0 / 20.0)).abs() < 0.001);
+    assert!(offline.process(&input, &mut output, 0));
+    assert!((output[1023] - 0.25).abs() < 0.001);
+    assert!(preview.finish(effect, None));
+    assert!(playing.process(&input, &mut output, 4096));
+    assert!(output[1023] > 0.2, "cancelled gain left output at {}", output[1023]);
+    for at in (4608..8192).step_by(512) {
+        assert!(playing.process(&input, &mut output, at));
+    }
+    assert!((output[1023] - 0.25).abs() < 0.001);
+}
+
 /// **The clip's rack runs ahead of the row's, and a rack that is gone is
 /// simply not run** (docs/impl/audio-effects.md §6 plan 4,
 /// docs/impl/audio-timeline.md §4).

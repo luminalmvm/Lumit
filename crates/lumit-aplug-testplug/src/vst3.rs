@@ -739,10 +739,13 @@ impl IEditControllerTrait for Ctrl {
 
     unsafe fn createView(&self, _name: FIDString) -> *mut IPlugView {
         #[cfg(windows)]
-        if self.kind == Kind::Gain && std::env::var_os("LUMIT_APLUG_TEST_NATIVE_GESTURE").is_some() {
+        if self.kind == Kind::Gain {
+            let Some(mode) = std::env::var_os("LUMIT_APLUG_TEST_NATIVE_GESTURE") else {
+                return std::ptr::null_mut();
+            };
             return self.handler.try_borrow().ok()
                 .and_then(|held| held.clone())
-                .and_then(|handler| ComWrapper::new(test_editor::View(handler)).to_com_ptr::<IPlugView>())
+                .and_then(|handler| ComWrapper::new(test_editor::View(handler, mode == "held")).to_com_ptr::<IPlugView>())
                 .map_or(std::ptr::null_mut(), vst3::ComPtr::into_raw);
         }
         std::ptr::null_mut()

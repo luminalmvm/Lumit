@@ -240,17 +240,17 @@ impl Session {
                 self.instances.remove(Handle::from_bits(instance));
                 say(&mut self.sender, &BrokerMessage::Done)
             }
-            HostMessage::ShowEditor { instance, title } => self.show_editor(instance, &title),
+            HostMessage::ShowEditor { instance, title, placement } => self.show_editor(instance, &title, placement),
             HostMessage::ReadEditor { instance, close } => self.read_editor(instance, close),
             HostMessage::Shutdown => Ok(()),
         }
     }
 
-    fn show_editor(&mut self, instance: InstanceId, title: &str) -> Result<(), String> {
+    fn show_editor(&mut self, instance: InstanceId, title: &str, placement: lumit_aplug::ipc::proto::EditorPlacement) -> Result<(), String> {
         let Some(plugin) = self.instances.get(Handle::from_bits(instance)) else {
             return self.failed("showEditor", "no such plugin instance");
         };
-        match plugin.show_editor(title) {
+        match plugin.show_editor(title, placement) {
             Ok(()) => {
                 self.editors.insert(instance);
                 say(&mut self.sender, &BrokerMessage::EditorOpen)

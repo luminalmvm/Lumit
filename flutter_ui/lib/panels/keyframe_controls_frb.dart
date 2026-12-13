@@ -216,6 +216,7 @@ class KeyedValueField extends StatefulWidget {
   /// the same reason. Optional: a caller with nothing to preview passes
   /// nothing and behaves exactly as before.
   final ValueChanged<double>? onLive;
+  final VoidCallback? onCancel;
 
   /// The gesture beginning, before any value has moved. A caller that keys on
   /// drag-start uses it: the property is animated, the playhead is
@@ -230,6 +231,7 @@ class KeyedValueField extends StatefulWidget {
     required this.value,
     required this.onCommit,
     this.onLive,
+    this.onCancel,
     this.onStart,
     this.min = -1000000,
     this.max = 1000000,
@@ -289,6 +291,7 @@ class _KeyedValueFieldState extends State<KeyedValueField> {
         onDragCancel: () {
           setState(() => _staged = null);
           _planted = false;
+          widget.onCancel?.call();
         },
       );
 }

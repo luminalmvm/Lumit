@@ -1,6 +1,6 @@
 use crate::def::{BrokerHost, InstanceSetup};
 use crate::ipc::broker::{module_broker, BrokerError};
-use crate::ipc::proto::{BrokerMessage, EditorStatus, PortSetup};
+use crate::ipc::proto::{BrokerMessage, EditorPlacement, EditorStatus, PortSetup};
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -74,6 +74,8 @@ pub(crate) fn playback_instance(
 
 pub struct EditorSession {
     host: Arc<BrokerHost>,
+    title: String,
+    placement: EditorPlacement,
 }
 
 impl EditorSession {
@@ -83,15 +85,23 @@ impl EditorSession {
         setup: &InstanceSetup,
         title: String,
         ports: PortSetup,
+        placement: EditorPlacement,
     ) -> Result<Self, BrokerError> {
         let host = playback_instance(effect, module, setup, ports)?;
-        host.broker
-            .with(|broker| broker.show_editor(host.instance, title))?;
+        let session = Self { host, title, placement };
+        session.show()?;
+        let host = &session.host;
         host.editor_open.store(true, Ordering::Relaxed);
-        Ok(Self { host })
+        Ok(session)
     }
 
-    pub fn poll(&mut self, close: bool) -> Result<EditorStatus, BrokerError> {
+    pub fn show(&self) -> Result<(), BrokerError> {
+        self.host.broker.with(|broker| {
+            broker.show_editor(self.host.instance, self.title.clone(), self.placement)
+        })
+    }
+
+    pub fn poll(&self, close: bool) -> Result<EditorStatus, BrokerError> {
         let reply = self
             .host
             .broker

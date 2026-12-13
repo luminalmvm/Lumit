@@ -138,11 +138,12 @@ impl Drop for Editor {
 }
 
 impl Instance {
-    pub(crate) fn show_editor(&mut self, title: &str) -> Result<(), HostError> {
-        if let Some(editor) = &self.editor {
+    pub(crate) fn show_editor(&mut self, title: &str, placement: crate::ipc::proto::EditorPlacement) -> Result<(), HostError> {
+        if let Some(editor) = self.editor.as_ref().filter(|editor| editor.window.visible()) {
             editor.window.show();
             return Ok(());
         }
+        self.editor.take();
         let gui = self.extension(CLAP_EXT_GUI).cast::<clap_plugin_gui>();
         let gui = unsafe { gui.as_ref() }
             .copied()
@@ -155,7 +156,7 @@ impl Instance {
         if !unsafe { supported(self.plugin, api, false) } {
             return Err(HostError::EditorUnavailable);
         }
-        let window = EditorWindow::new(title)?;
+        let window = EditorWindow::new(title, placement)?;
         if !unsafe { create(self.plugin, api, false) } {
             return Err(HostError::EditorUnavailable);
         }
@@ -178,6 +179,7 @@ impl Instance {
             unsafe { size(self.plugin, &mut width, &mut height) };
         }
         editor.window.resize(width as i32, height as i32);
+        editor.window.place(placement.origin);
         if !unsafe { show(self.plugin) } {
             return Err(HostError::EditorUnavailable);
         }
@@ -192,8 +194,8 @@ impl Instance {
             .is_some_and(|editor| editor.window.visible())
     }
 
-    pub(crate) fn close_editor(&mut self) {
-        self.editor.take();
+    pub(crate) fn close_editor(&mut self) -> Option<[i32; 2]> {
+        self.editor.take().and_then(|editor| editor.window.origin())
     }
 
     pub(crate) fn editor_tick(&mut self) {

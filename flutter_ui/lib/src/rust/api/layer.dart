@@ -4504,9 +4504,12 @@ class LayerReference {
           that: this, targetDb: targetDb);
 
   Future<AudioPluginEditor> openAudioPluginEditor(
-          {required UuidValue effect, UuidValue? clip, required int frame}) =>
+          {required UuidValue effect,
+          UuidValue? clip,
+          required int frame,
+          required int owner}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceOpenAudioPluginEditor(
-          that: this, effect: effect, clip: clip, frame: frame);
+          that: this, effect: effect, clip: clip, frame: frame, owner: owner);
 
   /// The turn at comp frame `frame`, `None` with Orient off.
   BridgeOrientTurn? orientTurnAt({required int frame}) => BridgeLib.instance.api

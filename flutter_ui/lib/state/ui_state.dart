@@ -37,6 +37,7 @@ import 'package:lumit_flutter/panels/viewer_picture.dart'
 import 'package:lumit_flutter/panels/viewer_texture_controller.dart';
 import 'package:lumit_flutter/shell/about_window_frb.dart';
 import 'usage_data.dart';
+import 'audio_plugin_editors.dart';
 import 'package:lumit_flutter/shell/live_endpoint_frb.dart';
 import 'package:lumit_flutter/shell/pop_out.dart'
     show NativeDisplay, NativeWindows, displaySetupOf, windowsQuitting;
@@ -3240,6 +3241,8 @@ class LumitUiState extends ChangeNotifier {
   /// The session's engine-facing state. Held because the comp list it caches
   /// is what says which comps still exist.
   final LumitState _app;
+  late final audioPluginEditors = AudioPluginEditors(
+      _app, (comp) => selectedComp == comp ? playheadFrame.value : null);
 
   NewKeyframes? _sentNewKeys;
 
@@ -3809,6 +3812,7 @@ class LumitUiState extends ChangeNotifier {
 
   @override
   void dispose() {
+    audioPluginEditors.dispose();
     microphone.dispose();
     _addonsDone = true;
     _app.removeListener(_adoptProjectSession);

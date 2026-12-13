@@ -27,7 +27,7 @@ use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 pub const RACK_AHEAD_MS: i64 = 250;
-const EDITOR_AHEAD_MS: i64 = 85;
+const LIVE_CONTROL_AHEAD_MS: i64 = 85;
 
 /// How long the thread rests once every ring is full. Swaps, seeks and play
 /// wake it sooner.
@@ -127,7 +127,7 @@ pub(crate) fn rack_step(shared: &Shared, racks: &mut RackThread) -> bool {
     racks.plan_order(&plan);
     let playhead = i64::try_from(shared.playhead.load(Ordering::Relaxed)).unwrap_or(i64::MAX);
     let playing = shared.playing.load(Ordering::Relaxed);
-    let ahead_ms = if racks.puller.has_open_editor() { EDITOR_AHEAD_MS } else { RACK_AHEAD_MS };
+    let ahead_ms = if racks.puller.has_live_controls() { LIVE_CONTROL_AHEAD_MS } else { RACK_AHEAD_MS };
     let ahead = i64::from(racks.rate) * ahead_ms / 1000;
     let block = AUDIO_BLOCK_FRAMES as i64;
     let reach = if playing {

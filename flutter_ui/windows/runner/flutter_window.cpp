@@ -402,6 +402,10 @@ bool FlutterWindow::OnCreate() {
           }
         }
         const HWND hwnd = floating_window ? floating_window : GetHandle();
+        if (method == "mainHandle") {
+          result->Success(flutter::EncodableValue(reinterpret_cast<int64_t>(GetHandle())));
+          return;
+        }
         if (method == "adopt") {
           if (floating_window) {
             floating::Adopt(

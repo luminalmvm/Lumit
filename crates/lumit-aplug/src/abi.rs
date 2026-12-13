@@ -128,10 +128,10 @@ pub enum AnyInstance {
 
 impl AnyInstance {
     #[cfg(windows)]
-    pub(crate) fn show_editor(&mut self, title: &str) -> Result<(), HostError> {
+    pub(crate) fn show_editor(&mut self, title: &str, placement: crate::ipc::proto::EditorPlacement) -> Result<(), HostError> {
         match self {
-            Self::Clap(plugin) => plugin.show_editor(title),
-            Self::Vst3(plugin) => plugin.show_editor(title),
+            Self::Clap(plugin) => plugin.show_editor(title, placement),
+            Self::Vst3(plugin) => plugin.show_editor(title, placement),
         }
     }
 
@@ -144,7 +144,7 @@ impl AnyInstance {
     }
 
     #[cfg(windows)]
-    pub(crate) fn close_editor(&mut self) {
+    pub(crate) fn close_editor(&mut self) -> Option<[i32; 2]> {
         match self {
             Self::Clap(plugin) => plugin.close_editor(),
             Self::Vst3(plugin) => plugin.close_editor(),

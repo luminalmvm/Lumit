@@ -41,6 +41,10 @@ pub(super) fn edits() -> u64 {
     EDITS.load(Ordering::Acquire)
 }
 
+pub(super) fn next_edit() -> u64 {
+    EDITS.fetch_add(1, Ordering::AcqRel) + 1
+}
+
 #[derive(Default)]
 pub(crate) struct Live {
     holds: Vec<Hold>,
@@ -433,7 +437,7 @@ pub(crate) fn written(comp: Uuid, doc: Arc<Document>) {
 }
 
 fn landing(comp: Uuid, doc: Arc<Document>, waiting: Wait) {
-    let seq = EDITS.fetch_add(1, Ordering::AcqRel) + 1;
+    let seq = next_edit();
     let mut st = lock();
     if st.live.comp != Some(comp) {
         // Another comp's take is live now; this one's holds went with its mix.

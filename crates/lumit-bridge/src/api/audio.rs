@@ -45,6 +45,29 @@ pub struct BridgeAudioClock {
 }
 
 impl CompositionReference {
+    #[frb(sync)]
+    pub fn audio_preview_effect(&self, effect: uuid::Uuid, param: String, value: f64) -> bool {
+        #[cfg(feature = "media")]
+        return crate::audio::preview_effect(self.id, effect, &param, value);
+        #[cfg(not(feature = "media"))]
+        {
+            let _ = (effect, param, value);
+            false
+        }
+    }
+
+    #[frb(sync)]
+    pub fn audio_finish_effect_preview(&self, effect: uuid::Uuid, committed: bool) -> Result<(), BridgeError> {
+        #[cfg(feature = "media")]
+        {
+            let doc = if committed { Some(self.document_snapshot()?) } else { None };
+            crate::audio::finish_effect_preview(self.id, effect, doc);
+        }
+        #[cfg(not(feature = "media"))]
+        let _ = (effect, committed);
+        Ok(())
+    }
+
     pub fn audio_mix_stamp(&self) -> Result<Option<String>, BridgeError> {
         let document = self.document_snapshot()?;
         #[cfg(feature = "media")]

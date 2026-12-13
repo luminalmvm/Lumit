@@ -44,8 +44,9 @@
 use lumit_audio::plan::MixPlan;
 use lumit_core::model::Document;
 use lumit_render::headless::AudioJobsBuilder;
-use lumit_render::mix::graph::{build_graph, GraphInfo, GraphPrev};
+use lumit_render::mix::graph::{build_graph, GraphInfo};
 use lumit_render::mix::jobs::AudioJob;
+use lumit_render::mix::rack_preview::RackPreview;
 use std::collections::HashMap;
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::Sender;
@@ -60,10 +61,12 @@ mod master_peaks;
 pub(crate) mod mix_peaks;
 pub(crate) mod positions;
 pub(crate) mod preview;
+mod prepare_mix;
 pub(crate) mod record;
 pub(crate) mod scrub;
 mod signature;
 
+#[cfg(test)]
 use signature::{desk_signature, jobs_signature};
 
 enum Cmd {
@@ -76,7 +79,11 @@ enum Cmd {
     },
     /// Replace the plan without touching the clock or play state — the
     /// instant-edit path (docs/09 §6).
-    Swap(Arc<MixPlan>),
+    Swap {
+        plan: Arc<MixPlan>,
+        preview: Arc<RackPreview>,
+        seq: u64,
+    },
     Play,
     Pause,
     /// The monitor mute: silence at the device, the mix and clock untouched.
@@ -237,6 +244,7 @@ pub(crate) struct Loaded {
     pub plan: Arc<MixPlan>,
     pub rate: u32,
     pub info: Arc<GraphInfo>,
+    effect_preview: Arc<RackPreview>,
     /// The document the plan was built from, where each fader is read now.
     /// None for a footage preview.
     pub doc: Option<Arc<Document>>,
@@ -441,7 +449,7 @@ fn kick_prepare(st: &mut AudioState, comp: Uuid, doc: Arc<Document>) {
         return;
     }
     st.worker_busy = true;
-    engine::spawn(move || run_prepare(comp, doc, seq));
+    engine::spawn(move || prepare_mix::run(comp, doc, seq));
 }
 
 fn stop_build(st: &AudioState) {
@@ -481,245 +489,6 @@ fn heard(st: &AudioState) -> Option<(f64, bool)> {
     Some((clock.seconds() - late, playing))
 }
 
-/// The prepare worker: build and install one comp's mix, then drain the
-/// mailbox. Never holds the audio lock across a probe, decode, or mix.
-fn run_prepare(mut comp: Uuid, mut doc: Arc<Document>, mut seq: u64) {
-    loop {
-        prepare_once(comp, &doc, seq);
-        let next = {
-            let mut st = lock();
-            match st.pending_prepare.take() {
-                Some(next) => Some(next),
-                None => {
-                    st.worker_busy = false;
-                    // The mix a scrub was waiting on is in, if it is going
-                    // to be: sound where the playhead got to meanwhile.
-                    if let Some((at, len)) = st.scrub_held.take() {
-                        if st.loaded_comp == Some(comp) {
-                            send(&st, Cmd::Scrub { at, len });
-                        }
-                    }
-                    None
-                }
-            }
-        };
-        match next {
-            Some((next_comp, next_doc, next_seq)) => {
-                comp = next_comp;
-                doc = next_doc;
-                seq = next_seq;
-            }
-            None => break,
-        }
-    }
-}
-
-fn queue_analysis(st: &mut AudioState, work: lumit_render::mix::analysis::ClipAnalysisWork) {
-    if work.is_empty() {
-        st.pending_analysis = None;
-    } else if st.analysis_busy {
-        st.pending_analysis = Some(work);
-    } else {
-        st.analysis_busy = true;
-        engine::spawn(move || {
-            let mut work = work;
-            loop {
-                work.run(None);
-                let mut st = lock();
-                if let Some(next) = st.pending_analysis.take() {
-                    work = next;
-                } else {
-                    st.analysis_busy = false;
-                    break;
-                }
-            }
-        });
-    }
-}
-
-/// One prepare pass for `comp`: jobs → signature gate → the desk → install
-/// (swap when the same comp is already loaded, else load with the pending
-/// start + transport intent). `seq` is the edit count the request was made
-/// at: a fader held until its edit's mix lands is let go here.
-fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64) {
-    let Some(c) = doc.comp(comp) else {
-        let mut st = lock();
-        if st.loaded_comp == Some(comp) {
-            send(&st, Cmd::Unload);
-            forget(&mut st);
-            st.bakes.clear_clip_analysis();
-        }
-        return;
-    };
-    let duration_s = c.duration.0.to_f64();
-
-    // The jobs walk probes files, so it runs with the builder taken OUT of the
-    // state — the lock is never held across disk work. One worker at a time
-    // (worker_busy), so nothing else misses the builder meanwhile.
-    let mut builder = {
-        let mut st = lock();
-        std::mem::take(&mut st.jobs)
-    };
-    let jobs = builder.audio_jobs(doc, c);
-    {
-        let mut st = lock();
-        st.jobs = builder;
-    }
-
-    if jobs.is_empty() {
-        // A silent comp: unload its mix if we held one (Dart falls back to
-        // the wall clock, exactly as egui's AudioSync::Silence path does).
-        let mut st = lock();
-        if st.loaded_comp == Some(comp) {
-            send(&st, Cmd::Unload);
-            forget(&mut st);
-            st.bakes.clear_clip_analysis();
-        }
-        return;
-    }
-    let sig = jobs_signature(&jobs, duration_s, c.master_volume_db)
-        ^ desk_signature(c, &jobs).rotate_left(1)
-        ^ lumit_render::voice::stamp();
-    {
-        let mut st = lock();
-        if st.loaded_comp == Some(comp) && st.loaded_sig == Some(sig) {
-            // This exact mix is already playing — a no-op, and the plan in
-            // the engine already sounds as this document does. What it does
-            // not hear (an automation mode) is read from this document now.
-            if let Some(loaded) = st.loaded_plan.as_mut() {
-                loaded.doc = Some(Arc::clone(doc));
-            }
-            automation::landed(&mut st, seq);
-            return;
-        }
-    }
-
-    // Resolve the device (first use builds the engine; may block this worker
-    // briefly — never a caller).
-    let Some((tx, rate, generation)) = ensure_device() else {
-        return;
-    };
-
-    // The plan names its files and decodes none of them: the engine reads
-    // the blocks near the playhead as it plays. Racks that need a bake are
-    // run here if the last build did not already run them. The bakes are
-    // taken out of the state for it, as the jobs builder was, and the plan it
-    // replaces is lent so its racks run on and its held faders stay held.
-    let cancel = Arc::new(AtomicBool::new(false));
-    let (mut bakes, prev) = {
-        let mut st = lock();
-        st.build = Some((comp, Arc::downgrade(doc), Arc::clone(&cancel)));
-        let prev = st
-            .loaded_plan
-            .clone()
-            .filter(|l| st.loaded_comp == Some(comp) && l.rate == rate);
-        (std::mem::take(&mut st.bakes), prev)
-    };
-    bakes.stamped(rack_stamp());
-    bakes.defer_clip_analysis(true);
-    let pool = lumit_audio::stream::pool();
-    let built = build_graph(
-        doc,
-        c,
-        jobs,
-        &|job| Some(pool.source(&job.sound, rate)),
-        rate,
-        duration_s,
-        &mut bakes,
-        prev.as_ref().map(|p| GraphPrev {
-            plan: &p.plan,
-            info: &p.info,
-        }),
-        false,
-        &cancel,
-        None,
-    );
-    let Ok((plan, info)) = built else {
-        // A newer mix is on its way: nothing is swapped and the plan playing
-        // plays on.
-        let mut st = lock();
-        st.bakes = bakes;
-        st.build = None;
-        return;
-    };
-    let plan = Arc::new(plan);
-    // A mix about to start somewhere has that place decoded before it is
-    // handed over, so it starts with its sound. This worker may wait; the
-    // audio thread it hands to may not.
-    let pending = {
-        let mut st = lock();
-        let prime = st.prime_at.take_if(|(id, _)| *id == comp);
-        st.pending_start.or_else(|| prime.map(|(_, at)| at))
-    };
-    if let Some(start) = pending {
-        let from = (start * f64::from(rate)) as usize;
-        plan.warm(from, from.saturating_add(rate as usize));
-    }
-
-    // Install: swap keeps the clock and play state (the instant-edit
-    // contract); a fresh load applies the pending start and transport intent.
-    let analysis = bakes.take_clip_analysis();
-    let mut st = lock();
-    st.build = None;
-    // Unless the output device changed while this mix was being built. `tx`
-    // then speaks to an engine that is being closed, and recording the comp as
-    // loaded would leave the transport thinking it can hear something it
-    // cannot. Drop the work; the next prepare opens the new device.
-    if st.device_gen != generation {
-        return;
-    }
-    st.bakes = bakes;
-    let loaded = Loaded {
-        plan: Arc::clone(&plan),
-        rate,
-        info: Arc::new(info),
-        doc: Some(Arc::clone(doc)),
-    };
-    if st.sidechain_monitor.is_some_and(|(of, monitor)| of == comp
-        && !c.layers.iter().any(|layer| {
-            layer.audio_routes.sidechains.iter().any(|route| route.effect.as_u128() == monitor.effect)
-                && layer.effects.iter().any(|effect| effect.id.as_u128() == monitor.effect && effect.enabled)
-        }))
-    {
-        st.sidechain_monitor = None;
-        let _ = tx.send(Cmd::ListenSidechain(None));
-    }
-    if st.loaded_comp == Some(comp) {
-        // Held faders carry over here, where the plan is installed, so one
-        // let go while the build ran is not left held on the new plan.
-        if let Some(old) = &st.loaded_plan {
-            plan.seed_live(&old.plan);
-        }
-        st.loaded_sig = Some(sig);
-        st.loaded_plan = Some(loaded);
-        automation::landed(&mut st, seq);
-        let _ = tx.send(Cmd::Swap(plan));
-    } else {
-        if st.loaded_comp.is_some() {
-            let monitor = st.sidechain_monitor.filter(|(of, _)| *of == comp);
-            forget(&mut st);
-            st.sidechain_monitor = monitor;
-        }
-        let start = st.pending_start.take();
-        let _ = tx.send(Cmd::Load {
-            plan,
-            start,
-            play: st.playing,
-        });
-        if let Some((_, monitor)) = st.sidechain_monitor.filter(|(of, _)| *of == comp) {
-            let _ = tx.send(Cmd::ListenSidechain(Some(monitor)));
-        }
-        st.loaded_comp = Some(comp);
-        st.loaded_sig = Some(sig);
-        st.loaded_plan = Some(loaded);
-        if st.playing {
-            automation::start_pass(&mut st, start.unwrap_or(0.0), None);
-        }
-    }
-    master_peaks::retain(Some(mix_peaks::stamp(comp, sig, rate)));
-    queue_analysis(&mut st, analysis);
-}
-
 /// Prepare the output and warm the first second at the restored playhead.
 pub(crate) fn prime(comp: Uuid, doc: Arc<Document>, seconds: f64) {
     let mut st = lock();
@@ -736,6 +505,30 @@ pub(crate) fn prime(comp: Uuid, doc: Arc<Document>, seconds: f64) {
 pub(crate) fn prepare(comp: Uuid, doc: Arc<Document>) {
     let mut st = lock();
     kick_prepare(&mut st, comp, doc);
+}
+
+pub(crate) fn preview_effect(comp: Uuid, effect: Uuid, param: &str, value: f64) -> bool {
+    let preview = {
+        let st = lock();
+        st.loaded_plan.as_ref().filter(|_| st.loaded_comp == Some(comp))
+            .map(|loaded| Arc::clone(&loaded.effect_preview))
+    };
+    let Some(preview) = preview else { return false };
+    preview.hold(effect, lumit_core::fx::params::ParamId::new(param), value);
+    true
+}
+
+pub(crate) fn finish_effect_preview(comp: Uuid, effect: Uuid, doc: Option<Arc<Document>>) {
+    let mut st = lock();
+    let Some(loaded) = st.loaded_plan.as_ref().filter(|_| st.loaded_comp == Some(comp)) else {
+        return;
+    };
+    let edit = doc.as_ref().map(|_| automation::next_edit());
+    if loaded.effect_preview.finish(effect, edit) {
+        if let Some(doc) = doc {
+            kick_prepare(&mut st, comp, doc);
+        }
+    }
 }
 
 pub(crate) fn is_listening_sidechain(comp: Uuid, effect: Uuid) -> bool {

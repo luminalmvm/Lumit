@@ -1743,6 +1743,7 @@ class _TimelineParamRowState extends State<_TimelineParamRow> {
                 (artwork?.playhead ?? ui.playheadFrame).value));
       },
       onWritePair: write,
+      onCancelLive: row.info.audio ? () => setState(_editor.clear) : null,
       onLive: (effect, param, value) {
         _pick(ui, param);
         setState(() {
@@ -1752,6 +1753,7 @@ class _TimelineParamRowState extends State<_TimelineParamRow> {
                   artwork?.host ?? widget.comp, widget.layer, effect, id, v,
                   frame: frame, scale: ui.viewerScale,
                   clip: row.clip, onCompClock: row.onCompClock,
+                  audio: row.info.audio,
                   preview: artwork?.shared != true));
         });
       },

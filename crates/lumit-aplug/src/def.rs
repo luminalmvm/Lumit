@@ -145,17 +145,17 @@ struct Running {
 }
 
 impl LocalHost {
-    pub fn show_editor(&self, title: &str) -> Result<(), HostError> {
+    pub fn show_editor(&self, title: &str, placement: crate::ipc::proto::EditorPlacement) -> Result<(), HostError> {
         #[cfg(windows)]
         return self.with(|running| {
             if !running.instance.editor_visible() {
                 running.instance.take_editor_edits(|_| {});
             }
-            running.instance.show_editor(title)
+            running.instance.show_editor(title, placement)
         });
         #[cfg(not(windows))]
         {
-            let _ = title;
+            let _ = (title, placement);
             Err(HostError::EditorUnavailable)
         }
     }
@@ -171,17 +171,18 @@ impl LocalHost {
     pub fn read_editor(&self, close: bool) -> Result<crate::ipc::proto::EditorStatus, HostError> {
         #[cfg(windows)]
         {
-            let (visible, edits, dirty) = self.with(|running| {
+            let (visible, edits, dirty, origin) = self.with(|running| {
                 let visible = running.instance.editor_visible() && !close;
                 running.instance.take_editor_edits(|edit| running.editor.update(edit));
+                let mut origin = None;
                 if !visible {
-                    running.instance.close_editor();
+                    origin = running.instance.close_editor();
                 }
                 let (edits, dirty) = running.editor.take(!visible);
-                (visible, edits, dirty)
+                (visible, edits, dirty, origin)
             });
             let state = if dirty { self.save().ok() } else { None };
-            Ok(crate::ipc::proto::EditorStatus { visible, edits, state })
+            Ok(crate::ipc::proto::EditorStatus { visible, edits, state, origin })
         }
         #[cfg(not(windows))]
         {

@@ -12,4 +12,6 @@ abstract class AudioPluginEditor implements RustOpaqueInterface {
   bool apply({required int frame});
 
   Future<bool> poll({required bool close});
+
+  Future<void> raiseWindow();
 }

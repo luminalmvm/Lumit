@@ -1,8 +1,13 @@
 use crate::instance::HostError;
+use crate::ipc::proto::EditorPlacement;
 use std::ffi::c_void;
 use std::ptr::{null, null_mut};
 use std::sync::OnceLock;
+use windows_sys::Win32::Foundation::POINT;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows_sys::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MonitorFromPoint, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+};
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::WindowsAndMessaging::*;
 
@@ -20,7 +25,15 @@ unsafe extern "system" fn window_proc(
     lparam: LPARAM,
 ) -> LRESULT {
     if message == WM_CLOSE {
-        unsafe { ShowWindow(window, SW_HIDE) };
+        unsafe {
+            let owner = GetWindow(window, GW_OWNER);
+            let focused = GetForegroundWindow() == window;
+            SetWindowLongPtrW(window, GWLP_USERDATA, 1);
+            ShowWindow(window, SW_HIDE);
+            if focused && !owner.is_null() && IsIconic(owner) == 0 {
+                SetForegroundWindow(owner);
+            }
+        }
         0
     } else {
         unsafe { DefWindowProcW(window, message, wparam, lparam) }
@@ -28,7 +41,7 @@ unsafe extern "system" fn window_proc(
 }
 
 impl EditorWindow {
-    pub fn new(title: &str) -> Result<Self, HostError> {
+    pub fn new(title: &str, placement: EditorPlacement) -> Result<Self, HostError> {
         static REGISTERED: OnceLock<bool> = OnceLock::new();
         let instance = unsafe { GetModuleHandleW(null()) };
         if !*REGISTERED.get_or_init(|| {
@@ -43,6 +56,12 @@ impl EditorWindow {
             return Err(HostError::EditorUnavailable);
         }
         let title: Vec<u16> = title.encode_utf16().chain([0]).collect();
+        let owner = placement.owner as usize as HWND;
+        let owner = if unsafe { IsWindow(owner) } != 0 {
+            owner
+        } else {
+            null_mut()
+        };
         let window = unsafe {
             CreateWindowExW(
                 WS_EX_TOOLWINDOW,
@@ -53,7 +72,7 @@ impl EditorWindow {
                 CW_USEDEFAULT,
                 640,
                 480,
-                null_mut(),
+                owner,
                 null_mut(),
                 instance,
                 null(),
@@ -75,11 +94,70 @@ impl EditorWindow {
     }
 
     pub fn show(&self) {
-        unsafe { ShowWindow(self.handle(), SW_SHOWNORMAL) };
+        unsafe {
+            ShowWindow(self.handle(), SW_SHOWNORMAL);
+            SetForegroundWindow(self.handle());
+        }
     }
 
     pub fn visible(&self) -> bool {
-        unsafe { IsWindowVisible(self.handle()) != 0 }
+        unsafe {
+            IsWindow(self.handle()) != 0 && GetWindowLongPtrW(self.handle(), GWLP_USERDATA) == 0
+        }
+    }
+
+    pub fn origin(&self) -> Option<[i32; 2]> {
+        self.rect().map(|rect| [rect.left, rect.top])
+    }
+
+    pub fn place(&self, origin: Option<[i32; 2]>) {
+        let Some(rect) = self.rect() else { return };
+        let owner = unsafe { GetWindow(self.handle(), GW_OWNER) };
+        let monitor = match origin {
+            Some([x, y]) => unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST) },
+            None => unsafe {
+                MonitorFromWindow(
+                    if owner.is_null() {
+                        self.handle()
+                    } else {
+                        owner
+                    },
+                    MONITOR_DEFAULTTONEAREST,
+                )
+            },
+        };
+        let mut info = MONITORINFO {
+            cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        if unsafe { GetMonitorInfoW(monitor, &mut info) } == 0 {
+            return;
+        }
+        let area = info.rcWork;
+        let width = rect.right.saturating_sub(rect.left);
+        let height = rect.bottom.saturating_sub(rect.top);
+        let right = area.right.saturating_sub(width).max(area.left);
+        let bottom = area.bottom.saturating_sub(height).max(area.top);
+        let [x, y] = origin.unwrap_or([
+            area.left + (right - area.left) / 2,
+            area.top + (bottom - area.top) / 2,
+        ]);
+        unsafe {
+            SetWindowPos(
+                self.handle(),
+                null_mut(),
+                x.clamp(area.left, right),
+                y.clamp(area.top, bottom),
+                0,
+                0,
+                SWP_NOZORDER | SWP_NOSIZE | SWP_NOACTIVATE,
+            );
+        }
+    }
+
+    fn rect(&self) -> Option<RECT> {
+        let mut rect = RECT::default();
+        (unsafe { GetWindowRect(self.handle(), &mut rect) } != 0).then_some(rect)
     }
 }
 

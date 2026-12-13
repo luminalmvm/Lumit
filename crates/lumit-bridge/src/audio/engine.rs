@@ -94,7 +94,12 @@ fn apply(engine: &AudioEngine, cmd: Cmd) {
                 (None, false) => {}
             }
         }
-        Cmd::Swap(plan) => engine.swap_plan(plan),
+        Cmd::Swap { plan, preview, seq } => {
+            engine.swap_plan(plan);
+            if preview.active() {
+                preview.landed(seq);
+            }
+        }
         Cmd::Play => engine.play(),
         Cmd::Pause => engine.pause(),
         Cmd::Mute(m) => engine.set_muted(m),

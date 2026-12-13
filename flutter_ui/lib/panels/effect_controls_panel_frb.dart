@@ -720,6 +720,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
 
   @override
   void dispose() {
+    _effects.clear();
     _share?.roster.removeListener(_onRoster);
     _filter.dispose();
     _unbindDriven();
@@ -1304,7 +1305,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         onSeek: (frame) => ui.playheadFrame.value = frame,
         onLive: (effect, param, value) => setState(() {
           _effects.live(comp, layer, effect, param, value,
-              frame: ui.playheadFrame.value, scale: ui.viewerScale);
+              frame: ui.playheadFrame.value, scale: ui.viewerScale,
+              audio: first.rows.audio);
         }),
         onChanged: changed,
         filter: _filter.needle,
@@ -1340,6 +1342,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       driven: const {},
       stagedValue: _effects.stagedValue,
       onStackChanged: changed,
+      onCancelLive: fx.audio ? () => setState(_effects.clear) : null,
       onWrite: (id, param, value) {
         _effects.write(layer, id, param, value, clip: clip);
         pickForPoint(ui, layer, fx, param, clip: clip);
@@ -1353,7 +1356,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       onLive: (id, param, value) {
         pickForPoint(ui, layer, fx, param, clip: clip);
         setState(() => _effects.live(comp, layer, id, param, value,
-            frame: ui.playheadFrame.value, scale: ui.viewerScale, clip: clip));
+            frame: ui.playheadFrame.value, scale: ui.viewerScale, clip: clip,
+            audio: fx.audio));
       },
       pick: hideRows.isEmpty && ui.cutOverlap.value == null
           ? FxPick(selection: ui.pickedEffects, layer: clipFoldPrefix(clip), effect: fx.id)
@@ -2173,6 +2177,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
             : null,
         stagedValue: _effects.stagedValue,
         trackCorrected: info.trackCorrected,
+        onCancelLive: fx.audio ? () => setState(_effects.clear) : null,
         onStackChanged: ui.model.refresh,
         onWrite: (id, param, value) {
           _effects.write(layer, id, param, value);
@@ -2188,7 +2193,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
           if (!fixed) pickForPoint(ui, layer, fx, param);
           setState(() {
             _effects.live(comp, layer, id, param, value,
-                frame: ui.playheadFrame.value, scale: ui.viewerScale);
+                frame: ui.playheadFrame.value, scale: ui.viewerScale,
+                audio: fx.audio);
           });
         },
         layer: layer,
@@ -2783,6 +2789,7 @@ class _EffectSection extends StatelessWidget {
   /// A drag tick: preview it, do not commit it.
   final void Function(UuidValue effect, String param, BridgeEffectValue value)
       onLive;
+  final VoidCallback? onCancelLive;
 
   /// Several parameters of one effect in one op — what a chained pair's
   /// proportional write commits through, so it costs one undo step.
@@ -2847,6 +2854,7 @@ class _EffectSection extends StatelessWidget {
     required this.onStackChanged,
     required this.onWrite,
     required this.onLive,
+    this.onCancelLive,
     this.onWritePair,
     this.renaming = false,
     this.onRenamed,
@@ -3358,6 +3366,7 @@ class _EffectSection extends StatelessWidget {
         onSeek: onSeek,
         onWrite: onWrite,
         onLive: onLive,
+        onCancelLive: onCancelLive,
         onWritePair: onWritePair,
         twoColumn: true,
         enabled: !disabled.contains(param.id),

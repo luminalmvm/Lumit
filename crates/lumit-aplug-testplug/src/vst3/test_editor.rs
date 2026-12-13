@@ -7,7 +7,7 @@ use vst3::Steinberg::{
 };
 use vst3::{Class, ComPtr};
 
-pub(super) struct View(pub ComPtr<IComponentHandler>);
+pub(super) struct View(pub ComPtr<IComponentHandler>, pub bool);
 
 impl Class for View {
     type Interfaces = (IPlugView,);
@@ -23,7 +23,9 @@ impl IPlugViewTrait for View {
             self.0.beginEdit(PARAM_GAIN);
             self.0.performEdit(PARAM_GAIN, 0.125);
             self.0.performEdit(PARAM_GAIN, 0.5);
-            self.0.endEdit(PARAM_GAIN);
+            if !self.1 {
+                self.0.endEdit(PARAM_GAIN);
+            }
         }
         kResultOk
     }

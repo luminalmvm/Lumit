@@ -908,6 +908,12 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceArtworkLayer(
               that: this, layer: layer, clip: clip);
 
+  void audioFinishEffectPreview(
+          {required UuidValue effect, required bool committed}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceAudioFinishEffectPreview(
+              that: this, effect: effect, committed: committed);
+
   /// Hear the mix toward `frame` (fractional) at the speed of the drag,
   /// the pitch following: call it on every move of a dragged playhead. The
   /// transport stays stopped and the clock does not move. Before the mix
@@ -977,6 +983,14 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceAudioPrepare(
         that: this,
       );
+
+  bool audioPreviewEffect(
+          {required UuidValue effect,
+          required String param,
+          required double value}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceAudioPreviewEffect(
+              that: this, effect: effect, param: param, value: value);
 
   /// Open the output and pre-read audio at the restored playhead on a worker.
   void audioPrime({required double seconds}) =>

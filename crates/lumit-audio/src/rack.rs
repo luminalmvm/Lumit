@@ -38,7 +38,7 @@ pub struct RackSidechain {
 /// One opened rack, with its state. Fed one [`AUDIO_BLOCK_FRAMES`] block at
 /// a time, in order.
 pub trait RackStream: Send {
-    fn editor_is_open(&self) -> bool {
+    fn has_live_controls(&self) -> bool {
         false
     }
 
@@ -383,8 +383,8 @@ impl RackPuller {
             .map_or(0, |p| u32::try_from(p.latency).unwrap_or(u32::MAX))
     }
 
-    pub(crate) fn has_open_editor(&self) -> bool {
-        self.racks.iter().any(|pull| pull.stream.as_ref().is_some_and(|stream| stream.editor_is_open()))
+    pub(crate) fn has_live_controls(&self) -> bool {
+        self.racks.iter().any(|pull| pull.stream.as_ref().is_some_and(|stream| stream.has_live_controls()))
     }
 
     pub(crate) fn retire_clip(&mut self, r: usize) {

@@ -34,6 +34,7 @@ pub struct RackBakes {
     pub(super) stamp: u64,
     pub(super) analyses: ClipAnalyses,
     pub(super) defer_analysis: bool,
+    pub(super) preview: Option<Arc<super::rack_preview::RackPreview>>,
 }
 
 /// What a job's racks came to: the processed sound and the latency it is
@@ -70,6 +71,9 @@ pub(super) struct PlacedAudio {
 }
 
 impl RackBakes {
+    pub fn set_preview(&mut self, preview: Arc<super::rack_preview::RackPreview>) {
+        self.preview = Some(preview);
+    }
     pub fn defer_clip_analysis(&mut self, defer: bool) {
         self.defer_analysis = defer;
     }
@@ -183,7 +187,8 @@ pub(super) fn place_clips(
         let streamed = job.clip_chain.as_ref().filter(|chain| {
             job.chain.is_none() && chain.comp == comp && sounds(&chain.effects)
         }).and_then(|chain| {
-            let rack = NodeRack::new(Arc::clone(chain), bakes.stamp);
+            let rack = NodeRack::new(Arc::clone(chain), bakes.stamp)
+                .with_preview(bakes.preview.clone());
             let processing = rack.clip_processing(rate, offline, job.retime.is_none());
             (!matches!(processing, ClipProcessing::Bake)).then_some((rack, processing))
         });

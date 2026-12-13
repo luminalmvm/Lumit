@@ -113,6 +113,7 @@ pub(crate) fn preview(item: Uuid, sound: lumit_media::audio::SoundSource, start_
             plan,
             rate,
             info: Arc::new(info),
+            effect_preview: Arc::new(super::RackPreview::default()),
             doc: None,
         });
     });

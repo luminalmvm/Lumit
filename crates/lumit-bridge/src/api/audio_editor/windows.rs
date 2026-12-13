@@ -3,13 +3,16 @@ use crate::api::layer::InstanceHome;
 use lumit_aplug::def::InstanceSetup;
 use lumit_aplug::describe::PluginDescriptor;
 use lumit_aplug::editor::EditorSession;
-use lumit_aplug::ipc::proto::{EditorStatus, PortSetup};
+use lumit_aplug::ipc::proto::{EditorPlacement, EditorStatus, PortSetup};
 use lumit_aplug::schema::ValueRoute;
 use lumit_core::anim::{Animation, Keyframe, SideInterp};
 use lumit_core::model::{EffectInstance, EffectValue, LayerKind};
 use lumit_core::time::Rational;
 use std::path::PathBuf;
+use std::collections::BTreeMap;
 use std::sync::Mutex;
+
+static POSITIONS: Mutex<BTreeMap<String, [i32; 2]>> = Mutex::new(BTreeMap::new());
 use uuid::Uuid;
 
 pub(super) struct Editor {
@@ -19,6 +22,7 @@ pub(super) struct Editor {
     id: Uuid,
     home: InstanceHome,
     descriptor: PluginDescriptor,
+    name: String,
 }
 
 impl Editor {
@@ -27,6 +31,7 @@ impl Editor {
         id: Uuid,
         clip: Option<Uuid>,
         frame: i64,
+        owner: u64,
     ) -> Result<Self, BridgeError> {
         let comp = layer.composition()?;
         let item = layer.item()?;
@@ -75,7 +80,10 @@ impl Editor {
             mono,
             sidechain: clip.is_none() && item.audio_routes.sidechain_for(id).is_some(),
         };
-        let editor = EditorSession::open(id.as_u128(), &module, &setup, title, ports)
+        let name = effect.effect.match_name.clone();
+        let origin = POSITIONS.lock().ok().and_then(|positions| positions.get(&name).copied());
+        let placement = EditorPlacement { owner, origin };
+        let editor = EditorSession::open(id.as_u128(), &module, &setup, title, ports, placement)
             .map_err(|_| BridgeError::InvalidEffect)?;
         Ok(Self {
             session: Mutex::new(Some(editor)),
@@ -84,11 +92,21 @@ impl Editor {
             id,
             home,
             descriptor,
+            name,
         })
     }
 
+    pub(super) fn show(&self) -> Result<(), BridgeError> {
+        let Some(session) = self.session.lock().map_err(|_| BridgeError::WriteFailed)?.take() else {
+            return Err(BridgeError::InvalidEffect);
+        };
+        let result = session.show().map_err(|_| BridgeError::InvalidEffect);
+        *self.session.lock().map_err(|_| BridgeError::WriteFailed)? = Some(session);
+        result
+    }
+
     pub(super) fn poll(&self, close: bool) -> Result<bool, BridgeError> {
-        let Some(mut session) = self
+        let Some(session) = self
             .session
             .lock()
             .map_err(|_| BridgeError::WriteFailed)?
@@ -111,6 +129,13 @@ impl Editor {
             .poll(close || !available)
             .map_err(|_| BridgeError::InvalidEffect)?;
         let visible = status.visible;
+        if let Some(origin) = status.origin {
+            if let Ok(mut positions) = POSITIONS.lock() {
+                if positions.len() < 128 || positions.contains_key(&self.name) {
+                    positions.insert(self.name.clone(), origin);
+                }
+            }
+        }
         if !close && available {
             if let Some(state) = &status.state {
                 session.accept_state(self.id.as_u128(), state);

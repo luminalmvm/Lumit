@@ -128,12 +128,20 @@ fn skipped(test: &str) {
 
 #[cfg(windows)]
 #[test]
-fn a_native_edit_reaches_audio_before_the_editor_closes() {
-    use lumit_aplug::ipc::proto::BrokerMessage;
+fn a_native_edit_reaches_audio_while_the_gesture_is_held() {
+    use lumit_aplug::ipc::proto::{BrokerMessage, EditorPlacement};
     use lumit_aplug::process::ParamEvent;
+    use lumit_aplug::win_editor::{dispatch_messages, EditorWindow};
+    use std::sync::mpsc::{channel, RecvTimeoutError};
+
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn FindWindowW(class: *const u16, title: *const u16) -> *mut std::ffi::c_void;
+        fn GetWindow(window: *mut std::ffi::c_void, command: u32) -> *mut std::ffi::c_void;
+    }
 
     let root = tempfile::tempdir().expect("a scratch directory");
-    let mut broker = a_vst3_broker(root.path(), &[("LUMIT_APLUG_TEST_NATIVE_GESTURE", "1")])
+    let mut broker = a_vst3_broker(root.path(), &[("LUMIT_APLUG_TEST_NATIVE_GESTURE", "held")])
         .expect("a broker with the native gesture fixture");
     let plugin_id = broker.descriptors().iter().find(|desc| desc.label == name_of(Kind::Gain))
         .expect("gain is available").id.clone();
@@ -146,26 +154,46 @@ fn a_native_edit_reaches_audio_before_the_editor_closes() {
     let margin = Duration::from_secs(2);
     broker.process(instance, &input, &mut output, &original, 0, margin).expect("original mix");
     assert!((output[0] - 0.125).abs() < 1e-6);
-    broker.show_editor(instance, "Lumit test gain".into()).expect("open editor");
+    let (ready, owner) = channel();
+    let (quit, close) = channel::<()>();
+    let owner_thread = std::thread::spawn(move || {
+        let window = EditorWindow::new("Lumit audio test owner", EditorPlacement::default())
+            .expect("owner window");
+        ready.send(window.handle() as usize as u64).expect("owner handle");
+        while close.recv_timeout(Duration::from_millis(4)) == Err(RecvTimeoutError::Timeout) {
+            dispatch_messages();
+        }
+    });
+    let placement = EditorPlacement { owner: owner.recv().expect("owner handle"), origin: None };
+    let title: Vec<u16> = "Lumit test gain".encode_utf16().chain([0]).collect();
+    broker.show_editor(instance, "Lumit test gain".into(), placement).expect("open editor");
+    let window = unsafe { FindWindowW(std::ptr::null(), title.as_ptr()) };
+    assert!(!window.is_null());
+    assert_eq!(unsafe { GetWindow(window, 4) } as usize as u64, placement.owner);
     broker.process(instance, &input, &mut output, &original, 512, margin).expect("editing mix");
     let BrokerMessage::EditorStatus(edit) = broker.read_editor(instance, false).expect("open editor status") else {
         panic!("missing editor status");
     };
     assert!(edit.visible);
-    assert_eq!(edit.edits.len(), 1);
-    let [(id, gain)] = edit.edits[0].as_slice() else { panic!("missing gain"); };
-    assert_eq!(*id, PARAM_GAIN);
-    assert!((output[0] - 0.125 * *gain as f32).abs() < 1e-6);
+    assert!(edit.edits.is_empty());
     assert!((output[0] - 0.125).abs() > 0.001);
-    let committed = [ParamEvent { time: 0, id: PARAM_GAIN, value: *gain }];
-    broker.process(instance, &input, &mut output, &committed, 1024, margin).expect("committed mix");
-    broker.process(instance, &input, &mut output, &original, 1536, margin).expect("undo mix");
-    assert!((output[0] - 0.125).abs() < 1e-6);
+    broker.show_editor(instance, "Lumit test gain".into(), placement).expect("raise editor");
+    assert_eq!(unsafe { FindWindowW(std::ptr::null(), title.as_ptr()) }, window);
     let BrokerMessage::EditorStatus(closed) = broker.read_editor(instance, true).expect("close editor") else {
         panic!("missing close status");
     };
     assert!(!closed.visible);
-    assert!(closed.edits.is_empty());
+    assert!(closed.origin.is_some());
+    assert_eq!(closed.edits.len(), 1);
+    let [(id, gain)] = closed.edits[0].as_slice() else { panic!("missing gain"); };
+    assert_eq!(*id, PARAM_GAIN);
+    assert!((output[0] - 0.125 * *gain as f32).abs() < 1e-6);
+    let committed = [ParamEvent { time: 0, id: PARAM_GAIN, value: *gain }];
+    broker.process(instance, &input, &mut output, &committed, 1024, margin).expect("committed mix");
+    broker.process(instance, &input, &mut output, &original, 1536, margin).expect("undo mix");
+    assert!((output[0] - 0.125).abs() < 1e-6);
+    quit.send(()).expect("close owner");
+    owner_thread.join().expect("owner thread");
 }
 
 fn plugin_id(kind: Kind) -> String {

@@ -609,9 +609,12 @@ impl Broker {
     }
 
     #[cfg(windows)]
-    pub fn show_editor(&mut self, instance: InstanceId, title: String) -> Result<(), BrokerError> {
+    pub fn show_editor(&mut self, instance: InstanceId, title: String, placement: super::proto::EditorPlacement) -> Result<(), BrokerError> {
+        if let Some(link) = &self.link {
+            unsafe { windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(link.child.id()); }
+        }
         let control = self.config.quirks.control_timeout;
-        match self.action(&HostMessage::ShowEditor { instance, title }, HANDSHAKE_TIMEOUT.max(control)) {
+        match self.action(&HostMessage::ShowEditor { instance, title, placement }, HANDSHAKE_TIMEOUT.max(control)) {
             Ok(BrokerMessage::EditorOpen) => Ok(()),
             Ok(_) => Err(BrokerError::Unexpected("something other than an editor")),
             Err(fault) => Err(self.fault_error(&fault)),

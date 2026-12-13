@@ -18,18 +18,26 @@ impl LayerReference {
         effect: Uuid,
         clip: Option<Uuid>,
         frame: i64,
+        owner: i64,
     ) -> Result<AudioPluginEditor, BridgeError> {
         #[cfg(windows)]
-        return windows::Editor::open(self, effect, clip, frame).map(|inner| AudioPluginEditor { inner });
+        return windows::Editor::open(self, effect, clip, frame, owner as u64).map(|inner| AudioPluginEditor { inner });
         #[cfg(not(windows))]
         {
-            let _ = (effect, clip, frame);
+            let _ = (effect, clip, frame, owner);
             Err(BridgeError::InvalidEffect)
         }
     }
 }
 
 impl AudioPluginEditor {
+    pub fn raise_window(&self) -> Result<(), BridgeError> {
+        #[cfg(windows)]
+        return self.inner.show();
+        #[cfg(not(windows))]
+        Err(BridgeError::InvalidEffect)
+    }
+
     pub fn poll(&self, close: bool) -> Result<bool, BridgeError> {
         #[cfg(windows)]
         return self.inner.poll(close);

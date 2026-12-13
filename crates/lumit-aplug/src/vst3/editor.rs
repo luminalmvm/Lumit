@@ -92,11 +92,12 @@ impl Vst3Instance {
         }
     }
 
-    pub(crate) fn show_editor(&mut self, title: &str) -> Result<(), HostError> {
-        if let Some(editor) = &self.editor {
+    pub(crate) fn show_editor(&mut self, title: &str, placement: crate::ipc::proto::EditorPlacement) -> Result<(), HostError> {
+        if let Some(editor) = self.editor.as_ref().filter(|editor| editor.window.visible()) {
             editor.window.show();
             return Ok(());
         }
+        self.editor.take();
         let controller = self
             .controller
             .as_ref()
@@ -106,7 +107,7 @@ impl Vst3Instance {
         if unsafe { view.isPlatformTypeSupported(kPlatformTypeHWND) } != kResultOk {
             return Err(HostError::EditorUnavailable);
         }
-        let window = EditorWindow::new(title)?;
+        let window = EditorWindow::new(title, placement)?;
         let frame = ComWrapper::new(Frame(window.handle() as isize));
         let com = frame
             .to_com_ptr::<IPlugFrame>()
@@ -129,6 +130,7 @@ impl Vst3Instance {
             unsafe { view.setFrame(std::ptr::null_mut()) };
             return Err(HostError::EditorUnavailable);
         }
+        window.place(placement.origin);
         window.show();
         self.editor = Some(Editor {
             view,
@@ -144,7 +146,7 @@ impl Vst3Instance {
             .is_some_and(|editor| editor.window.visible())
     }
 
-    pub(crate) fn close_editor(&mut self) {
-        self.editor.take();
+    pub(crate) fn close_editor(&mut self) -> Option<[i32; 2]> {
+        self.editor.take().and_then(|editor| editor.window.origin())
     }
 }

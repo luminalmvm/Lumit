@@ -204,6 +204,7 @@ class EffectParamRowFrb extends StatelessWidget {
   /// A drag tick: preview it without committing.
   final void Function(UuidValue effect, String param, BridgeEffectValue value)
       onLive;
+  final VoidCallback? onCancelLive;
 
   final void Function(UuidValue effect, Map<String, BridgeEffectValue> values)?
       onWritePair;
@@ -337,6 +338,7 @@ class EffectParamRowFrb extends StatelessWidget {
     required this.onSeek,
     required this.onWrite,
     required this.onLive,
+    this.onCancelLive,
     this.onWritePair,
     required this.ownerLayerId,
     required this.ownerLayers,
@@ -1863,6 +1865,10 @@ class EffectParamRowFrb extends StatelessWidget {
             );
             _setLive(BridgeEffectValue.float(written));
           },
+          onCancel: () {
+            rowValueDrag.value = null;
+            onCancelLive?.call();
+          },
         ),
       );
     }
@@ -1883,6 +1889,7 @@ class EffectParamRowFrb extends StatelessWidget {
         onChangeLive: (v) =>
             _setLive(BridgeEffectValue.float(BridgeScalar.static_(snap(v)))),
         onChangeEnd: (v) => write(BridgeScalar.static_(snap(v))),
+        onDragCancel: onCancelLive,
         setExpression: setExpression,
       ),
     );
@@ -1995,6 +2002,14 @@ class EffectParamRowFrb extends StatelessWidget {
           : BridgeScalar.static_(clamped)));
     }
 
+    BridgeEffectValue live(double travel) {
+      final v = log ? logSliderValue(travel, min, max) : travel;
+      final clamped = v.clamp(min, max).toDouble();
+      return BridgeEffectValue.float(animated
+          ? scalarWithValueAt(scalar, clamped, comp, frame)
+          : BridgeScalar.static_(clamped));
+    }
+
     final field = _scalarField(
       context,
       scalar: scalar,
@@ -2045,12 +2060,10 @@ class EffectParamRowFrb extends StatelessWidget {
           showValue: false,
           width: 78,
           commitOnRelease: true,
-          onChangeLive: animated
+          onChangeLive: animated && onCancelLive == null
               ? null
-              : (v) => _setLive(BridgeEffectValue.float(BridgeScalar.static_(
-                  log
-                      ? logSliderValue(v, min, max)
-                      : v.clamp(min, max).toDouble()))),
+              : (v) => _setLive(live(v)),
+          onChangeCancel: onCancelLive,
           onChanged: (v) => write(log ? logSliderValue(v, min, max) : v),
         ),
       ],
@@ -4031,6 +4044,7 @@ class EffectStackEditor {
   /// lands inside the interval is *held*, not dropped, so the pointer's last
   /// position always reaches the picture ([PreviewThrottle]).
   final PreviewThrottle _throttle = PreviewThrottle();
+  (CompositionReference, UuidValue)? _audioPreview;
 
   BridgeEffectValue? stagedValue(UuidValue effect, String param) =>
       _staged[(effect, param)];
@@ -4133,9 +4147,29 @@ class EffectStackEditor {
     UuidValue? clip,
     bool onCompClock = true,
     bool preview = true,
+    bool audio = false,
   }) {
     _staged[(effect, param)] = value;
     staging.value = Map.of(_staged);
+    if (audio) {
+      final number = switch (value) {
+        BridgeEffectValue_Float(field0: BridgeScalar_Static(:final field0)) =>
+          field0,
+        BridgeEffectValue_Float(:final field0) =>
+          sampledScalar(field0, timeOfFrame(comp, frame)),
+        BridgeEffectValue_Bool(:final field0) => field0 ? 1.0 : 0.0,
+        BridgeEffectValue_Choice(:final field0) => field0.toDouble(),
+        _ => null,
+      };
+      if (number != null) {
+        final target = (comp, effect);
+        if (_audioPreview != target) _finishAudio(false);
+        if (comp.audioPreviewEffect(effect: effect, param: param, value: number)) {
+          _audioPreview = target;
+        }
+      }
+      return;
+    }
     if (!preview || groupStack != null && !gradeList) return;
     if (drivers) {
       _throttle.request(() => comp.renderFrameWithDriverPreview(
@@ -4190,19 +4224,31 @@ class EffectStackEditor {
     for (final entry in values.entries) {
       _staged[(effect, entry.key)] = entry.value;
     }
+    var committed = false;
     try {
       if (_stackAt(layer, clip, onCompClock) case final stack?) {
         layer.setEffects(effects: stack, lightNames: modelLightNames());
+        committed = true;
       }
     } catch (_) {
       // Someone else edited the stack mid-drag. Drop ours and re-read.
     }
     _staged.clear();
     staging.value = const {};
+    _finishAudio(committed && _audioPreview?.$2 == effect);
+  }
+
+  void _finishAudio(bool committed) {
+    final target = _audioPreview;
+    _audioPreview = null;
+    if (target != null) {
+      target.$1.audioFinishEffectPreview(effect: target.$2, committed: committed);
+    }
   }
 
   void clear() {
     _throttle.cancel();
+    _finishAudio(false);
     // Told once this call is over: it runs from `dispose`, where nothing may
     // be asked to rebuild.
     if (_staged.isNotEmpty) Future.microtask(() => staging.value = const {});

@@ -278,7 +278,8 @@ pub fn build_graph(
             // A rack that has to hear its whole input is baked once the plan
             // is checked; until then its rack stands, so mixing its input
             // mixes only what feeds it.
-            let opener = NodeRack::new(Arc::clone(chain), bakes.stamp);
+            let opener = NodeRack::new(Arc::clone(chain), bakes.stamp)
+                .with_preview(bakes.preview.clone());
             if opener.bakes_whole(rate) {
                 whole.push((i, Arc::clone(chain)));
             }

@@ -38,7 +38,6 @@ import 'preset_save.dart' show askPresetName, presetPathFor;
 /// Holds no handles. Each command reads the list as it stands when it runs, as
 /// frb consumes a handle passed by value and a neighbour can have gone since.
 class EffectCommands {
-  static final _editors = <UuidValue>{};
   const EffectCommands({
     required this.info,
     required this.layer,
@@ -78,34 +77,9 @@ class EffectCommands {
       (onStack || clip != null) &&
       (info.name.startsWith('vst3:') || info.name.startsWith('clap:'));
 
-  Future<void> openNativeEditor(BuildContext context) async {
-    if (!canOpenNativeEditor || !_editors.add(info.id)) return;
-    final app = context.read<LumitState>();
-    final ui = context.read<LumitUiState>();
-    final project = app.project;
-    try {
-      final editor = await layer.openAudioPluginEditor(
-          effect: info.id, clip: clip, frame: ui.playheadFrame.value);
-      try {
-        while (true) {
-          final visible = await editor.poll(close: app.project != project);
-          if (app.project == project &&
-              editor.apply(frame: ui.playheadFrame.value)) {
-            comp.audioPrepare();
-            if (context.mounted) onStackChanged();
-            app.notifyDocumentChanged();
-          }
-          if (!visible) break;
-          await Future<void>.delayed(const Duration(milliseconds: 32));
-        }
-      } finally {
-        await editor.poll(close: true);
-      }
-    } catch (_) {
-      if (app.project == project) app.postNotice(l10n.audioPluginWindowFailed, error: true);
-    } finally {
-      _editors.remove(info.id);
-    }
+  void openNativeEditor(BuildContext context) {
+    if (!canOpenNativeEditor) return;
+    context.read<LumitUiState>().audioPluginEditors.open(comp, layer, info.id, clip);
   }
 
   List<BridgeEffectInstance> instances() {
