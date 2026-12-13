@@ -361,8 +361,6 @@ fn probe_file(src: &MediaSource) -> Result<MediaProbe, MediaError> {
     if crate::ai::is_ai(src.on_disk()) {
         return crate::ai::probe(src.on_disk(), src.source_layer.map_or(0, |l| l.3));
     }
-    // ffmpeg reads a still whole, a big Photoshop document a gigabyte and
-    // more of it, where its header and layer list say the same.
     if crate::psd::is_psd(src.on_disk()) {
         if let Ok(probe) = crate::psd::probe(src.on_disk()) {
             return Ok(probe);

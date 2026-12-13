@@ -107,9 +107,6 @@ struct Cache {
     /// Sources handed to the worker and not yet answered, so a file asked for
     /// five times in one rebuild is queued once.
     queued: HashSet<MediaSource>,
-    /// Sources being probed right now. A layered document is one file for
-    /// every one of its layers, and the Project panel asks about each layer
-    /// at once: one probe answers them all, and the rest wait for it.
     probing: HashSet<MediaSource>,
 }
 
@@ -119,7 +116,6 @@ fn cache() -> &'static Mutex<Cache> {
     CACHE.get_or_init(|| Mutex::new(Cache::default()))
 }
 
-/// Rung when a probe in [`Cache::probing`] ends.
 #[cfg(feature = "media")]
 fn probe_ended() -> &'static Condvar {
     static ENDED: Condvar = Condvar::new();
@@ -203,13 +199,6 @@ fn stamp(src: &MediaSource) -> Option<Stamp> {
     Some((len, lumit_ingress::files::modified(path).ok()))
 }
 
-/// What `src` probes as at `stamp`, probed here unless another thread is
-/// already probing it, in which case its answer is waited for. Filed as
-/// [`store`] files it.
-///
-/// FFmpeg reads a still whole, and a big Photoshop document is a gigabyte
-/// and more: forty of its layers each probing it at once filled the memory of
-/// a 32 GB machine in a second.
 #[cfg(feature = "media")]
 fn probe_once(src: &MediaSource, stamp: Stamp, off_thread: bool) -> Probed {
     let Ok(mut held) = cache().lock() else {
@@ -228,7 +217,6 @@ fn probe_once(src: &MediaSource, stamp: Stamp, off_thread: bool) -> Probed {
         };
     }
     drop(held);
-    // Taken off the list however the probe ends, so nobody waits for good.
     struct Probing<'a>(&'a MediaSource);
     impl Drop for Probing<'_> {
         fn drop(&mut self) {
@@ -471,7 +459,6 @@ pub(crate) fn probed_off_thread(path: &std::path::Path) -> Option<bool> {
 mod tests {
     use super::*;
 
-    /// How many probes have run, so a test can tell one from several.
     pub(super) static PROBES: AtomicU64 = AtomicU64::new(0);
 
     /// One at a time. The cache is process-wide, and [`clear`] empties it, so

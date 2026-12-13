@@ -143,10 +143,8 @@ pub(crate) fn load_or_build_with(
 pub fn build_frame_index(src: impl Into<MediaSource>) -> Result<FrameIndex, MediaError> {
     let src = src.into();
     let fingerprint = Fingerprint::of(src.on_disk())?;
-    // An Illustrator document is one picture and ffmpeg can't open it, so its
-    // index is written out: one frame, on the clock ffmpeg gives a still. A
-    // Photoshop layer is too, since its own reader reads it and ffmpeg would
-    // only read the whole document to count one frame.
+    // An Illustrator document or a Photoshop layer is one picture its own reader
+    // reads, so its index is written out: one frame, on the clock ffmpeg gives a still.
     let layer = src.source_layer.is_some() && crate::psd::is_psd(src.on_disk());
     if crate::ai::is_ai(src.on_disk()) || layer {
         if layer {
