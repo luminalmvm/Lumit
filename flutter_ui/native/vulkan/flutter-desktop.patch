@@ -708,7 +708,7 @@ index 616fcbaa..43898ea3 100644
      FlutterDesktopTextureRegistrarRef texture_registrar,
      const FlutterDesktopTextureInfo* texture_info) {
 diff --git a/engine/src/flutter/shell/platform/windows/flutter_windows_engine.cc b/engine/src/flutter/shell/platform/windows/flutter_windows_engine.cc
-index d9f797ca..3b8c83df 100644
+index d9f797ca..b00721d6 100644
 --- a/engine/src/flutter/shell/platform/windows/flutter_windows_engine.cc
 +++ b/engine/src/flutter/shell/platform/windows/flutter_windows_engine.cc
 @@ -3,6 +3,7 @@
@@ -902,6 +902,15 @@ index d9f797ca..3b8c83df 100644
  
    auto result = embedder_api_.Run(FLUTTER_ENGINE_VERSION, &renderer_config,
                                    &args, this, &engine_);
+@@ -646,7 +575,7 @@ std::unique_ptr<FlutterWindowsView> FlutterWindowsEngine::CreateView(
+ }
+ 
+ void FlutterWindowsEngine::RemoveView(FlutterViewId view_id) {
+-  FML_DCHECK(running());
++  FML_DCHECK(running() || view_id == kImplicitViewId);
+ 
+   // Notify the engine to stop rendering to the view if it isn't the implicit
+   // view. The engine and framework assume the implicit view always exists and
 @@ -742,6 +671,20 @@ std::chrono::nanoseconds FlutterWindowsEngine::FrameInterval() {
    return std::chrono::nanoseconds(interval);
  }
@@ -1013,7 +1022,7 @@ index f71da67b..ddd5ed48 100644
  }
  
 diff --git a/engine/src/flutter/shell/platform/windows/flutter_windows_view.cc b/engine/src/flutter/shell/platform/windows/flutter_windows_view.cc
-index cc0505d6..069b6e77 100644
+index cc0505d6..c07d27fe 100644
 --- a/engine/src/flutter/shell/platform/windows/flutter_windows_view.cc
 +++ b/engine/src/flutter/shell/platform/windows/flutter_windows_view.cc
 @@ -24,87 +24,6 @@ namespace {
@@ -1104,14 +1113,18 @@ index cc0505d6..069b6e77 100644
  }  // namespace
  
  FlutterWindowsView::FlutterWindowsView(
-@@ -135,65 +54,12 @@ FlutterWindowsView::~FlutterWindowsView() {
+@@ -133,67 +52,16 @@ FlutterWindowsView::FlutterWindowsView(
+ FlutterWindowsView::~FlutterWindowsView() {
+   // The view owns the child window.
    // Notify the engine the view's child window will no longer be visible.
-   engine_->OnWindowStateEvent(GetWindowHandle(), WindowStateEvent::kHide);
- 
+-  engine_->OnWindowStateEvent(GetWindowHandle(), WindowStateEvent::kHide);
+-
 -  if (surface_) {
 -    DestroyWindowSurface(*engine_, std::move(surface_));
--  }
- }
++  if (engine_->running()) {
++    engine_->OnWindowStateEvent(GetWindowHandle(), WindowStateEvent::kHide);
+   }
+-}
  
 -bool FlutterWindowsView::OnEmptyFrameGenerated() {
 -  // Called on the raster thread.
@@ -1133,10 +1146,9 @@ index cc0505d6..069b6e77 100644
 -  // resize_status_ is set to kDone by |OnFramePresented|.
 -  resize_status_ = ResizeState::kFrameGenerated;
 -  return true;
--}
-+bool FlutterWindowsView::OnEmptyFrameGenerated() { return true; }
+ }
  
- bool FlutterWindowsView::OnFrameGenerated(size_t width, size_t height) {
+-bool FlutterWindowsView::OnFrameGenerated(size_t width, size_t height) {
 -  // Called on the raster thread.
 -  std::unique_lock<std::mutex> lock(resize_mutex_);
 -
@@ -1160,7 +1172,8 @@ index cc0505d6..069b6e77 100644
 -  if (resize_target_width_ != width || resize_target_height_ != height) {
 -    return false;
 -  }
--
++bool FlutterWindowsView::OnEmptyFrameGenerated() { return true; }
+ 
 -  if (!ResizeRenderSurface(resize_target_width_, resize_target_height_)) {
 -    return false;
 -  }
@@ -1168,11 +1181,12 @@ index cc0505d6..069b6e77 100644
 -  // Platform thread is blocked for the entire duration until the
 -  // resize_status_ is set to kDone by |OnFramePresented|.
 -  resize_status_ = ResizeState::kFrameGenerated;
++bool FlutterWindowsView::OnFrameGenerated(size_t width, size_t height) {
 +  if (IsSizedToContent()) sizing_delegate_->DidUpdateViewSize(width, height);
    return true;
  }
  
-@@ -206,56 +72,7 @@ void FlutterWindowsView::ForceRedraw() {
+@@ -206,56 +74,7 @@ void FlutterWindowsView::ForceRedraw() {
  
  // Called on the platform thread.
  bool FlutterWindowsView::OnWindowSizeChanged(size_t width, size_t height) {
@@ -1229,7 +1243,7 @@ index cc0505d6..069b6e77 100644
    return true;
  }
  
-@@ -744,6 +561,11 @@ void FlutterWindowsView::FireFirstFrameCallbackIfSet() {
+@@ -744,6 +563,11 @@ void FlutterWindowsView::FireFirstFrameCallbackIfSet() {
    }
  }
  
@@ -1241,7 +1255,7 @@ index cc0505d6..069b6e77 100644
  void FlutterWindowsView::OnFramePresented() {
    // Called on the engine's raster thread.
    FireFirstFrameCallbackIfSet();
-@@ -804,62 +626,8 @@ bool FlutterWindowsView::IsImplicitView() const {
+@@ -804,62 +628,8 @@ bool FlutterWindowsView::IsImplicitView() const {
    return view_id_ == kImplicitViewId;
  }
  
@@ -1306,7 +1320,7 @@ index cc0505d6..069b6e77 100644
  
  void FlutterWindowsView::OnHighContrastChanged() {
    engine_->UpdateHighContrastMode();
-@@ -916,7 +684,7 @@ void FlutterWindowsView::UpdateSemanticsEnabled(bool enabled) {
+@@ -916,7 +686,7 @@ void FlutterWindowsView::UpdateSemanticsEnabled(bool enabled) {
  }
  
  void FlutterWindowsView::OnDwmCompositionChanged() {
@@ -1315,6 +1329,21 @@ index cc0505d6..069b6e77 100644
  }
  
  void FlutterWindowsView::OnWindowStateEvent(HWND hwnd, WindowStateEvent event) {
+diff --git a/engine/src/flutter/shell/platform/windows/flutter_windows_view_controller.cc b/engine/src/flutter/shell/platform/windows/flutter_windows_view_controller.cc
+index d89d3baa..fd4d8312 100644
+--- a/engine/src/flutter/shell/platform/windows/flutter_windows_view_controller.cc
++++ b/engine/src/flutter/shell/platform/windows/flutter_windows_view_controller.cc
+@@ -18,7 +18,9 @@ void FlutterWindowsViewController::Destroy() {
+   // Prevent the engine from rendering into this view.
+   if (view_->GetEngine()->running()) {
+     auto view_id = view_->view_id();
+-
++    if (engine_ && view_id == kImplicitViewId) {
++      engine_->Stop();
++    }
+     view_->GetEngine()->RemoveView(view_id);
+   }
+ 
 diff --git a/engine/src/flutter/shell/platform/windows/flutter_windows_view.h b/engine/src/flutter/shell/platform/windows/flutter_windows_view.h
 index 4e5c47fb..361521ee 100644
 --- a/engine/src/flutter/shell/platform/windows/flutter_windows_view.h
