@@ -8,8 +8,8 @@ pub(super) fn read_ahead(
     cache: &mut lumit_cache::ByteLru<FrameCacheKey, CachedFrame>,
     jobs: &[CompJob],
 ) {
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::Mutex;
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    use std::sync::mpsc::{sync_channel, RecvTimeoutError};
 
     let mut wanted: Vec<&CompJob> = Vec::new();
     for job in jobs {
@@ -33,40 +33,51 @@ pub(super) fn read_ahead(
     }
     let stood_in = lumit_media::stand_ins();
     let next = AtomicUsize::new(0);
-    let read: Mutex<Vec<(usize, lumit_media::decode::DecodedFrame)>> = Mutex::new(Vec::new());
+    let stop = AtomicBool::new(false);
+    let (send, receive) = sync_channel(READ_AHEAD);
     std::thread::scope(|scope| {
         for _ in 0..READ_AHEAD {
-            scope.spawn(|| loop {
-                let at = next.fetch_add(1, Ordering::Relaxed);
-                let Some(job) = wanted.get(at) else {
-                    break;
-                };
-                let out = lumit_media::read_own(&job.source, job.source_frame, job.target_width);
-                if let Some(Ok(out)) = out {
-                    if let Ok(mut read) = read.lock() {
-                        read.push((at, out));
+            let (send, next, stop, wanted) = (send.clone(), &next, &stop, &wanted);
+            scope.spawn(move || {
+                while !stop.load(Ordering::Relaxed) {
+                    let at = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(job) = wanted.get(at) else {
+                        break;
+                    };
+                    let read =
+                        lumit_media::read_own(&job.source, job.source_frame, job.target_width);
+                    if let Some(Ok(out)) = read {
+                        if send.send((job, out)).is_err() {
+                            break;
+                        }
                     }
                 }
             });
         }
+        drop(send);
+        loop {
+            let read = receive.recv_timeout(std::time::Duration::from_millis(50));
+            if crate::cancel::requested() || lumit_media::stand_ins() != stood_in {
+                stop.store(true, Ordering::Relaxed);
+                break;
+            }
+            let (job, out) = match read {
+                Ok(read) => read,
+                Err(RecvTimeoutError::Timeout) => continue,
+                Err(RecvTimeoutError::Disconnected) => break,
+            };
+            cache.insert(
+                (job.item, job.source_frame, job.target_width, None),
+                CachedFrame {
+                    width: out.width,
+                    height: out.height,
+                    rgba: Arc::new(out.rgba),
+                    format: out.format,
+                    once: false,
+                    stamp: job.source.frame_stamp(job.source_frame),
+                },
+            );
+        }
+        drop(receive);
     });
-    if lumit_media::stand_ins() != stood_in {
-        return;
-    }
-    for (at, out) in read.into_inner().unwrap_or_default() {
-        let Some(job) = wanted.get(at) else {
-            continue;
-        };
-        cache.insert(
-            (job.item, job.source_frame, job.target_width, None),
-            CachedFrame {
-                width: out.width,
-                height: out.height,
-                rgba: Arc::new(out.rgba),
-                format: out.format,
-                once: false,
-                stamp: job.source.frame_stamp(job.source_frame),
-            },
-        );
-    }
 }
