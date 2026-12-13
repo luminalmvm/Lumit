@@ -43,11 +43,14 @@ pub(super) fn plain_row(layer: &Layer, comp: &Composition) -> bool {
 }
 
 fn unprocessed_sound(layer: &Layer) -> bool {
+    layer.audio_routes.is_master() && neutral_sound(layer)
+}
+
+fn neutral_sound(layer: &Layer) -> bool {
     layer.effects.is_empty()
         && layer.volume_db == lumit_core::anim::Property::zero()
         && layer.pan == lumit_core::anim::Property::zero()
         && layer.audio_gain_db == 0.0
-        && layer.audio_routes.is_master()
         && layer.duck.is_none()
         && layer.retime.is_none()
         && layer.graph.is_empty()
@@ -64,15 +67,19 @@ fn unprocessed_row(layer: &Layer, comp: &Composition) -> bool {
         comp.height,
     );
     layer.transform == placed
-        && unprocessed_sound(layer)
+        && layer.matte.is_none()
+        && layer.parent.is_none()
+        && neutral_picture(layer)
+}
+
+fn neutral_picture(layer: &Layer) -> bool {
+    unprocessed_sound(layer)
         && layer.styles.is_empty()
         && layer.paint.is_empty()
         && layer.puppet.is_none()
         && layer.switches.visible
         && !layer.is_adjustment()
         && layer.masks.is_empty()
-        && layer.matte.is_none()
-        && layer.parent.is_none()
         && layer.blend == lumit_core::model::BlendMode::Normal
         && !layer.switches.three_d
 }

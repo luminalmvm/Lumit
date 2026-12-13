@@ -15,7 +15,7 @@ use crate::time::Rational;
 /// The rows a preset's transform block can hold: Anchor point, Position, Scale,
 /// Rotation and Opacity, each with its 3D axes. Keys on a camera's or a light's
 /// own rows stay with that layer.
-const ROWS: [TransformProp; 16] = [
+pub(crate) const ROWS: [TransformProp; 16] = [
     TransformProp::AnchorX,
     TransformProp::AnchorY,
     TransformProp::AnchorZ,
@@ -64,88 +64,64 @@ pub fn keyed_rows(group: &TransformGroup) -> Vec<KeyedRow> {
 
 /// Every animatable number on an animator, so a new row can't be missed by the
 /// one thing that moves them.
-fn animator_rows(animator: &mut TextAnimator) -> Vec<&mut Property> {
-    let TextAnimator {
-        selector,
-        position_x,
-        position_y,
-        rotation,
-        position_z,
-        rotation_x,
-        rotation_y,
-        scale_x,
-        scale_y,
-        opacity,
-        fill_r,
-        fill_g,
-        fill_b,
-        box_opacity,
-        box_r,
-        box_g,
-        box_b,
-        axes,
-        ..
-    } = animator;
-    let mut rows = vec![
-        &mut selector.start,
-        &mut selector.end,
-        &mut selector.offset,
-        &mut selector.radius,
-        &mut selector.min_amount,
-        &mut selector.max_amount,
-        &mut selector.wiggles,
-        &mut selector.correlation,
-        position_x,
-        position_y,
-        rotation,
-        position_z,
-        rotation_x,
-        rotation_y,
-        scale_x,
-        scale_y,
-        opacity,
-        fill_r,
-        fill_g,
-        fill_b,
-        box_opacity,
-        box_r,
-        box_g,
-        box_b,
-    ];
-    rows.extend(axes.iter_mut().map(|a| &mut a.value));
-    rows
+macro_rules! animator_properties {
+    ($a:ident, $iter:ident $(, $m:tt)?) => {{
+        let mut rows = vec![
+            &$($m)? $a.amount,
+            &$($m)? $a.position_x,
+            &$($m)? $a.position_y,
+            &$($m)? $a.position_z,
+            &$($m)? $a.rotation,
+            &$($m)? $a.rotation_x,
+            &$($m)? $a.rotation_y,
+            &$($m)? $a.scale_x,
+            &$($m)? $a.scale_y,
+            &$($m)? $a.opacity,
+            &$($m)? $a.fill_r,
+            &$($m)? $a.fill_g,
+            &$($m)? $a.fill_b,
+            &$($m)? $a.box_opacity,
+            &$($m)? $a.box_r,
+            &$($m)? $a.box_g,
+            &$($m)? $a.box_b,
+            &$($m)? $a.skew,
+            &$($m)? $a.skew_axis,
+            &$($m)? $a.tracking,
+            &$($m)? $a.blur,
+            &$($m)? $a.character_offset,
+        ];
+        rows.extend($a.axes.$iter().map(|axis| &$($m)? axis.value));
+        for s in std::iter::once(&$($m)? $a.selector).chain($a.selectors.$iter()) {
+            rows.extend([
+                &$($m)? s.start,
+                &$($m)? s.end,
+                &$($m)? s.offset,
+                &$($m)? s.radius,
+                &$($m)? s.ease_high,
+                &$($m)? s.ease_low,
+                &$($m)? s.amount,
+                &$($m)? s.delay,
+                &$($m)? s.delay_ease,
+                &$($m)? s.bounce_amplitude,
+                &$($m)? s.bounce_frequency,
+                &$($m)? s.bounce_decay,
+                &$($m)? s.min_amount,
+                &$($m)? s.max_amount,
+                &$($m)? s.wiggles,
+                &$($m)? s.correlation,
+            ]);
+        }
+        rows
+    }};
+}
+
+pub(crate) fn animator_rows(a: &mut TextAnimator) -> Vec<&mut Property> {
+    animator_properties!(a, iter_mut, mut)
 }
 
 #[must_use]
 pub fn animator_values(a: &TextAnimator) -> Vec<&Property> {
-    let mut rows = vec![
-        &a.selector.start,
-        &a.selector.end,
-        &a.selector.offset,
-        &a.selector.radius,
-        &a.selector.min_amount,
-        &a.selector.max_amount,
-        &a.selector.wiggles,
-        &a.selector.correlation,
-        &a.position_x,
-        &a.position_y,
-        &a.rotation,
-        &a.position_z,
-        &a.rotation_x,
-        &a.rotation_y,
-        &a.scale_x,
-        &a.scale_y,
-        &a.opacity,
-        &a.fill_r,
-        &a.fill_g,
-        &a.fill_b,
-        &a.box_opacity,
-        &a.box_r,
-        &a.box_g,
-        &a.box_b,
-    ];
-    rows.extend(a.axes.iter().map(|a| &a.value));
-    rows
+    animator_properties!(a, iter)
 }
 
 impl PresetParts {

@@ -1,50 +1,23 @@
 use super::*;
 use lumit_core::model::Document;
 use lumit_core::sequence::ownership::count_uses;
+use lumit_core::sequence::transfer::{placement::Placement, Clock};
+
+mod links;
+use links::{sound_placement, Sound};
 
 type Steps = Result<Vec<Op>, BridgeFoldIssue>;
 
 fn transparent_placement(wrapper: &Clip) -> bool {
-    wrapper.retime.is_none()
-        && wrapper.angle.is_none()
+    wrapper.angle.is_none()
         && wrapper.takes.is_empty()
         && wrapper.inputs.is_none()
-        && wrapper.effects.is_empty()
         && wrapper.transition.is_none()
         && wrapper.opacity == 1.0
         && wrapper.gain_db == 0.0
         && wrapper.blend.is_none()
         && !wrapper.linked_by_user
         && wrapper.group.is_none()
-}
-
-fn silent_source(doc: &Document, clip: &Clip) -> bool {
-    if !clip.audible {
-        return true;
-    }
-    if clip
-        .effects
-        .iter()
-        .any(|fx| lumit_core::fx::builtins::is_audio_effect(&fx.effect.match_name))
-    {
-        return false;
-    }
-    match clip.source {
-        ClipSource::Solid(_) => true,
-        ClipSource::Adjustment => false,
-        ClipSource::Footage(_) => false,
-        ClipSource::Comp(id) => doc.comp(id).is_some_and(|c| {
-            c.graph.is_none()
-                && c.groups.iter().all(|g| g.effects.is_empty())
-                && c.layers.iter().all(|l| {
-                    matches!(
-                        l.kind,
-                        LayerKind::Solid { .. } | LayerKind::Text { .. } | LayerKind::Shape { .. }
-                    ) && l.effects.is_empty()
-                        && l.graph.is_empty()
-                })
-        }),
-    }
 }
 
 fn visible_during(
@@ -75,12 +48,16 @@ struct Crossing<'a> {
     source: &'a Edit<'a>,
     target: &'a Composition,
     selected: HashSet<Uuid>,
+    sounding: HashSet<Uuid>,
     native: HashSet<Uuid>,
     into: bool,
     wrap_row: usize,
     wrapper: &'a Clip,
-    sound: Option<&'a Clip>,
-    delta: Rational,
+    sound: Option<Sound<'a>>,
+    outer: &'a Layer,
+    inner: &'a Edit<'a>,
+    placement: Placement,
+    clock: Clock,
 }
 
 fn contains(wrapper: &Clip, from: Rational, to: Rational) -> Result<(), BridgeFoldIssue> {
@@ -102,67 +79,6 @@ fn contains(wrapper: &Clip, from: Rational, to: Rational) -> Result<(), BridgeFo
     Ok(())
 }
 
-fn sound_placement<'a>(
-    parent: &'a Edit<'_>,
-    wrapper: &'a Clip,
-    owner: &Layer,
-) -> Result<Option<&'a Clip>, BridgeFoldIssue> {
-    use BridgeFoldIssue::{OccurrenceTiming, PlacementEffects, SoundRouting};
-    if wrapper.audible && owner.switches.audible {
-        return Ok(Some(wrapper));
-    }
-    let mut matched = parent
-        .rows
-        .iter()
-        .filter(|row| row.audio_only)
-        .flat_map(|row| {
-            row.clips
-                .iter()
-                .filter(|c| wrapper.shares_placement(c))
-                .map(move |clip| (row, clip))
-        });
-    let Some((row, sound)) = matched.next() else {
-        return Ok(None);
-    };
-    let layer = parent
-        .comp
-        .layers
-        .iter()
-        .find(|l| l.id == row.id)
-        .ok_or(SoundRouting)?;
-    if matched.next().is_some()
-        || !sound.audible
-        || !layer.switches.audible
-        || !unprocessed_sound(layer)
-    {
-        return Err(SoundRouting);
-    }
-    if !transparent_placement(sound)
-        || row.clips.iter().any(|c| {
-            c.id != sound.id && c.audible && covers(c, sound.place_start, sound.place_end())
-        })
-    {
-        return Err(PlacementEffects);
-    }
-    if sound
-        .source_out
-        .checked_sub(sound.source_in)
-        .map_err(|_| OccurrenceTiming)?
-        != sound.place_duration
-        || sound
-            .source_in
-            .checked_sub(sound.place_start)
-            .map_err(|_| OccurrenceTiming)?
-            != wrapper
-                .source_in
-                .checked_sub(wrapper.place_start)
-                .map_err(|_| OccurrenceTiming)?
-    {
-        return Err(OccurrenceTiming);
-    }
-    Ok(Some(sound))
-}
-
 impl Crossing<'_> {
     fn parent(&self, t: Rational) -> Result<Rational, BridgeFoldIssue> {
         if self.into {
@@ -173,15 +89,33 @@ impl Crossing<'_> {
     }
 
     fn shift(&self, t: Rational) -> Result<Rational, BridgeFoldIssue> {
-        t.checked_add(self.delta)
-            .map_err(|_| BridgeFoldIssue::OccurrenceTiming)
+        self.clock.map(t).ok_or(BridgeFoldIssue::OccurrenceTiming)
     }
 
-    fn move_layer(&self, layer: &Layer) -> Result<Layer, BridgeFoldIssue> {
-        let mut out = layer.clone();
-        out.in_point = CompTime(self.shift(layer.in_point.0)?);
-        out.out_point = CompTime(self.shift(layer.out_point.0)?);
-        out.start_offset = CompTime(self.shift(layer.start_offset.0)?);
+    fn move_layer(&self, layer: Layer, sounding: bool) -> Result<Layer, BridgeFoldIssue> {
+        let mut out = self
+            .clock
+            .layer(layer)
+            .ok_or(BridgeFoldIssue::OccurrenceTiming)?;
+        if out.in_point.0 < Rational::ZERO || out.out_point.0 > self.target.duration.0 {
+            return Err(BridgeFoldIssue::OccurrenceTiming);
+        }
+        self.route(&mut out, sounding)?;
+        if !out.audio_only {
+            if self.into && (self.outer.parent.is_some() || self.outer.matte.is_some()) {
+                out.parent = None;
+                out.matte = None;
+            }
+            if out.parent.is_none() {
+                self.placement
+                    .apply(&mut out.transform)
+                    .ok_or(BridgeFoldIssue::PlacementEffects)?;
+            }
+            if !self.into && (self.outer.parent.is_some() || self.outer.matte.is_some()) {
+                out.parent = self.outer.parent;
+                out.matte = self.outer.matte;
+            }
+        }
         Ok(out)
     }
 
@@ -212,16 +146,27 @@ impl Crossing<'_> {
                 if !row.audio_only {
                     contains(self.wrapper, self.parent(start)?, self.parent(end)?)?;
                 }
-                if !silent_source(self.doc, c) {
-                    let sound = self.sound.ok_or(BridgeFoldIssue::SoundRouting)?;
+                if self.sounding.contains(&c.id) {
+                    let sound = self
+                        .sound
+                        .as_ref()
+                        .ok_or(BridgeFoldIssue::SoundRouting)?
+                        .clip;
                     contains(sound, self.parent(start)?, self.parent(end)?)?;
                 }
             }
         }
         let (from, to) = span.ok_or(OccurrenceTiming)?;
-        if let Some(issue) =
-            boundary::issue(edit, self.doc, &self.selected, &rows, from..to, false, None)
-        {
+        let carrier = self.carrier(&rows, from, to)?;
+        if let Some(issue) = boundary::issue(
+            edit,
+            self.doc,
+            &self.selected,
+            &rows,
+            from..to,
+            true,
+            carrier,
+        ) {
             return Err(issue);
         }
         let bindings: HashSet<_> = edit
@@ -273,8 +218,10 @@ impl Crossing<'_> {
                 .and_then(|c| c.layers.get(index))
                 .filter(|l| l.id == layer.id)
                 .ok_or(LayerLink)?;
+            let sounding = matches!(&layer.kind, LayerKind::Sequence { clips }
+                if clips.iter().any(|c| self.sounding.contains(&c.id)));
             if !matches!(native.kind, LayerKind::Sequence { .. }) {
-                moved.push(self.move_layer(native)?);
+                moved.push(self.move_layer(native.clone(), sounding)?);
                 ops.push(Op::RemoveLayer {
                     comp: comp.id,
                     layer: layer.id,
@@ -316,13 +263,13 @@ impl Crossing<'_> {
                         .map_err(|_| OccurrenceTiming)?,
                 );
             }
-            let offset = self.shift(layer.start_offset.0)?;
+            let offset = layer.start_offset.0;
             let (lo, hi) = sequence::clips_span(&take).ok_or(OccurrenceTiming)?;
             out.in_point = CompTime(lo.checked_add(offset).map_err(|_| OccurrenceTiming)?);
             out.out_point = CompTime(hi.checked_add(offset).map_err(|_| OccurrenceTiming)?);
             out.start_offset = CompTime(offset);
             out.kind = LayerKind::Sequence { clips: take.into() };
-            moved.push(out);
+            moved.push(self.move_layer(out, sounding)?);
         }
         if moved
             .iter()
@@ -442,14 +389,16 @@ impl CompositionReference {
             if layer.switches.locked {
                 return Err(BridgeCutResult::Locked.into());
             }
-            let length = wrapper.source_out.checked_sub(wrapper.source_in)?;
+            let clock =
+                Clock::of(wrapper)
+                    .and_then(|clock| if into { Some(clock) } else { clock.inverse() });
+            let placement = Placement::of(layer, wrapper);
             let issue = if !transparent_placement(wrapper)
-                || !unprocessed_row(layer, &parent.comp)
+                || !neutral_picture(layer)
+                || placement.is_none()
                 || inner.graph.is_some()
                 || inner.is_multicam()
                 || inner.is_template()
-                || inner.width != parent.comp.width
-                || inner.height != parent.comp.height
                 || parent
                     .comp
                     .layers
@@ -465,8 +414,7 @@ impl CompositionReference {
                     c.id != wrapper.id && covers(c, wrapper.place_start, wrapper.place_end())
                 }) {
                 Some(BridgeFoldIssue::PlacementEffects)
-            } else if length != wrapper.place_duration || inner.frame_rate != parent.comp.frame_rate
-            {
+            } else if clock.is_none() {
                 Some(BridgeFoldIssue::OccurrenceTiming)
             } else if count_uses(&doc, id, true, 2) >= 2 {
                 Some(BridgeFoldIssue::SharedSource)
@@ -479,22 +427,12 @@ impl CompositionReference {
             }
             let child_ref = CompositionReference::new(self.project_id(), id);
             let child = Edit::from_comp(&child_ref, inner.clone())?;
-            let (source, target, from, to, delta) = if into {
-                (
-                    &parent,
-                    &child,
-                    wrapper.place_start,
-                    wrapper.place_end(),
-                    wrapper.source_in.checked_sub(wrapper.place_start)?,
-                )
+            let placement = placement.ok_or(BridgeCutResult::Nothing)?;
+            let clock = clock.ok_or(BridgeCutResult::Nothing)?;
+            let (source, target, from, to) = if into {
+                (&parent, &child, wrapper.place_start, wrapper.place_end())
             } else {
-                (
-                    &child,
-                    &parent,
-                    wrapper.source_in,
-                    wrapper.source_out,
-                    wrapper.place_start.checked_sub(wrapper.source_in)?,
-                )
+                (&child, &parent, wrapper.source_in, wrapper.source_out)
             };
             let mut picked = clips;
             let mut native = HashSet::new();
@@ -521,25 +459,27 @@ impl CompositionReference {
                 }
             }
             let selected: HashSet<_> = source.chosen(&picked, linked)?.into_iter().collect();
-            let mut needs_sound = false;
+            let mut sounding = HashSet::new();
             for row in &source.rows {
                 for clip in row.clips.iter().filter(|c| selected.contains(&c.id)) {
                     if wrapper.shares_placement(clip) {
                         return Err(BridgeCutResult::WrongLayer.into());
                     }
-                    needs_sound |= !silent_source(&doc, clip);
+                    if row.audio_only || routing::carries_audio(&doc, clip) {
+                        sounding.insert(clip.id);
+                    }
                 }
             }
-            let sound = if needs_sound {
-                let sound = match sound_placement(&parent, wrapper, layer) {
+            let sound = if !sounding.is_empty() {
+                let sound = match sound_placement(&parent, wrapper, layer, inner) {
                     Ok(found) => found,
                     Err(why) => {
                         outcome.issue = Some(why);
                         return Err(BridgeCutResult::Nothing.into());
                     }
                 };
-                if let Some(component) = sound {
-                    let (i, _) = parent.find(component.id)?;
+                if let Some(component) = &sound {
+                    let (i, _) = parent.find(component.clip.id)?;
                     if parent.rows[i].locked {
                         return Err(BridgeCutResult::Locked.into());
                     }
@@ -553,12 +493,16 @@ impl CompositionReference {
                 source,
                 target: &target.comp,
                 selected,
+                sounding,
                 native,
                 into,
                 wrap_row: rank,
                 wrapper,
                 sound,
-                delta,
+                outer: layer,
+                inner: &child,
+                placement: if into { placement.inverse() } else { placement },
+                clock,
             };
             let ops = match cross.ops() {
                 Ok(ops) => ops,
@@ -568,7 +512,9 @@ impl CompositionReference {
                 }
             };
             let current = source.comp.frame_rate.time_of_frame(frame)?.0;
-            let at = current.max(from).min(to).checked_add(delta)?;
+            let at = clock
+                .map(current.max(from).min(to))
+                .ok_or(BridgeCutResult::Nothing)?;
             let rate = target.comp.frame_rate;
             let last = rate
                 .frame_at(CompTime(target.comp.duration.0))

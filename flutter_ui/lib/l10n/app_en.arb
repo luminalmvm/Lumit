@@ -14584,7 +14584,7 @@
   "@cutKeepSharedShot": {
     "description": "A transfer would also change another use of this composition."
   },
-  "cutKeepOccurrenceTiming": "The selection needs to fit inside the clip at its original speed and frame rate.",
+  "cutKeepOccurrenceTiming": "The selection must fit inside the shot and the shot must play forwards at a constant speed.",
   "@cutKeepOccurrenceTiming": {
     "description": "The selected timing cannot cross the composition boundary without changing."
   },

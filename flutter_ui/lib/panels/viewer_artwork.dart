@@ -288,9 +288,6 @@ class _ViewerArtworkReaderState extends State<ViewerArtworkReader> {
       return null;
     }
     final settings = placement.sourceSettings;
-    if (settings.width != widget.size.width || settings.height != widget.size.height) {
-      return null;
-    }
     return ViewerArtwork(
         editTarget: placement,
         fps: settings.fpsNum / settings.fpsDen,

@@ -2,6 +2,17 @@ use super::*;
 use lumit_core::model::Document;
 use lumit_core::routes::AudioRoutes;
 
+pub(super) fn carries_audio(doc: &Document, clip: &Clip) -> bool {
+    clip.audible
+        && (audio_effects(&clip.effects) || may_sound(doc, &clip.source, &mut HashSet::new()))
+}
+
+fn audio_effects(effects: &[lumit_core::model::EffectInstance]) -> bool {
+    effects
+        .iter()
+        .any(|e| lumit_core::fx::builtins::is_audio_effect(&e.effect.match_name))
+}
+
 fn may_sound(doc: &Document, source: &ClipSource, seen: &mut HashSet<Uuid>) -> bool {
     match source {
         ClipSource::Footage(_) => true,
@@ -10,24 +21,36 @@ fn may_sound(doc: &Document, source: &ClipSource, seen: &mut HashSet<Uuid>) -> b
             if !seen.insert(*id) {
                 return false;
             }
-            doc.comp(*id).is_some_and(|c| {
+            doc.comp(*id).is_none_or(|c| {
                 c.graph.is_some()
-                    || c.layers
-                        .iter()
-                        .filter(|l| l.switches.audible)
-                        .any(|l| match &l.kind {
-                            LayerKind::Footage { .. } => true,
-                            LayerKind::Precomp { comp } => {
-                                may_sound(doc, &ClipSource::Comp(*comp), seen)
+                    || c.groups.iter().any(|g| audio_effects(&g.effects))
+                    || c.layers.iter().any(|l| {
+                        l.audio_only
+                            || audio_effects(&l.effects)
+                            || audio_effects(&l.graph.nodes)
+                            || match &l.kind {
+                                LayerKind::Footage { .. } => true,
+                                LayerKind::Precomp { comp } => {
+                                    may_sound(doc, &ClipSource::Comp(*comp), seen)
+                                }
+                                LayerKind::Sequence { clips } => clips.iter().any(|clip| {
+                                    clip.audible
+                                        && (audio_effects(&clip.effects)
+                                            || may_sound(doc, &clip.source, seen))
+                                }),
+                                _ => false,
                             }
-                            LayerKind::Sequence { clips } => clips
-                                .iter()
-                                .any(|clip| clip.audible && may_sound(doc, &clip.source, seen)),
-                            _ => !l.effects.is_empty(),
-                        })
+                    })
             })
         }
     }
+}
+
+pub(super) fn fixed(routes: &AudioRoutes) -> bool {
+    routes
+        .sends
+        .iter()
+        .all(|s| !s.pre && matches!(s.level_db.animation, lumit_core::anim::Animation::Static(_)))
 }
 
 pub(super) fn shared(
@@ -59,18 +82,16 @@ pub(super) fn shared(
             continue;
         }
         if layer.audio_routes.is_master()
-            && layer.effects.is_empty()
-            && !clips.any(|c| c.audible && may_sound(doc, &c.source, &mut HashSet::new()))
+            && !layer.audio_only
+            && !audio_effects(&layer.effects)
+            && !clips.any(|c| carries_audio(doc, c))
         {
             continue;
         }
         let mut current = layer.audio_routes.clone();
         current.sidechains.clear();
         current.layout = Default::default();
-        if current.sends.iter().any(|s| {
-            s.pre || !matches!(s.level_db.animation, lumit_core::anim::Animation::Static(_))
-        }) || routes.as_ref().is_some_and(|r| r != &current)
-        {
+        if !fixed(&current) || routes.as_ref().is_some_and(|r| r != &current) {
             return Err(BridgeFoldIssue::SoundRouting);
         }
         routes = Some(current);

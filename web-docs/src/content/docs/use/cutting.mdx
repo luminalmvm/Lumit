@@ -778,8 +778,22 @@ or layers and choose **Move selection to parent**. A title at frame 48 inside
 a shot that starts at frame 120 lands at frame 168 in the parent when the shot
 plays from its beginning. The title keeps its animation. Each move is one undo step.
 
-These moves support a plain, original-speed occurrence at the same picture size and frame
-rate. The selection must fit inside the occurrence. Picture overlays enter at the top
+The selection must fit inside the shot. At 200% speed, a title two seconds into the
+shot appears one second after the start of the clip. When you bring it out, its
+animation takes half as long. Moving it back restores the timing inside the shot.
+The workspaces use the frame rate of the composition you are editing. The shot can
+have a different frame size, a fixed position and a uniform scale.
+
+The shot must play forwards at a constant speed. A speed ramp, freeze or repeated
+pass can put the same key at different times. Lumit leaves the selection where it
+is if it cannot carry its timing across.
+
+A single picture can keep its parent and live matte when you lift it and put it
+back. This requires the matte to affect only that picture during the edit. A
+fixed post-fader send or bus output stays in the parent mix. To move sound back
+inside, the routes of the sound and its destination must match.
+
+Picture overlays enter at the top
 of the shot and come back out above it. If the shot has other uses, choose **Make
 independent** on the occurrence first. Lumit checks the timing, intervening layers and
 routing before moving anything. A title can move through a muted picture layer. A fade

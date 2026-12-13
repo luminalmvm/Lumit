@@ -127,6 +127,20 @@ pub(super) fn issue(
         {
             return Some(BridgeFoldIssue::LayerLink);
         }
+        if let LayerKind::Text { document } = &layer.kind {
+            let selectors = document.animators.iter().flat_map(|a| {
+                std::iter::once(&a.selector)
+                    .chain(&a.selectors)
+                    .filter_map(|s| s.target)
+            });
+            let caption = document.captions.as_ref().and_then(|c| c.source);
+            if selectors
+                .chain(caption)
+                .any(|id| moving != layers.contains(&id) || moving && partial.contains(&id))
+            {
+                return Some(BridgeFoldIssue::LayerLink);
+            }
+        }
         let external = |effect: &EffectInstance, inside, shared| {
             let mut seen = HashSet::new();
             boundary.crosses(effect, inside, shared, false, &mut seen)
@@ -136,6 +150,14 @@ pub(super) fn issue(
             .iter()
             .chain(&layer.styles)
             .chain(&layer.graph.nodes)
+            .chain(&layer.graph_inputs)
+            .chain(
+                layer
+                    .grade_versions
+                    .iter()
+                    .flat_map(|g| &g.versions)
+                    .flat_map(|v| &v.effects),
+            )
             .any(|e| external(e, moving, split))
         {
             return Some(BridgeFoldIssue::LayerLink);
@@ -148,6 +170,13 @@ pub(super) fn issue(
                 if c.effects
                     .iter()
                     .chain(&c.inputs)
+                    .chain(&c.transition)
+                    .chain(
+                        c.grade_versions
+                            .iter()
+                            .flat_map(|g| &g.versions)
+                            .flat_map(|v| &v.effects),
+                    )
                     .any(|e| external(e, clips.contains(&c.id), false))
                 {
                     return Some(BridgeFoldIssue::LayerLink);

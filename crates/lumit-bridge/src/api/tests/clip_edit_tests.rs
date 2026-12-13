@@ -462,6 +462,22 @@ fn folding_keeps_internal_mattes_and_parents_and_refuses_to_sever_external_ones(
     let inner = external.get_layers().expect("inner")[0].clone();
     assert_eq!(inner.get_parent().expect("applied in parent"), None);
     assert_eq!(inner.get_matte().expect("applied in parent"), None);
+    let occurrence = upper.layer.get_clips()?[0].id;
+    let clip = inner.get_clips()?[0].id;
+    let raised = LayerReference::new(edit.project_id(), edit.id(), inner.id());
+    let lift = edit.cut_move_across_composition(occurrence, vec![clip], None, false, false, 3)?;
+    assert_eq!(lift.issue, None);
+    assert_eq!(raised.get_parent()?, Some(lower.layer.id()));
+    assert_eq!(
+        raised.get_matte()?.ok_or("lost matte")?.layer,
+        lower.layer.id()
+    );
+    let back = edit.cut_move_across_composition(occurrence, vec![clip], None, true, false, 15)?;
+    assert_eq!(back.issue, None);
+    assert_eq!(inner.get_matte()?, None);
+    assert_eq!(inner.get_parent()?, None);
+    project.undo()?;
+    project.undo()?;
     project.undo().expect("undo");
     let copied = edit
         .cut_duplicate(
@@ -660,6 +676,8 @@ fn moving_an_overlay_into_a_shot_and_back_preserves_its_clock_words_and_undo(
 }
 
 mod ownership;
+#[cfg(feature = "media")]
+mod transfer;
 
 pub(super) fn speed(comp: &CompositionReference, clip: Uuid, percent: f64) {
     let edit = crate::api::cut::selection::BridgeSelectionEdit::Speed {
