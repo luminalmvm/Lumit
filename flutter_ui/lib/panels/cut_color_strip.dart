@@ -613,7 +613,7 @@ class CutColorStrips {
 
   void want(LayerReference layer, BridgeClip clip, int mediaRevision,
       int editRevision, double from, double to, double width) {
-    if (clip.sourceIsSolid ||
+    if (clip.solid != null ||
         clip.sourceIsAdjustment ||
         to <= from ||
         width <= 0) {
@@ -635,7 +635,7 @@ class CutColorStrips {
         final info = row.getInfo();
         final parts = [
           for (final c in info.clips)
-            if (!c.sourceIsSolid && !c.sourceIsComp && !c.sourceIsAdjustment)
+            if (c.solid == null && !c.sourceIsComp && !c.sourceIsAdjustment)
               (
                 clip: c,
                 start: rationalSeconds(c.placeStart),
@@ -806,7 +806,7 @@ class CutColorStrips {
   bool paint(Canvas canvas, LayerReference layer, BridgeClip clip, Rect box,
       Rect view, double pxPerSecond,
       {double slip = 0}) {
-    if (clip.sourceIsSolid ||
+    if (clip.solid != null ||
         clip.sourceIsAdjustment ||
         pxPerSecond <= 0 ||
         view.isEmpty) {

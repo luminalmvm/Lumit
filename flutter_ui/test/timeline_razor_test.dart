@@ -35,7 +35,6 @@ void main() {
         volumeDb: const BridgeScalar.static_(0),
         pan: const BridgeScalar.static_(0),
         wired: false,
-        textAnimators: const [],
         name: name,
         kind: kind,
         switches: const BridgeLayerSwitches(
@@ -86,7 +85,6 @@ void main() {
         paint: const [],
         shapeContents: const [],
         markers: const [],
-        flow: false,
         flowInputRate: const BridgeScalar.static_(0),
         trackCorrected: false,
       ),

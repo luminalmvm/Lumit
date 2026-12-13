@@ -17,7 +17,7 @@ import 'package:lumit_flutter/panels/timeline_panel_frb.dart'
     show TimelinePanelFrb;
 import 'package:lumit_flutter/theme/theme.dart' show ThemeShape;
 import 'package:lumit_flutter/src/rust/api/cut.dart';
-import 'package:lumit_flutter/src/rust/api/cut/place/graphics.dart';
+import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -694,11 +694,13 @@ void main() {
     final ui = session.uiState;
     final project = session.state.project!;
     final host = project.newComposition(name: 'Programme');
-    final picture = host.cutInsertGraphic(
-        graphic: BridgeGraphic.rectangle, name: 'Rectangle', startFrame: 0);
-    final comp = host.cutClipToComposition(clip: picture.clip)!;
+    final comp = project.newComposition(name: 'Motion graphics');
+    comp.createArtwork(artwork: const BridgeArtwork.rectangle(name: 'Rectangle'));
+    expect(host.cutPlaceComp(comp: comp, atFrame: 0), BridgeCutResult.done);
+    final picture = host.getLayers().single;
+    final placed = picture.getClips().single.id;
     ui.setSelectedComp(host, atFrame: 18);
-    ui.openTimelineSource(host, picture.layer, picture.clip, comp);
+    ui.openTimelineSource(host, picture, placed, comp);
     ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
     final shape = comp.getLayers().single;
     final text = comp.addTextLayer();
@@ -731,7 +733,7 @@ void main() {
       );
     }
     final authoredKey = layerKey(text);
-    final placement = picture.layer.getClips().single;
+    final placement = picture.getClips().single;
     ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
     ui.scrubTo(100);
     ui.model.refresh();
@@ -791,8 +793,8 @@ void main() {
     expect(text.getText(), isNotNull);
     ui.returnToTimeline(host);
     expect(ui.playheadFrame.value, 18);
-    expect(ui.cutClip.value?.clip, picture.clip);
-    final programmeClip = picture.layer.getClips().single;
+    expect(ui.cutClip.value?.clip, placed);
+    final programmeClip = picture.getClips().single;
     expect(
       (programmeClip.id, programmeClip.source, programmeClip.startFrame,
        programmeClip.endFrame, programmeClip.sourceIn, programmeClip.sourceOut),

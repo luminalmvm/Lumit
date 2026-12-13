@@ -1,11 +1,11 @@
 
+import '../state/text_documents.dart';
 import 'package:flutter/widgets.dart';
-import 'package:lumit_flutter/src/rust/api/assets.dart' show BridgeSelectorKind;
+import 'package:lumit_flutter/src/rust/api/assets.dart' show BridgeSelectorKind, BridgeTextDocument;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
-import 'package:lumit_flutter/src/rust/api/text_keys.dart' show BridgeTextSource;
 
 import '../l10n/strings.dart';
 import '../state/copies.dart' show shownClipName;
@@ -16,7 +16,6 @@ import 'artwork_edit_target.dart';
 import 'layer_fold_frb.dart';
 import 'model_fold_rows.dart';
 import 'shape_entries.dart';
-import 'solid_clip_transform.dart';
 import 'text_animator_rows_frb.dart';
 import 'transform_rows_frb.dart';
 import 'keyframe_controls_frb.dart' show asKeyed, keysOfScalar;
@@ -135,7 +134,7 @@ class GraphChannel {
   /// `setVolumeDb` the way the Retime goes through its own setter.
   final bool volume;
 
-  final BridgeTextSource? text;
+  final BridgeTextDocument? text;
   final LayerFoldRow? toolProperty;
 
   bool get isWords => text != null && !text!.counts;
@@ -542,18 +541,17 @@ List<GraphChannel> graphChannels({
         // The rows an instance derives are rows like any other: a Custom
         // controls slider is keyed and eased as a declared one is.
         final rows = instanceParameters(fx);
-        final solid = placement?.sourceIsSolid == true && fx.id == placement?.transformEffect
-            ? SolidClipTransform.read((entry: entry, clip: placement!), null) : null;
-        if (solid != null) {
+        final solid = placement?.solid;
+        if (solid != null && fx.id == placement?.transformEffect) {
           final group = transformGroups(threeD: false, modes: solid.modes,
               kind: BridgeLayerKind.solid).where((group) =>
-                  solidTransformParams[group.axes.first.prop] == paramId).firstOrNull;
+                  placement!.parameterOf(group.axes.first.prop) == paramId).firstOrNull;
           if (group != null) {
-            final transform = solid.value;
+            final transform = solid.transform;
             final keys = rowKeysOf(group.axes.map((axis) => asKeyed(read(transform, axis.prop))));
             for (final (index, axis) in group.axes.indexed) {
               if (group.isLinked && index > 0) break;
-              final name = solidTransformParams[axis.prop];
+              final name = placement!.parameterOf(axis.prop);
               final param = rows.where((row) => row.id == name).firstOrNull;
               if (param == null) continue;
               out.add(GraphChannel(
@@ -567,7 +565,7 @@ List<GraphChannel> graphChannels({
                 effect: fx,
                 param: param,
                 linkedParam: group.isLinked
-                    ? rows.where((row) => row.id == solidTransformParams[group.axes[1].prop]).firstOrNull
+                    ? rows.where((row) => row.id == placement!.parameterOf(group.axes[1].prop)).firstOrNull
                     : null,
                 rowKeys: keys,
               ));

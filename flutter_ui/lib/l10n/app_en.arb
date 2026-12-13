@@ -8880,6 +8880,20 @@
   "@otioUnsupportedFeature": {"description": "Interchange report entry for unsupported timeline properties or generated media.", "placeholders": {"name": {"type": "String"}}},
   "otioAdjustedTransition": "A transition changed on {name}",
   "@otioAdjustedTransition": {"description": "Interchange report entry for a skipped or simplified transition.", "placeholders": {"name": {"type": "String"}}},
+  "otioChecking": "Checking timeline",
+  "@otioChecking": {"description": "Progress while preparing a snapshot for OpenTimelineIO export."},
+  "otioExportReport": "Changes in the exported timeline",
+  "@otioExportReport": {"description": "Heading for the confirmation before writing an OpenTimelineIO file."},
+  "otioPicture": "{name} — picture adjustments omitted",
+  "@otioPicture": {"description": "Visual changes tied to a layer or clip do not transfer.", "placeholders": {"name": {"type": "String"}}},
+  "otioMix": "{name} — audio processing omitted",
+  "@otioMix": {"description": "Mixing, automation or audio effects do not transfer.", "placeholders": {"name": {"type": "String"}}},
+  "otioRetime": "{name} — original speed, edit duration kept",
+  "@otioRetime": {"description": "Retime is replaced by a source range of the same duration.", "placeholders": {"name": {"type": "String"}}},
+  "otioPlaceholder": "{name} — offline placeholder",
+  "@otioPlaceholder": {"description": "Generated or nested content becomes a missing media reference.", "placeholders": {"name": {"type": "String"}}},
+  "otioOmitted": "{name} — omitted",
+  "@otioOmitted": {"description": "A bus or item without a usable range cannot transfer.", "placeholders": {"name": {"type": "String"}}},
   "otioDefaultSize": "Timeline dimensions were unavailable. Lumit used 1920 × 1080.",
   "@otioDefaultSize": {"description": "Interchange report entry naming the default dimensions for an unlabelled timeline."},
   "@menuExportAs": {
@@ -10177,7 +10191,9 @@
   "@cutRefusedNothing": {
     "description": "Status-line notice when an edit in the Cut timeline finds nothing to act on: no clip under the razor, no gap, or no edit point."
   },
-  "cutRefusedStale": "The selection has changed. Select the clips again.",
+  "cutRefusedStale": "The selection has changed. Select it again.",
+  "layerEditRefused": "The selection could not be changed.",
+  "@layerEditRefused": {"description": "Notice when an operation cannot be applied to all selected layers."},
   "@cutRefusedStale": {"description": "A timeline edit was refused because the document or selection changed."},
   "cutRefusedWrongLayer": "Picture goes on picture tracks, sound on sound tracks.",
   "@cutRefusedWrongLayer": {

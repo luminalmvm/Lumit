@@ -222,7 +222,7 @@ void rampLayers(BuildContext context, List<BridgeLayerEntry> targets,
 typedef RetimeClip = ({LayerReference layer, BridgeClip clip});
 
 bool canRetimeClip(BridgeClip clip) =>
-    !clip.sourceIsSolid && !clip.sourceIsAdjustment;
+    clip.solid == null && !clip.sourceIsAdjustment;
 
 /// The clips picked in the Cut timeline that a Retime command reaches, the
 /// pressed one first.

@@ -166,8 +166,6 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
     }
   }
 
-  final Map<String, bool> _hasAudio = {};
-
   /// Whether the panel has been on screen a frame. The selected layer's rows
   /// come up into place when the pick changes, and are simply there when the
   /// panel itself arrives.
@@ -198,18 +196,6 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
     super.dispose();
   }
 
-  void _refreshAudio(List<BridgeLayerEntry> layers) {
-    for (final entry in layers) {
-      final id = entry.layer.internallayerId.toString();
-      if (_hasAudio.containsKey(id)) continue;
-      _hasAudio[id] = false;
-      entry.layer.hasAudio().then((has) {
-        if (!mounted || _hasAudio[id] == has) return;
-        setState(() => _hasAudio[id] = has);
-      });
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final ui = Provider.of<LumitUiState>(context);
@@ -226,10 +212,9 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
       builder: (context, _) {
         final t = ThemeScope.of(context).theme;
         final layers = ui.model.heldLayers;
-        _refreshAudio(layers);
         final sounding = [
           for (final entry in layers)
-            if (_hasAudio[entry.layer.internallayerId.toString()] ?? false)
+            if (ui.model.media.hasAudio(entry))
               entry,
         ];
         final revision = ui.model.revision;
@@ -679,7 +664,7 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
       }
     }
     final canSound = entry != null &&
-        (_hasAudio[entry.layer.internallayerId.toString()] ?? false);
+        (ui.model.media.hasAudio(entry));
     // Nothing picked, nothing to show: the column closes up rather than saying
     // so.
     if (entry == null) return const SizedBox.shrink();
@@ -696,6 +681,8 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
             position: e.globalPosition,
             width: 200,
             rows: (close) => audioLayerRows(
+              revision: ui.model.heldRevision,
+              hasPicture: ui.model.media.hasPicture(picked),
               theme: t,
               comp: comp,
               app: context.read<LumitState>(),

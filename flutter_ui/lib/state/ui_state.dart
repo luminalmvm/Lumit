@@ -3478,7 +3478,7 @@ class LumitUiState extends ChangeNotifier {
     // of every panel that finds nothing new to draw.
     _changes = state.onChange.listen((event) {
       clearCompTimeCache(rate: event.items);
-      model.refreshIfMoved();
+      model.refreshIfMoved(sourcesChanged: event.items);
       final changed = event.item;
       if (_timelinePath.isNotEmpty && (event.items ||
           changed is! ItemReference_Composition || changed.field0 != selectedComp)) {

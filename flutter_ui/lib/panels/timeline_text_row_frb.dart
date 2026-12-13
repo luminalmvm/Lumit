@@ -1,8 +1,8 @@
+import 'package:lumit_flutter/src/rust/api/assets.dart' show BridgeTextDocument;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
-import 'package:lumit_flutter/src/rust/api/text_keys.dart' show BridgeTextSource;
 
 import '../l10n/strings.dart';
 import '../state/comp_time.dart';
@@ -18,7 +18,7 @@ import 'param_row_menu.dart';
 class TimelineTextRow extends StatefulWidget {
   final CompositionReference comp;
   final LayerReference layer;
-  final BridgeTextSource source;
+  final BridgeTextDocument source;
   final ValueColumn valueColumn;
   final int playheadFrame;
   final ValueChanged<int> onSeek;

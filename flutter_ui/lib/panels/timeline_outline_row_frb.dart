@@ -790,8 +790,8 @@ class _OutlineRowState extends State<OutlineRow> {
           // because that is what flow *is* underneath ("the option surfaces
           // the policy").
           ModeCell.flow => hasFlow(info.kind)
-              ? _switch(context, id, 'flow', LumitIcon.flow, info.flow, null,
-                  tip: info.flow ? l10n.tipFlowOn : l10n.tipFlowOff,
+              ? _switch(context, id, 'flow', LumitIcon.flow, info.flow != null, null,
+                  tip: info.flow != null ? l10n.tipFlowOn : l10n.tipFlowOff,
                   recedes: true,
                   onSet: (to) {
                   // A locked layer refuses, and quietly.

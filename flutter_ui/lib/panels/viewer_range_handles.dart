@@ -5,6 +5,7 @@
 // written once, when the drag is let go, so a drag is one undo step; a keyed
 // number gets a key at the playhead, as a scrub on its row would.
 
+import '../state/text_documents.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';

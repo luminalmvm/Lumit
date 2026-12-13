@@ -240,10 +240,6 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
   late final LumitUiState _ui =
       Provider.of<LumitUiState>(context, listen: false);
 
-  /// Which layers can make a sound, keyed by their contributing sources.
-  final Map<UuidValue, ({Object input, Future<bool> probe, bool hasAudio})>
-      _hasAudio = {};
-
   /// The layers the panel was opened on, and those added since. A strip for
   /// one added since comes up into its place; the desk the panel opened on is
   /// simply there.
@@ -260,9 +256,9 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
   @override
   void initState() {
     super.initState();
-    _ui.model.addListener(_refreshAudio);
+    _ui.model.addListener(_refreshSidechains);
     _ui.selectedLayers.addListener(_followSelection);
-    _refreshAudio();
+    _refreshSidechains();
     if (widget.feed == null) {
       meterPeakHoldSeconds = _ui.workspace.interface.peakHoldSeconds;
       final (feed, detach) = AudioMeterFeed.attach(
@@ -288,7 +284,7 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
 
   @override
   void dispose() {
-    _ui.model.removeListener(_refreshAudio);
+    _ui.model.removeListener(_refreshSidechains);
     _ui.selectedLayers.removeListener(_followSelection);
     HardwareKeyboard.instance.removeHandler(_onKey);
     _detachFeed?.call();
@@ -311,10 +307,7 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
     _strips.jumpTo((p.pixels + by).clamp(0.0, p.maxScrollExtent));
   }
 
-  /// Fill in any missing has-audio answers, off the build (the probe opens
-  /// files). Claiming the slot first keeps a rebuild mid-probe from asking
-  /// twice.
-  void _refreshAudio() {
+  void _refreshSidechains() {
     final comp = _ui.selectedComp;
     try {
       _sidechains = {
@@ -324,39 +317,6 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
     } catch (_) {
       _sidechains = const {};
     }
-    final inputs = <UuidValue>{};
-    for (final entry in _ui.model.heldLayers) {
-      final kind = entry.info.kind;
-      if (kind == BridgeLayerKind.audio || kind == BridgeLayerKind.bus) {
-        continue;
-      }
-      final id = entry.layer.internallayerId;
-      final sources = kind == BridgeLayerKind.sequence
-          ? {
-              for (final clip in entry.info.clips)
-                if (clip.audible && !clip.sourceIsSolid && !clip.sourceIsAdjustment)
-                  (clip.source, clip.angle, Object.hashAll(clip.waveformStreams ?? const [])),
-            }
-          : null;
-      if (sources?.isEmpty ?? false) continue;
-      inputs.add(id);
-      final input = (kind, entry.info.source,
-          sources == null ? null : Object.hashAllUnordered(sources));
-      final last = _hasAudio[id];
-      if (last?.input == input) continue;
-      final probe = entry.layer.hasAudio();
-      _hasAudio[id] = (input: input, probe: probe, hasAudio: last?.hasAudio ?? false);
-      probe.then<void>((has) {
-        if (!mounted || _hasAudio[id]?.probe != probe ||
-            _hasAudio[id]?.hasAudio == has) {
-          return;
-        }
-        setState(() => _hasAudio[id] = (input: input, probe: probe, hasAudio: has));
-      }, onError: (Object _) {
-        if (_hasAudio[id]?.probe == probe) _hasAudio.remove(id);
-      });
-    }
-    _hasAudio.removeWhere((id, _) => !inputs.contains(id));
   }
 
   void _show(UuidValue id) {
@@ -558,10 +518,8 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
         _added.addAll(ids.difference(opening));
         final sounding = [
           for (final entry in layers)
-            if (entry.info.kind == BridgeLayerKind.audio ||
-                (entry.info.kind != BridgeLayerKind.bus &&
-                    (_hasAudio[entry.layer.internallayerId]?.hasAudio ?? false)))
-              entry,
+            if (entry.info.kind != BridgeLayerKind.bus && ui.model.media.hasAudio(entry))
+            entry,
         ];
         final buses = [
           for (final entry in layers)

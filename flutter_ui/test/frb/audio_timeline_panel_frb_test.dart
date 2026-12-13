@@ -19,8 +19,9 @@ import 'package:lumit_flutter/panels/timeline_extras_frb.dart'
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart'
     show TimelinePanelFrb;
 import 'package:lumit_flutter/src/rust/api/cut.dart' show BridgeCutResult;
-import 'package:lumit_flutter/src/rust/api/cut/place/graphics.dart';
+import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/state/dock.dart' show Panel, PanelPane, WorkspacePreset;
+import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
@@ -342,7 +343,10 @@ void main() {
     final project = session.state.project!;
     final audio = project.importFootage(path: toneWavFile());
     final angles = project.newComposition(name: 'Angles');
-    angles.cutInsertGraphic(graphic: BridgeGraphic.rectangle, name: 'Frame', startFrame: 0, endFrame: 20);
+    angles.createArtwork(
+      artwork: const BridgeArtwork.rectangle(name: 'Frame'),
+      span: const BridgeArtworkSpan(startFrame: 0, endFrame: 20),
+    );
     angles.addFootageLayer(footage: audio, asSequence: false);
     angles.getLayers().firstWhere((r) => r.getKind() == BridgeLayerKind.audio).convertToSequenced();
     angles.setMulticam(on_: true);
@@ -414,7 +418,7 @@ void main() {
     expect(pixels!.any((value) => value != 0), isTrue);
   });
 
-  test('a placed sound keeps its identity through gain, split, undo and detaching a sequence', () async {
+  test('a placed sound keeps its identity through gain, split and nesting without a second copy', () async {
     final p = freshProject();
     final project = p.state.project!;
     final audio = project.importFootage(path: toneWavFile());
@@ -438,19 +442,30 @@ void main() {
     final source = project.newComposition(name: 'Mix');
     final picture = source.addSequenceLayer();
     source.cutPlaceComp(target: picture, comp: comp, atFrame: 0);
-    final beforeDetach = source.getLayers();
+    final before = source.getLayers();
+    expect(before, hasLength(2));
     final original = picture.getClips().single;
-    final detached = await picture.detachAudio();
-    final sound = detached.getClips().single;
+    final mate = before.singleWhere((l) => l != picture);
+    final sound = mate.getClips().single;
     expect(sound.id, isNot(original.id));
     expect(sound.source, original.source);
-    detached.setClipGain(clip: sound.id, db: -9);
+    expect(original.componentLink, isNotNull);
+    expect(sound.componentLink, original.componentLink);
+    expect(await picture.hasAudio(), isFalse);
+    expect(await mate.hasAudio(), isTrue);
+    await expectLater(picture.detachAudio(), throwsA(isA<BridgeError>()));
+    expect(source.getLayers(), before);
+    mate.setClipGain(clip: sound.id, db: -9);
     expect(picture.getClips().single.gainDb, 0);
-    expect(detached.getClips().single.gainDb, -9);
+    expect(mate.getClips().single.gainDb, -9);
     project.undo();
+    expect(mate.getClips().single.gainDb, 0);
     project.undo();
-    expect(source.getLayers(), beforeDetach);
+    expect(source.getLayers(), [picture]);
+    expect(picture.getClips(), isEmpty);
+    project.redo();
     expect(picture.getClips().single.id, original.id);
+    expect(mate.getClips().single.id, sound.id);
   });
 
   testWidgets('Cut builds the sound of an audio layer placed on another page',

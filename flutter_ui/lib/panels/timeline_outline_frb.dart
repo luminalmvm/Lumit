@@ -2,6 +2,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart' show kPrimaryMouseButton;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -895,6 +896,79 @@ class _LayerBlockState extends State<LayerBlock> {
   }
 }
 
+Widget timelinePropertyRow({
+  required LayerRow owner,
+  required LayerFoldRow row,
+  required CompositionReference comp,
+  required ValueChanged<PointerDownEvent> onPointerDown,
+  required ValueColumn valueColumn,
+  required ValueColumn timingsColumn,
+  required double baseIndent,
+  double? eyeX,
+  required List<int> others,
+  required List<String> selected,
+  required Map<String, List<Color>> colours,
+  required ValueChanged<String> onSelectProperty,
+  required ValueChanged<String> onEditProperty,
+  required Set<int> Function(String) keysPickedOn,
+  required int playheadFrame,
+  required ValueChanged<int> onSeek,
+  required ValueChanged<String> onToggle,
+  required void Function(List<String>, bool)? onFoldPaths,
+  required VoidCallback onChanged,
+}) {
+  final artwork = owner.artwork[row];
+  final path = owner.pathOf(row);
+  final local = artwork?.placement.layerPath(path) ?? path;
+  String programme(String key) =>
+      artwork?.placement.propertyPath(key) ?? key;
+  return Listener(
+    onPointerDown: (event) {
+      onPointerDown(event);
+      if (event.buttons == kPrimaryMouseButton && artwork != null &&
+          artwork.ui.cutClip.value != artwork.target) {
+        artwork.ui.selectTimelineClip(
+            artwork.target.layer, artwork.target.clip);
+      }
+    },
+    child: FoldRow(
+      key: ValueKey<String>('tl-keys-prop-$path'),
+      comp: artwork?.source ?? comp,
+      layer: artwork?.layer ?? owner.entry.layer,
+      artwork: artwork,
+      row: row,
+      valueColumn: valueColumn,
+      timingsColumn: timingsColumn,
+      baseIndent: baseIndent,
+      eyeX: eyeX,
+      path: local,
+      others: others,
+      selectedProperties: artwork?.placement.toLayerPaths(selected) ??
+          selected,
+      graphColours: artwork == null
+          ? colours
+          : {
+              for (final entry in colours.entries)
+                if (isUnderPath(
+                    artwork.placement.propertyRoot, entry.key))
+                  artwork.placement.layerPath(entry.key):
+                      entry.value,
+            },
+      onSelectProperty: (key) => onSelectProperty(programme(key)),
+      onEditProperty: (key) => onEditProperty(programme(key)),
+      keysPickedOn: (key) => keysPickedOn(programme(key)),
+      playheadFrame: playheadFrame,
+      onSeek: artwork?.seek ?? onSeek,
+      onToggle: (key) => onToggle(programme(key)),
+      onFoldPaths: onFoldPaths == null ? null : (keys, open) =>
+          onFoldPaths(keys.map(programme).toList(), open),
+      onChanged: onChanged,
+      locked: owner.entry.info.switches.locked ||
+          artwork?.info.switches.locked == true,
+    ),
+  );
+}
+
 class Outline extends StatelessWidget {
   final CompositionReference comp;
 
@@ -1120,59 +1194,18 @@ class Outline extends StatelessWidget {
                 ),
               if (rows[i].bodyDrawn)
                 for (final row in rows[i].drawnRows)
-                  Builder(builder: (context) {
-                    final owner = rows[i];
-                    final artwork = owner.artwork[row];
-                    final path = owner.pathOf(row);
-                    final local = artwork?.placement.layerPath(path) ?? path;
-                    String programme(String key) =>
-                        artwork?.placement.propertyPath(key) ?? key;
-                    return Listener(
-                      onPointerDown: (_) {
-                        onHighlight(owner.id);
-                        if (artwork != null &&
-                            artwork.ui.cutClip.value != artwork.target) {
-                          artwork.ui.selectTimelineClip(
-                              artwork.target.layer, artwork.target.clip);
-                        }
-                      },
-                      child: FoldRow(
-                        key: ValueKey<String>('tl-keys-prop-$path'),
-                        comp: artwork?.source ?? comp,
-                        layer: artwork?.layer ?? owner.entry.layer,
-                        artwork: artwork,
-                        row: row,
-                        valueColumn: valueColumn,
-                        timingsColumn: timingsColumn,
-                        baseIndent: baseIndent,
-                        eyeX: eyeX,
-                        path: local,
-                        others: mine.otherProperties[path] ?? const [],
-                        selectedProperties: artwork?.placement.toLayerPaths(mine.properties) ??
-                            mine.properties,
-                        graphColours: artwork == null
-                            ? mine.colours
-                            : {
-                                for (final entry in mine.colours.entries)
-                                  if (isUnderPath(
-                                      artwork.placement.propertyRoot, entry.key))
-                                    artwork.placement.layerPath(entry.key):
-                                        entry.value,
-                              },
-                        onSelectProperty: (key) => onSelectProperty(programme(key)),
-                        onEditProperty: (key) => onEditProperty(programme(key)),
-                        keysPickedOn: (key) => keysPickedOn(programme(key)),
-                        playheadFrame: playheadFrame,
-                        onSeek: artwork?.seek ?? onSeek,
-                        onToggle: (key) => onToggle(programme(key)),
-                        onFoldPaths: onFoldPaths == null ? null : (keys, open) =>
-                            onFoldPaths!(keys.map(programme).toList(), open),
-                        onChanged: onChanged,
-                        locked: owner.entry.info.switches.locked ||
-                            artwork?.info.switches.locked == true,
-                      ),
-                    );
-                  }),
+                  timelinePropertyRow(
+                    owner: rows[i], row: row, comp: comp,
+                    onPointerDown: (_) => onHighlight(rows[i].id),
+                    valueColumn: valueColumn, timingsColumn: timingsColumn,
+                    baseIndent: baseIndent, eyeX: eyeX,
+                    others: mine.otherProperties[rows[i].pathOf(row)] ?? const [],
+                    selected: mine.properties, colours: mine.colours,
+                    onSelectProperty: onSelectProperty, onEditProperty: onEditProperty,
+                    keysPickedOn: keysPickedOn, playheadFrame: playheadFrame,
+                    onSeek: onSeek, onToggle: onToggle, onFoldPaths: onFoldPaths,
+                    onChanged: onChanged,
+                  ),
             ],
           ),
         ),

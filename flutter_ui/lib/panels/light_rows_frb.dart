@@ -136,14 +136,14 @@ List<LayerSetting> layerSettings({
 
 /// Whether layer [l] has a picture an Environment light can read. A model, a
 /// light or an adjustment doesn't, whatever else it draws.
-bool canSurround(BridgeLayerEntry l) => switch (l.info.kind) {
+bool canSurround(LumitUiState ui, BridgeLayerEntry l) => switch (l.info.kind) {
       BridgeLayerKind.footage ||
       BridgeLayerKind.sequence ||
       BridgeLayerKind.solid ||
       BridgeLayerKind.precomp ||
       BridgeLayerKind.text ||
       BridgeLayerKind.shape =>
-        l.layer.hasPicture(),
+        ui.model.media.hasPicture(l),
       _ => false,
     };
 
@@ -357,7 +357,7 @@ class LayerSettingRowFrb extends StatelessWidget {
           value: s.source,
           empty: l10n.none,
           missing: l10n.missingLayer,
-          offered: canSurround,
+          offered: (l) => canSurround(context.read<LumitUiState>(), l),
           onChanged: (id) => write(lightSettingsWith(s, source: (id,))),
         ),
       LayerSetting.lightBackground => Align(

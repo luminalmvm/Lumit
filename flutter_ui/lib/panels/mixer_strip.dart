@@ -222,6 +222,8 @@ class _MixerStripState extends State<MixerStrip> {
       position: at,
       width: 200,
       rows: (close) => audioLayerRows(
+        revision: _ui.model.heldRevision,
+        hasPicture: _ui.model.media.hasPicture(_entry),
         theme: ThemeScope.of(context).theme,
         comp: _comp,
         app: widget.scope.app,

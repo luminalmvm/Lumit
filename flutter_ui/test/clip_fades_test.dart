@@ -33,7 +33,6 @@ void main() {
         sourceIn: const BridgeRational(num: 0, den: 1),
         sourceOut: const BridgeRational(num: 1, den: 1),
         sourceIsComp: false,
-        sourceIsSolid: false,
         source: UuidValue.fromString(const Uuid().v4()),
         opacity: 1,
         takes: const [],

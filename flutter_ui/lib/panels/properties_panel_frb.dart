@@ -89,7 +89,7 @@ class _PropertiesPanelFrbState extends State<PropertiesPanelFrb> {
     if (pick != null) {
       final owner = ui.model.byId(pick.layer.internallayerId, placement: true);
       final clip = owner?.info.clips.where((clip) => clip.id == pick.clip).firstOrNull;
-      if (owner != null && clip != null && (clip.sourceIsSolid || clip.artworkLabel != null)) {
+      if (owner != null && clip != null && (clip.solid != null || clip.artworkLabel != null)) {
         final placement = clip;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -166,7 +166,6 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
   late final Map<String, bool> _groupOpen = _ui.folds.paramGroupsOpen;
 
   final Set<String> _flipped = {};
-  final Map<String, bool> _sounds = {};
   final EffectStackEditor _copy = EffectStackEditor();
 
   bool _isOpen(String card) => !_shut.contains('properties/$card');
@@ -201,21 +200,6 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
   void dispose() {
     _copy.clear();
     super.dispose();
-  }
-
-  bool _hasSound(BridgeLayerEntry entry) {
-    final kind = entry.info.kind;
-    if (kind == BridgeLayerKind.audio || kind == BridgeLayerKind.bus) {
-      return true;
-    }
-    final id = entry.layer.internallayerId.toString();
-    final known = _sounds[id];
-    if (known != null) return known;
-    _sounds[id] = false;
-    entry.layer.hasAudio().then((has) {
-      if (mounted && has) setState(() => _sounds[id] = true);
-    }).catchError((Object _) {});
-    return false;
   }
 
   @override
@@ -287,6 +271,7 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
       ...cards(const ['inputs']),
       SourceRowsFrb(
         key: ValueKey<String>('src-card-$id'),
+        info: info,
         layer: layer,
         onChanged: widget.onChanged,
         comp: comp,
@@ -300,6 +285,7 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
       if (artwork == null) AtPlayhead(
         builder: (context, at) => FlowRowsFrb(
           key: ValueKey<String>('flow-card-$id'),
+          info: info,
           layer: layer,
           onChanged: widget.onChanged,
           comp: comp,
@@ -375,8 +361,7 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
         ..._flipped.difference(starts),
       },
       artworkContents: artwork != null,
-      hasAudio: artwork == null && _hasSound(entry),
-      volumeDb: info.volumeDb,
+      hasAudio: artwork == null && ui.model.media.hasAudio(entry),
       busNames: {
         for (final l in ui.model.layers)
           if (l.info.kind == BridgeLayerKind.bus)

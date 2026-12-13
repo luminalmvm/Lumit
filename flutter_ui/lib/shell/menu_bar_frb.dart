@@ -32,8 +32,10 @@ import 'package:lumit_flutter/main.dart';
 import 'package:provider/provider.dart';
 
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/composition/layer_edit.dart';
+import '../state/layer_edits.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart' show BridgeCutResult;
-import 'package:lumit_flutter/src/rust/api/cut/place/graphics.dart';
+import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/src/rust/api/cache.dart'
     show
         cacheStats,
@@ -1607,9 +1609,9 @@ List<MenuSection> lumitMenus(
                   ui.workspace.activePreset == WorkspacePreset.cut) ...[
                 MenuEntry.divider(),
                 MenuEntry(l10n.insertTitle, () => insertCutGraphic(app, ui,
-                    comp, ui.playheadFrame.value, row(comp), BridgeGraphic.title)),
+                    comp, ui.playheadFrame.value, row(comp), BridgeArtwork.title(name: l10n.menuText))),
                 MenuEntry(l10n.cutInsertRectangle, () => insertCutGraphic(app, ui,
-                    comp, ui.playheadFrame.value, row(comp), BridgeGraphic.rectangle)),
+                    comp, ui.playheadFrame.value, row(comp), BridgeArtwork.rectangle(name: l10n.toolShapeRectangle))),
                 MenuEntry(
                     l10n.insertSolid,
                     () => insertSolid(context, comp, ui.playheadFrame.value,
@@ -2651,7 +2653,7 @@ Future<void> newLayerFrb(BuildContext context, LumitUiState ui,
     switch (action) {
       case 'layer.new.text':
         await insertCutGraphic(app, ui, comp, frame, target,
-            BridgeGraphic.title, startTyping: true);
+            BridgeArtwork.title(name: l10n.menuText), startTyping: true);
         return;
       case 'layer.new.solid':
         await insertSolid(context, comp, frame, target);
@@ -2673,7 +2675,7 @@ Future<void> newLayerFrb(BuildContext context, LumitUiState ui,
           'layer.new.null' => comp.addNullLayer(row: row),
           'layer.new.card' =>
             comp.addCardLayer(row: row, frame: ui.playheadFrame.value),
-          'layer.new.bus' => await _newBus(app, ui, comp),
+          'layer.new.bus' => _newBus(app, ui, comp),
           _ => insertEmptyLayer(ui, comp, action),
         };
   if (made == null) return;
@@ -2685,34 +2687,17 @@ Future<void> newLayerFrb(BuildContext context, LumitUiState ui,
 
 /// A new bus, and the picked layers that make a sound, buses aside, routed
 /// into it, all as one undo step.
-Future<LayerReference?> _newBus(
-    LumitState app, LumitUiState ui, CompositionReference comp) async {
+LayerReference? _newBus(
+    LumitState app, LumitUiState ui, CompositionReference comp) {
   final picked = ui.selectedLayerIds;
-  final inputs = <LayerReference>[];
-  for (final entry in ui.model.heldLayers) {
-    if (!picked.contains(entry.layer.internallayerId) ||
-        entry.info.kind == BridgeLayerKind.bus) {
-      continue;
-    }
-    try {
-      if (await entry.layer.hasAudio()) inputs.add(entry.layer);
-    } catch (_) {
-    }
-  }
-  LayerReference? bus;
-  asOneUndoStep(app.project, () {
-    bus = insertEmptyLayer(ui, comp, 'layer.new.bus');
-    final id = bus?.internallayerId;
-    if (id == null) return;
-    for (final layer in inputs) {
-      try {
-        layer.setAudioRoutes(output: id, sends: layer.getInfo().sends);
-      } catch (_) {
-        // A locked layer refuses, and the rest still take it.
-      }
-    }
-  });
-  return bus;
+  final model = ui.model;
+  final inputs = [
+    for(final entry in model.layers)
+      if (picked.contains(entry.layer.internallayerId) && model.media.hasAudio(entry))
+        entry.layer,
+  ];
+  return editLayers(app, comp, inputs, BridgeLayerEdit.newBus(
+      row: newLayerRow(ui, comp) ?? model.heldLayers.length), model.heldRevision)?.singleOrNull;
 }
 
 /// The right-click menu on the empty ground under the Cut and Audio
@@ -2965,36 +2950,39 @@ void redoFrb(LumitState app) {
 
 /// Delete every layer in [layers] as one undo step, for the Edit menu and the
 /// Delete key alike.
-void deleteLayersFrb(
+bool deleteLayersFrb(
     LumitState app, LumitUiState ui, Iterable<LayerReference> layers) {
+  final comp = ui.selectedComp;
+  if (comp == null) return false;
+  final targets = layers.toList();
   final names = [
-    for (final layer in layers)
+    for (final layer in targets)
       ui.model.byId(layer.internallayerId)?.info.name ?? '',
   ];
+  var changed = false;
   asOneUndoStep(app.project, () {
-    for (final layer in layers) {
-      layer.delete();
-    }
+    changed = editLayers(app, comp, targets, const BridgeLayerEdit.remove(),
+        ui.model.heldRevision) != null;
   }, name: deleteStepName(names));
+  if (!changed) return false;
   ui.clearSelection();
   app.notifyDocumentChanged();
+  return true;
 }
 
 /// Duplicate every layer in [layers]. One function for the Edit menu, the
 /// chord and the Timeline row's own menu, so they all copy the same set. A
 /// layer that refuses leaves the rest standing.
-void duplicateLayersFrb(
+bool duplicateLayersFrb(
     LumitState app, LumitUiState ui, Iterable<LayerReference> layers) {
-  final copies = <LayerReference>[];
-  asOneUndoStep(app.project, () {
-    for (final layer in layers) {
-      try {
-        copies.add(layer.duplicate());
-      } catch (_) {}
-    }
-  });
-  if (copies.isNotEmpty) ui.setSelection(copies);
+  final comp = ui.selectedComp;
+  if (comp == null) return false;
+  final copies = editLayers(app, comp, layers, const BridgeLayerEdit.duplicate(),
+      ui.model.heldRevision);
+  if (copies == null || copies.isEmpty) return false;
+  ui.setSelection(copies);
   app.notifyDocumentChanged();
+  return true;
 }
 
 /// What Duplicate takes, finest selection first as Copy does: the picked
@@ -3011,7 +2999,7 @@ bool duplicateSelectionFrb(LumitState app, LumitUiState ui) {
       return false;
     }
   } else if (ui.selectedLayers.value.isNotEmpty) {
-    duplicateLayersFrb(app, ui, ui.selectedLayers.value);
+    if (!duplicateLayersFrb(app, ui, ui.selectedLayers.value)) return false;
   } else {
     return false;
   }
@@ -3088,19 +3076,7 @@ bool cutSelectionFrb(LumitState app, LumitUiState ui) {
     app.notifyDocumentChanged();
     return true;
   }
-  if (layers.isEmpty) return false;
-  asOneUndoStep(app.project, () {
-    for (final layer in layers) {
-      try {
-        layer.delete();
-      } catch (_) {
-        // Gone already, or refused. The rest still go.
-      }
-    }
-  });
-  ui.clearSelection();
-  app.notifyDocumentChanged();
-  return true;
+  return layers.isNotEmpty && deleteLayersFrb(app, ui, layers);
 }
 
 /// What Paste does with whatever is on the clipboard, or `null` when there is
@@ -3165,15 +3141,11 @@ VoidCallback? _pasteAction(
             : ui.playheadFrame.value;
         // Each one lands on top, so the bottom one goes in first and the
         // stack keeps its order. One undo step for the lot.
-        final pasted = <LayerReference>[];
-        asOneUndoStep(app.project, () {
-          for (final doc in layerDocuments(text).reversed) {
-            pasted.add(comp.pasteLayer(text: doc, atFrame: atFrame));
-          }
-        });
-        // Selecting what was just pasted is what every editor does, and it is
-        // also what makes a second paste land somewhere you can see.
-        ui.setSelection(pasted.reversed.toList());
+        final pasted = editLayers(app, comp, const [],
+            BridgeLayerEdit.paste(documents: layerDocuments(text).toList(), atFrame: atFrame),
+            ui.model.heldRevision);
+        if (pasted == null) return;
+        ui.setSelection(pasted);
         app.notifyDocumentChanged();
       };
     case ClipboardKind.effects:

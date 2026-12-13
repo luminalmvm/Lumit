@@ -82,7 +82,6 @@ import 'planar_track_display_frb.dart';
 import 'stabilise_display_frb.dart';
 import 'levels_display_frb.dart';
 import 'roto_display_frb.dart';
-import 'solid_clip_transform.dart';
 import 'flare_window.dart';
 import 'lens_window.dart';
 import 'lfx_interface_panel.dart';
@@ -1143,21 +1142,21 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       children: [
                         if (copyCard != null) copyCard,
-                        if ((clip.sourceIsSolid || clip.artworkLabel != null) && copy == null)
+                        if ((clip.solid != null || clip.artworkLabel != null) && copy == null)
                           ClipArtworkControls(
                             key: ValueKey(('clip-artwork', clipId)),
                             comp: comp,
                             row: entry,
                             clip: clip,
                             onChanged: changed,
-                            effectFilter: clip.sourceIsSolid ? null : _filter.needle,
+                            effectFilter: clip.solid != null ? null : _filter.needle,
                           ),
                         if (stack.isEmpty) _EmptyStack(onAdd: addToClip)
                         else ...[
                           _groupHeading(context, 'clip-effects', l10n.clipEffectsHeading),
                           if (_isOpen('clip-effects'))
                             for (var i = 0; i < stack.length; i++)
-                              if (!clip.sourceIsSolid || stack[i].id != clip.transformEffect)
+                              if (clip.solid == null || stack[i].id != clip.transformEffect)
                               _clipEffectCard(context, ui, comp, layer, clipId, stack[i], i,
                                   changed, stack: stack),
                         ],
@@ -1700,6 +1699,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                       SourceRowsFrb(
                         key: ValueKey<String>(
                             'src-card-${layer.internallayerId}'),
+                        info: info,
                         layer: layer,
                         onChanged: ui.model.refresh,
                         comp: comp,
@@ -1711,6 +1711,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                         builder: (context, at) => FlowRowsFrb(
                           key: ValueKey<String>(
                               'flow-card-${layer.internallayerId}'),
+                          info: info,
                           layer: layer,
                           onChanged: ui.model.refresh,
                           comp: comp,
@@ -3832,7 +3833,7 @@ class _SwapPairState extends State<_SwapPair> {
 class TransformCard extends StatelessWidget {
   final LayerReference layer;
   final ClipArtworkBinding? artwork;
-  final SolidClipTransform? solidClip;
+  final BridgeClip? placement;
   final CompositionReference comp;
   final BridgeTransform transform;
   final bool threeD;
@@ -3862,7 +3863,7 @@ class TransformCard extends StatelessWidget {
     super.key,
     required this.layer,
     this.artwork,
-    this.solidClip,
+    this.placement,
     required this.comp,
     required this.transform,
     required this.threeD,
@@ -3894,7 +3895,7 @@ class TransformCard extends StatelessWidget {
       comp: comp,
       layer: layer,
       artwork: artwork,
-      solidClip: solidClip,
+      placement: placement,
       transform: transform,
       threeD: threeD,
       kind: kind,
@@ -3914,7 +3915,7 @@ class TransformCard extends StatelessWidget {
         title: title,
         open: open || needle.isNotEmpty,
         onToggle: onToggle,
-        onContextMenu: artwork != null || solidClip != null ? null : (at) =>
+        onContextMenu: artwork != null || placement != null ? null : (at) =>
             showTransformMenu(context, at, layer, onChanged: onChanged),
         // A solve-linked camera says so where its numbers are, because that is
         // where the surprise would otherwise be: the rows below are still

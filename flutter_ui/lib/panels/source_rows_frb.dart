@@ -38,10 +38,12 @@ import '../widgets/controls.dart';
 import 'clip_artwork_binding.dart';
 import 'fx_key_strip.dart';
 import 'fx_section.dart';
+import 'layer_fold_frb.dart' show ClipSourceField;
 import 'keyframe_controls_frb.dart';
 
 class SourceRowsFrb extends StatefulWidget {
   final LayerReference layer;
+  final BridgeLayerInfo info;
   final VoidCallback onChanged;
 
   /// The comp, for the Text row's keys.
@@ -56,6 +58,7 @@ class SourceRowsFrb extends StatefulWidget {
   const SourceRowsFrb({
     super.key,
     required this.layer,
+    required this.info,
     required this.onChanged,
     required this.comp,
     this.artwork,
@@ -76,7 +79,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
   TextEditingController? _prefix;
   TextEditingController? _suffix;
   String? _fault;
-  String? _faultOf;
+  (LayerReference, String)? _faultOf;
 
   ValueListenable<int> get _playhead => widget.artwork?.playhead ??
       context.read<LumitUiState>().playheadFrame;
@@ -117,12 +120,11 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final text = widget.artwork?.text ?? widget.layer.getText();
-    final solid = widget.artwork == null ? _solidOf(widget.layer) : null;
-
+    final info = widget.info;
     final rows = <Widget>[
-      if (text != null) ..._textRows(t, text),
-      if (solid != null) ..._solidRows(context, t, solid, solid.getDefinition(), widget.onChanged),
+      if (info.textSource case final text?) ..._textRows(t, text),
+      if ((info.source, info.solidSource) case (ItemReference_Solid(:final field0), final definition?))
+        ..._solidRows(context, t, field0, definition, widget.onChanged),
       if (widget.artwork == null) ..._retimeRows(t),
     ];
     if (rows.isEmpty) return const SizedBox.shrink();
@@ -137,11 +139,6 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
     );
   }
 
-  SolidReference? _solidOf(LayerReference layer) {
-    final item = layer.getSourceItem();
-    return item is ItemReference_Solid ? item.field0 : null;
-  }
-
   List<Widget> _textRows(LumitTheme t, BridgeTextDocument document) {
     final expression = document.expression ?? '';
     if (_expression == null ||
@@ -149,17 +146,21 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
       _expression?.dispose();
       _expression = ExpressionTextEditingController(text: expression);
     }
-    final asked = '${widget.layer.internallayerId}/$expression';
+    final asked = (widget.layer, expression);
     if (asked != _faultOf) {
       _faultOf = asked;
-      _fault = expression.trim().isEmpty
-          ? null
-          : textExpressionFault(
-              expression: expression,
-              time: timeOfFrame(
-                  widget.comp,
-                  _playhead.value),
-              layer: widget.layer);
+      _fault = null;
+      if (expression.trim().isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!mounted || _faultOf != asked) return;
+          final fault = textExpressionFault(
+            expression: expression,
+            time: timeOfFrame(widget.comp, _playhead.value),
+            layer: widget.layer,
+          );
+          if (fault != null) setState(() => _fault = fault);
+        });
+      }
     }
     final fault = _fault;
 
@@ -308,7 +309,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
             label: _pathLabel(document.path),
             options: () => [
               (null, l10n.sourceTextPathNone),
-              for (final m in widget.layer.getMasks()) (m.id, m.name),
+              for (final m in widget.info.masks) (m.id, m.name),
             ],
             onChanged: (picked) =>
                 write(path: picked, clearPath: picked == null),
@@ -572,7 +573,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
   /// the same thing.
   String _pathLabel(UuidValue? id) {
     if (id == null) return l10n.sourceTextPathNone;
-    for (final m in widget.layer.getMasks()) {
+    for (final m in widget.info.masks) {
       if (m.id == id) return m.name;
     }
     return l10n.missingMask;
@@ -603,11 +604,11 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
   /// the Flow group. Choosing Nearest or Blend here turns it off, since
   /// they are the same setting underneath.
   List<Widget> _retimeRows(LumitTheme t) {
-    if (widget.layer.getKind() != BridgeLayerKind.footage) return const [];
+    if (widget.info.kind != BridgeLayerKind.footage) return const [];
     // Flow has its own switch; a layer that is on it shows Nearest here, which
     // is what it falls back to whenever flow cannot help.
     const choices = [BridgeRetimeInterp.nearest, BridgeRetimeInterp.blend];
-    final live = widget.layer.getInterpolation();
+    final live = widget.info.interpolation ?? BridgeRetimeInterp.nearest;
     return [
       _row(
         t,
@@ -667,6 +668,29 @@ class SolidSourceSection extends StatelessWidget {
         onToggle: onToggle,
         rows: _solidRows(context, ThemeScope.of(context).theme, solid, definition, onChanged),
       );
+}
+
+Widget clipSourceControl(BuildContext context, CompositionReference comp,
+    LayerReference layer, BridgeClip clip, ClipSourceField field, VoidCallback onChanged,
+    {bool locked = false}) {
+  if (field == ClipSourceField.coverage) {
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: HouseButton(
+        small: true,
+        onPressed: locked ? null : () {
+          if (comp.editArtworkLayer(layer: layer.internallayerId, clip: clip.id) != null) {
+            onChanged();
+          }
+        },
+        child: Text(l10n.enableAdjustmentCoverage),
+      ),
+    );
+  }
+  final solid = SolidReference(internalproject: comp.internalproject, internalid: clip.source);
+  final fields = _solidRows(context, ThemeScope.of(context).theme,
+      solid, clip.solid!.definition, onChanged);
+  return fields[field == ClipSourceField.colour ? 0 : 1];
 }
 
 List<Widget> _solidRows(BuildContext context, LumitTheme t, SolidReference solid,

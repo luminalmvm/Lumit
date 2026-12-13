@@ -126,7 +126,8 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
       await tester.pumpAndSettle();
       final position = find.byKey(const ValueKey('tl-tf-positionX'));
-      final artworkRows = find.byKey(ValueKey(('cut-artwork', artwork.clip!)));
+      final artworkRows = find.byKey(ValueKey(
+          'tl-keys-prop-c:${artwork.clip}/artwork/transform/positionX'));
       expect(find.descendant(of: artworkRows, matching: position), findsOneWidget);
       expect(find.byKey(ValueKey(
           'tl-keys-prop-${artwork.row.internallayerId}/transform/positionX')),

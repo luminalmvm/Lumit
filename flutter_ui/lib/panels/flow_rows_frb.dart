@@ -31,6 +31,7 @@ import 'layer_fold_frb.dart' show flowPath, hasFlow;
 
 class FlowRowsFrb extends StatelessWidget {
   final LayerReference layer;
+  final BridgeLayerInfo info;
   final VoidCallback onChanged;
 
   final CompositionReference comp;
@@ -45,6 +46,7 @@ class FlowRowsFrb extends StatelessWidget {
   const FlowRowsFrb({
     super.key,
     required this.layer,
+    required this.info,
     required this.onChanged,
     required this.comp,
     required this.playheadFrame,
@@ -55,12 +57,9 @@ class FlowRowsFrb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final kind = layer.getKind();
-    if (!hasFlow(kind)) return const SizedBox.shrink();
-    if (!layer.getFlowEnabled()) return const SizedBox.shrink();
+    final p = info.flow;
+    if (p == null || !hasFlow(info.kind)) return const SizedBox.shrink();
     final t = ThemeScope.of(context).theme;
-    final p = layer.getFlowParams();
-
     // One write path: read the group, change one field, write it whole. The
     // engine takes it as a single undo step, which is what the user means by
     // "I changed the smoothness" — not eight separate edits waiting to happen.
@@ -262,7 +261,7 @@ class FlowRowsFrb extends StatelessWidget {
   /// are the same thing to the document — and it stays keyframeable, because a
   /// scene's cadence is not always constant.
   Widget _inputRateRow(BuildContext context, LumitTheme t) {
-    final rate = layer.getFlowInputRate();
+    final rate = info.flowInputRate;
     // An animated rate shows what the curve reads at the playhead, sampled
     // engine-side — the same answer the render will use, rather than a second
     // implementation of the interpolation living in the view.

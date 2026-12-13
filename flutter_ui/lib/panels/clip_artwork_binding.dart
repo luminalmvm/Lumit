@@ -16,13 +16,12 @@ class ClipArtworkBinding {
   final ArtworkEditTarget placement;
   final ValueListenable<int> playhead;
   final LumitUiState ui;
-  final BridgeTextDocument? text;
+  BridgeTextDocument? get text => info.textSource;
 
   const ClipArtworkBinding({
     required this.placement,
     required this.playhead,
     required this.ui,
-    required this.text,
   });
 
   factory ClipArtworkBinding.read(
@@ -30,9 +29,6 @@ class ClipArtworkBinding {
       ClipArtworkBinding(
         placement: placement,
         ui: ui,
-        text: placement.info.kind == BridgeLayerKind.text
-            ? placement.layer.getText()
-            : null,
         playhead: _ArtworkPlayhead(ui.playheadFrame, placement.sourceFrame),
       );
 

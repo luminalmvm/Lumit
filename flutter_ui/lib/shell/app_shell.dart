@@ -929,9 +929,7 @@ class _LumitAppViewState extends State<LumitAppView> {
               ? [
                   for (final key in layerKeys(
                     entry: entry,
-                    flowParams:
-                        entry.info.flow ? entry.layer.getFlowParams() : null,
-                    volumeDb: entry.info.volumeDb,
+                    hasAudio: ui.model.media.hasAudio(entry),
                   ))
                     keyFrame(key, ui.model.fps).round(),
                 ]

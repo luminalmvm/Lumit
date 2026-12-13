@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
-import 'package:lumit_flutter/src/rust/api/cut/place/graphics.dart';
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:provider/provider.dart';
@@ -27,11 +26,11 @@ UuidValue? _targetTrack(LumitUiState ui, int? row) {
 }
 
 Future<void> insertCutGraphic(LumitState app, LumitUiState ui,
-    CompositionReference comp, int frame, int? row, BridgeGraphic kind,
+    CompositionReference comp, int frame, int? row, BridgeArtwork artwork,
     {bool startTyping = false}) async {
   final region = ui.activeCutTimeSelection;
   final target = _targetTrack(ui, row);
-  final title = kind == BridgeGraphic.title;
+  final title = artwork is BridgeArtwork_Title;
   final path = ui.workspace.titleTemplate;
   CompositionReference? template;
   if (title && !startTyping && path.isNotEmpty && File(path).existsSync()) {
@@ -41,9 +40,7 @@ Future<void> insertCutGraphic(LumitState app, LumitUiState ui,
   try {
     if (template == null) {
       final made = comp.createArtwork(
-        artwork: title
-            ? BridgeArtwork.title(name: l10n.menuText)
-            : BridgeArtwork.rectangle(name: l10n.toolShapeRectangle),
+        artwork: artwork,
         span: artworkSpan(ui, frame, target),
       );
       app.notifyDocumentChanged();
@@ -60,12 +57,8 @@ Future<void> insertCutGraphic(LumitState app, LumitUiState ui,
       ui.workspace.touch();
       return;
     }
-    final made = comp.cutInsertGraphic(
-      graphic: kind,
-      name: title ? l10n.menuText : l10n.toolShapeRectangle,
-      target: target,
-      startFrame: region?.start ?? frame,
-      endFrame: region?.end,
+    final made = comp.cutInsertTemplate(
+      span: artworkSpan(ui, frame, target),
       template: template.internalid,
     );
     app.notifyDocumentChanged();
@@ -145,7 +138,7 @@ List<Widget> cutInsertRows(
         onPressed: () {
           close();
           insertCutGraphic(context.read<LumitState>(), ui, comp, frame, row,
-              BridgeGraphic.title);
+              BridgeArtwork.title(name: l10n.menuText));
         },
         child: MenuLabel(l10n.insertTitle, action: 'cut.insert.title'),
       ),
@@ -154,7 +147,7 @@ List<Widget> cutInsertRows(
         onPressed: () {
           close();
           insertCutGraphic(context.read<LumitState>(), ui, comp, frame, row,
-              BridgeGraphic.rectangle);
+              BridgeArtwork.rectangle(name: l10n.toolShapeRectangle));
         },
         child: MenuLabel(l10n.cutInsertRectangle),
       ),

@@ -103,7 +103,7 @@ class _RetimeRowState extends State<RetimeRow> {
             ItemReference_Footage(:final field0) => field0,
             _ => null,
           }
-        : clip.sourceIsComp || clip.sourceIsSolid
+        : clip.sourceIsComp || clip.solid != null
             ? null
             : FootageReference(internalproject: layer.internalprojectId, internalid: clip.source);
     if (source == null) return;

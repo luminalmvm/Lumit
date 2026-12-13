@@ -33,7 +33,6 @@ void main() {
           volumeDb: const BridgeScalar.static_(0),
           pan: const BridgeScalar.static_(0),
           wired: false,
-          textAnimators: const [],
           name: 'Music',
           kind: BridgeLayerKind.sequence,
           switches: const BridgeLayerSwitches(
@@ -79,7 +78,6 @@ void main() {
               sourceIn: const BridgeRational(num: 0, den: 1),
               sourceOut: const BridgeRational(num: 1, den: 1),
               sourceIsComp: false,
-              sourceIsSolid: false,
               source: id,
               opacity: 1,
               takes: const [],
@@ -112,7 +110,6 @@ void main() {
           paint: const [],
           shapeContents: const [],
           markers: const [],
-          flow: false,
           flowInputRate: const BridgeScalar.static_(0),
           trackCorrected: false,
         ),

@@ -24,12 +24,16 @@ String shownClipName(BridgeClip clip) =>
 
 int? shownClipLabel(BridgeClip clip) => clip.label ?? clip.artworkLabel ?? clip.angle?.label;
 
+bool clipNeedsCoverage(BridgeClip clip) => clip.sourceIsAdjustment &&
+    clip.source.toString() == '00000000-0000-0000-0000-000000000000';
+
 bool clipHasAuthoredLayer(BridgeClip clip) =>
-    (clip.sourceIsComp || clip.sourceIsAdjustment) && clip.artworkLabel != null;
+    (clip.sourceIsComp || clip.sourceIsAdjustment && !clipNeedsCoverage(clip)) &&
+    clip.artworkLabel != null;
 
 String shownClipStripName(BridgeClip clip) {
   final name = shownClipName(clip);
-  if (clip.sourceIsComp || clip.sourceIsSolid || clip.sourceIsAdjustment ||
+  if (clip.sourceIsComp || clip.solid != null || clip.sourceIsAdjustment ||
       clip.angle != null || clip.copy?.title != null || clip.sourceIn.num <= 0 ||
       clip.sourceIn.den <= 0) {
     return name;

@@ -723,10 +723,10 @@ MenuEntry flowRow(LumitState app, LumitUiState ui) {
     onSelection(
       app,
       ui,
-      (entry) => entry.layer.setFlowEnabled(on_: !entry.info.flow),
+      (entry) => entry.layer.setFlowEnabled(on_: entry.info.flow == null),
       when: flows,
     ),
-    checked: selectedEntries(ui).where(flows).firstOrNull?.info.flow ?? false,
+    checked: selectedEntries(ui).where(flows).firstOrNull?.info.flow != null,
   );
 }
 

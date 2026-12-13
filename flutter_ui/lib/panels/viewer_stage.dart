@@ -15,8 +15,6 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/orient.dart';
-import 'package:lumit_flutter/src/rust/api/project_item.dart'
-    show ItemReference_Footage;
 import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:lumit_flutter/src/rust/api/wireframes.dart';
 import 'package:provider/provider.dart';
@@ -414,7 +412,7 @@ class ViewerStage extends StatelessWidget {
       if (surround.contains(entry.layer.internallayerId)) continue;
       // Nor does a layer that only makes a sound: a box the size of the comp
       // round nothing, and a click on the picture that picked it.
-      if (!_drawsPicture(entry)) continue;
+      if (!(entry.info.kind == BridgeLayerKind.nullLayer || uiState.model.media.hasPicture(entry))) continue;
       if (!entry.info.switches.visible) continue;
       if (entry.info.switches.locked && !locked) continue;
       // A value scrub in the property rows previews the picture at a
@@ -1150,7 +1148,7 @@ class ViewerStage extends StatelessWidget {
                               .byId(pick.layer.internallayerId);
                           final clip = (entry?.cutInfo?.clips ?? entry?.info.clips)
                               ?.where((c) => c.id == pick?.clip &&
-                                  !c.sourceIsComp && !c.sourceIsSolid &&
+                                  !c.sourceIsComp && c.solid == null &&
                                   !c.sourceIsAdjustment &&
                                   frame >= c.startFrame && frame < c.endFrame)
                               .firstOrNull;
@@ -1828,26 +1826,6 @@ Matrix4? parentMatrix(
   return world;
 }
 
-final Map<UuidValue, bool> _pictured = {};
-
-/// Whether [entry] puts anything on the picture. Only footage has to be asked,
-/// and only once per footage item: the engine answers from the probe it made at
-/// import, so the first ask is the one crossing and the rest are a lookup.
-bool _drawsPicture(BridgeLayerEntry entry) => switch (entry.info.kind) {
-      BridgeLayerKind.audio || BridgeLayerKind.bus => false,
-      BridgeLayerKind.footage => _pictured[switch (entry.info.source) {
-          ItemReference_Footage(:final field0) => field0.internalid,
-          _ => entry.layer.internallayerId,
-        }] ??= () {
-          try {
-            return entry.layer.hasPicture();
-          } catch (_) {
-            return true;
-          }
-        }(),
-      _ => true,
-    };
-
 /// The layer a click on [comp]'s picture would select at [frame], with [at]
 /// in composition pixels: the gizmo's own rule ([layerAtPoint], over boxes
 /// built as [ViewerStage._boxes] builds them), for a composition and a frame
@@ -1968,7 +1946,6 @@ class _MissingBadgeState extends State<_MissingBadge> {
         .onChange
         .listen((event) {
       if (event.items) {
-        _pictured.clear();
         _probe();
       }
     });
@@ -2702,7 +2679,7 @@ class ViewerTag extends StatelessWidget {
         for (final entry in uiState.model.heldLayers) {
           if (picked.contains(entry.layer.internallayerId)) {
             // The tag names the box, and a sound has none.
-            if (_drawsPicture(entry)) name = shownLayerName(entry.info);
+            if ((entry.info.kind == BridgeLayerKind.nullLayer || uiState.model.media.hasPicture(entry))) name = shownLayerName(entry.info);
             break;
           }
         }

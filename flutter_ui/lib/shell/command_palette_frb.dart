@@ -273,10 +273,18 @@ class _PaletteState extends State<_Palette> {
   /// Before anything is typed the last eight run come first, under their own.
   List<Object> _entries(List<PaletteCommand> matches) {
     final out = <Object>[];
+    if (_query.text.trim().isNotEmpty) {
+      String? last;
+      for (final match in matches) {
+        if (match.category != last) out.add(match.category);
+        out.add(match);
+        last = match.category;
+      }
+      return out;
+    }
     final recent = [
-      if (_query.text.trim().isEmpty)
-        for (final m in matches)
-          if (widget.recent.contains(m.label)) m,
+      for (final m in matches)
+        if (widget.recent.contains(m.label)) m,
     ].take(paletteRecentShown).toList();
     if (recent.isNotEmpty) {
       out

@@ -280,7 +280,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   /// Off the build and claimed before the fetch starts.
   void _wantPeaks(BridgeClip clip, double left, double width, Set<String> visible) {
     final id = clip.id.toString();
-    if (!clip.audible || clipHolds(clip) || clip.sourceIsSolid || clip.sourceIsAdjustment ||
+    if (!clip.audible || clipHolds(clip) || clip.solid != null || clip.sourceIsAdjustment ||
         (clip.sourceIsComp && clip.angle == null)) {
       _waveReads.forget(id);
       _peakKeys.remove(id);

@@ -7,6 +7,7 @@
 // The weights themselves are the engine's; the curve preview only sketches
 // the same formula so the row can show it without a bridge call per frame.
 
+import '../state/text_documents.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math' as math;

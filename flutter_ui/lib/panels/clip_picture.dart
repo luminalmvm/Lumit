@@ -13,7 +13,7 @@ ItemReference? clipPictureSource(CompositionReference host, BridgeClip clip) {
     return ItemReference.composition(CompositionReference(
         internalproject: project, internalid: clip.source));
   }
-  if (clip.sourceIsSolid) {
+  if (clip.solid != null) {
     return ItemReference.solid(SolidReference(
         internalproject: project, internalid: clip.source));
   }

@@ -44,6 +44,15 @@ import 'package:uuid/uuid.dart';
 
 import 'frb_test_support.dart';
 
+BridgeGraphicPlacement _place(CompositionReference comp, BridgeArtwork artwork,
+    {required int startFrame, required int endFrame, UuidValue? target}) {
+  final made = comp.createArtwork(
+    artwork: artwork,
+    span: BridgeArtworkSpan(target: target, startFrame: startFrame, endFrame: endFrame),
+  );
+  return BridgeGraphicPlacement(layer: made.row, clip: made.clip!);
+}
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(initEngineForTests);
@@ -57,20 +66,14 @@ void main() {
     final comp = project.newComposition(name: 'Programme');
     ui.setSelectedComp(comp);
     ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
-    final first = comp.cutInsertGraphic(
-        graphic: BridgeGraphic.title,
-        name: 'Title',
+    final first = _place(comp, const BridgeArtwork.title(name: 'Title'),
         startFrame: 0,
         endFrame: 24);
-    final second = comp.cutInsertGraphic(
-        graphic: BridgeGraphic.title,
-        name: 'Title',
+    final second = _place(comp, const BridgeArtwork.title(name: 'Title'),
         target: first.layer.internallayerId,
         startFrame: 24,
         endFrame: 60);
-    final backdrop = comp.cutInsertGraphic(
-        graphic: BridgeGraphic.rectangle,
-        name: 'Box',
+    final backdrop = _place(comp, const BridgeArtwork.rectangle(name: 'Box'),
         target: first.layer.internallayerId,
         startFrame: 0,
         endFrame: 60);
@@ -169,8 +172,8 @@ void main() {
     final ui = session.uiState;
     final project = session.state.project!;
     final comp = project.newComposition(name: 'Programme');
-    final title = comp.cutInsertGraphic(
-        graphic: BridgeGraphic.title, name: 'Title', startFrame: 0, endFrame: 80);
+    final title = _place(comp, const BridgeArtwork.title(name: 'Title'),
+        startFrame: 0, endFrame: 80);
     final history = project.historyEntries().length;
     final stack = title.layer.getClipEffects(
         clip: title.clip, onCompClock: true, includeTransform: true);
@@ -306,8 +309,7 @@ void main() {
     final project = session.state.project!;
     final comp = project.newComposition(name: 'Programme');
     final track = comp.addSequenceLayer();
-    final title = comp.cutInsertGraphic(
-        graphic: BridgeGraphic.title, name: 'Title',
+    final title = _place(comp, const BridgeArtwork.title(name: 'Title'),
         target: track.internallayerId, startFrame: 0, endFrame: 20);
     final history = project.historyEntries().length;
 
@@ -320,7 +322,7 @@ void main() {
     expect(comp.getLayers(), [track]);
     final clips = track.getClips();
     expect(clips.map((clip) => clip.id), [title.clip, solid.clip]);
-    expect(clips.last.sourceIsSolid, isTrue);
+    expect(clips.last.solid, isNotNull);
     expect(clips.last.sourceName, 'Slate');
     expect((clips.last.startFrame, clips.last.endFrame), (20, 50));
     expect(project.historyEntries().length, history + 1);
@@ -361,7 +363,7 @@ void main() {
     final comp = session.state.project!.newComposition(name: 'Programme');
     ui.setSelectedComp(comp);
     ui.cutTimeSelection.value = (comp: comp.internalid, start: 5, end: 29);
-    for (final kind in BridgeGraphic.values) {
+    for (final kind in const [BridgeArtwork.title(name: 'Title'), BridgeArtwork.rectangle(name: 'Box')]) {
       final sources = <String>{};
       for (final page in [WorkspacePreset.edit, WorkspacePreset.audio, WorkspacePreset.cut]) {
         ui.workspace.applyWorkspacePreset(page);
@@ -641,12 +643,12 @@ void main() {
         state: session.state, uiState: ui, child: const CutTimelinePanelFrb()));
     await tester.pumpAndSettle();
     final inlineTransform = find.descendant(
-        of: find.byKey(ValueKey(('cut-artwork', left))),
+        of: find.byKey(ValueKey('tl-keys-prop-$prefix/artwork/transform')),
         matching: find.text('Transform'));
     expect(inlineTransform, findsOneWidget);
     expect(find.text('Transform'), findsOneWidget);
     final inlineSource = find.descendant(
-        of: find.byKey(ValueKey(('cut-artwork', left))),
+        of: find.byKey(ValueKey('tl-keys-prop-$prefix/artwork/text')),
         matching: find.text('Source'));
     await tester.ensureVisible(inlineSource);
     await tester.tap(inlineSource);

@@ -6,16 +6,16 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:uuid/uuid.dart';
+import '../state/timeline_media.dart';
 import '../l10n/strings.dart';
 import '../state/timeline_columns.dart';
 import '../widgets/zoom_anchored_scroll.dart';
 import 'graph_panel.dart' show DrivenParam;
 import 'clip_artwork_binding.dart';
-import 'clip_artwork_controls.dart' show artworkTimelineRows;
+import 'artwork_edit_target.dart';
 import 'layer_fold_frb.dart';
 import 'timeline_group_row_frb.dart';
 import 'timeline_layer_drag.dart';
-import 'package:lumit_flutter/src/rust/api/retime.dart';
 
 export 'timeline_layer_drag.dart';
 
@@ -430,10 +430,6 @@ String columnGroupLabel(TimelineGroup group) => switch (group) {
       TimelineGroup.timings => l10n.tipRenderTime,
     };
 
-/// Decide every layer's row, once for the whole panel. `flowParams` and
-/// `volumeDb` are the panel's once-per-revision reads, riding down onto the
-/// fold rows.
-///
 /// [reveal] names the layers drawn **filtered**, and by which rule: each builds
 /// its fold-out as though every twirl in it were down, and then keeps only the
 /// rows that answer ([revealFoldRows]). A layer with nothing qualifying comes
@@ -455,7 +451,7 @@ List<LayerRow> layerRows({
   required Set<String> open,
   required double rowHeight,
   required Map<String, bool> hasAudio,
-  Map<String, bool> hasPicture = const {},
+  Set<UuidValue> audioOnly = const {},
   Map<String, double> sequenceExtra = const {},
   ({LayerReference layer, UuidValue clip})? selectedClip,
   Map<String, List<BridgeClip>>? cutClips,
@@ -465,8 +461,6 @@ List<LayerRow> layerRows({
   BridgeEffectInstanceInfo? Function(BridgeLayerEntry, BridgeClip)? defaultClipTransform,
   Map<String, UuidValue> revealedClips = const {},
   Set<String> captionLayers = const {},
-  Map<String, BridgeFlowParams> flowParams = const {},
-  Map<String, BridgeScalar> volumeDb = const {},
   Map<String, Map<String, DrivenParam>> driven = const {},
   Map<String, String> busNames = const {},
   Map<String, RevealFilter> reveal = const {},
@@ -480,10 +474,8 @@ List<LayerRow> layerRows({
   for (final entry in layers) {
     final id = entry.layer.internallayerId.toString();
     final filter = reveal[id];
-    final sounds = entry.info.kind == BridgeLayerKind.audio ||
-        entry.info.kind == BridgeLayerKind.bus ||
-        (hasAudio[id] ?? false) &&
-            (!hasTimelineClips(entry) || entry.info.clips.any((clip) => clip.audible));
+    final sounds = entry.info.sourceSound ?? hasAudio[id] ??
+        (entry.info.kind == BridgeLayerKind.audio || entry.info.kind == BridgeLayerKind.bus);
     final clipId = cutLayout
         ? (filter == null ? null : revealedClips[id])
         : (selectedClip?.layer == entry.layer ? selectedClip?.clip : null);
@@ -549,8 +541,6 @@ List<LayerRow> layerRows({
         open: paths,
         layerEffectsTransform: cutLayout,
         hasAudio: sounds,
-        flowParams: flowParams[id],
-        volumeDb: volumeDb[id],
         driven: driven[id] ?? const {},
         busNames: busNames),
     ]);
@@ -578,8 +568,7 @@ List<LayerRow> layerRows({
           ? const []
           : layerKeys(
               entry: entry,
-              flowParams: flowParams[id],
-              volumeDb: volumeDb[id],
+              hasAudio: sounds,
             ),
       sequenceExtra: sequenceExtra[id],
       captions: captionLayers.contains(id),
@@ -587,7 +576,7 @@ List<LayerRow> layerRows({
       // Until the probe has answered, a layer is assumed to have a picture:
       // the visibility switch is the one every layer but a music track uses,
       // so appearing and then going is far less startling than the reverse.
-      hasPicture: hasPicture[id] ?? true,
+      hasPicture: timelinePicture(entry.info, audioOnly),
       groupHeader: groupHeaders[id],
       // The header's own fold-out, built from the read model's
       // listing with the same open set the layer folds use — a header
@@ -953,3 +942,22 @@ ScrollPosition? positionOf(ScrollController controller) =>
 /// playhead **and the outline** — what changes is the body under them: bars or
 /// curves. Keys, the dope sheet, was the third and is gone.
 enum TimelineMode { layers, graph }
+
+List<LayerFoldRow> artworkTimelineRows(ArtworkEditTarget target,
+    {required Set<String> open, RevealFilter? reveal, Set<String> picked = const {}}) {
+  final entry = target.entry;
+  final id = entry.layer.internallayerId.toString();
+  final rows = layerFoldRows(
+    entry: entry,
+    artworkContents: true,
+    open: reveal == null ? open : everyFoldPath,
+    hasAudio: false,
+  );
+  if (reveal != null) {
+    return withHeadingsShut(revealFoldRows(rows, reveal,
+        layerId: id, picked: picked,
+        compWidth: target.sourceSettings.width.toDouble(),
+        compHeight: target.sourceSettings.height.toDouble()), open);
+  }
+  return rows;
+}

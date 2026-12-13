@@ -16,6 +16,7 @@
 // only the one you want — which is what the spec asks for and what keeps a busy
 // comp from becoming a wall of numbers.
 
+import '../state/text_documents.dart';
 import 'package:lumit_flutter/state/workspace.dart' show showColourMixingRows;
 import 'dart:collection';
 
@@ -23,7 +24,7 @@ import 'package:flutter/services.dart';
 
 import 'package:lumit_flutter/l10n/engine_labels.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
-import 'package:lumit_flutter/state/copies.dart' show clipHasAuthoredLayer, copyRowsWithoutLane, shownClipName;
+import 'package:lumit_flutter/state/copies.dart' show clipHasAuthoredLayer, clipNeedsCoverage, copyRowsWithoutLane, shownClipName;
 import '../state/effect_target.dart' show EffectTarget;
 import 'package:lumit_flutter/state/layer_bounds.dart' show isGeometryOptions, meshKindOf;
 import 'package:lumit_flutter/src/rust/api/assets.dart';
@@ -35,7 +36,6 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/retime.dart';
 import 'package:lumit_flutter/src/rust/api/routes.dart';
 import 'package:lumit_flutter/src/rust/api/shape.dart';
-import 'package:lumit_flutter/src/rust/api/text_keys.dart' show BridgeTextSource;
 import 'package:uuid/uuid.dart';
 
 import 'audio_routes_frb.dart' show writeSend;
@@ -47,7 +47,6 @@ import 'light_rows_frb.dart';
 import 'model_fold_rows.dart';
 import 'retime_commands.dart' show canRetimeClip, writeRetimeCurve;
 import 'shape_entries.dart';
-import 'solid_clip_transform.dart';
 import 'text_animator_rows_frb.dart';
 import 'transform_rows_frb.dart';
 import 'keyframe_controls_frb.dart' show asKeyed, keysOfScalar, withKeys;
@@ -104,9 +103,26 @@ final class FoldGroupRow extends LayerFoldRow {
 final class FoldTransformRow extends LayerFoldRow {
   final TransformGroup group;
   final BridgeTransform transform;
-  final SolidClipTransform? solidClip;
-  const FoldTransformRow(this.group, this.transform, {required int depth, this.solidClip})
+  final BridgeClip? placement;
+  const FoldTransformRow(this.group, this.transform, {required int depth, this.placement})
       : super(depth);
+}
+
+extension PlacementTransform on BridgeClip {
+  String? parameterOf(BridgeTransformProp property) =>
+      solid?.bindings.where((binding) => binding.$1 == property).firstOrNull?.$2;
+
+  String transformPath(BridgeTransformProp property) =>
+      '${effectPath(clipFoldPrefix(id), '${transformEffect ?? id}')}/${parameterOf(property)}';
+}
+
+enum ClipSourceField { colour, size, coverage }
+
+final class FoldClipSourceRow extends LayerFoldRow {
+  final BridgeClip clip;
+  final ClipSourceField field;
+
+  const FoldClipSourceRow(this.clip, this.field, {required int depth}) : super(depth);
 }
 
 final class FoldSettingRow extends LayerFoldRow {
@@ -985,9 +1001,8 @@ final class FoldFlowRow extends LayerFoldRow {
 
   /// The whole group's parameters, read once per document revision by the
   /// panel and carried here so the row draws without a bridge call.
-  /// Null only for a caller that supplied none, which the panel never is.
-  final BridgeFlowParams? params;
-  const FoldFlowRow(this.kind, {this.rate, this.params, required int depth})
+  final BridgeFlowParams params;
+  const FoldFlowRow(this.kind, {this.rate, required this.params, required int depth})
       : super(depth);
 }
 
@@ -1032,7 +1047,7 @@ final class FoldWaveformRow extends LayerFoldRow {
 }
 
 final class FoldTextRow extends LayerFoldRow {
-  final BridgeTextSource source;
+  final BridgeTextDocument source;
   const FoldTextRow(this.source, {required int depth}) : super(depth);
 }
 
@@ -1392,6 +1407,7 @@ bool _foldRowChanged(LayerFoldRow row, double compWidth, double compHeight) =>
       FoldShapeGroupRow() ||
       FoldShapePaintRow() =>
         true,
+      FoldClipSourceRow() ||
       FoldWaveformRow() ||
       FoldSettingRow() ||
       FoldExpressionRow() ||
@@ -1677,15 +1693,12 @@ class _EveryPath extends SetBase<String> {
 /// always did.
 List<BridgeKeyframe> layerKeys({
   required BridgeLayerEntry entry,
-  BridgeFlowParams? flowParams,
-  BridgeScalar? volumeDb,
+  bool hasAudio = false,
 }) =>
     keysOfRows(layerFoldRows(
       entry: entry,
       open: everyFoldPath,
-      hasAudio: volumeDb != null,
-      flowParams: flowParams,
-      volumeDb: volumeDb,
+      hasAudio: hasAudio,
     ));
 
 List<BridgeKeyframe> effectValueKeys(BridgeEffectValue? value) => switch (value) {
@@ -2437,7 +2450,7 @@ bool moveLaneKeys({
   List<BridgeKeyframe>? moved(List<BridgeKeyframe> keys) => movedBy(times, keys);
 
   switch (row) {
-    case FoldTransformRow(:final group, :final transform, :final solidClip):
+    case FoldTransformRow(:final group, :final transform, :final placement):
       final rowKeys = laneKeysOf(row);
       if (times.keys.any((i) => i < 0 || i >= rowKeys.length)) return false;
       final props = <BridgeTransformProp>[];
@@ -2460,11 +2473,7 @@ bool moveLaneKeys({
         values.add(withKeys(scalar, next, 0));
       }
       if (props.isEmpty) return false;
-      if (solidClip == null) {
-        entry.layer.setTransforms(props: props, values: values);
-      } else {
-        solidClip.write(props, values);
-      }
+      entry.layer.setTransforms(props: props, values: values, clip: placement?.id);
       return true;
 
     case FoldEffectParamRow(
@@ -2724,14 +2733,9 @@ bool moveLaneKeys({
 /// `startsWith` is the whole of the "is this my ancestor" test.
 String foldRowPath(String layerId, LayerFoldRow row) => switch (row) {
       FoldGroupRow(:final path) => path,
-      FoldTransformRow(:final group, :final solidClip) => solidClip == null
+      FoldTransformRow(:final group, :final placement) => placement == null
           ? transformGroupPath(layerId, group)
-          : '${effectPath(clipFoldPrefix(solidClip.clip), '${solidClip.effect.id}')}/${solidTransformParams[group.axes.first.prop]}',
-      // A group header's row roots under the group's own prefix, whichever
-      // layer's block it is drawn inside, and a clip's under the clip's own,
-      // inside the block of the row it is laid on - neither a group id nor a
-      // clip id can be mistaken for a layer's, so `layerIdOfPath` answers no
-      // layer for either.
+          : placement.transformPath(group.axes.first.prop),
       FoldEffectParamRow(:final info, :final param, clip: final c?) =>
         '${effectPath(clipFoldPrefix(c), info.id.toString())}/${param.id}',
       FoldEffectParamRow(:final info, :final param, group: final g?) =>
@@ -2754,6 +2758,8 @@ String foldRowPath(String layerId, LayerFoldRow row) => switch (row) {
       FoldRetimeRow(:final placement) =>
         retimePath(placement == null ? layerId : clipFoldPrefix(placement.clip.id)),
       FoldFlowRow(:final kind) => '${flowPath(layerId)}/${kind.name}',
+      FoldClipSourceRow(:final clip, :final field) =>
+        '${clipFoldPrefix(clip.id)}/source/${field.name}',
       FoldWaveformRow() => waveformPath(layerId),
       FoldTextRow() => '${textSourcePath(layerId)}/words',
       FoldExpressionRow(:final parent) =>
@@ -3024,6 +3030,17 @@ List<LayerFoldRow> clipFoldRows({
   ];
   if (!expanded) return rows;
   final placement = programmeLayer == null ? null : (entry: programmeLayer, clip: clip);
+  if (placement != null && clip.solid != null) {
+    final path = '$cid/source';
+    final visible = open.contains(path);
+    rows.add(FoldGroupRow(path: path, label: l10n.sourceSection, open: visible, depth: 2));
+    if (visible) {
+      rows.add(FoldClipSourceRow(clip, ClipSourceField.colour, depth: 3));
+      rows.add(FoldClipSourceRow(clip, ClipSourceField.size, depth: 3));
+    }
+  } else if (placement != null && clipNeedsCoverage(clip)) {
+    rows.add(FoldClipSourceRow(clip, ClipSourceField.coverage, depth: 2));
+  }
   if (placement != null && programmeLayer!.info.clips.isNotEmpty &&
       clip.retimed && canRetimeClip(clip)) {
     rows.add(FoldRetimeRow(clipCurveClock(clip.retime, placement.entry, clip),
@@ -3058,21 +3075,18 @@ List<LayerFoldRow> clipFoldRows({
       && (placement.entry.cutInfo ?? placement.entry.info).kind != BridgeLayerKind.audio) {
     final transformPath = effectPath(cid, (clip.transformEffect ?? clip.id).toString());
     final openTransform = open.contains(transformPath);
-    final transform = clip.effects.where((effect) => effect.id == clip.transformEffect).firstOrNull
-        ?? (openTransform ? defaultTransform?.call(placement.entry, clip) : null);
-    if (clip.sourceIsSolid) {
+    if (clip.solid case final content?) {
       rows.add(FoldGroupRow(path: transformPath, label: l10n.transformSection,
-          open: openTransform, depth: 2));
-      final solid = openTransform ? SolidClipTransform.read(placement, transform) : null;
-      if (solid != null) {
-        final value = solid.value;
-        rows.addAll([
-          for (final group in transformGroups(
-              threeD: false, modes: solid.modes, kind: BridgeLayerKind.solid))
-            FoldTransformRow(group, value, depth: 3, solidClip: solid),
-        ]);
+        open: openTransform, depth: 2));
+      if (openTransform) {
+        for (final group in transformGroups(threeD: false,
+            modes: content.modes, kind: BridgeLayerKind.solid)) {
+          rows.add(FoldTransformRow(group, content.transform, depth: 3, placement: clip));
+        }
       }
-    } else if (transform != null) {
+    } else if (clip.effects.where((effect) => effect.id == clip.transformEffect).firstOrNull
+        ?? (openTransform ? defaultTransform?.call(placement.entry, clip) : null)
+        case final transform?) {
       appendEffect(transform, 2, label: nativeArtwork ? l10n.cutPanCropTitle : null);
     } else {
       rows.add(FoldGroupRow(path: transformPath, label: l10n.transformSection, open: openTransform, depth: 2));
@@ -3219,18 +3233,12 @@ bool hasLayerWaveform(BridgeLayerInfo info) => info.source is ItemReference_Foot
 /// `hasAudio` is passed in rather than asked for here because answering it means
 /// probing the file with FFmpeg, which is not work for a build — the Timeline
 /// caches it per layer, exactly as the Project panel caches missing media.
-/// `flowParams` and `volumeDb` are passed in for the same reason at a smaller
-/// scale: neither is in the read model, so the panel reads them once per
-/// document revision and the rows carry them. [busNames] names the send rows,
-/// by bus id.
 List<LayerFoldRow> layerFoldRows({
   required BridgeLayerEntry entry,
   bool layerEffectsTransform = false,
   bool artworkContents = false,
   required Set<String> open,
   required bool hasAudio,
-  BridgeFlowParams? flowParams,
-  BridgeScalar? volumeDb,
   Map<String, DrivenParam> driven = const {},
   Map<String, String> busNames = const {},
 }) {
@@ -3275,7 +3283,7 @@ List<LayerFoldRow> layerFoldRows({
   // moment between two frames, and the transform then places the result. Only
   // on a layer whose flow switch is on — an empty heading is a promise the row
   // cannot keep.
-  if (!audioOnly && info.flow && !soloed && !artworkContents) {
+  if (info.flow case final params? when !audioOnly && !soloed && !artworkContents) {
     final flowOpen = open.contains(flowPath(id));
     rows.add(FoldGroupRow(
       path: flowPath(id),
@@ -3288,7 +3296,7 @@ List<LayerFoldRow> layerFoldRows({
         rows.add(FoldFlowRow(
           kind,
           rate: kind == FlowRowKind.inputRate ? info.flowInputRate : null,
-          params: flowParams,
+          params: params,
           depth: 2,
         ));
       }
@@ -3986,7 +3994,7 @@ List<LayerFoldRow> layerFoldRows({
     ));
     if (audioOpen) {
       final bus = info.kind == BridgeLayerKind.bus;
-      rows.add(FoldVolumeRow(scalar: volumeDb, depth: 2));
+      rows.add(FoldVolumeRow(scalar: info.volumeDb, depth: 2));
       rows.add(FoldPanRow(info.pan, depth: 2));
       if (!bus) rows.add(FoldGainRow(info.audioGainDb, depth: 2));
       if (info.sends.isNotEmpty) {

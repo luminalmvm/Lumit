@@ -1151,6 +1151,7 @@ class MattePickerFrb extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final matte = info.matte;
+    final media = context.read<LumitUiState>().model.media;
     final faceWidth =
         toggleRoom ? (width - matteToggleWidth).clamp(40.0, width) : width;
 
@@ -1181,7 +1182,7 @@ class MattePickerFrb extends StatelessWidget {
               // itself has no meaning.
               offered: (e) =>
                   e.layer.internallayerId != layer.internallayerId &&
-                  e.layer.hasPicture(),
+                  media.hasPicture(e),
               onChanged: (id) => _set(id == null
                   ? null
                   : BridgeMatte(

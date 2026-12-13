@@ -1,4 +1,5 @@
 
+import '../state/text_documents.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
@@ -69,6 +70,7 @@ import 'text_animator_rows_frb.dart'
         showAnimatorMoreMenu;
 import 'timeline_shape_rows_frb.dart';
 import 'clip_artwork_binding.dart';
+import 'source_rows_frb.dart' show clipSourceControl;
 import 'shape_entries.dart';
 import 'template_place.dart' show openTemplate;
 import 'package:lumit_flutter/src/rust/api/shape.dart';
@@ -262,6 +264,7 @@ class FoldRow extends StatelessWidget {
     // modified press is left to the label's own Ctrl/Shift semantics, and a
     // group heading keeps its pick-and-twirl click.
     final picks = row is! FoldGroupRow &&
+        row is! FoldClipSourceRow &&
         row is! FoldWaveformRow &&
         row is! FoldExpressionRow;
     // A locked layer's rows are read-only, not hidden: the numbers
@@ -915,6 +918,8 @@ class FoldRow extends StatelessWidget {
       // chips): which of the three pictures this layer's lane draws. On the
       // lane's own outline row, listening to the session store itself, so a
       // tap repaints this chip and its lane and rebuilds nothing else.
+      FoldClipSourceRow(:final clip, :final field) =>
+        clipSourceControl(context, comp, layer, clip, field, onChanged, locked: locked),
       FoldWaveformRow() => Align(
           alignment: Alignment.centerRight,
           child: ListenableBuilder(
@@ -1240,11 +1245,11 @@ class FoldRow extends StatelessWidget {
             ),
           ),
         ),
-      FoldTransformRow(:final group, :final transform, :final solidClip) => TransformRowFrb(
+      FoldTransformRow(:final group, :final transform, :final placement) => TransformRowFrb(
           comp: comp,
           layer: layer,
           artwork: artwork,
-          solidClip: solidClip,
+          placement: placement,
           transform: transform,
           group: group,
           playheadFrame: playheadFrame,
@@ -1805,7 +1810,7 @@ class _FlowRow extends StatelessWidget {
     final t = ThemeScope.of(context).theme;
     // Read once per document revision by the panel, never here. The
     // fallback covers a caller that supplied none, which the panel never is.
-    final p = row.params ?? layer.getFlowParams();
+    final p = row.params;
 
     void write(BridgeFlowParams next) {
       layer.setFlowParams(params: next);

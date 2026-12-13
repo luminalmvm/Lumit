@@ -16,6 +16,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'timeline_update.dart';
+import 'timeline_media.dart';
 import 'timeline_selection.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/model.dart' show modelReads;
@@ -25,6 +26,7 @@ import 'package:uuid/uuid.dart';
 class CompModel extends ChangeNotifier {
   CompositionReference? _comp;
   BridgeCompModel? _model;
+  final media = TimelineMedia();
   List<BridgeLayerEntry>? _cutLayers;
 
   /// The engine revision [_model] was read at, or null before the first read.
@@ -176,6 +178,7 @@ class CompModel extends ChangeNotifier {
 
   void bind(CompositionReference? comp) {
     if (_comp != comp) {
+      media.clear();
       _model = null;
       _placements = null;
       _cutLayers = null;
@@ -217,15 +220,15 @@ class CompModel extends ChangeNotifier {
   /// (docs/impl/ui-performance.md §4.5); a change nobody in Dart caused — an
   /// undo, a recovery, the engine's own edit — still moves the number, so it
   /// still refreshes and still notifies.
-  void refreshIfMoved() {
+  void refreshIfMoved({bool sourcesChanged = false}) {
     _checkedIn = null;
-    _freshen(explicit: true);
+    _freshen(explicit: true, sourcesChanged: sourcesChanged);
     if (_revision == _told) return;
     _told = _revision;
     notifyListeners();
   }
 
-  void _freshen({bool explicit = false}) {
+  void _freshen({bool explicit = false, bool sourcesChanged = false}) {
     final comp = _comp;
     if (comp == null) {
       _model = null;
@@ -243,7 +246,12 @@ class CompModel extends ChangeNotifier {
     if (frame != null && frame == _checkedIn && _model != null) return;
     _checkedIn = frame;
     try {
-      if (_model != null && comp.documentRevision() == _revision) return;
+      if (_model != null && comp.documentRevision() == _revision) {
+        if (sourcesChanged) {
+          media.read(comp, heldLayers, notifyListeners, sourcesChanged: true);
+        }
+        return;
+      }
       // Asked before the model is, so a read landing between the two is seen.
       final reads = modelReads();
       final update = comp.readTimeline(since: _revision);
@@ -260,6 +268,7 @@ class CompModel extends ChangeNotifier {
             ]
           : null;
       _revision = update.revision;
+      media.read(comp, next.layers, notifyListeners, sourcesChanged: sourcesChanged);
       _whileReading(reads);
     } catch (_) {
       // The comp has gone (deleted, or the project closed): an empty model,
@@ -270,6 +279,7 @@ class CompModel extends ChangeNotifier {
       _placements = null;
       _cutLayers = null;
       _revision = null;
+      media.clear();
     }
   }
 
@@ -293,6 +303,7 @@ class CompModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    media.clear();
     _reading?.cancel();
     if (_firstFrame case final id?) {
       SchedulerBinding.instance.cancelFrameCallbackWithId(id);

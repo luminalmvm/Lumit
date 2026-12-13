@@ -87,7 +87,7 @@ class TimelineSourceWaves {
   static bool canDrawClip(BridgeClip clip) =>
       !kIsWeb &&
       !clip.sourceIsComp &&
-      !clip.sourceIsSolid &&
+      clip.solid == null &&
       !clip.sourceIsAdjustment;
 
   void clip(

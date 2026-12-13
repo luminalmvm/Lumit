@@ -11,7 +11,7 @@ part of 'cut_timeline_panel_frb.dart';
 /// Audio timeline open a clip this way.
 void openClipInSource(LumitUiState ui, CompositionReference comp,
     LayerReference layer, BridgeClip clip) {
-  if (clip.sourceIsSolid || clip.sourceIsComp || clip.sourceIsAdjustment) return;
+  if (clip.solid != null || clip.sourceIsComp || clip.sourceIsAdjustment) return;
   final at = ui.playheadFrame.value;
   final start = clip.startFrame.toInt();
   final inside = at >= start && at < clip.endFrame.toInt();
@@ -32,7 +32,7 @@ void openClipInSource(LumitUiState ui, CompositionReference comp,
 
 mixin CutClipMenu<W extends StatefulWidget> on State<W> {
   LumitUiState? get cutUi;
-  TimelineCutRows? get cutRows => null;
+  TimelineProperties? get cutRows => null;
 
   List<CutTrack> get cutTracks;
   Map<String, int> get cutTrackOf;
@@ -650,7 +650,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     final canDetach = track.kind == CutTrackKind.picture &&
         !clip.retimed &&
         !clip.sourceIsComp &&
-        !clip.sourceIsSolid && !clip.sourceIsAdjustment;
+        clip.solid == null && !clip.sourceIsAdjustment;
 
     final heardPicks = [
       for (final pick in cutPicked)
@@ -988,7 +988,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
           // it stands last of these.
           if (ui.currentViewerPane != null &&
               !clip.sourceIsComp &&
-              !clip.sourceIsSolid && !clip.sourceIsAdjustment)
+              clip.solid == null && !clip.sourceIsAdjustment)
             _cell(close, 'ctl-menu-open-source', l10n.cutOpenInSource,
                 () => _openClip(ui, comp, track, clip),
                 enabled: one),
@@ -1016,7 +1016,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
             _cell(close, 'ctl-menu-fold', l10n.cutNewCompositionFromSelection,
                 () => _foldPicked(ui, comp))
           // A multicam clip's comp is opened from its own rows.
-          else if (!clip.sourceIsSolid && !clip.sourceIsAdjustment && clip.angle == null)
+          else if (clip.solid == null && !clip.sourceIsAdjustment && clip.angle == null)
             _cell(
                 close,
                 'ctl-menu-open-comp',

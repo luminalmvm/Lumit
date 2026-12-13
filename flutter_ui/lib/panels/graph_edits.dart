@@ -4,7 +4,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:uuid/uuid.dart';
 
-import '../state/text_documents.dart' show writeTextSourceScalar;
+import '../state/text_documents.dart' show TextDocumentCopy, writeTextSourceScalar;
 import 'artwork_edit_target.dart';
 import 'easing_curve.dart';
 import 'effect_param_row_frb.dart' show graphInputsOf;

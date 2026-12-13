@@ -2301,6 +2301,7 @@ class EffectParamRowFrb extends StatelessWidget {
   /// container with FFmpeg while drawing a row.
   Widget _layerPicker(BuildContext context, UuidValue id, UuidValue? current) {
     final sound = param.id == 'audio';
+    final media = context.read<LumitUiState>().model.media;
     return SizedBox(
       width: riders.isEmpty ? effectCellWidth + 40 : null,
       child: LayerPicker(
@@ -2330,7 +2331,7 @@ class EffectParamRowFrb extends StatelessWidget {
             ? l.info.kind == BridgeLayerKind.camera
             : sound ||
                 l.layer.internallayerId == ownerLayerId ||
-                l.layer.hasPicture(),
+                media.hasPicture(l),
         onChanged: (picked) => _set(BridgeEffectValue.layer(picked)),
       ),
     );

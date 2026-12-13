@@ -94,7 +94,7 @@ class CutTrack {
   late final bool hasRetime = clips.any((c) => c.retimed);
   late final bool mayHaveClipKeys = hasRetime || clips.any((c) => c.effects.isNotEmpty);
   late final _clipsById = {for (final clip in clips) clip.id.toString(): clip};
-  late final bool allSolid = clips.every((c) => c.sourceIsSolid);
+  late final bool allSolid = clips.every((c) => c.solid != null);
   late final bool hasFades =
       clips.any((c) => c.fadeIn.seconds > 0 || c.fadeOut.seconds > 0);
   late final int longestClip =
@@ -121,7 +121,7 @@ class CutTrack {
     return false;
   }
 
-  CutTrack._(this.entry, this.id, this.kind, this.clips)
+  CutTrack._(this.entry, this.id, this.kind, this.clips, {this.pictureCarriesAudio = false})
       : _reach = List<int>.filled(clips.length, 0) {
     var far = 0;
     for (var i = 0; i < clips.length; i++) {
@@ -135,8 +135,7 @@ class CutTrack {
 
   bool get bus => kind == CutTrackKind.bus;
 
-  late final bool pictureCarriesAudio =
-      kind == CutTrackKind.picture && clips.any((clip) => clip.audible);
+  final bool pictureCarriesAudio;
 
   bool get layerWave => kind == CutTrackKind.layerSound ||
       (sound && clips.isEmpty && entry.info.source != null);
@@ -203,48 +202,32 @@ List<CutTrack> cutTimelineTracks(List<BridgeLayerEntry> layers,
   final below = <CutTrack>[];
   final own = <CutTrack>[];
   final buses = <CutTrack>[];
-  if (anyOrder) {
-    final all = <CutTrack>[];
-    for (final entry in layers) {
-      final info = entry.info;
-      final id = entry.layer.internallayerId.toString();
-      final clips = [...info.clips]
-        ..sort((a, b) => a.startFrame.compareTo(b.startFrame));
-      if (info.kind == BridgeLayerKind.audio) {
-        all.add(CutTrack._(entry, id, CutTrackKind.sound, clips));
-      } else if (info.kind == BridgeLayerKind.bus) {
-        all.add(CutTrack._(entry, id, CutTrackKind.bus, clips));
-      } else if (clips.isNotEmpty || info.kind == BridgeLayerKind.sequence) {
-        all.add(CutTrack._(entry, id, CutTrackKind.picture, clips));
-      } else {
-        all.add(CutTrack._(entry, id, CutTrackKind.plain, clips));
-        if (info.kind == BridgeLayerKind.footage && (hasAudio[id] ?? false)) {
-          all.add(
-              CutTrack._(entry, '$id-sound', CutTrackKind.layerSound, clips));
-        }
-      }
-    }
-    return all;
-  }
   for (final entry in layers) {
     final info = entry.info;
     final id = entry.layer.internallayerId.toString();
-    final clips = [...info.clips]
-      ..sort((a, b) => a.startFrame.compareTo(b.startFrame));
+    var clips = info.clips;
+    for (var i = 1; i < clips.length; i++) {
+      if (clips[i - 1].startFrame > clips[i].startFrame) {
+        clips = [...clips]..sort((a, b) => a.startFrame.compareTo(b.startFrame));
+        break;
+      }
+    }
+    final sound = info.sourceSound ?? hasAudio[id] ?? false;
     if (info.kind == BridgeLayerKind.audio) {
-      below.add(CutTrack._(entry, id, CutTrackKind.sound, clips));
+      (anyOrder ? above : below).add(CutTrack._(entry, id, CutTrackKind.sound, clips));
     } else if (info.kind == BridgeLayerKind.bus) {
-      buses.add(CutTrack._(entry, id, CutTrackKind.bus, clips));
+      (anyOrder ? above : buses).add(CutTrack._(entry, id, CutTrackKind.bus, clips));
     } else if (clips.isNotEmpty || info.kind == BridgeLayerKind.sequence) {
-      above.add(CutTrack._(entry, id, CutTrackKind.picture, clips));
+      above.add(CutTrack._(entry, id, CutTrackKind.picture, clips,
+          pictureCarriesAudio: sound));
     } else {
       above.add(CutTrack._(entry, id, CutTrackKind.plain, clips));
-      // An id of its own, since the rows are keyed by it.
-      if (info.kind == BridgeLayerKind.footage && (hasAudio[id] ?? false)) {
-        own.add(CutTrack._(entry, '$id-sound', CutTrackKind.layerSound, clips));
+      if (info.kind == BridgeLayerKind.footage && sound) {
+        (anyOrder ? above : own).add(CutTrack._(entry, '$id-sound', CutTrackKind.layerSound, clips));
       }
     }
   }
+  if (anyOrder) return above;
   return [...above, ...below, ...own, ...buses];
 }
 

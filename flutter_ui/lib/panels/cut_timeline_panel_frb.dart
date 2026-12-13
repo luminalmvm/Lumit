@@ -24,7 +24,7 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/clip_edits.dart'
     show BridgeTransitionKind;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
-import 'package:lumit_flutter/src/rust/api/cut/place/graphics.dart';
+import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart';
 import 'package:lumit_flutter/src/rust/api/cut/selection.dart';
 import 'package:lumit_flutter/src/rust/api/cut/multicam.dart';
@@ -99,7 +99,7 @@ import 'audio_timeline_clips_frb.dart' show audioClipGainY, audioClipHeader, cli
 import 'clip_fade_popover.dart' show fadeShapeLabel, showClipFadePopover;
 import 'clip_fades.dart';
 import 'cut_timeline_lane.dart';
-import 'timeline_panel_frb.dart' show TimelineCutRows, TimelinePanelFrb;
+import 'timeline_panel_frb.dart' show TimelineEditorState, TimelineProperties;
 import 'cut_timeline_tracks.dart';
 import 'cut_track_panes.dart';
 import 'cut_pan_crop.dart' show showCutPanCrop;
@@ -119,7 +119,7 @@ import 'waveform_reveal.dart';
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'graph_maths.dart'
     show envelopeStretchedOnto, keysOf, rationalSeconds;
-import 'layer_fold_frb.dart' show asOneUndoStep, clipFoldPrefix, foldRowPath,
+import 'layer_fold_frb.dart' show asOneUndoStep, clipFoldPrefix,
     retimePath, timeOfSubframe, laneKeyFrame;
 import 'normalise_commands.dart';
 import 'placeholder.dart';
@@ -197,8 +197,10 @@ class CutTimelinePanelFrb extends StatefulWidget {
   State<CutTimelinePanelFrb> createState() => _CutTimelinePanelFrbState();
 }
 
-class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
-    with TickerProviderStateMixin, CutClipMenu<CutTimelinePanelFrb> {
+class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
+    with CutClipMenu<CutTimelinePanelFrb> {
+  @override
+  Panel get timelineHost => _host;
   Panel get _host => widget.audio ? Panel.audioTimeline : Panel.cutTimeline;
   String get _title => widget.audio ? l10n.panelAudioTimeline : l10n.panelNleTimeline;
 
@@ -206,10 +208,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   late final _master = _AudioNleMaster(this, _ui!);
 
   MicrophoneRecording get _microphone => _ui!.microphone;
-  TimelineCutRows? _propertyRows;
+  TimelineProperties? _propertyRows;
   @override
-  TimelineCutRows? get cutRows => _propertyRows;
-  TimelineCutRows? get _focusedRows => _propertyRows?.ownsKeys == true ? _propertyRows : null;
+  TimelineProperties? get cutRows => _propertyRows;
+  TimelineProperties? get _focusedRows => _propertyRows?.ownsKeys == true ? _propertyRows : null;
 
   ValueNotifier<bool>? get _linkSwitch => widget.audio ? _ui?.audioLinked : _ui?.cutLinked;
 
@@ -296,6 +298,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   late CutMoveRows _moveRows = CutMoveRows(_tracks);
   Map<String, int> _trackOfClip = const {};
   int? _tracksRevision;
+  int? _audioGeneration;
   CompositionReference? _tracksComp;
 
   /// Whether the tracks stand in stack order with no dividing line, as
@@ -306,20 +309,14 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   double _reorderTravel = 0;
   final ValueNotifier<int?> _reorderTo = ValueNotifier(null);
 
-  final Map<String, bool> _hasAudio = {};
   final _spectralTracks = <String>{};
   final _spectralReads = WaveformReads();
-  final Map<String, int> _soundAskedAt = {};
 
   /// The clips that share a link, by clip id: a picture clip and the clip
   /// carrying its sound, which select and travel together while the strip's
   /// Linked switch is on.
   CutClipLinks _mates = CutClipLinks(const []);
 
-  /// Stream presence belongs to the footage. Splits and duplicate placements
-  /// of that footage share the same pending or completed probe.
-  Map<UuidValue, bool> _pictured = {};
-  (UuidValue, int)? _pictureRevision;
   Set<String> _soundOnPicture = const {};
 
   /// The tool armed on the strip, other than the razor, which rides the
@@ -1064,7 +1061,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         if (widget.audio) return false;
         if (comp != null) {
           insertCutGraphic(context.read<LumitState>(), ui, comp, ui.playheadFrame.value,
-              newLayerRow(ui, comp), BridgeGraphic.title);
+              newLayerRow(ui, comp), BridgeArtwork.title(name: l10n.menuText));
           _afterWrite();
         }
       // The zoom keys, as the Timeline answers them: `=` in and `-` out
@@ -1532,14 +1529,12 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   void _refreshTracks(CompModel model, CompositionReference comp,
       {required bool anyOrder}) {
     final revision = model.revision;
-    final pictureRevision =
-        (comp.internalproject, context.read<LumitState>().itemsRevision);
     // The revision is the document's, so fronting another composition
     // without an edit between keeps it: the composition is part of the key.
     final focus = _ui!.focusedTimelineLayers.value;
     if (revision != null && identical(focus, _focusRows) &&
         revision == _tracksRevision &&
-        comp == _tracksComp && _pictureRevision == pictureRevision &&
+        comp == _tracksComp && _audioGeneration == model.media.generation &&
         anyOrder == _anyOrder) {
       return;
     }
@@ -1572,6 +1567,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     };
     final known = _trackOfClip;
     _tracksRevision = revision;
+    _audioGeneration = model.media.generation;
     _tracksComp = comp;
     _anyOrder = anyOrder;
     _focusRows = focus;
@@ -1580,7 +1576,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             entry.info.kind == BridgeLayerKind.audio ||
             entry.info.kind == BridgeLayerKind.bus).toList()
         : model.cutLayers;
-    final all = cutTimelineTracks(layers, hasAudio: _hasAudio, anyOrder: anyOrder);
+    final all = cutTimelineTracks(layers, hasAudio: model.media.audioLayers, anyOrder: anyOrder);
     _tracks = [
       for (final track in all)
         if ((widget.audio || !track.bus) &&
@@ -1593,10 +1589,15 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _moveRows = CutMoveRows(_tracks, allTracks: _tracks.length == all.length ? null : all);
     final of = <String, int>{};
     final byLink = <String, Set<String>>{};
+    final sounding = <String>{};
     for (var i = 0; i < _tracks.length; i++) {
       for (final clip in _tracks[i].clips) {
         final id = clip.id.toString();
         of[id] = i;
+        if (_tracks[i].kind == CutTrackKind.picture && clip.audible &&
+            model.media.audioOnly.contains(clip.source)) {
+          sounding.add(id);
+        }
         if (clip.link case final link?) {
           byLink.putIfAbsent(link.toString(), () => {}).add(id);
         }
@@ -1606,40 +1607,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       }
     }
     _trackOfClip = of;
-    if (_pictureRevision != pictureRevision) {
-      _pictureRevision = pictureRevision;
-      _pictured = {};
-    }
-    final pictured = _pictured;
-    final sounding = <String>{};
-    for (final track in _tracks) {
-      if (track.kind != CutTrackKind.picture) continue;
-      for (final clip in track.clips) {
-        if (!clip.audible || clip.sourceIsComp || clip.sourceIsSolid ||
-            clip.sourceIsAdjustment) {
-          continue;
-        }
-        final source = clip.source;
-        switch (pictured[source]) {
-          case false:
-            sounding.add(clip.id.toString());
-          case null:
-            pictured[source] = true;
-            track.entry.layer.clipHasPicture(clip: clip.id).then((has) {
-              if (!mounted || has || !identical(pictured, _pictured)) return;
-              setState(() {
-                pictured[source] = false;
-                _tracksRevision = null;
-              });
-            }, onError: (Object _) {
-              // The representative clip can be deleted while the probe runs.
-              // Another placement can retry on the next model refresh.
-              pictured.remove(source);
-            });
-          case true:
-        }
-      }
-    }
     _soundOnPicture = sounding;
     // A row that has gone takes its height with it, or it would be written
     // back out with the project for ever.
@@ -1756,39 +1723,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _refreshQueued = false;
       if (!mounted) return;
-      _probeSound();
       _refreshPictures();
     });
     SchedulerBinding.instance.ensureVisualUpdate();
-  }
-
-  /// Ask whether each uncut footage layer's file carries sound, once per
-  /// layer. The answer opens the file, so it is asked after the frame and
-  /// never from a build; a yes makes the rows again, with the layer's sound
-  /// row among them.
-  void _probeSound() {
-    final items =
-        Provider.of<LumitState?>(context, listen: false)?.itemsRevision ?? 0;
-    for (final track in _tracks) {
-      if (track.kind != CutTrackKind.plain ||
-          track.entry.info.kind != BridgeLayerKind.footage ||
-          _soundAskedAt[track.id] == items) {
-        continue;
-      }
-      // Claimed first, so a rebuild mid-probe does not ask twice.
-      _soundAskedAt[track.id] = items;
-      _hasAudio.putIfAbsent(track.id, () => false);
-      track.entry.layer.hasAudio().then((has) {
-        if (!mounted || _hasAudio[track.id] == has) return;
-        setState(() {
-          _hasAudio[track.id] = has;
-          // The document has not moved: forget the revision so the rows
-          // are made again.
-          _tracksRevision = null;
-        });
-        // A layer deleted mid-probe has no answer, and wants no row.
-      }, onError: (Object _) {});
-    }
   }
 
   Object? _lastPictureWindow;
@@ -1900,7 +1837,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       final rippleHeld = track.holdsRipple(_drag.value);
       for (var k = lo; k < hi; k++) {
         final clip = track.clips[k];
-        if (clip.sourceIsAdjustment || !track.sound && clip.sourceIsSolid) continue;
+        if (clip.sourceIsAdjustment || !track.sound && clip.solid != null) continue;
         final id = clip.id.toString();
         final sound = track.sound || _soundOnPicture.contains(id);
         final drag = _drag.value;
@@ -1922,7 +1859,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           final heard = track.entry.info.switches.audible &&
               clip.audible &&
               (!clip.sourceIsComp || clip.angle != null) &&
-              !clip.sourceIsSolid;
+              clip.solid == null;
           if (!heard) continue;
         }
         final duration = rationalSeconds(clip.placeDuration);
@@ -3353,6 +3290,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         position: global,
         width: 230,
         rows: (close) => audioLayerRows(
+          revision: ui.model.heldRevision,
+          hasPicture: ui.model.media.hasPicture(track.entry),
           theme: t,
           comp: comp,
           app: Provider.of<LumitState>(context, listen: false),
@@ -4192,34 +4131,26 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   }
 
   @override
-  Widget build(BuildContext context) {
-    final ui = Provider.of<LumitUiState>(context);
-    final comp = ui.selectedComp;
-    if (comp == null) {
-      _propertyRows = null;
-      return PlaceholderPanel(
-        icon: LumitIcon.razor,
-        title: _title,
-        hint: l10n.selectACompositionFirst,
-      );
-    }
-    // Everything drawn comes from the read model: zero bridge calls per
-    // rebuild.
-    return TimelinePanelFrb(host: _host, cutLanes: (rows) {
-      _propertyRows = rows;
-      rows.holdHeader = _holdFoldHeader;
-      rows.cutScroll = _hLane;
-      rows.showCutLayer = _showLayer;
-      rows.showCutWindow = (start, span) {
-        _navigateTo(start, span, pan: false);
-        _zoomDragEnd();
-      };
-      return _body(context, ui, comp);
-    });
+  Widget emptyTimeline(BuildContext context) {
+    _propertyRows = null;
+    return PlaceholderPanel(
+      icon: LumitIcon.razor,
+      title: _title,
+      hint: l10n.selectACompositionFirst,
+    );
   }
 
-  Widget _body(
-      BuildContext context, LumitUiState ui, CompositionReference comp) {
+  @override
+  Widget buildTracks(BuildContext context, LumitUiState ui,
+      CompositionReference comp, TimelineProperties rows) {
+    _propertyRows = rows;
+    rows.holdHeader = _holdFoldHeader;
+    rows.cutScroll = _hLane;
+    rows.showCutLayer = _showLayer;
+    rows.showCutWindow = (start, span) {
+      _navigateTo(start, span, pan: false);
+      _zoomDragEnd();
+    };
     final scope = ThemeScope.of(context);
     final t = scope.theme;
     _motion = scope.motion;
@@ -4234,9 +4165,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         anyOrder: ui.workspace.interface.cutTracksAnyOrder);
     _setNameStyle(t.small.copyWith(color: t.textSecondary));
     _trackHeight = t.density.laneRow * 2;
-    final rows = _propertyRows!;
     rows.update(_tracks.where((r) => r.kind != CutTrackKind.layerSound).map((r) => r.entry),
-        t.density.laneRow, {for (final track in _tracks) if (track.below) track.entry.layer.internallayerId.toString(): true});
+        t.density.laneRow);
     final heights = [for (final track in _tracks)
       _heightOf(track) + rows.propertyHeight(track.id)];
     _tops = cutTrackTops(heights);
@@ -4778,16 +4708,12 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
-                                for (final row in properties) ...[
+                                for (final row in properties)
                                   SizedBox(
-                                    key: ValueKey(foldRowPath(track.id, row)),
+                                    key: ValueKey(_propertyRows!.path(track.id, row)),
                                     height: _propertyRows!.rowHeight(track.id, row),
                                     child: _propertyRows!.outline(track.id, row),
                                   ),
-                                  if (_propertyRows!.artworkBelow(track.id, row)
-                                      case final artwork?)
-                                    artwork,
-                                ],
                               ],
                             ),
                           )),

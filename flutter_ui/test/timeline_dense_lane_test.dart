@@ -57,7 +57,6 @@ BridgeLayerEntry _entry({BridgeTransform? transform}) {
       volumeDb: const BridgeScalar.static_(0),
       pan: const BridgeScalar.static_(0),
       wired: false,
-      textAnimators: const [],
       name: 'camera',
       kind: BridgeLayerKind.solid,
       switches: const BridgeLayerSwitches(
@@ -95,7 +94,6 @@ BridgeLayerEntry _entry({BridgeTransform? transform}) {
       paint: const [],
       shapeContents: const [],
       markers: const [],
-      flow: false,
       flowInputRate: const BridgeScalar.static_(0),
       trackCorrected: false,
     ),

@@ -6,7 +6,7 @@
 
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
-import 'package:lumit_flutter/src/rust/api/layer.dart' show LayerReference;
+import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeLayerInfo, LayerReference;
 import 'package:lumit_flutter/src/rust/api/text_keys.dart';
 import 'package:uuid/uuid.dart';
 
@@ -57,7 +57,16 @@ const BridgeParagraphStyle plainParagraphStyle = BridgeParagraphStyle(
   shrink: false,
 );
 
+extension LayerText on BridgeLayerInfo {
+  List<BridgeTextAnimator> get textAnimators => textSource?.animators ?? const [];
+}
+
 extension TextDocumentCopy on BridgeTextDocument {
+  BridgeScalar get scalar => number?.value ?? keys?.index ?? const BridgeScalar.static_(0);
+  bool get counts => number != null;
+  int get decimals => number?.decimals ?? 0;
+  bool get driven => expression?.trim().isNotEmpty ?? false;
+
   /// [clearPath] lays the line straight again, since a null [path] means
   /// "leave it alone".
   BridgeTextDocument copyWith({

@@ -4,6 +4,7 @@
 // Only a part the layer actually has is offered. The ticks are remembered from
 // last time. The engine hands back the text and Dart writes it, as ever.
 
+import '../state/text_documents.dart';
 import 'dart:convert';
 import 'dart:io';
 
