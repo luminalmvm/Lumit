@@ -79,10 +79,13 @@ class EffectDragData {
   final String label;
 
   final String? presetPath;
-  const EffectDragData(this.name, this.label) : presetPath = null;
+  final bool audio;
+  const EffectDragData(this.name, this.label, {this.audio = false})
+      : presetPath = null;
   const EffectDragData.preset(String path, this.label)
       : name = '',
-        presetPath = path;
+        presetPath = path,
+        audio = false;
 
   /// Put what was dragged onto [layer]'s stack, or with [clip] onto that
   /// clip's own. A preset's keys start at the comp frame [atFrame]. Quiet when

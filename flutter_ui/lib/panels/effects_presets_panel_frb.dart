@@ -63,7 +63,7 @@ import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../shell/settings_account.dart' show askBefore;
 import '../shell/theme_name_dialog.dart';
-import '../state/dock.dart' show Panel, WorkspacePreset, panesIn, PanelPane;
+import '../state/dock.dart' show Panel, PanelPane;
 import '../theme/theme.dart';
 import '../state/drag_payloads.dart';
 import '../state/effect_target.dart';
@@ -220,9 +220,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
     final t = ThemeScope.of(context).theme;
     final ui = Provider.of<LumitUiState>(context);
     final needle = _search.text.trim().toLowerCase();
-    final audio = ui.workspace.activePreset == WorkspacePreset.audio ||
-        panesIn(ui.workspace.dock).contains(Panel.audioTimeline.pane()) &&
-            !panesIn(ui.workspace.dock).contains(Panel.cutTimeline.pane());
+    final audio = ui.workspace.audioWorkspace;
     final catalogue = [
       for (final effect in (widget.effectsLister ?? listEffects)())
         if (!audio || effect.category == 'audio') effect,
@@ -1252,7 +1250,8 @@ class _EffectRow extends StatelessWidget {
     );
 
     return Draggable<EffectDragData>(
-      data: EffectDragData(effect.name, engineLabel(effect.label)),
+      data: EffectDragData(effect.name, engineLabel(effect.label),
+          audio: effect.category == 'audio'),
       dragAnchorStrategy: pointerDragAnchorStrategy,
       feedback: FloatSurface(
         child: Padding(

@@ -672,7 +672,8 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
         builder: (context, constraints) {
           final ws = ui.workspace;
           final room = constraints.maxWidth;
-          final stacked = room < fxKeyStripMinPanelWidth;
+          final stacked = room < fxKeyStripMinPanelWidth ||
+              (widget.panel == Panel.effectControls && ws.audioWorkspace);
           _aim(ws.fxKeyStrip, scope);
           // The widest the strip may be: the name column and a usable
           // control column keep theirs.

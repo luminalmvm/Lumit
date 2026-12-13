@@ -2074,6 +2074,13 @@ class Workspace extends ChangeNotifier {
   /// still that preset's ([tickMatchingPreset]), and none otherwise.
   WorkspacePreset? activePreset;
 
+  bool get audioWorkspace {
+    if (activePreset == WorkspacePreset.audio) return true;
+    final panes = panesIn(dock);
+    return panes.contains(Panel.audioTimeline.pane()) &&
+        !panes.contains(Panel.cutTimeline.pane());
+  }
+
   /// Tick the preset whose panels the arrangement has in the same places and
   /// at the same sizes, or none. For an arrangement that was read from a file
   /// rather than chosen: the stored one at launch, a project's own as it

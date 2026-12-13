@@ -181,6 +181,12 @@ class CutTrackPainter extends CustomPainter {
           hScroll.position.viewportDimension, size.height));
     }
     _paintLane(canvas, size);
+    if (dropOn.value == track.id) {
+      final left = hScroll.hasClients ? hScroll.offset : 0.0;
+      final width = hScroll.hasClients ? hScroll.position.viewportDimension : size.width;
+      canvas.drawRect(Rect.fromLTWH(left, 0, width, size.height).deflate(0.5),
+          Paint()..color = colours.drop..style = PaintingStyle.stroke);
+    }
     canvas.restore();
   }
 

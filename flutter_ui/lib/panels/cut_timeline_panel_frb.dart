@@ -358,6 +358,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// tracks. Unrelated rows keep their recorded waveforms and clip pictures.
   void _feedbackChanged() {
     final rows = {
+      if (_dropOn.value case final id? when !_trackOfClip.containsKey(id)) id,
       for (final id in [
         _overClip.value, _dropOn.value, _gainLive.value?.clip,
         ...?_hover.value?.clips,
@@ -3811,6 +3812,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final at = box.globalToLocal(global);
     final panes = _panes(box.size.height);
     final pane = at.dy < panes.last.top ? panes.first : panes.last;
+    return _pointInTrackPane(at, pane);
+  }
+
+  Offset _pointInTrackPane(Offset at, CutTrackPane pane) {
     final controller = pane.audio ? _audioLane : _vLane;
     final top = pane.contentTop(positionOf(controller)?.pixels ?? 0);
     return Offset(at.dx, at.dy - pane.top + top);
@@ -4142,27 +4147,51 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     );
   }
 
-  ({CutTrack track, BridgeClip clip})? _clipAt(Offset global) {
-    final at = _pointOnLanes(global);
-    final index = at == null ? null : cutTrackAt(_tracks, at.dy, _tops);
-    if (at == null || index == null || at.dy >= _tops[index] + _heightOf(_tracks[index])) return null;
-    final hit = cutClipGrabAt(_tracks[index], _laneAxis, at.dx);
-    return hit == null ? null : (track: _tracks[index], clip: hit.clip);
+  ({CutTrack track, BridgeClip? clip})? _effectTargetAt(
+      EffectDragData data, Offset global) {
+    final box = _laneContent.currentContext?.findRenderObject();
+    if (box is! RenderBox || !box.hasSize) return null;
+    final point = box.globalToLocal(global);
+    final x = point.dx - (positionOf(_hLane)?.pixels ?? 0);
+    if (x < -_outlineWidth || x >= _laneViewport) return null;
+    final panes = _panes(box.size.height);
+    final pane = point.dy < panes.last.top ? panes.first : panes.last;
+    if (point.dy < pane.top || point.dy >= pane.top + pane.viewport) {
+      return null;
+    }
+    final at = _pointInTrackPane(point, pane);
+    final index = cutTrackAt(_tracks, at.dy, _tops);
+    if (index == null || index < pane.first || index >= pane.end) return null;
+    final track = _tracks[index];
+    if (track.entry.info.switches.locked ||
+        at.dy >= _tops[index] + _heightOf(track)) return null;
+    final hit = x >= 0 ? cutClipGrabAt(track, _laneAxis, at.dx) : null;
+    if (hit != null) {
+      return (track: track, clip: hit.clip);
+    }
+    return data.audio && track.below ? (track: track, clip: null) : null;
   }
 
-  /// An effect or a preset let go on a clip: onto that clip's own stack, and
-  /// the clip picked so Effect controls shows what landed.
   Future<void> _dropEffect(EffectDragData data, Offset global) async {
-    final hit = _clipAt(global);
+    final hit = _effectTargetAt(data, global);
+    final ui = _ui;
+    final comp = _tracksComp;
     _dropOn.value = null;
-    if (hit == null) return;
-    await data.landOn(hit.track.entry.layer,
-        clip: hit.clip.id, atFrame: _ui?.playheadFrame.value ?? 0);
-    if (!mounted) return;
+    if (hit == null || ui == null) return;
+    final layer = hit.track.entry.layer;
+    final clip = hit.clip?.id;
+    await data.landOn(layer, clip: clip, atFrame: ui.playheadFrame.value);
+    if (!mounted || ui.selectedComp != comp) return;
     Provider.of<LumitState>(context, listen: false).notifyDocumentChanged();
-    _afterWrite();
-    _lastPressed = hit.clip.id.toString();
-    setState(() => _selected = {hit.clip.id.toString()});
+    if (data.audio) {
+      _afterSound();
+    } else {
+      _afterWrite();
+    }
+    _headPicked = clip == null;
+    _lastPressed = clip?.toString();
+    _changePick(() => _selected = {if (clip != null) clip.toString()});
+    if (clip == null) ui.setSelection([layer]);
   }
 
   @override
@@ -4260,13 +4289,14 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                      details.data is TemplateDragData) ||
                 details.data is EffectDragData,
             onMove: (details) {
-              if (details.data is! EffectDragData) {
+              if (details.data case final EffectDragData effect) {
+                final target = _effectTargetAt(effect, details.offset);
+                _dropOn.value = target?.clip?.id.toString() ?? target?.track.id;
+              } else {
                 final landing = _landingOf(details.data, details.offset);
                 _landing.value = landing;
                 _caught.value = landing?.caught;
-                return;
               }
-              _dropOn.value = _clipAt(details.offset)?.clip.id.toString();
             },
             onLeave: (_) {
               _landingSnap.reset(from: null);
@@ -4305,7 +4335,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
               // for a frame.
               // Footage or a comp lands anywhere on the table, so the table
               // is ringed.
-              // An effect lands on one clip, and the clip is.
               foregroundDecoration: BoxDecoration(
                   border: Border.all(
                       color: _filesOver ||
@@ -5020,7 +5049,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// the name picks the layer, so the Effect controls panel follows it.
   Widget _trackHead(LumitTheme t, LumitUiState ui, CompositionReference comp,
       CutTrack track, double height) {
-    return SizedBox(
+    final head = SizedBox(
       key: ValueKey<String>('ctl-row-${track.id}'),
       height: height,
       child: Stack(children: [
@@ -5076,6 +5105,18 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           ),
         ),
       ]),
+    );
+    if (!track.below) return head;
+    return ValueListenableBuilder<String?>(
+      valueListenable: _dropOn,
+      child: head,
+      builder: (context, target, child) => DecoratedBox(
+        position: DecorationPosition.foreground,
+        decoration: target == track.id
+            ? BoxDecoration(border: Border.all(color: t.accent))
+            : const BoxDecoration(),
+        child: child,
+      ),
     );
   }
 
