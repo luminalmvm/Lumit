@@ -627,6 +627,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeDynamicSide dco_decode_box_autoadd_bridge_dynamic_side(dynamic raw);
 
   @protected
+  BridgeEditCopy dco_decode_box_autoadd_bridge_edit_copy(dynamic raw);
+
+  @protected
   BridgeEffectInstanceInfo dco_decode_box_autoadd_bridge_effect_instance_info(
       dynamic raw);
 
@@ -1029,9 +1032,23 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   PropertyEdit dco_decode_box_autoadd_property_edit(dynamic raw);
 
   @protected
+  (
+    BridgeRational,
+    BridgeRational
+  ) dco_decode_box_autoadd_record_bridge_rational_bridge_rational(dynamic raw);
+
+  @protected
   (int, int)
       dco_decode_box_autoadd_record_casted_primitive_i_64_casted_primitive_i_64(
           dynamic raw);
+
+  @protected
+  (
+    int,
+    int,
+    int
+  ) dco_decode_box_autoadd_record_casted_primitive_u_64_casted_primitive_u_64_casted_primitive_u_64(
+      dynamic raw);
 
   @protected
   (double, double) dco_decode_box_autoadd_record_f_64_f_64(dynamic raw);
@@ -1439,7 +1456,13 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeEaseDirection dco_decode_bridge_ease_direction(dynamic raw);
 
   @protected
+  BridgeEditCopy dco_decode_bridge_edit_copy(dynamic raw);
+
+  @protected
   BridgeEditFailure dco_decode_bridge_edit_failure(dynamic raw);
+
+  @protected
+  BridgeEditRange dco_decode_bridge_edit_range(dynamic raw);
 
   @protected
   BridgeEditorPoll dco_decode_bridge_editor_poll(dynamic raw);
@@ -2836,6 +2859,12 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   List<BridgeDataRow> dco_decode_list_bridge_data_row(dynamic raw);
 
   @protected
+  List<BridgeEditCopy> dco_decode_list_bridge_edit_copy(dynamic raw);
+
+  @protected
+  List<BridgeEditRange> dco_decode_list_bridge_edit_range(dynamic raw);
+
+  @protected
   List<BridgeEffectInfo> dco_decode_list_bridge_effect_info(dynamic raw);
 
   @protected
@@ -3484,6 +3513,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeDuck? dco_decode_opt_box_autoadd_bridge_duck(dynamic raw);
 
   @protected
+  BridgeEditCopy? dco_decode_opt_box_autoadd_bridge_edit_copy(dynamic raw);
+
+  @protected
   BridgeEffectInstanceInfo?
       dco_decode_opt_box_autoadd_bridge_effect_instance_info(dynamic raw);
 
@@ -3748,10 +3780,23 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   PropertyEdit? dco_decode_opt_box_autoadd_property_edit(dynamic raw);
 
   @protected
+  (BridgeRational, BridgeRational)?
+      dco_decode_opt_box_autoadd_record_bridge_rational_bridge_rational(
+          dynamic raw);
+
+  @protected
   (
     int,
     int
   )? dco_decode_opt_box_autoadd_record_casted_primitive_i_64_casted_primitive_i_64(
+      dynamic raw);
+
+  @protected
+  (
+    int,
+    int,
+    int
+  )? dco_decode_opt_box_autoadd_record_casted_primitive_u_64_casted_primitive_u_64_casted_primitive_u_64(
       dynamic raw);
 
   @protected
@@ -3884,11 +3929,23 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dynamic raw);
 
   @protected
+  (BridgeRational, BridgeRational)
+      dco_decode_record_bridge_rational_bridge_rational(dynamic raw);
+
+  @protected
   (BridgeTransformProp, String) dco_decode_record_bridge_transform_prop_string(
       dynamic raw);
 
   @protected
   (int, int) dco_decode_record_casted_primitive_i_64_casted_primitive_i_64(
+      dynamic raw);
+
+  @protected
+  (
+    int,
+    int,
+    int
+  ) dco_decode_record_casted_primitive_u_64_casted_primitive_u_64_casted_primitive_u_64(
       dynamic raw);
 
   @protected
@@ -4433,6 +4490,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeEditCopy sse_decode_box_autoadd_bridge_edit_copy(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeEffectInstanceInfo sse_decode_box_autoadd_bridge_effect_instance_info(
       SseDeserializer deserializer);
 
@@ -4924,9 +4985,22 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  (BridgeRational, BridgeRational)
+      sse_decode_box_autoadd_record_bridge_rational_bridge_rational(
+          SseDeserializer deserializer);
+
+  @protected
   (int, int)
       sse_decode_box_autoadd_record_casted_primitive_i_64_casted_primitive_i_64(
           SseDeserializer deserializer);
+
+  @protected
+  (
+    int,
+    int,
+    int
+  ) sse_decode_box_autoadd_record_casted_primitive_u_64_casted_primitive_u_64_casted_primitive_u_64(
+      SseDeserializer deserializer);
 
   @protected
   (double, double) sse_decode_box_autoadd_record_f_64_f_64(
@@ -5398,8 +5472,14 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeEditCopy sse_decode_bridge_edit_copy(SseDeserializer deserializer);
+
+  @protected
   BridgeEditFailure sse_decode_bridge_edit_failure(
       SseDeserializer deserializer);
+
+  @protected
+  BridgeEditRange sse_decode_bridge_edit_range(SseDeserializer deserializer);
 
   @protected
   BridgeEditorPoll sse_decode_bridge_editor_poll(SseDeserializer deserializer);
@@ -7034,6 +7114,14 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  List<BridgeEditCopy> sse_decode_list_bridge_edit_copy(
+      SseDeserializer deserializer);
+
+  @protected
+  List<BridgeEditRange> sse_decode_list_bridge_edit_range(
+      SseDeserializer deserializer);
+
+  @protected
   List<BridgeEffectInfo> sse_decode_list_bridge_effect_info(
       SseDeserializer deserializer);
 
@@ -7828,6 +7916,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeEditCopy? sse_decode_opt_box_autoadd_bridge_edit_copy(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeEffectInstanceInfo?
       sse_decode_opt_box_autoadd_bridge_effect_instance_info(
           SseDeserializer deserializer);
@@ -8129,10 +8221,23 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  (BridgeRational, BridgeRational)?
+      sse_decode_opt_box_autoadd_record_bridge_rational_bridge_rational(
+          SseDeserializer deserializer);
+
+  @protected
   (
     int,
     int
   )? sse_decode_opt_box_autoadd_record_casted_primitive_i_64_casted_primitive_i_64(
+      SseDeserializer deserializer);
+
+  @protected
+  (
+    int,
+    int,
+    int
+  )? sse_decode_opt_box_autoadd_record_casted_primitive_u_64_casted_primitive_u_64_casted_primitive_u_64(
       SseDeserializer deserializer);
 
   @protected
@@ -8280,11 +8385,24 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  (BridgeRational, BridgeRational)
+      sse_decode_record_bridge_rational_bridge_rational(
+          SseDeserializer deserializer);
+
+  @protected
   (BridgeTransformProp, String) sse_decode_record_bridge_transform_prop_string(
       SseDeserializer deserializer);
 
   @protected
   (int, int) sse_decode_record_casted_primitive_i_64_casted_primitive_i_64(
+      SseDeserializer deserializer);
+
+  @protected
+  (
+    int,
+    int,
+    int
+  ) sse_decode_record_casted_primitive_u_64_casted_primitive_u_64_casted_primitive_u_64(
       SseDeserializer deserializer);
 
   @protected
@@ -8832,6 +8950,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeDynamicSide self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_bridge_edit_copy(
+      BridgeEditCopy self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_bridge_effect_instance_info(
       BridgeEffectInstanceInfo self, SseSerializer serializer);
 
@@ -9327,9 +9449,18 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       PropertyEdit self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_record_bridge_rational_bridge_rational(
+      (BridgeRational, BridgeRational) self, SseSerializer serializer);
+
+  @protected
   void
       sse_encode_box_autoadd_record_casted_primitive_i_64_casted_primitive_i_64(
           (int, int) self, SseSerializer serializer);
+
+  @protected
+  void
+      sse_encode_box_autoadd_record_casted_primitive_u_64_casted_primitive_u_64_casted_primitive_u_64(
+          (int, int, int) self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_record_f_64_f_64(
@@ -9848,8 +9979,16 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeEaseDirection self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_edit_copy(
+      BridgeEditCopy self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_edit_failure(
       BridgeEditFailure self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_edit_range(
+      BridgeEditRange self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_editor_poll(
@@ -11649,6 +11788,14 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       List<BridgeDataRow> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_bridge_edit_copy(
+      List<BridgeEditCopy> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_bridge_edit_range(
+      List<BridgeEditRange> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_bridge_effect_info(
       List<BridgeEffectInfo> self, SseSerializer serializer);
 
@@ -12448,6 +12595,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeDuck? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_bridge_edit_copy(
+      BridgeEditCopy? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_bridge_effect_instance_info(
       BridgeEffectInstanceInfo? self, SseSerializer serializer);
 
@@ -12747,9 +12898,18 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       PropertyEdit? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_record_bridge_rational_bridge_rational(
+      (BridgeRational, BridgeRational)? self, SseSerializer serializer);
+
+  @protected
   void
       sse_encode_opt_box_autoadd_record_casted_primitive_i_64_casted_primitive_i_64(
           (int, int)? self, SseSerializer serializer);
+
+  @protected
+  void
+      sse_encode_opt_box_autoadd_record_casted_primitive_u_64_casted_primitive_u_64_casted_primitive_u_64(
+          (int, int, int)? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_record_f_64_f_64(
@@ -12889,12 +13049,21 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       (BridgeMarker, int) self, SseSerializer serializer);
 
   @protected
+  void sse_encode_record_bridge_rational_bridge_rational(
+      (BridgeRational, BridgeRational) self, SseSerializer serializer);
+
+  @protected
   void sse_encode_record_bridge_transform_prop_string(
       (BridgeTransformProp, String) self, SseSerializer serializer);
 
   @protected
   void sse_encode_record_casted_primitive_i_64_casted_primitive_i_64(
       (int, int) self, SseSerializer serializer);
+
+  @protected
+  void
+      sse_encode_record_casted_primitive_u_64_casted_primitive_u_64_casted_primitive_u_64(
+          (int, int, int) self, SseSerializer serializer);
 
   @protected
   void sse_encode_record_f_64_f_64(

@@ -1,11 +1,5 @@
 use super::*;
 
-impl Row {
-    pub(super) fn ripples(&self) -> bool {
-        !self.locked && !self.exclude_from_ripple
-    }
-}
-
 impl Edit<'_> {
     pub(super) fn ripple(&mut self, at: Rational, delta: Rational) -> Cut {
         for row in self.rows.iter_mut().filter(|r| r.ripples()) {

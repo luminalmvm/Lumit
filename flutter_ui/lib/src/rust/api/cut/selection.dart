@@ -17,9 +17,8 @@ import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
 part 'selection.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `apply_selection`, `locate`, `outcome`, `place_stretch`, `propose`, `resolve`, `retime_selected`
-// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Resolved`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `eq`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `apply_selection`, `outcome`, `place_stretch`, `propose`, `resolve`, `retime_selected`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `from`, `from`
 
 class BridgeClipCurve {
   final UuidValue clip;
@@ -40,6 +39,69 @@ class BridgeClipCurve {
           runtimeType == other.runtimeType &&
           clip == other.clip &&
           value == other.value;
+}
+
+class BridgeEditCopy {
+  final UuidValue source;
+  final UuidValue copy;
+  final List<(UuidValue, UuidValue)> ids;
+
+  const BridgeEditCopy({
+    required this.source,
+    required this.copy,
+    required this.ids,
+  });
+
+  @override
+  int get hashCode => source.hashCode ^ copy.hashCode ^ ids.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeEditCopy &&
+          runtimeType == other.runtimeType &&
+          source == other.source &&
+          copy == other.copy &&
+          ids == other.ids;
+}
+
+class BridgeEditRange {
+  final UuidValue composition;
+  final UuidValue? layer;
+  final (BridgeRational, BridgeRational)? before;
+  final (BridgeRational, BridgeRational)? after;
+  final (int, int, int)? splice;
+  final bool structural;
+
+  const BridgeEditRange({
+    required this.composition,
+    this.layer,
+    this.before,
+    this.after,
+    this.splice,
+    required this.structural,
+  });
+
+  @override
+  int get hashCode =>
+      composition.hashCode ^
+      layer.hashCode ^
+      before.hashCode ^
+      after.hashCode ^
+      splice.hashCode ^
+      structural.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeEditRange &&
+          runtimeType == other.runtimeType &&
+          composition == other.composition &&
+          layer == other.layer &&
+          before == other.before &&
+          after == other.after &&
+          splice == other.splice &&
+          structural == other.structural;
 }
 
 @freezed
@@ -187,14 +249,28 @@ sealed class BridgeSelectionEdit with _$BridgeSelectionEdit {
 class BridgeSelectionOutcome {
   final BridgeCutResult result;
   final UuidValue? lockedLayer;
+  final int? revision;
+  final List<BridgeEditRange> ranges;
+  final List<BridgeEditCopy> copies;
+  final BridgeEditCopy? artwork;
 
   const BridgeSelectionOutcome({
     required this.result,
     this.lockedLayer,
+    this.revision,
+    required this.ranges,
+    required this.copies,
+    this.artwork,
   });
 
   @override
-  int get hashCode => result.hashCode ^ lockedLayer.hashCode;
+  int get hashCode =>
+      result.hashCode ^
+      lockedLayer.hashCode ^
+      revision.hashCode ^
+      ranges.hashCode ^
+      copies.hashCode ^
+      artwork.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -202,5 +278,9 @@ class BridgeSelectionOutcome {
       other is BridgeSelectionOutcome &&
           runtimeType == other.runtimeType &&
           result == other.result &&
-          lockedLayer == other.lockedLayer;
+          lockedLayer == other.lockedLayer &&
+          revision == other.revision &&
+          ranges == other.ranges &&
+          copies == other.copies &&
+          artwork == other.artwork;
 }

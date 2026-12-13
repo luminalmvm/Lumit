@@ -206,7 +206,8 @@ impl Edit<'_> {
             self.razor(&open, at, false)?;
             self.ripple(at, length)?;
         }
-        renew(lifted.iter_mut().map(|(_, clip)| clip));
+        self.divisions
+            .duplicate(lifted.iter_mut().map(|(_, clip)| clip));
         self.land(lifted, false)?;
         *end_frame = self.frame_up(last)?;
         self.commit()

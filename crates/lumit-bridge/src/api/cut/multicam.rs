@@ -194,7 +194,6 @@ impl Edit<'_> {
         at: Rational,
         picks: impl Fn(usize, &Clip) -> bool,
     ) -> Cut<Vec<(Uuid, Uuid)>> {
-        let mut regrouped: Vec<(Uuid, Uuid)> = Vec::new();
         let mut cut = Vec::new();
         for (r, row) in self.rows.iter_mut().enumerate() {
             let mut next = Vec::with_capacity(row.clips.len() + 1);
@@ -203,13 +202,10 @@ impl Edit<'_> {
                     next.push(clip.clone());
                     continue;
                 }
-                let (left, mut right) = clip.cut(at).ok_or(BridgeCutResult::Uncuttable)?;
-                self.divisions.separate(&mut right, at);
-                right.group = right.group.map(|g| {
-                    let found = regrouped.iter().find(|(old, _)| *old == g);
-                    found.map_or_else(Uuid::now_v7, |(_, new)| *new)
-                });
-                regrouped.extend(clip.group.zip(right.group));
+                let (left, right) = self
+                    .divisions
+                    .split(clip, at)
+                    .ok_or(BridgeCutResult::Uncuttable)?;
                 cut.push((clip.id, right.id));
                 next.extend([left, right]);
             }

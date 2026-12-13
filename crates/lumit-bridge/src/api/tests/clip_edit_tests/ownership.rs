@@ -100,14 +100,32 @@ fn independent_nested_sound_follows_only_its_picture_through_a_split(
     project.undo()?;
     project.undo()?;
     assert_eq!(voice.get_clips()?[0].id, cue);
-    assert_eq!(
-        edit.cut_razor(vec![picture.clone()], 20, true)?,
-        BridgeCutResult::Done
-    );
+    use crate::api::cut::selection::BridgeSelectionEdit;
+    let split = edit.edit_selection(
+        BridgeSelectionEdit::Razor {
+            layers: vec![picture.clone()],
+            at_frame: 20,
+            linked: true,
+        },
+        None,
+    )?;
+    assert_eq!(split.result, BridgeCutResult::Done);
+    assert_eq!(split.revision, Some(edit.document_revision()?));
+    for track in [&picture, &sound] {
+        let span = split
+            .ranges
+            .iter()
+            .find(|r| r.layer == Some(track.id()))
+            .ok_or("split range")?;
+        assert_eq!(span.splice, Some((0, 1, 2)));
+        assert_eq!(span.before, span.after);
+        for piece in track.get_clips()? {
+            assert!(split.copies.iter().any(|entry| entry.copy == piece.id));
+        }
+    }
     assert_eq!(source.composition_use_count()?, 2);
     let before = (row_clips(&picture), row_clips(&sound));
     let right = before.0[1].id;
-    use crate::api::cut::selection::BridgeSelectionEdit;
     let stretch = |frames, from_start| BridgeSelectionEdit::Stretch {
         clips: vec![right],
         frames,
@@ -151,6 +169,7 @@ fn independent_nested_sound_follows_only_its_picture_through_a_split(
     let denied = separate()?;
     assert_eq!(denied.result, BridgeCutResult::Locked);
     assert_eq!(denied.locked_layer, Some(sound.id()));
+    assert!(denied.revision.is_none() && denied.ranges.is_empty() && denied.artwork.is_none());
     assert_eq!(before, (row_clips(&picture), row_clips(&sound)));
     let locked_at = edit.document_revision()?;
     let old_model = edit.get_model()?;
@@ -274,8 +293,16 @@ fn independent_nested_sound_follows_only_its_picture_through_a_split(
     project.undo()?;
     project.undo()?;
     assert_eq!(before, (row_clips(&picture), row_clips(&sound)));
-    assert_eq!(separate()?.result, BridgeCutResult::Done);
+    let result = separate()?;
+    assert_eq!(result.result, BridgeCutResult::Done);
+    let cloned = result.artwork.ok_or("independent source")?;
+    assert_eq!(cloned.source, source.id());
+    assert!(result.ranges.iter().any(|r| r.structural
+        && r.composition == cloned.copy
+        && r.before.is_none()
+        && r.after.is_some()));
     let after = (row_clips(&picture), row_clips(&sound));
+    assert_eq!(after.0[1].source.id(), cloned.copy);
     assert_eq!(after.0[0], before.0[0]);
     assert_eq!(after.1[0], before.1[0]);
     assert_ne!(after.0[1].source, before.0[1].source);

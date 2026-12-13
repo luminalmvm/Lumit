@@ -40239,6 +40239,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeEditCopy dco_decode_box_autoadd_bridge_edit_copy(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_bridge_edit_copy(raw);
+  }
+
+  @protected
   BridgeEffectInstanceInfo dco_decode_box_autoadd_bridge_effect_instance_info(
       dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -41025,11 +41031,31 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  (
+    BridgeRational,
+    BridgeRational
+  ) dco_decode_box_autoadd_record_bridge_rational_bridge_rational(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as (BridgeRational, BridgeRational);
+  }
+
+  @protected
   (int, int)
       dco_decode_box_autoadd_record_casted_primitive_i_64_casted_primitive_i_64(
           dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw as (int, int);
+  }
+
+  @protected
+  (
+    int,
+    int,
+    int
+  ) dco_decode_box_autoadd_record_casted_primitive_u_64_casted_primitive_u_64_casted_primitive_u_64(
+      dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as (int, int, int);
   }
 
   @protected
@@ -42813,9 +42839,42 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeEditCopy dco_decode_bridge_edit_copy(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return BridgeEditCopy(
+      source: dco_decode_Uuid(arr[0]),
+      copy: dco_decode_Uuid(arr[1]),
+      ids: dco_decode_list_record_uuid_uuid(arr[2]),
+    );
+  }
+
+  @protected
   BridgeEditFailure dco_decode_bridge_edit_failure(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return BridgeEditFailure.values[raw as int];
+  }
+
+  @protected
+  BridgeEditRange dco_decode_bridge_edit_range(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
+    return BridgeEditRange(
+      composition: dco_decode_Uuid(arr[0]),
+      layer: dco_decode_opt_Uuid(arr[1]),
+      before: dco_decode_opt_box_autoadd_record_bridge_rational_bridge_rational(
+          arr[2]),
+      after: dco_decode_opt_box_autoadd_record_bridge_rational_bridge_rational(
+          arr[3]),
+      splice:
+          dco_decode_opt_box_autoadd_record_casted_primitive_u_64_casted_primitive_u_64_casted_primitive_u_64(
+              arr[4]),
+      structural: dco_decode_bool(arr[5]),
+    );
   }
 
   @protected
@@ -46823,11 +46882,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeSelectionOutcome dco_decode_bridge_selection_outcome(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 2)
-      throw Exception('unexpected arr length: expect 2 but see ${arr.length}');
+    if (arr.length != 6)
+      throw Exception('unexpected arr length: expect 6 but see ${arr.length}');
     return BridgeSelectionOutcome(
       result: dco_decode_bridge_cut_result(arr[0]),
       lockedLayer: dco_decode_opt_Uuid(arr[1]),
+      revision: dco_decode_opt_CastedPrimitive_u_64(arr[2]),
+      ranges: dco_decode_list_bridge_edit_range(arr[3]),
+      copies: dco_decode_list_bridge_edit_copy(arr[4]),
+      artwork: dco_decode_opt_box_autoadd_bridge_edit_copy(arr[5]),
     );
   }
 
@@ -49507,6 +49570,18 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  List<BridgeEditCopy> dco_decode_list_bridge_edit_copy(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_bridge_edit_copy).toList();
+  }
+
+  @protected
+  List<BridgeEditRange> dco_decode_list_bridge_edit_range(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>).map(dco_decode_bridge_edit_range).toList();
+  }
+
+  @protected
   List<BridgeEffectInfo> dco_decode_list_bridge_effect_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_bridge_effect_info).toList();
@@ -50874,6 +50949,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeEditCopy? dco_decode_opt_box_autoadd_bridge_edit_copy(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_bridge_edit_copy(raw);
+  }
+
+  @protected
   BridgeEffectInstanceInfo?
       dco_decode_opt_box_autoadd_bridge_effect_instance_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -51425,6 +51506,16 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  (BridgeRational, BridgeRational)?
+      dco_decode_opt_box_autoadd_record_bridge_rational_bridge_rational(
+          dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null
+        ? null
+        : dco_decode_box_autoadd_record_bridge_rational_bridge_rational(raw);
+  }
+
+  @protected
   (
     int,
     int
@@ -51434,6 +51525,20 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     return raw == null
         ? null
         : dco_decode_box_autoadd_record_casted_primitive_i_64_casted_primitive_i_64(
+            raw);
+  }
+
+  @protected
+  (
+    int,
+    int,
+    int
+  )? dco_decode_opt_box_autoadd_record_casted_primitive_u_64_casted_primitive_u_64_casted_primitive_u_64(
+      dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null
+        ? null
+        : dco_decode_box_autoadd_record_casted_primitive_u_64_casted_primitive_u_64_casted_primitive_u_64(
             raw);
   }
 
@@ -51746,6 +51851,20 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  (BridgeRational, BridgeRational)
+      dco_decode_record_bridge_rational_bridge_rational(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2) {
+      throw Exception('Expected 2 elements, got ${arr.length}');
+    }
+    return (
+      dco_decode_bridge_rational(arr[0]),
+      dco_decode_bridge_rational(arr[1]),
+    );
+  }
+
+  @protected
   (BridgeTransformProp, String) dco_decode_record_bridge_transform_prop_string(
       dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -51770,6 +51889,25 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     return (
       dco_decode_CastedPrimitive_i_64(arr[0]),
       dco_decode_CastedPrimitive_i_64(arr[1]),
+    );
+  }
+
+  @protected
+  (
+    int,
+    int,
+    int
+  ) dco_decode_record_casted_primitive_u_64_casted_primitive_u_64_casted_primitive_u_64(
+      dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3) {
+      throw Exception('Expected 3 elements, got ${arr.length}');
+    }
+    return (
+      dco_decode_CastedPrimitive_u_64(arr[0]),
+      dco_decode_CastedPrimitive_u_64(arr[1]),
+      dco_decode_CastedPrimitive_u_64(arr[2]),
     );
   }
 
@@ -52891,6 +53029,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeEditCopy sse_decode_box_autoadd_bridge_edit_copy(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bridge_edit_copy(deserializer));
+  }
+
+  @protected
   BridgeEffectInstanceInfo sse_decode_box_autoadd_bridge_effect_instance_info(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -53757,11 +53902,31 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  (BridgeRational, BridgeRational)
+      sse_decode_box_autoadd_record_bridge_rational_bridge_rational(
+          SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_record_bridge_rational_bridge_rational(deserializer));
+  }
+
+  @protected
   (int, int)
       sse_decode_box_autoadd_record_casted_primitive_i_64_casted_primitive_i_64(
           SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_record_casted_primitive_i_64_casted_primitive_i_64(
+        deserializer));
+  }
+
+  @protected
+  (
+    int,
+    int,
+    int
+  ) sse_decode_box_autoadd_record_casted_primitive_u_64_casted_primitive_u_64_casted_primitive_u_64(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_record_casted_primitive_u_64_casted_primitive_u_64_casted_primitive_u_64(
         deserializer));
   }
 
@@ -55628,11 +55793,44 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeEditCopy sse_decode_bridge_edit_copy(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_source = sse_decode_Uuid(deserializer);
+    var var_copy = sse_decode_Uuid(deserializer);
+    var var_ids = sse_decode_list_record_uuid_uuid(deserializer);
+    return BridgeEditCopy(source: var_source, copy: var_copy, ids: var_ids);
+  }
+
+  @protected
   BridgeEditFailure sse_decode_bridge_edit_failure(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var inner = sse_decode_i_32(deserializer);
     return BridgeEditFailure.values[inner];
+  }
+
+  @protected
+  BridgeEditRange sse_decode_bridge_edit_range(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_composition = sse_decode_Uuid(deserializer);
+    var var_layer = sse_decode_opt_Uuid(deserializer);
+    var var_before =
+        sse_decode_opt_box_autoadd_record_bridge_rational_bridge_rational(
+            deserializer);
+    var var_after =
+        sse_decode_opt_box_autoadd_record_bridge_rational_bridge_rational(
+            deserializer);
+    var var_splice =
+        sse_decode_opt_box_autoadd_record_casted_primitive_u_64_casted_primitive_u_64_casted_primitive_u_64(
+            deserializer);
+    var var_structural = sse_decode_bool(deserializer);
+    return BridgeEditRange(
+        composition: var_composition,
+        layer: var_layer,
+        before: var_before,
+        after: var_after,
+        splice: var_splice,
+        structural: var_structural);
   }
 
   @protected
@@ -59949,8 +60147,17 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_result = sse_decode_bridge_cut_result(deserializer);
     var var_lockedLayer = sse_decode_opt_Uuid(deserializer);
+    var var_revision = sse_decode_opt_CastedPrimitive_u_64(deserializer);
+    var var_ranges = sse_decode_list_bridge_edit_range(deserializer);
+    var var_copies = sse_decode_list_bridge_edit_copy(deserializer);
+    var var_artwork = sse_decode_opt_box_autoadd_bridge_edit_copy(deserializer);
     return BridgeSelectionOutcome(
-        result: var_result, lockedLayer: var_lockedLayer);
+        result: var_result,
+        lockedLayer: var_lockedLayer,
+        revision: var_revision,
+        ranges: var_ranges,
+        copies: var_copies,
+        artwork: var_artwork);
   }
 
   @protected
@@ -63076,6 +63283,32 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  List<BridgeEditCopy> sse_decode_list_bridge_edit_copy(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <BridgeEditCopy>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_bridge_edit_copy(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
+  List<BridgeEditRange> sse_decode_list_bridge_edit_range(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <BridgeEditRange>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_bridge_edit_range(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<BridgeEffectInfo> sse_decode_list_bridge_effect_info(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -65586,6 +65819,18 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeEditCopy? sse_decode_opt_box_autoadd_bridge_edit_copy(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_bridge_edit_copy(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   BridgeEffectInstanceInfo?
       sse_decode_opt_box_autoadd_bridge_effect_instance_info(
           SseDeserializer deserializer) {
@@ -66488,6 +66733,20 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  (BridgeRational, BridgeRational)?
+      sse_decode_opt_box_autoadd_record_bridge_rational_bridge_rational(
+          SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_record_bridge_rational_bridge_rational(
+          deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   (
     int,
     int
@@ -66497,6 +66756,23 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
 
     if (sse_decode_bool(deserializer)) {
       return (sse_decode_box_autoadd_record_casted_primitive_i_64_casted_primitive_i_64(
+          deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
+  (
+    int,
+    int,
+    int
+  )? sse_decode_opt_box_autoadd_record_casted_primitive_u_64_casted_primitive_u_64_casted_primitive_u_64(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_record_casted_primitive_u_64_casted_primitive_u_64_casted_primitive_u_64(
           deserializer));
     } else {
       return null;
@@ -66904,6 +67180,16 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  (BridgeRational, BridgeRational)
+      sse_decode_record_bridge_rational_bridge_rational(
+          SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_field0 = sse_decode_bridge_rational(deserializer);
+    var var_field1 = sse_decode_bridge_rational(deserializer);
+    return (var_field0, var_field1);
+  }
+
+  @protected
   (BridgeTransformProp, String) sse_decode_record_bridge_transform_prop_string(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -66919,6 +67205,20 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_field0 = sse_decode_CastedPrimitive_i_64(deserializer);
     var var_field1 = sse_decode_CastedPrimitive_i_64(deserializer);
     return (var_field0, var_field1);
+  }
+
+  @protected
+  (
+    int,
+    int,
+    int
+  ) sse_decode_record_casted_primitive_u_64_casted_primitive_u_64_casted_primitive_u_64(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_field0 = sse_decode_CastedPrimitive_u_64(deserializer);
+    var var_field1 = sse_decode_CastedPrimitive_u_64(deserializer);
+    var var_field2 = sse_decode_CastedPrimitive_u_64(deserializer);
+    return (var_field0, var_field1, var_field2);
   }
 
   @protected
@@ -68099,6 +68399,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  void sse_encode_box_autoadd_bridge_edit_copy(
+      BridgeEditCopy self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_edit_copy(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_bridge_effect_instance_info(
       BridgeEffectInstanceInfo self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -68966,11 +69273,27 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  void sse_encode_box_autoadd_record_bridge_rational_bridge_rational(
+      (BridgeRational, BridgeRational) self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_record_bridge_rational_bridge_rational(self, serializer);
+  }
+
+  @protected
   void
       sse_encode_box_autoadd_record_casted_primitive_i_64_casted_primitive_i_64(
           (int, int) self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_record_casted_primitive_i_64_casted_primitive_i_64(
+        self, serializer);
+  }
+
+  @protected
+  void
+      sse_encode_box_autoadd_record_casted_primitive_u_64_casted_primitive_u_64_casted_primitive_u_64(
+          (int, int, int) self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_record_casted_primitive_u_64_casted_primitive_u_64_casted_primitive_u_64(
         self, serializer);
   }
 
@@ -70368,10 +70691,34 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  void sse_encode_bridge_edit_copy(
+      BridgeEditCopy self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_Uuid(self.source, serializer);
+    sse_encode_Uuid(self.copy, serializer);
+    sse_encode_list_record_uuid_uuid(self.ids, serializer);
+  }
+
+  @protected
   void sse_encode_bridge_edit_failure(
       BridgeEditFailure self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_i_32(self.index, serializer);
+  }
+
+  @protected
+  void sse_encode_bridge_edit_range(
+      BridgeEditRange self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_Uuid(self.composition, serializer);
+    sse_encode_opt_Uuid(self.layer, serializer);
+    sse_encode_opt_box_autoadd_record_bridge_rational_bridge_rational(
+        self.before, serializer);
+    sse_encode_opt_box_autoadd_record_bridge_rational_bridge_rational(
+        self.after, serializer);
+    sse_encode_opt_box_autoadd_record_casted_primitive_u_64_casted_primitive_u_64_casted_primitive_u_64(
+        self.splice, serializer);
+    sse_encode_bool(self.structural, serializer);
   }
 
   @protected
@@ -73744,6 +74091,10 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_bridge_cut_result(self.result, serializer);
     sse_encode_opt_Uuid(self.lockedLayer, serializer);
+    sse_encode_opt_CastedPrimitive_u_64(self.revision, serializer);
+    sse_encode_list_bridge_edit_range(self.ranges, serializer);
+    sse_encode_list_bridge_edit_copy(self.copies, serializer);
+    sse_encode_opt_box_autoadd_bridge_edit_copy(self.artwork, serializer);
   }
 
   @protected
@@ -76065,6 +76416,26 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  void sse_encode_list_bridge_edit_copy(
+      List<BridgeEditCopy> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_bridge_edit_copy(item, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_list_bridge_edit_range(
+      List<BridgeEditRange> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_bridge_edit_range(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_bridge_effect_info(
       List<BridgeEffectInfo> self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -78099,6 +78470,17 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_bridge_edit_copy(
+      BridgeEditCopy? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_bridge_edit_copy(self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_opt_box_autoadd_bridge_effect_instance_info(
       BridgeEffectInstanceInfo? self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -78923,6 +79305,18 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  void sse_encode_opt_box_autoadd_record_bridge_rational_bridge_rational(
+      (BridgeRational, BridgeRational)? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_record_bridge_rational_bridge_rational(
+          self, serializer);
+    }
+  }
+
+  @protected
   void
       sse_encode_opt_box_autoadd_record_casted_primitive_i_64_casted_primitive_i_64(
           (int, int)? self, SseSerializer serializer) {
@@ -78931,6 +79325,19 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_record_casted_primitive_i_64_casted_primitive_i_64(
+          self, serializer);
+    }
+  }
+
+  @protected
+  void
+      sse_encode_opt_box_autoadd_record_casted_primitive_u_64_casted_primitive_u_64_casted_primitive_u_64(
+          (int, int, int)? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_record_casted_primitive_u_64_casted_primitive_u_64_casted_primitive_u_64(
           self, serializer);
     }
   }
@@ -79292,6 +79699,14 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  void sse_encode_record_bridge_rational_bridge_rational(
+      (BridgeRational, BridgeRational) self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_rational(self.$1, serializer);
+    sse_encode_bridge_rational(self.$2, serializer);
+  }
+
+  @protected
   void sse_encode_record_bridge_transform_prop_string(
       (BridgeTransformProp, String) self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -79305,6 +79720,16 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_CastedPrimitive_i_64(self.$1, serializer);
     sse_encode_CastedPrimitive_i_64(self.$2, serializer);
+  }
+
+  @protected
+  void
+      sse_encode_record_casted_primitive_u_64_casted_primitive_u_64_casted_primitive_u_64(
+          (int, int, int) self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_CastedPrimitive_u_64(self.$1, serializer);
+    sse_encode_CastedPrimitive_u_64(self.$2, serializer);
+    sse_encode_CastedPrimitive_u_64(self.$3, serializer);
   }
 
   @protected

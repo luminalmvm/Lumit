@@ -168,7 +168,7 @@ pub struct Divisions {
 }
 
 impl Divisions {
-    pub fn separate(&mut self, right: &mut Clip, at: crate::time::Rational) {
+    fn separate(&mut self, right: &mut Clip, at: crate::time::Rational) {
         if let Some(link) = right.link {
             right.link = Some(*self.links.entry((link, at)).or_insert_with(Uuid::now_v7));
         }

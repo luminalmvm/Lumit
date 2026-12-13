@@ -147,17 +147,3 @@ pub fn layers(originals: &[&Layer]) -> Option<Vec<Layer>> {
     repoint(&mut value, &fresh);
     serde_json::from_value(value).ok()
 }
-
-pub fn clips<'a>(clips: impl Iterator<Item = &'a mut crate::sequence::Clip>) {
-    let mut links = HashMap::new();
-    let mut groups = HashMap::new();
-    for clip in clips {
-        clip.renew();
-        clip.link = clip
-            .link
-            .map(|id| *links.entry(id).or_insert_with(Uuid::now_v7));
-        clip.group = clip
-            .group
-            .map(|id| *groups.entry(id).or_insert_with(Uuid::now_v7));
-    }
-}

@@ -1,31 +1,5 @@
 use super::*;
 
-impl Row {
-    pub(super) fn of(layer: &Layer) -> Cut<Option<Row>> {
-        let LayerKind::Sequence { clips } = &layer.kind else {
-            return Ok(None);
-        };
-        let offset = layer.start_offset.0;
-        let mut clips = clips.clone();
-        if !offset.is_zero() {
-            for c in &mut clips {
-                c.place_start = c.place_start.checked_add(offset)?;
-            }
-        }
-        Ok(Some(Row {
-            id: layer.id,
-            audio_only: layer.audio_only,
-            locked: layer.switches.locked,
-            exclude_from_ripple: layer.switches.exclude_from_ripple,
-            audible: layer.switches.audible,
-            offset,
-            clips,
-            fresh: None,
-            at: 0,
-        }))
-    }
-}
-
 impl<'a> Edit<'a> {
     pub(super) fn open(of: &'a CompositionReference) -> Cut<Self> {
         let (base, revision) = of

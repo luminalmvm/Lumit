@@ -149,9 +149,62 @@ pub enum BridgeSelectionEdit {
 
 #[frb(non_opaque)]
 #[derive(Debug, PartialEq)]
+pub struct BridgeEditRange {
+    pub composition: Uuid,
+    pub layer: Option<Uuid>,
+    pub before: Option<(BridgeRational, BridgeRational)>,
+    pub after: Option<(BridgeRational, BridgeRational)>,
+    pub splice: Option<(u64, u64, u64)>,
+    pub structural: bool,
+}
+
+impl From<lumit_core::store::commit::impact::Affected> for BridgeEditRange {
+    fn from(range: lumit_core::store::commit::impact::Affected) -> Self {
+        let time = |t: Rational| BridgeRational {
+            num: t.num(),
+            den: t.den(),
+        };
+        let span = |(a, b)| (time(a), time(b));
+        Self {
+            composition: range.composition,
+            layer: range.layer,
+            before: range.before.map(span),
+            after: range.after.map(span),
+            splice: range
+                .splice
+                .map(|s| (s.start as u64, s.removed as u64, s.inserted as u64)),
+            structural: range.structural,
+        }
+    }
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, PartialEq)]
+pub struct BridgeEditCopy {
+    pub source: Uuid,
+    pub copy: Uuid,
+    pub ids: Vec<(Uuid, Uuid)>,
+}
+
+impl From<sequence::ownership::CopyMap> for BridgeEditCopy {
+    fn from(copy: sequence::ownership::CopyMap) -> Self {
+        Self {
+            source: copy.source,
+            copy: copy.copy,
+            ids: copy.ids,
+        }
+    }
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, PartialEq)]
 pub struct BridgeSelectionOutcome {
     pub result: BridgeCutResult,
     pub locked_layer: Option<Uuid>,
+    pub revision: Option<u64>,
+    pub ranges: Vec<BridgeEditRange>,
+    pub copies: Vec<BridgeEditCopy>,
+    pub artwork: Option<BridgeEditCopy>,
 }
 
 #[frb(ignore)]
@@ -165,6 +218,10 @@ pub(super) fn outcome(applied: Cut) -> Result<BridgeSelectionOutcome, BridgeErro
     Ok(BridgeSelectionOutcome {
         result,
         locked_layer,
+        revision: None,
+        ranges: Vec::new(),
+        copies: Vec::new(),
+        artwork: None,
     })
 }
 
@@ -177,8 +234,24 @@ impl CompositionReference {
     ) -> Result<BridgeSelectionOutcome, BridgeError> {
         #[cfg(feature = "media")]
         let audio = matches!(&action, BridgeSelectionEdit::AudioEffect { .. });
-        let result =
-            outcome(Edit::open(self).and_then(|edit| edit.propose(action, revision)?.commit()))?;
+        let plan = Edit::open(self)
+            .and_then(|edit| edit.propose(action, revision))
+            .and_then(Edit::prepare);
+        let result = match plan {
+            Err(why) => outcome(Err(why))?,
+            Ok((pending, divisions)) => {
+                let revision = pending.resulting_revision();
+                let ranges = pending.affected();
+                let mut reply = outcome(commit::publish(self, pending))?;
+                if reply.result == BridgeCutResult::Done {
+                    reply.revision = Some(revision);
+                    reply.ranges = ranges.into_iter().map(Into::into).collect();
+                    reply.copies = divisions.copies.into_iter().map(Into::into).collect();
+                    reply.artwork = divisions.artwork.map(Into::into);
+                }
+                reply
+            }
+        };
         #[cfg(feature = "media")]
         if audio && result.result == BridgeCutResult::Done {
             if let Ok(doc) = self.document() {
@@ -217,19 +290,7 @@ impl crate::api::layer::property_edit::PropertyEdit {
     }
 }
 
-struct Resolved {
-    targets: Vec<(Uuid, Vec<Uuid>)>,
-    locations: std::collections::HashMap<Uuid, (usize, usize)>,
-}
-
-impl Resolved {
-    fn locate(&self, id: &Uuid) -> Result<(usize, usize), BridgeCutResult> {
-        self.locations
-            .get(id)
-            .copied()
-            .ok_or(BridgeCutResult::Stale)
-    }
-}
+use sequence::edit::Resolved;
 
 impl Edit<'_> {
     pub(super) fn propose(
@@ -245,45 +306,7 @@ impl Edit<'_> {
     }
 
     fn resolve(&self, requested: &[Uuid], linked: bool) -> Cut<Resolved> {
-        if requested.is_empty() {
-            return Err(BridgeCutResult::Nothing.into());
-        }
-        let targets = if linked {
-            sequence::selection::components(self.rows.iter().flat_map(|row| &row.clips), requested)
-                .ok_or(BridgeCutResult::Stale)?
-        } else {
-            requested.iter().map(|&id| (id, Vec::new())).collect()
-        };
-        let ids: std::collections::HashSet<_> = targets
-            .iter()
-            .flat_map(|(id, peers)| std::iter::once(id).chain(peers))
-            .copied()
-            .collect();
-        let mut locations = std::collections::HashMap::with_capacity(ids.len());
-        for (r, row) in self.rows.iter().enumerate() {
-            for (i, clip) in row
-                .clips
-                .iter()
-                .enumerate()
-                .filter(|(_, clip)| ids.contains(&clip.id))
-            {
-                if row.locked {
-                    return Err(Stop::Locked(row.id));
-                }
-                locations.insert(clip.id, (r, i));
-            }
-        }
-        if locations.len() != ids.len()
-            || requested
-                .iter()
-                .copied()
-                .collect::<std::collections::HashSet<_>>()
-                .len()
-                != requested.len()
-        {
-            return Err(BridgeCutResult::Stale.into());
-        }
-        Ok(Resolved { targets, locations })
+        Ok(sequence::edit::select(&self.rows, requested, linked)?)
     }
 
     fn apply_selection(&mut self, action: BridgeSelectionEdit) -> Cut {
@@ -450,7 +473,7 @@ impl Edit<'_> {
             }
             MakeIndependent { clip } => {
                 self.resolve(&[clip], false)?;
-                self.copy_placement(clip)?;
+                self.divisions.artwork = Some(self.copy_placement(clip)?);
             }
             Group { join, clips } => {
                 let locations = self.resolve(&clips, false)?.locations;

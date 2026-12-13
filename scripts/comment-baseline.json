@@ -93,7 +93,7 @@
   "crates/lumit-bridge/src/api/composition/sound.rs": 75,
   "crates/lumit-bridge/src/api/composition/switches.rs": 12,
   "crates/lumit-bridge/src/api/composition/viewer.rs": 195,
-  "crates/lumit-bridge/src/api/cut.rs": 246,
+  "crates/lumit-bridge/src/api/cut.rs": 237,
   "crates/lumit-bridge/src/api/cut/attributes.rs": 13,
   "crates/lumit-bridge/src/api/cut/fold.rs": 32,
   "crates/lumit-bridge/src/api/cut/freeze.rs": 11,

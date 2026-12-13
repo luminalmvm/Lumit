@@ -45364,6 +45364,20 @@ impl SseDecode for crate::api::effect::dynamic_side::BridgeEaseDirection {
     }
 }
 
+impl SseDecode for crate::api::cut::selection::BridgeEditCopy {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_source = <uuid::Uuid>::sse_decode(deserializer);
+        let mut var_copy = <uuid::Uuid>::sse_decode(deserializer);
+        let mut var_ids = <Vec<(uuid::Uuid, uuid::Uuid)>>::sse_decode(deserializer);
+        return crate::api::cut::selection::BridgeEditCopy {
+            source: var_source,
+            copy: var_copy,
+            ids: var_ids,
+        };
+    }
+}
+
 impl SseDecode for crate::api::composition::layer_edit::BridgeEditFailure {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -45376,6 +45390,32 @@ impl SseDecode for crate::api::composition::layer_edit::BridgeEditFailure {
             4 => crate::api::composition::layer_edit::BridgeEditFailure::Source,
             5 => crate::api::composition::layer_edit::BridgeEditFailure::NestingLoop,
             _ => unreachable!("Invalid variant for BridgeEditFailure: {}", inner),
+        };
+    }
+}
+
+impl SseDecode for crate::api::cut::selection::BridgeEditRange {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_composition = <uuid::Uuid>::sse_decode(deserializer);
+        let mut var_layer = <Option<uuid::Uuid>>::sse_decode(deserializer);
+        let mut var_before = <Option<(
+            crate::api::effect::BridgeRational,
+            crate::api::effect::BridgeRational,
+        )>>::sse_decode(deserializer);
+        let mut var_after = <Option<(
+            crate::api::effect::BridgeRational,
+            crate::api::effect::BridgeRational,
+        )>>::sse_decode(deserializer);
+        let mut var_splice = <Option<(u64, u64, u64)>>::sse_decode(deserializer);
+        let mut var_structural = <bool>::sse_decode(deserializer);
+        return crate::api::cut::selection::BridgeEditRange {
+            composition: var_composition,
+            layer: var_layer,
+            before: var_before,
+            after: var_after,
+            splice: var_splice,
+            structural: var_structural,
         };
     }
 }
@@ -51000,9 +51040,20 @@ impl SseDecode for crate::api::cut::selection::BridgeSelectionOutcome {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_result = <crate::api::cut::BridgeCutResult>::sse_decode(deserializer);
         let mut var_lockedLayer = <Option<uuid::Uuid>>::sse_decode(deserializer);
+        let mut var_revision = <Option<u64>>::sse_decode(deserializer);
+        let mut var_ranges =
+            <Vec<crate::api::cut::selection::BridgeEditRange>>::sse_decode(deserializer);
+        let mut var_copies =
+            <Vec<crate::api::cut::selection::BridgeEditCopy>>::sse_decode(deserializer);
+        let mut var_artwork =
+            <Option<crate::api::cut::selection::BridgeEditCopy>>::sse_decode(deserializer);
         return crate::api::cut::selection::BridgeSelectionOutcome {
             result: var_result,
             locked_layer: var_lockedLayer,
+            revision: var_revision,
+            ranges: var_ranges,
+            copies: var_copies,
+            artwork: var_artwork,
         };
     }
 }
@@ -54875,6 +54926,34 @@ impl SseDecode for Vec<crate::api::template::data::BridgeDataRow> {
     }
 }
 
+impl SseDecode for Vec<crate::api::cut::selection::BridgeEditCopy> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::cut::selection::BridgeEditCopy>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
+impl SseDecode for Vec<crate::api::cut::selection::BridgeEditRange> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<crate::api::cut::selection::BridgeEditRange>::sse_decode(
+                deserializer,
+            ));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<crate::api::effect::BridgeEffectInfo> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -57581,6 +57660,19 @@ impl SseDecode for Option<crate::api::mixer::BridgeDuck> {
     }
 }
 
+impl SseDecode for Option<crate::api::cut::selection::BridgeEditCopy> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::cut::selection::BridgeEditCopy>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::effect::BridgeEffectInstanceInfo> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -58542,11 +58634,41 @@ impl SseDecode for Option<crate::api::layer::property_edit::PropertyEdit> {
     }
 }
 
+impl SseDecode
+    for Option<(
+        crate::api::effect::BridgeRational,
+        crate::api::effect::BridgeRational,
+    )>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<(
+                crate::api::effect::BridgeRational,
+                crate::api::effect::BridgeRational,
+            )>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<(i64, i64)> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<(i64, i64)>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<(u64, u64, u64)> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<(u64, u64, u64)>::sse_decode(deserializer));
         } else {
             return None;
         }
@@ -58979,6 +59101,20 @@ impl SseDecode for (crate::api::composition::BridgeMarker, i64) {
     }
 }
 
+impl SseDecode
+    for (
+        crate::api::effect::BridgeRational,
+        crate::api::effect::BridgeRational,
+    )
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_field0 = <crate::api::effect::BridgeRational>::sse_decode(deserializer);
+        let mut var_field1 = <crate::api::effect::BridgeRational>::sse_decode(deserializer);
+        return (var_field0, var_field1);
+    }
+}
+
 impl SseDecode for (crate::api::layer::BridgeTransformProp, String) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -58994,6 +59130,16 @@ impl SseDecode for (i64, i64) {
         let mut var_field0 = <i64>::sse_decode(deserializer);
         let mut var_field1 = <i64>::sse_decode(deserializer);
         return (var_field0, var_field1);
+    }
+}
+
+impl SseDecode for (u64, u64, u64) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_field0 = <u64>::sse_decode(deserializer);
+        let mut var_field1 = <u64>::sse_decode(deserializer);
+        let mut var_field2 = <u64>::sse_decode(deserializer);
+        return (var_field0, var_field1, var_field2);
     }
 }
 
@@ -64396,6 +64542,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::effect::dynamic_side::BridgeE
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::cut::selection::BridgeEditCopy {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.source.into_into_dart().into_dart(),
+            self.copy.into_into_dart().into_dart(),
+            self.ids.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::cut::selection::BridgeEditCopy
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::cut::selection::BridgeEditCopy>
+    for crate::api::cut::selection::BridgeEditCopy
+{
+    fn into_into_dart(self) -> crate::api::cut::selection::BridgeEditCopy {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::composition::layer_edit::BridgeEditFailure {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
@@ -64417,6 +64585,31 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::composition::layer_edit::Brid
     for crate::api::composition::layer_edit::BridgeEditFailure
 {
     fn into_into_dart(self) -> crate::api::composition::layer_edit::BridgeEditFailure {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::cut::selection::BridgeEditRange {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.composition.into_into_dart().into_dart(),
+            self.layer.into_into_dart().into_dart(),
+            self.before.into_into_dart().into_dart(),
+            self.after.into_into_dart().into_dart(),
+            self.splice.into_into_dart().into_dart(),
+            self.structural.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::cut::selection::BridgeEditRange
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::cut::selection::BridgeEditRange>
+    for crate::api::cut::selection::BridgeEditRange
+{
+    fn into_into_dart(self) -> crate::api::cut::selection::BridgeEditRange {
         self
     }
 }
@@ -71415,6 +71608,10 @@ impl flutter_rust_bridge::IntoDart for crate::api::cut::selection::BridgeSelecti
         [
             self.result.into_into_dart().into_dart(),
             self.locked_layer.into_into_dart().into_dart(),
+            self.revision.into_into_dart().into_dart(),
+            self.ranges.into_into_dart().into_dart(),
+            self.copies.into_into_dart().into_dart(),
+            self.artwork.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -77808,6 +78005,15 @@ impl SseEncode for crate::api::effect::dynamic_side::BridgeEaseDirection {
     }
 }
 
+impl SseEncode for crate::api::cut::selection::BridgeEditCopy {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <uuid::Uuid>::sse_encode(self.source, serializer);
+        <uuid::Uuid>::sse_encode(self.copy, serializer);
+        <Vec<(uuid::Uuid, uuid::Uuid)>>::sse_encode(self.ids, serializer);
+    }
+}
+
 impl SseEncode for crate::api::composition::layer_edit::BridgeEditFailure {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -77825,6 +78031,24 @@ impl SseEncode for crate::api::composition::layer_edit::BridgeEditFailure {
             },
             serializer,
         );
+    }
+}
+
+impl SseEncode for crate::api::cut::selection::BridgeEditRange {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <uuid::Uuid>::sse_encode(self.composition, serializer);
+        <Option<uuid::Uuid>>::sse_encode(self.layer, serializer);
+        <Option<(
+            crate::api::effect::BridgeRational,
+            crate::api::effect::BridgeRational,
+        )>>::sse_encode(self.before, serializer);
+        <Option<(
+            crate::api::effect::BridgeRational,
+            crate::api::effect::BridgeRational,
+        )>>::sse_encode(self.after, serializer);
+        <Option<(u64, u64, u64)>>::sse_encode(self.splice, serializer);
+        <bool>::sse_encode(self.structural, serializer);
     }
 }
 
@@ -82146,6 +82370,10 @@ impl SseEncode for crate::api::cut::selection::BridgeSelectionOutcome {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <crate::api::cut::BridgeCutResult>::sse_encode(self.result, serializer);
         <Option<uuid::Uuid>>::sse_encode(self.locked_layer, serializer);
+        <Option<u64>>::sse_encode(self.revision, serializer);
+        <Vec<crate::api::cut::selection::BridgeEditRange>>::sse_encode(self.ranges, serializer);
+        <Vec<crate::api::cut::selection::BridgeEditCopy>>::sse_encode(self.copies, serializer);
+        <Option<crate::api::cut::selection::BridgeEditCopy>>::sse_encode(self.artwork, serializer);
     }
 }
 
@@ -85044,6 +85272,26 @@ impl SseEncode for Vec<crate::api::template::data::BridgeDataRow> {
     }
 }
 
+impl SseEncode for Vec<crate::api::cut::selection::BridgeEditCopy> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::cut::selection::BridgeEditCopy>::sse_encode(item, serializer);
+        }
+    }
+}
+
+impl SseEncode for Vec<crate::api::cut::selection::BridgeEditRange> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <crate::api::cut::selection::BridgeEditRange>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<crate::api::effect::BridgeEffectInfo> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -87110,6 +87358,16 @@ impl SseEncode for Option<crate::api::mixer::BridgeDuck> {
     }
 }
 
+impl SseEncode for Option<crate::api::cut::selection::BridgeEditCopy> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::cut::selection::BridgeEditCopy>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<crate::api::effect::BridgeEffectInstanceInfo> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -87862,12 +88120,40 @@ impl SseEncode for Option<crate::api::layer::property_edit::PropertyEdit> {
     }
 }
 
+impl SseEncode
+    for Option<(
+        crate::api::effect::BridgeRational,
+        crate::api::effect::BridgeRational,
+    )>
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <(
+                crate::api::effect::BridgeRational,
+                crate::api::effect::BridgeRational,
+            )>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<(i64, i64)> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <(i64, i64)>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<(u64, u64, u64)> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <(u64, u64, u64)>::sse_encode(value, serializer);
         }
     }
 }
@@ -88235,6 +88521,19 @@ impl SseEncode for (crate::api::composition::BridgeMarker, i64) {
     }
 }
 
+impl SseEncode
+    for (
+        crate::api::effect::BridgeRational,
+        crate::api::effect::BridgeRational,
+    )
+{
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <crate::api::effect::BridgeRational>::sse_encode(self.0, serializer);
+        <crate::api::effect::BridgeRational>::sse_encode(self.1, serializer);
+    }
+}
+
 impl SseEncode for (crate::api::layer::BridgeTransformProp, String) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -88248,6 +88547,15 @@ impl SseEncode for (i64, i64) {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <i64>::sse_encode(self.0, serializer);
         <i64>::sse_encode(self.1, serializer);
+    }
+}
+
+impl SseEncode for (u64, u64, u64) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u64>::sse_encode(self.0, serializer);
+        <u64>::sse_encode(self.1, serializer);
+        <u64>::sse_encode(self.2, serializer);
     }
 }
 

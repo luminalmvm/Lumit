@@ -140,7 +140,6 @@ impl<'a> Edit<'a> {
             .flat_map(|r| &self.rows[*r].clips)
             .filter(|c| inside(c));
         let cut = self.chosen(&under.map(|c| c.id).collect::<Vec<_>>(), linked)?;
-        let mut regrouped: Vec<(Uuid, Uuid)> = Vec::new();
         let mut count = 0;
         for (r, row) in self.rows.iter_mut().enumerate() {
             if row.locked || (!linked && !rows.contains(&r)) {
@@ -150,13 +149,10 @@ impl<'a> Edit<'a> {
             for c in &row.clips {
                 if inside(c) && cut.contains(&c.id) {
                     row.exclude_from_ripple = false;
-                    let (left, mut right) = c.cut(at).ok_or(BridgeCutResult::Uncuttable)?;
-                    self.divisions.separate(&mut right, at);
-                    right.group = right.group.map(|g| {
-                        let found = regrouped.iter().find(|(old, _)| *old == g);
-                        found.map_or_else(Uuid::now_v7, |(_, new)| *new)
-                    });
-                    regrouped.extend(c.group.zip(right.group));
+                    let (left, right) = self
+                        .divisions
+                        .split(c, at)
+                        .ok_or(BridgeCutResult::Uncuttable)?;
                     next.extend([left, right]);
                     count += 1;
                 } else {
@@ -402,7 +398,8 @@ impl<'a> Edit<'a> {
             }
         }
         if copy {
-            renew(lifted.iter_mut().map(|(_, clip)| clip));
+            self.divisions
+                .duplicate(lifted.iter_mut().map(|(_, clip)| clip));
         }
 
         for ((landing, clip), heard) in lifted.iter_mut().zip(sounding) {

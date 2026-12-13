@@ -116,7 +116,7 @@ impl PlacementClock {
     }
 }
 
-pub(super) fn nested(
+pub(crate) fn nested(
     doc: &Document,
     host: Uuid,
     layer: Uuid,
@@ -142,7 +142,7 @@ impl Edit<'_> {
     pub(in crate::api::cut) fn copy_placement(
         &mut self,
         clip: Uuid,
-    ) -> Cut<lumit_core::edits::identity::Remap> {
+    ) -> Cut<sequence::ownership::CopyMap> {
         let (r, c) = self.find(clip)?;
         let selected = &self.rows[r].clips[c];
         let source = selected
@@ -189,6 +189,8 @@ impl Edit<'_> {
             }
         }
         self.first = ops;
-        Ok(ids)
+        let mut ids: Vec<_> = ids.into_iter().collect();
+        ids.sort_unstable();
+        Ok(sequence::ownership::CopyMap { source, copy, ids })
     }
 }

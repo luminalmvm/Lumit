@@ -311,7 +311,7 @@ impl PropertyEdit {
         }
         let plan = Edit::over(host, doc.clone(), 0).and_then(|mut edit| {
             let ids = if selected.is_some() {
-                edit.copy_placement(clip)?
+                edit.copy_placement(clip)?.ids
             } else {
                 edit.add_coverage(layer, clip)?;
                 Default::default()
@@ -334,7 +334,7 @@ impl PropertyEdit {
             .ok_or(BridgeError::InvalidLayer)?;
         let copy = BridgeArtworkEdit {
             content: LayerReference::new(project, source.id, content.id),
-            ids: ids.into_iter().collect(),
+            ids,
         };
         if let Some(key) = key {
             self.artwork_copy(key, Some(copy.clone()))?;

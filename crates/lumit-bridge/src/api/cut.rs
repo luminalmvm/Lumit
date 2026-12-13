@@ -17,7 +17,7 @@ use flutter_rust_bridge::frb;
 use lumit_core::model::{AudioStreams, Composition, FootageItem, Layer, LayerKind, ProjectItem};
 use lumit_core::ops::Op;
 use lumit_core::sequence::{self, Clip, ClipSource, FadeShape};
-use lumit_core::time::{CompTime, Duration, Rational, TimeError};
+use lumit_core::time::{CompTime, Rational, TimeError};
 use uuid::Uuid;
 
 use crate::api::{
@@ -173,24 +173,7 @@ pub struct CutPreview {
     action: BridgeSelectionEdit,
 }
 
-/// One Sequence layer as an edit works on it. Its clips are placed in **comp
-/// time**, the layer's own zero already added, so several rows are edited on
-/// one clock and a clip changes row without converting anything.
-#[frb(ignore)]
-struct Row {
-    id: Uuid,
-    audio_only: bool,
-    locked: bool,
-    exclude_from_ripple: bool,
-    audible: bool,
-    /// The layer's own zero as it was read.
-    offset: Rational,
-    clips: lumit_core::sequence::list::Clips,
-    /// A layer this edit makes, added with its clips when the edit commits.
-    fresh: Option<Layer>,
-    /// Where in the stack a layer this edit makes goes.
-    at: usize,
-}
+use sequence::edit::Row;
 
 /// An edit in progress: the composition as it was read, and its rows as they
 /// will be written. Nothing reaches the document until [`Edit::commit`].
@@ -252,14 +235,6 @@ fn follows(before: &Clip, after: &Clip) -> bool {
     before.place_start <= after.place_start
         && after.place_start <= before.place_end()
         && before.place_end() <= after.place_end()
-}
-
-/// Make clips into clips of their own: fresh ids, fresh effect instance ids,
-/// and each link among them swapped for a fresh one, so the copies are linked
-/// to each other and not to what they were copied from.
-#[frb(ignore)]
-fn renew<'c>(clips: impl Iterator<Item = &'c mut Clip>) {
-    lumit_core::edits::identity::clips(clips);
 }
 
 /// One clip with its edges moved by `by_start` and `by_end`. With `ripple` a
