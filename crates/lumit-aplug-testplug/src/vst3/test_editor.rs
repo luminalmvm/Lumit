@@ -37,6 +37,14 @@ fn edit(handler: &ComPtr<IComponentHandler>, held: bool) {
     unsafe {
         handler.beginEdit(PARAM_GAIN);
         handler.performEdit(PARAM_GAIN, 0.125);
+        if !held
+            && std::env::var_os("LUMIT_APLUG_TEST_NATIVE_GESTURE").as_deref()
+                == Some("pulse".as_ref())
+        {
+            for i in 1..4096 {
+                handler.performEdit(PARAM_GAIN, 0.125 + f64::from(i) * (0.25 / 4096.0));
+            }
+        }
         handler.performEdit(PARAM_GAIN, 0.5);
         if !held {
             handler.endEdit(PARAM_GAIN);

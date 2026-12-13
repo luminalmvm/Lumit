@@ -221,7 +221,7 @@ pub struct Instance {
     processing: bool,
     routing: Option<crate::clap_routing::ClapRouting>,
     editor: Option<editor::Editor>,
-    editor_edits: Vec<crate::gestures::Edit>,
+    editor_edits: crate::gestures::EditorEvents,
 }
 
 // SAFETY: an instance owns everything it points at — the module keeps the
@@ -257,7 +257,7 @@ impl Instance {
             processing: false,
             routing: None,
             editor: None,
-            editor_edits: Vec::new(),
+            editor_edits: Default::default(),
         };
         let Some(init) = instance.vtable().init else {
             return Err(HostError::InitRefused);

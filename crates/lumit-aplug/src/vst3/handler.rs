@@ -1,29 +1,39 @@
+use crate::gestures::{Edit, EditorEvents};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Mutex, PoisonError};
 use vst3::Class;
-use vst3::Steinberg::Vst::{IComponentHandler, IComponentHandlerTrait, ParamID, ParamValue};
-use vst3::Steinberg::{kResultOk, tresult};
+use vst3::Steinberg::Vst::{
+    IComponentHandler, IComponentHandler2, IComponentHandler2Trait, IComponentHandlerTrait,
+    ParamID, ParamValue, RestartFlags_,
+};
+use vst3::Steinberg::{kResultFalse, kResultOk, tresult};
 
-use crate::gestures::{Edit, MAX_EVENTS};
-use std::sync::mpsc::{sync_channel, Receiver, SyncSender};
-use vst3::Steinberg::Vst::{IComponentHandler2, IComponentHandler2Trait};
-
+#[derive(Default)]
 pub(super) struct Handler {
     pub(super) restart: AtomicBool,
     pub(super) invalidated: AtomicBool,
-    edits: SyncSender<Edit>,
+    events: Mutex<EditorEvents>,
 }
 
 impl Handler {
-    pub(super) fn new() -> (Self, Receiver<Edit>) {
-        let (edits, receiver) = sync_channel(MAX_EVENTS);
-        (
-            Self {
-                restart: AtomicBool::new(false),
-                invalidated: AtomicBool::new(false),
-                edits,
-            },
-            receiver,
-        )
+    fn send(&self, edit: Edit) -> tresult {
+        crate::callback(kResultFalse, || {
+            if self
+                .events
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(edit)
+            {
+                kResultOk
+            } else {
+                kResultFalse
+            }
+        })
+    }
+
+    pub(super) fn take_edits(&self, to: &mut EditorEvents) {
+        let mut events = self.events.lock().unwrap_or_else(PoisonError::into_inner);
+        std::mem::swap(&mut *events, to);
     }
 }
 
@@ -33,44 +43,35 @@ impl Class for Handler {
 
 impl IComponentHandlerTrait for Handler {
     unsafe fn beginEdit(&self, id: ParamID) -> tresult {
-        let _ = self.edits.try_send(Edit::Begin(id));
-        let _ = id;
-        kResultOk
+        self.send(Edit::Begin(id))
     }
 
     unsafe fn performEdit(&self, id: ParamID, value: ParamValue) -> tresult {
-        let _ = self
-            .edits
-            .try_send(Edit::Value(id, value, std::time::Instant::now()));
-        let _ = (id, value);
-        kResultOk
+        self.send(Edit::Value(id, value, std::time::Instant::now()))
     }
 
     unsafe fn endEdit(&self, id: ParamID) -> tresult {
-        let _ = self.edits.try_send(Edit::End(id));
-        let _ = id;
-        kResultOk
+        self.send(Edit::End(id))
     }
 
     unsafe fn restartComponent(&self, flags: i32) -> tresult {
         self.restart.store(true, Ordering::Relaxed);
         self.invalidated.store(true, Ordering::Release);
-        if flags & vst3::Steinberg::Vst::RestartFlags_::kParamValuesChanged != 0 {
-            let _ = self
-                .edits
-                .try_send(Edit::ReadValues(std::time::Instant::now()));
+        if flags & RestartFlags_::kParamValuesChanged != 0 {
+            self.send(Edit::ReadValues(std::time::Instant::now()))
+        } else {
+            kResultOk
         }
-        let _ = flags;
-        kResultOk
     }
 }
 
 impl IComponentHandler2Trait for Handler {
     unsafe fn setDirty(&self, state: u8) -> tresult {
         if state != 0 {
-            let _ = self.edits.try_send(Edit::Dirty);
+            self.send(Edit::Dirty)
+        } else {
+            kResultOk
         }
-        kResultOk
     }
 
     unsafe fn requestOpenEditor(&self, _name: *const std::ffi::c_char) -> tresult {

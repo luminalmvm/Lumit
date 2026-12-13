@@ -28,20 +28,25 @@ impl Class for Frame {
 
 impl IPlugFrameTrait for Frame {
     unsafe fn resizeView(&self, view: *mut IPlugView, size: *mut ViewRect) -> i32 {
-        let Some(view) = (unsafe { vst3::ComRef::from_raw(view) }) else {
-            return kInvalidArgument;
-        };
-        let Some(rect) = (unsafe { size.as_ref() }) else {
-            return kInvalidArgument;
-        };
-        if !resize(
-            self.handle,
-            rect.right.saturating_sub(rect.left),
-            rect.bottom.saturating_sub(rect.top),
-        ) {
-            return kInvalidArgument;
-        }
-        unsafe { view.onSize(size) }
+        crate::callback(kInvalidArgument, || {
+            // SAFETY: The view remains borrowed until its resize callback returns.
+            let Some(view) = (unsafe { vst3::ComRef::from_raw(view) }) else {
+                return kInvalidArgument;
+            };
+            // SAFETY: The caller supplies the requested rectangle for this call.
+            let Some(rect) = (unsafe { size.as_ref() }) else {
+                return kInvalidArgument;
+            };
+            if !resize(
+                self.handle,
+                rect.right.saturating_sub(rect.left),
+                rect.bottom.saturating_sub(rect.top),
+            ) {
+                return kInvalidArgument;
+            }
+            // SAFETY: The host has accepted the dimensions on the same live view.
+            unsafe { view.onSize(size) }
+        })
     }
 }
 
@@ -54,6 +59,7 @@ pub(crate) struct Editor {
 fn sync_scale(window: &EditorWindow, view: &ComPtr<IPlugView>) {
     window.sync_scale(|factor| {
         if let Some(scaled) = view.cast::<IPlugViewContentScaleSupport>() {
+            // SAFETY: The queried scale interface is retained for this call.
             unsafe { scaled.setContentScaleFactor(factor as f32) };
         }
         let mut size = ViewRect {
@@ -62,6 +68,7 @@ fn sync_scale(window: &EditorWindow, view: &ComPtr<IPlugView>) {
             right: 640,
             bottom: 480,
         };
+        // SAFETY: The retained view writes into a local rectangle.
         unsafe { view.getSize(&mut size) };
         window.resize(
             size.right.saturating_sub(size.left),
@@ -72,6 +79,7 @@ fn sync_scale(window: &EditorWindow, view: &ComPtr<IPlugView>) {
 
 impl Drop for Editor {
     fn drop(&mut self) {
+        // SAFETY: The view, its frame and native window are all live until this detachment finishes.
         unsafe {
             self.view.removed();
             self.view.setFrame(std::ptr::null_mut());
@@ -82,12 +90,18 @@ impl Drop for Editor {
 }
 
 impl Vst3Instance {
-    pub(crate) fn take_edits(&self, mut accept: impl FnMut(crate::gestures::Edit)) {
+    pub(crate) fn take_edits(&mut self, mut accept: impl FnMut(crate::gestures::Edit)) {
         use crate::gestures::Edit;
-        for edit in self.edits.try_iter() {
+        let mut events = std::mem::take(&mut self.edits);
+        self.handler.take_edits(&mut events);
+        let recover = events
+            .interrupted()
+            .then(|| Edit::ReadValues(std::time::Instant::now()));
+        for edit in events.drain().chain(recover) {
             let edit = match (edit, &self.controller) {
                 (Edit::Value(id, normalised, time), Some(controller)) => Edit::Value(
                     id,
+                    // SAFETY: The handler IDs and values belong to this retained controller.
                     unsafe { controller.normalizedParamToPlain(id, normalised) },
                     time,
                 ),
@@ -97,6 +111,7 @@ impl Vst3Instance {
                         .filter(|param| !param.read_only())
                         .take(crate::gestures::MAX_EVENTS)
                         .map(|param| {
+                            // SAFETY: The parameter list belongs to the controller held through this iteration.
                             (param.id, unsafe {
                                 controller.normalizedParamToPlain(
                                     param.id,
@@ -111,6 +126,7 @@ impl Vst3Instance {
             };
             accept(edit);
         }
+        self.edits = events;
     }
 
     pub(crate) fn prepare_editor(&mut self) -> Result<Option<Mount>, HostError> {
@@ -144,8 +160,10 @@ impl Mount {
         placement: crate::ipc::proto::EditorPlacement,
     ) -> Result<Editor, HostError> {
         let controller = self.0;
+        // SAFETY: The retained controller returns an owned view or null.
         let view = unsafe { ComPtr::from_raw(controller.createView(ViewType::kEditor)) }
             .ok_or(HostError::EditorUnavailable)?;
+        // SAFETY: The platform names are static VST3 constants.
         if unsafe { view.isPlatformTypeSupported(PLATFORM) } != kResultOk {
             return Err(HostError::EditorUnavailable);
         }
@@ -159,9 +177,12 @@ impl Mount {
         let com = frame
             .to_com_ptr::<IPlugFrame>()
             .ok_or(HostError::EditorUnavailable)?;
+        // SAFETY: The frame is retained until the view is detached.
         unsafe { view.setFrame(com.as_ptr()) };
         sync_scale(&window, &view);
+        // SAFETY: The live window exposes the native handle for the negotiated platform.
         if unsafe { view.attached(window.content_handle(), PLATFORM) } != kResultOk {
+            // SAFETY: The view is retained and null clears the frame after a failed attachment.
             unsafe { view.setFrame(std::ptr::null_mut()) };
             return Err(HostError::EditorUnavailable);
         }

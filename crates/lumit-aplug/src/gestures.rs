@@ -12,7 +12,56 @@ pub(crate) enum Edit {
     End(u32),
     Dirty,
     ReadValues(Instant),
+    Interrupted,
     Preset(Vec<(u32, f64)>, Instant),
+}
+
+#[derive(Default)]
+pub(crate) struct EditorEvents {
+    events: Vec<Edit>,
+    interrupted: bool,
+}
+
+impl EditorEvents {
+    pub(crate) fn prepare(&mut self) {
+        self.events
+            .reserve(MAX_EVENTS.saturating_sub(self.events.len()));
+    }
+
+    pub(crate) fn push(&mut self, edit: Edit) -> bool {
+        if self.events.len() == MAX_EVENTS {
+            let mut keep = false;
+            self.events.dedup_by(|next, prev| {
+                if matches!((&*next, &*prev), (Edit::Value(a, ..), Edit::Value(b, ..)) if a == b) {
+                    keep = !keep;
+                    if !keep {
+                        std::mem::swap(prev, next);
+                        return true;
+                    }
+                } else {
+                    keep = false;
+                }
+                false
+            });
+        }
+        if self.events.len() == MAX_EVENTS {
+            self.interrupted = true;
+            return false;
+        }
+        self.events.push(edit);
+        true
+    }
+
+    pub(crate) fn interrupted(&self) -> bool {
+        self.interrupted
+    }
+
+    pub(crate) fn drain(&mut self) -> impl Iterator<Item = Edit> + '_ {
+        let interrupted = std::mem::take(&mut self.interrupted);
+        self.events
+            .drain(..)
+            .chain(interrupted.then_some(Edit::Interrupted))
+    }
 }
 
 #[derive(Default)]
@@ -109,6 +158,7 @@ impl Gestures {
                     self.enqueue(drag);
                 }
             }
+            Edit::Interrupted => self.finish_held(),
             Edit::Dirty => self.dirty = true,
             Edit::Preset(params, time) => {
                 let mut points = Vec::new();
@@ -192,17 +242,21 @@ impl Gestures {
         !self.applied.is_empty() || (self.dirty && !self.values.values().any(|value| value.active))
     }
 
+    fn finish_held(&mut self) {
+        let unfinished: Vec<_> = self
+            .values
+            .iter()
+            .filter(|(_, held)| held.active)
+            .map(|(&id, _)| id)
+            .collect();
+        for id in unfinished {
+            self.update(Edit::End(id));
+        }
+    }
+
     pub(crate) fn take(&mut self, closed: bool) -> (Vec<Gesture>, bool) {
         if closed {
-            let unfinished: Vec<_> = self
-                .values
-                .iter()
-                .filter(|(_, held)| held.active)
-                .map(|(&id, _)| id)
-                .collect();
-            for id in unfinished {
-                self.update(Edit::End(id));
-            }
+            self.finish_held();
         }
         let dirty =
             !self.values.values().any(|value| value.active) && std::mem::take(&mut self.dirty);

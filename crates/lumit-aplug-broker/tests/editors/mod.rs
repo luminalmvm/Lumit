@@ -476,10 +476,13 @@ fn editor_wakes_the_host_without_audio_and_keeps_the_gesture_until_accepted(
     let [gesture] = edit.edits.as_slice() else {
         return Err("wrong number of edits".into());
     };
-    let [start, end] = gesture.points.as_slice() else {
+    let [start, .., end] = gesture.points.as_slice() else {
         return Err("lost samples".into());
     };
-    assert!(start.age_ns >= end.age_ns && start.value != end.value);
+    assert!((3..=1024).contains(&gesture.points.len()));
+    assert!(gesture.points.windows(2).all(|p| p[0].value < p[1].value));
+    assert!(start.age_ns >= end.age_ns);
+    assert_eq!((start.value, end.value), (0.5, 2.0));
     let mut output = a_flat_block(0.0);
     broker.process(instance, &a_flat_block(0.125), &mut output, &[], 0, wait)?;
     assert!((output[0] - 0.125 * end.value as f32).abs() < 1e-6);

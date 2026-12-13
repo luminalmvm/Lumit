@@ -271,7 +271,7 @@ pub struct Vst3Instance {
     outputs: Vec<AudioBusBuffers>,
     connections: Option<messages::Connections>,
     editor: Option<editor::Editor>,
-    edits: std::sync::mpsc::Receiver<crate::gestures::Edit>,
+    edits: crate::gestures::EditorEvents,
 }
 
 // SAFETY: an instance owns everything it points at — the module keeps the
@@ -328,8 +328,7 @@ impl Vst3Instance {
             None => component.cast::<IEditController>(),
         };
 
-        let (handler, edits) = Handler::new();
-        let handler = ComWrapper::new(handler);
+        let handler = ComWrapper::new(Handler::default());
         let connections = controller
             .as_ref()
             .filter(|_| split)
@@ -363,7 +362,7 @@ impl Vst3Instance {
             outputs: Vec::new(),
             connections,
             editor: None,
-            edits,
+            edits: Default::default(),
         })
     }
 

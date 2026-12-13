@@ -1,5 +1,5 @@
 use super::{HostError, Instance};
-use crate::gestures::{Edit, MAX_EVENTS};
+use crate::gestures::{Edit, EditorEvents, MAX_EVENTS};
 use crate::plug_window::EditorWindow;
 use clap_sys::events::{
     clap_event_header, clap_event_param_gesture, clap_event_param_value, clap_output_events,
@@ -74,7 +74,7 @@ unsafe extern "C" fn mark_dirty(host: *const clap_host) {
     }
 }
 
-pub(super) fn output_edits(edits: &mut Vec<Edit>) -> clap_output_events {
+pub(super) fn output_edits(edits: &mut EditorEvents) -> clap_output_events {
     clap_output_events {
         ctx: std::ptr::from_mut(edits).cast(),
         try_push: Some(receive_edit),
@@ -85,46 +85,49 @@ unsafe extern "C" fn receive_edit(
     list: *const clap_output_events,
     event: *const clap_event_header,
 ) -> bool {
-    let (Some(list), Some(header)) = (unsafe { list.as_ref() }, unsafe { event.as_ref() }) else {
-        return false;
-    };
-    if header.space_id != CLAP_CORE_EVENT_SPACE_ID {
-        return false;
-    }
-    let event = match header.type_ {
-        CLAP_EVENT_PARAM_VALUE
-            if header.size as usize >= std::mem::size_of::<clap_event_param_value>() =>
-        {
-            let event = unsafe { &*event.cast::<clap_event_param_value>() };
-            if event.note_id != -1
-                || event.port_index != -1
-                || event.channel != -1
-                || event.key != -1
+    crate::callback(false, || {
+        // SAFETY: CLAP supplies the list and the event for this callback.
+        let (Some(list), Some(header)) = (unsafe { list.as_ref() }, unsafe { event.as_ref() })
+        else {
+            return false;
+        };
+        if header.space_id != CLAP_CORE_EVENT_SPACE_ID {
+            return false;
+        }
+        let event = match header.type_ {
+            CLAP_EVENT_PARAM_VALUE
+                if header.size as usize >= std::mem::size_of::<clap_event_param_value>() =>
             {
-                return true;
+                // SAFETY: The space, type and length identify a parameter value.
+                let event = unsafe { &*event.cast::<clap_event_param_value>() };
+                if event.note_id != -1
+                    || event.port_index != -1
+                    || event.channel != -1
+                    || event.key != -1
+                {
+                    return true;
+                }
+                Edit::Value(event.param_id, event.value, std::time::Instant::now())
             }
-            Edit::Value(event.param_id, event.value, std::time::Instant::now())
-        }
-        kind @ (CLAP_EVENT_PARAM_GESTURE_BEGIN | CLAP_EVENT_PARAM_GESTURE_END)
-            if header.size as usize >= std::mem::size_of::<clap_event_param_gesture>() =>
-        {
-            let event = unsafe { &*event.cast::<clap_event_param_gesture>() };
-            if kind == CLAP_EVENT_PARAM_GESTURE_BEGIN {
-                Edit::Begin(event.param_id)
-            } else {
-                Edit::End(event.param_id)
+            kind @ (CLAP_EVENT_PARAM_GESTURE_BEGIN | CLAP_EVENT_PARAM_GESTURE_END)
+                if header.size as usize >= std::mem::size_of::<clap_event_param_gesture>() =>
+            {
+                // SAFETY: The space, type and length identify a gesture.
+                let event = unsafe { &*event.cast::<clap_event_param_gesture>() };
+                if kind == CLAP_EVENT_PARAM_GESTURE_BEGIN {
+                    Edit::Begin(event.param_id)
+                } else {
+                    Edit::End(event.param_id)
+                }
             }
-        }
-        _ => return true,
-    };
-    let Some(edits) = (unsafe { list.ctx.cast::<Vec<Edit>>().as_mut() }) else {
-        return false;
-    };
-    if edits.len() >= MAX_EVENTS {
-        return false;
-    }
-    edits.push(event);
-    true
+            _ => return true,
+        };
+        // SAFETY: The host lends its event buffer exclusively to this output list.
+        let Some(edits) = (unsafe { list.ctx.cast::<EditorEvents>().as_mut() }) else {
+            return false;
+        };
+        edits.push(event)
+    })
 }
 
 pub(crate) struct Editor {
@@ -193,6 +196,7 @@ impl Instance {
     }
 
     pub(crate) fn install_editor(&mut self, editor: Editor) {
+        self.editor_edits.prepare();
         editor.requests.active.store(true, Ordering::Release);
         self.editor = Some(editor);
     }
@@ -310,8 +314,9 @@ impl Instance {
     }
 
     pub(crate) fn take_edits(&mut self, mut accept: impl FnMut(Edit)) {
-        self.editor_edits.drain(..).for_each(&mut accept);
-        if self.host.flags().params_dirty.swap(false, Ordering::AcqRel) {
+        let interrupted = self.editor_edits.interrupted();
+        self.editor_edits.drain().for_each(&mut accept);
+        if self.host.flags().params_dirty.swap(false, Ordering::AcqRel) || interrupted {
             accept(Edit::Preset(
                 self.params()
                     .into_iter()
