@@ -12,6 +12,7 @@
 // never been retimed draws the flat 100% it is playing at, and the first edit
 // gives it a real map.
 
+import 'timeline_snap.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
 import 'package:flutter/services.dart';
@@ -45,6 +46,8 @@ class SpeedEnvelope extends StatefulWidget {
   final double fps;
   final int fpsNum;
   final int fpsDen;
+  final List<SnapTarget> snapTargets;
+  final bool magnet;
   final VoidCallback onChanged;
   final void Function(BridgeClip clip, List<BridgeKeyframe> keys)? onPreview;
   final void Function(BridgeClip clip, List<BridgeKeyframe> keys)? onWrite;
@@ -72,6 +75,8 @@ class SpeedEnvelope extends StatefulWidget {
     required this.fps,
     required this.fpsNum,
     required this.fpsDen,
+    this.snapTargets = const [],
+    this.magnet = true,
     required this.onChanged,
     this.onPreview,
     this.onWrite,
@@ -96,6 +101,8 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
   /// The point whose speed is being typed, as `clipId#index`, so it stays lit
   /// for as long as its box is open.
   String? _typing;
+  final _timeSnap = PlayheadSnap();
+  double? _snappedTime;
 
   /// A right-button press, which opens a point's menu and is no part of a
   /// click or a drag.
@@ -269,7 +276,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
   /// Where a clip's key sits on the comp's own clock, in x pixels.
   double _xOfKey(BridgeClip clip, BridgeKeyframe key) =>
       widget.axis.xOf(clip.startFrame.toInt() +
-          (rationalSeconds(key.time) * widget.fps).round());
+          rationalSeconds(key.time) * widget.fps);
 
   @override
   Widget build(BuildContext context) {
@@ -358,6 +365,15 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
             // speed is a number you are aiming at, and reading it off the
             // height of a dot against an axis that reframes as you drag is
             // not aiming.
+            if (dragged != null && _snappedTime != null &&
+                (rationalSeconds(draggedKeys![dragged.index].time) - _snappedTime!).abs() < 1e-8)
+              Positioned(
+                key: const ValueKey('seq-envelope-time-latch'),
+                left: _xOfKey(dragged.clip, draggedKeys[dragged.index]) - 0.5,
+                top: 0, bottom: 0, width: 1,
+                child: IgnorePointer(child: ColoredBox(
+                    color: t.textPrimary.withValues(alpha: 0.55))),
+              ),
             if (dragged != null) _readout(dragged, draggedKeys!, height),
             if (_box case final box?)
               Positioned(
@@ -452,6 +468,26 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                       final perPixel = span / (height <= 0 ? 1 : height);
                       // Down is slower: the axis runs fast at the top.
                       final asked = _grabbedAt - _travelled * perPixel;
+                      final dx = fine || _segment ? held.dx : held.dx + e.delta.dx;
+                      if (!fine && !_segment && widget.axis.perFrame > 0) {
+                        final points = _keysOf(held.clip);
+                        final index = held.index;
+                        if (index > 0 && index < points.length - 1) {
+                          final start = held.clip.startFrame.toDouble();
+                          final base = start + rationalSeconds(points[index].time) * widget.fps;
+                          final caught = _timeSnap.update(
+                            frame: base + dx / widget.axis.perFrame,
+                            perFrame: widget.axis.perFrame,
+                            targets: widget.snapTargets,
+                            enabled: widget.magnet,
+                            includePlayhead: true,
+                            wholeFrames: false,
+                            exclude: (target) => target.kind == SnapKind.keyframe &&
+                                target.clipId == held.clip.id.toString() && target.frame == base,
+                          );
+                          _snappedTime = caught == null ? null : (caught.frame - start) / widget.fps;
+                        }
+                      }
                       _drag = (
                         clip: held.clip,
                         index: held.index,
@@ -463,7 +499,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                                 asked,
                                 _everyFrame[held.clip.id.toString()],
                                 envelopeSnapReach * perPixel),
-                        dx: fine || _segment ? held.dx : held.dx + e.delta.dx,
+                        dx: dx,
                         fine: fine,
                       );
                       // The picture follows the point. A retime decides *which*
@@ -561,10 +597,11 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
     if (index <= 0 || index >= keys.length - 1) return keys;
     final perFrame = widget.axis.perFrame;
     if (perFrame <= 0) return keys;
-    final frames = (dx / perFrame).round();
-    if (frames == 0) return keys;
+    final frames = dx / perFrame;
     final fps = widget.fps <= 0 ? 1.0 : widget.fps;
-    final wanted = rationalSeconds(keys[index].time) + frames / fps;
+    final base = rationalSeconds(keys[index].time);
+    final wanted = _snappedTime ?? base + (widget.magnet ? frames.round() : frames) / fps;
+    if (wanted == base) return keys;
     // One frame of daylight either side, so two keys can never share a time.
     final lo = rationalSeconds(keys[index - 1].time) + 1 / fps;
     final hi = rationalSeconds(keys[index + 1].time) - 1 / fps;
@@ -744,6 +781,9 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
     final speeds = envelopeSpeeds(_keysOf(found.clip));
     if (found.index >= speeds.length) return;
     final at = speeds[found.index];
+    _snappedTime = null;
+    _timeSnap.begin(found.clip.startFrame.toDouble() +
+        rationalSeconds(_keysOf(found.clip)[found.index].time) * widget.fps);
     setState(() {
       _segment = over != null;
       _frozen = _range;

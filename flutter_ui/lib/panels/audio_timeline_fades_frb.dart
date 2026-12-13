@@ -132,6 +132,7 @@ class AudioFadeLayer extends StatefulWidget {
 
 class _AudioFadeLayerState extends State<AudioFadeLayer> {
   _FadeGrab? _grab;
+  final _fadeSnap = TimelineDragSnap();
 
   bool _over = false;
   final DragEscape _escape = DragEscape();
@@ -183,6 +184,7 @@ class _AudioFadeLayerState extends State<AudioFadeLayer> {
         perFrame: widget.axis.perFrame,
         sources: [_edgeOf(held.clip, held.into)],
         targets: widget.snapTargets,
+        drag: _fadeSnap,
         magnet: !snapSuspended(
             controlPressed: HardwareKeyboard.instance.isControlPressed),
       ).delta;
@@ -198,6 +200,7 @@ class _AudioFadeLayerState extends State<AudioFadeLayer> {
   }
 
   void _down(PointerDownEvent event, BridgeClip? clip, bool into) {
+    _fadeSnap.reset();
     if (event.buttons != kPrimaryMouseButton) return;
     setState(() => _grab = (
           clip: clip,

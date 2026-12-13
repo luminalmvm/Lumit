@@ -248,6 +248,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   final _rangePreview = ValueNotifier<({int start, int end})?>(null);
   final _caught = ValueNotifier<SnapTarget?>(null);
   final _navigationSnap = PlayheadSnap();
+  final _razorSnap = RazorSnap();
   List<SnapTarget> _navigationTargets = const [];
   int? _rangeAnchor;
   Offset? _pointer;
@@ -3370,17 +3371,14 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     // Where a razor cut lands, as a frame - the one answer the blade's line and
     // the cut itself both read, so the mark cannot stand anywhere but where the
     // edge bites.
-    double razorFrameAt(double x) => snapFrame(
-          frame: axis.frameAtExact(x),
-          targets: snap,
-          perFrame: axis.perFrame,
-          magnet: !snapSuspended(
-              controlPressed: HardwareKeyboard.instance.isControlPressed),
-        ).frame.roundToDouble();
+    double razorFrameAt(double x) => _razorSnap.frameAt(
+      x, axis, snap, !HardwareKeyboard.instance.isControlPressed,
+    );
     final razor = _razorArmed(ui);
     return RazorOverlay(
       active: razor,
       snapX: (x) => axis.xOf(razorFrameAt(x)),
+      resetSnap: _razorSnap.reset,
       mark: t.textPrimary,
       outline: t.surface0,
       child: Stack(

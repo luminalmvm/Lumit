@@ -40,6 +40,7 @@ import 'timeline_extras_frb.dart' show TimelineAxis, laneRowGap, rowSelectionFil
 import 'volume_band_frb.dart';
 import 'waveform_frb.dart';
 import 'timeline_source_wave.dart';
+import 'timeline_snap.dart' show SnapTarget;
 
 const int automationLaneMinRows = 2;
 
@@ -479,6 +480,8 @@ class AutomationLaneArea extends StatelessWidget {
   final int fpsNum;
   final int fpsDen;
   final double height;
+  final List<SnapTarget> snapTargets;
+  final bool magnet;
 
   final BridgeAudioPeaks? peaks;
   final double originSeconds;
@@ -516,6 +519,8 @@ class AutomationLaneArea extends StatelessWidget {
     required this.fpsNum,
     required this.fpsDen,
     required this.height,
+    this.snapTargets = const [],
+    this.magnet = true,
     required this.peaks,
     required this.originSeconds,
     required this.secondsPerPixel,
@@ -646,6 +651,8 @@ class AutomationLaneArea extends StatelessWidget {
           ),
         RepaintBoundary(
           child: VolumeBand(
+            snapTargets: snapTargets,
+            magnet: magnet,
             target: target,
             axis: axis,
             fps: fps,

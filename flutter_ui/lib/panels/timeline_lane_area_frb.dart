@@ -188,6 +188,7 @@ List<SnapTarget> timelineSnapTargets({
 
 class LayerArea extends StatelessWidget {
   final CompositionReference comp;
+  final RazorSnap razorSnap;
 
   /// The layers as the panel decided them — the same [LayerRow] list the
   /// outline draws from. Which rows a layer shows, whether its Sequence view
@@ -366,6 +367,7 @@ class LayerArea extends StatelessWidget {
   const LayerArea({
     super.key,
     required this.comp,
+    required this.razorSnap,
     required this.rows,
     this.barNames = false,
     this.quantiseSound = true,
@@ -639,20 +641,8 @@ class LayerArea extends StatelessWidget {
     // and the cut itself both read, so the mark cannot stand anywhere but
     // where the edge bites. The cut was always quantised (`frameAt` rounds);
     // it is the line that used to follow the pointer between frames.
-    double razorFrameAt(double x) => snapFrame(
-          frame: axis.frameAtExact(x),
-          targets: snap,
-          perFrame: axis.perFrame,
-          magnet: magnet &&
-              !snapSuspended(
-                  controlPressed: HardwareKeyboard.instance.isControlPressed),
-        )
-            // A cut is a clip boundary, and a clip boundary is a whole frame —
-            // so even a snap onto a target that sits between frames (a keyframe
-            // may) lands on one. Rounding here rather than at the cut is what
-            // keeps the drawn line and the edge exactly the same place.
-            .frame
-            .roundToDouble();
+    double razorFrameAt(double x) => razorSnap.frameAt(
+        x, axis, snap, magnet && !HardwareKeyboard.instance.isControlPressed);
     // The blade pointer and the line that says where the cut lands.
     // Round the whole area rather than inside a bar: the line spans every row,
     // and a pointer clipped to one bar would vanish at its edges. Inert — and
@@ -660,6 +650,7 @@ class LayerArea extends StatelessWidget {
     return RazorOverlay(
         active: razor,
         snapX: (x) => axis.xOf(razorFrameAt(x)),
+        resetSnap: razorSnap.reset,
         mark: t.textPrimary,
         outline: t.surface0,
         child: Stack(
@@ -1014,6 +1005,8 @@ class LayerArea extends StatelessWidget {
                                       if (rows[i].sequenceExtra != null &&
                                           !rows[i].captions)
                                         SequenceViewFrb(
+                                          snapTargets: snap,
+                                          magnet: magnet,
                                           sourceWaves: sourceWaves,
                                           mediaRevision: mediaRevision,
                                           key: ValueKey<String>(
@@ -1366,6 +1359,8 @@ class LayerArea extends StatelessWidget {
                   fpsDen: fpsDen,
                   barShift: keyShiftOf(preview, id),
                   rowHeight: t.density.laneRow,
+                  snapTargets: snapTargets,
+                  magnet: magnet,
                   onChanged: onChanged,
                 ),
               ),

@@ -616,7 +616,8 @@ class TimelineCutRows {
   (List<SnapTarget>, (CompositionReference?, int?)?, int)? _closedInputs;
   List<SnapTarget> _combinedTargets = const [];
 
-  List<SnapTarget> keyTargets(List<SnapTarget> timeline, List<CutTrack> tracks) {
+  List<SnapTarget> keyTargets(List<SnapTarget> timeline, List<CutTrack> tracks,
+      {Iterable<double> masterFrames = const []}) {
     final fps = _ui.model.heldFps;
     final inputs = (timeline, _revision, _summaries.length);
     if (_closedInputs != inputs) {
@@ -638,6 +639,7 @@ class TimelineCutRows {
     }
     final keys = {
       ..._closedKeys,
+      for (final frame in masterFrames) SnapTarget(frame, SnapKind.keyframe),
       for (final r in _rows.values)
         for (final row in r.drawnRows)
           for (final k in laneKeysOf(row))
@@ -903,6 +905,8 @@ class TimelineCutRows {
       );
       return AutomationLaneArea(
         key: ValueKey('ctl-send-lane-$path'),
+        snapTargets: targets,
+        magnet: magnet,
         lane: lane,
         target: lane.target(layer.entry, comp: comp, playing: _ui.playing),
         axis: axis,

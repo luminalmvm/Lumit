@@ -163,14 +163,10 @@ void main() {
           final indexedLatch = PlayheadSnap()..begin(80);
           final linearLatch = PlayheadSnap()..begin(80);
           for (final at in [89.6, 90.0, 90.25, 91.0, 152.5, 150.0, 149.0]) {
-            SnapResult snap(List<SnapTarget> targets) => snapFrame(
-              frame: at, targets: targets, perFrame: scale, magnet: true,
-              exclude: (t) => t.clipId == moving,
-            );
             SnapTarget? scrub(PlayheadSnap latch, List<SnapTarget> targets) =>
                 latch.update(frame: at, targets: targets, perFrame: scale,
+                    exclude: (t) => t.clipId == moving,
                     enabled: true, lastFrame: 1000);
-            expect(snap(indexed), snap(linear));
             expect(scrub(indexedLatch, indexed), scrub(linearLatch, linear));
           }
         }
@@ -268,54 +264,25 @@ void main() {
     // 1.2 frames, which makes every case below easy to reason about.
     const perFrame = 10.0;
 
-    test('a target within the slop takes the drag exactly', () {
-      final r = snapFrame(
-        frame: 12.37,
-        targets: const [SnapTarget(12.5, SnapKind.marker)],
-        perFrame: perFrame,
-        magnet: true,
+    test('a fractional key can be caught after crossing its time', () {
+      const key = SnapTarget(12.5, SnapKind.keyframe);
+      final latch = PlayheadSnap()..begin(11);
+      SnapTarget? move(double frame) => latch.update(
+        frame: frame, targets: const [key], perFrame: perFrame,
+        enabled: true, wholeFrames: false,
       );
-      expect(r.frame, 12.5, reason: 'it lands ON the marker, not near it');
-      expect(r.caught, const SnapTarget(12.5, SnapKind.marker));
+      expect(move(12.37), isNull);
+      expect(move(12.55), key);
+      expect(move(12.52), isNull);
     });
 
-    test('the nearest target wins when several are in reach', () {
-      final r = snapFrame(
-        frame: 12.4,
-        targets: const [
-          SnapTarget(12.0, SnapKind.layerIn),
-          SnapTarget(12.5, SnapKind.marker),
-          SnapTarget(12.7, SnapKind.playhead),
-        ],
-        perFrame: perFrame,
-        magnet: true,
+    test('crossing the same key feels different at different zooms', () {
+      const target = SnapTarget(14, SnapKind.keyframe);
+      SnapTarget? cross(double scale) => (PlayheadSnap()..begin(13)).update(
+        frame: 15, targets: const [target], perFrame: scale, enabled: true,
       );
-      expect(r.caught?.kind, SnapKind.marker);
-      expect(r.frame, 12.5);
-    });
-
-    /// **The spec's rule that makes snapping feel right at every zoom**:
-    /// distance is measured in screen pixels, never in time. The same target,
-    /// the same distance in frames, is caught when zoomed out and missed when
-    /// zoomed in.
-    test('the reach is in pixels, so the magnification is the precision', () {
-      const target = [SnapTarget(14, SnapKind.marker)];
-      expect(
-        snapFrame(
-                frame: 12, targets: target, perFrame: 6.0, magnet: true)
-            .caught,
-        isNull,
-      );
-      expect(
-        snapFrame(frame: 12, targets: target, perFrame: 5.0, magnet: true)
-            .caught,
-        const SnapTarget(14, SnapKind.marker),
-      );
-      expect(
-        snapFrame(frame: 12, targets: target, perFrame: 50.0, magnet: true)
-            .caught,
-        isNull,
-      );
+      expect(cross(5), target);
+      expect(cross(50), isNull);
     });
   });
 

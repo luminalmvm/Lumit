@@ -21,6 +21,8 @@ import 'package:lumit_flutter/main.dart';
 
 import '../icons/icons.dart';
 import 'layer_fold_frb.dart' show asOneUndoStep;
+import 'timeline_extras_frb.dart' show TimelineAxis;
+import 'timeline_snap.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
@@ -96,6 +98,26 @@ List<BridgeLayerEntry> razorTargets(
   return (cut: cut, halves: halves);
 }
 
+class RazorSnap {
+  final _latch = PlayheadSnap();
+
+  void reset() => _latch.begin(null);
+
+  double frameAt(
+      double x, TimelineAxis axis, List<SnapTarget> targets, bool enabled) {
+    final frame = axis.frameAtExact(x);
+    final target = _latch.update(
+      frame: frame,
+      perFrame: axis.perFrame,
+      targets: targets,
+      enabled: enabled,
+      includePlayhead: true,
+      lastFrame: axis.frames,
+    );
+    return (target?.frame ?? frame).roundToDouble();
+  }
+}
+
 /// The blade pointer and the cut line, over whatever [child] draws.
 ///
 /// Wrapped round the lanes rather than laid over them as a sibling: the line
@@ -115,6 +137,7 @@ class RazorOverlay extends StatefulWidget {
   /// Null leaves the line under the pointer, which is what a caller with no
   /// axis to quantise against should get.
   final double Function(double x)? snapX;
+  final VoidCallback? resetSnap;
 
   final Color mark;
   final Color outline;
@@ -125,6 +148,7 @@ class RazorOverlay extends StatefulWidget {
     super.key,
     required this.active,
     this.snapX,
+    this.resetSnap,
     required this.mark,
     required this.outline,
     required this.child,
@@ -138,8 +162,15 @@ class _RazorOverlayState extends State<RazorOverlay> {
   Offset? _pointer;
   bool _pressed = false;
 
+  @override
+  void didUpdateWidget(RazorOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.active != oldWidget.active) widget.resetSnap?.call();
+  }
+
   /// Only an armed razor has a pointer to draw.
   void _follow(Offset? at) {
+    if (at == null) widget.resetSnap?.call();
     if (widget.active || _pointer != null) setState(() => _pointer = at);
   }
 

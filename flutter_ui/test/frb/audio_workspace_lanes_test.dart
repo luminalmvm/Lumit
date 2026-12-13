@@ -12,6 +12,9 @@ import 'package:lumit_flutter/panels/spectral_lane_frb.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/routes.dart';
 import 'package:lumit_flutter/state/dock.dart';
+import 'package:lumit_flutter/state/comp_time.dart' show writeMarkers;
+import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:uuid/uuid.dart';
 
 import 'frb_test_support.dart';
 
@@ -135,6 +138,34 @@ void main() {
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pump();
     expect(layer.getInfo().sends.single.level, isA<BridgeScalar_Keyframed>());
+
+    final paint = tester.widget<CustomPaint>(curve).painter! as VolumeBandPainter;
+    final axis = tester.widget<VolumeBand>(find.descendant(
+      of: sendLane, matching: find.byType(VolumeBand),
+    )).axis;
+    final initial = paint.points.single;
+    final target = axis.frameAt(initial.dx + 25);
+    writeMarkers(comp, [
+      BridgeMarker(id: const Uuid().v4obj(), time: comp.timeOfFrame(frame: target),
+          label: 'Send', isBeat: false),
+    ]);
+    p.uiState.model.refresh();
+    await settleFrb(tester);
+    final origin = tester.getTopLeft(curve);
+    final mouse = await tester.startGesture(origin + initial, kind: PointerDeviceKind.mouse);
+    await mouse.moveTo(origin + initial + const Offset(5, 0));
+    await tester.pump();
+    await mouse.moveTo(origin + Offset(axis.xOf(target) - 4, initial.dy));
+    await tester.pump();
+    await mouse.moveTo(origin + Offset(axis.xOf(target) + 5, initial.dy));
+    await tester.pump();
+    final latched = tester.widget<CustomPaint>(curve).painter! as VolumeBandPainter;
+    expect(latched.snapX, closeTo(axis.xOf(target), 0.001));
+    await mouse.up();
+    await settleFrb(tester);
+    final level = layer.getInfo().sends.single.level as BridgeScalar_Keyframed;
+    expect(comp.frameAtTime(time: level.field0.single.time), target);
+
 
     await settleFrb(tester);
     await tester.pumpWidget(const SizedBox.shrink());

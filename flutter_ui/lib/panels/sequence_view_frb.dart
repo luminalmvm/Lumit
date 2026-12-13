@@ -12,6 +12,7 @@
 // Zero bridge calls to draw: every clip and its map ride in on the comp read
 // model. The bridge is crossed only when a gesture commits.
 
+import 'timeline_snap.dart' show SnapTarget;
 import 'dart:math' as math;
 
 import 'package:flutter/services.dart';
@@ -85,6 +86,8 @@ class SequenceViewFrb extends StatefulWidget {
   final double fps;
   final int fpsNum;
   final int fpsDen;
+  final List<SnapTarget> snapTargets;
+  final bool magnet;
 
   /// Where the lane's viewport starts inside the scrolled content.
   ///
@@ -140,6 +143,8 @@ class SequenceViewFrb extends StatefulWidget {
     required this.fps,
     required this.fpsNum,
     required this.fpsDen,
+    this.snapTargets = const [],
+    this.magnet = true,
     this.hScroll,
     this.style = const WaveformStyle(),
     this.razor = false,
@@ -422,6 +427,8 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
               },
               child: SpeedEnvelope(
                 entry: widget.entry,
+                snapTargets: widget.snapTargets,
+                magnet: widget.magnet,
                 comp: widget.comp,
                 axis: widget.axis,
                 hScroll: widget.hScroll,

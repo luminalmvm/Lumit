@@ -12,6 +12,8 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 
 import 'package:lumit_flutter/state/tools.dart';
+import 'package:lumit_flutter/state/comp_time.dart' show writeMarkers;
+import 'package:uuid/uuid.dart';
 
 import 'frb_test_support.dart';
 
@@ -433,7 +435,7 @@ void main() {
       expect(layer.getClips().single.retime, after.retime);
     });
 
-    testWidgets('the razor cuts a sequence clip where it is clicked',
+    testWidgets('the razor cuts a sequence clip at its latched marker',
         (tester) async {
       final p = withComp();
       final footage = p.state.project!.importFootage(path: 'C:/clips/shot.mov');
@@ -470,16 +472,35 @@ void main() {
       expect(p.comp.getLayers().single.getClips(), hasLength(1),
           reason: 'the razor is a mode, not the default click');
 
+      final frame = middle.round();
+      writeMarkers(p.comp, [
+        BridgeMarker(id: const Uuid().v4obj(), time: p.comp.timeOfFrame(frame: frame),
+            label: 'Cut', isBeat: false),
+      ]);
+      p.uiState.model.refresh();
+      await tester.pump();
       await openMore(tester);
       await tester.tap(find.byKey(const ValueKey('tl-razor')));
       await tester.pumpAndSettle();
       expect(p.uiState.tools.tool, ToolMode.razor);
 
-      await tester.tapAt(inside);
+      final ruler = find.byType(TimelineRuler);
+      final axis = tester.widget<TimelineRuler>(ruler).axis;
+      final targetX = tester.getTopLeft(ruler).dx + axis.xOf(frame);
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset(targetX - 18, inside.dy));
+      await mouse.moveTo(Offset(targetX - 4, inside.dy));
+      await tester.pump();
+      await mouse.moveTo(Offset(targetX + 5, inside.dy));
+      await tester.pump();
+      await mouse.down(Offset(targetX + 5, inside.dy));
+      await mouse.up();
       await tester.pumpAndSettle();
 
-      expect(p.comp.getLayers().single.getClips(), hasLength(2),
-          reason: 'the armed razor cut the clip under the pointer');
+      final clips = p.comp.getLayers().single.getClips();
+      expect(clips, hasLength(2));
+      expect(clips.first.endFrame, frame);
+      expect(clips.last.startFrame, frame);
     });
 
     testWidgets('the Animated filter lists only the rows that carry keys',

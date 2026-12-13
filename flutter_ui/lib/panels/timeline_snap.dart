@@ -82,48 +82,6 @@ typedef SnapResult = ({double frame, SnapTarget? caught});
 /// dragging across a marker, and `Ctrl` still lets a drag land beside one.
 const double snapSlopPixels = 12;
 
-/// Where `frame` should land.
-///
-/// With [magnet] off nothing moves: the frame is returned as the pointer put
-/// it, which is what lets a key sit *between* frames when that is wanted
-/// (docs/07 §4.5 — the time stays an exact rational either way, it is simply
-/// not a whole number of frames).
-///
-/// With it on, the nearest target within [snapSlopPixels] of the pointer wins
-/// and the frame lands exactly on it. Failing that the drag falls back to the
-/// whole frame, which is the magnet's original and much narrower behaviour
-/// and stays the answer when there is nothing else nearby.
-///
-/// [perFrame] is the axis's pixels-per-frame, and is what turns the pixel slop
-/// into a frame distance. A zero or negative one (a collapsed axis) snaps to
-/// whole frames and reaches for nothing, rather than dividing by it.
-SnapResult snapFrame({
-  required double frame,
-  required Iterable<SnapTarget> targets,
-  required double perFrame,
-  required bool magnet,
-  double slopPx = snapSlopPixels,
-  bool Function(SnapTarget)? exclude,
-}) {
-  if (!magnet) return (frame: frame, caught: null);
-  if (perFrame <= 0) return (frame: frame.roundToDouble(), caught: null);
-
-  SnapTarget? best;
-  var bestPx = slopPx;
-  for (final target in _near(targets, frame, slopPx / perFrame)) {
-    if (exclude?.call(target) ?? false) continue;
-    final px = ((target.frame - frame) * perFrame).abs();
-    // Strictly nearer, so the first of two equally close targets keeps it and
-    // the answer does not depend on the order a caller happened to gather them.
-    if (px < bestPx) {
-      bestPx = px;
-      best = target;
-    }
-  }
-  if (best != null) return (frame: best.frame, caught: best);
-  return (frame: frame.roundToDouble(), caught: null);
-}
-
 /// How far a drag has travelled in whole frames, with the magnet applied, and
 /// what it caught.
 ///
@@ -143,39 +101,12 @@ SnapResult snapFrame({
   required Iterable<SnapTarget> targets,
   required bool magnet,
   Set<String> movingClipIds = const {},
-  TimelineDragSnap? drag,
+  required TimelineDragSnap drag,
   bool Function(SnapTarget)? exclude,
-}) {
-  if (drag != null) {
-    return drag.update(rawFrames, perFrame, sources, targets, magnet,
+}) =>
+    drag.update(rawFrames, perFrame, sources, targets, magnet,
         exclude: (target) => movingClipIds.contains(target.clipId) ||
             (exclude?.call(target) ?? false));
-  }
-  if (!magnet || perFrame <= 0) {
-    return (delta: rawFrames.round(), caught: null);
-  }
-  var best = rawFrames.round();
-  var bestPx = double.infinity;
-  SnapTarget? caught;
-  bool excluded(SnapTarget target) =>
-      movingClipIds.contains(target.clipId) || (exclude?.call(target) ?? false);
-  for (final source in sources) {
-    final on = snapFrame(
-      frame: source + rawFrames,
-      targets: targets,
-      exclude: excluded,
-      perFrame: perFrame,
-      magnet: true,
-    ).caught;
-    if (on == null) continue;
-    final px = ((on.frame - (source + rawFrames)) * perFrame).abs();
-    if (px >= bestPx) continue;
-    bestPx = px;
-    caught = on;
-    best = (on.frame - source).round();
-  }
-  return (delta: best, caught: caught);
-}
 
 /// Whether a drag in flight should ignore snapping this instant.
 ///
@@ -377,8 +308,6 @@ List<SnapTarget> snapTargetsOf({
   // on is the two thousand frames rather than the seventeen thousand keys — and
   // the drag walks this list on every pointer move, so seven copies of a place
   // cost seven times what the place is worth. Nothing about where a drag lands
-  // changes: [snapFrame] keeps the *first* of two equally close targets, so a
-  // second target on a frame already in the list could never have won.
   final seen = <double>{};
   for (final row in keyRows) {
     if (row.rowId == exceptRow) continue;

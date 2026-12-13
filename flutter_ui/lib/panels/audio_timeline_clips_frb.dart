@@ -446,6 +446,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
     final snapped = snappedDelta(
       rawFrames: raw,
       perFrame: widget.axis.perFrame,
+      drag: _clipSnap,
       sources: switch (drag.grab) {
         BarGrab.move => [from.toDouble(), to.toDouble()],
         BarGrab.trimIn => [from.toDouble()],
@@ -504,6 +505,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
         ? null
         : audioClipGrabAt(_clips, widget.axis, _localX(event.position));
     final grab = hit?.grab ?? barGrabAt(event.localPosition.dx, width);
+    _clipSnap.reset();
     setState(() => _drag = (
           clip: hit?.clip ?? clip,
           grab: grab,
@@ -806,6 +808,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
   }
 
   BarGrab? _hover;
+  final _clipSnap = TimelineDragSnap();
 
   void _hoverAt(BarGrab? grab) {
     if (grab != _hover) setState(() => _hover = grab);

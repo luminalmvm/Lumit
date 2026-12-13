@@ -20,6 +20,8 @@
 // offset; a clip inside a Sequence layer, whose keys are kept relative to the
 // clip, would pass the clip's span and its start.
 
+import '../state/comp_time.dart' show markersOf;
+import 'timeline_snap.dart';
 import 'dart:collection' show UnmodifiableSetView;
 
 import 'package:flutter/foundation.dart';
@@ -133,6 +135,29 @@ class FxKeyStripScope extends InheritedWidget {
     required _FxKeyStripHostState host,
     required super.child,
   }) : _host = host;
+
+  List<SnapTarget> _snapTargets(LumitUiState ui) {
+    final comp = ui.selectedComp;
+    final targets = snapTargetsOf(
+      layers: ui.model.layers,
+      compMarkers: comp == null ? const [] : markersOf(comp),
+      keyRows: const [],
+      playheadFrame: playhead.value,
+      fps: fps,
+    );
+    final frames = <double>{
+      for (final lane in _host._lanes.values)
+        for (final key in rowKeysOf(lane.scalars))
+          laneKeyFrame(key, fps) + shift,
+    };
+    return [
+      for (final target in targets)
+        if (target.frame >= spanStart && target.frame <= spanStart + axis.frames)
+          SnapTarget(target.frame - spanStart, target.kind,
+              clipId: target.clipId, layerId: target.layerId, markerId: target.markerId),
+      for (final frame in frames) SnapTarget(frame, SnapKind.keyframe),
+    ];
+  }
 
   /// The keys picked on [rowKey]'s lane, by index. None on a row whose axes
   /// are keyed apart, where an index doesn't mean the same key on each.
@@ -1276,6 +1301,9 @@ class _FxKeyLaneState extends State<FxKeyLane> {
                 magnet: true,
                 barShift: scope.shift,
                 snapTargets: const [],
+                readSnapTargets: () => scope._snapTargets(
+                    Provider.of<LumitUiState>(context, listen: false)),
+
                 selectedKeys: selected,
                 stretch: scope.stretch,
                 onSelectKey: (i, additive) =>

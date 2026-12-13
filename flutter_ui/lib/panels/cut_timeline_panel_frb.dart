@@ -118,7 +118,7 @@ import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'graph_maths.dart'
     show envelopeStretchedOnto, keysOf, rationalSeconds;
 import 'layer_fold_frb.dart' show asOneUndoStep, clipFoldPrefix, foldRowPath,
-    retimePath, timeOfSubframe;
+    retimePath, timeOfSubframe, laneKeyFrame;
 import 'normalise_commands.dart';
 import 'placeholder.dart';
 import 'speed_envelope.dart';
@@ -131,7 +131,7 @@ import 'timeline_navigator.dart';
 import 'timeline_outline_frb.dart' show GutterScrollbar;
 import 'timeline_outline_row_frb.dart' show RowRenameField;
 import 'timeline_disclosure.dart';
-import 'timeline_razor.dart' show RazorOverlay, razorCut, razorTargets;
+import 'timeline_razor.dart' show RazorOverlay, RazorSnap, razorCut, razorTargets;
 import 'timeline_snap.dart';
 import 'timeline_time_selection.dart';
 import 'timeline_toolbar_frb.dart' show Toolbar, timelineChromeControl;
@@ -1135,6 +1135,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   PhysicalKeyboardKey? _scrubKey;
   double? _cursorX;
   final _laneSnap = PlayheadSnap();
+  final _razorSnap = RazorSnap();
   final _clipDragSnap = TimelineDragSnap();
 
   int _latchedFrameAt(double x, int lastFrame, {bool includePlayhead = false}) {
@@ -2186,15 +2187,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
 
   /// Where a razor cut at lane x lands: the one answer the blade's line and
   /// the cut both read.
-  double _razorFrameAt(double x) {
-    final axis = _laneAxis;
-    return snapFrame(
-      frame: axis.frameAtExact(x),
-      targets: _snapTargets,
-      perFrame: axis.perFrame,
-      magnet: _magnet,
-    ).frame.roundToDouble();
-  }
+  double _razorFrameAt(double x) =>
+      _razorSnap.frameAt(x, _laneAxis, _snapTargets, _magnet);
 
   /// The pointer went down on the lanes. A raw listener, never a drag
   /// recogniser: the lanes sit inside two scroll views, which would win the
@@ -4236,7 +4230,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         fps: fps,
       );
     }
-    _snapTargets = rows.keyTargets(_baseSnapTargets, _tracks);
+    _snapTargets = rows.keyTargets(_baseSnapTargets, _tracks,
+        masterFrames: widget.audio
+            ? _master.track.lane(t.density.laneRow, const {}).keys
+                .map((key) => laneKeyFrame(key, fps))
+            : const []);
     _queueRefresh();
 
     return Column(
@@ -5345,6 +5343,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final native = ui.model.heldLayers.where((entry) =>
         entry.layer == track.entry.layer && canRetime(entry)).firstOrNull;
     return SpeedEnvelope(
+      snapTargets: _snapTargets,
+      magnet: _snap,
       entry: track.entry,
       comp: comp,
       axis: axis,
@@ -5439,6 +5439,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final lanes = RazorOverlay(
       active: razor,
       snapX: (x) => axis.xOf(_razorFrameAt(x)),
+      resetSnap: _razorSnap.reset,
       mark: t.textPrimary,
       outline: t.surface0,
       child: Stack(
@@ -5800,6 +5801,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                             rowHeight: _heightOf(_tracks[i]) - cutFadeHandleHeight - 2,
                                             onChanged: _afterSound,
                                             kind: kind,
+                                            snapTargets: _snapTargets,
+                                            magnet: _snap,
                                             onHide: () => _toggleEnvelope(kind,
                                                 on: [_tracks[i]]),
                                           ),

@@ -64,6 +64,7 @@ class KeyLane extends StatefulWidget {
   /// every lane, so building it per lane would be the same work many times.
   /// This lane's own keys are already left out of it.
   final List<SnapTarget> snapTargets;
+  final List<SnapTarget> Function()? readSnapTargets;
   final Set<String> selectedKeys;
 
   /// The keys of this lane that other people in a shared project have
@@ -107,6 +108,7 @@ class KeyLane extends StatefulWidget {
     required this.magnet,
     required this.barShift,
     required this.snapTargets,
+    this.readSnapTargets,
     required this.selectedKeys,
     this.others = const {},
     required this.stretch,
@@ -133,6 +135,7 @@ const int keyLaneSlotBudget = 64;
 class _KeyLaneState extends State<KeyLane> {
   int? _dragging;
   final _keySnap = PlayheadSnap();
+  List<SnapTarget>? _gestureTargets;
 
   /// Where each key draws, in lane pixels, for the frame being built — what
   /// the dense strip resolves a pointer against. In key order, which is
@@ -273,6 +276,7 @@ class _KeyLaneState extends State<KeyLane> {
     if (_pickedAtStart) widget.onSelectKey(i, _additive);
     setState(() {
       _keySnap.begin(laneKeyFrame(widget.keys[i], widget.fps) + widget.barShift);
+      _gestureTargets = widget.readSnapTargets?.call();
       _dragging = i;
       _deltaPx = 0;
       // Captured now so the set cannot change underneath the drag, exactly as
@@ -336,7 +340,7 @@ class _KeyLaneState extends State<KeyLane> {
     final enabled = widget.magnet && !HardwareKeyboard.instance.isControlPressed;
     _caught = _keySnap.update(
       frame: clamped,
-      targets: widget.snapTargets,
+      targets: _gestureTargets ?? widget.snapTargets,
       exclude: (target) => target.kind == SnapKind.keyframe && own.contains(target.frame),
       perFrame: perFrame,
       includePlayhead: true,
@@ -381,6 +385,7 @@ class _KeyLaneState extends State<KeyLane> {
     if (!mounted) return;
     setState(() {
       _dragging = null;
+      _gestureTargets = null;
       _deltaPx = 0;
       _caught = null;
     });
@@ -401,6 +406,7 @@ class _KeyLaneState extends State<KeyLane> {
     widget.stretch.value = null;
     setState(() {
       _dragging = null;
+      _gestureTargets = null;
       _deltaPx = 0;
       _caught = null;
     });

@@ -4653,6 +4653,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
 
   String? _replacing;
 
+  final _razorSnap = RazorSnap();
   final _landingSnap = TimelineDragSnap()..reset(from: null);
 
   _DropLanding? _dropLandingOf(LumitUiState ui, Object? data, Offset global,
@@ -6150,6 +6151,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                     children: [
                     LayerArea(
                       comp: comp,
+                      razorSnap: _razorSnap,
                       rows: rows,
                       barNames: _barNames,
                       quantiseSound: _quantiseSound,

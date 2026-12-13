@@ -222,6 +222,8 @@ class _AudioNleMaster {
           axis: axis,
           fps: fps,
           fpsExact: ui.model.fpsExact,
+          snapTargets: panel._snapTargets,
+          magnet: panel._snap,
           picked: keys,
           onSelectKey: (id, additive) {
             final next = {if (additive) ...keys.value};

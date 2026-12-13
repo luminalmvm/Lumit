@@ -39,6 +39,7 @@ import 'mixer_meter.dart' show DbWell, MeterBand;
 import 'timeline_extras_frb.dart' show TimelineAxis, showMenuAt;
 import 'volume_band_frb.dart';
 import 'waveform_frb.dart';
+import 'timeline_snap.dart' show SnapTarget;
 
 /// The path the master's Volume lane keys are picked under, and the id its
 /// height is kept by.
@@ -117,6 +118,8 @@ class MasterTrack {
     required void Function(String id, bool additive) onSelectKey,
     required AutomationPassFeed pass,
     required WaveformStyle style,
+    List<SnapTarget> snapTargets = const [],
+    bool magnet = true,
     required VoidCallback onChanged,
   }) =>
       PinnedLane(
@@ -127,6 +130,8 @@ class MasterTrack {
           valueListenable: picked,
           builder: (context, selected, _) => AutomationLaneArea(
             key: const ValueKey<String>('atl-master-lane-area'),
+            snapTargets: snapTargets,
+            magnet: magnet,
             lane: lane,
             target: target(comp, playing),
             pass: pass,
@@ -352,10 +357,6 @@ class MasterOutlineRow extends StatelessWidget {
       padding: const EdgeInsets.only(left: outlineGap, right: 6),
       child: Row(
         children: [
-          const SizedBox(width: switchCellWidth * 3),
-          AutomationModeChip(
-              id: 'master', mode: mode, keyed: keyed, onPick: onMode),
-          const SizedBox(width: outlineGap),
           LumitTooltip(
             message: open ? l10n.tipHideProperties : l10n.tipProperties,
             child: HoverMark(
@@ -405,6 +406,9 @@ class MasterOutlineRow extends StatelessWidget {
               ),
             ),
           ),
+          const SizedBox(width: outlineGap),
+          AutomationModeChip(
+              id: 'master', mode: mode, keyed: keyed, onPick: onMode),
         ],
       ),
     );

@@ -818,13 +818,13 @@ DockSplit presetLayout(WorkspacePreset preset) => switch (preset) {
                   DockAxis.horizontal,
                   [
                     DockTabs([
-                      DockPane(Panel.effectControls),
                       DockPane(Panel.effectsAndPresets),
+                      DockPane(Panel.effectControls),
                       DockPane(Panel.project),
                     ]),
                     DockPane(Panel.viewer),
                   ],
-                  [0.57, 0.43],
+                  [0.43, 0.57],
                 ),
                 DockPane(Panel.audioTimeline),
               ],
