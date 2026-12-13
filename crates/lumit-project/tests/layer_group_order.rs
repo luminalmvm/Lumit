@@ -189,7 +189,8 @@ fn legacy_group_order_survives_moves_history_and_reopening() {
     save(&extracted, &saved).unwrap();
     let (reopened, manifest) = open(&saved).unwrap();
     assert_eq!(reopened.comp(id), extracted.comp(id));
-    assert_eq!(manifest.min_reader, lumit_project::SCHEMA_VERSION);
+    assert_eq!(manifest.schema_version, lumit_project::SCHEMA_VERSION);
+    assert_eq!(manifest.min_reader, "0.4.0");
 
     let journal = JournalFile::at_path(tmp.path().join("group-edits.journal"));
     for edit in [make, nested, extract] {
