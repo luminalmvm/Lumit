@@ -156,18 +156,23 @@ going out of the first keyframe. They are kept in the keyframe, with no expressi
 | **Elastic in**, **Elastic out**, **Elastic in out** | Swings to and fro like a spring at the start, at the end, or at both. |
 | **Back in**, **Back out**, **Back in out** | Pulls back before it sets off, overshoots its end, or both. |
 
-Two numbers go with a shape:
+Each shape has its own numbers:
 
-- **Amplitude**: how far Elastic swings, from 100% to 1000%, and how far Back overshoots,
-  from 0% to 1000%. Bounce has none.
-- **Period**: how long one swing of Elastic lasts, from 2% to 200% of the stretch.
+- **Rebound**, on Bounce: how much of its speed each bounce keeps, from 0.05 to 0.95. At
+  0.50 each bounce reaches a quarter of the height of the one before.
+- **Bounces**, on Bounce: how many, from 1 to 12. They always fill the stretch.
+- **Amplitude**, on Elastic: how far it swings, from 1.00 to 10.00.
+- **Period**, on Elastic: how long one swing lasts as a share of the stretch, from 0.02 to
+  2.00.
+- **Overshoot**, on Back: how far it passes its end, from 0 to 17.02. At 1.70 it passes it
+  by a tenth of the move.
 
 | Where | What it sets |
 | --- | --- |
 | **Bounce…**, **Elastic…** and **Back…** on a keyframe's right-click menu | The shape on the side going out of every selected keyframe. |
 | The same three on a curve's right-click menu in the graph editor | The shape on the stretch under the pointer. |
 | **Out** in the [Keyframe interpolation](#keyframe-interpolation) dialogue | The shape on the keyframes under the playhead. |
-| The [Easing panel](/panels/easing/#bounce-and-elastic) | The shape, its amplitude and its period, on every selected span or on one selected keyframe. |
+| The [Easing panel](/panels/easing/#bounce-and-elastic) | The shape and its numbers, on every selected span or on one selected keyframe. |
 
 Across such a stretch the next keyframe's side coming in is not used, and neither keyframe
 has a handle. A keyframe added inside the stretch takes the same shape, and each half then
@@ -223,8 +228,7 @@ every keyframe under the playhead.
 <Shot file="keyframes-interpolation-dialog.webp" caption="Keyframe interpolation, with Bezier on both sides." />
 
 A linear or held side made Bezier or Automatic starts as an easy ease. A side that was
-already a curve keeps its shape. A side given the shape it already has keeps its amplitude
-and period.
+already a curve keeps its shape. A side given the shape it already has keeps its numbers.
 
 ### Keyframe speed
 
