@@ -7787,8 +7787,8 @@
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut: a copy of each picked clip right after it."
   },
 
-  "keyCutTimeline": "Cut timeline",
-  "@keyCutTimeline": {
+  "keyNleTimeline": "NLE timeline",
+  "@keyNleTimeline": {
     "description": "Settings → Keymap: a heading saying where these shortcuts are live. The Cut timeline is the panel for editing clips end to end."
   },
   "keyCaptionsPanel": "Captions panel",
@@ -9763,7 +9763,11 @@
   },
   "panelTimeline": "Timeline",
   "@panelTimeline": {
-    "description": "The name of the panel holding layers against time."
+    "description": "The name of the Timeline settings page and the timeline item type in the Project panel."
+  },
+  "panelCompositingTimeline": "Compositing timeline",
+  "@panelCompositingTimeline": {
+    "description": "The panel holding the composition's layer stack, properties and curves against time."
   },
   "panelViewer": "Viewer",
   "@panelViewer": {
@@ -10088,6 +10092,9 @@
     "description": "Button and Source view menu row that puts the marked stretch of the source over the Cut timeline's In to Out, sped up or slowed down to fill it exactly."
   },
   "sourceFitToFillSelectionTip": "Fit to fill the time selection",
+  "@sourceFitToFillSelectionTip": {
+    "description": "Source viewer tooltip for fitting the marked source to the time selection in the NLE timeline by changing its speed."
+  },
   "sourceFitToFillTip": "Fit to fill the work area",
   "@sourceFitToFillTip": {
     "description": "Tooltip for the source side's Fit to fill button. The work area is the span between the Cut timeline's In and Out."
@@ -14088,15 +14095,45 @@
     "description": "Menu item: go back to previewing the whole composition."
   },
   "setWorkAreaToRegion": "Set work area to region",
+  "@setWorkAreaToRegion": {
+    "description": "Region marker menu command that sets the composition's work area to the saved region."
+  },
   "zoomToRegion": "Zoom to region",
+  "@zoomToRegion": {
+    "description": "NLE timeline region marker menu command that fits the saved region into the visible time range."
+  },
   "selectClipsInRegion": "Select clips in region",
+  "@selectClipsInRegion": {
+    "description": "NLE timeline region marker menu command that selects every clip overlapping the saved region."
+  },
   "cutSelectRegion": "Select region range",
+  "@cutSelectRegion": {
+    "description": "NLE timeline region marker menu command that makes the saved region the active time selection."
+  },
   "cutRippleRegion": "Ripple cut region",
+  "@cutRippleRegion": {
+    "description": "NLE timeline ruler and region marker menu command that removes the selected span and closes the gap. Also shown in the keymap."
+  },
   "cutRipplePaste": "Ripple paste",
+  "@cutRipplePaste": {
+    "description": "NLE timeline menu command that pastes copied clips and shifts later clips to make room. Also shown in the keymap."
+  },
   "cutTrackHeightWheel": "Track height (Shift + wheel)",
+  "@cutTrackHeightWheel": {
+    "description": "NLE timeline track height slider tooltip. Shift plus the mouse wheel also adjusts the height."
+  },
   "cutHoldPlayheadCursor": "Hold to scrub the playhead with the cursor",
+  "@cutHoldPlayheadCursor": {
+    "description": "NLE timeline keymap action. The playhead follows the pointer while the shortcut is held down."
+  },
   "cutLoopRegion": "Loop region",
+  "@cutLoopRegion": {
+    "description": "Region marker menu command that starts playback and repeats it within the saved region."
+  },
   "cutExportRegion": "Export region",
+  "@cutExportRegion": {
+    "description": "Region marker menu command that opens the export dialog with the saved region as the time range."
+  },
   "cutLiftSelection": "Lift time selection",
   "@cutLiftSelection": {
     "description": "Cut timeline, ruler menu: take out what is inside the time selection, leaving an empty gap where it was."
@@ -14139,11 +14176,11 @@
   },
   "workspaceCut": "Cut",
   "@workspaceCut": {
-    "description": "The name of a panel arrangement, tuned for cutting long footage into clips: the Cut timeline across the bottom. A verb used as a noun, as an editor says 'the cut'."
+    "description": "The name of a panel arrangement, tuned for cutting long footage into clips: the NLE timeline across the bottom. A verb used as a noun, as an editor says 'the cut'."
   },
-  "panelCutTimeline": "Cut timeline",
-  "@panelCutTimeline": {
-    "description": "Panel title: the timeline of the Cut arrangement, one row per Sequence layer with the clips laid along it."
+  "panelNleTimeline": "NLE timeline",
+  "@panelNleTimeline": {
+    "description": "Panel title for the track-based editor. NLE stands for non-linear editing."
   },
   "cutToolSelect": "Select",
   "@cutToolSelect": {
@@ -17214,7 +17251,13 @@
     "description": "Viewer right-click menu row: opens the composition's settings window."
   },
   "viewerMenuSelectionStart": "To time selection start",
+  "@viewerMenuSelectionStart": {
+    "description": "Viewer transport right-click menu command that moves the playhead to the start of the active time selection."
+  },
   "viewerMenuSelectionEnd": "To time selection end",
+  "@viewerMenuSelectionEnd": {
+    "description": "Viewer transport right-click menu command that moves the playhead to the end of the active time selection."
+  },
   "viewerMenuWorkAreaStart": "To work area start",
   "@viewerMenuWorkAreaStart": {
     "description": "Viewer transport right-click menu row: moves the playhead to the start of the work area."

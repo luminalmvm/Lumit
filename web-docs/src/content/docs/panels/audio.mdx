@@ -111,7 +111,7 @@ over the whole composition, with no minimum spacing and the estimated tempo. See
 
 The Mixer has a strip for each layer of the composition that makes a sound, in layer order,
 then the **buses** after a hairline, and the **Master** strip at the right. It is also beside
-the Cut timeline in the **Cut** workspace. Pressing anywhere on a strip selects its layer, and
+the NLE timeline in the **Cut** workspace. Pressing anywhere on a strip selects its layer, and
 `Ctrl` or `Shift` adds it to the selection. The mouse wheel scrolls the strips sideways.
 Routing, solo, Gain and automation are on [Mixing](/use/mixing/).
 
@@ -204,7 +204,7 @@ With the Mixer active, these keys act on the selected strips:
 ## Audio timeline
 
 The Audio timeline lists the layers of the composition that make a sound, as **tracks**,
-over the same time as the [Timeline](/panels/timeline/). It keeps its own zoom, scroll and
+over the same time as the [Compositing timeline](/panels/timeline/). It keeps its own zoom, scroll and
 twirls.
 
 <Shot file="panels-audio-timeline.webp" caption="A bus track, three tracks of clips with their fades and Volume lines, and the Master track at the foot." />
@@ -248,7 +248,7 @@ leaves the list.
 ### A track's menu
 
 Right-click a head for the commands below. They act on every selected track when the track
-is one of them. A sound track's header in the [Cut timeline](/use/cutting/#tracks) has the
+is one of them. A sound track's header in the [NLE timeline](/use/cutting/#tracks) has the
 same menu, and a strip in the [Mixer](#mixer-menus) most of it.
 
 <Shot file="panels-audio-track-menu.webp" caption="A track head's right-click menu, with Volume envelope ticked." />
@@ -263,7 +263,7 @@ same menu, and a strip in the [Mixer](#mixer-menus) most of it.
 | **Normalise loudness ▸** | Sets the gain of every clip on the track so its measured loudness lands at −14, −16 or −23 LUFS. On a track that holds clips. |
 | **Normalise together**, **Normalise loudness together ▸** | With several tracks selected, one change for all of them. See [Gain and Volume](/use/mixing/#gain-and-volume). |
 | **Detect beats** | Places [beat markers](/use/audio/#beat-markers) from this track's sound alone. |
-| **Volume envelope**, **Pan envelope** | Shows or hides the line across the track, as in the [Cut timeline](/use/cutting/#envelopes). `Shift`+`V` and `Shift`+`P` do the same on the selected tracks, or on every track with none selected. |
+| **Volume envelope**, **Pan envelope** | Shows or hides the line across the track, as in the [NLE timeline](/use/cutting/#envelopes). `Shift`+`V` and `Shift`+`P` do the same on the selected tracks, or on every track with none selected. |
 | **Lane ▸** | **Wave** or **Spectral**. |
 | **Select layer** | Selects every clip on the track. |
 | **Move up**, **Move down** | Moves the track past its neighbour. |

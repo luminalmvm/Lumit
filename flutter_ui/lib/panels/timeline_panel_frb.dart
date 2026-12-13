@@ -5014,7 +5014,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           onExport: () => exportFrb(context),
           mode: _mode,
           onMode: _setMode,
-          title: widget.cutLanes == null ? null : l10n.panelCutTimeline,
+          title: widget.cutLanes == null ? null : l10n.panelNleTimeline,
         ),
         Expanded(
           // Dropping footage from the Project panel adds it as a layer, and

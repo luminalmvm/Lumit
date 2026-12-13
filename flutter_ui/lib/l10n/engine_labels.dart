@@ -2974,7 +2974,7 @@ Map<String, String> get _built => {
       "Graph editor": l10n.keyGraphEditor,
       "Panels": l10n.keyPanels,
       "Effect controls": l10n.keyEffectControls,
-      "Cut timeline": l10n.keyCutTimeline,
+      "Cut timeline": l10n.keyNleTimeline,
       "Captions panel": l10n.keyCaptionsPanel,
       "Split the caption at the playhead": l10n.keySplitTheCaptionAtThePlayhead,
       "Join the selected captions": l10n.keyJoinTheSelectedCaptions,

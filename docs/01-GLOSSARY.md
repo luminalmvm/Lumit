@@ -192,7 +192,9 @@ Not interchangeable.
 | **Remote export** | An export one of an account's computers does for another. The computer that asks **sends** it, and the file comes back or stays where it was made. Comes with Lumit Pro |
 | **Graph panel** | Draws a layer's effects as nodes and wires. Not the evaluation graph |
 | **Viewer** | Shows a comp, footage or layer. Holds one, two or four **views** |
-| **Timeline** | A comp's layers against time |
+| **Compositing timeline** | Panel showing a comp's layer stack, properties and animation against time |
+| **NLE timeline** | Panel showing a comp's Video and Audio tracks for clip editing. The Cut workspace opens this panel |
+| **Timeline** | A comp's contents against time. Also the name of the settings page for timeline controls |
 | **Cut timeline** | The same layers as tracks of clips, for cutting |
 | **Transcript panel** | What the Cut timeline's composition says, or the source view's footage, as text. Deleting, moving or copying words cuts the composition to match |
 | **Filler words** | Hesitations such as *um*, phrases said only to fill, and words said twice in a row, which the Transcript panel finds and takes out |

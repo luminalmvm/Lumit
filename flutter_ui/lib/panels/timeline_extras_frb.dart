@@ -104,7 +104,7 @@ class CompTabsFrb extends StatelessWidget {
           DockPaneHandle(
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: Text(t.kickerCase(title ?? l10n.panelTimeline),
+              child: Text(t.kickerCase(title ?? l10n.panelCompositingTimeline),
                   style: t.kickerOn),
             ),
           ),
@@ -192,7 +192,7 @@ class CompTabsFrb extends StatelessWidget {
           Positioned.fill(
             child: DockPaneHandle(
               child: Center(
-                child: Text(t.kickerCase(title ?? l10n.panelTimeline),
+                child: Text(t.kickerCase(title ?? l10n.panelCompositingTimeline),
                     key: const ValueKey('tl-title'), style: t.kickerOn),
               ),
             ),

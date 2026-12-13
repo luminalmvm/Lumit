@@ -121,7 +121,7 @@ class EmptyTimelineDrop extends StatelessWidget {
               ),
         child: PlaceholderPanel(
           icon: LumitIcon.comp,
-          title: l10n.panelTimeline,
+          title: l10n.panelCompositingTimeline,
           hint: l10n.timelineEmpty,
         ),
       ),

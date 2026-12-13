@@ -9,14 +9,14 @@ import Shot from "../../../components/Shot.astro";
 import Clip from "../../../components/Clip.astro";
 
 The **Cut** workspace arranges Lumit for cutting footage: the composition in the Viewer, with a
-**source view** beside it once footage is loaded, and the **Cut timeline** across the bottom
-with the [Mixer](/panels/audio/#mixer) at its right. **Window ▸ Panels ▸ Cut timeline** shows the
-Cut timeline in any workspace.
+**source view** beside it once footage is loaded, and the **NLE timeline** across the bottom
+with the [Mixer](/panels/audio/#mixer) at its right. **Window ▸ Panels ▸ NLE timeline** shows the
+NLE timeline in any workspace.
 
-<Shot file="cut-workspace.png" caption="The Cut workspace: the Transcript panel, the source view beside the composition, and the Cut timeline with the Mixer at its right." eager/>
+<Shot file="cut-workspace.png" caption="The Cut workspace: the Transcript panel, the source view beside the composition, and the NLE timeline with the Mixer at its right." eager/>
 
-The Cut timeline shows the open composition. Each track is a layer of that composition, and
-the same composition opens in the [Timeline](/panels/timeline/) and the
+The NLE timeline shows the open composition. Each track is a layer of that composition, and
+the same composition opens in the [Compositing timeline](/panels/timeline/) and the
 [Audio timeline](/panels/audio/#audio-timeline).
 
 Choose **Composition ▸ New timeline…** to begin with a Video track and an Audio
@@ -151,7 +151,7 @@ composition has the Viewer back. Drag along the strip under the picture to move 
 | **Out**, `O` | Marks the frame shown as its end. |
 | **Insert**, `,` | Places the marked stretch at the playhead and moves everything after it later. |
 | **Overwrite**, `.` | Places the marked stretch at the playhead, over what is there. |
-| **Replace**, `Shift+R` | Places the footage from its In over the clip picked in the Cut timeline, which keeps its place and length. |
+| **Replace**, `Shift+R` | Places the footage from its In over the clip picked in the NLE timeline, which keeps its place and length. |
 | **Fit to fill**, `Shift+F` | Places the marked stretch over the Cut time selection, at whatever speed fills it. |
 
 A [multicam comp](/use/multicam/) loads as the angle viewer, which shows every angle at
@@ -334,7 +334,7 @@ the Audio timeline and Audio layers in the Timeline follow it.
 | `Ctrl`+`K` | Cuts the selected clips' tracks at the playhead, or every track with nothing selected. The pieces stay selected. |
 | `Ctrl`+`Shift`+`K` | Cuts every track at the playhead. |
 | `D` | Selects the clip under the playhead. |
-| `←`, `→` | Steps the playhead one frame while the Cut timeline has focus. |
+| `←`, `→` | Steps the playhead one frame while the NLE timeline has focus. |
 | `↑`, `↓` | Moves the playhead to the previous or the next edit point. |
 | `Alt`+`←`, `Alt`+`→` | Moves the selected clips one frame. With `Shift`, five. |
 | `Alt`+`↑`, `Alt`+`↓` | Moves the selected clips up or down a track. |
@@ -608,7 +608,7 @@ occurrence. **Make independent** gives this placement its own copy of the source
 composition. Its trim, words, effects and timing stay on the clip.
 
 To start an edit around a composition you already made, right-click it in the Project
-panel and choose **Create timeline from composition**. The Cut timeline opens in your
+panel and choose **Create timeline from composition**. The NLE timeline opens in your
 current workspace. Its first clip plays the original composition and follows its changes.
 
 With more than one clip picked, the row reads **New composition from selection**. The clips

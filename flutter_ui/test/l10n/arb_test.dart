@@ -68,6 +68,9 @@ const _bannedWordIsAnotherSense = {
   'cutRefusedBusTrack',
   'clipColourFromTrack',
   'cutSelectTrack',
+  'cutTrackHeightWheel',
+  'cutInsertAudioTrack',
+  'cutInsertVideoTrack',
 };
 
 List<File> _arbFiles() => (Directory('lib/l10n')

@@ -113,7 +113,7 @@ enum Panel {
   String get title => switch (this) {
         Panel.project => l10n.panelProject,
         Panel.viewer => l10n.panelViewer,
-        Panel.timeline => l10n.panelTimeline,
+        Panel.timeline => l10n.panelCompositingTimeline,
         Panel.effectControls => l10n.effectControls,
         Panel.properties => l10n.panelProperties,
         Panel.effectsAndPresets => l10n.panelEffectsAndPresets,
@@ -129,7 +129,7 @@ enum Panel {
         Panel.mixer => l10n.panelMixer,
         Panel.audio => l10n.panelAudio,
         Panel.audioTimeline => l10n.panelAudioTimeline,
-        Panel.cutTimeline => l10n.panelCutTimeline,
+        Panel.cutTimeline => l10n.panelNleTimeline,
         Panel.text => l10n.panelText,
         Panel.paragraph => l10n.panelParagraph,
         Panel.expressions => l10n.panelExpressions,

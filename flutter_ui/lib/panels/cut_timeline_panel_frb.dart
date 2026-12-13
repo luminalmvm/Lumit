@@ -4117,7 +4117,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       _propertyRows = null;
       return PlaceholderPanel(
         icon: LumitIcon.razor,
-        title: l10n.panelCutTimeline,
+        title: l10n.panelNleTimeline,
         hint: l10n.selectACompositionFirst,
       );
     }
@@ -4183,7 +4183,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           state: Provider.of<LumitState>(context, listen: false),
           uiState: ui,
           onExport: () => exportFrb(context),
-          title: l10n.panelCutTimeline,
+          title: l10n.panelNleTimeline,
           showLayerFocus: true,
           mode: TimelineMode.layers, onMode: rows.setMode,
         ),
