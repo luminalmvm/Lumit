@@ -31,8 +31,6 @@ extern "C" {
     fn lumit_vk_colour_drop(converter: *mut c_void);
 }
 
-/// Keeps the exported image and its semaphore alive until the GPU consumer
-/// releases them. Use only as a sampled texture, in SHADER_READ_ONLY_OPTIMAL.
 pub struct SampledImage {
     frame: AVFrame,
     image: u64,
@@ -109,14 +107,9 @@ impl Drop for SampledImage {
     }
 }
 
-/// A persistent colour pipeline for planar and semiplanar YUV Vulkan images from one device.
-/// The returned RGBA frame carries its producer's timeline semaphore. Other
-/// layouts must go through a consumer that understands that format.
 #[derive(Default)]
 pub struct VulkanColour(Option<NonNull<c_void>>);
 
-// The native converter holds device objects without thread affinity. All
-// operations, including queue submission and destruction, take unique access.
 #[allow(unsafe_code)]
 unsafe impl Send for VulkanColour {}
 
@@ -125,8 +118,6 @@ impl VulkanColour {
         self.rgba_sized(input, None)
     }
 
-    /// Convert and area-filter the visible picture directly into the preview
-    /// image. The output follows the same sizing rules as the software reader.
     pub fn rgba_sized(
         &mut self,
         mut input: AVFrame,

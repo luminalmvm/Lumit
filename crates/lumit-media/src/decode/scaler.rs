@@ -101,13 +101,11 @@ impl Scalers {
         done(copy_tight_rows(data, stride, row_bytes, height_usize)?)
     }
 
-    /// Release scratch pixel buffers. The small conversion contexts stay.
     pub(super) fn let_go_of_rgba(&mut self) {
         self.out = None;
         self.repack_frames.clear();
     }
 
-    /// Repack the source into the requested planar format, preserving its samples.
     pub(super) fn repack(
         &mut self,
         src: &AVFrame,
@@ -353,9 +351,6 @@ impl Planes<'_> {
             .ok_or_else(|| MediaError::Ffmpeg("YUV plane shorter than its rows".into()))
     }
 
-    /// Eight output pixels share four chroma samples in planar 4:2:0 and
-    /// 4:2:2. Interleave their RGB codes in registers, avoiding six scratch
-    /// rows and a second pass over every chroma row.
     #[cfg(target_arch = "x86_64")]
     #[target_feature(enable = "avx2")]
     fn fill_subsampled_8bit(&self, rgba: &mut [u8]) {

@@ -1,7 +1,5 @@
 use lumit_gpu::desktop_device::{DesktopDevice, DesktopDeviceInfo};
 
-/// Owns the logical device for the lifetime of the native Flutter shell.
-/// The C caller borrows info until it gives the lease back.
 #[no_mangle]
 pub unsafe extern "C" fn lumit_vulkan_open_desktop(
     out: *mut *const DesktopDeviceInfo,

@@ -2,8 +2,6 @@ use lumit_gpu::{ColourEngine, DisplayParams, GpuContext};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-/// Same source frames, presentation colour pass and GPU completion boundary
-/// for both backends. This measures the render stage, excluding Flutter/WSI.
 #[test]
 #[ignore = "requires LUMIT_VULKAN_TEST_MEDIA and the intended GPU"]
 fn vod_decode_to_display_timings() {
@@ -69,7 +67,6 @@ fn vod_decode_to_display_timings() {
     let mut last = None;
     for f in n / 2 + 1..=n / 2 + 120 {
         last = Some(render(f));
-        // Bound in-flight work exactly the same way on both backends.
         if (f - n / 2) % 3 == 0 {
             ctx.settle();
         }

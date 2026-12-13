@@ -1,6 +1,3 @@
-//! Transfer the finished editor picture to an encoder-owned Vulkan image.
-//! The queue waits for its last reader before overwriting a recycled image,
-//! then signals the same image timeline for FFmpeg's colour conversion.
 use ash::vk::{self, Handle};
 use lumit_gpu::GpuContext;
 use lumit_media::decode::vulkan::AVFrame;

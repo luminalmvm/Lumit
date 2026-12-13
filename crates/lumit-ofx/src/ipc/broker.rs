@@ -244,7 +244,6 @@ impl Broker {
         Ok(broker)
     }
 
-    /// A catalogue entry needs no child process until its first instance.
     pub(crate) fn parked(config: BrokerConfig) -> Result<Self, BrokerError> {
         let identifier = fresh_identifier()?;
         let ring = Ring::create(&ring_path(&identifier), config.frame.0, config.frame.1)?;

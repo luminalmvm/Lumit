@@ -2,9 +2,6 @@ use super::*;
 use lumit_core::sequence::{Clip, ClipSource};
 use std::time::Instant;
 
-// Set LUMIT_VULKAN_TEST_MEDIA and LUMIT_VULKAN_TEST_INDEX. Samples are
-// microseconds from requesting the frame until the viewer can sample it.
-// The GPU wait is part of the measurement; window composition and vsync are outside it.
 #[test]
 #[ignore = "requires a long 60 fps VOD, Vulkan Video and LUMIT_VULKAN_TEST_MEDIA"]
 fn benchmark_vod_scrubbing() {
@@ -31,8 +28,6 @@ fn benchmark_vod_scrubbing() {
     let mut layer = matrix_layer("VOD", LayerKind::Sequence { clips: vec![clip] }, 1920, 1080);
     layer.out_point = CompTime(span);
     if std::env::var_os("LUMIT_SCRUB_ACROSS_TRACKS").is_some() {
-        // The same VOD cut across eight rows. Each time range has exactly
-        // one visible clip and maps to the same source frame as the single row.
         comp.layers = (0..8)
             .map(|i| {
                 let mut row = layer.clone();
@@ -77,7 +72,6 @@ fn benchmark_vod_scrubbing() {
         };
         show(0, false);
         let mut references = Vec::new();
-        // Alternate directions and vary the distance from the preceding keyframe.
         for i in 0..24 {
             let anchor = index.frame_count() * (1 + (i * 13) % 29) / 31;
             let frame =
@@ -102,8 +96,6 @@ fn benchmark_vod_scrubbing() {
             let (_, _, bytes) = renderer.read_back_prepared(&picture).unwrap();
             println!("pixels {frame} {}", blake3::hash(&bytes));
         }
-        // A foreground request invalidates an idle render mid-seek. Time from
-        // the actual cancellation signal until the worker is available again.
         for i in [3, 21, 7, 18, 5, 23] {
             let key = index.nearest_keyframe_at_or_before(index.frame_count() * i / 27);
             let epoch = lumit_eval::epoch::Epoch::new();

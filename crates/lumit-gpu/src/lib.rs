@@ -1202,8 +1202,6 @@ impl GpuContext {
             self.flush();
             let frame_boundary =
                 !self.subcomposite || self.vram_pressure() != lumit_budget::Pressure::Easy;
-            #[cfg(all(feature = "gpu-trace", not(target_arch = "wasm32")))]
-            let frame_boundary = frame_boundary || gpu_trace::native::pace_children_as_frames();
             self.release_uniforms();
             self.keep_work_textures();
             self.release_frame_memory();

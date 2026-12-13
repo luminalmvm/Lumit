@@ -4,8 +4,6 @@ use std::ffi::{c_char, c_void};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Weak};
 
-// The native shell holds the strong reference. A headless export or test
-// creates its own device when there is no shell in this process.
 static DESKTOP: Mutex<Weak<Mutex<GpuContext>>> = Mutex::new(Weak::new());
 
 pub(crate) fn existing() -> Option<GpuContext> {
@@ -55,8 +53,6 @@ impl DesktopDevice {
                 .presentation_queue
                 .map(|q| (queues.graphics_family, q))
         });
-        // A dedicated queue runs independently. On a single-queue adapter
-        // the Vulkan renderer and UI submit under the same per-device lock.
         #[allow(unsafe_code)]
         let (info, iext, dext, cache_key) = unsafe {
             ctx.device
@@ -133,7 +129,6 @@ impl DesktopDevice {
     }
 }
 
-// Called with the opaque lock owned by this device, only while its shell lease lives.
 #[allow(unsafe_code)]
 extern "C" fn acquire_queue(lock: *const c_void) {
     unsafe { &*lock.cast::<wgpu::hal::vulkan::ExternalQueueLock>() }.lock_external();

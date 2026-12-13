@@ -1161,8 +1161,6 @@ impl ParticulateBlendPipelines {
 }
 
 impl TilePipelines {
-    // Over and Add draw directly. Compile the tiled blend kernels together
-    // only when a blend mode actually consumes their output.
     fn deferred(
         device: &wgpu::Device,
         layout: wgpu::PipelineLayout,

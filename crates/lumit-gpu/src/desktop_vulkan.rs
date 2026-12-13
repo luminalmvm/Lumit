@@ -1,13 +1,8 @@
-//! A single logical device for Vulkan Video, rendering and presentation. FFmpeg
-//! gets queue zero in its families, wgpu gets queue one on the graphics family.
-//! Independent queue handles avoid a host-side mutex between decode and render.
 #![allow(unsafe_code)]
 mod media_features;
 use ash::vk;
 use std::ffi::CStr;
 
-// ash 0.38 predates VK_KHR_video_decode_vp9. This is the extension's
-// VkPhysicalDeviceVideoDecodeVP9FeaturesKHR, including its registry sType.
 #[repr(C)]
 struct Vp9Features {
     s_type: vk::StructureType,
@@ -30,7 +25,6 @@ pub struct VideoQueues {
     pub encode_operations: u32,
     pub core_features: vk::PhysicalDeviceFeatures,
     pub media_features: media_features::MediaFeatures,
-    /// Queue two is available to a native window when the family exposes it.
     pub presentation_queue: Option<u32>,
 }
 

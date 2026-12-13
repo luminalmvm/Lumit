@@ -7,8 +7,6 @@ use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 static NEXT_TOKEN: AtomicU64 = AtomicU64::new(1);
-// Flutter holds the token. Closing a viewer makes it unresolvable immediately,
-// while Skia keeps independent leases on images already submitted to the GPU.
 static MAILBOXES: LazyLock<Mutex<HashMap<u64, Weak<Mailbox>>>> = LazyLock::new(Default::default);
 
 struct Timeline {
@@ -168,8 +166,6 @@ pub fn frame_pacing(token: u64, after: Option<u64>) -> Option<ViewerFramePacing>
     Some(state.pacing(after.unwrap_or(latest), Instant::now()))
 }
 
-/// The native raster queue can keep sampling after a view is closed. While
-/// any publication is live, scopes and backups must also use a sampled view.
 #[derive(Default)]
 pub(crate) struct Readers(Vec<Weak<Published>>);
 impl Readers {
@@ -215,9 +211,6 @@ impl Viewer {
                 }))
             })
         }?;
-        // A sampled use records the producer-to-reader barrier in wgpu's own
-        // tracker. The native consumer sees exactly this final layout and only
-        // samples the image. Its release makes the allocation reusable.
         let shader = ctx.device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label:Some("viewer image release"),
             source:wgpu::ShaderSource::Wgsl("@group(0) @binding(0) var frame: texture_2d<f32>; @compute @workgroup_size(1) fn release_image() { _ = textureDimensions(frame); }".into()),
@@ -259,8 +252,6 @@ impl Viewer {
         source: &Arc<wgpu::Texture>,
         readers: &mut Readers,
     ) -> Result<StagedFrame, String> {
-        // Skia consumes encoded display bytes. The Vulkan view stays UNORM
-        // even when the compositor wrote through an sRGB attachment.
         let output_format = source.format().remove_srgb_suffix();
         let format = match output_format {
             wgpu::TextureFormat::Bgra8Unorm => vk::Format::B8G8R8A8_UNORM,
@@ -272,8 +263,6 @@ impl Viewer {
                 ))
             }
         };
-        // The display texture allows an UNORM view of its encoded bytes. The
-        // lease holds the same Arc as the frame cache and its upload pool.
         #[allow(unsafe_code)]
         let image = unsafe {
             source.as_hal::<wgpu::hal::api::Vulkan, _, _>(|t| t.map(|t| t.raw_handle().as_raw()))

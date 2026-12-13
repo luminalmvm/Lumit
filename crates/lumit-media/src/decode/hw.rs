@@ -15,10 +15,8 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 
 #[derive(Clone, Copy)]
 pub(super) enum HwKind<'a> {
-    /// Platform accelerators on builds without the shared Vulkan device.
     Platform,
     Vulkan(&'a AVHWDeviceContext),
-    /// Colour analysis, temporal effects and CPU plugins request readable planes.
     VulkanReadback(&'a AVHWDeviceContext),
     /// CUDA on its own, so the shared path can be tried on a Windows machine.
     #[cfg(test)]
@@ -594,7 +592,6 @@ pub(super) fn to_software_layout(
 /// Whether two frames hold the same samples, give or take one: the slack a
 /// driver's rounding is allowed.
 fn same_samples(a: &AVFrame, b: &AVFrame) -> bool {
-    // A ten-bit frame kept semi-planar is compared in software's layout.
     let planar = (a.format != b.format)
         .then(|| Scalers::default().repack(a, b.format).ok())
         .flatten();

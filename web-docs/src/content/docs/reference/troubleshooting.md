@@ -7,8 +7,7 @@ sidebar:
 
 ## The app will not start
 
-Lumit requires a GPU for rendering. You need a GPU that supports D3D12, Vulkan, or
-Metal.
+Check that your GPU supports Vulkan on Windows and Linux or Metal on macOS.
 
 When Lumit cannot finish starting, it opens a window headed **Lumit could not start**. The
 window gives the reason and the path of `lumit-diagnostics.log`, the file the same line

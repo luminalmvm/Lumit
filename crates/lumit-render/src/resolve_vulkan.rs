@@ -1,5 +1,3 @@
-//! A Resolve connection owns each exported allocation until it asks for another picture.
-//! The receiving process duplicates the NT handle and imports the buffer on its GPU.
 #![allow(unsafe_code)]
 use ash::vk;
 use lumit_gpu::GpuContext;
@@ -12,7 +10,6 @@ pub struct Picture {
     size: u64,
     stride: u32,
     _allocation: Allocation,
-    // Keep the logical device alive while the client holds its external allocation.
     _device: wgpu::Device,
 }
 
@@ -124,7 +121,6 @@ pub(crate) fn publish(gpu: &GpuContext, texture: &wgpu::Texture) -> Result<Pictu
             )
             .map_err(|e| e.to_string())?;
         let handle = OwnedHandle::from_raw_handle(handle as *mut _);
-        // wgpu takes ownership of the VkBuffer, but the external allocation remains ours.
         let wrapper = wgpu::hal::vulkan::Device::buffer_from_raw(buffer);
         allocation.buffer = vk::Buffer::null();
         let output = gpu.device.create_buffer_from_hal::<wgpu::hal::api::Vulkan>(

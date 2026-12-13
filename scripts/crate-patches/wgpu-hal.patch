@@ -117,7 +117,7 @@ diff --git a/src/vulkan/device.rs b/src/vulkan/device.rs
      }
  
      pub fn enabled_device_extensions(&self) -> &[&'static CStr] {
-@@ -1169,17 +1182,56 @@
+@@ -1169,17 +1182,52 @@
          desc: &crate::TextureDescriptor,
      ) -> Result<super::Texture, crate::DeviceError> {
          let image = self.create_image_without_memory(desc, None)?;
@@ -132,16 +132,12 @@ diff --git a/src/vulkan/device.rs b/src/vulkan/device.rs
 -                    memory_types: image.requirements.memory_type_bits & self.valid_ash_memory_types,
 -                },
 -            )?
-+        static LEGACY_TEXTURE_ALLOCATOR: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-+        let legacy = *LEGACY_TEXTURE_ALLOCATOR
-+            .get_or_init(|| std::env::var_os("LUMIT_VULKAN_ALLOCATOR_LEGACY").is_some());
 +        let target = desc.usage.contains(crate::TextureUses::COLOR_TARGET)
 +            && desc.usage.intersects(
 +                crate::TextureUses::STORAGE_WRITE_ONLY | crate::TextureUses::STORAGE_READ_WRITE,
 +            );
 +        let mut usage = gpu_alloc::UsageFlags::FAST_DEVICE_ACCESS;
-+        if !legacy
-+            && target
++        if target
 +            && desc.dimension == wgt::TextureDimension::D2
 +            && desc.mip_level_count == 1
 +            && desc.sample_count == 1
@@ -185,7 +181,7 @@ diff --git a/src/vulkan/device.rs b/src/vulkan/device.rs
          };
  
          self.counters.texture_memory.add(block.size() as isize);
-@@ -1198,6 +1250,7 @@
+@@ -1198,6 +1246,7 @@
          self.counters.textures.add(1);
  
          Ok(super::Texture {
@@ -193,7 +189,7 @@ diff --git a/src/vulkan/device.rs b/src/vulkan/device.rs
              raw: image.raw,
              drop_guard: None,
              external_memory: None,
-@@ -1378,6 +1431,8 @@
+@@ -1378,6 +1427,8 @@
          self.counters.command_encoders.add(1);
  
          Ok(super::CommandEncoder {

@@ -1,5 +1,3 @@
-//! Vulkan export input. The writer owns the filter graph. The renderer holds
-//! an independent reference to its RGBA pool and publishes each image once.
 #![allow(unsafe_code)]
 use super::{AudioSettings, Encoder, Metadata, VideoCodec, VideoSettings};
 use crate::decode::vulkan::renderer_device::MediaDevice;
@@ -39,7 +37,6 @@ extern "C" {
 }
 
 fn reference(raw: *mut ffi::AVBufferRef) -> Result<AVBufferRef, MediaError> {
-    // Both native accessors return a new owned reference.
     Ok(unsafe {
         AVBufferRef::from_raw(
             NonNull::new(raw).ok_or_else(|| {
@@ -54,7 +51,6 @@ pub struct ExportPool(AVBufferRef);
 impl ExportPool {
     pub fn allocate(&self) -> Result<AVFrame, MediaError> {
         let mut frame = AVFrame::new();
-        // The pool owns its logical device. FFmpeg synchronizes allocations.
         let result =
             unsafe { ffi::av_hwframe_get_buffer(self.0.as_ptr() as *mut _, frame.as_mut_ptr(), 0) };
         if result < 0 {
@@ -106,7 +102,6 @@ pub(super) struct Conversion {
     sent: i64,
     received: i64,
 }
-// The graph moves to a single writer thread and all operations require &mut.
 unsafe impl Send for Conversion {}
 impl Drop for Conversion {
     fn drop(&mut self) {
@@ -224,16 +219,12 @@ impl Encoder {
                     let mut graph = Conversion::open(device, v)?;
                     let pool =
                         reference(unsafe { lumit_vk_export_yuv_pool(graph.graph.as_ptr()) })?;
-                    // Some drivers accept a context and fail only when the
-                    // first image reaches the encoder. Exercise the complete
-                    // graph before adding a stream to the muxer.
                     let mut probe = super::video_context(name, v, false, Some(&pool))?;
                     let mut black = AVFrame::new();
                     black.set_format(ffi::AV_PIX_FMT_RGB0);
                     black.set_width(v.width as i32);
                     black.set_height(v.height as i32);
                     black.alloc_buffer()?;
-                    // RGB0 is a single plane in FFmpeg-managed writable storage.
                     let len = (black.linesize[0] as usize)
                         .checked_mul(v.height as usize)
                         .ok_or_else(|| MediaError::Ffmpeg("export dimensions overflow".into()))?;

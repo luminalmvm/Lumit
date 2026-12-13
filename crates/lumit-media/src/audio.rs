@@ -240,11 +240,9 @@ pub struct AudioReader {
 #[cfg(target_arch = "wasm32")]
 pub struct AudioReader(pub(crate) crate::web::sound::Sound);
 
-/// Maximum startup prefix to calibrate before an indexed audio seek.
 #[cfg(not(target_arch = "wasm32"))]
 const MAX_PREFIX_SECONDS: u64 = 30;
 
-/// Every decoded frame after a jump has to touch the preceding frame.
 #[cfg(not(target_arch = "wasm32"))]
 struct Landing {
     /// The input sample the fresh resampler is fed from.
@@ -711,7 +709,6 @@ pub struct SoundReader {
 }
 
 impl SoundReader {
-    /// Whether all selected streams have just one source channel, before the stereo mix.
     #[cfg(not(target_arch = "wasm32"))]
     #[must_use]
     pub fn is_mono(&self) -> bool {
@@ -720,7 +717,6 @@ impl SoundReader {
             .all(|r| r.decoder.ch_layout.nb_channels == 1)
     }
 
-    /// The duration advertised by the selected streams at the output rate.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn duration_hint(&self) -> Option<u64> {
         self.readers

@@ -1,13 +1,9 @@
-//! Attach FFmpeg to a renderer-owned logical device without exposing FFmpeg's
-//! version-dependent Vulkan structures to graphics crates.
 use crate::MediaError;
 use rsmpeg::{avutil::AVHWDeviceContext, ffi};
 use std::ffi::{c_char, c_void, CStr};
 
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 
-/// FFmpeg serializes queue submissions per AVHWDeviceContext. All readers of a
-/// renderer device must therefore reference the same FFmpeg context as well.
 #[derive(Clone)]
 pub struct MediaDevice(Arc<Mutex<AVHWDeviceContext>>);
 type Entry = (usize, Weak<Mutex<AVHWDeviceContext>>);
@@ -25,8 +21,6 @@ impl MediaDevice {
         let devices = DEVICES.lock().unwrap_or_else(PoisonError::into_inner);
         let mut active = devices.iter().filter_map(|(_, weak)| weak.upgrade());
         let device = active.next()?;
-        // A non-rendering worker has no adapter identity when two projects
-        // render on different devices. Its software path is unambiguous.
         active.next().is_none().then_some(Self(device))
     }
 }

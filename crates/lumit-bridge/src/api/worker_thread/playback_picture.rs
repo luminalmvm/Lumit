@@ -14,11 +14,7 @@ impl PlaybackPicture {
         _view: u32,
     ) -> Self {
         #[cfg(all(any(windows, target_os = "linux"), feature = "desktop-vulkan"))]
-        let staged = if legacy_present() {
-            None
-        } else {
-            _renderer.stage_vulkan(&prepared, _view).ok()
-        };
+        let staged = _renderer.stage_vulkan(&prepared, _view).ok();
         Self {
             prepared,
             #[cfg(all(any(windows, target_os = "linux"), feature = "desktop-vulkan"))]
@@ -124,10 +120,4 @@ impl PlaybackPicture {
             note!("No zero-copy transport in this build; dropping the frame");
         }
     }
-}
-
-#[cfg(all(any(windows, target_os = "linux"), feature = "desktop-vulkan"))]
-fn legacy_present() -> bool {
-    static LEGACY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *LEGACY.get_or_init(|| std::env::var_os("LUMIT_TRACE_PRESENT_INLINE").is_some())
 }

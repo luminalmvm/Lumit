@@ -1,8 +1,3 @@
-//! Ordinary AVC/HEVC movies already index every picture. FFmpeg exposes the
-//! edited decode timestamps, keyframes and discard flags. Read the missing
-//! composition offsets from the sample table without touching media payload.
-//! Other layouts, including fragments and repeated edits, use packet demux.
-
 use super::IndexEntry;
 use rsmpeg::{avformat::AVFormatContextInput, ffi};
 use std::fs::File;
@@ -20,8 +15,6 @@ fn bytes<const N: usize>(r: &mut Reader, at: u64) -> Option<[u8; N]> {
     Some(buf)
 }
 
-/// Only the immediate children of a known box. Skip media and unknown boxes
-/// by seeking. Decline malformed sizes and pathological numbers of siblings.
 fn boxes(r: &mut Reader, parent: Range<u64>) -> Option<Boxes> {
     let mut result = Vec::new();
     let mut at = parent.start;
@@ -157,8 +150,6 @@ pub(super) fn entries(
         return None;
     }
     let samples = i32::try_from(u32::from_be_bytes(bytes(&mut r, sizes.start + 8)?)).ok()?;
-    // The sample ordinal indexes the composition offsets. A trimmed index,
-    // a duplicate sample or a second trip through the track cannot use it.
     if samples <= 0 || i64::from(samples) != stream.nb_frames {
         return None;
     }

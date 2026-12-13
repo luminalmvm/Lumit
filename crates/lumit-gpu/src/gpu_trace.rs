@@ -78,12 +78,6 @@ pub(crate) mod native {
         })
     }
 
-    pub(crate) fn pace_children_as_frames() -> bool {
-        static LEGACY: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-        *LEGACY
-            .get_or_init(|| std::env::var_os("LUMIT_GPU_TRACE_PACE_CHILDREN_AS_FRAMES").is_some())
-    }
-
     pub(super) fn begin(ctx: &GpuContext) -> bool {
         let maximum = limit();
         if maximum == 0 || !ctx.device.features().contains(features()) {

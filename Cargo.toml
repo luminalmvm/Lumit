@@ -138,4 +138,4 @@ opt-level = 3
 [patch.crates-io]
 # Use the public codec configuration API with both FFmpeg 8 and 9.
 rsmpeg = { path = ".lumit-deps/rsmpeg-0.18.0+ffmpeg.8.0-e3deb4807da3" }
-wgpu-hal = { path = ".lumit-deps/wgpu-hal-24.0.4-5567c02820c4" }
+wgpu-hal = { path = ".lumit-deps/wgpu-hal-24.0.4-7e5328a9ad66" }

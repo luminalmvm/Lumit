@@ -7,7 +7,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/state/extension_host.dart';
 
-/// Release-mode channel test for the native Windows extension view.
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   runApp(const ColoredBox(color: Color(0xff001122)));
@@ -70,7 +69,6 @@ Future<void> main() async {
     if (!adapter.contains('Vulkan'))
       throw StateError('WebGL renderer: $adapter');
     await echoed.future.timeout(const Duration(seconds: 10));
-    // CapturePreview can precede the browser's first composed frame.
     bool green = false;
     for (var attempt = 0; attempt < 30 && !green; attempt++) {
       final shot = await ask<Map>('picture');

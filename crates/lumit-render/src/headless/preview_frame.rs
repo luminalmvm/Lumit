@@ -1,10 +1,5 @@
 use super::*;
 
-fn reuse_playback_intermediates() -> bool {
-    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ENABLED.get_or_init(|| std::env::var_os("LUMIT_TRACE_KEEP_PLAYBACK_NESTED_CACHE").is_some())
-}
-
 #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 impl HeadlessRenderer {
     pub fn publish_vulkan(&mut self, prepared: &PreparedFrame, view: u32) -> Result<u64, String> {
@@ -104,7 +99,7 @@ impl HeadlessRenderer {
             doc,
             probes: &self.probes,
         };
-        let stores_pictures = (!self.exact_playback_render || reuse_playback_intermediates())
+        let stores_pictures = !self.exact_playback_render
             && self
                 .parts
                 .as_ref()

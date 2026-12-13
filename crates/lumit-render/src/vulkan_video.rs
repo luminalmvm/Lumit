@@ -3,9 +3,6 @@ use lumit_gpu::GpuContext;
 use lumit_media::decode::vulkan::renderer_device;
 use lumit_media::MediaError;
 
-/// Borrow the already populated RGBA Vulkan image as a read-only source for
-/// Lumit's colour and effects passes. The HAL waits on the video timeline at
-/// first GPU use. It returns the image to FFmpeg only after its last GPU use.
 pub fn sampled_texture(
     ctx: &GpuContext,
     rgba: lumit_media::decode::vulkan::AVFrame,
@@ -41,8 +38,6 @@ pub fn sampled_texture(
             value: frame.ready(),
         };
         let image = ash::vk::Image::from_raw(frame.image());
-        // The RGBA allocation allows a compatible sRGB sampled view. The
-        // storage view used by the conversion shader remains ordinary UNORM.
         let format = wgpu::TextureFormat::Rgba8UnormSrgb;
         let hal_desc = wgpu::hal::TextureDescriptor {
             label: Some("decoded video"),
@@ -80,8 +75,6 @@ pub fn sampled_texture(
     }
 }
 
-/// Bind media to the exact logical device on which this project renders.
-/// FFmpeg holds its own lifetime reference and uses its dedicated queues.
 pub fn media_device(ctx: &GpuContext) -> Result<renderer_device::MediaDevice, MediaError> {
     let queues = ctx
         .video_queues
@@ -190,8 +183,6 @@ mod tests {
             .video
             .unwrap()
             .codec;
-        // FFmpeg's Vulkan ProRes IDCT and its software IDCT can differ by one
-        // code value. Keep the existing bit-exact resized check for other codecs.
         let tolerance = u8::from(codec == "prores");
         assert_eq!(small.rgba.len(), cpu_small.rgba.len());
         assert!(small

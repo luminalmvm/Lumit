@@ -11,6 +11,14 @@ the GPU cache. Flutter releases it after drawing. A scope or cache backup
 that reads the same image during that lease samples a private snapshot so
 the displayed image can remain in its shader-readable Vulkan layout.
 
+The shell keeps the device alive while the editor is open. FFmpeg retains
+each decoded image and its semaphore through the last GPU read. When the
+adapter has only one queue the renderer and shell serialise submissions
+with the same device lock. Closing a Viewer retires its handle immediately.
+An image already submitted to Skia stays leased until the GPU finishes.
+Skia samples the encoded display bytes through a UNORM view, including
+when the compositor wrote them through an sRGB attachment.
+
 The Cut preview keeps active footage, ordinary effects and overlays on the GPU
 as resources permit. Each layer can fall back to CPU-readable frames
 independently. Up to four idle decoders are kept for nearby cuts. At reduced
@@ -65,6 +73,10 @@ ANGLE's Vulkan backend. WebView2 owns presentation of the browser window.
   `lumit-media`, then `decode_on_compositor_device` and
   `cut_renders_resident_video_after_a_seek` in `lumit-render`.
   For each, use `cargo test --release -p <crate> --features desktop-vulkan --lib <name> -- --ignored`.
+- With a 60 fps source longer than two minutes, run `benchmark_vod_scrubbing`
+  in `lumit-render` using the same variables. It measures the time to a
+  GPU-ready frame in microseconds. Window composition and display refresh
+  happen after that measurement.
 - To check another codec, point `LUMIT_VULKAN_TEST_MEDIA` at a clip in that
   format and run `vulkan_readback_after_seeking` in `lumit-render`. It
   requires actual hardware frames and compares the first frame and a seek

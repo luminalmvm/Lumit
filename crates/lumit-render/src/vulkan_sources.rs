@@ -21,7 +21,6 @@ struct Stream {
 
 #[derive(Default)]
 pub(crate) struct VideoSources {
-    // A renderer can use Vulkan even on adapters without Vulkan Video.
     device: Option<MediaDevice>,
     colour: VulkanColour,
     mix: Option<mix::Mix>,
@@ -130,8 +129,6 @@ impl VideoSources {
         if self.device.is_none() {
             return Vec::new();
         }
-        // Retire outgoing clips before opening incoming ones. A layer can
-        // change sources at a cut, or after relinking a file in place.
         let idle_limit = if ctx.vram_pressure().should_trim() {
             if let Some(cache) = &mut self.temporal_frames {
                 cache.clear();
@@ -174,7 +171,6 @@ impl VideoSources {
             }
         }
         if decoder_retired {
-            // A previously exhausted decoder may now have room to open.
             self.active.retain(|_, stream| stream.decoder.is_some());
         }
         jobs.into_iter()
@@ -305,9 +301,6 @@ impl VideoSources {
                     .iter()
                     .position(|(id, s)| *id == reader && s.source == job.source)
                     .or_else(|| {
-                        // A cut on a different row can use the same open demuxer,
-                        // frame index and decoder. Reserve other visible rows' readers
-                        // so simultaneous placements can still seek independently.
                         self.idle.iter().position(|(id, s)| {
                             s.source == job.source && wanted.get(id).copied() != Some(&s.source)
                         })

@@ -29,8 +29,8 @@ etc.
 
 ## GPU first
 
-The rendering pipeline works on the GPU, using D3D12, Vulkan, or Metal depending on 
-your platform. Lumit has no software fallback.
+Lumit renders on the GPU using Vulkan on Windows and Linux and Metal on macOS.
+On Windows and Linux the desktop interface and renderer share a Vulkan device.
 
 ## Related
 

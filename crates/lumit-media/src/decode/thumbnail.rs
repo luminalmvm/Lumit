@@ -1,5 +1,3 @@
-//! A small RGBA tap used for source analysis. The NVDEC decoder can resize
-//! before transferring its output, avoiding a full-size download and repack.
 use super::{DecodedFrame, FrameIndex, MediaError, MediaSource, VideoDecoder};
 use rsmpeg::avcodec::{AVCodec, AVCodecContext, AVCodecParameters};
 use rsmpeg::avutil::AVDictionary;
@@ -52,7 +50,6 @@ impl ThumbnailDecoder {
         })
     }
 
-    /// Whether this analysis reader is using the fixed-function resize path.
     pub fn hardware_resized(&self) -> bool {
         self.reduced
     }
@@ -110,8 +107,6 @@ impl ThumbnailDecoder {
         }
         match self.reader.frame_rgba(n, Some(self.width)) {
             Err(_) if self.reduced => {
-                // A codec may open before the driver's capabilities, or a new
-                // sequence header, are known. Retry the same indexed timestamp.
                 self.reader = VideoDecoder::open(&self.reader.src, self.reader.index.clone())?;
                 self.reduced = false;
                 self.reader.frame_rgba(n, Some(self.width))
@@ -162,12 +157,7 @@ pub(super) fn reduced_decoder(
     {
         return None;
     }
-    // Keep an oversampled image for the histogram. Exact halves preserve the
-    // aspect ratio and chroma alignment. Keep HD above the scaler's BT.709
-    // fallback threshold when the stream doesn't name its matrix.
     let (mut w, mut h) = (par.width, par.height);
-    // Keep at least eight input samples across each final thumbnail pixel.
-    // A wide VOD otherwise downloads an HD surface for a 24-pixel strip.
     while w % 4 == 0
         && h % 4 == 0
         && w.min(h) / 2 >= 64
@@ -202,7 +192,6 @@ mod tests {
         let Some(ffmpeg) = ffmpeg_bin() else { return };
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("frame-colors.mp4");
-        // Each picture has a different luma, including consecutive B frames.
         let status = std::process::Command::new(ffmpeg)
             .args([
                 "-v",

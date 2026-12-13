@@ -118,8 +118,6 @@ pub struct VideoDecoder {
     input: AVFormatContextInput,
     decoder: AVCodecContext,
     stream_index: i32,
-    /// MP4 carries one HEVC picture per timed sample. Its decoder can omit
-    /// non-reference pictures with a known PTS before the requested frame.
     skip_nonref_preroll: bool,
     index: FrameIndex,
     next_sequential: Option<usize>,
@@ -137,8 +135,6 @@ pub struct VideoDecoder {
     /// unit (docs/impl/media-io.md §4). Diagnostic. The pixels and the pts
     /// logic are identical either way.
     hardware: bool,
-    /// The Vulkan reader hands the selected hardware surface to its caller.
-    /// Other readers materialise the host frame their conversion paths expect.
     keep_surface: bool,
     #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
     _media_device: Option<vulkan::renderer_device::MediaDevice>,
@@ -166,7 +162,6 @@ pub struct VideoDecoder {
 #[cfg(not(target_arch = "wasm32"))]
 const FILL_REACH: usize = 30;
 
-/// Open a fresh codec context. A context that fails to open cannot be reused.
 #[cfg(not(target_arch = "wasm32"))]
 fn open_codec_ctx(
     codec: &AVCodec,
@@ -240,7 +235,6 @@ pub fn set_hardware_decode(allow: bool) {
     HARDWARE_DECODE.store(allow, std::sync::atomic::Ordering::Relaxed);
 }
 
-/// Current user preference for newly opened hardware video streams.
 pub fn hardware_decode_enabled() -> bool {
     HARDWARE_DECODE.load(std::sync::atomic::Ordering::Relaxed)
 }
@@ -412,7 +406,6 @@ impl VideoDecoder {
         self.seeks
     }
 
-    /// Release scratch pixel buffers while this decoder sits idle.
     pub fn let_go_of_rgba(&mut self) {
         self.scalers.let_go_of_rgba();
     }

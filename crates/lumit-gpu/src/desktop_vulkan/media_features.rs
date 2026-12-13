@@ -1,6 +1,3 @@
-//! Additional Vulkan 1.3 features used by FFmpeg's compute decoders.
-//! wgpu requests promoted features using individual extension structs. Merge
-//! into those existing structs when present: duplicate sTypes are invalid.
 use ash::vk::{self, TaggedStructure};
 
 #[derive(Clone, Default)]
@@ -45,8 +42,6 @@ pub(super) unsafe fn create(
     info.p_enabled_features = &core;
 
     let mut enabled = MediaFeatures::default();
-    // Each fallback lives through create_device below. The type tag identifies
-    // the layout of an existing node. Only the listed VkBool32 fields change.
     macro_rules! merge {
         ($local:ident, $ty:ident, $version:ident, $($field:ident),+) => {
             let mut $local = vk::$ty::default();

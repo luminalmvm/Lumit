@@ -1,5 +1,3 @@
-//! Exact-seek media input for a Vulkan consumer. The returned AVFrame retains
-//! the decoder's image and timeline semaphore until the consumer releases it.
 use super::{hw::HwKind, FrameIndex, MediaSource, VideoDecoder};
 use crate::MediaError;
 pub use rsmpeg::avutil::{AVFrame, AVHWDeviceContext};
@@ -15,8 +13,6 @@ pub mod renderer_device;
 pub struct VulkanVideoDecoder(VideoDecoder);
 
 impl VulkanVideoDecoder {
-    /// Use the Vulkan device chosen by the caller so multiple clips can share
-    /// the device used to process their images.
     pub fn open(
         source: impl Into<MediaSource>,
         index: FrameIndex,
@@ -50,14 +46,10 @@ impl VulkanVideoDecoder {
         Ok(Self(reader))
     }
 
-    /// Return the exact source frame in FFmpeg's AV_PIX_FMT_VULKAN format.
-    /// Consumers must honour its image layout, queue ownership and semaphore
-    /// values, and retain the reference until their GPU access is complete.
     pub fn frame(&mut self, n: usize) -> Result<AVFrame, MediaError> {
         self.0.decode_exact(n)
     }
 
-    /// Abandon preroll between packets when this exact request is retired.
     pub fn frame_until(
         &mut self,
         n: usize,
@@ -120,8 +112,6 @@ mod tests {
                 assert_eq!(worst, Some(0), "RGBA differs for frame {n}");
                 eprintln!("frame {n}: exact GPU RGBA match");
             }
-            // Use a fractional ratio and include the last row/column. FFmpeg
-            // may allocate a larger coded image than the visible picture.
             let n = count / 2;
             let reference = software.frame_rgba(n, None).unwrap();
             let target = reference.width / 3 + 1;
