@@ -15,8 +15,15 @@ pub(super) fn read_ahead(
     for job in jobs {
         let piece = !job.slate
             && job.channels.is_none()
-            && job.source.source_layer.is_some()
+            && job
+                .source
+                .source_layer
+                .and_then(|l| l.ai)
+                .is_some_and(lumit_media::ai::is_piece)
             && lumit_media::ai::is_ai(job.source.on_disk());
+        if !piece {
+            continue;
+        }
         let key = (job.item, job.source_frame, job.target_width, None);
         let stamp = job.source.frame_stamp(job.source_frame);
         let cached = cache.peek(&key).is_some_and(|hit| hit.stamp == stamp);
@@ -24,7 +31,7 @@ pub(super) fn read_ahead(
             (w.item, w.source_frame, w.target_width)
                 == (job.item, job.source_frame, job.target_width)
         });
-        if piece && !cached && !twice {
+        if !cached && !twice {
             wanted.push(job);
         }
     }

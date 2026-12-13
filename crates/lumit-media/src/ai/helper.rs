@@ -145,6 +145,7 @@ pub(super) fn read_layer(
     let Some(exe) = broker_exe() else {
         return without_helper(|| read_layer_here(path, artboard, index, run, target_width));
     };
+    let keep = run.is_some_and(super::is_piece);
     let number = |n: Option<u32>| n.map_or_else(|| "-".to_owned(), |n| n.to_string());
     let (index, run, target_width) = (
         number(index),
@@ -162,7 +163,11 @@ pub(super) fn read_layer(
         OsStr::new(&run),
         OsStr::new(&bounds),
     ];
-    ask_kept(&exe, &args, deadline, read_frame)
+    if keep {
+        ask_kept(&exe, &args, deadline, read_frame)
+    } else {
+        ask(&exe, &args, deadline, read_frame)
+    }
 }
 
 pub(super) fn piece_box(
