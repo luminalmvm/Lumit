@@ -29,6 +29,9 @@ pub(crate) fn add_above(
     let parts = if apart {
         let mut at = contents.as_slice();
         while let [ShapeEntry::Group(group)] = at {
+            if group.hidden {
+                break;
+            }
             at = &group.entries;
         }
         parts(at)
