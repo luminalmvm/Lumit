@@ -45,8 +45,6 @@ pub(super) fn region_of(bounds: [u32; 4], doc: &AiArtboard, size: (u32, u32)) ->
     [x, y, w, h]
 }
 
-pub(super) const BOX_STEP: u32 = 4;
-
 pub(super) const BOX_MARGIN: u32 = 3;
 
 pub(super) fn piece_box_of(
@@ -54,26 +52,18 @@ pub(super) fn piece_box_of(
     artboard: u32,
     doc: &AiArtboard,
 ) -> Result<[u32; 4], MediaError> {
-    for step in [BOX_STEP, 1] {
-        if let Some(found) = painted_box(pdf, artboard, doc, step)? {
-            return Ok(found);
-        }
-    }
-    Ok([0, 0, 1, 1])
+    Ok(painted_box(pdf, artboard, doc)?.unwrap_or([0, 0, 1, 1]))
 }
 
 pub(super) fn painted_box(
     pdf: &Pdf,
     artboard: u32,
     doc: &AiArtboard,
-    step: u32,
 ) -> Result<Option<[u32; 4]>, MediaError> {
-    let width = doc.width.div_ceil(step).max(1);
-    let height =
-        ((f64::from(doc.height) * f64::from(width) / f64::from(doc.width)).round() as u32).max(1);
-    let small = render(pdf, artboard, (width, height), [0, 0, width, height])?;
+    let (width, height) = (doc.width, doc.height);
+    let drawn = render(pdf, artboard, (width, height), [0, 0, width, height])?;
     let (mut left, mut top, mut right, mut bottom) = (u32::MAX, u32::MAX, 0, 0);
-    for (at, px) in small.rgba.chunks_exact(4).enumerate() {
+    for (at, px) in drawn.rgba.chunks_exact(4).enumerate() {
         if px.get(3).is_some_and(|a| *a > 0) {
             let at = u32::try_from(at).unwrap_or(u32::MAX);
             let (x, y) = (at % width, at / width);
@@ -86,18 +76,11 @@ pub(super) fn painted_box(
     if left >= right || top >= bottom {
         return Ok(None);
     }
-    let (sx, sy) = (
-        f64::from(doc.width) / f64::from(width),
-        f64::from(doc.height) / f64::from(height),
+    let (x0, y0) = (
+        left.saturating_sub(BOX_MARGIN),
+        top.saturating_sub(BOX_MARGIN),
     );
-    let x0 = (f64::from(left.saturating_sub(BOX_MARGIN)) * sx).floor() as u32;
-    let y0 = (f64::from(top.saturating_sub(BOX_MARGIN)) * sy).floor() as u32;
-    let x1 = ((f64::from(right + BOX_MARGIN) * sx).ceil() as u32).min(doc.width);
-    let y1 = ((f64::from(bottom + BOX_MARGIN) * sy).ceil() as u32).min(doc.height);
-    Ok(Some([
-        x0,
-        y0,
-        x1.saturating_sub(x0).max(1),
-        y1.saturating_sub(y0).max(1),
-    ]))
+    let x1 = right.saturating_add(BOX_MARGIN).min(width);
+    let y1 = bottom.saturating_add(BOX_MARGIN).min(height);
+    Ok(Some([x0, y0, x1 - x0, y1 - y0]))
 }

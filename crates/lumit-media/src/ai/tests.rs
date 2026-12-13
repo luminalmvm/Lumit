@@ -79,8 +79,9 @@ fn a_layer_is_cut_along_its_sublayers_and_each_piece_drawn_alone() {
     assert_eq!(px(&body, 3, 2), [0, 0, 255, 255]);
     assert_eq!(px(&body, 0, 0), [0; 4]);
     let hat = draw(bytes.clone(), 0, Some(1), Some(piece(2)), None).unwrap();
-    assert_eq!(px(&hat, 1, 5), [0, 255, 0, 255]);
-    assert_eq!(px(&hat, 3, 2), [0; 4]);
+    assert_eq!((hat.width, hat.height), (6, 5), "drawn on its box, a row down");
+    assert_eq!(px(&hat, 1, 4), [0, 255, 0, 255]);
+    assert_eq!(px(&hat, 3, 1), [0; 4]);
     assert!(draw(bytes.clone(), 0, Some(1), Some(piece(3)), None).is_err());
     assert!(
         draw(bytes, 0, Some(0), Some(piece(0)), None).is_err(),
