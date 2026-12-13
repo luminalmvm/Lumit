@@ -483,7 +483,7 @@ Future<void> showProjectMenuFrb({
               if (openComp != null && hasAudio)
                 row(_ProjectMenuAction.addAudioOnly, l10n.addAudioOnly,
                     key: 'add-audio-only'),
-              if (ui.hasSourceView && !missing)
+              if (ui.canOpenInSource && !missing)
                 row(_ProjectMenuAction.openInSource, l10n.projectOpenInSource,
                     key: 'open-in-source', enabled: !several),
               if (hasAudio && !missing)

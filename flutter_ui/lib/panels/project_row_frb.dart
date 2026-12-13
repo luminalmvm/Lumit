@@ -517,7 +517,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
         multicam = field0.isMulticam();
       } catch (_) {
       }
-      if (multicam && ui.hasSourceView) {
+      if (multicam && ui.canOpenInSource) {
         ui.showAngles(field0);
       } else {
         ui.setSelectedComp(field0);
@@ -530,7 +530,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
     // reads the selection (the longest item wins when there are several).
     if (item case ItemReference_Footage(:final field0)) {
       final ui = Provider.of<LumitUiState>(context, listen: false);
-      if (ui.hasSourceView) {
+      if (ui.canOpenInSource) {
         ui.openFootageView(field0);
         return;
       }

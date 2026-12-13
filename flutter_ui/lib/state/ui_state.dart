@@ -3958,6 +3958,7 @@ class LumitUiState extends ChangeNotifier {
   /// so the panels that follow the active view stay where they were: looking
   /// at a clip is not leaving the shot you are working on.
   void openFootageView(FootageReference footage) {
+    if (workspace.activePreset == WorkspacePreset.cut) showSourceView();
     final into = _viewForOpening(prefer: ViewMode.footage);
     if (into == null) return;
     into.mode = ViewMode.footage;
@@ -4149,6 +4150,10 @@ class LumitUiState extends ChangeNotifier {
 
   bool get hasSourceView =>
       views.views.any((view) => view.mode == ViewMode.footage);
+
+  bool get canOpenInSource =>
+      hasSourceView ||
+      (workspace.activePreset == WorkspacePreset.cut && currentViewerPane != null);
 
   /// The Cut workspace has a source side in its Viewer and the others do not,
   /// which a dock tree cannot say. So choosing Cut puts one there, and choosing
