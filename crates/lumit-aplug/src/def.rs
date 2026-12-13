@@ -142,6 +142,8 @@ struct Running {
     editor: crate::gestures::Gestures,
     #[cfg(windows)]
     events: Vec<ParamEvent>,
+    #[cfg(windows)]
+    project_params: std::collections::BTreeSet<u32>,
 }
 
 impl LocalHost {
@@ -173,12 +175,23 @@ impl LocalHost {
         {
             let (visible, edits, dirty, origin) = self.with(|running| {
                 let visible = running.instance.editor_visible() && !close;
-                running.instance.take_editor_edits(|edit| running.editor.update(edit));
                 let mut origin = None;
                 if !visible {
                     origin = running.instance.close_editor();
                 }
+                running.instance.take_editor_edits(|edit| running.editor.update(edit));
                 let (edits, dirty) = running.editor.take(!visible);
+                let dirty = dirty || edits.iter().flatten().any(|(id, _)| !running.project_params.contains(id));
+                if dirty && !edits.is_empty() {
+                    let latest = edits
+                        .iter()
+                        .flatten()
+                        .copied()
+                        .collect::<std::collections::BTreeMap<_, _>>();
+                    running.events.clear();
+                    running.events.extend(latest.into_iter().map(|(id, value)| ParamEvent { time: 0, id, value }));
+                    running.instance.flush_editor_params(&running.events);
+                }
                 (visible, edits, dirty, origin)
             });
             let state = if dirty { self.save().ok() } else { None };
@@ -236,6 +249,8 @@ impl LocalHost {
         instance.activate_routed(f64::from(setup.rate), ports)?;
         instance.start_processing()?;
         let latency = instance.latency();
+        #[cfg(windows)]
+        let project_params = setup.params.iter().map(|(id, _)| *id).collect();
 
         Ok(Self {
             running: Exclusive::new(Running {
@@ -245,6 +260,8 @@ impl LocalHost {
                 editor: Default::default(),
                 #[cfg(windows)]
                 events: Vec::new(),
+                #[cfg(windows)]
+                project_params,
             }),
             latency,
             warning,
@@ -653,7 +670,11 @@ impl EffectDef for AudioEffectDef {
             let host = crate::editor::playback_instance(id, &self.module, &setup, ports).ok()?;
             return Some(Arc::new(HostedAudio::new(host, self.routes.clone())));
         }
-        let broker = crate::ipc::broker::module_broker(&self.module).ok()?;
+        let broker = if context.live_effect.is_some() {
+            crate::ipc::broker::module_broker(&self.module).ok()?
+        } else {
+            crate::ipc::broker::render_broker(&self.module).ok()?
+        };
         let host = Arc::new(BrokerHost::open_routed(broker, &setup, ports).ok()?);
         Some(Arc::new(HostedAudio::new(
             host,
@@ -680,7 +701,8 @@ pub struct HostedAudio {
 
 impl HostedAudio {
     #[must_use]
-    pub fn new(host: Arc<dyn AudioHost>, routes: Vec<ValueRoute>) -> Self {
+    pub fn new(host: Arc<dyn AudioHost>, mut routes: Vec<ValueRoute>) -> Self {
+        routes.sort_by_key(|route| route.id);
         Self {
             host,
             routes,
@@ -718,7 +740,8 @@ impl AudioProcessor for HostedAudio {
         let events: Vec<ParamEvent> = values
             .iter()
             .filter_map(|(id, value)| {
-                let route = self.routes.iter().find(|route| route.id == *id)?;
+                let at = self.routes.binary_search_by_key(id, |route| route.id).ok()?;
+                let route = &self.routes[at];
                 Some(ParamEvent {
                     time: 0,
                     id: route.param,

@@ -23,6 +23,7 @@ const STYLE: u32 = WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN | WS_CLIPSIBLINGS;
 
 pub struct EditorWindow {
     handle: isize,
+    reference: isize,
     dpi: Cell<u32>,
 }
 
@@ -53,13 +54,8 @@ unsafe extern "system" fn window_proc(
         0
     } else if message == WM_CLOSE {
         unsafe {
-            let owner = GetWindow(window, GW_OWNER);
-            let focused = GetForegroundWindow() == window;
             SetWindowLongPtrW(window, GWLP_USERDATA, 1);
             ShowWindow(window, SW_HIDE);
-            if focused && !owner.is_null() && IsIconic(owner) == 0 {
-                SetForegroundWindow(owner);
-            }
         }
         0
     } else {
@@ -83,12 +79,6 @@ impl EditorWindow {
             return Err(HostError::EditorUnavailable);
         }
         let title: Vec<u16> = title.encode_utf16().chain([0]).collect();
-        let owner = placement.owner as usize as HWND;
-        let owner = if unsafe { IsWindow(owner) } != 0 {
-            owner
-        } else {
-            null_mut()
-        };
         let window = unsafe {
             CreateWindowExW(
                 WS_EX_TOOLWINDOW,
@@ -99,7 +89,7 @@ impl EditorWindow {
                 CW_USEDEFAULT,
                 640,
                 480,
-                owner,
+                null_mut(),
                 null_mut(),
                 instance,
                 null(),
@@ -110,6 +100,7 @@ impl EditorWindow {
         } else {
             let editor = Self {
                 handle: window as isize,
+                reference: placement.owner as isize,
                 dpi: Cell::new(0),
             };
             editor.place(placement.origin);
@@ -151,16 +142,12 @@ impl EditorWindow {
 
     pub fn place(&self, origin: Option<[i32; 2]>) {
         let Some(rect) = self.rect() else { return };
-        let owner = unsafe { GetWindow(self.handle(), GW_OWNER) };
+        let reference = self.reference as HWND;
         let monitor = match origin {
             Some([x, y]) => unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST) },
             None => unsafe {
                 MonitorFromWindow(
-                    if owner.is_null() {
-                        self.handle()
-                    } else {
-                        owner
-                    },
+                    if IsWindow(reference) != 0 { reference } else { self.handle() },
                     MONITOR_DEFAULTTONEAREST,
                 )
             },

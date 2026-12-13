@@ -53,14 +53,16 @@ A plugin that delays its output is lined up with the unprocessed sound.
 ## Open the plugin editor
 
 On Windows, right-click the effect in **Effect controls** and choose **Open plugin editor**.
-Choose it again to bring that editor forward. The editor follows Lumit when minimised,
-and stays open when you switch workspaces. Reopening an editor in the same session
-restores its position where it fits on screen.
+Choose it again to bring that editor forward. The editor stays open when you switch
+workspaces and uses its own window, so a plug-in menu or dialog can stay open while
+you work in Lumit. Reopening an editor in the same session restores its position
+where it fits on screen.
 Lumit passes the monitor's display scale to native editors that support it.
 
 Adjust a control while the composition plays to hear it move, either in the plugin's
-editor or in Lumit. A completed control adjustment is one undo step. You can save
-the project with the editor still open.
+editor or in Lumit. A completed control adjustment is one undo step. Settings that
+are only available inside the plug-in editor are saved with the effect, including
+when you close the editor while playback is paused.
 
 ## Sidechain
 

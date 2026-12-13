@@ -166,6 +166,18 @@ impl AnyInstance {
             Self::Vst3(plugin) => plugin.take_edits(accept),
         }
     }
+
+    #[cfg(windows)]
+    pub(crate) fn flush_editor_params(&mut self, events: &[ParamEvent]) {
+        match self {
+            Self::Clap(plugin) => {
+                plugin.stop_processing();
+                let _ = plugin.flush_params(events);
+                let _ = plugin.start_processing();
+            }
+            Self::Vst3(plugin) => plugin.flush_editor_params(events),
+        }
+    }
     #[must_use]
     pub fn ports(&self) -> Ports {
         match self {

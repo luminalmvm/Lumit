@@ -66,6 +66,10 @@ class AudioPluginEditors {
     } finally {
       try {
         await editor?.poll(close: true);
+        if (current() && (editor?.apply(frame: _frame(comp) ?? frame) ?? false)) {
+          if (_frame(comp) != null) comp.audioPrepare();
+          _app.notifyDocumentChanged();
+        }
       } catch (_) {}
       _windows.remove(key);
     }

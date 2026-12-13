@@ -671,6 +671,12 @@ impl IEditControllerTrait for Ctrl {
         info.defaultNormalizedValue = normalised_of(decl, decl.default);
         info.unitId = 0;
         info.flags = vst3_flags_of(decl);
+        #[cfg(windows)]
+        if self.kind == Kind::Gain
+            && std::env::var_os("LUMIT_APLUG_TEST_NATIVE_GESTURE").is_some_and(|mode| mode == "held-native")
+        {
+            info.flags = 0;
+        }
         kResultOk
     }
 
@@ -745,7 +751,7 @@ impl IEditControllerTrait for Ctrl {
             };
             return self.handler.try_borrow().ok()
                 .and_then(|held| held.clone())
-                .and_then(|handler| ComWrapper::new(test_editor::View(handler, mode == "held")).to_com_ptr::<IPlugView>())
+                .and_then(|handler| ComWrapper::new(test_editor::View(handler, mode == "held" || mode == "held-native")).to_com_ptr::<IPlugView>())
                 .map_or(std::ptr::null_mut(), vst3::ComPtr::into_raw);
         }
         std::ptr::null_mut()

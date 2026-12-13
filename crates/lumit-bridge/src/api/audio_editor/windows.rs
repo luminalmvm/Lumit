@@ -136,7 +136,7 @@ impl Editor {
                 }
             }
         }
-        if !close && available {
+        if available {
             if let Some(state) = &status.state {
                 session.accept_state(self.id.as_u128(), state);
             }

@@ -122,7 +122,6 @@ impl Changes {
         Some(at)
     }
 
-    #[cfg(windows)]
     pub(super) fn for_latest(&self, mut change: impl FnMut(u32, f64)) {
         let Ok(queues) = self.queues.try_borrow() else {
             return;

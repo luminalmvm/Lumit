@@ -171,7 +171,7 @@ fn a_native_edit_reaches_audio_while_the_gesture_is_held() {
     broker.show_editor(instance, "Lumit test gain".into(), placement).expect("open editor");
     let window = unsafe { FindWindowW(std::ptr::null(), title.as_ptr()) };
     assert!(!window.is_null());
-    assert_eq!(unsafe { GetWindow(window, 4) } as usize as u64, placement.owner);
+    assert!(unsafe { GetWindow(window, 4) }.is_null());
     let dpi_context = unsafe { GetWindowDpiAwarenessContext(window) };
     assert_ne!(unsafe { AreDpiAwarenessContextsEqual(dpi_context, -4) }, 0);
     broker.process(instance, &input, &mut output, &original, 512, margin).expect("editing mix");
@@ -204,6 +204,33 @@ fn plugin_id(kind: Kind) -> String {
     String::from_utf8_lossy(kind.id())
         .trim_end_matches('\0')
         .to_string()
+}
+
+#[cfg(windows)]
+#[test]
+fn closing_an_editor_while_paused_keeps_native_only_edits_in_its_saved_state() {
+    use lumit_aplug::ipc::proto::BrokerMessage;
+
+    let root = tempfile::tempdir().expect("a scratch directory");
+    let mut broker = a_vst3_broker(root.path(), &[("LUMIT_APLUG_TEST_NATIVE_GESTURE", "held-native")])
+        .expect("a broker with a native-only control");
+    let descriptor = broker.descriptors().iter().find(|desc| desc.label == name_of(Kind::Gain))
+        .expect("gain is available");
+    assert_eq!(descriptor.rows().count(), 0);
+    let bring = Bring { plugin_id: descriptor.id.clone(), rate: 48_000, ..Default::default() };
+    let instance = broker.create_instance(bring.clone()).expect("paused gain").instance;
+    broker.show_editor(instance, "Lumit native-only gain".into(), Default::default()).expect("open editor");
+    let BrokerMessage::EditorStatus(closed) = broker.read_editor(instance, true).expect("close editor") else {
+        panic!("missing editor status");
+    };
+    assert!(!closed.visible);
+    let state = closed.state.expect("native-only state");
+    broker.destroy(instance);
+    let reopened = broker.create_instance(Bring { state: Some(state), ..bring }).expect("reload gain").instance;
+    let mut output = a_flat_block(0.0);
+    broker.process(reopened, &a_flat_block(0.125), &mut output, &[], 0, Duration::from_secs(2))
+        .expect("reloaded mix");
+    assert!((output[0] - 0.125).abs() > 0.001);
 }
 
 fn a_broker(root: &Path, env: &[(&str, &str)], disabled: &DisableList) -> Option<Broker> {

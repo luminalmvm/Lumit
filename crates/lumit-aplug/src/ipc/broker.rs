@@ -136,12 +136,18 @@ pub fn set_enabled(identifier: &str, enabled: bool) {
 }
 
 type ModuleBrokers = BTreeMap<PathBuf, Arc<crate::exclusive::Exclusive<Broker>>>;
-static BROKERS: std::sync::OnceLock<Mutex<ModuleBrokers>> =
-    std::sync::OnceLock::new();
-
 pub fn module_broker(module: &std::path::Path) -> Result<Arc<crate::exclusive::Exclusive<Broker>>, BrokerError> {
+    static LIVE: std::sync::OnceLock<Mutex<ModuleBrokers>> = std::sync::OnceLock::new();
+    cached_broker(module, LIVE.get_or_init(|| Mutex::new(BTreeMap::new())))
+}
+
+pub(crate) fn render_broker(module: &std::path::Path) -> Result<Arc<crate::exclusive::Exclusive<Broker>>, BrokerError> {
+    static RENDER: std::sync::OnceLock<Mutex<ModuleBrokers>> = std::sync::OnceLock::new();
+    cached_broker(module, RENDER.get_or_init(|| Mutex::new(BTreeMap::new())))
+}
+
+fn cached_broker(module: &std::path::Path, table: &Mutex<ModuleBrokers>) -> Result<Arc<crate::exclusive::Exclusive<Broker>>, BrokerError> {
     let key = module.to_path_buf();
-    let table = BROKERS.get_or_init(|| Mutex::new(BTreeMap::new()));
     if let Some(existing) = table.lock().unwrap_or_else(PoisonError::into_inner).get(&key).cloned() {
         return Ok(existing);
     }

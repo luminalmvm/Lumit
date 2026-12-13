@@ -120,7 +120,7 @@ mod tests_vst3;
 /// The list assumes one plugin with one input port, one output port, one
 /// parameter and one block; the reporter personality of the test plugin records
 /// exactly this.
-pub const HOST_ACTIONS: [&str; 21] = [
+pub const HOST_ACTIONS: [&str; 25] = [
     "factory",
     // Describe: create it, ask, destroy it. The latency is deliberately *not*
     // asked for here — CLAP's `latency.get` is an active-state call, and a
@@ -140,6 +140,10 @@ pub const HOST_ACTIONS: [&str; 21] = [
     "state.load",
     // …then the project's values over the top of it: properties win.
     "params.flush",
+    "audio_ports.count",
+    "audio_ports.get",
+    "audio_ports.count",
+    "audio_ports.get",
     "activate",
     "start_processing",
     // Now that it is active, and only now, it can be asked how far behind it
@@ -168,7 +172,7 @@ pub const HOST_ACTIONS: [&str; 21] = [
 /// controller answers are prefixed with its name, because both halves have an
 /// `initialize`, a `terminate` and a `setState` and a log that did not say which
 /// object answered would prove nothing.
-pub const VST3_HOST_ACTIONS: [&str; 33] = [
+pub const VST3_HOST_ACTIONS: [&str; 45] = [
     "factory",
     // Describe: create both halves, ask, throw them away. The latency is
     // deliberately *not* asked for here — it is an active-state number, and a
@@ -197,13 +201,25 @@ pub const VST3_HOST_ACTIONS: [&str; 33] = [
     "setParamNormalized",
     // The buses, which are an inactive-state question in VST3 rather than a
     // describe-time declaration.
+    "getBusCount",
+    "getBusInfo",
+    "getBusCount",
+    "getBusInfo",
+    "getBusCount",
+    "getBusCount",
     "setBusArrangements",
+    "getBusCount",
+    "getBusInfo",
+    "getBusCount",
+    "getBusInfo",
     "getBusCount",
     "activateBus",
     "getBusCount",
     "activateBus",
     "setupProcessing",
     "setActive",
+    "getBusCount",
+    "getBusCount",
     "setProcessing",
     // Active at last, and only now, it can be asked how far behind it runs.
     "getLatencySamples",

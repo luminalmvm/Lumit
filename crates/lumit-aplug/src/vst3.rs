@@ -53,7 +53,7 @@
 // next, and clippy can only ever see one of the two.
 #![allow(clippy::unnecessary_cast)]
 
-use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
@@ -62,28 +62,27 @@ use std::sync::Arc;
 use vst3::Steinberg::Vst::{
     BusDirections_, BusInfo, BusTypes_, IAudioProcessor, IAudioProcessorTrait, IComponent,
     IComponentHandler, IComponentTrait, IEditController,
-    IEditControllerTrait, IHostApplication, IHostApplicationTrait, IParameterChanges, MediaTypes_,
-    ParameterInfo, ParameterInfo_::ParameterFlags_, ProcessData, ProcessModes_,
-    ProcessSetup, String128, SymbolicSampleSizes_, TChar,
+    IEditControllerTrait, IHostApplication, IHostApplicationTrait, MediaTypes_,
+    ParameterInfo, ParameterInfo_::ParameterFlags_, String128, TChar,
 };
 use vst3::Steinberg::{
-    kInvalidArgument, kNotImplemented, kResultOk, tresult, FUnknown, IBStream,
-    IBStreamTrait, IPluginBaseTrait, IPluginFactory, IPluginFactory2, IPluginFactory2Trait,
+    kInvalidArgument, kResultOk, tresult, FUnknown, IPluginBaseTrait, IPluginFactory,
+    IPluginFactory2, IPluginFactory2Trait,
     IPluginFactoryTrait, PClassInfo, PClassInfo2, TUID,
 };
 use vst3::{uid, Class, ComPtr, ComWrapper};
 
 use crate::describe::{ParamDescription, PortInfo, Ports};
 use crate::instance::HostError;
-use crate::ipc::proto::PortSetup;
 use crate::module::{ModuleEntry, ModuleError};
-use crate::process::{Block, ParamEvent, BLOCK_FRAMES, CHANNELS};
 use crate::port_routing::PortRouting;
 use vst3::Steinberg::Vst::AudioBusBuffers;
 mod messages;
 mod ports;
 mod handler;
 mod queues;
+mod processing;
+mod state;
 use handler::Handler;
 use queues::Changes;
 #[cfg(windows)]
@@ -395,10 +394,11 @@ pub struct Vst3Instance {
     #[cfg(windows)]
     outgoing: ComWrapper<Changes>,
     /// The project's values, in **plain** units, by the plugin's own parameter
-    /// id. Laid into every block as its baseline: VST3's processor has no door
+    /// id. Sent as its initial values: VST3's processor has no door
     /// for a value outside a block, so the host carries them (see this module's
     /// note).
     initial: Vec<(u32, f64)>,
+    applied: BTreeMap<u32, f64>,
     offline: bool,
     activated: bool,
     processing: bool,
@@ -493,6 +493,7 @@ impl Vst3Instance {
             #[cfg(windows)]
             outgoing: ComWrapper::new(Changes::default()),
             initial: Vec::new(),
+            applied: BTreeMap::new(),
             offline: false,
             activated: false,
             processing: false,
@@ -640,329 +641,6 @@ impl Vst3Instance {
         true
     }
 
-    /// Hand both halves the blob the project saved.
-    ///
-    /// The blob is the two VST3 streams, length-prefixed
-    /// ([`split_state`]): the processor's, then the controller's. **Both** are
-    /// delivered — the processor gets its own, and the controller gets the
-    /// processor's through `setComponentState` as well as its own through
-    /// `setState`. Skipping the middle one is §9's first trap: the knobs and the
-    /// sound then disagree after a reload.
-    ///
-    /// # Errors
-    ///
-    /// [`HostError::WhileProcessing`] mid-stream, and
-    /// [`HostError::StateRefused`] when the component will not take the blob.
-    pub fn load_state(&mut self, bytes: &[u8]) -> Result<(), HostError> {
-        if self.processing {
-            return Err(HostError::WhileProcessing);
-        }
-        let (processor_state, controller_state) = split_state(bytes);
-        let stream = ComWrapper::new(Stream::over(processor_state.to_vec()));
-        let pointer = stream
-            .to_com_ptr::<IBStream>()
-            .ok_or(HostError::StateRefused)?;
-        // SAFETY: the plugin's own function, with a stream that outlives the
-        // call, while the plugin is deactivated.
-        if unsafe { self.component.setState(pointer.as_ptr()) } != kResultOk {
-            return Err(HostError::StateRefused);
-        }
-        if let Some(controller) = self.controller.as_ref() {
-            stream.rewind();
-            // SAFETY: as above — the controller reads the *processor's* blob so
-            // that the two halves agree.
-            unsafe { controller.setComponentState(pointer.as_ptr()) };
-            let own = ComWrapper::new(Stream::over(controller_state.to_vec()));
-            if let Some(pointer) = own.to_com_ptr::<IBStream>() {
-                // SAFETY: as above, with the controller's own blob.
-                unsafe { controller.setState(pointer.as_ptr()) };
-            }
-        }
-        Ok(())
-    }
-
-    /// The blob to write into the `.lum`: both halves, length-prefixed. Never
-    /// parsed, always round-tripped (§4).
-    ///
-    /// # Errors
-    ///
-    /// [`HostError::WhileProcessing`] mid-stream and
-    /// [`HostError::StateUnsaved`] when the component will not save.
-    pub fn save_state(&self) -> Result<Vec<u8>, HostError> {
-        if self.processing {
-            return Err(HostError::WhileProcessing);
-        }
-        let processor_state = ComWrapper::new(Stream::default());
-        let pointer = processor_state
-            .to_com_ptr::<IBStream>()
-            .ok_or(HostError::StateUnsaved)?;
-        // SAFETY: the plugin's own function, with a stream that outlives the
-        // call, while the plugin is not processing.
-        if unsafe { self.component.getState(pointer.as_ptr()) } != kResultOk {
-            return Err(HostError::StateUnsaved);
-        }
-        let mut controller_bytes = Vec::new();
-        if let Some(controller) = self.controller.as_ref() {
-            let own = ComWrapper::new(Stream::default());
-            if let Some(pointer) = own.to_com_ptr::<IBStream>() {
-                // SAFETY: as above.
-                if unsafe { controller.getState(pointer.as_ptr()) } == kResultOk {
-                    controller_bytes = own.taken();
-                }
-            }
-        }
-        Ok(join_state(&processor_state.taken(), &controller_bytes))
-    }
-
-    /// Remember the project's values, and put them on the controller so that its
-    /// own saved state agrees with them.
-    ///
-    /// This is VST3's stand-in for CLAP's `params.flush`, and it runs at the
-    /// same moment: after the state, because a saved blob is last year's answer
-    /// and the project's keyframes are this year's.
-    ///
-    /// # Errors
-    ///
-    /// [`HostError::WhileProcessing`] mid-stream.
-    pub fn flush_params(&mut self, events: &[ParamEvent]) -> Result<(), HostError> {
-        if self.processing {
-            return Err(HostError::WhileProcessing);
-        }
-        for event in events {
-            if let Some(slot) = self.initial.iter_mut().find(|(id, _)| *id == event.id) {
-                slot.1 = event.value;
-            } else {
-                self.initial.push((event.id, event.value));
-            }
-            if let Some(controller) = self.controller.as_ref() {
-                // SAFETY: the controller's own functions, on a live controller,
-                // outside a block.
-                unsafe {
-                    let normalised = controller.plainParamToNormalized(event.id, event.value);
-                    controller.setParamNormalized(event.id, normalised);
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// Prepare the plugin for 512-frame blocks at `rate` hertz, on a stereo
-    /// pair.
-    ///
-    /// The buses are negotiated here rather than at describe because
-    /// `setBusArrangements` is an inactive-state call that changes what the
-    /// plugin *is*: v1 hosts stereo effect plugins, main in and main out, and
-    /// every other bus is left inactive (§4).
-    ///
-    /// # Errors
-    ///
-    /// [`HostError::BusRefused`] when the plugin will not take a stereo pair,
-    /// and [`HostError::ActivateRefused`].
-    pub fn activate(&mut self, rate: f64) -> Result<(), HostError> {
-        self.activate_routed(rate, PortSetup::default())
-    }
-
-    pub(crate) fn activate_routed(&mut self, rate: f64, setup_ports: PortSetup) -> Result<(), HostError> {
-        if self.activated {
-            return Ok(());
-        }
-        let route = self.arrange_ports(setup_ports)?;
-
-        // The mains carry the layer's sound; anything else — an aux, a
-        // sidechain — is switched off rather than fed silence.
-        for (is_input, direction) in [
-            (true, BusDirections_::kInput),
-            (false, BusDirections_::kOutput),
-        ] {
-            let count = self.bus_count(is_input);
-            for index in 0..count {
-                let i = index as usize;
-                let on = u8::from(if is_input {
-                    i == route.main_in || route.key.is_some_and(|(key, _)| i == key)
-                } else {
-                    i == route.main_out
-                });
-                // SAFETY: `index` is below the count the plugin reported.
-                unsafe {
-                    self.component.activateBus(
-                        MediaTypes_::kAudio as i32,
-                        direction as i32,
-                        index,
-                        on,
-                    );
-                }
-            }
-        }
-
-        let mut setup = ProcessSetup {
-            processMode: if self.offline {
-                ProcessModes_::kOffline as i32
-            } else {
-                ProcessModes_::kRealtime as i32
-            },
-            symbolicSampleSize: SymbolicSampleSizes_::kSample32 as i32,
-            maxSamplesPerBlock: i32::try_from(BLOCK_FRAMES).unwrap_or(i32::MAX),
-            sampleRate: rate,
-        };
-        // SAFETY: the plugin's own function, with a live setup, while inactive.
-        if unsafe { self.processor.setupProcessing(&mut setup) } != kResultOk {
-            return Err(HostError::ActivateRefused);
-        }
-        // SAFETY: the plugin's own function, after a successful setup.
-        if unsafe { self.component.setActive(1) } != kResultOk {
-            return Err(HostError::ActivateRefused);
-        }
-        self.inputs.resize_with(self.bus_count(true).max(0) as usize, empty_bus);
-        self.outputs.resize_with(self.bus_count(false).max(0) as usize, empty_bus);
-        self.routing = Some(route);
-        self.activated = true;
-        Ok(())
-    }
-
-    pub fn start_processing(&mut self) -> Result<(), HostError> {
-        if self.processing {
-            return Ok(());
-        }
-        if !self.activated {
-            return Err(HostError::StartRefused);
-        }
-        // SAFETY: the plugin's own function, after a successful `setActive`.
-        let result = unsafe { self.processor.setProcessing(1) };
-        if result != kResultOk && result != kNotImplemented {
-            return Err(HostError::Failed(format!("setProcessing returned {result}")));
-        }
-        self.processing = true;
-        Ok(())
-    }
-
-    pub fn process(&mut self, block: &mut Block, events: &[ParamEvent]) -> Result<(), HostError> {
-        if !self.processing {
-            return Err(HostError::NotProcessing);
-        }
-        self.load_changes(events);
-
-        let route = self.routing.as_ref().ok_or(HostError::BusRefused)?;
-        if route.key.is_some_and(|(_, channels)| channels == 1) {
-            block.fold_sidechain();
-        }
-        let (input, output, sidechain) = block.routed_planes();
-        // Separate in and out, always: in-place is where plugin bugs live (§9).
-        let (in_left, in_right) = input.split_at_mut(BLOCK_FRAMES);
-        let (out_left, out_right) = output.split_at_mut(BLOCK_FRAMES);
-        let mut in_planes: [*mut f32; CHANNELS] = [in_left.as_mut_ptr(), in_right.as_mut_ptr()];
-        let mut out_planes: [*mut f32; CHANNELS] = [out_left.as_mut_ptr(), out_right.as_mut_ptr()];
-
-        let (key_left, key_right) = sidechain.split_at_mut(BLOCK_FRAMES);
-        let mut key_planes = [key_left.as_mut_ptr(), key_right.as_mut_ptr()];
-        self.inputs[route.main_in] = bus_buffers(&mut in_planes, route.channels);
-        self.outputs[route.main_out] = bus_buffers(&mut out_planes, route.channels);
-        if let Some((i, channels)) = route.key {
-            self.inputs[i] = bus_buffers(&mut key_planes, channels);
-        }
-        let changes = self
-            .changes
-            .to_com_ptr::<IParameterChanges>()
-            .ok_or(HostError::ProcessFailed)?;
-        #[cfg(windows)]
-        let outgoing = self.editor.as_ref().and_then(|_| {
-            self.outgoing.reset();
-            self.outgoing.to_com_ptr::<IParameterChanges>()
-        });
-
-        let mut data = ProcessData {
-            processMode: if self.offline {
-                ProcessModes_::kOffline as i32
-            } else {
-                ProcessModes_::kRealtime as i32
-            },
-            symbolicSampleSize: SymbolicSampleSizes_::kSample32 as i32,
-            numSamples: i32::try_from(BLOCK_FRAMES).unwrap_or(i32::MAX),
-            numInputs: self.inputs.len() as i32,
-            numOutputs: self.outputs.len() as i32,
-            inputs: self.inputs.as_mut_ptr(),
-            outputs: self.outputs.as_mut_ptr(),
-            inputParameterChanges: changes.as_ptr(),
-            #[cfg(windows)]
-            outputParameterChanges: outgoing.as_ref().map_or(std::ptr::null_mut(), ComPtr::as_ptr),
-            #[cfg(not(windows))]
-            outputParameterChanges: std::ptr::null_mut(),
-            inputEvents: std::ptr::null_mut(),
-            outputEvents: std::ptr::null_mut(),
-            processContext: std::ptr::null_mut(),
-        };
-
-        // Denormals off for the call and restored after it, as both standards
-        // assume (§3).
-        let _denormals = lumit_core::fx::audio_chain::Denormals::on();
-        // SAFETY: every pointer in `data` is to a live local that outlives this
-        // call, the planes are `numSamples` long, and the plugin is in the
-        // processing state VST3 requires.
-        if unsafe { self.processor.process(std::ptr::addr_of_mut!(data)) } != kResultOk {
-            return Err(HostError::ProcessFailed);
-        }
-        #[cfg(windows)]
-        if outgoing.is_some() {
-            self.refresh_controller();
-        }
-        if route.channels == 1 {
-            block.repeat_mono_output();
-        }
-        Ok(())
-    }
-
-    /// Lay this block's values into the queues: the project's baseline first,
-    /// then whatever automation this block carries over the top.
-    fn load_changes(&self, events: &[ParamEvent]) {
-        self.changes.reset();
-        for (id, plain) in &self.initial {
-            if events.iter().any(|event| event.id == *id) {
-                continue;
-            }
-            self.changes.point(*id, 0, self.normalise(*id, *plain));
-        }
-        let mut sorted: Vec<&ParamEvent> = events.iter().collect();
-        sorted.sort_by_key(|event| event.time);
-        for event in sorted {
-            let offset = i32::try_from(event.time).unwrap_or(0);
-            self.changes
-                .point(event.id, offset, self.normalise(event.id, event.value));
-        }
-    }
-
-    /// One plain value as the queue carries it. **Asked of the controller every
-    /// time** — never cached, because a plugin re-scales its ranges out of a
-    /// state blob (§9's second trap).
-    fn normalise(&self, id: u32, plain: f64) -> f64 {
-        match self.controller.as_ref() {
-            // SAFETY: the controller's own function, on a live controller, from
-            // the one thread that drives this instance.
-            Some(controller) => unsafe { controller.plainParamToNormalized(id, plain) },
-            None => plain.clamp(0.0, 1.0),
-        }
-    }
-
-    pub fn stop_processing(&mut self) {
-        if !self.processing {
-            return;
-        }
-        self.processing = false;
-        // SAFETY: the plugin's own function, paired with the `setProcessing`
-        // that succeeded.
-        unsafe { self.processor.setProcessing(0) };
-    }
-
-    /// Undo [`Vst3Instance::activate`]. Stops processing first: a plugin may not
-    /// be deactivated while it is processing.
-    pub fn deactivate(&mut self) {
-        self.stop_processing();
-        if !self.activated {
-            return;
-        }
-        self.activated = false;
-        // SAFETY: the plugin's own function, paired with the `setActive` that
-        // succeeded.
-        unsafe { self.component.setActive(0) };
-    }
 }
 
 impl Drop for Vst3Instance {
@@ -989,26 +667,6 @@ impl Drop for Vst3Instance {
         // still loaded while the plugin tears itself down.
         unsafe { self.component.terminate() };
         let _ = (&self.context, &self.handler, &self.changes);
-    }
-}
-
-fn empty_bus() -> AudioBusBuffers {
-    AudioBusBuffers {
-        numChannels: 0,
-        silenceFlags: 0,
-        __field0: vst3::Steinberg::Vst::AudioBusBuffers__type0 {
-            channelBuffers32: std::ptr::null_mut(),
-        },
-    }
-}
-
-fn bus_buffers(planes: &mut [*mut f32; CHANNELS], channels: u32) -> AudioBusBuffers {
-    vst3::Steinberg::Vst::AudioBusBuffers {
-        numChannels: channels as i32,
-        silenceFlags: 0,
-        __field0: vst3::Steinberg::Vst::AudioBusBuffers__type0 {
-            channelBuffers32: planes.as_mut_ptr(),
-        },
     }
 }
 
@@ -1044,140 +702,6 @@ impl IHostApplicationTrait for HostContext {
             (unsafe { cid.as_ref() }, unsafe { iid.as_ref() }, unsafe { obj.as_mut() })
         else { return kInvalidArgument; };
         messages::create(cid, iid, obj)
-    }
-}
-
-#[derive(Default)]
-struct Stream {
-    bytes: RefCell<Vec<u8>>,
-    at: Cell<i64>,
-}
-
-impl Stream {
-    fn over(bytes: Vec<u8>) -> Self {
-        Self {
-            bytes: RefCell::new(bytes),
-            at: Cell::new(0),
-        }
-    }
-}
-
-trait Rewind {
-    fn rewind(&self);
-    fn taken(&self) -> Vec<u8>;
-}
-
-impl Rewind for ComWrapper<Stream> {
-    fn rewind(&self) {
-        self.at.set(0);
-    }
-
-    fn taken(&self) -> Vec<u8> {
-        self.bytes
-            .try_borrow()
-            .map(|bytes| bytes.clone())
-            .unwrap_or_default()
-    }
-}
-
-impl Class for Stream {
-    type Interfaces = (IBStream,);
-}
-
-impl IBStreamTrait for Stream {
-    unsafe fn read(&self, buffer: *mut c_void, num_bytes: i32, read: *mut i32) -> tresult {
-        if buffer.is_null() || num_bytes < 0 {
-            return kInvalidArgument;
-        }
-        let Ok(bytes) = self.bytes.try_borrow() else {
-            return kInvalidArgument;
-        };
-        let at = usize::try_from(self.at.get()).unwrap_or(usize::MAX);
-        let left = bytes.len().saturating_sub(at);
-        let wanted = usize::try_from(num_bytes).unwrap_or(0).min(left);
-        if wanted > 0 {
-            // SAFETY: `wanted` bytes remain in the blob and the caller
-            // guarantees the buffer holds them.
-            unsafe {
-                std::ptr::copy_nonoverlapping(bytes.as_ptr().add(at), buffer.cast::<u8>(), wanted);
-            }
-        }
-        self.at.set(
-            self.at
-                .get()
-                .saturating_add(i64::try_from(wanted).unwrap_or(0)),
-        );
-        if !read.is_null() {
-            // SAFETY: the caller guarantees a writable count.
-            unsafe { *read = i32::try_from(wanted).unwrap_or(0) };
-        }
-        kResultOk
-    }
-
-    unsafe fn write(&self, buffer: *mut c_void, num_bytes: i32, written: *mut i32) -> tresult {
-        if buffer.is_null() || num_bytes < 0 {
-            return kInvalidArgument;
-        }
-        let Ok(mut bytes) = self.bytes.try_borrow_mut() else {
-            return kInvalidArgument;
-        };
-        let count = usize::try_from(num_bytes).unwrap_or(0);
-        // A plugin in a loop must not fill our memory (docs/12 §2.3), the same
-        // ceiling the CLAP stream carries.
-        const CAP: usize = 64 * 1024 * 1024;
-        if bytes.len().saturating_add(count) > CAP {
-            return kInvalidArgument;
-        }
-        // SAFETY: the caller guarantees `count` readable bytes.
-        let incoming = unsafe { std::slice::from_raw_parts(buffer.cast::<u8>(), count) };
-        let at = usize::try_from(self.at.get()).unwrap_or(usize::MAX);
-        if at > bytes.len() {
-            bytes.resize(at, 0);
-        }
-        let end = at.saturating_add(count);
-        if end > bytes.len() {
-            bytes.resize(end, 0);
-        }
-        if let Some(slot) = bytes.get_mut(at..end) {
-            slot.copy_from_slice(incoming);
-        }
-        self.at.set(i64::try_from(end).unwrap_or(i64::MAX));
-        if !written.is_null() {
-            // SAFETY: the caller guarantees a writable count.
-            unsafe { *written = i32::try_from(count).unwrap_or(0) };
-        }
-        kResultOk
-    }
-
-    unsafe fn seek(&self, pos: i64, mode: i32, result: *mut i64) -> tresult {
-        let Ok(bytes) = self.bytes.try_borrow() else {
-            return kInvalidArgument;
-        };
-        const SET: i32 = 0;
-        const CUR: i32 = 1;
-        const END: i32 = 2;
-        let base = match mode {
-            SET => 0,
-            CUR => self.at.get(),
-            END => i64::try_from(bytes.len()).unwrap_or(i64::MAX),
-            _ => return kInvalidArgument,
-        };
-        let at = base.saturating_add(pos).max(0);
-        self.at.set(at);
-        if !result.is_null() {
-            // SAFETY: the caller guarantees a writable position.
-            unsafe { *result = at };
-        }
-        kResultOk
-    }
-
-    unsafe fn tell(&self, pos: *mut i64) -> tresult {
-        if pos.is_null() {
-            return kInvalidArgument;
-        }
-        // SAFETY: the caller guarantees a writable position.
-        unsafe { *pos = self.at.get() };
-        kResultOk
     }
 }
 

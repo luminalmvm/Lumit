@@ -93,7 +93,7 @@ impl Vst3Instance {
                 (Edit::ReadValues, Some(controller)) => Edit::Preset(
                     self.params()
                         .into_iter()
-                        .filter(|param| param.row_worthy())
+                        .filter(|param| !param.read_only())
                         .take(crate::gestures::MAX_EVENTS)
                         .map(|param| {
                             (param.id, unsafe {
