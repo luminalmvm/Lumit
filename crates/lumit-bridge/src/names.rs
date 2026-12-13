@@ -40,6 +40,19 @@ pub(crate) struct NameCache {
 }
 
 impl NameCache {
+    pub(crate) fn get(
+        &self,
+        revision: u64,
+        view: u32,
+        comp: Uuid,
+        frame: u64,
+        tag: u32,
+    ) -> Option<u128> {
+        (self.revision == revision)
+            .then(|| self.map.get(&(view, comp, frame, tag)).copied())
+            .flatten()
+    }
+
     /// The name of `frame` of `comp` at the quality named by `tag`, remembered
     /// from an earlier ask or computed now by `compute`. `revision` is the
     /// document revision the caller read alongside its snapshot: a different
@@ -80,7 +93,7 @@ impl NameCache {
             self.map.clear();
             self.revision = revision;
         }
-        if let Some(&name) = self.map.get(&(view, comp, frame, tag)) {
+        if let Some(name) = self.get(revision, view, comp, frame, tag) {
             return Some(name);
         }
         let name = compute()?;

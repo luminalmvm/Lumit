@@ -209,6 +209,7 @@ impl ResidentInput {
 
 /// A layer picture read as a map, set down on the consuming layer rather than
 /// stretched over it.
+#[derive(PartialEq)]
 pub struct MapPlace {
     /// The referenced layer's own pixels to the consuming layer's, both px at
     /// comp size, as the two sit in the composition. `None` centres the
@@ -265,6 +266,7 @@ pub enum LayerInputDraw {
     EffectKey(uuid::Uuid),
     /// Another layer, rendered alone at this raster.
     Layer(DofInputDraw),
+    Reused(usize),
     /// One op's whole list of layers, for an effect with more than one layer
     /// row: an entry per row in declaration order, unset ones included. Still
     /// one slot for the op, however long the list is.

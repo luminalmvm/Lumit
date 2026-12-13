@@ -195,6 +195,7 @@ pub struct WorkerState {
     /// composition converges to per-frame truth instead of staying sampled.
     bar_strip: Vec<u8>,
     bar_refined_to: u64,
+    bar_anchor: u64,
     /// True when a frame was painted straight into the strip since the last
     /// publish ([`mark_banked`]) — what tells the publish to nudge the
     /// frontend even though the sweep itself wrote nothing new.
@@ -513,27 +514,8 @@ const BAR_MIN_INTERVAL: std::time::Duration = std::time::Duration::from_millis(1
 /// which has the whole thread to itself, is happy to spend.
 const BAR_MIN_INTERVAL_PLAYING: std::time::Duration = std::time::Duration::from_millis(500);
 
-/// The most frames named in the bar's **first** pass over a composition. A
-/// longer one is sampled every `frames / this` frames, each sample filling its
-/// stride, so the whole stripe has an answer immediately rather than filling in
-/// from the left. The refinement pass below then replaces those samples with
-/// per-frame truth.
-const BAR_MAX_SAMPLES: u64 = 1024;
-
-/// How many frames the refinement pass names per turn. The first pass gives the
-/// whole stripe a coarse answer; this walks it in chunks, replacing each sample
-/// with the frames it stood for, so a composition of any length reaches per-frame
-/// truth within a second or two of standing still — and no single turn costs more
-/// than the first pass did.
-const BAR_REFINE_PER_TURN: u64 = 1024;
-
-/// The same, while playback is running. The sweep shares the thread that
-/// renders frames; with the name memo ([`crate::names::NameCache`]) most of a
-/// sweep is lookups, but right after an edit every name is a full comp hash,
-/// and a thousand of those in one turn is several frames of deadline. Small
-/// here — the strip still refreshes end to end within a few publish intervals
-/// on any composition a bar can usefully draw.
-const BAR_REFINE_PER_TURN_PLAYING: u64 = 256;
+const BAR_SWEEP_BUDGET: std::time::Duration = std::time::Duration::from_millis(6);
+const CACHE_IDLE_DELAY: std::time::Duration = std::time::Duration::from_millis(200);
 
 /// What a published cache-bar strip was computed from. Recomputed only when one
 /// of these moves, so an editor sitting still hashes nothing.
@@ -553,6 +535,7 @@ struct BarFingerprint {
     vram_version: u64,
     ram_entries: u64,
     disk_entries: u64,
+    lookup_only: bool,
 }
 
 /// Apply cross-thread cache controls, move frames between the tiers, and keep
@@ -960,19 +943,11 @@ fn mark_banked(
 /// — it could not, since naming a frame needs the renderer's probe results, and
 /// hashing hundreds of frames is not work for the thread that paints.
 ///
-/// **Two passes, because the two things the bar owes are in tension.** It owes an
-/// answer for the whole composition straight away — a stripe that fills in from
-/// one end looks like the *cache* filling in from one end — and it owes the truth
-/// per frame, which on a long composition is tens of thousands of hashes. So the
-/// first pass samples the whole strip, one frame per stride standing for its
-/// neighbours, and a refinement pass then walks it in bounded chunks replacing
-/// each sample with the frames it stood for. A composition short enough to name
-/// in one go has a stride of one, and its first pass *is* the truth.
-///
-/// The refinement walk starts at the frame last shown and wraps, so the part of
-/// the bar the user is actually looking at is the part that firms up first.
 #[frb(ignore)]
 fn publish_cache_bar(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
+    if !crate::framecache::preview_enabled() {
+        return;
+    }
     let Some((comp_id, frames, scale_q)) = crate::framecache::bar::wanted() else {
         return;
     };
@@ -1011,6 +986,7 @@ fn publish_cache_bar(state: &mut WorkerState, stream: &mut WorkerResponseStream)
         vram_version: state.renderer.frame_texture_version(),
         ram_entries,
         disk_entries,
+        lookup_only: state.playback.is_some() || state.last_request.elapsed() < CACHE_IDLE_DELAY,
     };
     let was = state.published_bar;
     let changed = was != Some(fingerprint);
@@ -1038,13 +1014,6 @@ fn publish_cache_bar(state: &mut WorkerState, stream: &mut WorkerResponseStream)
     let bgra = zero_copy_wants_bgra();
     let scale = f32::from(scale_q) / 1000.0;
     let quality = quality_for(scale);
-    let stride = frames.div_ceil(BAR_MAX_SAMPLES).max(1);
-    let playing = state.playback.is_some();
-    let per_turn = if playing {
-        BAR_REFINE_PER_TURN_PLAYING
-    } else {
-        BAR_REFINE_PER_TURN
-    };
     // The config the document names, before a single frame is named under
     // it: the colour choice folds into every frame's key (§5.5), so a
     // name worked out against a stale config would be one the render is
@@ -1073,32 +1042,37 @@ fn publish_cache_bar(state: &mut WorkerState, stream: &mut WorkerResponseStream)
     // scratch, on the render thread, for as long as playback promoted frames.
     // Only a COMPLETED sweep restarts to pick up moved holdings; renamed
     // frames rebuild outright below regardless.
-    let mut refined_to = if changed && state.bar_refined_to >= frames {
-        0
-    } else {
-        state.bar_refined_to
-    };
     let rebuild = renamed || strip.len() != frames as usize;
-    let anchor = match &state.last_shown {
-        Some((_, comp, frame, _)) if comp.id == comp_id => *frame % frames,
-        _ => 0,
-    };
-    {
-        let mut tier_of = |frame: u64| {
-            frame_tier(
-                state, &document, revision, comp_id, frame, quality, scale, bgra, playing,
-            )
-        };
-        if rebuild {
-            let sampled = sample_bar_strip(frames, stride, &mut tier_of);
-            strip = sampled.tiers;
-            refined_to = sampled.refined_to;
-        } else {
-            // Names are the same but holdings may have moved: sweep again from
-            // the anchor, keeping the strip on screen while it refreshes.
-            refined_to = refine_bar_strip(&mut strip, anchor, refined_to, per_turn, &mut tier_of);
-        }
+    let can_name_again = was.is_some_and(|old| old.lookup_only && !fingerprint.lookup_only);
+    let restart = rebuild || can_name_again || (changed && state.bar_refined_to >= frames);
+    if rebuild {
+        strip.clear();
+        strip.resize(frames as usize, 0);
     }
+    if restart {
+        state.bar_anchor = match &state.last_shown {
+            Some((_, comp, frame, _)) if comp.id == comp_id => *frame % frames,
+            _ => 0,
+        };
+        state.bar_refined_to = 0;
+    }
+    let started = web_time::Instant::now();
+    let (anchor, refined_to) = (state.bar_anchor, state.bar_refined_to);
+    let refined_to = refine_bar_strip(&mut strip, anchor, refined_to, frames, &mut |frame, previous| {
+        (started.elapsed() < BAR_SWEEP_BUDGET).then(|| {
+            if fingerprint.lookup_only
+                && state
+                    .names
+                    .get(revision, view, comp_id, frame, quality.tag())
+                    .is_none()
+            {
+                return previous;
+            }
+            frame_tier(
+                state, &document, revision, comp_id, frame, quality, scale, bgra, fingerprint.lookup_only,
+            )
+        })
+    });
     state.bar_strip = strip;
     state.bar_refined_to = refined_to;
     let pixels_changed = state.bar_dirty || state.bar_strip != before;
@@ -1163,7 +1137,12 @@ fn frame_tier(
         };
         // A frame that cannot be named yet is not held anywhere under any
         // name, so it is neither.
-        let Some(key) = frame_name(state, document, revision, comp, frame, quality) else {
+        let key = if fast {
+            state.names.get(revision, state.view_id(), comp, frame, quality.tag())
+        } else {
+            frame_name(state, document, revision, comp, frame, quality)
+        };
+        let Some(key) = key else {
             return (false, false);
         };
         let held = state.renderer.has_frame_texture(key, bgra) || crate::framecache::contains(key);
@@ -1214,41 +1193,6 @@ fn bar_byte(fast: bool, mut probe: impl FnMut(u32) -> (bool, bool)) -> u8 {
     }
 }
 
-/// A freshly sampled strip and how much of it counts as exact.
-#[frb(ignore)]
-struct SampledStrip {
-    tiers: Vec<u8>,
-    refined_to: u64,
-}
-
-/// The first pass: name one frame per `stride` and let it stand for the frames it
-/// skipped, so the whole stripe has an answer at once (see
-/// [`publish_cache_bar`]). A stride of one names everything, and says so by
-/// reporting itself fully refined.
-///
-/// A skipped run is only painted when its sample is held: an uncached sample
-/// leaves its neighbours as nothing, which is what they are until something says
-/// otherwise. The reverse — painting a whole stride green off one held frame and
-/// correcting it later — would flash cache the user does not have.
-#[frb(ignore)]
-fn sample_bar_strip(frames: u64, stride: u64, tier_of: &mut dyn FnMut(u64) -> u8) -> SampledStrip {
-    let stride = stride.max(1);
-    let mut tiers = vec![0u8; frames as usize];
-    let mut sample = 0u64;
-    while sample < frames {
-        let tier = tier_of(sample);
-        if tier != 0 {
-            let end = (sample + stride).min(frames);
-            for slot in &mut tiers[sample as usize..end as usize] {
-                *slot = tier;
-            }
-        }
-        sample += stride;
-    }
-    let refined_to = if stride == 1 { frames } else { 0 };
-    SampledStrip { tiers, refined_to }
-}
-
 /// One turn of the refinement pass: name up to `per_turn` more frames, starting
 /// `refined_to` steps on from `anchor` and wrapping, and write each answer into
 /// its own slot. Returns how far the sweep has now got.
@@ -1263,7 +1207,7 @@ fn refine_bar_strip(
     anchor: u64,
     refined_to: u64,
     per_turn: u64,
-    tier_of: &mut dyn FnMut(u64) -> u8,
+    tier_of: &mut dyn FnMut(u64, u8) -> Option<u8>,
 ) -> u64 {
     let frames = tiers.len() as u64;
     if frames == 0 {
@@ -1272,8 +1216,10 @@ fn refine_bar_strip(
     let end = refined_to.saturating_add(per_turn).min(frames);
     for step in refined_to..end {
         let frame = (anchor + step) % frames;
-        let tier = tier_of(frame);
         if let Some(slot) = tiers.get_mut(frame as usize) {
+            let Some(tier) = tier_of(frame, *slot) else {
+                return step;
+            };
             *slot = tier;
         }
     }
@@ -3494,6 +3440,7 @@ fn worker_loop(
         published_bar: None,
         bar_strip: Vec::new(),
         bar_refined_to: 0,
+        bar_anchor: 0,
         bar_dirty: false,
         bar_published_at: crate::turns::long_ago(BAR_MIN_INTERVAL),
         fill_exhausted: true,
@@ -3683,7 +3630,7 @@ fn one_turn(
                 // the frame the user is looking at keeps its old flare and
                 // is replaced the moment the new optics are ready.
                 republish_after_bake(state, stream);
-                let lull = state.last_request.elapsed() >= std::time::Duration::from_millis(200);
+                let lull = state.last_request.elapsed() >= CACHE_IDLE_DELAY;
                 if lull {
                     // The numbers for the frame on screen, if a tier served
                     // it unmeasured — before the fill, so the column
@@ -3716,7 +3663,6 @@ fn one_turn(
     };
 
     if let Some(request) = request {
-        state.last_request = web_time::Instant::now();
         // No second sync before serving. There used to be one, and it
         // mattered: a commit landing while the worker was parked in `recv`
         // retired every held frame, and the sync at the top of the turn had
@@ -3726,9 +3672,14 @@ fn one_turn(
         // content-hash names there is no invalidation to be on the wrong side
         // of: the edited document asks for different names and misses.
         handle_requests(request, receiver, state, stream);
+        state.last_request = web_time::Instant::now();
     }
 
+    let was_playing = state.playback.is_some();
     play_one_frame(state, stream);
+    if was_playing && state.playback.is_none() {
+        state.last_request = web_time::Instant::now();
+    }
     // A trace asked for as playback stopped is still owed.
     if state.playback.is_none() {
         for req in std::mem::take(&mut state.scope_waiting) {
@@ -4410,7 +4361,7 @@ fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Result<(), Bridg
     let leg = (comp_id, from, last);
     let loops_to = (state.last_leg == Some(leg) && !req.reverse && speed == 1).then_some(from);
     state.last_leg = Some(leg);
-    if crate::framecache::preview_enabled() {
+    if crate::framecache::preview_enabled() && state.disk.stats().1 > 0 {
         let quality = quality_for(req.scale);
         let bgra = zero_copy_wants_bgra();
         // The config the document names, before a single frame is named under
@@ -6218,6 +6169,7 @@ mod tests {
             published_bar: None,
             bar_strip: Vec::new(),
             bar_refined_to: 0,
+            bar_anchor: 0,
             bar_dirty: false,
             bar_published_at: std::time::Instant::now() - super::BAR_MIN_INTERVAL,
             fill_exhausted: true,

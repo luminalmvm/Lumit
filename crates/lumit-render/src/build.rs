@@ -3382,50 +3382,8 @@ fn comp_walk(
     // own input rather than a second pass over another layer — so the wire
     // lowers to the answer this builder has always had, and nothing downstream
     // learns a new shape.
-    let mattes_for = |owner: uuid::Uuid,
-                      effects: &[lumit_core::model::EffectInstance],
-                      graph: &lumit_core::graph::LayerGraph|
-     -> Vec<LayerInputDraw> {
-        use lumit_core::model::EffectNamespace;
-        effects
-            .iter()
-            .filter(|e| e.enabled && e.effect.namespace == EffectNamespace::Builtin)
-            .filter_map(|e| {
-                let def = lumit_core::fx::catalogue::BUILTIN_DEFS.get(&e.effect.match_name)?;
-                let param = def.schema().matte.param()?;
-                def.is_image_op().then_some((e, param))
-            })
-            .map(|(e, param)| {
-                // The wire wins over the parameter while it is there.
-                if graph.source_matte(e.id) {
-                    return LayerInputDraw::ThisLayer;
-                }
-                if let Some(from) = graph.matte_from(e.id) {
-                    return LayerInputDraw::EffectOutput(from);
-                }
-                if let Some(from) = graph.key_from(e.id) {
-                    return LayerInputDraw::EffectKey(from);
-                }
-                // A row the panel does not show, or shows greyed, is a row
-                // nobody meant: the Lens flare's Matte rows only exist while
-                // its Source type is Matte, and rendering the layer one names
-                // in Manual mode would cost a whole pass per frame for a
-                // picture the kernel ignores. One rule, every effect — the
-                // flare's own named gate, generalised.
-                if !lumit_core::fx::builtins::param_visible(e, param)
-                    || !lumit_core::fx::enabled::param_enabled(e, param)
-                {
-                    return LayerInputDraw::Absent;
-                }
-                // "This layer": a matte pointed at the layer the
-                // effect is on is the effect's own input, not a re-render —
-                // on an adjustment layer, the composite below.
-                if e.layer_ref(param) == Some(owner) {
-                    return LayerInputDraw::ThisLayer;
-                }
-                layer_slot(e, param).map_or(LayerInputDraw::Absent, LayerInputDraw::Layer)
-            })
-            .collect()
+    let mattes_for = |owner, effects: &[lumit_core::model::EffectInstance], graph: &_| {
+        matte_inputs::build(owner, effects, graph, &map_place, &layer_slot)
     };
 
     // **A node graph composition** (§2.3). Its whole draw list is one draw at
@@ -6996,6 +6954,7 @@ mod blending;
 mod energy_line_path;
 pub(crate) mod follow;
 pub(crate) mod graph_boxes;
+mod matte_inputs;
 mod moments;
 pub(crate) mod motion_blur;
 mod puppet_warp;

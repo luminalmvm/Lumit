@@ -849,6 +849,7 @@ fn the_matte_list_is_one_slot_per_resolved_op() {
     };
 
     let mut layer = base.clone();
+    layer.id = Uuid::now_v7();
     let mut bypassed = lumit_core::fx::builtins::instantiate("saturation").unwrap();
     bypassed.enabled = false;
     let mut pointed = lumit_core::fx::builtins::instantiate("glow").unwrap();
@@ -857,6 +858,14 @@ fn the_matte_list_is_one_slot_per_resolved_op() {
             p.value = lumit_core::model::EffectValue::Layer(Some(layer.id));
         }
     }
+    let mut shared = lumit_core::fx::builtins::instantiate("glow").unwrap();
+    for p in &mut shared.params {
+        if p.id == lumit_core::fx::schema::MATTE_PARAM {
+            p.value = lumit_core::model::EffectValue::Layer(Some(base.id));
+        }
+    }
+    let mut repeated = shared.clone();
+    repeated.id = Uuid::now_v7();
     layer.effects = vec![
         lumit_core::fx::builtins::instantiate("blur").unwrap(),
         bypassed,
@@ -865,6 +874,8 @@ fn the_matte_list_is_one_slot_per_resolved_op() {
         // Claims the matte under its own older id: still one slot on
         // the one carriage, filled from `depth` rather than `matte`.
         lumit_core::fx::builtins::instantiate("dof").unwrap(),
+        shared,
+        repeated,
     ];
 
     let comp = Composition {
@@ -886,7 +897,7 @@ fn the_matte_list_is_one_slot_per_resolved_op() {
         duration: Duration(Rational::new(10, 1).unwrap()),
         background: LinearColour::BLACK,
         work_area: None,
-        layers: vec![layer.clone()],
+        layers: vec![layer.clone(), base],
         markers: Vec::new(),
         motion_blur: Default::default(),
         extra: serde_json::Map::new(),
@@ -894,7 +905,10 @@ fn the_matte_list_is_one_slot_per_resolved_op() {
     let map: HashMap<Uuid, &CompLayerPixels> = HashMap::new();
     let mut visited = vec![comp.id];
     let draws = build_comp_draws(&std::sync::Arc::new(doc), &comp, 0.0, &map, &mut visited);
-    let held = draws.first().expect("one layer, one draw");
+    let held = draws
+        .iter()
+        .find(|draw| draw.layer == layer.id)
+        .expect("held layer");
     let DrawSource::Nested { draws: inside, .. } = &held.source else {
         panic!("a held layer is drawn as a picture");
     };
@@ -911,10 +925,6 @@ fn the_matte_list_is_one_slot_per_resolved_op() {
          fewer ({} ops in all)",
         drawn.fx.len()
     );
-    // Blur (unset), Glow (this layer), Depth of field (unset `depth`): three
-    // ops, three slots, and the DoF's comes off the SAME list even though its
-    // parameter is called something else — that is the one carriage, and a
-    // DoF that fell out of this list would shift the glow's slot onto it.
     assert!(
         matches!(
             drawn.mattes.as_slice(),
@@ -922,6 +932,8 @@ fn the_matte_list_is_one_slot_per_resolved_op() {
                 crate::draw::LayerInputDraw::Absent,
                 crate::draw::LayerInputDraw::ThisLayer,
                 crate::draw::LayerInputDraw::Absent,
+                crate::draw::LayerInputDraw::Layer(_),
+                crate::draw::LayerInputDraw::Reused(3),
             ]
         ),
         "the bypassed and orchestration-only effects fill no slot, and the \
