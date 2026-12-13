@@ -13710,9 +13710,10 @@ fn wire__crate__api__composition__composition_reference_render_frame_with_driver
 let api_frame = <u64>::sse_decode(&mut deserializer);
 let api_scale = <f32>::sse_decode(&mut deserializer);
 let api_layer = <crate::api::layer::LayerReference>::sse_decode(&mut deserializer);
-let api_drivers = <Vec<BridgeEffectInstance>>::sse_decode(&mut deserializer);deserializer.end();
+let api_drivers = <Vec<BridgeEffectInstance>>::sse_decode(&mut deserializer);
+let api_occurrence = <Option<(uuid::Uuid,uuid::Uuid,)>>::sse_decode(&mut deserializer);deserializer.end();
                 transform_result_sse::<_, BridgeError>((move || {
-                     let output_ok = crate::api::composition::CompositionReference::render_frame_with_driver_preview(&api_that, api_frame, api_scale, api_layer, api_drivers)?;   Ok(output_ok)
+                     let output_ok = crate::api::composition::CompositionReference::render_frame_with_driver_preview(&api_that, api_frame, api_scale, api_layer, api_drivers, api_occurrence)?;   Ok(output_ok)
                 })()) })
 }
 fn wire__crate__api__composition__composition_reference_render_frame_with_graph_preview_impl(
@@ -13786,11 +13787,17 @@ fn wire__crate__api__composition__composition_reference_render_frame_with_mask_p
             let api_scale = <f32>::sse_decode(&mut deserializer);
             let api_layer = <crate::api::layer::LayerReference>::sse_decode(&mut deserializer);
             let api_masks = <Vec<crate::api::layer::BridgeMask>>::sse_decode(&mut deserializer);
+            let api_occurrence = <Option<(uuid::Uuid, uuid::Uuid)>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, BridgeError>((move || {
                 let output_ok =
                     crate::api::composition::CompositionReference::render_frame_with_mask_preview(
-                        &api_that, api_frame, api_scale, api_layer, api_masks,
+                        &api_that,
+                        api_frame,
+                        api_scale,
+                        api_layer,
+                        api_masks,
+                        api_occurrence,
                     )?;
                 Ok(output_ok)
             })())
@@ -13824,6 +13831,7 @@ fn wire__crate__api__composition__composition_reference_render_frame_with_paint_
             let api_scale = <f32>::sse_decode(&mut deserializer);
             let api_layer = <crate::api::layer::LayerReference>::sse_decode(&mut deserializer);
             let api_strokes = <Vec<crate::api::layer::BridgeStroke>>::sse_decode(&mut deserializer);
+            let api_occurrence = <Option<(uuid::Uuid, uuid::Uuid)>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, BridgeError>((move || {
                 let output_ok =
@@ -13833,6 +13841,7 @@ fn wire__crate__api__composition__composition_reference_render_frame_with_paint_
                         api_scale,
                         api_layer,
                         api_strokes,
+                        api_occurrence,
                     )?;
                 Ok(output_ok)
             })())
@@ -13866,6 +13875,7 @@ fn wire__crate__api__composition__composition_reference_render_frame_with_previe
             let api_scale = <f32>::sse_decode(&mut deserializer);
             let api_layer = <crate::api::layer::LayerReference>::sse_decode(&mut deserializer);
             let api_effects = <Vec<BridgeEffectInstance>>::sse_decode(&mut deserializer);
+            let api_occurrence = <Option<(uuid::Uuid, uuid::Uuid)>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, BridgeError>((move || {
                 let output_ok =
@@ -13875,6 +13885,7 @@ fn wire__crate__api__composition__composition_reference_render_frame_with_previe
                         api_scale,
                         api_layer,
                         api_effects,
+                        api_occurrence,
                     )?;
                 Ok(output_ok)
             })())
@@ -13949,6 +13960,7 @@ fn wire__crate__api__composition__composition_reference_render_frame_with_shape_
                 <Vec<crate::api::shape::BridgeShapeEntry>>::sse_decode(&mut deserializer);
             let api_transform =
                 <Option<crate::api::layer::BridgeTransform>>::sse_decode(&mut deserializer);
+            let api_occurrence = <Option<(uuid::Uuid, uuid::Uuid)>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, BridgeError>((move || {
                 let output_ok =
@@ -13959,6 +13971,7 @@ fn wire__crate__api__composition__composition_reference_render_frame_with_shape_
                         api_layer,
                         api_contents,
                         api_transform,
+                        api_occurrence,
                     )?;
                 Ok(output_ok)
             })())
@@ -14037,6 +14050,7 @@ fn wire__crate__api__composition__composition_reference_render_frame_with_text_p
             let api_layer = <crate::api::layer::LayerReference>::sse_decode(&mut deserializer);
             let api_document =
                 <crate::api::assets::BridgeTextDocument>::sse_decode(&mut deserializer);
+            let api_occurrence = <Option<(uuid::Uuid, uuid::Uuid)>>::sse_decode(&mut deserializer);
             deserializer.end();
             transform_result_sse::<_, BridgeError>((move || {
                 let output_ok =
@@ -14046,6 +14060,7 @@ fn wire__crate__api__composition__composition_reference_render_frame_with_text_p
                         api_scale,
                         api_layer,
                         api_document,
+                        api_occurrence,
                     )?;
                 Ok(output_ok)
             })())
@@ -14065,9 +14080,10 @@ let api_frame = <u64>::sse_decode(&mut deserializer);
 let api_scale = <f32>::sse_decode(&mut deserializer);
 let api_layer = <crate::api::layer::LayerReference>::sse_decode(&mut deserializer);
 let api_transform = <crate::api::layer::BridgeTransform>::sse_decode(&mut deserializer);
-let api_clip = <Option<uuid::Uuid>>::sse_decode(&mut deserializer);deserializer.end();
+let api_clip = <Option<uuid::Uuid>>::sse_decode(&mut deserializer);
+let api_occurrence = <Option<(uuid::Uuid,uuid::Uuid,)>>::sse_decode(&mut deserializer);deserializer.end();
                 transform_result_sse::<_, BridgeError>((move || {
-                     let output_ok = crate::api::composition::CompositionReference::render_frame_with_transform_preview(&api_that, api_frame, api_scale, api_layer, api_transform, api_clip)?;   Ok(output_ok)
+                     let output_ok = crate::api::composition::CompositionReference::render_frame_with_transform_preview(&api_that, api_frame, api_scale, api_layer, api_transform, api_clip, api_occurrence)?;   Ok(output_ok)
                 })()) })
 }
 fn wire__crate__api__composition__composition_reference_render_scope_impl(
@@ -58758,6 +58774,17 @@ impl SseDecode for Option<(uuid::Uuid, i64)> {
     }
 }
 
+impl SseDecode for Option<(uuid::Uuid, uuid::Uuid)> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<(uuid::Uuid, uuid::Uuid)>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<u16> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -88232,6 +88259,16 @@ impl SseEncode for Option<(uuid::Uuid, i64)> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <(uuid::Uuid, i64)>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<(uuid::Uuid, uuid::Uuid)> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <(uuid::Uuid, uuid::Uuid)>::sse_encode(value, serializer);
         }
     }
 }

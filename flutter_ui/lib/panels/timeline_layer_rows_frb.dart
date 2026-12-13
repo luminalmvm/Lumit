@@ -1759,7 +1759,7 @@ class _TimelineParamRowState extends State<_TimelineParamRow> {
                   frame: frame, scale: ui.viewerScale,
                   clip: row.clip, onCompClock: row.onCompClock,
                   audio: row.info.audio,
-                  preview: artwork?.shared != true));
+                  occurrence: artwork?.placement.occurrence));
         });
       },
     );

@@ -4148,6 +4148,7 @@ class EffectStackEditor {
     UuidValue? clip,
     bool onCompClock = true,
     bool preview = true,
+    (UuidValue, UuidValue)? occurrence,
     bool audio = false,
   }) {
     _staged[(effect, param)] = value;
@@ -4174,6 +4175,7 @@ class EffectStackEditor {
     if (!preview || groupStack != null && !gradeList) return;
     if (drivers) {
       _throttle.request(() => comp.renderFrameWithDriverPreview(
+            occurrence: occurrence,
             frame: frame,
             scale: scale,
             layer: layer,
@@ -4186,7 +4188,7 @@ class EffectStackEditor {
     _throttle.request(() {
       if (_stackAt(layer, clip, onCompClock) case final stack?) {
         comp.renderFrameWithPreview(
-            frame: frame, scale: scale, layer: layer, effects: stack);
+            occurrence: occurrence, frame: frame, scale: scale, layer: layer, effects: stack);
       }
     });
   }

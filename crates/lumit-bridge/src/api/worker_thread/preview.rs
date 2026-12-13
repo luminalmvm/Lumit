@@ -1,5 +1,7 @@
 use super::*;
 
+mod artwork;
+
 #[frb(ignore)]
 pub struct RenderCompRequestWithPreview {
     pub comp: CompositionReference,
@@ -7,6 +9,7 @@ pub struct RenderCompRequestWithPreview {
     pub scale: f32,
 
     pub layer: Option<LayerReference>,
+    pub occurrence: Option<(Uuid, Uuid)>,
 
     pub graph_instances: Option<(Uuid, Vec<EffectInstance>)>,
     pub effects: Option<Vec<EffectInstance>>,
@@ -92,6 +95,7 @@ pub(super) fn render_comp_with_preview(
         (*document.store.snapshot()).clone()
     };
 
+    let (source_frame, isolated) = artwork::Preview::begin(&document, &req)?;
     let staged_graph_inputs = match (&req.layer, &req.effects) {
         (Some(layer_ref), Some(staged)) => staged.first().is_some_and(|first| {
             document
@@ -221,7 +225,7 @@ pub(super) fn render_comp_with_preview(
 
         let at = comp
             .frame_rate
-            .time_of_frame(req.frame as i64)
+            .time_of_frame(source_frame)
             .ok()
             .map(|t| t.0);
         let layer = &mut comp.layers[index];
@@ -247,6 +251,9 @@ pub(super) fn render_comp_with_preview(
         transform.write_layer(&mut comp.layers[index])?;
     }
 
+    if let Some(preview) = isolated {
+        preview.finish(&mut document)?;
+    }
     publish_preview(state, stream, &req.comp, req.frame, req.scale, document)
 }
 

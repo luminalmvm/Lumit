@@ -222,8 +222,7 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
     setState(() => _staged = document);
     final comp = ui.selectedComp;
     if (target.layers.isEmpty || comp == null) return;
-    if (target.artwork != null &&
-        target.binding?.shared != false) {
+    if (target.artwork != null && target.binding == null) {
       return;
     }
     final layer = target.layers.first;
@@ -231,6 +230,7 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
       try {
         ui.liveText.value = {layer.internallayerId: document};
         comp.renderFrameWithTextPreview(
+          occurrence: target.binding?.placement.occurrence,
           frame: ui.playheadFrame.value,
           scale: ui.viewerScale,
           layer: layer,
@@ -250,6 +250,7 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
     if (target.layers.isEmpty || comp == null) return;
     try {
       comp.renderFrameWithTextPreview(
+        occurrence: target.binding?.placement.occurrence,
         frame: ui.playheadFrame.value,
         scale: ui.viewerScale,
         layer: target.layers.first,

@@ -1110,12 +1110,12 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     // written once, when the edit ends — so a box measured from the document
     // does not grow as the words do.
     _publishLive(layer);
-    if (_editingArtwork?.shared == true) return;
     _throttle.request(() {
       try {
         final document = _typedDocument(_controller.text);
         if (document == null) return;
         widget.comp.renderFrameWithTextPreview(
+          occurrence: _editingArtwork?.editTarget.occurrence,
           frame: widget.uiState.playheadFrame.value,
           scale: widget.uiState.viewerScale,
           layer: layer,

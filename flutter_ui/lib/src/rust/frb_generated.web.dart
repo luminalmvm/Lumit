@@ -1070,6 +1070,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dynamic raw);
 
   @protected
+  (UuidValue, UuidValue) dco_decode_box_autoadd_record_uuid_uuid(dynamic raw);
+
+  @protected
   SolidReference dco_decode_box_autoadd_solid_reference(dynamic raw);
 
   @protected
@@ -3816,6 +3819,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dco_decode_opt_box_autoadd_record_uuid_casted_primitive_i_64(dynamic raw);
 
   @protected
+  (UuidValue, UuidValue)? dco_decode_opt_box_autoadd_record_uuid_uuid(
+      dynamic raw);
+
+  @protected
   int? dco_decode_opt_box_autoadd_u_16(dynamic raw);
 
   @protected
@@ -5023,6 +5030,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   (UuidValue, int) sse_decode_box_autoadd_record_uuid_casted_primitive_i_64(
+      SseDeserializer deserializer);
+
+  @protected
+  (UuidValue, UuidValue) sse_decode_box_autoadd_record_uuid_uuid(
       SseDeserializer deserializer);
 
   @protected
@@ -8261,6 +8272,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           SseDeserializer deserializer);
 
   @protected
+  (UuidValue, UuidValue)? sse_decode_opt_box_autoadd_record_uuid_uuid(
+      SseDeserializer deserializer);
+
+  @protected
   int? sse_decode_opt_box_autoadd_u_16(SseDeserializer deserializer);
 
   @protected
@@ -9483,6 +9498,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_record_uuid_casted_primitive_i_64(
       (UuidValue, int) self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_record_uuid_uuid(
+      (UuidValue, UuidValue) self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_solid_reference(
@@ -12928,6 +12947,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_record_uuid_casted_primitive_i_64(
       (UuidValue, int)? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_record_uuid_uuid(
+      (UuidValue, UuidValue)? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_u_16(int? self, SseSerializer serializer);

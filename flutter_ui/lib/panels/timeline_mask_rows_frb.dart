@@ -573,11 +573,11 @@ class _MaskValueRowState extends State<MaskValueRow> {
   }
 
   void _preview(BridgeScalar v) {
-    if (widget.artwork?.shared == true) return;
     final ui = Provider.of<LumitUiState>(context, listen: false);
     _throttle.request(() {
       try {
         (widget.artwork?.host ?? widget.comp).renderFrameWithMaskPreview(
+          occurrence: widget.artwork?.placement.occurrence,
           frame: ui.playheadFrame.value,
           scale: ui.viewerScale,
           layer: widget.layer,

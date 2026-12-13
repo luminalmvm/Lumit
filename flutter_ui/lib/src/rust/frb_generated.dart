@@ -1690,7 +1690,8 @@ abstract class BridgeLibApi extends BaseApi {
       required int frame,
       required double scale,
       required LayerReference layer,
-      required List<BridgeEffectInstance> drivers});
+      required List<BridgeEffectInstance> drivers,
+      (UuidValue, UuidValue)? occurrence});
 
   void crateApiCompositionCompositionReferenceRenderFrameWithGraphPreview(
       {required CompositionReference that,
@@ -1704,21 +1705,24 @@ abstract class BridgeLibApi extends BaseApi {
       required int frame,
       required double scale,
       required LayerReference layer,
-      required List<BridgeMask> masks});
+      required List<BridgeMask> masks,
+      (UuidValue, UuidValue)? occurrence});
 
   void crateApiCompositionCompositionReferenceRenderFrameWithPaintPreview(
       {required CompositionReference that,
       required int frame,
       required double scale,
       required LayerReference layer,
-      required List<BridgeStroke> strokes});
+      required List<BridgeStroke> strokes,
+      (UuidValue, UuidValue)? occurrence});
 
   void crateApiCompositionCompositionReferenceRenderFrameWithPreview(
       {required CompositionReference that,
       required int frame,
       required double scale,
       required LayerReference layer,
-      required List<BridgeEffectInstance> effects});
+      required List<BridgeEffectInstance> effects,
+      (UuidValue, UuidValue)? occurrence});
 
   void crateApiCompositionCompositionReferenceRenderFrameWithRetime(
       {required CompositionReference that,
@@ -1733,7 +1737,8 @@ abstract class BridgeLibApi extends BaseApi {
       required double scale,
       required LayerReference layer,
       required List<BridgeShapeEntry> contents,
-      BridgeTransform? transform});
+      BridgeTransform? transform,
+      (UuidValue, UuidValue)? occurrence});
 
   void crateApiCompositionCompositionReferenceRenderFrameWithSolidPreview(
       {required CompositionReference that,
@@ -1748,7 +1753,8 @@ abstract class BridgeLibApi extends BaseApi {
       required int frame,
       required double scale,
       required LayerReference layer,
-      required BridgeTextDocument document});
+      required BridgeTextDocument document,
+      (UuidValue, UuidValue)? occurrence});
 
   void crateApiCompositionCompositionReferenceRenderFrameWithTransformPreview(
       {required CompositionReference that,
@@ -1756,7 +1762,8 @@ abstract class BridgeLibApi extends BaseApi {
       required double scale,
       required LayerReference layer,
       required BridgeTransform transform,
-      UuidValue? clip});
+      UuidValue? clip,
+      (UuidValue, UuidValue)? occurrence});
 
   void crateApiCompositionCompositionReferenceRenderScope(
       {required CompositionReference that,
@@ -15489,7 +15496,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       required int frame,
       required double scale,
       required LayerReference layer,
-      required List<BridgeEffectInstance> drivers}) {
+      required List<BridgeEffectInstance> drivers,
+      (UuidValue, UuidValue)? occurrence}) {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
@@ -15499,6 +15507,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_encode_box_autoadd_layer_reference(layer, serializer);
         sse_encode_list_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeEffectInstance(
             drivers, serializer);
+        sse_encode_opt_box_autoadd_record_uuid_uuid(occurrence, serializer);
         return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 347)!;
       },
       codec: SseCodec(
@@ -15508,7 +15517,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       ),
       constMeta:
           kCrateApiCompositionCompositionReferenceRenderFrameWithDriverPreviewConstMeta,
-      argValues: [that, frame, scale, layer, drivers],
+      argValues: [that, frame, scale, layer, drivers, occurrence],
       apiImpl: this,
     ));
   }
@@ -15517,7 +15526,14 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       get kCrateApiCompositionCompositionReferenceRenderFrameWithDriverPreviewConstMeta =>
           const TaskConstMeta(
             debugName: "composition_reference_render_frame_with_driver_preview",
-            argNames: ["that", "frame", "scale", "layer", "drivers"],
+            argNames: [
+              "that",
+              "frame",
+              "scale",
+              "layer",
+              "drivers",
+              "occurrence"
+            ],
           );
 
   @override
@@ -15563,7 +15579,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       required int frame,
       required double scale,
       required LayerReference layer,
-      required List<BridgeMask> masks}) {
+      required List<BridgeMask> masks,
+      (UuidValue, UuidValue)? occurrence}) {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
@@ -15572,6 +15589,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_encode_f_32(scale, serializer);
         sse_encode_box_autoadd_layer_reference(layer, serializer);
         sse_encode_list_bridge_mask(masks, serializer);
+        sse_encode_opt_box_autoadd_record_uuid_uuid(occurrence, serializer);
         return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 349)!;
       },
       codec: SseCodec(
@@ -15581,7 +15599,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       ),
       constMeta:
           kCrateApiCompositionCompositionReferenceRenderFrameWithMaskPreviewConstMeta,
-      argValues: [that, frame, scale, layer, masks],
+      argValues: [that, frame, scale, layer, masks, occurrence],
       apiImpl: this,
     ));
   }
@@ -15590,7 +15608,14 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       get kCrateApiCompositionCompositionReferenceRenderFrameWithMaskPreviewConstMeta =>
           const TaskConstMeta(
             debugName: "composition_reference_render_frame_with_mask_preview",
-            argNames: ["that", "frame", "scale", "layer", "masks"],
+            argNames: [
+              "that",
+              "frame",
+              "scale",
+              "layer",
+              "masks",
+              "occurrence"
+            ],
           );
 
   @override
@@ -15599,7 +15624,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       required int frame,
       required double scale,
       required LayerReference layer,
-      required List<BridgeStroke> strokes}) {
+      required List<BridgeStroke> strokes,
+      (UuidValue, UuidValue)? occurrence}) {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
@@ -15608,6 +15634,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_encode_f_32(scale, serializer);
         sse_encode_box_autoadd_layer_reference(layer, serializer);
         sse_encode_list_bridge_stroke(strokes, serializer);
+        sse_encode_opt_box_autoadd_record_uuid_uuid(occurrence, serializer);
         return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 350)!;
       },
       codec: SseCodec(
@@ -15617,7 +15644,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       ),
       constMeta:
           kCrateApiCompositionCompositionReferenceRenderFrameWithPaintPreviewConstMeta,
-      argValues: [that, frame, scale, layer, strokes],
+      argValues: [that, frame, scale, layer, strokes, occurrence],
       apiImpl: this,
     ));
   }
@@ -15626,7 +15653,14 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       get kCrateApiCompositionCompositionReferenceRenderFrameWithPaintPreviewConstMeta =>
           const TaskConstMeta(
             debugName: "composition_reference_render_frame_with_paint_preview",
-            argNames: ["that", "frame", "scale", "layer", "strokes"],
+            argNames: [
+              "that",
+              "frame",
+              "scale",
+              "layer",
+              "strokes",
+              "occurrence"
+            ],
           );
 
   @override
@@ -15635,7 +15669,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       required int frame,
       required double scale,
       required LayerReference layer,
-      required List<BridgeEffectInstance> effects}) {
+      required List<BridgeEffectInstance> effects,
+      (UuidValue, UuidValue)? occurrence}) {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
@@ -15645,6 +15680,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_encode_box_autoadd_layer_reference(layer, serializer);
         sse_encode_list_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeEffectInstance(
             effects, serializer);
+        sse_encode_opt_box_autoadd_record_uuid_uuid(occurrence, serializer);
         return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 351)!;
       },
       codec: SseCodec(
@@ -15654,7 +15690,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       ),
       constMeta:
           kCrateApiCompositionCompositionReferenceRenderFrameWithPreviewConstMeta,
-      argValues: [that, frame, scale, layer, effects],
+      argValues: [that, frame, scale, layer, effects, occurrence],
       apiImpl: this,
     ));
   }
@@ -15663,7 +15699,14 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       get kCrateApiCompositionCompositionReferenceRenderFrameWithPreviewConstMeta =>
           const TaskConstMeta(
             debugName: "composition_reference_render_frame_with_preview",
-            argNames: ["that", "frame", "scale", "layer", "effects"],
+            argNames: [
+              "that",
+              "frame",
+              "scale",
+              "layer",
+              "effects",
+              "occurrence"
+            ],
           );
 
   @override
@@ -15709,7 +15752,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       required double scale,
       required LayerReference layer,
       required List<BridgeShapeEntry> contents,
-      BridgeTransform? transform}) {
+      BridgeTransform? transform,
+      (UuidValue, UuidValue)? occurrence}) {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
@@ -15719,6 +15763,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_encode_box_autoadd_layer_reference(layer, serializer);
         sse_encode_list_bridge_shape_entry(contents, serializer);
         sse_encode_opt_box_autoadd_bridge_transform(transform, serializer);
+        sse_encode_opt_box_autoadd_record_uuid_uuid(occurrence, serializer);
         return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 353)!;
       },
       codec: SseCodec(
@@ -15728,7 +15773,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       ),
       constMeta:
           kCrateApiCompositionCompositionReferenceRenderFrameWithShapePreviewConstMeta,
-      argValues: [that, frame, scale, layer, contents, transform],
+      argValues: [that, frame, scale, layer, contents, transform, occurrence],
       apiImpl: this,
     ));
   }
@@ -15743,7 +15788,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
               "scale",
               "layer",
               "contents",
-              "transform"
+              "transform",
+              "occurrence"
             ],
           );
 
@@ -15798,7 +15844,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       required int frame,
       required double scale,
       required LayerReference layer,
-      required BridgeTextDocument document}) {
+      required BridgeTextDocument document,
+      (UuidValue, UuidValue)? occurrence}) {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
@@ -15807,6 +15854,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_encode_f_32(scale, serializer);
         sse_encode_box_autoadd_layer_reference(layer, serializer);
         sse_encode_box_autoadd_bridge_text_document(document, serializer);
+        sse_encode_opt_box_autoadd_record_uuid_uuid(occurrence, serializer);
         return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 355)!;
       },
       codec: SseCodec(
@@ -15816,7 +15864,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       ),
       constMeta:
           kCrateApiCompositionCompositionReferenceRenderFrameWithTextPreviewConstMeta,
-      argValues: [that, frame, scale, layer, document],
+      argValues: [that, frame, scale, layer, document, occurrence],
       apiImpl: this,
     ));
   }
@@ -15825,7 +15873,14 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       get kCrateApiCompositionCompositionReferenceRenderFrameWithTextPreviewConstMeta =>
           const TaskConstMeta(
             debugName: "composition_reference_render_frame_with_text_preview",
-            argNames: ["that", "frame", "scale", "layer", "document"],
+            argNames: [
+              "that",
+              "frame",
+              "scale",
+              "layer",
+              "document",
+              "occurrence"
+            ],
           );
 
   @override
@@ -15835,7 +15890,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       required double scale,
       required LayerReference layer,
       required BridgeTransform transform,
-      UuidValue? clip}) {
+      UuidValue? clip,
+      (UuidValue, UuidValue)? occurrence}) {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
@@ -15845,6 +15901,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_encode_box_autoadd_layer_reference(layer, serializer);
         sse_encode_box_autoadd_bridge_transform(transform, serializer);
         sse_encode_opt_Uuid(clip, serializer);
+        sse_encode_opt_box_autoadd_record_uuid_uuid(occurrence, serializer);
         return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 356)!;
       },
       codec: SseCodec(
@@ -15854,7 +15911,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       ),
       constMeta:
           kCrateApiCompositionCompositionReferenceRenderFrameWithTransformPreviewConstMeta,
-      argValues: [that, frame, scale, layer, transform, clip],
+      argValues: [that, frame, scale, layer, transform, clip, occurrence],
       apiImpl: this,
     ));
   }
@@ -15864,7 +15921,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
           const TaskConstMeta(
             debugName:
                 "composition_reference_render_frame_with_transform_preview",
-            argNames: ["that", "frame", "scale", "layer", "transform", "clip"],
+            argNames: [
+              "that",
+              "frame",
+              "scale",
+              "layer",
+              "transform",
+              "clip",
+              "occurrence"
+            ],
           );
 
   @override
@@ -41129,6 +41194,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  (UuidValue, UuidValue) dco_decode_box_autoadd_record_uuid_uuid(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw as (UuidValue, UuidValue);
+  }
+
+  @protected
   SolidReference dco_decode_box_autoadd_solid_reference(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_solid_reference(raw);
@@ -51613,6 +51684,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  (UuidValue, UuidValue)? dco_decode_opt_box_autoadd_record_uuid_uuid(
+      dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_record_uuid_uuid(raw);
+  }
+
+  @protected
   int? dco_decode_opt_box_autoadd_u_16(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_u_16(raw);
@@ -54002,6 +54080,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_record_uuid_casted_primitive_i_64(deserializer));
+  }
+
+  @protected
+  (UuidValue, UuidValue) sse_decode_box_autoadd_record_uuid_uuid(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_record_uuid_uuid(deserializer));
   }
 
   @protected
@@ -66869,6 +66954,18 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  (UuidValue, UuidValue)? sse_decode_opt_box_autoadd_record_uuid_uuid(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_record_uuid_uuid(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   int? sse_decode_opt_box_autoadd_u_16(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
@@ -69368,6 +69465,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       (UuidValue, int) self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_record_uuid_casted_primitive_i_64(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_record_uuid_uuid(
+      (UuidValue, UuidValue) self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_record_uuid_uuid(self, serializer);
   }
 
   @protected
@@ -79422,6 +79526,17 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     if (self != null) {
       sse_encode_box_autoadd_record_uuid_casted_primitive_i_64(
           self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_record_uuid_uuid(
+      (UuidValue, UuidValue)? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_record_uuid_uuid(self, serializer);
     }
   }
 

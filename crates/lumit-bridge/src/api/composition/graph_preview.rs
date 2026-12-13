@@ -18,6 +18,7 @@ impl CompositionReference {
             frame,
             scale,
             layer: None,
+            occurrence: None,
             graph_instances: Some((
                 self.id(),
                 instances.iter().map(|i| i.get_effects()).collect(),

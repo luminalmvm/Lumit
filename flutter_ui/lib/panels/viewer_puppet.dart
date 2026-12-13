@@ -264,19 +264,8 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
 
   bool _editPin(LayerBox box, UuidValue id,
       void Function(LayerReference, UuidValue) write) {
-    final before = box.layer.getPuppet()?.pins ?? const <BridgePuppetPin>[];
-    final index = before.indexWhere((pin) => pin.id == id);
-    if (index < 0) return false;
-    return _edit(box, (layer) {
-      if (layer == box.layer) {
-        write(layer, id);
-      } else {
-        final copied = layer.getPuppet()?.pins;
-        if (copied != null && copied.length == before.length) {
-          write(layer, copied[index].id);
-        }
-      }
-    });
+    if (box.puppet?.pins.any((pin) => pin.id == id) != true) return false;
+    return _edit(box, (layer) => write(layer, box.member(layer, id)));
   }
 
   /// Escape abandons the drag in flight — the ladder's gesture rung, so it is
@@ -436,13 +425,15 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
         y: at.dy,
       );
       _edit(box, (layer) {
-        final copied = layer == box.layer ? null : layer.getPuppet();
-        final count = copied?.pins.length ?? 0;
-        layer.setPuppet(puppet: count == 0 ? puppet : BridgePuppet(
+        layer.setPuppet(puppet: BridgePuppet(
           referenceTime: puppet.referenceTime,
           density: puppet.density,
           expansion: puppet.expansion,
-          pins: [...copied!.pins, puppet.pins.last],
+          pins: [
+            for (final pin in puppet.pins.take(puppet.pins.length - 1))
+              puppetPinCopy(pin, id: box.member(layer, pin.id)),
+            puppet.pins.last,
+          ],
         ));
       });
     } catch (_) {

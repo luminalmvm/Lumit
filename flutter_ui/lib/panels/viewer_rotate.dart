@@ -410,10 +410,10 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
     // layer's transform into its clone of the document, so a set being turned
     // shows on release. The boxes turn either way.
     final (box, degrees) = turned.single;
-    if (box.placement?.shared == true) return;
     _throttle.request(() {
       try {
         widget.comp.renderFrameWithTransformPreview(
+          occurrence: box.placement?.editTarget.occurrence,
           frame: widget.uiState.playheadFrame.value,
           scale: widget.uiState.viewerScale,
           layer: box.layer,

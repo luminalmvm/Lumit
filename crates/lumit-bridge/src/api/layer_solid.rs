@@ -138,6 +138,7 @@ impl CompositionReference {
                 frame,
                 scale,
                 layer: Some(layer),
+                occurrence: None,
                 graph_instances: None,
                 effects: None,
                 drivers: None,

@@ -13,6 +13,7 @@ impl CompositionReference {
             frame,
             scale,
             layer: Some(layer),
+            occurrence: None,
             graph_instances: None,
             effects: None,
             drivers: None,
@@ -34,8 +35,10 @@ impl CompositionReference {
         scale: f32,
         layer: LayerReference,
         effects: Vec<BridgeEffectInstance>,
+        occurrence: Option<(Uuid, Uuid)>,
     ) -> Result<(), BridgeError> {
         self.dispatch(RenderCompWithPreview(RenderCompRequestWithPreview {
+            occurrence,
             effects: Some(effects.iter().map(|i| i.get_effects()).collect()),
             ..self.preview_frame(frame, scale, layer)
         }))
@@ -48,8 +51,10 @@ impl CompositionReference {
         scale: f32,
         layer: LayerReference,
         drivers: Vec<BridgeEffectInstance>,
+        occurrence: Option<(Uuid, Uuid)>,
     ) -> Result<(), BridgeError> {
         self.dispatch(RenderCompWithPreview(RenderCompRequestWithPreview {
+            occurrence,
             drivers: Some(drivers.iter().map(|i| i.get_effects()).collect()),
             ..self.preview_frame(frame, scale, layer)
         }))
@@ -92,12 +97,14 @@ impl CompositionReference {
         layer: LayerReference,
         transform: crate::api::layer::BridgeTransform,
         clip: Option<Uuid>,
+        occurrence: Option<(Uuid, Uuid)>,
     ) -> Result<(), BridgeError> {
         if let Some(clip) = clip {
             let staged = layer.placement_preview(clip, &transform)?;
-            return self.render_frame_with_preview(frame, scale, layer, staged);
+            return self.render_frame_with_preview(frame, scale, layer, staged, occurrence);
         }
         self.dispatch(RenderCompWithPreview(RenderCompRequestWithPreview {
+            occurrence,
             transform: Some(transform),
             ..self.preview_frame(frame, scale, layer)
         }))
@@ -110,8 +117,10 @@ impl CompositionReference {
         scale: f32,
         layer: LayerReference,
         document: crate::api::assets::BridgeTextDocument,
+        occurrence: Option<(Uuid, Uuid)>,
     ) -> Result<(), BridgeError> {
         self.dispatch(RenderCompWithPreview(RenderCompRequestWithPreview {
+            occurrence,
             text: Some(document),
             ..self.preview_frame(frame, scale, layer)
         }))
@@ -124,8 +133,10 @@ impl CompositionReference {
         scale: f32,
         layer: LayerReference,
         strokes: Vec<crate::api::layer::BridgeStroke>,
+        occurrence: Option<(Uuid, Uuid)>,
     ) -> Result<(), BridgeError> {
         self.dispatch(RenderCompWithPreview(RenderCompRequestWithPreview {
+            occurrence,
             paint: Some(strokes),
             ..self.preview_frame(frame, scale, layer)
         }))
@@ -139,8 +150,10 @@ impl CompositionReference {
         layer: LayerReference,
         contents: Vec<crate::api::shape::BridgeShapeEntry>,
         transform: Option<crate::api::layer::BridgeTransform>,
+        occurrence: Option<(Uuid, Uuid)>,
     ) -> Result<(), BridgeError> {
         self.dispatch(RenderCompWithPreview(RenderCompRequestWithPreview {
+            occurrence,
             transform,
             contents: Some(contents),
             ..self.preview_frame(frame, scale, layer)
@@ -154,8 +167,10 @@ impl CompositionReference {
         scale: f32,
         layer: LayerReference,
         masks: Vec<crate::api::layer::BridgeMask>,
+        occurrence: Option<(Uuid, Uuid)>,
     ) -> Result<(), BridgeError> {
         self.dispatch(RenderCompWithPreview(RenderCompRequestWithPreview {
+            occurrence,
             masks: Some(masks),
             ..self.preview_frame(frame, scale, layer)
         }))

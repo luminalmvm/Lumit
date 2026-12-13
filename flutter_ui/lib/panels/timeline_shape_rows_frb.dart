@@ -668,9 +668,10 @@ class StrokeRow extends StatelessWidget {
       // replaced, because paint is stored and committed as a whole list. A
       // preview shaped differently from the op would be a second description
       // of the same thing.
-      onPreview: artwork?.shared == true ? null : (opacity) {
+      onPreview: (opacity) {
         try {
           (artwork?.host ?? comp).renderFrameWithPaintPreview(
+            occurrence: artwork?.placement.occurrence,
             frame: ui.playheadFrame.value,
             scale: ui.viewerScale,
             layer: layer,
@@ -783,11 +784,11 @@ class _StrokeValueRowState extends State<StrokeValueRow> {
   /// paint is stored and committed as a whole list.
   void _preview(BridgeScalar v) {
     final artwork = widget.artwork;
-    if (artwork?.shared == true) return;
     final ui = Provider.of<LumitUiState>(context, listen: false);
     _throttle.request(() {
       try {
         (artwork?.host ?? widget.comp).renderFrameWithPaintPreview(
+          occurrence: artwork?.placement.occurrence,
           frame: ui.playheadFrame.value,
           scale: ui.viewerScale,
           layer: widget.layer,
@@ -1337,10 +1338,10 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
   void _previewAll(List<BridgeScalar> v) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final artwork = widget.artwork;
-    if (artwork?.shared == true) return;
     _throttle.request(() {
       try {
         (artwork?.host ?? widget.comp).renderFrameWithShapePreview(
+          occurrence: artwork?.placement.occurrence,
           frame: ui.playheadFrame.value,
           scale: ui.viewerScale,
           layer: widget.layer,
@@ -1713,9 +1714,9 @@ class ShapePaintRow extends StatelessWidget {
       position: at,
       ramp: _rampOf(_view(item), ui),
       onPreview: (ramp) => throttle.request(() {
-        if (artwork?.shared == true) return;
         try {
           ui.selectedComp?.renderFrameWithShapePreview(
+            occurrence: artwork?.placement.occurrence,
             frame: ui.playheadFrame.value,
             scale: ui.viewerScale,
             layer: layer,

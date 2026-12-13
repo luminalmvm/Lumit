@@ -787,9 +787,9 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
   }
 
   void _preview(BridgeTransform value) {
-    if (widget.artwork?.shared == true) return;
     _throttle.request(() => (widget.artwork?.host ?? widget.comp)
         .renderFrameWithTransformPreview(
+          occurrence: widget.artwork?.placement.occurrence,
           frame: _ui.playheadFrame.value,
           scale: _ui.viewerScale,
           layer: widget.layer,

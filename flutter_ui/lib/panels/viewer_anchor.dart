@@ -376,11 +376,12 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
     setState(() => _pointer = details.localPosition);
     final box = _acting;
     final at = _pointer;
-    if (box == null || at == null || box.placement?.shared == true) return;
+    if (box == null || at == null) return;
     final anchor = _wantedAnchor(box, at);
     _throttle.request(() {
       try {
         widget.comp.renderFrameWithTransformPreview(
+          occurrence: box.placement?.editTarget.occurrence,
           frame: widget.uiState.playheadFrame.value,
           scale: widget.uiState.viewerScale,
           layer: box.layer,

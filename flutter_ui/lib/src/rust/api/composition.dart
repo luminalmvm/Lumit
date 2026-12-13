@@ -3171,14 +3171,16 @@ class CompositionReference {
           {required int frame,
           required double scale,
           required LayerReference layer,
-          required List<BridgeEffectInstance> drivers}) =>
+          required List<BridgeEffectInstance> drivers,
+          (UuidValue, UuidValue)? occurrence}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceRenderFrameWithDriverPreview(
               that: this,
               frame: frame,
               scale: scale,
               layer: layer,
-              drivers: drivers);
+              drivers: drivers,
+              occurrence: occurrence);
 
   void renderFrameWithGraphPreview(
           {required int frame,
@@ -3197,40 +3199,46 @@ class CompositionReference {
           {required int frame,
           required double scale,
           required LayerReference layer,
-          required List<BridgeMask> masks}) =>
+          required List<BridgeMask> masks,
+          (UuidValue, UuidValue)? occurrence}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceRenderFrameWithMaskPreview(
               that: this,
               frame: frame,
               scale: scale,
               layer: layer,
-              masks: masks);
+              masks: masks,
+              occurrence: occurrence);
 
   void renderFrameWithPaintPreview(
           {required int frame,
           required double scale,
           required LayerReference layer,
-          required List<BridgeStroke> strokes}) =>
+          required List<BridgeStroke> strokes,
+          (UuidValue, UuidValue)? occurrence}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceRenderFrameWithPaintPreview(
               that: this,
               frame: frame,
               scale: scale,
               layer: layer,
-              strokes: strokes);
+              strokes: strokes,
+              occurrence: occurrence);
 
   void renderFrameWithPreview(
           {required int frame,
           required double scale,
           required LayerReference layer,
-          required List<BridgeEffectInstance> effects}) =>
+          required List<BridgeEffectInstance> effects,
+          (UuidValue, UuidValue)? occurrence}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceRenderFrameWithPreview(
               that: this,
               frame: frame,
               scale: scale,
               layer: layer,
-              effects: effects);
+              effects: effects,
+              occurrence: occurrence);
 
   void renderFrameWithRetime(
           {required int frame,
@@ -3250,7 +3258,8 @@ class CompositionReference {
           required double scale,
           required LayerReference layer,
           required List<BridgeShapeEntry> contents,
-          BridgeTransform? transform}) =>
+          BridgeTransform? transform,
+          (UuidValue, UuidValue)? occurrence}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceRenderFrameWithShapePreview(
               that: this,
@@ -3258,7 +3267,8 @@ class CompositionReference {
               scale: scale,
               layer: layer,
               contents: contents,
-              transform: transform);
+              transform: transform,
+              occurrence: occurrence);
 
   void renderFrameWithSolidPreview(
           {required int frame,
@@ -3279,21 +3289,24 @@ class CompositionReference {
           {required int frame,
           required double scale,
           required LayerReference layer,
-          required BridgeTextDocument document}) =>
+          required BridgeTextDocument document,
+          (UuidValue, UuidValue)? occurrence}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceRenderFrameWithTextPreview(
               that: this,
               frame: frame,
               scale: scale,
               layer: layer,
-              document: document);
+              document: document,
+              occurrence: occurrence);
 
   void renderFrameWithTransformPreview(
           {required int frame,
           required double scale,
           required LayerReference layer,
           required BridgeTransform transform,
-          UuidValue? clip}) =>
+          UuidValue? clip,
+          (UuidValue, UuidValue)? occurrence}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceRenderFrameWithTransformPreview(
               that: this,
@@ -3301,7 +3314,8 @@ class CompositionReference {
               scale: scale,
               layer: layer,
               transform: transform,
-              clip: clip);
+              clip: clip,
+              occurrence: occurrence);
 
   /// Ask for up to eight scope traces of `frame`, all from the one picture and
   /// each its own reply: 0 luma waveform, 1 RGB waveform, 2 vectorscope, 3 RGB
