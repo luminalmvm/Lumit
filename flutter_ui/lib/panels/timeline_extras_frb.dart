@@ -1709,6 +1709,7 @@ class TimelineRuler extends StatefulWidget {
 
   final List<SnapTarget> snapTargets;
   final bool latchPlayhead;
+  final SnapTarget? laneSnap;
   final ValueChanged<SnapTarget?>? onPlayheadSnap;
 
   /// Whether the magnet is on. `Ctrl` held suspends it for the moment, the
@@ -1764,6 +1765,7 @@ class TimelineRuler extends StatefulWidget {
     this.snapTargets = const [],
     this.magnet = true,
     this.latchPlayhead = false,
+    this.laneSnap,
     this.onPlayheadSnap,
   });
 
@@ -2163,7 +2165,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
   }
 
   bool _latchedMarker(BridgeMarker marker, {bool end = false}) {
-    final caught = _caught;
+    final caught = widget.laneSnap ?? _caught;
     if (!widget.latchPlayhead || caught == null || caught.markerId != marker.id.toString()) return false;
     return caught.frame.round() == _markerFrame(marker) + (end ? _markerSpan(marker) : 0);
   }

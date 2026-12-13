@@ -903,7 +903,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final comp = ui.selectedComp;
     switch (action) {
       case 'cut.playhead.cursor':
+        if (_press != null) return true;
         _scrubKey = event.physicalKey;
+        _laneSnap.begin(ui.playheadFrame.value.toDouble());
         _scrubAtCursor(ui);
       case 'cut.region.ripple_cut':
         if (comp != null && ui.activeCutTimeSelection != null) {
@@ -1063,6 +1065,28 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
 
   PhysicalKeyboardKey? _scrubKey;
   double? _cursorX;
+  final _laneSnap = PlayheadSnap();
+
+  int _latchedFrameAt(double x, int lastFrame, {bool includePlayhead = false}) {
+    final axis = _laneAxis;
+    final frame = axis.frameAtExact(x);
+    final caught = _laneSnap.update(
+      frame: frame,
+      perFrame: axis.perFrame,
+      targets: _snapTargets,
+      enabled: _magnet,
+      lastFrame: lastFrame,
+      includePlayhead: includePlayhead,
+    );
+    _playheadCaught.value = caught;
+    return (caught?.frame ?? frame).round().clamp(0, lastFrame);
+  }
+
+  void _endCursorScrub() {
+    if (_scrubKey == null) return;
+    _scrubKey = null;
+    _playheadCaught.value = null;
+  }
 
   void _scrubAtCursor(LumitUiState ui) {
     final x = _cursorX;
@@ -1070,14 +1094,13 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         ui.activePanel != Panel.cutTimeline || lumitModalOpen) {
       return;
     }
-    final frame = _laneAxis.frameAt(x)
-        .clamp(0, max<int>(0, ui.model.durationFrames - 1)).toInt();
+    final frame = _latchedFrameAt(x, max(0, ui.model.durationFrames - 1));
     if (frame != ui.playheadFrame.value) ui.scrubTo(frame);
   }
 
   bool _onKeyUp(KeyUpEvent event, LumitUiState ui) {
     if (event.physicalKey == _scrubKey) {
-      _scrubKey = null;
+      _endCursorScrub();
       return true;
     }
     final held = _heldTool;
@@ -2105,6 +2128,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// arena from one.
   void _down(PointerDownEvent event, LumitUiState ui) {
     if (_press != null) return;
+    _endCursorScrub();
     if (VolumeBandState.claimed == event.pointer) return;
     // Pressing a clip puts Effect controls back on it, off an overlap's rows.
     if (event.buttons != kSecondaryMouseButton) ui.cutOverlap.value = null;
@@ -2241,10 +2265,14 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       CutTool.slip || CutTool.slide => grab == BarGrab.move,
       _ => true,
     };
-    _ranging = hit == null &&
+    if (hit == null &&
         tool == CutTool.select &&
         !keys.isControlPressed &&
-        !keys.isShiftPressed;
+        !keys.isShiftPressed) {
+      final start = _laneAxis.frameAtExact(at.dx);
+      _rangeStart = start.round().clamp(0, ui.model.durationFrames);
+      _laneSnap.begin(start);
+    }
     _press = (
       from: at,
       at: at,
@@ -2381,14 +2409,16 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       _ui?.requestFrame();
     }
     if (_ranging) {
-      _ranging = false;
+      _rangeStart = null;
       _rangePreview.value = null;
+      _playheadCaught.value = null;
     }
   }
 
   /// A drag on empty track space with Vegas's mouse draws a time selection
   /// rather than a box. Ctrl held keeps the box.
-  bool _ranging = false;
+  int? _rangeStart;
+  bool get _ranging => _rangeStart != null;
 
   MouseCursor _laneCursor(bool razor) {
     if (razor) return SystemMouseCursors.none;
@@ -2615,11 +2645,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     );
     if (!moved) return;
     if (held.marquee && _ranging) {
-      // Vegas: a drag over empty track space draws the time selection,
-      // with the same snap rules as a clip edge.
       final end = max(0, _ui?.model.durationFrames ?? 0);
-      final a = _razorFrameAt(held.from.dx).toInt().clamp(0, end);
-      final b = _razorFrameAt(at.dx).toInt().clamp(0, end);
+      final a = _rangeStart!.clamp(0, end);
+      final b = _latchedFrameAt(at.dx, end, includePlayhead: true);
       _rangePreview.value = (start: min(a, b), end: max(a, b));
     } else if (held.marquee) {
       _marquee.value = Rect.fromPoints(held.from, at);
@@ -5162,23 +5190,28 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              TimelineRuler(
-                comp: comp,
-                axis: axis,
-                fps: fps,
-                height: t.density.ruler,
-                onSeek: (f) =>
-                    ui.scrubTo(f.clamp(0, frames == 0 ? 0 : frames - 1)),
-                onMarkersChanged: _afterWrite,
-                groundRows: (close) => _rulerRows(ui, comp, close),
-                regionRows: (region, close) =>
-                    _regionRows(ui, comp, region, close),
-                snapTargets: _snapTargets,
-                latchPlayhead: true,
-                onPlayheadSnap: (target) => _playheadCaught.value = target,
-                magnet: _snap,
-                cache: TimelineCacheBar(
+              ValueListenableBuilder<SnapTarget?>(
+                valueListenable: _playheadCaught,
+                child: TimelineCacheBar(
                     comp: comp, axis: axis, revision: _cacheRevision!),
+                builder: (context, caught, cache) => TimelineRuler(
+                  comp: comp,
+                  axis: axis,
+                  fps: fps,
+                  height: t.density.ruler,
+                  onSeek: (f) =>
+                      ui.scrubTo(f.clamp(0, frames == 0 ? 0 : frames - 1)),
+                  onMarkersChanged: _afterWrite,
+                  groundRows: (close) => _rulerRows(ui, comp, close),
+                  regionRows: (region, close) =>
+                      _regionRows(ui, comp, region, close),
+                  snapTargets: _snapTargets,
+                  latchPlayhead: true,
+                  laneSnap: caught,
+                  onPlayheadSnap: (target) => _playheadCaught.value = target,
+                  magnet: _snap,
+                  cache: cache,
+                ),
               ),
               Expanded(
                 child: _trackPanes(t, 'lanes', (pane) {
@@ -5537,11 +5570,17 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       onHover: (event) {
         _cursorX = event.localPosition.dx;
         if (!HardwareKeyboard.instance.physicalKeysPressed.contains(_scrubKey)) {
-          _scrubKey = null;
+          _endCursorScrub();
         }
         _scrubAtCursor(ui);
       },
-      onExit: (_) => _cursorX = null,
+      onExit: (_) {
+        _cursorX = null;
+        if (_scrubKey != null) {
+          _laneSnap.begin(null);
+          _playheadCaught.value = null;
+        }
+      },
       child: lanes,
     );
   }

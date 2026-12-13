@@ -185,7 +185,7 @@ class PlayheadSnap {
   double? _previous;
   ({SnapTarget target, double direction})? _latch;
 
-  void begin(double frame) {
+  void begin(double? frame) {
     _previous = frame;
     _latch = null;
   }
@@ -196,6 +196,7 @@ class PlayheadSnap {
     required Iterable<SnapTarget> targets,
     required bool enabled,
     required int lastFrame,
+    bool includePlayhead = false,
   }) {
     final previous = _previous;
     _previous = frame;
@@ -218,7 +219,7 @@ class PlayheadSnap {
     // Latching tests rounded frame positions below. Include both sides
     // of a half-frame boundary when querying the raw marker positions.
     for (final target in _near(targets, frame, snapSlopPixels / perFrame + 0.5)) {
-      if (target.kind == SnapKind.playhead) continue;
+      if (!includePlayhead && target.kind == SnapKind.playhead) continue;
       final at = target.frame.round();
       if (at < 0 || at > lastFrame) continue;
       final distance = (frame - at) * direction * perFrame;

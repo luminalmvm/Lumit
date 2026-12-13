@@ -18,7 +18,7 @@ import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/timeline_lane_bottom_bar_frb.dart';
 import 'package:lumit_flutter/panels/waveform_frb.dart' show WaveformPainter;
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart'
-    show clipFillAlpha;
+    show clipFillAlpha, TimelineRuler;
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart'
     show TimelinePanelFrb;
 import 'package:lumit_flutter/state/dock.dart' show Panel, PanelPane;
@@ -27,6 +27,8 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/state/drag_payloads.dart';
+import 'package:lumit_flutter/state/comp_time.dart' show writeMarkers;
+import 'package:uuid/uuid.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:lumit_flutter/widgets/controls.dart'
     show SubmenuRow, closeLumitPopups, lumitPopupOpen;
@@ -397,17 +399,62 @@ void main() {
     await settleFrb(tester);
     final lane = tester.getRect(find.byKey(const ValueKey('ctl-lane-pointer')));
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    final axis = tester.widget<TimelineRuler>(find.byType(TimelineRuler)).axis;
+    final left = axis.frameAt(90), right = axis.frameAt(145);
+    writeMarkers(comp, [
+      for (final frame in [left, right])
+        BridgeMarker(
+          id: const Uuid().v4obj(),
+          time: comp.timeOfFrame(frame: frame),
+          label: 'Cut',
+          isBeat: false,
+        ),
+    ]);
+    p.uiState.model.refresh();
+    await tester.pump();
+    Offset near(int frame, double dx) =>
+        lane.topLeft + Offset(axis.xOf(frame) + dx, 10);
     await mouse.addPointer(location: lane.topLeft + const Offset(20, 10));
     await mouse.moveTo(lane.topLeft + const Offset(70, 10));
     await tester.sendKeyDownEvent(LogicalKeyboardKey.keyC);
     final first = p.uiState.playheadFrame.value;
-    await mouse.moveTo(lane.topLeft + const Offset(170, 10));
-    expect(p.uiState.playheadFrame.value, greaterThan(first));
+    await mouse.moveTo(near(left, -4));
+    expect(p.uiState.playheadFrame.value, inExclusiveRange(first, left));
+    await mouse.moveTo(near(left, 4));
+    await tester.pump();
+    expect(p.uiState.playheadFrame.value, left);
+    expect(find.byKey(const ValueKey('tl-latched-marker')), findsOneWidget);
+    await mouse.moveTo(near(left, 3));
+    expect(p.uiState.playheadFrame.value, greaterThan(left));
     await tester.sendKeyUpEvent(LogicalKeyboardKey.keyC);
     final released = p.uiState.playheadFrame.value;
     await mouse.moveTo(lane.topLeft + const Offset(190, 10));
     expect(p.uiState.playheadFrame.value, released);
+    p.uiState.scrubTo(0);
+    final anchor = near(right, 4);
+    await mouse.down(anchor);
+    await mouse.moveTo(near(left, 4));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('tl-latched-marker')), findsNothing);
+    await mouse.moveTo(near(left, -4));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('tl-latched-marker')), findsOneWidget);
+    await mouse.up();
+    expect(p.uiState.activeCutTimeSelection,
+        (comp: comp.internalid, start: left, end: axis.frameAt(anchor.dx - lane.left)));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('tl-latched-marker')), findsNothing);
+    final head = axis.frameAt(115);
+    p.uiState.scrubTo(head);
+    await mouse.down(near(left, 4));
+    await mouse.moveTo(near(head, 4));
+    await mouse.up();
+    expect(p.uiState.activeCutTimeSelection?.end, head);
+    await mouse.down(anchor);
     await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await mouse.moveTo(near(left, -4));
+    await mouse.up();
+    expect(p.uiState.activeCutTimeSelection?.start, lessThan(left));
     await tester.sendEventToBinding(PointerScrollEvent(
         position: lane.topLeft + const Offset(50, 10),
         scrollDelta: const Offset(0, -100)));
