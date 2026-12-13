@@ -1,15 +1,28 @@
 use super::{HostError, Vst3Instance};
-use crate::win_editor::{resize, EditorWindow};
+use crate::plug_window::{resize, EditorWindow};
+#[cfg(windows)]
+use vst3::Steinberg::kPlatformTypeHWND as PLATFORM;
+#[cfg(target_os = "macos")]
+use vst3::Steinberg::kPlatformTypeNSView as PLATFORM;
+#[cfg(all(unix, not(target_os = "macos")))]
+use vst3::Steinberg::kPlatformTypeX11EmbedWindowID as PLATFORM;
 use vst3::Steinberg::Vst::{IEditControllerTrait, ViewType};
 use vst3::Steinberg::{
-    kInvalidArgument, kPlatformTypeHWND, kResultOk, IPlugFrame, IPlugFrameTrait, IPlugView,
+    kInvalidArgument, kResultOk, IPlugFrame, IPlugFrameTrait, IPlugView,
     IPlugViewContentScaleSupport, IPlugViewContentScaleSupportTrait, IPlugViewTrait, ViewRect,
 };
 use vst3::{Class, ComPtr, ComWrapper};
 
-struct Frame(isize);
+pub(super) struct Frame {
+    handle: isize,
+    #[cfg(all(unix, not(target_os = "macos")))]
+    pub(super) sources: super::run_loop::Sources,
+}
 
 impl Class for Frame {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    type Interfaces = (IPlugFrame, vst3::Steinberg::Linux::IRunLoop);
+    #[cfg(any(windows, target_os = "macos"))]
     type Interfaces = (IPlugFrame,);
 }
 
@@ -22,7 +35,7 @@ impl IPlugFrameTrait for Frame {
             return kInvalidArgument;
         };
         if !resize(
-            self.0,
+            self.handle,
             rect.right.saturating_sub(rect.left),
             rect.bottom.saturating_sub(rect.top),
         ) {
@@ -63,6 +76,8 @@ impl Drop for Editor {
             self.view.removed();
             self.view.setFrame(std::ptr::null_mut());
         }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        self._frame.sources.clear();
     }
 }
 
@@ -131,18 +146,22 @@ impl Mount {
         let controller = self.0;
         let view = unsafe { ComPtr::from_raw(controller.createView(ViewType::kEditor)) }
             .ok_or(HostError::EditorUnavailable)?;
-        if unsafe { view.isPlatformTypeSupported(kPlatformTypeHWND) } != kResultOk {
+        if unsafe { view.isPlatformTypeSupported(PLATFORM) } != kResultOk {
             return Err(HostError::EditorUnavailable);
         }
         let origin = placement.origin;
         let window = EditorWindow::new(title, placement)?;
-        let frame = ComWrapper::new(Frame(window.handle() as isize));
+        let frame = ComWrapper::new(Frame {
+            handle: window.handle() as isize,
+            #[cfg(all(unix, not(target_os = "macos")))]
+            sources: Default::default(),
+        });
         let com = frame
             .to_com_ptr::<IPlugFrame>()
             .ok_or(HostError::EditorUnavailable)?;
         unsafe { view.setFrame(com.as_ptr()) };
         sync_scale(&window, &view);
-        if unsafe { view.attached(window.content_handle(), kPlatformTypeHWND) } != kResultOk {
+        if unsafe { view.attached(window.content_handle(), PLATFORM) } != kResultOk {
             unsafe { view.setFrame(std::ptr::null_mut()) };
             return Err(HostError::EditorUnavailable);
         }

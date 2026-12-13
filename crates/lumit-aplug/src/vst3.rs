@@ -76,6 +76,7 @@ use crate::instance::HostError;
 use crate::module::{ModuleEntry, ModuleError};
 use crate::port_routing::PortRouting;
 use vst3::Steinberg::Vst::AudioBusBuffers;
+mod binary;
 mod handler;
 mod messages;
 mod ports;
@@ -84,8 +85,9 @@ mod queues;
 mod state;
 use handler::Handler;
 use queues::Changes;
-#[cfg(windows)]
 pub(crate) mod editor;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod run_loop;
 
 /// The class category a plugin that makes sound declares. VST3 spells the
 /// category as prose in a fixed-width field; a module also holds controller
@@ -104,50 +106,7 @@ pub const BUNDLE_EXTENSION: &str = "vst3";
 /// vendors and is accepted as it is.
 #[must_use]
 pub fn payload(bundle: &Path) -> Option<PathBuf> {
-    if bundle.is_file() {
-        return Some(bundle.to_path_buf());
-    }
-    let contents = bundle.join("Contents");
-    for folder in architecture_folders() {
-        let dir = contents.join(folder);
-        if let Some(found) = first_file(&dir) {
-            return Some(found);
-        }
-    }
-    let mut folders: Vec<PathBuf> = std::fs::read_dir(&contents)
-        .ok()?
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.is_dir())
-        .collect();
-    folders.sort();
-    folders.iter().find_map(|dir| first_file(dir))
-}
-
-fn architecture_folders() -> &'static [&'static str] {
-    #[cfg(target_os = "windows")]
-    {
-        &["x86_64-win", "arm64-win", "x86-win"]
-    }
-    #[cfg(target_os = "macos")]
-    {
-        &["MacOS"]
-    }
-    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
-    {
-        &["x86_64-linux", "aarch64-linux"]
-    }
-}
-
-fn first_file(dir: &Path) -> Option<PathBuf> {
-    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
-        .ok()?
-        .flatten()
-        .map(|entry| entry.path())
-        .filter(|path| path.is_file())
-        .collect();
-    files.sort();
-    files.into_iter().next()
+    binary::payload(bundle)
 }
 
 /// One loaded `.vst3` bundle.
@@ -156,13 +115,8 @@ fn first_file(dir: &Path) -> Option<PathBuf> {
 /// reason: one instance is driven by one thread, and parallelism is across
 /// layers (docs/impl/audio-plugins.md §5).
 pub struct Vst3Module {
-    /// Released before the module is shut down and the library unloaded, which
-    /// is why it is an `Option` rather than a plain pointer: `Drop` has to take
-    /// it out in order.
-    factory: Option<ComPtr<IPluginFactory>>,
-    exit: Option<unsafe extern "system" fn() -> bool>,
-    /// Kept so the library outlives every pointer taken out of it.
-    library: libloading::Library,
+    factory: ComPtr<IPluginFactory>,
+    _binary: binary::Binary,
     /// The **bundle**, not the binary: it is the key the broker table is keyed
     /// by, and the thing a person would point at.
     path: PathBuf,
@@ -179,58 +133,10 @@ unsafe impl Sync for Vst3Module {}
 
 impl Vst3Module {
     pub fn open(bundle: &Path) -> Result<Self, ModuleError> {
-        let binary = payload(bundle).ok_or(ModuleError::BadPath)?;
-        // SAFETY: loading a library runs its initialisers, which is inherently
-        // third-party code. The isolation that makes it survivable is the
-        // broker process, not a Rust keyword.
-        let library = unsafe { libloading::Library::new(&binary) }
-            .map_err(|error| ModuleError::NotLoaded(error.to_string()))?;
-
-        // The module's own start-up, called once before anything else, exactly
-        // as the SDK requires. A bundle that exports none is not broken — some
-        // ship without one — so a missing symbol is not a refusal.
-        for name in entry_symbols() {
-            // SAFETY: the symbol, where present, is the module's own entry
-            // point, whose signature the SDK fixes.
-            let found =
-                unsafe { library.get::<unsafe extern "system" fn(*mut c_void) -> bool>(name) };
-            if let Ok(entry) = found {
-                // SAFETY: the module's own function, called once, first.
-                // ponytail: macOS's `bundleEntry` is handed null rather than
-                // this bundle's `CFBundleRef`; nothing in the SDK's own hosting
-                // module dereferences it, and building a CFBundle here would
-                // pull Core Foundation into a Windows-first crate.
-                if !unsafe { entry(std::ptr::null_mut()) } {
-                    return Err(ModuleError::InitRefused);
-                }
-                break;
-            }
-        }
-
-        // SAFETY: the one symbol every VST3 module must export, with the
-        // signature the SDK fixes.
-        let get_factory = unsafe {
-            library.get::<unsafe extern "system" fn() -> *mut IPluginFactory>(b"GetPluginFactory\0")
-        }
-        .map_err(|_| ModuleError::NoEntry)?;
-        // SAFETY: the module's own function, called after its entry point.
-        let raw = unsafe { get_factory() };
-        // SAFETY: the factory comes back with one reference already taken,
-        // which is what `from_raw` adopts.
-        let factory = unsafe { ComPtr::from_raw(raw) }.ok_or(ModuleError::NoFactory)?;
-
-        let exit = exit_symbols().iter().find_map(|name| {
-            // SAFETY: the symbol, where present, is the module's own
-            // shutdown, whose signature the SDK fixes.
-            unsafe { library.get::<unsafe extern "system" fn() -> bool>(name) }
-                .ok()
-                .map(|symbol| *symbol)
-        });
-
+        let (binary, factory) = binary::Binary::load(bundle)?;
         let mut module = Self {
-            factory: Some(factory),
-            exit,
-            library,
+            factory,
+            _binary: binary,
             path: bundle.to_path_buf(),
             entries: Vec::new(),
         };
@@ -249,9 +155,7 @@ impl Vst3Module {
     }
 
     fn read_entries(&self) -> Vec<ModuleEntry> {
-        let Some(factory) = self.factory.as_ref() else {
-            return Vec::new();
-        };
+        let factory = &self.factory;
         let two = factory.cast::<IPluginFactory2>();
         // SAFETY: the factory's own function, on a live factory.
         let count = unsafe { factory.countClasses() };
@@ -305,7 +209,7 @@ impl Vst3Module {
     }
 
     fn create<I: vst3::Interface>(&self, cid: &TUID) -> Option<ComPtr<I>> {
-        let factory = self.factory.as_ref()?;
+        let factory = &self.factory;
         let mut obj: *mut c_void = std::ptr::null_mut();
         let iid = I::IID;
         // SAFETY: the factory's own function, with a class id and an interface
@@ -325,53 +229,6 @@ impl Vst3Module {
     }
 }
 
-impl Drop for Vst3Module {
-    fn drop(&mut self) {
-        // The factory goes before the module is shut down, and the module before
-        // the library is unloaded. Any other order unloads a library somebody is
-        // still inside.
-        drop(self.factory.take());
-        if let Some(exit) = self.exit {
-            // SAFETY: the module's own function, paired with the entry point
-            // that succeeded in `open`, after every object from it is released
-            // — each instance holds an `Arc` of this module.
-            unsafe { exit() };
-        }
-        let _ = &self.library;
-    }
-}
-
-fn entry_symbols() -> &'static [&'static [u8]] {
-    #[cfg(target_os = "windows")]
-    {
-        &[b"InitDll\0"]
-    }
-    #[cfg(target_os = "macos")]
-    {
-        &[b"bundleEntry\0", b"BundleEntry\0"]
-    }
-    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
-    {
-        &[b"ModuleEntry\0"]
-    }
-}
-
-fn exit_symbols() -> &'static [&'static [u8]] {
-    #[cfg(target_os = "windows")]
-    {
-        &[b"ExitDll\0"]
-    }
-    #[cfg(target_os = "macos")]
-    {
-        &[b"bundleExit\0", b"BundleExit\0"]
-    }
-    #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
-    {
-        &[b"ModuleExit\0"]
-    }
-}
-
-#[cfg(windows)]
 #[derive(Default)]
 pub struct ControllerUpdates {
     controller: Option<ComPtr<IEditController>>,
@@ -405,7 +262,6 @@ pub struct Vst3Instance {
     /// note).
     initial: Vec<(u32, f64)>,
     applied: BTreeMap<u32, f64>,
-    #[cfg(windows)]
     audio: processing::AudioState,
     offline: bool,
     activated: bool,
@@ -414,9 +270,7 @@ pub struct Vst3Instance {
     inputs: Vec<AudioBusBuffers>,
     outputs: Vec<AudioBusBuffers>,
     connections: Option<messages::Connections>,
-    #[cfg(windows)]
     editor: Option<editor::Editor>,
-    #[cfg(windows)]
     edits: std::sync::mpsc::Receiver<crate::gestures::Edit>,
 }
 
@@ -433,7 +287,7 @@ impl Vst3Instance {
             .ok_or_else(|| HostError::NoSuchPlugin(plugin_id.to_owned()))?;
         let component: ComPtr<IComponent> = module.create(&cid).ok_or(HostError::NotCreated)?;
 
-        let context = ComWrapper::new(HostContext);
+        let context = ComWrapper::new(HostContext::default());
         let as_unknown = context
             .to_com_ptr::<FUnknown>()
             .ok_or(HostError::NotCreated)?;
@@ -474,10 +328,7 @@ impl Vst3Instance {
             None => component.cast::<IEditController>(),
         };
 
-        #[cfg(windows)]
         let (handler, edits) = Handler::new();
-        #[cfg(not(windows))]
-        let handler = Handler::default();
         let handler = ComWrapper::new(handler);
         let connections = controller
             .as_ref()
@@ -503,7 +354,6 @@ impl Vst3Instance {
             outgoing: ComWrapper::new(Changes::default()),
             initial: Vec::new(),
             applied: BTreeMap::new(),
-            #[cfg(windows)]
             audio: processing::AudioState::default(),
             offline: false,
             activated: false,
@@ -512,9 +362,7 @@ impl Vst3Instance {
             inputs: Vec::new(),
             outputs: Vec::new(),
             connections,
-            #[cfg(windows)]
             editor: None,
-            #[cfg(windows)]
             edits,
         })
     }
@@ -655,7 +503,6 @@ impl Vst3Instance {
 
 impl Drop for Vst3Instance {
     fn drop(&mut self) {
-        #[cfg(windows)]
         self.editor.take();
         self.deactivate();
         self.connections.take();
@@ -676,6 +523,8 @@ impl Drop for Vst3Instance {
         // succeeded. The module `Arc` is dropped after this, so the library is
         // still loaded while the plugin tears itself down.
         unsafe { self.component.terminate() };
+        #[cfg(all(unix, not(target_os = "macos")))]
+        self.context.sources.clear();
         let _ = (&self.context, &self.handler, &self.changes);
     }
 }
@@ -686,9 +535,16 @@ impl Drop for Vst3Instance {
 /// honest answer: the objects a plugin asks a host to create — messages,
 /// attribute lists — belong to the connection between the two halves, and v1
 /// does not wire one (see [`Vst3Instance::create`]).
-struct HostContext;
+#[derive(Default)]
+struct HostContext {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    sources: run_loop::Sources,
+}
 
 impl Class for HostContext {
+    #[cfg(all(unix, not(target_os = "macos")))]
+    type Interfaces = (IHostApplication, vst3::Steinberg::Linux::IRunLoop);
+    #[cfg(any(windows, target_os = "macos"))]
     type Interfaces = (IHostApplication,);
 }
 

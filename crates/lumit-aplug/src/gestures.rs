@@ -188,6 +188,10 @@ impl Gestures {
         }
     }
 
+    pub(crate) fn pending(&self) -> bool {
+        !self.applied.is_empty() || (self.dirty && !self.values.values().any(|value| value.active))
+    }
+
     pub(crate) fn take(&mut self, closed: bool) -> (Vec<Gesture>, bool) {
         if closed {
             let unfinished: Vec<_> = self

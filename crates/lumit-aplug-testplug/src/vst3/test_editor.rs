@@ -7,8 +7,44 @@ use vst3::Steinberg::{
 };
 use vst3::{Class, ComPtr};
 
-pub(super) struct View(pub ComPtr<IComponentHandler>, pub bool);
+#[cfg(all(unix, not(target_os = "macos")))]
+mod pulse;
 
+pub(super) struct View {
+    handler: ComPtr<IComponentHandler>,
+    held: bool,
+    #[cfg(all(unix, not(target_os = "macos")))]
+    events: std::cell::RefCell<Option<ComPtr<vst3::Steinberg::Linux::IRunLoop>>>,
+    #[cfg(all(unix, not(target_os = "macos")))]
+    pulse: std::cell::RefCell<Option<pulse::Registration>>,
+}
+
+impl View {
+    pub(super) fn new(handler: ComPtr<IComponentHandler>, held: bool) -> Self {
+        Self {
+            handler,
+            held,
+            #[cfg(all(unix, not(target_os = "macos")))]
+            events: Default::default(),
+            #[cfg(all(unix, not(target_os = "macos")))]
+            pulse: Default::default(),
+        }
+    }
+}
+
+fn edit(handler: &ComPtr<IComponentHandler>, held: bool) {
+    // SAFETY: the editor retains the component handler for its lifetime.
+    unsafe {
+        handler.beginEdit(PARAM_GAIN);
+        handler.performEdit(PARAM_GAIN, 0.125);
+        handler.performEdit(PARAM_GAIN, 0.5);
+        if !held {
+            handler.endEdit(PARAM_GAIN);
+        }
+    }
+}
+
+#[cfg(windows)]
 #[link(name = "user32")]
 unsafe extern "system" {
     fn SetTimer(
@@ -20,6 +56,7 @@ unsafe extern "system" {
     fn KillTimer(window: *mut c_void, id: usize) -> i32;
 }
 
+#[cfg(windows)]
 unsafe extern "system" fn slow_callback(window: *mut c_void, _: u32, id: usize, _: u32) {
     unsafe { KillTimer(window, id) };
     stall();
@@ -38,31 +75,69 @@ impl Class for View {
 }
 
 impl IPlugViewTrait for View {
-    unsafe fn isPlatformTypeSupported(&self, _: FIDString) -> tresult {
-        kResultOk
+    unsafe fn isPlatformTypeSupported(&self, platform: FIDString) -> tresult {
+        if platform.is_null() {
+            return kInvalidArgument;
+        }
+        let expected = if cfg!(windows) {
+            c"HWND"
+        } else if cfg!(target_os = "macos") {
+            c"NSView"
+        } else {
+            c"X11EmbedWindowID"
+        };
+        // SAFETY: VST3 supplies the platform as a terminated FIDString.
+        if unsafe { std::ffi::CStr::from_ptr(platform) } == expected {
+            kResultOk
+        } else {
+            kResultFalse
+        }
     }
 
-    unsafe fn attached(&self, _: *mut c_void, _: FIDString) -> tresult {
-        if std::env::var_os("LUMIT_APLUG_TEST_STALL").is_some() {
-            stall();
-            unsafe { SetTimer(std::ptr::null_mut(), 0, 40, slow_callback) };
-            return kResultOk;
+    unsafe fn attached(&self, parent: *mut c_void, _: FIDString) -> tresult {
+        if parent.is_null() {
+            return kInvalidArgument;
         }
-        unsafe {
-            self.0.beginEdit(PARAM_GAIN);
-            self.0.performEdit(PARAM_GAIN, 0.125);
-            self.0.performEdit(PARAM_GAIN, 0.5);
-            if !self.1 {
-                self.0.endEdit(PARAM_GAIN);
+        let slow = std::env::var_os("LUMIT_APLUG_TEST_STALL").is_some();
+        if slow {
+            stall();
+            #[cfg(windows)]
+            {
+                // SAFETY: the editor owns the callback and the first tick cancels the thread timer.
+                unsafe { SetTimer(std::ptr::null_mut(), 0, 40, slow_callback) };
+                return kResultOk;
             }
         }
+        #[cfg(all(unix, not(target_os = "macos")))]
+        if slow
+            || std::env::var_os("LUMIT_APLUG_TEST_NATIVE_GESTURE")
+                .is_some_and(|mode| mode == "pulse")
+        {
+            let Some(events) = self.events.try_borrow().ok().and_then(|held| held.clone()) else {
+                return kResultFalse;
+            };
+            let Some(reader) = pulse::Registration::open(events, self.handler.clone()) else {
+                return kResultFalse;
+            };
+            let Ok(mut active) = self.pulse.try_borrow_mut() else {
+                return kResultFalse;
+            };
+            *active = Some(reader);
+            return kResultOk;
+        }
+        edit(&self.handler, self.held);
         kResultOk
     }
 
     unsafe fn removed(&self) -> tresult {
+        #[cfg(all(unix, not(target_os = "macos")))]
+        if let Ok(mut pulse) = self.pulse.try_borrow_mut() {
+            pulse.take();
+        }
         stall();
         kResultOk
     }
+
     unsafe fn onWheel(&self, _: f32) -> tresult {
         kResultFalse
     }
@@ -92,7 +167,12 @@ impl IPlugViewTrait for View {
     unsafe fn onFocus(&self, _: TBool) -> tresult {
         kResultOk
     }
-    unsafe fn setFrame(&self, _: *mut IPlugFrame) -> tresult {
+    unsafe fn setFrame(&self, _frame: *mut IPlugFrame) -> tresult {
+        #[cfg(all(unix, not(target_os = "macos")))]
+        if let Ok(mut events) = self.events.try_borrow_mut() {
+            // SAFETY: setFrame lends the host frame for this call and cast retains the run loop.
+            *events = unsafe { vst3::ComRef::from_raw(_frame) }.and_then(|frame| frame.cast());
+        }
         kResultOk
     }
     unsafe fn canResize(&self) -> tresult {

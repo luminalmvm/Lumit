@@ -53,8 +53,10 @@ use crate::process::ParamEvent;
 use crate::process::{input_events, output_events, to_clap, Block, BLOCK_FRAMES};
 use lumit_core::fx::audio_chain::Denormals;
 
-#[cfg(windows)]
 pub(crate) mod editor;
+mod gui;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod sources;
 
 /// Everything a plugin can refuse to do, as a value.
 ///
@@ -118,12 +120,10 @@ pub struct HostFlags {
     pub restart: AtomicBool,
     pub wants_process: AtomicBool,
     pub wants_callback: AtomicBool,
-    #[cfg(windows)]
     flush: AtomicBool,
-    #[cfg(windows)]
     state_dirty: AtomicBool,
-    #[cfg(windows)]
     params_dirty: AtomicBool,
+    gui: Arc<gui::Requests>,
 }
 
 /// The host structure a plugin is handed, and the flags it can set.
@@ -133,6 +133,8 @@ pub struct HostFlags {
 pub struct HostBox {
     host: clap_host,
     flags: HostFlags,
+    #[cfg(all(unix, not(target_os = "macos")))]
+    sources: sources::Sources,
 }
 
 impl HostBox {
@@ -151,6 +153,8 @@ impl HostBox {
                 request_callback: Some(host_request_callback),
             },
             flags: HostFlags::default(),
+            #[cfg(all(unix, not(target_os = "macos")))]
+            sources: Default::default(),
         });
         boxed.host.host_data = std::ptr::from_mut(boxed.as_mut()).cast();
         boxed
@@ -166,12 +170,7 @@ unsafe extern "C" fn host_get_extension(
     _host: *const clap_host,
     id: *const std::ffi::c_char,
 ) -> *const c_void {
-    #[cfg(windows)]
-    return unsafe { editor::host_extension(id) };
-    #[cfg(not(windows))]
-    let _ = id;
-    #[cfg(not(windows))]
-    std::ptr::null()
+    unsafe { editor::host_extension(id) }
 }
 
 /// Recover the host box behind the pointer a plugin was given.
@@ -221,9 +220,7 @@ pub struct Instance {
     activated: bool,
     processing: bool,
     routing: Option<crate::clap_routing::ClapRouting>,
-    #[cfg(windows)]
     editor: Option<editor::Editor>,
-    #[cfg(windows)]
     editor_edits: Vec<crate::gestures::Edit>,
 }
 
@@ -250,6 +247,8 @@ impl Instance {
         let plugin = unsafe { module.create(&id, std::ptr::addr_of!(host.host)) }
             .ok_or(HostError::NotCreated)?;
 
+        #[cfg(all(unix, not(target_os = "macos")))]
+        host.sources.bind(plugin);
         let instance = Self {
             module,
             host,
@@ -257,9 +256,7 @@ impl Instance {
             activated: false,
             processing: false,
             routing: None,
-            #[cfg(windows)]
             editor: None,
-            #[cfg(windows)]
             editor_edits: Vec::new(),
         };
         let Some(init) = instance.vtable().init else {
@@ -612,14 +609,11 @@ impl Instance {
         let (input, output, sidechain, events) = block.parts();
         let mut slot: &[_] = events;
         let incoming = input_events(&mut slot);
-        #[cfg(windows)]
         let outgoing = if self.editor.is_some() {
             editor::output_edits(&mut self.editor_edits)
         } else {
             output_events()
         };
-        #[cfg(not(windows))]
-        let outgoing = output_events();
 
         let (incoming_audio, outgoing_audio) = routing.buffers(input, output, sidechain);
 
@@ -682,9 +676,10 @@ impl Instance {
 
 impl Drop for Instance {
     fn drop(&mut self) {
-        #[cfg(windows)]
         self.editor.take();
         self.deactivate();
+        #[cfg(all(unix, not(target_os = "macos")))]
+        self.host.sources.close();
         if let Some(destroy) = self.vtable().destroy {
             // SAFETY: the plugin's own function, called once, after it has been
             // deactivated. The module `Arc` is dropped after this, so the

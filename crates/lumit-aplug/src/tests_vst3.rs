@@ -42,22 +42,7 @@ use crate::VST3_HOST_ACTIONS;
 /// for the legacy plain-DLL shape is the point — the folder is what a real
 /// installer writes, and the shape the host has to walk.
 pub(crate) fn a_bundle_in(root: &Path) -> Option<PathBuf> {
-    let source = built_cdylib()?;
-    let bundle = root.join("lumit-test.vst3");
-    let inside = bundle.join("Contents").join(architecture());
-    std::fs::create_dir_all(&inside).ok()?;
-    std::fs::copy(&source, inside.join("lumit-test.vst3")).ok()?;
-    Some(bundle)
-}
-
-fn architecture() -> &'static str {
-    if cfg!(target_os = "windows") {
-        "x86_64-win"
-    } else if cfg!(target_os = "macos") {
-        "MacOS"
-    } else {
-        "x86_64-linux"
-    }
+    lumit_aplug_testplug::vst3::fixture::bundle(root, &built_cdylib()?).ok()
 }
 
 /// The one `.vst3` this process loads, laid out once.

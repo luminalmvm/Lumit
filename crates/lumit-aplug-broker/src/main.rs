@@ -39,6 +39,9 @@ use lumit_aplug::ipc::proto::{
 use lumit_aplug::ipc::ring::Ring;
 use lumit_aplug::process::{ParamEvent, INTERLEAVED_LEN};
 
+#[cfg(not(windows))]
+mod desktop;
+mod pump;
 #[cfg(windows)]
 mod windows;
 
@@ -124,7 +127,7 @@ fn run(module_path: PathBuf, pipe_name: &str) -> Result<(), String> {
         sidechain: vec![0.0; INTERLEAVED_LEN],
         played: vec![0.0; INTERLEAVED_LEN],
         editors: BTreeSet::new(),
-        #[cfg(windows)]
+        notified: BTreeSet::new(),
         feedback: Vec::new(),
     };
     session.serve(receiver)
@@ -149,7 +152,7 @@ struct Session {
     /// one coming in.
     played: Vec<f32>,
     editors: BTreeSet<InstanceId>,
-    #[cfg(windows)]
+    notified: BTreeSet<InstanceId>,
     feedback: Vec<InstanceId>,
 }
 
@@ -163,22 +166,6 @@ enum EditorResult {
 }
 
 impl Session {
-    #[cfg(not(windows))]
-    fn serve(&mut self, mut receiver: RecvHalf) -> Result<(), String> {
-        loop {
-            let message: HostMessage = match pipe::recv(&mut receiver) {
-                Ok(message) => message,
-                // The host closing the pipe is the ordinary way this program
-                // ends. It is not a failure and it is not reported as one.
-                Err(_) => return Ok(()),
-            };
-            match message {
-                HostMessage::Shutdown => return Ok(()),
-                other => self.handle(other)?,
-            }
-        }
-    }
-
     fn handle(&mut self, message: HostMessage) -> Result<(), String> {
         match message {
             // The handshake happened before the module was opened, in `run`.
@@ -219,6 +206,7 @@ impl Session {
             HostMessage::Save { instance } => self.save(instance),
             HostMessage::Destroy { instance } => {
                 self.editors.remove(&instance);
+                self.notified.remove(&instance);
                 self.instances.remove(Handle::from_bits(instance));
                 say(&mut self.sender, &BrokerMessage::Done)
             }
@@ -288,6 +276,7 @@ impl Session {
                         .map_err(|why| why.to_string())
                 }),
         };
+        self.notified.remove(&instance);
         if let Ok(status) = &result {
             if status.visible {
                 self.editors.insert(instance);
@@ -407,10 +396,6 @@ impl Session {
         } else {
             None
         };
-        #[cfg(not(windows))]
-        host.process_routed(scratch, key, played, _events, steady)
-            .map_err(|error| error.to_string())?;
-        #[cfg(windows)]
         if host
             .process_staged(scratch, key, played, steady)
             .map_err(|error| error.to_string())?

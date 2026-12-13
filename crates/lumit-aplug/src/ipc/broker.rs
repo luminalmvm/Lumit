@@ -152,10 +152,12 @@ pub(crate) fn render_broker(
     cached_broker(module, &RENDER)
 }
 
-pub(crate) fn retain_modules(keep: &std::collections::BTreeSet<BrokerKey>) {
+pub(crate) fn retain_modules(
+    keep: &std::collections::BTreeSet<BrokerKey>,
+) -> Vec<Arc<crate::exclusive::Exclusive<Broker>>> {
+    let mut retire = Vec::new();
     for table in [&LIVE, &RENDER] {
         let mut table = table.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut retire = Vec::new();
         for (key, broker) in std::mem::take(&mut *table) {
             if keep.contains(&key) {
                 table.insert(key, broker);
@@ -163,9 +165,8 @@ pub(crate) fn retain_modules(keep: &std::collections::BTreeSet<BrokerKey>) {
                 retire.push(broker);
             }
         }
-        drop(table);
-        drop(retire);
     }
+    retire
 }
 
 fn cached_broker(
@@ -307,9 +308,7 @@ pub struct Created {
 mod editors;
 
 struct Link {
-    #[cfg(windows)]
     editors: editors::Replies,
-    #[cfg(windows)]
     next_request: u64,
     child: Child,
     sender: SendHalf,
@@ -421,9 +420,7 @@ impl Broker {
             child,
             sender,
             incoming: rx,
-            #[cfg(windows)]
             editors,
-            #[cfg(windows)]
             next_request: 0,
         });
 
@@ -895,6 +892,7 @@ fn read_loop(listener: Listener, tx: &mpsc::SyncSender<Incoming>, replies: &edit
     }
     loop {
         match pipe::recv::<_, BrokerMessage>(&mut receiver) {
+            Ok(BrokerMessage::EditorReady { instance }) => replies.ready(instance),
             Ok(BrokerMessage::Editor { request, result }) => replies.complete(request, result),
             Ok(message) => {
                 if tx.send(Incoming::Message(Box::new(message))).is_err() {

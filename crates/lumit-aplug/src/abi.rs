@@ -126,19 +126,16 @@ pub enum AnyInstance {
     Vst3(Vst3Instance),
 }
 
-#[cfg(windows)]
 pub(crate) enum EditorMount {
     Clap(crate::instance::editor::Mount),
     Vst3(crate::vst3::editor::Mount),
 }
 
-#[cfg(windows)]
 pub(crate) enum NativeEditor {
     Clap(crate::instance::editor::Editor),
     Vst3(crate::vst3::editor::Editor),
 }
 
-#[cfg(windows)]
 impl EditorMount {
     pub(crate) fn open(
         self,
@@ -153,7 +150,6 @@ impl EditorMount {
 }
 
 impl AnyInstance {
-    #[cfg(windows)]
     pub(crate) fn prepare_editor(&mut self) -> Result<Option<EditorMount>, HostError> {
         match self {
             Self::Clap(plugin) => Ok(plugin.prepare_editor()?.map(EditorMount::Clap)),
@@ -161,7 +157,6 @@ impl AnyInstance {
         }
     }
 
-    #[cfg(windows)]
     pub(crate) fn install_editor(&mut self, editor: NativeEditor) -> Result<(), HostError> {
         match (self, editor) {
             (Self::Clap(plugin), NativeEditor::Clap(editor)) => plugin.install_editor(editor),
@@ -171,7 +166,6 @@ impl AnyInstance {
         Ok(())
     }
 
-    #[cfg(windows)]
     pub(crate) fn editor_visible(&self) -> bool {
         match self {
             Self::Clap(plugin) => plugin.editor_visible(),
@@ -179,7 +173,6 @@ impl AnyInstance {
         }
     }
 
-    #[cfg(windows)]
     pub(crate) fn detach_editor(&mut self) -> (Option<NativeEditor>, Option<[i32; 2]>) {
         match self {
             Self::Clap(plugin) => {
@@ -193,7 +186,6 @@ impl AnyInstance {
         }
     }
 
-    #[cfg(windows)]
     pub(crate) fn editor_tick(&mut self) {
         match self {
             Self::Clap(plugin) => plugin.editor_tick(),
@@ -201,7 +193,6 @@ impl AnyInstance {
         }
     }
 
-    #[cfg(windows)]
     pub(crate) fn take_editor_edits(&mut self, accept: impl FnMut(crate::gestures::Edit)) {
         match self {
             Self::Clap(plugin) => plugin.take_edits(accept),
@@ -209,7 +200,6 @@ impl AnyInstance {
         }
     }
 
-    #[cfg(windows)]
     pub(crate) fn flush_editor_params(&mut self, events: &[ParamEvent]) {
         match self {
             Self::Clap(plugin) => {

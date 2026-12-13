@@ -1,14 +1,18 @@
 use super::{HostError, Instance};
 use crate::gestures::{Edit, MAX_EVENTS};
-use crate::win_editor::EditorWindow;
+use crate::plug_window::EditorWindow;
 use clap_sys::events::{
     clap_event_header, clap_event_param_gesture, clap_event_param_value, clap_output_events,
     CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_GESTURE_BEGIN, CLAP_EVENT_PARAM_GESTURE_END,
     CLAP_EVENT_PARAM_VALUE,
 };
-use clap_sys::ext::gui::{
-    clap_plugin_gui, clap_window, clap_window_handle, CLAP_EXT_GUI, CLAP_WINDOW_API_WIN32,
-};
+#[cfg(target_os = "macos")]
+use clap_sys::ext::gui::CLAP_WINDOW_API_COCOA as WINDOW_API;
+#[cfg(windows)]
+use clap_sys::ext::gui::CLAP_WINDOW_API_WIN32 as WINDOW_API;
+#[cfg(all(unix, not(target_os = "macos")))]
+use clap_sys::ext::gui::CLAP_WINDOW_API_X11 as WINDOW_API;
+use clap_sys::ext::gui::{clap_plugin_gui, clap_window, clap_window_handle, CLAP_EXT_GUI};
 use clap_sys::ext::params::{
     clap_host_params, clap_param_rescan_flags, clap_plugin_params, CLAP_EXT_PARAMS,
     CLAP_PARAM_RESCAN_ALL, CLAP_PARAM_RESCAN_VALUES,
@@ -32,11 +36,16 @@ pub(super) unsafe fn host_extension(id: *const c_char) -> *const c_void {
         return std::ptr::null();
     }
     let id = unsafe { CStr::from_ptr(id) };
-    if id == CLAP_EXT_PARAMS {
+    if id == CLAP_EXT_GUI {
+        std::ptr::from_ref(&super::gui::GUI).cast()
+    } else if id == CLAP_EXT_PARAMS {
         std::ptr::from_ref(&PARAMS).cast()
     } else if id == CLAP_EXT_STATE {
         std::ptr::from_ref(&STATE).cast()
     } else {
+        #[cfg(all(unix, not(target_os = "macos")))]
+        return super::sources::host_extension(id);
+        #[cfg(any(windows, target_os = "macos"))]
         std::ptr::null()
     }
 }
@@ -122,6 +131,7 @@ pub(crate) struct Editor {
     window: EditorWindow,
     gui: clap_plugin_gui,
     plugin: *const clap_plugin,
+    requests: std::sync::Arc<super::gui::Requests>,
 }
 
 impl Editor {
@@ -143,8 +153,13 @@ impl Editor {
 
 impl Drop for Editor {
     fn drop(&mut self) {
+        self.requests.active.store(false, Ordering::Release);
         unsafe {
-            if let Some(hide) = self.gui.hide {
+            if let Some(hide) = self
+                .gui
+                .hide
+                .filter(|_| !self.requests.destroyed.load(Ordering::Acquire))
+            {
                 hide(self.plugin);
             }
             if let Some(destroy) = self.gui.destroy {
@@ -169,13 +184,16 @@ impl Instance {
         let gui = unsafe { gui.as_ref() }
             .copied()
             .ok_or(HostError::EditorUnavailable)?;
+        self.host.flags.gui.reset();
         Ok(Some(Mount {
             gui,
+            requests: self.host.flags.gui.clone(),
             plugin: self.plugin,
         }))
     }
 
     pub(crate) fn install_editor(&mut self, editor: Editor) {
+        editor.requests.active.store(true, Ordering::Release);
         self.editor = Some(editor);
     }
 }
@@ -183,6 +201,7 @@ impl Instance {
 pub(crate) struct Mount {
     gui: clap_plugin_gui,
     plugin: *const clap_plugin,
+    requests: std::sync::Arc<super::gui::Requests>,
 }
 
 impl Mount {
@@ -192,7 +211,7 @@ impl Mount {
         placement: crate::ipc::proto::EditorPlacement,
     ) -> Result<Editor, HostError> {
         let gui = self.gui;
-        let api = CLAP_WINDOW_API_WIN32.as_ptr();
+        let api = WINDOW_API.as_ptr();
         let supported = gui.is_api_supported.ok_or(HostError::EditorUnavailable)?;
         let create = gui.create.ok_or(HostError::EditorUnavailable)?;
         let set_parent = gui.set_parent.ok_or(HostError::EditorUnavailable)?;
@@ -207,6 +226,7 @@ impl Mount {
         }
         let editor = Editor {
             window,
+            requests: self.requests,
             gui,
             plugin: self.plugin,
         };
@@ -214,7 +234,12 @@ impl Mount {
         let parent = clap_window {
             api,
             specific: clap_window_handle {
+                #[cfg(windows)]
                 win32: editor.window.content_handle(),
+                #[cfg(all(unix, not(target_os = "macos")))]
+                x11: editor.window.content_handle() as usize as _,
+                #[cfg(target_os = "macos")]
+                cocoa: editor.window.content_handle(),
             },
         };
         if !unsafe { set_parent(self.plugin, &parent) } {
@@ -231,9 +256,9 @@ impl Mount {
 
 impl Instance {
     pub(crate) fn editor_visible(&self) -> bool {
-        self.editor
-            .as_ref()
-            .is_some_and(|editor| editor.window.visible())
+        self.editor.as_ref().is_some_and(|editor| {
+            !editor.requests.closed.load(Ordering::Acquire) && editor.window.visible()
+        })
     }
 
     pub(crate) fn detach_editor(&mut self) -> (Option<Editor>, Option<[i32; 2]>) {
@@ -244,6 +269,22 @@ impl Instance {
 
     pub(crate) fn editor_tick(&mut self) {
         if let Some(editor) = &self.editor {
+            if editor.requests.closed.load(Ordering::Acquire) {
+                return;
+            }
+            if editor.requests.show.swap(false, Ordering::AcqRel) {
+                editor.window.show();
+            }
+            let size = editor.requests.size.swap(0, Ordering::AcqRel);
+            let (mut width, mut height) = ((size >> 32) as u32, size as u32);
+            if size == u64::MAX {
+                if let Some(read) = editor.gui.get_size {
+                    unsafe { read(self.plugin, &mut width, &mut height) };
+                }
+            }
+            if size != 0 && width <= 32768 && height <= 32768 {
+                editor.window.resize(width as i32, height as i32);
+            }
             editor.window.sync_stacking();
             editor.sync_scale();
         }

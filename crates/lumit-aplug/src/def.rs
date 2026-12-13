@@ -140,15 +140,11 @@ pub struct LocalHost {
 struct Running {
     instance: AnyInstance,
     block: Block,
-    #[cfg(windows)]
     editor: crate::gestures::Gestures,
-    #[cfg(windows)]
     events: Vec<ParamEvent>,
-    #[cfg(windows)]
     project_params: std::collections::BTreeSet<u32>,
 }
 
-#[cfg(windows)]
 impl LocalHost {
     pub fn stage_audio(&self, events: &[ParamEvent]) -> bool {
         self.with(|running| {
@@ -206,69 +202,50 @@ impl LocalHost {
         title: &str,
         placement: crate::ipc::proto::EditorPlacement,
     ) -> Result<(), HostError> {
-        #[cfg(windows)]
-        {
-            let mount = self.with(|running| {
-                let mount = running.instance.prepare_editor()?;
-                if mount.is_some() {
-                    running.instance.take_editor_edits(|_| {});
-                }
-                Ok::<_, HostError>(mount)
-            })?;
-            let Some(mount) = mount else {
-                return Ok(());
-            };
-            let editor = mount.open(title, placement)?;
-            self.with(|running| {
-                running.instance.install_editor(editor)?;
-                running
-                    .instance
-                    .take_editor_edits(|edit| running.editor.update(edit));
-                Ok(())
-            })
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = (title, placement);
-            Err(HostError::EditorUnavailable)
-        }
+        let mount = self.with(|running| {
+            let mount = running.instance.prepare_editor()?;
+            if mount.is_some() {
+                running.instance.take_editor_edits(|_| {});
+            }
+            Ok::<_, HostError>(mount)
+        })?;
+        let Some(mount) = mount else {
+            return Ok(());
+        };
+        let editor = mount.open(title, placement)?;
+        self.with(|running| {
+            running.instance.install_editor(editor)?;
+            running
+                .instance
+                .take_editor_edits(|edit| running.editor.update(edit));
+            Ok(())
+        })
     }
 
-    pub fn editor_tick(&self) {
-        #[cfg(windows)]
+    pub fn editor_tick(&self) -> bool {
         self.with(|running| {
             running.instance.editor_tick();
             running
                 .instance
                 .take_editor_edits(|edit| running.editor.update(edit));
-        });
+            running.editor.pending() || !running.instance.editor_visible()
+        })
     }
 
     pub fn accept_editor(&self, through: u64) {
-        #[cfg(windows)]
         self.with(|running| running.editor.accept(through));
-        #[cfg(not(windows))]
-        let _ = through;
     }
 
     pub fn detach_editor(&self, close: bool) -> (bool, Option<[i32; 2]>) {
-        #[cfg(windows)]
-        {
-            let (visible, editor, origin) = self.with(|running| {
-                if !close && running.instance.editor_visible() {
-                    return (true, None, None);
-                }
-                let (editor, origin) = running.instance.detach_editor();
-                (false, editor, origin)
-            });
-            drop(editor);
-            (visible, origin)
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = close;
-            (false, None)
-        }
+        let (visible, editor, origin) = self.with(|running| {
+            if !close && running.instance.editor_visible() {
+                return (true, None, None);
+            }
+            let (editor, origin) = running.instance.detach_editor();
+            (false, editor, origin)
+        });
+        drop(editor);
+        (visible, origin)
     }
 
     pub fn editor_status(
@@ -276,49 +253,43 @@ impl LocalHost {
         visible: bool,
         origin: Option<[i32; 2]>,
     ) -> Result<crate::ipc::proto::EditorStatus, HostError> {
-        #[cfg(windows)]
-        {
-            let (edits, state) = self.with(|running| {
-                running
-                    .instance
-                    .take_editor_edits(|edit| running.editor.update(edit));
-                let (edits, dirty) = running.editor.take(!visible);
-                let capture = dirty
-                    || edits
-                        .iter()
-                        .flat_map(|edit| &edit.points)
-                        .any(|p| !running.project_params.contains(&p.param));
-                if !capture {
-                    return (edits, None);
-                }
-                if !edits.is_empty() {
-                    let latest = edits
-                        .iter()
-                        .flat_map(|edit| &edit.points)
-                        .map(|p| (p.param, p.value))
-                        .collect::<std::collections::BTreeMap<_, _>>();
-                    let events: Vec<_> = latest
-                        .into_iter()
-                        .map(|(id, value)| ParamEvent { time: 0, id, value })
-                        .collect();
-                    running.instance.flush_editor_params(&events);
-                }
-                (edits, running.instance.snapshot_state().ok())
-            });
-            let now = std::time::Instant::now();
-            let edits = edits.into_iter().map(|edit| edit.report(now)).collect();
-            Ok(crate::ipc::proto::EditorStatus {
-                visible,
-                edits,
-                state,
-                origin,
-            })
-        }
-        #[cfg(not(windows))]
-        {
-            let _ = (visible, origin);
-            Err(HostError::EditorUnavailable)
-        }
+        let (edits, state) = self.with(|running| {
+            running
+                .instance
+                .take_editor_edits(|edit| running.editor.update(edit));
+            let (edits, dirty) = running.editor.take(!visible);
+            let capture = dirty
+                || edits
+                    .iter()
+                    .flat_map(|edit| &edit.points)
+                    .any(|p| !running.project_params.contains(&p.param));
+            if !capture {
+                return (edits, None);
+            }
+            if !edits.is_empty() {
+                let latest = edits
+                    .iter()
+                    .flat_map(|edit| &edit.points)
+                    .map(|p| (p.param, p.value))
+                    .collect::<std::collections::BTreeMap<_, _>>();
+                let events: Vec<_> = latest
+                    .into_iter()
+                    .map(|(id, value)| ParamEvent { time: 0, id, value })
+                    .collect();
+                running.instance.flush_editor_params(&events);
+            }
+            (edits, running.instance.snapshot_state().ok())
+        });
+        let now = std::time::Instant::now();
+        let reported = crate::ipc::stamp::Stamp::now();
+        let edits = edits.into_iter().map(|edit| edit.report(now)).collect();
+        Ok(crate::ipc::proto::EditorStatus {
+            reported,
+            visible,
+            edits,
+            state,
+            origin,
+        })
     }
 
     /// Bring one plugin up, in the order [`crate::HOST_ACTIONS`] pins.
@@ -372,18 +343,14 @@ impl LocalHost {
         instance.activate_routed(f64::from(setup.rate), ports)?;
         instance.start_processing()?;
         let latency = instance.latency();
-        #[cfg(windows)]
         let project_params = setup.params.iter().map(|(id, _)| *id).collect();
 
         Ok(Self {
             running: Exclusive::new(Running {
                 instance,
                 block: Block::new(),
-                #[cfg(windows)]
                 editor: Default::default(),
-                #[cfg(windows)]
                 events: Vec::new(),
-                #[cfg(windows)]
                 project_params,
             }),
             latency,
@@ -436,7 +403,6 @@ impl AudioHost for LocalHost {
         self.with(|running| {
             running.block.load(input);
             running.block.load_sidechain(sidechain.unwrap_or_default());
-            #[cfg(windows)]
             let events = {
                 running.editor.with_values(events, &mut running.events);
                 &running.events
@@ -502,7 +468,6 @@ pub struct BrokerHost {
     /// The plugin's own id, which is what the switched-off list names.
     plugin_id: String,
     pub(crate) instance: InstanceId,
-    #[cfg(windows)]
     pub(crate) editor_open: std::sync::atomic::AtomicBool,
     latency: u32,
     warning: Option<String>,
@@ -528,7 +493,6 @@ impl BrokerHost {
             broker,
             plugin_id: setup.plugin_id.clone(),
             instance: created.instance,
-            #[cfg(windows)]
             editor_open: std::sync::atomic::AtomicBool::new(false),
             latency: created.latency,
             warning: created.warning,
@@ -585,7 +549,6 @@ impl BrokerHost {
 }
 
 impl AudioHost for BrokerHost {
-    #[cfg(windows)]
     fn editor_is_open(&self) -> bool {
         self.editor_open.load(std::sync::atomic::Ordering::Relaxed)
     }

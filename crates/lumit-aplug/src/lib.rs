@@ -71,11 +71,11 @@ pub mod def;
 pub mod describe;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod discover;
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 pub mod editor;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod exclusive;
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 mod gestures;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod instance;
@@ -95,6 +95,21 @@ pub mod schema;
 pub mod vst3;
 #[cfg(windows)]
 pub mod win_editor;
+#[cfg(windows)]
+use win_editor as plug_window;
+#[cfg(all(unix, not(target_os = "macos")))]
+pub mod linux_editor;
+#[cfg(all(unix, not(target_os = "macos")))]
+use linux_editor as plug_window;
+#[cfg(target_os = "macos")]
+pub mod mac_editor;
+#[cfg(target_os = "macos")]
+use mac_editor as plug_window;
+
+#[cfg(not(target_arch = "wasm32"))]
+fn callback<T>(on_failure: T, f: impl FnOnce() -> T) -> T {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or(on_failure)
+}
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

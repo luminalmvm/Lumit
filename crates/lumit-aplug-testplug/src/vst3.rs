@@ -44,7 +44,7 @@ use vst3::Steinberg::{
 };
 use vst3::{uid, Class, ComRef, ComWrapper};
 
-#[cfg(windows)]
+pub mod fixture;
 mod test_editor;
 
 use crate::{
@@ -574,7 +574,6 @@ struct Ctrl {
     /// What the host last set, normalised, by parameter id.
     values: RefCell<Vec<(u32, f64)>>,
     state: RefCell<Vec<u8>>,
-    #[cfg(windows)]
     handler: RefCell<Option<vst3::ComPtr<IComponentHandler>>>,
 }
 
@@ -584,7 +583,6 @@ impl Ctrl {
             kind,
             values: RefCell::new(Vec::new()),
             state: RefCell::new(Vec::new()),
-            #[cfg(windows)]
             handler: RefCell::new(None),
         }
     }
@@ -671,7 +669,6 @@ impl IEditControllerTrait for Ctrl {
         info.defaultNormalizedValue = normalised_of(decl, decl.default);
         info.unitId = 0;
         info.flags = vst3_flags_of(decl);
-        #[cfg(windows)]
         if self.kind == Kind::Gain
             && std::env::var_os("LUMIT_APLUG_TEST_NATIVE_GESTURE")
                 .is_some_and(|mode| mode == "held-native")
@@ -725,7 +722,6 @@ impl IEditControllerTrait for Ctrl {
 
     unsafe fn setParamNormalized(&self, id: ParamID, value: ParamValue) -> tresult {
         note(self.kind, "setParamNormalized");
-        #[cfg(windows)]
         if id == crate::PARAM_GAIN
             && std::env::var_os("LUMIT_APLUG_TEST_STALL").is_some_and(|path| {
                 std::fs::remove_file(std::path::Path::new(&path).with_extension("armed")).is_ok()
@@ -744,16 +740,13 @@ impl IEditControllerTrait for Ctrl {
     }
 
     unsafe fn setComponentHandler(&self, handler: *mut IComponentHandler) -> tresult {
-        #[cfg(windows)]
         if let Ok(mut held) = self.handler.try_borrow_mut() {
             *held = unsafe { ComRef::from_raw(handler) }.map(|handler| handler.to_com_ptr());
         }
-        let _ = handler;
         kResultOk
     }
 
     unsafe fn createView(&self, _name: FIDString) -> *mut IPlugView {
-        #[cfg(windows)]
         if self.kind == Kind::Gain {
             let Some(mode) = std::env::var_os("LUMIT_APLUG_TEST_NATIVE_GESTURE") else {
                 return std::ptr::null_mut();
@@ -764,7 +757,7 @@ impl IEditControllerTrait for Ctrl {
                 .ok()
                 .and_then(|held| held.clone())
                 .and_then(|handler| {
-                    ComWrapper::new(test_editor::View(
+                    ComWrapper::new(test_editor::View::new(
                         handler,
                         mode == "held" || mode == "held-native",
                     ))
@@ -803,8 +796,8 @@ pub extern "system" fn ExitDll() -> bool {
 /// The macOS pair. Both spellings, because hosts differ on which they look for.
 #[cfg(target_os = "macos")]
 #[no_mangle]
-pub extern "system" fn bundleEntry(_bundle: *mut c_void) -> bool {
-    true
+pub extern "system" fn bundleEntry(bundle: *mut c_void) -> bool {
+    !bundle.is_null()
 }
 
 #[cfg(target_os = "macos")]
@@ -815,8 +808,8 @@ pub extern "system" fn bundleExit() -> bool {
 
 #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]
 #[no_mangle]
-pub extern "system" fn ModuleEntry(_handle: *mut c_void) -> bool {
-    true
+pub extern "system" fn ModuleEntry(handle: *mut c_void) -> bool {
+    !handle.is_null()
 }
 
 #[cfg(all(not(target_os = "windows"), not(target_os = "macos")))]

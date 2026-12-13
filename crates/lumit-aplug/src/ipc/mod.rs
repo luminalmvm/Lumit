@@ -37,3 +37,4 @@ pub mod handles;
 pub mod pipe;
 pub mod proto;
 pub mod ring;
+pub mod stamp;

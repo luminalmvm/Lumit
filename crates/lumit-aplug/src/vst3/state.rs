@@ -35,7 +35,6 @@ impl Vst3Instance {
             return Err(HostError::StateRefused);
         }
         self.applied.clear();
-        #[cfg(windows)]
         {
             self.audio = Default::default();
         }

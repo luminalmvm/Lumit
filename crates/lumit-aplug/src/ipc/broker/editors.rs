@@ -1,18 +1,34 @@
 use super::*;
 use crate::ipc::proto::EditorStatus;
-#[cfg(windows)]
 use crate::ipc::proto::{EditorCommand, EditorPlacement};
 use std::sync::mpsc::SyncSender;
 
 type EditorResult = Result<EditorStatus, String>;
 
+type Signal = dyn Fn(bool) + Send + Sync;
+
 #[derive(Clone, Default)]
-pub(super) struct Replies(Arc<Mutex<BTreeMap<u64, SyncSender<EditorResult>>>>);
+pub(super) struct Replies {
+    waiting: Arc<Mutex<BTreeMap<u64, SyncSender<EditorResult>>>>,
+    watching: Arc<Mutex<BTreeMap<InstanceId, std::sync::Weak<Signal>>>>,
+}
 
 impl Replies {
+    pub(super) fn ready(&self, instance: InstanceId) {
+        let signal = self
+            .watching
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(&instance)
+            .and_then(std::sync::Weak::upgrade);
+        if let Some(send) = signal {
+            send(true);
+        }
+    }
+
     pub(super) fn complete(&self, request: u64, result: EditorResult) {
         let reply = self
-            .0
+            .waiting
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&request);
@@ -22,14 +38,18 @@ impl Replies {
     }
 
     pub(super) fn disconnected(&self) {
-        self.0
+        let watching =
+            std::mem::take(&mut *self.watching.lock().unwrap_or_else(PoisonError::into_inner));
+        for send in watching.into_values().filter_map(|s| s.upgrade()) {
+            send(false);
+        }
+        self.waiting
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clear();
     }
 }
 
-#[cfg(windows)]
 struct Pending {
     instance: InstanceId,
     replies: Replies,
@@ -37,7 +57,6 @@ struct Pending {
     timeout: Duration,
 }
 
-#[cfg(windows)]
 impl Pending {
     fn wait(&self) -> Result<EditorStatus, Fault> {
         match self.receive.recv_timeout(self.timeout) {
@@ -56,7 +75,7 @@ impl Pending {
         if !broker
             .link
             .as_ref()
-            .is_some_and(|link| Arc::ptr_eq(&self.replies.0, &link.editors.0))
+            .is_some_and(|link| Arc::ptr_eq(&self.replies.waiting, &link.editors.waiting))
         {
             return Err(BrokerError::NoHandshake);
         }
@@ -73,8 +92,23 @@ impl Pending {
     }
 }
 
-#[cfg(windows)]
 impl Broker {
+    pub fn watch_editor(
+        &self,
+        instance: InstanceId,
+        signal: &Arc<Signal>,
+    ) -> Result<(), BrokerError> {
+        let link = self.link.as_ref().ok_or(BrokerError::NoHandshake)?;
+        let mut watching = link
+            .editors
+            .watching
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        watching.retain(|_, entry| entry.strong_count() > 0);
+        watching.insert(instance, Arc::downgrade(signal));
+        Ok(())
+    }
+
     fn begin_editor(
         &mut self,
         instance: InstanceId,
@@ -89,12 +123,13 @@ impl Broker {
         let replies = link.editors.clone();
         let (send, receive) = mpsc::sync_channel(1);
         replies
-            .0
+            .waiting
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(request, send);
         let mut timeout = self.config.quirks.control_timeout;
         if matches!(command, EditorCommand::Show { .. }) {
+            #[cfg(windows)]
             unsafe {
                 windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(
                     link.child.id(),

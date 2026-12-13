@@ -9,14 +9,12 @@ use vst3::Steinberg::Vst::{
 };
 use vst3::Steinberg::{kNotImplemented, kResultOk};
 
-#[cfg(windows)]
 #[derive(Default)]
 struct Conversions {
     values: std::collections::BTreeMap<(u32, u64), f64>,
     order: std::collections::VecDeque<(u32, u64)>,
 }
 
-#[cfg(windows)]
 impl Conversions {
     fn remember(&mut self, id: u32, plain: f64, value: f64) {
         let key = (id, plain.to_bits());
@@ -31,7 +29,6 @@ impl Conversions {
     }
 }
 
-#[cfg(windows)]
 #[derive(Default)]
 pub(super) struct AudioState {
     previous: Vec<ParamEvent>,
@@ -40,7 +37,6 @@ pub(super) struct AudioState {
     conversions: Conversions,
 }
 
-#[cfg(windows)]
 impl Vst3Instance {
     pub(crate) fn stage(&mut self, events: &[ParamEvent]) -> bool {
         if self
@@ -140,7 +136,6 @@ impl Vst3Instance {
     }
 }
 
-#[cfg(windows)]
 impl super::ControllerUpdates {
     pub fn deliver(&mut self) {
         if let Some(controller) = self.controller.take() {
@@ -359,7 +354,6 @@ impl Vst3Instance {
     fn queue_event(&mut self, event: &ParamEvent) {
         let offset = i32::try_from(event.time).unwrap_or(0);
         let value = self.normalise(event.id, event.value);
-        #[cfg(windows)]
         self.audio
             .conversions
             .remember(event.id, event.value, value);
@@ -392,7 +386,6 @@ impl Vst3Instance {
         self.outgoing.for_latest(update);
     }
 
-    #[cfg(windows)]
     pub(crate) fn flush_editor_params(&mut self, events: &[ParamEvent]) {
         self.audio.steady = false;
         self.load_changes(events);

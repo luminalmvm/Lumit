@@ -82,6 +82,7 @@ pub struct EditorSession {
     host: Arc<BrokerHost>,
     title: String,
     placement: EditorPlacement,
+    signal: Option<Arc<dyn Fn(bool) + Send + Sync>>,
 }
 
 impl EditorSession {
@@ -99,11 +100,20 @@ impl EditorSession {
             host,
             title,
             placement,
+            signal: None,
         };
         session.show()?;
         let host = &session.host;
         host.editor_open.store(true, Ordering::Relaxed);
         Ok(session)
+    }
+
+    pub fn watch(&mut self, signal: Arc<dyn Fn(bool) + Send + Sync>) -> Result<(), BrokerError> {
+        self.host
+            .broker
+            .with(|broker| broker.watch_editor(self.host.instance, &signal))?;
+        self.signal = Some(signal);
+        Ok(())
     }
 
     pub fn show(&self) -> Result<(), BrokerError> {
