@@ -3,7 +3,9 @@ use super::*;
 #[frb(ignore)]
 impl WorkerState {
     pub(super) fn caches_idle(&self) -> bool {
-        self.fill_exhausted && self.backup_exhausted && self.disk_wanted.is_empty()
+        (self.fill_exhausted || self.card_cache.pause_fill())
+            && self.backup_exhausted
+            && self.disk_wanted.is_empty()
     }
 }
 

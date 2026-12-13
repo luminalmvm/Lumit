@@ -3,6 +3,12 @@
 use super::HeadlessRenderer;
 
 impl HeadlessRenderer {
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    #[must_use]
+    pub fn card_memory(&self) -> Option<lumit_gpu::desktop_vulkan::CardMemory> {
+        self.gpu.card_memory()
+    }
+
     pub fn drop_attachments(&mut self) {
         if let Some(parts) = &self.parts {
             parts.compositor.drop_attachment(&self.gpu);

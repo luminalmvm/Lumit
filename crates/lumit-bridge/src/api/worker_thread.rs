@@ -189,10 +189,7 @@ pub struct WorkerState {
     disk_room_asked: web_time::Instant,
     seen_disk_clears: u64,
     seen_disk_location: (u64, Option<std::path::PathBuf>),
-    /// The VRAM budget last applied and the clear-request count last honoured
-    /// (both arrive as atomics from the settings ops — see
-    /// [`crate::framecache::vram`]).
-    applied_vram_budget: Option<usize>,
+    card_cache: crate::framecache::vram::CardCache,
     seen_vram_clears: u64,
     /// Frames too big for the memory budget, said once ([`over_budget::tell`]).
     refusals: over_budget::Refusals,
@@ -483,40 +480,9 @@ fn sync_caches(state: &mut WorkerState) {
     // by content now (docs/06 §5.2), so an edit renames exactly the frames
     // it changed and leaves the rest addressable — which is what keeps the cache
     // bar green through a rename, and what makes an undo instantly valid.
-    // The card's cache never takes more than half of what the governor may
-    // spend on the card. The other half is for the frame being drawn: a heavy
-    // frame wants several gigabytes, and a cache that has taken the lot leaves
-    // it to spill into system memory or lose the device. The meter reads the
-    // figure that applies, not the one asked for.
-    // Only where that budget is one the machine can be held to.
-    let ceiling = if state.renderer.refuses_frames_over_budget() {
-        usize::try_from(state.renderer.governor().vram.budget / 2).unwrap_or(usize::MAX)
-    } else {
-        usize::MAX
-    };
-    let budget = if crate::framecache::preview_enabled() {
-        crate::framecache::vram::budget().min(ceiling)
-    } else {
-        0
-    };
-    if Some(budget) != state.applied_vram_budget {
-        state.applied_vram_budget = Some(budget);
-        // One VRAM budget, shared: a quarter holds the per-effect and nested
-        // intermediates, the rest holds finished frames. Without
-        // the split the intermediates sat outside the number the user set.
-        let intermediates = budget / 4;
-        state.renderer.set_effect_cache_budget(intermediates);
-        state
-            .renderer
-            .set_frame_texture_budget(budget - intermediates);
+    if state.card_cache.sync(&mut state.renderer) {
         state.fill_exhausted = false;
     }
-    // What the cache is holding to, read back from the cache itself rather than
-    // from the wish above — so the meter cannot claim a budget the renderer
-    // never took. Both stores count: the frames and the intermediates.
-    crate::framecache::vram::publish_applied(
-        state.renderer.frame_texture_stats().1 + state.renderer.effect_cache_stats().0 .1,
-    );
     let clears = crate::framecache::vram::clears();
     if clears != state.seen_vram_clears {
         state.seen_vram_clears = clears;
@@ -2765,7 +2731,7 @@ fn rebuild_renderer(state: &mut WorkerState, stream: &mut WorkerResponseStream) 
     // renderer's stores are empty — but the budget must be applied again (it
     // lives on the renderer) and the published figures must stop describing
     // frames that no longer exist.
-    state.applied_vram_budget = None;
+    state.card_cache = Default::default();
     state.published_vram = (0, 0);
     crate::framecache::vram::publish(0, 0);
     // Everything the idle work had concluded was concluded about a different
@@ -2910,15 +2876,12 @@ fn worker_loop(
         grounds: std::collections::HashMap::new(),
         disk_wanted: std::collections::HashMap::new(),
         names: crate::names::NameCache::default(),
-        // Zero and "never opened", so the first sync applies whatever the
-        // settings hold and opens the folder for the project that is loaded —
-        // see the note on `applied_vram_budget` below.
         applied_disk_budget: 0,
         applied_disk_room: u64::MAX,
         disk_room_asked: crate::turns::long_ago(DISK_ROOM_EVERY),
         seen_disk_clears: crate::framecache::disk::clears(),
         seen_disk_location: (u64::MAX, None),
-        applied_vram_budget: None,
+        card_cache: Default::default(),
         seen_vram_clears: crate::framecache::vram::clears(),
         refusals: Default::default(),
         published_vram: (0, 0),
@@ -3121,7 +3084,7 @@ fn one_turn(
                     // it unmeasured — before the fill, so the column
                     // fills one idle turn after the picture.
                     measure_pending(state);
-                    if !state.fill_exhausted {
+                    if !state.fill_exhausted && !state.card_cache.pause_fill() {
                         idle_fill(state, stream);
                     }
                     // Alongside the fill, not after it. On a long
@@ -4416,7 +4379,7 @@ mod tests {
             "the turn must leave a healthy renderer behind"
         );
         assert_eq!(
-            state.applied_vram_budget, None,
+            state.card_cache.applied, None,
             "the card's budget is applied again to the new device"
         );
 
@@ -4564,7 +4527,7 @@ mod tests {
             disk_room_asked: std::time::Instant::now() - super::DISK_ROOM_EVERY,
             seen_disk_clears: crate::framecache::disk::clears(),
             seen_disk_location: (u64::MAX, None),
-            applied_vram_budget: None,
+            card_cache: Default::default(),
             seen_vram_clears: crate::framecache::vram::clears(),
             refusals: Default::default(),
             published_vram: (0, 0),

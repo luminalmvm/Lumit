@@ -19,6 +19,7 @@ def report(path, fps):
     latest, replaced = {}, {}
     cadence, skipped, intervals = Counter(), Counter(), Counter()
     counts, moved, reasons = Counter(), Counter(), Counter()
+    headroom, limits = [], []
     measures = defaultdict(list)
     lost, previous_time = 0, 0
     transfers = {"flow_read", "flow_upload", "model_read", "model_upload",
@@ -117,6 +118,10 @@ def report(path, fps):
                 swap.add(key)
             elif name in ("image_wait_submit", "release_wait", "viewer_wait"):
                 measures[name].append(c)
+            elif name == "card_memory":
+                headroom.append(b)
+            elif name == "cache_limit" and a:
+                limits.append(b)
             elif name == "journal_write":
                 measures["journal lock"].append(b)
                 measures["journal append"].append(c - b)
@@ -160,6 +165,9 @@ def report(path, fps):
         print(f"Vulkan readers opened on demand {counts['reader_open']}, prepared readers used {counts['reader_used']}")
         print(f"Preparation started {counts['reader_warm']}, reused {counts['reader_reused']}, " +
               f"cancelled {counts['reader_cancelled']}, failed {counts['reader_failed']}")
+    if headroom and limits:
+        print(f"Least graphics memory free {min(headroom) >> 20} MiB, " +
+              f"cache allowance {min(limits) >> 20} to {max(limits) >> 20} MiB")
     for label, series in measures.items():
         series.sort()
         stats = (percentile(series, q) for q in (0.50, 0.95, 0.99, 1.0))

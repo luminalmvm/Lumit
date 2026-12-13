@@ -18,6 +18,7 @@ unsafe impl vk::ExtendsDeviceCreateInfo for Vp9Features {}
 
 #[derive(Clone)]
 pub struct VideoQueues {
+    local_heap: Option<LocalHeap>,
     pub graphics_family: u32,
     pub decode_family: u32,
     pub decode_operations: u32,
@@ -250,6 +251,11 @@ pub(crate) fn open(
                 media_features::create(instance, physical, info, expect)
                     .map_err(|e| e.to_string())?;
             let caps = VideoQueues {
+                local_heap: (props.device_type == vk::PhysicalDeviceType::DISCRETE_GPU)
+                    .then(|| {
+                        LocalHeap::new(instance, physical, supports(vk::EXT_MEMORY_BUDGET_NAME))
+                    })
+                    .flatten(),
                 graphics_family: graphics as u32,
                 decode_family: decode as u32,
                 decode_operations: (video[decode].video_codec_operations & operations).as_raw(),
@@ -281,4 +287,90 @@ pub(crate) fn open(
         unsafe { adapter.create_device_from_hal::<wgpu::hal::api::Vulkan>(open, descriptor, None) }
             .map_err(|e| e.to_string())?;
     Ok((pair, queues))
+}
+
+#[derive(Clone, Copy)]
+struct LocalHeap {
+    index: usize,
+    capacity: u64,
+    can_query: bool,
+    #[cfg(windows)]
+    adapter: Option<(u64, u32)>,
+}
+
+pub struct CardMemory {
+    pub capacity: u64,
+    pub free: u64,
+    #[cfg(windows)]
+    pub adapter: Option<(u64, u32)>,
+}
+
+impl LocalHeap {
+    unsafe fn new(
+        instance: &ash::Instance,
+        physical: vk::PhysicalDevice,
+        can_query: bool,
+    ) -> Option<Self> {
+        let memory = unsafe { instance.get_physical_device_memory_properties(physical) };
+        let (index, heap) = memory
+            .memory_heaps_as_slice()
+            .iter()
+            .enumerate()
+            .filter(|(_, h)| h.flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL))
+            .max_by_key(|(_, h)| h.size)?;
+        #[cfg(windows)]
+        let adapter = {
+            let mut id = vk::PhysicalDeviceIDProperties::default();
+            let mut props = vk::PhysicalDeviceProperties2::default().push_next(&mut id);
+            unsafe { instance.get_physical_device_properties2(physical, &mut props) };
+            (id.device_luid_valid == vk::TRUE && id.device_node_mask != 0).then(|| {
+                (
+                    u64::from_le_bytes(id.device_luid),
+                    id.device_node_mask.trailing_zeros(),
+                )
+            })
+        };
+        Some(Self {
+            index,
+            capacity: heap.size,
+            can_query,
+            #[cfg(windows)]
+            adapter,
+        })
+    }
+}
+
+impl crate::GpuContext {
+    #[must_use]
+    pub fn card_memory(&self) -> Option<CardMemory> {
+        let heap = self.video_queues.as_ref()?.local_heap?;
+        let mut free = heap.capacity;
+        if heap.can_query {
+            unsafe {
+                self.device
+                    .as_hal::<wgpu::hal::api::Vulkan, _, _>(|device| {
+                        let device = device?;
+                        let instance = device.shared_instance().raw_instance();
+                        let mut budget = vk::PhysicalDeviceMemoryBudgetPropertiesEXT::default();
+                        let mut props =
+                            vk::PhysicalDeviceMemoryProperties2::default().push_next(&mut budget);
+                        instance.get_physical_device_memory_properties2(
+                            device.raw_physical_device(),
+                            &mut props,
+                        );
+                        if budget.heap_budget[heap.index] != 0 {
+                            free = budget.heap_budget[heap.index]
+                                .saturating_sub(budget.heap_usage[heap.index]);
+                        }
+                        Some(())
+                    })?;
+            }
+        }
+        Some(CardMemory {
+            capacity: heap.capacity,
+            free,
+            #[cfg(windows)]
+            adapter: heap.adapter,
+        })
+    }
 }

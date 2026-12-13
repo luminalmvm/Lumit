@@ -45,9 +45,6 @@ void setPreviewCacheEnabled({required bool enabled}) => BridgeLib.instance.api
 BridgeCacheStats clearCache() =>
     BridgeLib.instance.api.crateApiCacheClearCache();
 
-/// The VRAM cache's live numbers. `used`/`entries` are as the worker last
-/// published (it holds the textures; nothing here touches the GPU); the
-/// budget is the asked-for value, applied on the worker's next turn.
 BridgeVramCacheStats vramCacheStats() =>
     BridgeLib.instance.api.crateApiCacheVramCacheStats();
 
@@ -533,18 +530,23 @@ enum BridgeViewerTransport {
 /// frame free on the zero-copy Viewer ("cache on the card", docs/06 §5.1).
 class BridgeVramCacheStats {
   final int usedBytes;
+  final int requestedBytes;
   final int budgetBytes;
   final int entries;
 
   const BridgeVramCacheStats({
     required this.usedBytes,
+    required this.requestedBytes,
     required this.budgetBytes,
     required this.entries,
   });
 
   @override
   int get hashCode =>
-      usedBytes.hashCode ^ budgetBytes.hashCode ^ entries.hashCode;
+      usedBytes.hashCode ^
+      requestedBytes.hashCode ^
+      budgetBytes.hashCode ^
+      entries.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -552,6 +554,7 @@ class BridgeVramCacheStats {
       other is BridgeVramCacheStats &&
           runtimeType == other.runtimeType &&
           usedBytes == other.usedBytes &&
+          requestedBytes == other.requestedBytes &&
           budgetBytes == other.budgetBytes &&
           entries == other.entries;
 }

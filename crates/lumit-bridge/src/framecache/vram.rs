@@ -1,0 +1,176 @@
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+
+static BUDGET: AtomicUsize = AtomicUsize::new(lumit_render::headless::DEFAULT_VRAM_CACHE_BYTES);
+
+static CLEARS: AtomicU64 = AtomicU64::new(0);
+static USED: AtomicU64 = AtomicU64::new(0);
+static ENTRIES: AtomicU64 = AtomicU64::new(0);
+
+static APPLIED: AtomicUsize = AtomicUsize::new(lumit_render::headless::DEFAULT_VRAM_CACHE_BYTES);
+
+pub(crate) fn publish_applied(bytes: usize) {
+    APPLIED.store(bytes, Ordering::Relaxed);
+}
+
+pub(crate) fn applied() -> usize {
+    APPLIED.load(Ordering::Relaxed)
+}
+
+pub(crate) fn set_budget(bytes: usize) {
+    CHOSEN.store(true, Ordering::Relaxed);
+    BUDGET.store(bytes, Ordering::Relaxed);
+}
+
+static CHOSEN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+pub(super) fn size_to_machine(bytes: usize) {
+    if !CHOSEN.load(Ordering::Relaxed) {
+        let budget = if bytes == 0 {
+            lumit_render::headless::DEFAULT_VRAM_CACHE_BYTES
+        } else {
+            bytes
+        };
+        BUDGET.store(budget, Ordering::Relaxed);
+    }
+}
+
+pub(crate) fn budget() -> usize {
+    BUDGET.load(Ordering::Relaxed)
+}
+
+pub(crate) fn request_clear() {
+    CLEARS.fetch_add(1, Ordering::Relaxed);
+}
+
+pub(crate) fn clears() -> u64 {
+    CLEARS.load(Ordering::Relaxed)
+}
+
+pub(crate) fn publish(used: u64, entries: u64) {
+    USED.store(used, Ordering::Relaxed);
+    ENTRIES.store(entries, Ordering::Relaxed);
+}
+
+pub(crate) fn stats() -> (u64, u64) {
+    (
+        USED.load(Ordering::Relaxed),
+        ENTRIES.load(Ordering::Relaxed),
+    )
+}
+
+use lumit_render::{headless::HeadlessRenderer, profile::viewer as frame_trace};
+#[cfg(all(windows, feature = "desktop-vulkan"))]
+mod windows_usage;
+
+#[derive(Default)]
+pub(crate) struct CardCache {
+    pub(crate) applied: Option<usize>,
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    pressure: Pressure,
+}
+
+impl CardCache {
+    pub(crate) fn sync(&mut self, renderer: &mut HeadlessRenderer) -> bool {
+        let ceiling = if renderer.refuses_frames_over_budget() {
+            usize::try_from(renderer.governor().vram.budget / 2).unwrap_or(usize::MAX)
+        } else {
+            usize::MAX
+        };
+        let request = if crate::framecache::preview_enabled() {
+            budget().min(ceiling)
+        } else {
+            0
+        };
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        let budget = self.pressure.limit(renderer, request);
+        #[cfg(not(all(feature = "desktop-vulkan", any(windows, target_os = "linux"))))]
+        let budget = request;
+        if self.applied == Some(budget) {
+            return false;
+        }
+        let intermediates = budget / 4;
+        renderer.set_effect_cache_budget(intermediates);
+        renderer.set_frame_texture_budget(budget - intermediates);
+        self.applied = Some(budget);
+        let applied = renderer.frame_texture_stats().1 + renderer.effect_cache_stats().0 .1;
+        publish_applied(applied);
+        frame_trace::mark(
+            "cache_limit",
+            request as u64,
+            applied as u64,
+            renderer.frame_texture_stats().0 as u64,
+        );
+        true
+    }
+
+    pub(crate) fn pause_fill(&self) -> bool {
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        return self.pressure.paused;
+        #[cfg(not(all(feature = "desktop-vulkan", any(windows, target_os = "linux"))))]
+        false
+    }
+}
+
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+#[derive(Default)]
+struct Pressure {
+    #[cfg(windows)]
+    usage: Option<windows_usage::Usage>,
+    sampled: Option<web_time::Instant>,
+    clear: Option<web_time::Instant>,
+    cap: Option<usize>,
+    paused: bool,
+}
+
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+impl Pressure {
+    fn limit(&mut self, renderer: &HeadlessRenderer, requested: usize) -> usize {
+        use std::time::Duration;
+        if requested == 0 {
+            self.paused = false;
+            return 0;
+        }
+        let now = web_time::Instant::now();
+        if self
+            .sampled
+            .is_some_and(|at| now.duration_since(at) < Duration::from_millis(100))
+        {
+            return requested.min(self.cap.unwrap_or(usize::MAX));
+        }
+        self.sampled = Some(now);
+        let Some(card) = renderer.card_memory() else {
+            return requested;
+        };
+        #[cfg(windows)]
+        let free = card.adapter.map_or(card.free, |adapter| {
+            let used = self
+                .usage
+                .get_or_insert_with(|| windows_usage::Usage::start(adapter))
+                .bytes();
+            card.free.min(card.capacity.saturating_sub(used))
+        });
+        #[cfg(target_os = "linux")]
+        let free = card.free;
+        let held = renderer.frame_texture_stats().0 + renderer.effect_cache_stats().0 .0;
+        frame_trace::mark("card_memory", card.capacity, free, held as u64);
+        let available = lumit_budget::preview_cache_limit(card.capacity, free, held as u64);
+        let limit = usize::try_from(available).unwrap_or(usize::MAX);
+        let current = self.cap.unwrap_or(usize::MAX);
+        if limit < current.min(requested) {
+            self.cap = Some(limit);
+            self.clear = None;
+        }
+        if free < card.capacity / 10 {
+            self.paused = true;
+            self.clear = None;
+        } else if self.cap.is_some() || self.paused {
+            let since = *self.clear.get_or_insert(now);
+            if now.duration_since(since) >= Duration::from_secs(2) {
+                self.cap = (limit < requested).then_some(limit);
+                self.clear = None;
+                self.paused = false;
+            }
+        }
+        requested.min(self.cap.unwrap_or(usize::MAX))
+    }
+}

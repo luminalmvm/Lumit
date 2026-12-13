@@ -4180,7 +4180,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           _budgetRow(
             t,
             key: 'settings-vram-budget',
-            bytes: vram.budgetBytes.toInt(),
+            bytes: vram.requestedBytes.toInt(),
             ceilingMib: _vramMib,
             onSet: (bytes) => _perfEdit(() {
               setVramCacheBudget(bytes: bytes);

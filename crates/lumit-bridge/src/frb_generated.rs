@@ -53784,10 +53784,12 @@ impl SseDecode for crate::api::cache::BridgeVramCacheStats {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_usedBytes = <u64>::sse_decode(deserializer);
+        let mut var_requestedBytes = <u64>::sse_decode(deserializer);
         let mut var_budgetBytes = <u64>::sse_decode(deserializer);
         let mut var_entries = <u64>::sse_decode(deserializer);
         return crate::api::cache::BridgeVramCacheStats {
             used_bytes: var_usedBytes,
+            requested_bytes: var_requestedBytes,
             budget_bytes: var_budgetBytes,
             entries: var_entries,
         };
@@ -74791,6 +74793,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::cache::BridgeVramCacheStats {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
             self.used_bytes.into_into_dart().into_dart(),
+            self.requested_bytes.into_into_dart().into_dart(),
             self.budget_bytes.into_into_dart().into_dart(),
             self.entries.into_into_dart().into_dart(),
         ]
@@ -84089,6 +84092,7 @@ impl SseEncode for crate::api::cache::BridgeVramCacheStats {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <u64>::sse_encode(self.used_bytes, serializer);
+        <u64>::sse_encode(self.requested_bytes, serializer);
         <u64>::sse_encode(self.budget_bytes, serializer);
         <u64>::sse_encode(self.entries, serializer);
     }

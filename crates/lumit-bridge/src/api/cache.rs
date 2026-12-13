@@ -361,21 +361,17 @@ impl crate::api::composition::CompositionReference {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BridgeVramCacheStats {
     pub used_bytes: u64,
+    pub requested_bytes: u64,
     pub budget_bytes: u64,
     pub entries: u64,
 }
 
-/// The VRAM cache's live numbers. `used`/`entries` are as the worker last
-/// published (it holds the textures; nothing here touches the GPU); the
-/// budget is the asked-for value, applied on the worker's next turn.
 #[frb(sync)]
 pub fn vram_cache_stats() -> BridgeVramCacheStats {
     let (used, entries) = crate::framecache::vram::stats();
     BridgeVramCacheStats {
         used_bytes: used,
-        // The applied budget, not the asked-for one: they agree a loop turn
-        // after a change, and a lasting disagreement is a bug the meter should
-        // show rather than hide.
+        requested_bytes: crate::framecache::vram::budget() as u64,
         budget_bytes: crate::framecache::vram::applied() as u64,
         entries,
     }

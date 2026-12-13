@@ -48769,12 +48769,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeVramCacheStats dco_decode_bridge_vram_cache_stats(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 3)
-      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    if (arr.length != 4)
+      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
     return BridgeVramCacheStats(
       usedBytes: dco_decode_CastedPrimitive_u_64(arr[0]),
-      budgetBytes: dco_decode_CastedPrimitive_u_64(arr[1]),
-      entries: dco_decode_CastedPrimitive_u_64(arr[2]),
+      requestedBytes: dco_decode_CastedPrimitive_u_64(arr[1]),
+      budgetBytes: dco_decode_CastedPrimitive_u_64(arr[2]),
+      entries: dco_decode_CastedPrimitive_u_64(arr[3]),
     );
   }
 
@@ -62072,10 +62073,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_usedBytes = sse_decode_CastedPrimitive_u_64(deserializer);
+    var var_requestedBytes = sse_decode_CastedPrimitive_u_64(deserializer);
     var var_budgetBytes = sse_decode_CastedPrimitive_u_64(deserializer);
     var var_entries = sse_decode_CastedPrimitive_u_64(deserializer);
     return BridgeVramCacheStats(
         usedBytes: var_usedBytes,
+        requestedBytes: var_requestedBytes,
         budgetBytes: var_budgetBytes,
         entries: var_entries);
   }
@@ -75168,6 +75171,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       BridgeVramCacheStats self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_CastedPrimitive_u_64(self.usedBytes, serializer);
+    sse_encode_CastedPrimitive_u_64(self.requestedBytes, serializer);
     sse_encode_CastedPrimitive_u_64(self.budgetBytes, serializer);
     sse_encode_CastedPrimitive_u_64(self.entries, serializer);
   }
