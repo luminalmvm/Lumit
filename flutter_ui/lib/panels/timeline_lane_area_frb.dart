@@ -906,7 +906,8 @@ class LayerArea extends StatelessWidget {
                                             ],
                                           ),
                                         ),
-                                      if (rows[i].bodyDrawn)
+                                      if (rows[i].bodyDrawn &&
+                                          (rows[i].sequenceExtra == null || rows[i].captions))
                                         LayerBlock(
                                           selection: selection,
                                           layerId: rows[i].id,
@@ -1034,13 +1035,8 @@ class LayerArea extends StatelessWidget {
                                           propertiesOpen: clipPropertiesOpen,
                                           onClipProperties: onClipProperties == null
                                               ? null : (clip) => onClipProperties!(rows[i].id, clip),
-                                          // Whatever the row grew, less
-                                          // the two clip rows: the
-                                          // rest is the graph's, so
-                                          // the view fills exactly the
-                                          // room the outline left.
-                                          graphHeight: rows[i].sequenceExtra! -
-                                              sequenceClipHeight(t),
+                                          graphHeight: rows[i].sequenceExtra! +
+                                              rows[i].rowHeight - sequenceClipHeight(t),
                                           onGraphHeight: (h) => onGraphHeight
                                               ?.call(rows[i].entry, h),
                                           onPreview: (clip, keys) =>

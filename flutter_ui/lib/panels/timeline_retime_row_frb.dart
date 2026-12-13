@@ -1,10 +1,11 @@
+
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
-import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:provider/provider.dart';
 import '../l10n/strings.dart';
 import '../state/comp_time.dart';
@@ -12,10 +13,10 @@ import '../state/timecode.dart';
 import '../state/timeline_columns.dart';
 import '../widgets/controls.dart';
 import '../widgets/time_readout.dart';
+import 'clip_curve_clock.dart' show CurvePlacement;
 import 'graph_editor_frb.dart';
 import 'package:lumit_flutter/state/preview_throttle.dart';
 import 'graph_maths.dart';
-import 'clip_curve_clock.dart';
 import 'keyframe_controls_frb.dart';
 import 'param_row_menu.dart';
 import 'expression_editor.dart' show showExpressionEditor;
@@ -41,8 +42,7 @@ class RetimeRow extends StatefulWidget {
 
   final VoidCallback? onLabelTap;
 
-  const RetimeRow({
-    super.key,
+  const RetimeRow({super.key,
     required this.comp,
     required this.layer,
     required this.scalar,
@@ -99,27 +99,24 @@ class _RetimeRowState extends State<RetimeRow> {
     final layer = widget.layer;
     final clip = widget.placement?.clip;
     final source = clip == null
-        ? switch (widget.layer.getSourceItem()) {
+        ? switch (layer.getSourceItem()) {
             ItemReference_Footage(:final field0) => field0,
             _ => null,
           }
         : clip.sourceIsComp || clip.sourceIsSolid
             ? null
-            : FootageReference(
-                internalproject: widget.layer.internalprojectId,
-                internalid: clip.source);
+            : FootageReference(internalproject: layer.internalprojectId, internalid: clip.source);
     if (source == null) return;
     final info = await source.mediaInfo();
-    if (!mounted ||
-        widget.layer != layer ||
-        widget.placement?.clip.source != clip?.source ||
-        info == null ||
-        info.fpsNum <= 0 ||
-        info.fpsDen <= 0) {
+    if (!mounted || layer != widget.layer || clip?.source != widget.placement?.clip.source ||
+        info == null || info.fpsNum <= 0 || info.fpsDen <= 0) {
       return;
     }
     setState(() => _sourceFps = (info.fpsNum, info.fpsDen));
   }
+
+  void _write(BridgeScalar value) =>
+      writeRetimeCurve(widget.layer, value, placement: widget.placement);
 
   /// A drag starting on a frame with **no key plants one** holding the value
   /// already showing: nothing moves, and the preview then *replaces* a real
@@ -132,9 +129,7 @@ class _RetimeRowState extends State<RetimeRow> {
       return false;
     }
     final held = sampledScalar(scalar, timeOfFrame(widget.comp, frame));
-    _write(
-      value: scalarWithValueAt(scalar, held, widget.comp, frame),
-    );
+    _write(scalarWithValueAt(scalar, held, widget.comp, frame));
     widget.onChanged();
     return true;
   }
@@ -146,29 +141,15 @@ class _RetimeRowState extends State<RetimeRow> {
     final written = scalarWithValueAt(scalar, value, widget.comp, frame);
     rowValueDrag.value = RowValueDrag(
       layer: widget.layer.internallayerId.toString(),
+      clip: widget.placement?.clip.id.toString(),
       retime: true,
       frame: frame,
       value: value,
       keys: written is BridgeScalar_Keyframed ? written.field0 : null,
     );
     final ui = Provider.of<LumitUiState>(context, listen: false);
-    _preview.request(() {
-      if (widget.placement case final p?) {
-        widget.comp.renderFrameWithClipRetime(
-            frame: ui.playheadFrame.value,
-            scale: ui.viewerScale,
-            layer: widget.layer,
-            clip: p.clip.id,
-            retime: clipCurveClock(written, p.entry, p.clip, local: true));
-        return;
-      }
-      widget.comp.renderFrameWithRetime(
-        frame: ui.playheadFrame.value,
-        scale: ui.viewerScale,
-        layer: widget.layer,
-        retime: written,
-      );
-    });
+    _preview.request(() => previewRetimeCurve(widget.comp, widget.layer, written,
+        placement: widget.placement, frame: ui.playheadFrame.value, scale: ui.viewerScale));
   }
 
   @override
@@ -214,13 +195,17 @@ class _RetimeRowState extends State<RetimeRow> {
               layer: widget.layer,
               decimals: 3,
               onCommit: (next) {
-                _write(value: next);
+                _write(next);
                 widget.onChanged();
               },
             );
           },
           onWrite: (next) {
-            _write(value: next.single);
+            if (widget.placement case final p? when next.single is BridgeScalar_Static) {
+              resetClips(context, [(layer: widget.layer, clip: p.clip)]);
+            } else {
+              _write(next.single);
+            }
             widget.onChanged();
           },
         );
@@ -333,10 +318,9 @@ class _RetimeRowState extends State<RetimeRow> {
         );
         return ParamRowMenu(
           menu: scalarRowMenu(context, keys, host: (context, at, rows) {
-            if (widget.placement case final p?) {
-              showClipRetimeMenu(
-                  context, ui, [(layer: widget.layer, clip: p.clip)], at,
-                  more: rows);
+            if (widget.placement case final placement?) {
+              showClipRetimeMenu(context, ui,
+                  [(layer: widget.layer, clip: placement.clip)], at, more: rows);
             } else {
               showRetimeMenuFor(context, widget.layer, at, more: rows);
             }
@@ -376,20 +360,8 @@ class _RetimeRowState extends State<RetimeRow> {
     // would put the provisional picture back.
     _preview.cancel();
     rowValueDrag.value = null;
-    _write(
-      value: scalarWithValueAt(scalar, value.toDouble(), widget.comp, frame),
-    );
+    _write(scalarWithValueAt(scalar, value.toDouble(), widget.comp, frame));
     setState(() => _staged = null);
     widget.onChanged();
-  }
-
-  void _write({required BridgeScalar value}) {
-    if (widget.placement case final p?) {
-      widget.layer.setClipRetime(
-          clip: p.clip.id,
-          value: clipCurveClock(value, p.entry, p.clip, local: true));
-    } else {
-      widget.layer.setRetimeProperty(value: value);
-    }
   }
 }

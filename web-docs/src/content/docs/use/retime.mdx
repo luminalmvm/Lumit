@@ -17,9 +17,9 @@ speed, ramps between speeds, holds a frame or runs backwards.
 
 | Way | Where | Works on |
 | --- | --- | --- |
-| [**Speed envelope**](#speed-on-a-clip) | Under a Sequence layer's clips | Clips |
-| [**Speed…**](#speed-on-a-clip) | A clip's right-click menu | Clips |
-| [**Retime**](#retime-on-a-layer) | **Layer ▸ Retime ▸ Enable Retime**, `Ctrl+Alt+T` | Footage and Precomp layers |
+| [**Speed envelope**](#speed-on-a-clip) | **Retime ▸ Speed envelope** on a clip | Clips |
+| [**Speed…**](#speed-on-a-clip) | **Retime ▸ Speed…** on a clip | Clips |
+| [**Retime**](#retime-on-a-layer) | **Layer ▸ Retime ▸ Enable Retime**, `Ctrl+Alt+T` | Clips, Footage and Precomp layers |
 | [**Stretch…**](#stretch) | **Retime ▸ Stretch…** on a layer's right-click menu in the Timeline, or `Shift`+drag either end | Footage and Precomp layers |
 | [**Freeze frame**](#freeze-a-frame) | **Layer ▸ Retime ▸ Freeze frame**, a layer's right-click menu in the Timeline, and `Ctrl`+`Shift`+`R` | Footage and Precomp layers, and clips |
 | [**Ramp…**](#the-retiming-workspace) | **Layer ▸ Retime ▸ Ramp…**, the Retime panel, and `Ctrl`+`Alt`+`R` | Footage and Precomp layers, and clips |
@@ -41,8 +41,8 @@ The **Retime** panel works on the selected layers, or on the clips picked in the
 - The strip draws the layer's speed from end to end. The speed at the playhead and the moment
   of the source showing stand beside the playhead line. A click or a drag seeks. A click on
   the speed types a new one, as a point at the playhead.
-- **Speed** and **Duration** stretch the layer. **25**, **50**, **100**, **200** and **400** set
-  its speed.
+- **Speed** and the percentage presets change playback speed within the current span.
+  **Duration** stretches the selected clip or layer to the requested length.
 - **Freeze frame** holds the frame at the playhead, for the length in the well beside it.
 - **Ramp…**, or `Ctrl`+`Alt`+`R`, runs from the speed at the playhead to the speed in **To**,
   over **Over**, in frames or seconds, along the curve in **Ease**. With no point after it, the
@@ -58,15 +58,18 @@ frame**, **Ramp…**, **Reverse**, **Reset speed**, **In-between frames ▸** on
 and **Enable Retime** or **Disable Retime**. With clips picked, the panel's menu is **Freeze
 frame**, **Ramp…**, **Reverse** and **Reset speed**.
 
-On a clip, **Speed** and the five numbers set its speed and it keeps its place. **Duration**
-stretches its end, as `Shift`+dragging that edge does. A clip has no toggle and no
-**In-between frames**.
+On a clip, **Duration** stretches its end, as `Shift`+dragging that edge does.
 
 ## Speed on a clip
 
-Each clip in a [Sequence layer](/use/sequence-layers/) has its own speed. Double-click the
-Sequence layer's row in the Timeline to open it. Under the clips is the **speed envelope**: a
-line per clip, in per cent.
+Each clip in a [Sequence layer](/use/sequence-layers/) has its own Retime. Show the clips
+with **Clips** in the Compositing Timeline, or select a clip in the NLE Timeline. Choose
+**Retime ▸ Enable Retime** from the clip menu to make its source timing keyframable.
+Open the clip's chevron or press `U` to reach its Retime keyframes. The Retime property
+can reveal its curve in **Graph** from its context menu.
+
+Choose **Retime ▸ Speed envelope** on a clip to show a line in per cent. The NLE Timeline
+draws it across the clip. The Compositing Timeline draws it under the sequence strip.
 
 - Drag a line up or down to change the speed. The points at both ends of the stretch move
   together. On a clip that has never been retimed the whole line moves as one.
@@ -80,7 +83,7 @@ line per clip, in per cent.
 - Double-click a point to put it back to 100%.
 - Drag across empty space in the strip to select points, with `Shift` to add to them.
   Selected points move together, across clips too.
-- Drag the divider above the strip to make it taller.
+- Drag the divider at the bottom of the strip to make it taller.
 
 | On a point's right-click menu | What it does |
 | --- | --- |
@@ -119,9 +122,8 @@ across each picture clip.
 ## Retime on a layer
 
 A ramp made in Layers can be split and trimmed on Cut. Both pieces retain the source
-timing through the cut, including holds, reverse motion and audio. To adjust one piece,
-select it on Cut and expand its track. Select **Retime** under the clip name and switch
-to **Graph** to shape the curve.
+timing through the cut, including holds, reverse motion and audio. Drag the speed line
+on either clip to adjust that piece.
 
 Footage and Precomp layers have a **Retime** of their own. Turn it on with
 **Layer ▸ Retime ▸ Enable Retime**, `Ctrl+Alt+T`, or **Retime ▸ Enable Retime** on the layer's

@@ -117,23 +117,37 @@ class TimelineCutRows {
 
   bool hasReveal(String path) => _clipReveals.containsKey(path);
 
-  bool get hasPickedClips => _ui.timelineClipIds.value.isNotEmpty;
+  Set<String> get _pickedClipIds => {
+    for (final entry in _ui.model.heldLayers)
+      if (entry.info.kind == BridgeLayerKind.sequence)
+        for (final clip in entry.info.clips)
+          if (_ui.timelineClipIds.value.contains(clip.id.toString())) clip.id.toString(),
+  };
 
-  bool get pickedClipsRevealed => _ui.timelineClipIds.value.every((id) =>
+  bool get hasPickedClips => _pickedClipIds.isNotEmpty;
+
+  bool get pickedClipsRevealed => _pickedClipIds.every((id) =>
       switch (_clipReveals['c:$id']?.filter) {
         RevealFilter.keyframed || RevealFilter.modified => true,
         _ => false,
       });
 
   void revealNamedClips(String action) {
-    final closing = _ui.timelineClipIds.value.every((id) =>
+    final closing = _pickedClipIds.every((id) =>
         _clipReveals['c:$id']?.action == action);
     revealPickedClips(closing ? null : RevealFilter.picked, action: action);
   }
 
   void revealPickedClips(RevealFilter? filter, {String? action}) {
-    final ids = _ui.timelineClipIds.value;
+    final ids = _pickedClipIds;
     final comp = _ui.selectedComp;
+    if (filter != null && _panel.widget.cutLanes == null) {
+      _panel._sequenceOpen.addAll([
+        for (final entry in _ui.model.heldLayers)
+          if (entry.info.clips.any((clip) => ids.contains(clip.id.toString())))
+            entry.layer.internallayerId.toString(),
+      ]);
+    }
     if (filter == RevealFilter.modified && comp != null) {
       final size = comp.getSize();
       _panel._revealCompWidth = size.width.toDouble();
@@ -294,6 +308,11 @@ class TimelineCutRows {
   double propertyHeight(String id) => _propertyTops[id]?.last ?? 0;
 
   void toggleClip(String layer, UuidValue id) {
+    final entry = _ui.model.byId(UuidValue.fromString(layer));
+    if (entry != null && canRetime(entry)) {
+      toggleLayer(layer);
+      return;
+    }
     final path = clipFoldPrefix(id);
     holdHeader?.call(layer, null);
     final opening = !clipOpen(id);
@@ -453,8 +472,12 @@ class TimelineCutRows {
     _layoutProperties(clips);
     final shown = {
       for (final layer in _rows.values)
+        if (layer.layerPropertiesOpen && canRetime(layer.entry))
+          for (final clip in layer.entry.cutInfo?.clips ?? const <BridgeClip>[])
+            clipFoldPrefix(clip.id),
+      for (final layer in _rows.values)
         for (final row in layer.drawnRows)
-          if (row is FoldGroupRow && row.open && row.effectTarget?.clip != null) row.path,
+        if (row is FoldGroupRow && row.open && row.effectTarget?.clip != null) row.path,
     };
     if (!setEquals(shown, _shownClips)) _shownClips = shown;
     _panel._visibleKeyCounts = {

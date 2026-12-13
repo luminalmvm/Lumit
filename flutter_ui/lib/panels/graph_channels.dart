@@ -47,6 +47,7 @@ class RowValueDrag {
   final String? paramId;
 
   final bool retime;
+  final String? clip;
 
   final int frame;
   final double value;
@@ -60,6 +61,7 @@ class RowValueDrag {
     this.effectId,
     this.paramId,
     this.retime = false,
+    this.clip,
     required this.frame,
     required this.value,
     this.keys,
@@ -72,7 +74,7 @@ class RowValueDrag {
       return channel.effect?.id.toString() == effectId &&
           channel.param?.id == paramId;
     }
-    return retime && channel.retime;
+    return retime && channel.retime && clip == channel.clip?.id.toString();
   }
 }
 

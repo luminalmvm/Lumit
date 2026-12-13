@@ -49,7 +49,7 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
   late final LumitUiState _ui =
       Provider.of<LumitUiState>(context, listen: false);
   late final Listenable _changes =
-      Listenable.merge([_ui.model, _ui.selectedLayers, _ui.cutClips]);
+      Listenable.merge([_ui.model, _ui.selectedLayers, _ui.cutClips, _ui.cutClip]);
 
   /// The speed a drag on the well is asking for, shown while it runs and
   /// written once when it ends.
@@ -164,7 +164,7 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
         : named?.info.label;
     void toSpeed(double percent) => clip != null
         ? setClipsSpeed(context, clips, math.max(1, percent.abs()))
-        : stretchToSpeed(context, targets, math.max(1, percent.abs()));
+        : setLayersSpeed(context, targets, math.max(1, percent.abs()));
 
     return LayoutBuilder(
       builder: (context, box) {
@@ -243,8 +243,7 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
                         style: t.bodyPrimary,
                       ),
                     ),
-                    // A clip always has its line, so there is nothing to turn on.
-                    if (clip == null)
+                    if (on)
                       _dimmed(
                         on,
                         LumitTooltip(
@@ -255,7 +254,9 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
                           child: HouseToggle(
                             key: const ValueKey('retime-toggle'),
                             value: retimed,
-                            onChanged: (v) => setRetime(context, targets, v),
+                            onChanged: (v) => clip == null
+                                ? setRetime(context, targets, v)
+                                : toggleClipRetime(context, clips, v),
                           ),
                         ),
                       ),
@@ -273,9 +274,9 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
                                 .clamp(_stripLeast, _stripMost)
                                 .toDouble()
                             : _stripLeast,
-                        onSpeed: clip == null && targets.isNotEmpty
+                        onSpeed: clip == null
                             ? (v) => setSpeedAtPlayhead(context, targets, v)
-                            : null),
+                            : (v) => setClipsSpeedAtPlayhead(context, clips, v)),
                           const SizedBox(height: 10),
                           if (wide)
                             Row(children: [

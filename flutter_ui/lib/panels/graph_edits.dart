@@ -14,6 +14,7 @@ import 'clip_curve_clock.dart';
 import 'key_block.dart';
 import 'keyframe_controls_frb.dart' show asKeyed, scaledScalar;
 import 'layer_fold_frb.dart';
+import 'retime_commands.dart' show previewRetimeCurve, writeRetimeCurve;
 import 'shape_entries.dart';
 import 'text_animator_rows_frb.dart';
 import 'transform_rows_frb.dart';
@@ -206,11 +207,8 @@ void _commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     } else if (channel.retime) {
       // One Retime per layer, so there is nothing to batch: the write is
       // already one op and therefore one undo step.
-      if (channel.clip case final clip?) {
-        writer.setClipRetime(clip: clip.id, value: clipCurveClock(next, channel.entry, clip, local: true));
-      } else {
-        writer.setRetimeProperty(value: next);
-      }
+      writeRetimeCurve(writer, next, placement: channel.clip == null
+          ? null : (entry: channel.entry, clip: channel.clip!));
     } else if (channel.volume) {
       writer.setVolumeDb(value: next);
     } else if (channel.text case final source?) {
@@ -370,17 +368,8 @@ void previewChannelEdits({
   final bigFrame = frame;
 
   if (lead.retime) {
-    if (lead.clip case final clip?) {
-      comp.renderFrameWithClipRetime(frame: frame, scale: scale, layer: layer, clip: clip.id,
-          retime: clipCurveClock(all[lead]!, lead.entry, clip, local: true));
-      return;
-    }
-    comp.renderFrameWithRetime(
-      frame: bigFrame,
-      scale: scale,
-      layer: layer,
-      retime: all[lead]!,
-    );
+    previewRetimeCurve(comp, layer, all[lead]!, frame: frame, scale: scale,
+        placement: lead.clip == null ? null : (entry: lead.entry, clip: lead.clip!));
     return;
   }
 

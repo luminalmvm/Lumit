@@ -9,9 +9,9 @@ import Shot from "../../../components/Shot.astro";
 import Clip from "../../../components/Clip.astro";
 
 A Vegas velocity envelope is a **speed line** in Lumit, drawn across each picture clip in the
-[NLE timeline](/use/cutting/), in per cent. The same line is the speed envelope under a
-[Sequence layer](/use/sequence-layers/)'s clips in the Timeline. Everything else on this page
-is in [Retiming and speed](/use/retime/).
+[NLE timeline](/use/cutting/), in per cent. In the Compositing Timeline, right-click a clip
+in a [Sequence layer](/use/sequence-layers/) and choose **Retime ▸ Speed envelope** to show its line
+below the clips. See [Retiming and speed](/use/retime/) for all speed controls.
 
 ## Vegas to Lumit
 
@@ -19,8 +19,8 @@ is in [Retiming and speed](/use/retime/).
 | --- | --- |
 | Velocity envelope | The speed line across a clip in the NLE timeline |
 | Fade types on an envelope segment | **Linear**, **Fast**, **Slow**, **Smooth**, **Sharp** and **Hold** on the line's right-click menu |
-| Paste event attributes | **Speed ▸ Copy speed** and **Paste speed** on a clip's right-click menu |
-| Playback rate, in Event properties | **Speed ▸ Speed…** on the clip's right-click menu |
+| Paste event attributes | **Retime ▸ Copy speed** and **Paste speed** on a clip's right-click menu |
+| Playback rate, in Event properties | **Retime ▸ Speed…** on the clip's right-click menu |
 | `Ctrl`+drag an event's edge | The same in Cut with the Vegas preset, or **Retime ▸ Stretch…** on a layer's right-click menu |
 | Reverse | A speed below 0% |
 | Insert freeze frame at cursor | A point at 0%, or **Freeze frame** (`Ctrl`+`Shift`+`R`) |
@@ -77,8 +77,8 @@ Right-click the line between two points and choose its curve: **Linear**, **Fast
 
 ## 6. Give the ramp to other clips
 
-Right-click the ramped clip and choose **Speed ▸ Copy speed**. Pick the other clips, right-click
-one, and choose **Speed ▸ Paste speed**. Each takes the ramp stretched to its own length.
+Right-click the ramped clip and choose **Retime ▸ Copy speed**. Pick the other clips,
+right-click one, and choose **Retime ▸ Paste speed**. Each takes the ramp stretched to its own length.
 
 ## 7. Play it
 
@@ -95,7 +95,7 @@ Drag a point below 0%, or give it a negative speed with **Set speed…**.
 
 ## One speed for the whole clip
 
-Right-click the clip and choose **Speed ▸ Speed…**. **Speed ▸ Reset speed** puts it back to
+Right-click the clip and choose **Retime ▸ Speed…**. **Retime ▸ Reset speed** puts it back to
 100%.
 
 For a layer, right-click its row and choose **Retime ▸ Stretch…**. It sets a speed and

@@ -714,6 +714,15 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         if (!opening) _dropSelectionUnder(path);
       });
 
+  void _toggleTimelinePath(String path) {
+    final owner = _cutRows.ownerOf(path);
+    if (owner != null && !path.contains('/')) {
+      _cutRows.toggleClip(owner, UuidValue.fromString(path.substring(2)));
+    } else {
+      _toggle(path);
+    }
+  }
+
   void _foldPaths(List<String> paths, bool open) => setState(() {
         for (final path in paths) {
           _setOpen(path, open);
@@ -1331,10 +1340,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         if (_captions.has(id))
           id: captions
         else if (sequences.contains(id))
-          id: sequenceClipHeight(theme) +
-              (_ui!.sequenceRetimeOpen.contains(id)
-                  ? _sequenceGraph[id] ?? sequenceEnvelopeStrip
-                  : 0),
+          id: sequenceClipHeight(theme) - theme.density.laneRow +
+              (_sequenceGraph[id] ?? 0),
     };
   }
 
@@ -1599,7 +1606,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       setState(() {
         final pick = _ui!.cutClip.value;
         if (path.startsWith('c:') && pick != null && widget.cutLanes == null) {
-          _setOpen(pick.layer.internallayerId.toString(), true);
+          _sequenceOpen.add(pick.layer.internallayerId.toString());
         }
         if (widget.cutLanes != null && parts.elementAtOrNull(1) == 'transform') {
           _setOpen(effectsPath(parts.first), true);
@@ -2468,6 +2475,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     _ui!.workspace.presetApplied.addListener(_onPresetApplied);
     _ui!.model.addListener(_followRetime);
     _ui!.selectedLayers.addListener(_followRetime);
+    _ui!.cutClips.addListener(_followRetime);
+    _ui!.cutClip.addListener(_followRetime);
     if (_retiming) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _enterRetiming();
@@ -2481,6 +2490,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// The view and the lens the Timeline had when Retiming changed them, to go
   /// back to on the way out. Null outside Retiming.
   (TimelineMode, GraphLens)? _beforeRetiming;
+  List<String> _automaticRetimePaths = const [];
 
   /// The Retiming arrangement is about the speed graph, which a dock tree cannot
   /// say: the graph comes up on the speed lens, with the selected layer's Retime
@@ -2497,24 +2507,26 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// Retime. After the frame, so it reads where the selection and the model
   /// came to rest, whichever of them moved first.
   void _followRetime() {
-    if (!_retiming || !_graph || _selectedProperties.isNotEmpty) return;
+    if (!_retiming || !_graph) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       final ui = _ui;
       if (ui == null || !mounted || !_retiming || !_graph) return;
-      if (_selectedProperties.isNotEmpty) return;
-      final paths = [
-        for (final entry in selectedEntries(ui))
-          if (entry.info.retime != null)
-            retimePath(entry.layer.internallayerId.toString()),
-      ];
-      if (paths.isEmpty) return;
+      if (_selectedProperties.isNotEmpty &&
+          !listEquals(_selectedProperties, _automaticRetimePaths)) return;
+      final clips = retimeClips(ui);
+      final paths = clips.isEmpty
+          ? [for (final entry in retimeTargets(ui))
+                if (entry.info.retime != null)
+                  retimePath(entry.layer.internallayerId.toString())]
+          : [for (final pick in clips)
+                if (pick.clip.retimed) retimePath(clipFoldPrefix(pick.clip.id))];
+      if (listEquals(paths, _selectedProperties)) return;
+      _automaticRetimePaths = paths;
       setState(() {
-        for (final path in paths) {
-          _setOpen(layerIdOfPath(path)!, true);
-        }
-        _selectedProperties.addAll(paths);
-        _highlighted = layerIdOfPath(paths.first);
-        _foldToShow = paths.first;
+        _graphKeySelection.clear();
+        _selectedProperties
+          ..clear()
+          ..addAll(paths);
       });
       _publishPropertySelection();
       _publishRowSelection();
@@ -4172,6 +4184,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     _ui?.workspace.presetApplied.removeListener(_onPresetApplied);
     _ui?.model.removeListener(_followRetime);
     _ui?.selectedLayers.removeListener(_followRetime);
+    _ui?.cutClips.removeListener(_followRetime);
+    _ui?.cutClip.removeListener(_followRetime);
     _ui?.selectedLayer.removeListener(_onPrimaryChanged);
     _ui?.selectedLayers.removeListener(_onLayerSelectionChanged);
     _ui?.renderTimings.removeListener(_onTimingsChanged);
@@ -4457,14 +4471,16 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       final id = entry.layer.internallayerId.toString();
       if (scope == GraphScope.layer && !layers.contains(id)) continue;
       final clipPick = ui.cutClip.value;
+      final clips = [
+        for (final clip in entry.cutInfo?.clips ?? entry.info.clips)
+          if (scope == GraphScope.comp || clipPick?.clip == clip.id) clip,
+      ];
       final rows = [
         ...layerFoldRows(entry: entry, open: everyFoldPath, hasAudio: true,
             volumeDb: entry.info.volumeDb),
-        for (final clip in entry.cutInfo?.clips ?? entry.info.clips)
-            if ((scope == GraphScope.comp || clipPick?.clip == clip.id) &&
-                (clip.retimed || clip.effects.isNotEmpty))
-              ...clipFoldRows(clip: clip, open: everyFoldPath, programmeLayer: entry)
-                  .where((row) => row is! FoldRetimeRow || clip.retimed),
+        for (final clip in clips)
+          if (clip.retimed || clip.effects.isNotEmpty)
+            ...clipFoldRows(clip: clip, open: everyFoldPath, programmeLayer: entry),
       ];
       for (final row in rows) {
         if (laneKeysOf(row).isNotEmpty ||
@@ -5668,10 +5684,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                                             viewport: box.maxHeight,
                                             liftWhole: _graph,
                                             onOpenSequence: _openLayerView,
-                                            onToggleSequenceRetime: (id) => setState(() {
-                                              final open = ui.sequenceRetimeOpen;
-                                              if (!open.remove(id)) open.add(id);
-                                            }),
                                             layerDrag: _layerDrag,
                                             renameRequest: _renameRequest,
                                             blockHeights: blockHeights,
@@ -5684,7 +5696,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                                             onSelectProperty: _selectProperty,
                                             onEditProperty: _selectOnEdit,
                                             keysPickedOn: _keysPickedOn,
-                                            onToggle: _toggle,
+                                            onToggle: _toggleTimelinePath,
                                             onFoldPaths: _foldPaths,
                                             playheadFrame:
                                                 ui.playheadFrame.value,
@@ -6085,11 +6097,16 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                                     onCopyKeys: _copySelectedKeys,
                                     onPasteKeys: _pasteKeysIntoSelection,
                                     onOpenEase: _openEasePopover,
-                                    onEnableRetime: shown.isEmpty &&
-                                            _retiming &&
-                                            retimeTargets(ui).isNotEmpty
-                                        ? () => setRetime(context,
-                                            retimeTargets(ui), true)
+                                    onEnableRetime: shown.isEmpty && _retiming &&
+                                            (retimeClips(ui).isNotEmpty || retimeTargets(ui).isNotEmpty)
+                                        ? () {
+                                            final clips = retimeClips(ui);
+                                            if (clips.isNotEmpty) {
+                                              enableClipRetime(context, clips);
+                                            } else {
+                                              setRetime(context, retimeTargets(ui), true);
+                                            }
+                                          }
                                         : null,
                                     emptyHint: !_retiming
                                         ? null

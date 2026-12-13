@@ -26,7 +26,6 @@ import 'timeline_bar_frb.dart';
 import 'timeline_group_row_frb.dart';
 import 'timeline_outline_row_frb.dart';
 import 'timeline_disclosure.dart';
-import 'sequence_view_frb.dart' show sequenceClipHeight;
 
 /// A scrollbar for a scroll view that is somewhere else in the tree.
 ///
@@ -924,7 +923,6 @@ class Outline extends StatelessWidget {
   final Set<int> Function(String path) keysPickedOn;
 
   final void Function(BridgeLayerEntry entry)? onOpenSequence;
-  final ValueChanged<String>? onToggleSequenceRetime;
   final ValueChanged<String> onToggle;
   final void Function(List<String> paths, bool open)? onFoldPaths;
   final int playheadFrame;
@@ -967,7 +965,6 @@ class Outline extends StatelessWidget {
     required this.onEditProperty,
     required this.keysPickedOn,
     this.onOpenSequence,
-    this.onToggleSequenceRetime,
     required this.onToggle,
     this.onFoldPaths,
     required this.playheadFrame,
@@ -1102,7 +1099,7 @@ class Outline extends StatelessWidget {
                   selected: mine.selected,
                   highlighted: mine.highlighted,
                   others: mine.others,
-                  open: rows[i].open,
+                  open: rows[i].layerPropertiesOpen,
                   hasAudio: rows[i].hasAudio,
                   hasPicture: rows[i].hasPicture,
                   onToggleOpen: () => onToggle(rows[i].id),
@@ -1120,22 +1117,9 @@ class Outline extends StatelessWidget {
               // ask the same [LayerRow], so the gap and the view cannot be
               // opened by one half and not the other.
               if (rows[i].bodyDrawn && rows[i].sequenceExtra != null)
-                Container(
+                SizedBox(
                   key: ValueKey<String>('tl-seq-room-${rows[i].id}'),
                   height: rows[i].sequenceExtra,
-                  alignment: Alignment.topLeft,
-                  color: t.surface1,
-                  child: rows[i].captions ? null : Padding(
-                    padding: EdgeInsets.only(left: baseIndent),
-                    child: timelineLayerTwirl(
-                      t, 'sequence-retime-${rows[i].id}',
-                      rows[i].sequenceExtra! > sequenceClipHeight(t),
-                      () => onToggleSequenceRetime?.call(rows[i].id),
-                      tooltip: l10n.retime,
-                      label: l10n.retime,
-                      height: sequenceClipHeight(t),
-                    ),
-                  ),
                 ),
               if (rows[i].bodyDrawn)
                 for (final row in rows[i].drawnRows)

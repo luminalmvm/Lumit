@@ -105,7 +105,8 @@ import '../panels/retime_commands.dart'
         holdHere,
         retimeClips,
         retimeTargets,
-        reverseRow;
+        reverseRow,
+        toggleClipRetime;
 import '../panels/viewer_menus.dart' show ViewerMenuHost, saveViewerFrame;
 import '../state/drag_payloads.dart' show EffectDragData;
 import '../state/effect_target.dart';
@@ -1122,6 +1123,8 @@ List<MenuSection> lumitMenus(
   } catch (_) {}
   final comp = ui.selectedComp;
   final layer = ui.selectedLayer.value;
+  final timingClips = retimeClips(ui);
+  final timingOff = timingClips.any((item) => !item.clip.retimed);
   final layers = ui.selectedLayers.value;
 
   /// Wrap a composition action: null (so the item greys out) when no
@@ -1708,10 +1711,11 @@ List<MenuSection> lumitMenus(
             // a 720 window.
             MenuEntry.submenu(l10n.retime, [
               MenuEntry(
-                  _retimeLabel(layer),
-                  _retimeable(layer)
-                      ? onLayer((l) => app.toggleRetime(l))
-                      : null,
+                  timingClips.isEmpty ? _retimeLabel(layer) : timingOff
+                      ? l10n.menuEnableRetime : l10n.menuDisableRetime,
+                  timingClips.isNotEmpty
+                      ? () => toggleClipRetime(context, timingClips, timingOff)
+                      : _retimeable(layer) ? onLayer((l) => app.toggleRetime(l)) : null,
                   action: 'layer.retime.enable'),
               MenuEntry(l10n.easingReverse, reverseRow(context, ui)),
               // The frame at the playhead held, on the picked clips or else the

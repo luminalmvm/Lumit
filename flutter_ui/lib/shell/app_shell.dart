@@ -34,7 +34,8 @@ import 'package:lumit_flutter/shell/export_queue_frb.dart'
 import 'package:lumit_flutter/shell/fx_console_frb.dart'
     show lastKnownPointerPosition;
 import 'package:lumit_flutter/shell/library_window.dart' show showLibrary;
-import 'package:lumit_flutter/panels/retime_commands.dart' show holdHere;
+import 'package:lumit_flutter/panels/retime_commands.dart' show holdHere,
+    retimeClips, toggleClipRetime;
 import 'package:lumit_flutter/panels/template_place.dart'
     show installTemplateFiles;
 import 'package:lumit_flutter/panels/caption_layers.dart'
@@ -1038,8 +1039,12 @@ class _LumitAppViewState extends State<LumitAppView> {
         // it just gains a row above Transform to key. Ctrl+Alt+T by default:
         // AE's own Time Remap chord, and one Windows cannot steal.
         // The Composition menu carries the command too.
+        final retimeClipsPicked = retimeClips(ui);
         final layer = ui.selectedLayer.value;
-        if (layer == null) {
+        if (retimeClipsPicked.isNotEmpty) {
+          toggleClipRetime(context, retimeClipsPicked,
+              retimeClipsPicked.any((item) => !item.clip.retimed));
+        } else if (layer == null) {
           handled = false;
         } else {
           state.toggleRetime(layer);

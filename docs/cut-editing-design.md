@@ -119,9 +119,8 @@ For each new source or entry point, establish three things before adding a gestu
 
 Cut can split and trim footage with a Retime authored in Layers. Each piece keeps the
 original curve and its handles. Picture and sound follow the same source time through
-freezes and reversals. Cut shares Edit's inline property rows and Graph view. Expanding a track shows keys
-on the programme clock. Selecting multiple properties displays their curves together. A clip selection edits that occurrence, and a layer selection
-edits the layer.
+freezes and reversals. Cut and Edit share the inline Retime row, the reveal keys and
+the Graph view.
 
 | Editor's action | Shared behaviour | What depends on the source or target |
 | --- | --- | --- |
@@ -183,7 +182,7 @@ and curves. In Nodes, its graph gets the live **Picture below** input and the
 Viewer keeps showing the programme. A node effect on a footage clip instead
 gets the picture at its insertion point in that clip's effect stack.
 
-Effects, Colour and Retiming open on the same selected clip or layer. Audio
+Effects, Colour and Retiming should open on the same selected clip or layer. Audio
 opens on the linked sound clip when the picture selection has one, retaining
 the picture selection for the return to Cut. Clip gain, fades and timing
 follow that sound clip. Track faders and bus automation stay with the mix.
@@ -203,6 +202,45 @@ viewing the same frame. Adjust a linked audio fade and return to Cut. Check that
 the same items and keys are selected on return, the preview and mix agree across
 pages, and Undo steps through the edits in order. Layout changes produce zero
 document edits.
+
+### Retime across workspaces
+
+The engine stores the same keyframable property for a clip and for a Footage or Precomp
+layer. Select the clip or the layer and use the same **Retime** controls in either
+timeline. A Footage or Precomp layer has its own source, so it can be retimed. A
+Sequence layer holds multiple independently placed sources. To retime the assembled
+sequence as one output, place that output as a composition and retime that placement.
+Picking the Sequence layer header never applies a Retime edit to its clips.
+
+A layer's chevron opens its own properties. A clip's chevron opens that clip's properties.
+In Edit, **Clips** turns a Sequence layer's overview into the editable clip strip on the
+same row. Closing the strip hides its clip controls together. Selecting another item does
+not expand or close the folds.
+
+| Editor's action | Shared behaviour |
+| --- | --- |
+| Enable Retime | Enable it on the named clip or layer. Playback and duration stay as they were. An item without Retime retains normal playback and takes no timeline space for timing controls. |
+| Show or edit Retime keyframes | The existing property reveal opens a **Retime** row under the selected object's properties. Use the same keyframe controls for clips and layers, including **U** for animated properties and the action to open the selected property in Graph. |
+| Shape a curve | Graph opens the selected Retime curve. **Value** shows which source time is playing. **Speed** shows the rate in per cent. The on-timeline speed envelope is an optional presentation of that same curve in either timeline. Turning it on or off preserves the curve and selection. |
+| Set speed or stretch | **Set speed** changes source timing inside the existing span. **Stretch** explicitly changes the duration and respects the existing edge, ripple and collision rules. Use those meanings for both targets. A command that invokes Stretch today keeps its duration-changing behaviour during the transition. |
+| Switch workspaces | Retiming opens the same curve for the same selected item and at the same programme frame. Opening a workspace, opening Graph or revealing properties adds no document history. |
+
+Resolve the exact clip or layer once for the inspector, menus, property rows, Graph and
+preview. Reuse the existing property and Graph editors. Convert between programme time
+on screen and the target's local time at the read and write boundary. Use the existing
+bridge operations for those two targets, with the same preview, commit and Undo behaviour.
+A Footage or Precomp layer shown as a bar in Cut should address its existing layer Retime
+even when it looks like a clip. A real editorial edit can change the stored representation
+as part of its existing undoable operation. Showing or editing Retime does not require
+converting the project or maintaining a second curve.
+
+Verify the whole round trip. Ramp a linked shot in Edit, including a freeze and a reverse
+section. Switch to Cut, reveal its matching keyframes, trim and split it, and adjust one
+piece in Graph. Compare the source frames and linked audio on both sides of the cut.
+Return through Retiming and Edit, then undo and reopen. Check both a Sequence clip and
+a Footage or Precomp layer shown in Cut. The unedited piece and other uses of the same
+source keep their original timing. Switching views preserves the selected target, curve
+and playhead, and leaves history untouched.
 
 ## An everyday edit in Cut
 

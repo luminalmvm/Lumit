@@ -47,6 +47,7 @@ class SpeedEnvelope extends StatefulWidget {
   final int fpsDen;
   final VoidCallback onChanged;
   final void Function(BridgeClip clip, List<BridgeKeyframe> keys)? onPreview;
+  final void Function(BridgeClip clip, List<BridgeKeyframe> keys)? onWrite;
 
   /// Reports a click and answers whether it was the second of a double.
   final bool Function() onTapped;
@@ -73,6 +74,7 @@ class SpeedEnvelope extends StatefulWidget {
     required this.fpsDen,
     required this.onChanged,
     this.onPreview,
+    this.onWrite,
     required this.onTapped,
     this.onClip = false,
     this.shows,
@@ -1069,10 +1071,14 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
       return false;
     }
     try {
-      widget.entry.layer.setClipRetime(
-        clip: clip.id,
-        value: BridgeScalar.keyframed(keys),
-      );
+      if (widget.onWrite case final write?) {
+        write(clip, keys);
+      } else {
+        widget.entry.layer.setClipRetime(
+          clip: clip.id,
+          value: BridgeScalar.keyframed(keys),
+        );
+      }
       return true;
     } catch (_) {
       return false;

@@ -79,7 +79,7 @@ Widget timelineLayerTwirl(
                 ),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   SizedBox.square(
-                    dimension: 16,
+                    dimension: timelineDisclosureSize,
                     child: TwirlTurn(
                         open: open,
                         child:
@@ -100,3 +100,5 @@ Widget timelineLayerTwirl(
     ),
   );
 }
+
+const double timelineDisclosureSize = 16;

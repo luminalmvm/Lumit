@@ -74,6 +74,7 @@ import 'template_place.dart' show openTemplate;
 import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart' show BridgeTextAnimator;
 import 'timeline_retime_row_frb.dart';
+import 'timeline_disclosure.dart' show timelineLayerTwirl;
 import 'timeline_text_row_frb.dart';
 import 'timeline_layer_menu_frb.dart' show audioRows, showMenuEntriesAt;
 import 'viewer_shapes.dart' show shapePath;
@@ -363,7 +364,7 @@ class FoldRow extends StatelessWidget {
                 ? rowSelectionFill(t)
                 : contains
                     ? rowSelectionFill(t).withValues(alpha: 0.45)
-                    : theirs?.withValues(alpha: 0.16),
+                    : theirs?.withValues(alpha: 0.16) ?? (_clipHeading ? t.surface2 : null),
             borderRadius: t.shape == ThemeShape.lantern
                 ? BorderRadius.circular(t.tokens.controlRadius)
                 : null,
@@ -416,6 +417,8 @@ class FoldRow extends StatelessWidget {
           )
         : row_;
   }
+
+  bool get _clipHeading => row is FoldGroupRow && path.startsWith('c:') && !path.contains('/');
 
   /// The eye of a shape layer's entry, or of an item's fill or outline: off
   /// leaves that part out of the picture and keeps it. Null for every other
@@ -975,8 +978,12 @@ class FoldRow extends StatelessWidget {
             // is the thing being chosen, here and in the effect controls, so
             // choosing an open effect must not fold it away.
             onTap: () {
+              if (row case FoldGroupRow(effectTarget: (layer: final owner, clip: final clip?))
+                  when _clipHeading && !isModifiedClick) {
+                context.read<LumitUiState>().selectTimelineClip(owner, clip);
+              }
               onSelectProperty(path);
-              if (!isModifiedClick && effectIdOfPath(path) == null) {
+              if (!isModifiedClick && !_clipHeading && effectIdOfPath(path) == null) {
                 onToggle(path);
               }
             },
@@ -1014,7 +1021,9 @@ class FoldRow extends StatelessWidget {
                   ),
                   const SizedBox(width: 2),
                 ],
-                GestureDetector(
+                if (_clipHeading)
+                  timelineLayerTwirl(t, path, open, () => onToggle(path))
+                else GestureDetector(
                   key: ValueKey<String>('tl-twirl-$path'),
                   behavior: HitTestBehavior.opaque,
                   onTap: () => onToggle(path),
@@ -1201,7 +1210,9 @@ class FoldRow extends StatelessWidget {
                   ),
                   const SizedBox(width: 6),
                   SizedBox(width: valueColumn.width),
-                ] else
+                ] else if (_clipHeading)
+                  Expanded(child: _headingName(context, label, named, lit))
+                else
                   Flexible(
                       child: _effectDraggable(context, label,
                           _headingName(context, label, named, lit))),
@@ -1385,10 +1396,10 @@ class FoldRow extends StatelessWidget {
           ),
         ),
       FoldRetimeRow(:final scalar, :final placement) => RetimeRow(
-          placement: placement,
           comp: comp,
           layer: layer,
           scalar: scalar,
+          placement: placement,
           valueColumn: valueColumn,
           playheadFrame: playheadFrame,
           onSeek: onSeek,

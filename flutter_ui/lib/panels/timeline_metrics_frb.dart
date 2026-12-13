@@ -256,6 +256,7 @@ class LayerRow {
   /// written down, rather than an `open` test remembered at each of five call
   /// sites.
   final List<LayerFoldRow> foldRows;
+  final bool layerPropertiesOpen;
   final Map<LayerFoldRow, ClipArtworkBinding> artwork;
 
   List<LayerFoldRow> get drawnRows => open ? foldRows : const [];
@@ -345,6 +346,7 @@ class LayerRow {
     required this.entry,
     required this.id,
     required this.open,
+    required this.layerPropertiesOpen,
     required this.foldRows,
     this.artwork = const {},
     required this.rowHeight,
@@ -562,11 +564,11 @@ List<LayerRow> layerRows({
         : (entry.cutInfo?.clips ?? entry.info.clips).where((c) => c.id == clipId).firstOrNull;
     final paths = filter != null ? everyFoldPath : open;
     final layerOpen = filter != null || open.contains(id);
-    final clips = cutClips == null
-        ? [if (clip != null && layerOpen) clip]
+    final clips = cutClips == null || !cutLayout && !sequenceExtra.containsKey(id)
+        ? const <BridgeClip>[]
         : [
             ...?cutClips[id],
-            if ((filter != null || !cutLayout && layerOpen) && clip != null &&
+            if (cutLayout && filter != null && clip != null &&
                 !(cutClips[id]?.any((c) => c.id == clip.id) ?? false)) clip,
           ];
     final artwork = <LayerFoldRow, ClipArtworkBinding>{};
@@ -597,8 +599,7 @@ List<LayerRow> layerRows({
       } else {
         final placementRows = clipFoldRows(
             clip: placement, open: paths, programmeLayer: entry,
-            defaultTransform: filter == null ? defaultClipTransform : null)
-            .where((row) => filter == null || placement.retimed || row is! FoldRetimeRow);
+            defaultTransform: filter == null ? defaultClipTransform : null);
         built.add(placementRows.first);
         final binding = filter == null && open.contains(prefix)
             ? clipArtwork?.call(entry, placement) : null;
@@ -640,6 +641,8 @@ List<LayerRow> layerRows({
       entry: entry,
       id: id,
       open: isOpen,
+      layerPropertiesOpen: filter == null ? layerOpen : fold.any((row) =>
+          !foldRowPath(id, row).startsWith('c:')),
       rowHeight: rowHeight,
       foldRows: fold,
       artwork: artwork,

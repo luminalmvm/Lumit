@@ -865,8 +865,10 @@ class CutTrackPainter extends CustomPainter {
 
   void _badges(Canvas canvas, BridgeClip clip, List<(CutBadge, Rect)> badges) {
     for (final (kind, at) in badges) {
-      canvas.drawRRect(RRect.fromRectAndRadius(at, Radius.circular(radius)),
-          Paint()..color = colours.handleFill.withValues(alpha: 0.85));
+      if (kind != CutBadge.properties || openClips.contains('c:${clip.id}')) {
+        canvas.drawRRect(RRect.fromRectAndRadius(at, Radius.circular(radius)),
+            Paint()..color = colours.handleFill.withValues(alpha: 0.85));
+      }
       switch (kind) {
         case CutBadge.properties:
           final c = at.center;

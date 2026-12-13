@@ -361,8 +361,10 @@ void main() {
       expect(find.byKey(ValueKey<String>('seq-clip-${clip.id}')), findsNothing,
           reason: 'shut until it is opened');
 
-      final name =
-          find.byKey(ValueKey<String>('tl-name-${layer.internallayerId}'));
+      final name = find.descendant(
+        of: find.byKey(ValueKey<String>('tl-name-${layer.internallayerId}')),
+        matching: find.text(layer.getName()),
+      );
       await tester.tap(name);
       await tester.pump(kDoubleTapMinTime);
       await tester.tap(name);
@@ -371,8 +373,7 @@ void main() {
       expect(
           find.byKey(ValueKey<String>('seq-clip-${clip.id}')), findsOneWidget,
           reason: 'the clip is on screen');
-      expect(find.byKey(const ValueKey('seq-envelope')), findsOneWidget,
-          reason: 'and so is the speed envelope beneath it');
+      expect(find.byKey(const ValueKey('seq-envelope')), findsNothing);
 
       await tester.tap(name);
       await tester.pump(kDoubleTapMinTime);
@@ -386,17 +387,28 @@ void main() {
       final layer = await sequencedLayer(p);
       await mount(tester, p);
       await tester.pump();
-      final name =
-          find.byKey(ValueKey<String>('tl-name-${layer.internallayerId}'));
+      final name = find.descendant(
+        of: find.byKey(ValueKey<String>('tl-name-${layer.internallayerId}')),
+        matching: find.text(layer.getName()),
+      );
       await tester.tap(name);
       await tester.pump(kDoubleTapMinTime);
       await tester.tap(name);
       await tester.pumpAndSettle();
 
       final before = layer.getClips().single;
+      final clip = find.byKey(ValueKey<String>('seq-clip-${before.id}'));
+      Future<void> toggleEnvelope() async {
+        await tester.tap(clip, buttons: kSecondaryMouseButton);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('ctl-menu-speed')));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const ValueKey('seq-menu-speed-envelope')));
+        await tester.pumpAndSettle();
+      }
+      await toggleEnvelope();
       final strip = tester.getRect(find.byKey(const ValueKey('seq-envelope')));
-      final clipBox =
-          tester.getRect(find.byKey(ValueKey<String>('seq-clip-${before.id}')));
+      final clipBox = tester.getRect(clip);
       final from = Offset(clipBox.center.dx, strip.top + strip.height * 0.3);
 
       // One event at a time, because a single synthetic move never
@@ -416,6 +428,9 @@ void main() {
       expect(after.speedPercent!, lessThan(oneStepOnly - 20),
           reason: 'every move counted, not just the one before the readout '
               'appeared');
+      await toggleEnvelope();
+      expect(find.byKey(const ValueKey('seq-envelope')), findsNothing);
+      expect(layer.getClips().single.retime, after.retime);
     });
 
     testWidgets('the razor cuts a sequence clip where it is clicked',

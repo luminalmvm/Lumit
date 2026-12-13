@@ -433,26 +433,37 @@ void main() {
       initialWindow.onWindowEnd?.call();
       await tester.pumpAndSettle();
       await tapClipChevron(tester, layer, right);
-      expect(control('tl-keys-$retime'), findsOneWidget);
-      await tapControl('tl-retime-name');
-      await tapControl('tl-graph');
+      expect(tester.widget<KeyLane>(control('tl-keys-$retime')).keys.first.time,
+          comp.timeOfFrame(frame: 12));
+      expect(control('ctl-speed-${layer.internallayerId}'), findsOneWidget);
+      ui.requestRevealInGraph(retime);
+      await tester.pumpAndSettle();
       expect(find.byType(GraphEditorFrb), findsOneWidget);
       expect(control('ctl-lane-${layer.internallayerId}'), findsNothing);
       expect(project.historyEntries().length, history);
-      expect(
-          tester
-              .widget<GraphEditorFrb>(find.byType(GraphEditorFrb))
-              .channels
-              .single
-              .keys
-              .first
-              .time,
-          comp.timeOfFrame(frame: 12));
-      await tapControl('tl-view-lanes');
-      await tapControl('kf-toggle-tl-retime');
+      final channel = tester
+          .widget<GraphEditorFrb>(find.byType(GraphEditorFrb))
+          .channels
+          .single;
+      expect(channel.keys.first.time, comp.timeOfFrame(frame: 12));
+      final editedIndex = channel.keys.indexWhere(
+          (key) => key.time == comp.timeOfFrame(frame: 60));
+      final point = control('graph-key-$retime#$editedIndex');
+      final drag = await tester.startGesture(tester.getCenter(point),
+          kind: PointerDeviceKind.mouse);
+      await tester.pump();
+      for (var step = 0; step < 4; step++) {
+        await drag.moveBy(const Offset(0, 9));
+        await tester.pump();
+      }
+      await drag.up();
+      await drag.removePointer();
+      await tester.pumpAndSettle();
       final local =
           (layer.getClips().last.retime as BridgeScalar_Keyframed).field0;
-      expect(local.any((k) => k.time == comp.timeOfFrame(frame: 18)), isTrue);
+      expect(
+          local.singleWhere((k) => k.time == comp.timeOfFrame(frame: 6)).value,
+          isNot(closeTo(channel.keys[editedIndex].value, 1e-6)));
       expect(layer.getClips().first.retime, pieces.first.retime);
       expect(project.historyEntries().length, history + 1);
       project.undo();
@@ -566,10 +577,8 @@ void main() {
       }
 
       final beforeGraph = project.historyEntries().length;
-      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-      await tapControl('tl-retime-name');
-      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tapControl('tl-graph');
+      await tapControl('graph-scope');
       final graph = tester.widget<GraphEditorFrb>(find.byType(GraphEditorFrb));
       expect(graph.magnet, isFalse);
       final curves = graph.channels;

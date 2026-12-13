@@ -552,6 +552,10 @@
   "@sequenceClips": {
     "description": "Label for the Sequence layer control that opens or closes its inline clip row."
   },
+  "sequenceSpeedEnvelope": "Speed envelope",
+  "@sequenceSpeedEnvelope": {
+    "description": "Context menu toggle for the speed envelope below a Sequence layer's clips."
+  },
   "clipResetSpeed": "Reset speed",
   "@clipResetSpeed": {
     "description": "Context-menu item: put a clip back to playing at its normal speed."

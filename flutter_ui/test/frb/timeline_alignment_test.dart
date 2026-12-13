@@ -194,14 +194,12 @@ void main() {
       expect(room, findsOneWidget,
           reason: 'the outline leaves the view its room');
       expect(view, findsOneWidget, reason: 'the lanes draw the view');
-      expect(tester.getRect(room).top, closeTo(tester.getRect(view).top, 0.5));
-      expect(tester.getRect(room).height,
-          closeTo(tester.getRect(view).height, 0.5));
       expect(tester.getRect(view).top,
-          closeTo(outlineRow(tester, seq).bottom, 0.5));
+          closeTo(outlineRow(tester, seq).top, 0.5));
+      expect(tester.getRect(view).bottom, closeTo(tester.getRect(room).bottom, 0.5));
+      expect(find.byKey(ValueKey('tl-bar-${idOf(seq)}')), findsNothing);
 
       expect(outlineRow(tester, below).top, greaterThan(beforeRow));
-      expectLevel(tester, seq, why: 'the open Sequence keeps its own layer row');
       expectLevel(tester, below, why: 'below an open Sequence view');
       expectLevel(tester, above, why: 'above an open Sequence view');
     });

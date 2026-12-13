@@ -4995,12 +4995,8 @@ class LumitUiState extends ChangeNotifier {
   final ValueNotifier<int> presetsChanged = ValueNotifier(0);
 
   final Set<String> sequenceOpen = {};
-  final Set<String> sequenceRetimeOpen = {};
 
-  /// How tall each open view's **graph** half is, by layer id, once its
-  /// divider has been dragged. Absent means the default three rows. Only the
-  /// graph resizes: the clip strip is sized for cutting, while the room a
-  /// speed curve wants depends on how far the ramps go.
+  /// Height of each Sequence layer's speed envelope. Absent or zero is hidden.
   final Map<String, double> sequenceGraph = {};
 
   /// How tall each row of the Cut timeline stands where it has been dragged

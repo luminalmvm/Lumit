@@ -48,7 +48,7 @@ import 'waveform_view.dart';
 /// for it under Regular, and the halves went out of step below an open view.
 const double sequenceRow = 22;
 
-double sequenceClipHeight(LumitTheme theme) => theme.density.laneRow + 14;
+double sequenceClipHeight(LumitTheme theme) => theme.density.laneRow + 12;
 const double sequenceEnvelopeStrip = sequenceRow * 3;
 
 /// How short and how tall the graph half may be dragged. The floor is one row
@@ -138,7 +138,7 @@ class SequenceViewFrb extends StatefulWidget {
     this.onClose,
     this.propertiesOpen,
     this.onClipProperties,
-    this.graphHeight = 0,
+    required this.graphHeight,
     this.onGraphHeight,
     this.onPreview,
     required this.onChanged,
@@ -323,6 +323,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
         SizedBox(
           height: sequenceClipHeight(t),
           child: GestureDetector(
+            key: ValueKey('seq-clips-${widget.entry.layer.internallayerId}'),
             behavior: HitTestBehavior.opaque,
             onSecondaryTapDown: (d) =>
                 _groundMenu(d.globalPosition, d.localPosition.dx),
@@ -371,40 +372,35 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
             ),
           ),
         ),
-        if (widget.graphHeight > 0) ...[
-        SizedBox(
-          height: widget.graphHeight - _dividerHeight,
-          // A right-click here is the envelope's over a clip, and this row's
-          // own room past one, never the Timeline's ground behind it.
-          child: GestureDetector(
-            behavior: HitTestBehavior.translucent,
-            onSecondaryTapDown: (d) {
-              final frame = widget.axis.frameAt(d.localPosition.dx);
-              final onClip = _clips.any(
-                  (c) => c.startFrame <= frame && frame < c.endFrame);
-              if (!onClip) _groundMenu(d.globalPosition, d.localPosition.dx);
-            },
-            child: SpeedEnvelope(
-              entry: widget.entry,
-              comp: widget.comp,
-              axis: widget.axis,
-              hScroll: widget.hScroll,
-              fps: widget.fps,
-              fpsNum: widget.fpsNum,
-              fpsDen: widget.fpsDen,
-              onChanged: widget.onChanged,
-              onPreview: widget.onPreview,
-              onTapped: _envelopeTaps.tap,
+        if (widget.graphHeight >= sequenceGraphMin) ...[
+          SizedBox(
+            height: widget.graphHeight - _dividerHeight,
+            child: GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onSecondaryTapDown: (d) {
+                final frame = widget.axis.frameAt(d.localPosition.dx);
+                final onClip = _clips.any(
+                    (c) => c.startFrame <= frame && frame < c.endFrame);
+                if (!onClip) _groundMenu(d.globalPosition, d.localPosition.dx);
+              },
+              child: SpeedEnvelope(
+                entry: widget.entry,
+                comp: widget.comp,
+                axis: widget.axis,
+                hScroll: widget.hScroll,
+                fps: widget.fps,
+                fpsNum: widget.fpsNum,
+                fpsDen: widget.fpsDen,
+                onChanged: widget.onChanged,
+                onPreview: widget.onPreview,
+                onTapped: _envelopeTaps.tap,
+              ),
             ),
           ),
-        ),
-        // The divider, at the very bottom of the view: drag it to give the
-        // graph more or less room. Only here, and only on a Sequence layer —
-        // every other row's height is the table's business, not the user's.
-        _GraphDivider(
-          height: widget.graphHeight,
-          onHeight: (h) => widget.onGraphHeight?.call(h),
-        ),
+          _GraphDivider(
+            height: widget.graphHeight,
+            onHeight: (h) => widget.onGraphHeight?.call(h),
+          ),
         ],
       ],
     );
@@ -789,7 +785,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   @override
   bool cutHeard(CutTrack track, BridgeClip clip) => track.sound;
   @override
-  Set<String>? get cutSpeedShown => null;
+  Map<String, bool>? get cutSpeedShown => null;
   @override
   LayerReference? cutPasteTarget(LumitUiState ui) => widget.entry.layer;
 
@@ -850,6 +846,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     final frame =
         now.startFrame.toDouble() + (perFrame <= 0 ? 0 : x / perFrame);
     await openCutClipMenu(ui, comp, track, now, frame, global,
+        speedEnvelopeRow: widget.onGraphHeight == null ? null : _speedEnvelopeMenuRow,
         extra: (close) => [
               MenuRow(
                 key: const ValueKey('seq-menu-copy-row'),
@@ -893,6 +890,18 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     });
   }
 
+  MenuRow _speedEnvelopeMenuRow(VoidCallback dismiss) {
+    final visible = widget.graphHeight >= sequenceGraphMin;
+    return MenuRow(
+      key: const ValueKey('seq-menu-speed-envelope'),
+      onPressed: () {
+        dismiss();
+        widget.onGraphHeight?.call(visible ? 0 : sequenceEnvelopeStrip);
+      },
+      child: MenuLabel(l10n.sequenceSpeedEnvelope, ticked: visible),
+    );
+  }
+
   Future<void> _groundMenu(Offset at, double x) async {
     final comp = widget.comp;
     final frame = widget.axis.frameAt(x);
@@ -908,6 +917,8 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
           _menuRow(close, 'close-gap', l10n.cutCloseGap, enabled: isGap),
           const MenuDivider(),
         ],
+        if (widget.onGraphHeight != null && _clips.isNotEmpty)
+          _speedEnvelopeMenuRow(() => close(null)),
         _menuRow(close, 'copy-row', l10n.clipCopyLayerCuts,
             enabled: _clips.isNotEmpty),
         _menuRow(close, 'paste-shape', l10n.clipPasteLayerCuts,

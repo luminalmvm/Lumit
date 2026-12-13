@@ -941,13 +941,15 @@ class _OutlineRowState extends State<OutlineRow> {
                 ),
               ),
               ControlMark.layer(layer.internallayerId),
-              if (widget.onOpenSequence case final open? when sequence)
+              if (widget.onOpenSequence case final open? when sequence) ...[
+                const SizedBox(width: 4),
                 _ownClick(timelineLayerTwirl(
                   t, 'clips-$id', widget.clipsOpen, open,
                   tooltip: widget.clipsOpen
                       ? l10n.sequenceViewClose : l10n.sequenceViewOpen,
                   label: l10n.sequenceClips,
                 )),
+              ],
               // Its eye does nothing, as a light reads it whether it's on or off.
               if (feedsEnvironment(widget.stack, layer.internallayerId)) ...[
                 const SizedBox(width: identityGap),

@@ -49,9 +49,8 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
   /// Whether [clip] is drawn as sound, so its line is gain.
   bool cutHeard(CutTrack track, BridgeClip clip);
 
-  /// The clips showing their speed line with the switch off, or null in a
-  /// view that draws no speed lines of its own.
-  Set<String>? get cutSpeedShown;
+  /// Per-clip speed envelope visibility when the Speed switch is off.
+  Map<String, bool>? get cutSpeedShown;
 
   LayerReference? cutPasteTarget(LumitUiState ui);
 
@@ -593,8 +592,11 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
 
   Future<void> openCutClipMenu(LumitUiState ui, CompositionReference comp,
       CutTrack track, BridgeClip clip, double frame, Offset global,
-      {List<Widget> Function(void Function(void) close)? extra}) {
+      {Widget Function(VoidCallback dismiss)? speedEnvelopeRow,
+      List<Widget> Function(void Function(void) close)? extra}) {
     final id = clip.id.toString();
+    final owner = ui.model.byId(track.entry.layer.internallayerId);
+    final native = owner != null && canRetime(owner) ? owner : null;
     if (!cutPicked.contains(id)) cutPicked = (_withMates(id));
     // The rows that open or look at one clip, which a wider pick can't mean.
     final one = _withMates(id).containsAll(cutPicked);
@@ -847,27 +849,48 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                     ticked: false),
             ]),
           _cell(close, 'ctl-menu-freeze', l10n.cutFreezeFrame, () {
-            askToFreezeClips(
-                context, [(layer: track.entry.layer, clip: clip)], global);
+            if (native != null) {
+              freezeAtPlayhead(context, [native]);
+            } else {
+              askToFreezeClips(
+                  context, [(layer: track.entry.layer, clip: clip)], global);
+            }
           }, enabled: playhead >= start && playhead < end),
-          if (track.kind == CutTrackKind.picture)
-            _flyout(close, 'ctl-menu-speed', l10n.cutSpeedMenu, [
-              // The line on this clip alone, with the switch off. A retimed
-              // clip always shows it.
-              if (cutSpeedShown case final shown?)
-                _cell(close, 'ctl-menu-speed-line', l10n.cutSpeedLineHere, () {
+          if (canRetimeClip(clip))
+            _flyout(close, 'ctl-menu-speed', l10n.retime, [
+              if (native == null ? !clip.retimed : native.info.retime == null)
+                _cell(close, 'ctl-menu-retime-enable', l10n.menuEnableRetime, () {
+                  if (native != null) {
+                    setRetime(context, [native], true);
+                  } else {
+                    enableClipRetime(context, [(layer: track.entry.layer, clip: clip)]);
+                  }
+                }),
+              if (native?.info.retime != null || native == null && clip.retimed)
+                _cell(close, 'ctl-menu-retime-graph', l10n.paramMenuRevealInGraph,
+                    () => ui.requestRevealInGraph(retimePath(native == null
+                        ? clipFoldPrefix(clip.id) : native.layer.internallayerId.toString()))),
+              if (speedEnvelopeRow != null)
+                speedEnvelopeRow(() => close(null)),
+              if (cutSpeedShown case final shown? when speedEnvelopeRow == null)
+                _cell(close, 'ctl-menu-speed-line', l10n.sequenceSpeedEnvelope, () {
                   setState(() {
-                    if (!shown.remove(id)) shown.add(id);
+                    final next = !(shown[id] ?? clip.retimed);
+                    if (next == clip.retimed) {
+                      shown.remove(id);
+                    } else {
+                      shown[id] = next;
+                    }
                   });
                 },
-                    enabled: !_speedLines && !clip.retimed,
-                    ticked: _speedLines || clip.retimed || shown.contains(id)),
+                    enabled: !_speedLines,
+                    ticked: _speedLines || (shown[id] ?? clip.retimed)),
               _cell(close, 'ctl-menu-speed-set', l10n.menuClipSpeed,
                   _askSpeed,
                   ticked: false),
               _cell(close, 'ctl-menu-speed-reset', l10n.clipResetSpeed,
-                  () => _setSpeed(100),
-                  enabled: _pickedPicture().any((p) => p.$2.retimed),
+                  () => _setSpeed(100, reset: true),
+                  enabled: _pickedRetime().any((p) => p.$2.retimed),
                   ticked: false),
               const MenuDivider(),
               _cell(close, 'ctl-menu-speed-copy', l10n.cutCopySpeed,
@@ -1154,11 +1177,11 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
   }
 
   /// The picked clips on picture tracks, which are the ones with a speed.
-  List<(CutTrack, BridgeClip)> _pickedPicture() => [
+  List<(CutTrack, BridgeClip)> _pickedRetime() => [
         for (final id in cutPicked)
           if (cutTrackOf[id] case final at?)
-            if (cutTracks[at].kind == CutTrackKind.picture)
-              if (cutTracks[at].clip(id) case final clip?) (cutTracks[at], clip),
+            if (cutTracks[at].clip(id) case final clip? when canRetimeClip(clip))
+              (cutTracks[at], clip),
       ];
 
   Future<void> _askSpeed() async {
@@ -1168,14 +1191,24 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
   }
 
   /// Every picked picture clip at one constant speed, in one undo step.
-  void _setSpeed(double percent) {
-    final picked = _pickedPicture();
-    if (picked.isEmpty) return;
+  void _setSpeed(double percent, {bool reset = false}) {
+    final ui = cutUi;
+    final picked = _pickedRetime();
+    if (ui == null || picked.isEmpty) return;
     asOneUndoStep(Provider.of<LumitState>(context, listen: false).project, () {
       for (final (track, clip) in picked) {
         try {
-          track.entry.layer.setClipSpeed(
-              clip: clip.id, percent: percent, endPercent: percent);
+          final owner = ui.model.byId(track.entry.layer.internallayerId);
+          if (owner != null && canRetime(owner)) {
+            if (reset) {
+              resetSpeed(context, [owner]);
+            } else {
+              setLayersSpeed(context, [owner], percent);
+            }
+          } else {
+            track.entry.layer.setClipSpeed(
+                clip: clip.id, percent: percent, endPercent: percent);
+          }
         } catch (_) {}
       }
     });
@@ -1186,7 +1219,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
   /// each one's length, so a ramp cut to one beat can be given to the rest.
   void _pasteSpeed(LumitUiState ui) {
     final copied = speedLineClipboard;
-    final picked = _pickedPicture();
+    final picked = _pickedRetime();
     if (copied == null || picked.isEmpty) return;
     final fps = ui.model.fps;
     final (fpsNum, fpsDen) = ui.model.fpsExact;
@@ -1202,8 +1235,13 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
         );
         if (keys.isEmpty) continue;
         try {
-          track.entry.layer.setClipRetime(
-              clip: clip.id, value: BridgeScalar.keyframed(keys));
+          final value = BridgeScalar.keyframed(keys);
+          final owner = ui.model.byId(track.entry.layer.internallayerId);
+          if (owner != null && canRetime(owner)) {
+            writeLayerRetimeCurve(context, owner, clipCurveClock(value, owner, clip));
+          } else {
+            track.entry.layer.setClipRetime(clip: clip.id, value: value);
+          }
         } catch (_) {}
       }
     });

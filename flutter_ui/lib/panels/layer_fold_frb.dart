@@ -44,6 +44,7 @@ import 'graph_maths.dart';
 import 'graph_panel.dart' show DrivenParam;
 import 'light_rows_frb.dart';
 import 'model_fold_rows.dart';
+import 'retime_commands.dart' show canRetimeClip, writeRetimeCurve;
 import 'shape_entries.dart';
 import 'solid_clip_transform.dart';
 import 'text_animator_rows_frb.dart';
@@ -2557,17 +2558,12 @@ bool moveLaneKeys({
       }
       return false;
 
-    case FoldRetimeRow(:final scalar):
+    case FoldRetimeRow(:final scalar, :final placement):
       final keys = keysOfScalar(scalar);
       if (keys == null) return false;
       final next = moved(keys);
       if (next == null) return false;
-      final value = withKeys(scalar, next, 0);
-      if (row.placement case final p?) {
-        entry.layer.setClipRetime(clip: p.clip.id, value: clipCurveClock(value, entry, p.clip, local: true));
-      } else {
-        entry.layer.setRetimeProperty(value: value);
-      }
+      writeRetimeCurve(entry.layer, withKeys(scalar, next, 0), placement: placement);
       return true;
 
     case FoldVolumeRow(:final scalar):
@@ -2754,7 +2750,8 @@ String foldRowPath(String layerId, LayerFoldRow row) => switch (row) {
       FoldPanRow() => '${audioPath(layerId)}/pan',
       FoldGainRow() => '${audioPath(layerId)}/gain',
       FoldSendRow(:final send) => '${sendsPath(layerId)}/${send.bus}',
-      FoldRetimeRow(:final placement) => retimePath(placement == null ? layerId : clipFoldPrefix(placement.clip.id)),
+      FoldRetimeRow(:final placement) =>
+        retimePath(placement == null ? layerId : clipFoldPrefix(placement.clip.id)),
       FoldFlowRow(:final kind) => '${flowPath(layerId)}/${kind.name}',
       FoldWaveformRow() => waveformPath(layerId),
       FoldTextRow() => '${textSourcePath(layerId)}/words',
@@ -3026,6 +3023,11 @@ List<LayerFoldRow> clipFoldRows({
   ];
   if (!expanded) return rows;
   final placement = programmeLayer == null ? null : (entry: programmeLayer, clip: clip);
+  if (placement != null && programmeLayer!.info.kind == BridgeLayerKind.sequence &&
+      clip.retimed && canRetimeClip(clip)) {
+    rows.add(FoldRetimeRow(clipCurveClock(clip.retime, placement.entry, clip),
+        depth: 2, placement: placement));
+  }
   void appendEffect(BridgeEffectInstanceInfo effect, int depth, {String? label}) {
     final fx = placement == null ? effect : clipEffectOnProgrammeClock(effect, placement);
     final path = effectPath(cid, fx.id.toString());
@@ -3075,9 +3077,6 @@ List<LayerFoldRow> clipFoldRows({
       rows.add(FoldGroupRow(path: transformPath, label: l10n.transformSection, open: openTransform, depth: 2));
     }
   }
-  if (placement != null && !clip.sourceIsAdjustment && (!nativeArtwork || clip.retimed)) {
-    rows.add(FoldRetimeRow(clipCurveClock(clip.retime, placement.entry, clip), depth: 2, placement: placement));
-  }
   final effects = clip.effects.where((effect) => effect.id != clip.transformEffect);
   if (effects.isNotEmpty) {
     final path = effectsPath(cid);
@@ -3111,7 +3110,7 @@ List<LayerFoldRow> revealedClipRows(
       clip: clip, open: everyFoldPath, programmeLayer: entry,
       defaultTransform: needsDefault ? defaultTransform : null);
   final revealed = revealFoldRows(
-      rows.where((row) => clip.retimed || row is! FoldRetimeRow).toList(),
+      rows,
       filter,
       layerId: entry.layer.internallayerId.toString(),
       compWidth: width,

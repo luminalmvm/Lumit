@@ -55,7 +55,10 @@ import 'cut_insert.dart';
 import 'artwork_target.dart';
 import 'cut_kinds.dart';
 import 'template_place.dart' show placeTemplateInCut;
-import 'retime_commands.dart' show askToFreezeClips;
+import 'retime_commands.dart' show askToFreezeClips, canRetime, canRetimeClip,
+    enableClipRetime, freezeAtPlayhead, resetSpeed, setLayersSpeed, setRetime,
+    writeLayerRetimeCurve, previewRetimeCurve;
+import 'clip_curve_clock.dart' show clipCurveClock;
 import '../shell/menu_layer_frb.dart' show blendModeNames;
 import '../shell/number_dialog_frb.dart' show askNumberFrb;
 import '../shell/stretch_dialog_frb.dart';
@@ -103,7 +106,8 @@ import 'waveform_reveal.dart';
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'graph_maths.dart'
     show envelopeStretchedOnto, evaluateScalar, keysOf, rationalSeconds;
-import 'layer_fold_frb.dart' show asOneUndoStep, foldRowPath, timeOfSubframe;
+import 'layer_fold_frb.dart' show asOneUndoStep, clipFoldPrefix, foldRowPath,
+    retimePath, timeOfSubframe;
 import 'normalise_commands.dart';
 import 'placeholder.dart';
 import 'speed_envelope.dart';
@@ -199,7 +203,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   @override
   bool cutHeard(CutTrack track, BridgeClip clip) => _heard(track, clip);
   @override
-  Set<String>? get cutSpeedShown => _speedShown;
+  Map<String, bool>? get cutSpeedShown => _speedShown;
   @override
   LayerReference? cutPasteTarget(LumitUiState ui) => _selectedTrackLayer(ui);
 
@@ -626,8 +630,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// Every picked picture clip, the pressed one first, for the Retime panel.
   void _publishPicked(LumitUiState ui, String? first) {
     final picked = [
-      for (final (track, clip) in _pickedPicture())
-        (layer: track.entry.layer, clip: clip.id),
+      for (final id in cutPicked)
+        if (cutTrackOf[id] case final at? when cutTracks[at].kind == CutTrackKind.picture)
+          if (cutTracks[at].clip(id) case final clip?)
+            (layer: cutTracks[at].entry.layer, clip: clip.id),
     ];
     if (first != null) {
       final at = picked.indexWhere((p) => p.clip.toString() == first);
@@ -1136,7 +1142,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
 
   /// The clips whose speed line is shown while the Speed switch is off, as
   /// Vegas inserts a velocity envelope on one event.
-  final Set<String> _speedShown = {};
+  final Map<String, bool> _speedShown = {};
 
   final EnvelopesShown _envelopes = EnvelopesShown();
 
@@ -5277,6 +5283,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final (fpsNum, fpsDen) = ui.model.fpsExact;
     final lines = _speedLines;
     final index = _tracks.indexOf(track);
+    final native = ui.model.heldLayers.where((entry) =>
+        entry.layer == track.entry.layer && canRetime(entry)).firstOrNull;
     return SpeedEnvelope(
       entry: track.entry,
       comp: comp,
@@ -5287,7 +5295,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       fpsDen: fpsDen,
       onClip: true,
       shows: (clip) =>
-          lines || clip.retimed || _speedShown.contains(clip.id.toString()),
+          canRetimeClip(clip) &&
+          (lines || (_speedShown[clip.id.toString()] ?? clip.retimed)),
       // A clip's fx and Pan/Crop buttons keep their clicks; the line is
       // three pixels down the track.
       blocked: (local) {
@@ -5296,13 +5305,12 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         return hit != null && _badgeAt(track, index, hit.clip, at) != null;
       },
       onTapped: _speedTaps.tap,
-      onPreview: (clip, keys) => comp.renderFrameWithClipRetime(
-        frame: ui.playheadFrame.value,
-        scale: 1.0,
-        layer: track.entry.layer,
-        clip: clip.id,
-        retime: BridgeScalar.keyframed(keys),
-      ),
+      onPreview: (clip, keys) => previewRetimeCurve(comp, track.entry.layer,
+          clipCurveClock(BridgeScalar.keyframed(keys), native ?? track.entry, clip),
+          frame: ui.playheadFrame.value, scale: ui.viewerScale,
+          placement: native == null ? (entry: track.entry, clip: clip) : null),
+      onWrite: native == null ? null : (clip, keys) => writeLayerRetimeCurve(
+          context, native, clipCurveClock(BridgeScalar.keyframed(keys), native, clip)),
       onChanged: () => _afterCut(BridgeCutResult.done),
     );
   }
@@ -5364,7 +5372,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final repaint = Listenable.merge([_drag, _hLane, _pictures]);
     final blendNames = _blendLabels;
     final layerBars = razor || _toolOf(ui) == CutTool.select;
-    final explicitSpeedRows = {for (final id in _speedShown) _trackOfClip[id]};
+    final explicitSpeedRows = {
+      for (final item in _speedShown.entries)
+        if (item.value) _trackOfClip[item.key],
+    };
 
     final lanes = RazorOverlay(
       active: razor,
