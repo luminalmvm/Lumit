@@ -34,6 +34,7 @@ use uuid::Uuid;
 use walk::Walk;
 
 mod clone_deformer;
+mod decoded;
 pub(crate) mod fx_key;
 pub(crate) mod kept_raster;
 pub(crate) mod raster_scale;
@@ -153,6 +154,13 @@ fn backdrop_fx(layer: &lumit_core::model::Layer) -> bool {
     layer.switches.fx && layer.effects.iter().any(|e| e.enabled && is_backdrop(e))
 }
 
+pub(crate) fn needs_host_pixels(layer: &lumit_core::model::Layer) -> bool {
+    backdrop_fx(layer)
+        || !layer.paint.is_empty()
+        || layer.puppet.is_some()
+        || crate::puppet::previewing(layer.id).is_some()
+}
+
 fn is_backdrop(e: &lumit_core::model::EffectInstance) -> bool {
     e.effect.namespace == lumit_core::model::EffectNamespace::Lfx
         && lumit_core::fx::catalogue::BUILTIN_DEFS
@@ -172,7 +180,7 @@ pub fn set_outlines_only(on: bool) {
     OUTLINES_ONLY.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
-fn outlines_only() -> bool {
+pub(crate) fn outlines_only() -> bool {
     OUTLINES_ONLY.load(std::sync::atomic::Ordering::Relaxed)
 }
 
@@ -1428,37 +1436,6 @@ pub fn build_comp_draws_at(
     )
 }
 
-/// A decoded layer whose source pixels already live on the compositor's device.
-pub(crate) type ResidentLayers = HashMap<Uuid, ResidentFootage>;
-
-pub(crate) struct ResidentFootage {
-    pub texture: wgpu::Texture,
-    pub natural: (f32, f32),
-}
-
-pub(crate) fn build_editor_draws(
-    doc: &Arc<lumit_core::model::Document>,
-    comp: &lumit_core::model::Composition,
-    t: f64,
-    pixels: &PixelsByLayer<'_>,
-    keys: &dyn crate::cache::NestedKeyer,
-    resident: Option<&ResidentLayers>,
-) -> Vec<CompLayerDraw> {
-    comp_walk_sources(
-        doc,
-        comp,
-        t,
-        t,
-        pixels,
-        &mut vec![comp.id],
-        Some(keys),
-        false,
-        Walk::PLAIN,
-        None,
-        resident,
-    )
-}
-
 /// Something asked of a walk on its own, in place of its draws. Both are
 /// Clone to points': a picture at another moment or as one copy of several,
 /// and the whole list for a stream that was only made during the render.
@@ -1546,35 +1523,6 @@ fn comp_walk(
     spliced: bool,
     with: Walk<'_>,
     probe: Option<&mut Probe<'_>>,
-) -> Vec<CompLayerDraw> {
-    comp_walk_sources(
-        doc,
-        comp,
-        t_comp,
-        frame_t,
-        pixels_by_layer,
-        visited,
-        keys,
-        spliced,
-        with,
-        probe,
-        None,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-fn comp_walk_sources(
-    doc: &Arc<lumit_core::model::Document>,
-    comp: &lumit_core::model::Composition,
-    t_comp: f64,
-    frame_t: f64,
-    pixels_by_layer: &std::collections::HashMap<uuid::Uuid, &CompLayerPixels>,
-    visited: &mut Vec<uuid::Uuid>,
-    keys: Option<&dyn crate::cache::NestedKeyer>,
-    spliced: bool,
-    with: Walk<'_>,
-    probe: Option<&mut Probe<'_>>,
-    resident: Option<&ResidentLayers>,
 ) -> Vec<CompLayerDraw> {
     use lumit_core::model::LayerKind;
     // Measure and `sourceRectAtTime` read a Text layer's words through this,
@@ -1710,18 +1658,19 @@ fn comp_walk_sources(
             LayerKind::Footage { .. } | LayerKind::Sequence { .. } => {
                 let planned = placed.as_ref().unwrap_or(frame_pixels);
                 let fps = comp.frame_rate.fps();
-                puppet_warp::footage_at(planned, pixels_by_layer, layer, lt, fps).map(|lp| {
+                puppet_warp::footage_at(planned, pixels_by_layer, layer, lt, fps).and_then(|lp| {
                     // Geometry uses the native source size, never the decoded
                     // size: under auto res the decode shrinks and grows with
                     // viewport zoom, and sizing the layer by that made it
                     // scale with zoom (a small layer ballooned when zoomed in).
-                    (
+                    let rgba = lp.source.host()?;
+                    Some((
                         crate::overlap::source(layer, lp, lt)
-                            .unwrap_or_else(|| own_shutter_average(layer, lp, lt)),
+                            .unwrap_or_else(|| decoded::shutter_average(layer, lp, rgba, lt)),
                         lp.width,
                         lp.height,
                         (lp.natural_w as f32, lp.natural_h as f32),
-                    )
+                    ))
                 })
             }
             LayerKind::Solid { def } => doc.solid(*def).filter(|_| in_span(layer)).map(|sd| {
@@ -1900,6 +1849,20 @@ fn comp_walk_sources(
             puppet_warp::preview_puppet(&pixels, layer.id, density, expansion);
         }
         Some(pixels)
+    };
+    let input_pixels = |layer: &lumit_core::model::Layer, masks: bool| {
+        let lt = lumit_core::time::layer_time(t_comp, layer.start_offset.0);
+        if let Some((pixels, input)) = decoded::input(pixels_by_layer, layer, lt, masks) {
+            return Some((pixels, Some(input)));
+        }
+        let pixels = if masks {
+            pixels_for(layer)
+        } else {
+            let mut bare = layer.clone();
+            bare.masks.clear();
+            pixels_for(&bare)
+        };
+        pixels.map(|pixels| (pixels, None))
     };
 
     // The layer inputs of a stack's enabled built-in `dof` and `light_wrap`
@@ -2125,7 +2088,8 @@ fn comp_walk_sources(
         let nested = nested_comp_draw(src)?;
         Some(DofInputDraw {
             natural: [nested.width as f32, nested.height as f32],
-            rgba: Vec::new(),
+            rgba: Arc::default(),
+            resident: None,
             tex_w: nested.width,
             tex_h: nested.height,
             // A comp is realised on the card; there are no source bytes here.
@@ -2382,7 +2346,11 @@ fn comp_walk_sources(
                         }
                         Some(moved(projection.unwrap_or_default()))
                     };
-                    let size = |l: &lumit_core::model::Layer| pixels_for(l).map(|p| p.3);
+                    let size = |l: &lumit_core::model::Layer| {
+                        decoded::resident(pixels_by_layer, l.id)
+                            .map(|p| (p.natural_w as f32, p.natural_h as f32))
+                            .or_else(|| pixels_for(l).map(|p| p.3))
+                    };
                     let projection =
                         crate::realise::scene::placement(expr_doc, comp, owner, e, t_comp, &size)
                             .or(projection);
@@ -2645,17 +2613,12 @@ fn comp_walk_sources(
             // stack. Layer source None samples any other layer's raw pixels:
             // clear its masks so `pixels_for` skips them.
             let nested = nested_input_for(src);
-            let pixels = match &nested {
-                Some(_) => None,
-                None if mode.applies_masks() => Some(pixels_for(src)?),
-                None => {
-                    let mut bare = src.clone();
-                    bare.masks.clear();
-                    Some(pixels_for(&bare)?)
-                }
-            };
+            let pixels = nested
+                .is_none()
+                .then(|| input_pixels(src, mode.applies_masks()))
+                .flatten();
             let (tex_w, natural_w) = match (&pixels, &nested) {
-                (Some(p), _) => (p.1, p.3 .0),
+                (Some((p, _)), _) => (p.1, p.3 .0),
                 (None, n) => n.as_ref().map(|n| (n.tex_w, n.natural[0]))?,
             };
             // Effects and masks: the referenced layer's own stack at its layer
@@ -2736,9 +2699,10 @@ fn comp_walk_sources(
                     ..input
                 });
             }
-            let (rgba, tex_w, tex_h, natural, format) = pixels?;
+            let ((rgba, tex_w, tex_h, natural, format), resident) = pixels?;
             Some(DofInputDraw {
-                rgba: rgba.to_vec(),
+                rgba,
+                resident,
                 tex_w,
                 tex_h,
                 format,
@@ -3014,7 +2978,7 @@ fn comp_walk_sources(
         let mut input = match (below, nested_input_for(src)) {
             (Some(below), _) => below,
             (None, Some(nested)) => nested,
-            (None, None) => moments::plain_input(doc, src, pixels_for(src)?),
+            (None, None) => moments::plain_input(doc, src, input_pixels(src, true)?),
         };
         input.place = place;
         if src.switches.fx {
@@ -3734,22 +3698,21 @@ fn comp_walk_sources(
             // Matte source mode. None reads the source's raw pixels —
             // clear its masks so `pixels_for` skips them; Masks and Effects and
             // masks keep them.
-            let (m_rgba, m_w, m_h, m_nat, m_fmt) = if let Some(n) = &nested {
+            let ((m_rgba, m_w, m_h, m_nat, m_fmt), resident) = if let Some(n) = &nested {
                 (
-                    Arc::new(Vec::new()),
-                    n.width,
-                    n.height,
-                    (n.width as f32, n.height as f32),
-                    // A comp is realised on the card; there are no source
-                    // bytes here.
-                    lumit_media::decode::PixelFormat::Srgb8,
+                    (
+                        Arc::default(),
+                        n.width,
+                        n.height,
+                        (n.width as f32, n.height as f32),
+                        // A comp is realised on the card; there are no source
+                        // bytes here.
+                        lumit_media::decode::PixelFormat::Srgb8,
+                    ),
+                    None,
                 )
-            } else if mr.source.applies_masks() {
-                pixels_for(src)?
             } else {
-                let mut bare = src.clone();
-                bare.masks.clear();
-                pixels_for(&bare)?
+                input_pixels(src, mr.source.applies_masks())?
             };
             let mlt = lumit_core::time::layer_time(t_comp, src.start_offset.0);
             let mtr = &src.transform;
@@ -3806,7 +3769,8 @@ fn comp_walk_sources(
             };
             let placed = kept_raster::lifted(drawn(src, mlt, &context), origin_of(src.id, mlt));
             Some(MatteDraw {
-                rgba: m_rgba.to_vec(),
+                rgba: m_rgba,
+                resident,
                 tex_w: m_w,
                 tex_h: m_h,
                 format: m_fmt,
@@ -3924,7 +3888,9 @@ fn comp_walk_sources(
             _ => None,
         };
 
-        let (source, natural) = match lumit_core::sequence::placement::drawn_kind(layer, lt).as_ref() {
+        let (source, natural) = match lumit_core::sequence::placement::drawn_kind(layer, lt)
+            .as_ref()
+        {
             LayerKind::Sequence { clips } if comp_clips.is_some() => {
                 use lumit_core::sequence::{transition, Clip, ClipSource, Shown};
                 let (outgoing_id, apart) = match comp_clips {
@@ -3949,19 +3915,7 @@ fn comp_walk_sources(
                                    then: bool|
                  -> Option<crate::overlap::Picture> {
                     let nested_id = match clip.source {
-                        ClipSource::Footage(_) => {
-                            let lp = lp?;
-                            return Some((
-                                DrawSource::Pixels {
-                                    rgba: Arc::clone(&lp.rgba),
-                                    tex_w: lp.width,
-                                    tex_h: lp.height,
-                                    format: lp.format,
-                                    colour_space: None,
-                                },
-                                (lp.natural_w as f32, lp.natural_h as f32),
-                            ));
-                        }
+                        ClipSource::Footage(_) => return lp.map(|lp| decoded::picture(lp, None)),
                         ClipSource::Comp(id) => id,
                         ClipSource::Adjustment => return None,
                         // A tile stretched to the solid's size, as a plain
@@ -4772,14 +4726,12 @@ fn comp_walk_sources(
                 };
                 (DrawSource::Model(Box::new(draw)), (1.0, 1.0))
             }
-            _ if resident.is_some_and(|pictures| pictures.contains_key(&layer.id)) => {
-                let resident = &resident.expect("matched resident layer")[&layer.id];
-                (
-                    DrawSource::Resident {
-                        texture: resident.texture.clone(),
-                        colour_space: crate::colour::footage_colour_space(doc, &layer.kind),
-                    },
-                    resident.natural,
+            _ if let Some(lp) = decoded::resident(pixels_by_layer, layer.id) => {
+                decoded::masked_picture(
+                    lp,
+                    crate::colour::footage_colour_space(doc, &layer.kind),
+                    layer,
+                    lt,
                 )
             }
             _ => {
@@ -6003,19 +5955,12 @@ impl GraphLower<'_> {
                     (nested.width as f32, nested.height as f32),
                 )
             }
+            _ if let Some(lp) = self.pixels_by_layer.get(&id) => decoded::picture(
+                lp,
+                crate::colour::footage_colour_space(self.doc, &layer.kind),
+            ),
             _ => {
-                // Footage comes from this graph's own map, which two layers
-                // applying it at two times do not share.
-                let (rgba, tex_w, tex_h, natural, format) = match self.pixels_by_layer.get(&id) {
-                    Some(lp) => (
-                        Arc::clone(&lp.rgba),
-                        lp.width,
-                        lp.height,
-                        (lp.natural_w as f32, lp.natural_h as f32),
-                        lp.format,
-                    ),
-                    None => (self.pixels_for)(&layer)?,
-                };
+                let (rgba, tex_w, tex_h, natural, format) = (self.pixels_for)(&layer)?;
                 (
                     DrawSource::Pixels {
                         rgba,
@@ -6730,47 +6675,6 @@ pub fn accumulation_mb_below(
         matte_channel: p.matte_channel,
         matte_invert: p.matte_invert,
         anchor: p.shutter_anchor() as f32,
-    })
-}
-
-fn own_shutter_average(
-    layer: &lumit_core::model::Layer,
-    lp: &CompLayerPixels,
-    lt: f64,
-) -> Arc<Vec<u8>> {
-    let offsets = match lumit_core::fx::temporal::stack_accumulation_mb(
-        &layer.effects,
-        layer.switches.fx,
-        lt,
-    ) {
-        Some(p) if !layer.is_adjustment() => (p.sample_offsets(), p.mix),
-        _ => return Arc::clone(&lp.rgba),
-    };
-    let (offsets, mix) = offsets;
-    if offsets.is_empty() {
-        return Arc::clone(&lp.rgba);
-    }
-    let n = lp.rgba.len();
-    let mut sum = vec![0u32; n];
-    for bits in offsets.iter().map(|off| off.to_bits()) {
-        let moment = match lp.shutter.iter().find(|(o, _)| o.to_bits() == bits) {
-            Some((_, None)) => continue,
-            Some((_, Some(m))) if m.rgba.len() == n => m.rgba.as_slice(),
-            _ => lp.rgba.as_slice(),
-        };
-        for (s, &b) in sum.iter_mut().zip(moment) {
-            *s += u32::from(b);
-        }
-    }
-    let count = offsets.len() as u32;
-    let average: Vec<u8> = sum
-        .iter()
-        .map(|&s| ((s + count / 2) / count) as u8)
-        .collect();
-    Arc::new(if mix >= 1.0 {
-        average
-    } else {
-        lumit_core::pixels::blend_rgba(&lp.rgba, &average, mix as f32)
     })
 }
 
@@ -8220,7 +8124,9 @@ mod render_below_at_tests {
             elsewhere: Vec::new(),
             width: 8,
             height: 8,
-            rgba: [rgb[0], rgb[1], rgb[2], 255].repeat(64).into(),
+            source: crate::decode::source::DecodedSource::Host(
+                [rgb[0], rgb[1], rgb[2], 255].repeat(64).into(),
+            ),
             format: lumit_media::decode::PixelFormat::Srgb8,
             natural_w: 320,
             natural_h: 180,
@@ -8231,7 +8137,7 @@ mod render_below_at_tests {
             source_frame: 0,
             blend: None,
         };
-        let neighbour = || Arc::clone(&flat(ORANGE).rgba);
+        let neighbour = || Arc::clone(flat(ORANGE).source.host().unwrap());
         let moment = || Some(Box::new(flat(ORANGE)));
         let mut lp = flat(GREY);
         lp.temporal = job

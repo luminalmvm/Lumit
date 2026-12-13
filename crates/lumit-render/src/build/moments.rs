@@ -40,7 +40,8 @@ pub(super) fn picture_of(
     t: f64,
 ) -> DofInputDraw {
     DofInputDraw {
-        rgba: Vec::new(),
+        rgba: Arc::default(),
+        resident: None,
         tex_w: comp.width,
         tex_h: comp.height,
         format: lumit_media::decode::PixelFormat::Srgb8,
@@ -164,10 +165,14 @@ pub(super) fn sprite_pictures(
 pub(super) fn plain_input(
     doc: &Document,
     layer: &lumit_core::model::Layer,
-    (rgba, tex_w, tex_h, natural, format): super::LayerPixels,
+    ((rgba, tex_w, tex_h, natural, format), resident): (
+        super::LayerPixels,
+        Option<crate::draw::ResidentInput>,
+    ),
 ) -> DofInputDraw {
     DofInputDraw {
-        rgba: rgba.to_vec(),
+        rgba,
+        resident,
         tex_w,
         tex_h,
         format,

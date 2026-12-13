@@ -370,7 +370,6 @@ fn shared_pool_evictions(entries: &[(u32, u32, u32)]) -> Vec<usize> {
 /// asked for them, so the next render can tell at a glance whether it needs new
 /// ones ([`crate::plan::same_decode`]). No plan is kept for a stand-in's pixels.
 struct Retained {
-    resident: Option<crate::build::ResidentLayers>,
     comp: Uuid,
     frame: u64,
     jobs: Vec<CompJob>,
@@ -1348,13 +1347,17 @@ impl HeadlessRenderer {
         #[cfg(not(all(feature = "desktop-vulkan", any(windows, target_os = "linux"))))]
         let retained_eligible = true;
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-        let eligible = crate::vulkan_sources::eligible_jobs(comp, t, &jobs);
+        let eligible = crate::vulkan_sources::eligible_jobs(&jobs);
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-        let retained_eligible = self
-            .retained
-            .as_ref()
-            .and_then(|r| r.resident.as_ref())
-            .is_none_or(|pictures| pictures.keys().all(|id| eligible.contains(id)));
+        let retained_eligible = self.retained.as_ref().is_none_or(|r| {
+            r.pixels
+                .layers
+                .iter()
+                .flat_map(|lp| std::iter::once(lp).chain(&lp.elsewhere))
+                .all(|lp| {
+                    lp.source.texture().is_none() || eligible.contains(&(lp.layer, lp.at.to_bits()))
+                })
+        });
         let reusable = matches!(
             &self.retained,
             Some(r) if r.comp == comp_id
@@ -1363,21 +1366,25 @@ impl HeadlessRenderer {
                 && crate::plan::same_decode(&r.jobs, &jobs)
         );
         if !reusable {
-            #[cfg(not(all(feature = "desktop-vulkan", any(windows, target_os = "linux"))))]
-            let resident: Option<crate::build::ResidentLayers> = None;
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
             let resident = self.video_sources.pictures(
                 &self.gpu,
-                jobs.iter().filter(|j| eligible.contains(&j.layer)),
+                jobs.iter()
+                    .filter(|j| eligible.contains(&(j.layer, j.at.to_bits()))),
             );
             if crate::cancel::requested() {
                 return Err(crate::cancel::CANCELLED.into());
             }
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-            let pending: Vec<_> = jobs
-                .iter()
-                .filter(|j| !resident.as_ref().is_some_and(|r| r.contains_key(&j.layer)))
-                .collect();
+            let pending: Vec<_> = {
+                let ready: std::collections::HashSet<_> = resident
+                    .iter()
+                    .map(|lp| (lp.layer, lp.at.to_bits()))
+                    .collect();
+                jobs.iter()
+                    .filter(|j| !ready.contains(&(j.layer, j.at.to_bits())))
+                    .collect()
+            };
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
             let cpu_jobs = pending.as_slice();
             #[cfg(not(all(feature = "desktop-vulkan", any(windows, target_os = "linux"))))]
@@ -1393,13 +1400,17 @@ impl HeadlessRenderer {
                     }
                 })
                 .map_err(|e| crate::cancel::or_fault(e, "headless preview"))?;
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            let pixels = CompFrame {
+                layers: crate::placed::fold(pixels.layers.into_iter().chain(resident).collect()),
+                ..pixels
+            };
             if on_gpu > 0 && cpu_jobs.is_empty() {
                 if let Some(w) = &watcher {
                     w.decoded(total, total);
                 }
             }
             self.retained = Some(Retained {
-                resident,
                 comp: comp_id,
                 frame,
                 jobs: if lumit_media::stand_ins() == stood_in {
@@ -1470,13 +1481,15 @@ impl HeadlessRenderer {
             if let Some(w) = &watcher {
                 w.building();
             }
-            let draws = crate::build::build_editor_draws(
+            let draws = crate::build::build_comp_draws_at(
                 doc,
                 comp,
                 t,
+                t,
                 &pixels_by_layer,
-                &keys,
-                retained.resident.as_ref(),
+                &mut vec![comp.id],
+                Some(&keys),
+                false,
             );
             // Asked to stop during the walk: the list may be short a layer, so
             // it is never composited.
@@ -1878,21 +1891,20 @@ impl HeadlessRenderer {
             },
         );
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-        let resident = crate::vulkan_sources::eligible_jobs(comp, t, &jobs);
+        let resident = crate::vulkan_sources::eligible_jobs(&jobs);
         let mut wants = Vec::new();
         // A dissolve reads two files for one layer, so the clip under a job
         // is wanted beside it. That is also what keeps the outgoing clip's
         // stream open across the overlap, and what opens the incoming one
         // ahead of it ([`Self::cut_wants`]).
-        for job in jobs
-            .iter()
-            .flat_map(|job| std::iter::once(job).chain(crate::overlap::under(job)))
-        {
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        let missing = jobs.iter().filter(|job| {
+            !resident.contains(&(job.layer, job.at.to_bits())) || !self.video_sources.serving(job)
+        });
+        #[cfg(not(all(feature = "desktop-vulkan", any(windows, target_os = "linux"))))]
+        let missing = jobs.iter();
+        for job in missing.flat_map(|job| std::iter::once(job).chain(crate::overlap::under(job))) {
             if job.slate {
-                continue;
-            }
-            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-            if resident.contains(&job.layer) && self.video_sources.serving(job) {
                 continue;
             }
             let mut want = |frame: usize| {
@@ -1951,7 +1963,8 @@ impl HeadlessRenderer {
                                 })
                             })
                         }
-                        lumit_core::sequence::ClipSource::Solid(_) | lumit_core::sequence::ClipSource::Adjustment => Vec::new(),
+                        lumit_core::sequence::ClipSource::Solid(_)
+                        | lumit_core::sequence::ClipSource::Adjustment => Vec::new(),
                     };
                     for item in items {
                         if let Some(ProjectItem::Footage(f)) = doc.item(item) {
@@ -2069,6 +2082,8 @@ impl HeadlessRenderer {
     /// Drop every cached decoded source frame and the retained pixels, keeping
     /// the open decoders (Settings → Clear cache).
     pub fn clear_decoded(&mut self) {
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        self.video_sources.clear_textures();
         self.pool.clear();
         self.retained = None;
     }
@@ -3434,7 +3449,8 @@ impl AudioJobsBuilder {
                     Some((item, sound))
                 }
                 lumit_core::sequence::ClipSource::Comp(_) => None,
-                lumit_core::sequence::ClipSource::Solid(_) | lumit_core::sequence::ClipSource::Adjustment => continue,
+                lumit_core::sequence::ClipSource::Solid(_)
+                | lumit_core::sequence::ClipSource::Adjustment => continue,
             };
             let (start_s, end_s) = spans[i];
             let (clip_in, clip_out) = (start_s.max(in_s), end_s.min(out_s));
@@ -3722,7 +3738,8 @@ impl AudioJobsBuilder {
                         lumit_core::sequence::ClipSource::Comp(comp) => {
                             self.kind_has_audio(doc, &LayerKind::Precomp { comp }, visited)
                         }
-                        lumit_core::sequence::ClipSource::Solid(_) | lumit_core::sequence::ClipSource::Adjustment => false,
+                        lumit_core::sequence::ClipSource::Solid(_)
+                        | lumit_core::sequence::ClipSource::Adjustment => false,
                     };
                     if sounds {
                         has = true;
@@ -8136,34 +8153,21 @@ pub(crate) mod tests {
             let (gpu, _, _) = renderer
                 .render_preview(&doc, id, frame, quality, 1.0)
                 .unwrap();
-            assert!(
-                renderer
-                    .retained
-                    .as_ref()
-                    .unwrap()
-                    .resident
-                    .as_ref()
-                    .is_some_and(|pictures| pictures.len() == VIDEO_LAYERS),
-                "all eight video layers must stay resident beside the masked video and the still"
+            assert_eq!(
+                resident_frames(&renderer).count(),
+                VIDEO_LAYERS + 1,
+                "video stays resident through masking and effects"
             );
-            assert_eq!(renderer.retained.as_ref().unwrap().pixels.layers.len(), 2);
             assert!(gpu.chunks_exact(4).any(|p| p[0] > 50 && p[3] == 255));
             let half = crate::plan::Quality {
                 divisor: 2,
                 ..quality
             };
             renderer.render_preview(&doc, id, frame, half, 1.0).unwrap();
-            let reduced = renderer
-                .retained
-                .as_ref()
-                .unwrap()
-                .resident
-                .as_ref()
-                .unwrap();
-            assert_eq!(reduced.len(), VIDEO_LAYERS);
-            for pic in reduced.values() {
-                assert_eq!(pic.texture.width(), w / 2);
-                assert_eq!(pic.natural, (w as f32, h as f32));
+            assert_eq!(resident_frames(&renderer).count(), VIDEO_LAYERS + 1);
+            for pic in resident_frames(&renderer) {
+                assert_eq!(pic.width, w / 2);
+                assert_eq!((pic.natural_w, pic.natural_h), (w, h));
             }
             // After leaving this stack the decoder cache only keeps the last
             // few clips warm, regardless of how many tracks had been visible.
@@ -8175,7 +8179,7 @@ pub(crate) mod tests {
             assert!(renderer
                 .video_sources
                 .pictures(&renderer.gpu, std::iter::empty())
-                .is_none());
+                .is_empty());
             assert_eq!(
                 renderer
                     .retained
@@ -8192,13 +8196,23 @@ pub(crate) mod tests {
             let (cpu, _, _) = renderer
                 .render_preview(&doc, id, frame, quality, 1.0)
                 .unwrap();
-            assert!(renderer.retained.as_ref().unwrap().resident.is_none());
+            assert_eq!(resident_frames(&renderer).count(), 0);
             assert_eq!(
                 blake3::hash(&gpu),
                 blake3::hash(&cpu),
                 "Cut shows the same image on either path"
             );
         });
+    }
+
+    fn resident_frames(
+        renderer: &HeadlessRenderer,
+    ) -> impl Iterator<Item = &crate::decode::CompLayerPixels> {
+        renderer
+            .retained
+            .iter()
+            .flat_map(|frame| &frame.pixels.layers)
+            .filter(|layer| layer.source.texture().is_some())
     }
 
     /// A footage fixture written into a directory of this test's own, and the

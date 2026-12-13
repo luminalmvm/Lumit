@@ -67,7 +67,7 @@ fn benchmark_vod_scrubbing() {
                 )
                 .unwrap();
             let hit = renderer.frame_texture_hits() > hit_count;
-            assert!(renderer.retained.as_ref().unwrap().resident.is_some());
+            assert!(resident_frames(&renderer).next().is_some());
             let token = renderer.publish_vulkan(&picture, 1).unwrap();
             let lease = crate::vulkan_viewer::acquire(token).unwrap();
             renderer.gpu.device.poll(wgpu::Maintain::Wait);
@@ -132,7 +132,7 @@ fn benchmark_vod_scrubbing() {
             let exact = renderer
                 .render_prepared_named(&doc, id, key as u64 + 7, quality, true, None)
                 .unwrap();
-            assert!(renderer.retained.as_ref().unwrap().resident.is_some());
+            assert!(resident_frames(&renderer).next().is_some());
             let (_, _, bytes) = renderer.read_back_prepared(&exact).unwrap();
             println!("resumed {key} {}", blake3::hash(&bytes));
         }

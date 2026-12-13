@@ -142,6 +142,14 @@ pub(crate) fn under(job: &CompJob) -> Option<&CompJob> {
     })
 }
 
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+pub(crate) fn separate_picture(job: &CompJob) -> Option<(f64, &CompJob)> {
+    match job.cuts.as_slice() {
+        [Cut::Moment(at, Some(under))] if *at == ACROSS => Some((*at, under)),
+        _ => None,
+    }
+}
+
 pub(crate) fn dissolve(
     rgba: &mut Arc<Vec<u8>>,
     (width, height, format): (u32, u32, PixelFormat),
@@ -149,18 +157,23 @@ pub(crate) fn dissolve(
     gain: f64,
 ) {
     use lumit_core::pixels;
-    let below = below.filter(|p| p.format == format).map(|p| {
+    let below = below.filter(|p| p.format == format).and_then(|p| {
+        let rgba = p.source.host()?;
         let (w, h, fast) = (p.width, p.height, pixels::Resample::Fast);
         if (w, h) == (width, height) {
-            Arc::clone(&p.rgba)
+            Some(Arc::clone(rgba))
         } else if format == PixelFormat::Srgb8 {
-            Arc::new(pixels::letterbox_resize(&p.rgba, w, h, width, height, fast))
+            Some(Arc::new(pixels::letterbox_resize(
+                rgba, w, h, width, height, fast,
+            )))
         } else {
-            let floats: Vec<f32> = (0..p.rgba.len() / 16)
-                .flat_map(|n| pixels::f32_px(&p.rgba, n))
+            let floats: Vec<f32> = (0..rgba.len() / 16)
+                .flat_map(|n| pixels::f32_px(rgba, n))
                 .collect();
             let fitted = pixels::letterbox_resize(&floats, w, h, width, height, fast);
-            Arc::new(fitted.iter().flat_map(|v| v.to_le_bytes()).collect())
+            Some(Arc::new(
+                fitted.iter().flat_map(|v| v.to_le_bytes()).collect(),
+            ))
         }
     });
     let below = below.as_ref().map(|p| p.as_slice());
@@ -179,7 +192,7 @@ pub(crate) fn source(layer: &Layer, lp: &CompLayerPixels, lt: f64) -> Option<Arc
     let Shown::Two { gain, .. } = lumit_core::sequence::shown_at(clips, lt) else {
         return None;
     };
-    let mut rgba = Arc::clone(&lp.rgba);
+    let mut rgba = Arc::clone(lp.source.host()?);
     dissolve(
         &mut rgba,
         (lp.width, lp.height, lp.format),

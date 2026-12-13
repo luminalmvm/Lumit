@@ -46,7 +46,10 @@ pub(crate) fn add(
     let pictured = |d: &CompLayerDraw| {
         matches!(
             d.source,
-            DrawSource::Pixels { .. } | DrawSource::Nested { .. } | DrawSource::Graph(_)
+            DrawSource::Pixels { .. }
+                | DrawSource::Resident { .. }
+                | DrawSource::Nested { .. }
+                | DrawSource::Graph(_)
         )
     };
     let (named, rest): (Vec<_>, Vec<_>) = std::mem::take(draws)

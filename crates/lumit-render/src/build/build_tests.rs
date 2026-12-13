@@ -88,7 +88,7 @@ fn footage_geometry_uses_native_size_not_decoded_size() {
         elsewhere: Vec::new(),
         width: 480,
         height: 270,
-        rgba: vec![0u8; 480 * 270 * 4].into(),
+        source: crate::decode::source::DecodedSource::Host(vec![0u8; 480 * 270 * 4].into()),
         format: lumit_media::decode::PixelFormat::Srgb8,
         natural_w: 1920,
         natural_h: 1080,
@@ -110,16 +110,20 @@ fn footage_geometry_uses_native_size_not_decoded_size() {
         let draw = &draws[0];
         assert_eq!(draw.natural_size, (1920.0, 1080.0));
         match &draw.source {
-            DrawSource::Pixels { tex_w, tex_h, rgba, .. } => {
+            DrawSource::Pixels {
+                tex_w, tex_h, rgba, ..
+            } => {
                 assert_eq!((*tex_w, *tex_h), (480, 270));
-                assert!(std::sync::Arc::ptr_eq(rgba, &lp.rgba));
+                assert!(std::sync::Arc::ptr_eq(rgba, lp.source.host().unwrap()));
             }
             _ => panic!("expected a pixel source for footage"),
         }
         (draw.position, draw.scale, draw.anchor)
     };
     let before = compare(&comp);
-    comp.layers[0] = lumit_core::sequence::placement::as_sequence(&layer).unwrap().unwrap();
+    comp.layers[0] = lumit_core::sequence::placement::as_sequence(&layer)
+        .unwrap()
+        .unwrap();
     assert_eq!(compare(&comp), before);
 }
 

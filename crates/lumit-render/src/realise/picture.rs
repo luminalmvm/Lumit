@@ -2,6 +2,59 @@ use super::{straight_to_composite, upload_roto_matte, Realiser};
 use crate::draw::{CompLayerDraw, DrawSource};
 
 impl Realiser<'_> {
+    pub(super) fn linear_resident(
+        &self,
+        texture: &wgpu::Texture,
+        colour_space: &Option<String>,
+        coverage: Option<&[u8]>,
+    ) -> wgpu::Texture {
+        let linear =
+            self.engine
+                .linearise_through(&self.ctx, texture, self.input_transform(colour_space));
+        let Some(coverage) = coverage else {
+            return linear;
+        };
+        let (w, h) = (texture.width(), texture.height());
+        let size = wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        };
+        let mask = self.ctx.device.create_texture(&wgpu::TextureDescriptor {
+            label: Some("footage coverage"),
+            size,
+            mip_level_count: 1,
+            sample_count: 1,
+            dimension: wgpu::TextureDimension::D2,
+            format: wgpu::TextureFormat::R8Unorm,
+            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+            view_formats: &[],
+        });
+        self.ctx.queue.write_texture(
+            mask.as_image_copy(),
+            coverage,
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(w),
+                rows_per_image: Some(h),
+            },
+            size,
+        );
+        self.fx.set_matte(
+            &self.ctx,
+            &linear,
+            w,
+            h,
+            Some(&mask),
+            &lumit_gpu::fx::utility::SetMatteOp {
+                channel: 2,
+                combine: true,
+                invert: false,
+                mix: 1.0,
+            },
+        )
+    }
+
     pub(super) fn blend_adjustment(
         &self,
         camera: Option<lumit_core::model::CameraPose>,
@@ -264,15 +317,16 @@ impl Realiser<'_> {
             DrawSource::Resident {
                 texture,
                 colour_space,
+                coverage,
             } => {
-                let ocio = self.input_transform(colour_space);
                 if straight_to_composite(l, camera)
                     && (shadows.2.is_none() || !l.three_d)
-                    && ocio.is_none()
+                    && coverage.is_none()
+                    && self.input_transform(colour_space).is_none()
                 {
                     texture.clone()
                 } else {
-                    self.engine.linearise_through(&self.ctx, texture, ocio)
+                    self.linear_resident(texture, colour_space, coverage.as_deref())
                 }
             }
             DrawSource::Pixels {

@@ -17,7 +17,8 @@
 //! again. That is what makes a value drag feel instant.
 
 pub struct MatteDraw {
-    pub rgba: Vec<u8>,
+    pub(crate) rgba: std::sync::Arc<Vec<u8>>,
+    pub(crate) resident: Option<ResidentInput>,
     pub tex_w: u32,
     pub tex_h: u32,
     pub format: lumit_media::decode::PixelFormat,
@@ -128,7 +129,8 @@ pub struct PlaneDraw {
 /// reference can never recurse into another effect, and the preview and export
 /// threads produce the same depth pass.
 pub struct DofInputDraw {
-    pub rgba: Vec<u8>,
+    pub(crate) rgba: std::sync::Arc<Vec<u8>>,
+    pub(crate) resident: Option<ResidentInput>,
     pub tex_w: u32,
     pub tex_h: u32,
     /// How wide `rgba`'s samples are — a depth pass arrives as an OpenEXR
@@ -191,6 +193,18 @@ pub struct DofInputDraw {
     /// layer, draws its particles. Empty unless its stack is folded in.
     pub points_schedules: Vec<lumit_core::fx::points::PointsSchedule>,
     pub mask_paths: Vec<lumit_core::mask::MaskPolyline>,
+}
+
+pub(crate) struct ResidentInput {
+    pub texture: wgpu::Texture,
+    pub coverage: Option<Vec<u8>>,
+    pub source_key: u128,
+}
+
+impl ResidentInput {
+    pub(crate) fn premultiplied(&self) -> bool {
+        self.coverage.is_some()
+    }
 }
 
 /// A layer picture read as a map, set down on the consuming layer rather than
@@ -442,11 +456,12 @@ pub enum DrawSource {
     Resident {
         texture: wgpu::Texture,
         colour_space: Option<String>,
+        coverage: Option<Vec<u8>>,
     },
     Pixels {
         /// The picture itself. A decoded layer with nothing stamped into it
         /// shares the decode's own allocation rather than copying it, which is
-        /// why this is a handle (`build`'s `own_shutter_average`).
+        /// why this is a handle.
         rgba: std::sync::Arc<Vec<u8>>,
         tex_w: u32,
         tex_h: u32,
@@ -884,7 +899,7 @@ impl CompLayerDraw {
     pub(crate) fn premultiplied(&self) -> bool {
         !matches!(
             self.source,
-            DrawSource::Pixels { .. } | DrawSource::Resident { .. }
+            DrawSource::Pixels { .. } | DrawSource::Resident { coverage: None, .. }
         )
     }
 

@@ -556,6 +556,10 @@ impl Realiser<'_> {
                     LayerInputDraw::Several(list) => return self.several(list, w, h, of, below),
                     LayerInputDraw::Layer(d) => d,
                 };
+                let premultiplied = d.nested.is_some()
+                    || d.resident
+                        .as_ref()
+                        .is_some_and(crate::draw::ResidentInput::premultiplied);
                 let set_down = |linear: &wgpu::Texture| match &d.place {
                     Some(place) => crate::fxops::layer_input::place_layer_input(
                         self.compositor,
@@ -563,7 +567,7 @@ impl Realiser<'_> {
                         w,
                         h,
                         linear,
-                        d.nested.is_some() || !d.fx.is_empty(),
+                        premultiplied || !d.fx.is_empty(),
                         d.natural,
                         place,
                         of,
@@ -594,6 +598,8 @@ impl Realiser<'_> {
                     };
                 } else if let Some(n) = &d.nested {
                     self.painted_input(n)
+                } else if let Some(input) = &d.resident {
+                    self.linear_resident(&input.texture, &d.colour_space, input.coverage.as_deref())
                 } else {
                     // Through the referenced layer's own colour space:
                     // a background plate is a picture like any other, and it is
@@ -607,7 +613,7 @@ impl Realiser<'_> {
                 let linear = if d.fx.is_empty() {
                     linear
                 } else {
-                    let linear = if d.nested.is_some() {
+                    let linear = if premultiplied {
                         linear
                     } else {
                         self.fx.premultiply(&self.ctx, &linear)
@@ -902,11 +908,8 @@ impl Realiser<'_> {
                         DrawSource::Resident {
                             texture,
                             colour_space,
-                        } => self.engine.linearise_through(
-                            &self.ctx,
-                            texture,
-                            self.input_transform(colour_space),
-                        ),
+                            coverage,
+                        } => self.linear_resident(texture, colour_space, coverage.as_deref()),
                         DrawSource::Pixels {
                             rgba,
                             tex_w,
@@ -1776,8 +1779,14 @@ impl Realiser<'_> {
         m: &crate::draw::MatteDraw,
         region: Option<lumit_gpu::composite::Region>,
     ) -> wgpu::Texture {
+        let premultiplied = m.nested.is_some()
+            || m.resident
+                .as_ref()
+                .is_some_and(crate::draw::ResidentInput::premultiplied);
         let linear = if let Some(n) = &m.nested {
             self.realise_nested(n.key, n.camera, n.width, n.height, n.background, &n.draws)
+        } else if let Some(input) = &m.resident {
+            self.linear_resident(&input.texture, &m.colour_space, input.coverage.as_deref())
         } else {
             // Through the matte source's own colour space,
             // as its own picture would be: log footage read as
@@ -1790,7 +1799,7 @@ impl Realiser<'_> {
         let linear = if m.fx.is_empty() {
             linear
         } else {
-            let linear = if m.nested.is_some() {
+            let linear = if premultiplied {
                 linear
             } else {
                 self.fx.premultiply(&self.ctx, &linear)
@@ -1885,7 +1894,7 @@ impl Realiser<'_> {
                 three_d: m.three_d,
                 layer_mask: None,
                 pre: m.pre,
-                premultiplied: m.nested.is_some() || !m.fx.is_empty(),
+                premultiplied: premultiplied || !m.fx.is_empty(),
             }],
             cam_mat,
             None,

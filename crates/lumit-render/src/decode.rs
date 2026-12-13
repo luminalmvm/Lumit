@@ -1,3 +1,4 @@
+use source::DecodedSource;
 use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -31,6 +32,7 @@ pub struct Request {
 
 pub struct CompJob {
     pub layer: Uuid,
+    pub(crate) needs_host: bool,
     /// The time of the walk of its comp that asked for this. A comp shown at
     /// two times in a frame wants its layers at both (`crate::placed`). Not
     /// in [`Self::source_key`], which names the pixels and not who asked.
@@ -150,7 +152,7 @@ pub struct CompLayerPixels {
     /// The decoded frame, held behind a handle so the build can share it
     /// rather than copy it: an ordinary layer's draw carries this same
     /// allocation, which at 8K is 133 MB a layer a frame.
-    pub rgba: Arc<Vec<u8>>,
+    pub(crate) source: DecodedSource,
     /// How wide `rgba`'s samples are, and those of every neighbour in
     /// `temporal` beside it — they come from the one decoder, so they agree.
     /// Float here is a source (OpenEXR) that kept its range and precision.
@@ -255,7 +257,7 @@ fn weigh(layers: &[CompLayerPixels]) -> u64 {
     layers
         .iter()
         .map(|l| {
-            let rgba = l.rgba.len() as u64;
+            let rgba = l.source.host().map_or(0, |rgba| rgba.len() as u64);
             let temporal: u64 = l.temporal.iter().map(|(_, t)| t.len() as u64).sum();
             let flow: u64 = l
                 .flow_fields
@@ -1528,7 +1530,7 @@ fn decode_comp(
                         elsewhere: Vec::new(),
                         width,
                         height,
-                        rgba,
+                        source: DecodedSource::Host(rgba),
                         format,
                         natural_w: job.natural_w,
                         natural_h: job.natural_h,
@@ -1581,7 +1583,9 @@ fn decode_comp(
                     if let Some(p) = other(clip)
                         .filter(|p| (p.width, p.height, p.format) == (px.width, px.height, format))
                     {
-                        temporal.push((*offset, p.rgba));
+                        if let DecodedSource::Host(rgba) = p.source {
+                            temporal.push((*offset, rgba));
+                        }
                     }
                 }
                 Cut::Moment(offset, None) => shutter.push((*offset, None)),
@@ -1622,7 +1626,7 @@ fn decode_comp(
             elsewhere: Vec::new(),
             width,
             height,
-            rgba,
+            source: DecodedSource::Host(rgba),
             format,
             natural_w: job.natural_w,
             natural_h: job.natural_h,
@@ -1652,6 +1656,7 @@ fn decode_comp(
 mod flow_store;
 mod neighbour_fields;
 mod neighbour_frames;
+pub(crate) mod source;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -1669,7 +1674,7 @@ mod tests {
             elsewhere: Vec::new(),
             width: 4,
             height: 4,
-            rgba: Arc::new(vec![0u8; bytes]),
+            source: DecodedSource::Host(vec![0u8; bytes].into()),
             format: lumit_media::decode::PixelFormat::Srgb8,
             natural_w: 4,
             natural_h: 4,
@@ -1780,6 +1785,7 @@ mod tests {
         };
         let job = || CompJob {
             layer,
+            needs_host: true,
             at: 0.0,
             item,
             source: lumit_media::sequence::MediaSource::file("Z:/definitely/not/here/gone.mp4"),

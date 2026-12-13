@@ -28,7 +28,9 @@ fn flat(job: &CompJob, frame: usize) -> CompLayerPixels {
         elsewhere: Vec::new(),
         width: 8,
         height: 8,
-        rgba: [frame as u8, 0, 0, 255].repeat(64).into(),
+        source: crate::decode::source::DecodedSource::Host(
+            [frame as u8, 0, 0, 255].repeat(64).into(),
+        ),
         format: lumit_media::decode::PixelFormat::Srgb8,
         natural_w: 320,
         natural_h: 180,

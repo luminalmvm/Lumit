@@ -336,7 +336,7 @@ pub fn collect_comp_jobs(
     // dozens of simultaneous 4K decodes feeding a composite that draws one
     // layer, which is the shape of a session that ends without a message.
     let any_solo = lumit_core::model::any_picture_solo(comp);
-    let mut wanted: Vec<Uuid> = comp.environment_source(t).into_iter().collect();
+    let mut wanted: Vec<_> = comp.environment_source(t).into_iter().collect();
     let drawn = |idx: usize, l: &lumit_core::model::Layer| {
         !occluder.is_some_and(|o| idx > o)
             && !l.audio_only
@@ -564,6 +564,7 @@ pub fn collect_comp_jobs(
         // neighbours.
         let worn = lumit_core::sequence::transition::read_at(doc, layer, lt);
         let layer = worn.as_ref().unwrap_or(layer);
+        let needs_host = crate::build::needs_host_pixels(layer);
         match lumit_core::sequence::placement::drawn_kind(layer, lt).as_ref() {
             // No footage source to decode (an adjustment layer processes
             // the composite below; solids/text/cameras rasterise elsewhere).
@@ -628,6 +629,7 @@ pub fn collect_comp_jobs(
                         lumit_core::pixels::frame_pick(st, fps, src_frames, blend_on, sample_fps);
                     Some(CompJob {
                         layer: layer.id,
+                        needs_host,
                         at: t,
                         item,
                         source: media_source(doc, item, media),
@@ -994,6 +996,7 @@ pub fn collect_comp_jobs(
                 if probe.slates() {
                     jobs.push(CompJob {
                         layer: layer.id,
+                        needs_host: true,
                         at: t,
                         item: *item,
                         source: media_source(doc, *item, media),
@@ -1144,6 +1147,7 @@ pub fn collect_comp_jobs(
                 };
                 jobs.push(CompJob {
                     layer: layer.id,
+                    needs_host,
                     at: t,
                     item: *item,
                     source: media_source(doc, *item, media),
@@ -1292,6 +1296,7 @@ fn collect_graph_jobs(
                     jobs.push(CompJob {
                         channels: None,
                         layer: *id,
+                        needs_host: true,
                         at: t,
                         item: *item,
                         source: media_source(doc, *item, media),
@@ -1326,6 +1331,7 @@ fn collect_graph_jobs(
                 jobs.push(CompJob {
                     channels: None,
                     layer: *id,
+                    needs_host: false,
                     at: t,
                     item: *item,
                     source: media_source(doc, *item, media),
@@ -1458,6 +1464,7 @@ pub fn same_decode(a: &[CompJob], b: &[CompJob]) -> bool {
     a.len() == b.len()
         && a.iter().zip(b).all(|(x, y)| {
             x.layer == y.layer
+                && x.needs_host == y.needs_host
                 && x.at.to_bits() == y.at.to_bits()
                 && x.item == y.item
                 && x.source_frame == y.source_frame

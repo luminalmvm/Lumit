@@ -27,6 +27,7 @@ pub(crate) fn merged(planned: Vec<CompJob>) -> Vec<CompJob> {
             jobs.push(job);
             continue;
         };
+        same.needs_host |= job.needs_host;
         for s in job.shutter {
             if same
                 .shutter

@@ -120,9 +120,13 @@ fn sprite_name(d: &DofInputDraw) -> Option<u128> {
         return None;
     }
     let mut h = blake3::Hasher::new();
-    match &d.nested {
-        Some(nested) => h.update(&nested.key?.to_le_bytes()),
-        None => h.update(&d.rgba),
+    match (&d.resident, &d.nested) {
+        (_, Some(nested)) => h.update(&nested.key?.to_le_bytes()),
+        (Some(input), _) => {
+            h.update(&input.source_key.to_le_bytes());
+            h.update(input.coverage.as_deref().unwrap_or_default())
+        }
+        (None, None) => h.update(&d.rgba),
     };
     h.update(&d.tex_w.to_le_bytes());
     h.update(&d.tex_h.to_le_bytes());

@@ -102,7 +102,7 @@ fn a_puppet_on_footage_cuts_its_mesh_from_the_reference_frame() {
             elsewhere: Vec::new(),
             width: 64,
             height: 64,
-            rgba: rgba.into(),
+            source: crate::decode::source::DecodedSource::Host(rgba.into()),
             format: lumit_media::decode::PixelFormat::Srgb8,
             natural_w: 64,
             natural_h: 64,
