@@ -33,14 +33,22 @@ pub(super) fn ask_kept<T: Send + 'static>(
     let Some(request) = request(args) else {
         return ask(exe, args, deadline, read);
     };
-    let mut slot = SERVERS
-        .iter()
-        .find_map(|slot| slot.try_lock().ok())
-        .unwrap_or_else(|| {
-            static NEXT: AtomicUsize = AtomicUsize::new(0);
-            let at = NEXT.fetch_add(1, Ordering::Relaxed) % KEPT;
-            SERVERS[at].lock().unwrap_or_else(PoisonError::into_inner)
-        });
+    let started = Instant::now();
+    let left = || deadline.saturating_sub(started.elapsed());
+    let free = |slot: &'static Mutex<Option<Server>>| match slot.try_lock() {
+        Ok(slot) => Some(slot),
+        Err(TryLockError::Poisoned(slot)) => Some(slot.into_inner()),
+        Err(TryLockError::WouldBlock) => None,
+    };
+    let mut slot = loop {
+        if let Some(slot) = SERVERS.iter().find_map(free) {
+            break slot;
+        }
+        if left().is_zero() {
+            return Err(bad("the file took too long to read"));
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    };
     for _ in 0..2 {
         if slot.is_none() {
             *slot = start(exe);
@@ -58,7 +66,7 @@ pub(super) fn ask_kept<T: Send + 'static>(
             }
             continue;
         }
-        let answer = answered(server, deadline, read);
+        let answer = answered(server, left(), read);
         if slot.as_ref().is_some_and(|kept| kept.output.is_none()) {
             if let Some(mut gone) = slot.take() {
                 stop(&mut gone.child);
@@ -70,7 +78,7 @@ pub(super) fn ask_kept<T: Send + 'static>(
         }
     }
     drop(slot);
-    ask(exe, args, deadline, read)
+    ask(exe, args, left(), read)
 }
 
 fn request(args: &[&OsStr]) -> Option<Vec<u8>> {
