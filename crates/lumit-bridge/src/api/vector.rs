@@ -368,15 +368,12 @@ impl ProjectReference {
         self.add_imported(imported)
     }
 
-    /// Write an import's pictures and add its items, in one step.
     #[frb(ignore)]
     fn add_imported(
         &self,
         imported: lumit_lottie::import::Imported,
     ) -> Result<BridgeLottieImport, BridgeError> {
         for (file, data) in &imported.files {
-            // The same picture from an earlier import of the same file is
-            // left as it is.
             if lumit_ingress::files::read(file).is_ok_and(|old| old == *data) {
                 continue;
             }
@@ -434,7 +431,6 @@ impl ProjectReference {
     }
 }
 
-/// A Lottie's or an SVG's bytes, held to the import's size.
 fn read_vector(source: &Path) -> Result<Vec<u8>, BridgeError> {
     lumit_ingress::read_capped(source, lumit_lottie::import::LIMITS.bytes).map_err(|e| match e {
         lumit_ingress::IngressError::Io { .. } => BridgeError::ReadFailed,
@@ -442,12 +438,10 @@ fn read_vector(source: &Path) -> Result<Vec<u8>, BridgeError> {
     })
 }
 
-/// An export's or an import's failure, as the window shows it.
 fn failed(e: lumit_lottie::LottieError) -> BridgeError {
     BridgeError::ExportFailed(e.to_string())
 }
 
-/// `name` as a file name: the characters no file system takes are dropped.
 fn file_name(name: &str) -> String {
     let clean: String = name
         .chars()

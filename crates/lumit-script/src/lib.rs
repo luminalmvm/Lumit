@@ -1,7 +1,5 @@
 //! Commands: the named edits scripts, the command line and MCP make.
 //!
-//! # In plain terms
-//!
 //! A command is one name, some JSON arguments and a JSON answer:
 //! `layer.add` with `{"comp": "Main", "kind": "camera"}` adds a camera and
 //! answers with the layer it made. Each one becomes one op, or one

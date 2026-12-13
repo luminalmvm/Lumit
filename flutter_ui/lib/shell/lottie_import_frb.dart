@@ -1,8 +1,3 @@
-// Lottie and SVG files on their way in. Import footage and a drop on the
-// window hand every path here first: the Lottie and SVG ones go to the
-// engine's own imports, which make a composition of each, and the rest carry
-// on to the footage import.
-
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/vector.dart';
 import 'package:provider/provider.dart';
@@ -23,7 +18,6 @@ Future<List<String>> importLottieFrb(
   if (project == null) return paths;
   final rest = <String>[];
   var brought = false;
-  // Asked once for every SVG in the batch, before the first one.
   bool? perPath;
   var skipSvg = false;
   for (final path in paths) {
@@ -42,7 +36,6 @@ Future<List<String>> importLottieFrb(
     if (svg && perPath == null) {
       if (!context.mounted) break;
       perPath = await _askSvgLayers(context);
-      // Cancelled: the SVGs stay out, the rest still come in.
       if (perPath == null) {
         perPath = false;
         skipSvg = true;

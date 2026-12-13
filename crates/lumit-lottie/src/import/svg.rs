@@ -66,7 +66,6 @@ use crate::LottieError;
 const SECONDS: i64 = 10;
 const FPS: f64 = 30.0;
 
-/// What becomes a layer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SvgLayers {
     /// Each top-level part of the drawing, its groups kept inside.
@@ -84,7 +83,6 @@ pub fn import(bytes: &[u8], source: &Path) -> Result<Imported, LottieError> {
     import_as(bytes, source, SvgLayers::Parts)
 }
 
-/// [`import`], with `layers` saying what becomes a layer.
 pub fn import_as(bytes: &[u8], source: &Path, layers: SvgLayers) -> Result<Imported, LottieError> {
     let mut budget = Budget::new(LIMITS);
     budget.take_bytes(u64::try_from(bytes.len()).map_err(|_| IngressError::Overflow)?)?;
@@ -138,7 +136,6 @@ pub fn import_as(bytes: &[u8], source: &Path, layers: SvgLayers) -> Result<Impor
         );
     }
 
-    // The parts: one group round everything is looked through.
     let mut parts: &[usvg::Node] = tree.root().children();
     while let [usvg::Node::Group(only)] = parts {
         if !plain(only) {
@@ -204,8 +201,6 @@ fn dimension(v: f32) -> u32 {
     f64::from(v).round().clamp(1.0, 16384.0) as u32
 }
 
-/// A group that only gathers: nothing it does would be lost by looking
-/// through it.
 fn plain(g: &usvg::Group) -> bool {
     g.opacity().get() >= 1.0
         && g.clip_path().is_none()
@@ -330,7 +325,6 @@ impl Sx {
         });
     }
 
-    /// Something left out, said once for each place.
     fn left_out(&mut self, path: &ItemPath, name: &str) {
         if self.once.insert((path.to_string(), format!("-{name}"))) {
             self.row(
@@ -343,7 +337,6 @@ impl Sx {
         }
     }
 
-    /// Something drawn as the nearest Lumit has, said once for each place.
     fn approximated(&mut self, path: &ItemPath, name: &str) {
         if self.once.insert((path.to_string(), format!("~{name}"))) {
             self.row(
@@ -356,7 +349,6 @@ impl Sx {
         }
     }
 
-    /// The name a person gave `id`, or `id`, or `fallback`.
     fn name(&self, id: &str, fallback: String) -> String {
         if let Some(label) = self.labels.by_id.get(id) {
             return label.clone();
@@ -369,7 +361,6 @@ impl Sx {
     }
 }
 
-/// One top-level part as its layers, bottom first, onto `out`.
 fn part(cx: &mut Sx, node: &usvg::Node, n: usize, out: &mut Vec<Layer>) -> Result<(), LottieError> {
     cx.budget.take_items(1)?;
     match node {
@@ -391,8 +382,6 @@ fn part(cx: &mut Sx, node: &usvg::Node, n: usize, out: &mut Vec<Layer>) -> Resul
             walk(cx, &place, g, 1.0, None, &mut contents, &mut pictures)?;
             let apart = cx.apart.take();
             let masks = clip_masks(cx, &place, g)?;
-            // A layer for the part, or one for each of its paths, each with
-            // the part's opacity, blend mode and clip.
             let mut pieces = match apart {
                 Some(paths) => paths,
                 None => vec![(name, contents)],
@@ -497,7 +486,6 @@ fn walk(
                         }
                     },
                 };
-                // Two clips, one inside the other: the inner one is kept.
                 let clip = own_clip.as_ref().or(clip);
                 let mut inner = Vec::new();
                 walk(cx, place, sub, fade * opacity, clip, &mut inner, pictures)?;
@@ -511,7 +499,6 @@ fn walk(
                 out.push(ShapeEntry::Group(ShapeGroup::new(name, inner)));
             }
             usvg::Node::Path(p) if cx.apart.is_some() => {
-                // A layer of its own for each shape it makes, under its name.
                 let shapes = path_shapes(cx, place, p, fade, clip)?;
                 let made = cx.apart.as_ref().map_or(0, Vec::len);
                 let name = cx.name(p.id(), format!("{} {}", cx.part, made + 1));
@@ -536,7 +523,6 @@ fn walk(
     Ok(())
 }
 
-/// `usvg`'s transform as Lumit's.
 fn affine(t: usvg::Transform) -> Affine {
     Affine([
         f64::from(t.sx),
@@ -548,7 +534,6 @@ fn affine(t: usvg::Transform) -> Affine {
     ])
 }
 
-/// A path's pieces, one Bezier path each, moved by `m`.
 fn contours(data: &usvg::tiny_skia_path::Path, m: &Affine) -> Vec<BezierPath> {
     let at = |p: usvg::tiny_skia_path::Point| m.apply((f64::from(p.x), f64::from(p.y)));
     let mut out = Vec::new();
@@ -658,7 +643,6 @@ fn path_entries(
     Ok(())
 }
 
-/// The name of the `n`th of `count` shapes a path makes.
 fn shape_label(name: &str, n: usize, count: usize) -> String {
     if count > 1 {
         format!("{name} {}", n + 1)

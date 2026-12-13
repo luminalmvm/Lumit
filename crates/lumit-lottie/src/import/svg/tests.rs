@@ -52,7 +52,6 @@ fn each_top_level_part_is_a_layer_named_after_its_label() {
     let c = comp(&imported);
     assert_eq!((c.width, c.height), (200, 100));
     let names: Vec<&str> = c.layers.iter().map(|l| l.name.as_str()).collect();
-    // The comp lists its top layer first; the file draws its last part on top.
     assert_eq!(names, ["Ground", "Sky"]);
     assert_eq!(imported.layers, 2);
 }
@@ -191,7 +190,6 @@ fn a_layer_for_each_path_when_asked() {
 
 #[test]
 fn pieces_apart_are_shapes_of_their_own_and_holes_stay() {
-    // Three bars apart, the middle one with a hole.
     let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
             <path id="waves" fill-rule="evenodd" d="M0 0H100V10H0Z M0 30H100V50H0Z M10 35H20V45H10Z M0 70H100V80H0Z"/>
         </svg>"##;
@@ -224,8 +222,6 @@ fn pieces_apart_are_shapes_of_their_own_and_holes_stay() {
 
 #[test]
 fn curved_pieces_whose_boxes_overlap_still_come_apart() {
-    // Three nested arcs, as a logo's sound waves: each one's box holds the
-    // next, but no arc is inside another's outline.
     let svg = r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
             <g id="logo">
                 <path d="M10 60C30 10 70 10 90 60L80 64C64 26 36 26 20 64Z M20 70C36 36 64 36 80 70L72 74C60 48 40 48 28 74Z M30 80C42 60 58 60 70 80L62 84C54 72 46 72 38 84Z"/>
