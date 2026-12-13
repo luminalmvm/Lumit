@@ -9,6 +9,8 @@ publish = false
 
 [dependencies]
 arc-swap = "1.7"
+blake3 = "1"
+bytemuck = "1"
 cpal = "0.15"
 lumit-media = { path = "../lumit-media" }
 parking_lot = "0.12"

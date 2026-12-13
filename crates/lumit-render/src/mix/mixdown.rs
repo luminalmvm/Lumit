@@ -211,12 +211,12 @@ pub(super) fn read_retimed(
     } else {
         Vec::new()
     };
-    for p in &mut table {
-        *p -= first as f64;
-    }
     let mut samples = if retimed.pitch_follows_speed {
-        lumit_audio::speed::tape(&src, &table, synth_frames)
+        lumit_audio::speed::tape_from(&src, &table, synth_frames, first)
     } else {
+        for p in &mut table {
+            *p -= first as f64;
+        }
         lumit_audio::speed::keep_pitch_from(&src, &table, synth_frames, rate, grid_offset)
     };
     if prefix != 0 {

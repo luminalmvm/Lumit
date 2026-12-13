@@ -573,7 +573,11 @@ fn fader_of(
         .collect();
     Fader {
         gain: [1.0, 1.0],
-        envelope: Some(Arc::new(GainEnvelope { stride, points })),
+        envelope: Some(Arc::new(GainEnvelope {
+            stride,
+            phase: 0,
+            points,
+        })),
         live: None,
     }
 }

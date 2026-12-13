@@ -86,6 +86,7 @@ pub fn pan_gains(pan: f64) -> [f32; 2] {
 /// sweep to disagree about which sample they landed on.
 #[derive(Clone, Debug, PartialEq)]
 pub struct GainEnvelope {
+    pub phase: u32,
     /// Frames per control point (≥ 1).
     pub stride: u32,
     /// `[left, right]` gains at control points 0, stride, 2×stride, …;
@@ -99,6 +100,7 @@ impl GainEnvelope {
     #[must_use]
     pub fn gain_at(&self, idx: usize) -> [f32; 2] {
         let stride = self.stride.max(1) as usize;
+        let idx = idx.saturating_add(self.phase as usize);
         let p = idx / stride;
         let Some(&a) = self.points.get(p) else {
             return self.points.last().copied().unwrap_or([1.0, 1.0]);

@@ -1,4 +1,4 @@
-use super::{source_key, PeakFile, SoundSource, BLOCK, PAGE, SHARD_PAGES};
+use super::{PeakFile, SoundSource, BLOCK, PAGE, SHARD_PAGES};
 use crate::timeline_cache::Generation;
 use bincode::Options;
 use rayon::prelude::*;
@@ -291,9 +291,7 @@ impl SourceRange {
         let mut peaks = PeakFile::new(sound, 1);
         peaks.payload_size(u64::from(last))?;
         peaks.payload_size(u64::from(first))?;
-        let base = lumit_project::media_index_dir()?
-            .join(crate::timeline_cache::WAVEFORMS)
-            .join(source_key(sound)?);
+        let base = peaks.base.get()?.as_ref()?;
         let begin = first / SHARD_PAGES as u32;
         type MappedShards = HashMap<(Generation, PathBuf), Weak<Shard>>;
         static LIVE: OnceLock<Mutex<MappedShards>> = OnceLock::new();

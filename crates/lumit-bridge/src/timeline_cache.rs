@@ -52,13 +52,16 @@ impl Drop for Clearing {
     }
 }
 
-pub(crate) const WAVEFORMS: &str = "wave-source-peaks-v1";
+use lumit_render::mix::waveform::DIRECTORY as WAVEFORMS;
 pub(crate) const COLOURS: &str = "frame-colors-v1";
 
 fn belongs(folder: &str, path: &Path) -> bool {
     let extension = path.extension().and_then(|value| value.to_str());
     match folder {
-        WAVEFORMS => matches!(extension, Some("peaks" | "ranges1")),
+        WAVEFORMS => matches!(
+            extension,
+            Some("peaks" | "ranges1" | lumit_audio::stream::checks::EXTENSION)
+        ),
         COLOURS => {
             matches!(extension, None | Some("info1"))
                 && path
@@ -227,6 +230,7 @@ mod tests {
             &strip,
             &peaks,
             &peaks.with_extension("ranges1"),
+            &peaks.with_extension(lumit_audio::stream::checks::EXTENSION),
             &root.join("old.r.peak"),
         ] {
             fs::write(path, [5; 8192])?;

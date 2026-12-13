@@ -28,6 +28,8 @@
 //! baked rack's output is and what the tests mix. It reads the same way and
 //! is never dropped.
 
+pub mod checks;
+
 use lumit_media::audio::AudioBuffer;
 use lumit_media::audio::SoundReader;
 use lumit_media::audio::SoundSource;
@@ -70,6 +72,7 @@ pub struct Block {
 }
 
 struct Slot {
+    proof: OnceLock<Box<checks::Proof>>,
     held: RwLock<Option<Arc<Block>>>,
     /// The same answer as `held.is_some()`, readable without the lock.
     there: AtomicBool,
@@ -80,6 +83,7 @@ struct Slot {
 impl Slot {
     fn new() -> Self {
         Self {
+            proof: OnceLock::new(),
             held: RwLock::new(None),
             there: AtomicBool::new(false),
             used: AtomicU64::new(0),
@@ -88,6 +92,7 @@ impl Slot {
 }
 
 struct Pages {
+    index: OnceLock<Option<std::path::PathBuf>>,
     pool: Weak<Pool>,
     id: u64,
     block_frames: usize,
@@ -350,7 +355,12 @@ impl Source {
                     let block = at / file.block_frames;
                     let within = at % file.block_frames;
                     let n = (file.block_frames - within).min(end - at);
-                    let Some(held) = self.block(block, exact, stamp) else {
+                    let verified = if exact && n < file.block_frames {
+                        self.verified(file, block, within..within + n, stamp)
+                    } else {
+                        None
+                    };
+                    let Some(held) = verified.or_else(|| self.block(block, exact, stamp)) else {
                         break;
                     };
                     let len = held.samples.len() & !1;
@@ -599,6 +609,7 @@ impl Pool {
 
     fn pages(self: &Arc<Self>, id: u64, block_frames: usize, total: Option<usize>) -> Arc<Pages> {
         Arc::new(Pages {
+            index: OnceLock::new(),
             pool: Arc::downgrade(self),
             id,
             block_frames,
@@ -885,5 +896,56 @@ pub(crate) mod tests {
         assert!(gone.block(0, false, now()).is_none());
         assert_eq!(gone.read_runs(0, 100, |_, _| {}), 0);
         assert!(gone.read(0, 100, true).is_empty());
+    }
+
+    #[test]
+    fn exact_reads_only_trust_the_part_of_a_seek_that_matched_the_original(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        const RATE: u32 = 8_000;
+        let dir = Scratch::new("index");
+        let path = ramp_wav(&dir.0, "source.wav", RATE, 4);
+        let index = dir.0.join("samples");
+        let whole = lumit_media::audio::decode_all(&path, RATE)?;
+        let mut builder = checks::Builder::new(RATE);
+        let boundary = 16_131;
+        for (start, end) in [(0, boundary), (boundary, whole.frames())] {
+            builder
+                .observe(
+                    start as u64,
+                    &whole.samples[start * 2..end * 2],
+                    end == whole.frames(),
+                )
+                .ok_or("missing sample index")?
+                .save(&index)?;
+        }
+        let pool = Pool::new(DEFAULT_BUDGET_BYTES);
+        let source = pool.file(&path, RATE);
+        source.use_sample_index(|| Some(index));
+        let Kind::Paged(file, _) = &source.kind else {
+            return Err("missing source".into());
+        };
+        let start = file.block_frames;
+        let mut landed = whole.samples[start * 2..].to_vec();
+        landed[1200] += 0.00001;
+        pool.keep(
+            file,
+            1,
+            Arc::new(Block {
+                samples: landed,
+                exact: false,
+            }),
+            now(),
+        );
+        assert_eq!(
+            source.read(start + 113, 241, true),
+            whole.samples[(start + 113) * 2..(start + 354) * 2]
+        );
+        assert!(!source.block(1, false, now()).ok_or("missing block")?.exact);
+        assert!(
+            source.read(start + 318, 321, true)
+                == whole.samples[(start + 318) * 2..(start + 639) * 2]
+        );
+        assert!(source.block(1, false, now()).ok_or("missing block")?.exact);
+        Ok(())
     }
 }

@@ -18,7 +18,7 @@ fn splitting_and_trimming_a_layer_ramp_preserves_source_frames_and_sound(
     push_layer(&mut doc, comp, LayerKind::Footage { item: shot });
     seed_has_audio(&doc, shot);
     let rate = 44100;
-    let sound = Arc::new(AudioBuffer {
+    let sound = lumit_audio::stream::Source::whole(Arc::new(AudioBuffer {
         rate,
         samples: (0..rate * 2)
             .flat_map(|i| {
@@ -29,15 +29,14 @@ fn splitting_and_trimming_a_layer_ramp_preserves_source_frames_and_sound(
                 ]
             })
             .collect(),
-    });
+    }));
     let mix = |doc: &Document| -> Result<_, &str> {
         let jobs = AudioJobsBuilder::new().audio_jobs(
             &Arc::new(doc.clone()),
             doc.comp(comp).ok_or("missing composition")?,
         );
         let jobs = jobs.iter().collect::<Vec<_>>();
-        let pieces =
-            super::window::pieces(&jobs, 0, rate as i64 * 2, rate, &|_| Some(sound.clone()));
+        let pieces = super::window::pieces(&jobs, 0, rate as i64 * 2, rate, &|_| sound.clone());
         Ok(lumit_audio::mix::sum_stereo(
             &pieces.iter().map(|p| p.placed(0)).collect::<Vec<_>>(),
             rate as usize * 2,

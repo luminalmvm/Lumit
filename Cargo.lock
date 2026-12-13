@@ -2349,6 +2349,8 @@ name = "lumit-audio"
 version = "0.11.4"
 dependencies = [
  "arc-swap",
+ "blake3",
+ "bytemuck",
  "cpal",
  "lumit-media",
  "parking_lot",

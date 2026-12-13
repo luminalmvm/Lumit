@@ -471,7 +471,7 @@ pub(super) fn gain_bake(
     if !animated {
         return (gain_at(0.0), None);
     }
-    let stride = (rate / 100).max(1);
+    let stride = gain_stride(rate);
     let n = len / stride as usize + 2;
     let points = (0..n)
         .map(|p| {
@@ -481,8 +481,16 @@ pub(super) fn gain_bake(
         .collect();
     (
         [1.0, 1.0],
-        Some(lumit_audio::mix::GainEnvelope { stride, points }),
+        Some(lumit_audio::mix::GainEnvelope {
+            stride,
+            phase: 0,
+            points,
+        }),
     )
+}
+
+pub(super) fn gain_stride(rate: u32) -> u32 {
+    (rate / 100).max(1)
 }
 
 pub(super) fn moves(property: &Property) -> bool {

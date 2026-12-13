@@ -1366,7 +1366,7 @@
   "crates/lumit-relay/src/lib.rs": 84,
   "crates/lumit-relay/src/main.rs": 9,
   "crates/lumit-render/examples/comp_probe.rs": 4,
-  "crates/lumit-render/src/audio_tap.rs": 122,
+  "crates/lumit-render/src/audio_tap.rs": 94,
   "crates/lumit-render/src/build.rs": 1459,
   "crates/lumit-render/src/build/audio_spectrum_levels.rs": 4,
   "crates/lumit-render/src/build/blending.rs": 5,

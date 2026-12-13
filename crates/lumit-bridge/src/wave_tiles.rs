@@ -1,9 +1,12 @@
+mod checks;
 mod index;
 pub(crate) use index::{cached_run, SourceRange};
 
 use crate::api::layer::BridgeAudioPeaks;
 use crate::peaks::PEAK_RATE;
+use checks::CheckedReader;
 use lumit_audio::peaks::{WaveformBands, SAMPLE_PREROLL};
+use lumit_audio::stream::checks::Checks;
 use lumit_media::audio::{SoundReader, SoundSource};
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -138,12 +141,19 @@ struct Page {
     pcm: Option<Arc<Vec<f32>>>,
 }
 
-fn page_samples(reader: &mut SoundReader, start: u64, bands: usize) -> Option<Vec<f32>> {
+fn page_samples(
+    reader: &mut CheckedReader,
+    start: u64,
+    bands: usize,
+) -> Option<(Vec<f32>, Option<Checks>)> {
     if bands == 1 {
-        return reader.read(start, PAGE, false).ok().map(|(pcm, _)| pcm);
+        return reader.read_page(start);
     }
     let warm = start.min(SAMPLE_PREROLL as u64) as usize;
-    let (pcm, _) = reader.read(start - warm as u64, PAGE + warm, false).ok()?;
+    let (pcm, _) = reader
+        .sound
+        .read(start - warm as u64, PAGE + warm, false)
+        .ok()?;
     let mut left = WaveformBands::new(PEAK_RATE as f32);
     let mut right = WaveformBands::new(PEAK_RATE as f32);
     let mut values = Vec::with_capacity(pcm.len().saturating_sub(warm * 2) * bands);
@@ -156,7 +166,7 @@ fn page_samples(reader: &mut SoundReader, start: u64, bands: usize) -> Option<Ve
             }
         }
     }
-    Some(values)
+    Some((values, None))
 }
 
 impl Pages {
@@ -213,7 +223,7 @@ impl Drop for Claim {
 }
 
 #[derive(Default)]
-pub(crate) struct Readers(Mutex<VecDeque<(SoundSource, SoundReader)>>);
+pub(crate) struct Readers(Mutex<VecDeque<(SoundSource, CheckedReader)>>);
 
 pub(crate) struct Query {
     pub range: std::ops::Range<f64>,
@@ -223,18 +233,18 @@ pub(crate) struct Query {
 }
 
 impl Readers {
-    fn checkout(&self, sound: &SoundSource, start: u64) -> Option<SoundReader> {
+    fn checkout(&self, sound: &SoundSource, start: u64) -> Option<CheckedReader> {
         let mut idle = self.0.lock().ok()?;
         let i = idle
             .iter()
             .enumerate()
             .filter(|(_, (source, _))| source == sound)
-            .min_by_key(|(_, (_, r))| r.reaches(start, false).unwrap_or(u64::MAX))
+            .min_by_key(|(_, (_, r))| r.sound.reaches(start, false).unwrap_or(u64::MAX))
             .map(|(i, _)| i)?;
         idle.remove(i).map(|(_, r)| r)
     }
 
-    fn put(&self, sound: &SoundSource, reader: SoundReader) {
+    fn put(&self, sound: &SoundSource, reader: CheckedReader) {
         let Ok(mut idle) = self.0.lock() else { return };
         idle.push_back((sound.clone(), reader));
         if idle.len() > 2 {
@@ -248,7 +258,7 @@ impl Readers {
         &self,
         index: u64,
         block: usize,
-        reader: &mut Option<SoundReader>,
+        reader: &mut Option<CheckedReader>,
         generation: u64,
         file: &mut index::PeakFile,
     ) -> Option<Page> {
@@ -303,10 +313,13 @@ impl Readers {
         }
         let reader = match reader {
             Some(reader) => reader,
-            slot => slot.insert(SoundReader::open(sound, PEAK_RATE).ok()?),
+            slot => slot.insert(CheckedReader::new(
+                SoundReader::open(sound, PEAK_RATE).ok()?,
+            )),
         };
-        let channels = if reader.is_mono() { 1 } else { 2 };
-        let pcm = Arc::new(page_samples(reader, start, bands)?);
+        let channels = if reader.sound.is_mono() { 1 } else { 2 };
+        let (pcm, checks) = page_samples(reader, start, bands)?;
+        let pcm = Arc::new(pcm);
         if !file.epoch.valid() {
             return None;
         }
@@ -331,11 +344,11 @@ impl Readers {
                 block: width,
                 blocks,
                 channels,
-                duration: reader.duration_hint(),
+                duration: reader.sound.duration_hint(),
                 eof: (pcm.len() < PAGE * frame_size)
                     .then_some(start + (pcm.len() / frame_size) as u64),
             });
-            file.write(index, &summary);
+            file.write(index, &summary, checks);
             summary
         });
         let coarse = Arc::new(summary.overview(bands));

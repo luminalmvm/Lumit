@@ -35,10 +35,15 @@ fn frame_at(src: &[f32], at: i64) -> (f32, f32) {
 /// line: faster is higher, slower is lower, the way tape plays.
 #[must_use]
 pub fn tape(src: &[f32], table: &[f64], frames: usize) -> Vec<f32> {
+    tape_from(src, table, frames, 0)
+}
+
+#[must_use]
+pub fn tape_from(src: &[f32], table: &[f64], frames: usize, first: usize) -> Vec<f32> {
     let mut out = vec![0.0f32; frames * 2];
     let reach = (src.len() / 2) as f64 + 1.0;
     for (i, pair) in out.chunks_exact_mut(2).enumerate() {
-        let p = position(table, i);
+        let p = position(table, i) - first as f64;
         if !(p > -1.0 && p < reach) {
             continue;
         }

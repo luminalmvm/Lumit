@@ -1,45 +1,12 @@
-use super::{Envelope, SoundSource, Summary, BLOCK, PAGE, PEAK_RATE};
+use super::{Checks, Envelope, SoundSource, Summary, BLOCK, PAGE};
 use bincode::Options;
+use lumit_render::mix::waveform;
 use std::cell::OnceCell;
-use std::collections::VecDeque;
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
-use std::sync::{Mutex, OnceLock};
 
 const SHARD_PAGES: u64 = 64;
-
-fn source_key(sound: &SoundSource) -> Option<String> {
-    static KEYS: OnceLock<Mutex<VecDeque<(SoundSource, String)>>> = OnceLock::new();
-    let keys = KEYS.get_or_init(Mutex::default);
-    if let Some((_, key)) = keys.lock().ok()?.iter().find(|(s, _)| s == sound) {
-        return Some(key.clone());
-    }
-    let fp = lumit_media::Fingerprint::of(&sound.path).ok()?;
-    let modified = std::fs::metadata(&sound.path)
-        .ok()?
-        .modified()
-        .ok()?
-        .duration_since(std::time::UNIX_EPOCH)
-        .ok()?
-        .as_nanos();
-    if &SoundSource::streams_of(&sound.path, sound.streams()) != sound {
-        return None;
-    }
-    let streams = sound
-        .streams()
-        .iter()
-        .map(u32::to_string)
-        .collect::<Vec<_>>()
-        .join("-");
-    let key = format!("{}-{modified}-{PEAK_RATE}-{streams}", fp.cache_key());
-    let mut keys = keys.lock().ok()?;
-    keys.push_back((sound.clone(), key.clone()));
-    if keys.len() > 32 {
-        keys.pop_front();
-    }
-    Some(key)
-}
 
 pub(super) struct PeakFile<'a> {
     pub(super) epoch: crate::timeline_cache::Generation,
@@ -76,13 +43,7 @@ impl<'a> PeakFile<'a> {
         {
             let base = self
                 .base
-                .get_or_init(|| {
-                    Some(
-                        lumit_project::media_index_dir()?
-                            .join(crate::timeline_cache::WAVEFORMS)
-                            .join(source_key(self.sound)?),
-                    )
-                })
+                .get_or_init(|| waveform::base(self.sound))
                 .as_ref()?;
             let path = base.with_extension(format!("{}-{shard}.peaks", self.bands));
             let file = if write {
@@ -136,7 +97,7 @@ impl<'a> PeakFile<'a> {
         self.packed(index)?.unpack(index, self.bands)
     }
 
-    pub(super) fn write(&mut self, index: u64, summary: &Summary) {
+    pub(super) fn write(&mut self, index: u64, summary: &Summary, checks: Option<Checks>) {
         self.built = true;
         if summary.blocks.is_empty() {
             return;
@@ -156,7 +117,12 @@ impl<'a> PeakFile<'a> {
             record.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
             record.extend_from_slice(blake3::hash(&bytes).as_bytes());
             record.extend_from_slice(&bytes);
-            let _ = file.write_all(&record);
+            if file.write_all(&record).is_ok() {
+                if let (Some(checks), Some(Some(base))) = (checks, self.base.get()) {
+                    let _ =
+                        checks.save(&base.with_extension(lumit_audio::stream::checks::EXTENSION));
+                }
+            }
         });
     }
 }
@@ -333,7 +299,7 @@ mod tests {
             duration: Some(65 * PAGE as u64 + 1),
             eof: Some(65 * PAGE as u64 + 1),
         };
-        open(3).write(65, &summary);
+        open(3).write(65, &summary, None);
         let mut file = open(3);
         assert!(file.read(64).is_none());
         assert!(open(1).read(65).is_none());
@@ -356,7 +322,7 @@ mod tests {
         shard.seek(SeekFrom::Current(36)).unwrap();
         shard.write_all(&[0xff]).unwrap();
         assert!(open(3).read(65).is_none());
-        file.write(65, &summary);
+        file.write(65, &summary, None);
         assert!(open(3).read(65).is_some());
     }
 }

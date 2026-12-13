@@ -329,8 +329,11 @@ What the export dialogue opens on.
   **Beside the project** or **A folder I choose**, and **Applies to** makes the choice for
   **Everything** or **This project**.
 - **Waveforms and colour strips** shows their combined disk use across all projects.
-  **Clear** removes the saved waveform and colour strip files after asking. Media in use
-  can start filling the cache again. Footage, projects and seek indexes are kept.
+  When Lumit builds a waveform it saves small checks alongside it. These help effects
+  driven by sound find the right samples quickly, even far into a long recording.
+  **Clear** asks before removing the waveforms, sample checks and colour strips.
+  Media in use can start filling the cache again. Footage, projects and video seek
+  indexes are kept.
 - **Resource governor**: how much **Graphics memory** and **Ordinary memory** is in use
   against its budget, the most held at once, and how many requests it has turned away. Under
   each is **Room to spare**, **Getting tight**, **Nearly full**, which pauses cache fill, or

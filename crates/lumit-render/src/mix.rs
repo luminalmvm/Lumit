@@ -21,5 +21,6 @@ pub mod stage;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;
+pub mod waveform;
 mod whole;
 pub(crate) mod window;

@@ -37,7 +37,7 @@ use lumit_audio::peaks::PeakPyramid;
 /// signal path, so one rate for all of them keeps the buckets comparable
 /// between a 44.1 kHz song and a 48 kHz camera track.
 #[cfg(feature = "media")]
-pub(crate) const PEAK_RATE: u32 = 48_000;
+pub(crate) const PEAK_RATE: u32 = lumit_render::mix::waveform::RATE;
 
 /// How many sources' summaries to keep in memory at once. The byte ceiling is
 /// the one that binds; this only bounds the list a look-up walks.

@@ -630,6 +630,7 @@ mod tests {
     #[test]
     fn an_enveloped_fade_rides_through_both_mixers_identically() {
         let env = GainEnvelope {
+            phase: 0,
             stride: 2,
             points: vec![[0.0, 0.0], [0.5, 0.5], [1.0, 1.0]],
         };
