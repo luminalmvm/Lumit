@@ -689,7 +689,7 @@ impl<'a> Interp<'a> {
                     return fail("an effect that is no longer there");
                 };
                 match name {
-                    "name" => Value::Str(Rc::from(effect_name(inst))),
+                    "name" => Value::Str(Rc::from(effect_name(inst).as_ref())),
                     "active" | "enabled" => Value::Bool(inst.enabled),
                     _ => return Ok(None),
                 }
@@ -802,7 +802,7 @@ impl<'a> Interp<'a> {
                     other => {
                         let wanted = self.text(other);
                         let mut all = crate::model_material::and_effects(found);
-                        all.find(|e| effect_name(e) == wanted).or_else(|| {
+                        all.find(|e| effect_name(e).as_ref() == wanted).or_else(|| {
                             crate::model_material::and_effects(found).find(|e| {
                                 effect_name(e).eq_ignore_ascii_case(&wanted)
                                     || e.effect.match_name == wanted

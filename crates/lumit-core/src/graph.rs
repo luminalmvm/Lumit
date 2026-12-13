@@ -733,19 +733,18 @@ impl LayerGraph {
                     NodeRef::Source | NodeRef::Out => None,
                 }
                 .ok_or(GraphError::UnknownNode)?;
-                let def = Self::def_of(inst)?;
-                def.schema()
-                    .params
-                    .iter()
-                    .chain(def.derived(inst))
+                let def = crate::fx::registry::installed::Definition::get(&inst.effect.match_name)
+                    .ok_or(GraphError::UnknownNode)?;
+                let input = def
+                    .rows(inst)
                     .find(|p| p.id == port)
                     .and_then(|p| p.kind.port_type())
                     // A **declared data input** beside the schema's
                     // parameters: wire-only, with no stored value to fall
                     // back on, which is why `InputRef::Param` needs no new arm
                     // to reach it.
-                    .or_else(|| def.signature().input(port))
-                    .ok_or(GraphError::UnknownPort)
+                    .or_else(|| def.fixed()?.signature().input(port));
+                input.ok_or(GraphError::UnknownPort)
             }
         }
     }

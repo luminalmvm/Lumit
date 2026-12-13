@@ -75,7 +75,7 @@ fn rescan_moves_processing_and_editor_together_and_releases_old_modules(
     assert!(scan(second.path()).changed);
     let moved = current(name).ok_or("moved")?;
     assert_eq!(moved.module, second_binary);
-    assert!(std::ptr::eq(original.definition, moved.definition));
+    assert!(Arc::ptr_eq(&original.definition, &moved.definition));
     drop(original);
     assert!(weak.upgrade().is_none());
     let later = std::time::SystemTime::now() + Duration::from_secs(60);
@@ -86,19 +86,24 @@ fn rescan_moves_processing_and_editor_together_and_releases_old_modules(
     assert!(scan(second.path()).changed);
     let replaced = current(name).ok_or("changed binary")?;
     assert!(!Arc::ptr_eq(&moved, &replaced));
-    assert!(std::ptr::eq(moved.definition, replaced.definition));
+    assert!(Arc::ptr_eq(&moved.definition, &replaced.definition));
     let id = moved.descriptor.id.clone();
     disabled.lock().map_err(|_| "disable")?.insert(id.clone());
     assert!(scan(second.path()).changed);
     assert!(current(name).is_none());
+    let retired = Arc::downgrade(&moved.definition);
+    drop(moved);
+    drop(replaced);
+    assert!(retired.upgrade().is_none());
     disabled.lock().map_err(|_| "enable")?.remove(&id);
     assert!(scan(second.path()).changed);
-    assert!(std::ptr::eq(
-        current(name).ok_or("enabled")?.definition,
-        moved.definition
-    ));
+    let effect = lumit_core::fx::builtins::instantiate(name).ok_or("effect")?;
+    assert_eq!(effect.params.len(), 1);
+    let last = Arc::downgrade(&current(name).ok_or("enabled")?.definition);
     assert!(publish(Vec::new()).changed);
     assert!(current(name).is_none());
+    assert!(last.upgrade().is_none());
+    assert!(lumit_core::fx::builtins::instantiate(name).is_none());
     Ok(())
 }
 

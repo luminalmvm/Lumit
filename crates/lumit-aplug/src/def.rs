@@ -6,11 +6,6 @@
 //! [`schema`](crate::schema) wrote a plugin's *declaration* in Lumit's words;
 //! this writes its *behaviour*. Two halves, and they are deliberately apart:
 //!
-//! * [`AudioEffectDef`] is the catalogue entry — one value implementing the
-//!   same [`EffectDef`] trait every built-in implements, so nothing
-//!   downstream can tell an EQ plugin from a Gaussian blur except by what it
-//!   does. **Both plugin standards collapse into this one type**: VST3 mints
-//!   the same declaration as CLAP, and nothing after describe changed to let it.
 //! * [`AudioHost`] is where the sound goes. One method per thing the chain
 //!   worker needs — a block, the latency, the blob to save — and two
 //!   implementations behind it: [`LocalHost`], which loads the plugin into this
@@ -27,8 +22,8 @@ use std::time::Duration;
 use lumit_core::fx::{
     audio_chain::AudioProcessor,
     params::ParamId,
-    registry::{AudioOpenContext, EffectDef},
-    schema::EffectSchema,
+    registry::{installed::AudioPlugin, AudioOpenContext},
+    schema::PluginSchema,
 };
 use serde::{Deserialize, Serialize};
 
@@ -604,25 +599,27 @@ impl Drop for BrokerHost {
 }
 
 pub struct AudioEffectDef {
-    schema: &'static EffectSchema,
-    routes: Vec<ValueRoute>,
+    pub schema: PluginSchema,
+    routes: Arc<[ValueRoute]>,
+    controls: std::collections::BTreeMap<u32, usize>,
     defaults: Vec<(u32, f64)>,
     plugin_id: String,
     sidechain: Option<(String, u32)>,
 }
 
 impl AudioEffectDef {
-    /// Build the definition for one described plugin.
-    ///
-    /// `schema` is the leaked declaration [`crate::schema::schema_of`] made
-    /// from the same descriptor; the two are passed separately rather than
-    /// derived here because the scan already has the schema in hand and leaking
-    /// a second copy of it would be a second answer to the same question.
     #[must_use]
-    pub fn new(descriptor: &PluginDescriptor, schema: &'static EffectSchema) -> Self {
+    pub fn new(descriptor: &PluginDescriptor, schema: PluginSchema) -> Self {
+        let routes = sorted(value_routes(descriptor));
+        let controls = routes
+            .iter()
+            .enumerate()
+            .map(|(index, route)| (route.param, index))
+            .collect();
         Self {
             schema,
-            routes: value_routes(descriptor),
+            routes,
+            controls,
             defaults: descriptor.defaults(),
             plugin_id: descriptor.id.clone(),
             sidechain: descriptor
@@ -633,19 +630,13 @@ impl AudioEffectDef {
     }
 
     #[must_use]
-    pub fn routes(&self) -> &[ValueRoute] {
-        &self.routes
+    pub fn control(&self, param: u32) -> Option<&ValueRoute> {
+        self.routes.get(*self.controls.get(&param)?)
     }
 
-    /// The plugin parameter one schema row addresses. A CLAP parameter id or a
-    /// VST3 `ParamID` — the same `u32` either way, which is why one route table
-    /// serves both.
     #[must_use]
     pub fn plugin_param(&self, row: ParamId) -> Option<u32> {
-        self.routes
-            .iter()
-            .find(|route| route.id == row)
-            .map(|route| route.param)
+        route_for(&self.routes, row).map(|route| route.param)
     }
 
     #[must_use]
@@ -667,12 +658,10 @@ impl AudioEffectDef {
     ) -> InstanceSetup {
         let mut params = self.defaults.clone();
         for (row, value) in values {
-            if let Some(id) = self.plugin_param(*row) {
-                if let Some(slot) = params.iter_mut().find(|(known, _)| *known == id) {
-                    slot.1 = *value;
-                } else {
-                    params.push((id, *value));
-                }
+            if let Some(slot) =
+                route_for(&self.routes, *row).and_then(|route| params.get_mut(route.index))
+            {
+                slot.1 = *value;
             }
         }
         InstanceSetup {
@@ -685,47 +674,14 @@ impl AudioEffectDef {
     }
 }
 
-impl EffectDef for AudioEffectDef {
-    fn schema(&self) -> &'static EffectSchema {
-        self.schema
-    }
-
-    /// An audio effect touches no picture at all, so the render path skips it
-    /// and the registry-agreement test excuses it from needing a GPU entry.
-    fn is_image_op(&self) -> bool {
-        false
-    }
-
-    /// One live instance of this plugin, in a broker process.
-    ///
-    /// This is the whole of the mix seam from the catalogue's side: the mixer
-    /// walks a layer's stack, asks every definition in it this question, and
-    /// the ones that answer *are* the layer's insert chain, in stack order.
-    ///
-    /// `None` rather than an error for every way it can fail to come up — the
-    /// broker will not start, the module will not describe, the plugin is
-    /// switched off — because there is one thing to do about any of them: leave
-    /// the link out and let the sound through dry.
-    fn open_audio(
-        &self,
-        state: Option<Vec<u8>>,
-        values: &[(ParamId, f64)],
-        rate: u32,
-        offline: bool,
-    ) -> Option<Arc<dyn AudioProcessor>> {
-        self.open_audio_routed(
-            state,
-            values,
-            rate,
-            AudioOpenContext {
-                offline,
-                ..Default::default()
-            },
-        )
+impl AudioPlugin for crate::catalogue::Installed {
+    fn schema(&self) -> &PluginSchema {
+        &self.definition.schema
     }
 
     fn audio_sidechain(&self) -> Option<(&str, u32)> {
-        self.sidechain
+        self.definition
+            .sidechain
             .as_ref()
             .map(|(name, channels)| (name.as_str(), *channels))
     }
@@ -742,35 +698,41 @@ impl EffectDef for AudioEffectDef {
         // missing link, the sound goes through dry, and the badge comes from
         // the bridge reading the same list rather than from a block that was
         // never asked for.
+        let def = &self.definition;
         if crate::ipc::broker::session_disabled()
             .lock()
-            .is_ok_and(|list| list.contains(&self.plugin_id))
+            .is_ok_and(|list| list.contains(&def.plugin_id))
         {
             return None;
         }
-        let binding = crate::catalogue::current(self.schema.match_name)?;
-        if !std::ptr::eq(binding.definition, self) {
+        let current = crate::catalogue::current(&def.schema.match_name)?;
+        if !std::ptr::eq(self, &*current) {
             return None;
         }
-        let mut setup = self.setup(state, values, rate);
+        let mut setup = def.setup(state, values, rate);
         setup.offline = context.offline;
         let ports = PortSetup {
             mono: !context.layout.is_stereo(),
-            sidechain: context.sidechain && self.sidechain.is_some(),
+            sidechain: context.sidechain && def.sidechain.is_some(),
         };
-        #[cfg(windows)]
-        if let Some(id) = context.live_effect {
-            let host = crate::editor::playback_instance(id, &binding.module, &setup, ports).ok()?;
-            return Some(Arc::new(HostedAudio::new(host, self.routes.clone())));
-        }
-        let broker = if context.live_effect.is_some() {
-            crate::ipc::broker::module_broker(&binding.module).ok()?
+        let host = if let Some(id) = context.live_effect {
+            crate::editor::playback_instance(id, &self.module, &setup, ports).ok()?
         } else {
-            crate::ipc::broker::render_broker(&binding.module).ok()?
+            let broker = crate::ipc::broker::render_broker(&self.module).ok()?;
+            Arc::new(BrokerHost::open_routed(broker, &setup, ports).ok()?)
         };
-        let host = Arc::new(BrokerHost::open_routed(broker, &setup, ports).ok()?);
-        Some(Arc::new(HostedAudio::new(host, self.routes.clone())))
+        Some(Arc::new(HostedAudio::with_routes(host, def.routes.clone())))
     }
+}
+
+fn sorted(mut routes: Vec<ValueRoute>) -> Arc<[ValueRoute]> {
+    routes.sort_unstable_by_key(|route| route.id);
+    routes.into()
+}
+
+fn route_for(routes: &[ValueRoute], id: ParamId) -> Option<&ValueRoute> {
+    let at = routes.binary_search_by_key(&id, |route| route.id).ok()?;
+    routes.get(at)
 }
 
 /// One open plugin, wearing the engine's own words.
@@ -782,7 +744,7 @@ impl EffectDef for AudioEffectDef {
 /// `ParamID`s, and nothing below this line changed to let it.
 pub struct HostedAudio {
     host: Arc<dyn AudioHost>,
-    routes: Vec<ValueRoute>,
+    routes: Arc<[ValueRoute]>,
     /// The sentence the most recent refused block carried, for the calm badge
     /// (AP5). Behind a mutex because [`AudioProcessor::process`] takes `&self`;
     /// uncontended by construction — one instance is driven by one bake.
@@ -791,8 +753,11 @@ pub struct HostedAudio {
 
 impl HostedAudio {
     #[must_use]
-    pub fn new(host: Arc<dyn AudioHost>, mut routes: Vec<ValueRoute>) -> Self {
-        routes.sort_by_key(|route| route.id);
+    pub fn new(host: Arc<dyn AudioHost>, routes: Vec<ValueRoute>) -> Self {
+        Self::with_routes(host, sorted(routes))
+    }
+
+    fn with_routes(host: Arc<dyn AudioHost>, routes: Arc<[ValueRoute]>) -> Self {
         Self {
             host,
             routes,
@@ -830,11 +795,7 @@ impl AudioProcessor for HostedAudio {
         let events: Vec<ParamEvent> = values
             .iter()
             .filter_map(|(id, value)| {
-                let at = self
-                    .routes
-                    .binary_search_by_key(id, |route| route.id)
-                    .ok()?;
-                let route = &self.routes[at];
+                let route = route_for(&self.routes, *id)?;
                 Some(ParamEvent {
                     time: 0,
                     id: route.param,

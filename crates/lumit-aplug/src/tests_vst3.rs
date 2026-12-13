@@ -22,7 +22,7 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use lumit_aplug_testplug::{Kind, PARAM_GAIN, PARAM_KNOB, PARAM_SWEEP, STATE_ECHO_DEFAULT};
-use lumit_core::fx::{params::ParamId, registry::EffectDef, schema::ParamKind};
+use lumit_core::fx::{params::ParamId, schema::ParamKind};
 
 use crate::abi::{Abi, AnyModule};
 use crate::def::{AudioEffectDef, AudioHost, InstanceSetup, LocalHost};
@@ -151,10 +151,13 @@ fn a_described_vst3_plugin_lands_as_ordinary_properties() {
     );
     assert_eq!(schema.match_name, format!("vst3:{gain}"));
 
-    let def = AudioEffectDef::new(&descriptor, Box::leak(Box::new(schema)));
+    let def = AudioEffectDef::new(&descriptor, schema);
     assert_eq!(def.plugin_param(ParamId::new("p1")), Some(PARAM_GAIN));
     assert_eq!(def.defaults(), &[(PARAM_GAIN, 1.0)]);
-    assert!(!def.is_image_op(), "an audio effect touches no picture");
+    assert_eq!(
+        def.schema.category,
+        lumit_core::fx::schema::FxCategory::Audio
+    );
 }
 
 #[test]

@@ -1,4 +1,5 @@
 use lumit_core::anim::{Animation, Property};
+use lumit_core::fx::registry::installed::Definition;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 use uuid::Uuid;
@@ -99,7 +100,7 @@ pub(super) fn routed_until(
         .into_iter()
         .map(
             |(instance, def, processor)| lumit_core::fx::audio_chain::ChainLink {
-                values: bake_values(chain, instance, def, start_frame, blocks, rate),
+                values: bake_values(chain, instance, &def, start_frame, blocks, rate),
                 processor,
             },
         )
@@ -127,7 +128,7 @@ pub(super) fn routed_until(
 
 pub(super) type Opened<'a> = (
     &'a lumit_core::model::EffectInstance,
-    &'static dyn lumit_core::fx::registry::EffectDef,
+    Definition,
     Arc<dyn lumit_core::fx::audio_chain::AudioProcessor>,
 );
 
@@ -143,15 +144,14 @@ pub(super) fn open_links(
 ) -> Vec<Opened<'_>> {
     let mut opened = Vec::new();
     for instance in chain.effects.iter().filter(|e| e.enabled) {
-        let Some(def) = lumit_core::fx::catalogue::BUILTIN_DEFS.get(&instance.effect.match_name)
-        else {
+        let Some(def) = Definition::get(&instance.effect.match_name) else {
             continue;
         };
-        let first = rows_of(instance, def).map_or_else(Vec::new, |rows| {
+        let first = rows_of(instance, &def).map_or_else(Vec::new, |rows| {
             rows.at(chain, instance.id, start_frame, rate)
         });
-        let processor =
-            if lumit_core::fx::builtins::audio_plugin_id(&instance.effect.match_name).is_some() {
+        let processor = match &def {
+            Definition::Plugin(plugin) => {
                 let (layout, sidechain) = chain.rack_settings(instance.id);
                 let context = lumit_core::fx::registry::AudioOpenContext {
                     offline,
@@ -162,10 +162,12 @@ pub(super) fn open_links(
                         effect: instance.id.as_u128(),
                     }),
                 };
-                def.open_audio_routed(instance.plugin_state_bytes(), &first, rate, context)
-            } else {
-                crate::voice::open_audio(instance, def, &first, rate, offline)
-            };
+                plugin.open_audio_routed(instance.plugin_state_bytes(), &first, rate, context)
+            }
+            Definition::Fixed(fixed) => {
+                crate::voice::open_audio(instance, *fixed, &first, rate, offline)
+            }
+        };
         if let Some(processor) = processor {
             opened.push((instance, def, processor));
         }
@@ -243,7 +245,7 @@ pub fn job_bake(
 fn bake_values(
     chain: &AudioChain,
     instance: &lumit_core::model::EffectInstance,
-    def: &'static dyn lumit_core::fx::registry::EffectDef,
+    def: &Definition,
     start_frame: i64,
     blocks: usize,
     rate: u32,
@@ -279,17 +281,20 @@ pub(super) struct Rows<'a>(Vec<Row<'a>>);
 
 pub(super) fn rows_of<'a>(
     instance: &'a lumit_core::model::EffectInstance,
-    def: &'static dyn lumit_core::fx::registry::EffectDef,
+    def: &Definition,
 ) -> Option<Rows<'a>> {
     use lumit_core::fx::{params::ParamId, resolved::hard_range};
     use lumit_core::model::EffectValue;
 
     let rows: Vec<Row<'_>> = def
-        .schema()
-        .params
-        .iter()
-        .filter_map(|row| {
-            let held = instance.params.iter().find(|p| p.id == row.id)?;
+        .params()
+        .enumerate()
+        .filter_map(|(index, row)| {
+            let held = instance
+                .params
+                .get(index)
+                .filter(|param| param.id == row.id)
+                .or_else(|| instance.params.iter().find(|param| param.id == row.id))?;
             let property = match &held.value {
                 EffectValue::Float(property) => std::borrow::Cow::Borrowed(property),
                 EffectValue::Bool(on) => std::borrow::Cow::Owned(

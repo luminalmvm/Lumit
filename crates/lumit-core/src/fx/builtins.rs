@@ -916,37 +916,37 @@ pub fn param_visible(inst: &EffectInstance, id: &str) -> bool {
 const SCALE_PAIR: &str = "scale";
 
 pub fn instantiate(match_name: &str) -> Option<EffectInstance> {
-    let s = schema(match_name)?;
+    use super::registry::installed::Definition;
+    let definition = Definition::get(match_name)?;
+    let linked_pairs = match &definition {
+        Definition::Fixed(def) => {
+            let schema = def.schema();
+            schema
+                .pairs()
+                .filter(|pair| pair.stem == SCALE_PAIR)
+                .filter(|_| !schema.params.iter().any(|row| row.id == SCALE_PAIR))
+                .map(|pair| pair.stem.to_owned())
+                .collect()
+        }
+        Definition::Plugin(_) => Vec::new(),
+    };
+    let params = definition
+        .params()
+        .filter_map(|row| Some(EffectParam::new(row.id, default_param_value(&row.kind)?)))
+        .collect();
     Some(EffectInstance {
         id: uuid::Uuid::now_v7(),
         effect: EffectKey {
-            namespace: namespace_of(s.match_name),
-            match_name: s.match_name.to_owned(),
-            version: s.version,
+            namespace: namespace_of(match_name),
+            match_name: match_name.to_owned(),
+            version: definition.version(),
             extra: serde_json::Map::new(),
         },
         enabled: true,
-        params: s
-            .params
-            .iter()
-            // A button declares no value, so a fresh instance carries no row
-            // for it.
-            .filter_map(|p| Some(EffectParam::new(p.id, default_param_value(&p.kind)?)))
-            .collect(),
+        params,
         sample_temporally: true,
         custom_name: None,
-        // A fresh point's two halves move on their own: it is a place. A
-        // fresh **scale** starts chained, as the layer's own Scale does,
-        // because a size dragged one axis at a time squashes the picture and
-        // that is the rarer thing to want.
-        // Unless a plain `scale` sits beside them: then the pair is there to
-        // stretch one axis, and the uniform size has a row of its own.
-        linked_pairs: s
-            .pairs()
-            .filter(|pair| pair.stem == SCALE_PAIR)
-            .filter(|_| !s.params.iter().any(|p| p.id == SCALE_PAIR))
-            .map(|pair| pair.stem.to_owned())
-            .collect(),
+        linked_pairs,
         plugin_state: None,
         // A fresh Roto brush has no strokes and no base frame, which is what
         // makes Propagate refuse with `NoBaseFrame` rather than guess.

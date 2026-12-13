@@ -20,20 +20,20 @@ pub(super) fn find_param(inst: &EffectInstance, name: &str) -> Option<(usize, Op
     if let Some(i) = control.or_else(direct) {
         return Some((i, None));
     }
-    if let Some(def) = crate::fx::builtins::def(&inst.effect.match_name) {
-        let schema = def.schema();
-        let row = schema
-            .params
-            .iter()
-            .chain(def.derived(inst))
+    if let Some(def) = crate::fx::registry::installed::Definition::get(&inst.effect.match_name) {
+        let row = def
+            .rows(inst)
             .find(|row| row.label.eq_ignore_ascii_case(name));
         if let Some(i) = row.and_then(|row| at(row.id)) {
             return Some((i, None));
         }
         let stem = name.to_ascii_lowercase().replace(' ', "_");
-        let pair = schema
-            .pairs()
-            .find(|pair| pair.stem == stem || (pair.stem == "anchor" && stem == "anchor_point"));
+        let pair = def.fixed().and_then(|fixed| {
+            fixed
+                .schema()
+                .pairs()
+                .find(|pair| pair.stem == stem || (pair.stem == "anchor" && stem == "anchor_point"))
+        });
         if let Some(pair) = pair {
             if let (Some(x), Some(y)) = (at(pair.x), at(pair.y)) {
                 return Some((x, Some(y)));

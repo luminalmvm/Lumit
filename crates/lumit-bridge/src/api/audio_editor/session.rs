@@ -1,11 +1,9 @@
 use super::{BridgeAudioEditorChrome, BridgeEditorPoll, BridgeError, LayerReference};
 use crate::api::layer::InstanceHome;
 use lumit_aplug::catalogue::Installed;
-use lumit_aplug::def::InstanceSetup;
-use lumit_aplug::describe::PluginDescriptor;
+use lumit_aplug::def::AudioEffectDef;
 use lumit_aplug::editor::EditorSession;
 use lumit_aplug::ipc::proto::{EditorChrome, EditorPlacement, EditorStatus, PortSetup};
-use lumit_aplug::schema::ValueRoute;
 use lumit_core::anim::{Animation, Keyframe, SideInterp};
 use lumit_core::model::Document;
 use lumit_core::model::{EffectInstance, EffectValue, LayerKind};
@@ -78,13 +76,10 @@ impl Editor {
         let rate = crate::audio::plug_in_rate();
         #[cfg(not(feature = "media"))]
         let rate = 48_000;
-        let setup = InstanceSetup {
-            plugin_id: descriptor.id.clone(),
-            state: effect.plugin_state_bytes(),
-            params: parameters(effect, descriptor, at),
-            rate,
-            offline: false,
-        };
+        let values = parameters(effect, at);
+        let setup = installed
+            .definition
+            .setup(effect.plugin_state_bytes(), &values, rate);
         let title = effect
             .custom_name
             .clone()
@@ -238,8 +233,7 @@ impl Editor {
             .time_of_frame(frame)
             .map_err(|_| BridgeError::InvalidTime)?
             .0;
-        let descriptor = &self.installed.descriptor;
-        let routes = self.installed.definition.routes();
+        let definition = &self.installed.definition;
         if status.edits.is_empty() {
             status.edits.push(Default::default());
         }
@@ -261,7 +255,7 @@ impl Editor {
                     .unwrap_or(playhead);
                 #[cfg(not(feature = "media"))]
                 let at = playhead;
-                if let Some(route) = routes.iter().find(|route| route.param == point.param) {
+                if let Some(route) = definition.control(point.param) {
                     preview.insert(route.id, point.value);
                     points.push((at, point.param, point.value));
                 }
@@ -291,7 +285,7 @@ impl Editor {
                     }
                     for &(at, id, value) in &points {
                         let at = effect_time(item, self.home, at)?;
-                        update_parameter(effect, descriptor, routes, at, id, value, moving);
+                        update_parameter(effect, definition, at, id, value, moving);
                     }
                     Ok(())
                 })?;
@@ -343,8 +337,7 @@ fn find_effect(
 
 fn update_parameter(
     effect: &mut EffectInstance,
-    descriptor: &PluginDescriptor,
-    routes: &[ValueRoute],
+    definition: &AudioEffectDef,
     at: Rational,
     id: u32,
     value: f64,
@@ -353,21 +346,27 @@ fn update_parameter(
     if !value.is_finite() {
         return;
     }
-    let Some(route) = routes.iter().find(|route| route.param == id) else {
+    let Some(route) = definition.control(id) else {
         return;
     };
-    let Some(param) = effect.params.iter_mut().find(|param| param.id == route.row) else {
+    let Some(row) = definition.schema.params.get(route.index) else {
         return;
     };
-    if let Some(bounds) = descriptor.params.iter().find(|param| param.id == id) {
-        if bounds.min.is_finite() && bounds.max.is_finite() && bounds.min <= bounds.max {
-            place_value(
-                &mut param.value,
-                at,
-                value.clamp(bounds.min, bounds.max),
-                moving,
-            );
-        }
+    let index = if effect
+        .params
+        .get(route.index)
+        .is_some_and(|p| p.id == row.id)
+    {
+        Some(route.index)
+    } else {
+        effect.params.iter().position(|p| p.id == row.id)
+    };
+    if let Some(param) = index.and_then(|i| effect.params.get_mut(i)) {
+        let (min, max) = lumit_core::fx::resolved::hard_range(&row.kind);
+        let value = value
+            .max(min.unwrap_or(f64::NEG_INFINITY))
+            .min(max.unwrap_or(f64::INFINITY));
+        place_value(&mut param.value, at, value, moving);
     }
 }
 
@@ -408,28 +407,21 @@ fn binding(effect: &EffectInstance) -> Option<Arc<Installed>> {
 
 fn parameters(
     effect: &EffectInstance,
-    descriptor: &PluginDescriptor,
     time: Rational,
-) -> Vec<(u32, f64)> {
-    let routes = lumit_aplug::schema::value_routes(descriptor);
-    descriptor
-        .defaults()
-        .into_iter()
-        .map(|(id, default)| {
-            let value = routes
-                .iter()
-                .find(|route| route.param == id)
-                .and_then(|route| effect.params.iter().find(|param| param.id == route.row))
-                .and_then(|param| match &param.value {
-                    EffectValue::Float(property) => Some(property.value_at(time.to_f64())),
-                    EffectValue::Choice(choice) => Some(f64::from(*choice)),
-                    EffectValue::Bool(on) => Some(if *on { 1.0 } else { 0.0 }),
-                    _ => None,
-                });
-            (
-                id,
-                value.filter(|value| value.is_finite()).unwrap_or(default),
-            )
+) -> Vec<(lumit_core::fx::params::ParamId, f64)> {
+    effect
+        .params
+        .iter()
+        .filter_map(|param| {
+            let value = match &param.value {
+                EffectValue::Float(property) => property.value_at(time.to_f64()),
+                EffectValue::Choice(choice) => f64::from(*choice),
+                EffectValue::Bool(on) => f64::from(u8::from(*on)),
+                _ => return None,
+            };
+            value
+                .is_finite()
+                .then(|| (lumit_core::fx::params::ParamId::new(&param.id), value))
         })
         .collect()
 }

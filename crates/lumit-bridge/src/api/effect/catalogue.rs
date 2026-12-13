@@ -14,22 +14,21 @@ pub(super) fn catalogue(
     keep: impl Fn(lumit_core::fx::schema::FxCategory) -> bool,
 ) -> Vec<BridgeEffectInfo> {
     lumit_core::fx::catalogue::BUILTIN_DEFS
-        .iter()
-        .map(lumit_core::fx::registry::EffectDef::schema)
-        .filter(|schema| keep(schema.category))
-        .filter(|schema| {
-            !schema
-                .match_name
+        .definitions()
+        .filter(|definition| keep(definition.category()))
+        .filter(|definition| {
+            !definition
+                .name()
                 .starts_with(lumit_core::fx::builtins::LFX_MATCH_PREFIX)
-                || lumit_core::fx::lfx::is_installed(schema.match_name)
+                || lumit_core::fx::lfx::is_installed(definition.name())
         })
-        .map(|schema| {
-            let (inputs, outputs) = crate::api::graph::catalogue_ports(schema.match_name);
-            let plugin = lumit_ofx::discover::plugin_of(schema.match_name);
-            if lumit_core::fx::builtins::audio_plugin_id(schema.match_name).is_some() {
+        .map(|definition| {
+            let (inputs, outputs) = crate::api::graph::catalogue_ports(&definition);
+            let name = definition.name();
+            if lumit_core::fx::builtins::audio_plugin_id(name).is_some() {
                 return BridgeEffectInfo {
-                    name: schema.match_name.to_owned(),
-                    label: schema.label.to_owned(),
+                    name: name.to_owned(),
+                    label: definition.label().to_owned(),
                     category: NAMESPACE_AUDIO.to_owned(),
                     category_label: String::new(),
                     namespace: NAMESPACE_AUDIO.to_owned(),
@@ -38,26 +37,24 @@ pub(super) fn catalogue(
                     other_names: Vec::new(),
                 };
             }
+            let plugin = lumit_ofx::discover::plugin_of(name);
             BridgeEffectInfo {
-                name: schema.match_name.to_owned(),
-                label: schema.label.to_owned(),
+                name: name.to_owned(),
+                label: definition.label().to_owned(),
                 category: plugin.as_ref().map_or_else(
-                    || crate::edits::fx_category_key(schema.category.grouping()).to_owned(),
+                    || crate::edits::fx_category_key(definition.category().grouping()).to_owned(),
                     |found| plugin_category_key(&found.grouping),
                 ),
                 category_label: plugin.as_ref().map_or_else(
-                    || schema.category.grouping().label().to_owned(),
+                    || definition.category().grouping().label().to_owned(),
                     |found| found.grouping.clone(),
                 ),
                 namespace: if lumit_core::fx::catalogue::BUILTIN_DEFS
                     .builtins()
-                    .any(|def| def.schema().match_name == schema.match_name)
+                    .any(|def| def.schema().match_name == name)
                 {
                     NAMESPACE_BUILTIN
-                } else if schema
-                    .match_name
-                    .starts_with(lumit_core::fx::builtins::LFX_MATCH_PREFIX)
-                {
+                } else if name.starts_with(lumit_core::fx::builtins::LFX_MATCH_PREFIX) {
                     NAMESPACE_LFX
                 } else {
                     NAMESPACE_OFX
@@ -65,7 +62,7 @@ pub(super) fn catalogue(
                 .to_owned(),
                 inputs,
                 outputs,
-                other_names: lumit_import::map::table::other_names_of(schema.match_name),
+                other_names: lumit_import::map::table::other_names_of(name),
             }
         })
         .collect()

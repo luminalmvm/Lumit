@@ -90,8 +90,8 @@ impl CompositionReference {
             Ok(Some(BridgeSidechainMonitor {
                 source: source.name.clone(),
                 layer: layer.name.clone(),
-                effect_label: lumit_core::fx::builtins::schema(name)
-                    .map_or_else(|| name.clone(), |schema| schema.label.to_owned()),
+                effect_label: lumit_core::fx::registry::installed::Definition::get(name)
+                    .map_or_else(|| name.clone(), |def| def.label().to_owned()),
                 custom_name: instance.custom_name.clone(),
             }))
         }
@@ -196,7 +196,7 @@ impl LayerReference {
         #[cfg(not(feature = "media"))]
         let listening = false;
         Ok(Some(BridgeSidechainOptions {
-            port: port.to_owned(),
+            port,
             selected,
             listening,
             sources,
@@ -288,12 +288,12 @@ impl LayerReference {
     }
 }
 
-fn sidechain_port(layer: &lumit_core::model::Layer, effect: Uuid) -> Option<(&'static str, u32)> {
+fn sidechain_port(layer: &lumit_core::model::Layer, effect: Uuid) -> Option<(String, u32)> {
     let instance = layer
         .effects
         .iter()
         .find(|instance| instance.id == effect)?;
-    lumit_core::fx::catalogue::BUILTIN_DEFS
-        .get(&instance.effect.match_name)?
+    lumit_core::fx::registry::installed::Definition::get(&instance.effect.match_name)?
         .audio_sidechain()
+        .map(|(port, channels)| (port.to_owned(), channels))
 }

@@ -2883,14 +2883,8 @@ class BridgeParamKind_Float extends BridgeParamKind {
       : super._();
 
   final double default_;
-
-  /// The slider's travel. Typing may exceed it (docs/08 §1.2); only
-  /// `hard_min`/`hard_max` may not.
   final double sliderMin;
   final double sliderMax;
-
-  /// Hard bounds, either side open (a threshold clamps at zero
-  /// below and runs unbounded above).
   final double? hardMin;
   final double? hardMax;
 
@@ -3095,8 +3089,6 @@ class BridgeParamKind_Angle extends BridgeParamKind {
       : super._();
 
   final double default_;
-
-  /// Snapping increment in degrees while a modifier is held.
   final double dialStep;
 
   /// Create a copy of BridgeParamKind
@@ -3183,9 +3175,6 @@ class BridgeParamKind_Choice extends BridgeParamKind {
   }
 
   final int default_;
-
-  /// Option indices after which the dropdown draws a group divider (T21).
-  /// Empty for an ungrouped list.
   final Uint32List dividersAfter;
 
   /// Create a copy of BridgeParamKind
@@ -3337,12 +3326,7 @@ class BridgeParamKind_Colour extends BridgeParamKind {
       {required this.default_, required this.min, required this.max})
       : super._();
 
-  /// Scene-linear RGBA. Channels animate independently in the model, so
-  /// the panel edits four scalars behind one swatch.
   final Float64List default_;
-
-  /// Per-channel edit range — a linear value may exceed 1 (an HDR tint)
-  /// or dip below 0 (a lift), so each colour declares its own.
   final double min;
   final double max;
 
@@ -3445,10 +3429,7 @@ class BridgeParamKind_File extends BridgeParamKind {
       : _filter = filter,
         super._();
 
-  /// Lower-case extensions without the dot, for the open dialog.
   final List<String> _filter;
-
-  /// Lower-case extensions without the dot, for the open dialog.
   List<String> get filter {
     if (_filter is EqualUnmodifiableListView) return _filter;
     // ignore: implicit_dynamic_type
@@ -3939,11 +3920,6 @@ class BridgeParamKind_Slider extends BridgeParamKind {
   final double default_;
   final double min;
   final double max;
-
-  /// Whether the thumb moves through the range logarithmically: travel
-  /// `t` in 0..1 sits at `min × (max/min)^t`, which is what a frequency
-  /// row wants (docs/impl/audio-effects.md §2). The value crossing is
-  /// unchanged, because the curve is the *control*, not the number.
   final bool log;
 
   /// Create a copy of BridgeParamKind

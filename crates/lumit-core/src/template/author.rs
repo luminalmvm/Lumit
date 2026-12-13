@@ -82,13 +82,8 @@ pub fn control_for(
                 .iter()
                 .chain(&layer.styles)
                 .find(|e| e.id == *effect)?;
-            let def = crate::fx::builtins::def(&inst.effect.match_name)?;
-            let declared = def
-                .schema()
-                .params
-                .iter()
-                .chain(def.derived(inst))
-                .find(|p| p.id == param.as_str())?;
+            let def = crate::fx::registry::installed::Definition::get(&inst.effect.match_name)?;
+            let declared = def.rows(inst).find(|p| p.id == param.as_str())?;
             control.unit = declared.unit;
             control.kind = match &declared.kind {
                 ParamKind::Float { slider, hard, .. } => {
@@ -109,9 +104,9 @@ pub fn control_for(
                 ParamKind::Angle { .. } => ControlKind::Angle,
                 ParamKind::Choice { options, .. } => {
                     let own = def
-                        .row_state(inst)
-                        .options
+                        .fixed()
                         .into_iter()
+                        .flat_map(|def| def.row_state(inst).options)
                         .find(|(row, _)| *row == declared.id)
                         .map(|(_, words)| words);
                     control.options =

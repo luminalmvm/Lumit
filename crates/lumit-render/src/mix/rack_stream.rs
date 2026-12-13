@@ -15,7 +15,7 @@
 use lumit_audio::rack::{RackOpener, RackSidechain, RackStream};
 use lumit_core::fx::audio_chain::{AudioProcessor, Denormals, AUDIO_SPLICE_FRAMES};
 use lumit_core::fx::params::ParamId;
-use lumit_core::fx::registry::EffectDef;
+use lumit_core::fx::registry::installed::Definition;
 use lumit_core::model::EffectInstance;
 use std::any::Any;
 use std::sync::Arc;
@@ -102,7 +102,8 @@ impl NodeRack {
             else {
                 return false;
             };
-            let first = rows_of(e, def).map_or_else(Vec::new, |r| r.at(&self.chain, e.id, 0, rate));
+            let first = rows_of(e, &Definition::Fixed(def))
+                .map_or_else(Vec::new, |r| r.at(&self.chain, e.id, 0, rate));
             crate::voice::open_audio(e, def, &first, rate, true).is_some_and(|p| p.bakes_whole())
         })
     }
@@ -133,7 +134,7 @@ impl NodeRack {
             else {
                 continue;
             };
-            let values = rows_of(instance, def)
+            let values = rows_of(instance, &Definition::Fixed(def))
                 .map_or_else(Vec::new, |rows| rows.at(&self.chain, instance.id, 0, rate));
             let Some(processor) = crate::voice::open_audio(instance, def, &values, rate, offline)
             else {
@@ -222,7 +223,7 @@ impl RackOpener for NodeRack {
 
 struct Link {
     id: Uuid,
-    def: &'static dyn EffectDef,
+    def: Definition,
     processor: Arc<dyn AudioProcessor>,
     held: Option<Vec<(ParamId, f64)>>,
     /// Whether the last block came back, and its last frame: where a splice
@@ -253,7 +254,7 @@ impl NodeStream {
         for link in &mut self.links {
             let instance = self.chain.effects.iter().find(|e| e.id == link.id);
             link.held = instance.and_then(|instance| {
-                let rows = rows_of(instance, link.def);
+                let rows = rows_of(instance, &link.def);
                 match rows {
                     Some(rows) if rows.moves(&self.chain, link.id) => None,
                     Some(rows) => Some(rows.at(&self.chain, link.id, 0, self.rate)),
@@ -348,7 +349,7 @@ impl RackStream for NodeStream {
                         .effects
                         .iter()
                         .find(|e| e.id == link.id)
-                        .and_then(|e| rows_of(e, link.def))
+                        .and_then(|e| rows_of(e, &link.def))
                         .map_or_else(Vec::new, |rows| rows.at(chain, link.id, at, *rate)),
                 ),
             };
