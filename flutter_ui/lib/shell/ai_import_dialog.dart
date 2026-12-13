@@ -35,7 +35,7 @@ class AiImportDialog extends StatefulWidget {
 }
 
 class _AiImportDialogState extends State<AiImportDialog> {
-  BridgeAiImport how = BridgeAiImport.layersAndSublayers;
+  BridgeAiImport how = BridgeAiImport.layers;
 
   @override
   Widget build(BuildContext context) {

@@ -1424,21 +1424,22 @@ class LumitState extends ChangeNotifier {
   Future<bool> importFootagePaths(List<String> paths,
       {List<String> bins = const []}) async {
     final project = this.project;
-    final here = paths.where(importsHere).toList();
-    if (here.length < paths.length) postNotice(l10n.webCannotDecode);
-    paths = here;
     if (project == null || paths.isEmpty) return false;
     if (_importing || opening.value || busy.value != null) return false;
-    BridgeAiImport? aiImport;
-    if (paths.any((p) => p.toLowerCase().endsWith('.ai'))) {
-      final ask = askAiImport;
-      if (ask != null) {
-        aiImport = await ask();
-        if (aiImport == null) return false;
-      }
-    }
     _importing = true;
     try {
+      bool illustrator(String path) => path.toLowerCase().endsWith('.ai');
+      final here = paths.indexed.where((p) => importsHere(p.$2)).toList();
+      if (here.length < paths.length) postNotice(l10n.webCannotDecode);
+      BridgeAiImport? aiImport;
+      final ask = askAiImport;
+      if (ask != null && here.any((p) => illustrator(p.$2))) {
+        aiImport = await ask();
+        if (aiImport == null) here.removeWhere((p) => illustrator(p.$2));
+      }
+      if (here.isEmpty || project != this.project) return false;
+      paths = [for (final p in here) p.$2];
+      bins = [for (final p in here) if (p.$1 < bins.length) bins[p.$1]];
       final imported = await withBusyCard(
         l10n.importingFiles(paths.length),
         (progress) => project.importFiles(
