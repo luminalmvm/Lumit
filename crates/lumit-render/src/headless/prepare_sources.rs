@@ -1,4 +1,11 @@
 use super::*;
+use lumit_core::time::{CompTime, FrameRate};
+
+fn first_frame_at_or_after(rate: FrameRate, at: CompTime) -> Option<u64> {
+    let floor = rate.frame_at(at);
+    let fraction = rate.time_of_frame(floor).ok()? < at;
+    u64::try_from(floor.saturating_add(i64::from(fraction))).ok()
+}
 
 impl HeadlessRenderer {
     pub fn prefetch_wants(
@@ -120,7 +127,7 @@ impl HeadlessRenderer {
 
     pub fn cut_wants(
         &mut self,
-        doc: &Document,
+        doc: &Arc<Document>,
         comp_id: Uuid,
         after: u64,
         through: u64,
@@ -130,11 +137,25 @@ impl HeadlessRenderer {
             return Vec::new();
         };
         let fps = comp.frame_rate.fps().max(1.0);
-        let further = through as f64 + fps.round();
+        let further = through.saturating_add(fps.round() as u64);
         let mut starts: Vec<u64> = Vec::new();
         let mut coming: Vec<&FootageItem> = Vec::new();
         for layer in comp.layers.iter().filter(|l| !l.audio_only) {
             let LayerKind::Sequence { clips } = &layer.kind else {
+                if layer.switches.visible
+                    && first_frame_at_or_after(comp.frame_rate, layer.in_point)
+                        .is_some_and(|first| first > after && first <= further)
+                {
+                    let items = match layer.kind {
+                        LayerKind::Footage { item } => vec![item],
+                        LayerKind::Precomp { comp } => self.upcoming_comp(doc, comp, quality, None),
+                        _ => Vec::new(),
+                    };
+                    coming.extend(items.into_iter().filter_map(|id| match doc.item(id) {
+                        Some(ProjectItem::Footage(f)) => Some(f),
+                        _ => None,
+                    }));
+                }
                 continue;
             };
             let offset = layer.start_offset.0.to_f64();
@@ -143,19 +164,38 @@ impl HeadlessRenderer {
                 if first > after as f64 && first <= through as f64 {
                     starts.push(first as u64);
                 }
-                if first > after as f64 && first <= further {
+                if first > after as f64 && first <= further as f64 {
                     let items = match clip.source {
                         lumit_core::sequence::ClipSource::Footage(item) => vec![item],
                         lumit_core::sequence::ClipSource::Comp(nested) => {
+                            let items = self.upcoming_comp(
+                                doc,
+                                nested,
+                                quality,
+                                lumit_core::multicam::angle_items(doc, clip),
+                            );
                             #[cfg(not(target_arch = "wasm32"))]
-                            if let Some(nested) = doc.comp(nested) {
-                                self.warm_nested_models(doc, nested);
+                            if items.is_empty()
+                                && doc.comp(nested).is_some_and(|c| c.motion_blur.enabled)
+                                && !self.pool.ram_pressure().should_trim()
+                            {
+                                if let Some(at) = comp
+                                    .frame_rate
+                                    .time_of_frame(first as i64)
+                                    .ok()
+                                    .and_then(|at| at.0.checked_sub(layer.start_offset.0).ok())
+                                    .and_then(|at| clip.source_at(at))
+                                {
+                                    if self.graphics_ahead.is_none() {
+                                        self.graphics_ahead =
+                                            super::prepare_graphics::GraphicsAhead::start();
+                                    }
+                                    if let Some(ahead) = &mut self.graphics_ahead {
+                                        ahead.prepare(doc, nested, CompTime(at));
+                                    }
+                                }
                             }
-                            lumit_core::multicam::angle_items(doc, clip).unwrap_or_else(|| {
-                                doc.comp(nested).map_or_else(Vec::new, |c| {
-                                    lumit_core::model::comp_footage_items(doc, c)
-                                })
-                            })
+                            items
                         }
                         lumit_core::sequence::ClipSource::Solid(_)
                         | lumit_core::sequence::ClipSource::Adjustment => Vec::new(),
@@ -194,25 +234,48 @@ impl HeadlessRenderer {
         wants
     }
 
+    fn upcoming_comp(
+        &self,
+        doc: &Document,
+        id: Uuid,
+        quality: Quality,
+        angles: Option<Vec<Uuid>>,
+    ) -> Vec<Uuid> {
+        let Some(comp) = doc.comp(id) else {
+            return angles.unwrap_or_default();
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        self.warm_nested(doc, comp, quality);
+        #[cfg(target_arch = "wasm32")]
+        let _ = quality;
+        angles.unwrap_or_else(|| lumit_core::model::comp_footage_items(doc, comp))
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
-    fn warm_nested_models(&self, doc: &Document, comp: &Composition) {
-        if !comp.layers.iter().any(|layer| {
+    fn warm_nested(&self, doc: &Document, comp: &Composition, quality: Quality) {
+        let models = comp.layers.iter().any(|layer| {
             layer.switches.visible
                 && matches!(layer.kind, LayerKind::Mesh { .. } | LayerKind::Model { .. })
-        }) {
-            return;
-        }
+        });
+        let blur = comp.motion_blur.enabled
+            && comp
+                .layers
+                .iter()
+                .any(|layer| layer.switches.visible && layer.switches.motion_blur);
         let Some(parts) = &self.parts else { return };
         let format = lumit_gpu::working_format_for(doc.colour_depth.bits());
         if self.gpu.working() != format {
             return;
         }
-        if let Some(fx) = parts.fx.get(&format) {
-            parts.compositor.warm_models(
-                &self.gpu,
-                fx,
-                doc.anti_aliasing.samples_for(comp.width, comp.height),
-            );
+        let samples = doc.anti_aliasing.samples_for(comp.width, comp.height);
+        if models {
+            if let Some(fx) = parts.fx.get(&format) {
+                parts.compositor.warm_models(&self.gpu, fx, samples);
+            }
+        }
+        if blur {
+            let size = scaled_size(comp.width, comp.height, composite_scale(quality));
+            parts.compositor.warm_motion_blur(&self.gpu, size, samples);
         }
     }
 }

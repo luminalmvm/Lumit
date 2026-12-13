@@ -553,14 +553,13 @@ pub struct Compositor {
     white: wgpu::Texture,
     /// Bound at binding 4 when a layer needs no dst snapshot.
     black: wgpu::Texture,
-    /// The last multisample attachment and the ledger's charge for it, kept
-    /// for the next composite of the same shape.
     kept: attachments::Attachments,
-    /// The motion blur's scratch, kept for the next blurring layer.
     mb_kept: std::sync::Mutex<Option<([wgpu::Texture; 3], lumit_budget::Reservation)>>,
     joins: join::Joins,
     #[cfg(not(target_arch = "wasm32"))]
     warming_models: std::sync::atomic::AtomicBool,
+    #[cfg(not(target_arch = "wasm32"))]
+    motion_warm_requested: std::sync::atomic::AtomicBool,
 }
 
 impl Compositor {
@@ -785,15 +784,12 @@ impl Compositor {
             joins: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             warming_models: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            motion_warm_requested: Default::default(),
         }
     }
 
-    /// Let go of the kept multisample attachment, and the motion blur's
-    /// scratch. The attachment is kept from one composite to the next because
-    /// making it costs more than drawing into it, at 4K and 8x it is half a
-    /// gigabyte, and a frame with an adjustment layer composites more than
-    /// once. The Viewer lets go of it when it goes
-    /// idle, so an idle project holds none.
+    /// Release the compositing attachments when the Viewer goes idle.
     pub fn drop_attachment(&self) {
         self.kept.clear();
         if let Ok(mut k) = self.mb_kept.lock() {
@@ -2460,11 +2456,6 @@ mod tests {
         );
     }
 
-    /// Per-layer motion blur (docs/06 §4): averaging a moving layer's
-    /// sub-frame placements widens its coverage, while a static layer (every
-    /// placement equal) averages back to a full-alpha copy of itself — the
-    /// premultiplied-average property the pure-additive accumulator gives that
-    /// the Add blend mode (over-alpha) would not.
     #[test]
     fn motion_blur_average_widens_coverage_and_preserves_static_alpha() {
         let Some(ctx) = crate::test_support::lease() else {
@@ -2509,9 +2500,6 @@ mod tests {
                 .count()
         };
 
-        // Static: four identical placements — coverage is just the 4px quad,
-        // and its interior alpha averages back to 1.0 (4 copies × 1/4), NOT
-        // the ~0.68 an over-composited alpha would give.
         let still = [sample_at(18.0); 4];
         let still_px = readback(&still);
         let still_cols = covered_cols(&still_px);
@@ -2532,6 +2520,11 @@ mod tests {
             still_px, single_px,
             "a static layer averaged over N must equal one placement bit-for-bit"
         );
+        let hidden = [sample_at(-20.0); 4];
+        assert!(readback(&hidden).iter().all(|&channel| channel == 0.0));
+        let enters: Vec<_> = hidden.into_iter().chain(still).collect();
+        let half_visible: Vec<_> = still_px.iter().map(|value| value * 0.5).collect();
+        assert_eq!(readback(&enters), half_visible);
 
         let moving = [
             sample_at(6.0),

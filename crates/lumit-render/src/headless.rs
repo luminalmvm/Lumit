@@ -26,6 +26,8 @@
 //! matrix in this file's tests.
 
 mod prepare_sources;
+#[cfg(not(target_arch = "wasm32"))]
+mod prepare_graphics;
 
 use crate::decode::{CompFrame, CompJob, DecodePool};
 use crate::mix::jobs::AudioJob;
@@ -146,12 +148,11 @@ pub struct HeadlessRenderer {
     /// composite, so it is never lent to the `Renderer` — it borrows `&self.gpu`
     /// on its own. Compiled once with the other engines.
     scope: lumit_gpu::scope::ScopeEngine,
-    /// What has been learnt about footage files so far, filled as frames
-    /// first ask ([`ProbeView`]). Behind a `RefCell` because naming a frame
-    /// takes `&self` and may still be the first to ask about a file. Nothing
-    /// borrows it for longer than one question.
+    /// Media metadata shared by frame naming and decode planning.
     probes: RefCell<Probes>,
     probe_ahead: Option<ProbeAhead>,
+    #[cfg(not(target_arch = "wasm32"))]
+    graphics_ahead: Option<prepare_graphics::GraphicsAhead>,
     /// The audio-jobs walk with its has-audio probe cache, so building the
     /// export audio jobs probes each file at most once (export path only).
     audio_jobs: AudioJobsBuilder,
@@ -733,6 +734,8 @@ impl HeadlessRenderer {
             scope,
             probes: RefCell::default(),
             probe_ahead: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            graphics_ahead: None,
             audio_jobs: AudioJobsBuilder::new(),
             pool,
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
@@ -3745,8 +3748,6 @@ fn footage_source(f: &FootageItem) -> lumit_media::sequence::MediaSource {
     .stamped()
 }
 
-/// Probe one footage path into a [`Probe`]. A path that is not a file, an
-/// unreadable file, or one whose frame index will not build falls to
 /// Which source frames of each footage item an export of `comp_id` by `spec`
 /// reads: the frame under each one it writes, with whatever a frame blend,
 /// a temporal effect, motion blur or an edit point beside it reads as well.

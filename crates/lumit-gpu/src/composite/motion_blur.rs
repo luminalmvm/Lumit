@@ -7,6 +7,26 @@ use super::{
 use crate::GpuContext;
 use glam::Mat4;
 
+fn placement_bounds(matrix: Mat4, width: u32, height: u32, three_d: bool) -> Option<[u32; 4]> {
+    let [x, y, _, origin] = matrix.to_cols_array_2d();
+    if three_d || x[3] != 0.0 || y[3] != 0.0 || origin[3] != 1.0 || !matrix.is_finite() {
+        return Some([0, 0, width, height]);
+    }
+    let range = |a: f32, b: f32, center: f32, pixels: u32| {
+        let (a, b, center) = (f64::from(a), f64::from(b), f64::from(center));
+        let half = f64::from(pixels) * 0.5;
+        let margin =
+            1.0 + half * (a.abs() + b.abs() + center.abs()) * f64::from(f32::EPSILON) * 4.0;
+        let first = ((center + a.min(0.0) + b.min(0.0) + 1.0) * half - margin).floor();
+        let last = ((center + a.max(0.0) + b.max(0.0) + 1.0) * half + margin).ceil();
+        let clamp = |edge: f64| edge.clamp(0.0, f64::from(pixels)) as u32;
+        (clamp(first), clamp(last))
+    };
+    let (left, right) = range(x[0], y[0], origin[0], width);
+    let (top, bottom) = range(-x[1], -y[1], -origin[1], height);
+    (left < right && top < bottom).then_some([left, top, right, bottom])
+}
+
 impl Compositor {
     /// The premultiplied average of one layer drawn at N sub-frame placements —
     /// the per-layer motion-blur smear (docs/06 §4).
@@ -86,9 +106,6 @@ impl Compositor {
         } else {
             1.0 / samples.len() as f32
         };
-        let src_view = texture.create_view(&Default::default());
-        let white_view = self.white.create_view(&Default::default());
-        let black_view = self.black.create_view(&Default::default());
         // Every copy's uniform in one buffer, each at its own offset, read
         // through one bind group. A bind group per copy held one of the
         // driver's few sampler slots each until the frame was done, and a
@@ -99,6 +116,8 @@ impl Compositor {
             u64::from(ctx.device.limits().min_uniform_buffer_offset_alignment),
         );
         let mut bytes = vec![0u8; (stride * samples.len().max(1) as u64) as usize];
+        let mut offsets = Vec::with_capacity(samples.len());
+        let mut bounds: Option<[u32; 4]> = None;
         for (i, s) in samples.iter().enumerate() {
             let layer = CompositeLayer {
                 texture,
@@ -118,13 +137,17 @@ impl Compositor {
                 pre: s.pre.or(pre),
                 premultiplied,
             };
+            let matrix = layer.matrix(width as f32, height as f32, camera.as_ref(), None);
+            let visible = placement_bounds(matrix, tw, th, three_d);
+            offsets.push(visible.map(|_| (i as u64 * stride) as u32));
+            let Some([l, t, r, b]) = visible else {
+                continue;
+            };
+            bounds = Some(bounds.map_or([l, t, r, b], |[left, top, right, bottom]| {
+                [l.min(left), t.min(top), r.max(right), b.max(bottom)]
+            }));
             let uniform = LayerUniform {
-                matrix: layer
-                    // No region: a motion-blur sub-copy is averaged into a
-                    // comp-sized texture and the caller composites THAT,
-                    // where the region applies once.
-                    .matrix(width as f32, height as f32, camera.as_ref(), None)
-                    .to_cols_array_2d(),
+                matrix: matrix.to_cols_array_2d(),
                 // No matte on a sub-copy: the layer's matte applies to the
                 // averaged result at the caller's 1:1 composite. Full alpha —
                 // the 1/N weight is applied later, in f32, by the add pass.
@@ -136,6 +159,29 @@ impl Compositor {
             bytes[i * stride as usize..][..one as usize]
                 .copy_from_slice(bytemuck::bytes_of(&uniform));
         }
+        let Some([left, top, right, bottom]) = bounds else {
+            let _ = ctx
+                .encoder("mb-empty")
+                .begin_render_pass(&wgpu::RenderPassDescriptor {
+                    label: Some("mb-empty"),
+                    color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                        view: &view,
+                        resolve_target: None,
+                        ops: wgpu::Operations {
+                            load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                            store: wgpu::StoreOp::Store,
+                        },
+                    })],
+                    ..Default::default()
+                });
+            return target;
+        };
+        let clipped = [left, top, right, bottom] != [0, 0, tw, th];
+        let width_on_screen = right - left;
+        let height_on_screen = bottom - top;
+        let src_view = texture.create_view(&Default::default());
+        let white_view = self.white.create_view(&Default::default());
+        let black_view = self.black.create_view(&Default::default());
         let uniforms = wgpu::util::DeviceExt::create_buffer_init(
             &ctx.device,
             &wgpu::util::BufferInitDescriptor {
@@ -178,10 +224,6 @@ impl Compositor {
                 },
             ],
         });
-        let offsets: Vec<u32> = (0..samples.len())
-            .map(|i| (i as u64 * stride) as u32)
-            .collect();
-
         // fp32 accumulation (docs/06 §4). Additive blend into an fp16 target
         // drifts a LSB on a static layer's edges; fp32 blend into a render
         // target is unavailable, and each placement is a transformed (partial)
@@ -292,6 +334,9 @@ impl Compositor {
         // layer drawn a hundred times does not pay a full-frame add for each.
         // Four keep the half-float sum within a tenth of a percent.
         for batch in offsets.chunks(4) {
+            if batch.iter().all(Option::is_none) {
+                continue;
+            }
             // Sum these placements into a cleared temp: premul(source) where
             // each quad falls, 0 elsewhere.
             {
@@ -311,8 +356,11 @@ impl Compositor {
                     })],
                     ..Default::default()
                 });
+                if clipped {
+                    rp.set_scissor_rect(left, top, width_on_screen, height_on_screen);
+                }
                 rp.set_pipeline(&pipelines.plus);
-                for &offset in batch {
+                for &offset in batch.iter().flatten() {
                     rp.set_bind_group(0, &bind, &[offset]);
                     rp.draw(0..6, 0..1);
                 }
@@ -336,6 +384,9 @@ impl Compositor {
                     })],
                     ..Default::default()
                 });
+                if clipped {
+                    rp.set_scissor_rect(left, top, width_on_screen, height_on_screen);
+                }
                 rp.set_pipeline(&self.pipeline_add_f32);
                 rp.set_bind_group(0, add_bind, &[]);
                 rp.draw(0..6, 0..1);
@@ -382,6 +433,9 @@ impl Compositor {
                 })],
                 ..Default::default()
             });
+            if clipped {
+                rp.set_scissor_rect(left, top, width_on_screen, height_on_screen);
+            }
             rp.set_pipeline(&self.pipeline_accum_copy);
             rp.set_bind_group(0, &copy_bind, &[]);
             rp.draw(0..6, 0..1);
@@ -407,6 +461,10 @@ impl Compositor {
                 return kept;
             }
         }
+        self.make_mb_scratch(ctx, tw, th)
+    }
+
+    fn make_mb_scratch(&self, ctx: &GpuContext, tw: u32, th: u32) -> [wgpu::Texture; 3] {
         let make = |label: &str, format: wgpu::TextureFormat| {
             ctx.device.create_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
@@ -429,6 +487,26 @@ impl Compositor {
             make("mb-accum-b", wgpu::TextureFormat::Rgba32Float),
             make("mb-temp", ctx.working()),
         ]
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) fn prepare_mb_scratch(&self, ctx: &GpuContext, (w, h): (u32, u32)) {
+        if ctx.vram_pressure().should_trim()
+            || !self.mb_kept.lock().is_ok_and(|slot| slot.is_none())
+        {
+            return;
+        }
+        let weight = crate::texture_bytes(wgpu::TextureFormat::Rgba32Float, w, h) * 2
+            + crate::texture_bytes(ctx.working(), w, h);
+        let Some(held) = ctx.ledger().try_reserve(lumit_budget::Tier::Vram, weight) else {
+            return;
+        };
+        let scratch = self.make_mb_scratch(ctx, w, h);
+        if let Ok(mut slot) = self.mb_kept.lock() {
+            if slot.is_none() {
+                *slot = Some((scratch, held));
+            }
+        }
     }
 
     /// Hold the scratch for the next blurring layer, if the ledger has room
