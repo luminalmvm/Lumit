@@ -741,10 +741,12 @@ class LayerSelection {
 
   final Map<String, List<int>> otherProperties;
 
-  static LayerSelection of(TimelineSelection all, String layerId) {
+  static LayerSelection of(TimelineSelection all, String layerId,
+      {bool Function(String)? ownsPath}) {
+    bool owns(String path) => ownsPath?.call(path) ?? isUnderPath(layerId, path);
     final mine = [
       for (final path in all.properties)
-        if (isUnderPath(layerId, path)) path,
+        if (owns(path)) path,
     ];
     return LayerSelection(
       selected: all.layers.contains(layerId),
@@ -759,7 +761,7 @@ class LayerSelection {
       others: all.others[layerId] ?? const [],
       otherProperties: {
         for (final held in all.others.entries)
-          if (isUnderPath(layerId, held.key)) held.key: held.value,
+          if (owns(held.key)) held.key: held.value,
       },
     );
   }
@@ -801,10 +803,12 @@ class LayerBlock extends StatefulWidget {
     required this.builder,
     this.onlyLit = false,
     this.onEffectDropped,
+    this.ownsPath,
   });
 
   final ValueListenable<TimelineSelection> selection;
   final String layerId;
+  final bool Function(String)? ownsPath;
   final Widget Function(BuildContext context, LayerSelection mine) builder;
 
   /// An effect dragged from Effects & presets and let go on this layer, by
@@ -826,7 +830,7 @@ class _LayerBlockState extends State<LayerBlock> {
   late LayerSelection _mine = _read();
 
   LayerSelection _read() =>
-      LayerSelection.of(widget.selection.value, widget.layerId);
+      LayerSelection.of(widget.selection.value, widget.layerId, ownsPath: widget.ownsPath);
 
   @override
   void initState() {
@@ -1018,6 +1022,7 @@ class Outline extends StatelessWidget {
         child: LayerBlock(
           selection: selection,
           layerId: rows[i].id,
+          ownsPath: rows[i].ownsPath,
           onEffectDropped: (data) =>
               data.landOn(rows[i].entry.layer,
                   atFrame: Provider.of<LumitUiState>(context, listen: false)
@@ -1134,40 +1139,59 @@ class Outline extends StatelessWidget {
                 ),
               if (rows[i].bodyDrawn)
                 for (final row in rows[i].drawnRows)
-                  // A raw pointer listener, not a gesture: touching a sub-item
-                  // highlights its layer, and it must never fight the row's own
-                  // taps and drags for the gesture arena.
-                  Listener(
-                    onPointerDown: (_) => onHighlight(rows[i].id),
-                    child: FoldRow(
-                      // Named after the property it draws, so a test — and a
-                      // reveal — can find one row among a stack of them.
-                      key: ValueKey<String>(
-                          'tl-keys-prop-${foldRowPath(rows[i].id, row)}'),
-                      comp: comp,
-                      layer: rows[i].entry.layer,
-                      row: row,
-                      valueColumn: valueColumn,
-                      timingsColumn: timingsColumn,
-                      baseIndent: baseIndent,
-                      eyeX: eyeX,
-                      path: foldRowPath(rows[i].id, row),
-                      others: mine.otherProperties[
-                              foldRowPath(rows[i].id, row)] ??
-                          const [],
-                      selectedProperties: mine.properties,
-                      graphColours: mine.colours,
-                      onSelectProperty: onSelectProperty,
-                      onEditProperty: onEditProperty,
-                      keysPickedOn: keysPickedOn,
-                      playheadFrame: playheadFrame,
-                      onSeek: onSeek,
-                      onToggle: onToggle,
-                      onFoldPaths: onFoldPaths,
-                      onChanged: onChanged,
-                      locked: rows[i].entry.info.switches.locked,
-                    ),
-                  ),
+                  Builder(builder: (context) {
+                    final owner = rows[i];
+                    final artwork = owner.artwork[row];
+                    final path = owner.pathOf(row);
+                    final local = artwork?.placement.layerPath(path) ?? path;
+                    String programme(String key) =>
+                        artwork?.placement.propertyPath(key) ?? key;
+                    return Listener(
+                      onPointerDown: (_) {
+                        onHighlight(owner.id);
+                        if (artwork != null &&
+                            artwork.ui.cutClip.value != artwork.target) {
+                          artwork.ui.selectTimelineClip(
+                              artwork.target.layer, artwork.target.clip);
+                        }
+                      },
+                      child: FoldRow(
+                        key: ValueKey<String>('tl-keys-prop-$path'),
+                        comp: artwork?.source ?? comp,
+                        layer: artwork?.layer ?? owner.entry.layer,
+                        artwork: artwork,
+                        row: row,
+                        valueColumn: valueColumn,
+                        timingsColumn: timingsColumn,
+                        baseIndent: baseIndent,
+                        eyeX: eyeX,
+                        path: local,
+                        others: mine.otherProperties[path] ?? const [],
+                        selectedProperties: artwork?.placement.toLayerPaths(mine.properties) ??
+                            mine.properties,
+                        graphColours: artwork == null
+                            ? mine.colours
+                            : {
+                                for (final entry in mine.colours.entries)
+                                  if (isUnderPath(
+                                      artwork.placement.propertyRoot, entry.key))
+                                    artwork.placement.layerPath(entry.key):
+                                        entry.value,
+                              },
+                        onSelectProperty: (key) => onSelectProperty(programme(key)),
+                        onEditProperty: (key) => onEditProperty(programme(key)),
+                        keysPickedOn: (key) => keysPickedOn(programme(key)),
+                        playheadFrame: playheadFrame,
+                        onSeek: artwork?.seek ?? onSeek,
+                        onToggle: (key) => onToggle(programme(key)),
+                        onFoldPaths: onFoldPaths == null ? null : (keys, open) =>
+                            onFoldPaths!(keys.map(programme).toList(), open),
+                        onChanged: onChanged,
+                        locked: owner.entry.info.switches.locked ||
+                            artwork?.info.switches.locked == true,
+                      ),
+                    );
+                  }),
             ],
           ),
         ),

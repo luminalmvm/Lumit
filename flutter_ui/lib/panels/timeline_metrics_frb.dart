@@ -10,6 +10,8 @@ import '../l10n/strings.dart';
 import '../state/timeline_columns.dart';
 import '../widgets/zoom_anchored_scroll.dart';
 import 'graph_panel.dart' show DrivenParam;
+import 'clip_artwork_binding.dart';
+import 'clip_artwork_controls.dart' show artworkTimelineRows;
 import 'layer_fold_frb.dart';
 import 'timeline_group_row_frb.dart';
 import 'timeline_layer_drag.dart';
@@ -254,8 +256,33 @@ class LayerRow {
   /// written down, rather than an `open` test remembered at each of five call
   /// sites.
   final List<LayerFoldRow> foldRows;
+  final Map<LayerFoldRow, ClipArtworkBinding> artwork;
 
   List<LayerFoldRow> get drawnRows => open ? foldRows : const [];
+
+  bool ownsPath(String path) => isUnderPath(id, path) ||
+      path.startsWith('c:') && artwork.values.any(
+          (binding) => isUnderPath(binding.placement.propertyRoot, path));
+
+  String pathOf(LayerFoldRow row) {
+    final binding = artwork[row];
+    if (binding == null) return foldRowPath(id, row);
+    return binding.placement.propertyPath(
+        foldRowPath(binding.layer.internallayerId.toString(), row));
+  }
+
+  List<BridgeKeyframe> keysOf(LayerFoldRow row) =>
+      keysOnProgramme(row, laneKeysOf(row));
+
+  List<BridgeKeyframe> keysOnProgramme(
+      LayerFoldRow row, List<BridgeKeyframe> keys) {
+    final binding = artwork[row];
+    if (binding == null || keys.isEmpty) return keys;
+    if (!binding.canSeek) return const [];
+    final value =
+        binding.placement.onProgrammeClock(BridgeScalar.keyframed(keys));
+    return (value as BridgeScalar_Keyframed).field0;
+  }
 
   /// How much taller an open Sequence view makes this row, or null
   /// when the layer has no view open. **The outline reserves exactly the room
@@ -319,6 +346,7 @@ class LayerRow {
     required this.id,
     required this.open,
     required this.foldRows,
+    this.artwork = const {},
     required this.rowHeight,
     this.summaryKeys = const [],
     required this.sequenceExtra,
@@ -506,8 +534,8 @@ List<LayerRow> layerRows({
   Map<String, double> sequenceExtra = const {},
   ({LayerReference layer, UuidValue clip})? selectedClip,
   Map<String, List<BridgeClip>>? cutClips,
+  ClipArtworkBinding? Function(BridgeLayerEntry, BridgeClip)? clipArtwork,
   Map<String, ClipRevealRows> cutClipReveal = const {},
-  bool Function(BridgeClip)? hasNativeArtwork,
   bool cutLayout = false,
   BridgeEffectInstanceInfo? Function(BridgeLayerEntry, BridgeClip)? defaultClipTransform,
   Map<String, UuidValue> revealedClips = const {},
@@ -541,22 +569,52 @@ List<LayerRow> layerRows({
             if ((filter != null || !cutLayout && layerOpen) && clip != null &&
                 !(cutClips[id]?.any((c) => c.id == clip.id) ?? false)) clip,
           ];
-    final built = [
-      for (final placement in clips) ...[
-        if (cutClipReveal[clipFoldPrefix(placement.id)] case final clipReveal?)
-          ...revealedClipRows(entry, placement, clipReveal.filter,
-              shut: revealShut, width: compWidth, height: compHeight,
-              picked: clipReveal.picked,
-              nativeArtwork: hasNativeArtwork?.call(placement) ?? false,
-              defaultTransform: defaultClipTransform,
-              keepHeader: clipReveal.keepHeader)
-        else
-          ...clipFoldRows(
+    final artwork = <LayerFoldRow, ClipArtworkBinding>{};
+    final built = <LayerFoldRow>[];
+    for (final placement in clips) {
+      final prefix = clipFoldPrefix(placement.id);
+      if (cutClipReveal[prefix] case final clipReveal?) {
+        final placementRows = revealedClipRows(entry, placement, clipReveal.filter,
+            shut: revealShut, width: compWidth, height: compHeight,
+            picked: clipReveal.picked,
+            defaultTransform: defaultClipTransform,
+            keepHeader: clipReveal.artwork != null);
+        if (placementRows.isEmpty) continue;
+        built.add(placementRows.first);
+        if (clipReveal.artwork case final sourceRows?) {
+          final binding = clipArtwork?.call(entry, placement);
+          if (binding != null && !revealShut.contains(prefix)) {
+            final root = binding.placement.propertyRoot;
+            final shut = binding.placement.toLayerPaths(
+                revealShut.where((path) => path.startsWith('$root/')).toList());
+            for (final row in withHeadingsShut(sourceRows, shut.toSet())) {
+              artwork[row] = binding;
+              built.add(row);
+            }
+          }
+        }
+        built.addAll(placementRows.skip(1));
+      } else {
+        final placementRows = clipFoldRows(
             clip: placement, open: paths, programmeLayer: entry,
-            nativeArtwork: hasNativeArtwork?.call(placement) ?? false,
             defaultTransform: filter == null ? defaultClipTransform : null)
-            .where((row) => filter == null || placement.retimed || row is! FoldRetimeRow),
-      ],
+            .where((row) => filter == null || placement.retimed || row is! FoldRetimeRow);
+        built.add(placementRows.first);
+        final binding = filter == null && open.contains(prefix)
+            ? clipArtwork?.call(entry, placement) : null;
+        if (binding != null) {
+          final propertyRoot = binding.placement.propertyRoot;
+          final sourceOpen = binding.placement.toLayerPaths(
+              open.where((path) => path.startsWith('$propertyRoot/')).toList()).toSet();
+          for (final row in artworkTimelineRows(binding.placement, open: sourceOpen)) {
+            artwork[row] = binding;
+            built.add(row);
+          }
+        }
+        built.addAll(placementRows.skip(1));
+      }
+    }
+    built.addAll([
       if (cutClips == null || layerOpen)
         ...layerFoldRows(
         entry: entry,
@@ -567,7 +625,7 @@ List<LayerRow> layerRows({
         volumeDb: volumeDb[id],
         driven: driven[id] ?? const {},
         busNames: busNames),
-    ];
+    ]);
     final fold = filter == null
         ? built
         : withHeadingsShut(
@@ -584,6 +642,7 @@ List<LayerRow> layerRows({
       open: isOpen,
       rowHeight: rowHeight,
       foldRows: fold,
+      artwork: artwork,
       // Only for a shut layer: an open one shows the real thing.
       summaryKeys: isOpen
           ? const []

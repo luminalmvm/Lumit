@@ -19,7 +19,7 @@ class _ClipReveal {
 
   ClipRevealRows get rows => (filter: filter,
       picked: action == null ? selected : placementPaths,
-      keepHeader: artwork != null);
+      artwork: artwork);
 }
 
 class TimelineCutRows {
@@ -159,7 +159,9 @@ class TimelineCutRows {
 
   void _readArtworkReveals(CompositionReference comp) {
     final opened = openedClips;
-    for (final layer in _ui.model.heldCutLayers) {
+    final layers = _panel.widget.cutLanes == null
+        ? _ui.model.heldLayers : _ui.model.heldCutLayers;
+    for (final layer in layers) {
       for (final clip in opened['${layer.layer.internallayerId}'] ?? const <BridgeClip>[]) {
         final path = clipFoldPrefix(clip.id);
         final reveal = _clipReveals[path];
@@ -167,7 +169,7 @@ class TimelineCutRows {
         final action = reveal.action;
         reveal.artwork = null;
         try {
-          final artwork = clip.sourceIsComp ? _ui.artworkTargets.read(comp,
+          final artwork = clipHasAuthoredLayer(clip) ? _ui.artworkTargets.read(comp,
               _ui.model, (layer: layer.layer, clip: clip.id)) : null;
           if (action != null) {
             reveal.placementPaths = _namedPlacementPaths(clip, action,
@@ -185,6 +187,23 @@ class TimelineCutRows {
         } catch (_) {}
       }
     }
+  }
+
+  (CompositionReference?, int?)? _artworkRevealRevision;
+
+  void refreshArtworkReveals() {
+    if (_clipReveals.isEmpty) return;
+    final revision = (_ui.selectedComp, _ui.model.heldRevision);
+    final comp = revision.$1;
+    if (comp == null || revision == _artworkRevealRevision) return;
+    _artworkRevealRevision = revision;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!_panel.mounted ||
+          revision != (_ui.selectedComp, _ui.model.heldRevision) ||
+          _clipReveals.isEmpty) return;
+      _readArtworkReveals(comp);
+      _panel._foldExtrasReady();
+    });
   }
 
   Set<String> _namedPlacementPaths(BridgeClip clip, String action,
@@ -252,7 +271,8 @@ class TimelineCutRows {
   Set<String> _shownClips = const {};
   Set<String> get openClipPaths => _shownClips;
   bool clipOpen(UuidValue id) => _shownClips.contains(clipFoldPrefix(id)) ||
-      _panel.widget.cutLanes == null && _panel._isOpen(clipFoldPrefix(id));
+      _panel.widget.cutLanes == null &&
+          (_panel._isOpen(clipFoldPrefix(id)) || hasReveal(clipFoldPrefix(id)));
 
   void captureReveal(Iterable<BridgeLayerEntry> layers) {
     final pick = _ui.cutClip.value;
@@ -374,13 +394,6 @@ class TimelineCutRows {
       _loaded.clear();
       _summaries.clear();
       _pendingSummaries.clear();
-      if (revision.$1 case final comp? when _clipReveals.isNotEmpty) {
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          if (!_panel.mounted || _revision != revision || _clipReveals.isEmpty) return;
-          _readArtworkReveals(comp);
-          _panel._foldExtrasReady();
-        });
-      }
       _projectedInputs
         ..clear()
         ..addEntries([
@@ -390,6 +403,7 @@ class TimelineCutRows {
                 MapEntry(layer.layer.internallayerId.toString(), inputs),
         ]);
     }
+    refreshArtworkReveals();
     final missing = [
       for (final e in opened)
         if ((e.info.flow || e.info.wired && e.info.effects.isNotEmpty) &&
@@ -417,7 +431,6 @@ class TimelineCutRows {
         selectedClip: _ui.cutClip.value,
         cutClips: clips,
         cutClipReveal: clipReveal,
-        hasNativeArtwork: _ui.artworkTargets.hasNativeSource,
         cutLayout: true,
         defaultClipTransform: defaultTransform,
         revealedClips: revealedClips,
@@ -463,8 +476,7 @@ class TimelineCutRows {
     _propertyTops.clear();
     _artworkHeights.removeWhere((id, _) =>
         !_clipPaths.contains(clipFoldPrefix(id)));
-    _artworkLanes.removeWhere((id, _) =>
-        !_clipReveals.containsKey('c:$id'));
+    _artworkLanes.removeWhere((id, _) => !_clipPaths.contains('c:$id'));
     for (final layer in _rows.values) {
       final paths = [
         for (final row in layer.drawnRows) foldRowPath(layer.id, row)
@@ -477,15 +489,11 @@ class TimelineCutRows {
             clipFoldPrefix(clip.id): clip,
       };
       final tops = <double>[0];
-      for (final (index, path) in paths.indexed) {
-        final root = path.split('/').first;
+      for (final path in paths) {
         var height = layer.rowHeight;
-        if (byPrefix[root] case final clip?) {
-          if (index + 1 == paths.length ||
-              !paths[index + 1].startsWith('$root/')) {
-            _artworkAfter[path] = clip;
-            height += _artworkHeights[clip.id] ?? 0;
-          }
+        if (byPrefix[path] case final clip?) {
+          _artworkAfter[path] = clip;
+          height += _artworkHeights[clip.id] ?? 0;
         }
         tops.add(tops.last + height);
       }

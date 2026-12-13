@@ -61,6 +61,7 @@ import '../shell/model_settings_dialog.dart'
 import '../shell/precompose_dialog_frb.dart' show showPrecomposeDialogFrb;
 import '../state/comp_model.dart';
 import '../state/dock.dart';
+import '../state/copies.dart' show clipHasAuthoredLayer;
 import '../state/drag_payloads.dart';
 import '../state/panel_folds.dart';
 import '../state/settings.dart';
@@ -113,6 +114,7 @@ import 'timeline_snap.dart' show SnapTarget, snappedDelta, snapSuspended, withKe
 import 'layer_fold_frb.dart';
 import 'clip_artwork_controls.dart';
 import 'artwork_edit_target.dart';
+import 'clip_artwork_binding.dart';
 import 'model_fold_rows.dart' show modelPartPath, modelPartReveal;
 import 'shape_entries.dart';
 import 'template_place.dart' show placeTemplateInTimeline;
@@ -196,9 +198,11 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       _underReveal(id) ? !_revealShut.contains(id) : _open.contains(id);
 
   bool _underReveal(String path) {
+    if (path.startsWith('c:') && _cutRows.hasReveal(path.split('/').first)) {
+      return true;
+    }
     if (_revealed.isEmpty) return false;
     if (widget.cutLanes != null && path.startsWith('c:')) {
-      if (_cutRows.hasReveal(path.split('/').first)) return true;
       final owner = _cutRows.ownerOf(path);
       if (owner != null) return _revealed.containsKey(owner);
     }
@@ -1927,10 +1931,11 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// ([_revealTap]); these know their row up front. `R` on a 3D layer reveals
   /// all three rotation rows, because the engine lists them as three groups.
   bool _reveal(LumitUiState ui, String action) {
-    if (widget.cutLanes != null && _cutRows.hasPickedClips) {
-      if (revealTransformAxis(action) != null || action == 'reveal.effects') {
-        setState(() => _cutRows.revealNamedClips(action));
-      }
+    if (_cutRows.hasPickedClips &&
+        (revealTransformAxis(action) != null ||
+            action == 'reveal.effects' ||
+            action == 'reveal.masks')) {
+      setState(() => _cutRows.revealNamedClips(action));
       return true;
     }
     final selected = ui.selectedLayerIds;
@@ -2037,7 +2042,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     for (final row in rows) {
       var at = y + row.rowHeight + (row.sequenceExtra ?? 0);
       for (final fold in row.foldRows) {
-        if (foldRowPath(row.id, fold) == path) {
+        if (row.pathOf(fold) == path) {
           if (!_vOutline.hasClients) return;
           final view = _vOutline.position;
           // Enough for a part's own rows under it. A property row has none.
@@ -2683,6 +2688,44 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   }
 
   (CompositionReference, int?, ClipSelection)? _artworkRead;
+  final _clipBindings = <ClipSelection, (int?, ClipArtworkBinding?)>{};
+  final _readingClipBindings = <ClipSelection>{};
+
+  ClipArtworkBinding? _clipBindingFor(BridgeLayerEntry entry, BridgeClip clip) {
+    if (!clipHasAuthoredLayer(clip)) return null;
+    final ui = _ui!;
+    final comp = ui.selectedComp;
+    if (comp == null) return null;
+    final pick = (layer: entry.layer, clip: clip.id);
+    final revision = ui.model.heldRevision;
+    final held = _clipBindings[pick];
+    if (held != null && held.$1 == revision) return held.$2;
+    if (_readingClipBindings.add(pick)) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        _readingClipBindings.remove(pick);
+        if (!mounted ||
+            ui.selectedComp != comp ||
+            ui.model.heldRevision != revision) {
+          return;
+        }
+        ClipArtworkBinding? binding;
+        try {
+          final placement = ui.artworkTargets.read(comp, ui.model, pick);
+          if (placement != null) binding = ClipArtworkBinding.read(ui, placement);
+        } on Exception {
+          binding = null;
+        }
+        final previous = held?.$2;
+        if (previous != null &&
+            binding != null &&
+            previous.layer != binding.layer) {
+          binding.followSourceCopy(previous);
+        }
+        setState(() => _clipBindings[pick] = (revision, binding));
+      });
+    }
+    return held?.$2;
+  }
 
   List<GraphChannel> _channelsFor(LumitUiState ui, List<String> paths) {
     return graphChannels(
@@ -2690,6 +2733,11 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       selected: paths,
       artworkOf: (id) {
         if (_cutRows.revealedArtwork(id) case final artwork?) return artwork;
+        for (final binding in _clipBindings.values) {
+          final target = binding.$2?.placement;
+          if (binding.$1 == ui.model.heldRevision && target?.host == ui.selectedComp &&
+              target?.clip.id.toString() == id) return target;
+        }
         final comp = ui.selectedComp;
         final pick = ui.cutClip.value;
         if (comp == null || pick == null || pick.clip.toString() != id) return null;
@@ -3837,7 +3885,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         ? _revealTaps + 1
         : 1;
     _lastReveal = now;
-    if (widget.cutLanes != null && _cutRows.hasPickedClips) {
+    if (_cutRows.hasPickedClips) {
       if (_revealTaps == 1 && _cutRows.pickedClipsRevealed) _revealTaps = 3;
       setState(() {
         _cutRows.revealPickedClips(switch (_revealTaps) {
@@ -3990,7 +4038,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
               if (ids.contains(entry.layer.internallayerId.toString())) entry
           ];
     if (entries.isEmpty) return;
-    if (widget.cutLanes != null && _cutRows.hasPickedClips &&
+    if (_cutRows.hasPickedClips &&
         (!picked || _revealPicked.any((p) => p.startsWith('c:')))) {
       setState(() => _cutRows.revealPickedClips(filter));
       return;
@@ -5016,10 +5064,17 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     // **One answer for both views**: the graph's own filtered outline is gone
     // and its outline is the Layers outline, identical — so there is no second
     // row model to keep in step with this one.
+    _cutRows.refreshArtworkReveals();
+    _clipBindings.removeWhere((pick, _) {
+      final prefix = clipFoldPrefix(pick.clip);
+      return pick.layer.internalcompId != comp.internalid ||
+          (!_open.contains(prefix) && !_cutRows.hasReveal(prefix));
+    });
     final rows = layerRows(
         layers: layers,
         selectedClip: ui.cutClip.value,
         cutClips: _cutRows.openedClips,
+        clipArtwork: widget.cutLanes == null ? _clipBindingFor : null,
         cutClipReveal: _cutRows.clipReveal,
         cutLayout: widget.cutLanes != null,
         revealedClips: _cutRows.revealedClips,
@@ -5068,7 +5123,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     _visiblePropertyPaths = [
       for (final layer in rows)
         for (final row in layer.drawnRows)
-          if (row is! FoldWaveformRow) foldRowPath(layer.id, row),
+          if (row is! FoldWaveformRow) layer.pathOf(row),
     ];
     // How many diamonds each of those rows draws, so a click on a property's
     // *name* can take its keys with it without walking the model again from a
@@ -5078,7 +5133,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       for (final layer in rows)
         for (final row in layer.drawnRows)
           if (row is! FoldWaveformRow)
-            foldRowPath(layer.id, row): laneKeysOf(row).length,
+            layer.pathOf(row): layer.keysOf(row).length,
     };
     final channels = _channelsFor(ui, _selectedProperties);
     _publishKeyEase(ui, channels);

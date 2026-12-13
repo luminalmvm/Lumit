@@ -69,6 +69,7 @@ import 'cut_kinds.dart';
 import 'clip_curve_clock.dart';
 import 'clip_artwork_controls.dart';
 import 'clip_artwork_binding.dart';
+import 'properties_panel_frb.dart' show LayerPropertySections, hasAuthoredProperties;
 import 'effect_param_row_frb.dart';
 import 'viewer_effect_points.dart' show pickForPoint;
 import 'graph_panel.dart' show DrivenParam, drivenParamsIn, graphCompById;
@@ -1147,6 +1148,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                             row: entry,
                             clip: clip,
                             onChanged: changed,
+                            effectFilter: clip.sourceIsSolid ? null : _filter.needle,
                           ),
                         if (stack.isEmpty) _EmptyStack(onAdd: addToClip)
                         else ...[
@@ -1677,7 +1679,14 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                     // the *layer*, and this panel is about the effects on it.
                     // Settings → Interface brings them back together. The
                     // filter reaches Transform's rows either way.
-                    if (ui.workspace.interface.transformInEffectControls ||
+                    if (hasAuthoredProperties(info.kind))
+                      LayerPropertySections(
+                        entry: entry!,
+                        comp: comp,
+                        effectFilter: _filter.needle,
+                        onChanged: ui.model.refresh,
+                      )
+                    else if (ui.workspace.interface.transformInEffectControls ||
                         _filter.needle.isNotEmpty) ...[
                       if (_filter.needle.isEmpty)
                       SourceRowsFrb(
@@ -1740,7 +1749,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                     // layer that is not a Text layer has no letters to animate.
                     // Its rows listen to the playhead one at a time, so the card
                     // itself does not have to.
-                    if (_filter.needle.isEmpty)
+                    if (!hasAuthoredProperties(info.kind) && _filter.needle.isEmpty)
                     TextAnimatorRowsFrb(
                       key: ValueKey<String>(
                           'anim-card-${layer.internallayerId}'),

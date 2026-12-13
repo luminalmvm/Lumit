@@ -24,7 +24,7 @@ import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart' show UuidValue;
 
 import '../l10n/strings.dart';
-import '../state/copies.dart' show shownClipStripName;
+import '../state/copies.dart' show shownClipLabel, shownClipStripName;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/escape_ladder.dart';
@@ -611,7 +611,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     final originSeconds = rationalSeconds(clip.placeStart) +
         (moving && drag.grab == _Grab.start ? shift / widget.fps : 0);
     final picked = _ui?.cutClip.value?.clip == clip.id;
-    final label = t.labelColour(widget.entry.info.label);
+    final label = t.labelColour(shownClipLabel(clip) ?? widget.entry.info.label);
     final edge = picked ? t.accent : label.withValues(alpha: 0.6);
     final name = shownClipStripName(clip);
     final header = t.density.laneRow * 0.75;
@@ -683,8 +683,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                   top: 0,
                   bottom: 0,
                   width: clipEdgeWidth,
-                  child:
-                      ColoredBox(color: t.labelColour(widget.entry.info.label)),
+                  child: ColoredBox(color: label),
                 ),
                 Positioned.fill(
                   top: width >= 25 ? header : 0,

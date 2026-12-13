@@ -20,6 +20,7 @@ import '../shell/model_settings_dialog.dart' show modelLightNames;
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart' show BridgeColourRgba;
@@ -183,6 +184,7 @@ String pointStem(String label) {
 /// instance handle: every read through a handle is a bridge crossing, and the
 /// owner already fetched everything in one `getInfo`.
 class EffectParamRowFrb extends StatelessWidget {
+  final ValueListenable<int>? playheadOverride;
   final UuidValue effectId;
   final BridgeParamInfo param;
 
@@ -331,6 +333,7 @@ class EffectParamRowFrb extends StatelessWidget {
     required this.value,
     required this.comp,
     required this.playheadFrame,
+    this.playheadOverride,
     required this.onSeek,
     required this.onWrite,
     required this.onLive,
@@ -361,7 +364,7 @@ class EffectParamRowFrb extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final playhead =
+    final playhead = playheadOverride ??
         Provider.of<LumitUiState>(context, listen: false).playheadFrame;
     // **A still row does not.** With every channel static there is no curve to
     // sample and no key to sit on, so the row draws the same at every frame —
@@ -686,7 +689,7 @@ class EffectParamRowFrb extends StatelessWidget {
         orElse: () => scalars.first);
     final fresh = held is! BridgeScalar_Expression;
     final ui = Provider.of<LumitUiState>(context, listen: false);
-    final time = timeOfFrame(comp, ui.playheadFrame.value);
+    final time = timeOfFrame(comp, (playheadOverride ?? ui.playheadFrame).value);
     BridgeEffectValue valueOf(BridgeScalar next) =>
         colour ? _colourOf(scalars, next) : BridgeEffectValue.float(next);
     showExpressionEditor(
@@ -817,7 +820,7 @@ class EffectParamRowFrb extends StatelessWidget {
         scalars.any((s) => s is BridgeScalar_Expression);
     final colourHeld = colourExpression && scalars.any(_bareExpression);
     final ui = Provider.of<LumitUiState>(context, listen: false);
-    final playhead = ui.playheadFrame;
+    final playhead = playheadOverride ?? ui.playheadFrame;
     double read(BridgeScalar s) =>
         sampledScalar(s, timeOfFrame(comp, playhead.value));
     final owner = currentLayer;
@@ -4129,10 +4132,11 @@ class EffectStackEditor {
     required double scale,
     UuidValue? clip,
     bool onCompClock = true,
+    bool preview = true,
   }) {
     _staged[(effect, param)] = value;
     staging.value = Map.of(_staged);
-    if (groupStack != null && !gradeList) return;
+    if (!preview || groupStack != null && !gradeList) return;
     if (drivers) {
       _throttle.request(() => comp.renderFrameWithDriverPreview(
             frame: frame,

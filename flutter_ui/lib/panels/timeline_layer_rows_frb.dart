@@ -49,6 +49,7 @@ import '../state/font_axes.dart' show fontAxesReady;
 import 'text_animator_rows_frb.dart'
     show
         animateMenuRows,
+        addTextAnimator,
         animatorAddMenuRows,
         animatorRenaming,
         DoubleClickListener,
@@ -294,7 +295,7 @@ class FoldRow extends StatelessWidget {
     final body = animator != null
         // An animator's heading takes another's grip dropped on it.
         ? animatorDropTarget(
-            layerId: layer.internallayerId.toString(),
+            layerId: _animatorOwner,
             index: animator,
             onMove: (from) => _writeAnimators(context,
                 (list) => animatorsMoved(list, from, animator)),
@@ -708,10 +709,30 @@ class FoldRow extends StatelessWidget {
   }
 
   int? _animatorIndexOf(String? path) {
-    if (path == null || artwork != null) return null;
+    if (path == null) return null;
     final stem = '${animatorsPath(layer.internallayerId.toString())}/';
     if (!path.startsWith(stem)) return null;
     return int.tryParse(path.substring(stem.length));
+  }
+
+  String get _animatorOwner => (artwork?.target.clip ?? layer.internallayerId).toString();
+
+  Widget _animatorButtons(Widget child) {
+    final buttons = SizedBox(
+      width: animatorButtonsWidth,
+      child: artwork == null ? child :
+          SingleChildScrollView(scrollDirection: Axis.horizontal, child: child),
+    );
+    return artwork == null ? buttons : Flexible(child: buttons);
+  }
+
+  void _editLayer(void Function(LayerReference) write) {
+    if (artwork case final binding?) {
+      binding.edit(write);
+    } else {
+      write(layer);
+    }
+    onChanged();
   }
 
   /// The layer's animators changed by [change], written back as one step.
@@ -719,16 +740,16 @@ class FoldRow extends StatelessWidget {
       List<BridgeTextAnimator> Function(List<BridgeTextAnimator>) change) {
     final animators = layer.getText()?.animators;
     if (animators == null) return;
-    writeTextAnimatorList(layer, change(animators),
-        ui: Provider.of<LumitUiState>(context, listen: false));
-    onChanged();
+    final ui = context.read<LumitUiState>();
+    _editLayer((content) => writeTextAnimatorList(
+        content, change(animators), ui: ui));
   }
 
   /// The animator an animator heading names, as the document holds it.
   /// Read from the model the panels already hold, not from the engine: a
   /// heading asks on every build.
   BridgeTextAnimator? _animatorAt(BuildContext context, int index) {
-    final animators = Provider.of<LumitUiState>(context, listen: false)
+    final animators = artwork?.info.textAnimators ?? Provider.of<LumitUiState>(context, listen: false)
         .model
         .byId(layer.internallayerId)
         ?.info
@@ -784,16 +805,12 @@ class FoldRow extends StatelessWidget {
     final animators = layer.getText()?.animators;
     if (animators == null || index >= animators.length) return;
     showAnimatorMoreMenu(context, at,
-        layerId: layer.internallayerId.toString(),
+        layerId: _animatorOwner,
         renameScope: 'tl',
         comp: comp,
         animators: animators,
         index: index,
-        write: (next) {
-          writeTextAnimatorList(layer, next,
-              ui: Provider.of<LumitUiState>(context, listen: false));
-          onChanged();
-        });
+        write: (next) => _writeAnimators(context, (_) => next));
   }
 
   /// A heading's name, which an effect's Rename turns into its editor in place.
@@ -806,7 +823,7 @@ class FoldRow extends StatelessWidget {
         overflow: TextOverflow.ellipsis);
     // An animator's name: double-click to rename, Enter keeps, Esc goes back.
     if (_animatorIndexOf(path) case final index?) {
-      final key = 'tl:${layer.internallayerId}/$index';
+      final key = 'tl:$_animatorOwner/$index';
       return ValueListenableBuilder<String?>(
         valueListenable: animatorRenaming,
         builder: (context, renaming, _) => renaming != key
@@ -826,11 +843,7 @@ class FoldRow extends StatelessWidget {
                       : null,
                   onDone: (name) {
                     animatorRenaming.value = null;
-                    final animators = layer.getText()?.animators;
-                    if (animators == null || index >= animators.length) return;
-                    writeTextAnimatorList(
-                        layer, animatorsRenamed(animators, index, name));
-                    onChanged();
+                    _writeAnimators(context, (list) => animatorsRenamed(list, index, name));
                   },
                   onCancel: () => animatorRenaming.value = null,
                 ),
@@ -1046,14 +1059,11 @@ class FoldRow extends StatelessWidget {
                     ),
                   ),
                 ] else if (!locked &&
-                    artwork == null &&
                     path ==
                         animatorsPath(layer.internallayerId.toString())) ...[
                   Expanded(child: _headingName(context, label, named, lit)),
                   // Its button starts where the animators' Add does.
-                  SizedBox(
-                    width: animatorButtonsWidth,
-                    child: Align(
+                  _animatorButtons(Align(
                       alignment: AlignmentDirectional.centerStart,
                       child: RowButton(
                     key: ValueKey<String>('tl-text-animate-$path'),
@@ -1077,13 +1087,14 @@ class FoldRow extends StatelessWidget {
                           solid: false,
                           onChanged: onChanged,
                           comp: comp,
-                          frame: playheadFrame,
+                          frame: artwork?.playhead.value ?? playheadFrame,
+                          onAdd: artwork == null ? null : (animators) =>
+                              _editLayer((content) => addTextAnimator(content, adding: animators)),
                         ),
                       );
                     },
                   ),
-                    ),
-                  ),
+                  )),
                   const SizedBox(width: 6),
                   SizedBox(width: valueColumn.width),
                 ] else if (_animatorIndexOf(locked ? null : path)
@@ -1092,7 +1103,7 @@ class FoldRow extends StatelessWidget {
                   // moves among the layer's animators.
                   Expanded(
                     child: animatorDraggable(context,
-                        layerId: layer.internallayerId.toString(),
+                        layerId: _animatorOwner,
                         index: index,
                         name: label,
                         child: Row(children: [
@@ -1101,9 +1112,7 @@ class FoldRow extends StatelessWidget {
                               child: _headingName(context, label, named, lit)),
                         ])),
                   ),
-                  SizedBox(
-                    width: animatorButtonsWidth,
-                    child: Row(children: [
+                  _animatorButtons(Row(children: [
                   RowButton(
                     key: ValueKey<String>('tl-text-animator-add-$path'),
                     label: l10n.shapeOpAdd,
@@ -1127,10 +1136,8 @@ class FoldRow extends StatelessWidget {
                           index: index,
                           style: document.style,
                           solid: false,
-                          put: (next) {
-                            writeTextAnimator(layer, index, next);
-                            onChanged();
-                          },
+                          put: (next) => _editLayer(
+                              (content) => writeTextAnimator(content, index, next)),
                         ),
                       );
                     },
@@ -1167,8 +1174,7 @@ class FoldRow extends StatelessWidget {
                             if (i != index) list[i],
                         ]),
                   ),
-                    ]),
-                  ),
+                  ])),
                   const SizedBox(width: 6),
                   SizedBox(width: valueColumn.width),
                 ] else if (!locked &&
@@ -1256,6 +1262,7 @@ class FoldRow extends StatelessWidget {
           onChanged: onChanged,
         ),
       FoldEffectParamRow() => _TimelineParamRow(
+          artwork: artwork,
           comp: comp,
           layer: layer,
           row: row as FoldEffectParamRow,
@@ -1535,6 +1542,7 @@ class FoldRow extends StatelessWidget {
           onLabelTap: () => onSelectProperty(path),
         ),
       FoldStrokeValueRow(:final stroke, :final value) => StrokeValueRow(
+          artwork: artwork,
           comp: comp,
           layer: layer,
           stroke: stroke,
@@ -1545,6 +1553,7 @@ class FoldRow extends StatelessWidget {
           onChanged: onChanged,
         ),
       FoldStrokeRow(:final stroke) => StrokeRow(
+          artwork: artwork,
           comp: comp,
           layer: layer,
           stroke: stroke,
@@ -1552,12 +1561,14 @@ class FoldRow extends StatelessWidget {
           onChanged: onChanged,
         ),
       FoldPuppetPinRow(:final pin) => PuppetPinRow(
+          artwork: artwork,
           layer: layer,
           pin: pin,
           valueColumn: valueColumn,
           onChanged: onChanged,
         ),
       FoldPuppetValueRow(:final pin, :final value) => PuppetPinValueRow(
+          artwork: artwork,
           comp: comp,
           layer: layer,
           pin: pin,
@@ -1576,6 +1587,7 @@ class FoldRow extends StatelessWidget {
 /// the value rides in on the fold row from the read model, and a drag
 /// in flight overlays its staged value on top.
 class _TimelineParamRow extends StatefulWidget {
+  final ClipArtworkBinding? artwork;
   final CompositionReference comp;
   final LayerReference layer;
   final FoldEffectParamRow row;
@@ -1596,6 +1608,7 @@ class _TimelineParamRow extends StatefulWidget {
     required this.onChanged,
     this.onLabelTap,
     this.graphColour,
+    this.artwork,
   });
 
   @override
@@ -1614,13 +1627,19 @@ class _TimelineParamRowState extends State<_TimelineParamRow> {
   }
 
   void _resetMaterialRow(FoldEffectParamRow row) {
-    for (final instance in widget.layer.getMaterials()) {
-      if (instance.id() != row.info.id) continue;
-      try {
-        widget.layer.resetMaterialRow(material: instance, param: row.param.id);
-      } catch (_) {
-        // The material went away under the press; nothing to put back.
+    void reset(LayerReference layer, UuidValue id) {
+      for (final instance in layer.getMaterials()) {
+        if (instance.id() != id) continue;
+        try {
+          layer.resetMaterialRow(material: instance, param: row.param.id);
+        } catch (_) {}
+        break;
       }
+    }
+    if (widget.artwork case final artwork?) {
+      artwork.editToolItem(row.info.id, reset);
+    } else {
+      reset(widget.layer, row.info.id);
     }
     widget.onChanged();
   }
@@ -1629,6 +1648,17 @@ class _TimelineParamRowState extends State<_TimelineParamRow> {
   Widget build(BuildContext context) {
     final row = widget.row;
     final ui = Provider.of<LumitUiState>(context, listen: false);
+    final artwork = widget.artwork;
+    void write(UuidValue effect, Map<String, BridgeEffectValue> values) {
+      if (artwork == null) {
+        _editor.writeAll(widget.layer, effect, values,
+            clip: row.clip, onCompClock: row.onCompClock);
+      } else {
+        artwork.editToolItem(effect, (layer, id) => _editor.writeAll(layer, id, values));
+      }
+      setState(() {});
+      widget.onChanged();
+    }
     // A group header's row: the editor's third place to read a stack
     // from — the commit still goes through the carrier layer, where the
     // engine's shared instance lookup routes it to the group's own op.
@@ -1688,36 +1718,29 @@ class _TimelineParamRowState extends State<_TimelineParamRow> {
       ownerLayerId: widget.layer.internallayerId,
       ownerLayers: ui.model.layers,
       playheadFrame: widget.playheadFrame,
+      playheadOverride: artwork?.playhead,
       onSeek: widget.onSeek,
       onLabelTap: widget.onLabelTap,
       graphColour: widget.graphColour,
       // A chained pair is two rows here, so each row writes both halves.
       onWrite: (effect, param, value) {
         _pick(ui, param);
-        _editor.writeAll(
-            widget.layer,
-            effect,
+        write(effect,
             withChained(
-                row.info, param, value, widget.comp, ui.playheadFrame.value),
-            clip: row.clip, onCompClock: row.onCompClock);
-        setState(() {});
-        widget.onChanged();
+                row.info, param, value, widget.comp,
+                (artwork?.playhead ?? ui.playheadFrame).value));
       },
-      onWritePair: (effect, values) {
-        _editor.writeAll(widget.layer, effect, values,
-            clip: row.clip, onCompClock: row.onCompClock);
-        setState(() {});
-        widget.onChanged();
-      },
+      onWritePair: write,
       onLive: (effect, param, value) {
         _pick(ui, param);
         setState(() {
           final frame = ui.playheadFrame.value;
-          withChained(row.info, param, value, widget.comp, frame)
+          withChained(row.info, param, value, widget.comp, artwork?.playhead.value ?? frame)
               .forEach((id, v) => _editor.live(
-                  widget.comp, widget.layer, effect, id, v,
+                  artwork?.host ?? widget.comp, widget.layer, effect, id, v,
                   frame: frame, scale: ui.viewerScale,
-                  clip: row.clip, onCompClock: row.onCompClock));
+                  clip: row.clip, onCompClock: row.onCompClock,
+                  preview: artwork?.shared != true));
         });
       },
     );
@@ -1727,7 +1750,8 @@ class _TimelineParamRowState extends State<_TimelineParamRow> {
   /// layer's own stack, so it has no point on the picture to pick.
   void _pick(LumitUiState ui, String param) {
     final row = widget.row;
-    if (!row.style && !row.inputs && !row.driver && row.group == null) {
+    if (widget.artwork == null && !row.style &&
+        !row.inputs && !row.driver && row.group == null) {
       pickForPoint(ui, widget.layer, row.info, param, clip: row.clip);
     }
   }

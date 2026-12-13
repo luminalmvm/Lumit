@@ -602,6 +602,7 @@ class ShapeGroupRow extends StatelessWidget {
 /// field changed" — and its name is not renamed here, so the row shows it
 /// plain.
 class StrokeRow extends StatelessWidget {
+  final ClipArtworkBinding? artwork;
   final LayerReference layer;
   final BridgeStroke stroke;
   final ValueColumn valueColumn;
@@ -615,11 +616,12 @@ class StrokeRow extends StatelessWidget {
     required this.valueColumn,
     required this.onChanged,
     required this.comp,
+    this.artwork,
   });
 
-  static BridgeStroke _with(BridgeStroke s, {double? opacity, int? blend}) =>
+  static BridgeStroke _with(BridgeStroke s, {UuidValue? id, double? opacity, int? blend}) =>
       BridgeStroke(
-        id: s.id,
+        id: id ?? s.id,
         name: s.name,
         points: s.points,
         colour: s.colour,
@@ -644,6 +646,17 @@ class StrokeRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
+    void edit(void Function(LayerReference, UuidValue) write) {
+      try {
+        if (artwork case final binding?) {
+          binding.editToolItem(stroke.id, write);
+        } else {
+          write(layer, stroke.id);
+        }
+        onChanged();
+      } catch (_) {}
+    }
+
     return ItemOpacityRow(
       icon: _icon,
       name: stroke.name,
@@ -655,9 +668,9 @@ class StrokeRow extends StatelessWidget {
       // replaced, because paint is stored and committed as a whole list. A
       // preview shaped differently from the op would be a second description
       // of the same thing.
-      onPreview: (opacity) {
+      onPreview: artwork?.shared == true ? null : (opacity) {
         try {
-          comp.renderFrameWithPaintPreview(
+          (artwork?.host ?? comp).renderFrameWithPaintPreview(
             frame: ui.playheadFrame.value,
             scale: ui.viewerScale,
             layer: layer,
@@ -670,27 +683,17 @@ class StrokeRow extends StatelessWidget {
           // A preview is a courtesy; the drag carries on without it.
         }
       },
-      onCommit: (opacity) {
-        try {
-          layer.setStroke(stroke: _with(stroke, opacity: opacity));
-          onChanged();
-        } catch (_) {
-        }
-      },
-      onDelete: () {
-        try {
-          layer.deleteStroke(id: stroke.id);
-          onChanged();
-        } catch (_) {}
-      },
+      onCommit: (opacity) => edit((layer, id) =>
+          layer.setStroke(stroke: _with(stroke, id: id, opacity: opacity))),
+      onDelete: () => edit((layer, id) => layer.deleteStroke(id: id)),
       deleteLabel: l10n.deleteStroke,
       // The layer blend list, on a stroke — the same words, from the
       // same engine table, so a mark blends by the name it blends by
       // everywhere else.
       extra: _StrokeBlendPicker(
-        layer: layer,
         stroke: stroke,
-        onChanged: onChanged,
+        onChanged: (blend) => edit((layer, id) =>
+            layer.setStroke(stroke: _with(stroke, id: id, blend: blend))),
       ),
     );
   }
@@ -702,12 +705,10 @@ class StrokeRow extends StatelessWidget {
 /// English words the engine owns, and every one of them has a translation
 /// entry already because a layer's own picker shows the same list.
 class _StrokeBlendPicker extends StatelessWidget {
-  final LayerReference layer;
   final BridgeStroke stroke;
-  final VoidCallback onChanged;
+  final ValueChanged<int> onChanged;
 
   const _StrokeBlendPicker({
-    required this.layer,
     required this.stroke,
     required this.onChanged,
   });
@@ -724,13 +725,7 @@ class _StrokeBlendPicker extends StatelessWidget {
         value: stroke.blend < modes.length ? stroke.blend : 0,
         options: [for (var i = 0; i < modes.length; i++) i],
         label: (i) => engineLabel(modes[i]),
-        onChanged: (i) {
-          try {
-            layer.setStroke(stroke: StrokeRow._with(stroke, blend: i));
-            onChanged();
-          } catch (_) {
-          }
-        },
+        onChanged: onChanged,
       ),
     );
   }
@@ -743,6 +738,7 @@ class _StrokeBlendPicker extends StatelessWidget {
 /// release commits one op, and an edit on an animated one lands on the key
 /// under the playhead rather than flattening the curve.
 class StrokeValueRow extends StatefulWidget {
+  final ClipArtworkBinding? artwork;
   final CompositionReference comp;
   final LayerReference layer;
   final BridgeStroke stroke;
@@ -761,6 +757,7 @@ class StrokeValueRow extends StatefulWidget {
     required this.playheadFrame,
     required this.onSeek,
     required this.onChanged,
+    this.artwork,
   });
 
   @override
@@ -785,10 +782,12 @@ class _StrokeValueRowState extends State<StrokeValueRow> {
   /// The whole stroke list is sent with this one number replaced, because
   /// paint is stored and committed as a whole list.
   void _preview(BridgeScalar v) {
+    final artwork = widget.artwork;
+    if (artwork?.shared == true) return;
     final ui = Provider.of<LumitUiState>(context, listen: false);
     _throttle.request(() {
       try {
-        widget.comp.renderFrameWithPaintPreview(
+        (artwork?.host ?? widget.comp).renderFrameWithPaintPreview(
           frame: ui.playheadFrame.value,
           scale: ui.viewerScale,
           layer: widget.layer,
@@ -809,8 +808,12 @@ class _StrokeValueRowState extends State<StrokeValueRow> {
   void _write(BridgeScalar v) {
     setState(() => _staged = null);
     try {
-      widget.layer
-          .setStroke(stroke: strokeWithScalar(widget.stroke, widget.value, v));
+      if (widget.artwork case final artwork?) {
+        artwork.editToolItem(widget.stroke.id, (layer, id) =>
+            layer.setStroke(stroke: strokeWithScalar(widget.stroke, widget.value, v, id: id)));
+      } else {
+        widget.layer.setStroke(stroke: strokeWithScalar(widget.stroke, widget.value, v));
+      }
       widget.onChanged();
     } catch (_) {
     }
@@ -827,6 +830,7 @@ class _StrokeValueRowState extends State<StrokeValueRow> {
       comp: widget.comp,
       onSeek: widget.onSeek,
       rowKey: _rowKey,
+      playheadOverride: widget.artwork?.playhead,
       navigatorApart: true,
     );
     return ParamRowMenu(
@@ -887,6 +891,7 @@ class _StrokeValueRowState extends State<StrokeValueRow> {
       max: 100,
       suffix: '%',
       onWrite: _write,
+      playheadOverride: widget.artwork?.playhead,
     );
   }
 }

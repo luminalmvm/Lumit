@@ -80,7 +80,7 @@ mouse button and drag over an effect name or its lane to pan the timeline in bot
 Select a property name and switch to **Graph** or press `Shift+F3` to shape its curve
 in the [graph editor](/use/graph-editor/). Ctrl-click more names to see their curves
 together. Switch to **Layers** to return to the same expanded track.
-Press `U` to reveal keyed placement properties, words and shape properties
+Press `U` to reveal keyed placement and artwork properties
 on the selected clips. Press `U` twice quickly to reveal changed properties.
 The reveal updates as you add or remove keyframes. Reveal shortcuts follow the
 selection. For example, `P` opens a selected clip's Position. Select the track
@@ -124,8 +124,9 @@ Right-click the empty ground or a gap and choose **Insert title** (`Ctrl`+`T`) o
 lasts five seconds, starting at the playhead or the gap you clicked. A graphic goes on
 a free picture layer above the shot. You can trim it, fade it and move it across cuts.
 
-Open a title's chevron to reach **Source** for the words, and the text, paragraph
-and animator controls. A shape clip has the same **Contents** rows as a shape layer,
+Open a title's chevron for **Source**, **Transform** and **Animators**, the same
+timeline rows a Text layer has. Use **Properties** or the **Text** panel for text
+and paragraph formatting. A shape clip has the same **Contents** rows as a shape layer,
 including its shapes, groups and modifiers. Use **Transform** under the clip's chevron
 to animate its artwork. The Viewer handles edit that same Transform. Select an animated
 property to work on its curve in the graph editor. If the clip is retimed, open its
@@ -134,6 +135,13 @@ show the same artwork sections as the compositing layer. Effects added to the cl
 appear under **Clip effects**. New and existing title and shape clips take their
 colour from the artwork. Use **Clip colour** to override it for one placement.
 Choose **Default colour** to clear that override.
+When you switch to Edit, the open clip keeps its artwork rows and keyframes in
+the sequence view.
+Paint strokes and Puppet pins appear under **Paint** and **Puppet** in both
+timelines. Their keyframes follow the clip, and a change after splitting applies
+to the selected half.
+Extruded artwork also keeps its **Geometry options** and material controls when
+you switch timelines.
 
 Open a solid clip's **Source** section to set its colour and size. This edits the
 project solid, so every clip and layer using that solid updates together.
@@ -143,14 +151,15 @@ using a favourite template show the template's published controls.
 
 To draw artwork directly, use the **Type**, **Shape** or **Pen** tool in the Viewer.
 On Cut, new artwork is placed as a clip. In the compositing layouts, the tools work
-with layers. Select a Shape clip on Cut to
+with layers. **Layer ▸ New** also places Text, Solid and Adjustment clips when
+you use it from Cut. Select a Shape clip on Cut to
 add shapes to it in the Viewer, or hold `Alt` to draw a mask. With a title selected,
 click its words with the Type tool to edit them in the programme. Holding `Alt` on a
 Video track header lets you draw a mask for the whole track.
 
-Selected titles and shapes show the standard Viewer handles. Rotate, Anchor point
-and Paint act on their artwork. Other clips offer **Clip pan/crop** with Rotate and
-Anchor point. For a roto matte or puppet pins, **Edit clip contents** opens the selected
+Selected titles and shapes show the standard Viewer handles. Rotate, Anchor point,
+Paint and Puppet act on their artwork. Other clips offer **Clip pan/crop** with Rotate and
+Anchor point. For a roto matte, **Edit clip contents** opens the selected
 composition clip for the current tool. For footage, **New composition from clip** opens a
 composition containing that footage and keeps its trim and speed on the timeline.
 Click the previous timeline's name in the timeline header to return to the programme.

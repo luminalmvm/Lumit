@@ -24,6 +24,9 @@ String shownClipName(BridgeClip clip) =>
 
 int? shownClipLabel(BridgeClip clip) => clip.label ?? clip.artworkLabel ?? clip.angle?.label;
 
+bool clipHasAuthoredLayer(BridgeClip clip) =>
+    (clip.sourceIsComp || clip.sourceIsAdjustment) && clip.artworkLabel != null;
+
 String shownClipStripName(BridgeClip clip) {
   final name = shownClipName(clip);
   if (clip.sourceIsComp || clip.sourceIsSolid || clip.sourceIsAdjustment ||

@@ -28,11 +28,13 @@ import 'package:lumit_flutter/src/rust/api/cut/place/graphics.dart';
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart'
-    show BridgePuppet, BridgePuppetPin, BridgePuppetPinKind, BridgeSpan, BridgeVertex;
+    show BridgeBrushShape, BridgeLayerSwitch, BridgePaintMode, BridgePuppet, BridgePuppetPin,
+        BridgePuppetPinKind, BridgeSpan, BridgeStroke, BridgeStrokePoint, BridgeVertex;
 import 'package:lumit_flutter/src/rust/api/project.dart' show compsInFile;
 import 'package:lumit_flutter/src/rust/api/shape.dart' show BridgeShapeEntryKind_Item;
 import 'package:lumit_flutter/src/rust/api/solid.dart' show SolidReference;
 import 'package:lumit_flutter/src/rust/api/state.dart';
+import 'package:lumit_flutter/shell/menu_bar_frb.dart' show newLayerFrb;
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/layer_fold_frb.dart' show clipFoldPrefix;
 import 'package:lumit_flutter/state/dock.dart';
@@ -264,6 +266,24 @@ void main() {
     expect(left.getMasks().single.inverted, isFalse);
     expect(edited.getMasks().single.inverted, isTrue);
 
+    await tester.pumpWidget(const SizedBox.shrink());
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+    final adjustmentPrefix = clipFoldPrefix(right.id);
+    ui.folds.timelineOpen.addAll([
+      adjustmentPrefix,
+      '$adjustmentPrefix/artwork/masks',
+    ]);
+    await tester.pumpWidget(hostPanel(
+        child: const TimelinePanelFrb(), state: session.state, uiState: ui));
+    await tester.pumpAndSettle();
+    final editedMask = edited.getMasks().single;
+    final editInvert = find.byKey(ValueKey('tl-mask-invert-${editedMask.id}'));
+    await tester.ensureVisible(editInvert);
+    await tester.tap(editInvert);
+    await tester.pumpAndSettle();
+    expect(edited.getMasks().single.inverted, isFalse);
+    expect(left.getMasks().single.inverted, isFalse);
+
     final graph = comp.cutAddNodeGraph(clip: right.id, name: 'Adjustment')!;
     ui.model.refresh();
     await tester.pumpAndSettle();
@@ -348,6 +368,26 @@ void main() {
       }
       expect(sources, hasLength(3));
     }
+    const menuAnchor = ValueKey('new-layer-anchor');
+    await tester.pumpWidget(hostPanel(
+        state: session.state, uiState: ui, child: const SizedBox(key: menuAnchor)));
+    final context = tester.element(find.byKey(menuAnchor));
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+    await newLayerFrb(context, ui, comp, 'layer.new.text');
+    await tester.pumpAndSettle();
+    final layer = ui.selectedLayer.value!;
+    final text = layer.getText()!;
+    expect(layer.getClips(), isEmpty);
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+    await newLayerFrb(context, ui, comp, 'layer.new.text');
+    await tester.pumpAndSettle();
+    final pick = ui.cutClip.value!;
+    final clipText = comp.artworkLayer(
+        layer: pick.layer.internallayerId, clip: pick.clip)!.getText()!;
+    expect((clipText.text, clipText.size, clipText.fill, clipText.paragraph),
+        (text.text, text.size, text.fill, text.paragraph));
+    expect((clipText.style.family, clipText.style.face, clipText.style.kerning),
+        (text.style.family, text.style.face, text.style.kerning));
   });
 
   testWidgets('the Cut viewer edits the existing title when clicking its words',
@@ -414,6 +454,10 @@ void main() {
     ui.model.refresh();
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('viewer-range-0-0-offset')), findsOneWidget);
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+    await tester.pumpAndSettle();
+    expect(tester.widget<ViewerTypeLayer>(view).artwork?.scope.target, picked);
+    expect(find.byKey(const ValueKey('viewer-range-0-0-offset')), findsOneWidget);
     project.undo();
     ui.model.refresh();
     ui.tools.select(ToolMode.select);
@@ -448,13 +492,13 @@ void main() {
     await tester.pump();
     expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text,
         'Native words');
-    await tester.enterText(find.byType(EditableText), 'Edited in place');
+    await tester.enterText(find.byType(EditableText), 'Edited in Edit');
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pump();
     expect(comp.getLayers(), [picked.layer]);
     expect(picked.layer.getClips().single.id, clip.id);
     expect(comp.artworkLayer(layer: picked.layer.internallayerId, clip: clip.id)!
-        .getText()!.text, 'Edited in place');
+        .getText()!.text, 'Edited in Edit');
     project.undo();
     expect(comp.artworkLayer(layer: picked.layer.internallayerId, clip: clip.id)!
         .getText()!.text, 'Native words');
@@ -531,6 +575,7 @@ void main() {
       (tester) async {
     final session = freshProject();
     final ui = session.uiState;
+    ui.workspace.interface.transformInEffectControls = true;
     final project = session.state.project!;
     final comp = project.newComposition(name: 'Programme');
     ui.setSelectedComp(comp);
@@ -573,6 +618,7 @@ void main() {
     final keys = edited.getText()!.keys!.index as BridgeScalar_Keyframed;
     expect(keys.field0.single.time, clock.timeOfFrame(frame: 36));
     expect(title.content.getText()!.keys, isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpWidget(hostPanel(
         state: session.state, uiState: ui, child: const PropertiesPanelFrb()));
     await tester.pumpAndSettle();
@@ -585,10 +631,11 @@ void main() {
     await tester.pumpWidget(hostPanel(
         state: session.state, uiState: ui, child: const CutTimelinePanelFrb()));
     await tester.pumpAndSettle();
-    final inline = find.descendant(
+    final inlineTransform = find.descendant(
         of: find.byKey(ValueKey(('cut-artwork', left))),
-        matching: find.byKey(const ValueKey('text-size')));
-    expect(inline, findsOneWidget);
+        matching: find.text('Transform'));
+    expect(inlineTransform, findsOneWidget);
+    expect(find.text('Transform'), findsOneWidget);
     final inlineSource = find.descendant(
         of: find.byKey(ValueKey(('cut-artwork', left))),
         matching: find.text('Source'));
@@ -605,6 +652,14 @@ void main() {
     expect(comp.artworkLayer(layer: row, clip: left)!.getText()!.text, 'First half');
     expect(comp.artworkLayer(layer: row, clip: right)!.getText()!.text, 'After');
     final leftLayer = comp.artworkLayer(layer: row, clip: left)!;
+    final addAnimator = find.byKey(ValueKey('tl-text-animate-${leftLayer.internallayerId}/animators'));
+    await tester.ensureVisible(addAnimator);
+    await tester.tap(addAnimator);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('text-animate-preset-typeOn')));
+    await tester.pumpAndSettle();
+    expect(leftLayer.getText()!.animators, hasLength(1));
+    expect(edited.getText()!.animators, isEmpty);
     final scalePath = '${leftLayer.internallayerId}/transform';
     await tester.tap(find.byKey(ValueKey('tl-twirl-$scalePath')));
     await tester.pumpAndSettle();
@@ -648,6 +703,13 @@ void main() {
     ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
     await tester.pumpWidget(hostPanel(
         state: session.state, uiState: ui, child: const TimelinePanelFrb()));
+    await tester.pumpAndSettle();
+    expect(find.byKey(ValueKey('seq-clip-$left')), findsOneWidget);
+    final titleWords = find.descendant(
+        of: find.byKey(ValueKey('tl-keys-prop-$prefix/artwork/text/words')),
+        matching: find.byType(EditableText));
+    expect(tester.widget<EditableText>(titleWords).controller.text, 'First half');
+    expect(find.byKey(ValueKey('tl-keys-$property')), findsOneWidget);
     ui.requestRevealInGraph(property);
     await tester.pumpAndSettle();
     final editChannel = tester
@@ -668,6 +730,7 @@ void main() {
     final artwork = comp.createArtwork(
         artwork: const BridgeArtwork.rectangle(name: 'Backdrop'),
         span: const BridgeArtworkSpan(startFrame: 0, endFrame: 80));
+    artwork.content.setSwitch(switch_: BridgeLayerSwitch.threeD, on_: true);
     comp.cutRazor(layers: [artwork.row], atFrame: 40, linked: false);
     final clips = artwork.row.getClips();
     final right = clips.last.id;
@@ -692,6 +755,11 @@ void main() {
     final property = find.byWidgetPredicate((w) =>
         w is DragValueField && w.key.toString().contains('tl-shape-shapeWidth-'));
     expect(property, findsOneWidget);
+    await tester.pumpWidget(const SizedBox.shrink());
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+    await tester.pumpWidget(hostPanel(
+        state: session.state, uiState: ui, child: const TimelinePanelFrb()));
+    await tester.pumpAndSettle();
     final field = tester.widget<DragValueField>(property);
     field.onChanged(field.value + 30);
     await tester.pumpAndSettle();
@@ -700,6 +768,27 @@ void main() {
     final edited = comp.artworkLayer(layer: artwork.row.internallayerId, clip: right)!;
     final after = (edited.getInfo().shapeContents.single.kind as BridgeShapeEntryKind_Item).field0;
     expect(after.primitive!.width, BridgeScalar.static_(field.value.toDouble() + 30));
+    final geometry = edited.getMaterials().singleWhere((material) =>
+        material.getInfo().name == 'geometry_options');
+    final depthPath = '${clipFoldPrefix(right)}/artwork/materials/${geometry.id()}/extrusion_depth';
+    ui.requestRevealInGraph(depthPath);
+    await tester.pumpAndSettle();
+    final depth = tester.widget<GraphEditorFrb>(find.byType(GraphEditorFrb))
+        .channels.singleWhere((curve) => curve.path == depthPath);
+    commitChannelEdits({depth: const BridgeScalar.static_(24)});
+    BridgeEffectValue extrusion(BridgeEffectInstance material) =>
+        material.getValue(id: 'extrusion_depth');
+    expect(extrusion(edited.getMaterials().singleWhere((material) =>
+        material.getInfo().name == 'geometry_options')),
+        const BridgeEffectValue.float(BridgeScalar.static_(24)));
+    expect(extrusion(source.getMaterials().singleWhere((material) =>
+        material.getInfo().name == 'geometry_options')),
+        const BridgeEffectValue.float(BridgeScalar.static_(0)));
+    await tester.pumpWidget(const SizedBox.shrink());
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+    await tester.pumpWidget(hostPanel(
+        state: session.state, uiState: ui, child: const CutTimelinePanelFrb()));
+    await tester.pumpAndSettle();
     final key = find.byKey(ValueKey('kf-stopwatch-artwork-tl-shape-shapeWidth-${after.id}'));
     await tester.ensureVisible(key);
     await tester.tap(key);
@@ -784,6 +873,26 @@ void main() {
         extent: 50);
     artwork.content.setPuppet(puppet: BridgePuppet(
         referenceTime: comp.timeOfFrame(frame: 0), density: 24, expansion: 3, pins: [pin]));
+    final stroke = BridgeStroke(
+      id: UuidValue.fromString(const Uuid().v4()),
+      name: 'Brush',
+      points: const [
+        BridgeStrokePoint(x: 10, y: 10, pressure: 1),
+        BridgeStrokePoint(x: 40, y: 25, pressure: 1),
+      ],
+      colour: const BridgeColourRgba(r: 1, g: 0, b: 0, a: 1),
+      width: 20,
+      hardness: 0.8,
+      shape: BridgeBrushShape.round,
+      opacity: 100,
+      start: pin.x,
+      end: const BridgeScalar.static_(100),
+      mode: BridgePaintMode.paint,
+      blend: 0,
+      cloneOffsetX: 0,
+      cloneOffsetY: 0,
+    );
+    artwork.content.addStroke(stroke: stroke);
     comp.cutRazor(layers: [artwork.row], atFrame: 100, linked: false);
     final right = artwork.row.getClips().last.id;
     ui.model.refresh();
@@ -811,6 +920,32 @@ void main() {
         internalid: edited.internalcompId);
     final x = edited.getPuppet()!.pins.single.x as BridgeScalar_Keyframed;
     expect(x.field0.map((k) => source.frameAtTime(time: k.time)), [0, 70]);
+    session.state.project!.undo();
+    expect(comp.artworkLayer(layer: row, clip: right), artwork.content);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    ui.model.refresh();
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+    ui.activePane.value = Panel.timeline.pane();
+    await tester.pumpWidget(hostPanel(
+        state: session.state, uiState: ui, child: const TimelinePanelFrb()));
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyU);
+    await tester.pumpAndSettle();
+    final strokePath = '${clipFoldPrefix(right)}/artwork/paint/${stroke.id}/start';
+    final puppetPath = '${clipFoldPrefix(right)}/artwork/puppet/${pin.id}/positionX';
+    expect(find.byKey(ValueKey('tl-keys-$puppetPath')), findsOneWidget);
+    expect(find.byKey(ValueKey('tl-keys-$strokePath')), findsOneWidget);
+    ui.requestRevealInGraph(strokePath);
+    await tester.pumpAndSettle();
+    final channel = tester.widget<GraphEditorFrb>(find.byType(GraphEditorFrb))
+        .channels.singleWhere((curve) => curve.path == strokePath);
+    expect(channel.keys.single.time, comp.timeOfFrame(frame: 60));
+    commitChannelEdits({channel: const BridgeScalar.static_(80)});
+    expect(artwork.content.getPaint().single.start, stroke.start);
+    final painted = comp.artworkLayer(layer: row, clip: right)!;
+    expect(painted.getPaint().single.start, const BridgeScalar.static_(80));
+    expect(painted.getPuppet()!.pins.single.x, pin.x);
     session.state.project!.undo();
     expect(comp.artworkLayer(layer: row, clip: right), artwork.content);
   });

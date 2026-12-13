@@ -133,6 +133,7 @@ class GraphChannel {
   final bool volume;
 
   final BridgeTextSource? text;
+  final LayerFoldRow? toolProperty;
 
   bool get isWords => text != null && !text!.counts;
 
@@ -208,6 +209,7 @@ class GraphChannel {
     this.retime = false,
     this.volume = false,
     this.text,
+    this.toolProperty,
     this.mask,
     this.maskValue,
     this.maskVertex = -1,
@@ -245,6 +247,7 @@ class GraphChannel {
       retime: source.retime,
       volume: source.volume,
       text: source.text,
+      toolProperty: source.toolProperty,
       mask: source.mask,
       maskValue: source.maskValue,
       maskVertex: source.maskVertex,
@@ -355,6 +358,30 @@ List<GraphChannel> graphChannels({
       }
     }
     if (entry == null) continue;
+
+    final toolRows = [
+      if (path.startsWith('${paintPath(layerId)}/'))
+        for (final stroke in entry.info.paint)
+          for (final value in StrokeValue.values)
+            (FoldStrokeValueRow(stroke, value, depth: 3), strokeValueLabel(value)),
+      if (path.startsWith('${puppetPath(layerId)}/'))
+        for (final pin in entry.info.puppet?.pins ?? const <BridgePuppetPin>[])
+          for (final value in puppetValuesFor(pin.kind))
+            (FoldPuppetValueRow(pin, value, depth: 3), puppetValueLabel(value)),
+    ];
+    if (toolRows.where((item) => foldRowPath(layerId, item.$1) == path).firstOrNull
+        case (final row, final label)?) {
+      out.add(GraphChannel(
+        path: path,
+        id: path,
+        label: '${entry.info.name} · $label',
+        colourIndex: out.length,
+        scalar: foldRowScalar(row)!,
+        entry: entry,
+        toolProperty: row,
+      ));
+      continue;
+    }
 
     // Retime: one channel, source time in seconds. An ordinary curve
     // here — the lens, the handles and the interp buttons all treat it as one.

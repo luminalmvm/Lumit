@@ -37,6 +37,10 @@ import 'timeline_shape_rows_frb.dart' show globalAddRows;
 const int _shapesShownOpen = 4;
 const double _foldRowNudge = 6;
 
+bool hasAuthoredProperties(BridgeLayerKind kind) =>
+    kind == BridgeLayerKind.text || kind == BridgeLayerKind.shape ||
+    kind == BridgeLayerKind.adjustment;
+
 class PropertiesPanelFrb extends StatefulWidget {
   const PropertiesPanelFrb({super.key});
 
@@ -140,6 +144,7 @@ class LayerPropertySections extends StatefulWidget {
   final CompositionReference comp;
   final VoidCallback onChanged;
   final ClipArtworkBinding? artwork;
+  final String? effectFilter;
 
   const LayerPropertySections({
     super.key,
@@ -147,6 +152,7 @@ class LayerPropertySections extends StatefulWidget {
     required this.comp,
     required this.onChanged,
     this.artwork,
+    this.effectFilter,
   });
 
   @override
@@ -220,6 +226,10 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
     final comp = widget.comp;
     final layer = entry.layer;
     final artwork = widget.artwork;
+    final filter = widget.effectFilter;
+    final showProperties = filter == null ||
+        filter.isEmpty && ui.workspace.interface.transformInEffectControls;
+    final showTransform = showProperties || (filter?.isNotEmpty ?? false);
     final id = layer.internallayerId;
     final playhead = artwork == null ? ui.playheadFrame.value : 0;
     final ValueChanged<int> seek = artwork?.seek ?? (frame) => ui.playheadFrame.value = frame;
@@ -229,7 +239,7 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
             if (fold[name] case final card?) card,
         ];
     final sections = <Widget>[
-      TransformCard(
+      if (showTransform) TransformCard(
         key: ValueKey<String>('tf-card-$id'),
         layer: layer,
         artwork: artwork,
@@ -249,7 +259,9 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
         onChanged: widget.onChanged,
         open: _isOpen('transform'),
         onToggle: () => _toggle('transform'),
+        filter: filter ?? '',
       ),
+      if (showProperties) ...[
       if ((info.copy, info.graphInputs)
           case (final copy?, final rows?) when artwork == null)
         CopyCardFrb(
@@ -297,7 +309,8 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
           onToggle: () => _toggle('flow'),
         ),
       ),
-      ...textPropertySections(
+      ],
+      if (filter == null || filter.isEmpty) ...textPropertySections(
         layer: layer,
         comp: comp,
         playheadFrame: playhead,
@@ -305,12 +318,12 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
         onChanged: widget.onChanged,
         isOpen: _isOpen,
         toggle: _toggle,
-        showFormatting: info.kind == BridgeLayerKind.text,
+        showFormatting: showProperties && info.kind == BridgeLayerKind.text,
         solid: meshKindOf(info) == BridgeLayerKind.model,
         scope: id.toString(),
         artwork: artwork,
       ),
-      ...cards(const [
+      if (showProperties) ...cards(const [
         'animation',
         'parts',
         'materials',
@@ -320,7 +333,7 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
         'audio',
       ]),
     ];
-    if (artwork == null) {
+    if (artwork == null && filter == null) {
       return ListView(padding: const EdgeInsets.symmetric(vertical: 4), children: sections);
     }
     return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: sections);

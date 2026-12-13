@@ -23,7 +23,7 @@ import 'package:flutter/services.dart';
 
 import 'package:lumit_flutter/l10n/engine_labels.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
-import 'package:lumit_flutter/state/copies.dart' show copyRowsWithoutLane, shownClipName;
+import 'package:lumit_flutter/state/copies.dart' show clipHasAuthoredLayer, copyRowsWithoutLane, shownClipName;
 import '../state/effect_target.dart' show EffectTarget;
 import 'package:lumit_flutter/state/layer_bounds.dart' show isGeometryOptions, meshKindOf;
 import 'package:lumit_flutter/src/rust/api/assets.dart';
@@ -1719,9 +1719,9 @@ BridgeScalar strokeScalarOf(BridgeStroke stroke, StrokeValue value) =>
     };
 
 BridgeStroke strokeWithScalar(
-        BridgeStroke stroke, StrokeValue value, BridgeScalar to) =>
+        BridgeStroke stroke, StrokeValue value, BridgeScalar to, {UuidValue? id}) =>
     BridgeStroke(
-      id: stroke.id,
+      id: id ?? stroke.id,
       name: stroke.name,
       points: stroke.points,
       colour: stroke.colour,
@@ -2999,10 +2999,10 @@ List<LayerFoldRow> clipFoldRows({
   required BridgeClip clip,
   required Set<String> open,
   BridgeLayerEntry? programmeLayer,
-  bool nativeArtwork = false,
   BridgeEffectInstanceInfo? Function(BridgeLayerEntry, BridgeClip)? defaultTransform,
 }) {
   final cid = clipFoldPrefix(clip.id);
+  final nativeArtwork = clipHasAuthoredLayer(clip);
   final expanded = open.contains(cid);
   if (!expanded && programmeLayer == null) return const [];
   final rows = <LayerFoldRow>[
@@ -3055,7 +3055,7 @@ List<LayerFoldRow> clipFoldRows({
       rows.add(FoldGroupRow(path: transformPath, label: l10n.transformSection, open: openTransform, depth: 2));
     }
   }
-  if (placement != null && !clip.sourceIsAdjustment) {
+  if (placement != null && !clip.sourceIsAdjustment && (!nativeArtwork || clip.retimed)) {
     rows.add(FoldRetimeRow(clipCurveClock(clip.retime, placement.entry, clip), depth: 2, placement: placement));
   }
   final effects = clip.effects.where((effect) => effect.id != clip.transformEffect);
@@ -3072,13 +3072,16 @@ List<LayerFoldRow> clipFoldRows({
   return rows;
 }
 
-typedef ClipRevealRows = ({RevealFilter filter, Set<String> picked, bool keepHeader});
+typedef ClipRevealRows = ({
+  RevealFilter filter,
+  Set<String> picked,
+  List<LayerFoldRow>? artwork,
+});
 
 List<LayerFoldRow> revealedClipRows(
     BridgeLayerEntry entry, BridgeClip clip, RevealFilter filter,
     {required Set<String> shut, required double width, required double height,
     Set<String> picked = const {},
-    bool nativeArtwork = false,
     BridgeEffectInstanceInfo? Function(BridgeLayerEntry, BridgeClip)? defaultTransform,
     bool keepHeader = false}) {
   final intrinsic = effectPath(clipFoldPrefix(clip.id), '${clip.id}');
@@ -3086,7 +3089,6 @@ List<LayerFoldRow> revealedClipRows(
       picked.any((path) => path == intrinsic || isUnderPath(intrinsic, path));
   final rows = clipFoldRows(
       clip: clip, open: everyFoldPath, programmeLayer: entry,
-      nativeArtwork: nativeArtwork,
       defaultTransform: needsDefault ? defaultTransform : null);
   final revealed = revealFoldRows(
       rows.where((row) => clip.retimed || row is! FoldRetimeRow).toList(),
@@ -3733,8 +3735,6 @@ List<LayerFoldRow> layerFoldRows({
     }
   }
 
-  if (artworkContents) return rows;
-
   // Paint, between Masks and Effects, because that is where it happens: strokes
   // are stamped into the layer's own pixels, which the masks then gate and the
   // effects then process (docs/06 render order).
@@ -3826,6 +3826,8 @@ List<LayerFoldRow> layerFoldRows({
       }
     }
   }
+
+  if (artworkContents) return rows;
 
   final holdsClips = entry.cutInfo != null || info.kind == BridgeLayerKind.sequence ||
       info.kind == BridgeLayerKind.audio && info.clips.isNotEmpty;

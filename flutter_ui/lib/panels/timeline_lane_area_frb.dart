@@ -165,18 +165,18 @@ List<SnapTarget> timelineSnapTargets({
         for (final layer in rows)
           for (final row in layer.groupFoldRows)
             (
-              rowId: foldRowPath(layer.id, row),
-              frames: laneKeysOf(row).map((k) => laneKeyFrame(k, fps)),
+              rowId: layer.pathOf(row),
+              frames: layer.keysOf(row).map((k) => laneKeyFrame(k, fps)),
             ),
         for (final layer in rows)
           for (final row in layer.foldRows)
             (
-              rowId: foldRowPath(layer.id, row),
+              rowId: layer.pathOf(row),
               // Read as the gatherer walks them: a twirled-open baked camera
               // has thousands of keys on each of seven lanes, and a list of
               // them per lane is a rebuild's worth of allocation handed to a
               // set that keeps one target a frame anyway.
-              frames: laneKeysOf(row).map((k) => laneKeyFrame(k, fps)),
+              frames: layer.keysOf(row).map((k) => laneKeyFrame(k, fps)),
             ),
       ],
       playheadFrame: playhead.value,
@@ -439,11 +439,11 @@ class LayerArea extends StatelessWidget {
         final rowTop = y;
         y += step;
         if (rowTop + step < rect.top || rowTop > rect.bottom) continue;
-        final keys = laneKeysOf(row);
+        final keys = layer.keysOf(row);
         for (var i = 0; i < keys.length; i++) {
           final x = axis.xOf(laneKeyFrame(keys[i], fps));
           if (x >= rect.left && x <= rect.right) {
-            caught.add('${foldRowPath(layer.id, row)}#$i');
+            caught.add('${layer.pathOf(row)}#$i');
           }
         }
       }
@@ -464,8 +464,8 @@ class LayerArea extends StatelessWidget {
       top += layer.sequenceExtra ?? 0;
       for (final row in layer.drawnRows) {
         if (y >= top && y < top + step) {
-          if (laneKeysOf(row).isEmpty) return null;
-          return (layer: layer, row: row, rowId: foldRowPath(layer.id, row));
+          if (layer.keysOf(row).isEmpty) return null;
+          return (layer: layer, row: row, rowId: layer.pathOf(row));
         }
         top += step;
       }
@@ -491,7 +491,8 @@ class LayerArea extends StatelessWidget {
         ? axis.frameAt(local.dx).toDouble()
         : axis.frameAtExact(local.dx);
     final planted = plantKeyOnChannels(
-      channels: graphChannels(layers: [at.layer.entry], selected: [at.rowId]),
+      channels: graphChannels(layers: [at.layer.entry], selected: [at.rowId],
+          artworkOf: (_) => at.layer.artwork[at.row]?.placement),
       frame: frame,
       fps: fps,
       fpsNum: fpsNum,
@@ -580,12 +581,14 @@ class LayerArea extends StatelessWidget {
     final out = <SelectedKey>[];
     var y = 0.0;
     void placesOf(LayerRow layer, LayerFoldRow row, double step, double top) {
-      final rowId = foldRowPath(layer.id, row);
-      final keys = laneKeysOf(row);
+      final rowId = layer.pathOf(row);
+      final keys = layer.keysOf(row);
+      final artwork = layer.artwork[row]?.placement;
       for (var i = 0; i < keys.length; i++) {
         if (!held('$rowId#$i')) continue;
         out.add(SelectedKey(
-          entry: layer.entry,
+          entry: artwork?.entry ?? layer.entry,
+          artwork: artwork,
           row: row,
           rowId: rowId,
           index: i,
@@ -1058,6 +1061,7 @@ class LayerArea extends StatelessWidget {
                                         _LayerKeys(
                                           keys: selectedKeys,
                                           layerId: rows[i].id,
+                                          ownsPath: rows[i].ownsPath,
                                           builder: (context) => Column(
                                             key: ValueKey<String>(
                                                 'tl-lanes-${rows[i].id}'),
@@ -1067,7 +1071,7 @@ class LayerArea extends StatelessWidget {
                                                 SizedBox(
                                                   height: t.density.laneRow,
                                                   child: _lane(t, rows[i].entry,
-                                                      row, snap),
+                                                      row, snap, owner: rows[i]),
                                                 ),
                                             ],
                                           ),
@@ -1242,8 +1246,10 @@ class LayerArea extends StatelessWidget {
       );
 
   Widget? _lane(LumitTheme t, BridgeLayerEntry entry, LayerFoldRow row,
-      List<SnapTarget> snapTargets) {
+      List<SnapTarget> snapTargets, {LayerRow? owner}) {
     final id = entry.layer.internallayerId.toString();
+    final artwork = owner?.artwork[row]?.placement;
+    final rowId = owner?.pathOf(row) ?? foldRowPath(id, row);
     if (row is FoldWaveformRow) {
       // The mode store is listened to here, so flipping a chip repaints this
       // lane and nothing else — the toggle never rebuilds the table.
@@ -1357,15 +1363,18 @@ class LayerArea extends StatelessWidget {
     // The line under a keyed row with an expression over its keys: the text,
     // pressed to open it, as a row with no keys shows it in its own lane.
     if (row case FoldExpressionRow(:final parent)) {
-      final channels =
-          graphChannels(layers: [entry], selected: [foldRowPath(id, parent)]);
+      final channels = graphChannels(
+        layers: [entry],
+        selected: [owner?.pathOf(parent) ?? foldRowPath(id, parent)],
+        artworkOf: (_) => artwork,
+      );
       final driven = [
         for (final channel in channels)
           if (channel.scalar is BridgeScalar_Expression) channel,
       ];
       if (driven.isEmpty) return null;
       return ExpressionLane(
-        key: ValueKey<String>('tl-expression-lane-${foldRowPath(id, row)}'),
+        key: ValueKey<String>('tl-expression-lane-$rowId'),
         channels: driven,
         named: channels.length > 1,
         comp: comp,
@@ -1382,16 +1391,15 @@ class LayerArea extends StatelessWidget {
       return ValueListenableBuilder<BarDragPreview?>(
         valueListenable: dragPreview,
         builder: (context, preview, _) => KeySummary(
-          key: ValueKey<String>('tl-key-summary-${foldRowPath(id, row)}'),
-          keys: keys,
+          key: ValueKey<String>('tl-key-summary-$rowId'),
+          keys: owner?.keysOnProgramme(row, keys) ?? keys,
           fps: fps,
           shift: keyShiftOf(preview, id),
           axis: axis,
         ),
       );
     }
-    final rowKeys = laneKeysOf(row);
-    final rowId = foldRowPath(id, row);
+    final rowKeys = owner?.keysOf(row) ?? laneKeysOf(row);
     if (rowKeys.isEmpty) {
       // A row an expression drives has no keys to draw, so its lane shows the
       // expression, and that is where it is opened to be written. Only the
@@ -1400,7 +1408,8 @@ class LayerArea extends StatelessWidget {
           row is! FoldTransformRow) {
         return null;
       }
-      final channels = graphChannels(layers: [entry], selected: [rowId]);
+      final channels = graphChannels(layers: [entry], selected: [rowId],
+          artworkOf: (_) => artwork);
       final driven = [
         for (final channel in channels)
           if (channel.scalar is BridgeScalar_Expression) channel,
@@ -1426,7 +1435,7 @@ class LayerArea extends StatelessWidget {
       valueListenable: dragPreview,
       builder: (context, preview, _) => KeyLane(
         key: ValueKey<String>('tl-keys-$rowId'),
-        entry: entry,
+        entry: artwork?.entry ?? entry,
         row: row,
         rowId: rowId,
         keys: rowKeys,
@@ -1468,11 +1477,13 @@ class _LayerKeys extends StatefulWidget {
   const _LayerKeys({
     required this.keys,
     required this.layerId,
+    this.ownsPath,
     required this.builder,
   });
 
   final ValueListenable<Set<String>> keys;
   final String layerId;
+  final bool Function(String)? ownsPath;
   final WidgetBuilder builder;
 
   @override
@@ -1484,7 +1495,7 @@ class _LayerKeysState extends State<_LayerKeys> {
 
   Set<String> _read() => {
         for (final id in widget.keys.value)
-          if (isUnderPath(widget.layerId, id)) id,
+          if (widget.ownsPath?.call(id) ?? isUnderPath(widget.layerId, id)) id,
       };
 
   @override

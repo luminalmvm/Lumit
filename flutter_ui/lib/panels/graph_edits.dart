@@ -173,6 +173,7 @@ void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
           : {
               ...shapeIdsBetween(target.info.shapeContents, layer.getShapeContents()),
               ...artworkMaskIds(target.info.masks, layer.getMasks()),
+              ...artworkToolIds(target.info, layer.getInfo()),
             };
       _commitChannelEdits(channels,
           replace: replace, artworkLayer: layer, shapeIds: ids);
@@ -214,12 +215,21 @@ void _commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
       writer.setVolumeDb(value: next);
     } else if (channel.text case final source?) {
       writeTextSourceScalar(writer, source.counts, next);
+    } else if (channel.toolProperty case FoldStrokeValueRow(:final stroke, :final value)) {
+      final id = shapeIds[stroke.id] ?? stroke.id;
+      final current = writer.getPaint().where((item) => item.id == id).firstOrNull;
+      if (current != null) writer.setStroke(stroke: strokeWithScalar(current, value, next));
+    } else if (channel.toolProperty case FoldPuppetValueRow(:final pin, :final value)) {
+      final id = shapeIds[pin.id] ?? pin.id;
+      final current = writer.getPuppet()?.pins.where((item) => item.id == id).firstOrNull;
+      if (current != null) writer.setPuppetPin(pin: puppetPinWithScalar(current, value, next));
     } else if (channel.effect != null && channel.param != null) {
       final clip = channel.clip;
       final byEffect = clip != null
           ? (clipEffects[(writer, clip.id)] ??= {})
           : (effects[layerId] ??= (writer, {})).$2;
-      (byEffect[channel.effect!.id.toString()] ??= {})[channel.component < 0
+      final id = channel.effect!.id;
+      (byEffect[(shapeIds[id] ?? id).toString()] ??= {})[channel.component < 0
           ? channel.param!.id
           : '${channel.param!.id}#${channel.component}'] = next;
     } else if (channel.animatorValue case final value?) {
@@ -281,6 +291,7 @@ void _commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     for (final staged in [
       layer.getEffects(),
       layer.getStyles(),
+      layer.getMaterials(),
       graphInputsOf(layer),
       layer.getGraphDrivers(),
     ]) {

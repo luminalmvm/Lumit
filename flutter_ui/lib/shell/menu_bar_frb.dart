@@ -124,7 +124,7 @@ import 'cache_confirm_frb.dart';
 import 'history_dialog_frb.dart';
 import 'layer_settings_frb.dart' show newSolidFrb;
 import '../panels/cut_insert.dart'
-    show cutInsertRows, insertCutGraphic, insertSolid, openTypeEdit;
+    show cutInsertRows, insertAdjustmentClip, insertCutGraphic, insertSolid, openTypeEdit;
 import 'light_settings_dialog.dart';
 import 'menu_animation_frb.dart';
 import 'menu_layer_frb.dart';
@@ -1587,7 +1587,8 @@ List<MenuSection> lumitMenus(
               newRow(l10n.menuSequence, 'layer.new.sequence'),
               newRow(l10n.menuAudio, 'layer.new.audio'),
               newRow(l10n.menuBus, 'layer.new.bus'),
-              if (comp != null && !ui.model.isNodeGraph) ...[
+              if (comp != null && !ui.model.isNodeGraph &&
+                  ui.workspace.activePreset == WorkspacePreset.cut) ...[
                 MenuEntry.divider(),
                 MenuEntry(l10n.insertTitle, () => insertCutGraphic(app, ui,
                     comp, ui.playheadFrame.value, row(comp), BridgeGraphic.title)),
@@ -2625,6 +2626,24 @@ LayerReference? insertEmptyLayer(
 Future<void> newLayerFrb(BuildContext context, LumitUiState ui,
     CompositionReference comp, String action) async {
   final app = context.read<LumitState>();
+  if (ui.workspace.activePreset == WorkspacePreset.cut) {
+    final selected = ui.selectedLayerIds;
+    final target = ui.model.layers.indexWhere(
+        (entry) => selected.contains(entry.layer.internallayerId));
+    final frame = ui.playheadFrame.value;
+    switch (action) {
+      case 'layer.new.text':
+        await insertCutGraphic(app, ui, comp, frame, target,
+            BridgeGraphic.title, startTyping: true);
+        return;
+      case 'layer.new.solid':
+        await insertSolid(context, comp, frame, target);
+        return;
+      case 'layer.new.adjustment':
+        insertAdjustmentClip(app, ui, comp, frame, target);
+        return;
+    }
+  }
   final row = newLayerRow(ui, comp);
   final asks = action == 'layer.new.solid' || action == 'layer.new.light.point';
   final made = asks

@@ -27,13 +27,14 @@ UuidValue? _targetTrack(LumitUiState ui, int? row) {
 }
 
 Future<void> insertCutGraphic(LumitState app, LumitUiState ui,
-    CompositionReference comp, int frame, int? row, BridgeGraphic kind) async {
+    CompositionReference comp, int frame, int? row, BridgeGraphic kind,
+    {bool startTyping = false}) async {
   final region = ui.activeCutTimeSelection;
   final target = _targetTrack(ui, row);
   final title = kind == BridgeGraphic.title;
   final path = ui.workspace.titleTemplate;
   CompositionReference? template;
-  if (title && path.isNotEmpty && File(path).existsSync()) {
+  if (title && !startTyping && path.isNotEmpty && File(path).existsSync()) {
     template = await bringTemplate(app, path);
     if (template == null || ui.selectedComp != comp) return;
   }
@@ -47,6 +48,12 @@ Future<void> insertCutGraphic(LumitState app, LumitUiState ui,
       );
       app.notifyDocumentChanged();
       selectArtwork(ui, made);
+      if (startTyping) {
+        if (region != null && (frame < region.start || frame >= region.end)) {
+          ui.scrubTo(region.start);
+        }
+        openTypeEdit(ui, made.content);
+      }
       final panel = title ? Panel.text : Panel.effectControls;
       setPanelVisible(ui.split, panel, true);
       ui.frontPanel(panel);

@@ -967,7 +967,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
       paragraph: paragraph,
     );
     final span = viewerArtworkSpan(widget.uiState);
-    if (span != null && widget.tool == ToolMode.typeHorizontal) {
+    if (span != null) {
       setState(() {
         _pending = (host: widget.comp, span: span, document: document, x: cx, y: cy,
             width: boxScreenWidth == null ? null : paragraph.boxWidth);
@@ -987,11 +987,9 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
       // what is typed runs to the right of the pointer and sits on it rather
       // than straddling it; it is recentred on the finished line when the edit
       // ends.
-      final layer = widget.comp.addTextLayerAt(
-        document: document,
-        x: cx,
-        y: cy,
-      );
+      final layer = widget.comp.createArtwork(
+        artwork: BridgeArtwork.text(document: document, x: cx, y: cy),
+      ).content;
       widget.uiState.setSelection([layer]);
       _begin(layer, created: true);
       widget.onChanged();

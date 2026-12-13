@@ -13,12 +13,11 @@ import '../widgets/controls.dart' show HouseButton, ThemeScope;
 import 'artwork_edit_target.dart';
 import 'clip_artwork_binding.dart';
 import 'layer_fold_frb.dart'
-    show animatorsPath, everyFoldPath, foldRowPath, isUnderPath,
+    show everyFoldPath, foldRowPath,
         LayerFoldRow, layerFoldRows, RevealFilter, revealFoldRows,
         withHeadingsShut;
 import 'properties_panel_frb.dart' show LayerPropertySections;
 import 'source_rows_frb.dart';
-import 'text_property_sections.dart';
 import 'timeline_layer_rows_frb.dart' show FoldRow;
 
 class ClipArtworkControls extends StatefulWidget {
@@ -28,6 +27,7 @@ class ClipArtworkControls extends StatefulWidget {
   final VoidCallback onChanged;
   final void Function(double, ArtworkEditTarget?, List<LayerFoldRow>)? onLayout;
   final List<LayerFoldRow>? revealed;
+  final String? effectFilter;
 
   const ClipArtworkControls({
     super.key,
@@ -37,6 +37,7 @@ class ClipArtworkControls extends StatefulWidget {
     required this.onChanged,
     this.onLayout,
     this.revealed,
+    this.effectFilter,
   });
 
   @override
@@ -59,11 +60,7 @@ List<LayerFoldRow> artworkTimelineRows(ArtworkEditTarget target,
         compWidth: target.sourceSettings.width.toDouble(),
         compHeight: target.sourceSettings.height.toDouble()), open);
   }
-  final animators = animatorsPath(id);
-  return rows.where((row) {
-    final path = foldRowPath(id, row);
-    return path != animators && !isUnderPath(animators, path);
-  }).toList();
+  return rows;
 }
 
 class _ClipArtworkControlsState extends State<ClipArtworkControls> {
@@ -72,21 +69,12 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
   bool _queued = false;
   bool _measureQueued = false;
   List<LayerFoldRow> _visibleReveal = const [];
-  List<LayerFoldRow>? _revealSnapshot;
   LumitUiState? _ui;
-  final _changedFolds = <String>{};
-  final _shapeFolds = <String>{};
+  bool _solidOpen = true;
   final _revealShut = <String>{};
-
-  bool _isOpen(String section) {
-    final startsOpen = section == 'source' ||
-        section == 'text';
-    return startsOpen != _changedFolds.contains(section);
-  }
-
-  void _toggle(String section) => setState(() {
-        if (!_changedFolds.remove(section)) _changedFolds.add(section);
-      });
+  ClipArtworkBinding? _laidOutArtwork;
+  List<LayerFoldRow>? _laidOutReveal;
+  Set<String> _laidOutFolds = const {};
 
   @override
   void initState() {
@@ -119,8 +107,7 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
     if (oldWidget.comp != widget.comp || oldWidget.clip.id != widget.clip.id) {
       _held = null;
       _solid = null;
-      _changedFolds.clear();
-      _shapeFolds.clear();
+      _solidOpen = true;
       _schedule();
     }
     if (oldWidget.revealed == null || widget.revealed == null) {
@@ -149,34 +136,13 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
       try {
         next = _read();
       } catch (_) {}
+      if (next == _held) return;
       if (next != null || _held != null) {
-        Map<String, String> remap = const {};
-        setState(() {
-          final previous = _held;
-          if (previous != null && next != null && previous.layer != next.layer) {
-            final ids = next.propertyIdsFrom(previous);
-            remap = ids;
-            final paths = [
-              for (final path in _shapeFolds)
-                path.split('/').map((part) => ids[part] ?? part).join('/'),
-            ];
-            _shapeFolds
-              ..clear()
-              ..addAll(paths);
-          }
-          _held = next;
-        });
-        if (next != null && remap.isNotEmpty &&
-            next.ui.cutClip.value == next.target) {
-          final selected = next.ui.selectedProperties;
-          selected.value = [
-            for (final path in selected.value)
-              if (path.startsWith('${next.placement.propertyRoot}/'))
-                path.split('/').map((part) => remap[part] ?? part).join('/')
-              else
-                path,
-          ];
+        final previous = _held;
+        if (next != null && previous != null && previous.layer != next.layer) {
+          next.followSourceCopy(previous);
         }
+        setState(() => _held = next);
       }
     });
   }
@@ -190,21 +156,29 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
     if (ui.selectedComp != comp) return null;
     final placement = ui.artworkTargets.read(comp, ui.model, target);
     if (placement == null) return null;
-    return ClipArtworkBinding(
-      placement: placement,
-      ui: ui,
-      text: placement.info.kind == BridgeLayerKind.text ? placement.layer.getText() : null,
-      playhead: _ArtworkPlayhead(ui.playheadFrame, placement.sourceFrame),
-    );
+    if (_held?.placement == placement) return _held;
+    return ClipArtworkBinding.read(ui, placement);
   }
 
   @override
   Widget build(BuildContext context) {
     final artwork = _held;
     final reveal = widget.revealed;
-    if (_revealSnapshot != reveal) {
-      _revealSnapshot = reveal;
-      _visibleReveal = withHeadingsShut(reveal ?? const [], _revealShut);
+    final openFolds = artwork == null ? const <String>{}
+        : artwork.placement.toLayerPaths(
+            artwork.ui.folds.timelineOpen.where(
+              (path) => path.startsWith('${artwork.placement.propertyRoot}/'),
+            ).toList()).toSet();
+    if (_laidOutArtwork != artwork || _laidOutReveal != reveal ||
+        !setEquals(_laidOutFolds, reveal == null ? openFolds : _revealShut)) {
+      _laidOutArtwork = artwork;
+      _laidOutReveal = reveal;
+      _laidOutFolds = Set.of(reveal == null ? openFolds : _revealShut);
+      _visibleReveal = reveal != null
+          ? withHeadingsShut(reveal, _revealShut)
+          : artwork == null || widget.onLayout == null
+              ? const []
+              : artworkTimelineRows(artwork.placement, open: openFolds);
     }
     final child = _body(artwork);
     if (widget.onLayout == null) return child;
@@ -242,7 +216,7 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
         ignoring: widget.row.info.switches.locked,
         child: SolidSourceSection(solid: solid, definition: definition,
             scope: 'c:${widget.clip.id}/source', onChanged: changed,
-            open: _isOpen('source'), onToggle: () => _toggle('source')),
+            open: _solidOpen, onToggle: () => setState(() => _solidOpen = !_solidOpen)),
       );
     }
     if (artwork == null && widget.clip.sourceIsAdjustment &&
@@ -266,28 +240,10 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
       ignoring: widget.row.info.switches.locked || artwork.info.switches.locked,
       child: widget.onLayout == null && widget.revealed == null
           ? LayerPropertySections(entry: artwork.placement.entry, comp: artwork.source,
-              artwork: artwork, onChanged: changed)
+              artwork: artwork, onChanged: changed, effectFilter: widget.effectFilter)
           : Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (widget.revealed != null)
-            ..._sourceRows(artwork, changed)
-          else if (artwork.text != null) ...[
-            ..._sourceRows(artwork, changed),
-            ...textPropertySections(
-              layer: artwork.layer,
-              comp: artwork.source,
-              artwork: artwork,
-              showFormatting: true,
-              onChanged: changed,
-              playheadFrame: 0,
-              onSeek: artwork.seek,
-              isOpen: _isOpen,
-              toggle: _toggle,
-            ),
-          ] else
-            ..._sourceRows(artwork, changed),
-        ],
+        children: _sourceRows(artwork, changed).toList(),
       ),
     );
   }
@@ -295,9 +251,6 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
   Iterable<Widget> _sourceRows(ClipArtworkBinding artwork, VoidCallback changed) sync* {
     final id = artwork.layer.internallayerId.toString();
     final rowHeight = ThemeScope.of(context).theme.density.laneRow;
-    final entries = widget.revealed == null
-        ? artworkTimelineRows(artwork.placement, open: _shapeFolds)
-        : _visibleReveal;
     final ui = artwork.ui;
     void select(String path) {
       if (ui.cutClip.value != artwork.target) {
@@ -306,7 +259,7 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
       ui.selectedProperties.value = [artwork.placement.propertyPath(path)];
     }
 
-    for (final row in entries) {
+    for (final row in _visibleReveal) {
       final path = foldRowPath(id, row);
       yield SizedBox(
         key: ValueKey(path),
@@ -334,9 +287,10 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
             playheadFrame: 0,
             onSeek: artwork.seek,
             onToggle: (path) => setState(() {
-              final open = widget.revealed == null ? _shapeFolds : _revealShut;
-              if (!open.remove(path)) open.add(path);
-              _revealSnapshot = null;
+              final revealed = widget.revealed != null;
+              final open = revealed ? _revealShut : artwork.ui.folds.timelineOpen;
+              final key = revealed ? path : artwork.placement.propertyPath(path);
+              if (!open.remove(key)) open.add(key);
             }),
             onChanged: changed,
             locked: artwork.info.switches.locked ||
@@ -346,32 +300,4 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
       );
     }
   }
-}
-
-class _ArtworkPlayhead implements ValueListenable<int> {
-  final ValueListenable<int> programme;
-  final int Function(int) map;
-  int? _programmeFrame;
-  int _sourceFrame = 0;
-
-  _ArtworkPlayhead(this.programme, this.map);
-
-  @override
-  int get value {
-    final frame = programme.value;
-    if (_programmeFrame != frame) {
-      _programmeFrame = frame;
-      try {
-        _sourceFrame = map(frame);
-      } catch (_) {}
-    }
-    return _sourceFrame;
-  }
-
-  @override
-  void addListener(VoidCallback listener) => programme.addListener(listener);
-
-  @override
-  void removeListener(VoidCallback listener) =>
-      programme.removeListener(listener);
 }

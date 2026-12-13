@@ -122,13 +122,18 @@ Map<UuidValue, UuidValue> artworkMaskIds(List<BridgeMask> before, List<BridgeMas
     if (after.elementAtOrNull(index) case final next?) mask.id: next.id,
 };
 
+Map<UuidValue, UuidValue> artworkToolIds(BridgeLayerInfo before, BridgeLayerInfo after) => {
+  for (final (index, stroke) in before.paint.indexed)
+    if (after.paint.elementAtOrNull(index) case final next?) stroke.id: next.id,
+  for (final (index, pin) in (before.puppet?.pins ?? const <BridgePuppetPin>[]).indexed)
+    if (after.puppet?.pins.elementAtOrNull(index) case final next?) pin.id: next.id,
+  for (final (index, material) in (before.materials ?? const <BridgeEffectInstanceInfo>[]).indexed)
+    if (after.materials?.elementAtOrNull(index) case final next?) material.id: next.id,
+};
+
 class ArtworkEditTargets {
   (CompositionReference, int?)? _revision;
   final _targets = <ClipSelection, ArtworkEditTarget?>{};
-  final _nativeSources = <UuidValue>{};
-
-  bool hasNativeSource(BridgeClip clip) => _nativeSources.contains(clip.source);
-
   ArtworkEditTarget? held(
           CompositionReference? host, CompModel model, ClipSelection pick) =>
       _revision == (host, model.heldRevision) ? _targets[pick] : null;
@@ -140,9 +145,6 @@ class ArtworkEditTargets {
   ArtworkEditTarget? read(
       CompositionReference host, CompModel model, ClipSelection pick) {
     final revision = (host, model.heldRevision);
-    if (_revision?.$1.internalproject != host.internalproject) {
-      _nativeSources.clear();
-    }
     if (_revision != revision) {
       _revision = revision;
       _targets.clear();
@@ -176,7 +178,6 @@ class ArtworkEditTargets {
         info.kind != BridgeLayerKind.adjustment) {
       return null;
     }
-    _nativeSources.add(clip.source);
     final source = CompositionReference(
         internalproject: layer.internalprojectId,
         internalid: layer.internalcompId);
