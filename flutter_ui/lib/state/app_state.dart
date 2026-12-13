@@ -266,10 +266,6 @@ class LumitState extends ChangeNotifier {
   /// chose to stop it. Null until there is a window to ask in.
   Future<bool> Function()? askQuitExporting;
 
-  /// How the shell asks how an Illustrator document is imported: Import as
-  /// Layers, Layers and sublayers or Shapes. Null when the question was
-  /// cancelled. Null itself until there is a window to ask in, and then
-  /// documents come in as Layers.
   Future<BridgeAiImport?> Function()? askAiImport;
 
   /// How the shell offers back the edits a crash left behind, for the project
@@ -1433,7 +1429,6 @@ class LumitState extends ChangeNotifier {
     paths = here;
     if (project == null || paths.isEmpty) return false;
     if (_importing || opening.value || busy.value != null) return false;
-    // An Illustrator document can come in three ways, so the shell asks.
     BridgeAiImport? aiImport;
     if (paths.any((p) => p.toLowerCase().endsWith('.ai'))) {
       final ask = askAiImport;

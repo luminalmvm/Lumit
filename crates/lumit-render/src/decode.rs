@@ -1388,18 +1388,9 @@ pub(crate) fn opened(
     door.as_mut().map_err(|why| synthesis_refusal_of(why))
 }
 
-/// How many pieces of Illustrator documents are read at once ahead of a
-/// frame. Each reading holds the document in a helper of its own, so this is
-/// what the reading may cost in memory: a helper each.
 #[cfg(not(target_arch = "wasm32"))]
 const READ_AHEAD: usize = 2;
 
-/// Read the pieces of Illustrator documents that `jobs` want and the cache
-/// lacks, [`READ_AHEAD`] at a time, into the cache, where [`decode`] then
-/// finds them. A document cut into hundreds of pieces is otherwise read one
-/// piece after another. Nothing is held that the frame would not hold anyway:
-/// each piece read is a layer of it. A piece that fails is left for
-/// [`decode`] to read again and say why.
 #[cfg(not(target_arch = "wasm32"))]
 fn read_ahead(cache: &mut lumit_cache::ByteLru<FrameCacheKey, CachedFrame>, jobs: &[CompJob]) {
     use std::sync::atomic::{AtomicUsize, Ordering};
@@ -1444,7 +1435,6 @@ fn read_ahead(cache: &mut lumit_cache::ByteLru<FrameCacheKey, CachedFrame>, jobs
             });
         }
     });
-    // A stand-in is never kept, as in `decode`.
     if lumit_media::stand_ins() != stood_in {
         return;
     }

@@ -618,7 +618,6 @@ fn an_illustrator_layer_of_two_blend_modes_comes_in_as_a_layer_for_each() {
     );
 }
 
-/// An Illustrator document with a layer of two sublayers, one switched off.
 #[cfg(feature = "media")]
 fn figure_document(dir: &std::path::Path) -> std::path::PathBuf {
     use lumit_media::ai::fixture::{document, Layer, Sublayer};
@@ -677,15 +676,10 @@ fn comp_named<'a>(
         .expect("the comp")
 }
 
-// Layers and sublayers, and Layers, sublayers and groups: a top-level layer
-// with sublayers becomes a comp of them, a Precomp layer that lets its layers
-// blend with what is under it. With no groups in it, both cut it the same, and
-// each names its pieces its own way.
 #[cfg(feature = "media")]
 #[test]
 fn an_illustrator_layer_comes_in_as_a_comp_of_its_sublayers() {
     use crate::api::project::BridgeAiImport;
-    // Each way, and the run number it gives a piece.
     type Way = (BridgeAiImport, fn(u32) -> u32);
     let ways: [Way; 2] = [
         (
@@ -746,8 +740,6 @@ fn comes_in_as_a_comp_of_its_sublayers(
         "top first, the switched-off sublayer switched off"
     );
 
-    // Each piece is read on a frame only its box's size, and the layer's
-    // anchor moves by the box's corner so it sits where it was drawn.
     for layer in &inner.layers {
         let LayerKind::Footage { item } = &layer.kind else {
             panic!("a piece is footage");
@@ -776,7 +768,6 @@ fn comes_in_as_a_comp_of_its_sublayers(
     }
 }
 
-// Layers, the default, leaves the sublayers in their layer.
 #[cfg(feature = "media")]
 #[test]
 fn an_illustrator_layer_comes_in_whole_by_default() {
@@ -794,8 +785,6 @@ fn an_illustrator_layer_comes_in_whole_by_default() {
         .any(|i| matches!(i, ProjectItem::Composition(c) if c.name == "Figure")));
 }
 
-// Shapes: each layer and sublayer a comp, and in it a shape layer for each
-// path, where its art was.
 #[cfg(feature = "media")]
 #[test]
 fn an_illustrator_document_comes_in_as_shape_layers() {
@@ -844,7 +833,6 @@ fn an_illustrator_document_comes_in_as_shape_layers() {
     };
     let bounds = lumit_core::shape::contents_bounds(contents, 0.0).expect("art");
     assert_eq!(bounds, (16.0, 8.0, 40.0, 24.0), "in the artboard's pixels");
-    // The anchor is the art's corner away from the artboard's centre.
     let anchor = (
         body.transform.anchor_x.value_at(0.0),
         body.transform.anchor_y.value_at(0.0),

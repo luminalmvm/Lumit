@@ -35,13 +35,8 @@ pub struct AiPath {
     pub even_odd: bool,
     #[serde(default)]
     pub gradient: Option<AiGradient>,
-    /// Read with [`super::OBJECTS`] as the run: the layer or group holding
-    /// the path, counted through [`super::AiLayer::sublayers`]. `None` for
-    /// the top-level layer itself, or when that can't be told.
     #[serde(default)]
     pub owner: Option<u32>,
-    /// Read with [`super::OBJECTS`] as the run: the blend mode it is painted
-    /// in, as [`super::AiLayer::blends`] names it.
     #[serde(default)]
     pub blend: String,
 }
@@ -69,8 +64,6 @@ pub(super) fn paths(
     index: Option<u32>,
     run: Option<u32>,
 ) -> Result<Vec<AiPath>, MediaError> {
-    // Every path told what holds it: the PDF's side of the layer, read
-    // from the whole document before the layer is picked out of it.
     let whole = run == Some(OBJECTS);
     let held = match (whole, index) {
         (true, Some(keep)) => {
@@ -114,9 +107,6 @@ pub(super) fn paths(
     Ok(kept.paths)
 }
 
-/// Each of `paths`, starting at `starts`, told what holds it and its blend
-/// mode: those of the PDF's path it pairs with, and for one that pairs with
-/// none, those of the path before it.
 fn told(
     paths: &mut [AiPath],
     starts: &[Option<Point>],
@@ -143,9 +133,7 @@ fn told(
 #[derive(Default)]
 struct Kept {
     paths: Vec<AiPath>,
-    /// Where each of `paths` starts, in the page's points.
     starts: Vec<Option<Point>>,
-    /// Takes the artboard's pixels back to the page's points.
     to_page: Affine,
     last: Option<BezPath>,
     points: usize,

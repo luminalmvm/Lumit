@@ -1,41 +1,12 @@
-//! Illustrator's own copy of the artwork, which knows the layers inside the
-//! layers.
-//!
-//! # In plain terms
-//!
-//! The PDF half of an `.ai` file only marks its top-level layers. Everything
-//! inside one, sublayers included, is one stretch of drawing. Illustrator
-//! keeps its own copy of the document next to it, packed into the PDF as
-//! streams named `AIPrivateData1`, `AIPrivateData2` and so on. Joined in that
-//! order and unpacked, they are a text in the old Illustrator file format:
-//! the layers nested as Illustrator shows them, each with its name and
-//! whether it is switched on, and the objects in each.
-//!
-//! [`text`] finds the streams and unpacks them: Zstandard behind
-//! `%AI24_ZStandard_Data`, which Illustrator 24 and later write, or zlib
-//! behind `%AI12_CompressedData`, which older versions write. [`tree`] reads
-//! the layers and, for each painted object, where its outline starts. That is
-//! enough to find the same objects in the PDF's drawing, which is done in
-//! `sublayers`.
-//!
-//! The text can be large: a document with placed pictures carries them. Only
-//! as much is unpacked as [`MAX_TEXT`] allows, and a document that needs more
-//! is read as it is without sublayers.
-
 use std::io::Read;
 
 use hayro::hayro_syntax::object::{Dict, Stream};
 use hayro::hayro_syntax::Pdf;
 
-/// The most text the private data may unpack to. A detailed drawing is a few
-/// megabytes, and placed pictures add their own size.
 pub(super) const MAX_TEXT: usize = 512 << 20;
 
-/// The most layers and objects the tree may hold.
 const MAX_LEAVES: usize = 1 << 21;
 
-/// Illustrator's private data, joined and unpacked, or `None` when the file
-/// has none or it can't be read.
 pub(super) fn text(pdf: &Pdf) -> Option<Vec<u8>> {
     let page = pdf.pages().iter().next()?;
     let private = page
@@ -71,8 +42,6 @@ pub(super) fn text(pdf: &Pdf) -> Option<Vec<u8>> {
     unpack(&packed)
 }
 
-/// The text behind the header that says how it is packed. A text that isn't
-/// packed is the text.
 pub(super) fn unpack(packed: &[u8]) -> Option<Vec<u8>> {
     const ZSTD: &[u8] = b"%AI24_ZStandard_Data";
     const ZLIB: &[u8] = b"%AI12_CompressedData";
@@ -86,7 +55,6 @@ pub(super) fn unpack(packed: &[u8]) -> Option<Vec<u8>> {
     packed.starts_with(b"%!PS-Adobe").then(|| packed.to_vec())
 }
 
-/// Every Zstandard frame in `data`, one after another.
 fn unzstd(mut data: &[u8]) -> Option<Vec<u8>> {
     let mut out = Vec::new();
     while !data.is_empty() {
@@ -98,7 +66,6 @@ fn unzstd(mut data: &[u8]) -> Option<Vec<u8>> {
         if out.len() > MAX_TEXT {
             return None;
         }
-        // Whatever is left after the last frame is padding.
         if data.len() < 4 {
             break;
         }
@@ -110,31 +77,23 @@ fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
     haystack.windows(needle.len()).position(|w| w == needle)
 }
 
-/// What holds objects: a layer, or a group of objects inside one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(super) enum Kind {
     #[default]
     Layer,
     Group,
     ClipGroup,
-    /// A Live Paint group: the faces and edges it paints, all in it directly.
     LivePaint,
 }
 
-/// A layer, top-level or inside another, or a group of objects.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Node {
     pub name: String,
     pub visible: bool,
-    /// The layer or group it is inside, counted through [`Tree::nodes`].
-    /// `None` for a top-level layer. A layer is only ever inside a layer.
     pub parent: Option<usize>,
     pub kind: Kind,
 }
 
-/// A painted object: the layer it is in, the innermost layer or group
-/// holding it, and where its outline starts, in the document's points.
-/// `None` for one with no outline: a picture.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct Leaf {
     pub node: usize,
@@ -142,8 +101,6 @@ pub(super) struct Leaf {
     pub at: Option<[f64; 2]>,
 }
 
-/// The layers in the order they start, and the painted objects in the order
-/// they are drawn, bottom first.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(super) struct Tree {
     pub nodes: Vec<Node>,
@@ -151,7 +108,6 @@ pub(super) struct Tree {
 }
 
 impl Tree {
-    /// The top-level layer `node` is in, or is.
     pub fn top(&self, mut node: usize) -> usize {
         while let Some(parent) = self.nodes.get(node).and_then(|n| n.parent) {
             node = parent;
@@ -159,8 +115,6 @@ impl Tree {
         node
     }
 
-    /// Whether `node` and every layer it is inside, short of the top-level
-    /// one, are switched on.
     pub fn shown(&self, mut node: usize) -> bool {
         while let Some(n) = self.nodes.get(node) {
             if n.parent.is_none() {
@@ -175,18 +129,11 @@ impl Tree {
     }
 }
 
-/// The layers and painted objects of `text`, or `None` when the layers don't
-/// nest.
 pub(super) fn tree(text: &[u8]) -> Option<Tree> {
     let mut tree = Tree::default();
-    // The layers and groups open, outermost first.
     let mut open: Vec<usize> = Vec::new();
     let mut started = false;
-    // The group that closed last, which a Live Paint group's name, written
-    // after its art, makes one.
     let mut closed: Option<usize> = None;
-    // Where the outline being built starts, and the same for a compound
-    // path, which is painted once however many parts it has.
     let mut first: Option<[f64; 2]> = None;
     let mut compound = 0usize;
     let mut compound_first: Option<[f64; 2]> = None;
@@ -207,8 +154,6 @@ pub(super) fn tree(text: &[u8]) -> Option<Tree> {
 
         if line.starts_with(b"%") {
             if line.starts_with(b"%%BeginData:") {
-                // A picture's bytes, which may hold anything: skipped by
-                // their count.
                 let count: String = line[12..]
                     .iter()
                     .skip_while(|b| b.is_ascii_whitespace())
@@ -220,8 +165,6 @@ pub(super) fn tree(text: &[u8]) -> Option<Tree> {
                     .min(text.len());
             } else if line.starts_with(b"%AI5_BeginLayer") {
                 started = true;
-                // A layer starts only inside a layer: groups a damaged file
-                // leaves open are closed.
                 while open
                     .last()
                     .and_then(|n| tree.nodes.get(*n))
@@ -238,7 +181,6 @@ pub(super) fn tree(text: &[u8]) -> Option<Tree> {
                 });
                 open.push(tree.nodes.len() - 1);
             } else if line.starts_with(b"%AI5_EndLayer") {
-                // Groups a damaged file leaves open close with their layer.
                 while open.last().and_then(|n| tree.nodes.get(*n))?.kind != Kind::Layer {
                     open.pop();
                 }
@@ -325,8 +267,6 @@ pub(super) fn tree(text: &[u8]) -> Option<Tree> {
                         });
                     }
                 }
-                // A plugin group's name comes after the art it paints, which
-                // is the group just closed.
                 b"XP" if name.as_deref() == Some("Adobe Planar Group") => {
                     let art = closed
                         .take()
@@ -349,7 +289,6 @@ pub(super) fn tree(text: &[u8]) -> Option<Tree> {
                     open.push(tree.nodes.len() - 1);
                     closed = None;
                 }
-                // A layer is never closed by a group's end.
                 b"U" | b"Q"
                     if tree
                         .nodes
@@ -369,8 +308,6 @@ pub(super) fn tree(text: &[u8]) -> Option<Tree> {
     open.is_empty().then_some(tree)
 }
 
-/// Make group `art` a Live Paint group, holding every object painted inside
-/// it directly: its faces and edges are what Illustrator lists in it.
 fn live_paint(tree: &mut Tree, art: usize) {
     if let Some(node) = tree.nodes.get_mut(art) {
         node.kind = Kind::LivePaint;
@@ -387,7 +324,6 @@ fn live_paint(tree: &mut Tree, art: usize) {
             _ => return false,
         }
     };
-    // Its objects are the last ones found.
     for at in (0..tree.leaves.len()).rev() {
         let Some(object) = tree.leaves.get(at).map(|l| l.object) else {
             break;
@@ -401,7 +337,6 @@ fn live_paint(tree: &mut Tree, art: usize) {
     }
 }
 
-/// The innermost layer open, and the innermost layer or group.
 fn holders(tree: &Tree, open: &[usize]) -> Option<(usize, usize)> {
     let object = *open.last()?;
     let node = open
@@ -411,8 +346,6 @@ fn holders(tree: &Tree, open: &[usize]) -> Option<(usize, usize)> {
     Some((*node, object))
 }
 
-/// The words of a line, with its strings taken out and its comment cut off,
-/// and the line's last string, read as PostScript writes one.
 fn words(line: &[u8]) -> (Vec<&[u8]>, Option<String>) {
     let mut out = Vec::new();
     let mut string = None;
@@ -444,9 +377,6 @@ fn words(line: &[u8]) -> (Vec<&[u8]>, Option<String>) {
     (out, string)
 }
 
-/// The PostScript string opening at `at`, and just past it. Its bytes are read
-/// as UTF-8 when they are that, which is what recent versions write, and else
-/// one byte a character.
 fn ps_string(line: &[u8], mut at: usize) -> (String, usize) {
     let mut bytes = Vec::new();
     let mut depth = 0usize;
@@ -607,7 +537,6 @@ mod tests {
         let mut packed = b"%AI12_CompressedData".to_vec();
         packed.extend_from_slice(&zlib);
         assert_eq!(unpack(&packed).unwrap(), plain);
-        // A Zstandard frame of one raw block holding the text.
         let mut frame = vec![0x28, 0xb5, 0x2f, 0xfd, 0x20, plain.len() as u8];
         let header = ((plain.len() as u32) << 3) | 1;
         frame.extend_from_slice(&header.to_le_bytes()[..3]);

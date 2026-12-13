@@ -1,9 +1,3 @@
-// The question asked when an Illustrator document is imported: Import as
-// Layers, Layers and sublayers, Layers, sublayers and groups, or Shapes.
-//
-// LumitState asks it (`askAiImport`) from the one import path, so the Import
-// command, a drop on the Project panel and a pasted file all get it.
-
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
@@ -14,8 +8,6 @@ import '../widgets/controls.dart';
 import 'dialog_frame.dart';
 import 'question_window.dart';
 
-/// Give LumitState somewhere to ask. Called once, from the widget that is up
-/// for the whole life of the window.
 void installAiImportQuestion(BuildContext context) {
   final app = context.read<LumitState>();
   app.askAiImport = () async {
@@ -41,9 +33,6 @@ String aiImportHint(BridgeAiImport how) => switch (how) {
       BridgeAiImport.shapes => l10n.aiImportShapesHint,
     };
 
-/// Import as, with what the chosen way does under it, starting on Layers and
-/// sublayers. Import answers the choice, and Cancel, Escape and a click
-/// outside answer null.
 class AiImportDialog extends StatefulWidget {
   final ValueChanged<BridgeAiImport?> onChoose;
 

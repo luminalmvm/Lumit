@@ -96,23 +96,13 @@ pub struct BridgeUnpackResult {
 /// The fraction of a pack or an unpack that is done, 0..=1.
 pub type PackProgressStream = StreamSink<f64>;
 
-/// How an Illustrator document comes in: **Import as** in the dialog that asks
-/// when one is imported.
 #[frb(non_opaque)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum BridgeAiImport {
-    /// One layer per top-level layer, drawn exactly as in Illustrator.
     #[default]
     Layers,
-    /// Each top-level layer becomes a composition of its sublayers, each drawn
-    /// whole with its groups, exactly as in Illustrator. A layer that can't be
-    /// cut with certainty comes in whole.
     LayersAndSublayers,
-    /// As Layers and sublayers, and each sublayer a composition of its
-    /// groups and Live Paint groups, down to the paths of a Live Paint group.
     LayersSublayersAndGroups,
-    /// A shape layer for each path, in a composition for each layer, group
-    /// and Live Paint group. Live effects and some appearances are simplified.
     Shapes,
 }
 
@@ -510,9 +500,6 @@ impl ProjectReference {
     /// folder that file was found in, from the imported folder down, as
     /// `Shoot/Day 1`. Those folders are made in the project and the footage is
     /// filed in them. A blank bin, or no bins at all, leaves it at the root.
-    ///
-    /// `ai_import` says how an Illustrator document comes in, and is Layers
-    /// when not given.
     ///
     /// Not sync. Every file is read before the project is touched, which is
     /// the slow part. `on_progress` hears the fraction of the files read, and

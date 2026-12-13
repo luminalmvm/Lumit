@@ -1,30 +1,3 @@
-//! A top-level layer cut along its sublayers.
-//!
-//! # In plain terms
-//!
-//! The PDF's drawing of a top-level layer is one stretch of instructions, with
-//! nothing in it to say where one sublayer ends and the next begins.
-//! Illustrator's own copy (see `private`) does say, but it is not what is
-//! drawn. So the two are laid side by side: each painted object of the
-//! private copy, with where its outline starts, against each painting
-//! instruction of the PDF, with where the path it paints starts. Both run
-//! bottom to top in the same order, so the longest chain of pairs that start
-//! at the same point, in order on both sides, is the same objects found twice
-//! ([`align`]). A group drawn as a picture of its own (a form, in PDF terms,
-//! which a group with an opacity or a blend mode becomes) is looked into, and
-//! its paths count.
-//!
-//! What the chain leaves unpaired lies between two sure pairs: an
-//! instruction there goes with the sublayer the objects around it are in.
-//! When that is not plain, because the unpaired objects on the other side are
-//! from two sublayers, the layer is not cut and comes in whole. So does a
-//! layer where too little pairs up.
-//!
-//! Each instruction then belongs to a sublayer, or to the innermost layer
-//! holding all of a form's objects. Consecutive instructions of one sublayer
-//! in one blend mode are a piece, and a piece is drawn as a run of one blend
-//! mode is: the page drawn again with every other piece's painting taken out.
-
 use hayro::hayro_syntax::object::{Array, Dict, Name, Stream};
 use hayro::hayro_syntax::page::Page;
 use hayro::kurbo::{Affine, Point};
@@ -32,34 +5,20 @@ use hayro::kurbo::{Affine, Point};
 use super::private::{Kind, Leaf, Tree};
 use super::runs::{self, Op, Paint};
 
-/// How near two points must be to be the same, in points. The PDF writes
-/// three decimals and the private copy many more.
 const NEAR: f64 = 0.02;
 
-/// The most candidates a point is paired with. A drawing of many copies of one
-/// shape has many objects starting at one point, and only the nearest few in
-/// order matter.
 const MOST_CANDIDATES: usize = 48;
 
-/// How deep forms are looked into.
 const MOST_DEPTH: usize = 8;
 
-/// The most painting instructions looked at, forms included.
 const MOST_LEAVES: usize = 1 << 21;
 
-/// Where each of a list of painted things starts, `None` for one with no path.
 pub(super) type Starts = Vec<Option<Point>>;
 
-/// A pair of an object of Illustrator's copy and a point of the PDF's.
 type Pair = (usize, usize);
 
-/// The share of objects that must pair up, on the side that has fewer, for a
-/// layer to be cut.
 const ENOUGH: f64 = 0.5;
 
-/// One thing painted: where its path starts, `None` for what has no path (a
-/// picture, a shading or text), and when it is inside forms, the way in: each
-/// form's object and the instruction in it, outermost first.
 #[derive(Debug, Clone, PartialEq)]
 pub(super) struct Spot {
     pub at: Option<Point>,
@@ -75,11 +34,8 @@ impl Spot {
     }
 }
 
-/// What each painting instruction of the page paints, by its index through
-/// [`runs::ops`], forms looked into.
 pub(super) type Painted = std::collections::HashMap<usize, Vec<Spot>>;
 
-/// What each painting instruction of the page paints.
 pub(super) fn painted_points(page: &Page<'_>, data: &[u8], ops: &[Op]) -> Painted {
     let mut out = std::collections::HashMap::new();
     let mut budget = MOST_LEAVES;
@@ -97,8 +53,6 @@ pub(super) fn painted_points(page: &Page<'_>, data: &[u8], ops: &[Op]) -> Painte
     out
 }
 
-/// Walk `ops`, telling `found` each painting instruction's index and where it
-/// paints.
 fn walk(
     data: &[u8],
     ops: &[Op],
@@ -155,7 +109,6 @@ fn walk(
     }
 }
 
-/// What a form paints, or `None` for a picture.
 fn form_points(
     form: &Stream<'_>,
     ctm: Affine,
@@ -200,8 +153,6 @@ fn form_points(
     Some(points)
 }
 
-/// The longest chain of pairs `(i, j)`, rising on both sides, where `a[i]`
-/// and `b[j]` start at the same point, as Hunt and Szymanski find it.
 pub(super) fn align(a: &[Option<Point>], b: &[Option<Point>]) -> Vec<(usize, usize)> {
     let cell = |p: Point| ((p.x / NEAR).floor() as i64, (p.y / NEAR).floor() as i64);
     let mut grid: std::collections::HashMap<(i64, i64), Vec<usize>> =
@@ -211,8 +162,6 @@ pub(super) fn align(a: &[Option<Point>], b: &[Option<Point>]) -> Vec<(usize, usi
             grid.entry(cell(*p)).or_default().push(j);
         }
     }
-    // `tails[k]` is the pair ending the best chain of k + 1 pairs found so
-    // far, held as an index into `pairs`, and `back` leads down each chain.
     let mut pairs: Vec<(usize, usize)> = Vec::new();
     let mut back: Vec<Option<usize>> = Vec::new();
     let mut tails: Vec<usize> = Vec::new();
@@ -236,7 +185,6 @@ pub(super) fn align(a: &[Option<Point>], b: &[Option<Point>]) -> Vec<(usize, usi
         }
         candidates.sort_unstable();
         candidates.dedup();
-        // Past where the chain has got to, the nearest first.
         let reached = tails
             .last()
             .and_then(|t| pairs.get(*t))
@@ -248,7 +196,6 @@ pub(super) fn align(a: &[Option<Point>], b: &[Option<Point>]) -> Vec<(usize, usi
             .take(MOST_CANDIDATES)
             .copied()
             .collect();
-        // Highest first, so one object never pairs twice.
         chosen.reverse();
         for j in chosen {
             let k = tails.partition_point(|&t| pairs.get(t).is_some_and(|(_, tj)| *tj < j));
@@ -274,10 +221,6 @@ pub(super) fn align(a: &[Option<Point>], b: &[Option<Point>]) -> Vec<(usize, usi
     chain
 }
 
-/// A piece of a top-level layer: the layer it belongs to, counted through
-/// [`Tree::nodes`], and its blend mode. Inside a Live Paint group, each
-/// thing painted is a piece of its own, told apart by `part`: the painting
-/// instruction it is from, and where in a form when it is in one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Piece {
     pub node: usize,
@@ -285,12 +228,8 @@ pub(super) struct Piece {
     pub part: Option<(usize, Option<Inner>)>,
 }
 
-/// Where in a form a thing painted is: the form's object number and
-/// generation, and the painting instruction's place in it.
 type Inner = ((i32, i32), usize);
 
-/// The PDF's side of `paints`, flattened: where each of their paths starts,
-/// forms looked into, and which of `paints` each is from.
 pub(super) fn flattened(paints: &[Paint], points: &Painted) -> (Starts, Vec<usize>, Vec<Spot>) {
     let mut b: Starts = Vec::new();
     let mut of: Vec<usize> = Vec::new();
@@ -307,10 +246,6 @@ pub(super) fn flattened(paints: &[Paint], points: &Painted) -> (Starts, Vec<usiz
     (b, of, spots)
 }
 
-/// What holds each of `b`, the PDF's side of top-level layer `top`: `by` of
-/// the object it pairs with, and for one left unpaired, of the objects left
-/// unpaired beside it when they agree. When they don't, `strict` gives up,
-/// and otherwise it goes with the object below. `None` when too little pairs.
 pub(super) fn owners(
     tree: &Tree,
     top: usize,
@@ -352,8 +287,6 @@ pub(super) fn owners(
         if b_from >= b_to {
             continue;
         }
-        // What holds the objects left unpaired here, leaving out those
-        // switched off, which the PDF may not draw at all.
         let mut between: Vec<usize> = (a_from..a_to)
             .filter(|i| leaves.get(*i).is_some_and(|leaf| tree.shown(leaf.node)))
             .filter_map(node_of)
@@ -378,9 +311,6 @@ pub(super) fn owners(
     Some(owner)
 }
 
-/// A top-level layer cut: its pieces, bottom first, and for each thing it
-/// paints, as [`flattened`] lists them, the piece it is in, the instruction of
-/// the layer's it is from, and where it is.
 #[derive(Debug, Clone)]
 pub(super) struct Cut {
     pub pieces: Vec<Piece>,
@@ -389,9 +319,6 @@ pub(super) struct Cut {
     pub spots: Vec<Spot>,
 }
 
-/// What a piece is cut along for `leaf`: the innermost group that holds it,
-/// or the layer when it sits straight in one. A Live Paint group is not cut
-/// into: what it holds goes with the outermost one.
 fn unit(tree: &Tree, leaf: &Leaf) -> usize {
     let mut unit = leaf.object;
     let mut node = leaf.object;
@@ -410,13 +337,6 @@ fn unit(tree: &Tree, leaf: &Leaf) -> usize {
     unit
 }
 
-/// Top-level layer `top` cut along its sublayers, and when `groups` is set
-/// inside them along the groups in each, down to the innermost. `None` when the
-/// layer can't be cut with certainty.
-///
-/// `points` is what each painting instruction paints, from
-/// [`painted_points`], and `shift` takes the private copy's points to the
-/// page's.
 pub(super) fn pieces(
     tree: &Tree,
     top: usize,
@@ -426,8 +346,6 @@ pub(super) fn pieces(
     groups: bool,
 ) -> Option<Cut> {
     let (b, of, spots) = flattened(paints, points);
-    // The layers are told apart only where that is certain; the groups in
-    // them as near as the objects pair up.
     let layers = owners(tree, top, &b, shift, |leaf| leaf.node, true)?;
     let units = if groups {
         owners(tree, top, &b, shift, |leaf| unit(tree, leaf), false)?
@@ -474,9 +392,6 @@ pub(super) fn pieces(
     })
 }
 
-/// How far the private copy's points sit from the page's: the shift that most
-/// of the first objects of each top-level layer agree on. Illustrator measures
-/// both from the same corner, so this is nearly always nothing.
 pub(super) fn shift(pairs: &[(Starts, Starts)]) -> Option<(f64, f64)> {
     const FIRST: usize = 64;
     let mut votes: std::collections::HashMap<(i64, i64), usize> = std::collections::HashMap::new();
@@ -495,7 +410,6 @@ pub(super) fn shift(pairs: &[(Starts, Starts)]) -> Option<(f64, f64)> {
     let ((x, y), count) = votes
         .into_iter()
         .max_by_key(|(key, count)| (*count, -key.0.abs() - key.1.abs()))?;
-    // No shift wins any close call: a small drawing has few starts to vote.
     if none > 0 && none * 2 >= count {
         return Some((0.0, 0.0));
     }
@@ -580,10 +494,8 @@ mod tests {
         let points = [
             (0, vec![p(1.0, 0.0)]),
             (1, vec![p(2.0, 0.0)]),
-            // A second fill of the same object, as an appearance gives.
             (2, vec![p(2.0, 0.0)]),
             (3, vec![p(3.0, 0.0)]),
-            // A form holding both of B's objects... and one of A's.
             (4, vec![p(4.0, 0.0)]),
             (5, vec![None]),
         ];
@@ -666,8 +578,6 @@ mod tests {
     #[test]
     fn unpaired_objects_of_two_sublayers_leave_the_layer_whole() {
         let paints = [paint(0, "Normal"), paint(1, "Normal"), paint(2, "Normal")];
-        // Only the first and last pair: between them, objects of A and B and
-        // an instruction that could be either.
         let points = [
             (0, vec![p(1.0, 0.0)]),
             (1, vec![None]),

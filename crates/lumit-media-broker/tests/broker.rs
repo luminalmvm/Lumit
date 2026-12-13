@@ -34,7 +34,6 @@ fn a_file_is_read_through_the_helper_and_a_helper_that_fails_is_an_error() {
     assert_eq!(px(2, 1), [0, 0, 255, 255]);
     assert_eq!(px(0, 0), [0; 4], "the background is another layer");
 
-    // A layer cut along its sublayers, its pieces drawn and read as paths.
     let cut = dir.path().join("cut-up.ai");
     let mut hat = Layer::solid("Hat", [1, 2, 3, 6], [0, 0, 255]);
     hat.sublayers = vec![lumit_media::ai::fixture::Sublayer {

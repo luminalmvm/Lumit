@@ -256,8 +256,6 @@ fn unqueue(src: &MediaSource) {
 
 /// A file layer is probed as the artboard it lives on: the layer is read at
 /// the artboard's own size, so every layer of one artboard shares one answer.
-/// A piece of an Illustrator layer is read only as big as its box, so it has
-/// an answer of its own.
 #[cfg(feature = "media")]
 fn whole_file(mut src: MediaSource) -> MediaSource {
     let piece = src

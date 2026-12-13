@@ -8,8 +8,7 @@
 //! else: Lumit holds it to a memory cap and a deadline, and reports an error
 //! when it fails.
 //!
-//! It reads its arguments, writes the answer to standard output and exits, or
-//! with `ai-serve` answers one request after another off standard input.
+//! It answers its arguments and exits, or with `ai-serve` reads requests in.
 //! What it is asked and what it answers are in `lumit_media::ai`.
 
 use std::ffi::OsString;

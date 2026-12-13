@@ -6,10 +6,8 @@
 //! memory than the machine has. How much it really needs is only known part
 //! way through reading it, so no check beforehand catches it. The reading is
 //! done in `lumit-media-broker` instead, with a cap on its memory and a limit
-//! on its time. A file that breaks the reader ends the helper, and the caller
-//! gets an error. Most reads start a helper of their own. Layers and pieces
-//! are drawn by up to two kept running while they are asked for one after
-//! another, each holding the document between them: see [`Server`].
+//! on its time. Up to two are kept running for reads one after another. A
+//! file that breaks the reader ends the helper, and the caller gets an error.
 //!
 //! Both halves are here. [`serve`] is all the helper does, and [`open`] and
 //! [`read_layer`] are the caller's side. The answer comes back on the helper's
@@ -185,12 +183,9 @@ pub(super) fn read_paths(
 }
 
 /// All the helper does: read what `args` ask for and write the answer to
-/// `out`. The arguments are `ai-open <path>`, `ai-tree <path>` with `groups` or `sublayers` after it, `ai-box <path>` with a
-/// layer index and a piece's run after it, `ai-paths <path>` with a
-/// layer index and a run after it, or `ai-read <path>` with a layer index, a target width and a run
-/// after it, each a number or `-` for none. `ai-serve` answers `ai-read` and
-/// `ai-box` requests on its input one after another, until the input closes;
-/// an `ai-read` there may end with the piece's box, `left,top,width,height`.
+/// `out`: `ai-open`, `ai-tree`, `ai-box`, `ai-paths` or `ai-read`, each with a
+/// path and then the numbers the callers above send, or `-` for none.
+/// `ai-serve` answers `ai-read` and `ai-box` requests off its input instead.
 pub fn serve(args: &[OsString], out: &mut dyn Write) -> Result<(), MediaError> {
     cap_own_memory();
     let text = |at: usize| args.get(at).and_then(|arg| arg.to_str());
@@ -261,8 +256,6 @@ fn read_document(from: &mut dyn Read) -> Option<AiDocument> {
     (!doc.artboards.is_empty() && doc.artboards.iter().all(sides)).then_some(doc)
 }
 
-/// A piece's box off the helper's output: left, top, width and height, held
-/// to the same limits as a frame.
 fn read_box(from: &mut dyn Read) -> Option<[u32; 4]> {
     let mut sides = [0u32; 4];
     for side in &mut sides {
@@ -368,22 +361,10 @@ fn stop(child: &mut Child) {
     let _ = child.wait();
 }
 
-/// A helper kept running between reads, which holds the document it last read:
-/// a layer cut into hundreds of pieces is drawn a piece at a time, and each
-/// read after the first skips reading and cutting the whole file again.
-///
-/// Up to [`KEPT`] are kept: the second only for a read that comes while the
-/// first is busy, as when the pieces of a frame are read ahead two at a time.
-/// Each holds its own copy of the document. A read that comes while both are
-/// busy waits for one, so reading never holds more than [`KEPT`] documents.
-/// Each is stopped once [`IDLE`] goes by with nothing asked of it, which lets
-/// go of what it holds.
 struct Server {
     child: Child,
-    /// Kept until the helper has gone, as in [`ask`].
     _cap: Cap,
     input: ChildStdin,
-    /// Lent to the thread that waits for each answer, and given back with it.
     output: Option<ChildStdout>,
     used: Instant,
 }
@@ -393,20 +374,15 @@ type Cap = Job;
 #[cfg(not(windows))]
 type Cap = ();
 
-/// How many helpers are kept running at most.
 const KEPT: usize = 2;
 
 static SERVERS: [Mutex<Option<Server>>; KEPT] = [Mutex::new(None), Mutex::new(None)];
 
-/// How long a kept helper waits for the next read before it is stopped.
 const IDLE: Duration = Duration::from_secs(3);
 
-/// The most arguments a request to a kept helper has, and the longest one, in
-/// bytes.
 const MOST_ARGS: u32 = 8;
 const LONGEST_ARG: u32 = 1 << 16;
 
-/// [`ask`], of the kept helper when it is free.
 fn ask_kept<T: Send + 'static>(
     exe: &Path,
     args: &[&OsStr],
@@ -416,8 +392,6 @@ fn ask_kept<T: Send + 'static>(
     let Some(request) = request(args) else {
         return ask(exe, args, deadline, read);
     };
-    // A free one, or else the read waits its turn at one of them: a helper
-    // more for each read that comes at once would each hold the document.
     let mut slot = SERVERS
         .iter()
         .find_map(|slot| slot.try_lock().ok())
@@ -426,7 +400,6 @@ fn ask_kept<T: Send + 'static>(
             let at = NEXT.fetch_add(1, Ordering::Relaxed) % KEPT;
             SERVERS[at].lock().unwrap_or_else(PoisonError::into_inner)
         });
-    // A helper that has gone since its last answer is started again, once.
     for _ in 0..2 {
         if slot.is_none() {
             *slot = start(exe);
@@ -445,8 +418,6 @@ fn ask_kept<T: Send + 'static>(
             continue;
         }
         let answer = answered(server, deadline, read);
-        // One that gave no answer to go on from, or is still at the last
-        // read past its time, is stopped.
         if slot.as_ref().is_some_and(|kept| kept.output.is_none()) {
             if let Some(mut gone) = slot.take() {
                 stop(&mut gone.child);
@@ -454,8 +425,6 @@ fn ask_kept<T: Send + 'static>(
         }
         match answer {
             Some(answer) => return answer,
-            // The read is done again in a helper of its own, which says why
-            // it fails.
             None => break,
         }
     }
@@ -463,8 +432,6 @@ fn ask_kept<T: Send + 'static>(
     ask(exe, args, deadline, read)
 }
 
-/// `args` as a request to a kept helper: how many there are, then each one's
-/// length and bytes. `None` for an argument that is not text.
 fn request(args: &[&OsStr]) -> Option<Vec<u8>> {
     let mut request = u32::try_from(args.len()).ok()?.to_le_bytes().to_vec();
     for arg in args {
@@ -475,7 +442,6 @@ fn request(args: &[&OsStr]) -> Option<Vec<u8>> {
     Some(request)
 }
 
-/// A piece's box as a request gives it, `left,top,width,height`.
 fn sides(text: &str) -> Option<[u32; 4]> {
     let mut sides = text.split(',').map(|side| side.parse::<u32>().ok());
     let found = [
@@ -487,8 +453,6 @@ fn sides(text: &str) -> Option<[u32; 4]> {
     sides.next().is_none().then_some(found)
 }
 
-/// A request off a kept helper's input, as [`request`] wrote it. `None` when
-/// the input has closed or holds no request.
 fn requested(from: &mut dyn Read) -> Option<Vec<String>> {
     let mut number = [0u8; 4];
     from.read_exact(&mut number).ok()?;
@@ -510,7 +474,6 @@ fn requested(from: &mut dyn Read) -> Option<Vec<String>> {
         .collect()
 }
 
-/// Start a helper that answers one read after another, under the cap.
 fn start(exe: &Path) -> Option<Server> {
     let mut command = Command::new(exe);
     command
@@ -536,9 +499,6 @@ fn start(exe: &Path) -> Option<Server> {
     })
 }
 
-/// The kept helper's answer to the request just sent it. `None` when it gave
-/// none it could go on from: it ran past `deadline`, went away, or wrote what
-/// is not an answer.
 fn answered<T: Send + 'static>(
     server: &mut Server,
     deadline: Duration,
@@ -564,8 +524,6 @@ fn answered<T: Send + 'static>(
     Some(said)
 }
 
-/// One answer off a kept helper's output: a byte that says whether it read
-/// the file, then the answer as `read` takes it, or the reason it could not.
 fn said_back<T>(
     from: &mut dyn Read,
     read: fn(&mut dyn Read) -> Option<T>,
@@ -589,8 +547,6 @@ fn said_back<T>(
     }
 }
 
-/// Stop each kept helper once it has been left with nothing to do for
-/// [`IDLE`]. Started with the first one, and watches for as long as Lumit runs.
 fn watch_idle() {
     static WATCHING: Once = Once::new();
     WATCHING.call_once(|| {
@@ -613,8 +569,6 @@ fn watch_idle() {
     });
 }
 
-/// What a kept helper does: answer each read it is sent, holding the
-/// document between them, until its input closes.
 fn serve_kept(input: &mut dyn Read, out: &mut dyn Write) -> Result<(), MediaError> {
     let mut held = None;
     while let Some(args) = requested(input) {
@@ -679,8 +633,6 @@ fn said(reason: impl Read) -> MediaError {
     known(&text)
 }
 
-/// The helper's reason `text` as one of this module's own, or [`UNREADABLE`]
-/// when it is none of them.
 fn known(text: &str) -> MediaError {
     let known = REASONS
         .iter()
@@ -694,7 +646,6 @@ fn known(text: &str) -> MediaError {
 struct Job(*mut std::ffi::c_void);
 
 // SAFETY: a job handle is a kernel handle, which any thread may use or close.
-// `Job` is only ever closed once, by its `Drop`.
 #[cfg(windows)]
 #[allow(unsafe_code)]
 unsafe impl Send for Job {}
@@ -1039,9 +990,6 @@ mod kept {
     use std::ffi::OsStr;
     use std::io::Cursor;
 
-    /// Pieces read one after another from a helper that holds the document
-    /// come out as each read in a helper of its own, and a read it can't do
-    /// is told back without stopping it.
     #[test]
     fn a_kept_helper_answers_each_read_as_a_helper_of_its_own() {
         let dir = tempfile::tempdir().unwrap();
@@ -1097,7 +1045,6 @@ mod kept {
             ])
             .unwrap(),
         );
-        // The hat again, on a box given with it, and on one that does not fit.
         let [x, y, w, h] = piece_box_here(&path, 0, 1, piece(2)).unwrap();
         for given in [format!("{x},{y},{w},{h}"), "0,0,99,99".to_owned()] {
             input.extend(

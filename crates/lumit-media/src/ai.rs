@@ -72,21 +72,10 @@ pub struct AiLayer {
     pub visible: bool,
     /// The object in the PDF that switches this layer on and off.
     switch: (i32, i32),
-    /// The blend mode of each run of the layer's objects, bottom first, as
-    /// the PDF names it: `Normal`, `Screen`, `Multiply` and so on. Two or
-    /// more runs are drawn one at a time by [`read_layer`]. Empty for a layer
-    /// that paints nothing, or whose drawing couldn't be read.
     #[serde(default)]
     pub blends: Vec<String>,
-    /// The layers inside this one, each listed after the one it is in, when
-    /// the document was opened with [`open_sublayers`] and the layer could be
-    /// cut along them. Empty otherwise.
     #[serde(default)]
     pub sublayers: Vec<AiSublayer>,
-    /// The layer cut along its sublayers, bottom first: stretches of objects
-    /// of one sublayer in one blend mode. A piece is drawn by [`read_layer`]
-    /// given [`piece`] of its place here as the run. Empty when
-    /// [`Self::sublayers`] is.
     #[serde(default)]
     pub pieces: Vec<AiPiece>,
 }
@@ -94,80 +83,53 @@ pub struct AiLayer {
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AiSublayer {
     pub name: String,
-    /// Whether it is switched on in Illustrator.
     pub visible: bool,
-    /// The sublayer or group it is in, counted through
-    /// [`AiLayer::sublayers`]. `None` for one directly in the top-level
-    /// layer.
     pub parent: Option<u32>,
     #[serde(default)]
     pub kind: AiKind,
 }
 
-/// What an [`AiSublayer`] is: a layer, or a group of objects, which has no
-/// name of its own.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub enum AiKind {
     #[default]
     Layer,
     Group,
     ClipGroup,
-    /// A Live Paint group, holding the faces and edges it paints.
     LivePaint,
 }
 
-/// The run number [`read_paths`] takes for every path of a layer, each told
-/// the sublayer or group it is in and its blend mode.
 pub const OBJECTS: u32 = 1 << 30;
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct AiPiece {
-    /// The sublayer it is from, counted through [`AiLayer::sublayers`].
-    /// `None` for objects directly in the top-level layer, or a group drawn
-    /// whole that takes in several sublayers.
     pub sublayer: Option<u32>,
-    /// As [`AiLayer::blends`] names it.
     pub blend: String,
-    /// Where it paints: left, top, width and height in the document's
-    /// pixels, the frame [`read_layer`] draws it on. `None` when that could
-    /// not be worked out.
     #[serde(default)]
     pub bounds: Option<[u32; 4]>,
 }
 
-/// Marks a run number as a piece of a layer cut along its sublayers.
 const PIECE: u32 = 1 << 31;
 
-/// Marks a piece as one of a layer cut along its sublayers only, its groups
-/// left whole: see [`open_sublayers`].
 const SHALLOW: u32 = 1 << 29;
 
-/// The run number [`read_layer`] and [`read_paths`] take for a layer's piece
-/// `index`, counted through [`AiLayer::pieces`] of a document opened with
-/// [`open_sublayers`] and `groups` set.
 #[must_use]
 pub fn piece(index: u32) -> u32 {
     PIECE | (index & !(PIECE | SHALLOW))
 }
 
-/// [`piece`], of a document opened with [`open_sublayers`] and `groups` not
-/// set.
 #[must_use]
 pub fn sublayer_piece(index: u32) -> u32 {
     piece(index) | SHALLOW
 }
 
-/// Which piece run number `run` names, counted through [`AiLayer::pieces`].
 fn piece_index(run: u32) -> u32 {
     run & !(PIECE | SHALLOW)
 }
 
-/// Whether the piece `run` names is one of a layer cut down to its groups.
 fn opens_groups(run: u32) -> bool {
     run & SHALLOW == 0
 }
 
-/// Whether run number `run` names a piece of a layer, as [`piece`] makes it.
 #[must_use]
 pub fn is_piece(run: u32) -> bool {
     run & PIECE != 0
@@ -231,18 +193,12 @@ fn open_here(path: &Path) -> Result<AiDocument, MediaError> {
     guarded(move || Ok(parse(bytes)?.1))
 }
 
-/// [`open`], with each layer cut along its sublayers where that can be done
-/// with certainty: see [`AiLayer::pieces`]. Slower, as Illustrator's own copy
-/// of the document is read as well.
 pub fn open_sublayers(path: &Path, groups: bool) -> Result<AiDocument, MediaError> {
     let doc = helper::open_sublayers(path, groups)?;
     boxes::remember(path, groups, &doc);
     Ok(doc)
 }
 
-/// The boxes of the pieces of the documents read last, so a footage item of
-/// each is measured without reading the document again: one reading of the
-/// whole document gives them all.
 mod boxes {
     use std::path::{Path, PathBuf};
     use std::sync::{Mutex, OnceLock};
@@ -250,12 +206,10 @@ mod boxes {
 
     use super::AiDocument;
 
-    /// How many documents are remembered. Each takes a few bytes a piece.
     const DOCUMENTS: usize = 8;
 
     type Stamp = (PathBuf, u64, Option<SystemTime>);
     type Boxes = Vec<Vec<Vec<Option<[u32; 4]>>>>;
-    /// A document as it was read, and whether it was cut down to its groups.
     type Key = (Stamp, bool);
 
     fn held() -> &'static Mutex<Vec<(Key, Boxes)>> {
@@ -269,8 +223,6 @@ mod boxes {
         Some((path.to_path_buf(), len, at))
     }
 
-    /// Keep the boxes `doc`, read from `path` and cut down to its groups when
-    /// `groups` is set, gives its pieces.
     pub(super) fn remember(path: &Path, groups: bool, doc: &AiDocument) {
         let (Some(stamp), Ok(mut held)) = (stamp(path), held().lock()) else {
             return;
@@ -292,10 +244,6 @@ mod boxes {
         }
     }
 
-    /// The box of the piece run number `run` names, of layer `index` of
-    /// `path`, reading the whole document once when it isn't remembered. One
-    /// reading at a time, so the footage items of one document waiting on it
-    /// don't each read it.
     pub(super) fn of(path: &Path, artboard: u32, index: u32, run: u32) -> Option<[u32; 4]> {
         let key = (stamp(path)?, super::opens_groups(run));
         let piece = super::piece_index(run);
@@ -319,8 +267,6 @@ mod boxes {
     }
 }
 
-/// [`open_sublayers`], in this process. Only the helper does this to a file it
-/// is given.
 fn open_sublayers_here(path: &Path, groups: bool) -> Result<AiDocument, MediaError> {
     let bytes = lumit_ingress::read_capped(path, MAX_FILE)?;
     guarded(move || {
@@ -330,8 +276,6 @@ fn open_sublayers_here(path: &Path, groups: bool) -> Result<AiDocument, MediaErr
     })
 }
 
-/// The document's size, or for `layer` a piece of one of its layers, the size
-/// of the frame [`read_layer`] draws that piece on.
 pub fn probe(
     path: &Path,
     artboard: u32,
@@ -365,8 +309,6 @@ pub fn probe(
     })
 }
 
-/// Where piece `run` of layer `index` paints, as [`AiPiece::bounds`] gives
-/// it: the frame [`read_layer`] draws it on.
 pub fn piece_box(
     path: &Path,
     artboard: u32,
@@ -379,8 +321,6 @@ pub fn piece_box(
     }
 }
 
-/// [`piece_box`], in this process. Only the helper does this to a file it is
-/// given.
 fn piece_box_here(
     path: &Path,
     artboard: u32,
@@ -394,15 +334,12 @@ fn piece_box_here(
     })
 }
 
-/// One layer drawn on a transparent frame the size of the artboard, or every
-/// layer that is switched on when `index` is `None`. A piece of a layer is
-/// drawn on a frame only as big as [`piece_box`] says.
+/// One layer of `artboard` drawn on a transparent frame its size, or every
+/// layer that is switched on when `index` is `None`.
 ///
-/// `index` counts through [`AiDocument::layers`]. The layer is drawn whether
+/// `index` counts through [`AiArtboard::layers`]. The layer is drawn whether
 /// or not it is switched on in the file. `target_width` draws the frame that
-/// much narrower, keeping its shape. It never draws it wider. `run` draws
-/// only that run of the layer's objects, counted through
-/// [`AiLayer::blends`], and is passed over for a layer of one run.
+/// much narrower, never wider. `run` draws one run or piece of the layer.
 pub fn read_layer(
     path: &Path,
     artboard: u32,
@@ -428,9 +365,6 @@ pub fn read_layer_within(
     helper::read_layer(path, artboard, index, run, target_width, bounds, deadline)
 }
 
-/// The box of the piece `run` of layer `index` asks for, when this process
-/// has it from the reading that listed the pieces. The helper then draws the
-/// piece there and need not find it again.
 fn known_box(
     path: &Path,
     artboard: u32,
@@ -454,23 +388,13 @@ fn read_layer_here(
     guarded(move || draw(bytes, artboard, index, run, target_width))
 }
 
-/// The document a helper that answers one read after another keeps between
-/// them: the file read and parsed once, and cut along its sublayers the first
-/// time a piece of it is asked for. A layer cut into hundreds of pieces is
-/// then read once rather than once a piece.
 pub(super) struct Held {
-    /// The file it was read from, with its length and when it was written,
-    /// so that a file written again since is read again.
     file: (std::path::PathBuf, u64, Option<std::time::SystemTime>),
     pdf: Pdf,
     doc: AiDocument,
-    /// For each artboard, cut down to its groups, and along its sublayers only.
     cuts: Vec<[Option<Option<Cuts>>; 2]>,
 }
 
-/// The document at `path`: the one in `held` when that is it and the file is
-/// unchanged, else read afresh in its place. The one held before is let go
-/// before the next is read, so never more than one is held.
 fn hold<'a>(held: &'a mut Option<Held>, path: &Path) -> Result<&'a mut Held, MediaError> {
     let meta = std::fs::metadata(path)?;
     let file = (path.to_path_buf(), meta.len(), meta.modified().ok());
@@ -499,7 +423,6 @@ fn board(held: &mut Held, artboard: u32) -> Result<Board<'_>, MediaError> {
     }
 }
 
-/// [`read_layer_here`], of the document kept in `held`.
 pub(super) fn read_layer_held(
     held: &mut Option<Held>,
     path: &Path,
@@ -515,7 +438,6 @@ pub(super) fn read_layer_held(
     })
 }
 
-/// [`piece_box_here`], of the document kept in `held`.
 pub(super) fn piece_box_held(
     held: &mut Option<Held>,
     path: &Path,
@@ -528,8 +450,6 @@ pub(super) fn piece_box_held(
     })
 }
 
-/// The paths of one layer, or of one run or piece of it when `run` is given, as
-/// [`read_layer`] takes it.
 pub fn read_paths(
     path: &Path,
     artboard: u32,
@@ -673,7 +593,6 @@ fn describe(pdf: &Pdf, page: &Page<'_>) -> Result<AiArtboard, MediaError> {
             _ => {}
         }
     }
-    // Each layer's runs of one blend mode.
     if let Some(data) = page.page_stream() {
         if let Some(ops) = runs::ops(data) {
             let runs: Vec<Vec<String>> = doc
@@ -729,8 +648,7 @@ fn startxref(data: &[u8]) -> Option<usize> {
 
 /// The file's bytes with every layer but `keep` switched off: the same file,
 /// and after it a new catalog and the table that names it, the way a PDF
-/// editor saves a change without rewriting what was there. `content`, when
-/// given, takes the place of the page's drawing instructions.
+/// editor saves a change without rewriting what was there.
 fn only(
     pdf: &Pdf,
     page: &Page<'_>,
@@ -776,8 +694,6 @@ fn only(
         .into_bytes(),
     )];
     if let Some(content) = content {
-        // The first of the page's streams holds all of it, and the rest are
-        // left empty.
         for (at, (n, g)) in contents(page).into_iter().enumerate() {
             let body: &[u8] = if at == 0 { &content } else { &[] };
             let mut object = format!("<</Length {}>>\nstream\n", body.len()).into_bytes();
@@ -816,7 +732,6 @@ fn only(
     Ok(out)
 }
 
-/// The objects that hold the page's drawing instructions.
 fn contents(page: &Page<'_>) -> Vec<(i32, i32)> {
     let raw = page.raw();
     if let Some(one) = raw.get_ref("Contents") {
@@ -832,9 +747,6 @@ fn contents(page: &Page<'_>) -> Vec<(i32, i32)> {
         .unwrap_or_default()
 }
 
-/// The page's instructions with the painting of every run of layer `keep`
-/// but `run` taken out, or `None` for a layer of one run, or one whose
-/// drawing can't be read.
 fn one_run(page: &Page<'_>, doc: &AiArtboard, keep: usize, run: u32) -> Option<Vec<u8>> {
     let layer = doc.layers.get(keep)?;
     if layer.blends.len() < 2 {
@@ -854,10 +766,6 @@ fn one_run(page: &Page<'_>, doc: &AiArtboard, keep: usize, run: u32) -> Option<V
     Some(runs::without(data, &ops, &drop))
 }
 
-/// The private copy, read and found to agree with the PDF: its tree, its
-/// top-level layers, the shift that takes its points to the page's, where
-/// each painting instruction of the page paints, and each layer's painting
-/// instructions.
 struct Agreed {
     tree: private::Tree,
     tops: Vec<usize>,
@@ -866,13 +774,10 @@ struct Agreed {
     paints: Vec<Vec<runs::Paint>>,
 }
 
-/// [`Agreed`], or `None` when the document has no private copy to read, or it
-/// does not agree with the PDF.
 fn agreed(pdf: &Pdf, page: &Page<'_>, doc: &AiArtboard) -> Option<Agreed> {
     let text = private::text(pdf)?;
     let tree = private::tree(&text)?;
     drop(text);
-    // The private copy's top-level layers are the PDF's, in the same order.
     let tops: Vec<usize> = (0..tree.nodes.len())
         .filter(|n| tree.nodes.get(*n).is_some_and(|n| n.parent.is_none()))
         .collect();
@@ -925,10 +830,6 @@ fn agreed(pdf: &Pdf, page: &Page<'_>, doc: &AiArtboard) -> Option<Agreed> {
     })
 }
 
-/// Each layer of `doc` cut along its sublayers: the tree of layers, and for
-/// each top-level layer that could be cut, its pieces and which piece each of
-/// its painting instructions is in. `None` when the document has no private
-/// copy to read, or it does not agree with the PDF.
 #[allow(clippy::type_complexity)]
 fn cut(
     pdf: &Pdf,
@@ -951,7 +852,6 @@ fn cut(
         .iter()
         .zip(paints)
         .map(|(top, list)| {
-            // Only a group inside is no sublayer to cut along.
             let inside = tree
                 .nodes
                 .iter()
@@ -966,8 +866,6 @@ fn cut(
     Some((tree, tops, cuts))
 }
 
-/// The layers and groups inside top-level layer `top`, in the order they
-/// start, and each as [`AiLayer::sublayers`] lists it.
 fn inside(tree: &private::Tree, top: usize) -> (Vec<usize>, Vec<AiSublayer>) {
     let nodes: Vec<usize> = (0..tree.nodes.len())
         .filter(|n| *n != top && tree.top(*n) == top)
@@ -996,11 +894,6 @@ fn inside(tree: &private::Tree, top: usize) -> (Vec<usize>, Vec<AiSublayer>) {
     (nodes, list)
 }
 
-/// The paths of layer `keep` as the PDF paints them, flattened as
-/// [`sublayers::flattened`] has them: where each starts, the layer or group
-/// holding it, counted through [`AiLayer::sublayers`] (`None` for the
-/// top-level layer itself, or when the private copy can't tell), and its
-/// blend mode.
 #[allow(clippy::type_complexity)]
 fn objects(
     pdf: &Pdf,
@@ -1039,7 +932,6 @@ fn objects(
     Some((b, held, blends))
 }
 
-/// Fill in each layer's sublayers and pieces, where it can be cut.
 fn describe_sublayers(pdf: &Pdf, doc: &mut AiDocument, groups: bool) {
     for (artboard, board) in (0u32..).zip(doc.artboards.iter_mut()) {
         if let Ok(page) = page(pdf, artboard) {
@@ -1054,14 +946,11 @@ fn describe_board(pdf: &Pdf, (page, artboard): (&Page<'_>, u32), doc: &mut AiArt
     };
     let whole = doc.clone();
     for (keep, ((layer, top), cut)) in doc.layers.iter_mut().zip(tops).zip(cuts).enumerate() {
-        // The layers and groups inside this one, numbered in the order they
-        // start.
         let (nodes, list) = inside(&tree, top);
         layer.sublayers = list;
         let Some((cut, paints)) = cut else {
             continue;
         };
-        // Where each piece paints, as reading it works it out.
         let bounds = |piece: usize| {
             let piece = u32::try_from(piece).ok()?;
             let (content, forms) = piece_of(pdf, page, &cut, &paints, piece)?;
@@ -1089,13 +978,8 @@ fn describe_board(pdf: &Pdf, (page, artboard): (&Page<'_>, u32), doc: &mut AiArt
     }
 }
 
-/// An object written again: its number, generation and body.
 type Rewritten = (i32, i32, Vec<u8>);
 
-/// The page's instructions with the painting of every piece of a layer but
-/// `piece` taken out, and the forms holding objects of several pieces written
-/// again with theirs taken out: of a layer already cut into `cut`, whose
-/// painting instructions are `paints`. `None` when there is no such piece.
 fn piece_of(
     pdf: &Pdf,
     page: &Page<'_>,
@@ -1108,9 +992,6 @@ fn piece_of(
         .filter(|p| *p < cut.pieces.len())?;
     let data = page.page_stream()?;
     let ops = runs::ops(data)?;
-    // Each instruction of the layer goes when nothing it paints is in the
-    // piece. One that paints some of it stays, and inside its forms the
-    // rest goes.
     let mut drop: Vec<usize> = Vec::new();
     let mut inner: std::collections::BTreeMap<(i32, i32), Vec<usize>> =
         std::collections::BTreeMap::new();
@@ -1149,9 +1030,6 @@ fn piece_of(
     Some((runs::without(data, &ops, &drop), forms))
 }
 
-/// A stream object of dictionary `dict`, as the file has it, holding `body`
-/// unpacked: the dictionary loses its length and packing, and gets the new
-/// length.
 fn restream(dict: &[u8], body: &[u8]) -> Option<Vec<u8>> {
     let inner = dict.strip_prefix(b"<<")?;
     let end = inner.len().checked_sub(2)?;
@@ -1167,7 +1045,6 @@ fn restream(dict: &[u8], body: &[u8]) -> Option<Vec<u8>> {
         let key_end = pdf_token_end(inner, at)?;
         let value_start = skip_space(inner, key_end);
         let mut value_end = pdf_token_end(inner, value_start)?;
-        // An indirect value: two numbers and R.
         let after = skip_space(inner, value_end);
         if let Some(second) = pdf_token_end(inner, after) {
             let r = skip_space(inner, second);
@@ -1206,8 +1083,6 @@ fn skip_space(data: &[u8], mut at: usize) -> usize {
     at
 }
 
-/// Where the PDF object starting at `at` ends: a name, number or keyword, a
-/// string, or a dictionary or array, nested.
 fn pdf_token_end(data: &[u8], at: usize) -> Option<usize> {
     let first = *data.get(at)?;
     let delimiter = |b: u8| b.is_ascii_whitespace() || b"()<>[]{}/%".contains(&b);
@@ -1268,7 +1143,6 @@ fn pdf_token_end(data: &[u8], at: usize) -> Option<usize> {
     }
 }
 
-/// The painting instructions of the layer that `switch` switches, in order.
 fn layer_paints(
     page: &Page<'_>,
     data: &[u8],
@@ -1298,14 +1172,8 @@ fn took(pdf: &Pdf, layers: usize) -> bool {
     off.is_some_and(|off| off.raw_iter().count() + 1 == layers)
 }
 
-/// Each top-level layer of a document cut along its sublayers, as [`cut`]
-/// gives them.
 type Cuts = Vec<Option<(sublayers::Cut, Vec<runs::Paint>)>>;
 
-/// `pdf` with only what `index` and `run` ask for left in it, as
-/// [`read_layer`] takes them, or `None` when that is the whole document.
-/// `cuts` is the document cut along its sublayers: worked out the first time
-/// a piece asks for it, and kept for the next.
 fn pick(
     pdf: &Pdf,
     artboard: u32,
@@ -1368,9 +1236,6 @@ fn draw(
     drawn(&pdf, artboard, &doc, run, target_width, None)
 }
 
-/// [`draw`], of `pdf` with what was asked for already picked out of it. A
-/// piece is drawn on `bounds` when they are given and fit the document, and
-/// on the box it is found to paint in when not.
 fn drawn(
     pdf: &Pdf,
     artboard: u32,
@@ -1384,8 +1249,6 @@ fn drawn(
         .unwrap_or(doc.width);
     let narrower = f64::from(width) / f64::from(doc.width);
     let height = ((f64::from(doc.height) * narrower).round() as u32).max(1);
-    // A piece is drawn on a frame only as big as the box it paints in, so a
-    // small part of a big document holds little memory.
     let region = match run {
         Some(run) if run & PIECE != 0 => {
             let fits = |[x, y, w, h]: [u32; 4]| {
@@ -1405,8 +1268,6 @@ fn drawn(
     render(pdf, artboard, (width, height), region)
 }
 
-/// `bounds`, a piece's box in the document's pixels, on a frame of the
-/// document `size` wide and high: the part of it the piece is drawn on.
 fn region_of(bounds: [u32; 4], doc: &AiArtboard, size: (u32, u32)) -> [u32; 4] {
     let [x, y, w, h] = bounds;
     let (width, height) = size;
@@ -1420,10 +1281,6 @@ fn region_of(bounds: [u32; 4], doc: &AiArtboard, size: (u32, u32)) -> [u32; 4] {
     [x, y, w, h]
 }
 
-/// The page of `pdf` fitted to a frame `size` wide and high, and the part of
-/// it `region` names, left, top, width and height, kept. The whole page is
-/// drawn and then cut: some drawing, such as soft masks, comes out a little
-/// different when the page is moved.
 fn render(
     pdf: &Pdf,
     artboard: u32,
@@ -1433,7 +1290,7 @@ fn render(
     let page = page(pdf, artboard)?;
     let (width, height) = size;
     // The renderer works on a frame of its own, so the picture is held twice
-    // for a moment. A part of it is cut out in place.
+    // for a moment.
     let mut budget = Budget::new(LIMITS);
     budget.take_bytes(checked_raster_bytes(
         u64::from(width),
@@ -1477,9 +1334,6 @@ fn render(
     let [left, top, keep_wide, keep_high] = region;
     let out_of_range = || bad("the artboard size is out of range");
     if region != [0, 0, width, height] {
-        // The part kept is moved to the front of the frame, a row at a time,
-        // and the rest let go, so only that part is turned out of
-        // premultiplied colour.
         let (Ok(short_wide), Ok(short_high)) = (u16::try_from(keep_wide), u16::try_from(keep_high))
         else {
             return Err(out_of_range());
@@ -1510,21 +1364,11 @@ fn render(
     })
 }
 
-/// How many of the document's pixels across one pixel of the small drawing
-/// a piece's box is found on is.
 const BOX_STEP: u32 = 4;
 
-/// How many pixels of the small drawing a piece's box takes in all round
-/// beyond what it shows painted, for the faint edges it misses.
 const BOX_MARGIN: u32 = 3;
 
-/// Where `pdf`, one piece of a layer of `doc`, paints: left, top, width and
-/// height in the document's pixels, found on a drawing [`BOX_STEP`] times
-/// smaller and [`BOX_MARGIN`] of its pixels wider all round. A piece that paints nothing
-/// has a box of one pixel at the corner.
 fn piece_box_of(pdf: &Pdf, artboard: u32, doc: &AiArtboard) -> Result<[u32; 4], MediaError> {
-    // Something too small to show on the small drawing is looked for on one
-    // the document's size.
     for step in [BOX_STEP, 1] {
         if let Some(found) = painted_box(pdf, artboard, doc, step)? {
             return Ok(found);
@@ -1533,9 +1377,6 @@ fn piece_box_of(pdf: &Pdf, artboard: u32, doc: &AiArtboard) -> Result<[u32; 4], 
     Ok([0, 0, 1, 1])
 }
 
-/// Where `pdf` paints on a drawing `step` times smaller than `doc`, in the
-/// document's pixels and [`BOX_MARGIN`] of the drawing's wider all round.
-/// `None` when nothing shows.
 fn painted_box(
     pdf: &Pdf,
     artboard: u32,
@@ -1586,19 +1427,13 @@ pub mod fixture {
         /// Red, green and blue from 0 to 255.
         pub colour: [u8; 3],
         pub visible: bool,
-        /// A small green square at its top left corner, and then the layer's
-        /// own colour over it in Screen: a layer of two runs.
         pub screen: bool,
-        /// Rectangles in sublayers of their own, drawn over the layer's own
-        /// one. A document with any carries Illustrator's private copy,
-        /// which says which sublayer each is in.
         pub sublayers: Vec<Sublayer>,
     }
 
     #[derive(Debug, Clone)]
     pub struct Sublayer {
         pub name: String,
-        /// As [`Layer::rect`].
         pub rect: [u32; 4],
         pub colour: [u8; 3],
         pub visible: bool,
@@ -1654,8 +1489,6 @@ pub mod fixture {
                 kids.len()
             ),
         ];
-        // Illustrator's own copy, when there are sublayers to tell apart: the
-        // object after the switches, named by the first page.
         let private = all.iter().any(|l| !l.sublayers.is_empty());
         let mut text = String::from("%!PS-Adobe-3.0\n%%Creator: Adobe Illustrator(R) 24.0\n");
         let mut first = 0;
@@ -1678,7 +1511,6 @@ pub mod fixture {
                 objects.len() + 2,
                 properties.join(""),
             ));
-            // A rectangle as the PDF draws it, and as Illustrator's copy has it.
             let rect = |[top, left, bottom, right]: [u32; 4], colour: [u8; 3]| {
                 let [red, green, blue] = colour.map(|c| f64::from(c) / 255.0);
                 // A PDF measures up from the bottom left.
@@ -2071,7 +1903,6 @@ mod tests {
     }
 }
 
-/// A real document, when `LUMIT_AI_SAMPLE` names one: how its layers are cut.
 #[cfg(test)]
 #[test]
 #[ignore = "needs a document named by LUMIT_AI_SAMPLE"]
@@ -2090,8 +1921,6 @@ fn a_sample_document_is_cut_along_its_sublayers() {
     }
 }
 
-/// Each piece of the document `LUMIT_AI_SAMPLE` names, drawn into the folder
-/// `LUMIT_AI_OUT` names, and checked against its layer drawn whole.
 #[cfg(test)]
 #[test]
 #[ignore = "needs a document named by LUMIT_AI_SAMPLE"]
@@ -2099,7 +1928,6 @@ fn a_sample_document_is_cut_along_its_sublayers() {
 fn a_sample_document_s_pieces_make_up_its_layers() {
     let path = std::env::var("LUMIT_AI_SAMPLE").unwrap();
     let out = std::env::var("LUMIT_AI_OUT").unwrap();
-    // `LUMIT_AI_SHALLOW` cuts along the sublayers only.
     let groups = std::env::var_os("LUMIT_AI_SHALLOW").is_none();
     let run_of = if groups { piece } else { sublayer_piece };
     let doc = open_sublayers_here(Path::new(&path), groups).unwrap();
@@ -2121,7 +1949,6 @@ fn a_sample_document_s_pieces_make_up_its_layers() {
             let run = run_of(u32::try_from(p).unwrap());
             let frame = read_layer_here(Path::new(&path), 0, Some(i), Some(run), Some(960)).unwrap();
             save(&format!("piece-{index}-{p}"), &frame);
-            // The frame is the piece's box, where the import said it is.
             let [x, y, w, h] = region_of(record.bounds.unwrap(), &doc.artboards[0], (whole.width, whole.height));
             assert_eq!(
                 (frame.width, frame.height),
@@ -2175,8 +2002,6 @@ fn a_sample_document_s_pieces_make_up_its_layers() {
     }
 }
 
-/// Each path of the document `LUMIT_AI_SAMPLE` names, as **Import as ▸
-/// Shapes** reads it: how many each layer and group holds.
 #[cfg(test)]
 #[test]
 #[ignore = "needs a document named by LUMIT_AI_SAMPLE"]

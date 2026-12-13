@@ -171,11 +171,6 @@ pub(crate) fn vector_source(
     lumit_media::ai::is_ai(&path).then_some((path, artboard, index, run))
 }
 
-/// A path filled by the nonzero rule, as runs added and taken away in turn:
-/// each run is tried just inside its edge, and adds when the whole path
-/// paints there. The runs go outermost first, so a hole comes after what it
-/// cuts and an island after its hole; a first run that paints nowhere is
-/// dropped.
 #[cfg(feature = "media")]
 fn nonzero(
     contours: Vec<lumit_media::ai::paths::AiContour>,
@@ -203,7 +198,6 @@ fn nonzero(
         .collect()
 }
 
-/// A run as straight lines, eight to each curve.
 #[cfg(feature = "media")]
 fn flatten(c: &lumit_media::ai::paths::AiContour) -> Vec<[f64; 2]> {
     let p = &c.points;
@@ -227,7 +221,6 @@ fn flatten(c: &lumit_media::ai::paths::AiContour) -> Vec<[f64; 2]> {
     out
 }
 
-/// A point a hair inside a run, beside the middle of its longest side.
 #[cfg(feature = "media")]
 fn just_inside(poly: &[[f64; 2]]) -> [f64; 2] {
     let side = |i: usize| (poly[i], poly[(i + 1) % poly.len()]);
@@ -249,7 +242,6 @@ fn just_inside(poly: &[[f64; 2]]) -> [f64; 2] {
     }
 }
 
-/// How many times a run winds around a point.
 #[cfg(feature = "media")]
 fn winding(poly: &[[f64; 2]], q: [f64; 2]) -> i32 {
     let mut w = 0;
@@ -396,8 +388,6 @@ mod tests {
 
     #[test]
     fn an_outline_listed_after_its_hole_still_fills() {
-        // The hole first, wound against the outline: the outline adds, then
-        // the hole is taken from it.
         let runs = vec![
             square(40.0, 40.0, 20.0, false),
             square(0.0, 0.0, 100.0, true),
