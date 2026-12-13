@@ -271,6 +271,21 @@ impl MixWork {
         self.limit = on;
     }
 
+    pub fn preroll(&self, plan: &MixPlan) -> Option<usize> {
+        if !plan.racks.is_empty() || plan.nodes.iter().any(|node| node.duck.is_some()) {
+            return None;
+        }
+        Some(if self.limit {
+            self.limiter.preroll()
+        } else {
+            0
+        })
+    }
+
+    pub fn released(&self) -> bool {
+        !self.limit || self.limiter.released()
+    }
+
     /// Take on `plan`: when it is not the plan of the last block, each node's
     /// state moves to where [`MixPlan::carry`] says the node now is, and each
     /// send's to where the plan's bank says it was seeded from.

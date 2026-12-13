@@ -48,7 +48,7 @@ const BIN_WIDTH: f64 = 0.1;
 const BINS: usize = 800;
 
 const PHASES: usize = 4;
-const TAPS: usize = 12;
+pub(crate) const TAPS: usize = 12;
 
 #[derive(Clone, Copy, Debug, Default)]
 struct Biquad {

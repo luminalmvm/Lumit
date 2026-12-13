@@ -68,6 +68,51 @@ impl Render {
         self.mix(out, cancel)
     }
 
+    pub(super) fn advance_to(
+        &mut self,
+        to: usize,
+        scratch: &mut [f32],
+        cancel: &AtomicBool,
+    ) -> bool {
+        let start = self.at.saturating_sub(self.latency() - self.owed);
+        if start > to || scratch.len() < 2 {
+            return false;
+        }
+        let Some(preroll) = self.work.preroll(&self.plan).filter(|n| to - start > *n) else {
+            return self.skip(to - start, scratch, cancel);
+        };
+        if preroll == 0 {
+            self.at = to;
+            return true;
+        }
+        let mut trial = Self::at_frame(
+            Arc::clone(&self.plan),
+            self.work.rate(),
+            true,
+            self.offline,
+            to - preroll,
+        );
+        if !trial.skip(preroll, scratch, cancel) {
+            return false;
+        }
+        if trial.work.released() {
+            *self = trial;
+            return true;
+        }
+        self.skip(to - start, scratch, cancel)
+    }
+
+    fn skip(&mut self, mut count: usize, scratch: &mut [f32], cancel: &AtomicBool) -> bool {
+        while count > 0 {
+            let n = count.min(scratch.len() / 2);
+            if cancel.load(Ordering::Relaxed) || !self.fill_until(&mut scratch[..n * 2], cancel) {
+                return false;
+            }
+            count -= n;
+        }
+        true
+    }
+
     pub(super) fn plan(&self) -> &MixPlan {
         &self.plan
     }
@@ -179,6 +224,13 @@ impl MixRange {
             self.block[..count * 2].fill(0.0);
             self.sent += count;
             return Ok(Some(&self.block[..count * 2]));
+        }
+        if self.block_end == 0 && at >= STEP_FRAMES {
+            let start = at - at % STEP_FRAMES;
+            if !self.run.advance_to(start, &mut self.block, cancel) {
+                return Err(super::graph::GraphError::Cancelled);
+            }
+            self.block_end = start;
         }
         while at >= self.block_end {
             let count = STEP_FRAMES.min(total - self.block_end);

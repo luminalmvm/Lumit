@@ -301,8 +301,17 @@ fn a_panned_and_faded_clip_mixes_the_same_in_both_paths() {
     );
     let plan = Arc::new(plan);
     let whole = super::render::render(Arc::clone(&plan), rate, true, &mut |_| {});
+    compare_export_range(plan, rate, &whole, 12513);
+}
+
+fn compare_export_range(
+    plan: Arc<lumit_audio::plan::MixPlan>,
+    rate: u32,
+    whole: &[f32],
+    first: usize,
+) {
     let stop = std::sync::atomic::AtomicBool::new(false);
-    let first = 12513;
+    let frames = whole.len() / 2;
     let size = frames - first + 201;
     let mut run = super::render::MixRange::new(plan, rate, true, first, size);
     let mut slice = Vec::new();
@@ -312,7 +321,7 @@ fn a_panned_and_faded_clip_mixes_the_same_in_both_paths() {
         }
         assert_eq!(slice.len(), through * 2);
     }
-    assert_eq!(&slice[..(frames - first) * 2], &whole[first * 2..]);
+    assert!(slice[..(frames - first) * 2] == whole[first * 2..]);
     assert!(slice[(frames - first) * 2..]
         .iter()
         .all(|sample| *sample == 0.0));
@@ -728,6 +737,9 @@ fn an_export_made_to_a_loudness_lands_within_half_a_unit() {
         .unwrap()
         .integrated;
     assert!(measured < lufs - 3.0, "the tone starts quieter: {measured}");
+    let quiet = Arc::new(plan.clone());
+    let reference = super::render::render(Arc::clone(&quiet), rate, true, &mut |_| {});
+    compare_export_range(quiet, rate, &reference, 100137);
     let lifted = 0.6 * 10f64.powf((lufs - measured) / 20.0);
     assert!(lifted > 1.0, "the bursts go past the ceiling: {lifted}");
     let mut once = plan.clone();
@@ -741,7 +753,9 @@ fn an_export_made_to_a_loudness_lands_within_half_a_unit() {
         "one lift by the difference lands over a unit short: {once}"
     );
     super::render::aim(&mut plan, rate, lufs, true_peak_db, &stop, &mut |_| {}).unwrap();
-    let out = super::render::render(Arc::new(plan), rate, true, &mut |_| {});
+    let plan = Arc::new(plan);
+    let out = super::render::render(Arc::clone(&plan), rate, true, &mut |_| {});
+    compare_export_range(plan, rate, &out, 100137);
 
     let mut meter = lumit_audio::loudness::Loudness::new(rate);
     meter.add(&out);

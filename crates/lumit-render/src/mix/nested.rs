@@ -89,31 +89,18 @@ impl SampleStream for ChildStream {
         }
         let exact = exact || self.offline;
         let slot = if exact { &self.exact } else { &self.preview };
-        let preroll = self.rate as usize;
-        let first = if exact
-            && (!self.plan.racks.is_empty() || self.plan.nodes.iter().any(|n| n.duck.is_some()))
-        {
+        let first = if exact {
             0
         } else {
-            start.saturating_sub(preroll)
+            start.saturating_sub(self.rate as usize)
         };
         let prior = slot.lock().unwrap_or_else(|e| e.into_inner()).take();
-        let (mut at, mut run) = match prior {
-            Some((at, run)) if (first..=start).contains(&at) => (at, run),
-            _ => (
-                first,
-                Render::at_frame(Arc::clone(&self.plan), self.rate, true, exact, first),
-            ),
+        let mut run = match prior {
+            Some((at, run)) if (first..=start).contains(&at) => run,
+            _ => Render::at_frame(Arc::clone(&self.plan), self.rate, true, exact, first),
         };
         let mut samples = vec![0.0; frames * 2];
-        while at < start {
-            let count = (start - at).min(frames);
-            if !run.fill_until(&mut samples[..count * 2], cancel) {
-                return None;
-            }
-            at += count;
-        }
-        if !run.fill_until(&mut samples, cancel) {
+        if !run.advance_to(start, &mut samples, cancel) || !run.fill_until(&mut samples, cancel) {
             return None;
         }
         let next = start + frames;
