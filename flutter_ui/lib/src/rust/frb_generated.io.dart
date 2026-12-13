@@ -3289,6 +3289,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dco_decode_list_record_bridge_transform_prop_string(dynamic raw);
 
   @protected
+  List<(ItemReference, String)> dco_decode_list_record_item_reference_string(
+      dynamic raw);
+
+  @protected
   List<(String, String)> dco_decode_list_record_string_string(dynamic raw);
 
   @protected
@@ -3873,6 +3877,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   (double, int) dco_decode_record_f_64_u_32(dynamic raw);
+
+  @protected
+  (ItemReference, String) dco_decode_record_item_reference_string(dynamic raw);
 
   @protected
   (LayerReference, UuidValue) dco_decode_record_layer_reference_uuid(
@@ -7572,6 +7579,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           SseDeserializer deserializer);
 
   @protected
+  List<(ItemReference, String)> sse_decode_list_record_item_reference_string(
+      SseDeserializer deserializer);
+
+  @protected
   List<(String, String)> sse_decode_list_record_string_string(
       SseDeserializer deserializer);
 
@@ -8234,6 +8245,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   (double, int) sse_decode_record_f_64_u_32(SseDeserializer deserializer);
+
+  @protected
+  (ItemReference, String) sse_decode_record_item_reference_string(
+      SseDeserializer deserializer);
 
   @protected
   (LayerReference, UuidValue) sse_decode_record_layer_reference_uuid(
@@ -12162,6 +12177,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       List<(BridgeTransformProp, String)> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_record_item_reference_string(
+      List<(ItemReference, String)> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_record_string_string(
       List<(String, String)> self, SseSerializer serializer);
 
@@ -12809,6 +12828,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_record_f_64_u_32(
       (double, int) self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_record_item_reference_string(
+      (ItemReference, String) self, SseSerializer serializer);
 
   @protected
   void sse_encode_record_layer_reference_uuid(

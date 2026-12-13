@@ -13,6 +13,9 @@ use uuid::Uuid;
 #[frb(non_opaque)]
 pub enum BridgeLayerEdit {
     Duplicate,
+    ReplaceSource {
+        item: crate::api::project_item::ItemReference,
+    },
     Remove,
     Paste {
         documents: Vec<String>,
@@ -85,6 +88,7 @@ pub enum BridgeEditFailure {
     Locked,
     Route,
     Invalid,
+    Source,
     NestingLoop,
 }
 
@@ -95,6 +99,7 @@ impl BridgeError {
             Self::StaleEdit | Self::StaleEffectStack | Self::OpError(OpError::UnknownLayer) => {
                 BridgeEditFailure::Stale
             }
+            Self::NotConvertible => BridgeEditFailure::Source,
             Self::OpError(OpError::NestingLoop) => BridgeEditFailure::NestingLoop,
             Self::OpError(OpError::LayerLocked) => BridgeEditFailure::Locked,
             Self::OpError(OpError::InvalidRoute(_)) => BridgeEditFailure::Route,
@@ -167,6 +172,14 @@ impl Plan<'_> {
                 documents,
                 at_frame,
             } => self.paste(&documents, at_frame)?,
+            ReplaceSource { item } => {
+                self.ops = crate::api::layer_source::replacement(
+                    &self.target,
+                    self.doc,
+                    &selected,
+                    &item,
+                )?;
+            }
             Duplicate => {
                 let originals: Vec<_> = selected.rows.iter().map(|(_, l)| *l).collect();
                 let copies = layers::copies(&originals, self.comp, true, None)
@@ -277,9 +290,12 @@ impl Plan<'_> {
             Output { bus } => RouteEdit::Output(bus).operation(comp, l),
             Send { bus, enabled } => RouteEdit::Send { bus, enabled }.operation(comp, l),
             MuteSend { bus, muted } => RouteEdit::Mute { bus, muted }.operation(comp, l),
-            Paste { .. } | Duplicate | Remove | NewBus { .. } | RetimeMaps { .. } => {
-                return Err(BridgeError::InvalidLayer)
-            }
+            ReplaceSource { .. }
+            | Paste { .. }
+            | Duplicate
+            | Remove
+            | NewBus { .. }
+            | RetimeMaps { .. } => return Err(BridgeError::InvalidLayer),
         })
     }
 }

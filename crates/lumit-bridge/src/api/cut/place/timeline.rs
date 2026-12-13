@@ -50,11 +50,11 @@ impl CompositionReference {
                     timeline.set_timeline(true);
                     timeline.set_start_timecode(source.start_timecode());
                     let mut layer = crate::edits::precomp_layer(&doc, timeline, source);
-                    layer.name = super::track_name(std::iter::empty(), false);
+                    layer.name = lumit_core::edits::layers::track_name(std::iter::empty(), false);
                     let (mut picture, sound) = crate::editorial_placement::separate_precomp_sound(
                         &doc,
                         layer,
-                        super::track_name(std::iter::empty(), true),
+                        lumit_core::edits::layers::track_name(std::iter::empty(), true),
                     )?;
                     if sound.is_none() {
                         picture.kind = LayerKind::Sequence {

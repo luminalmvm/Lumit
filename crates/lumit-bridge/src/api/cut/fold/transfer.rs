@@ -25,7 +25,7 @@ fn silent_source(doc: &Document, clip: &Clip) -> bool {
     if clip
         .effects
         .iter()
-        .any(|fx| crate::api::effect::is_audio_effect(&fx.effect.match_name))
+        .any(|fx| lumit_core::fx::builtins::is_audio_effect(&fx.effect.match_name))
     {
         return false;
     }

@@ -9,19 +9,6 @@ use lumit_core::anim::Property;
 use lumit_core::model::{EffectInstance, EffectValue};
 use std::collections::HashSet;
 
-pub(crate) fn track_name<'a>(names: impl IntoIterator<Item = &'a str>, audio_only: bool) -> String {
-    let prefix = if audio_only {
-        "Audio Track "
-    } else {
-        "Video Track "
-    };
-    let taken: HashSet<_> = names.into_iter().collect();
-    (1..)
-        .map(|n| format!("{prefix}{n}"))
-        .find(|name| !taken.contains(name.as_str()))
-        .unwrap_or_else(|| format!("{prefix}1"))
-}
-
 fn picture_fit(
     clip: Uuid,
     source: (f64, f64),
@@ -208,11 +195,9 @@ impl Edit<'_> {
         Ok(clip)
     }
 
-    /// What a new row is called: Picture or Sound, and the first number no
-    /// layer in the composition, or made by this edit, already has with it.
     pub(super) fn row_name(&self, audio_only: bool) -> String {
         let made = self.rows.iter().filter_map(|r| r.fresh.as_ref());
-        track_name(
+        lumit_core::edits::layers::track_name(
             self.comp.layers.iter().chain(made).map(|l| l.name.as_str()),
             audio_only,
         )

@@ -810,16 +810,9 @@ fn place(
     layer.in_point = CompTime(at);
     layer.start_offset = CompTime(at);
     layer.out_point = CompTime(out);
-    edits::solo_on_arrival(&mut layer, outer.layers.iter());
     let layer_id = layer.id;
-    commit(
-        store,
-        vec![Op::AddLayer {
-            comp: outer.id,
-            index: 0,
-            layer: Box::new(layer),
-        }],
-    )?;
+    let ops = super::layers::placement(host, &doc, outer, vec![layer], 0)?;
+    commit(store, ops)?;
     Ok(json!({ "comp": comp_json(inner), "layer": layer_now(store, outer.id, layer_id)? }))
 }
 

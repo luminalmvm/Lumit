@@ -29,7 +29,7 @@ pub(crate) fn instance(
         name: effect.effect.match_name.clone(),
         custom_name: effect.custom_name.clone(),
         enabled: effect.enabled,
-        audio: is_audio_effect(&effect.effect.match_name),
+        audio: lumit_core::fx::builtins::is_audio_effect(&effect.effect.match_name),
         values: effect
             .params
             .iter()

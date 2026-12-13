@@ -4,11 +4,16 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../../frb_generated.dart';
+import '../composition.dart';
 import '../effect.dart';
 import '../effect/dynamic_side.dart';
+import '../folder.dart';
+import '../footage.dart';
 import '../layer.dart';
 import '../mixer.dart';
+import '../project_item.dart';
 import '../retime.dart';
+import '../solid.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
@@ -22,6 +27,7 @@ enum BridgeEditFailure {
   locked,
   route,
   invalid,
+  source,
   nestingLoop,
   ;
 }
@@ -31,6 +37,9 @@ sealed class BridgeLayerEdit with _$BridgeLayerEdit {
   const BridgeLayerEdit._();
 
   const factory BridgeLayerEdit.duplicate() = BridgeLayerEdit_Duplicate;
+  const factory BridgeLayerEdit.replaceSource({
+    required ItemReference item,
+  }) = BridgeLayerEdit_ReplaceSource;
   const factory BridgeLayerEdit.remove() = BridgeLayerEdit_Remove;
   const factory BridgeLayerEdit.paste({
     required List<String> documents,

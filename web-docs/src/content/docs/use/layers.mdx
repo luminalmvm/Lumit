@@ -181,8 +181,11 @@ and markers stay, and the anchor point keeps its place on the picture. A name th
 old source's follows the new one. A layer that becomes a solid loses its Retime, and the status
 line says so.
 
-The menu offers only what the layers can take: a picture for a picture layer, sound for a
-sound layer, and never a composition that contains them.
+The menu offers sources that fit all the selected layers. If you select picture and
+sound together, the new source must have both. Replacing just the picture leaves the
+sound alone. A composition cannot contain itself, even through another composition
+or a Sequence layer. If the replacement fails, all the layers keep their sources.
+One Undo restores the whole selection.
 
 ## Copy and paste
 

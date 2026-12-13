@@ -19,10 +19,11 @@ List<LayerReference>? editLayers(LumitState app, CompositionReference comp,
 
 void reportEditFailure(LumitState app, BridgeError error) {
   app.postNotice(switch (error.editFailure()) {
-      BridgeEditFailure.locked => l10n.cutRefusedLocked,
-      BridgeEditFailure.stale => l10n.cutRefusedStale,
-      BridgeEditFailure.route => l10n.audioRouteRefused,
-      BridgeEditFailure.invalid => l10n.layerEditRefused,
+    BridgeEditFailure.locked => l10n.cutRefusedLocked,
+    BridgeEditFailure.stale => l10n.cutRefusedStale,
+    BridgeEditFailure.route => l10n.audioRouteRefused,
+    BridgeEditFailure.invalid => l10n.layerEditRefused,
     BridgeEditFailure.nestingLoop => l10n.cutRefusedNestingLoop,
+    BridgeEditFailure.source => l10n.replaceSourceRefused,
   });
 }

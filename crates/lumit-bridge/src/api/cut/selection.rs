@@ -297,7 +297,7 @@ impl Edit<'_> {
             }
             AudioEffect { clips, name } => {
                 let selected = self.resolve(&clips, false)?;
-                if !crate::api::effect::is_audio_effect(&name) {
+                if !lumit_core::fx::builtins::is_audio_effect(&name) {
                     return Err(BridgeCutResult::WrongLayer.into());
                 }
                 let doc = self.base.as_ref().ok_or(BridgeError::ReadFailed)?;

@@ -49,7 +49,7 @@ impl LayerReference {
             return Ok(None);
         }
         let sounds =
-            |e: &&EffectInstance| crate::api::effect::is_audio_effect(&e.effect.match_name);
+            |e: &&EffectInstance| lumit_core::fx::builtins::is_audio_effect(&e.effect.match_name);
         let audio = before.iter().filter(sounds).ne(list.iter().filter(sounds));
         let op = if let Some((clips, index)) = sequence {
             let mut next = clips[index].clone();

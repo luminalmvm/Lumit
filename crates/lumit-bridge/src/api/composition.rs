@@ -1143,35 +1143,6 @@ impl CompositionReference {
         Ok(LayerReference::new(self.project, self.id, id))
     }
 
-    /// Place another composition into this one as a Precomp layer.
-    ///
-    /// Refuses to nest a comp inside itself, or inside any comp it holds
-    /// however deep, so A inside B inside A is refused as well. The walk
-    /// visits each comp once, so it costs one pass over the comps below.
-    /// The render still guards against a loop a hand-edited file brings,
-    /// and the Hierarchy panel bounds its own recursion.
-    #[frb(sync)]
-    pub fn add_precomp_layer(
-        &self,
-        comp: &CompositionReference,
-        row: Option<u32>,
-        start_frame: Option<i64>,
-    ) -> Result<LayerReference, BridgeError> {
-        self.place_items(
-            vec![crate::api::project_item::ItemReference::Composition(
-                comp.clone(),
-            )],
-            crate::api::place::BridgeLayerPlacement {
-                row,
-                start_frame,
-                ..Default::default()
-            },
-        )?
-        .into_iter()
-        .next()
-        .ok_or(BridgeError::InvalidLayer)
-    }
-
     /// Pack `layer_ids` into a new composition and put that comp back in their
     /// place as a Precomp layer — the Pre-compose dialogue's one call
     /// (`Ctrl+Shift+C`, docs/07 §13.4).
@@ -1375,7 +1346,10 @@ impl CompositionReference {
     pub fn add_sequence_layer(&self, row: Option<u32>) -> Result<LayerReference, BridgeError> {
         let comp = self.composition()?;
         let layer = crate::edits::base_layer(
-            super::cut::place::track_name(comp.layers.iter().map(|l| l.name.as_str()), false),
+            lumit_core::edits::layers::track_name(
+                comp.layers.iter().map(|l| l.name.as_str()),
+                false,
+            ),
             lumit_core::model::LayerKind::Sequence {
                 clips: Default::default(),
             },

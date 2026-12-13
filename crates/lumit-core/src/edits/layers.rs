@@ -240,3 +240,76 @@ pub fn reset_level(
         }
     }))
 }
+
+pub fn track_names<'a>(
+    names: impl IntoIterator<Item = &'a str>,
+    audio_only: bool,
+) -> impl Iterator<Item = String> + 'a {
+    let prefix = if audio_only {
+        "Audio Track "
+    } else {
+        "Video Track "
+    };
+    let taken: std::collections::HashSet<_> = names.into_iter().collect();
+    (1..=usize::MAX)
+        .map(move |n| format!("{prefix}{n}"))
+        .filter(move |name| !taken.contains(name.as_str()))
+}
+
+pub fn track_name<'a>(names: impl IntoIterator<Item = &'a str>, audio_only: bool) -> String {
+    track_names(names, audio_only).next().unwrap_or_default()
+}
+
+pub fn split_precomp_sound(picture: &mut Layer, audio_name: String) -> Result<Layer, OpError> {
+    use crate::model::LayerKind;
+    use crate::sequence::placement;
+    let mut sound_clip = placement::from_layer(picture)
+        .map_err(|_| OpError::InvalidSpan)?
+        .ok_or(OpError::InvalidSpan)?;
+    let link = Uuid::now_v7();
+    let mut picture_clip = sound_clip.clone();
+    picture_clip.link = Some(link);
+    picture_clip.audible = false;
+    sound_clip.renew();
+    sound_clip.link = Some(link);
+    sound_clip.audible = true;
+    let mut sound = crate::edits::base_layer(
+        audio_name,
+        LayerKind::Sequence {
+            clips: Default::default(),
+        },
+        picture.out_point.0,
+        Default::default(),
+    );
+    sound.in_point = picture.in_point;
+    sound.start_offset = picture.start_offset;
+    sound.switches.solo = picture.switches.solo;
+    sound.switches.locked = picture.switches.locked;
+    sound.switches.audible = picture.switches.audible;
+    sound.audio_only = true;
+    sound.label = 1;
+    sound.volume_db = std::mem::replace(&mut picture.volume_db, Property::zero());
+    sound.pan = std::mem::replace(&mut picture.pan, Property::zero());
+    sound.audio_routes = std::mem::take(&mut picture.audio_routes);
+    sound.duck = picture.duck.take();
+    let (rack, visual) = std::mem::take(&mut picture.effects)
+        .into_iter()
+        .partition(|fx| crate::fx::builtins::is_audio_effect(&fx.effect.match_name));
+    sound.effects = rack;
+    picture.effects = visual;
+    if !sound.effects.is_empty() {
+        sound.graph = picture.graph.clone();
+        sound.graph.prune_rows(&sound.effects);
+        picture.graph.prune_rows(&picture.effects);
+    }
+    sound.audio_gain_db = std::mem::take(&mut picture.audio_gain_db);
+    sound.pitch_follows_speed = std::mem::take(&mut picture.pitch_follows_speed);
+    for (layer, clip) in [(picture, picture_clip), (&mut sound, sound_clip)] {
+        layer.kind = LayerKind::Sequence {
+            clips: vec![clip].into(),
+        };
+        layer.graph_inputs = None;
+        layer.retime = None;
+    }
+    Ok(sound)
+}

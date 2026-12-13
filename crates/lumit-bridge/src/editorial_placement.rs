@@ -2,7 +2,7 @@ pub(crate) mod sources;
 
 use std::borrow::Cow;
 
-use lumit_core::anim::{Animation, Property};
+use lumit_core::anim::Animation;
 use lumit_core::captions::CaptionsEdit;
 use lumit_core::model::{Composition, Document, Layer, LayerKind, ProjectItem};
 use lumit_core::ops::Op;
@@ -28,69 +28,15 @@ pub(crate) fn composition_has_audio(
 
 pub(crate) fn separate_precomp_sound(
     doc: &Document,
-    picture: Layer,
+    mut picture: Layer,
     audio_name: String,
 ) -> Result<(Layer, Option<Layer>), BridgeError> {
     if !lumit_render::headless::AudioJobsBuilder::new().layer_has_audio(doc, &picture) {
         return Ok((picture, None));
     }
-    let (picture, sound) = split_precomp_sound(picture, audio_name)?;
+    let sound = lumit_core::edits::layers::split_precomp_sound(&mut picture, audio_name)
+        .map_err(BridgeError::OpError)?;
     Ok((picture, Some(sound)))
-}
-
-pub(crate) fn split_precomp_sound(
-    mut picture: Layer,
-    audio_name: String,
-) -> Result<(Layer, Layer), BridgeError> {
-    let mut sound_clip = placement::from_layer(&picture)
-        .map_err(|_| BridgeError::InvalidTime)?
-        .ok_or(BridgeError::InvalidLayer)?;
-    let link = Uuid::now_v7();
-    let mut picture_clip = sound_clip.clone();
-    picture_clip.link = Some(link);
-    picture_clip.audible = false;
-    sound_clip.id = Uuid::now_v7();
-    sound_clip.link = Some(link);
-    sound_clip.audible = true;
-    let mut sound = crate::edits::base_layer(
-        audio_name,
-        LayerKind::Sequence {
-            clips: Default::default(),
-        },
-        picture.out_point.0,
-        Default::default(),
-    );
-    sound.in_point = picture.in_point;
-    sound.start_offset = picture.start_offset;
-    sound.switches.solo = picture.switches.solo;
-    sound.switches.locked = picture.switches.locked;
-    sound.switches.audible = picture.switches.audible;
-    sound.audio_only = true;
-    sound.label = 1;
-    sound.volume_db = std::mem::replace(&mut picture.volume_db, Property::zero());
-    sound.pan = std::mem::replace(&mut picture.pan, Property::zero());
-    sound.audio_routes = std::mem::take(&mut picture.audio_routes);
-    sound.duck = picture.duck.take();
-    let (rack, visual) = std::mem::take(&mut picture.effects)
-        .into_iter()
-        .partition(|fx| crate::api::effect::is_audio_effect(&fx.effect.match_name));
-    sound.effects = rack;
-    picture.effects = visual;
-    if !sound.effects.is_empty() {
-        sound.graph = picture.graph.clone();
-        sound.graph.prune_rows(&sound.effects);
-        picture.graph.prune_rows(&picture.effects);
-    }
-    sound.audio_gain_db = std::mem::take(&mut picture.audio_gain_db);
-    sound.pitch_follows_speed = std::mem::take(&mut picture.pitch_follows_speed);
-    for (layer, clip) in [(&mut picture, picture_clip), (&mut sound, sound_clip)] {
-        layer.kind = LayerKind::Sequence {
-            clips: vec![clip].into(),
-        };
-        layer.graph_inputs = None;
-        layer.retime = None;
-    }
-    Ok((picture, sound))
 }
 
 pub(crate) fn separate_precomposed_sound(
@@ -113,7 +59,7 @@ pub(crate) fn separate_precomposed_sound(
     if !has_sound {
         return Ok(());
     }
-    let track_name = crate::api::cut::place::track_name(
+    let track_name = lumit_core::edits::layers::track_name(
         outer.layers.iter().map(|layer| layer.name.as_str()),
         true,
     );
@@ -123,8 +69,8 @@ pub(crate) fn separate_precomposed_sound(
             continue;
         };
         if layer.id == picture_id && !layer.is_adjustment() {
-            let (picture, sound) = split_precomp_sound((**layer).clone(), track_name)?;
-            **layer = picture;
+            let sound = lumit_core::edits::layers::split_precomp_sound(layer, track_name)
+                .map_err(BridgeError::OpError)?;
             addition = Some((*index + 1, sound));
             break;
         }

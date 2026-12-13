@@ -40,71 +40,65 @@ pub(super) fn seed(item: Uuid, path: PathBuf) {
     }
 }
 
+fn sources(kind: &LayerKind) -> impl Iterator<Item = Uuid> + '_ {
+    let (one, clips): (_, &[lumit_core::sequence::Clip]) = match kind {
+        LayerKind::Footage { item } | LayerKind::Precomp { comp: item } => (Some(*item), &[]),
+        LayerKind::Sequence { clips } => (None, clips),
+        _ => (None, &[]),
+    };
+    one.into_iter()
+        .chain(
+            clips
+                .iter()
+                .filter(|clip| clip.audible)
+                .filter_map(|clip| match clip.source {
+                    ClipSource::Footage(id) | ClipSource::Comp(id) => Some(id),
+                    ClipSource::Solid(_) | ClipSource::Adjustment => None,
+                }),
+        )
+}
+
 impl AudioJobsBuilder {
     pub fn layer_has_audio(&mut self, doc: &Document, layer: &lumit_core::model::Layer) -> bool {
-        layer.is_bus() || self.kind_has_audio(doc, &layer.kind, &mut Vec::new())
-    }
-
-    fn kind_has_audio(
-        &mut self,
-        doc: &Document,
-        kind: &LayerKind,
-        visited: &mut Vec<Uuid>,
-    ) -> bool {
-        match kind {
-            LayerKind::Footage { item, .. } => match doc.item(*item) {
-                Some(ProjectItem::Footage(f)) => self.item_has_audio(*item, &footage_path(f)),
-                _ => false,
-            },
-            LayerKind::Precomp { comp: nested_id } => {
-                if visited.contains(nested_id) {
-                    return false;
-                }
-                let Some(nested) = doc.comp(*nested_id) else {
-                    return false;
-                };
-                visited.push(*nested_id);
-                let mut has = false;
-                for l in &nested.layers {
-                    if self.kind_has_audio(doc, &l.kind, visited) {
-                        has = true;
-                        break;
-                    }
-                }
-
-                if let Some(graph) = &nested.graph {
-                    for node in &graph.nodes {
-                        let lumit_core::comp_graph::GraphNode::Read { id, item, .. } = node else {
-                            continue;
-                        };
-                        let read = doc
-                            .item(*item)
-                            .and_then(|i| lumit_core::comp_graph::read_layer(*id, i, nested));
-                        if read.is_some_and(|l| self.kind_has_audio(doc, &l.kind, visited)) {
-                            has = true;
-                            break;
-                        }
-                    }
-                }
-                visited.pop();
-                has
-            }
-            LayerKind::Sequence { clips } => {
-                clips
-                    .iter()
-                    .filter(|clip| clip.audible)
-                    .any(|clip| match clip.source {
-                        ClipSource::Footage(item) => {
-                            self.kind_has_audio(doc, &LayerKind::Footage { item }, visited)
-                        }
-                        ClipSource::Comp(comp) => {
-                            self.kind_has_audio(doc, &LayerKind::Precomp { comp }, visited)
-                        }
-                        ClipSource::Solid(_) | ClipSource::Adjustment => false,
-                    })
-            }
-            _ => false,
+        if layer.is_bus() {
+            return true;
         }
+        let mut pending = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut visit = |id, pending: &mut Vec<Uuid>| {
+            if !seen.insert(id) {
+                return false;
+            }
+            match doc.item(id) {
+                Some(ProjectItem::Footage(f)) => self.item_has_audio(id, &footage_path(f)),
+                Some(ProjectItem::Composition(_)) => {
+                    pending.push(id);
+                    false
+                }
+                _ => false,
+            }
+        };
+        if sources(&layer.kind).any(|id| visit(id, &mut pending)) {
+            return true;
+        }
+        while let Some(id) = pending.pop() {
+            let Some(comp) = doc.comp(id) else {
+                continue;
+            };
+            let placed = comp.layers.iter().flat_map(|l| sources(&l.kind));
+            let reads = comp
+                .graph
+                .iter()
+                .flat_map(|g| &g.nodes)
+                .filter_map(|node| match node {
+                    lumit_core::comp_graph::GraphNode::Read { item, .. } => Some(*item),
+                    _ => None,
+                });
+            if placed.chain(reads).any(|id| visit(id, &mut pending)) {
+                return true;
+            }
+        }
+        false
     }
 
     pub fn item_audio_streams(&mut self, item: Uuid, path: &Path) -> u32 {

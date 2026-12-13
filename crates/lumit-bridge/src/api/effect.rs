@@ -211,33 +211,6 @@ pub const NAMESPACE_LFX: &str = "lfx";
 /// group, one switch-off command, one provenance line.
 pub const NAMESPACE_AUDIO: &str = "audio";
 
-/// Whether a catalogue name is an audio plugin's — the match name's own prefix,
-/// which is the one place provenance is carried.
-///
-/// Provenance only. What tells sound from picture is [`is_audio_effect`]: a
-/// built-in audio effect has no prefix and is still sound.
-#[frb(ignore)]
-fn is_audio_match_name(match_name: &str) -> bool {
-    lumit_core::fx::builtins::audio_plugin_id(match_name).is_some()
-}
-
-/// Whether an entry in the catalogue is **sound**: a built-in filed under
-/// [`FxCategory::Audio`](lumit_core::fx::schema::FxCategory::Audio), or a hosted audio
-/// plugin.
-///
-/// The family, not the name. A plugin still answers by its prefix because a
-/// hosted definition declares whatever category its own menu path suggests and
-/// none of Lumit's families is a claim about somebody else's effect; a
-/// built-in answers by the family it declared, which is the whole reason
-/// `FxCategory::Audio` exists.
-#[frb(ignore)]
-pub(crate) fn is_audio_effect(match_name: &str) -> bool {
-    is_audio_match_name(match_name)
-        || lumit_core::fx::catalogue::BUILTIN_DEFS
-            .get(match_name)
-            .is_some_and(|def| def.schema().category == lumit_core::fx::schema::FxCategory::Audio)
-}
-
 mod catalogue;
 pub(crate) mod read;
 use catalogue::catalogue;

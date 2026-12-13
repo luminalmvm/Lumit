@@ -1,122 +1,161 @@
 //! Pointing a layer at a different source, keeping everything else on it.
 
 use flutter_rust_bridge::frb;
-use lumit_core::anim::{Animation, Property};
-use lumit_core::model::{Composition, Document, LayerKind, TransformProp};
-use lumit_core::ops::Op;
+use lumit_core::anim::Animation;
+use lumit_core::edits::layers::Selection;
+use lumit_core::model::{Composition, Document, LayerKind, ProjectItem, TransformProp};
+use lumit_core::ops::{Op, OpError};
+use std::path::Path;
 use uuid::Uuid;
 
-use crate::api::{layer::LayerReference, project_item::ItemReference, BridgeError};
+use crate::api::{
+    composition::CompositionReference,
+    layer::LayerReference,
+    project_item::{item_reference, ItemReference},
+    BridgeError,
+};
 
-/// `p` with every number times `k`. An expression is left to itself.
-fn scaled(p: &Property, k: f64) -> Option<Animation> {
-    match &p.animation {
-        Animation::Static(v) => Some(Animation::Static(v * k)),
-        Animation::Keyframed(keys) => {
-            let mut keys = keys.clone();
-            for key in &mut keys {
-                key.value *= k;
-            }
-            Some(Animation::Keyframed(keys))
-        }
-        Animation::Expression(_) => None,
-    }
+struct Targets<'a> {
+    doc: &'a Document,
+    comp: &'a Composition,
+    file: Option<&'a Path>,
+    picture: bool,
+    sound: bool,
 }
 
-impl LayerReference {
-    /// Whether this layer can take another source: footage, a solid or a
-    /// precomp.
-    #[frb(sync)]
-    pub fn can_replace_source(&self) -> Result<bool, BridgeError> {
-        Ok(matches!(
-            self.item()?.kind,
-            LayerKind::Footage { .. } | LayerKind::Solid { .. } | LayerKind::Precomp { .. }
-        ))
-    }
-
-    /// Whether this layer can take `item` as its source, so a menu offers only
-    /// what works: a picture layer wants a picture, a sound layer wants sound,
-    /// and a composition can't hold itself. Probes the file, so ask as a menu
-    /// opens.
-    #[frb(sync)]
-    pub fn can_take_source(&self, item: &ItemReference) -> Result<bool, BridgeError> {
-        if self.project_id != item.project_id() || !self.can_replace_source()? {
-            return Ok(false);
+impl<'a> Targets<'a> {
+    fn new(
+        doc: &'a Document,
+        file: Option<&'a Path>,
+        selected: &Selection<'a>,
+    ) -> Result<Self, BridgeError> {
+        if selected.rows.is_empty()
+            || selected
+                .rows
+                .iter()
+                .any(|(_, l)| source_of(&l.kind).is_none())
+        {
+            return Err(BridgeError::NotConvertible);
         }
-        let layer = self.item()?;
-        let doc = self.document()?;
-        let footage = match item {
-            ItemReference::Folder(_) => return Ok(false),
-            ItemReference::Solid(_) => return Ok(!layer.audio_only),
-            ItemReference::Composition(c) => {
-                return Ok(doc.comp(c.id).is_some() && !doc.would_nest_itself(self.comp_id, c.id))
-            }
-            ItemReference::Footage(f) => match doc.item(f.id) {
-                Some(lumit_core::model::ProjectItem::Footage(footage)) => footage,
-                _ => return Ok(false),
-            },
-        };
-        // A model is drawn by a kind of its own.
-        if lumit_scene::is_model(footage.media.on_disk()) {
-            return Ok(false);
-        }
-        let proj = self.project()?;
-        let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-        let file = state.path.clone();
-        drop(state);
-        let source = crate::editorial_placement::sources::Source::footage(file.as_deref(), footage);
-        Ok(if layer.audio_only {
-            source.accepts_sound()
-        } else {
-            source.picture()
+        Ok(Self {
+            doc,
+            comp: selected.composition,
+            file,
+            picture: selected.rows.iter().any(|(_, l)| !l.audio_only),
+            sound: selected.rows.iter().any(|(_, l)| l.audio_only),
         })
     }
 
-    /// Point this layer at `item`, keeping its transform, keys, masks, effects
-    /// and markers. An anchor keeps its place on the picture as the size
-    /// changes, a name that was the old source's follows the new one, and a
-    /// Retime goes when the layer becomes a solid, which has no time to remap.
-    /// Returns whether it did. One undo step.
-    #[frb(sync)]
-    pub fn set_source_item(&self, item: &ItemReference) -> Result<bool, BridgeError> {
-        if !self.can_take_source(item)? {
-            return Err(BridgeError::NotConvertible);
-        }
-        let layer = self.item()?;
-        let comp = self.composition()?;
-        let doc = self.document()?;
-        let kind = match item {
-            ItemReference::Footage(f) => LayerKind::Footage { item: f.id },
-            ItemReference::Solid(s) => LayerKind::Solid { def: s.id },
-            ItemReference::Composition(c) => LayerKind::Precomp { comp: c.id },
-            ItemReference::Folder(_) => return Err(BridgeError::InvalidItem),
-        };
-        let new_id = source_of(&kind);
-        let mut ops = vec![Op::SetLayerKind {
-            comp: self.comp_id,
-            layer: self.layer_id,
-            kind: Box::new(kind.clone()),
-        }];
-        let was = source_of(&layer.kind);
-        if was.and_then(|id| doc.item(id)).map(|i| i.name()) == Some(layer.name.as_str()) {
-            if let Some(name) = new_id.and_then(|id| doc.item(id)).map(|i| i.name()) {
-                ops.push(Op::RenameLayer {
-                    comp: self.comp_id,
-                    layer: self.layer_id,
-                    name: name.to_string(),
-                });
+    fn source(&self, item: &ProjectItem) -> Result<LayerKind, BridgeError> {
+        match item {
+            ProjectItem::Solid(s) if !self.sound => Ok(LayerKind::Solid { def: s.id }),
+            ProjectItem::Composition(c) if !item.is_private_artwork() => {
+                if self.doc.would_nest_itself(self.comp.id, c.id) {
+                    return Err(BridgeError::OpError(OpError::NestingLoop));
+                }
+                if self.sound
+                    && !crate::editorial_placement::composition_has_audio(self.doc, self.comp, c)
+                {
+                    return Err(BridgeError::NotConvertible);
+                }
+                Ok(LayerKind::Precomp { comp: c.id })
             }
+            ProjectItem::Footage(f) if !lumit_scene::is_model(f.media.on_disk()) => {
+                let source = crate::editorial_placement::sources::Source::footage(self.file, f);
+                if (self.picture && !source.picture()) || (self.sound && !source.accepts_sound()) {
+                    return Err(BridgeError::NotConvertible);
+                }
+                Ok(LayerKind::Footage { item: f.id })
+            }
+            _ => Err(BridgeError::NotConvertible),
         }
-        let sizes = {
-            let proj = self.project()?;
-            let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-            let file = state.path.clone();
-            drop(state);
-            (
-                size_of(file.as_deref(), &doc, &comp, &layer.kind),
-                size_of(file.as_deref(), &doc, &comp, &kind),
-            )
+    }
+}
+
+impl CompositionReference {
+    #[frb(sync)]
+    pub fn replacement_sources(
+        &self,
+        layers: Vec<Uuid>,
+    ) -> Result<Vec<(ItemReference, String)>, BridgeError> {
+        let project = self.project()?;
+        let state = project.read().map_err(|_| BridgeError::ReadFailed)?;
+        let doc = state.store.snapshot();
+        let file = state.path.clone();
+        drop(state);
+        let comp = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
+        let selected = Selection::resolve(comp, &layers, false).map_err(BridgeError::OpError)?;
+        let targets = Targets::new(&doc, file.as_deref(), &selected)?;
+        Ok(doc
+            .project_items()
+            .filter(|item| matches!(item, ProjectItem::Folder(_)) || targets.source(item).is_ok())
+            .map(|item| {
+                (
+                    item_reference(self.project_id(), item),
+                    item.name().to_owned(),
+                )
+            })
+            .collect())
+    }
+}
+
+pub(super) fn replacement(
+    target: &CompositionReference,
+    doc: &Document,
+    selected: &Selection<'_>,
+    item: &ItemReference,
+) -> Result<Vec<Op>, BridgeError> {
+    let source = doc.item(item.item_id()).ok_or(BridgeError::InvalidItem)?;
+    if item_reference(target.project_id(), source) != *item {
+        return Err(BridgeError::InvalidItem);
+    }
+    let project = target.project()?;
+    let file = project
+        .read()
+        .map_err(|_| BridgeError::ReadFailed)?
+        .path
+        .clone();
+    let targets = Targets::new(doc, file.as_deref(), selected)?;
+    let kind = targets.source(source)?;
+    let comp = selected.composition;
+    let new_size = size_of(file.as_deref(), doc, comp, &kind);
+    let mut ops = Vec::new();
+    for &(_, layer) in &selected.rows {
+        let was = source_of(&layer.kind);
+        if was == Some(source.id()) {
+            continue;
+        }
+        ops.push(Op::SetLayerKind {
+            comp: comp.id,
+            layer: layer.id,
+            kind: Box::new(kind.clone()),
+        });
+        let inputs = match kind {
+            LayerKind::Precomp { comp } => crate::edits::graph_inputs_for(doc, comp),
+            _ => None,
         };
+        if layer.graph_inputs.is_some() || inputs.is_some() {
+            ops.push(Op::SetLayerGraphInputs {
+                comp: comp.id,
+                layer: layer.id,
+                inputs: inputs.map(Box::new),
+            });
+        }
+        if !layer.audio_only && layer.switches.audible && !matches!(kind, LayerKind::Solid { .. }) {
+            ops.push(Op::SetLayerAudible {
+                comp: comp.id,
+                layer: layer.id,
+                audible: false,
+            });
+        }
+        if was.and_then(|id| doc.item(id)).map(|i| i.name()) == Some(layer.name.as_str()) {
+            ops.push(Op::RenameLayer {
+                comp: comp.id,
+                layer: layer.id,
+                name: source.name().to_owned(),
+            });
+        }
+        let sizes = (size_of(file.as_deref(), doc, comp, &layer.kind), new_size);
         if let (Some((from_w, from_h)), Some((to_w, to_h))) = sizes {
             let tr = &layer.transform;
             for (prop, property, k) in [
@@ -126,10 +165,12 @@ impl LayerReference {
                 if (k - 1.0).abs() < 1e-9 || !k.is_finite() {
                     continue;
                 }
-                if let Some(animation) = scaled(property, k) {
+                if !matches!(property.animation, Animation::Expression(_)) {
+                    let mut animation = property.animation.clone();
+                    animation.scale_values(k);
                     ops.push(Op::SetTransformProperty {
-                        comp: self.comp_id,
-                        layer: self.layer_id,
+                        comp: comp.id,
+                        layer: layer.id,
                         prop,
                         animation,
                     });
@@ -137,18 +178,18 @@ impl LayerReference {
             }
         }
         if matches!(kind, LayerKind::Solid { .. }) && layer.retime.is_some() {
-            ops.push(self.unretime_op(
-                &layer,
+            let reference = LayerReference::new(target.project_id(), comp.id, layer.id);
+            ops.push(reference.unretime_op(
+                layer,
                 Op::SetRetimeProperty {
-                    comp: self.comp_id,
-                    layer: self.layer_id,
+                    comp: comp.id,
+                    layer: layer.id,
                     retime: None,
                 },
             ));
         }
-        self.commit(Op::Batch { ops })?;
-        Ok(true)
     }
+    Ok(ops)
 }
 
 /// The project item a layer of this kind shows.
@@ -163,7 +204,7 @@ fn source_of(kind: &LayerKind) -> Option<Uuid> {
 
 /// How big a picture this kind of layer has, in its own pixels.
 fn size_of(
-    file: Option<&std::path::Path>,
+    file: Option<&Path>,
     doc: &Document,
     comp: &Composition,
     kind: &LayerKind,

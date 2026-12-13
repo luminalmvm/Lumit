@@ -770,13 +770,6 @@ class CompositionReference {
       .crateApiCompositionCompositionReferenceAddNullLayer(
           that: this, row: row);
 
-  /// Place another composition into this one as a Precomp layer.
-  ///
-  /// Refuses to nest a comp inside itself, or inside any comp it holds
-  /// however deep, so A inside B inside A is refused as well. The walk
-  /// visits each comp once, so it costs one pass over the comps below.
-  /// The render still guards against a loop a hand-edited file brings,
-  /// and the Hierarchy panel bounds its own recursion.
   LayerReference addPrecompLayer(
           {required CompositionReference comp, int? row, int? startFrame}) =>
       BridgeLib.instance.api
@@ -3388,6 +3381,12 @@ class CompositionReference {
           kinds: kinds,
           colours: colours,
           view: view);
+
+  List<(ItemReference, String)> replacementSources(
+          {required List<UuidValue> layers}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceReplacementSources(
+              that: this, layers: layers);
 
   /// Whether `layer` may send or output to `bus` without the sound going
   /// round in a circle, for a menu to ask before it offers the bus.

@@ -579,6 +579,10 @@ impl Host for Headless {
         Ok(std::iter::once(layer).chain(beside).collect())
     }
 
+    fn layer_has_audio(&self, doc: &lumit_core::model::Document, layer: &Layer) -> bool {
+        lumit_render::headless::AudioJobsBuilder::new().layer_has_audio(doc, layer)
+    }
+
     fn export_start(&self, comp: Uuid, out: Option<&Path>) -> Result<u64, ScriptError> {
         let name = self
             .store

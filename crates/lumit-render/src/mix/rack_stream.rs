@@ -31,10 +31,7 @@ pub(crate) fn sounds(effects: &[EffectInstance]) -> bool {
 }
 
 fn audio_effect(e: &EffectInstance) -> bool {
-    lumit_core::fx::builtins::audio_plugin_id(&e.effect.match_name).is_some()
-        || lumit_core::fx::catalogue::BUILTIN_DEFS
-            .get(&e.effect.match_name)
-            .is_some_and(|def| def.schema().category == lumit_core::fx::schema::FxCategory::Audio)
+    lumit_core::fx::builtins::is_audio_effect(&e.effect.match_name)
 }
 
 pub struct NodeRack {

@@ -3324,20 +3324,6 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceCanProjectFromCamera(
           that: this, selected: selected, frame: frame);
 
-  /// Whether this layer can take another source: footage, a solid or a
-  /// precomp.
-  bool canReplaceSource() =>
-      BridgeLib.instance.api.crateApiLayerLayerReferenceCanReplaceSource(
-        that: this,
-      );
-
-  /// Whether this layer can take `item` as its source, so a menu offers only
-  /// what works: a picture layer wants a picture, a sound layer wants sound,
-  /// and a composition can't hold itself. Probes the file, so ask as a menu
-  /// opens.
-  bool canTakeSource({required ItemReference item}) => BridgeLib.instance.api
-      .crateApiLayerLayerReferenceCanTakeSource(that: this, item: item);
-
   /// This layer's captions, or `None` when it is not a caption layer.
   BridgeCaptions? captions() =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceCaptions(
@@ -5323,14 +5309,6 @@ class LayerReference {
   /// A solo safe layer keeps sounding while another layer is soloed.
   void setSoloSafe({required bool enabled}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceSetSoloSafe(that: this, enabled: enabled);
-
-  /// Point this layer at `item`, keeping its transform, keys, masks, effects
-  /// and markers. An anchor keeps its place on the picture as the size
-  /// changes, a name that was the old source's follows the new one, and a
-  /// Retime goes when the layer becomes a solid, which has no time to remap.
-  /// Returns whether it did. One undo step.
-  bool setSourceItem({required ItemReference item}) => BridgeLib.instance.api
-      .crateApiLayerLayerReferenceSetSourceItem(that: this, item: item);
 
   /// Move or trim the layer. One op, so a drag that changes the in point and
   /// the start offset together — a slip edit — is still one undo step.

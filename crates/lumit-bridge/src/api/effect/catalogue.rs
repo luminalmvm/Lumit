@@ -26,7 +26,7 @@ pub(super) fn catalogue(
         .map(|schema| {
             let (inputs, outputs) = crate::api::graph::catalogue_ports(schema.match_name);
             let plugin = lumit_ofx::discover::plugin_of(schema.match_name);
-            if is_audio_match_name(schema.match_name) {
+            if lumit_core::fx::builtins::audio_plugin_id(schema.match_name).is_some() {
                 return BridgeEffectInfo {
                     name: schema.match_name.to_owned(),
                     label: schema.label.to_owned(),

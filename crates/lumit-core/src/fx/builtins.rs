@@ -137,6 +137,14 @@ pub fn audio_plugin_id(match_name: &str) -> Option<&str> {
         .or_else(|| match_name.strip_prefix(VST3_MATCH_PREFIX))
 }
 
+#[must_use]
+pub fn is_audio_effect(match_name: &str) -> bool {
+    audio_plugin_id(match_name).is_some()
+        || super::catalogue::BUILTIN_DEFS
+            .get(match_name)
+            .is_some_and(|def| def.schema().category == super::schema::FxCategory::Audio)
+}
+
 /// Which namespace an entry in the catalogue belongs to, from its match name.
 ///
 /// Nothing on [`EffectSchema`] says where an effect came from — a declaration
@@ -496,34 +504,6 @@ fn keep_saved_edges(e: &mut EffectInstance) {
     }
 }
 
-/// Scale every value a property holds by `k`, curve shape included.
-///
-/// A span's four control points are `(v, v + speed·influence·Δt)` at each end
-/// (see [`crate::anim::CubicSpan::from_ae`]), so a value axis multiplied by `k`
-/// is exactly the same curve scaled — provided the speeds go with it. Times and
-/// influences are untouched: they live on the other axis.
-pub(crate) fn scale_property(p: &mut Property, k: f64) {
-    use crate::anim::{Animation, SideInterp};
-    let scale_side = |s: &mut SideInterp| {
-        if let SideInterp::Bezier { speed, .. } = s {
-            *speed *= k;
-        }
-    };
-    match &mut p.animation {
-        Animation::Static(v) => *v *= k,
-        Animation::Keyframed(keys) => {
-            for key in keys {
-                key.value *= k;
-                scale_side(&mut key.interp_in);
-                scale_side(&mut key.interp_out);
-            }
-        }
-        // An expression computes its own number; rewriting someone's script is
-        // worse than leaving it, and the row is now read as pixels either way.
-        Animation::Expression(_) => {}
-    }
-}
-
 /// Convert a saved instance's share-of-the-frame values into px@comp,
 /// the compatibility read for the move to pixel units.
 ///
@@ -548,7 +528,7 @@ pub fn migrate_percent_to_px(effects: &mut [EffectInstance], w: f64, h: f64) {
                     _ => continue,
                 };
                 if let EffectValue::Float(prop) = &mut p.value {
-                    scale_property(prop, basis / 100.0);
+                    prop.animation.scale_values(basis / 100.0);
                 }
             }
             e.effect.version = 2;
@@ -574,7 +554,7 @@ pub fn migrate_percent_to_px(effects: &mut [EffectInstance], w: f64, h: f64) {
                     continue;
                 }
                 if let EffectValue::Float(prop) = &mut p.value {
-                    scale_property(prop, run / 100.0);
+                    prop.animation.scale_values(run / 100.0);
                 }
             }
             e.effect.version = 2;
@@ -591,7 +571,7 @@ pub fn migrate_percent_to_px(effects: &mut [EffectInstance], w: f64, h: f64) {
                     continue;
                 }
                 if let EffectValue::Float(prop) = &mut p.value {
-                    scale_property(prop, basis / 100.0);
+                    prop.animation.scale_values(basis / 100.0);
                 }
             }
             e.effect.version = 2;
@@ -608,7 +588,7 @@ pub fn migrate_percent_to_px(effects: &mut [EffectInstance], w: f64, h: f64) {
                     _ => continue,
                 };
                 if let EffectValue::Float(prop) = &mut p.value {
-                    scale_property(prop, basis / 100.0);
+                    prop.animation.scale_values(basis / 100.0);
                 }
             }
             e.effect.version = 2;
@@ -623,7 +603,7 @@ pub fn migrate_percent_to_px(effects: &mut [EffectInstance], w: f64, h: f64) {
                     continue;
                 }
                 if let EffectValue::Float(prop) = &mut p.value {
-                    scale_property(prop, diag / 100.0);
+                    prop.animation.scale_values(diag / 100.0);
                 }
             }
             e.effect.version = 12;

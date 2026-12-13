@@ -908,10 +908,26 @@ fn a_composition_cannot_contain_itself_through_clips_or_layers() -> Result<(), B
     assert_eq!(outer.get_layers()?.len(), 1);
 
     let edit = project.new_composition("Programme".into(), None)?;
-    assert!(shape.can_take_source(&ItemReference::Composition(edit.clone()))?);
+    let allowed = || -> Result<bool, BridgeError> {
+        Ok(inner
+            .replacement_sources(vec![shape.id()])?
+            .iter()
+            .any(|(item, _)| item == &ItemReference::Composition(edit.clone())))
+    };
+    assert!(allowed()?);
     assert_eq!(edit.cut_place_comp(None, &outer, 0)?, BridgeCutResult::Done);
     let at = inner.document_revision()?;
-    assert!(!shape.can_take_source(&ItemReference::Composition(edit.clone()))?);
+    assert!(!allowed()?);
+    assert!(matches!(
+        inner.edit_layers(
+            vec![shape.id()],
+            crate::api::composition::layer_edit::BridgeLayerEdit::ReplaceSource {
+                item: ItemReference::Composition(edit.clone())
+            },
+            Some(at)
+        ),
+        Err(BridgeError::OpError(OpError::NestingLoop))
+    ));
     assert!(matches!(
         inner.add_precomp_layer(&edit, None, None),
         Err(BridgeError::OpError(OpError::NestingLoop))
@@ -944,6 +960,6 @@ fn a_composition_cannot_contain_itself_through_clips_or_layers() -> Result<(), B
     ));
     assert_eq!(inner.document_revision()?, at);
     project.undo()?;
-    assert!(shape.can_take_source(&ItemReference::Composition(edit))?);
+    assert!(allowed()?);
     Ok(())
 }

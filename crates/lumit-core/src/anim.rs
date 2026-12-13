@@ -543,6 +543,27 @@ pub struct Property {
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
+impl Animation {
+    pub fn scale_values(&mut self, factor: f64) {
+        match self {
+            Self::Static(value) => *value *= factor,
+            Self::Keyframed(keys) => {
+                for key in keys {
+                    key.value *= factor;
+                    for side in [&mut key.interp_in, &mut key.interp_out] {
+                        if let SideInterp::Bezier { speed, .. } | SideInterp::Auto { speed, .. } =
+                            side
+                        {
+                            *speed *= factor;
+                        }
+                    }
+                }
+            }
+            Self::Expression(_) => {}
+        }
+    }
+}
+
 impl Property {
     /// serde-default helper for 2.5D fields added after 1.0 projects existed.
     pub fn zero() -> Self {

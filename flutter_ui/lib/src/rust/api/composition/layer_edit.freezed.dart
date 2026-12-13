@@ -52,6 +52,7 @@ extension BridgeLayerEditPatterns on BridgeLayerEdit {
   @optionalTypeArgs
   TResult maybeMap<TResult extends Object?>({
     TResult Function(BridgeLayerEdit_Duplicate value)? duplicate,
+    TResult Function(BridgeLayerEdit_ReplaceSource value)? replaceSource,
     TResult Function(BridgeLayerEdit_Remove value)? remove,
     TResult Function(BridgeLayerEdit_Paste value)? paste,
     TResult Function(BridgeLayerEdit_NewBus value)? newBus,
@@ -78,6 +79,8 @@ extension BridgeLayerEditPatterns on BridgeLayerEdit {
     switch (_that) {
       case BridgeLayerEdit_Duplicate() when duplicate != null:
         return duplicate(_that);
+      case BridgeLayerEdit_ReplaceSource() when replaceSource != null:
+        return replaceSource(_that);
       case BridgeLayerEdit_Remove() when remove != null:
         return remove(_that);
       case BridgeLayerEdit_Paste() when paste != null:
@@ -139,6 +142,8 @@ extension BridgeLayerEditPatterns on BridgeLayerEdit {
   @optionalTypeArgs
   TResult map<TResult extends Object?>({
     required TResult Function(BridgeLayerEdit_Duplicate value) duplicate,
+    required TResult Function(BridgeLayerEdit_ReplaceSource value)
+        replaceSource,
     required TResult Function(BridgeLayerEdit_Remove value) remove,
     required TResult Function(BridgeLayerEdit_Paste value) paste,
     required TResult Function(BridgeLayerEdit_NewBus value) newBus,
@@ -165,6 +170,8 @@ extension BridgeLayerEditPatterns on BridgeLayerEdit {
     switch (_that) {
       case BridgeLayerEdit_Duplicate():
         return duplicate(_that);
+      case BridgeLayerEdit_ReplaceSource():
+        return replaceSource(_that);
       case BridgeLayerEdit_Remove():
         return remove(_that);
       case BridgeLayerEdit_Paste():
@@ -223,6 +230,7 @@ extension BridgeLayerEditPatterns on BridgeLayerEdit {
   @optionalTypeArgs
   TResult? mapOrNull<TResult extends Object?>({
     TResult? Function(BridgeLayerEdit_Duplicate value)? duplicate,
+    TResult? Function(BridgeLayerEdit_ReplaceSource value)? replaceSource,
     TResult? Function(BridgeLayerEdit_Remove value)? remove,
     TResult? Function(BridgeLayerEdit_Paste value)? paste,
     TResult? Function(BridgeLayerEdit_NewBus value)? newBus,
@@ -248,6 +256,8 @@ extension BridgeLayerEditPatterns on BridgeLayerEdit {
     switch (_that) {
       case BridgeLayerEdit_Duplicate() when duplicate != null:
         return duplicate(_that);
+      case BridgeLayerEdit_ReplaceSource() when replaceSource != null:
+        return replaceSource(_that);
       case BridgeLayerEdit_Remove() when remove != null:
         return remove(_that);
       case BridgeLayerEdit_Paste() when paste != null:
@@ -308,6 +318,7 @@ extension BridgeLayerEditPatterns on BridgeLayerEdit {
   @optionalTypeArgs
   TResult maybeWhen<TResult extends Object?>({
     TResult Function()? duplicate,
+    TResult Function(ItemReference item)? replaceSource,
     TResult Function()? remove,
     TResult Function(List<String> documents, int? atFrame)? paste,
     TResult Function(int? row)? newBus,
@@ -334,6 +345,8 @@ extension BridgeLayerEditPatterns on BridgeLayerEdit {
     switch (_that) {
       case BridgeLayerEdit_Duplicate() when duplicate != null:
         return duplicate();
+      case BridgeLayerEdit_ReplaceSource() when replaceSource != null:
+        return replaceSource(_that.item);
       case BridgeLayerEdit_Remove() when remove != null:
         return remove();
       case BridgeLayerEdit_Paste() when paste != null:
@@ -395,6 +408,7 @@ extension BridgeLayerEditPatterns on BridgeLayerEdit {
   @optionalTypeArgs
   TResult when<TResult extends Object?>({
     required TResult Function() duplicate,
+    required TResult Function(ItemReference item) replaceSource,
     required TResult Function() remove,
     required TResult Function(List<String> documents, int? atFrame) paste,
     required TResult Function(int? row) newBus,
@@ -420,6 +434,8 @@ extension BridgeLayerEditPatterns on BridgeLayerEdit {
     switch (_that) {
       case BridgeLayerEdit_Duplicate():
         return duplicate();
+      case BridgeLayerEdit_ReplaceSource():
+        return replaceSource(_that.item);
       case BridgeLayerEdit_Remove():
         return remove();
       case BridgeLayerEdit_Paste():
@@ -478,6 +494,7 @@ extension BridgeLayerEditPatterns on BridgeLayerEdit {
   @optionalTypeArgs
   TResult? whenOrNull<TResult extends Object?>({
     TResult? Function()? duplicate,
+    TResult? Function(ItemReference item)? replaceSource,
     TResult? Function()? remove,
     TResult? Function(List<String> documents, int? atFrame)? paste,
     TResult? Function(int? row)? newBus,
@@ -503,6 +520,8 @@ extension BridgeLayerEditPatterns on BridgeLayerEdit {
     switch (_that) {
       case BridgeLayerEdit_Duplicate() when duplicate != null:
         return duplicate();
+      case BridgeLayerEdit_ReplaceSource() when replaceSource != null:
+        return replaceSource(_that.item);
       case BridgeLayerEdit_Remove() when remove != null:
         return remove();
       case BridgeLayerEdit_Paste() when paste != null:
@@ -567,6 +586,84 @@ class BridgeLayerEdit_Duplicate extends BridgeLayerEdit {
   @override
   String toString() {
     return 'BridgeLayerEdit.duplicate()';
+  }
+}
+
+/// @nodoc
+
+class BridgeLayerEdit_ReplaceSource extends BridgeLayerEdit {
+  const BridgeLayerEdit_ReplaceSource({required this.item}) : super._();
+
+  final ItemReference item;
+
+  /// Create a copy of BridgeLayerEdit
+  /// with the given fields replaced by the non-null parameter values.
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  @pragma('vm:prefer-inline')
+  $BridgeLayerEdit_ReplaceSourceCopyWith<BridgeLayerEdit_ReplaceSource>
+      get copyWith => _$BridgeLayerEdit_ReplaceSourceCopyWithImpl<
+          BridgeLayerEdit_ReplaceSource>(this, _$identity);
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other.runtimeType == runtimeType &&
+            other is BridgeLayerEdit_ReplaceSource &&
+            (identical(other.item, item) || other.item == item));
+  }
+
+  @override
+  int get hashCode => Object.hash(runtimeType, item);
+
+  @override
+  String toString() {
+    return 'BridgeLayerEdit.replaceSource(item: $item)';
+  }
+}
+
+/// @nodoc
+abstract mixin class $BridgeLayerEdit_ReplaceSourceCopyWith<$Res>
+    implements $BridgeLayerEditCopyWith<$Res> {
+  factory $BridgeLayerEdit_ReplaceSourceCopyWith(
+          BridgeLayerEdit_ReplaceSource value,
+          $Res Function(BridgeLayerEdit_ReplaceSource) _then) =
+      _$BridgeLayerEdit_ReplaceSourceCopyWithImpl;
+  @useResult
+  $Res call({ItemReference item});
+
+  $ItemReferenceCopyWith<$Res> get item;
+}
+
+/// @nodoc
+class _$BridgeLayerEdit_ReplaceSourceCopyWithImpl<$Res>
+    implements $BridgeLayerEdit_ReplaceSourceCopyWith<$Res> {
+  _$BridgeLayerEdit_ReplaceSourceCopyWithImpl(this._self, this._then);
+
+  final BridgeLayerEdit_ReplaceSource _self;
+  final $Res Function(BridgeLayerEdit_ReplaceSource) _then;
+
+  /// Create a copy of BridgeLayerEdit
+  /// with the given fields replaced by the non-null parameter values.
+  @pragma('vm:prefer-inline')
+  $Res call({
+    Object? item = null,
+  }) {
+    return _then(BridgeLayerEdit_ReplaceSource(
+      item: null == item
+          ? _self.item
+          : item // ignore: cast_nullable_to_non_nullable
+              as ItemReference,
+    ));
+  }
+
+  /// Create a copy of BridgeLayerEdit
+  /// with the given fields replaced by the non-null parameter values.
+  @override
+  @pragma('vm:prefer-inline')
+  $ItemReferenceCopyWith<$Res> get item {
+    return $ItemReferenceCopyWith<$Res>(_self.item, (value) {
+      return _then(_self.copyWith(item: value));
+    });
   }
 }
 

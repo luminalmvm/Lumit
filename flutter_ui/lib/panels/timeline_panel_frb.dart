@@ -5055,11 +5055,14 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                       .contains(over.layer.internallayerId);
                   final state = Provider.of<LumitState>(context, listen: false);
                   replaceLayerSources(
-                      state,
-                      (picked ? selectedEntries(ui) : [over])
-                          .where(canReplaceSource)
-                          .toList(),
-                      item);
+                    state,
+                    ui.selectedComp,
+                    (picked ? selectedEntries(ui) : [over])
+                        .where(canReplaceSource)
+                        .toList(),
+                    item,
+                    ui.model.revision,
+                  );
                   return;
                 }
               }

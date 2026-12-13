@@ -1,6 +1,6 @@
 use lumit_core::anim::Property;
 use lumit_core::edits;
-use lumit_core::model::{LayerKind, ProjectItem};
+use lumit_core::model::{Composition, Document, Layer, LayerKind, ProjectItem};
 use lumit_core::motion_path::MotionPath;
 use lumit_core::ops::Op;
 use lumit_core::time::{CompTime, Rational};
@@ -122,25 +122,55 @@ pub(super) fn layer_add(host: &dyn Host, a: AddArgs) -> Result<Value, ScriptErro
             (write::fresh(comp, a.kind).into_iter().collect(), Vec::new())
         }
     };
-    let first = layers
-        .first_mut()
+    let (first, rest) = layers
+        .split_first_mut()
         .ok_or_else(|| ScriptError::Failed("That footage makes no layer.".into()))?;
     if let Some(name) = a.name {
         first.name = name;
     }
     *first = write::with_fields(first.clone(), a.fields)?;
     let id = first.id;
-    let index = a.index.unwrap_or(0).min(comp.layers.len());
-    for (n, mut layer) in layers.into_iter().enumerate() {
-        edits::solo_on_arrival(&mut layer, comp.layers.iter());
-        ops.push(Op::AddLayer {
-            comp: comp.id,
-            index: index + n,
-            layer: Box::new(layer),
-        });
+    for sound in rest {
+        sound.in_point = first.in_point;
+        sound.start_offset = first.start_offset;
+        sound.out_point = first.out_point;
     }
+    let index = a.index.unwrap_or(0).min(comp.layers.len());
+    ops.extend(placement(host, &doc, comp, layers, index)?);
     commit(store, ops)?;
     layer_now(store, comp.id, id)
+}
+
+pub(super) fn placement(
+    host: &dyn Host,
+    doc: &Document,
+    comp: &Composition,
+    mut layers: Vec<Layer>,
+    index: usize,
+) -> Result<Vec<Op>, ScriptError> {
+    if let [picture] = layers.as_mut_slice() {
+        if matches!(picture.kind, LayerKind::Precomp { .. })
+            && !picture.audio_only
+            && !picture.is_adjustment()
+            && host.layer_has_audio(doc, picture)
+        {
+            let name = edits::layers::track_name(comp.layers.iter().map(|l| l.name.as_str()), true);
+            let audio = edits::layers::split_precomp_sound(picture, name)?;
+            layers.push(audio);
+        }
+    }
+    Ok(layers
+        .into_iter()
+        .enumerate()
+        .map(|(n, mut layer)| {
+            edits::solo_on_arrival(&mut layer, comp.layers.iter());
+            Op::AddLayer {
+                comp: comp.id,
+                index: index + n,
+                layer: Box::new(layer),
+            }
+        })
+        .collect())
 }
 
 #[derive(Deserialize)]

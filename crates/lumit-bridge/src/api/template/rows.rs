@@ -295,8 +295,7 @@ impl CompositionReference {
         at_frame: i64,
     ) -> Result<(), BridgeError> {
         let doc = self.document()?;
-        if template.project_id() != self.project_id() || doc.would_nest_itself(self.id, template.id)
-        {
+        if template.project_id() != self.project_id() {
             return Err(BridgeError::InvalidComp);
         }
         let (controls, data) = template.template_and_data(&doc)?;
@@ -308,6 +307,11 @@ impl CompositionReference {
             .map_err(|_| BridgeError::InvalidTime)?
             .0;
         let mut ops = Vec::new();
+        let audio = crate::editorial_placement::composition_has_audio(&doc, outer, inner);
+        let mut names = lumit_core::edits::layers::track_names(
+            outer.layers.iter().map(|l| l.name.as_str()),
+            true,
+        );
         for row in rows {
             let Some(read) = feed::row_values(&controls, &data, row as usize) else {
                 continue;
@@ -323,17 +327,39 @@ impl CompositionReference {
             let pictures = |file: &Path| template.held_picture(&doc, file);
             layer.graph_inputs = version::fed(template.id, &controls, &data, row, None, &pictures);
             // Each above the last, so the stack reads down in time.
-            ops.push(Op::AddLayer {
-                comp: self.id,
-                index: 0,
-                layer: Box::new(layer),
-            });
+            let sound = if audio {
+                let name = names.next().ok_or(BridgeError::InvalidLayer)?;
+                Some(
+                    lumit_core::edits::layers::split_precomp_sound(&mut layer, name)
+                        .map_err(BridgeError::OpError)?,
+                )
+            } else {
+                None
+            };
+            for (index, mut layer) in std::iter::once(layer).chain(sound).enumerate() {
+                crate::edits::solo_on_arrival(&mut layer, outer.layers.iter());
+                ops.push(Op::AddLayer {
+                    comp: self.id,
+                    index,
+                    layer: Box::new(layer),
+                });
+            }
             at = out;
         }
         if ops.is_empty() {
             return Ok(());
         }
-        self.commit(Op::Batch { ops })
+        let project = self.project()?;
+        let current = project
+            .write()
+            .map_err(|_| BridgeError::WriteFailed)?
+            .store
+            .commit_if_current(&doc, Op::Batch { ops })
+            .map_err(BridgeError::OpError)?;
+        if !current {
+            return Err(BridgeError::StaleEdit);
+        }
+        Ok(())
     }
 }
 

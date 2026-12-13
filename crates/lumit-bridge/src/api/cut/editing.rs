@@ -217,7 +217,7 @@ impl<'a> Edit<'a> {
                 .effects
                 .iter()
                 .cloned()
-                .partition(|e| crate::api::effect::is_audio_effect(&e.effect.match_name));
+                .partition(|e| lumit_core::fx::builtins::is_audio_effect(&e.effect.match_name));
             let picture = &mut self.rows[r].clips[c];
             picture.link = Some(link);
             picture.audible = false;

@@ -40,6 +40,26 @@ pub struct BridgeLayerPlacement {
 
 impl CompositionReference {
     #[frb(sync)]
+    pub fn add_precomp_layer(
+        &self,
+        comp: &CompositionReference,
+        row: Option<u32>,
+        start_frame: Option<i64>,
+    ) -> Result<LayerReference, BridgeError> {
+        self.place_items(
+            vec![ItemReference::Composition(comp.clone())],
+            BridgeLayerPlacement {
+                row,
+                start_frame,
+                ..Default::default()
+            },
+        )?
+        .into_iter()
+        .next()
+        .ok_or(BridgeError::InvalidLayer)
+    }
+
+    #[frb(sync)]
     pub fn place_items(
         &self,
         items: Vec<ItemReference>,
@@ -139,7 +159,7 @@ impl CompositionReference {
                     let inner = doc.comp(item.id).ok_or(BridgeError::InvalidComp)?;
                     let mut layer = crate::edits::precomp_layer(&doc, comp, inner);
                     shift(&mut layer, Duration(origin))?;
-                    let name = super::cut::place::track_name(
+                    let name = lumit_core::edits::layers::track_name(
                         comp.layers.iter().chain(&layers).map(|l| l.name.as_str()),
                         true,
                     );
