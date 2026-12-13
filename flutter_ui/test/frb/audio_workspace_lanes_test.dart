@@ -2,9 +2,12 @@
 import 'dart:io';
 import 'dart:typed_data';
 
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
+import 'package:lumit_flutter/panels/panels_frb.dart';
+import 'package:lumit_flutter/panels/timeline_source_wave.dart';
 import 'package:lumit_flutter/state/dock.dart';
 
 import 'frb_test_support.dart';
@@ -12,55 +15,73 @@ import 'frb_test_support.dart';
 void main() {
   setUpAll(initEngineForTests);
 
-  testWidgets('the Audio preset opens the waveform lane of a sounding layer',
+  testWidgets('Audio uses the NLE timeline and updates the Master after a gain edit',
       (tester) async {
     final p = freshProject();
-    final comp = p.state.project!.newComposition(name: 'Cut');
+    final comp = p.state.project!.newComposition(name: 'Mix');
     p.uiState.setSelectedComp(comp);
     final music = p.state.project!.importFootage(path: _toneWavFile());
     comp.addFootageLayer(footage: music, asSequence: false);
-    final sounding = comp.getLayers().single.internallayerId;
-    // A solid makes a picture and no sound: the preset must leave it shut.
-    comp.addSolidLayer();
+    final layer = comp.getLayers().single;
+    layer.convertToSequenced();
+    final clip = layer.getClips().single;
+    final picture = comp.addSolidLayer();
     p.uiState.model.refresh();
+    p.uiState.workspace.applyWorkspacePreset(WorkspacePreset.audio);
+    p.uiState.activePane.value = Panel.audioTimeline.pane();
 
     tester.view.physicalSize = const Size(1280, 600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(hostPanel(
-      child: const TimelinePanelFrb(),
+      child: Builder(
+        builder: (context) => buildPanelBodyFrb(context, Panel.audioTimeline.pane()),
+      ),
       state: p.state,
       uiState: p.uiState,
       size: const Size(1280, 600),
     ));
+    final master = find.byKey(const ValueKey('atl-master-waveform'));
+    SourceWavePainter? painter() => tester
+        .widgetList<CustomPaint>(find.descendant(of: master, matching: find.byType(CustomPaint)))
+        .map((paint) => paint.painter)
+        .whereType<SourceWavePainter>()
+        .firstOrNull;
+    final samples = Float64List.fromList([4800, 9600]);
+    double energy() => painter()?.columns?.value?.call(samples).last ?? 0;
+    Future<void> waitForWave(bool Function() ready) async {
+      for (var turn = 0; turn < 100 && !ready(); turn++) {
+        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
+        await tester.pump(const Duration(milliseconds: 25));
+      }
+    }
+
+    await waitForWave(() => energy() > 0);
+    final before = energy();
+    expect(before, greaterThan(0));
+    final soundLane = find.byKey(ValueKey('ctl-lane-${layer.internallayerId}'));
+    expect(soundLane, findsOneWidget);
+    expect(find.byKey(ValueKey('ctl-lane-${picture.internallayerId}')), findsNothing);
+    final height = tester.getSize(soundLane).height;
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendEventToBinding(PointerScrollEvent(
+      position: tester.getCenter(soundLane), scrollDelta: const Offset(0, -180),
+    ));
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
     await tester.pump();
-    // The audio probe is a real trip into FFmpeg.
-    await settleFrb(tester, minRounds: 8);
+    expect(tester.getSize(soundLane).height, greaterThan(height));
 
-    final band = find.byKey(ValueKey<String>('tl-volume-band-$sounding'));
-    expect(band, findsNothing,
-        reason: 'nothing is open until the preset asks for it');
-
-    p.uiState.workspace.applyWorkspacePreset(WorkspacePreset.audio);
-    await settleFrb(tester, minRounds: 8);
-    expect(band, findsOneWidget,
-        reason: 'the Audio arrangement is drawn with its sound lanes open');
-    expect(find.text('Audio'), findsWidgets,
-        reason: 'the Audio group heading is on the outline');
-
-    await tester.tap(find.text('Waveform'));
+    layer.setClipGain(clip: clip.id, db: -18);
+    p.uiState.model.refresh();
     await tester.pump();
-    expect(band, findsNothing, reason: 'the lane is still a twirl');
-    p.uiState.workspace.applyWorkspacePreset(WorkspacePreset.audio);
-    await settleFrb(tester, minRounds: 8);
-    expect(band, findsOneWidget,
-        reason: 're-applying the preset opens the lane again');
+    expect(energy(), closeTo(before, 0.0001));
+    await waitForWave(() => energy() < before * 0.5);
+    expect(energy(), allOf(greaterThan(0), lessThan(before * 0.5)));
+    expect(painter()?.reveal?.value, 1);
+    expect(comp.soundMix(), isFalse);
 
-    await tester.tap(find.text('Waveform'));
-    await tester.pump();
-    p.uiState.workspace.applyWorkspacePreset(WorkspacePreset.edit);
-    await settleFrb(tester, minRounds: 4);
-    expect(band, findsNothing);
+    await settleFrb(tester);
+    await tester.pumpWidget(const SizedBox.shrink());
   });
 }
 

@@ -1736,7 +1736,6 @@ class TimelineRuler extends StatefulWidget {
   final void Function(BridgeSpan? span)? onWorkArea;
 
   final List<SnapTarget> snapTargets;
-  final bool latchPlayhead;
   final SnapTarget? laneSnap;
   final ValueChanged<SnapTarget?>? onPlayheadSnap;
 
@@ -1792,7 +1791,6 @@ class TimelineRuler extends StatefulWidget {
     this.regionRows,
     this.snapTargets = const [],
     this.magnet = true,
-    this.latchPlayhead = false,
     this.laneSnap,
     this.onPlayheadSnap,
   });
@@ -1910,29 +1908,15 @@ class _TimelineRulerState extends State<TimelineRuler> {
   /// on, and a drag jogs, the pointer's speed the speed it plays at, which
   /// finds a beat without playing up to it.
   ///
-  /// In compositing rulers, holding Shift lets the playhead land on nearby
-  /// targets. In Cut, the magnet catches only when a scrub crosses a target.
   void _seek(double x, {bool press = false}) {
     var frame = widget.axis.frameAt(x);
-    SnapTarget? caught;
-    if (widget.latchPlayhead) {
-      if (!press) {
-        caught = _playheadSnap.update(
-          frame: widget.axis.frameAtExact(x),
-          perFrame: widget.axis.perFrame,
-          targets: widget.snapTargets,
-          enabled: widget.magnet && !HardwareKeyboard.instance.isShiftPressed,
-          lastFrame: widget.axis.frames - 1,
-        );
-      }
-    } else if (HardwareKeyboard.instance.isShiftPressed) {
-      caught = snapFrame(
-        frame: widget.axis.frameAtExact(x),
-        targets: widget.snapTargets.where((s) => s.kind != SnapKind.playhead),
-        perFrame: widget.axis.perFrame,
-        magnet: true,
-      ).caught;
-    }
+    final caught = press ? null : _playheadSnap.update(
+      frame: widget.axis.frameAtExact(x),
+      perFrame: widget.axis.perFrame,
+      targets: widget.snapTargets,
+      enabled: widget.magnet && !HardwareKeyboard.instance.isShiftPressed,
+      lastFrame: widget.axis.frames - 1,
+    );
     if (caught != null) frame = caught.frame.round();
     if (caught != _caught) {
       setState(() => _caught = caught);
@@ -1962,18 +1946,21 @@ class _TimelineRulerState extends State<TimelineRuler> {
   ///
   /// [except] drops the thing being dragged out of its own target list — an
   /// edge that can snap to itself is an edge pinned where it started.
+  final _rulerDragSnap = PlayheadSnap();
+
   int _snapped(double frame, {required bool Function(SnapTarget) except}) {
-    final result = snapFrame(
+    final caught = _rulerDragSnap.update(
       frame: frame,
       targets: widget.snapTargets,
       exclude: except,
       perFrame: widget.axis.perFrame,
-      magnet: widget.magnet &&
+      includePlayhead: true,
+      enabled: widget.magnet &&
           !snapSuspended(
               controlPressed: HardwareKeyboard.instance.isControlPressed),
     );
-    _caught = result.caught;
-    return result.frame.round();
+    _caught = caught;
+    return (caught?.frame ?? frame).round();
   }
 
   /// Double-clicking empty ruler makes a marker there and asks what it says
@@ -2073,13 +2060,8 @@ class _TimelineRulerState extends State<TimelineRuler> {
     setState(() {
       // Snapped like every other drag on the timeline (docs/07 §4.5), and not
       // to the flag's own frame — which would pin it where it started. Within
-      // half a frame rather than equal: the target's frame is worked out in
-      // seconds and back, and at a rate like 59.94 that is not always the
-      // whole number the flag's own frame is.
       final at = _snapped(frame,
-          except: (s) =>
-              s.kind == SnapKind.marker &&
-              (s.frame - _dragMarkerFrom).abs() < 0.5);
+          except: (s) => s.markerId == marker.id.toString());
       final int span = marker.durationFrames ?? 0;
       final int last = _dragMarkerLast - (span > 1 ? span - 1 : 0);
       _dragMarkerFrame = at.clamp(0, last < 0 ? 0 : last);
@@ -2095,10 +2077,6 @@ class _TimelineRulerState extends State<TimelineRuler> {
     markerDragPreview.value = staged;
     widget.onMarkerPreview?.call(staged);
   }
-
-  /// Where the flag being dragged sits in the document, so it can be kept out
-  /// of its own snap targets.
-  double _dragMarkerFrom = 0;
 
   void _abandonMarkerDrag() {
     if (!mounted) return;
@@ -2126,7 +2104,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
   void _dragSpanTo(BridgeMarker marker, double frame) {
     final from = frameAtTime(widget.comp, marker.time);
     setState(() {
-      final at = _snapped(frame, except: (_) => false);
+      final at = _snapped(frame, except: (s) => s.markerId == marker.id.toString());
       _dragSpanFrames =
           (at - from).clamp(1, max(1, _dragMarkerLast + 1 - from));
     });
@@ -2194,7 +2172,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
 
   bool _latchedMarker(BridgeMarker marker, {bool end = false}) {
     final caught = widget.laneSnap ?? _caught;
-    if (!widget.latchPlayhead || caught == null || caught.markerId != marker.id.toString()) return false;
+    if (caught == null || caught.markerId != marker.id.toString()) return false;
     return caught.frame.round() == _markerFrame(marker) + (end ? _markerSpan(marker) : 0);
   }
 
@@ -2297,9 +2275,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
       // the time the tap below fires both numbers are in (see [_flagPress]).
       onPointerDown: (event) {
         _press = event.pointer;
-        if (widget.latchPlayhead) {
-          _playheadSnap.begin(axis.frameAtExact(event.localPosition.dx));
-        }
+        _playheadSnap.begin(axis.frameAtExact(event.localPosition.dx));
       },
       child: GestureDetector(
       key: const ValueKey('tl-ruler'),
@@ -2514,6 +2490,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
                       behavior: HitTestBehavior.opaque,
                       supportedDevices: dragDevices,
                       onHorizontalDragStart: (_) {
+                        _rulerDragSnap.begin((isStart ? work.start : work.end).toDouble());
                         setState(() => _dragIsStart = isStart);
                         _escape.begin(_abandonWorkDrag);
                       },
@@ -2662,6 +2639,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
                           supportedDevices: dragDevices,
                           onHorizontalDragStart: (_) {
                             setState(() {
+                              _rulerDragSnap.begin((_markerFrame(marker) + _markerSpan(marker)).toDouble());
                               _dragSpan = marker.id;
                               _dragSpanFrames = null;
                               _dragMarkerLast = comp.durationFrames() - 1;
@@ -2737,8 +2715,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
                       setState(() {
                         _dragMarker = marker.id;
                         _dragMarkerFrame = null;
-                        _dragMarkerFrom =
-                            frameAtTime(comp, marker.time).toDouble();
+                        _rulerDragSnap.begin(_markerFrame(marker).toDouble());
                         // Measured from the point, not the flag's left edge,
                         // because the point is what the frame means.
                         _dragMarkerGrab =
@@ -2784,7 +2761,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
                   ),
                 ),
               ),
-            if (_caught != null && (!widget.latchPlayhead || _dragMarker != null || _dragSpan != null))
+            if (_caught != null && (_dragFrame != null || _dragMarker != null || _dragSpan != null))
               Positioned(
                 key: const ValueKey('tl-ruler-snap-caught'),
                 left: axis.xOf(_caught!.frame) - 0.5,

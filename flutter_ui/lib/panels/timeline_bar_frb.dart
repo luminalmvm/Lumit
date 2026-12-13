@@ -552,6 +552,8 @@ class _BarState extends State<Bar> {
   /// The pointer's own travel is kept in [_deltaPx] and the snap taken from it
   /// afresh on every move, never from the snapped answer — otherwise a caught
   /// end could not be pulled off its target again.
+  final _timelineDragSnap = TimelineDragSnap();
+
   int _snappedDelta(int inFrame, int outFrame) {
     final result = snappedDelta(
       // A *travel*, not a place: the axis's end padding must not be taken off
@@ -565,8 +567,9 @@ class _BarState extends State<Bar> {
       },
       // The bar's own ends are dropped, every kind at once: what makes a target
       // useless is the frame, not what is standing on it.
-      targets: widget.snapTargets
-          .where((s) => s.frame != inFrame && s.frame != outFrame),
+      targets: widget.snapTargets,
+      exclude: (s) => s.layerId == widget.entry.layer.internallayerId.toString(),
+      drag: _timelineDragSnap,
       magnet: widget.magnet &&
           !snapSuspended(
               controlPressed: HardwareKeyboard.instance.isControlPressed),
@@ -867,6 +870,7 @@ class _BarState extends State<Bar> {
                           setState(() {
                             _delta = 0;
                             _deltaPx = 0;
+                            _timelineDragSnap.reset();
                             _grab = barGrabAt(_downDx, width);
                             _stretch = _grab != BarGrab.move &&
                                 HardwareKeyboard.instance.isShiftPressed &&

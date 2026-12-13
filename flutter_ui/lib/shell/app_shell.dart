@@ -717,8 +717,8 @@ class _LumitAppViewState extends State<LumitAppView> {
             : BridgeKeyContext.viewer,
         // Both tables answer to the Timeline's keys: the razor, the split and
         // the transport come from there, and the Audio timeline is a timeline.
-        Panel.timeline || Panel.audioTimeline => BridgeKeyContext.timeline,
-        Panel.cutTimeline => BridgeKeyContext.cut,
+        Panel.timeline => BridgeKeyContext.timeline,
+        Panel.cutTimeline || Panel.audioTimeline => BridgeKeyContext.cut,
         Panel.transcript => BridgeKeyContext.transcript,
         Panel.effectControls => BridgeKeyContext.effects,
         Panel.graph => BridgeKeyContext.nodes,

@@ -808,40 +808,34 @@ DockSplit presetLayout(WorkspacePreset preset) => switch (preset) {
           ],
           [0.68, 0.32],
         ),
-      // Audio (the approved AudioWorkspace board): the Mixer fronting the
-      // left column over Project and Effect controls, the Audio panel open in
-      // a stack on the right with Effects & presets shut under it, the
-      // Viewer reduced between them, and the **Audio timeline** across the
-      // bottom where every other arrangement puts the Timeline - the sound
-      // table, with a row per audible layer. Shares are the board's own
-      // proportions: 260 / 840 / 340 across a 1440 drawing, the bottom band
-      // 420 of 900.
       WorkspacePreset.audio => DockSplit(
-          DockAxis.vertical,
+          DockAxis.horizontal,
           [
             DockSplit(
-              DockAxis.horizontal,
+              DockAxis.vertical,
               [
-                DockTabs([
-                  DockPane(Panel.mixer),
-                  DockPane(Panel.project),
-                ]),
-                DockPane(Panel.viewer),
-                DockTabs(
+                DockSplit(
+                  DockAxis.horizontal,
                   [
-                    DockPane(Panel.audio),
-                    DockPane(Panel.effectControls),
-                    DockPane(Panel.effectsAndPresets),
+                    DockTabs([
+                      DockPane(Panel.effectControls),
+                      DockPane(Panel.effectsAndPresets),
+                      DockPane(Panel.project),
+                    ]),
+                    DockPane(Panel.viewer),
                   ],
-                  stacked: true,
-                  open: {Panel.audio.pane()},
+                  [0.57, 0.43],
                 ),
+                DockPane(Panel.audioTimeline),
               ],
-              [0.33, 0.40, 0.27],
+              [0.31, 0.69],
             ),
-            DockPane(Panel.audioTimeline),
+            DockTabs([
+              DockPane(Panel.mixer),
+              DockPane(Panel.audio),
+            ]),
           ],
-          [0.53, 0.47],
+          [0.75, 0.25],
         ),
       // Retiming: the arrangement for shaping movement. The Retime panel has
       // the right-hand column, with Easing, Stagger and Expressions shut under

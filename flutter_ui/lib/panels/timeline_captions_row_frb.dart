@@ -269,6 +269,9 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
     _ui.scrubTo((widget.track.starts[at] - 1e-6).ceil());
   }
 
+  final _startSnap = PlayheadSnap();
+  final _endSnap = PlayheadSnap();
+
   void _dragStart(DragStartDetails details) {
     final at = _cueAtX(_downX);
     if (at == null || _locked || widget.razor) return;
@@ -280,6 +283,8 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
     }
     final start = widget.track.starts[at];
     final end = widget.track.ends[at];
+    _startSnap.begin(start);
+    _endSnap.begin(end);
     final edges = <SnapTarget>[];
     final (from, to) = _inView();
     for (var i = widget.track.firstFrom(from);
@@ -333,18 +338,20 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
     final low = at > 0 ? track.ends[at - 1] : 0.0;
     final high = at + 1 < track.length ? track.starts[at + 1] : double.infinity;
     const shortest = 1.0;
-    SnapResult land(double frame) => snapFrame(
-        frame: frame,
-        targets: _targets,
-        perFrame: axis.perFrame,
-        magnet: magnet);
+    SnapResult land(double frame, PlayheadSnap snap) {
+      final caught = snap.update(frame: frame, targets: _targets,
+          perFrame: axis.perFrame, includePlayhead: true,
+          wholeFrames: false, enabled: magnet);
+      return (frame: caught?.frame ?? (magnet ? frame.roundToDouble() : frame),
+          caught: caught);
+    }
     switch (grab) {
       case _Grab.start:
-        final to = land(start + raw);
+        final to = land(start + raw, _startSnap);
         _caught = to.caught;
         return (to.frame.clamp(low, math.max(low, end - shortest)), end);
       case _Grab.end:
-        final to = land(end + raw);
+        final to = land(end + raw, _endSnap);
         _caught = to.caught;
         return (start, to.frame.clamp(math.min(high, start + shortest), high));
       case _Grab.body:
@@ -352,7 +359,7 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
         _caught = null;
         var best = double.infinity;
         for (final source in [start, end]) {
-          final to = land(source + raw);
+          final to = land(source + raw, source == start ? _startSnap : _endSnap);
           final caught = to.caught;
           if (caught == null) continue;
           final px = ((caught.frame - (source + raw)) * axis.perFrame).abs();

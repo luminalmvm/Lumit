@@ -8,7 +8,6 @@ import '../state/dock.dart';
 import '../widgets/controls.dart' show ValueTabScope;
 import 'align_panel.dart';
 import 'audio_panel_frb.dart';
-import 'audio_timeline_panel_frb.dart';
 import 'cut_timeline_panel_frb.dart';
 import 'easing_panel_frb.dart';
 import 'effect_controls_panel_frb.dart';
@@ -138,7 +137,7 @@ Widget _panelBody(PaneId pane) => switch (pane.panel) {
       Panel.node => const NodePanelFrb(),
       Panel.mixer => const MixerPanelFrb(),
       Panel.audio => const AudioPanelFrb(),
-      Panel.audioTimeline => const AudioTimelinePanelFrb(),
+      Panel.audioTimeline => const CutTimelinePanelFrb(audio: true),
       Panel.cutTimeline => const CutTimelinePanelFrb(),
       Panel.text => const TextPanelFrb(),
       Panel.paragraph => const ParagraphPanelFrb(),

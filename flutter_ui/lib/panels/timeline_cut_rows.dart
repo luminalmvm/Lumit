@@ -600,17 +600,52 @@ class TimelineCutRows {
     );
   }
 
-  List<SnapTarget> keyTargets(List<SnapTarget> timeline) {
-    if (!expanded) return timeline;
-    final frames = {
+  List<SnapTarget>? _keyBase;
+  Set<SnapTarget> _lastKeys = {};
+  Set<SnapTarget> _closedKeys = {};
+  (List<SnapTarget>, (CompositionReference?, int?)?, int)? _closedInputs;
+  List<SnapTarget> _combinedTargets = const [];
+
+  List<SnapTarget> keyTargets(List<SnapTarget> timeline, List<CutTrack> tracks) {
+    final fps = _ui.model.heldFps;
+    final inputs = (timeline, _revision, _summaries.length);
+    if (_closedInputs != inputs) {
+      _closedInputs = inputs;
+      _closedKeys = {
+        for (final track in tracks) ...[
+          for (final frame in summary(track.entry).frames)
+            SnapTarget(frame, SnapKind.keyframe, layerId: track.id),
+          if (track.mayHaveClipKeys)
+            for (final clip in track.clips)
+              for (final local in track.clipKeyFrames(clip, fps))
+                if (local >= 0 && local <= clip.endFrame - clip.startFrame)
+                  SnapTarget(
+                    local + (track.sound ? clip.startFrame : clip.startExact),
+                    SnapKind.keyframe, layerId: track.id, clipId: clip.id.toString(),
+                  ),
+        ],
+      };
+    }
+    final keys = {
+      ..._closedKeys,
       for (final r in _rows.values)
         for (final row in r.drawnRows)
-          for (final k in laneKeysOf(row)) laneKeyFrame(k, _ui.model.heldFps),
+          for (final k in laneKeysOf(row))
+            SnapTarget(laneKeyFrame(k, fps), SnapKind.keyframe,
+                layerId: r.entry.layer.internallayerId.toString()),
       for (final snapshot in _artworkLanes.values)
         for (final lane in snapshot.lanes)
-          for (final k in lane.keys) laneKeyFrame(k, _ui.model.heldFps),
+          for (final k in lane.keys)
+            SnapTarget(laneKeyFrame(k, fps), SnapKind.keyframe,
+                layerId: lane.target.owner.layer.internallayerId.toString(),
+                clipId: lane.target.clip.id.toString()),
     };
-    return withKeyTargets(timeline, frames, _ui.playheadFrame);
+    if (!identical(_keyBase, timeline) || !setEquals(_lastKeys, keys)) {
+      _keyBase = timeline;
+      _lastKeys = keys;
+      _combinedTargets = withKeyTargets(timeline, keys, _ui.playheadFrame);
+    }
+    return _combinedTargets;
   }
 
   List<LayerFoldRow> properties(String id) => _rows[id]?.drawnRows ?? const [];

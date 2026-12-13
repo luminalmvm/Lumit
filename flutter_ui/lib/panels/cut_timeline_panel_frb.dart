@@ -102,6 +102,13 @@ import 'cut_timeline_tracks.dart';
 import 'cut_track_panes.dart';
 import 'cut_pan_crop.dart' show showCutPanCrop;
 import 'cut_track_mix.dart';
+import 'audio_master_track.dart';
+import 'automation_lane.dart';
+import 'audio_meters_feed.dart';
+import 'automation_pass_line.dart' show AutomationPassFeed;
+import 'mix_waveform.dart';
+import 'sound_mix_row_frb.dart' show MasterWaveformLane, masterWaveformRows;
+import 'waveform_frb.dart' show WaveformStyle, waveMixRetry;
 import 'source_waveform.dart';
 import 'timeline_source_wave.dart';
 import 'cut_color_strip.dart';
@@ -132,6 +139,7 @@ import 'volume_band_frb.dart'
 
 part 'cut_clip_menu.dart';
 part 'cut_microphone.dart';
+part 'audio_nle_master.dart';
 part 'cut_multicam.dart';
 
 const double cutTimelineOutlineWidth = 180;
@@ -175,7 +183,8 @@ typedef _Press = ({
 });
 
 class CutTimelinePanelFrb extends StatefulWidget {
-  const CutTimelinePanelFrb({super.key});
+  const CutTimelinePanelFrb({super.key, this.audio = false});
+  final bool audio;
 
   @override
   State<CutTimelinePanelFrb> createState() => _CutTimelinePanelFrbState();
@@ -183,11 +192,19 @@ class CutTimelinePanelFrb extends StatefulWidget {
 
 class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     with TickerProviderStateMixin, CutClipMenu<CutTimelinePanelFrb> {
+  Panel get _host => widget.audio ? Panel.audioTimeline : Panel.cutTimeline;
+  String get _title => widget.audio ? l10n.panelAudioTimeline : l10n.panelNleTimeline;
+
+  late final _master = _AudioNleMaster(this, _ui!);
+
   MicrophoneRecording get _microphone => _ui!.microphone;
   TimelineCutRows? _propertyRows;
   @override
   TimelineCutRows? get cutRows => _propertyRows;
   TimelineCutRows? get _focusedRows => _propertyRows?.ownsKeys == true ? _propertyRows : null;
+
+  @override
+  bool get _linked => !widget.audio && super._linked;
 
   @override
   LumitUiState? get cutUi => _ui;
@@ -404,7 +421,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       ValueNotifier(null);
 
   List<SnapTarget> _snapTargets = const [];
-  List<SnapTarget> _keyTargets = const [];
+  List<SnapTarget> _baseSnapTargets = const [];
   (List<CutTrack>, List<BridgeMarker>, double, ValueNotifier<int>)? _snapInputs;
 
   Listenable? _cacheRevision;
@@ -445,6 +462,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       input.addListener(_feedbackChanged);
     }
     _ui = Provider.of<LumitUiState>(context, listen: false);
+    if (widget.audio) _master.attach();
     _ui!.playing.addListener(_syncWaveMotion);
     _cacheRevision = Listenable.merge([_ui!.frameArrived, _ui!.cacheChanged]);
     _ui!.cutLinked.addListener(_onToolChanged);
@@ -496,6 +514,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _releaseKeys();
     _settle.dispose();
     _strips.dispose();
+    if (widget.audio) _master.dispose();
     _sourceWaves.dispose();
     _rename?.dispose();
     _edge.dispose();
@@ -543,7 +562,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   }
 
   void _onSelectAll() {
-    if (!mounted || !(_ui?.selectAllRequestIsFor(Panel.cutTimeline) ?? false)) {
+    if (!mounted || !(_ui?.selectAllRequestIsFor(_host) ?? false)) {
       return;
     }
     setState(() => _selected = {
@@ -899,7 +918,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final ui = _ui;
     if (ui == null) return false;
     if (event is KeyUpEvent) return _onKeyUp(event, ui);
-    if (lumitModalOpen || ui.activePanel != Panel.cutTimeline) return false;
+    if (lumitModalOpen || ui.activePanel != _host) return false;
     final focused = FocusManager.instance.primaryFocus?.context;
     if (focused != null &&
         (focused.widget is EditableText ||
@@ -947,13 +966,18 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         _scrubAtCursor(ui);
       case 'cut.region.ripple_cut':
         if (comp != null && ui.activeCutTimeSelection != null) {
-          _rippleCutRegion(ui, comp);
+          if (widget.audio) {
+            _removeTimeSelection(ui, comp, ripple: true);
+          } else {
+            _rippleCutRegion(ui, comp);
+          }
         } else if (ui.keymap.actionFor(BridgeKeyContext.global, event) == 'edit.cut') {
           return cutSelectionFrb(context.read<LumitState>(), ui);
         } else {
           return false;
         }
       case 'cut.paste.ripple':
+        if (widget.audio) return false;
         if (comp != null) {
           _pasteAt(ui, comp, ui.playheadFrame.value, onto: cutPasteTarget(ui), ripple: true);
         }
@@ -1002,6 +1026,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       case 'cut.snap.toggle':
         setState(() => _snap = !_snap);
       case 'cut.linked.toggle':
+        if (widget.audio) return false;
         ui.cutLinked.value = !ui.cutLinked.value;
       // A switch thrown from the keyboard says where it now stands, since
       // the eye is not on the strip.
@@ -1051,6 +1076,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       case 'cut.duplicate':
         if (comp != null && cutPicked.isNotEmpty) _duplicatePicked(comp);
       case 'cut.insert.title':
+        if (widget.audio) return false;
         if (comp != null) {
           insertCutGraphic(context.read<LumitState>(), ui, comp, ui.playheadFrame.value,
               newLayerRow(ui, comp), BridgeGraphic.title);
@@ -1104,6 +1130,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   PhysicalKeyboardKey? _scrubKey;
   double? _cursorX;
   final _laneSnap = PlayheadSnap();
+  final _clipDragSnap = TimelineDragSnap();
 
   int _latchedFrameAt(double x, int lastFrame, {bool includePlayhead = false}) {
     final axis = _laneAxis;
@@ -1129,7 +1156,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   void _scrubAtCursor(LumitUiState ui) {
     final x = _cursorX;
     if (_scrubKey == null || x == null ||
-        ui.activePanel != Panel.cutTimeline || lumitModalOpen) {
+        ui.activePanel != _host || lumitModalOpen) {
       return;
     }
     final frame = _latchedFrameAt(x, max(0, ui.model.durationFrames - 1));
@@ -1193,7 +1220,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         }
       }
     }
-    if (_selected.isNotEmpty) return _candidateTracks().first.entry.layer;
+    if (_selected.isNotEmpty) return _candidateTracks().firstOrNull?.entry.layer;
     for (final track in _tracks) {
       if (track.id == _lastTrack) return track.entry.layer;
     }
@@ -1205,6 +1232,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   void _rippleCutRegion(LumitUiState ui, CompositionReference comp) {
     final range = ui.activeCutTimeSelection;
     if (range == null) return;
+    if (widget.audio) return;
     final project = context.read<LumitState>().project;
     var result = BridgeCutResult.nothing;
     asOneUndoStep(project, () {
@@ -1225,14 +1253,16 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       {required bool ripple}) {
     final range = ui.activeCutTimeSelection;
     if (comp == null || range == null) return;
+    final tracks = _candidateTracks().where((track) => !track.bus);
+    if (widget.audio && tracks.isEmpty) return;
     var result = BridgeCutResult.nothing;
     asOneUndoStep(Provider.of<LumitState>(context, listen: false).project, () {
       result = _cut(() => comp.cutRemoveSpan(
             startFrame: range.start,
             endFrame: range.end,
-            layers: _selected.isEmpty
+            layers: _selected.isEmpty && !widget.audio
                 ? const []
-                : [for (final track in _candidateTracks()) track.entry.layer],
+                : [for (final track in tracks) track.entry.layer],
             ripple: ripple,
           ));
     }, name: ripple ? 'Extract time selection' : 'Lift time selection');
@@ -1442,7 +1472,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     if (ui.pasteClaim == _pasteClaim) ui.pasteClaim = _heldPaste;
   }
 
-  bool get _keysAreOurs => mounted && _ui?.activePanel == Panel.cutTimeline;
+  bool get _keysAreOurs => mounted && _ui?.activePanel == _host;
 
   /// A key that is not this panel's goes to the claim held beneath it. Two
   /// panels can hold each other's, so a question already passing stops.
@@ -1559,10 +1589,15 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _tracksComp = comp;
     _anyOrder = anyOrder;
     _focusRows = focus;
-    final all = cutTimelineTracks(model.cutLayers, hasAudio: _hasAudio, anyOrder: anyOrder);
+    final layers = widget.audio
+        ? model.cutLayers.where((entry) =>
+            entry.info.kind == BridgeLayerKind.audio ||
+            entry.info.kind == BridgeLayerKind.bus).toList()
+        : model.cutLayers;
+    final all = cutTimelineTracks(layers, hasAudio: _hasAudio, anyOrder: anyOrder);
     _tracks = [
       for (final track in all)
-        if (!track.bus &&
+        if ((widget.audio || !track.bus) &&
             (focus.isEmpty || focus.contains(track.entry.layer.internallayerId)))
           track,
     ];
@@ -1732,6 +1767,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       if (!mounted) return;
       _probeSound();
       _refreshPictures();
+      if (widget.audio) _master.refresh();
     });
     SchedulerBinding.instance.ensureVisualUpdate();
   }
@@ -2437,6 +2473,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// The edge or handle lit under the pointer stays lit through the drag
   /// and goes out here.
   void _clearDrag() {
+    _clipDragSnap.reset();
     _boundsKey = null;
     _press = null;
     _drag.value = null;
@@ -2894,6 +2931,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         targets: _snapTargets,
         magnet: _magnet,
         movingClipIds: clips,
+        drag: _clipDragSnap,
       );
       final length = cutFadeFrames(clip, fps, into: into, shift: snapped.delta);
       final shift = into ? length - now : now - length;
@@ -2927,6 +2965,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       targets: _snapTargets,
       magnet: _magnet && tool != CutTool.slip,
       movingClipIds: clips,
+      drag: _clipDragSnap,
     );
     // A stretch isn't held to the media, only to a frame of length.
     final shift = !held.stretch
@@ -3194,7 +3233,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
 
     return [
       _row((_) => close(), 'ctl-region-select', l10n.cutSelectRegion, select),
-      _row((_) => close(), 'ctl-region-ripple-cut', l10n.cutRippleRegion, () {
+      if (!widget.audio) _row((_) => close(), 'ctl-region-ripple-cut', l10n.cutRippleRegion, () {
         ui.cutTimeSelection.value = (comp: comp.internalid, start: start, end: end);
         _rippleCutRegion(ui, comp);
       }, action: 'cut.region.ripple_cut'),
@@ -3227,7 +3266,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final splits = _tracks.any((track) => track.clips.any(
         (c) => c.startFrame.toInt() < at && at < c.endFrame.toInt()));
     return [
-      _row((_) => close(), 'ctl-ruler-ripple-cut', l10n.cutRippleRegion,
+      if (!widget.audio) _row((_) => close(), 'ctl-ruler-ripple-cut', l10n.cutRippleRegion,
           () => _rippleCutRegion(ui, comp), action: 'cut.region.ripple_cut', enabled: hasRange),
       _row((_) => close(), 'ctl-ruler-lift', l10n.cutLiftSelection,
           () => _removeTimeSelection(ui, comp, ripple: false),
@@ -3257,17 +3296,18 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         _row(close, 'ctl-ground-paste', l10n.menuPaste,
             () => _pasteAt(ui, comp, frame ?? ui.playheadFrame.value),
             action: 'edit.paste', enabled: _clipsHeld),
-        _row(close, 'ctl-ground-ripple-paste', l10n.cutRipplePaste,
+        if (!widget.audio) _row(close, 'ctl-ground-ripple-paste', l10n.cutRipplePaste,
             () => _pasteAt(ui, comp, frame ?? ui.playheadFrame.value,ripple:true),
             action: 'cut.paste.ripple', enabled: _clipsHeld),
         const MenuDivider(),
-        ...cutInsertRows(context, ui, comp,
+        if (!widget.audio) ...cutInsertRows(context, ui, comp,
             close: () => close(null),
             frame: frame ?? ui.playheadFrame.value,
             row: newLayerRow(ui, comp)),
         for (final (action, label) in [
-          ('layer.new.sequence', l10n.cutInsertVideoTrack),
+          if (!widget.audio) ('layer.new.sequence', l10n.cutInsertVideoTrack),
           ('layer.new.audio', l10n.cutInsertAudioTrack),
+          if (widget.audio) ('layer.new.bus', l10n.insertBus),
         ])
           _row(close, 'insert-$action', label, () {
             insertEmptyLayer(ui, comp, action);
@@ -3611,7 +3651,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           _lastTrack = track.id;
           _pasteAt(ui, comp, frame, onto: track.entry.layer);
         }, action: 'edit.paste', enabled: _clipsHeld),
-        _row(close, 'ctl-gap-ripple-paste', l10n.cutRipplePaste,
+        if (!widget.audio) _row(close, 'ctl-gap-ripple-paste', l10n.cutRipplePaste,
             () => _pasteAt(ui,comp,frame,onto:track.entry.layer,ripple:true),
             action:'cut.paste.ripple',enabled:_clipsHeld),
         _row(
@@ -3622,7 +3662,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                 comp.cutCloseGap(layer: track.entry.layer, atFrame: frame))),
             enabled: isGap),
         const MenuDivider(),
-        ...cutInsertRows(context, ui, comp,
+        if (!widget.audio) ...cutInsertRows(context, ui, comp,
             close: () => close(null),
             frame: frame,
             row: ui.model.layers.indexWhere((l) =>
@@ -3771,6 +3811,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// pointer when it can go there and on a new one below the rest when it
   /// cannot, at the frame under the pointer, its start or its end caught by
   /// what a clip move catches. Null for anything else.
+  final _landingSnap = TimelineDragSnap()..reset(from: null);
+
   CutLanding? _landingOf(Object? data, Offset global) {
     final ui = _ui;
     final at = _pointOnLanes(global);
@@ -3823,6 +3865,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       sources: [0, length.toDouble()],
       targets: _snapTargets,
       magnet: _magnet,
+      drag: _landingSnap,
     );
     return (
       track: fits ? index : null,
@@ -3878,6 +3921,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         },
         onDragExited: (_) {
           setState(() => _filesOver = false);
+          _landingSnap.reset(from: null);
           _landing.value = null;
           _caught.value = null;
         },
@@ -3885,6 +3929,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           final frame =
               _landingOf(const _Files(), details.globalPosition)?.frame;
           setState(() => _filesOver = false);
+          _landingSnap.reset(from: null);
           _landing.value = null;
           _caught.value = null;
           if (_busRefuses(details.globalPosition)) return;
@@ -3942,7 +3987,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       } catch (_) {
         continue;
       }
-      if (facts != null) drops.add((f, facts));
+      if (facts != null && (!widget.audio || facts.audioCodec != null)) {
+        drops.add((f, facts));
+      }
     }
     if (!mounted) return;
     var frame = atFrame ??
@@ -3965,14 +4012,17 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         }
         final start = trim?.trimIn ?? const BridgeRational(num: 0, den: 1);
         final end = trim?.trimOut ?? length;
+        final destination = widget.audio
+            ? onto ?? comp.addEmptyAudioLayer()
+            : onto;
         result = _cut(() => comp.cutPlace(
-              target: onto,
+              target: destination,
               footage: f,
               sourceIn: start,
               sourceOut: end,
               atFrame: frame,
               insert: false,
-              linked: _linked,
+              linked: !widget.audio && _linked,
               arrival: ui.streamsArrival,
             ));
         if (result != BridgeCutResult.done) break;
@@ -3980,9 +4030,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         if (across) continue;
         // The rest follow on the track the first made, one after another in
         // the order they were picked.
-        if (onto == null && facts.videoCodec != null) {
-          onto = comp.getLayers().firstOrNull;
-        }
+        onto ??= widget.audio ? destination
+            : facts.videoCodec == null ? null : comp.getLayers().firstOrNull;
         frame += ((end.num / end.den - start.num / start.den) * ui.model.fps)
             .round();
       }
@@ -4115,13 +4164,13 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       _propertyRows = null;
       return PlaceholderPanel(
         icon: LumitIcon.razor,
-        title: l10n.panelNleTimeline,
+        title: _title,
         hint: l10n.selectACompositionFirst,
       );
     }
     // Everything drawn comes from the read model: zero bridge calls per
     // rebuild.
-    return TimelinePanelFrb(cutLanes: (rows) {
+    return TimelinePanelFrb(host: _host, cutLanes: (rows) {
       _propertyRows = rows;
       rows.holdHeader = _holdFoldHeader;
       rows.cutScroll = _hLane;
@@ -4162,7 +4211,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final inputs = (_tracks, markers, fps, ui.playheadFrame);
     if (_snapInputs != inputs) {
       _snapInputs = inputs;
-      _snapTargets = snapTargetsOf(
+      _baseSnapTargets = snapTargetsOf(
         cutTargets: true,
         layers: [for (final track in _tracks) track.entry],
         compMarkers: markers,
@@ -4172,7 +4221,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         fps: fps,
       );
     }
-    _keyTargets = rows.keyTargets(_snapTargets);
+    _snapTargets = rows.keyTargets(_baseSnapTargets, _tracks);
     _queueRefresh();
 
     return Column(
@@ -4182,7 +4231,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           state: Provider.of<LumitState>(context, listen: false),
           uiState: ui,
           onExport: () => exportFrb(context),
-          title: l10n.panelNleTimeline,
+          title: _title,
           showLayerFocus: true,
           mode: TimelineMode.layers, onMode: rows.setMode,
         ),
@@ -4192,9 +4241,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           child: _filesTarget(comp, DragTarget<Object>(
             onWillAcceptWithDetails: (details) =>
                 details.data is FootageDragData ||
-                details.data is CompDragData ||
-                details.data is SolidDragData ||
-                details.data is TemplateDragData ||
+                !widget.audio &&
+                    (details.data is CompDragData ||
+                     details.data is SolidDragData ||
+                     details.data is TemplateDragData) ||
                 details.data is EffectDragData,
             onMove: (details) {
               if (details.data is! EffectDragData) {
@@ -4206,12 +4256,14 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
               _dropOn.value = _clipAt(details.offset)?.clip.id.toString();
             },
             onLeave: (_) {
+              _landingSnap.reset(from: null);
               _dropOn.value = null;
               _landing.value = null;
               _caught.value = null;
             },
             onAcceptWithDetails: (details) async {
               final frame = _landingOf(details.data, details.offset)?.frame;
+              _landingSnap.reset(from: null);
               _landing.value = null;
               _caught.value = null;
               if (details.data is! EffectDragData &&
@@ -4359,7 +4411,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           on: _snap,
           press: () => setState(() => _snap = !_snap),
         ),
-        (
+        if (!widget.audio) (
           key: 'ctl-linked',
           mark: _linked ? LumitIcons.link : LumitIcons.unlink,
           label: l10n.cutLinked,
@@ -4392,7 +4444,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           on: _quantise,
           press: () => _toggle((s) => s.quantiseSound = !s.quantiseSound),
         ),
-        (
+        if (!widget.audio) (
           key: 'ctl-speed',
           mark: LumitIcons.speed,
           label: l10n.cutSpeedLines,
@@ -4535,9 +4587,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                       keep: true,
                     ),
                     item(switches[0]),
-                    item(switches[1]),
-                    item(switches[2], seam: true),
-                    for (final each in switches.skip(3)) item(each),
+                    for (final each in switches.skip(1))
+                      item(each, seam: each.key == 'ctl-ripple'),
                   ],
                 ),
               ),
@@ -4714,6 +4765,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             ),
           );
         })),
+        if (widget.audio) _master.outline(t, ui, comp),
         SizedBox(height: t.density.secondaryRow),
       ],
     );
@@ -5199,6 +5251,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   double _headTop(LumitTheme t) => t.density.laneRow + 2;
 
   /// A level or a pan written: the sound is made again, as the Mixer does.
+  void _toggleMasterAutomation() => setState(() => _master.track.open = !_master.track.open);
+
   void _afterSound() {
     try {
       _tracksComp?.audioPrepare();
@@ -5250,6 +5304,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
               ],
             ),
           ),
+          if (widget.audio) ..._master.lanes(t, ui, comp, axis),
           LaneBottomBar(
             zoom: _zoomMotion.target,
             maxZoom: _maxZoom,
@@ -5392,7 +5447,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                   regionRows: (region, close) =>
                       _regionRows(ui, comp, region, close),
                   snapTargets: _snapTargets,
-                  latchPlayhead: true,
                   laneSnap: caught,
                   onPlayheadSnap: (target) => _playheadCaught.value = target,
                   magnet: _snap,
@@ -5740,7 +5794,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                     return Column(children: [
                                       SizedBox(height: _heightOf(track)),
                                       if (_propertyRows!.properties(track.id).isNotEmpty)
-                                        _propertyRows!.lanes(track.id, axis, _snap, _keyTargets),
+                                        _propertyRows!.lanes(track.id, axis, _snap, _snapTargets),
                                     ]);
                                   },
                                 )),

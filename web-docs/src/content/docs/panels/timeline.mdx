@@ -256,15 +256,6 @@ for linear, an hourglass half for bezier or automatic, a square half for hold.
 | Delete | `Delete` or `Backspace`, or right-click a keyframe: **Delete keyframe**. |
 | Abandon a drag | `Esc` while the button is down. |
 
-### Sound mix
-
-Once a composition has been edited in the [Audio timeline](/panels/audio/#audio-timeline),
-its Audio and Bus layers fold into a **Sound mix** row pinned at the foot of the Timeline.
-The row draws the composition's mix, and its dB well sets the master fader. Its twirl opens
-the fold. A double-click opens the **Audio** workspace, and the right-click menu offers
-**Open Audio workspace** and **Convert to precomp**, which moves the folded layers into a
-nested composition and takes the row away.
-
 ### Right-click menus
 
 | Right-click | Offers |
@@ -290,7 +281,6 @@ nested composition and takes the row away.
 | **A mask's Path** | **Copy path**, **Paste path**, **Add keyframe** or **Remove keyframe** and **Reveal in graph**. **Paste path** writes every picked mask, and a pasted path on a keyed shape is a key at the playhead. |
 | **A property's name, stopwatch or value** | **Reset**, **Copy value**, **Paste value**, **Copy link**, **Paste link**, **Add keyframe** or **Remove keyframe**, **Stop animating**, **Add expression**, **Drive with ▸**, **Edit expression**, **Convert to keyframes** or **Remove expression**, **Reveal in graph**, and **Add to controls** or **Remove from controls**. On a row with several axes, **Add expression ▸** names the axis. |
 | **The Retime row's name** | **Stretch…**, **Freeze frame**, **Ramp…**, **Reverse**, **Reset speed**, **In-between frames ▸** on a Footage layer, and **Disable Retime**. See [Retiming and speed](/use/retime/). |
-| **The Sound mix row** | **Open Audio workspace** and **Convert to precomp**. |
 
 *Here* is the frame under the pointer. Under the outline's rows it is the playhead.
 
@@ -298,10 +288,9 @@ nested composition and takes the row away.
 
 The **magnet** on the bar under the lanes turns snapping on and off.
 
-With it on, a dragged bar, keyframe, work-area edge or marker lands on the nearest of these
-within twelve pixels on screen: an edit point, a layer's in or out point, a keyframe, a
-marker, the playhead, or a work-area edge. With none near, it lands on a whole frame. The
-thing it has landed on is marked with a line while it holds the drag.
+With it on, a drag catches an edit point, layer edge, keyframe, marker, playhead
+or work-area edge as it crosses the target. Keep moving past it or reverse direction
+to release it. With no target held, the magnet aligns edits to whole frames.
 
 <Shot file="timeline-snapping.webp" caption="A bar dragged onto the out point of the layer below, with the line and the readout." />
 

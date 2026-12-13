@@ -245,19 +245,23 @@ void main() {
   });
 
   group('What a drag lands on', () {
-    test('a moving clip can snap back to the stationary side of a cut', () {
+    test('a moving clip can latch onto the stationary side of a cut', () {
       const previousEnd = SnapTarget(30, SnapKind.editPoint, clipId: 'previous');
       const movingStart = SnapTarget(30, SnapKind.editPoint, clipId: 'moving');
       const linkedStart = SnapTarget(30, SnapKind.editPoint, clipId: 'audio');
-      final result = snappedDelta(
-        rawFrames: 0.8,
+      final latch = TimelineDragSnap();
+      ({int delta, SnapTarget? caught}) move(double frames) => snappedDelta(
+        rawFrames: frames,
         perFrame: 10,
         sources: [30],
         targets: [movingStart, linkedStart, previousEnd],
         magnet: true,
         movingClipIds: {'moving', 'audio'},
+        drag: latch,
       );
-      expect(result, (delta: 0, caught: previousEnd));
+      expect(move(-0.8).caught, isNull);
+      expect(move(0.8), (delta: 0, caught: previousEnd));
+      expect(move(1.5).caught, isNull);
     });
 
     // Ten pixels per frame: the default twelve-pixel slop is therefore

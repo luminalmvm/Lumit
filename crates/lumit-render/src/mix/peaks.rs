@@ -7,6 +7,7 @@
 use lumit_audio::block::{DrySource, MixWork, SCRATCH_FRAMES};
 use lumit_audio::peaks::{Band, PeakPyramid};
 use lumit_audio::plan::{MixPlan, NONE, PEAK_SAMPLES_PER_BUCKET};
+use lumit_audio::rack::RackPuller;
 use lumit_media::audio::SoundSource;
 use std::sync::Arc;
 
@@ -16,8 +17,7 @@ const READ_FRAMES: f64 = 1024.0;
 
 /// `node`'s sound summarised over `[start_s, end_s)` in `buckets` buckets,
 /// `[min, max, rms]` per bucket as [`MixPlan::peaks`] lays them out. `None` is
-/// the master after its fader (racks dry, a plain clamp at the ceiling for
-/// the limiter); `Some(bus)` is the bus's input: what reaches it through each
+/// the master after its fader; `Some(bus)` is the bus's input: what reaches it through each
 /// source's fader and send level, before its rack and fader.
 ///
 /// A narrow window is mixed sample by sample; a wide one is put together from
@@ -67,18 +67,32 @@ fn narrow(
     let to = ((end_s.max(0.0) * rate_f).ceil() as usize).min(plan.total_frames);
     let mut sums = vec![(0.0f32, 0.0f32, 0.0f64, 0u32); buckets];
     if to > from {
-        plan.warm(from, to);
+        let master = node.is_none();
         let mut work = MixWork::new(rate);
-        work.set_limiter(false);
+        work.set_limiter(master);
+        let latency = work.latency() as usize;
+        let begin = if master {
+            from.saturating_sub(rate as usize)
+        } else {
+            from
+        };
+        plan.warm(begin, to.saturating_add(latency));
+        let mut racks = master.then(|| RackPuller::new(rate, true));
         let step_s = (end_s - start_s) / buckets as f64;
         let mut chunk = vec![0.0f32; 16 * SCRATCH_FRAMES * 2];
-        let mut at = from;
-        while at < to {
-            let n = (to - at).min(16 * SCRATCH_FRAMES);
+        let end = to.saturating_add(latency);
+        let mut at = begin;
+        while at < end {
+            let n = (end - at).min(16 * SCRATCH_FRAMES);
             let out = &mut chunk[..n * 2];
-            plan.mix_block(at, out, &mut work, &mut DrySource, None, node);
-            for (k, f) in out.chunks_exact(2).enumerate() {
-                let t = (at + k) as f64 / rate_f;
+            if let Some(racks) = racks.as_mut() {
+                plan.mix_block(at, out, &mut work, racks, None, None);
+            } else {
+                plan.mix_block(at, out, &mut work, &mut DrySource, None, node);
+            }
+            let skip = from.saturating_add(latency).saturating_sub(at).min(n);
+            for (k, f) in out.chunks_exact(2).enumerate().skip(skip) {
+                let t = (at + k - latency) as f64 / rate_f;
                 let b = (((t - start_s) / step_s).floor().max(0.0) as usize).min(buckets - 1);
                 let s = &mut sums[b];
                 s.0 = s.0.min(f[0].min(f[1]));

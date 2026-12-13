@@ -132,6 +132,7 @@ const int keyLaneSlotBudget = 64;
 
 class _KeyLaneState extends State<KeyLane> {
   int? _dragging;
+  final _keySnap = PlayheadSnap();
 
   /// Where each key draws, in lane pixels, for the frame being built — what
   /// the dense strip resolves a pointer against. In key order, which is
@@ -271,6 +272,7 @@ class _KeyLaneState extends State<KeyLane> {
     _pickedAtStart = !widget.selectedKeys.contains('${widget.rowId}#$i');
     if (_pickedAtStart) widget.onSelectKey(i, _additive);
     setState(() {
+      _keySnap.begin(laneKeyFrame(widget.keys[i], widget.fps) + widget.barShift);
       _dragging = i;
       _deltaPx = 0;
       // Captured now so the set cannot change underneath the drag, exactly as
@@ -329,24 +331,19 @@ class _KeyLaneState extends State<KeyLane> {
     final moved = perFrame <= 0 ? base : base + _deltaPx / perFrame;
     final clamped = moved.clamp(0.0, widget.axis.frames.toDouble());
     final own = {
-      for (final k in widget.keys) laneKeyFrame(k, widget.fps),
+      for (final k in widget.keys) laneKeyFrame(k, widget.fps) + widget.barShift,
     };
-    final snapped = snapFrame(
+    final enabled = widget.magnet && !HardwareKeyboard.instance.isControlPressed;
+    _caught = _keySnap.update(
       frame: clamped,
-      // This lane's own keys are dropped: a key snapping to itself would be
-      // pinned where it started, and a neighbour already on the same frame is
-      // not a place worth being taken to either.
-      targets: widget.snapTargets
-          .where((t) => t.kind != SnapKind.keyframe || !own.contains(t.frame)),
+      targets: widget.snapTargets,
+      exclude: (target) => target.kind == SnapKind.keyframe && own.contains(target.frame),
       perFrame: perFrame,
-      // `Ctrl` held suspends snapping for as long as it is held, which is the
-      // way out when the wanted place is exactly where a snap will not allow.
-      magnet: widget.magnet &&
-          !snapSuspended(
-              controlPressed: HardwareKeyboard.instance.isControlPressed),
+      includePlayhead: true,
+      wholeFrames: false,
+      enabled: enabled,
     );
-    _caught = snapped.caught;
-    return snapped.frame;
+    return _caught?.frame ?? (enabled ? clamped.roundToDouble() : clamped);
   }
 
   /// Tell every lane how far the gesture has carried the selection (6.24).

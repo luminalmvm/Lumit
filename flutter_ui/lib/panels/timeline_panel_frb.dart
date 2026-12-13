@@ -107,11 +107,11 @@ import '../state/effect_target.dart';
 import 'sequence_view_frb.dart';
 import '../state/caption_tracks.dart';
 import 'timeline_captions_frb.dart';
-import 'sound_mix_row_frb.dart';
 import 'spectral_lane_frb.dart';
 import 'stagger.dart';
 import 'timeline_razor.dart';
-import 'timeline_snap.dart' show SnapTarget, snappedDelta, snapSuspended, withKeyTargets;
+import 'cut_timeline_tracks.dart' show CutTrack;
+import 'timeline_snap.dart' show SnapKind, SnapTarget, TimelineDragSnap, snappedDelta, snapSuspended, withKeyTargets;
 import 'layer_fold_frb.dart';
 import 'clip_artwork_controls.dart';
 import 'artwork_edit_target.dart';
@@ -155,7 +155,8 @@ part 'timeline_cut_rows.dart';
 
 class TimelinePanelFrb extends StatefulWidget {
   final Widget Function(TimelineCutRows)? cutLanes;
-  const TimelinePanelFrb({super.key, this.cutLanes});
+  const TimelinePanelFrb({super.key, this.cutLanes, this.host = Panel.timeline});
+  final Panel host;
 
   @override
   State<TimelinePanelFrb> createState() => _TimelinePanelFrbState();
@@ -164,7 +165,8 @@ class TimelinePanelFrb extends StatefulWidget {
 class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     with TickerProviderStateMixin {
   late final _cutRows = TimelineCutRows._(this);
-  Panel get _host => widget.cutLanes == null ? Panel.timeline : Panel.cutTimeline;
+  Panel get _host => widget.host == Panel.audioTimeline ? widget.host
+      : widget.cutLanes == null ? Panel.timeline : Panel.cutTimeline;
   /// What is twirled open: layer ids, and the paths of the groups under them
   /// (`<layer>/transform`, `<layer>/effects/<effect>`, `<layer>/audio`). Held by
   /// the panel rather than by each row so the lane side can leave room for
@@ -494,58 +496,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       });
     }
     _sourceWaves.views.keepRow('compositing-layers', visible);
-    _refreshMixPeaks(ui, viewStart, viewEnd);
-  }
-
-  /// The Sound mix row's peaks over the lanes' window - the comp's own mix,
-  /// which changes with every edit, so the document revision is part of the
-  /// key where a layer's peaks key on the window alone.
-  ///
-  /// An empty answer is the engine still preparing the mix (or a machine
-  /// with nothing to play it through): the row asks again after a moment, a
-  /// handful of times, then leaves it until the window or the document moves.
-  void _refreshMixPeaks(LumitUiState ui, double viewStart, double viewEnd) {
-    if (!_mixRowShown) {
-      _mixPeaks = null;
-      _mixPeakKey = null;
-      _mixRetry?.cancel();
-      _waveReads.forget('mix');
-      return;
-    }
-    final comp = ui.selectedComp;
-    if (comp == null) return;
-    final request = WaveformRequest.forView(
-        startSeconds: viewStart, endSeconds: viewEnd, pixels: _laneViewport);
-    if (request == null) return;
-    final key = '${request.key}|${ui.model.heldRevision}';
-    if (_mixPeakKey == key) return;
-    if (_mixAskKey != key) {
-      _mixAsks = 0;
-      _mixAskKey = key;
-    }
-    _mixPeakKey = key;
-    _waveReads.request('mix', () => comp.audioMixPeaks(
-      startSeconds: request.startSeconds,
-      endSeconds: request.endSeconds,
-      buckets: request.buckets,
-    ), (peaks) {
-      if (!mounted || _mixPeakKey != key) return;
-      if (peaks.buckets == 0) {
-        if (_mixAsks >= 12) return;
-        _mixAsks += 1;
-        _mixRetry?.cancel();
-        _mixRetry = Timer(waveMixRetry(_mixAsks), () {
-          _mixRetry = null;
-          if (!mounted || _mixPeakKey != key) return;
-          _mixPeakKey = null;
-          _refreshPeaks(_lastLayers);
-        });
-        return;
-      }
-      setState(() => _mixPeaks = peaks);
-    }, onError: () {
-      if (_mixPeakKey == key) _mixPeakKey = null;
-    });
   }
 
   /// The lanes scrolled: the visible window moved, so the waveforms may want a
@@ -554,8 +504,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   void _onLaneScroll() {
     if (_peakKeys.isEmpty &&
         _summaries.peaks.isEmpty &&
-        _spectraKeys.isEmpty &&
-        !_mixRowShown) {
+        _spectraKeys.isEmpty) {
       return;
     }
     _refreshPeaks(_lastLayers);
@@ -608,12 +557,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     }
     _boundsRevision = revision;
     _boundsComp = comp;
-    // The master fader and the mix mark, for the Sound mix row - one read
-    // each per revision, on the same bargain as everything below.
-    try {
-      _masterDb = comp?.masterVolumeDb() ?? 0;
-      _soundMix = comp?.soundMix() ?? false;
-    } catch (_) {}
     _barBounds = {
       for (final entry in layers)
         entry.layer.internallayerId.toString():
@@ -1061,46 +1004,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// The shy filter (docs/07 §4.2): while on, layers whose shy switch is set
   /// disappear from the list — not from the picture; shy never renders.
   bool _hideShy = false;
-
-  /// Whether the Sound mix row's twirl is down, so a mixed comp's Audio
-  /// layers stand in the stack for a look. Shut to begin with and forgotten
-  /// by the next mount: what folds them is the comp's own mark, and this is
-  /// only a peek behind it.
-  bool _mixPeek = false;
-
-  /// Whether the comp has been mixed (docs/09 §1) - read once per revision
-  /// beside the master fader. The Audio timeline writes it the first time it
-  /// shows a comp; the row and the fold follow it and nothing else.
-  bool _soundMix = false;
-
-  /// Whether the last build drew the Sound mix row, so a scroll's peaks
-  /// refresh knows to ask for the mix's window too.
-  bool _mixRowShown = false;
-
-  /// The comp mix's peaks over the lanes' window, what they were fetched for,
-  /// and how many times an empty answer has been asked again - the Sound
-  /// mix row's own copy of the layer lanes' bargain. An empty answer means
-  /// the engine is still preparing the mix, so the row asks again shortly;
-  /// a machine with no sound device answers empty forever, so it stops
-  /// asking after a few tries until the window or the document moves.
-  BridgeAudioPeaks? _mixPeaks;
-  String? _mixPeakKey;
-  int _mixAsks = 0;
-
-  /// Which key that count belongs to. The ask-again drops [_mixPeakKey] to
-  /// come back through the fetch, so the count is held here instead: against
-  /// the key alone it would clear itself on every retry and never bite.
-  String? _mixAskKey;
-
-  Timer? _mixRetry;
-
-  /// The master fader in dB, read once per document revision beside the
-  /// bounds, so the Sound mix row's well costs no bridge call in a build.
-  double _masterDb = 0;
-
-  /// The master fader's value while it is being scrubbed, so the number
-  /// follows the hand and the write still lands once, on release.
-  double? _masterDrag;
 
   /// The outline's column groups in their current order. Dragging a header
   /// group reorders them as a unit. The order, the widths and the hidden
@@ -2559,7 +2462,9 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       final ui = _ui;
       if (ui == null || !mounted || !_retiming || !_graph) return;
       if (_selectedProperties.isNotEmpty &&
-          !listEquals(_selectedProperties, _automaticRetimePaths)) return;
+          !listEquals(_selectedProperties, _automaticRetimePaths)) {
+        return;
+      }
       final clips = retimeClips(ui);
       final paths = clips.isEmpty
           ? [for (final entry in retimeTargets(ui))
@@ -2795,7 +2700,9 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         for (final binding in _clipBindings.values) {
           final target = binding.$2?.placement;
           if (binding.$1 == ui.model.heldRevision && target?.host == ui.selectedComp &&
-              target?.clip.id.toString() == id) return target;
+              target?.clip.id.toString() == id) {
+            return target;
+          }
         }
         final comp = ui.selectedComp;
         final pick = ui.cutClip.value;
@@ -3230,49 +3137,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     );
   }
 
-  void _openAudioWorkspace(LumitUiState ui) =>
-      ui.workspace.applyWorkspacePreset(WorkspacePreset.audio);
-
-  /// The Sound mix row's right-click menu (docs/07 §4.2): the workspace the
-  /// mix is made in, and the one road out of the fold.
-  ///
-  /// Convert to precomp packs the Audio layers into a nested comp and clears
-  /// the comp's mark in the same undo step, so the Precomp layer it leaves
-  /// selected stands where they were and the row goes with them. A refusal
-  /// from the engine leaves everything as it was.
-  void _soundMixMenu(
-      LumitUiState ui, CompositionReference comp, Offset position) {
-    showMenuAt<void>(
-      context: context,
-      position: position,
-      rows: (close) => [
-        MenuRow(
-          key: const ValueKey('tl-sound-mix-open'),
-          onPressed: () {
-            close(null);
-            _openAudioWorkspace(ui);
-          },
-          child: Text(l10n.soundMixOpenWorkspace),
-        ),
-        MenuRow(
-          key: const ValueKey('tl-sound-mix-precompose'),
-          onPressed: () {
-            close(null);
-            final LayerReference layer;
-            try {
-              layer = comp.precomposeSoundMix(name: l10n.timelineSoundMix);
-            } catch (_) {
-              return;
-            }
-            ui.setSelection([layer]);
-            ui.model.refresh();
-          },
-          child: Text(l10n.soundMixConvertToPrecomp),
-        ),
-      ],
-    );
-  }
-
   /// Open the Ease popover on the selection, anchored at [position].
   ///
   /// Reached from the block badge, which sits where the drawing puts the
@@ -3559,8 +3423,9 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     // comparisons, and they are bound actions now like everything else.
     final ui = Provider.of<LumitUiState>(context, listen: false);
     // Over a node graph this panel draws the canvas, which has keys of its own.
-    if (ui.model.isNodeGraph || (_host == Panel.cutTimeline && ui.activePanel != _host) ||
-        (_host == Panel.timeline && ui.activePanel == Panel.cutTimeline)) {
+    if (ui.model.isNodeGraph || (widget.cutLanes != null && ui.activePanel != _host) ||
+        (widget.cutLanes == null &&
+            (ui.activePanel == Panel.cutTimeline || ui.activePanel == Panel.audioTimeline))) {
       return false;
     }
     // This panel is one surface with two views, so a chord bound in either
@@ -4222,7 +4087,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     _waveReads.clear();
     if (renameLayerInView == _renameInView) renameLayerInView = null;
     animatorsMovedNote.removeListener(_onAnimatorsMoved);
-    _mixRetry?.cancel();
     _itemChanges?.cancel();
     _captions.removeListener(_onCaptions);
     _share.roster.removeListener(_onRoster);
@@ -4786,6 +4650,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
 
   String? _replacing;
 
+  final _landingSnap = TimelineDragSnap()..reset(from: null);
+
   _DropLanding? _dropLandingOf(LumitUiState ui, Object? data, Offset global,
       List<double> heights, List<SnapTarget> Function() snap,
       DensityTokens density) {
@@ -4838,6 +4704,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
             perFrame: axis.perFrame,
             sources: [0, length.toDouble()],
             targets: snap(),
+            drag: _landingSnap,
             magnet: _magnet &&
                 !snapSuspended(
                     controlPressed: HardwareKeyboard.instance.isControlPressed),
@@ -5082,20 +4949,11 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     // rows there are.
     final folds = groupFolds(
         groups: ui.model.groups, folded: _foldedGroups, fxOpen: _openGroupFx);
-    final mixRow = !_graph && _soundMix;
-    _mixRowShown = mixRow;
-    // The Audio layers fold under the Sound mix row unless its twirl is open
-    // (docs/09 §1); the Audio timeline panel is where they are worked on. The
-    // fold follows the row: where no row stands there is no twirl to bring
-    // them back, so graph view keeps them in the stack.
-    final view = timelineViewLayers(
-        layers: ui.model.layers,
-        audioTimeline: false,
-        mixOpen: !mixRow || _mixPeek,
-        hasAudio: _hasAudio,
-        hasPicture: _hasPicture);
     final layers = [
-      for (final e in view.shown)
+      for (final e in ui.model.layers)
+        if (_host != Panel.audioTimeline ||
+            e.info.kind == BridgeLayerKind.audio ||
+            e.info.kind == BridgeLayerKind.bus)
         if ((needle.isEmpty || e.info.name.toLowerCase().contains(needle)) &&
             !(_hideShy && e.info.switches.shy) &&
             !folds.hidden.contains(e.layer.internallayerId.toString()))
@@ -5243,7 +5101,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           onExport: () => exportFrb(context),
           mode: _mode,
           onMode: _setMode,
-          title: widget.cutLanes == null ? null : l10n.panelNleTimeline,
+          title: widget.cutLanes == null ? null : _host == Panel.audioTimeline
+              ? l10n.panelAudioTimeline : l10n.panelNleTimeline,
         ),
         Expanded(
           // Dropping footage from the Project panel adds it as a layer, and
@@ -5273,6 +5132,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                       blockHeights, dropSnap, t.density);
             },
             onLeave: (_) {
+              _landingSnap.reset(from: null);
               _dropLanding.value = null;
               _dropSnap = null;
               _dropCompFrames = null;
@@ -5286,6 +5146,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                           blockHeights, dropSnap, t.density)
                       ?.frame ??
                   ui.playheadFrame.value;
+              _landingSnap.reset(from: null);
               _dropLanding.value = null;
               _dropSnap = null;
               _dropCompFrames = null;
@@ -5333,7 +5194,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                   showDroppedModelSettingsFrb(context, placed);
                 case CompDragData(comp: final dropped):
                   final layer = comp.addPrecompLayer(comp: dropped, row: at, startFrame: frame);
-                  if (layer != null) inserted.add(layer);
+                  inserted.add(layer);
                 case SolidDragData(:final solid):
                   final layer = _addAt(comp, frame, () => comp.addSolidItemLayer(solid: solid, row: at));
                   if (layer != null) inserted.add(layer);
@@ -5456,8 +5317,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                             return _outlineHalf(context, ui, comp,
                                 rows: rows,
                                 layers: layers,
-                                mixRow: mixRow,
-                                folded: view.folded.length,
                                 blockHeights: blockHeights,
                                 groupOrder: groupOrder,
                                 groupWidths: widths,
@@ -5532,7 +5391,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                                         : _laneHalf(context, ui, comp,
                                             axis: axis,
                                             rows: rows,
-                                            mixRow: mixRow,
                                             layers: layers,
                                             blockHeights: blockHeights,
                                             work: work,
@@ -5594,9 +5452,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     required List<double> blockHeights,
     required List<TimelineGroup> groupOrder,
     required Map<TimelineGroup, double> groupWidths,
-
-    required bool mixRow,
-    required int folded,
 
     /// Whether the compose group's width is carrying the matte mode toggles'
     /// room — the header and every row split the column by the same
@@ -5914,30 +5769,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
               fps: ui.model.fps,
               onChanged: ui.model.refresh,
             ),
-          // The Sound mix row (docs/09 §1), pinned under the rows on both
-          // halves so the stack's arithmetic never learns it exists.
-          if (mixRow)
-            SoundMixOutlineRow(
-              comp: comp,
-              folded: folded,
-              open: _mixPeek,
-              onToggleOpen: () => setState(() => _mixPeek = !_mixPeek),
-              masterDb: _masterDrag ?? _masterDb,
-              onMasterDb: (db) {
-                comp.setMasterVolumeDb(db: db);
-                ui.model.refresh();
-                // Heard on the next callback, as the Mixer's fader is.
-                comp.audioPrepare();
-                setState(() {
-                  _masterDb = db;
-                  _masterDrag = null;
-                });
-              },
-              onMasterDbLive: (db) => setState(() => _masterDrag = db),
-              onMasterDbCancel: () => setState(() => _masterDrag = null),
-              onOpen: () => _openAudioWorkspace(ui),
-              onMenu: (at) => _soundMixMenu(ui, comp, at),
-            ),
           // The outline's own end of the bottom bar: in Layers the key
           // commands at their own width, then the column-group toggles, which
           // keep the rest and scroll when squeezed. Graph view carries its key
@@ -6044,7 +5875,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                               fps: ui.model.fps,
                               height: t.density.ruler,
                               work: widget.cutLanes == null ? work : null,
-                              latchPlayhead: widget.cutLanes != null,
                               onWorkArea: (span) {
                                 comp.setWorkArea(span: span);
                                 setState(() {});
@@ -6267,7 +6097,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     required List<LayerRow> rows,
     required List<BridgeLayerEntry> layers,
     required List<double> blockHeights,
-    required bool mixRow,
     required ({int start, int end, bool whole}) work,
     required int frames,
     required int fpsNum,
@@ -6437,16 +6266,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           ),
           ),
         ),
-        if (mixRow)
-          SoundMixLane(
-            peaks: _mixPeaks,
-            hScroll: _hLane,
-            secondsPerPixel:
-                axis.width <= 0 ? 0 : frames / ui.model.fps / axis.width,
-            style: _waveformStyle,
-            onOpen: () => _openAudioWorkspace(ui),
-            onMenu: (at) => _soundMixMenu(ui, comp, at),
-          ),
         if (ui.workspace.interface.timelineMinimap ??
             t.shape == ThemeShape.lantern)
           TimelineNavigator(

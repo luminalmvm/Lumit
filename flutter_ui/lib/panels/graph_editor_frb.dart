@@ -284,6 +284,8 @@ class _KeyDrag {
   double rawDy = 0;
 
   _KeyDrag(this.grabbedId);
+  final snap = PlayheadSnap();
+  final movingFrames = <double>{};
 
   /// Which way a `Shift`-constrained drag is going: whichever axis the
   /// pointer has travelled further along **in pixels**.
@@ -1334,7 +1336,16 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   void _startKeyDrag(String id) {
     if (!widget.selectedKeys.contains(id)) _selectKey(id);
     setState(() {
-      _keyDrag = _KeyDrag(id);
+      final drag = _KeyDrag(id);
+      drag.snap.begin(_grabbedFrame(drag));
+      for (final channel in _channels) {
+        for (var i = 0; i < channel.keys.length; i++) {
+          if (widget.selectedKeys.contains('${channel.id}#$i')) {
+            drag.movingFrames.add(keyFrame(channel.keys[i], widget.fps));
+          }
+        }
+      }
+      _keyDrag = drag;
       _frozen = _range();
     });
     _escape.begin(_abandonDrag);
@@ -1484,20 +1495,17 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     final perFrame = widget.axis.perFrame;
     final raw = perFrame <= 0 ? 0.0 : drag.dxPx / perFrame;
     final base = _grabbedFrame(drag);
-    if (!widget.magnet ||
-        base == null ||
-        perFrame <= 0 ||
-        snapSuspended(
-            controlPressed: HardwareKeyboard.instance.isControlPressed)) {
-      return (frames: raw, caught: null);
-    }
-    final snapped = snapFrame(
+    if (base == null) return (frames: raw, caught: null);
+    final caught = drag.snap.update(
       frame: base + raw,
-      targets: widget.snapTargets.where((s) => s.kind != SnapKind.keyframe),
+      targets: widget.snapTargets,
+      exclude: (s) => s.kind == SnapKind.keyframe &&
+          drag.movingFrames.contains(s.frame),
       perFrame: perFrame,
-      magnet: true,
+      includePlayhead: true,
+      wholeFrames: false,
+      enabled: widget.magnet && !HardwareKeyboard.instance.isControlPressed,
     );
-    final caught = snapped.caught;
     if (caught == null) return (frames: raw, caught: null);
     return (frames: caught.frame - base, caught: caught);
   }
@@ -1517,7 +1525,9 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
           ? -drag.dyPx / height * span
           : 0.0;
       var moved = (frame + dFrames).clamp(0.0, widget.frames.toDouble());
-      if (widget.magnet) moved = moved.roundToDouble();
+      if (widget.magnet && !HardwareKeyboard.instance.isControlPressed && dFrames != 0) {
+        moved = moved.roundToDouble();
+      }
       return (moved, value + dValue);
     };
   }

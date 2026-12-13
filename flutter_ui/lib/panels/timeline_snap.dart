@@ -143,21 +143,27 @@ SnapResult snapFrame({
   required Iterable<SnapTarget> targets,
   required bool magnet,
   Set<String> movingClipIds = const {},
+  TimelineDragSnap? drag,
+  bool Function(SnapTarget)? exclude,
 }) {
+  if (drag != null) {
+    return drag.update(rawFrames, perFrame, sources, targets, magnet,
+        exclude: (target) => movingClipIds.contains(target.clipId) ||
+            (exclude?.call(target) ?? false));
+  }
   if (!magnet || perFrame <= 0) {
     return (delta: rawFrames.round(), caught: null);
   }
   var best = rawFrames.round();
   var bestPx = double.infinity;
   SnapTarget? caught;
-  final exclude = movingClipIds.isEmpty
-      ? null
-      : (SnapTarget target) => movingClipIds.contains(target.clipId);
+  bool excluded(SnapTarget target) =>
+      movingClipIds.contains(target.clipId) || (exclude?.call(target) ?? false);
   for (final source in sources) {
     final on = snapFrame(
       frame: source + rawFrames,
       targets: targets,
-      exclude: exclude,
+      exclude: excluded,
       perFrame: perFrame,
       magnet: true,
     ).caught;
@@ -195,8 +201,10 @@ class PlayheadSnap {
     required double perFrame,
     required Iterable<SnapTarget> targets,
     required bool enabled,
-    required int lastFrame,
+    int? lastFrame,
     bool includePlayhead = false,
+    bool wholeFrames = true,
+    bool Function(SnapTarget)? exclude,
   }) {
     final previous = _previous;
     _previous = frame;
@@ -204,11 +212,18 @@ class PlayheadSnap {
     _latch = null;
     if (!enabled || previous == null || perFrame <= 0) return null;
 
+    double position(SnapTarget target) =>
+        wholeFrames ? target.frame.roundToDouble() : target.frame;
+    bool eligible(SnapTarget target) =>
+        (includePlayhead || target.kind != SnapKind.playhead) &&
+        !(exclude?.call(target) ?? false) &&
+        (lastFrame == null ||
+            position(target) >= 0 && position(target) <= lastFrame);
     final direction = (frame - previous).sign;
     if (held != null && (direction == 0 || direction == held.direction)) {
       final distance =
-          (frame - held.target.frame.round()) * held.direction * perFrame;
-      if (distance <= snapSlopPixels && targets.contains(held.target)) {
+          (frame - position(held.target)) * held.direction * perFrame;
+      if (distance <= snapSlopPixels && eligible(held.target) && targets.contains(held.target)) {
         _latch = held;
         return held.target;
       }
@@ -218,10 +233,10 @@ class PlayheadSnap {
     var nearest = double.infinity;
     // Latching tests rounded frame positions below. Include both sides
     // of a half-frame boundary when querying the raw marker positions.
-    for (final target in _near(targets, frame, snapSlopPixels / perFrame + 0.5)) {
-      if (!includePlayhead && target.kind == SnapKind.playhead) continue;
-      final at = target.frame.round();
-      if (at < 0 || at > lastFrame) continue;
+    for (final target in _near(targets, frame,
+        snapSlopPixels / perFrame + (wholeFrames ? 0.5 : 0))) {
+      if (!eligible(target)) continue;
+      final at = position(target);
       final distance = (frame - at) * direction * perFrame;
       if ((at - previous) * direction <= 0 ||
           distance < 0 ||
@@ -233,6 +248,47 @@ class PlayheadSnap {
       _latch = (target: target, direction: direction);
     }
     return _latch?.target;
+  }
+}
+
+class TimelineDragSnap {
+  final _anchors = <double, PlayheadSnap>{};
+  double? _active;
+  double? _previous = 0;
+
+  void reset({double? from = 0}) {
+    _anchors.clear();
+    _active = null;
+    _previous = from;
+  }
+
+  ({int delta, SnapTarget? caught}) update(
+    double raw, double perFrame, List<double> sources,
+    Iterable<SnapTarget> targets, bool enabled, {
+    bool Function(SnapTarget)? exclude,
+  }) {
+    ({double source, SnapTarget target})? best;
+    var nearest = double.infinity;
+    for (final source in sources) {
+      final anchor = _anchors.putIfAbsent(source,
+          () => PlayheadSnap()..begin(source + (_previous ?? raw)));
+      final target = anchor.update(
+        frame: source + raw, perFrame: perFrame, targets: targets,
+        enabled: enabled, includePlayhead: true, wholeFrames: false,
+        exclude: exclude,
+      );
+      if (target == null) continue;
+      final distance = (target.frame - source - raw).abs();
+      if (source != _active && distance >= nearest) continue;
+      nearest = source == _active ? -1 : distance;
+      best = (source: source, target: target);
+    }
+    _anchors.removeWhere((source, _) => !sources.contains(source));
+    _previous = raw;
+    _active = best?.source;
+    return best == null
+        ? (delta: raw.round(), caught: null)
+        : (delta: (best.target.frame - best.source).round(), caught: best.target);
   }
 }
 
@@ -286,15 +342,15 @@ List<SnapTarget> snapTargetsOf({
   }
   for (final marker in compMarkers) {
     final frame = rationalSeconds(marker.time) * fps;
-    final id = cutTargets ? marker.id.toString() : null;
+    final id = marker.id.toString();
     out.add(SnapTarget(frame, SnapKind.marker, markerId: id));
-    if (cutTargets && (marker.durationFrames ?? 0) > 0) {
+    if ((marker.durationFrames ?? 0) > 0) {
       out.add(SnapTarget(frame + marker.durationFrames!, SnapKind.marker, markerId: id));
     }
   }
   for (final entry in layers) {
     final info = entry.info;
-    final layerId = cutTargets ? entry.layer.internallayerId.toString() : null;
+    final layerId = entry.layer.internallayerId.toString();
     final beforeClips = out.length;
     // A Sequence layer's cuts. A clip's start frame is already the comp frame
     // its box is drawn at, so it is taken as it stands: the row's start offset
@@ -331,12 +387,13 @@ List<SnapTarget> snapTargetsOf({
     }
   }
   final targets = playhead == null ? out : _LivePlayheadTargets(out, playhead);
-  return cutTargets ? _IndexedCutTargets(targets) : targets;
+  return _IndexedCutTargets(targets);
 }
 
-List<SnapTarget> withKeyTargets(List<SnapTarget> timeline, Set<double> frames, ValueListenable<int> playhead) =>
-    frames.isEmpty ? timeline : _LivePlayheadTargets(
-        [...timeline, for (final frame in frames) SnapTarget(frame, SnapKind.keyframe)], playhead);
+List<SnapTarget> withKeyTargets(List<SnapTarget> timeline,
+    Set<SnapTarget> keys, ValueListenable<int> playhead) =>
+    keys.isEmpty ? timeline
+        : _IndexedCutTargets(_LivePlayheadTargets([...timeline, ...keys], playhead));
 
 /// A gathered target list whose playhead entry is read when it is asked for.
 ///

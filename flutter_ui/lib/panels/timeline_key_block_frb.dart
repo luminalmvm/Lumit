@@ -121,6 +121,7 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
   /// would make the snap sticky — a caught end would drag the next event's
   /// delta out of the target it had just landed on and back into it, so a
   /// block could not be pulled off a target it had passed.
+  final _snap = PlayheadSnap();
   double _rawTo = 0;
 
   SnapTarget? _caught;
@@ -350,6 +351,7 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
               final from = start ? block.first : block.last;
               final anchor = start ? block.last : block.first;
               _rawTo = from;
+              _snap.begin(from);
               _draggingStart = start;
               // Every key in hand moves, so none of them is a place to land.
               _moving = {for (final p in widget.places) p.frame};
@@ -376,18 +378,20 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
                 from: held.from,
                 to: _rawTo + d.delta.dx / widget.axis.perFrame,
               );
-              final snapped = snapFrame(
+              final caught = _snap.update(
                 frame: _rawTo,
-                targets: widget.snapTargets.where((s) =>
-                    s.kind != SnapKind.keyframe || !_moving.contains(s.frame)),
+                targets: widget.snapTargets,
+                exclude: (s) => s.kind == SnapKind.keyframe && _moving.contains(s.frame),
                 perFrame: widget.axis.perFrame,
-                magnet: _whole,
+                includePlayhead: true,
+                wholeFrames: false,
+                enabled: _whole,
               );
-              setState(() => _caught = snapped.caught);
+              setState(() => _caught = caught);
               widget.stretch.value = held.movedTo(clampStretch(
                 anchor: held.anchor,
                 from: held.from,
-                to: snapped.frame,
+                to: caught?.frame ?? (_whole ? _rawTo.roundToDouble() : _rawTo),
               ));
             },
             onHorizontalDragEnd: (_) {

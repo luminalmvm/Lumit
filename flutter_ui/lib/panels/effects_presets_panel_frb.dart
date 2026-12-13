@@ -63,7 +63,7 @@ import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../shell/settings_account.dart' show askBefore;
 import '../shell/theme_name_dialog.dart';
-import '../state/dock.dart' show Panel;
+import '../state/dock.dart' show Panel, WorkspacePreset, panesIn, PanelPane;
 import '../theme/theme.dart';
 import '../state/drag_payloads.dart';
 import '../state/effect_target.dart';
@@ -220,12 +220,19 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
     final t = ThemeScope.of(context).theme;
     final ui = Provider.of<LumitUiState>(context);
     final needle = _search.text.trim().toLowerCase();
+    final audio = ui.workspace.activePreset == WorkspacePreset.audio ||
+        panesIn(ui.workspace.dock).contains(Panel.audioTimeline.pane()) &&
+            !panesIn(ui.workspace.dock).contains(Panel.cutTimeline.pane());
+    final catalogue = [
+      for (final effect in (widget.effectsLister ?? listEffects)())
+        if (!audio || effect.category == 'audio') effect,
+    ];
 
     // Grouped in schema order, so the headings come out in the order the engine
     // declares. Under a heading the effects are sorted by name below.
     final grouped = <String, List<BridgeEffectInfo>>{};
     final headings = <String, String>{};
-    for (final effect in (widget.effectsLister ?? listEffects)()) {
+    for (final effect in catalogue) {
       // A discovered plugin arrives with its own declared grouping as its
       // category (docs/12 §2.6), so it groups and folds through exactly this
       // map — no second list, no plugin branch. A plugin that declared no
@@ -260,11 +267,10 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
       effects.sort(byEffectLabel);
     }
     _categories = grouped.keys.toList();
-    final anyFavourite = (widget.effectsLister ?? listEffects)()
-            .any((e) => ui.workspace.isFavouriteEffect(e.name)) ||
-        _presets.any((p) =>
+    final anyFavourite = catalogue.any((e) => ui.workspace.isFavouriteEffect(e.name)) ||
+        !audio && (_presets.any((p) =>
             ui.workspace.isFavouriteEffect(_presetFavouriteKey(p.name))) ||
-        _anyFavouriteTemplate(ui);
+        _anyFavouriteTemplate(ui));
     if (!anyFavourite) _favouritesOnly = false;
     // The tiles drawn below, which the arrow keys walk.
     _tileGrids.clear();
@@ -340,10 +346,10 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
           // double-click applies the whole stack. A search that matches a
           // preset but no effect still shows the preset.
           child: Builder(builder: (context) {
-            final favouriteRows = _favouriteRows(t, ui, grouped, needle);
+            final favouriteRows = _favouriteRows(t, ui, grouped, needle, audio: audio);
             final templateRows =
-                _favouritesOnly ? const <Widget>[] : _templateRows(t, ui, needle);
-            final presetRows = _presetRows(t, ui, needle);
+                audio || _favouritesOnly ? const <Widget>[] : _templateRows(t, ui, needle);
+            final presetRows = audio ? const <Widget>[] : _presetRows(t, ui, needle);
             if (_favouritesOnly
                 ? favouriteRows.isEmpty
                 : grouped.isEmpty && presetRows.isEmpty && templateRows.isEmpty) {
@@ -801,20 +807,22 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
     LumitTheme t,
     LumitUiState ui,
     Map<String, List<BridgeEffectInfo>> grouped,
-    String needle,
-  ) {
+    String needle, {
+    required bool audio,
+  }) {
     final effects = [
       for (final entry in grouped.entries)
         for (final effect in entry.value)
           if (ui.workspace.isFavouriteEffect(effect.name)) effect,
     ];
     final presets = [
+      if (!audio)
       for (final preset in _presets)
         if (ui.workspace.isFavouriteEffect(_presetFavouriteKey(preset.name)) &&
             (needle.isEmpty || preset.name.toLowerCase().contains(needle)))
           preset,
     ];
-    final templates = _favouriteTemplates(ui, needle);
+    final templates = audio ? const <BridgeLibraryTemplate>[] : _favouriteTemplates(ui, needle);
     if (effects.isEmpty && presets.isEmpty && templates.isEmpty) {
       return const [];
     }

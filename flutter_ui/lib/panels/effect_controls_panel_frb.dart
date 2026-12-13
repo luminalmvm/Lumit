@@ -1688,8 +1688,10 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                         effectFilter: _filter.needle,
                         onChanged: ui.model.refresh,
                       )
-                    else if (ui.workspace.interface.transformInEffectControls ||
-                        _filter.needle.isNotEmpty) ...[
+                    else if (info.kind != BridgeLayerKind.audio &&
+                        info.kind != BridgeLayerKind.bus &&
+                        (ui.workspace.interface.transformInEffectControls ||
+                            _filter.needle.isNotEmpty)) ...[
                       if (_filter.needle.isEmpty)
                       SourceRowsFrb(
                         key: ValueKey<String>(

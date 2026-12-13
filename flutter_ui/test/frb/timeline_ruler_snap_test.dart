@@ -152,7 +152,7 @@ void main() {
       expect(comp.frameAtTime(time: work.outPoint), 32);
     });
 
-    testWidgets('a Cut ruler drag only catches after crossing a target',
+    testWidgets('a ruler drag only catches after crossing a target',
         (tester) async {
       final p = withComp();
       SnapTarget? caught;
@@ -167,7 +167,6 @@ void main() {
               axis: axis,
               fps: 30,
               height: 40,
-              latchPlayhead: true,
               onPlayheadSnap: (target) => caught = target,
               snapTargets: const [SnapTarget(20, SnapKind.editPoint)],
               onSeek: (frame) => p.uiState.playheadFrame.value = frame,
@@ -201,13 +200,11 @@ void main() {
       await gesture.up();
     });
 
-    testWidgets('a bar drag lands on the marker it is pulled near',
+    testWidgets('a bar drag latches onto the marker it crosses',
         (tester) async {
       final p = withComp();
       final layer = p.comp.addSolidLayer();
       p.uiState.model.refresh();
-      // One frame past where the pointer itself would land, so only a reach
-      // for the target can explain the landing.
       markerAt(p, 41);
       await mount(tester, p);
 
@@ -215,7 +212,7 @@ void main() {
       final bar =
           find.byKey(ValueKey<String>('tl-bar-body-${layer.internallayerId}'));
       final gesture =
-          await dragging(tester, tester.getCenter(bar), perFrame * 40);
+          await dragging(tester, tester.getCenter(bar), perFrame * 41.5 * 8 / 7);
       expect(
           find.byKey(
               ValueKey<String>('tl-bar-snap-caught-${layer.internallayerId}')),
@@ -301,7 +298,7 @@ void main() {
           reason: 'the flag landed on the playhead as it stands now');
     });
 
-    testWidgets('Shift lands a scrubbed playhead on a marker', (tester) async {
+    testWidgets('Shift suspends a ruler latch as it crosses a marker', (tester) async {
       final p = withComp();
       p.comp.addSolidLayer();
       markerAt(p, 400);
@@ -313,6 +310,10 @@ void main() {
       await gesture.moveTo(clockAt(tester, p, 396));
       await tester.pump();
       expect(p.uiState.playheadFrame.value, closeTo(396, 1));
+      await gesture.moveTo(clockAt(tester, p, 404));
+      await tester.pump();
+      expect(p.uiState.playheadFrame.value, 400);
+      expect(find.byKey(const ValueKey('tl-latched-marker')), findsOneWidget);
       await gesture.up();
       await tester.pumpAndSettle();
 
@@ -320,18 +321,13 @@ void main() {
       gesture = await tester.startGesture(clockAt(tester, p, 300),
           kind: PointerDeviceKind.mouse);
       await tester.pump(const Duration(milliseconds: 60));
-      await gesture.moveTo(clockAt(tester, p, 396));
+      await gesture.moveTo(clockAt(tester, p, 404));
       await tester.pump();
-      expect(p.uiState.playheadFrame.value, 400,
-          reason: 'four frames short of the marker, and taken onto it');
-      expect(find.byKey(const ValueKey('tl-ruler-snap-caught')), findsOneWidget,
-          reason: 'and what caught it is marked while it holds');
-
+      expect(p.uiState.playheadFrame.value, closeTo(404, 1));
+      expect(find.byKey(const ValueKey('tl-latched-marker')), findsNothing);
       await gesture.up();
       await tester.pumpAndSettle();
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
-      expect(find.byKey(const ValueKey('tl-ruler-snap-caught')), findsNothing,
-          reason: 'the mark goes when the scrub does');
     });
 
     testWidgets('double-clicking a marker opens its settings', (tester) async {

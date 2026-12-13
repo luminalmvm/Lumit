@@ -342,9 +342,11 @@ drag its right edge to the new end. This changes the speed of that placement alo
 While an edge is dragged the Viewer shows the frame at the edge, the clip draws a faint
 outline of its whole source, and a readout beside the pointer counts the frames moved.
 
-With **Snap** on, clip edges snap to nearby cuts, markers, and the playhead.
-A ruler scrub or a playhead moved with `C` catches a target as the pointer crosses it. A time selection starts where you press, and its moving end catches targets the same way, including the playhead. A caught clip edge or marker brightens. Keep moving past it or reverse direction to release it. Hold `Shift` during the gesture to suspend snapping.
-Hold Shift to scrub freely while Snap is on.
+With **Snap** on, moved clips, trim edges, ruler scrubs, the playhead moved with `C`
+and the moving end of a time selection latch as they cross a target. Targets include
+edit points, markers and keyframes. A clip edge or time selection can also latch to
+the playhead. Keep moving past a target or reverse direction to release it.
+Hold `Shift` during the gesture to suspend snapping.
 
 Tall audio lanes show the left and right channels separately. Short lanes show peaks from both channels together. The lighter
 envelope shows peaks and the solid centre shows sustained energy. The waveform

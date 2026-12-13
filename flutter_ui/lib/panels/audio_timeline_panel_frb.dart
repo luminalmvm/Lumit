@@ -90,7 +90,7 @@ import 'normalise_commands.dart';
 import 'microphone_status.dart';
 import 'mix_waveform.dart';
 import 'placeholder.dart';
-import 'sound_mix_row_frb.dart' show SoundMixLane, soundMixRows;
+import 'sound_mix_row_frb.dart' show MasterWaveformLane, masterWaveformRows;
 import 'spectral_lane_frb.dart';
 import 'timeline_bar_frb.dart' show BarGrab, KeySummary;
 import 'timeline_extras_frb.dart';
@@ -260,7 +260,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
 
   LumitUiState? _ui;
 
-  String? _markedComp;
 
   final TextEditingController _searchField = TextEditingController();
   String _search = '';
@@ -459,23 +458,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     _ui?.selectedComp?.audioPrepare();
   }
 
-  void _markMixed() {
-    final comp = _ui?.selectedComp;
-    if (comp == null || !mounted) return;
-    final id = comp.internalid.toString();
-    if (id == _markedComp) return;
-    _markedComp = id;
-    try {
-      if (comp.soundMix()) return;
-      comp.setSoundMix(mixed: true);
-    } catch (_) {
-    }
-  }
-
-  void _afterWrite() {
-    _markMixed();
-    _ui?.model.refresh();
-  }
+  void _afterWrite() => _ui?.model.refresh();
 
   void _bindTools(LumitUiState ui) {
     if (identical(_boundTools, ui.tools)) return;
@@ -1856,7 +1839,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
               onMenu: (at) => _masterMenu(comp, at),
             ),
             if (_master.open)
-              SizedBox(height: t.density.laneRow * soundMixRows),
+              SizedBox(height: t.density.laneRow * masterWaveformRows),
             if (_master.open) _masterLaneOutline(t, ui, comp),
             // The room the lane half's bottom bar takes, so both halves give
             // their rows the same viewport and scroll the same distance.
@@ -3335,12 +3318,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
             onChanged: _afterMasterWrite,
           ),
           if (_master.open)
-            SoundMixLane(
-              peaks: null,
-              hScroll: _hLane,
-              secondsPerPixel:
-                  axis.perFrame <= 0 || fps <= 0 ? 0.0 : 1 / (axis.perFrame * fps),
-              style: _waveformStyle,
+            MasterWaveformLane(
               waveform: SourceWavePainter(
                 views: _sourceWaves.views, id: 'master-waveform', row: 'master',
                 scroll: _hLane, contentLeft: 0,
@@ -3424,7 +3402,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                     ui.scrubTo(f.clamp(0, frames == 0 ? 0 : frames - 1)),
                 onMarkersChanged: _afterWrite,
                 snapTargets: snap,
-                latchPlayhead: true,
                 laneSnap: caught,
                 onPlayheadSnap: (target) => _caught.value = target,
                 groundRows: (close) => [
