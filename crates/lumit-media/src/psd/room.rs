@@ -1,6 +1,6 @@
 use std::sync::{Condvar, Mutex, PoisonError};
 
-use super::PsdDocument;
+use super::{Channel, PsdDocument, PsdLayer};
 
 const READ_ROOM: u64 = 2 << 30;
 
@@ -10,11 +10,19 @@ static ROOM_FREED: Condvar = Condvar::new();
 pub(super) struct Room(u64);
 
 impl Room {
-    pub(super) fn for_layer_of(doc: &PsdDocument) -> Self {
-        let pixels = u64::from(doc.width) * u64::from(doc.height);
+    pub(super) fn for_read(doc: &PsdDocument, index: usize, base: Option<usize>) -> Self {
         let sample = doc.sample() as u64;
-        let floats = if sample == 2 { 16 } else { 0 };
-        Self::take(pixels * (8 * sample + floats))
+        let frame = u64::from(doc.width) * u64::from(doc.height) * 4 * sample;
+        let floats = if sample == 2 { frame * 2 } else { 0 };
+        let base_frame = if base.is_some() { frame } else { 0 };
+        let plane = [Some(index), base]
+            .into_iter()
+            .flatten()
+            .filter_map(|i| doc.layers.get(i))
+            .flat_map(|layer| layer.channels.iter().map(|c| plane_bytes(layer, c, sample)))
+            .max()
+            .unwrap_or(0);
+        Self::take(frame.saturating_add(floats.max(base_frame.saturating_add(plane))))
     }
 
     fn take(bytes: u64) -> Self {
@@ -27,6 +35,15 @@ impl Room {
         *taken += bytes;
         Self(bytes)
     }
+}
+
+fn plane_bytes(layer: &PsdLayer, channel: &Channel, sample: u64) -> u64 {
+    let rect = match layer.mask {
+        Some(mask) if channel.id == -2 => mask.rect,
+        _ => layer.rect,
+    };
+    let unpacked = rect.width().saturating_mul(rect.height());
+    unpacked.saturating_mul(sample).saturating_add(channel.len)
 }
 
 impl Drop for Room {

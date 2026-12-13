@@ -246,20 +246,20 @@ fn read_layer_from<R: Read + Seek>(
 ) -> Result<DecodedFrame, MediaError> {
     let mut budget = Budget::new(LIMITS);
     let doc = parse(r, &mut budget)?;
-    let _room = room::Room::for_layer_of(&doc);
     let index = doc.place_of((place, id));
+    let bakes_clip = !matted && doc.layers.get(index).is_some_and(PsdLayer::bakes_clip);
+    let base = bakes_clip.then(|| clip_base(&doc, index)).flatten();
+    let _room = room::Room::for_read(&doc, index, base);
     let mut rgba = layer_rgba(&doc, r, &mut budget, index)?;
 
     let sample = doc.sample();
-    if !matted && doc.layers.get(index).is_some_and(PsdLayer::bakes_clip) {
-        if let Some(base) = clip_base(&doc, index) {
-            let base = layer_rgba(&doc, r, &mut budget, base)?;
-            let pairs = rgba
-                .chunks_exact_mut(4 * sample)
-                .zip(base.chunks_exact(4 * sample));
-            for (px, base_px) in pairs {
-                fade(&mut px[3 * sample..], &base_px[3 * sample..]);
-            }
+    if let Some(base) = base {
+        let base = layer_rgba(&doc, r, &mut budget, base)?;
+        let pairs = rgba
+            .chunks_exact_mut(4 * sample)
+            .zip(base.chunks_exact(4 * sample));
+        for (px, base_px) in pairs {
+            fade(&mut px[3 * sample..], &base_px[3 * sample..]);
         }
     }
     let (rgba, format) = if sample == 2 {
