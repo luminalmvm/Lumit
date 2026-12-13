@@ -572,7 +572,10 @@ fn an_illustrator_layer_of_two_blend_modes_comes_in_as_a_layer_for_each() {
     let path = dir.path().join("badge.ai");
     let mut shine = Layer::solid("Shine", [8, 8, 16, 16], [0, 0, 255]);
     shine.screen = true;
-    let layers = [Layer::solid("Background", [0, 0, 32, 48], [255, 0, 0]), shine];
+    let layers = [
+        Layer::solid("Background", [0, 0, 32, 48], [255, 0, 0]),
+        shine,
+    ];
     std::fs::write(&path, document(48, 32, &layers)).expect("the fixture writes");
 
     let project = LumitBridgeState::new_project(None).expect("a new project");

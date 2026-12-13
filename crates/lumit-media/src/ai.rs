@@ -843,7 +843,11 @@ mod tests {
         let layers = [Layer::solid("Background", [0, 0, 6, 8], RED), hat];
         let bytes = document(8, 6, &layers);
         let (_, doc) = parse(bytes.clone()).unwrap();
-        let blends: Vec<&[String]> = doc.artboards[0].layers.iter().map(|l| l.blends.as_slice()).collect();
+        let blends: Vec<&[String]> = doc.artboards[0]
+            .layers
+            .iter()
+            .map(|l| l.blends.as_slice())
+            .collect();
         assert_eq!(
             blends,
             [
@@ -893,7 +897,10 @@ mod tests {
         assert_eq!((frame.width, frame.height), (4, 4));
         assert_eq!(px(&frame, 1, 1), [0, 0, 255, 255]);
         assert_eq!(px(&frame, 0, 0), [0; 4]);
-        assert!(matches!(draw(bytes, 2, None, None, None), Err(MediaError::Ai(_))));
+        assert!(matches!(
+            draw(bytes, 2, None, None, None),
+            Err(MediaError::Ai(_))
+        ));
     }
 
     #[test]

@@ -162,7 +162,8 @@ pub fn serve(args: &[OsString], out: &mut dyn Write) -> Result<(), MediaError> {
         }
         (Some("ai-read"), Some(path)) => {
             let artboard = number(4).unwrap_or(0);
-            let frame = read_layer_here(Path::new(path), artboard, number(2), number(5), number(3))?;
+            let frame =
+                read_layer_here(Path::new(path), artboard, number(2), number(5), number(3))?;
             out.write_all(&frame.width.to_le_bytes())?;
             out.write_all(&frame.height.to_le_bytes())?;
             out.write_all(&frame.rgba)?;
