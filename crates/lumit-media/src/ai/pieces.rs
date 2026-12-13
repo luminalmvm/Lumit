@@ -92,10 +92,11 @@ pub(super) fn agreed(pdf: &Pdf, page: &Page<'_>, doc: &AiArtboard) -> Option<Agr
     let data = page.page_stream()?;
     let ops = runs::ops(data)?;
     let points = sublayers::painted_points(page, data, &ops);
+    let mut by_switch = layer_paints(page, data, &ops);
     let paints: Vec<Vec<runs::Paint>> = doc
         .layers
         .iter()
-        .map(|layer| layer_paints(page, data, &ops, layer.switch))
+        .map(|layer| by_switch.remove(&layer.switch).unwrap_or_default())
         .collect();
     let sides: Vec<_> = tops
         .iter()
@@ -205,7 +206,9 @@ pub(super) fn objects(
     let agreed = agreed(pdf, page, doc);
     let paints = match &agreed {
         Some(agreed) => agreed.paints.get(keep)?.clone(),
-        None => layer_paints(page, data, &ops, doc.layers.get(keep)?.switch),
+        None => layer_paints(page, data, &ops)
+            .remove(&doc.layers.get(keep)?.switch)
+            .unwrap_or_default(),
     };
     let points = match &agreed {
         Some(agreed) => agreed.points.clone(),
@@ -478,10 +481,13 @@ pub(super) fn pick(
                 .ok_or_else(|| bad("the layers can't be told apart"))?;
             (Some(content), forms)
         }
-        run => (
-            run.and_then(|run| one_run(page, doc, keep, run)),
-            Vec::new(),
-        ),
+        run => {
+            let gone = || bad("no such layer");
+            let content = run
+                .map(|run| one_run(page, doc, keep, run).ok_or_else(gone))
+                .transpose()?;
+            (content, Vec::new())
+        }
     };
     let picked = Pdf::new(only(pdf, page, doc, keep, content, forms)?)
         .map_err(|_| bad("the layers can't be told apart"))?;

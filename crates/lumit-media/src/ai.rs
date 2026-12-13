@@ -460,17 +460,14 @@ fn describe(pdf: &Pdf, page: &Page<'_>) -> Result<AiArtboard, MediaError> {
     }
     if let Some(data) = page.page_stream() {
         if let Some(ops) = runs::ops(data) {
-            let runs: Vec<Vec<String>> = doc
-                .layers
-                .iter()
-                .map(|layer| {
-                    let paints = layer_paints(page, data, &ops, layer.switch);
-                    let refs: Vec<&runs::Paint> = paints.iter().collect();
-                    runs::runs(&refs).0
-                })
-                .collect();
-            for (layer, blends) in doc.layers.iter_mut().zip(runs) {
-                layer.blends = blends;
+            let paints = layer_paints(page, data, &ops);
+            for layer in &mut doc.layers {
+                let list = paints
+                    .get(&layer.switch)
+                    .map(Vec::as_slice)
+                    .unwrap_or_default();
+                let refs: Vec<&runs::Paint> = list.iter().collect();
+                layer.blends = runs::runs(&refs).0;
             }
         }
     }
@@ -614,12 +611,14 @@ fn contents(page: &Page<'_>) -> Vec<(i32, i32)> {
 
 fn one_run(page: &Page<'_>, doc: &AiArtboard, keep: usize, run: u32) -> Option<Vec<u8>> {
     let layer = doc.layers.get(keep)?;
-    if layer.blends.len() < 2 {
+    if layer.blends.len() < 2 || usize::try_from(run).ok()? >= layer.blends.len() {
         return None;
     }
     let data = page.page_stream()?;
     let ops = runs::ops(data)?;
-    let paints = layer_paints(page, data, &ops, layer.switch);
+    let paints = layer_paints(page, data, &ops)
+        .remove(&layer.switch)
+        .unwrap_or_default();
     let refs: Vec<&runs::Paint> = paints.iter().collect();
     let (_, of) = runs::runs(&refs);
     let drop: Vec<usize> = paints
@@ -631,22 +630,18 @@ fn one_run(page: &Page<'_>, doc: &AiArtboard, keep: usize, run: u32) -> Option<V
     Some(runs::without(data, &ops, &drop))
 }
 
-fn layer_paints(
-    page: &Page<'_>,
-    data: &[u8],
-    ops: &[runs::Op],
-    switch: (i32, i32),
-) -> Vec<runs::Paint> {
+type LayerPaints = std::collections::HashMap<(i32, i32), Vec<runs::Paint>>;
+
+fn layer_paints(page: &Page<'_>, data: &[u8], ops: &[runs::Op]) -> LayerPaints {
     let properties = &page.resources().properties;
-    runs::sections(data, ops, &page.resources().ext_g_states)
-        .into_iter()
-        .filter(|(key, _)| {
-            properties
-                .get_ref(key.as_bytes())
-                .is_some_and(|r| (r.obj_number, r.gen_number) == switch)
-        })
-        .flat_map(|(_, list)| list)
-        .collect()
+    let mut by_switch = LayerPaints::new();
+    for (key, list) in runs::sections(data, ops, &page.resources().ext_g_states) {
+        if let Some(switch) = properties.get_ref(key.as_bytes()) {
+            let switch = (switch.obj_number, switch.gen_number);
+            by_switch.entry(switch).or_default().extend(list);
+        }
+    }
+    by_switch
 }
 
 /// Whether `pdf` is a file [`only`] made, read the way it was meant: its
