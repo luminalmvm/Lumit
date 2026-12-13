@@ -1990,10 +1990,19 @@ class _TabStripState extends State<_TabStrip> {
       _measure(t, ambient, i, scaler,
           t.kickerCase(paneTitle(widget.tabs.children[i].id)));
 
+  String? _compactName(int i) => switch (widget.tabs.children[i].panel) {
+        Panel.effectControls => l10n.tabEffectControls,
+        Panel.effectsAndPresets => l10n.tabEffectsAndPresets,
+        _ => null,
+      };
+
   /// The least of tab [i]'s name drawn before the strip scrolls: its first
   /// word and two letters of the next, clear of the fade after them, so no
   /// two tabs cut to the same few letters. A one-word name stays whole.
   double _least(LumitTheme t, TextStyle ambient, int i, TextScaler scaler) {
+    if (_compactName(i) case final compact?) {
+      return _measure(t, ambient, i, scaler, t.kickerCase(compact));
+    }
     final name = t.kickerCase(paneTitle(widget.tabs.children[i].id));
     final parts = name.split(' ');
     if (parts.length < 2) return _word(t, ambient, i, scaler);
@@ -2130,6 +2139,7 @@ class _TabStripState extends State<_TabStrip> {
                   _TabPill(
                     pane: widget.tabs.children[i].id,
                     title: paneTitle(widget.tabs.children[i].id),
+                    compactTitle: caps[i] == null ? null : _compactName(i),
                     active: i == widget.front,
                     word: caps[i],
                     drag: widget.drag,
@@ -2235,6 +2245,7 @@ class _KeepAlivePaneState extends State<_KeepAlivePane> {
 class _TabPill extends StatefulWidget {
   final PaneId pane;
   final String title;
+  final String? compactTitle;
   final bool active;
   final VoidCallback onPressed;
   final _DragController drag;
@@ -2248,6 +2259,7 @@ class _TabPill extends StatefulWidget {
   const _TabPill({
     required this.pane,
     required this.title,
+    this.compactTitle,
     required this.active,
     required this.onPressed,
     required this.drag,
@@ -2355,7 +2367,7 @@ class _TabPillState extends State<_TabPill> {
             message: widget.title,
             child: SizedBox(
               width: word,
-              child: Text(t.kickerCase(widget.title),
+              child: Text(t.kickerCase(widget.compactTitle ?? widget.title),
                   style: style,
                   maxLines: 1,
                   softWrap: false,

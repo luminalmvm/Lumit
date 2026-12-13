@@ -472,17 +472,21 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
     return null;
   }
 
-  void _confirm() {
-    final rate =
-        parseRate(_fps.text) ?? (widget.initial.fpsNum, widget.initial.fpsDen);
+  (int, int) get _rate =>
+      parseRate(_fps.text) ?? (widget.initial.fpsNum, widget.initial.fpsDen);
+
+  BridgeRational? _readDuration((int, int) rate) {
     // Timecode first, at the rate typed above; the old `HH:MM:SS.mmm` and
-    // bare-seconds forms still parse as a courtesy. A duration that cannot be
-    // read at all is the one that was already there rather than a comp of no
-    // length: a typo must not be able to throw work away.
+    // bare-seconds forms still parse as a courtesy.
     final frames = framesOfTimecode(_duration.text, rate.$1, rate.$2);
-    final duration = frames != null
+    return frames != null
         ? secondsOfFrames(frames, rate.$1, rate.$2)
-        : parseDurationHms(_duration.text) ?? widget.initial.duration;
+        : parseDurationHms(_duration.text);
+  }
+
+  void _confirm() {
+    final rate = _rate;
+    final duration = _readDuration(rate) ?? widget.initial.duration;
     if (widget.onStart case final onStart?) {
       final at = framesOfTimecode(_start.text, rate.$1, rate.$2);
       onStart(at != null
@@ -770,10 +774,6 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
       );
 
   Widget _durationRow(LumitTheme t) {
-    final rate =
-        parseRate(_fps.text) ?? (widget.initial.fpsNum, widget.initial.fpsDen);
-    final frames = framesOfTimecode(_duration.text, rate.$1, rate.$2);
-    final seconds = rate.$1 == 0 ? 0.0 : (frames ?? 0) * rate.$2 / rate.$1;
     return Row(
       children: [
         SizedBox(
@@ -790,12 +790,21 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
         ),
         const SizedBox(width: 6),
         Flexible(
-          child: Text(
-            l10n.compDurationReading(
-                '${frames ?? 0}', seconds.toStringAsFixed(1)),
-            key: const ValueKey('comp-duration-reading'),
-            style: dialogMono(t),
-            overflow: TextOverflow.ellipsis,
+          child: ListenableBuilder(
+            listenable: Listenable.merge([_duration, _fps]),
+            builder: (context, _) {
+              final rate = _rate;
+              final duration = _readDuration(rate);
+              if (duration == null) return const SizedBox.shrink();
+              final seconds = duration.num / duration.den;
+              final frames = (seconds * rate.$1 / rate.$2).round();
+              return Text(
+                l10n.compDurationReading('$frames', seconds.toStringAsFixed(1)),
+                key: const ValueKey('comp-duration-reading'),
+                style: dialogMono(t),
+                overflow: TextOverflow.ellipsis,
+              );
+            },
           ),
         ),
       ],

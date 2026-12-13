@@ -241,6 +241,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     final state = Provider.of<LumitState>(context, listen: false);
     _changes = state.onChange.listen((event) {
       if (event.items) _documentChanged();
+      _scheduleCardUses();
     });
     WidgetsBinding.instance.addObserver(this);
     _searchController.addListener(() {
@@ -257,6 +258,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     // panel is the focused one — the Effects & presets panel answers the same
     // request for its own field.
     _boundUi = Provider.of<LumitUiState>(context, listen: false);
+    _boundUi!.model.addListener(_scheduleCardUses);
     _boundUi!.panelSearchRequest.addListener(_onSearchRequested);
     // `Ctrl+A` selects every item this panel is showing, asked for the
     // same way the search focus is: the shell routes the chord to whichever
@@ -434,6 +436,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     _boundUi?.panelSearchRequest.removeListener(_onSearchRequested);
     _boundUi?.selectAllRequest.removeListener(_onSelectAllRequested);
     _boundUi?.projectPickRequest.removeListener(_onPickRequested);
+    _boundUi?.model.removeListener(_scheduleCardUses);
     _updates.removeListener(_updatesChanged);
     final ui = _boundUi;
     if (ui != null) {
@@ -452,6 +455,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     _vScroll.dispose();
     _cardTimer?.cancel();
     _cardItem.dispose();
+    _cardUses.dispose();
     _compStill?.dispose();
     _dropThumbs();
     _dropScrub();
@@ -742,6 +746,8 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   }
 
   final ValueNotifier<String?> _cardItem = ValueNotifier(null);
+  final ValueNotifier<int?> _cardUses = ValueNotifier(null);
+  bool _cardUsesQueued = false;
   Timer? _cardTimer;
 
   /// The card goes at once. It comes up after a double-click would have
@@ -760,6 +766,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   void _showCard(String? id) {
     if (!mounted) return;
     final arriving = _cardItem.value == null && id != null;
+    _refreshCardUses(id);
     _cardItem.value = id;
     if (_itemById[id] case ItemReference_Composition(:final field0)) {
       _askCompStill(field0, id!);
@@ -1376,7 +1383,10 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
             height >= projectHeightForPreview)
           ValueListenableBuilder<String?>(
             valueListenable: _cardItem,
-            builder: (context, id, _) => _previewCard(t, id),
+            builder: (context, id, _) => ValueListenableBuilder<int?>(
+              valueListenable: _cardUses,
+              builder: (context, uses, _) => _previewCard(t, id, uses),
+            ),
           ),
         _footer(t,
             items: itemCount, missing: missingCount, project: state.project),
@@ -1648,7 +1658,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
 
   /// The preview card for [id], off the caches the walk fills: the item, its
   /// picture and its media facts, all already in RAM. Nothing with no item.
-  Widget _previewCard(LumitTheme t, String? id) {
+  Widget _previewCard(LumitTheme t, String? id, int? uses) {
     final item = id == null ? null : _itemById[id];
     if (item == null) return const SizedBox.shrink();
     final info = _mediaInfo[id];
@@ -1696,9 +1706,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
           timeline ? LumitIcon.sequence : nodeGraph ? LumitIcon.nodes : LumitIcon.comp,
         ItemReference_Solid() => LumitIcon.solid,
       },
-      uses: item is ItemReference_Folder
-          ? null
-          : _uses[id] ??= _usesOf(item),
+      uses: uses,
       path: _paths[id] ?? '',
       onScrub:
           item is ItemReference_Footage ? (frame) => _scrub(item, frame) : null,
@@ -1713,7 +1721,20 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
   /// sits where without walking the tree again. Rebuilt with the rows.
   final Map<String, _TreeRow> _rowById = {};
 
-  final Map<String, int> _uses = {};
+  void _refreshCardUses(String? id) {
+    final item = _itemById[id];
+    _cardUses.value =
+        item == null || item is ItemReference_Folder ? null : _usesOf(item);
+  }
+
+  void _scheduleCardUses() {
+    if (_cardUsesQueued || _cardItem.value == null) return;
+    _cardUsesQueued = true;
+    WidgetsBinding.instance.scheduleFrameCallback((_) {
+      _cardUsesQueued = false;
+      if (mounted) _refreshCardUses(_cardItem.value);
+    });
+  }
 
   void _revealUses(ItemReference item, Offset at) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
@@ -2176,7 +2197,6 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       _proxies.clear();
       _models.clear();
       _useProxies = null;
-      _uses.clear();
       _dropThumbs();
       _dropScrub();
       _stopSound();

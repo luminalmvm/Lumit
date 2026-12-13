@@ -1510,8 +1510,16 @@ class LumitState extends ChangeNotifier {
     }
   }
   int itemsRevision = 0;
+  bool _hasFootage = false;
+
+  bool get hasFootage {
+    comps();
+    return _hasFootage;
+  }
+
   List<(CompositionReference, String)> comps() {
     if (_compsCache != null) return _compsCache!;
+    _hasFootage = false;
     final out = <(CompositionReference, String)>[];
     void walk(List<ItemReference> items) {
       for (final item in items) {
@@ -1520,6 +1528,8 @@ class LumitState extends ChangeNotifier {
             out.add((field0, field0.getSettings().name));
           case ItemReference_Folder(:final field0):
             walk(field0.getChildren());
+          case ItemReference_Footage():
+            _hasFootage = true;
           case _:
             break;
         }

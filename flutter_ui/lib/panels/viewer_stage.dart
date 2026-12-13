@@ -784,12 +784,17 @@ class ViewerStage extends StatelessWidget {
               Positioned.fill(
                 // Its own layer, so the marks over the picture do not draw
                 // every square again as they move.
-                child: RepaintBoundary(
-                  child: CustomPaint(
-                    // Thousands of squares that rarely change: kept as one
-                    // picture instead of being drawn square by square.
-                    isComplex: true,
-                    painter: _CheckerPainter(t, pictureRect ?? fitted),
+                child: ValueListenableBuilder<int?>(
+                  valueListenable: uiState.textureOf(viewId),
+                  builder: (context, texture, checkerboard) =>
+                      texture == null ? const SizedBox.shrink() : checkerboard!,
+                  child: RepaintBoundary(
+                    child: CustomPaint(
+                      // Thousands of squares that rarely change: kept as one
+                      // picture instead of being drawn square by square.
+                      isComplex: true,
+                      painter: _CheckerPainter(t, pictureRect ?? fitted),
+                    ),
                   ),
                 ),
               ),

@@ -231,12 +231,10 @@ class ViewerBar extends StatelessWidget {
               ],
             ]),
           );
-          final progress = ViewerProgressBar(
-            tracker: Provider.of<LumitUiState>(context, listen: false)
-                .previewProgress,
-            analysis: Provider.of<LumitUiState>(context, listen: false)
-                .stabiliseProgress,
-          );
+          final progress = transport && viewId == ui.activeViewId
+              ? ViewerProgressBar(
+                  tracker: ui.previewProgress, analysis: ui.stabiliseProgress)
+              : const SizedBox.shrink();
           if (loose) {
             return CustomMultiChildLayout(
               delegate: _SpreadBar(Directionality.of(context)),

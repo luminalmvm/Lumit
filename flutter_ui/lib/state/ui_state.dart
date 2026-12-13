@@ -4484,9 +4484,18 @@ class LumitUiState extends ChangeNotifier {
 
   DockSplit? _addedGraphTo;
   PaneId? _graphReturnPane;
+  Panel? _graphReturnInspector;
 
   void editClipGraph(LayerReference layer, UuidValue clip, CompositionReference graph) {
-    if (activePanel != Panel.graph) _graphReturnPane = activePane.value;
+    if (clipGraph.value == null) {
+      _graphReturnPane = activePanel == Panel.graph ? null : activePane.value;
+      final inspector = panesIn(split)
+          .where((pane) => pane.panel == Panel.effectControls)
+          .firstOrNull;
+      _graphReturnInspector = inspector == null
+          ? null
+          : groupOf(split, inspector)?.activePane.panel ?? inspector.panel;
+    }
     selectTimelineClip(layer, clip);
     _focusClipGraph(layer, graph);
     if (!panelVisible(split, Panel.graph)) {
@@ -4504,10 +4513,17 @@ class LumitUiState extends ChangeNotifier {
     }
     _addedGraphTo = null;
     final back = _graphReturnPane;
+    final inspector = _graphReturnInspector;
     _graphReturnPane = null;
+    _graphReturnInspector = null;
     if (back != null && panesIn(split).contains(back)) {
       activePane.value = back;
       frontPanel(back.panel);
+      if (inspector != null) frontPanel(inspector);
+      return;
+    }
+    if (inspector != null && panelVisible(split, inspector)) {
+      frontPanel(inspector);
       return;
     }
     for (final panel in [Panel.effectControls, Panel.cutTimeline, Panel.timeline, Panel.audioTimeline]) {
@@ -4967,6 +4983,7 @@ class LumitUiState extends ChangeNotifier {
   final ValueNotifier<int> presetsChanged = ValueNotifier(0);
 
   final Set<String> sequenceOpen = {};
+  final Set<String> sequenceRetimeOpen = {};
 
   /// How tall each open view's **graph** half is, by layer id, once its
   /// divider has been dragged. Absent means the default three rows. Only the

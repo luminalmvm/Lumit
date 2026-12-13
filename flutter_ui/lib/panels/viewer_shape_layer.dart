@@ -449,7 +449,8 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
                 ToolPointer(
                   at: _pointer,
                   tool: widget.tool,
-                  mark: t.textPrimary,
+                  caption: _drawsArt ? l10n.toolShape : l10n.shapeMask,
+                  mark: _drawsArt ? t.textPrimary : t.accent,
                   outline: t.surface0,
                 ),
               ]),

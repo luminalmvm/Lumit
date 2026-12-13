@@ -73,6 +73,7 @@ import '../state/viewer_views.dart';
 import '../state/viewer_view.dart';
 import '../state/workspace.dart';
 import '../widgets/controls.dart';
+import '../widgets/time_readout.dart';
 import '../theme/motion.dart';
 import '../theme/theme.dart';
 import '../widgets/colour_picker.dart';
@@ -1029,7 +1030,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
       if (!split && (arrangement == ViewerBars.top || deck)) bar
     ];
     final below = <Widget>[
-      if (split || arrangement == ViewerBars.bottom) bar,
+      if (split || (!deck && arrangement == ViewerBars.bottom)) bar,
       if (deck)
         ValueListenableBuilder<bool>(
           valueListenable: ui.playing,
@@ -1047,6 +1048,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
                 loop: ui.workspace.performance.loop,
                 muted: muted,
                 detached: round,
+                showProgress: widget.view.engineId == ui.activeViewId,
               ),
             ),
           ),
@@ -1981,9 +1983,13 @@ class _SourceBarState extends State<SourceBar>
       TextSpan(text: '${at(a)}   ', style: value),
       TextSpan(text: '${l10n.sourceMarkOut} ', style: label),
       TextSpan(text: '${at(b)}   ', style: value),
-      TextSpan(text: '$length   ', style: marked),
+      TextSpan(text: '${l10n.duration} ', style: label),
+      TextSpan(text: length, style: marked),
     ]);
-    final short = TextSpan(text: '$length   ', style: marked);
+    final short = TextSpan(children: [
+      TextSpan(text: '${l10n.duration} ', style: label),
+      TextSpan(text: length, style: marked),
+    ]);
     return LayoutBuilder(builder: (context, box) {
       double wide(TextSpan s) {
         final p = TextPainter(text: s, textDirection: TextDirection.ltr)
@@ -2039,6 +2045,9 @@ class _SourceBarState extends State<SourceBar>
       final steps = box.maxWidth >=
           (wide ? _roomForStepsBesideEdits : _roomForSteps);
       final last = LumitUiState.framesOf(facts) - 1;
+      final start = facts.startFrame.toInt();
+      final n = facts.fpsNum;
+      final d = facts.fpsDen;
       // A step or a jump to a mark, the Viewer's own glyphs. A jump with no
       // mark to go to greys.
       Widget mark(String id, LumitIcon icon, String tip, int? frame,
@@ -2124,10 +2133,25 @@ class _SourceBarState extends State<SourceBar>
               },
             ),
           Expanded(child: _marks(t)),
-          Text(
-            timecodeOfRate(view.sourceFrame + facts.startFrame.toInt(),
-                facts.fpsNum, facts.fpsDen,
+          const SizedBox(width: viewerBarGap),
+          TimeReadout(
+            key: ValueKey(('source-timecode', view.itemId, view.compId)),
+            frame: view.sourceFrame,
+            format: (frame) => timecodeOfRate(frame + start, n, d,
                 dropFrame: facts.startDropFrame),
+            widthChars: timecodeChars(n, d),
+            parse: (text) => switch (framesOfTimecode(text, n, d)) {
+              final frame? => frame - start,
+              null => null,
+            },
+            onCommit: (frame) {
+              _stop();
+              ui.seekFootageView(view, frame);
+            },
+            minFrame: 0,
+            maxFrame: last,
+            tooltip: l10n.tipSourceTime,
+            well: true,
             style: t.mono.copyWith(
                 fontSize: viewerTimecodeSize, color: t.textSecondary),
           ),

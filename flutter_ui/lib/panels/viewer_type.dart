@@ -542,14 +542,17 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     final block = _block;
     if (box == null || block == null) return false;
     final p = box.map.layerOf(at);
-    final pad = (_document?.size ?? 72) * 0.25;
+    final document = _document;
+    final pad = (document?.size ?? 72) * 0.25;
     final top = block.lines.first.baseline - block.ascent;
     final bottom = block.lines.last.baseline + block.descent;
     final inBand = p.dx >= block.left - pad &&
         p.dx <= block.right + pad &&
         p.dy >= top - pad &&
         p.dy <= bottom + pad;
-    return inBand || box.contains(at);
+    final followsPath = document?.path != null ||
+        widget.tool == ToolMode.typeVertical;
+    return inBand || (followsPath && box.contains(at));
   }
 
   @override
@@ -833,9 +836,29 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
           entry.layer.internallayerId,
     };
     for (final box in widget.boxes) {
-      if (box.contains(at) && textIds.contains(box.id)) {
+      if (!textIds.contains(box.id) || !box.contains(at)) continue;
+      try {
+        final document = box.layer.getText();
+        if (document == null) continue;
+        if (document.path == null &&
+            widget.tool != ToolMode.typeVertical &&
+            document.number == null) {
+          final text = document.keys == null && document.expression == null
+              ? document.text
+              : box.layer.textAt(frame: frame);
+          final block = measuredText(document, text: text);
+          final point = box.map.layerOf(at);
+          if (!block.lines.any((line) =>
+              line.carets.length > 1 &&
+              point.dy >= line.baseline - block.ascent &&
+              point.dy <= line.baseline + block.descent &&
+              line.carets.any((x) => x <= point.dx) &&
+              line.carets.any((x) => x >= point.dx))) {
+            continue;
+          }
+        }
         return (box: box, layer: box.layer);
-      }
+      } catch (_) {}
     }
     return null;
   }

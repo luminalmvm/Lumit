@@ -48,6 +48,7 @@ class ViewerDeck extends StatelessWidget {
   /// Drawn as a tile of its own under Lantern, welded to the panel edge under
   /// Studio and Desk.
   final bool detached;
+  final bool showProgress;
 
   const ViewerDeck({
     super.key,
@@ -60,6 +61,7 @@ class ViewerDeck extends StatelessWidget {
     required this.loop,
     required this.muted,
     required this.detached,
+    this.showProgress = true,
   });
 
   @override
@@ -238,12 +240,11 @@ class ViewerDeck extends StatelessWidget {
                   if (ui.workspace.performance.previewCacheEnabled)
                     _CacheMeter(comp: comp, duration: duration),
                   if (loose) const Spacer() else const SizedBox(width: 24),
-                  ViewerProgressBar(
-                    tracker: Provider.of<LumitUiState>(context, listen: false)
-                        .previewProgress,
-                    analysis: Provider.of<LumitUiState>(context, listen: false)
-                        .stabiliseProgress,
-                  ),
+                  if (showProgress)
+                    ViewerProgressBar(
+                      tracker: ui.previewProgress,
+                      analysis: ui.stabiliseProgress,
+                    ),
                 ]);
             return loose
                 ? row

@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
 import 'dock.dart';
+import 'timecode.dart';
 
 /// What a layer is called where its name is shown. A copy whose name is still
 /// the template's goes by what its first text control says, so twenty copies
@@ -20,6 +21,18 @@ String shownLayerName(BridgeLayerInfo info) {
 
 String shownClipName(BridgeClip clip) =>
     clip.sourceIsAdjustment ? l10n.adjustmentClip : clip.angle?.name ?? clip.copy?.title ?? clip.sourceName;
+
+String shownClipStripName(BridgeClip clip) {
+  final name = shownClipName(clip);
+  if (clip.sourceIsComp || clip.sourceIsSolid || clip.sourceIsAdjustment ||
+      clip.angle != null || clip.copy?.title != null || clip.sourceIn.num <= 0 ||
+      clip.sourceIn.den <= 0) {
+    return name;
+  }
+  final seconds = clip.sourceIn.num / clip.sourceIn.den;
+  final clock = timecodeOfSecondsMs(seconds);
+  return '${seconds < 3600 ? clock.substring(3) : clock} · $name';
+}
 
 /// The ids of a copy's rows that show nothing in a Timeline lane: words, a
 /// font, a picture and how it is fitted.

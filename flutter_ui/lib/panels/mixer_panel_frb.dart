@@ -238,9 +238,9 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
   late final LumitUiState _ui =
       Provider.of<LumitUiState>(context, listen: false);
 
-  /// Which layers can make a sound, probed once per layer and remembered,
-  /// asked exactly as the Timeline asks it.
-  final Map<String, bool> _hasAudio = {};
+  /// Which layers can make a sound, keyed by their contributing sources.
+  final Map<UuidValue, ({Object input, Future<bool> probe, bool hasAudio})>
+      _hasAudio = {};
 
   /// The layers the panel was opened on, and those added since. A strip for
   /// one added since comes up into its place; the desk the panel opened on is
@@ -256,6 +256,8 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
   @override
   void initState() {
     super.initState();
+    _ui.model.addListener(_refreshAudio);
+    _refreshAudio();
     if (widget.feed == null) {
       meterPeakHoldSeconds = _ui.workspace.interface.peakHoldSeconds;
       _feed.start(
@@ -274,6 +276,7 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
 
   @override
   void dispose() {
+    _ui.model.removeListener(_refreshAudio);
     HardwareKeyboard.instance.removeHandler(_onKey);
     if (widget.feed == null) _feed.dispose();
     _strips.dispose();
@@ -298,16 +301,40 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
   /// Fill in any missing has-audio answers, off the build (the probe opens
   /// files). Claiming the slot first keeps a rebuild mid-probe from asking
   /// twice.
-  void _refreshAudio(List<BridgeLayerEntry> layers) {
-    for (final entry in layers) {
-      final id = entry.layer.internallayerId.toString();
-      if (_hasAudio.containsKey(id)) continue;
-      _hasAudio[id] = false;
-      entry.layer.hasAudio().then((has) {
-        if (!mounted || _hasAudio[id] == has) return;
-        setState(() => _hasAudio[id] = has);
+  void _refreshAudio() {
+    final inputs = <UuidValue>{};
+    for (final entry in _ui.model.heldLayers) {
+      final kind = entry.info.kind;
+      if (kind == BridgeLayerKind.audio || kind == BridgeLayerKind.bus) {
+        continue;
+      }
+      final id = entry.layer.internallayerId;
+      final sources = kind == BridgeLayerKind.sequence
+          ? {
+              for (final clip in entry.info.clips)
+                if (clip.audible && !clip.sourceIsSolid && !clip.sourceIsAdjustment)
+                  (clip.source, clip.angle, Object.hashAll(clip.waveformStreams ?? const [])),
+            }
+          : null;
+      if (sources?.isEmpty ?? false) continue;
+      inputs.add(id);
+      final input = (kind, entry.info.source,
+          sources == null ? null : Object.hashAllUnordered(sources));
+      final last = _hasAudio[id];
+      if (last?.input == input) continue;
+      final probe = entry.layer.hasAudio();
+      _hasAudio[id] = (input: input, probe: probe, hasAudio: last?.hasAudio ?? false);
+      probe.then<void>((has) {
+        if (!mounted || _hasAudio[id]?.probe != probe ||
+            _hasAudio[id]?.hasAudio == has) {
+          return;
+        }
+        setState(() => _hasAudio[id] = (input: input, probe: probe, hasAudio: has));
+      }, onError: (Object _) {
+        if (_hasAudio[id]?.probe == probe) _hasAudio.remove(id);
       });
     }
+    _hasAudio.removeWhere((id, _) => !inputs.contains(id));
   }
 
   void _show(UuidValue id) {
@@ -487,7 +514,6 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
       builder: (context, _) {
         final t = ThemeScope.of(context).theme;
         final layers = ui.model.heldLayers;
-        _refreshAudio(layers);
         final ids = {
           for (final entry in layers) entry.layer.internallayerId.toString(),
         };
@@ -495,8 +521,9 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
         _added.addAll(ids.difference(opening));
         final sounding = [
           for (final entry in layers)
-            if (entry.info.kind != BridgeLayerKind.bus &&
-                (_hasAudio[entry.layer.internallayerId.toString()] ?? false))
+            if (entry.info.kind == BridgeLayerKind.audio ||
+                (entry.info.kind != BridgeLayerKind.bus &&
+                    (_hasAudio[entry.layer.internallayerId]?.hasAudio ?? false)))
               entry,
         ];
         final buses = [

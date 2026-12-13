@@ -2878,6 +2878,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       widget.uiState.toggleSelected(hit.layer);
     } else {
       widget.uiState.setSelection([hit.layer]);
+      widget.uiState.revealRowRequest.value =
+          (layer: hit.id, open: const [], row: null);
       if (_taps.tap(at: details.localPosition, slop: kDoubleTapSlop)) {
         _open(hit, details.localPosition);
       }

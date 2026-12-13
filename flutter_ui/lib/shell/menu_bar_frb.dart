@@ -3352,6 +3352,7 @@ Future<void> saveProjectFrb(
       }
     }
     await handOver(written);
+    ui.workspace.rememberProject(written);
     // Save as gives the project a new path, and the session is filed by path —
     // and the title bar carries the name.
     ui.rememberSession();
