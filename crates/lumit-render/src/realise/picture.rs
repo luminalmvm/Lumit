@@ -1,5 +1,6 @@
 use super::{straight_to_composite, upload_roto_matte, Realiser};
 use crate::draw::{CompLayerDraw, DrawSource};
+use crate::profile::viewer::Transfer;
 
 impl Realiser<'_> {
     pub(super) fn linear_resident(
@@ -218,13 +219,18 @@ impl Realiser<'_> {
                 lumit_flow::borrow_uncertain(&bwd, &fwd),
             );
             let bytes = |t: &wgpu::Texture| {
+                let transfer = Transfer::start();
                 let px = self.engine.readback_linear_f32(&self.ctx, t).ok()?;
+                transfer.image("flow_read", t);
                 Some(px.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>())
             };
             let (pa, pb) = (bytes(a)?, bytes(b)?);
             let px =
                 engine.synthesize_at_f32(&pa, &pb, w as usize, h as usize, &fwd, &bwd, phase, &set);
-            Some(self.engine.upload_float_frame(&self.ctx, &px, w, h))
+            let transfer = Transfer::start();
+            let texture = self.engine.upload_float_frame(&self.ctx, &px, w, h);
+            transfer.image("flow_upload", &texture);
+            Some(texture)
         };
         painted().unwrap_or_else(|| {
             self.compositor
@@ -249,7 +255,9 @@ impl Realiser<'_> {
         crate::decode::opened(&mut held.borrow_mut().synthesis)?;
         self.ctx.flush();
         let read = |t: &wgpu::Texture| {
+            let transfer = Transfer::start();
             let px = self.engine.readback_linear_f32(&self.ctx, t);
+            transfer.image("model_read", t);
             px.map_err(|e| crate::decode::SynthesisRefusal::Failed(e.to_string()))
         };
         let (pa, pb) = (read(a)?, read(b)?);
@@ -293,7 +301,10 @@ impl Realiser<'_> {
             })
             .flat_map(f32::to_le_bytes)
             .collect();
-        Ok(self.engine.upload_float_frame(&self.ctx, &px, w, h))
+        let transfer = Transfer::start();
+        let texture = self.engine.upload_float_frame(&self.ctx, &px, w, h);
+        transfer.image("model_upload", &texture);
+        Ok(texture)
     }
 
     /// `l`'s picture before it is lit or placed, how much its effects grew

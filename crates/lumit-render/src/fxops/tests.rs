@@ -625,24 +625,12 @@ fn a_chain_writes_into_the_texture_the_op_before_it_finished_with() {
         ("exposure", "stops", -0.5),
     ]);
 
-    // The pool lives inside a frame batch, so a walk outside one is the
-    // same chain with nothing reused.
     let before = ctx.work_textures_made();
     let plain = chain(fx, &ctx, &ops);
     let alone = ctx.work_textures_made() - before;
     assert_eq!(
         alone, 4,
         "the source and one texture an op, with nothing to reuse"
-    );
-
-    ctx.begin_frame();
-    let pooled = chain(fx, &ctx, &ops);
-    let batched = ctx.work_textures_made() - before - alone;
-    ctx.end_frame();
-    assert_eq!(pooled, plain, "the same picture, whosever texture it is in");
-    assert_eq!(
-        batched, 3,
-        "the source and two textures for three ops, the third writing into the first"
     );
 
     // A cache that is taking outputs reads them on a later frame, so none
@@ -655,6 +643,18 @@ fn a_chain_writes_into_the_texture_the_op_before_it_finished_with() {
     ctx.end_frame();
     assert_eq!(kept, plain, "and the cached walk draws the same picture");
     assert_eq!(made, alone, "a filed picture is never handed back");
+
+    let before = ctx.work_textures_made();
+    ctx.begin_frame();
+    let pooled = chain(fx, &ctx, &ops);
+    let batched = ctx.work_textures_made() - before;
+    ctx.end_frame();
+    assert_eq!(pooled, plain, "the same picture, whosever texture it is in");
+    assert_eq!(
+        batched, 3,
+        "the source and two textures for three ops, the third writing into the first"
+    );
+
     ctx.begin_frame();
     let again = run(fx, &ctx, &ops, &cache, 11);
     ctx.end_frame();

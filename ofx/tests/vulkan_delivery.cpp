@@ -22,7 +22,16 @@ void cuda_test(const VulkanFrame& picture) {
   CUcontext context{};
   CUdeviceptr output{};
   std::vector<float> result(w * h * 4);
-  if (cuInit(0) || cuDeviceGet(&device, 0) ||
+  int devices{};
+  if (cuInit(0) || cuDeviceGetCount(&devices))
+    throw std::runtime_error("CUDA unavailable.");
+  int i = 0;
+  for (; i < devices; ++i) {
+    CUuuid uuid{};
+    if (!cuDeviceGet(&device, i) && !cuDeviceGetUuid(&uuid, device) &&
+        picture.matches(uuid.bytes)) break;
+  }
+  if (i == devices ||
       cuDevicePrimaryCtxRetain(&context, device) || cuCtxSetCurrent(context) ||
       cuMemAlloc(&output, result.size() * sizeof(float)))
     throw std::runtime_error("CUDA test context unavailable.");
@@ -47,9 +56,19 @@ void opencl_test(const VulkanFrame& picture) {
   std::vector<cl_platform_id> platforms(count);
   clGetPlatformIDs(count, platforms.data(), nullptr);
   for (auto platform : platforms) {
-    cl_device_id device{};
-    if (clGetDeviceIDs(platform, CL_DEVICE_TYPE_GPU, 1, &device, nullptr))
+    cl_uint n{};
+    if (clGetDeviceIDs(platform, CL_DEVICE_TYPE_GPU, 0, nullptr, &n) || !n)
       continue;
+    std::vector<cl_device_id> devices(n);
+    if (clGetDeviceIDs(platform, CL_DEVICE_TYPE_GPU, n, devices.data(), nullptr))
+      continue;
+    const auto match = std::find_if(devices.begin(), devices.end(), [&](cl_device_id d) {
+      unsigned char uuid[CL_UUID_SIZE_KHR]{};
+      return !clGetDeviceInfo(d, CL_DEVICE_UUID_KHR, sizeof(uuid), uuid, nullptr)
+          && picture.matches(uuid);
+    });
+    if (match == devices.end()) continue;
+    cl_device_id device = *match;
     cl_int rc{};
     auto context = clCreateContext(nullptr, 1, &device, nullptr, nullptr, &rc);
     auto queue = clCreateCommandQueue(context, device, 0, &rc);
@@ -83,12 +102,22 @@ void opencl_test(const VulkanFrame& picture) {
 }
 }  // namespace
 int main(int argc, char** argv) {
-  if (argc != 5) return 2;
+  if (argc != 7) return 2;
   try {
     uint64_t desc[]{std::stoull(argv[2]), std::stoull(argv[3]),
-                    std::stoull(argv[4])};
+                    std::stoull(argv[4]), std::stoull(argv[5]), std::stoull(argv[6])};
     VulkanFrame picture;
     picture.open(std::stoul(argv[1]), desc, sizeof(desc), w, h);
+    unsigned char other[16]{};
+    std::memcpy(other, picture.adapter, sizeof(other));
+    other[0] ^= 1;
+    bool refused = false;
+    try {
+      picture.checkAdapter(other);
+    } catch (const std::runtime_error&) {
+      refused = true;
+    }
+    if (!refused) throw std::runtime_error("Accepted a frame from another GPU.");
     cuda_test(picture);
     std::puts("CUDA imported Vulkan pixels across processes");
     opencl_test(picture);

@@ -8,7 +8,7 @@
 // Only pixel delivery. CUDA is loaded lazily; CPU hosts need no NVIDIA DLL.
 class CudaDelivery {
 #define CUDA_CALLS(X) \
- X(cuInit) X(cuCtxGetCurrent) X(cuCtxGetDevice) X(cuCtxPushCurrent_v2) X(cuCtxPopCurrent_v2) \
+ X(cuInit) X(cuCtxGetCurrent) X(cuCtxGetDevice) X(cuDeviceGetUuid_v2) X(cuCtxPushCurrent_v2) X(cuCtxPopCurrent_v2) \
  X(cuModuleLoadData) X(cuModuleUnload) X(cuModuleGetFunction) X(cuImportExternalMemory) \
  X(cuExternalMemoryGetMappedBuffer) X(cuDestroyExternalMemory) X(cuLaunchKernel) \
  X(cuStreamSynchronize) X(cuMemAlloc_v2) X(cuMemFree_v2) X(cuMemcpyHtoD_v2)
@@ -19,6 +19,7 @@ class CudaDelivery {
     bool ready{};
     CUcontext owner{};
     CUmodule module{};
+    CUuuid adapter{};
     CUfunction kernel{};
     static void check(CUresult result) {
         if(result!=CUDA_SUCCESS) throw std::runtime_error("CUDA frame delivery failed ("+std::to_string(int(result))+").");
@@ -28,6 +29,9 @@ class CudaDelivery {
         if(!current) throw std::runtime_error("Resolve supplied no CUDA context.");
         if(owner==current && kernel) return;
         reset(); owner=current;
+        CUdevice device{};
+        check(cuCtxGetDevice_(&device));
+        check(cuDeviceGetUuid_v2_(&adapter, device));
         HMODULE binary{};
         GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS|GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
             reinterpret_cast<LPCWSTR>(&supported),&binary);
@@ -68,6 +72,7 @@ public:
         unsigned bgra = frame.memory != nullptr;
         try {
             if (frame.memory) {
+                frame.checkAdapter(adapter.bytes);
                 CUDA_EXTERNAL_MEMORY_HANDLE_DESC desc{};
                 desc.type=CU_EXTERNAL_MEMORY_HANDLE_TYPE_OPAQUE_WIN32;
                 desc.handle.win32.handle=frame.memory;

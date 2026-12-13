@@ -28,6 +28,7 @@ class OpenCLDelivery {
     cl_program program{};
     cl_kernel kernel{};
     bool canImport{};
+    unsigned char adapter[CL_UUID_SIZE_KHR]{};
     static void check(cl_int status) {
         if(status!=CL_SUCCESS) throw std::runtime_error("OpenCL frame delivery failed ("+std::to_string(status)+").");
     }
@@ -46,7 +47,8 @@ class OpenCLDelivery {
         if(createBuffer && acquire && release && clGetDeviceInfo_(device,CL_DEVICE_EXTERNAL_MEMORY_IMPORT_HANDLE_TYPES_KHR,0,nullptr,&bytes)==CL_SUCCESS && bytes && bytes%sizeof(cl_external_memory_handle_type_khr)==0) {
             std::vector<cl_external_memory_handle_type_khr> types(bytes/sizeof(cl_external_memory_handle_type_khr));
             check(clGetDeviceInfo_(device,CL_DEVICE_EXTERNAL_MEMORY_IMPORT_HANDLE_TYPES_KHR,bytes,types.data(),nullptr));
-            canImport = std::find(types.begin(), types.end(), CL_EXTERNAL_MEMORY_HANDLE_OPAQUE_WIN32_KHR) != types.end();
+            canImport = std::find(types.begin(), types.end(), CL_EXTERNAL_MEMORY_HANDLE_OPAQUE_WIN32_KHR) != types.end()
+                && clGetDeviceInfo_(device, CL_DEVICE_UUID_KHR, sizeof(adapter), adapter, nullptr) == CL_SUCCESS;
         }
         const char* source=R"cl(
 __kernel void deliver(__global const uchar4* source, __global float4* output, uint width, uint height,
@@ -91,6 +93,7 @@ public:
         size_t bytes=size_t(pitch)*height;cl_int status{};cl_mem input{};
         if(frame.memory) {
             if(!canImport)throw std::runtime_error("The OpenCL device cannot import Vulkan buffers.");
+            frame.checkAdapter(adapter);
             cl_mem_properties properties[]{CL_MEM_DEVICE_HANDLE_LIST_KHR, reinterpret_cast<cl_mem_properties>(device),
                 CL_MEM_DEVICE_HANDLE_LIST_END_KHR, CL_EXTERNAL_MEMORY_HANDLE_OPAQUE_WIN32_KHR,
                 reinterpret_cast<cl_mem_properties>(frame.memory),0};

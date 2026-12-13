@@ -28,7 +28,7 @@ pub(super) fn reads_window(job: &CompJob) -> bool {
 pub(super) fn within_source(job: &CompJob) -> bool {
     job.cuts.iter().all(|cut| match cut {
         Cut::Moment(at, picture) if at.is_finite() => picture.as_ref().is_none_or(|other| {
-            super::simple_picture(other)
+            super::host_reason(other).is_none()
                 && other.cuts.is_empty()
                 && other.temporal.is_empty()
                 && other.source == job.source

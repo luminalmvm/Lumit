@@ -395,7 +395,7 @@ pub(crate) fn eligible_jobs(jobs: &[CompJob]) -> HashSet<(Uuid, u64)> {
     }
     for job in jobs {
         let below = |under: &CompJob| {
-            simple_picture(under) && under.cuts.is_empty() && under.temporal.is_empty()
+            host_reason(under).is_none() && under.cuts.is_empty() && under.temporal.is_empty()
         };
         let supported_cut = match job.cuts.as_slice() {
             [] | [Cut::Under(_, None)] => true,
@@ -405,28 +405,48 @@ pub(crate) fn eligible_jobs(jobs: &[CompJob]) -> HashSet<(Uuid, u64)> {
                     || temporal::within_source(job)
             }
         };
-        if simple_picture(job)
-            && supported_cut
-            && (!temporal::reads_window(job) || temporal::within_source(job))
-        {
+        let reason = host_reason(job)
+            .or_else(|| (!supported_cut).then_some("host_overlap"))
+            .or_else(|| {
+                (temporal::reads_window(job) && !temporal::within_source(job))
+                    .then_some("host_temporal")
+            });
+        if let Some(reason) = reason {
+            crate::profile::viewer::mark(
+                reason,
+                u64::from(job.target_width.unwrap_or_default()),
+                0,
+                0,
+            );
+        } else {
             eligible.insert((job.layer, job.at.to_bits()));
         }
     }
     eligible
 }
 
-fn simple_picture(job: &CompJob) -> bool {
-    !job.needs_host
-        && !job.slate
-        && job.source.sequence_fps.is_none()
-        && job.source.source_layer.is_none()
-        && job.source.interpret.is_plain()
-        && !lumit_media::sequence::is_still(&job.source.path)
-        && job.channels.is_none()
-        && job.flow.is_none()
-        && job
+fn host_reason(job: &CompJob) -> Option<&'static str> {
+    if job.needs_host {
+        Some("host_pixels")
+    } else if job.slate {
+        Some("host_slate")
+    } else if job.source.sequence_fps.is_some()
+        || job.source.source_layer.is_some()
+        || lumit_media::sequence::is_still(&job.source.path)
+    {
+        Some("host_image")
+    } else if !job.source.interpret.is_plain() || job.channels.is_some() {
+        Some("host_interpretation")
+    } else if job.flow.is_some()
+        || job
             .flow_neighbours
             .iter()
-            .all(|(_, want)| *want != lumit_core::fx::temporal::FlowWant::Measured)
-        && job.shutter.is_empty()
+            .any(|(_, want)| *want == lumit_core::fx::temporal::FlowWant::Measured)
+    {
+        Some("host_flow")
+    } else if !job.shutter.is_empty() {
+        Some("host_shutter")
+    } else {
+        None
+    }
 }

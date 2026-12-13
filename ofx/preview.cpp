@@ -526,7 +526,7 @@ void render(OfxImageEffectHandle effect, OfxPropertySetHandle args) {
 #ifdef LUMIT_OPENCL
         if (opencl && !cuda) gpuRequest = self.cl.canShare(clQueue);
 #endif
-        uint32_t command = match ? (gpuRequest ? 5 : 4) : (gpuRequest ? 2 : 0); sendBytes(self.socket, &command, 4);
+        uint32_t command = match ? (gpuRequest ? 7 : 4) : (gpuRequest ? 6 : 0); sendBytes(self.socket, &command, 4);
         text(self.socket, value(effect, "composition")); double seconds = time / fps; sendBytes(self.socket, &seconds, 8);
         if (match) sendBytes(self.socket, &end, 8);
         uint32_t header[6]{}; receive(self.socket, header, sizeof(header));

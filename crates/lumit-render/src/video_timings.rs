@@ -79,6 +79,7 @@ fn vod_decode_to_display_timings() -> Result<(), Box<dyn std::error::Error>> {
     let mut sorted = seeks.clone();
     sorted.sort();
     let ms = |d: Duration| d.as_secs_f64() * 1000.0;
-    eprintln!("GPU init {:.2} ms, decoder open {:.2} ms, first completed frame {first_ms:.2} ms; seek ms {:?}, middle pair mean {:.2} ms, playback {:.1} fps; checksums {first_hash} {last_hash}",ms(init),ms(open),seeks.iter().copied().map(ms).collect::<Vec<_>>(),(ms(sorted[3])+ms(sorted[4]))/2.0,120.0/elapsed.as_secs_f64());
+    use std::io::Write;
+    writeln!(std::io::stderr(), "GPU init {:.2} ms, decoder open {:.2} ms, first completed frame {first_ms:.2} ms; seek ms {:?}, middle pair mean {:.2} ms, playback {:.1} fps; checksums {first_hash} {last_hash}",ms(init),ms(open),seeks.iter().copied().map(ms).collect::<Vec<_>>(),(ms(sorted[3])+ms(sorted[4]))/2.0,120.0/elapsed.as_secs_f64())?;
     Ok(())
 }

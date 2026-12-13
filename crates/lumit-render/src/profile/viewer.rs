@@ -27,6 +27,9 @@ struct Trace {
 }
 
 static TRACE: LazyLock<Option<Trace>> = LazyLock::new(|| {
+    if cfg!(target_arch = "wasm32") {
+        return None;
+    }
     let path = std::env::var_os("LUMIT_FRAME_TRACE").filter(|p| !p.is_empty())?;
     let mut output = std::fs::OpenOptions::new()
         .create(true)
@@ -157,4 +160,29 @@ pub fn mark(name: &'static str, a: u64, b: u64, c: u64) {
 
 pub fn enabled() -> bool {
     TRACE.is_some()
+}
+
+pub(crate) struct Transfer(Option<Instant>);
+
+impl Transfer {
+    pub(crate) fn start() -> Self {
+        Self(enabled().then(Instant::now))
+    }
+
+    pub(crate) fn record(self, reason: &'static str, bytes: u64, frame: u64) {
+        if let Some(start) = self.0 {
+            mark(reason, bytes, start.elapsed().as_micros() as u64, frame);
+        }
+    }
+
+    pub(crate) fn image(self, reason: &'static str, texture: &wgpu::Texture) {
+        if self.0.is_some() {
+            let bpp = texture.format().block_copy_size(None).unwrap_or_default();
+            self.record(
+                reason,
+                u64::from(texture.width()) * u64::from(texture.height()) * u64::from(bpp),
+                0,
+            );
+        }
+    }
 }

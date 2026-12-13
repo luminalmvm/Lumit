@@ -44,7 +44,7 @@ use lumit_gpu::composite::scaled_size;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex};
+use std::sync::Arc;
 use uuid::Uuid;
 
 mod budget;
@@ -2387,8 +2387,7 @@ pub struct AudioJobsBuilder {
     fold: bool,
 }
 
-static AUDIO_STREAMS: LazyLock<Mutex<HashMap<Uuid, (PathBuf, u32)>>> =
-    LazyLock::new(|| Mutex::new(HashMap::new()));
+mod audio_sources;
 
 /// The layer's *Duck under* wire, if its graph lands one on the Layer out's
 /// Volume socket (the Out Volume port) — everything the bake needs to
@@ -3117,106 +3116,6 @@ impl AudioJobsBuilder {
         }
     }
 
-    /// **Whether this layer could make a sound** — the question the timeline
-    /// asks to decide whether to draw a mute switch on the row.
-    ///
-    /// The same two kinds [`Self::walk`] mixes, answered the same way, so the
-    /// switch appears exactly where pressing it changes what the comp sounds
-    /// like: a footage layer whose file carries an audio stream, or a **Precomp
-    /// layer over a comp that holds one at any depth**. A Precomp is the case
-    /// this exists for — `walk` has always scaled a nested comp's audio by the
-    /// carrier layer's Volume and silenced it on that layer's mute, so the
-    /// switch worked the whole time and simply was not being drawn.
-    ///
-    /// Deliberately blind to the audible and solo switches. Those say what a
-    /// layer is *doing*; a switch that vanished the moment it was pressed could
-    /// never be pressed back.
-    ///
-    /// Answered through the same per-item probe cache, so asking about every
-    /// row of a comp probes each file once.
-    pub fn layer_has_audio(&mut self, doc: &Document, layer: &lumit_core::model::Layer) -> bool {
-        layer.is_bus() || self.kind_has_audio(doc, &layer.kind, &mut Vec::new())
-    }
-
-    fn kind_has_audio(
-        &mut self,
-        doc: &Document,
-        kind: &LayerKind,
-        visited: &mut Vec<Uuid>,
-    ) -> bool {
-        match kind {
-            LayerKind::Footage { item, .. } => match doc.item(*item) {
-                Some(ProjectItem::Footage(f)) => self.item_has_audio(*item, &footage_path(f)),
-                _ => false,
-            },
-            LayerKind::Precomp { comp: nested_id } => {
-                // The same cycle guard the mixing walk carries: a comp that
-                // (transitively) contains itself stops here rather than
-                // recursing forever.
-                if visited.contains(nested_id) {
-                    return false;
-                }
-                let Some(nested) = doc.comp(*nested_id) else {
-                    return false;
-                };
-                visited.push(*nested_id);
-                let mut has = false;
-                for l in &nested.layers {
-                    if self.kind_has_audio(doc, &l.kind, visited) {
-                        has = true;
-                        break;
-                    }
-                }
-                // A node graph has no layers, so what could sound is its Read
-                // boxes (docs/impl/node-graph-comp.md §5.10) - every one of
-                // them, not only the Output's cone, because rewiring the graph
-                // must not make the row's switch appear and vanish.
-                if let Some(graph) = &nested.graph {
-                    for node in &graph.nodes {
-                        let lumit_core::comp_graph::GraphNode::Read { id, item, .. } = node else {
-                            continue;
-                        };
-                        let read = doc
-                            .item(*item)
-                            .and_then(|i| lumit_core::comp_graph::read_layer(*id, i, nested));
-                        if read.is_some_and(|l| self.kind_has_audio(doc, &l.kind, visited)) {
-                            has = true;
-                            break;
-                        }
-                    }
-                }
-                visited.pop();
-                has
-            }
-            LayerKind::Sequence { clips } => {
-                let mut has = false;
-                for clip in clips {
-                    let sounds = match clip.source {
-                        lumit_core::sequence::ClipSource::Footage(item) => match doc.item(item) {
-                            Some(ProjectItem::Footage(f)) => {
-                                self.item_has_audio(item, &footage_path(f))
-                            }
-                            _ => false,
-                        },
-                        lumit_core::sequence::ClipSource::Comp(comp) => {
-                            self.kind_has_audio(doc, &LayerKind::Precomp { comp }, visited)
-                        }
-                        lumit_core::sequence::ClipSource::Solid(_)
-                        | lumit_core::sequence::ClipSource::Adjustment => false,
-                    };
-                    if sounds {
-                        has = true;
-                        break;
-                    }
-                }
-                has
-            }
-            // Every other kind is silent, and a switch that did nothing would
-            // be worse than no switch at all.
-            _ => false,
-        }
-    }
-
     /// What a layer or clip of footage `item` at `path` sounds, given the
     /// streams it has chosen: the file and the chosen streams it actually
     /// has. `None` when it has none of them, which is a silent file, or a
@@ -3235,41 +3134,6 @@ impl AudioJobsBuilder {
             .filter(|place| *place < count)
             .collect();
         (!there.is_empty()).then(|| lumit_media::audio::SoundSource::streams_of(path, &there))
-    }
-
-    fn item_has_audio(&mut self, item: Uuid, path: &Path) -> bool {
-        self.item_audio_streams(item, path) > 0
-    }
-
-    /// How many audio streams footage `item` at `path` carries, cached so each
-    /// file is probed for audio at most once across a session.
-    ///
-    /// The memo is [`AUDIO_STREAMS`] — **per process, not per builder**: a builder
-    /// is made afresh wherever the question is asked (the timeline asking each
-    /// row for its mute switch, the audio engine preparing a plan, the Audio
-    /// level driver reading the comp's mix on every frame it draws), and a
-    /// probe is an FFmpeg open. Per builder, "once a session" was a sentence
-    /// this comment made rather than a thing that happened.
-    pub fn item_audio_streams(&mut self, item: Uuid, path: &Path) -> u32 {
-        if let Ok(memo) = AUDIO_STREAMS.lock() {
-            if let Some((_, count)) = memo.get(&item).filter(|(at, _)| at == path) {
-                return *count;
-            }
-        }
-        // A missing file isn't remembered, so a relinked clip is heard.
-        if !lumit_media::is_file(path) {
-            return 0;
-        }
-        // The lock is not held across the probe: FFI, and as slow as opening a
-        // file (14-ENGINEERING-RULES §5). Two threads racing one new item probe
-        // it twice and agree.
-        let count = lumit_media::probe::probe(path)
-            .map(|p| p.audio_streams().count() as u32)
-            .unwrap_or(0);
-        if let Ok(mut memo) = AUDIO_STREAMS.lock() {
-            memo.insert(item, (path.to_path_buf(), count));
-        }
-        count
     }
 }
 
@@ -3810,10 +3674,7 @@ pub(crate) mod tests {
     /// nothing about anybody else's.
     pub(crate) fn seed_has_audio(doc: &Document, item: Uuid) {
         if let Some(ProjectItem::Footage(f)) = doc.item(item) {
-            AUDIO_STREAMS
-                .lock()
-                .unwrap()
-                .insert(item, (footage_path(f), 1));
+            super::audio_sources::seed(item, footage_path(f));
         }
     }
 

@@ -53,6 +53,12 @@ pub extern "C" fn lumit_vulkan_frame_reads(token: u64) -> u64 {
 }
 
 #[no_mangle]
-pub extern "C" fn lumit_vulkan_frame_event(token: u64, ready: u64, kind: u32, micros: u64) {
-    lumit_render::vulkan_viewer::frame_event(token, ready, kind, micros);
+pub extern "C" fn lumit_vulkan_frame_event_v1(
+    token: u64,
+    ready: u64,
+    kind: u32,
+    micros: u64,
+    acquire_us: u64,
+) {
+    lumit_render::vulkan_viewer::frame_event(token, ready, kind, micros, acquire_us);
 }

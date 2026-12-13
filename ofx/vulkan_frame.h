@@ -11,6 +11,14 @@ struct VulkanFrame {
   HANDLE memory{};
   uint64_t allocation{};
   unsigned rowBytes{};
+  unsigned char adapter[16]{};
+  bool matches(const void* uuid) const {
+    return std::memcmp(adapter, uuid, sizeof(adapter)) == 0;
+  }
+  void checkAdapter(const void* uuid) const {
+    if (!matches(uuid))
+      throw std::runtime_error("Lumit and Resolve need to use the same GPU for preview.");
+  }
   VulkanFrame() = default;
   VulkanFrame(const VulkanFrame&) = delete;
   VulkanFrame& operator=(const VulkanFrame&) = delete;
@@ -19,7 +27,7 @@ struct VulkanFrame {
   }
   void open(DWORD pid, const void* data, size_t length, unsigned w,
             unsigned h) {
-    uint64_t fields[3]{};
+    uint64_t fields[5]{};
     if (length != sizeof(fields))
       throw std::runtime_error("Invalid Vulkan frame descriptor.");
     std::memcpy(fields, data, length);
@@ -35,6 +43,7 @@ struct VulkanFrame {
         GetCurrentProcess(), &memory, 0, FALSE, DUPLICATE_SAME_ACCESS);
     CloseHandle(process);
     if (!ok) throw std::runtime_error("Cannot import Lumit's GPU allocation.");
+    std::memcpy(adapter, fields + 3, sizeof(adapter));
     allocation = fields[1];
     rowBytes = static_cast<unsigned>(pitch);
   }

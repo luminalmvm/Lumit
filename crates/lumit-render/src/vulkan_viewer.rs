@@ -148,7 +148,7 @@ pub fn acquire(token: u64) -> Option<DesktopImageLease> {
     })
 }
 
-pub fn frame_event(token: u64, ready: u64, kind: u32, micros: u64) {
+pub fn frame_event(token: u64, ready: u64, kind: u32, micros: u64, acquire_us: u64) {
     match kind {
         0 => {
             let now = Instant::now();
@@ -174,11 +174,11 @@ pub fn frame_event(token: u64, ready: u64, kind: u32, micros: u64) {
             state.sampled(ready, now);
             drop(state);
             mark("present", token, ready, micros);
+            mark("swap_acquire", token, ready, acquire_us);
         }
         1 => mark("discard", token, ready, micros),
         2 => mark("image_wait_submit", token, ready, micros),
         3 => mark("release_wait", token, ready, micros),
-        4 => mark("swap_acquire", token, ready, micros),
         _ => {}
     }
 }
@@ -488,7 +488,7 @@ mod tests {
                 .latest,
             0
         );
-        frame_event(token, held[0].0.info.ready, 1, 1);
+        frame_event(token, held[0].0.info.ready, 1, 1, 0);
         assert_eq!(
             frame_pacing(token, Some(0))
                 .ok_or("missing presentation timing")?
@@ -496,9 +496,9 @@ mod tests {
             0
         );
         let shown = held[2].0.info.ready;
-        frame_event(token, shown, 0, 1);
-        frame_event(token, shown, 0, 1);
-        frame_event(token, held[1].0.info.ready, 0, 1);
+        frame_event(token, shown, 0, 1, 0);
+        frame_event(token, shown, 0, 1, 0);
+        frame_event(token, held[1].0.info.ready, 0, 1, 0);
         let pacing = frame_pacing(token, Some(0)).ok_or("missing presentation timing")?;
         assert_eq!(pacing.latest, shown);
         assert!(pacing.interval_micros.is_none());

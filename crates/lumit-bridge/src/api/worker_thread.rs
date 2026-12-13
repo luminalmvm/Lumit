@@ -32,7 +32,7 @@ mod panics;
 mod playback_picture;
 mod presentation;
 use lumit_render::profile::viewer as frame_trace;
-use presentation::publish_frame;
+use presentation::{prepare_frame, publish_frame};
 #[cfg(any(windows, target_os = "macos"))]
 mod resolve;
 mod scope;
@@ -1344,133 +1344,6 @@ fn playback_quality(
     quality_for(effective)
 }
 
-/// Get one frame ready to show, taking the cheapest route the tiers allow
-/// (docs/06 §5.1: VRAM first, then promote from the tiers below, and only then
-/// composite).
-///
-/// The order is the ladder itself:
-///
-/// 1. **Already on the card** — [`HeadlessRenderer::render_prepared`] answers
-///    from its own cache without compositing.
-/// 2. **Held in memory** — uploaded straight back into a texture, which is a
-///    fraction of a composite and the reason the RAM tier exists at all. During
-///    playback this has usually happened already, in advance
-///    ([`line_up_frame`]); what is left here is the frame nobody looked ahead
-///    for — a scrub, or the first frame of a pass.
-/// 3. **Parked on disk** — *asked for*, never waited on. A disk read plus
-///    decompression is not something to hold the preview open for, so the frame
-///    is composited now and the copy off disk lands a turn or two later, in time
-///    for the next visit. This is what makes reopening a project warm up as you
-///    scrub rather than only where the fill has reached. Playback does not wait
-///    for that second visit: it asks for the coming frames in advance
-///    ([`line_up_frame`]), thus a parked span plays from the card.
-/// 4. **Composited**, and banked on the way past.
-#[frb(ignore)]
-fn prepare_frame(
-    state: &mut WorkerState,
-    document: &std::sync::Arc<lumit_core::model::Document>,
-    comp: Uuid,
-    frame: u64,
-    quality: lumit_render::plan::Quality,
-    bgra: bool,
-    cacheable: bool,
-) -> Result<lumit_render::headless::PreparedFrame, String> {
-    let name = (cacheable && crate::framecache::preview_enabled())
-        .then(|| state.renderer.frame_key(document, comp, frame, quality))
-        .flatten();
-    // A held frame is served even while the render-time column is measuring. A
-    // frame promoted from memory cost a copy, not a composite, so it has no
-    // per-layer numbers to give; the worker notes that below and composites it
-    // again for the numbers when it is next idle, rather than making the user
-    // wait for a picture the bar already shows as held.
-    let measuring = state.renderer.measuring();
-    if let Some(key) = name.filter(|key| !state.renderer.has_frame_texture(*key, bgra)) {
-        let provenance = lumit_render::headless::FrameProvenance {
-            comp,
-            frame,
-            scale_q: lumit_render::headless::preview_scale_q(quality),
-            quality,
-        };
-        match crate::framecache::held(key) {
-            // Only the order it came down in can go back up: a frame read in the
-            // other channel order would show with red and blue swapped, so it is
-            // left for the composite below.
-            Some(held) if held.bgra == bgra => {
-                if let Some(prepared) =
-                    state
-                        .renderer
-                        .upload_frame_texture(lumit_render::headless::Promotion {
-                            key,
-                            bgra,
-                            width: held.width,
-                            height: held.height,
-                            bytes: &held.bytes,
-                            cost_ms: held.cost_ms,
-                            provenance,
-                        })
-                {
-                    mark_banked(
-                        state.published_bar,
-                        &mut state.bar_strip,
-                        &mut state.bar_dirty,
-                        comp,
-                        frame,
-                        provenance.scale_q,
-                    );
-                    if measuring {
-                        state.pending_measure = Some((comp, frame, quality));
-                    }
-                    frame_trace::mark("upload_ram", held.bytes.len() as u64, 0, 0);
-                    return Ok(prepared);
-                }
-            }
-            Some(_) => {}
-            None => {
-                if state.disk.contains(key) && !state.disk_wanted.contains_key(&key) {
-                    state.disk_wanted.insert(
-                        key,
-                        DiskWant {
-                            provenance,
-                            asked: web_time::Instant::now(),
-                        },
-                    );
-                    _ = state
-                        .disk
-                        .tx
-                        .send(lumit_render::diskio::Cmd::Load { hash: key, bgra });
-                }
-            }
-        }
-    }
-    // Named once, above: hashing the composition again here would be the same
-    // walk twice per frame.
-    let hits_before = state.renderer.frame_texture_hits();
-    let prepared = state
-        .renderer
-        .render_prepared_named(document, comp, frame, quality, bgra, name);
-    // Answered from the card: no numbers were made, so note the frame for the
-    // idle measure.
-    if state.renderer.frame_texture_hits() > hits_before {
-        frame_trace::mark("cache_gpu", 0, 0, 0);
-    }
-    if measuring && state.renderer.frame_texture_hits() > hits_before {
-        state.pending_measure = Some((comp, frame, quality));
-    }
-    // A nameable frame that rendered was banked in the same breath: the strip
-    // hears it now rather than when the sweep next comes past.
-    if prepared.is_ok() && name.is_some() {
-        mark_banked(
-            state.published_bar,
-            &mut state.bar_strip,
-            &mut state.bar_dirty,
-            comp,
-            frame,
-            lumit_render::headless::preview_scale_q(quality),
-        );
-    }
-    prepared
-}
-
 /// Composite the frame a tier served while the column was measuring, measured
 /// this time, and throw the picture away (serve the hit, measure afterwards).
 ///
@@ -1519,9 +1392,7 @@ fn measure_pending(state: &mut WorkerState) {
 fn measure_document(
     project: &crate::api::project::ProjectReference,
 ) -> Option<std::sync::Arc<lumit_core::model::Document>> {
-    let state = project.state().ok()?;
-    let held = state.read().ok()?;
-    Some(held.store.snapshot())
+    presentation::current(project).map(|(doc, _)| doc)
 }
 
 /// The measured composite itself — apart from the worker's state so a test
@@ -1667,7 +1538,10 @@ fn republish(
     let Ok(project) = state.project.state() else {
         return;
     };
-    let Ok(document) = project.read().map(|held| held.store.snapshot()) else {
+    let Ok((document, revision)) = project
+        .read()
+        .map(|held| held.store.snapshot_and_revision())
+    else {
         return;
     };
     drop(project);
@@ -1683,7 +1557,7 @@ fn republish(
         stream,
         BridgePlaybackMode::EveryFrame,
         // A 3D viewport's draft is never banked.
-        !state.camera_view().is_some_and(|v| v.draft),
+        (!state.camera_view().is_some_and(|v| v.draft)).then_some(revision),
     );
 }
 
@@ -1896,7 +1770,15 @@ fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
         // Any request stops the fill's frame, which is made again next turn.
         let _stop = lumit_render::cancel::Scope::new(state.epochs.any.token());
         let stood_in = lumit_gpu::device::read_stand_ins() + lumit_media::stand_ins();
-        match prepare_frame(state, &document, comp_ref.id, frame, quality, bgra, true) {
+        match prepare_frame(
+            state,
+            &document,
+            comp_ref.id,
+            frame,
+            quality,
+            bgra,
+            Some(revision),
+        ) {
             // Tell the frontend, or the fill is invisible: the cache bar only
             // redraws when it hears something, and a fill shows no frame.
             Ok(_) => _ = stream.add(WorkerResponse::CacheFilled),
@@ -4018,10 +3900,15 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
                 let _trace = frame_trace::begin(comp_id, playback.view, frame, true);
                 let before = over_budget::mark(state);
                 let rendered = prepare_frame(
-                    state, &document, comp_id, frame, quality, bgra,
+                    state,
+                    &document,
+                    comp_id,
+                    frame,
+                    quality,
+                    bgra,
                     // Committed document: a warm span plays from the VRAM cache
                     // and every rendered frame warms it for the next pass.
-                    true,
+                    Some(revision),
                 );
                 if exact {
                     state.renderer.set_exact_playback_render(false);
@@ -4640,7 +4527,7 @@ fn render_comp(
             &document,
             stream,
             req.mode,
-            cacheable,
+            cacheable.then_some(revision),
         );
     });
     over_budget::tell(state, stream, before, revision, req.comp.id, can_undo);
@@ -5010,7 +4897,7 @@ fn publish_preview(
             &document,
             stream,
             BridgePlaybackMode::EveryFrame,
-            false,
+            None,
         );
     });
     lumit_render::build::set_outlines_only(false);
@@ -5380,7 +5267,7 @@ mod tests {
         // making it, so make it here. Where it was made, this just finds it.
         let shown = super::viewed_through(None, state.camera_view(), document.clone());
         let bgra = super::zero_copy_wants_bgra();
-        super::prepare_frame(&mut state, &shown, comp, 0, quality, bgra, true)
+        super::prepare_frame(&mut state, &shown, comp, 0, quality, bgra, Some(revision))
             .expect("the Top frame, held");
         crate::framecache::bar::want(comp, 4, 1000);
         super::publish_cache_bar(&mut state, &mut stream);
@@ -5478,10 +5365,10 @@ mod tests {
             return;
         };
         let mut stream = crate::frb_generated::StreamSink::deserialize("0".into());
-        let document = {
+        let (document, revision) = {
             let document = state.project.state().expect("state");
             let document = document.read().expect("read");
-            document.store.snapshot()
+            document.store.snapshot_and_revision()
         };
         let quality = still_quality(1.0);
         let bgra = super::zero_copy_wants_bgra();
@@ -5504,8 +5391,16 @@ mod tests {
             .frame_key(&document, comp, 0, quality)
             .expect("a solid is nameable");
 
-        super::prepare_frame(&mut state, &document, comp, 0, quality, bgra, true)
-            .expect("the frame before the loss");
+        super::prepare_frame(
+            &mut state,
+            &document,
+            comp,
+            0,
+            quality,
+            bgra,
+            Some(revision),
+        )
+        .expect("the frame before the loss");
         state.last_shown = Some((0, CompositionReference::new(state.project.id, comp), 0, 1.0));
 
         state.renderer.simulate_device_loss();
@@ -5524,8 +5419,16 @@ mod tests {
             "the card's budget is applied again to the new device"
         );
 
-        super::prepare_frame(&mut state, &document, comp, 0, quality, bgra, true)
-            .expect("and a frame on the new device");
+        super::prepare_frame(
+            &mut state,
+            &document,
+            comp,
+            0,
+            quality,
+            bgra,
+            Some(revision),
+        )
+        .expect("and a frame on the new device");
         assert_eq!(
             state
                 .renderer
@@ -5574,16 +5477,24 @@ mod tests {
             return;
         };
         let mut stream = crate::frb_generated::StreamSink::deserialize("0".into());
-        let document = {
+        let (document, revision) = {
             let document = state.project.state().expect("state");
             let document = document.read().expect("read");
-            document.store.snapshot()
+            document.store.snapshot_and_revision()
         };
         let quality = still_quality(1.0);
         let bgra = super::zero_copy_wants_bgra();
 
-        super::prepare_frame(&mut state, &document, comp, 0, quality, bgra, true)
-            .expect("the frame before the fault");
+        super::prepare_frame(
+            &mut state,
+            &document,
+            comp,
+            0,
+            quality,
+            bgra,
+            Some(revision),
+        )
+        .expect("the frame before the fault");
 
         // A turn that gives up partway, in the shape the loop wraps.
         let outcome = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| -> super::Turn {
@@ -5601,8 +5512,16 @@ mod tests {
             !state.renderer.device_lost(),
             "the fault leaves a healthy renderer behind"
         );
-        super::prepare_frame(&mut state, &document, comp, 0, quality, bgra, true)
-            .expect("and the preview goes on after the fault");
+        super::prepare_frame(
+            &mut state,
+            &document,
+            comp,
+            0,
+            quality,
+            bgra,
+            Some(revision),
+        )
+        .expect("and the preview goes on after the fault");
     }
 
     /// A worker's state around a real renderer, built as `worker_loop` builds
@@ -5778,15 +5697,23 @@ mod tests {
             .set_frame_texture_budget(frame_bytes * 20 + frame_bytes / 2);
         let mut stream = crate::frb_generated::StreamSink::deserialize("0".into());
         // The user is looking at frame 7; that is the fill's anchor.
-        let document = {
+        let (document, revision) = {
             let document = state.project.state().expect("state");
             let document = document.read().expect("read");
-            document.store.snapshot()
+            document.store.snapshot_and_revision()
         };
         let quality = still_quality(1.0);
         let bgra = super::zero_copy_wants_bgra();
-        super::prepare_frame(&mut state, &document, comp, 7, quality, bgra, true)
-            .expect("the shown frame");
+        super::prepare_frame(
+            &mut state,
+            &document,
+            comp,
+            7,
+            quality,
+            bgra,
+            Some(revision),
+        )
+        .expect("the shown frame");
         state.last_shown = Some((0, CompositionReference::new(state.project.id, comp), 7, 1.0));
         state.fill_exhausted = false;
         // Idle turns until the fill has nothing left; each turn also collects

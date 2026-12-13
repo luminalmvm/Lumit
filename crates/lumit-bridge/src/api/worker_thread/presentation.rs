@@ -9,7 +9,7 @@ pub(super) fn publish_frame(
     document: &std::sync::Arc<lumit_core::model::Document>,
     stream: &mut WorkerResponseStream,
     mode: BridgePlaybackMode,
-    cacheable: bool,
+    revision: Option<u64>,
 ) {
     #[cfg(any(
         all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
@@ -18,8 +18,8 @@ pub(super) fn publish_frame(
         target_arch = "wasm32"
     ))]
     {
-        state.renderer.keep_effect_outputs(cacheable);
-        publish_zero_copy(state, comp, frame, scale, document, stream, mode, cacheable);
+        state.renderer.keep_effect_outputs(revision.is_some());
+        publish_zero_copy(state, comp, frame, scale, document, stream, mode, revision);
         state.renderer.keep_effect_outputs(false);
     }
 
@@ -30,7 +30,7 @@ pub(super) fn publish_frame(
         target_arch = "wasm32"
     )))]
     {
-        let _ = (state, comp, frame, scale, document, stream, mode, cacheable);
+        let _ = (state, comp, frame, scale, document, stream, mode, revision);
         note!("No zero-copy transport in this build; dropping the frame");
     }
 }
@@ -76,10 +76,12 @@ fn stand_in(
         .rev()
         .find(|(v, c, _)| *v == view && *c == comp)
     {
+        frame_trace::mark("stand_in", 0, 0, 0);
         return Some(last.clone());
     }
     let size = document.comp(comp)?;
     let s = scale.clamp(0.05, 1.0);
+    frame_trace::mark("blank", 0, 0, 0);
     state.renderer.blank_frame(
         ((size.width as f32 * s) as u32).max(1),
         ((size.height as f32 * s) as u32).max(1),
@@ -125,7 +127,7 @@ fn publish_zero_copy(
     document: &std::sync::Arc<lumit_core::model::Document>,
     stream: &mut WorkerResponseStream,
     mode: BridgePlaybackMode,
-    cacheable: bool,
+    revision: Option<u64>,
 ) {
     let _ = mode;
     if let Some(shown) = stand_in(state, comp, frame, scale, document, false) {
@@ -139,7 +141,7 @@ fn publish_zero_copy(
         frame,
         still_quality(scale),
         false,
-        cacheable,
+        revision,
     ) {
         Ok(prepared) => prepared,
         Err(err) => {
@@ -215,12 +217,11 @@ fn publish_zero_copy(
     document: &std::sync::Arc<lumit_core::model::Document>,
     stream: &mut WorkerResponseStream,
     mode: BridgePlaybackMode,
-    cacheable: bool,
+    revision: Option<u64>,
 ) {
     let _ = mode;
     let _trace = frame_trace::begin(comp, state.view_id(), frame, false);
     if let Some(shown) = stand_in(state, comp, frame, scale, document, true) {
-        frame_trace::mark("stand_in", 0, 0, 0);
         send_shared(state, frame, &shown, stream);
     }
 
@@ -231,7 +232,7 @@ fn publish_zero_copy(
         frame,
         still_quality(scale),
         true,
-        cacheable,
+        revision,
     ) {
         Ok(prepared) => prepared,
         Err(err) => {
@@ -281,4 +282,112 @@ fn send_shared(
         },
     ));
     true
+}
+
+pub(super) fn prepare_frame(
+    state: &mut WorkerState,
+    document: &std::sync::Arc<lumit_core::model::Document>,
+    comp: Uuid,
+    frame: u64,
+    quality: lumit_render::plan::Quality,
+    bgra: bool,
+    revision: Option<u64>,
+) -> Result<lumit_render::headless::PreparedFrame, String> {
+    let name = revision
+        .filter(|_| crate::framecache::preview_enabled())
+        .and_then(|revision| {
+            let key = state.renderer.frame_key(document, comp, frame, quality)?;
+            state
+                .names
+                .remember(revision, state.view_id(), comp, frame, quality.tag(), key);
+            Some(key)
+        });
+    let measuring = state.renderer.measuring();
+    if let Some(key) = name.filter(|key| !state.renderer.has_frame_texture(*key, bgra)) {
+        let provenance = lumit_render::headless::FrameProvenance {
+            comp,
+            frame,
+            scale_q: lumit_render::headless::preview_scale_q(quality),
+            quality,
+        };
+        match crate::framecache::held(key) {
+            Some(held) if held.bgra == bgra => {
+                if let Some(prepared) =
+                    state
+                        .renderer
+                        .upload_frame_texture(lumit_render::headless::Promotion {
+                            key,
+                            bgra,
+                            width: held.width,
+                            height: held.height,
+                            bytes: &held.bytes,
+                            cost_ms: held.cost_ms,
+                            provenance,
+                        })
+                {
+                    mark_banked(
+                        state.published_bar,
+                        &mut state.bar_strip,
+                        &mut state.bar_dirty,
+                        comp,
+                        frame,
+                        provenance.scale_q,
+                    );
+                    if measuring {
+                        state.pending_measure = Some((comp, frame, quality));
+                    }
+                    frame_trace::mark("upload_ram", held.bytes.len() as u64, 0, 0);
+                    return Ok(prepared);
+                }
+            }
+            Some(_) => {}
+            None => {
+                if state.disk.contains(key) && !state.disk_wanted.contains_key(&key) {
+                    state.disk_wanted.insert(
+                        key,
+                        DiskWant {
+                            provenance,
+                            asked: web_time::Instant::now(),
+                        },
+                    );
+                    _ = state
+                        .disk
+                        .tx
+                        .send(lumit_render::diskio::Cmd::Load { hash: key, bgra });
+                }
+            }
+        }
+    }
+
+    let hits_before = state.renderer.frame_texture_hits();
+    let prepared = state
+        .renderer
+        .render_prepared_named(document, comp, frame, quality, bgra, name);
+
+    if state.renderer.frame_texture_hits() > hits_before {
+        frame_trace::mark("cache_gpu", 0, 0, 0);
+    }
+    if measuring && state.renderer.frame_texture_hits() > hits_before {
+        state.pending_measure = Some((comp, frame, quality));
+    }
+
+    if prepared.is_ok() && name.is_some() {
+        mark_banked(
+            state.published_bar,
+            &mut state.bar_strip,
+            &mut state.bar_dirty,
+            comp,
+            frame,
+            lumit_render::headless::preview_scale_q(quality),
+        );
+    }
+    prepared
+}
+
+pub(super) fn current(
+    project: &crate::api::project::ProjectReference,
+) -> Option<(std::sync::Arc<lumit_core::model::Document>, u64)> {
+    let state = project.state().ok()?;
+    let held = state.read().ok()?;
+    Some(held.store.snapshot_and_revision())
 }

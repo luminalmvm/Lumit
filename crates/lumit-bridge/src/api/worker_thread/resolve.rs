@@ -99,7 +99,8 @@ pub(super) fn frame(
     gpu: bool,
     end: Option<f64>,
 ) -> Result<Preview, String> {
-    let document = measure_document(&state.project).ok_or("The Lumit project closed.")?;
+    let (document, revision) =
+        presentation::current(&state.project).ok_or("The Lumit project closed.")?;
     let matches: Vec<_> = document
         .items
         .iter()
@@ -174,7 +175,7 @@ pub(super) fn frame(
         frame,
         still_quality(scale),
         bgra,
-        true,
+        Some(revision),
     )?;
     let (width, height) = prepared.size();
     if u64::from(width) * u64::from(height) * 4 > 256 << 20 {
@@ -283,13 +284,13 @@ fn serve(mut stream: TcpStream, project: ProjectReference, token: String) -> std
             stream.write_all(&payload)?;
             continue;
         }
-        if !matches!(command, 0 | 2 | 4 | 5) {
+        if !matches!(command, 0 | 2 | 4..=7) {
             return Err(std::io::Error::other("Unknown preview request."));
         }
         let composition = text(&mut stream)?;
         let mut time = [0; 8];
         stream.read_exact(&mut time)?;
-        let end = if command == 4 || command == 5 {
+        let end = if matches!(command, 4 | 5 | 7) {
             let mut bytes = [0; 8];
             stream.read_exact(&mut bytes)?;
             Some(f64::from_le_bytes(bytes))
@@ -310,7 +311,7 @@ fn serve(mut stream: TcpStream, project: ProjectReference, token: String) -> std
                 .send(WorkerRequest::ResolveFrame(Request {
                     composition,
                     seconds: f64::from_le_bytes(time),
-                    gpu: command == 2 || command == 5,
+                    gpu: matches!(command, 2 | 5..=7),
                     end,
                     reply,
                 }))
@@ -326,6 +327,7 @@ fn serve(mut stream: TcpStream, project: ProjectReference, token: String) -> std
                 let bytes = picture
                     .descriptor()
                     .into_iter()
+                    .take(if command >= 6 { 5 } else { 3 })
                     .flat_map(u64::to_le_bytes)
                     .collect();
                 lease = Some(picture);
@@ -511,7 +513,7 @@ mod tests {
         let _cache = crate::framecache::test_guard();
         let (project, comp) = super::super::tests::project_with_solid_of(30);
         let mut state = super::super::tests::worker_state(project.clone()).expect("GPU renderer");
-        let document = measure_document(&project).expect("document");
+        let (document, revision) = presentation::current(&project).expect("document");
         let prepared = prepare_frame(
             &mut state,
             &document,
@@ -519,7 +521,7 @@ mod tests {
             0,
             still_quality(1.0),
             true,
-            true,
+            Some(revision),
         )
         .expect("viewer frame");
         let (_, _, mut expected) = state

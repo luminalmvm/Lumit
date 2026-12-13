@@ -11,6 +11,7 @@ use uuid::Uuid;
 
 use super::{captions, frame, held, ExportEvent, ExportSpec};
 use crate::mix::mixdown::audio_samples_through;
+use crate::profile::viewer::Transfer;
 
 pub(super) struct Out {
     pub(super) spec: ExportSpec,
@@ -171,20 +172,37 @@ pub(super) fn frames(
                 BitDepth::Eight => {
                     #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
                     if let Some(pool) = &encoder_pool {
+                        let transfer = Transfer::start();
                         return Ok(
                             match renderer
                                 .render_for_encoder(doc, comp_id, src as u64, quality, pool)?
                             {
-                                Ok(image) => Rendered::Bytes(vec![Picture::Vulkan(image)]),
-                                Err(readback) => Rendered::Coming(readback),
+                                Ok(image) => {
+                                    transfer.record(
+                                        "export_gpu",
+                                        image.width as u64 * image.height as u64 * 4,
+                                        src as u64,
+                                    );
+                                    Rendered::Bytes(vec![Picture::Vulkan(image)])
+                                }
+                                Err(readback) => Rendered::Coming(readback, "export_recovery"),
                             },
                         );
                     }
-                    Rendered::Coming(renderer.start_preview(doc, comp_id, src as u64, quality)?)
+                    Rendered::Coming(
+                        renderer.start_preview(doc, comp_id, src as u64, quality)?,
+                        "export_u8",
+                    )
                 }
                 BitDepth::Sixteen => Rendered::Bytes({
+                    let transfer = Transfer::start();
                     let (px, _, _) =
                         renderer.render_preview16(doc, comp_id, src as u64, quality)?;
+                    transfer.record(
+                        "export_u16",
+                        std::mem::size_of_val(px.as_slice()) as u64,
+                        src as u64,
+                    );
                     pack_all(&packs, px, |p, px| p.frame(px))
                 }),
                 // The float depths read the composite back as it stands: no
@@ -192,24 +210,30 @@ pub(super) fn frames(
                 // channel and alpha choices still apply, as they are about what
                 // the file carries, not about how bright it is.
                 BitDepth::Half | BitDepth::Float => Rendered::Bytes({
+                    let transfer = Transfer::start();
                     let (px, _, _) =
                         renderer.render_preview_linear(doc, comp_id, src as u64, quality)?;
+                    transfer.record(
+                        "export_float",
+                        std::mem::size_of_val(px.as_slice()) as u64,
+                        src as u64,
+                    );
                     pack_all(&packs, px, |p, px| p.float(px))
                 }),
             })
         };
         let finish = |renderer: &mut crate::headless::HeadlessRenderer,
-                      frame: Rendered|
+                      frame: Rendered,
+                      src: usize|
          -> Result<Vec<Picture>, String> {
-            let pending = match frame {
+            let (pending, reason) = match frame {
                 Rendered::Bytes(packed) => return Ok(packed),
-                Rendered::Coming(pending) => pending,
+                Rendered::Coming(pending, reason) => (pending, reason),
             };
-            Ok(pack_all(
-                &packs,
-                renderer.finish_preview(pending)?,
-                |p, px| p.frame8(px),
-            ))
+            let transfer = Transfer::start();
+            let pixels = renderer.finish_preview(pending)?;
+            transfer.record(reason, pixels.len() as u64, src as u64);
+            Ok(pack_all(&packs, pixels, |p, px| p.frame8(px)))
         };
         // A frame the card could not draw comes back black or half drawn, so
         // each is watched, and one it had no room for is drawn again once the
@@ -251,7 +275,7 @@ pub(super) fn frames(
                 }
                 why = match guarded(renderer, src)? {
                     Err(why) => why,
-                    Ok(frame) => match finish(renderer, frame) {
+                    Ok(frame) => match finish(renderer, frame, src) {
                         Ok(_) | Err(_) if renderer.device_lost() => {
                             "the graphics device was lost".into()
                         }
@@ -265,7 +289,7 @@ pub(super) fn frames(
         let deliver = |renderer: &mut crate::headless::HeadlessRenderer,
                        (src, frame): (usize, Rendered)|
          -> Result<Vec<Picture>, String> {
-            match finish(renderer, frame) {
+            match finish(renderer, frame, src) {
                 Ok(_) | Err(_) if renderer.device_lost() => {
                     redo(renderer, src, "the graphics device was lost".into())
                 }
@@ -408,7 +432,7 @@ pub(super) fn frames(
             // the next one renders. Any other goes at once, after the one
             // still waiting.
             let ready: Vec<(usize, Rendered)> = match frame {
-                Rendered::Coming(_) => waiting.replace((src, frame)).into_iter().collect(),
+                Rendered::Coming(..) => waiting.replace((src, frame)).into_iter().collect(),
                 Rendered::Bytes(_) => waiting.take().into_iter().chain([(src, frame)]).collect(),
             };
             for before in ready {
@@ -496,7 +520,7 @@ enum Picture {
 
 enum Rendered {
     Bytes(Vec<Picture>),
-    Coming(lumit_gpu::PendingReadback),
+    Coming(lumit_gpu::PendingReadback, &'static str),
 }
 
 /// Where the rendered frames go: the mp4 muxer, a GIF, or the numbered stills. One

@@ -9,16 +9,20 @@ pub struct Picture {
     handle: OwnedHandle,
     size: u64,
     stride: u32,
+    adapter: [u8; vk::UUID_SIZE],
     _allocation: Allocation,
     _device: wgpu::Device,
 }
 
 impl Picture {
-    pub fn descriptor(&self) -> [u64; 3] {
+    pub fn descriptor(&self) -> [u64; 5] {
+        let uuid = u128::from_le_bytes(self.adapter);
         [
             self.handle.as_raw_handle() as usize as u64,
             self.size,
             u64::from(self.stride),
+            uuid as u64,
+            (uuid >> 64) as u64,
         ]
     }
 }
@@ -62,6 +66,9 @@ pub(crate) fn publish(gpu: &GpuContext, texture: &wgpu::Texture) -> Result<Pictu
                     hal.queue_family_index(),
                 ))
             })?;
+        let mut identity = vk::PhysicalDeviceIDProperties::default();
+        let mut properties = vk::PhysicalDeviceProperties2::default().push_next(&mut identity);
+        instance.get_physical_device_properties2(physical, &mut properties);
         let info = vk::PhysicalDeviceExternalBufferInfo::default()
             .usage(vk::BufferUsageFlags::TRANSFER_DST)
             .handle_type(HANDLE);
@@ -166,14 +173,17 @@ pub(crate) fn publish(gpu: &GpuContext, texture: &wgpu::Texture) -> Result<Pictu
             );
             Ok::<_, String>(())
         })?;
+        let transfer = crate::profile::viewer::Transfer::start();
         let submitted = gpu.queue.submit([cmd.finish()]);
         gpu.device
             .poll(wgpu::Maintain::WaitForSubmissionIndex(submitted));
+        transfer.record("resolve_shared_buffer", bytes, 0);
         output.destroy();
         Ok(Picture {
             handle,
             size: req.size,
             stride,
+            adapter: identity.device_uuid,
             _allocation: allocation,
             _device: gpu.device.clone(),
         })
