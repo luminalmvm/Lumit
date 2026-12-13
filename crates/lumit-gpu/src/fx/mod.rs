@@ -765,16 +765,8 @@ pub(crate) fn at_depth(working: wgpu::TextureFormat, wgsl: &str) -> String {
 /// comes back if it matches in size and format, and it arrives cleared, so the
 /// caller cannot tell which it got.
 fn work_texture(ctx: &GpuContext, w: u32, h: u32, label: &str) -> wgpu::Texture {
-    let format = ctx.working();
-    let mut pool = ctx.pool.borrow_mut();
-    if let Some(i) = pool
-        .iter()
-        .position(|t| t.width() == w && t.height() == h && t.format() == format)
-    {
-        return pool.swap_remove(i);
-    }
-    drop(pool);
-    new_work_texture(ctx, w, h, label)
+    ctx.recycled_texture(w, h)
+        .unwrap_or_else(|| new_work_texture(ctx, w, h, label))
 }
 
 /// A work texture of its own, never one from the pool.

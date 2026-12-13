@@ -579,6 +579,15 @@ impl Reservation {
         self.ledger.meter(self.tier).give_back(giving_back);
         self.bytes = bytes;
     }
+
+    pub fn split_off(&mut self, bytes: u64) -> Option<Self> {
+        self.bytes = self.bytes.checked_sub(bytes)?;
+        Some(Self {
+            ledger: Arc::clone(&self.ledger),
+            tier: self.tier,
+            bytes,
+        })
+    }
 }
 
 impl Drop for Reservation {

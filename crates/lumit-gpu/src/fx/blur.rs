@@ -790,11 +790,6 @@ impl FxEngine {
     ///
     /// **Falloff** above 0 skips the gaussian and builds the halo from round
     /// exponentials instead, see `fx_glow_exp.wgsl`.
-    ///
-    /// **Chromatic aberration** is the ordinary directional fringe run on the
-    /// finished halo, before the recombine, so the bloom breaks into colour and
-    /// the picture under it does not. Either tier of it, since it is RGB
-    /// split's own two kernels being called. No fringe runs nothing.
     pub fn glow(
         &self,
         ctx: &GpuContext,
@@ -837,21 +832,25 @@ impl FxEngine {
             GlowShape::Gaussian(g) => self.glow_gaussian(ctx, &bright, w, h, g),
             GlowShape::Exponential(octaves) => self.glow_exponential(ctx, &bright, w, h, octaves),
         };
-        let halo = match &op.fringe {
-            Some(GlowFringe::Classic(f)) => self.rgb_split(ctx, &halo, w, h, None, f),
-            Some(GlowFringe::Spectral(f)) => self.spectral_split(ctx, &halo, w, h, None, f),
-            None => halo,
-        };
+        ctx.recycle(bright);
+        let fringed = op.fringe.as_ref().map(|fringe| match fringe {
+            GlowFringe::Classic(f) => self.rgb_split(ctx, &halo, w, h, None, f),
+            GlowFringe::Spectral(f) => self.spectral_split(ctx, &halo, w, h, None, f),
+        });
         self.dispatch(
             ctx,
             &self.glow_combine,
-            &halo,
+            fringed.as_ref().unwrap_or(&halo),
             src,
             &out,
             w,
             h,
             bytemuck::bytes_of(&params),
         );
+        if let Some(fringe) = fringed.filter(|fringe| fringe != &halo) {
+            ctx.recycle(fringe);
+        }
+        ctx.recycle(halo);
         out
     }
 
