@@ -42,6 +42,27 @@ class BridgeSend {
           muted == other.muted;
 }
 
+class BridgeSidechainAssignment {
+  final UuidValue effect;
+  final String source;
+
+  const BridgeSidechainAssignment({
+    required this.effect,
+    required this.source,
+  });
+
+  @override
+  int get hashCode => effect.hashCode ^ source.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeSidechainAssignment &&
+          runtimeType == other.runtimeType &&
+          effect == other.effect &&
+          source == other.source;
+}
+
 class BridgeSidechainOptions {
   final String port;
   final UuidValue? selected;

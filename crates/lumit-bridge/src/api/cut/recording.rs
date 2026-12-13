@@ -104,10 +104,18 @@ impl CutRecording {
     }
 }
 
+pub fn audio_input_devices() -> Vec<String> {
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    return lumit_audio::recording::input_devices();
+    #[cfg(not(all(feature = "media", not(target_arch = "wasm32"))))]
+    Vec::new()
+}
+
 impl CompositionReference {
     pub fn start_cut_recording(
         &self,
         target: LayerReference,
+        device: Option<String>,
     ) -> Result<CutRecording, BridgeRecordingError> {
         #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
         {
@@ -137,7 +145,7 @@ impl CompositionReference {
                 .ok_or(BridgeRecordingError::File)?;
             std::fs::create_dir_all(&directory).map_err(|_| BridgeRecordingError::File)?;
             let path = directory.join(format!("{}.wav", Uuid::now_v7()));
-            let capture = lumit_audio::recording::Capture::start(path.clone())?;
+            let capture = lumit_audio::recording::Capture::start(path.clone(), device)?;
             Ok(CutRecording {
                 path,
                 capture: Mutex::new(Some(capture)),
@@ -145,7 +153,7 @@ impl CompositionReference {
         }
         #[cfg(not(all(feature = "media", not(target_arch = "wasm32"))))]
         {
-            let _ = target;
+            let _ = (target, device);
             Err(BridgeRecordingError::Unsupported)
         }
     }

@@ -24,7 +24,6 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/clip_edits.dart'
     show BridgeTransitionKind;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
-import 'package:lumit_flutter/src/rust/api/cut/recording.dart';
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart';
 import 'package:lumit_flutter/src/rust/api/cut/multicam.dart';
@@ -70,6 +69,7 @@ import '../state/dock.dart';
 import '../state/drag_payloads.dart';
 import '../state/keymap.dart';
 import '../state/settings.dart';
+import '../state/microphone.dart';
 import '../state/timecode.dart';
 import '../state/timeline_columns.dart';
 import '../state/tools.dart';
@@ -92,6 +92,7 @@ import 'audio_routes_frb.dart'
         soundClipRows,
         soundHeadRows;
 import 'audio_streams_menu_frb.dart';
+import 'microphone_status.dart';
 import 'audio_timeline_clips_frb.dart' show audioClipGainY, clipGainTopDb;
 import 'clip_fade_popover.dart' show clipFadeShapeName;
 import 'clip_fades.dart';
@@ -124,6 +125,7 @@ import 'timeline_outline_row_frb.dart' show RowRenameField;
 import 'timeline_disclosure.dart';
 import 'timeline_razor.dart' show RazorOverlay, razorCut, razorTargets;
 import 'timeline_snap.dart';
+import 'timeline_time_selection.dart';
 import 'timeline_toolbar_frb.dart' show Toolbar, timelineChromeControl;
 import 'volume_band_frb.dart'
     show BandKind, EnvelopesShown, VolumeBand, VolumeBandState, volumeBandFloorDb;
@@ -181,7 +183,7 @@ class CutTimelinePanelFrb extends StatefulWidget {
 
 class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     with TickerProviderStateMixin, CutClipMenu<CutTimelinePanelFrb> {
-  final _microphone = _CutMicrophone();
+  MicrophoneRecording get _microphone => _ui!.microphone;
   TimelineCutRows? _propertyRows;
   @override
   TimelineCutRows? get cutRows => _propertyRows;
@@ -478,7 +480,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
 
   @override
   void dispose() {
-    _microphone.dispose();
     HardwareKeyboard.instance.removeHandler(_onKey);
     _escapeRelease?.call();
     _escape.dispose();
@@ -5513,36 +5514,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                     : Positioned.fromRect(
                                         rect: rect.shift(Offset(0, pane.shift)), child: const MarqueeBox()),
                               ),
-                              AnimatedBuilder(
-                                animation: Listenable.merge(
-                                    [_rangePreview, ui.cutTimeSelection]),
-                                builder: (context, _) {
-                                  final selection = ui.activeCutTimeSelection;
-                                  final start =
-                                      _rangePreview.value?.start ?? selection?.start;
-                                  final end =
-                                      _rangePreview.value?.end ?? selection?.end;
-                                  if (start == null || end == null || start >= end) {
-                                    return const SizedBox.shrink();
-                                  }
-                                  return Positioned(
-                                    left: axis.xOf(start),
-                                    width: axis.xOf(end) - axis.xOf(start),
-                                    top: 0,
-                                    bottom: 0,
-                                    child: IgnorePointer(
-                                      child: DecoratedBox(
-                                        decoration: BoxDecoration(
-                                          color: t.accent.withValues(alpha: 0.12),
-                                          border: Border.symmetric(
-                                            vertical: BorderSide(color: t.accent),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  );
-                                },
-                              ),
+                              TimelineTimeSelection(axis: axis, ui: ui, preview: _rangePreview),
                               ValueListenableBuilder<CutLanding?>(
                                 valueListenable: _landing,
                                 builder: (context, landing, _) =>

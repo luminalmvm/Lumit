@@ -576,7 +576,7 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64) {
         return;
     }
     let sig = jobs_signature(&jobs, duration_s, c.master_volume_db)
-        ^ desk_signature(c).rotate_left(1)
+        ^ desk_signature(c, &jobs).rotate_left(1)
         ^ lumit_render::voice::stamp();
     {
         let mut st = lock();

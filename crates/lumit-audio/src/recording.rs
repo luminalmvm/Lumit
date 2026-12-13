@@ -107,7 +107,7 @@ impl Input {
 }
 
 impl Capture {
-    pub fn start(path: PathBuf) -> Result<Self, CaptureError> {
+    pub fn start(path: PathBuf, device: Option<String>) -> Result<Self, CaptureError> {
         CAPTURING
             .compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed)
             .map_err(|_| CaptureError::Busy)?;
@@ -117,7 +117,7 @@ impl Capture {
             .name("lumit-microphone".into())
             .spawn(move || {
                 let _slot = slot;
-                let (stream, input, channels, rate) = match input_stream() {
+                let (stream, input, channels, rate) = match input_stream(device.as_deref()) {
                     Ok(input) => input,
                     Err(error) => {
                         _ = ready.send(Err(error));
@@ -194,10 +194,26 @@ impl Drop for Capture {
     }
 }
 
-fn input_stream() -> Result<(cpal::Stream, Arc<Input>, u16, u32), CaptureError> {
-    let device = cpal::default_host()
-        .default_input_device()
-        .ok_or(CaptureError::NoDevice)?;
+pub fn input_devices() -> Vec<String> {
+    let mut names: Vec<_> = cpal::default_host()
+        .input_devices()
+        .into_iter()
+        .flatten()
+        .filter_map(|device| device.name().ok())
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+}
+
+fn input_stream(name: Option<&str>) -> Result<(cpal::Stream, Arc<Input>, u16, u32), CaptureError> {
+    let host = cpal::default_host();
+    let device = match name {
+        Some(name) => host.input_devices().ok().and_then(|mut devices| {
+            devices.find(|device| device.name().is_ok_and(|candidate| candidate == name))
+        }),
+        None => host.default_input_device(),
+    }.ok_or(CaptureError::NoDevice)?;
     let supported = device
         .default_input_config()
         .map_err(|_| CaptureError::Device)?;

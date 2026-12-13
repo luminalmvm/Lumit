@@ -2133,6 +2133,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeSideInterp dco_decode_bridge_side_interp(dynamic raw);
 
   @protected
+  BridgeSidechainAssignment dco_decode_bridge_sidechain_assignment(dynamic raw);
+
+  @protected
   BridgeSidechainOptions dco_decode_bridge_sidechain_options(dynamic raw);
 
   @protected
@@ -2862,6 +2865,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeShotId> dco_decode_list_bridge_shot_id(dynamic raw);
+
+  @protected
+  List<BridgeSidechainAssignment> dco_decode_list_bridge_sidechain_assignment(
+      dynamic raw);
 
   @protected
   List<BridgeSidechainSource> dco_decode_list_bridge_sidechain_source(
@@ -5811,6 +5818,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeSideInterp sse_decode_bridge_side_interp(SseDeserializer deserializer);
 
   @protected
+  BridgeSidechainAssignment sse_decode_bridge_sidechain_assignment(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeSidechainOptions sse_decode_bridge_sidechain_options(
       SseDeserializer deserializer);
 
@@ -6696,6 +6707,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeShotId> sse_decode_list_bridge_shot_id(
+      SseDeserializer deserializer);
+
+  @protected
+  List<BridgeSidechainAssignment> sse_decode_list_bridge_sidechain_assignment(
       SseDeserializer deserializer);
 
   @protected
@@ -9923,6 +9938,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeSideInterp self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_sidechain_assignment(
+      BridgeSidechainAssignment self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_sidechain_options(
       BridgeSidechainOptions self, SseSerializer serializer);
 
@@ -10848,6 +10867,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_list_bridge_shot_id(
       List<BridgeShotId> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_bridge_sidechain_assignment(
+      List<BridgeSidechainAssignment> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_bridge_sidechain_source(

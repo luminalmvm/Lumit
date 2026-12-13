@@ -18,8 +18,10 @@
 // Everything drawn rides in on the read model; the bridge is crossed from
 // gestures and from the claimed-key peaks fetch alone.
 
+import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -31,17 +33,21 @@ import 'package:lumit_flutter/state/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart'
     show BridgeCutMove, BridgeCutPaste, BridgeCutResult;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/cut/recording.dart' show audioInputDevices;
 import 'package:lumit_flutter/src/rust/api/streams.dart'
     show BridgeAudioStreams;
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../icons/icons.dart';
+import '../icons/lumit_icon.dart' as glyph;
+import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../shell/menu_bar_frb.dart' show exportFrb, insertEmptyLayer;
 import '../state/comp_time.dart';
 import '../state/dock.dart';
 import '../state/drag_payloads.dart';
+import '../state/settings.dart' show LoopMode;
 import '../state/timeline_columns.dart';
 import '../state/tools.dart';
 import '../theme/motion.dart';
@@ -52,6 +58,7 @@ import '../widgets/marquee.dart';
 import '../widgets/smooth_zoom.dart';
 import '../widgets/zoom_anchored_scroll.dart';
 import 'audio_master_track.dart';
+import 'audio_meters_feed.dart';
 import 'audio_routes_frb.dart';
 import 'audio_streams_menu_frb.dart';
 import 'audio_timeline_chrome_frb.dart';
@@ -80,8 +87,9 @@ import 'layer_fold_frb.dart';
 import '../state/share.dart';
 import '../widgets/share_marks.dart';
 import 'normalise_commands.dart';
+import 'microphone_status.dart';
 import 'placeholder.dart';
-import 'sound_mix_row_frb.dart' show SoundMixLane;
+import 'sound_mix_row_frb.dart' show SoundMixLane, soundMixRows;
 import 'spectral_lane_frb.dart';
 import 'timeline_bar_frb.dart' show BarGrab, KeySummary;
 import 'timeline_extras_frb.dart';
@@ -94,6 +102,7 @@ import 'timeline_navigator.dart';
 import 'timeline_outline_frb.dart' show GutterScrollbar;
 import 'timeline_razor.dart';
 import 'timeline_snap.dart';
+import 'timeline_time_selection.dart';
 import 'retime_commands.dart' show askToFreezeClips;
 import 'volume_band_frb.dart';
 import 'waveform_frb.dart';
@@ -142,6 +151,14 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
 
   final MasterTrack _master = MasterTrack();
   final Map<String, MixPeaks> _busMix = {};
+  final Set<String> _busWaves = {};
+  late final AudioMeterFeed _meters;
+  late final VoidCallback _detachMeters;
+  (CompositionReference, int?)? _mixRequest;
+  Timer? _mixRetry;
+  String? _mixStamp;
+  int _mixAttempts = 0;
+  CompositionReference? _mixComp;
   late final AutomationPassFeed _pass =
       AutomationPassFeed(_ui!.playing, _ui!.playheadFrame);
 
@@ -225,14 +242,13 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     _share!.keys(Set<String>.of(_laneKeys.value), from: 'audio');
   }
 
-  /// The work area, held between document revisions - reading it is several
-  /// bridge calls and only an edit can change the answer - and the span staged
-  /// while an edge is being dragged.
-  ({int start, int end, bool whole})? _workArea;
-  int? _workRevision;
-  CompositionReference? _workComp;
-  final ValueNotifier<({int start, int end, bool whole})?> _workPreview =
-      ValueNotifier<({int start, int end, bool whole})?>(null);
+  final _rangePreview = ValueNotifier<({int start, int end})?>(null);
+  final _caught = ValueNotifier<SnapTarget?>(null);
+  final _navigationSnap = PlayheadSnap();
+  List<SnapTarget> _navigationTargets = const [];
+  int? _rangeAnchor;
+  Offset? _pointer;
+  PhysicalKeyboardKey? _cursorKey;
 
   /// When the render cache may have changed. Merged once, not per build: a
   /// fresh `Listenable` every rebuild makes the cache bar unsubscribe and
@@ -292,6 +308,16 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     // Kept rather than looked up again: `dispose` runs after the element is
     // deactivated, where an ancestor lookup is no longer safe.
     _ui = Provider.of<LumitUiState>(context, listen: false);
+    final ui = _ui!;
+    meterPeakHoldSeconds = ui.workspace.interface.peakHoldSeconds;
+    final (meters, detachMeters) = AudioMeterFeed.attach(
+      ui,
+      wake: Listenable.merge([ui.playing, ui.playheadFrame]),
+      playing: ui.playing,
+      follow: true,
+    );
+    _meters = meters;
+    _detachMeters = detachMeters;
     // Chained once, as every other panel chains them. Taken and given back
     // with the focus instead, a give-back found the slot taken by any panel
     // mounted since, and this claim stayed in the chain answering no for every
@@ -324,6 +350,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
 
   @override
   void dispose() {
+    _detachMeters();
+    _mixRetry?.cancel();
     _waveReads.clear();
     _sourceWaves.dispose();
     _share?.roster.removeListener(_onRoster);
@@ -361,7 +389,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     _laneKeys.dispose();
     _keyStretch.dispose();
     _laneMarquee.dispose();
-    _workPreview.dispose();
+    _rangePreview.dispose();
+    _caught.dispose();
     for (final drag in _clipDrag.values) {
       drag.dispose();
     }
@@ -404,8 +433,23 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     if (!identical(_pickedClips, ids)) setState(() => _pickedClips = ids);
   }
 
-  void _onModel() =>
-      _master.readLevel(_ui?.selectedComp, _ui?.model.heldRevision);
+  void _onModel() {
+    final comp = _ui?.selectedComp;
+    if (comp != _mixComp) {
+      _mixComp = comp;
+      _mixRequest = null;
+      _mixStamp = null;
+      _mixRetry?.cancel();
+      _endRange(cancel: true);
+      _master.mix.reset();
+      for (final mix in _busMix.values) {
+        mix.dispose();
+      }
+      _busMix.clear();
+      _busWaves.clear();
+    }
+    _master.readLevel(comp, _ui?.model.heldRevision);
+  }
 
   void _afterMasterWrite() {
     _afterWrite();
@@ -439,7 +483,16 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   bool _razorArmed(LumitUiState ui) => ui.tools.tool.group == ToolGroup.razor;
 
   bool _escapeClaim() {
-    if (!mounted || _pickedClips.isEmpty) return false;
+    if (!mounted || !_keysAreOurs) return false;
+    if (_rangeAnchor != null) {
+      _endRange(cancel: true);
+      return true;
+    }
+    if (_ui?.activeCutTimeSelection != null) {
+      _ui!.cutTimeSelection.value = null;
+      return true;
+    }
+    if (_pickedClips.isEmpty) return false;
     _selectClips(const {});
     return true;
   }
@@ -453,6 +506,10 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   /// renames on one press is a mess. A dialogue, or a field already being
   /// typed into, keeps its keys.
   bool _onKey(KeyEvent event) {
+    if (event is KeyUpEvent && event.physicalKey == _cursorKey) {
+      _stopCursor();
+      return true;
+    }
     if (event is! KeyDownEvent || !mounted || _renaming != null) return false;
     if (lumitModalOpen) return false;
     final focused = FocusManager.instance.primaryFocus?.context;
@@ -468,6 +525,13 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     final comp = ui.selectedComp;
     final action = ui.keymap.actionFor(BridgeKeyContext.cut, event);
     switch (action) {
+      case 'cut.playhead.cursor':
+        final x = _pointerInLane;
+        if (x == null || _rangeAnchor != null) return false;
+        _cursorKey = event.physicalKey;
+        _navigationSnap.begin(_laneAxis.frameAtExact(x));
+        _followCursor();
+        return true;
       case 'cut.linked.toggle':
         ui.cutLinked.value = !ui.cutLinked.value;
         return true;
@@ -584,6 +648,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     if (_ui?.activePanel == Panel.audioTimeline) {
       _claimKeys();
     } else {
+      _stopCursor();
       _releaseKeys();
     }
   }
@@ -1111,17 +1176,64 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     _spectra.removeWhere((id, _) => !live.contains(id));
     _spectraKeys.removeWhere((id, _) => !live.contains(id));
     if (ui.selectedComp case final comp?) {
-      void landed() => mounted ? setState(() {}) : null;
-      void again() => mounted ? _refreshPeaks(_lastTracks) : null;
-      final revision = ui.model.heldRevision;
-      _master.refreshPeaks(comp: comp, viewStart: viewStart, viewEnd: viewEnd,
-          pixels: _laneViewport, revision: revision, onPeaks: landed,
-          retry: again);
-      refreshBusMixes(_busMix, [for (final t in tracks) if (_isBus(t)) t.entry],
-          comp: comp, viewStart: viewStart, viewEnd: viewEnd,
-          pixels: _laneViewport, revision: revision, onPeaks: landed,
-          retry: again);
+      _refreshMixes(comp, ui.model.heldRevision, tracks, viewStart, viewEnd);
     }
+  }
+
+  void _refreshMixes(CompositionReference comp, int? revision,
+      List<AudioTrackRow> tracks, double viewStart, double viewEnd) {
+    final buses = tracks.where((track) => _isBus(track) && _busWaves.contains(track.id));
+    if (!_master.open && buses.isEmpty) return;
+    final request = (comp, revision);
+    if (_mixRequest != request) {
+      _mixRequest = request;
+      _mixStamp = null;
+      _mixAttempts = 0;
+      _mixRetry?.cancel();
+      _requestMixStamp(request);
+      return;
+    }
+    final stamp = _mixStamp;
+    if (stamp == null) return;
+    void landed() {
+      if (mounted) setState(() {});
+    }
+    void retry() {
+      if (mounted) _refreshPeaks(_lastTracks);
+    }
+    if (_master.open) {
+      _master.refreshPeaks(comp: comp, viewStart: viewStart, viewEnd: viewEnd,
+          pixels: _laneViewport, stamp: stamp, onPeaks: landed, retry: retry);
+    }
+    refreshBusMixes(_busMix, buses.map((track) => track.entry), comp: comp,
+        viewStart: viewStart, viewEnd: viewEnd, pixels: _laneViewport,
+        stamp: stamp, onPeaks: landed, retry: retry);
+  }
+
+  Future<void> _requestMixStamp((CompositionReference, int?) request) async {
+    String? stamp;
+    try {
+      stamp = await request.$1.audioMixStamp();
+    } catch (_) {
+      return;
+    }
+    if (!mounted || request != _mixRequest || request.$1 != _ui?.selectedComp) return;
+    if (stamp == null) {
+      if (++_mixAttempts < 12) {
+        _mixRetry = Timer(waveMixRetry(_mixAttempts), () {
+          if (mounted && (_master.open || _busWaves.isNotEmpty)) {
+            _requestMixStamp(request);
+          } else {
+            _mixRequest = null;
+          }
+        });
+      } else {
+        _mixRequest = null;
+      }
+      return;
+    }
+    _mixStamp = stamp;
+    _refreshPeaks(_lastTracks);
   }
 
   static bool _isBus(AudioTrackRow t) =>
@@ -1130,7 +1242,135 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   /// The lanes scrolled: the visible window moved, so the pictures may want a
   /// finer summary of somewhere else. Nothing is rebuilt here - the fetch calls
   /// `setState` only when an answer actually arrives.
-  void _onLaneScroll() => _refreshPeaks(_lastTracks);
+  void _onLaneScroll() {
+    _refreshPeaks(_lastTracks);
+    _followCursor();
+  }
+
+  double? get _pointerInLane {
+    final at = _pointer;
+    final box = _laneContent.currentContext?.findRenderObject();
+    if (at == null || box is! RenderBox || !box.hasSize) return null;
+    final local = box.globalToLocal(at);
+    final scroll = positionOf(_hLane);
+    if (!box.size.contains(local) || (scroll != null &&
+        (local.dx < scroll.pixels || local.dx > scroll.pixels + scroll.viewportDimension))) {
+      return null;
+    }
+    return local.dx;
+  }
+
+  void _rememberPointer(Offset position) {
+    _pointer = position;
+    _followCursor();
+  }
+
+  int _latchedFrame(double x, int last, {bool includePlayhead = false}) {
+    final frame = _laneAxis.frameAtExact(x);
+    final target = _navigationSnap.update(
+      frame: frame,
+      perFrame: _laneAxis.perFrame,
+      targets: _navigationTargets,
+      enabled: !HardwareKeyboard.instance.isControlPressed,
+      lastFrame: last,
+      includePlayhead: includePlayhead,
+    );
+    _caught.value = target;
+    return (target?.frame ?? frame).round().clamp(0, last);
+  }
+
+  void _followCursor() {
+    if (_cursorKey == null || !_keysAreOurs || lumitModalOpen) return;
+    final x = _pointerInLane;
+    final ui = _ui!;
+    if (x != null) {
+      final frame = _latchedFrame(x, max(0, ui.model.durationFrames - 1));
+      if (frame != ui.playheadFrame.value) ui.scrubTo(frame);
+    }
+  }
+
+  void _stopCursor() {
+    if (_cursorKey == null) return;
+    _cursorKey = null;
+    _caught.value = null;
+  }
+
+  bool _beginRange(Offset from) {
+    final ui = _ui!;
+    final keys = HardwareKeyboard.instance;
+    if (ui.tools.tool.group != ToolGroup.select || keys.isShiftPressed ||
+        keys.isControlPressed || keys.isMetaPressed || keys.isAltPressed) {
+      return false;
+    }
+    final row = audioTrackAt(_lastTracks, from.dy);
+    if (row != null) {
+      final top = _lastTracks.take(row).fold<double>(0, (a, track) => a + track.height);
+      if (from.dy >= top + _lastTracks[row].laneHeight) return false;
+    }
+    _stopCursor();
+    final start = _laneAxis.frameAtExact(from.dx);
+    _rangeAnchor = start.round().clamp(0, ui.model.durationFrames);
+    _navigationSnap.begin(start);
+    return true;
+  }
+
+  void _moveRange(Offset at) {
+    final start = _rangeAnchor;
+    if (start == null) return;
+    final end = _latchedFrame(at.dx, _ui!.model.durationFrames, includePlayhead: true);
+    _rangePreview.value = (start: min(start, end), end: max(start, end));
+  }
+
+  void _endRange({bool cancel = false}) {
+    if (_rangeAnchor == null) return;
+    final range = _rangePreview.value;
+    _rangeAnchor = null;
+    _rangePreview.value = null;
+    _caught.value = null;
+    final ui = _ui!;
+    final comp = ui.selectedComp;
+    if (!cancel && comp != null && range != null && range.end > range.start) {
+      ui.cutTimeSelection.value = (comp: comp.internalid, start: range.start, end: range.end);
+      ui.scrubTo(range.start);
+    }
+  }
+
+  Widget _loopRow(int start, int end, VoidCallback close) => MenuRow(
+    key: const ValueKey('atl-loop-selection'),
+    onPressed: () {
+      close();
+      final ui = _ui!;
+      final comp = ui.selectedComp;
+      if (comp == null) return;
+      if (ui.playing.value) ui.stopPlayback(restorePlayhead: false);
+      ui.cutTimeSelection.value = (comp: comp.internalid, start: start, end: end);
+      ui.scrubTo(start);
+      ui.play(loopMode: LoopMode.workArea, range: (start: start, end: end));
+    },
+    child: MenuLabel(l10n.audioLoopSelection),
+  );
+
+  Widget _snapHighlight(LumitTheme t, TimelineAxis axis, List<AudioTrackRow> tracks) =>
+    ValueListenableBuilder<SnapTarget?>(
+      valueListenable: _caught,
+      builder: (context, target, _) {
+        if (target == null || target.layerId == null) return const SizedBox.shrink();
+        var top = 0.0;
+        for (final track in tracks) {
+          if (track.id == target.layerId) {
+            return Positioned(
+              left: axis.xOf(target.frame),
+              top: top,
+              height: track.laneHeight,
+              width: 2,
+              child: IgnorePointer(child: ColoredBox(color: t.accent)),
+            );
+          }
+          top += track.height;
+        }
+        return const SizedBox.shrink();
+      },
+    );
 
   void _onZoomTick() {
     if (_laneFrames <= 0) return;
@@ -1328,13 +1568,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     _queueWaveRefresh();
     final heights = [for (final track in tracks) track.height];
 
-    final revision = ui.model.revision;
-    if (_workArea == null || revision != _workRevision || comp != _workComp) {
-      _workRevision = revision;
-      _workComp = comp;
-      _workArea = workAreaFrames(comp);
-    }
-    final work = _workPreview.value ?? _workArea!;
     final snap = snapTargetsOf(
       layers: [for (final track in tracks) track.entry],
       compMarkers: markersOf(comp),
@@ -1357,9 +1590,10 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       ],
       playheadFrame: ui.playheadFrame.value,
       playhead: ui.playheadFrame,
-      work: work,
       fps: fps,
+      cutTargets: true,
     );
+    _navigationTargets = snap;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1469,7 +1703,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                                         width: laneViewport * _zoom),
                                     tracks: tracks,
                                     heights: heights,
-                                    work: work,
                                     snap: snap,
                                     frames: frames,
                                     fps: fps,
@@ -1594,6 +1827,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
               },
               onMenu: (at) => _masterMenu(comp, at),
             ),
+            if (_master.open)
+              SizedBox(height: t.density.laneRow * soundMixRows),
             if (_master.open) _masterLaneOutline(t, ui, comp),
             // The room the lane half's bottom bar takes, so both halves give
             // their rows the same viewport and scroll the same distance.
@@ -1663,6 +1898,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
               onRenameCommit: () => _commitRename(track),
               onRenameCancel: _cancelRename,
               onChanged: _afterWrite,
+              recording: _microphoneTarget(track) ? _microphoneArm(t, ui, comp, track) : null,
               onResize: (dy) => _resizeRows(track.id, track.rowHeight, dy),
               onResizeStart: () => _rowCarry = 0,
               onResizeReset: () =>
@@ -1865,6 +2101,29 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       position: at,
       width: 200,
       rows: (close) => [
+        if (_isBus(track))
+          MenuRow(
+            key: ValueKey('atl-mix-wave-${track.id}'),
+            onPressed: () {
+              close(null);
+              setState(() {
+                if (!_busWaves.add(track.id)) {
+                  _busWaves.remove(track.id);
+                  _busMix.remove(track.id)?.dispose();
+                }
+              });
+            },
+            child: MenuLabel(l10n.audioShowMixWaveform, ticked: _busWaves.contains(track.id)),
+          ),
+        if (_microphoneTarget(track))
+          MenuRow(
+            enabled: !ui.microphone.recording && !ui.microphone.busy,
+            onPressed: () {
+              close(null);
+              _pickMicrophone(track, at);
+            },
+            child: MenuLabel(l10n.audioRecordingInput),
+          ),
         ...audioLayerRows(
           theme: ThemeScope.of(context).theme,
           comp: comp,
@@ -1914,6 +2173,81 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                 : null,
           ),
         ),
+      ],
+    );
+  }
+
+  bool _microphoneTarget(AudioTrackRow track) => !kIsWeb &&
+      !track.dimmed && track.entry.info.kind == BridgeLayerKind.audio &&
+      (track.entry.info.source == null || track.entry.info.clips.isNotEmpty);
+
+  Widget _microphoneArm(LumitTheme t, LumitUiState ui,
+      CompositionReference comp, AudioTrackRow track) {
+    final mic = ui.microphone;
+    final layer = track.entry.layer;
+    return ListenableBuilder(
+      listenable: mic,
+      builder: (context, _) {
+        if (mic.layer == layer && (mic.recording || mic.busy)) {
+          return microphoneStatus(mic, t, keyPrefix: 'atl');
+        }
+        final armed = mic.armed == layer;
+        final enabled = !track.entry.info.switches.locked && !mic.busy && !mic.recording;
+        return Row(mainAxisSize: MainAxisSize.min, children: [
+          if (armed)
+            LumitTooltip(
+              message: l10n.cutMicRecord,
+              child: HouseButton(
+                key: ValueKey('atl-mic-record-${track.id}'),
+                frameless: true,
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                onPressed: enabled ? () => unawaited(
+                    mic.start(context.read<LumitState>(), ui, comp, layer)) : null,
+                child: SizedBox.square(
+                  dimension: 8,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(color: t.error, shape: BoxShape.circle),
+                  ),
+                ),
+              ),
+            ),
+          LumitTooltip(
+            message: armed ? l10n.audioDisarmMicrophone : l10n.audioArmMicrophone,
+            child: HouseButton(
+              key: ValueKey('atl-mic-arm-${track.id}'),
+              frameless: true,
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              onPressed: enabled ? () => mic.toggleArm(layer) : null,
+              child: glyph.LumitIcon(LumitIcons.microphone,
+                  size: iconSize, colour: armed ? t.error : t.textSecondary),
+            ),
+          ),
+        ]);
+      },
+    );
+  }
+
+  Future<void> _pickMicrophone(AudioTrackRow track, Offset at) async {
+    final ui = _ui!;
+    final comp = ui.selectedComp;
+    final devices = await audioInputDevices();
+    if (!mounted || ui.selectedComp != comp) return;
+    final mic = ui.microphone;
+    final layer = track.entry.layer;
+    showMenuAt<void>(
+      context: context,
+      position: at,
+      width: 220,
+      rows: (close) => [
+        for (final device in <String?>[null, ...devices])
+          MenuRow(
+            onPressed: () {
+              close(null);
+              mic.setDevice(layer, device);
+            },
+            child: MenuLabel(device ?? l10n.settingsAudioSystemDefault,
+                ticked: mic.deviceOf(layer) == device),
+          ),
       ],
     );
   }
@@ -2924,7 +3258,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     required TimelineAxis axis,
     required List<AudioTrackRow> tracks,
     required List<double> heights,
-    required ({int start, int end, bool whole}) work,
     required List<SnapTarget> snap,
     required int frames,
     required double fps,
@@ -2948,7 +3281,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                           axis: axis,
                           tracks: tracks,
                           heights: heights,
-                          work: work,
                           snap: snap,
                           frames: frames,
                           fps: fps,
@@ -2970,14 +3302,19 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
               ],
             ),
           ),
-          SoundMixLane(
-            peaks: _master.peaks,
-            hScroll: _hLane,
-            secondsPerPixel:
-                axis.perFrame <= 0 || fps <= 0 ? 0.0 : 1 / (axis.perFrame * fps),
-            style: _waveformStyle,
-            onMenu: (at) => _masterMenu(comp, at),
+          MasterMonitor(
+            track: _master, feed: _meters, comp: comp, ui: ui,
+            onChanged: _afterMasterWrite,
           ),
+          if (_master.open)
+            SoundMixLane(
+              peaks: _master.peaks,
+              hScroll: _hLane,
+              secondsPerPixel:
+                  axis.perFrame <= 0 || fps <= 0 ? 0.0 : 1 / (axis.perFrame * fps),
+              style: _waveformStyle,
+              onMenu: (at) => _masterMenu(comp, at),
+            ),
           if (_master.open)
             _master.laneArea(comp, ui.playing,
                 lane: _master.lane(t.density.laneRow, _trackRows),
@@ -3008,7 +3345,6 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     required TimelineAxis axis,
     required List<AudioTrackRow> tracks,
     required List<double> heights,
-    required ({int start, int end, bool whole}) work,
     required List<SnapTarget> snap,
     required int frames,
     required double fps,
@@ -3039,23 +3375,32 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
               // The navigator's band is spent above this builder, and the
               // outline reserves the band and this ruler in one strip - so both
               // halves spend the same height above their first track.
-              TimelineRuler(
+              ValueListenableBuilder<SnapTarget?>(
+                valueListenable: _caught,
+                builder: (context, caught, _) => TimelineRuler(
                 comp: comp,
                 axis: axis,
                 fps: fps,
                 height: t.density.ruler,
-                work: work,
                 onSeek: (f) =>
                     ui.scrubTo(f.clamp(0, frames == 0 ? 0 : frames - 1)),
-                onWorkArea: (span) {
-                  comp.setWorkArea(span: span);
-                  _afterWrite();
-                },
-                onWorkPreview: (span) => _workPreview.value = span,
                 onMarkersChanged: _afterWrite,
                 snapTargets: snap,
+                latchPlayhead: true,
+                laneSnap: caught,
+                onPlayheadSnap: (target) => _caught.value = target,
+                groundRows: (close) => [
+                  if (ui.activeCutTimeSelection case final selection?)
+                    _loopRow(selection.start, selection.end, close),
+                ],
+                regionRows: (marker, close) {
+                  final start = frameAtTime(comp, marker.time);
+                  final end = min(frames, start + (marker.durationFrames ?? 0));
+                  return [if (end > start) _loopRow(start, end, close)];
+                },
                 cache: TimelineCacheBar(
                     comp: comp, axis: axis, revision: _cacheRevision!),
+                ),
               ),
               Expanded(
                 child: LayoutBuilder(
@@ -3065,13 +3410,20 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                       constraints: BoxConstraints(minHeight: box.maxHeight),
                       // Innermost, so the pointer-signal resolver hands it the
                       // wheel before the scrollables do.
-                      child: Listener(
+                      child: MouseRegion(
+                        onExit: (_) {
+                          _pointer = null;
+                          if (_cursorKey != null) _caught.value = null;
+                        },
+                        child: Listener(
                         onPointerDown: (e) => _groundDown(e, heights, lanes: true),
                         onPointerMove: (event) {
+                          _rememberPointer(event.position);
                           if (event.buttons == kMiddleMouseButton) {
                             _panLanes(event.delta);
                           }
                         },
+                        onPointerHover: (event) => _rememberPointer(event.position),
                         onPointerSignal: (event) {
                           if (event is! PointerScrollEvent) return;
                           final keymap =
@@ -3095,17 +3447,11 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                           // down from the top of the first track.
                           key: _laneContent,
                           children: [
-                            WorkAreaGround(
-                              key: const ValueKey<String>('atl-lane-ground'),
-                              preview: _workPreview,
-                              committed: work,
-                              axis: axis,
-                              inside: Color.alphaBlend(
-                                  t.animated
-                                      .withValues(alpha: workAreaLaneFillAlpha),
-                                  t.surface1),
-                              outside: t.timelineOutOfRange,
-                              edge: workAreaEdgeColour(t),
+                            Positioned.fill(
+                              child: ColoredBox(
+                                key: const ValueKey<String>('atl-lane-ground'),
+                                color: t.surface1,
+                              ),
                             ),
                             // Behind the lanes: dragging empty ground boxes up
                             // keyframes; the bands and diamonds above still win
@@ -3114,6 +3460,10 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                               child: MarqueeSelect(
                                 key: const ValueKey('atl-lane-marquee'),
                                 box: _laneMarquee,
+                                claim: _beginRange,
+                                onClaimedPosition: _moveRange,
+                                onClaimedEnd: _endRange,
+                                onClaimedCancel: () => _endRange(cancel: true),
                                 onSelect: (rect, additive) =>
                                     _laneKeys.value = {
                                   if (additive) ..._laneKeys.value,
@@ -3122,7 +3472,10 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                                 // A click on empty ground gives up the keys and
                                 // the picked clip together: it means "nothing
                                 // is selected", not "nothing of one kind is".
-                                onClear: () {
+                                onClear: () {},
+                                onTapAt: (at) {
+                                  ui.cutTimeSelection.value = null;
+                                  ui.scrubTo(axis.frameAt(at.dx).clamp(0, max(0, frames - 1)));
                                   _laneKeys.value = {};
                                   if (_pickedClips.isNotEmpty) {
                                     _selectClips(const {});
@@ -3148,6 +3501,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                                   razor: razor,
                                   razorFrameAt: razorFrameAt),
                             ),
+                            TimelineTimeSelection(axis: axis, ui: ui, preview: _rangePreview),
+                            _snapHighlight(t, axis, tracks),
                             // The row hairlines, over everything and touching
                             // nothing: they run the full width so the eye can
                             // track a track across the table, and they are
@@ -3180,6 +3535,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
                             MarqueeOverlay(box: _laneMarquee),
                           ],
                         ),
+                      ),
                       ),
                     ),
                   ),

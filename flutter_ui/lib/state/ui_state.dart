@@ -94,6 +94,7 @@ import 'package:lumit_flutter/src/rust/api/share.dart'
 import 'package:lumit_flutter/state/account.dart';
 import 'package:lumit_flutter/state/app_icon.dart';
 import 'package:lumit_flutter/state/audio_notices.dart';
+import 'package:lumit_flutter/state/microphone.dart';
 import 'package:lumit_flutter/state/backup.dart';
 import 'package:lumit_flutter/state/background.dart';
 import 'package:lumit_flutter/state/caption_selection.dart';
@@ -191,6 +192,7 @@ typedef OnlineKept = ({
 
 class LumitUiState extends ChangeNotifier {
   final Workspace workspace;
+  final microphone = MicrophoneRecording();
 
   late final KeymapState keymap;
 
@@ -3807,6 +3809,7 @@ class LumitUiState extends ChangeNotifier {
 
   @override
   void dispose() {
+    microphone.dispose();
     _addonsDone = true;
     _app.removeListener(_adoptProjectSession);
     _app.removeListener(refreshColourSummary);
@@ -4748,7 +4751,9 @@ class LumitUiState extends ChangeNotifier {
 
   bool get isCutEditing =>
       workspace.activePreset == WorkspacePreset.cut ||
-      activePanel == Panel.cutTimeline;
+      workspace.activePreset == WorkspacePreset.audio ||
+      activePanel == Panel.cutTimeline ||
+      activePanel == Panel.audioTimeline;
 
   ({UuidValue comp, int start, int end})? get activeCutTimeSelection {
     final selection = cutTimeSelection.value;

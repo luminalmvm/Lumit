@@ -10,6 +10,9 @@ import 'package:uuid/uuid.dart';
 
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `clone`, `eq`, `fmt`, `from`
 
+Future<List<String>> audioInputDevices() =>
+    BridgeLib.instance.api.crateApiCutRecordingAudioInputDevices();
+
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<CutRecording>>
 abstract class CutRecording implements RustOpaqueInterface {
   String filePath();

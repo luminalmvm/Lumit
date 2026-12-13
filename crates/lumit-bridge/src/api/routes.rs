@@ -28,6 +28,12 @@ pub struct BridgeSidechainOptions {
     pub sources: Vec<BridgeSidechainSource>,
 }
 
+#[frb(non_opaque)]
+pub struct BridgeSidechainAssignment {
+    pub effect: Uuid,
+    pub source: String,
+}
+
 /// One send: the bus, how much goes to it in dB, whether it is taken
 /// before the layer's Volume and Pan, and whether it is muted.
 #[frb(non_opaque)]
@@ -57,6 +63,19 @@ pub(crate) fn bridge_sends(layer: &lumit_core::model::Layer) -> Vec<BridgeSend> 
 }
 
 impl CompositionReference {
+    #[frb(sync)]
+    pub fn audio_sidechains(&self) -> Result<Vec<BridgeSidechainAssignment>, BridgeError> {
+        let comp = self.composition()?;
+        let names: std::collections::BTreeMap<_, _> =
+            comp.layers.iter().map(|layer| (layer.id, &layer.name)).collect();
+        Ok(comp.layers.iter().flat_map(|layer| &layer.audio_routes.sidechains)
+            .filter_map(|route| Some(BridgeSidechainAssignment {
+                effect: route.effect,
+                source: (*names.get(&route.source)?).clone(),
+            }))
+            .collect())
+    }
+
     /// Add a Bus layer, named after how many the comp already has. One undo
     /// step.
     #[frb(sync)]

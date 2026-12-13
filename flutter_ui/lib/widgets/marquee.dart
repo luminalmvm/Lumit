@@ -93,7 +93,9 @@ class MarqueeSelect extends StatefulWidget {
   /// through [onClaimedEnd], and no box is drawn.
   final bool Function(Offset local)? claim;
   final ValueChanged<Offset>? onClaimedMove;
+  final ValueChanged<Offset>? onClaimedPosition;
   final VoidCallback? onClaimedEnd;
+  final VoidCallback? onClaimedCancel;
 
   const MarqueeSelect({
     super.key,
@@ -103,7 +105,9 @@ class MarqueeSelect extends StatefulWidget {
     this.box,
     this.claim,
     this.onClaimedMove,
+    this.onClaimedPosition,
     this.onClaimedEnd,
+    this.onClaimedCancel,
   });
 
   @override
@@ -117,6 +121,7 @@ class _MarqueeSelectState extends State<MarqueeSelect> {
   bool _additive = false;
 
   bool _claimed = false;
+  int? _pointer;
 
   void _show(Offset? to) {
     setState(() {
@@ -137,9 +142,10 @@ class _MarqueeSelectState extends State<MarqueeSelect> {
     widget.onSelect(Rect.fromPoints(from, to), additive);
   }
 
-  void _endClaim() {
+  void _endClaim({bool cancelled = false}) {
     _claimed = false;
-    widget.onClaimedEnd?.call();
+    final finish = cancelled ? widget.onClaimedCancel ?? widget.onClaimedEnd : widget.onClaimedEnd;
+    finish?.call();
   }
 
   @override
@@ -147,7 +153,19 @@ class _MarqueeSelectState extends State<MarqueeSelect> {
     return Stack(
       children: [
         Positioned.fill(
-          child: GestureDetector(
+          child: Listener(
+            onPointerDown: (event) => _pointer ??= event.pointer,
+            onPointerUp: (event) {
+              if (event.pointer == _pointer) _pointer = null;
+            },
+            onPointerCancel: (event) {
+              if (event.pointer != _pointer) return;
+              _pointer = null;
+              if (_claimed && widget.onClaimedCancel != null) {
+                _endClaim(cancelled: true);
+              }
+            },
+            child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             // **Everything but the trackpad drags a box** — see [dragDevices]
             // for why the trackpad's two-finger pan is left to the scrollable
@@ -173,16 +191,23 @@ class _MarqueeSelectState extends State<MarqueeSelect> {
               final from = _from;
               _claimed = from != null && (widget.claim?.call(from) ?? false);
               if (_claimed) {
+                widget.onClaimedPosition?.call(d.localPosition);
                 _from = null;
                 return;
               }
               _show(d.localPosition);
             },
-            onPanUpdate: (d) => _claimed
-                ? widget.onClaimedMove?.call(d.delta)
-                : _show(d.localPosition),
+            onPanUpdate: (d) {
+              if (_claimed) {
+                widget.onClaimedMove?.call(d.delta);
+                widget.onClaimedPosition?.call(d.localPosition);
+              } else {
+                _show(d.localPosition);
+              }
+            },
             onPanEnd: (_) => _claimed ? _endClaim() : _finish(),
-            onPanCancel: () => _claimed ? _endClaim() : _show(null),
+            onPanCancel: () => _claimed ? _endClaim(cancelled: true) : _show(null),
+            ),
           ),
         ),
         if (widget.box == null && _from != null && _to != null)

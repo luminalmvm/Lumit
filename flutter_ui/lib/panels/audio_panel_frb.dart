@@ -121,7 +121,8 @@ class AudioPanelFrb extends StatefulWidget {
 }
 
 class _AudioPanelFrbState extends State<AudioPanelFrb> {
-  late final AudioMeterFeed _feed = widget.feed ?? AudioMeterFeed();
+  late final AudioMeterFeed _feed;
+  VoidCallback? _detachFeed;
 
   // --- The Beats section's own settings, panel state until Generate runs.
   /// Empty string is the comp's own mix, else a layer id — the same two
@@ -178,17 +179,21 @@ class _AudioPanelFrbState extends State<AudioPanelFrb> {
     if (widget.feed == null) {
       final ui = Provider.of<LumitUiState>(context, listen: false);
       meterPeakHoldSeconds = ui.workspace.interface.peakHoldSeconds;
-      _feed.start(
+      final (feed, detach) = AudioMeterFeed.attach(
+          ui,
           wake: Listenable.merge([ui.playing, ui.playheadFrame]),
-          playing: ui.playing,
-          follow: false);
+          playing: ui.playing);
+      _feed = feed;
+      _detachFeed = detach;
+    } else {
+      _feed = widget.feed!;
     }
     WidgetsBinding.instance.addPostFrameCallback((_) => _settled = true);
   }
 
   @override
   void dispose() {
-    if (widget.feed == null) _feed.dispose();
+    _detachFeed?.call();
     _rename?.dispose();
     super.dispose();
   }

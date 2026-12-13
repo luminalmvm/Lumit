@@ -266,6 +266,7 @@ class AudioTrackOutlineRow extends StatelessWidget {
   final VoidCallback onRenameCommit;
   final VoidCallback onRenameCancel;
   final VoidCallback onChanged;
+  final Widget? recording;
 
   final ValueChanged<double>? onResize;
 
@@ -290,6 +291,7 @@ class AudioTrackOutlineRow extends StatelessWidget {
     required this.onRenameCommit,
     required this.onRenameCancel,
     required this.onChanged,
+    this.recording,
     this.onResize,
     this.onResizeStart,
     this.onResizeReset,
@@ -395,6 +397,7 @@ class AudioTrackOutlineRow extends StatelessWidget {
                   ),
                 ),
               ),
+              if (recording != null) recording!,
               const SizedBox(width: outlineGap),
               if (track.dimmed)
                 _detach(t)

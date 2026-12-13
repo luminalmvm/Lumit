@@ -1,14 +1,6 @@
 // The Audio timeline's **Master** track, pinned at the foot of the track list
 // on both halves of the table (docs/impl/audio-timeline.md §5).
 //
-// In the house style of the layer Timeline's Sound mix row: its lane draws
-// the comp's mix, the sound that leaves the machine, over the stretch of time
-// the lanes are showing, and its twirl opens a Volume lane over the master
-// fader. It is not a layer: no clips, no switches, no drag. Pinned rather
-// than stacked, so the block windows, the row seams and the drop arithmetic
-// never learn it exists, and the mix is on screen whatever the list is
-// scrolled to.
-//
 // The master's Volume is keyed in comp time, and its lane is the same lane
 // every track has, with the master's own automation mode.
 
@@ -29,7 +21,10 @@ import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../state/app_state.dart';
 import '../state/timeline_columns.dart';
+import '../state/ui_state.dart';
 import '../widgets/controls.dart';
+import 'audio_loudness.dart';
+import 'audio_meters_feed.dart';
 import 'audio_timeline_live.dart';
 import 'audio_timeline_zoom.dart' show mixAsSamples, waveBuckets;
 import 'automation_lane.dart';
@@ -38,7 +33,9 @@ import 'automation_pass_line.dart' show AutomationPassFeed;
 import 'audio_timeline_keys_frb.dart' show laneSelection;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'loudness_commands.dart' show loudnessMenuRows;
-import 'sound_mix_row_frb.dart' show soundMixRows;
+import 'graph_maths.dart' show evaluateScalar;
+import 'mixer_live.dart' show mixerRelease, mixerTouch;
+import 'mixer_meter.dart' show DbWell, MeterBand;
 import 'timeline_extras_frb.dart' show TimelineAxis, showMenuAt;
 import 'volume_band_frb.dart';
 import 'waveform_frb.dart';
@@ -86,7 +83,7 @@ class MasterTrack {
     required double viewStart,
     required double viewEnd,
     required double pixels,
-    required int? revision,
+    required String stamp,
     required VoidCallback onPeaks,
     required VoidCallback retry,
   }) =>
@@ -95,7 +92,7 @@ class MasterTrack {
           viewStart: viewStart,
           viewEnd: viewEnd,
           pixels: pixels,
-          revision: revision,
+          stamp: stamp,
           onPeaks: onPeaks,
           retry: retry);
 
@@ -262,14 +259,14 @@ class MixPeaks {
     required double viewStart,
     required double viewEnd,
     required double pixels,
-    required int? revision,
+    required String stamp,
     required VoidCallback onPeaks,
     required VoidCallback retry,
   }) {
     final request = WaveformRequest.forView(
         startSeconds: viewStart, endSeconds: viewEnd, pixels: pixels);
     if (request == null) return;
-    final key = '${request.key}|$revision';
+    final key = '${request.key}|$stamp';
     if (_peakKey == key) return;
     if (_askKey != key) {
       _asks = 0;
@@ -308,6 +305,14 @@ class MixPeaks {
     _reads.clear();
     _peakKey = 'closed';
   }
+
+  void reset() {
+    dispose();
+    _peakKey = null;
+    _askKey = null;
+    _asks = 0;
+    peaks = null;
+  }
 }
 
 /// Each of [buses]' mixes over the lanes' window, held in [mixes] by layer
@@ -319,7 +324,7 @@ void refreshBusMixes(
   required double viewStart,
   required double viewEnd,
   required double pixels,
-  required int? revision,
+  required String stamp,
   required VoidCallback onPeaks,
   required VoidCallback retry,
 }) {
@@ -334,7 +339,7 @@ void refreshBusMixes(
             viewStart: viewStart,
             viewEnd: viewEnd,
             pixels: pixels,
-            revision: revision,
+            stamp: stamp,
             onPeaks: onPeaks,
             retry: retry);
   }
@@ -370,7 +375,7 @@ class MasterOutlineRow extends StatelessWidget {
     final t = ThemeScope.of(context).theme;
     return Container(
       key: const ValueKey<String>('atl-master-row'),
-      height: t.density.laneRow * soundMixRows,
+      height: t.density.laneRow,
       decoration: BoxDecoration(
         color: t.surface1,
         border: Border(top: BorderSide(color: t.hairlineStrong)),
@@ -433,6 +438,72 @@ class MasterOutlineRow extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class MasterMonitor extends StatelessWidget {
+  const MasterMonitor({
+    super.key,
+    required this.track,
+    required this.feed,
+    required this.comp,
+    required this.ui,
+    required this.onChanged,
+  });
+
+  final MasterTrack track;
+  final AudioMeterFeed feed;
+  final CompositionReference comp;
+  final LumitUiState ui;
+  final VoidCallback onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    return Container(
+      height: t.density.laneRow,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: BoxDecoration(
+        color: t.surface1,
+        border: Border(top: BorderSide(color: t.hairlineStrong)),
+      ),
+      child: LayoutBuilder(builder: (context, box) => Row(
+        children: [
+          ListenableBuilder(
+            listenable: Listenable.merge([
+              feed.positions,
+              if (track.keyed) ui.playheadFrame,
+            ]),
+            builder: (context, _) => DbWell(
+              db: feed.positions.value['']?.volumeDb ??
+                  evaluateScalar(track.scalar, ui.playheadFrame.value / ui.model.fps),
+              onCommit: (db) {
+                const target = BridgeMixTarget.master();
+                mixerTouch(comp, target, db);
+                mixerRelease(comp, target, ui);
+                onChanged();
+              },
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Align(
+              alignment: Alignment.centerLeft,
+              child: SizedBox(
+                width: box.maxWidth >= 290 ? 160 : 90,
+                child: RotatedBox(
+                  quarterTurns: 1,
+                  child: MeterBand(stripId: '', feed: feed),
+                ),
+              ),
+            ),
+          ),
+          if (box.maxWidth >= 250)
+            LoudnessReadout(feed: feed, layout: LoudnessLayout.integrated,
+                target: track.loudness?.lufs),
+        ],
+      )),
     );
   }
 }

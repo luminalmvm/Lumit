@@ -956,6 +956,11 @@ class CompositionReference {
               buckets: buckets,
               bus: bus);
 
+  Future<String?> audioMixStamp() => BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceAudioMixStamp(
+        that: this,
+      );
+
   /// Start playing this comp's audio from `start` seconds.
   void audioPlay({required double start}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceAudioPlay(
@@ -989,6 +994,11 @@ class CompositionReference {
   void audioScrub({required int frame}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceAudioScrub(
           that: this, frame: frame);
+
+  List<BridgeSidechainAssignment> audioSidechains() => BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceAudioSidechains(
+        that: this,
+      );
 
   /// Temperature, Tint, Lift and Gain that take the cast out of shot
   /// `layer`/`clip` at `frame` and set its black and white points, read off
@@ -4083,10 +4093,11 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceStaggerLayers(
               that: this, layerIds: layerIds, step: step);
 
-  Future<CutRecording> startCutRecording({required LayerReference target}) =>
+  Future<CutRecording> startCutRecording(
+          {required LayerReference target, String? device}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceStartCutRecording(
-              that: this, target: target);
+              that: this, target: target, device: device);
 
   /// Start writing this composition to `path`.
   ///

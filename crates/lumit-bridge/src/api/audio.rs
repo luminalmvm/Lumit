@@ -45,6 +45,23 @@ pub struct BridgeAudioClock {
 }
 
 impl CompositionReference {
+    pub fn audio_mix_stamp(&self) -> Result<Option<String>, BridgeError> {
+        let document = self.document_snapshot()?;
+        #[cfg(feature = "media")]
+        {
+            let stamp = crate::audio::mix_peaks::mix_stamp(self.id, &document);
+            if stamp.is_none() {
+                crate::audio::prepare(self.id, document);
+            }
+            Ok(stamp)
+        }
+        #[cfg(not(feature = "media"))]
+        {
+            let _ = document;
+            Ok(None)
+        }
+    }
+
     /// Build or refresh this comp's mix in the background.
     ///
     /// Call it after an edit while audio is loaded or playing. An edit that does

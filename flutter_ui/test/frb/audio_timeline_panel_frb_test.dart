@@ -130,9 +130,8 @@ void main() {
   setUpAll(() => initEngineForTests(handler: calls));
 
   /// A comp with one of each kind of track: a music layer, which is a track
-  /// with a lane of its own, and a precomp that sounds, which is a picture as
-  /// well and so is listed faded until its audio is detached.
-  Future<({dynamic ui, CompositionReference comp, String music, String nested})>
+  /// with a lane of its own, and the sound from a placed composition.
+  Future<({dynamic ui, CompositionReference comp, String music, String nested, String picture})>
       mount(WidgetTester tester) async {
     final p = freshProject();
     final wav = p.state.project!.importFootage(path: _toneWavFile());
@@ -141,12 +140,9 @@ void main() {
     final scene = p.state.project!.newComposition(name: 'Scene');
     scene.addFootageLayer(footage: wav, asSequence: false);
     final music = scene.getLayers().single.internallayerId.toString();
-    scene.addPrecompLayer(comp: inner);
-    final nested = [
-      for (final layer in scene.getLayers())
-        if (layer.internallayerId.toString() != music)
-          layer.internallayerId.toString(),
-    ].single;
+    final picture = scene.addPrecompLayer(comp: inner);
+    final nested = scene.getLayers().singleWhere((layer) =>
+        layer != picture && layer.internallayerId.toString() != music);
     p.uiState.setSelectedComp(scene);
     p.uiState.model.refresh();
 
@@ -162,10 +158,12 @@ void main() {
     await tester.pump();
     // The audio and picture probes are real trips into FFmpeg.
     await settleFrb(tester, minRounds: 8);
-    return (ui: p.uiState, comp: scene, music: music, nested: nested);
+    return (ui: p.uiState, comp: scene, music: music,
+        nested: nested.internallayerId.toString(),
+        picture: picture.internallayerId.toString());
   }
 
-  testWidgets('lists a track per audible layer, and fades the picture row',
+  testWidgets('lists the audio tracks of a placement separately from picture',
       (tester) async {
     final p = await mount(tester);
 
@@ -195,14 +193,9 @@ void main() {
     expect(find.byKey(ValueKey<String>('atl-clip-${placement.id}')), findsOneWidget);
 
     expect(find.byKey(ValueKey<String>('atl-row-${p.nested}')), findsOneWidget,
-        reason: 'a precomp that sounds is listed');
-    expect(
-        find.byKey(ValueKey<String>('atl-detach-${p.nested}')), findsOneWidget,
-        reason:
-            'a picture row wears Detach audio where a track wears its chip');
-    expect(
-        find.byKey(ValueKey<String>('atl-lane-mode-${p.nested}')), findsNothing,
-        reason: 'and it wears one or the other, never both');
+        reason: 'a precomp has its own sound track');
+    expect(find.byKey(ValueKey<String>('atl-detach-${p.picture}')), findsOneWidget);
+    expect(find.byKey(ValueKey<String>('atl-lane-mode-${p.picture}')), findsNothing);
 
     expect(
         find.byKey(ValueKey<String>('tl-volume-band-${p.music}')), findsNothing,
@@ -258,13 +251,9 @@ void main() {
     expect(tester.widget<Text>(name).style, isNot(resting),
         reason: "a picked track's name reads at full strength");
 
-    // A faded picture row is deaf: its sound is worked on once it has been
-    // detached, and until then the row cannot be chosen at all.
-    await tester.tap(find.byKey(ValueKey<String>('atl-name-${p.nested}')),
-        warnIfMissed: false);
+    await tester.tap(find.byKey(ValueKey<String>('atl-name-${p.nested}')));
     await tester.pump();
-    expect(p.ui.selectedLayer.value?.internallayerId.toString(), p.music,
-        reason: 'the faded row took the press it should have ignored');
+    expect(p.ui.selectedLayer.value?.internallayerId.toString(), p.nested);
 
     final music = p.comp.getLayers().firstWhere(
         (layer) => layer.internallayerId.toString() == p.music);
@@ -470,6 +459,7 @@ void main() {
     final source = project.newComposition(name: 'Mix');
     final picture = source.addSequenceLayer();
     source.cutPlaceComp(target: picture, comp: comp, atFrame: 0);
+    final beforeDetach = source.getLayers();
     final original = picture.getClips().single;
     final detached = await picture.detachAudio();
     final sound = detached.getClips().single;
@@ -480,7 +470,7 @@ void main() {
     expect(detached.getClips().single.gainDb, -9);
     project.undo();
     project.undo();
-    expect(source.getLayers(), [picture]);
+    expect(source.getLayers(), beforeDetach);
     expect(picture.getClips().single.id, original.id);
   });
 
@@ -787,16 +777,22 @@ void main() {
 
   testWidgets(
       'a drag that crosses a track moves the clip there, beside a '
-      'marquee started on empty ground', (tester) async {
+      'time selection started on empty ground', (tester) async {
     final p = await mountClips(tester);
     final clip = p.top.getClips().single;
     final box =
         tester.getRect(find.byKey(ValueKey<String>('atl-clip-${clip.id}')));
-    // The marquee is under the lanes and takes empty ground; a clip's own
-    // pointer must still be the clip's.
+    final cancelled = await tester.startGesture(Offset(box.right + 40, box.center.dy));
+    await cancelled.moveBy(const Offset(80, 0));
+    await cancelled.cancel();
+    await tester.pump();
+    expect(p.ui.activeCutTimeSelection, isNull);
     await tester.dragFrom(
         Offset(box.right + 40, box.center.dy), const Offset(80, 20));
     await tester.pump();
+    final range = p.ui.activeCutTimeSelection;
+    expect(range, isNotNull);
+    expect(range!.end, greaterThan(range.start));
 
     final other = p.bottom.getClips().single;
     final target =

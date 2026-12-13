@@ -1,5 +1,18 @@
 use super::lock;
+use lumit_core::model::Document;
+use std::sync::Arc;
 use uuid::Uuid;
+
+pub(crate) fn mix_stamp(comp: Uuid, doc: &Arc<Document>) -> Option<String> {
+    let st = lock();
+    let loaded = st.loaded_plan.as_ref()?;
+    if st.loaded_comp != Some(comp)
+        || !loaded.doc.as_ref().is_some_and(|held| Arc::ptr_eq(held, doc))
+    {
+        return None;
+    }
+    st.loaded_sig.map(|sig| format!("{comp}:{sig:x}:{}", loaded.rate))
+}
 
 /// The loaded mix summarised over `[start_s, end_s)` - `min`, `max`, `rms`
 /// per bucket, the shape the waveform lanes draw - and how long the mix runs,

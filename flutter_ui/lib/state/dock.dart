@@ -825,19 +825,19 @@ DockSplit presetLayout(WorkspacePreset preset) => switch (preset) {
                 DockTabs([
                   DockPane(Panel.mixer),
                   DockPane(Panel.project),
-                  DockPane(Panel.effectControls),
                 ]),
                 DockPane(Panel.viewer),
                 DockTabs(
                   [
                     DockPane(Panel.audio),
+                    DockPane(Panel.effectControls),
                     DockPane(Panel.effectsAndPresets),
                   ],
                   stacked: true,
                   open: {Panel.audio.pane()},
                 ),
               ],
-              [0.18, 0.58, 0.24],
+              [0.33, 0.40, 0.27],
             ),
             DockPane(Panel.audioTimeline),
           ],

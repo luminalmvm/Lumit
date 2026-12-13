@@ -300,10 +300,21 @@ While the composition plays, a lane's line and its field record on a track whose
 
 ### Master
 
-The **Master** track is pinned at the foot of the list. Its lane draws the composition's mix,
-and its twirl opens a **Volume** lane for the master fader, keyed in composition time. Its
-head carries the master's automation mode. Right-click it for **Automation ▸**, **Reset
-volume**, **Loudness target ▸** and **Normalise mix…**. See [Loudness](/use/mixing/#loudness).
+The **Master** footer stays visible below the tracks, with the level, stereo meter and
+integrated loudness. The level changes the
+same master fader as the Mixer. Expand **Master** to see a waveform of the mix and the
+**Volume** automation lane in composition time. Right-click a bus header and choose
+**Show mix waveform** to see the audio routed into that bus.
+
+The Master header carries its automation mode. Right-click it for **Automation ▸**,
+**Reset volume**, **Loudness target ▸** and **Normalise mix…**. See [Loudness](/use/mixing/#loudness).
+
+### Record a take
+
+On an unlocked audio track that holds clips, choose **Recording input** from its header
+menu for a specific device. **System default** follows the system microphone. Click the
+microphone to arm the track, then click Record. The header shows input level and elapsed
+time. Stop there, or on Cut if you switch workspaces during the take.
 
 ### Clips
 
@@ -458,9 +469,13 @@ A track whose bus is deleted goes to the master.
 
 ### Moving about
 
-The ruler carries the playhead, the work area and [markers](/use/markers/) as the
-[Timeline's](/panels/timeline/#moving-about) does, and the strip above it shows the whole
-composition with a window on the part in view. The slider on the bottom bar zooms.
+The ruler carries the playhead and [markers](/use/markers/). The strip above it shows the
+whole composition with a window on the part in view. The slider on the bottom bar zooms.
+
+Drag on empty timeline space to select a time range shared with Cut. Choose **Loop selection**
+from the ruler's menu to audition it. Playhead dragging and range selection latch briefly
+at nearby edit points and markers. Hold the **Move playhead to cursor** shortcut (`C` by
+default) to scrub with the pointer. Hold `Shift` or `Ctrl` to box-select automation keys.
 
 - `Shift`+wheel scrolls sideways.
 - `Ctrl`+wheel zooms time, anchored on the pointer.

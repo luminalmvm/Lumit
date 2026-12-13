@@ -675,10 +675,25 @@ class EffectCommands {
   }
 
   Widget _sidechainMenu(
-      BuildContext context, VoidCallback close, BridgeSidechainOptions options) {
+      BuildContext context, VoidCallback close, BridgeSidechainOptions options) =>
+    audioSidechainMenu(
+      context: context, close: close, options: options, comp: comp,
+      layer: layer, effect: info.id, onChanged: onStackChanged,
+    );
+}
+
+Widget audioSidechainMenu({
+  required BuildContext context,
+  required VoidCallback close,
+  required BridgeSidechainOptions options,
+  required CompositionReference comp,
+  required LayerReference layer,
+  required UuidValue effect,
+  required VoidCallback onChanged,
+}) {
     final app = context.read<LumitState>();
     return SubmenuRow(
-      key: ValueKey('fx-menu-sidechain-${info.id}'),
+      key: ValueKey('fx-menu-sidechain-$effect'),
       closeParent: close,
       child: MenuLabel(l10n.audioSidechain, ticked: options.selected != null),
       submenu: (dismiss) {
@@ -688,9 +703,9 @@ class EffectCommands {
               onPressed: () {
                 dismiss();
                 try {
-                  layer.setAudioSidechain(effect: info.id, source: id);
+                  layer.setAudioSidechain(effect: effect, source: id);
                   comp.audioPrepare();
-                  onStackChanged();
+                  onChanged();
                   app.notifyDocumentChanged();
                 } catch (_) {
                   app.postNotice(l10n.audioSidechainRefused, error: true);
@@ -708,11 +723,11 @@ class EffectCommands {
               children: [
                 if (options.selected != null)
                   MenuRow(
-                    key: ValueKey('fx-sidechain-listen-${info.id}'),
+                    key: ValueKey('fx-sidechain-listen-$effect'),
                     onPressed: () {
                       dismiss();
                       try {
-                        layer.listenAudioSidechain(effect: info.id, listen: !options.listening);
+                        layer.listenAudioSidechain(effect: effect, listen: !options.listening);
                       } catch (_) {
                         app.postNotice(l10n.audioSidechainRefused, error: true);
                       }
@@ -730,7 +745,6 @@ class EffectCommands {
       },
     );
   }
-}
 
 /// The rows only an effect's box on the layer's graph has, each list in its
 /// place in the effect's menu: [own] after Bypass, Rename and Reset,

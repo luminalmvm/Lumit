@@ -147,6 +147,30 @@ fn the_signature_tracks_everything_that_changes_the_sound() {
 }
 
 #[test]
+fn a_picture_only_edit_keeps_the_mix_stamp_but_an_audio_gain_edit_changes_it() {
+    use lumit_core::model::LayerKind;
+    let (_, mut comp) = bare();
+    let duration = comp.duration.0;
+    let make = |name, kind| {
+        crate::edits::base_layer(name, kind, duration, Default::default())
+    };
+    let picture = make("Picture".into(), LayerKind::Solid {
+        def: Uuid::nil(),
+    });
+    let mut sound = make("Audio".into(), LayerKind::Null);
+    sound.audio_only = true;
+    let mut placed = job("audio.wav", 0.0, 1.0, 0.0);
+    placed.layer = sound.id;
+    let jobs = [placed];
+    comp.layers.push(sound);
+    let stamp = desk_signature(&comp, &jobs);
+    comp.layers.push(picture);
+    assert_eq!(desk_signature(&comp, &jobs), stamp);
+    comp.layers[0].audio_gain_db = -6.0;
+    assert_ne!(desk_signature(&comp, &jobs), stamp);
+}
+
+#[test]
 fn build_plan_places_decoded_clips_and_skips_missing_ones() {
     let rate = 48_000u32;
     let placed = job("a.mp4", 1.0, 3.0, 1.0);

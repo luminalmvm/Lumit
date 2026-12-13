@@ -80,10 +80,13 @@ pub(crate) fn jobs_signature(jobs: &[AudioJob], duration_s: f64, master_db: f64)
 /// routing, sends, solo, solo safe, lower behind, Gain, Volume and Pan, a
 /// Bus layer's rack, and the comp's master keys and loudness target. Debug
 /// text where a field is a structure, as the chains are folded.
-pub(crate) fn desk_signature(comp: &lumit_core::model::Composition) -> u64 {
+pub(crate) fn desk_signature(comp: &lumit_core::model::Composition, jobs: &[AudioJob]) -> u64 {
     use std::hash::{Hash, Hasher};
     let mut h = std::collections::hash_map::DefaultHasher::new();
-    for l in &comp.layers {
+    let active: std::collections::HashSet<_> = jobs.iter().map(|job| job.layer).collect();
+    for l in comp.layers.iter().filter(|layer| {
+        layer.is_bus() || layer.audio_only || !layer.switches.audible || active.contains(&layer.id)
+    }) {
         l.id.hash(&mut h);
         l.is_bus().hash(&mut h);
         (l.switches.audible, l.switches.solo, l.switches.solo_safe).hash(&mut h);
@@ -143,6 +146,7 @@ fn hash_animation(
             for k in keys {
                 k.time.to_f64().to_bits().hash(h);
                 k.value.to_bits().hash(h);
+                format!("{:?}{:?}", k.interp_in, k.interp_out).hash(h);
             }
         }
         lumit_core::anim::Animation::Expression(expr) => expr.hash(h),

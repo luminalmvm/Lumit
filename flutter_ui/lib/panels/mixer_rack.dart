@@ -9,6 +9,7 @@ import 'package:lumit_flutter/src/rust/api/routes.dart';
 import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
+import '../icons/icons.dart';
 import '../state/app_state.dart';
 import '../state/comp_time.dart';
 import '../state/dock.dart' show Panel, setPanelVisible;
@@ -17,6 +18,7 @@ import '../widgets/controls.dart';
 import '../widgets/drag_escape.dart';
 import 'audio_routes_frb.dart' show writeSend;
 import 'effect_controls_panel_frb.dart' show showAddEffectMenu;
+import 'effect_commands.dart' show audioSidechainMenu;
 import 'effect_param_row_frb.dart' show effectLabelOf;
 import 'layer_fold_frb.dart' show asOneUndoStep;
 import 'mixer_live.dart';
@@ -34,6 +36,7 @@ class RackScope {
   final void Function(UuidValue bus) showBus;
 
   final ValueListenable<Map<String, StripPosition>> positions;
+  final Map<UuidValue, String> sidechains;
 
   const RackScope({
     required this.ui,
@@ -42,6 +45,7 @@ class RackScope {
     required this.onChanged,
     required this.showBus,
     required this.positions,
+    required this.sidechains,
   });
 
   /// [id]'s entry as the model now holds it, so a popover left open follows
@@ -234,8 +238,20 @@ class InsertRows extends StatelessWidget {
     ui.frontPanel(Panel.effectControls);
   }
 
+  String _tip(BridgeEffectInstanceInfo effect) {
+    final title = effect.customName ?? effectLabelOf(effect.name);
+    final source = scope.sidechains[effect.id];
+    return source == null ? title : '$title\n${l10n.audioSidechain} · $source';
+  }
+
   void _menu(BuildContext context, Offset at, BridgeEffectInstanceInfo effect,
       List<BridgeEffectInstanceInfo> rack) {
+    BridgeSidechainOptions? sidechain;
+    if (!entry.info.switches.locked) {
+      try {
+        sidechain = entry.layer.audioSidechainOptions(effect: effect.id);
+      } catch (_) {}
+    }
     final all = entry.info.effects;
     final i = rack.indexOf(effect);
     int? to(int step) {
@@ -272,6 +288,12 @@ class InsertRows extends StatelessWidget {
               () => run((e) => entry.layer
                   .setEffectEnabled(effect: e, enabled: !effect.enabled)),
               ticked: effect.enabled),
+          if (sidechain case final options?)
+            audioSidechainMenu(
+              context: context, close: () => close(null), options: options,
+              comp: scope.comp, layer: entry.layer, effect: effect.id,
+              onChanged: scope.onChanged,
+            ),
           row('remove', l10n.mixerInsertRemove,
               () => run((e) => entry.layer.removeEffect(effect: e))),
           const MenuDivider(),
@@ -306,17 +328,23 @@ class InsertRows extends StatelessWidget {
         for (final effect in rack)
           _RackRow(
             key: ValueKey<String>('insert-${effect.id}'),
-            tip: effect.customName ?? effectLabelOf(effect.name),
+            tip: _tip(effect),
             onTap: (_) => _front(effect),
             onMenu: (at) => _menu(context, at, effect, rack),
-            child: Text(
+            child: Row(children: [
+              if (scope.sidechains.containsKey(effect.id)) ...[
+                lumitIcon(LumitIcon.link, size: 9, color: t.accent),
+                const SizedBox(width: 3),
+              ],
+              Expanded(child: Text(
               effect.customName ?? effectLabelOf(effect.name),
               maxLines: 1,
               softWrap: false,
               overflow: TextOverflow.ellipsis,
               style: t.caption.copyWith(
                   color: effect.enabled ? t.textSecondary : t.textDisabled),
-            ),
+              )),
+            ]),
           ),
         _addRow(
             'insert-add-$id',

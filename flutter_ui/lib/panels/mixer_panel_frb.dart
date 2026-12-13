@@ -23,6 +23,7 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart' show BridgeKeyContext;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/routes.dart' show BridgeSidechainAssignment;
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
@@ -234,7 +235,8 @@ class MixerPanelFrb extends StatefulWidget {
 }
 
 class _MixerPanelFrbState extends State<MixerPanelFrb> {
-  late final AudioMeterFeed _feed = widget.feed ?? AudioMeterFeed();
+  late final AudioMeterFeed _feed;
+  VoidCallback? _detachFeed;
   late final LumitUiState _ui =
       Provider.of<LumitUiState>(context, listen: false);
 
@@ -249,6 +251,8 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
   final Set<String> _added = {};
 
   List<BridgeLayerEntry> _desk = const [];
+  int _soundingCount = 0;
+  Map<UuidValue, String> _sidechains = const {};
   double _width = _stripWidth;
 
   final ScrollController _strips = ScrollController();
@@ -257,16 +261,24 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
   void initState() {
     super.initState();
     _ui.model.addListener(_refreshAudio);
+    _ui.selectedLayers.addListener(_followSelection);
     _refreshAudio();
     if (widget.feed == null) {
       meterPeakHoldSeconds = _ui.workspace.interface.peakHoldSeconds;
-      _feed.start(
+      final (feed, detach) = AudioMeterFeed.attach(
+          _ui,
           wake: Listenable.merge([_ui.playing, _ui.playheadFrame]),
-          playing: _ui.playing);
+          playing: _ui.playing,
+          follow: true);
+      _feed = feed;
+      _detachFeed = detach;
+    } else {
+      _feed = widget.feed!;
     }
+    final ui = _ui;
     _feed.readPass = () {
       try {
-        return _ui.selectedComp?.automationPass() ?? const [];
+        return ui.selectedComp?.automationPass() ?? const [];
       } catch (_) {
         return const [];
       }
@@ -277,8 +289,9 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
   @override
   void dispose() {
     _ui.model.removeListener(_refreshAudio);
+    _ui.selectedLayers.removeListener(_followSelection);
     HardwareKeyboard.instance.removeHandler(_onKey);
-    if (widget.feed == null) _feed.dispose();
+    _detachFeed?.call();
     _strips.dispose();
     super.dispose();
   }
@@ -302,6 +315,15 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
   /// files). Claiming the slot first keeps a rebuild mid-probe from asking
   /// twice.
   void _refreshAudio() {
+    final comp = _ui.selectedComp;
+    try {
+      _sidechains = {
+        for (final route in comp?.audioSidechains() ?? <BridgeSidechainAssignment>[])
+          route.effect: route.source,
+      };
+    } catch (_) {
+      _sidechains = const {};
+    }
     final inputs = <UuidValue>{};
     for (final entry in _ui.model.heldLayers) {
       final kind = entry.info.kind;
@@ -341,10 +363,25 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
     final at = _desk.indexWhere((e) => e.layer.internallayerId == id);
     if (at < 0) return;
     _ui.setSelection([_desk[at].layer]);
+    _reveal(at);
+  }
+
+  void _followSelection() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final selected = _ui.selectedLayers.value.firstOrNull;
+      if (selected == null) return;
+      final at = _desk.indexWhere((entry) => entry.layer == selected);
+      if (at >= 0) _reveal(at);
+    });
+  }
+
+  void _reveal(int at) {
     if (!_strips.hasClients) return;
     final p = _strips.position;
-    final left = at * _width;
-    final right = left + _width + _busGap;
+    final left = at * _width +
+        (_soundingCount > 0 && at >= _soundingCount ? _busGap : 0);
+    final right = left + _width;
     if (left < p.pixels) {
       _strips.jumpTo(left.clamp(0.0, p.maxScrollExtent));
     } else if (right > p.pixels + p.viewportDimension) {
@@ -531,6 +568,7 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
             if (entry.info.kind == BridgeLayerKind.bus) entry,
         ];
         final desk = _desk = [...sounding, ...buses];
+        _soundingCount = sounding.length;
         return LayoutBuilder(
           builder: (context, box) {
             final height = math.max(box.maxHeight, _deskFloor);
@@ -611,6 +649,7 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
       onChanged: _changed,
       showBus: _show,
       positions: _feed.positions,
+      sidechains: _sidechains,
     );
     Widget strip(BridgeLayerEntry entry, double width) {
       final id = entry.layer.internallayerId;
