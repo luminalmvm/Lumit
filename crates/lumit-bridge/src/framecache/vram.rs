@@ -70,6 +70,13 @@ pub(crate) struct CardCache {
 }
 
 impl CardCache {
+    pub(crate) fn retaining_blocks(&self) -> bool {
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        return self.pressure.reserve != 0;
+        #[cfg(not(all(feature = "desktop-vulkan", any(windows, target_os = "linux"))))]
+        false
+    }
+
     pub(crate) fn sync(&mut self, renderer: &mut HeadlessRenderer, active: bool) -> bool {
         let ceiling = if renderer.refuses_frames_over_budget() {
             usize::try_from(renderer.governor().vram.budget / 2).unwrap_or(usize::MAX)
