@@ -22,7 +22,6 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/cut/selection.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart' show BridgeCutMove, BridgeCutResult;
-import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart' show UuidValue;
@@ -131,9 +130,6 @@ class SequenceViewFrb extends StatefulWidget {
 
   final VoidCallback onChanged;
 
-  /// Show `clip` playing under a map it has not been given yet — the live
-  /// drag, which never touches the document.
-  final void Function(BridgeClip clip, List<BridgeKeyframe> keys)? onPreview;
 
   const SequenceViewFrb({
     super.key,
@@ -158,7 +154,6 @@ class SequenceViewFrb extends StatefulWidget {
     this.onClipProperties,
     required this.graphHeight,
     this.onGraphHeight,
-    this.onPreview,
     required this.onChanged,
   });
 
@@ -443,7 +438,6 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                 fps: widget.fps,
                 fpsNum: widget.fpsNum,
                 fpsDen: widget.fpsDen,
-                onPreview: widget.onPreview,
                 onTapped: _envelopeTaps.tap,
               ),
             ),
@@ -618,7 +612,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                   .withValues(alpha: 0.25),
               width: 1,
             ),
-            borderRadius: BorderRadius.circular(clipRadius(t)),
+            borderRadius: BorderRadius.circular(t.m.timeline.barRadius),
           ),
         ),
       ),

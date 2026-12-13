@@ -33,6 +33,9 @@ interprocess = "2"
 # loaded, so a script reaches only what the runner hands it.
 rquickjs = "0.14"
 
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "0.2"
+
 [target.'cfg(windows)'.dependencies]
 # The text form of the named pipe's permissions, which interprocess reads.
 widestring = "1"

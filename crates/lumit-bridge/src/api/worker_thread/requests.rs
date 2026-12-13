@@ -54,9 +54,16 @@ pub(super) fn handle_requests(
                     Ok(())
                 }
                 WorkerRequest::RenderComp(req) => {
-                    let _stop =
-                        lumit_render::cancel::Scope::new(state.epochs.lane(req.view).token());
-                    render_comp(req, state, stream)
+                    let mut watch = vec![state.epochs.lane(req.view).token()];
+                    if req.view == state.active_view() {
+                        watch.push(state.epochs.lane(PREVIEW_LANE).token());
+                    }
+                    let epochs = state.epochs.clone();
+                    let turn =
+                        crate::lanes::Lanes::begin(&epochs.stops, req.view, watch, Vec::new());
+                    let out = render_comp(req, state, stream);
+                    crate::lanes::Lanes::end(&epochs.stops, turn);
+                    out
                 }
                 WorkerRequest::SamplePixels(req) => sample_pixels(req, state, stream),
                 // Named for what it does rather than "render", so the three
@@ -75,9 +82,10 @@ pub(super) fn handle_requests(
                 WorkerRequest::TraceScope(req) => trace_scope(req, state, stream),
                 WorkerRequest::RenderCompWithPreview(req) => {
                     let _stop =
-                        lumit_render::cancel::Scope::new(state.epochs.lane(u32::MAX).token());
+                        lumit_render::cancel::Scope::new(state.epochs.lane(PREVIEW_LANE).token());
                     render_comp_with_preview(req, state, stream)
                 }
+                WorkerRequest::RenderStaged(at) => staged::render(state, stream, at),
                 WorkerRequest::RenderEditPreview(req) => {
                     let _stop =
                         lumit_render::cancel::Scope::new(state.epochs.lane(u32::MAX).token());
@@ -202,9 +210,9 @@ pub(super) fn classify_request(r: &WorkerRequest) -> DrainClass {
         // whichever view was latched, and a drag fronts the view it is in
         // before it stages anything (docs/impl/multi-viewer.md §2.1). So the
         // whole preview lane collapses together, as it always did.
-        WorkerRequest::RenderCompWithPreview(_) | WorkerRequest::RenderEditPreview(_) => {
-            DrainClass::PictureNewestWins(PREVIEW_LANE)
-        }
+        WorkerRequest::RenderStaged(_)
+        | WorkerRequest::RenderCompWithPreview(_)
+        | WorkerRequest::RenderEditPreview(_) => DrainClass::PictureNewestWins(PREVIEW_LANE),
     }
 }
 
@@ -337,7 +345,7 @@ pub(super) fn render_comp(
     let prefix = if req.active {
         state.last_shown = Some((req.view, req.comp.clone(), req.frame, req.scale));
         state.fill_exhausted = false;
-        set_prefix(state, req.prefix);
+        set_prefix(state, req.prefix.clone());
         state.prefix.clone()
     } else {
         state.beside_shown.retain(|shown| shown.0 != req.view);
@@ -352,18 +360,36 @@ pub(super) fn render_comp(
     // the Viewer's own frames out.
     let cacheable = crate::framecache::preview_enabled() && !view.is_some_and(|v| v.draft);
     let before = over_budget::mark(state);
-    watched(state, stream, req.frame, true, |state, stream| {
-        publish_frame(
-            state,
-            req.comp.id,
-            req.frame,
-            req.scale,
-            &document,
-            stream,
-            req.mode,
-            cacheable.then_some(revision),
-        );
-    });
+    let yields = state.renderer.frames_yielded();
+    if state.sharpen.as_ref().is_some_and(|s| s.view() == req.view) {
+        state.sharpen = None;
+    }
+    let (divisor, measure) = sharpen::still_size(state, &req, &document, cacheable);
+    let shown_doc = if divisor > 1 {
+        sharpen::drafted(&document)
+    } else {
+        document.clone()
+    };
+    if !cacheable || scrub::ready(state, stream, &req, &shown_doc, divisor) {
+        watched(state, stream, req.frame, measure, |state, stream| {
+            publish_frame(
+                state,
+                req.comp.id,
+                req.frame,
+                req.scale / divisor as f32,
+                &shown_doc,
+                stream,
+                req.mode,
+                (cacheable && divisor == 1).then_some(revision),
+            );
+        });
+    }
+    scrub::finished();
+    let full = document.clone();
+    sharpen::after_still(state, &req, divisor, (shown_doc, document), cacheable);
+    if state.renderer.frames_yielded() != yields || over_budget::smaller(state, before).is_some() {
+        sharpen::after_yield(state, &req, full, cacheable, before);
+    }
     over_budget::tell(state, stream, before, revision, req.comp.id, can_undo);
     // A view drawn while another plays hands the renderer back to the run.
     if let Some(playing) = state.playback.as_ref().map(|p| p.view) {

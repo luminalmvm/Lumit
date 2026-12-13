@@ -75,15 +75,16 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
     };
 
     if playback.ring.len() < playback.capacity() {
-        let (document, revision) = {
+        let store = {
             let Ok(document) = state.project.state() else {
                 return;
             };
             let Ok(document) = document.read() else {
                 return;
             };
-            document.store.snapshot_and_revision()
+            std::sync::Arc::clone(&document.store)
         };
+        let (document, revision, committed, heard) = staged::playing(&store);
 
         if revision != playback.revision {
             playback.revision = revision;
@@ -93,7 +94,10 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
             playback.revise_pictures();
             state.disk.cancel_reads();
             state.disk_wanted.clear();
-            refresh_audio(playback, &document);
+            if committed != playback.heard {
+                playback.heard = committed;
+                refresh_audio(playback, &heard);
+            }
         }
         if playback.has_more() {
             let document = viewed_kept(
@@ -541,6 +545,7 @@ pub(super) fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Resul
         #[cfg(all(any(windows, target_os = "linux"), feature = "desktop-vulkan"))]
         presenter: None,
         revision,
+        heard: revision,
         costs: crate::playback::CostWindow::default(),
         prefetched_to: None,
         cut_ahead_to: None,

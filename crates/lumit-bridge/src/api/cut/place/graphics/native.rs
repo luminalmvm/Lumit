@@ -39,6 +39,7 @@ pub(in crate::api::cut) fn artwork_source_ops(
         .ok_or(BridgeError::InvalidComp)?;
     content.out_point = CompTime(duration);
     content.extra.insert(ARTWORK.into(), true.into());
+    let comp = std::sync::Arc::make_mut(comp);
     comp.layers.push(content);
     comp.extra.insert(ARTWORK.into(), true.into());
     Ok((source, ops))
@@ -101,7 +102,7 @@ impl CompositionReference {
     ) -> Result<BridgeArtworkPlacement, BridgeError> {
         let project = self.project_id();
         let Some(span) = span else {
-            let layer = artwork.into_layer(&self.composition()?)?;
+            let layer = artwork.into_layer(&*self.composition()?)?;
             let content = self.add_at(layer, None)?;
             return Ok(BridgeArtworkPlacement {
                 row: content.clone(),

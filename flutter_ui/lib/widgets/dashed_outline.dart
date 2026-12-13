@@ -16,16 +16,17 @@ import 'controls.dart' show ThemeScope;
 
 class DashedOutline extends StatelessWidget {
   final Widget child;
+  final Color? colour;
 
-  const DashedOutline({super.key, required this.child});
+  const DashedOutline({super.key, this.colour, required this.child});
 
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     return CustomPaint(
       foregroundPainter: _DashedBorderPainter(
-        colour: t.hairlineStrong,
-        radius: t.tokens.controlRadius,
+        colour: colour ?? t.hairlineStrong,
+        radius: t.tokens.rSm,
       ),
       child: child,
     );

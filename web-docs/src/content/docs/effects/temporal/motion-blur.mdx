@@ -19,8 +19,9 @@ This effect measures where every pixel moved between one frame and the next, and
 smears each one along its own path. The frames it measures are the layer as placed by its
 transform and its parents, with the effects above Motion blur.
 
-On an adjustment layer with [Datamosh](/effects/distortion/datamosh/) as well, each effect
-takes its own measurement at a cut.
+On an adjustment layer it measures everything below it. On an adjustment layer with
+[Datamosh](/effects/distortion/datamosh/) as well, each effect takes its own measurement at
+a cut.
 
 ## Parameters
 
@@ -51,11 +52,13 @@ In the Effect Controls panel:
 
 - **Shutter angle** sets how long the imaginary shutter is open.
 - **Samples** is a *maximum* on the number of samples the blur combines.
-- **Quality**: increasing gives higher quality blur, for increased render time.
+- **Quality**: **High** bends each streak along the motion and spaces its samples half as
+  far apart.
 - **Motion vectors**: a layer whose red and green channels carry each pixel's movement,
   used in place of the measured movement. Red is horizontal, green is vertical, and 0.5 is
   no movement.
-- **Vector scale**: how many pixels of movement a full channel of that layer stands for.
+- **Vector scale**: how many pixels of movement lie between a channel of that layer at 0
+  and at 1.
 - **View** is a diagnostic display. Motion vectors show measured movement
   as colour. Confidence shows where the measurement is likely correct in white, and
   Dominant motion shows the neighbourhood motion an uncertain pixel borrows. In a

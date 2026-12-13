@@ -80,9 +80,9 @@ final class FoldGroupRow extends LayerFoldRow {
   final bool? waveform;
   final EffectTarget? effectTarget;
 
-  /// The rows a shut group of an effect's rows holds, so its lane can draw
-  /// their keys as a shut layer's bar does ([keysOfRows]). Empty everywhere
-  /// else.
+  /// The rows a shut heading holds, so its lane can draw their keys as a
+  /// shut layer's bar does ([keysOfRows]). Empty on an open heading, and
+  /// on a heading that holds no keyed rows.
   final List<LayerFoldRow> inside;
   const FoldGroupRow({
     required this.path,
@@ -1175,6 +1175,8 @@ enum RevealFilter {
   modified,
 
   picked,
+
+  waveform,
 }
 
 /// The rows of [rows] that [filter] admits, and the headings that lead down to
@@ -1257,6 +1259,15 @@ List<LayerFoldRow> withHeadingsShut(
         named: row.named,
         effectTarget: row.effectTarget,
       ));
+    } else if (row is FoldGroupRow &&
+        row.waveform == true &&
+        shut.contains('${row.path}/waveform')) {
+      out.add(FoldGroupRow(
+          path: row.path,
+          label: row.label,
+          open: true,
+          depth: row.depth,
+          waveform: false));
     } else if (row is FoldShapeRow &&
         shut.any((p) => p.endsWith('/contents/${row.item.id}'))) {
       under = row.depth;
@@ -1285,6 +1296,7 @@ bool foldRowRevealed(
   double compWidth = 0,
   double compHeight = 0,
 }) {
+  if (filter == RevealFilter.waveform) return row is FoldWaveformRow;
   if (laneKeysOf(row).isNotEmpty) return true;
   if (filter == RevealFilter.keyframed) return false;
   // Moving without diamonds: an expression writes the value at every frame,
@@ -3293,6 +3305,12 @@ List<LayerFoldRow> layerFoldRows({
       label: l10n.flowSection,
       open: flowOpen,
       depth: 1,
+      inside: flowOpen
+          ? const []
+          : [
+              FoldFlowRow(FlowRowKind.inputRate,
+                  rate: info.flowInputRate, params: params, depth: 2),
+            ],
     ));
     if (flowOpen) {
       for (final kind in FlowRowKind.values) {
@@ -3313,6 +3331,7 @@ List<LayerFoldRow> layerFoldRows({
       label: l10n.sourceSection,
       open: textOpen,
       depth: 1,
+      inside: textOpen ? const [] : [FoldTextRow(source, depth: 2)],
     ));
     if (textOpen) rows.add(FoldTextRow(source, depth: 2));
   }
@@ -3393,6 +3412,12 @@ List<LayerFoldRow> layerFoldRows({
       label: l10n.materialOptions,
       open: materialOpen,
       depth: 1,
+      inside: materialOpen
+          ? const []
+          : [
+              for (final g in material)
+                FoldTransformRow(g, info.transform, depth: 2),
+            ],
     ));
     if (materialOpen) {
       for (final setting in settings) {
@@ -3868,6 +3893,19 @@ List<LayerFoldRow> layerFoldRows({
   final holdsClips = entry.cutInfo != null || info.kind == BridgeLayerKind.sequence ||
       info.kind == BridgeLayerKind.audio && info.clips.isNotEmpty;
   if (info.effects.isNotEmpty || !audioOnly && (holdsClips || layerEffectsTransform)) {
+    List<LayerFoldRow> paramRows(
+        BridgeEffectInstanceInfo fx, Set<String> opened) {
+      final path = effectPath(id, fx.id.toString());
+      final values = {for (final v in fx.values) v.id: v.value};
+      return effectFoldRows(fx, values,
+          path: path,
+          depth: 3,
+          open: opened,
+          row: (param, depth) => FoldEffectParamRow(
+              fx, param, values[param.id],
+              depth: depth, driven: driven['${fx.id}/${param.id}']));
+    }
+
     final effectsOpen = open.contains(effectsPath(id));
     rows.add(FoldGroupRow(
       path: effectsPath(id),
@@ -3875,6 +3913,11 @@ List<LayerFoldRow> layerFoldRows({
       effectTarget: holdsClips || layerEffectsTransform ? (layer: entry.layer, clip: null) : null,
       open: effectsOpen,
       depth: 1,
+      inside: effectsOpen
+          ? const []
+          : [
+              for (final fx in info.effects) ...paramRows(fx, everyFoldPath),
+            ],
     ));
     if (effectsOpen) {
       if (layerEffectsTransform) rows.addAll(transformRows);
@@ -3889,17 +3932,9 @@ List<LayerFoldRow> layerFoldRows({
           open: effectOpen,
           depth: 2,
           named: fx.customName != null,
+          inside: effectOpen ? const [] : paramRows(fx, everyFoldPath),
         ));
-        if (effectOpen) {
-          final values = {for (final v in fx.values) v.id: v.value};
-          rows.addAll(effectFoldRows(fx, values,
-              path: path,
-              depth: 3,
-              open: open,
-              row: (param, depth) => FoldEffectParamRow(
-                  fx, param, values[param.id],
-                  depth: depth, driven: driven['${fx.id}/${param.id}'])));
-        }
+        if (effectOpen) rows.addAll(paramRows(fx, open));
       }
     }
   }
@@ -3986,7 +4021,7 @@ List<LayerFoldRow> layerFoldRows({
     }
   }
 
-  if (hasAudio) {
+  if (hasAudio || groups.isEmpty) {
     final audioOpen = open.contains(audioPath(id));
     rows.add(FoldGroupRow(
       path: audioPath(id),

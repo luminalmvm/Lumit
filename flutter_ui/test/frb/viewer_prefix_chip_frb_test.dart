@@ -40,8 +40,8 @@ class _RenderCounter extends BaseHandler {
   bool counting = false;
 
   void _tick(String name) {
-    // Exactly this one: the nine `render_frame_with_*` drag paths share
-    // its prefix and are not what a toggle asks for.
+    // Exactly this one: a staged drag's frames come another way and are
+    // not what a toggle asks for.
     if (counting && name == 'composition_reference_render_frame') renders++;
   }
 

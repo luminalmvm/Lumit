@@ -544,6 +544,8 @@ class BridgeSharedFrameInfo {
   /// Whether some of the frame was cut, or made smaller, to fit the largest
   /// picture.
   final bool cut;
+  final bool standIn;
+  final bool preparing;
 
   const BridgeSharedFrameInfo({
     required this.handle,
@@ -555,6 +557,8 @@ class BridgeSharedFrameInfo {
     this.reach,
     required this.reachAtLimit,
     required this.cut,
+    required this.standIn,
+    required this.preparing,
   });
 
   @override
@@ -567,7 +571,9 @@ class BridgeSharedFrameInfo {
       view.hashCode ^
       reach.hashCode ^
       reachAtLimit.hashCode ^
-      cut.hashCode;
+      cut.hashCode ^
+      standIn.hashCode ^
+      preparing.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -582,7 +588,9 @@ class BridgeSharedFrameInfo {
           view == other.view &&
           reach == other.reach &&
           reachAtLimit == other.reachAtLimit &&
-          cut == other.cut;
+          cut == other.cut &&
+          standIn == other.standIn &&
+          preparing == other.preparing;
 }
 
 class BridgeSharedFrameInfoLinux {
@@ -648,6 +656,8 @@ class BridgeSharedFrameInfoLinux {
   /// Whether some of the frame was cut, or made smaller, to fit the largest
   /// picture.
   final bool cut;
+  final bool standIn;
+  final bool preparing;
 
   const BridgeSharedFrameInfoLinux({
     required this.fd,
@@ -665,6 +675,8 @@ class BridgeSharedFrameInfoLinux {
     this.reach,
     required this.reachAtLimit,
     required this.cut,
+    required this.standIn,
+    required this.preparing,
   });
 
   @override
@@ -683,7 +695,9 @@ class BridgeSharedFrameInfoLinux {
       view.hashCode ^
       reach.hashCode ^
       reachAtLimit.hashCode ^
-      cut.hashCode;
+      cut.hashCode ^
+      standIn.hashCode ^
+      preparing.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -704,7 +718,9 @@ class BridgeSharedFrameInfoLinux {
           view == other.view &&
           reach == other.reach &&
           reachAtLimit == other.reachAtLimit &&
-          cut == other.cut;
+          cut == other.cut &&
+          standIn == other.standIn &&
+          preparing == other.preparing;
 }
 
 /// Which part of opening a project is under way.

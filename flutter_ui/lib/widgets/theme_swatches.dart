@@ -43,13 +43,13 @@ class ThemeSwatchStrip extends StatelessWidget {
       // One outline round the lot rather than one per swatch: eight bordered
       // squares read as eight controls, and none of these can be pressed.
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+        borderRadius: BorderRadius.circular(t.tokens.rSm),
         border: Border.all(color: t.hairlineStrong),
       ),
       // The edge again over the content, which would otherwise cover it where
       // the corner curves.
       foregroundDecoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+        borderRadius: BorderRadius.circular(t.tokens.rSm),
         border: Border.all(color: t.hairlineStrong),
       ),
       clipBehavior: Clip.antiAlias,

@@ -53,7 +53,8 @@ impl LayerReference {
             return Err(BridgeError::NotText);
         };
         let shift = lumit_text::restyle::shift(before, &after);
-        let moves = lumit_text::restyle::moves(&self.composition()?, self.layer_id, shift);
+        let comp = self.composition()?;
+        let moves = lumit_text::restyle::moves(&comp, self.layer_id, shift);
         let set = lumit_core::ops::Op::SetTextDocument {
             comp: self.comp_id,
             layer: self.layer_id,

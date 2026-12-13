@@ -1,0 +1,58 @@
+---
+title: Graphics template
+description: "The values a copy of a graphics template sets for itself."
+---
+
+Graphics template is a **Controls** effect.
+
+{/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+
+
+{/* END GENERATED */}
+
+## What it does
+
+Holds what a Precomp layer or a clip placing a [graphics template](/use/graphics-templates/)
+sets for itself, with a row for each of the template's controls. It draws nothing. Lumit
+adds it to every copy, and it is not offered in the effect menus. Its rows head
+[Effect controls](/panels/effect-controls/) under the template's name.
+
+A row the copy has not set follows the template, and changes when the template does. A row
+the copy sets itself wins over one a [data row](/use/graphics-templates/#data) feeds. An
+expression reads a control by its name: `layer("Lower third").essentialProperty("Name")`.
+A checkbox reads as true or false, a menu as its option's number, counted from one, and a
+font as its family. A footage control cannot be read.
+
+## Parameters
+
+{/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+| Parameter | Control | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+
+{/* END GENERATED */}
+
+## What each control does
+
+The rows are the template's controls, each under the control's name:
+
+- **A number, an angle, a colour, a checkbox or a menu**: one row of that kind. A number
+  stays inside the range set under **Range…** with **Limit** ticked.
+- **A point**: one point row, and a z row for a point in 3D.
+- **A text control**: its words, with **Font**, **Size** and **Colour** rows when the
+  template lets a copy change them.
+- **A font control**: the family and the face.
+- **A footage control**: the picture, and **Fit**. **Fill** covers the frame and cuts what
+  runs over, **Fit** shows all of it inside the frame, and **Stretch** fills the frame,
+  each way on its own.
+- **Intro** and **Outro**, when the template marks them: off leaves that end out.
+
+Only numbers, angles, points and colours take keys.
+
+## Related
+
+- [Graphics templates](/use/graphics-templates/)
+- [Custom controls](/effects/controls/custom-controls/)
+- [Controls](/effects/#controls)
+- [Effects](/use/effects/)

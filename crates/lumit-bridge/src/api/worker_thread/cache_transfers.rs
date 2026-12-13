@@ -196,7 +196,7 @@ pub(super) fn request_disk(
 
 #[frb(ignore)]
 pub(super) fn card_backed_up(renderer: &lumit_render::headless::HeadlessRenderer) -> bool {
-    let (used, budget, entries) = renderer.frame_texture_stats();
+    let (used, _, entries) = renderer.frame_texture_stats();
     let one = used.checked_div(entries).unwrap_or(0);
-    used + one > budget && renderer.demotions_saturated()
+    !renderer.frame_texture_fits(one) && renderer.demotions_saturated()
 }

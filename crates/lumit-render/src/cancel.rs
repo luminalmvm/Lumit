@@ -15,7 +15,7 @@ use std::cell::{Cell, RefCell};
 pub const CANCELLED: &str = "cancelled";
 
 thread_local! {
-    static TOKEN: RefCell<Option<EpochToken>> = const { RefCell::new(None) };
+    static TOKEN: RefCell<Option<Stop>> = const { RefCell::new(None) };
     static SHORT: Cell<bool> = const { Cell::new(false) };
 }
 
@@ -31,13 +31,20 @@ pub fn drawn_short() -> bool {
 /// Keeps `token` as this thread's render token until dropped, then puts back
 /// whatever was there before. Particulate's walk cannot see the token, so it
 /// is handed [`requested`] to ask with.
-pub struct Scope(Option<EpochToken>, Option<fn() -> bool>);
+pub struct Scope(Option<Stop>, Option<fn() -> bool>);
+
+pub type Stop = Box<dyn Fn() -> bool>;
 
 impl Scope {
     #[must_use]
     pub fn new(token: EpochToken) -> Self {
+        Self::when(Box::new(move || token.cancelled()))
+    }
+
+    #[must_use]
+    pub fn when(stop: Stop) -> Self {
         let walk = lumit_core::fx::points::stepped::stop_when(Some(requested));
-        Self(TOKEN.with(|slot| slot.replace(Some(token))), walk)
+        Self(TOKEN.with(|slot| slot.replace(Some(stop))), walk)
     }
 }
 
@@ -60,5 +67,5 @@ pub fn or_fault(error: String, what: &str) -> String {
 
 #[must_use]
 pub fn requested() -> bool {
-    TOKEN.with(|slot| slot.borrow().as_ref().is_some_and(EpochToken::cancelled))
+    TOKEN.with(|slot| slot.borrow().as_ref().is_some_and(|stop| stop()))
 }

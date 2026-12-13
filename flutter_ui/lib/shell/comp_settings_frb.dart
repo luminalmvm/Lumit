@@ -50,6 +50,7 @@ import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import '../icons/icons.dart';
 import '../l10n/strings.dart';
 import '../panels/layer_fold_frb.dart' show asOneUndoStep;
+import '../state/staged_edit.dart';
 import '../state/timecode.dart';
 import '../theme/theme.dart';
 import '../widgets/colour_picker.dart';
@@ -134,6 +135,17 @@ Future<bool> showCompSettingsFrb({
   final was = comp.lightingLikeAfterEffects();
   final wasDisplay = comp.blendsInDisplay();
   BridgeRational? start;
+  void write(
+      BridgeCompSettings settings, bool? likeAfterEffects, bool? display) {
+    if (likeAfterEffects != was) {
+      comp.setLightingLikeAfterEffects(on_: likeAfterEffects ?? false);
+    }
+    if (display != wasDisplay) {
+      comp.setBlendsInDisplay(on_: display ?? false);
+    }
+    comp.setSettings(settings: settings);
+  }
+
   final applied = await showLumitModal<bool>(
     context: context,
     id: 'comp-settings',
@@ -145,6 +157,8 @@ Future<bool> showCompSettingsFrb({
       blendsInDisplay: wasDisplay,
       initialStart: comp.getStartTimecode(),
       onStart: (s) => start = s,
+      project: project,
+      onLive: write,
       onConfirm: (settings, likeAfterEffects, display) {
         // **The playhead keeps its moment, not its number.** A frame count
         // means nothing without the rate it was counted at, so the time under
@@ -161,13 +175,7 @@ Future<bool> showCompSettingsFrb({
         final at =
             mine ? comp.timeOfFrame(frame: ui.playheadFrame.value) : null;
         asOneUndoStep(project, () {
-          if (likeAfterEffects != was) {
-            comp.setLightingLikeAfterEffects(on_: likeAfterEffects ?? false);
-          }
-          if (display != wasDisplay) {
-            comp.setBlendsInDisplay(on_: display ?? false);
-          }
-          comp.setSettings(settings: settings);
+          write(settings, likeAfterEffects, display);
           if (start case final s?) comp.setStartTimecode(start: s);
         });
         if (at != null) {
@@ -386,6 +394,9 @@ class _CompSettingsBody extends StatefulWidget {
   /// for a node graph.
   final bool? blendsInDisplay;
 
+  final ProjectReference? project;
+  final void Function(BridgeCompSettings, bool?, bool?)? onLive;
+
   const _CompSettingsBody({
     required this.title,
     required this.confirm,
@@ -396,6 +407,8 @@ class _CompSettingsBody extends StatefulWidget {
     this.blendsInDisplay,
     this.initialStart,
     this.onStart,
+    this.project,
+    this.onLive,
   });
 
   @override
@@ -445,8 +458,21 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
     _limit = s.motionBlurLimit;
   }
 
+  final StagedEdit _staged = StagedEdit();
+
+  @override
+  void setState(VoidCallback fn) {
+    super.setState(fn);
+    final live = widget.onLive;
+    if (live == null) return;
+    final settings = _settings();
+    _staged.tick(
+        widget.project, () => live(settings, _likeAfterEffects, _display));
+  }
+
   @override
   void dispose() {
+    _staged.cancel();
     _name.dispose();
     _fps.dispose();
     _duration.dispose();
@@ -489,9 +515,29 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
         : parseDurationHms(_duration.text);
   }
 
+  BridgeCompSettings _settings(){
+    final rate=_rate;
+    final frames=framesOfTimecode(_duration.text,rate.$1,rate.$2);
+    return BridgeCompSettings(
+      name: _name.text.trim().isEmpty ? widget.initial.name : _name.text.trim(),
+      width: _width,
+      height: _height,
+      fpsNum: rate.$1,
+      fpsDen: rate.$2,
+      duration: frames != null
+          ? secondsOfFrames(frames, rate.$1, rate.$2)
+          : parseDurationHms(_duration.text) ?? widget.initial.duration,
+      background: F32Array4(Float32List.fromList(_background)),
+      shutterAngle: _shutterAngle,
+      motionBlurSamples: _samples,
+      motionBlurLimit: _limit,
+    );
+  }
+
   void _confirm() {
-    final rate = _rate;
-    final duration = _readDuration(rate) ?? widget.initial.duration;
+    _staged.cancel();
+    final settings = _settings();
+    final rate = (settings.fpsNum, settings.fpsDen);
     if (widget.onStart case final onStart?) {
       final at = framesOfTimecode(_start.text, rate.$1, rate.$2);
       onStart(at != null
@@ -500,18 +546,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
               widget.initialStart ??
               const BridgeRational(num: 0, den: 1));
     }
-    widget.onConfirm(BridgeCompSettings(
-      name: _name.text.trim().isEmpty ? widget.initial.name : _name.text.trim(),
-      width: _width,
-      height: _height,
-      fpsNum: rate.$1,
-      fpsDen: rate.$2,
-      duration: duration,
-      background: F32Array4(Float32List.fromList(_background)),
-      shutterAngle: _shutterAngle,
-      motionBlurSamples: _samples,
-      motionBlurLimit: _limit,
-    ), _likeAfterEffects, _display);
+    widget.onConfirm(settings, _likeAfterEffects, _display);
   }
 
   void _setSize({int? width, int? height}) {
@@ -663,11 +698,13 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
             height: dialogControlHeight,
             child: DragValueField(
               key: const ValueKey('comp-width'),
+              stageLive: false,
               value: _width,
               min: 16,
               max: 16384,
               fill: t.surface0,
               onChanged: (v) => _setSize(width: v.toInt()),
+              onChangeLive: (v) => _setSize(width: v.toInt()),
             ),
           ),
           // The drawing's chain link between the two sides: the shape is kept
@@ -689,11 +726,11 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
                   width: 24,
                   height: dialogControlHeight,
                   child: Center(
-                    child: lumitIcon(
+                    child: lumitToggle(
                       _locked ? LumitIcon.link : LumitIcon.unlink,
                       size: iconSize,
                       color: _locked
-                          ? t.accent
+                          ? t.textPrimary
                           : Color.lerp(t.textMuted, t.textPrimary, lit)!,
                     ),
                   ),
@@ -706,11 +743,13 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
             height: dialogControlHeight,
             child: DragValueField(
               key: const ValueKey('comp-height'),
+              stageLive: false,
               value: _height,
               min: 16,
               max: 16384,
               fill: t.surface0,
               onChanged: (v) => _setSize(height: v.toInt()),
+              onChangeLive: (v) => _setSize(height: v.toInt()),
             ),
           ),
           const SizedBox(width: 6),
@@ -839,7 +878,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
                   color: _backgroundColour,
                   border: Border.all(
                       color: Color.lerp(t.hairline, t.textPrimary, 0.7 * lit)!),
-                  borderRadius: BorderRadius.circular(t.tokens.sectionRadius),
+                  borderRadius: BorderRadius.circular(t.tokens.rMd),
                 ),
               ),
             ),
@@ -856,6 +895,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
             height: dialogControlHeight,
             child: DragValueField(
               key: const ValueKey('comp-shutter-angle'),
+              stageLive: false,
               value: _shutterAngle,
               min: 0,
               max: 720,
@@ -874,6 +914,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
             height: dialogControlHeight,
             child: DragValueField(
               key: const ValueKey('comp-samples'),
+              stageLive: false,
               value: _samples,
               min: 1,
               max: 256,
@@ -889,6 +930,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
             height: dialogControlHeight,
             child: DragValueField(
               key: const ValueKey('comp-sample-limit'),
+              stageLive: false,
               value: _limit,
               min: 1,
               max: 256,

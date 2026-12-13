@@ -78,12 +78,14 @@ Future<RecoveryChoice?> showRecoveryDialogFrb({
   if (!context.mounted) return null;
 
   final ui = context.read<LumitUiState>();
+  if (crashed) state.recoveryPending = true;
   final choice = await showLumitModal<RecoveryChoice>(
     context: context,
     id: 'recovery',
     builder: (close) => _RecoveryDialog(
         onChoose: close, hasAutosave: autosaves.isNotEmpty),
   );
+  state.recoveryPending = false;
   if (choice == null) {
     // Closed without picking one. After a crash that is still an answer
     // other than restoring, so the edits go: left in the journal they would

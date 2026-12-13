@@ -24,6 +24,7 @@
 
 import 'dart:async';
 import 'dart:io' hide Platform;
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kDebugMode, kIsWeb;
@@ -76,6 +77,7 @@ import '../theme/motion.dart';
 import '../theme/style_sheet.dart' show styleFileExtension;
 import '../theme/theme.dart';
 import '../theme/theme_file.dart';
+import '../widgets/accent_swatches.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
 import '../widgets/escape_ladder.dart';
@@ -382,6 +384,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     BridgeProjectCacheLocation? own,
   })? _perf;
   Timer? _perfTimer;
+  int? _diskCeiling;
 
   /// What the machine can play through, asked for when the Audio page comes
   /// forward and again after a change. Asking the sound system is a slow
@@ -399,21 +402,29 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// committed on Enter or on clicking away rather than on every keystroke.
   final TextEditingController _filenameTemplate = TextEditingController();
 
-  void _pollPerf() => _perf = (
-        ram: cacheStats(),
-        vram: vramCacheStats(),
-        disk: diskCacheStats(),
-        tier: playbackTier(),
-        // Only read when it is going to be drawn: the report is a debug-build
-        // instrument, and a release build should not be making the call at all.
-        memory: kDebugMode ? memoryReport() : null,
-        // Unlike the memory report above, this is not a debug instrument: a
-        // ladder nobody can see stepping is a bug in itself (docs/13 §4,
-        // "silent degradation is a bug"). It ships.
-        governor: governorReport(),
-        // Unmounted is [settingsRowNames], which wants the names and no more.
-        own: mounted ? _project(context)?.cacheLocation() : null,
-      );
+  void _pollPerf() {
+    _perf = (
+      ram: cacheStats(),
+      vram: vramCacheStats(),
+      disk: diskCacheStats(),
+      tier: playbackTier(),
+      // Only read when it is going to be drawn: the report is a debug-build
+      // instrument, and a release build should not be making the call at all.
+      memory: kDebugMode ? memoryReport() : null,
+      // Unlike the memory report above, this is not a debug instrument: a
+      // ladder nobody can see stepping is a bug in itself (docs/13 §4,
+      // "silent degradation is a bug"). It ships.
+      governor: governorReport(),
+      // Unmounted is [settingsRowNames], which wants the names and no more.
+      own: mounted ? _project(context)?.cacheLocation() : null,
+    );
+    if (!mounted) return;
+    diskCacheCeiling().then((ceiling) {
+      if (mounted && ceiling != _diskCeiling) {
+        setState(() => _diskCeiling = ceiling);
+      }
+    });
+  }
 
   /// Front [page]. Preview and cache polls on entry and keeps a slow tick while
   /// it is up, so its readouts stay live without a bridge call in `build()`.
@@ -724,8 +735,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     final t = ThemeScope.of(context).theme;
     final ui = Provider.of<LumitUiState>(context);
     _wantedKeyed = false;
-    final lantern = t.shape == ThemeShape.lantern;
-
     final page = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -750,58 +759,28 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         spec: ThemeScope.of(context).motion.content,
         rise: ThemeScope.of(context).motion.contentRise,
         blur: ThemeScope.of(context).motion.contentBlur,
-        child: lantern
-            ? ColoredBox(
-                color: t.room,
-                child: Padding(
-                  padding: EdgeInsets.all(t.tokens.tileGap),
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      SizedBox(
-                          width: _sidebarWidth(t),
-                          child: _card(t, _sidebar(t))),
-                      SizedBox(width: t.tokens.tileGap),
-                      Expanded(child: _card(t, page)),
-                    ],
-                  ),
-                ),
-              )
-            : Row(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              width: _sidebarWidth(t),
+              child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  SizedBox(
-                    width: _sidebarWidth(t),
-                    child: Row(
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: [
-                        Expanded(child: _sidebar(t)),
-                        Container(width: 1, color: t.hairline),
-                      ],
-                    ),
-                  ),
-                  Expanded(child: page),
+                  Expanded(child: _sidebar(t)),
+                  Container(width: 1, color: t.m.line),
                 ],
               ),
+            ),
+            Expanded(child: page),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _card(LumitTheme t, Widget child) => Container(
-        decoration: BoxDecoration(
-          color: t.surface1,
-          borderRadius: BorderRadius.circular(t.tokens.cardRadius),
-          boxShadow: t.tokens.cardShadow,
-        ),
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(t.tokens.cardRadius),
-          child: child,
-        ),
-      );
-
   double _sidebarWidth(LumitTheme t) => switch (t.shape) {
         ThemeShape.studio => settingsSidebarWidth,
-        ThemeShape.desk => settingsSidebarWidth - 28,
         ThemeShape.lantern => settingsSidebarWidth + 8,
       };
 
@@ -810,7 +789,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         key: const ValueKey('settings-title-strip'),
         height: settingsHeaderHeight,
         decoration: BoxDecoration(
-          border: Border(bottom: BorderSide(color: t.hairline)),
+          border: Border(bottom: BorderSide(color: t.m.line)),
         ),
         padding: const EdgeInsetsDirectional.only(
             start: settingsPagePadding + 2, end: settingsNavInset + 4),
@@ -884,9 +863,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         ),
       );
 
-  double _navCorner(LumitTheme t) => t.tokens.controlRadius <= 0
-      ? 0
-      : (t.tokens.controlRadius < 6 ? 6 : t.tokens.controlRadius);
+  double _navCorner(LumitTheme t) => t.m.rMd;
 
   /// Whether [page] is the one marked in the sidebar. None is while a search
   /// lists rows from all of them.
@@ -894,22 +871,20 @@ class _SettingsWindowState extends State<_SettingsWindow> {
 
   Widget _sidebar(LumitTheme t) {
     final shape = t.shape;
-    final desk = shape == ThemeShape.desk;
     final searchEdge = shape == ThemeShape.lantern ? 12.0 : settingsNavInset + 2;
     final body = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
           padding:
-              EdgeInsets.fromLTRB(searchEdge, desk ? 10 : 14, searchEdge, 8),
+              EdgeInsets.fromLTRB(searchEdge, 14, searchEdge, 8),
           child: SizedBox(
-            height: desk ? 26 : settingsSearchHeight,
+            height: settingsSearchHeight,
             child: HouseTextField(
               key: const ValueKey('settings-search'),
               controller: _searchController(),
               width: double.infinity,
               padding: const EdgeInsets.symmetric(horizontal: 10),
-              fill: t.surface2,
               hint: l10n.searchSettings,
             ),
           ),
@@ -931,35 +906,27 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         ),
       ],
     );
-    return shape == ThemeShape.lantern
-        ? body
-        : ColoredBox(color: t.surface0, child: body);
+    return body;
   }
 
   Widget _navEntry(LumitTheme t, SettingsPage page) {
     final shape = t.shape;
     final marked = _marked(page);
     final lantern = shape == ThemeShape.lantern;
-    final desk = shape == ThemeShape.desk;
-    final corner = lantern
-        ? BorderRadius.circular(20)
-        : (desk ? BorderRadius.zero : BorderRadius.circular(_navCorner(t)));
+    final corner = BorderRadius.circular(t.m.rowRadius);
     final height = switch (shape) {
       ThemeShape.studio => settingsNavRow,
-      ThemeShape.desk => settingsNavRow - 4,
       ThemeShape.lantern => settingsNavRow + 4,
     };
-    final Color? fill = marked
-        ? (lantern ? t.accent.withValues(alpha: 0.18) : t.surface3)
-        : null;
     return Padding(
       padding: EdgeInsets.symmetric(
-          horizontal: desk ? 0 : (lantern ? 8 : settingsNavInset),
-          vertical: lantern ? 2 : (desk ? 0 : 1)),
+          horizontal: lantern ? 8 : settingsNavInset,
+          vertical: lantern ? 2 : 1),
       child: pageMenu(
         _resettable(page) ? () => _resetPage(page) : null,
         changed: () => _pageChanged(page),
         HoverFill(
+          selected: marked,
           radius: corner,
           child: GestureDetector(
             key: ValueKey<String>('settings-page-${page.name}'),
@@ -969,24 +936,13 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               t,
               page,
               height,
-              AnimatedContainer(
-                duration: ThemeScope.of(context).motion.mark.duration,
-                curve: ThemeScope.of(context).motion.mark.curve,
+              Container(
                 height: height,
                 alignment: AlignmentDirectional.centerStart,
                 padding: EdgeInsetsDirectional.only(
-                    start: lantern ? 18 : (desk ? 16 : 14), end: 10),
-                decoration: BoxDecoration(color: fill, borderRadius: corner),
+                    start: lantern ? 18 : 14, end: 10),
                 child: Row(
                   children: [
-                    if (desk) ...[
-                      Container(
-                        width: 4,
-                        height: 4,
-                        color: marked ? t.accent : const Color(0x00000000),
-                      ),
-                      const SizedBox(width: 8),
-                    ],
                     Expanded(
                       child: Text(page.label,
                           maxLines: 1,
@@ -1018,8 +974,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               key: ValueKey<String>('settings-page-changed-${page.name}'),
               width: settingsChangedMark,
               height: settingsChangedMark,
-              decoration:
-                  BoxDecoration(color: t.accent, shape: BoxShape.circle),
+              decoration: BoxDecoration(
+                  color: t.textSecondary, shape: BoxShape.circle),
             ),
           ),
       ]);
@@ -1663,7 +1619,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               ],
               label: (v) => switch (v) {
                 'studio' => l10n.shapeStudio,
-                'desk' => l10n.shapeDesk,
                 'lantern' => l10n.shapeLantern,
                 _ => v.substring('style:'.length),
               },
@@ -1728,22 +1683,18 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             ui.workspace.recompose();
             ui.workspace.settingsChanged();
           }),
-          // How labels are cased. Null is the style's own, and a file that
-          // never chose stores nothing.
           _row(
             t,
             l10n.settingsLabelCase,
-            _dropdown<LabelCase?>(
+            _dropdown<LabelCase>(
               key: 'settings-label-case',
               value: settings.labelCase,
               options: const [
-                null,
                 LabelCase.caps,
                 LabelCase.sentence,
                 LabelCase.lower,
               ],
               label: (labelCase) => switch (labelCase) {
-                null => l10n.styleChoice,
                 LabelCase.caps => l10n.labelCaseCaps,
                 LabelCase.sentence => l10n.labelCaseSentence,
                 LabelCase.lower => l10n.labelCaseLower,
@@ -1755,8 +1706,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               }),
             ),
           ),
-          // Only Lantern has a room to choose; the other two shapes never
-          // draw one, so the row would be a dial wired to nothing.
+          // Only Lantern has a room to choose; Studio never draws one, so the
+          // row would be a dial wired to nothing.
           if (ui.shape == ThemeShape.lantern)
             _row(
               t,
@@ -1766,7 +1717,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 value: settings.room,
                 options: LanternRoom.values,
                 label: (room) => switch (room) {
-                  LanternRoom.auto => l10n.styleChoice,
+                  LanternRoom.auto => l10n.roomByTheme,
                   LanternRoom.day => l10n.roomDay,
                   LanternRoom.night => l10n.roomNight,
                 },
@@ -1924,7 +1875,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               value: settings.viewerBars,
               options: ViewerBars.values,
               label: (bars) => switch (bars) {
-                ViewerBars.auto => l10n.styleChoice,
                 ViewerBars.split => l10n.viewerBarsSplit,
                 ViewerBars.top => l10n.viewerBarsTop,
                 ViewerBars.bottom => l10n.viewerBarsBottom,
@@ -1947,7 +1897,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               value: settings.toolBarPosition,
               options: ToolBarPosition.values,
               label: (position) => switch (position) {
-                ToolBarPosition.auto => l10n.styleChoice,
                 ToolBarPosition.top => l10n.toolBarTop,
                 ToolBarPosition.left => l10n.toolBarLeft,
               },
@@ -1992,7 +1941,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               value: settings.iconSet,
               options: IconSet.values,
               label: (set) => switch (set) {
-                IconSet.styleChoice => l10n.styleChoice,
                 IconSet.regular => l10n.iconSetRegular,
                 IconSet.engraved => l10n.iconSetEngraved,
                 IconSet.bold => l10n.iconSetBold,
@@ -2054,26 +2002,22 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             settings.layerNamesOnBars = on;
             ui.workspace.settingsChanged();
           }),
+          _flag(t, 'settings-layer-pickers-always',
+              l10n.settingsLayerPickersAlways,
+              value: settings.layerPickersAlways, set: (on) {
+            settings.layerPickersAlways = on;
+            ui.workspace.settingsChanged();
+          }),
           _flag(t, 'settings-marker-lines', l10n.settingsMarkerLines,
               value: settings.markerLines, set: (on) {
             settings.markerLines = on;
             ui.workspace.settingsChanged();
           }),
-          // Unset, it follows the style: on in Lantern, off in the others.
           _flag(t, 'settings-timeline-minimap', l10n.settingsTimelineMinimap,
-              value: settings.timelineMinimap ?? t.shape == ThemeShape.lantern,
-              set: (on) {
+              value: settings.timelineMinimap, set: (on) {
             settings.timelineMinimap = on;
             ui.workspace.settingsChanged();
-          },
-              setting: _noted(SettingState(
-                  changed: (settings.timelineMinimap ??
-                          t.shape == ThemeShape.lantern) !=
-                      (t.shape == ThemeShape.lantern),
-                  reset: () => setState(() {
-                        settings.timelineMinimap = null;
-                        ui.workspace.settingsChanged();
-                      })))),
+          }),
           _row(
             t,
             l10n.settingsWireStyle,
@@ -2158,46 +2102,22 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   Widget _accentSwatches(LumitTheme t, LumitUiState ui) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          for (final colour in LumitTheme.accentPresets) ...[
-            if (colour != LumitTheme.accentPresets.first)
-              const SizedBox(width: 4),
-            MouseRegion(
-              onEnter: (_) {
-                _endAccentPreview = () => ui.workspace.previewAccent(null);
-                ui.workspace.previewAccent(colour);
-              },
-              onExit: (_) {
-                _endAccentPreview = null;
-                ui.workspace.previewAccent(null);
-              },
-              child: GestureDetector(
-                key: ValueKey<String>('settings-accent-${_hex(colour)}'),
-                behavior: HitTestBehavior.opaque,
-                onTap: () => setState(() => ui.workspace.setAccent(colour)),
-                child: HoverMark(
-                  swells: true,
-                  builder: (context, lit) => Container(
-                    width: _swatch,
-                    height: _swatch,
-                    decoration: BoxDecoration(
-                      color: colour,
-                      borderRadius:
-                          BorderRadius.circular(t.tokens.controlRadius),
-                      border: _hex(colour) == _hex(t.accent)
-                          ? Border.all(color: t.textPrimary)
-                          : null,
-                    ),
-                    foregroundDecoration: BoxDecoration(
-                      borderRadius:
-                          BorderRadius.circular(t.tokens.controlRadius),
-                      border: Border.all(
-                          color: t.textPrimary.withValues(alpha: 0.7 * lit)),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
+          AccentSwatches(
+            colours: LumitTheme.accentPresets,
+            chosen: LumitTheme.accentPresets
+                .indexWhere((c) => _hex(c) == _hex(t.accent)),
+            keyOf: (i) =>
+                'settings-accent-${_hex(LumitTheme.accentPresets[i])}',
+            size: _swatch,
+            onShow: (i) {
+              _endAccentPreview =
+                  i == null ? null : () => ui.workspace.previewAccent(null);
+              ui.workspace.previewAccent(
+                  i == null ? null : LumitTheme.accentPresets[i]);
+            },
+            onPick: (i) => setState(
+                () => ui.workspace.setAccent(LumitTheme.accentPresets[i])),
+          ),
           const SizedBox(width: 6),
           Text(
             _hex(t.accent),
@@ -2997,7 +2917,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                 key: const ValueKey('settings-export-template'),
                 controller: _filenameTemplate,
                 width: _ddWide,
-                fill: t.surface0,
                 // The tokens are the field's own hint rather than a sentence
                 // under the row: an empty template well has to say what
                 // it takes, and a full one no longer needs to.
@@ -3450,6 +3369,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                           style: t.small.copyWith(color: t.warning)),
                       const SizedBox(width: 8),
                     ],
+                    if (service.finished == installed.id) _justInstalled,
                     _licenceLink(t, installed),
                     HouseButton(
                       key: const ValueKey('settings-addon-runtime-remove'),
@@ -3466,10 +3386,19 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     );
   }
 
+  static const Widget _justInstalled = Padding(
+    padding: EdgeInsetsDirectional.only(end: 8),
+    child: DoneMark(arrives: true),
+  );
+
   List<Widget> _comingDown(LumitTheme t, AddonService service) => [
         SizedBox(
           width: 110,
-          child: HouseProgressBar(fraction: service.fraction, height: 6),
+          child: service.stage == AddonStage.downloading
+              ? HouseProgressBar(fraction: service.fraction, height: 6)
+              : const Align(
+                  alignment: AlignmentDirectional.centerEnd,
+                  child: DoneMark(done: false)),
         ),
         const SizedBox(width: 8),
         HouseButton(
@@ -3518,6 +3447,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
                   style: t.small.copyWith(color: t.warning)),
               const SizedBox(width: 8),
             ],
+            if (service.finished == pack.id) _justInstalled,
             _licenceLink(t, pack),
             HouseButton(
               key: ValueKey<String>('settings-addon-remove-${pack.id}'),
@@ -3688,9 +3618,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
             key: const ValueKey('keymap-conflicts'),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
             decoration: BoxDecoration(
-              color: t.surface1,
+              color: t.m.wash,
               border: Border.all(color: t.warning),
-              borderRadius: BorderRadius.circular(t.tokens.floatRadius),
+              borderRadius: BorderRadius.circular(t.m.rMd),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -4348,7 +4278,9 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           t,
           key: 'settings-disk-budget',
           bytes: disk.budgetBytes.toInt(),
-          ceilingMib: _diskCeilingMib,
+          ceilingMib: math.max(
+              ((_diskCeiling ?? 500 << 30) >> 20).toDouble(),
+              _minBudgetMib),
           onSet: (bytes) => _perfEdit(() {
             setDiskCacheBudget(bytes: bytes);
             ui.workspace.setDiskBudgetBytes(bytes.toInt());
@@ -4515,8 +4447,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
       }
     });
   }
-
-  static const double _diskCeilingMib = 500 * 1024;
 
   /// A cache budget: type a number of megabytes, or drag it, up to what the
   /// machine actually has.
@@ -4775,12 +4705,12 @@ class _ChordCellState extends State<_ChordCell> {
               height: settingsControlHeight,
               alignment: Alignment.center,
               padding: const EdgeInsets.symmetric(horizontal: 8),
-              decoration: BoxDecoration(
-                color: _listening
-                    ? t.accent
-                    : Color.lerp(t.surface2, t.surface4, lit),
-                borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-              ),
+              decoration: t.m.raisedBox(
+                  context, {if (lit > 0.5) WidgetState.hovered},
+                  radius: t.m.rSm),
+              foregroundDecoration: _listening
+                  ? t.m.focusRing(radius: t.m.rSm, inset: true)
+                  : null,
               child: Text(
                 label,
                 textAlign: TextAlign.center,

@@ -15,7 +15,9 @@ Texturize is a **Stylise** effect.
 
 ## What it does
 
-Uses another layer as a texture to look as if the source layer has been printed on it.
+Uses another layer as a texture to look as if the source layer has been printed on it. The
+texture's brightness is read as relief, and its light and shade multiply this layer's colour.
+With no **Texture** picked the effect does nothing.
 
 ## Parameters
 
@@ -49,8 +51,10 @@ In the Effect Controls panel:
 ## What each control does
 
 - **Texture**: the layer to be pressed into this one.
-- **Light direction**: direction from where the light falls across the relief.
-- **Relief**: how far apart two points being compared are.
+- **Light direction**: direction from where the light falls across the relief. 0° is straight
+  up, and the angle turns clockwise.
+- **Relief**: how deep the relief reads. Each pixel compares two points of the texture this far
+  either side of it.
 - **Texture contrast**: how strongly relief shows.
 - **Placement**: what happens *outside* a copy of the texture. **Stretch** holds
   its edge outward, **Tile** repeats the texture, **Centre** leaves the rest of the frame

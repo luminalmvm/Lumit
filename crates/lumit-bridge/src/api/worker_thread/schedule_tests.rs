@@ -27,6 +27,7 @@ fn playback(mode: BridgePlaybackMode, last: u64) -> Playback {
         #[cfg(all(any(windows, target_os = "linux"), feature = "desktop-vulkan"))]
         presenter: None,
         revision: 0,
+        heard: 0,
         costs: crate::playback::CostWindow::default(),
         prefetched_to: None,
         cut_ahead_to: None,

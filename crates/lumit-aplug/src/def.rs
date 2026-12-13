@@ -25,6 +25,7 @@ use lumit_core::fx::{
     registry::{installed::AudioPlugin, AudioOpenContext},
     schema::PluginSchema,
 };
+use lumit_core::markers::BeatGrid;
 use serde::{Deserialize, Serialize};
 
 use crate::abi::{AnyInstance, AnyModule};
@@ -35,6 +36,7 @@ use crate::ipc::broker::{Broker, BrokerError};
 use crate::ipc::proto::{Bring, InstanceId, PortSetup};
 use crate::process::{Block, ParamEvent, INTERLEAVED_LEN};
 use crate::schema::{value_routes, ValueRoute};
+use crate::transport::Transport;
 
 /// What one live plugin is brought up with.
 ///
@@ -85,9 +87,9 @@ pub trait AudioHost: Send + Sync {
         _sidechain: Option<&[f32]>,
         output: &mut [f32],
         events: &[ParamEvent],
-        steady: i64,
+        at: Transport,
     ) -> Result<(), HostError> {
-        self.process(input, output, events, steady)
+        self.process(input, output, events, at)
     }
 
     /// One block. `input` and `output` are Lumit's **interleaved** stereo,
@@ -95,7 +97,7 @@ pub trait AudioHost: Send + Sync {
     ///
     /// `events` need not be sorted — the boundary sorts them, because CLAP
     /// calls an unsorted list undefined and real plugins crash on one.
-    /// `steady` is the running frame count since the chain started.
+    /// `at` is where the block sits: its frame count, place in the comp and tempo.
     ///
     /// # Errors
     ///
@@ -106,7 +108,7 @@ pub trait AudioHost: Send + Sync {
         input: &[f32],
         output: &mut [f32],
         events: &[ParamEvent],
-        steady: i64,
+        at: Transport,
     ) -> Result<(), HostError>;
 
     /// The latency the plugin reports, in samples.
@@ -164,16 +166,17 @@ impl LocalHost {
         input: &[f32],
         sidechain: Option<&[f32]>,
         output: &mut [f32],
-        steady: i64,
+        at: Transport,
     ) -> Result<bool, HostError> {
         self.with(|running| {
             running.block.load(input);
             running.block.load_sidechain(sidechain.unwrap_or_default());
+            running.block.set_transport(at);
             let feedback = match &mut running.instance {
                 AnyInstance::Vst3(plugin) => plugin.process_prepared(&mut running.block)?,
                 AnyInstance::Clap(plugin) => {
                     running.block.set_events(&running.events);
-                    plugin.process(&mut running.block, steady)?;
+                    plugin.process(&mut running.block, at.steady)?;
                     false
                 }
             };
@@ -382,9 +385,9 @@ impl AudioHost for LocalHost {
         input: &[f32],
         output: &mut [f32],
         events: &[ParamEvent],
-        steady: i64,
+        at: Transport,
     ) -> Result<(), HostError> {
-        self.process_routed(input, None, output, events, steady)
+        self.process_routed(input, None, output, events, at)
     }
 
     fn process_routed(
@@ -393,7 +396,7 @@ impl AudioHost for LocalHost {
         sidechain: Option<&[f32]>,
         output: &mut [f32],
         events: &[ParamEvent],
-        steady: i64,
+        at: Transport,
     ) -> Result<(), HostError> {
         self.with(|running| {
             running.block.load(input);
@@ -402,9 +405,7 @@ impl AudioHost for LocalHost {
                 running.editor.with_values(events, &mut running.events);
                 &running.events
             };
-            running
-                .instance
-                .process(&mut running.block, events, steady)?;
+            running.instance.process(&mut running.block, events, at)?;
             running.block.store(output);
             Ok(())
         })
@@ -432,7 +433,7 @@ pub const LOOKAHEAD_MARGIN: Duration = Duration::from_nanos(8 * 10_666_667);
 pub struct BlockJob<'a> {
     pub input: &'a [f32],
     pub events: &'a [ParamEvent],
-    pub steady: i64,
+    pub at: Transport,
     /// How much lookahead the caller has left when it asks. This **is** the
     /// deadline, floored at one block period: a plugin gets exactly as long as
     /// the caller can afford to wait and not a second more (§3).
@@ -441,11 +442,11 @@ pub struct BlockJob<'a> {
 
 impl<'a> BlockJob<'a> {
     #[must_use]
-    pub fn new(input: &'a [f32], events: &'a [ParamEvent], steady: i64) -> Self {
+    pub fn new(input: &'a [f32], events: &'a [ParamEvent], at: Transport) -> Self {
         Self {
             input,
             events,
-            steady,
+            at,
             margin: LOOKAHEAD_MARGIN,
         }
     }
@@ -533,7 +534,7 @@ impl BrokerHost {
                             job.input,
                             output,
                             job.events,
-                            job.steady,
+                            job.at,
                             job.margin,
                         )
                         .map_err(HostError::Failed)
@@ -553,9 +554,9 @@ impl AudioHost for BrokerHost {
         input: &[f32],
         output: &mut [f32],
         events: &[ParamEvent],
-        steady: i64,
+        at: Transport,
     ) -> Result<(), HostError> {
-        self.process_routed(input, None, output, events, steady)
+        self.process_routed(input, None, output, events, at)
     }
 
     fn process_routed(
@@ -564,7 +565,7 @@ impl AudioHost for BrokerHost {
         sidechain: Option<&[f32]>,
         output: &mut [f32],
         events: &[ParamEvent],
-        steady: i64,
+        at: Transport,
     ) -> Result<(), HostError> {
         self.broker
             .with(|broker| {
@@ -574,7 +575,7 @@ impl AudioHost for BrokerHost {
                     sidechain,
                     output,
                     events,
-                    steady,
+                    at,
                     LOOKAHEAD_MARGIN,
                 )
             })
@@ -721,7 +722,11 @@ impl AudioPlugin for crate::catalogue::Installed {
             let broker = crate::ipc::broker::render_broker(&self.module).ok()?;
             Arc::new(BrokerHost::open_routed(broker, &setup, ports).ok()?)
         };
-        Some(Arc::new(HostedAudio::with_routes(host, def.routes.clone())))
+        Some(Arc::new(HostedAudio::with_routes(
+            host,
+            def.routes.clone(),
+            rate,
+        )))
     }
 }
 
@@ -743,6 +748,8 @@ fn route_for(routes: &[ValueRoute], id: ParamId) -> Option<&ValueRoute> {
 /// standards land here — VST3's front end fills the same routes from its own
 /// `ParamID`s, and nothing below this line changed to let it.
 pub struct HostedAudio {
+    rate: u32,
+    placed: Mutex<(i64, Option<BeatGrid>)>,
     host: Arc<dyn AudioHost>,
     routes: Arc<[ValueRoute]>,
     /// The sentence the most recent refused block carried, for the calm badge
@@ -753,14 +760,16 @@ pub struct HostedAudio {
 
 impl HostedAudio {
     #[must_use]
-    pub fn new(host: Arc<dyn AudioHost>, routes: Vec<ValueRoute>) -> Self {
-        Self::with_routes(host, sorted(routes))
+    pub fn new(host: Arc<dyn AudioHost>, routes: Vec<ValueRoute>, rate: u32) -> Self {
+        Self::with_routes(host, sorted(routes), rate)
     }
 
-    fn with_routes(host: Arc<dyn AudioHost>, routes: Arc<[ValueRoute]>) -> Self {
+    fn with_routes(host: Arc<dyn AudioHost>, routes: Arc<[ValueRoute]>, rate: u32) -> Self {
         Self {
             host,
             routes,
+            rate,
+            placed: Mutex::new((0, None)),
             last_error: Mutex::new(None),
         }
     }
@@ -803,9 +812,11 @@ impl AudioProcessor for HostedAudio {
                 })
             })
             .collect();
+        let (origin, grid) = self.placed.lock().map_or((0, None), |placed| *placed);
+        let at = Transport::new(steady, origin, self.rate, grid);
         match self
             .host
-            .process_routed(input, sidechain, output, &events, steady)
+            .process_routed(input, sidechain, output, &events, at)
         {
             Ok(()) => true,
             Err(error) => {
@@ -821,6 +832,12 @@ impl AudioProcessor for HostedAudio {
 
     fn latency(&self) -> u32 {
         self.host.latency()
+    }
+
+    fn place(&self, origin: i64, grid: Option<BeatGrid>) {
+        if let Ok(mut placed) = self.placed.lock() {
+            *placed = (origin, grid);
+        }
     }
 
     fn last_error(&self) -> Option<String> {

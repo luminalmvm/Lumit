@@ -22,9 +22,22 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use super::analysis::ResultSlot;
-use super::bake::{file_badge, open_links, rows_of};
+use super::bake::{file_badge, open_links, place, rows_of};
 use super::jobs::AudioChain;
 use super::rack_preview::RackPreview;
+
+const SHORT_MEMORY: [&str; 10] = [
+    "audio_gain",
+    "audio_stereo_width",
+    "audio_eq",
+    "audio_graphic_eq",
+    "audio_compressor",
+    "audio_gate",
+    "audio_limiter",
+    "audio_tremolo",
+    "audio_phaser",
+    "audio_wah",
+];
 
 pub(crate) fn sounds(effects: &[EffectInstance]) -> bool {
     effects.iter().filter(|e| e.enabled).any(audio_effect)
@@ -161,10 +174,24 @@ impl NodeRack {
     fn open_stream(&self, rate: u32, offline: bool, live: bool) -> Option<Box<dyn RackStream>> {
         let links: Vec<Link> = open_links(&self.chain, 0, rate, offline, live)
             .into_iter()
-            .map(|(instance, def, processor)| Link {
+            .map(|(instance, def, processor)| {
+                let name = instance.effect.match_name.as_str();
+                let quick = lumit_core::fx::builtins::audio_plugin_id(name).is_none()
+                    && name != lumit_core::fx::effects::audio::voice::MATCH_NAME;
+                (
+                    instance,
+                    def,
+                    processor,
+                    quick,
+                    quick && SHORT_MEMORY.contains(&name),
+                )
+            })
+            .map(|(instance, def, processor, quick, rewinds)| Link {
                 id: instance.id,
                 def,
                 processor,
+                quick,
+                rewinds,
                 held: None,
                 wet: true,
                 last: [0.0; 2],
@@ -225,6 +252,8 @@ struct Link {
     id: Uuid,
     def: Definition,
     processor: Arc<dyn AudioProcessor>,
+    quick: bool,
+    rewinds: bool,
     held: Option<Vec<(ParamId, f64)>>,
     /// Whether the last block came back, and its last frame: where a splice
     /// into a dry block ramps from.
@@ -353,6 +382,7 @@ impl RackStream for NodeStream {
                         .map_or_else(Vec::new, |rows| rows.at(chain, link.id, at, *rate)),
                 ),
             };
+            place(chain, link.processor.as_ref(), at - *steady, *rate);
             let mut effective = values.as_ref();
             if let Some(preview) = preview {
                 preview.values(link.id, overrides);
@@ -415,6 +445,20 @@ impl RackStream for NodeStream {
 
     fn as_any_mut(&mut self) -> &mut dyn Any {
         self
+    }
+
+    fn quick(&self) -> bool {
+        self.links.iter().all(|l| l.quick)
+    }
+
+    fn rewinds(&self) -> bool {
+        self.links
+            .iter()
+            .all(|l| l.rewinds && l.processor.tail() == 0 && l.processor.latency() == 0)
+    }
+
+    fn rewind(&mut self, frames: usize) {
+        self.steady = self.steady.saturating_sub(frames as i64).max(0);
     }
 }
 

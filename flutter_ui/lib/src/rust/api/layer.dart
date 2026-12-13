@@ -7,6 +7,7 @@ import '../api.dart';
 import '../frb_generated.dart';
 import '../lib.dart';
 import 'assets.dart';
+import 'assets/style.dart';
 import 'audio.dart';
 import 'audio_editor.dart';
 import 'captions.dart';
@@ -24,6 +25,7 @@ import 'layer/clip_peaks.dart';
 import 'layer/clip_transform.dart';
 import 'layer/editorial_clips.dart';
 import 'layer/property_edit.dart';
+import 'layer/puppet.dart';
 import 'mixer.dart';
 import 'model.dart';
 import 'model_rows.dart';
@@ -3099,7 +3101,7 @@ class LayerReference {
   /// made and no pin floats.
   ///
   /// Returns the new pin's id, so the caller can select the row it just made.
-  UuidValue addPuppetPinAt(
+  BridgePuppetPinOutcome addPuppetPinAt(
           {required int frame,
           required BridgePuppetPinKind kind,
           required String name,
@@ -5005,8 +5007,8 @@ class LayerReference {
           that: this, effect: effect, enabled: enabled);
 
   /// Commit a staged effect stack — the mouse-up for a gesture Dart has been
-  /// editing through `BridgeEffectInstance::set_value` and previewing through
-  /// `CompositionReference::render_frame_with_preview`. The whole drag becomes
+  /// editing through `BridgeEffectInstance::set_value` and staging through
+  /// this same call between `ProjectReference::stage_arm` and its disarm. The whole drag becomes
   /// one undo step, which is the entire point of staging (docs/17 ABI v12).
   ///
   /// Only parameter *values* may cross this way: the staged stack must still

@@ -446,7 +446,7 @@ pub struct Composition {
     // Skipped while `None` so a project saved before the field existed
     // re-saves byte-identical (the round-trip test pins it).
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub beat_grid: Option<BeatGrid>,
+    pub beat_grid: Option<crate::markers::BeatGrid>,
     /// The **boxes and wires** this composition makes its picture with, in
     /// place of [`Self::layers`] (docs/impl/node-graph-comp.md §1.1).
     ///
@@ -463,15 +463,6 @@ pub struct Composition {
     pub graph: Option<crate::comp_graph::CompGraph>,
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
-pub struct BeatGrid {
-    /// Beats per minute. Always positive: a grid with no tempo is `None`
-    /// on the composition, never a zero here.
-    pub bpm: f64,
-    /// Where beat zero falls, in comp seconds — the detection's phase nudge.
-    pub phase: crate::time::Rational,
 }
 
 /// Comp-wide motion-blur settings (docs/06). Per-layer motion blur is a
@@ -3630,14 +3621,14 @@ pub(crate) fn layer_names_item(layer: &Layer, id: Uuid) -> bool {
     dependencies::kind(&layer.kind).any(|(target, _)| target == id)
 }
 
-// A comp is the large one, and boxing it would touch every place an item is
+// Footage is the large one, and boxing it would touch every place an item is
 // built or matched for a few bytes per item.
 #[allow(clippy::large_enum_variant)]
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum ProjectItem {
     Footage(FootageItem),
     Folder(Folder),
-    Composition(Composition),
+    Composition(Arc<Composition>),
     Solid(SolidDef),
 }
 
@@ -3664,7 +3655,7 @@ impl ProjectItem {
         match self {
             ProjectItem::Footage(f) => f.name = name,
             ProjectItem::Folder(f) => f.name = name,
-            ProjectItem::Composition(c) => c.name = name,
+            ProjectItem::Composition(c) => Arc::make_mut(c).name = name,
             ProjectItem::Solid(s) => s.name = name,
         }
     }
@@ -4218,7 +4209,7 @@ impl Document {
 
     pub fn comp_mut(&mut self, id: Uuid) -> Option<&mut Composition> {
         match self.item_mut(id) {
-            Some(ProjectItem::Composition(c)) => Some(c),
+            Some(ProjectItem::Composition(c)) => Some(Arc::make_mut(c)),
             _ => None,
         }
     }
@@ -4329,7 +4320,7 @@ impl Document {
 
     pub fn effect_file_paths_mut(&mut self) -> impl Iterator<Item = &mut String> {
         let comps = self.items.iter_mut().filter_map(|item| match item {
-            ProjectItem::Composition(c) => Some(c),
+            ProjectItem::Composition(c) => Some(Arc::make_mut(c)),
             _ => None,
         });
         comps
@@ -4364,7 +4355,7 @@ impl Document {
             return self.packed_ref_mut(id).map(|r| &mut r.absolute_path);
         }
         let comps = self.items.iter_mut().filter_map(|item| match item {
-            ProjectItem::Composition(c) => Some(c),
+            ProjectItem::Composition(c) => Some(Arc::make_mut(c)),
             _ => None,
         });
         comps.flat_map(Composition::effects_mut).find_map(|fx| {
@@ -4408,7 +4399,7 @@ impl Document {
 
     fn comps(&self) -> impl Iterator<Item = &Composition> {
         self.items.iter().filter_map(|item| match item {
-            ProjectItem::Composition(c) => Some(c),
+            ProjectItem::Composition(c) => Some(&**c),
             _ => None,
         })
     }
@@ -5041,7 +5032,7 @@ mod tests {
         inner_matted.layers.push(inner);
         let nested_real_id = inner_matted.id;
         let mut doc2 = Document::new();
-        doc2.items.push(ProjectItem::Composition(inner_matted));
+        doc2.items = vec![ProjectItem::Composition(inner_matted.into())];
         let mut pre2 = pre.clone();
         pre2.kind = LayerKind::Precomp {
             comp: nested_real_id,
@@ -5124,7 +5115,7 @@ mod tests {
         let (a, b) = (comp.layers[0].id, comp.layers[1].id);
         let comp_id = comp.id;
         let mut doc = Document::new();
-        doc.items.push(ProjectItem::Composition(comp));
+        doc.items.push(ProjectItem::Composition(comp.into()));
 
         let set = Op::SetLayerParent {
             comp: comp_id,
@@ -5297,7 +5288,7 @@ mod tests {
         let empty_id = empty.id;
 
         for comp in [inner, middle, outer, orphan, empty] {
-            doc.items.push(ProjectItem::Composition(comp));
+            doc.items.push(ProjectItem::Composition(comp.into()));
         }
 
         let named = |id: Uuid| comp_footage_items(&doc, doc.comp(id).unwrap());
@@ -5352,8 +5343,8 @@ mod tests {
             )]
             .into(),
         }));
-        doc.items.push(ProjectItem::Composition(one));
-        doc.items.push(ProjectItem::Composition(two));
+        doc.items.push(ProjectItem::Composition(one.into()));
+        doc.items.push(ProjectItem::Composition(two.into()));
 
         assert_eq!(
             comp_footage_items(&doc, doc.comp(one_id).unwrap()),
@@ -5426,7 +5417,7 @@ mod tests {
         let (centre_id, shot_id, reel_id, deep_id, cut_id, leaf_id) = ids;
         let mut doc = Document::new();
         for comp in [leaf, deep, cut, centre, shot, film, reel, aside] {
-            doc.items.push(ProjectItem::Composition(comp));
+            doc.items.push(ProjectItem::Composition(comp.into()));
         }
 
         let link = |id, more| CompLink { id, more };

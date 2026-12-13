@@ -224,6 +224,8 @@ abstract final class NativeWindows {
           {required bool ownTitle, required bool onTop, bool quiet = false}) =>
       _call<void>('adopt', {
         'window': window,
+        'minWidth': 360,
+        'minHeight': 240,
         'title': ownTitle,
         'onTop': onTop,
         'quiet': quiet,

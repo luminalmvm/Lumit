@@ -52,6 +52,10 @@ pub(super) fn renderer(
     // Viewer's GPU work.
     let mut renderer =
         crate::headless::HeadlessRenderer::new().map_err(|e| format!("export renderer: {e}"))?;
+    if let Some((vram, ram)) = lumit_budget::process::process_budgets() {
+        renderer.set_memory_budgets(vram, ram);
+        renderer.ledger().join_process();
+    }
     // A layer whose model engine will not paint stops the run here rather than
     // being drawn with the built-in engine and written to the file under the
     // model's name. The pre-flight turns away everything the document alone can
@@ -69,6 +73,7 @@ pub(super) fn renderer(
     // of one transform in the delivery path, which is the exact structure the
     // preview-equals-export promise forbids.
     renderer.set_colour_output(spec.colour_space.ocio_name().map(str::to_owned));
+    renderer.ledger().mark_export();
     Ok(renderer)
 }
 
@@ -258,6 +263,7 @@ pub(super) fn frames(
                 None => frame.map(Ok),
             }
         };
+        let reopened = std::cell::Cell::new(false);
         let redo = |renderer: &mut crate::headless::HeadlessRenderer,
                     src: usize,
                     mut why: String|
@@ -269,6 +275,7 @@ pub(super) fn frames(
                 );
                 if renderer.device_lost() {
                     *renderer = open()?;
+                    reopened.set(true);
                 } else {
                     renderer.clear_frame_textures();
                     renderer.drop_attachments();
@@ -447,6 +454,20 @@ pub(super) fn frames(
                 // Refused only when the writer has stopped, and it says why below.
                 if frames.send(packed).is_err() {
                     break 'frames;
+                }
+            }
+            if let (true, Some((wsrc, Rendered::Coming(..)))) = (reopened.take(), &waiting) {
+                let wsrc = *wsrc;
+                waiting = None;
+                match redo(&mut *renderer, wsrc, "the graphics device was lost".into()) {
+                    Ok(packed) => {
+                        reopened.set(false);
+                        waiting = Some((wsrc, Rendered::Bytes(packed)));
+                    }
+                    Err(e) => {
+                        rendered = Err(e);
+                        break;
+                    }
                 }
             }
         }

@@ -8,6 +8,7 @@
 // typing uses, and the document is written once when the drag ends. One drag
 // is then one undo step, and several selected layers are one step too.
 
+import '../state/preview_throttle.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
@@ -17,7 +18,6 @@ import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../shell/menu_bar_frb.dart' show MenuEntry, menuEntriesFlyout;
-import '../state/preview_throttle.dart';
 import '../state/text_documents.dart';
 import '../state/tools.dart';
 import '../theme/theme.dart';
@@ -90,9 +90,15 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
         onPaste: _copiedParagraph == null
             ? null
             : () => commitText(
-                ui, target, reflow((_) => _copiedParagraph!)),
-        onReset: () =>
-            commitText(ui, target, reflow((_) => plainParagraphStyle)),
+                ui,
+                target,
+                reflow((p) =>
+                    _copiedParagraph!.copyWith(orientation: p.orientation))),
+        onReset: () => commitText(
+            ui,
+            target,
+            reflow((p) =>
+                plainParagraphStyle.copyWith(orientation: p.orientation))),
         child: child,
       );
 
@@ -263,7 +269,6 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
   /// Write [change] to every selected text layer as one undo step, or to the
   /// Type tool's options when none is selected.
   void commitText(LumitUiState ui, TextTarget target, TextChange change) {
-    _throttle.cancel();
     if (_staged != null) setState(() => _staged = null);
     if (ui.liveText.value.isNotEmpty) ui.liveText.value = const {};
     if (target.layers.isEmpty) {
@@ -274,6 +279,7 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
             fill: ToolColour(next.fill.r, next.fill.g, next.fill.b))
         ..textStyle = next.style
         ..paragraphStyle = next.paragraph;
+      _throttle.cancel();
       return;
     }
     final app = context.read<LumitState>();

@@ -10,28 +10,9 @@ impl LayerReference {
         kind: BridgePuppetPinKind,
         name: String,
         at: [f64; 2],
+        rest: [f64; 2],
     ) -> Result<(lumit_core::puppet::PuppetBlock, Rational, Uuid), BridgeError> {
         let layer = self.item()?;
-        let ghost = lumit_render::puppet::ghost(self.layer_id).ok_or(BridgeError::PuppetNoMesh)?;
-        let (triangle, weights) =
-            lumit_core::puppet::locate_in(&ghost.deformed, &ghost.mesh.triangles, at)
-                .ok_or(BridgeError::PuppetOutsideMesh)?;
-        let corners = ghost
-            .mesh
-            .triangles
-            .get(triangle)
-            .ok_or(BridgeError::PuppetOutsideMesh)?;
-        let mut rest = [0.0; 2];
-        for (weight, corner) in weights.iter().zip(corners) {
-            let vertex = ghost
-                .mesh
-                .vertices
-                .get(*corner as usize)
-                .ok_or(BridgeError::PuppetOutsideMesh)?;
-            rest[0] += weight * vertex[0];
-            rest[1] += weight * vertex[1];
-        }
-
         let offset = layer.start_offset.0;
         let local = self
             .composition()?
@@ -142,6 +123,7 @@ impl BridgePuppetPin {
             } else {
                 lumit_core::puppet::DEFAULT_EXTENT
             },
+            rest: None,
             extra: serde_json::Map::new(),
         })
     }
@@ -203,4 +185,35 @@ impl BridgePuppet {
             extra: serde_json::Map::new(),
         })
     }
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BridgePuppetPinOutcome {
+    Placed { id: Uuid },
+    NoMesh,
+    OutsideMesh,
+}
+
+#[frb(ignore)]
+pub(super) fn rest_of(layer: Uuid, x: f64, y: f64) -> Result<[f64; 2], BridgePuppetPinOutcome> {
+    let ghost = lumit_render::puppet::ghost(layer).ok_or(BridgePuppetPinOutcome::NoMesh)?;
+    let (tri, bary) = lumit_core::puppet::locate_in(&ghost.deformed, &ghost.mesh.triangles, [x, y])
+        .ok_or(BridgePuppetPinOutcome::OutsideMesh)?;
+    let corners = ghost
+        .mesh
+        .triangles
+        .get(tri)
+        .ok_or(BridgePuppetPinOutcome::OutsideMesh)?;
+    let mut rest = [0.0f64; 2];
+    for (w, i) in bary.iter().zip(corners.iter()) {
+        let v = ghost
+            .mesh
+            .vertices
+            .get(*i as usize)
+            .ok_or(BridgePuppetPinOutcome::OutsideMesh)?;
+        rest[0] += w * v[0];
+        rest[1] += w * v[1];
+    }
+    Ok(rest)
 }

@@ -233,14 +233,33 @@ impl MixWork {
     /// ([`Self::owns_live`]).
     #[must_use]
     pub(crate) fn owning_live(mut self) -> Self {
-        self.buffers.allocate(self.buffers.nodes.len());
         self.owns_live = true;
+        self.with_scratch()
+    }
+
+    #[must_use]
+    pub(crate) fn with_scratch(mut self) -> Self {
+        self.buffers.allocate(self.buffers.nodes.len());
         self
     }
 
     #[must_use]
     pub fn rate(&self) -> u32 {
         self.rate
+    }
+
+    pub(crate) fn copy_state_from(&mut self, from: &MixWork) {
+        for (a, b) in self.buffers.nodes.iter_mut().zip(from.buffers.nodes.iter()) {
+            *a = *b;
+        }
+        for (a, b) in self.buffers.sends.iter_mut().zip(from.buffers.sends.iter()) {
+            *a = *b;
+        }
+        self.sidechain_monitor = from.sidechain_monitor;
+        self.master = from.master;
+        self.limiter.copy_from(&from.limiter);
+        self.limit = from.limit;
+        self.seen = from.seen;
     }
 
     /// Lend the jog's buffer out, so the mix can run while the jog holds it.

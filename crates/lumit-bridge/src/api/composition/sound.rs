@@ -32,10 +32,11 @@ impl CompositionReference {
 
     #[frb(sync)]
     pub fn set_sound_mix(&self, mixed: bool) -> Result<(), BridgeError> {
-        self.commit(lumit_core::ops::Op::SetSoundMix {
-            comp: self.id,
-            on: mixed,
-        })
+        let (proj, comp, on) = (self.project()?, self.id, mixed);
+        let mark = lumit_core::ops::Op::SetSoundMix { comp, on };
+        let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
+        let joined = proj.store.commit_into_last(mark);
+        joined.map(drop).map_err(BridgeError::OpError)
     }
 
     /// **Convert the mix to a precomp**: pack every Audio layer of this comp
@@ -346,7 +347,7 @@ impl CompositionReference {
             children.push(built.id);
             ops.push(Op::AddItem {
                 index: doc.items.len() + queued + n,
-                item: Box::new(ProjectItem::Composition(built)),
+                item: Box::new(ProjectItem::Composition(built.into())),
             });
         }
         ops.push(Op::SetFolderChildren { folder, children });

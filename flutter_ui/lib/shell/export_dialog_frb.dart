@@ -1852,6 +1852,8 @@ class _ExportDialogState extends State<_ExportDialog> {
                       max: 16384,
                       fill: t.surface0,
                       onChanged: (v) => _setResize(width: v.toInt()),
+                      stageLive: false,
+                      onChangeLive: (v) => _setResize(width: v.toInt()),
                     )
                   : _well(t, '$_resizeWidth',
                       key: const ValueKey('export-resize-width'),
@@ -1872,6 +1874,8 @@ class _ExportDialogState extends State<_ExportDialog> {
                       max: 16384,
                       fill: t.surface0,
                       onChanged: (v) => _setResize(height: v.toInt()),
+                      stageLive: false,
+                      onChangeLive: (v) => _setResize(height: v.toInt()),
                     )
                   : _well(t, '$_resizeHeight',
                       key: const ValueKey('export-resize-height'),
@@ -2032,7 +2036,7 @@ class _ExportDialogState extends State<_ExportDialog> {
   List<String> get _colourOptions => [
         if (_caps.colourSpaces.isEmpty) _colourSpace,
         ..._caps.colourSpaces,
-        if (_caps.colourSpaces.isNotEmpty)
+        if (_caps.colourSpaces.isNotEmpty && _format.key != 'exr')
           for (final space in widget.colour.spaces)
             if (!_caps.colourSpaces.contains(space)) space,
       ];
@@ -2534,11 +2538,7 @@ class _ExportDialogState extends State<_ExportDialog> {
       height: dialogControlHeight,
       alignment: AlignmentDirectional.centerStart,
       padding: const EdgeInsets.symmetric(horizontal: 8),
-      decoration: BoxDecoration(
-        color: t.surface0,
-        border: Border.all(color: t.hairline),
-        borderRadius: BorderRadius.circular(t.tokens.sectionRadius),
-      ),
+      decoration: t.m.wellFace(),
       child: lead == null
           ? words
           : Row(children: [
@@ -2647,7 +2647,7 @@ class _ExportDialogState extends State<_ExportDialog> {
           text = l10n.exportRemoteFetching(percent(done, total));
         case BridgeShareAsking_Done(:final path):
           _waitTimer?.cancel();
-          app.postNotice(l10n.exportRemoteDone(_leaf(path)));
+          app.postNotice(l10n.exportRemoteDone(_leaf(path)), done: true);
           return widget.onClose();
         case BridgeShareAsking_Failed(:final why):
           return failed(switch (why) {
@@ -2702,7 +2702,7 @@ class _ExportDialogState extends State<_ExportDialog> {
           margin: const EdgeInsetsDirectional.only(end: dialogTabGap),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(t.tokens.sectionRadius),
+            borderRadius: BorderRadius.circular(t.tokens.rMd),
             border: Border.all(
                 color: on ? t.hairlineStrong : const Color(0x00000000)),
           ),
@@ -2739,6 +2739,7 @@ class _ExportDialogState extends State<_ExportDialog> {
 
   void _setFormat(_Format format) => _edit(() {
         _format = format;
+        if (format.key == 'exr' && _colourFromConfig) _colourSpace = '';
         // A chosen path keeps its stem but not its extension — `shot.mp4` as a
         // PNG sequence would write `shot.mp4.00001`-shaped nonsense.
         final path = _path;
@@ -3223,10 +3224,10 @@ class _ExportDialogState extends State<_ExportDialog> {
           margin: const EdgeInsetsDirectional.only(end: dialogTabGap),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(t.tokens.sectionRadius),
+            borderRadius: BorderRadius.circular(t.tokens.rMd),
             border: Border.all(
                 color: Focus.of(context).hasFocus
-                    ? t.accent
+                    ? t.m.accentLine
                     : on
                         ? t.hairlineStrong
                         : const Color(0x00000000)),

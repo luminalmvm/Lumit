@@ -20,7 +20,10 @@ pub(super) fn measure_pending(state: &mut WorkerState) {
     let Some(document) = measure_document(&state.project) else {
         return;
     };
-    measure_frame(&mut state.renderer, &document, comp, frame, quality);
+    let _stop = lumit_render::cancel::Scope::new(state.epochs.any.token());
+    if measure_frame(&mut state.renderer, &document, comp, frame, quality) {
+        state.pending_measure.get_or_insert((comp, frame, quality));
+    }
 }
 
 /// The document the idle measure renders against — **and the only place that
@@ -60,12 +63,12 @@ fn measure_frame(
     comp: Uuid,
     frame: u64,
     quality: lumit_render::plan::Quality,
-) {
+) -> bool {
     renderer.measure_frames(true);
     // The result is the numbers, which the profile sink has already carried
     // off; the texture is dropped. A fault here is a fault the scrub will
     // report in its own right.
-    _ = renderer.render_prepared_named(
+    let made = renderer.render_prepared_named(
         document,
         comp,
         frame,
@@ -74,6 +77,7 @@ fn measure_frame(
         None,
     );
     renderer.measure_frames(false);
+    matches!(made, Err(e) if e == lumit_render::cancel::CANCELLED)
 }
 
 /// Copy ONE held frame down to disk while the editor is idle — so a session
@@ -233,6 +237,8 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
         state.fill_exhausted = true;
         return;
     }
+    // Any request stops the fill's frame, which is made again next turn.
+    let _stop = lumit_render::cancel::Scope::new(state.epochs.any.token());
     // The fill banks for the view the user is working in, under its look.
     state.serve_active();
     // A 3D viewport is a draft that moves all the time: filling through it
@@ -341,8 +347,7 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
     // made were evicted before playback asked for them and the next turn made
     // them again. The fill never ran out, and an idle editor kept the graphics
     // card busy.
-    let (ram_used, ram_budget, _, _, _) = crate::framecache::stats();
-    let mut room = (budget + ram_budget.saturating_sub(ram_used)) / frame_bytes;
+    let mut room = (budget + crate::framecache::account::free()) / frame_bytes;
     // Frames the disk holds are asked for as the walk passes them, and the walk
     // carries on. A load is a message to another thread, thus queueing several
     // costs nothing here — and by the time the fill comes round again they have
@@ -360,6 +365,9 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
     for frame in crate::playback::fill_order(anchor, first, last) {
         if room == 0 {
             break;
+        }
+        if lumit_render::cancel::requested() {
+            return;
         }
         // Naming the frame is what tells the fill whether there is anything to
         // do — and under content keying the name is the same one every tier files
@@ -382,8 +390,7 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
                 if !in_memory {
                     room -= 1;
                 }
-                let (used, budget, _) = state.renderer.frame_texture_stats();
-                let fits = used + frame_bytes <= budget;
+                let fits = state.renderer.frame_texture_fits(frame_bytes);
                 // A full card climbs nothing, from memory or from disk: a
                 // promotion would push another frame down, and the next turn
                 // would promote that one, round and round through the disk
@@ -436,14 +443,15 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
         // device with slow read-backs is a fill that never ends. So the fill
         // waits for a slot instead: not exhausted, nothing made this turn, and
         // the worker comes back in a couple of milliseconds.
-        let (used, budget, _) = state.renderer.frame_texture_stats();
-        if used + frame_bytes > budget && state.renderer.demotions_saturated() {
+        if !state.renderer.frame_texture_fits(frame_bytes) && state.renderer.demotions_saturated() {
             return;
         }
-        // Any request stops the fill's frame, which is made again next turn.
-        let _stop = lumit_render::cancel::Scope::new(state.epochs.any.token());
+        if !scrub::ready_to_fill(state, &document, comp_ref.id, frame, quality) {
+            return;
+        }
         let stood_in = lumit_gpu::device::read_stand_ins() + lumit_media::stand_ins();
-        match prepare_frame(
+        let started = web_time::Instant::now();
+        let outcome = prepare_frame(
             state,
             &document,
             comp_ref.id,
@@ -451,7 +459,12 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
             quality,
             bgra,
             Some(revision),
-        ) {
+        );
+        if !matches!(&outcome, Err(e) if *e != lumit_render::cancel::CANCELLED) {
+            let cost = started.elapsed().as_secs_f64();
+            crate::preview_size::observe_fill(comp_ref.id, state.view_id(), scale, revision, cost);
+        }
+        match outcome {
             // Tell the frontend, or the fill is invisible: the cache bar only
             // redraws when it hears something, and a fill shows no frame.
             Ok(_) => _ = stream.add(WorkerResponse::CacheFilled),

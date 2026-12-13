@@ -697,7 +697,7 @@ pub fn new_comp_ops(
         .count();
     ops.push(Op::AddItem {
         index: doc.items.len() + queued,
-        item: Box::new(ProjectItem::Composition(comp)),
+        item: Box::new(ProjectItem::Composition(comp.into())),
     });
 
     // The folder may have been created earlier in this same batch, so it is

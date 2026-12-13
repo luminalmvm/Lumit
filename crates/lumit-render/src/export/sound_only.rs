@@ -96,9 +96,9 @@ pub(super) fn write_stems(
     out_path: &Path,
     spec: &ExportSpec,
     cancel: &AtomicBool,
-) -> Result<(), String> {
+) -> Result<Vec<PathBuf>, String> {
     if !spec.stems || !carries_sound(spec) {
-        return Ok(());
+        return Ok(Vec::new());
     }
     let comp = doc.comp(comp_id).ok_or("composition missing")?;
     let span = Span::of(comp, spec);
@@ -123,7 +123,13 @@ pub(super) fn write_stems(
             .iter()
             .find(|l| l.id == node.layer)
             .map_or("Bus", |l| l.name.as_str());
-        let path = stem_path(out_path, name, format.extension());
+        let mut path = stem_path(out_path, name, format.extension());
+        let mut n = 1;
+        while written.iter().any(|w| same_name(w, &path)) {
+            n += 1;
+            let numbered = format!("{} {n}", name.trim());
+            path = stem_path(out_path, &numbered, format.extension());
+        }
         written.push(path.clone());
         let result = write_sound(&path, format, spec, audio, cancel, &mut |_| {}, &mut |_| {});
         if let Err(e) = result {
@@ -133,8 +139,9 @@ pub(super) fn write_stems(
     }
     if cancel.load(Ordering::Relaxed) {
         tidy(&written);
+        written.clear();
     }
-    Ok(())
+    Ok(written)
 }
 
 /// What a stem is written as: the export's own sound format, PCM in a `.wav`
@@ -164,4 +171,8 @@ fn stem_path(out_path: &Path, bus: &str, ext: &str) -> PathBuf {
         })
         .collect();
     out_path.with_file_name(format!("{stem} - {}.{ext}", bus.trim()))
+}
+
+fn same_name(a: &Path, b: &Path) -> bool {
+    a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
 }

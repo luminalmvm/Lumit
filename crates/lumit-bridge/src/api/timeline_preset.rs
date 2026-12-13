@@ -83,6 +83,7 @@ impl ProjectReference {
                 _ => None,
             })
             .ok_or(BridgeError::InvalidComp)?;
+        let comp = std::sync::Arc::make_mut(comp);
         comp.set_timeline(true);
         for audio in [false, true] {
             let mut layer = crate::edits::base_layer(

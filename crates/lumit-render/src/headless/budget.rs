@@ -2,6 +2,8 @@
 
 use super::HeadlessRenderer;
 
+pub(super) const YIELDED: &str = "yielded for room on the card";
+
 impl HeadlessRenderer {
     #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
     #[must_use]
@@ -89,6 +91,11 @@ impl HeadlessRenderer {
 
     /// The frame just made, if it could never fit and was skipped rather than
     /// drawn. `before` is [`Self::frames_over_budget`] from before it.
+    #[must_use]
+    pub fn frames_yielded(&self) -> u64 {
+        self.gpu.frames_yielded()
+    }
+
     pub(super) fn skipped_over_budget(
         &self,
         before: u64,

@@ -22,6 +22,7 @@ fn benchmark_vod_scrubbing() {
     let ProjectItem::Composition(comp) = doc.item_mut(id).unwrap() else {
         unreachable!()
     };
+    let comp = std::sync::Arc::make_mut(comp);
     comp.duration = Duration(span);
     comp.frame_rate = FrameRate::new(60, 1).unwrap();
     let clip = Clip::new(ClipSource::Footage(item), zero, span, zero, span);

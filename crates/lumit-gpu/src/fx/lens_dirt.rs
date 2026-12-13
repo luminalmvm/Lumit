@@ -2,7 +2,6 @@
 //! size, spread wide, then the dirt drawn and lit at full size.
 
 use crate::pipeline_cache::DevicePipelines as _;
-use std::sync::OnceLock;
 
 use crate::GpuContext;
 
@@ -95,13 +94,12 @@ pub(super) struct LensDirtFx {
 }
 
 impl LensDirtFx {
-    pub(super) fn new(ctx: &GpuContext) -> Self {
-        let device = &ctx.device;
+    pub(super) fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-lens-dirt"),
             source: wgpu::ShaderSource::Wgsl(
                 super::at_depth(
-                    ctx.working(),
+                    working,
                     concat!(
                         include_str!("../fx_noise_core.wgsl"),
                         include_str!("../fx_lens_dirt.wgsl")
@@ -151,7 +149,7 @@ impl LensDirtFx {
                 &[
                     (0, Slot::Tex),
                     (3, Slot::Tex),
-                    (5, Slot::Store(ctx.working())),
+                    (5, Slot::Store(working)),
                     (1, Slot::Uniform),
                 ],
             ),
@@ -160,7 +158,7 @@ impl LensDirtFx {
 }
 
 /// Built on first use: most projects never draw any lens dirt.
-pub(super) type LazyLensDirt = OnceLock<LensDirtFx>;
+pub(super) type LazyLensDirt = super::warm::Warm<LensDirtFx>;
 
 impl FxEngine {
     /// Lens dirt over a linear working texture (premultiplied), returning a new
@@ -175,7 +173,13 @@ impl FxEngine {
     ) -> wgpu::Texture {
         use wgpu::util::DeviceExt;
         use wgpu::TextureUsages as U;
-        let fx = self.lens_dirt.get_or_init(|| LensDirtFx::new(ctx));
+        let (device, working) = (ctx.device.clone(), ctx.working());
+        let Some(fx) = self
+            .lens_dirt
+            .get_or_start(self.stands_in(), move || LensDirtFx::new(&device, working))
+        else {
+            return src.clone();
+        };
         let (qw, qh) = (w.div_ceil(4), h.div_ceil(4));
         let diag = (w as f32).hypot(h as f32);
         let ubuf = ctx

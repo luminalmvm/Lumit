@@ -512,7 +512,7 @@ impl CompositionReference {
     /// would not give it back.
     #[frb(sync)]
     pub fn get_settings(&self) -> Result<BridgeCompSettings, BridgeError> {
-        Ok(BridgeCompSettings::read(&self.composition()?))
+        Ok(BridgeCompSettings::read(&*self.composition()?))
     }
 
     /// The comp's **Start timecode**: the time its first frame reads, as
@@ -749,17 +749,11 @@ impl CompositionReference {
 
     /// The composition this reference names, cloned out of the current snapshot.
     #[frb(ignore)]
-    pub(crate) fn composition(&self) -> Result<lumit_core::model::Composition, BridgeError> {
+    pub(crate) fn composition(&self) -> Result<crate::comp_view::CompView, BridgeError> {
         let proj = self.project()?;
         let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-        let snapshot = proj.store.snapshot();
-
-        match snapshot.item(self.id).ok_or(BridgeError::InvalidComp)? {
-            lumit_core::model::ProjectItem::Composition(composition) => Ok(composition.clone()),
-            // A CompositionReference pointing at a non-composition item means the
-            // id was reused or the reference outlived its item.
-            _ => Err(BridgeError::InvalidComp),
-        }
+        crate::comp_view::CompView::of(proj.store.snapshot(), self.id)
+            .ok_or(BridgeError::InvalidComp)
     }
 }
 

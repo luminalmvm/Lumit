@@ -3,7 +3,7 @@ use lumit_core::model::TextDocument;
 use crate::capture::Property;
 use crate::report::{ItemPath, Outcome, Reason};
 
-use super::props::{axis_of, child, display_name, group, match_name_of, still};
+use super::props::{axis_of, child, display_name, group, match_name_of, scalar, still};
 use super::{linear_colour, Conv};
 
 pub(super) fn source_text(props: &[Property]) -> &serde_json::Value {
@@ -84,7 +84,12 @@ pub(super) fn text(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> 
     });
     if changes
         || !group(parts, "ADBE Text Animators").is_empty()
-        || still(parts, "ADBE Text Path", 0).is_some_and(|mask| mask != 0.0)
+        || (still(parts, "ADBE Text Path", 0).is_some_and(|mask| mask != 0.0)
+            && (still(parts, "ADBE Text Reverse Path", 0).is_some_and(|on| on != 0.0)
+                || still(parts, "ADBE Text Perpendicular To Path", 0) == Some(0.0)
+                || still(parts, "ADBE Text Force Align Path", 0).is_some_and(|on| on != 0.0)
+                || word("text").contains(['\n', '\r'])
+                || !matches!(justification, None | Some(7413))))
         || number("tsume").is_some_and(|tsume| tsume != 0.0)
         || !matches!(justification, None | Some(7413..=7418))
     {
@@ -163,6 +168,36 @@ pub(super) fn text(conv: &mut Conv<'_>, path: &ItemPath, props: &[Property]) -> 
         captions: None,
         extra: serde_json::Map::new(),
     }
+}
+
+pub(super) fn on_path(
+    conv: &mut Conv<'_>,
+    path: &ItemPath,
+    props: &[Property],
+    masks: &[lumit_core::mask::Mask],
+    document: &mut TextDocument,
+) {
+    let parts = group(props, "ADBE Text Properties");
+    let Some(n) = still(parts, "ADBE Text Path", 0)
+        .map(|n| n.round() as usize)
+        .filter(|n| *n > 0)
+    else {
+        return;
+    };
+    let parade = group(props, "ADBE Mask Parade");
+    if !parade.get(n - 1).is_some_and(|node| node.mask.is_some()) {
+        return;
+    }
+    let at = parade
+        .iter()
+        .take(n - 1)
+        .filter(|m| m.mask.is_some())
+        .count();
+    let Some(mask) = masks.get(at) else {
+        return;
+    };
+    document.path = Some(mask.id);
+    document.path_offset = scalar(conv, path, parts, "ADBE Text First Margin", 0, 0.0);
 }
 
 /// Where After Effects' origin for a text layer falls inside the raster Lumit

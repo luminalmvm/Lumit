@@ -208,9 +208,9 @@ impl Realiser<'_> {
         let painted = || {
             let set = crate::decode::flow_settings(params);
             let mut held = self.flow?.borrow_mut();
-            let engine = held
-                .engine
-                .get_or_insert_with(|| lumit_flow::FlowEngine::with_context(&self.ctx));
+            let engine = held.engine.get_or_insert_with(|| {
+                lumit_flow::FlowEngine::with_context(&self.ctx).stopping(crate::cancel::requested)
+            });
             // The solver and the reads run on encoders of their own.
             self.ctx.flush();
             let (fwd, bwd) = engine.flow_pair_textures(a, b, &set)?;
@@ -470,7 +470,24 @@ impl Realiser<'_> {
                 // the nested picture was built again at each neighbour time, and
                 // the pair is compared here. Every other kind takes the decoded
                 // route below, unchanged.
+                let one_by_one = super::neighbour_textures::one_at_a_time(l);
+                let fetch = |offset: i32| match &l.source {
+                    DrawSource::Nested {
+                        width,
+                        height,
+                        background,
+                        scale,
+                        ..
+                    } => self.magnified(*scale).rebuilt_neighbour(
+                        l,
+                        offset,
+                        (*width, *height),
+                        *background,
+                    ),
+                    _ => self.decoded_neighbour(l, offset),
+                };
                 let (neighbours, flow) = match &l.source {
+                    _ if one_by_one => (Vec::new(), Vec::new()),
                     DrawSource::Resident {
                         texture,
                         neighbours,
@@ -594,6 +611,8 @@ impl Realiser<'_> {
                     self.late_clones(l.dof_inputs.get(slot), points, w, h, l.natural_size)
                 };
                 let side = crate::fxops::Side {
+                    neighbour: one_by_one
+                        .then_some(&fetch as &dyn Fn(i32) -> Option<wgpu::Texture>),
                     roto: &roto_mattes,
                     planes: &planes,
                     late: Some(&late),
@@ -618,7 +637,8 @@ impl Realiser<'_> {
                     fx_ms.as_mut(),
                     // The per-effect cache, for a source the builder
                     // could name; one it could not runs as before.
-                    l.fx_input_key.map(|key| (self.fx_cache, key)),
+                    l.fx_input_key
+                        .map(|key| (self.fx_cache, self.fx_store_key(key, &l.source))),
                 )
             })
         };
@@ -629,5 +649,23 @@ impl Realiser<'_> {
             tex.height() as f32 / source_h as f32,
         );
         (tex, grow, model_depth)
+    }
+
+    fn fx_store_key(&self, key: u128, source: &DrawSource) -> u128 {
+        let working = self.ctx.working();
+        let key = if working == lumit_gpu::WORKING_FORMAT {
+            key
+        } else {
+            crate::cache::folded(b"working/", key, format!("{working:?}").as_bytes())
+        };
+        let Some(config) = self.colour_config else {
+            return key;
+        };
+        let space = match source {
+            DrawSource::Pixels { colour_space, .. } => colour_space.as_deref(),
+            _ => None,
+        };
+        let colour = format!("{}/{space:?}", config.hash);
+        crate::cache::folded(b"colour/", key, colour.as_bytes())
     }
 }

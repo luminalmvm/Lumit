@@ -141,6 +141,7 @@ class _TimelineTextRowState extends State<TimelineTextRow> {
       controller: _text!,
       focusNode: _focus,
       width: width,
+      submitOnLostFocus: true,
       onSubmitted: _words,
     );
   }
@@ -177,7 +178,7 @@ class _TimelineTextRowState extends State<TimelineTextRow> {
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: t.body.copyWith(
-                      color: Color.lerp(t.body.color, t.textPrimary, lit))),
+                      color: Color.lerp(t.textMuted, t.textPrimary, lit))),
             ),
           ),
         ),

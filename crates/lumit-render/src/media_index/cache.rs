@@ -12,6 +12,7 @@ pub(super) type Stamp = (u64, SystemTime);
 #[derive(Clone, PartialEq, Eq, Hash)]
 pub(super) struct File {
     pub path: PathBuf,
+    artboard: u32,
     pub stamp: Stamp,
 }
 
@@ -62,6 +63,7 @@ impl<T: Clone + ByteSized> Cache<T> {
     ) -> Result<T, MediaError> {
         let file = File {
             path: src.path.clone(),
+            artboard: src.source_layer.map_or(0, |l| l.3),
             stamp,
         };
         let pending = loop {

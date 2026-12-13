@@ -123,7 +123,7 @@ fn two_clips(dress: impl Fn(&mut Clip)) -> (Arc<Document>, Uuid) {
         .push(solid(grey, "grey", [0.5, 0.5, 0.5, 1.0], COMP, COMP));
     let inner = comp_of("Inner", vec![layer("red", LayerKind::Solid { def: red })]);
     let inner_id = inner.id;
-    doc.items.push(ProjectItem::Composition(inner));
+    doc.items.push(ProjectItem::Composition(inner.into()));
     let second = |n: i64| Rational::new(n, 1).unwrap();
     let clip = |at: i64| {
         Clip::new(
@@ -147,7 +147,7 @@ fn two_clips(dress: impl Fn(&mut Clip)) -> (Arc<Document>, Uuid) {
         vec![row, layer("plate", LayerKind::Solid { def: grey })],
     );
     let id = comp.id;
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     (Arc::new(doc), id)
 }
 
@@ -178,7 +178,7 @@ fn an_adjustment_clip_processes_the_tracks_below_only_during_its_span() {
     coverage.layers.push(coverage_layer);
     adjustment.adjustment_coverage = Some(coverage.id);
     let coverage_id = coverage.id;
-    doc.items.push(ProjectItem::Composition(coverage));
+    doc.items.push(ProjectItem::Composition(coverage.into()));
     let mut graph = CompGraph::new_with_output();
     let out = graph.nodes[0].id();
     let input = Uuid::now_v7();
@@ -212,7 +212,7 @@ fn an_adjustment_clip_processes_the_tracks_below_only_during_its_span() {
     let mut node_effect = lumit_core::fx::builtins::instantiate("node_graph").unwrap();
     lumit_core::fx::effects::node_graph::bind(&mut node_effect, node_comp.id, &graph);
     node_comp.graph = Some(graph);
-    doc.items.push(ProjectItem::Composition(node_comp));
+    doc.items.push(ProjectItem::Composition(node_comp.into()));
     let mut node_adjustment = Clip::new(
         ClipSource::Adjustment,
         Rational::ZERO,
@@ -233,8 +233,8 @@ fn an_adjustment_clip_processes_the_tracks_below_only_during_its_span() {
     let higher = comp_of("Above", vec![row, title, picture]);
     let lower_id = lower.id;
     let higher_id = higher.id;
-    doc.items.push(ProjectItem::Composition(lower));
-    doc.items.push(ProjectItem::Composition(higher));
+    doc.items.push(ProjectItem::Composition(lower.into()));
+    doc.items.push(ProjectItem::Composition(higher.into()));
     let doc = Arc::new(doc);
     let mut sample = |doc: &Arc<Document>, id, frame, x| {
         let (px, width, _) = renderer.render_rgba(doc, id, frame, 1.0).unwrap();
@@ -261,6 +261,7 @@ fn an_adjustment_clip_processes_the_tracks_below_only_during_its_span() {
             _ => None,
         })
         .unwrap();
+    let coverage = std::sync::Arc::make_mut(coverage);
     coverage.layers[0].transform.position_x = lumit_core::anim::Property::fixed(56.0);
     let moved = Arc::new(moved);
     assert_eq!(sample(&moved, higher_id, 90, 12), original);
@@ -317,7 +318,7 @@ fn clip_placement_reaches_the_canvas_before_the_picture_is_cropped() {
     );
     let host = comp_of("Programme", vec![row]);
     let id = host.id;
-    doc.items.push(ProjectItem::Composition(host));
+    doc.items.push(ProjectItem::Composition(host.into()));
     let original = Arc::new(doc);
     let red = |px: [u8; 3]| px[0] > 200 && px[1] < 30;
     for n in [30, 90, 150] {

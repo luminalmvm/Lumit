@@ -1,4 +1,5 @@
 use super::*;
+use lumit_core::model::EffectInstance;
 
 mod artwork;
 
@@ -80,7 +81,7 @@ pub(super) fn render_edit_preview(
     let Some(document) = req.stage(base, revision)? else {
         return Ok(());
     };
-    publish_preview(state, stream, &comp, frame, scale, document)
+    publish_preview(state, stream, &comp, frame, scale, document.into())
 }
 
 #[frb(ignore)]
@@ -130,7 +131,14 @@ pub(super) fn render_comp_with_preview(
     }
 
     let Some(layer_ref) = req.layer else {
-        return publish_preview(state, stream, &req.comp, req.frame, req.scale, document);
+        return publish_preview(
+            state,
+            stream,
+            &req.comp,
+            req.frame,
+            req.scale,
+            document.into(),
+        );
     };
     let comp = document
         .comp_mut(layer_ref.comp_id)
@@ -254,39 +262,54 @@ pub(super) fn render_comp_with_preview(
     if let Some(preview) = isolated {
         preview.finish(&mut document)?;
     }
-    publish_preview(state, stream, &req.comp, req.frame, req.scale, document)
+    publish_preview(
+        state,
+        stream,
+        &req.comp,
+        req.frame,
+        req.scale,
+        document.into(),
+    )
 }
 
 #[frb(ignore)]
-fn publish_preview(
+pub(super) fn publish_preview(
     state: &mut WorkerState,
     stream: &mut WorkerResponseStream,
     comp: &CompositionReference,
     frame: u64,
     asked: f32,
-    mut document: lumit_core::model::Document,
+    mut document: std::sync::Arc<lumit_core::model::Document>,
 ) -> Result<(), BridgeError> {
     if !crate::realtime::live_update() {
         return Ok(());
     }
     let wireframe = crate::realtime::wireframe_drags();
     if wireframe {
-        crate::realtime::wireframe_document(&mut document);
+        crate::realtime::wireframe_document(std::sync::Arc::make_mut(&mut document));
     }
-    crate::realtime::draft_flares(&mut document);
-    let (comp_width, comp_height) = document
-        .comp(comp.id)
-        .map_or((1, 1), |c| (c.width, c.height));
+    let full_res = crate::realtime::full_res_drags();
+    let settled =
+        (!wireframe && !full_res && sharpen::has_flare(&document)).then(|| document.clone());
+    if settled.is_some() {
+        crate::realtime::draft_flares(std::sync::Arc::make_mut(&mut document));
+    }
 
     state.serve_active();
-    let document = viewed_through(
-        state.prefix.clone(),
-        state.camera_view(),
-        std::sync::Arc::new(document),
-    );
-    let scale = crate::realtime::drag_scale(comp_width, comp_height, asked);
+    let document = viewed_through(state.prefix.clone(), state.camera_view(), document);
+    let settled = settled.map(|d| viewed_through(state.prefix.clone(), state.camera_view(), d));
+    let view = state.view_id();
+    let limit = crate::realtime::drag_limit();
     let started = web_time::Instant::now();
+    let divisor = if wireframe || full_res {
+        1
+    } else {
+        let pixels = crate::preview_size::pixels(&document, comp.id, asked);
+        crate::preview_size::drag_divisor(comp.id, view, asked, pixels, limit, started)
+    };
+    let scale = asked / divisor as f32;
     lumit_render::build::set_outlines_only(wireframe);
+    let yields = state.renderer.frames_yielded();
     watched(state, stream, frame, false, |state, stream| {
         publish_frame(
             state,
@@ -301,8 +324,16 @@ fn publish_preview(
     });
     lumit_render::build::set_outlines_only(false);
 
-    if !wireframe {
-        crate::realtime::observe_drag(started.elapsed().as_secs_f64());
+    if state.renderer.frames_yielded() != yields {
+        crate::preview_size::yielded(comp.id, view, asked, divisor);
+    } else if !wireframe {
+        let cost = started.elapsed().as_secs_f64();
+        crate::preview_size::observe_drag(comp.id, view, asked, divisor, cost, limit);
+    }
+    state.sharpen = None;
+    if !wireframe && (divisor > 1 || settled.is_some()) {
+        let full = settled.unwrap_or_else(|| document.clone());
+        sharpen::after_coarse(state, comp, frame, asked, divisor, document, full, true);
     }
     Ok(())
 }

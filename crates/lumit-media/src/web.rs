@@ -42,8 +42,8 @@ struct Held {
     probe: MediaProbe,
     fingerprint: Fingerprint,
     index: FrameIndex,
-    /// The sound at the file's own rate, interleaved stereo.
-    sound: Option<(u32, Arc<[f32]>)>,
+    /// Each audio stream at the file's own rate, interleaved stereo.
+    sound: Vec<Option<(u32, Arc<[f32]>)>>,
 }
 
 thread_local! {
@@ -78,17 +78,21 @@ pub fn register(path: PathBuf, opened: Opened) {
         probe: opened.probe,
         fingerprint,
         index,
-        sound: None,
+        sound: Vec::new(),
     };
     lumit_ingress::files::hold(&path);
     HELD.with(|files| files.borrow_mut().insert(path, held));
 }
 
-/// File `path`'s sound: interleaved stereo at `rate`.
-pub fn register_sound(path: &Path, rate: u32, samples: Vec<f32>) {
+/// Audio stream `stream` of file `path`: interleaved stereo at `rate`.
+pub fn register_sound(path: &Path, stream: u32, rate: u32, samples: Vec<f32>) {
     HELD.with(|files| {
         if let Some(held) = files.borrow_mut().get_mut(path) {
-            held.sound = Some((rate, samples.into()));
+            let stream = stream as usize;
+            if held.sound.len() <= stream {
+                held.sound.resize(stream + 1, None);
+            }
+            held.sound[stream] = Some((rate, samples.into()));
         }
     });
 }
@@ -116,8 +120,11 @@ pub(crate) fn index(path: &Path) -> Option<FrameIndex> {
     .flatten()
 }
 
-pub(crate) fn sound(path: &Path) -> Option<(u32, Arc<[f32]>)> {
-    with(path, |held| held.sound.clone()).flatten()
+pub(crate) fn sound(path: &Path, stream: u32) -> Option<(u32, Arc<[f32]>)> {
+    with(path, |held| {
+        held.sound.get(stream as usize).cloned().flatten()
+    })
+    .flatten()
 }
 
 impl ImageSequenceEncoder {

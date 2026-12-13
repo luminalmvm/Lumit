@@ -152,7 +152,15 @@ pub fn install_package(path: &Path, into: Option<&Path>) -> Result<Installed, Ex
     } = open(path)?;
     let _slot = SLOT.try_lock().map_err(|_| ExtensionError::Busy)?;
     let into = match into {
-        Some(into) => into.to_path_buf(),
+        Some(into) => {
+            let there = into.join(&manifest.id);
+            if there.exists()
+                && !crate::read_manifest(&there).is_ok_and(|other| other.id == manifest.id)
+            {
+                return Err(invalid("a folder of that name is there already"));
+            }
+            into.to_path_buf()
+        }
         None => dir().ok_or(ExtensionError::NoFolder)?,
     };
     let place = put_in_place(&into, &manifest.id, |built| {

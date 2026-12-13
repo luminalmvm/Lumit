@@ -34,7 +34,7 @@ impl Document {
 
     pub fn project_compositions(&self) -> impl Iterator<Item = &Composition> {
         self.project_items().filter_map(|item| match item {
-            ProjectItem::Composition(comp) => Some(comp),
+            ProjectItem::Composition(comp) => Some(comp.as_ref()),
             _ => None,
         })
     }

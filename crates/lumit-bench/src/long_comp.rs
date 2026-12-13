@@ -217,7 +217,7 @@ fn composition(
     frames: i64,
     layers: Vec<lumit_core::model::Layer>,
 ) -> Result<ProjectItem, String> {
-    Ok(ProjectItem::Composition(Composition {
+    Ok(ProjectItem::Composition(std::sync::Arc::new(Composition {
         graph: None,
         master_volume_db: 0.0,
         master_keys: None,
@@ -240,7 +240,7 @@ fn composition(
         layers,
         markers: Vec::new(),
         extra: serde_json::Map::new(),
-    }))
+    })))
 }
 
 /// A Sequence layer holding `clips`, its bar running from the first clip's

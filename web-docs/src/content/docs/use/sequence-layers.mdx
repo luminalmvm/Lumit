@@ -37,7 +37,7 @@ An audio-only Sequence layer holds sound clips. See the
 
 ## Each clip carries its own
 
-- Source: a footage item or a composition.
+- Source: a footage item, a composition or a solid.
 - Trim, in and out.
 - [Retime](/use/retime/).
 - A fade in and a fade out.
@@ -58,7 +58,12 @@ the strip and its clip properties together.
 
 <Shot file="sequence-layers-open.webp" caption="A Sequence layer with the speed envelope turned on and the middle clip ramped down." />
 
-- Drag a clip's edge to trim it.
+- Click a clip to select it. [Effect controls](/panels/effect-controls/) shows that clip's
+  own effects, and `Delete` removes the clip and leaves a gap. `Esc` lets it go.
+- Drag a clip's edge to trim it. A trimmed clip keeps a faint outline of its full source.
+- Trim an edge over the neighbouring clip and the two overlap in a dissolve. It draws as a
+  cross with a handle at each end. Drag a handle to trim that clip's edge, which lengthens
+  or shortens the dissolve.
 - Drag a clip along the row to move it. It overwrites what it lands on.
 - Linked picture and sound clips move and trim together. Use `Alt`+click for an independent
   edit, or right-click for **Unlink clips**. To link them again, select both clips and
@@ -119,8 +124,8 @@ a composition or a solid, with its fades and dissolves, as a Precomp layer does.
 A clip also carries an effect stack and a blend mode of its own, set in the
 [Cut workspace](/use/cutting/#effects-and-blend-mode-on-a-clip).
 
-**Layer ▸ Enable Retime** is disabled on a Sequence layer, where it reads *Retime (open the
-layer to ramp its clips)*.
+**Layer ▸ Retime ▸ Enable Retime** is greyed on a Sequence layer, and the layer's
+right-click menu has no **Retime** submenu.
 
 ## Related
 

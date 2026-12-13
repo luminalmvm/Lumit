@@ -368,6 +368,8 @@ class WaveformPainter extends CustomPainter {
   /// leave it in the band's own.
   final Color? full;
 
+  final Color? centre;
+
   const WaveformPainter({
     required this.peaks,
     this.reveal,
@@ -380,7 +382,7 @@ class WaveformPainter extends CustomPainter {
     this.inset = 1,
     this.height,
     this.gainDb = 0,
-    this.full,
+    this.full,this.centre,
   }) : super(repaint: reveal);
 
   /// The bands to draw, back to front: which slice of the answer each one is,
@@ -405,6 +407,13 @@ class WaveformPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     final held = peaks;
     if (held == null) return;
+    if (centre case final rule? when !style.fromBottom) {
+      final rows=held.channels==2?2:1;
+      for(var channel=0;channel<rows;channel++){
+        final y=(((channel+1)*size.height-(height??size.height)/2)/rows).floorToDouble()+0.5;
+        canvas.drawLine(Offset(math.max(0.0,left),y),Offset(math.min(size.width,right),y),Paint()..color=rule);
+      }
+    }
     final samples = _samplesOf[held];
     if (samples != null && waveWantsSamples(secondsPerPixel)) {
       _paintSamples(canvas, size, samples);
@@ -673,7 +682,8 @@ class WaveformPainter extends CustomPainter {
       old.inset != inset ||
       old.height != height ||
       old.gainDb != gainDb ||
-      old.full != full;
+      old.full != full ||
+      old.centre != centre;
 
   /// A background painter's default is to absorb hits across its whole rect,
   /// which would eat the keyframe marquee underneath. The lane is a picture,

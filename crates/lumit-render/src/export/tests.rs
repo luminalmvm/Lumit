@@ -22,66 +22,69 @@ pub(super) fn solid_doc(w: u32, h: u32) -> (Arc<Document>, Uuid) {
         extra: serde_json::Map::new(),
     }));
     let comp_id = Uuid::now_v7();
-    doc.items.push(ProjectItem::Composition(Composition {
-        graph: None,
-        master_volume_db: 0.0,
-        master_keys: None,
-        master_automation: Default::default(),
-        loudness_target: None,
-        lighting: Default::default(),
-        blending: Default::default(),
-        sound_mix: false,
-        groups: Vec::new(),
-        beat_grid: None,
-        id: comp_id,
-        name: "Scene".into(),
-        width: w,
-        height: h,
-        frame_rate: FrameRate::new(30, 1).unwrap(),
-        duration: CompDuration(Rational::new(5, 1).unwrap()),
-        background: LinearColour::BLACK,
-        work_area: None,
-        layers: vec![lumit_core::model::Layer {
-            graph: Default::default(),
+    doc.items.push(ProjectItem::Composition(
+        Composition {
+            graph: None,
+            master_volume_db: 0.0,
+            master_keys: None,
+            master_automation: Default::default(),
+            loudness_target: None,
+            lighting: Default::default(),
+            blending: Default::default(),
+            sound_mix: false,
+            groups: Vec::new(),
+            beat_grid: None,
+            id: comp_id,
+            name: "Scene".into(),
+            width: w,
+            height: h,
+            frame_rate: FrameRate::new(30, 1).unwrap(),
+            duration: CompDuration(Rational::new(5, 1).unwrap()),
+            background: LinearColour::BLACK,
+            work_area: None,
+            layers: vec![lumit_core::model::Layer {
+                graph: Default::default(),
+                markers: Vec::new(),
+                id: Uuid::now_v7(),
+                name: "Solid".into(),
+                kind: LayerKind::Solid { def: solid_id },
+                in_point: CompTime(Rational::new(0, 1).unwrap()),
+                out_point: CompTime(Rational::new(5, 1).unwrap()),
+                start_offset: CompTime(Rational::new(0, 1).unwrap()),
+                transform: Default::default(),
+                matte: None,
+                parent: None,
+                label: 0,
+                volume_db: lumit_core::anim::Property::zero(),
+                pan: lumit_core::anim::Property::zero(),
+                audio_only: false,
+                audio_streams: Default::default(),
+                adjustment: false,
+                pitch_follows_speed: false,
+                audio_routes: Default::default(),
+                audio_gain_db: 0.0,
+                automation: Default::default(),
+                duck: None,
+                retime: None,
+                interpolation: Default::default(),
+                parked_flow: None,
+                grade_versions: None,
+                graph_inputs: None,
+                blend: Default::default(),
+                masks: Vec::new(),
+                paint: Vec::new(),
+                puppet: None,
+                effects: Vec::new(),
+                styles: Vec::new(),
+                switches: Switches::default(),
+                extra: serde_json::Map::new(),
+            }],
             markers: Vec::new(),
-            id: Uuid::now_v7(),
-            name: "Solid".into(),
-            kind: LayerKind::Solid { def: solid_id },
-            in_point: CompTime(Rational::new(0, 1).unwrap()),
-            out_point: CompTime(Rational::new(5, 1).unwrap()),
-            start_offset: CompTime(Rational::new(0, 1).unwrap()),
-            transform: Default::default(),
-            matte: None,
-            parent: None,
-            label: 0,
-            volume_db: lumit_core::anim::Property::zero(),
-            pan: lumit_core::anim::Property::zero(),
-            audio_only: false,
-            audio_streams: Default::default(),
-            adjustment: false,
-            pitch_follows_speed: false,
-            audio_routes: Default::default(),
-            audio_gain_db: 0.0,
-            automation: Default::default(),
-            duck: None,
-            retime: None,
-            interpolation: Default::default(),
-            parked_flow: None,
-            grade_versions: None,
-            graph_inputs: None,
-            blend: Default::default(),
-            masks: Vec::new(),
-            paint: Vec::new(),
-            puppet: None,
-            effects: Vec::new(),
-            styles: Vec::new(),
-            switches: Switches::default(),
+            motion_blur: lumit_core::model::MotionBlur::default(),
             extra: serde_json::Map::new(),
-        }],
-        markers: Vec::new(),
-        motion_blur: lumit_core::model::MotionBlur::default(),
-        extra: serde_json::Map::new(),
-    }));
+        }
+        .into(),
+    ));
     (Arc::new(doc), comp_id)
 }
 
@@ -103,6 +106,7 @@ fn gradient_doc(w: u32, h: u32) -> (Arc<Document>, Uuid) {
     for item in &mut doc.items {
         if let ProjectItem::Composition(comp) = item {
             if comp.id == comp_id {
+                let comp = std::sync::Arc::make_mut(comp);
                 comp.layers[0].effects.push(fx.clone());
             }
         }
@@ -167,6 +171,7 @@ fn rendered_vulkan_frames_round_trip_through_export() {
     let ProjectItem::Composition(comp) = Arc::make_mut(&mut doc).item_mut(id).unwrap() else {
         unreachable!()
     };
+    let comp = std::sync::Arc::make_mut(comp);
     comp.layers[0].out_point = CompTime(Rational::new(8, 30).unwrap());
     let dir = tempfile::tempdir().unwrap();
     for codec in [VideoCodec::H264, VideoCodec::Hevc] {
@@ -241,40 +246,7 @@ fn an_explicit_range_exports_exactly_its_frames_as_stills() {
     );
 }
 
-#[test]
-fn a_spec_the_format_cannot_honour_is_refused() {
-    use lumit_media::encode::ImageFormat;
-    let base = spec(ExportFormat::Video(VideoCodec::H264), 320, 240);
-    base.check().expect("the plain case runs");
-
-    let deep = ExportSpec {
-        depth: BitDepth::Sixteen,
-        ..base.clone()
-    };
-    assert!(deep.check().is_err(), "mp4 cannot carry 16-bit");
-
-    let transparent = ExportSpec {
-        channels: Channels::RgbAlpha,
-        ..base.clone()
-    };
-    assert!(transparent.check().is_err(), "mp4 cannot carry alpha");
-
-    let stills = ExportSpec {
-        format: ExportFormat::Images(ImageFormat::Png),
-        depth: BitDepth::Sixteen,
-        channels: Channels::RgbAlpha,
-        ..base.clone()
-    };
-    stills.check().expect("a PNG carries both");
-
-    let ocio = ExportSpec {
-        colour_space: ColourSpace::Ocio("ACES - ACEScg".into()),
-        ..base
-    };
-    assert!(ocio.check().is_err());
-    assert!(ColourSpace::SrgbRec709.is_available());
-    assert!(!ColourSpace::Ocio("anything".into()).is_available());
-}
+mod spec_check;
 
 #[test]
 fn crop_maths_keeps_the_window_it_says_it_keeps() {
@@ -439,6 +411,7 @@ fn a_sound_file_takes_no_picture_settings() {
     let mut seeded = Document::clone(&doc);
     for item in &mut seeded.items {
         if let ProjectItem::Composition(c) = item {
+            let c = std::sync::Arc::make_mut(c);
             for l in &mut c.layers {
                 l.switches.solo = true;
             }
@@ -549,36 +522,7 @@ fn the_audio_options_reach_the_written_file() {
     }
 }
 
-#[test]
-fn a_crop_decides_the_exported_frame_size() {
-    let (doc, comp) = solid_doc(64, 32);
-    let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("cropped.png");
-    let mut sp = spec(
-        ExportFormat::Images(lumit_media::encode::ImageFormat::Png),
-        64,
-        32,
-    );
-    sp.range = Some((0, 1));
-    sp.crop = Crop {
-        top: 4,
-        left: 8,
-        bottom: 4,
-        right: 8,
-    };
-    let Some(result) = run_now(&doc, comp, &path, &sp) else {
-        return;
-    };
-    result.expect("export runs");
-    let frame = lumit_media::encode::sequence_frame_path(&path, 1);
-    let probe = lumit_media::probe::probe(&frame).unwrap();
-    let video = probe.video.expect("a still is a one-frame video");
-    assert_eq!(
-        (video.width, video.height),
-        (48, 24),
-        "64−8−8 by 32−4−4, in composition pixels"
-    );
-}
+mod crop;
 
 #[test]
 fn a_sixteen_bit_still_export_runs_end_to_end() {

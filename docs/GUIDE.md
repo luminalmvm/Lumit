@@ -13,6 +13,7 @@ The other docs here:
 | [13-PERFORMANCE-RULES.md](13-PERFORMANCE-RULES.md) | Budgets, the resource governor, the degradation ladder |
 | [14-ENGINEERING-RULES.md](14-ENGINEERING-RULES.md) | The rules every line of code follows |
 | [17-BRIDGE-CONTRACT.md](17-BRIDGE-CONTRACT.md) | How the frontend and the engine talk |
+| [DESIGN.md](../DESIGN.md) | The two styles, design rules and shared components |
 
 The user manual is docs.lumitlab.com, built from `web-docs/`.
 
@@ -73,7 +74,7 @@ cargo test -p lumit-core some_test_name     # one test
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all
 cargo build -p lumit_bridge                 # the library the Flutter tests load
-.\scripts\check.ps1                         # what CI runs, in CI's order
+.\scripts\check.ps1                         # CI's Rust checks, in CI's order
 .\scripts\check.ps1 -Crate lumit-core       # the same, one crate
 ```
 
@@ -168,12 +169,7 @@ They run on every push and on pull requests into `main`. A change that only touc
 
 ### Design
 
-Dark-first. Every colour comes from `LumitTheme` in `flutter_ui/lib/theme/`. A hex literal,
-`Colors.*` or `Color.fromARGB` anywhere else fails CI, so add a token instead. Row heights
-come from `DensityTokens`, corners and insets from `ShapeTokens`. Mono type for numbers,
-hairlines not shadows, one accent. Lumit's own widgets over Material ones.
-
-Voice: British English, sentence case, calm. No exclamation marks, no emoji.
+The interface rules and shared components are in [DESIGN.md](../DESIGN.md).
 
 ### The frontend
 
@@ -186,7 +182,7 @@ After editing `crates/lumit-bridge/src/api/**`, run `.\scripts\codegen.ps1`. The
 
 | `flutter_ui/lib/` | What it is |
 |---|---|
-| `shell/` | Menu bar, tool bar, dock, status line, dialogues, settings, command palette |
+| `shell/` | Menu bar, tool bar, dock, top line marks, notices, dialogues, settings, command palette |
 | `panels/` | One file per panel: Viewer, Timeline, Graph editor, effect controls, project, scopes, audio |
 | `state/` | App state and Dart-side caches. Also profiles, and the account and what it asks Lumit's server for |
 | `widgets/` | Shared controls |

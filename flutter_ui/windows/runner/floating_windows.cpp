@@ -35,6 +35,8 @@ struct State {
   bool monitor = false;
   bool adopted = false;
   bool quiet = false;
+  int min_width = 0;
+  int min_height = 0;
   // Maximised once the engine shows it, which it does after its first frame
   // and in the state it was made in.
   RECT maximise_button{};
@@ -161,6 +163,16 @@ LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam,
           state->maximise_pressed = false;
           ShowWindow(window, IsZoomed(window) ? SW_RESTORE : SW_MAXIMIZE);
         }
+        return 0;
+      }
+      break;
+    case WM_GETMINMAXINFO:
+      if (state->min_width > 0) {
+        DefSubclassProc(window, message, wparam, lparam);
+        auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
+        const double scale = FlutterDesktopGetDpiForHWND(window) / 96.0;
+        info->ptMinTrackSize.x = static_cast<int>(state->min_width * scale);
+        info->ptMinTrackSize.y = static_cast<int>(state->min_height * scale);
         return 0;
       }
       break;
@@ -387,13 +399,15 @@ bool IsFloating(HWND window) {
 }
 
 void Adopt(HWND window, HWND main, bool own_title, bool on_top, bool quiet,
-           Tell tell) {
+           int min_width, int min_height, Tell tell) {
   if (!IsFloating(window)) {
     return;
   }
   State& state = Windows()[window];
   state.main = main;
   state.own_title = own_title;
+  state.min_width = min_width;
+  state.min_height = min_height;
   // Only before it has shown: one already up has taken the keyboard or not.
   state.quiet = quiet && !IsWindowVisible(window);
   state.tell = std::move(tell);

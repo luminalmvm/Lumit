@@ -15,6 +15,7 @@ pub(super) fn payload(bundle: &Path) -> Option<PathBuf> {
     let dir = contents.join(match std::env::consts::ARCH {
         "x86" => "x86-win",
         "x86_64" => "x86_64-win",
+        "aarch64" if !contents.join("arm64-win").is_dir() => "arm64x-win",
         "aarch64" => "arm64-win",
         _ => return None,
     });

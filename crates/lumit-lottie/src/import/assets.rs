@@ -146,7 +146,7 @@ pub(super) fn image(
     let path = if let Some(data) = p.strip_prefix("data:") {
         match decoded(cx, place, id, data)? {
             Some((file, bytes)) => {
-                let path = unique(cx, &file);
+                let path = unique(cx, &file, &bytes);
                 cx.files.push((path.clone(), bytes));
                 path
             }
@@ -159,9 +159,13 @@ pub(super) fn image(
         match cx.written.get(&entry) {
             Some(path) => path.clone(),
             None => {
-                let bytes = cx.zipped.get_mut(&entry).map(std::mem::take);
-                let path = unique(cx, &safe_name(p, "png"));
-                cx.files.push((path.clone(), bytes.unwrap_or_default()));
+                let bytes = cx
+                    .zipped
+                    .get_mut(&entry)
+                    .map(std::mem::take)
+                    .unwrap_or_default();
+                let path = unique(cx, &safe_name(p, "png"), &bytes);
+                cx.files.push((path.clone(), bytes));
                 cx.written.insert(entry, path.clone());
                 path
             }
@@ -269,7 +273,7 @@ fn safe_name(name: &str, ext: &str) -> String {
     safe
 }
 
-fn unique(cx: &Cx<'_>, file: &str) -> std::path::PathBuf {
+fn unique(cx: &Cx<'_>, file: &str, bytes: &[u8]) -> std::path::PathBuf {
     let (stem, ext) = file.rsplit_once('.').unwrap_or((file, ""));
     let mut n = 1;
     loop {
@@ -279,7 +283,9 @@ fn unique(cx: &Cx<'_>, file: &str) -> std::path::PathBuf {
             format!("{stem}_{n}.{ext}")
         };
         let path = cx.folder.join(name);
-        if !cx.files.iter().any(|(taken, _)| *taken == path) {
+        if !cx.files.iter().any(|(taken, _)| *taken == path)
+            && !lumit_ingress::files::read(&path).is_ok_and(|old| old != bytes)
+        {
             return path;
         }
         n += 1;

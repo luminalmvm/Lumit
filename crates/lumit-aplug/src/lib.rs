@@ -92,6 +92,8 @@ pub mod quirks;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod schema;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod transport;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod vst3;
 #[cfg(windows)]
 pub mod win_editor;
@@ -110,6 +112,8 @@ use mac_editor as plug_window;
 fn callback<T>(on_failure: T, f: impl FnOnce() -> T) -> T {
     std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or(on_failure)
 }
+#[cfg(not(target_arch = "wasm32"))]
+mod vst3_units;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

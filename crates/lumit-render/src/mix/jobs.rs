@@ -288,6 +288,14 @@ impl PartialEq for AudioChain {
                 == other
                     .layer_audio_routes()
                     .map(|routes| (routes.layout, &routes.sidechains))
+            && self.beat_grid() == other.beat_grid()
+    }
+}
+
+impl AudioChain {
+    #[must_use]
+    pub fn beat_grid(&self) -> Option<lumit_core::markers::BeatGrid> {
+        self.doc.comp(self.comp).and_then(|comp| comp.beat_grid)
     }
 }
 

@@ -18,18 +18,23 @@ pub(super) fn run(
     mut seq: u64,
     mut cancel: Arc<AtomicBool>,
 ) {
+    let mut exact = false;
     loop {
-        prepare_once(comp, &doc, seq, &cancel);
+        lumit_audio::hurry_this_thread(!exact);
+        let rough =
+            prepare_once(comp, &doc, seq, exact, &cancel) | lumit_media::sequence::stamps_moved();
         let next = {
             let mut st = lock();
+            st.polishing = false;
             st.build = None;
             match st.pending_prepare.take() {
                 Some(next) => {
                     cancel = starting(&mut st, next.0, &next.1);
-                    Some(next)
+                    Some((next, false))
                 }
                 None => {
-                    st.worker_busy = false;
+                    st.worker_busy = rough && !exact;
+                    st.polishing = st.worker_busy;
                     // The mix a scrub was waiting on is in, if it is going
                     // to be: sound where the playhead got to meanwhile.
                     if let Some((at, len)) = st.scrub_held.take() {
@@ -37,15 +42,25 @@ pub(super) fn run(
                             send(&st, Cmd::Scrub { at, len });
                         }
                     }
-                    None
+                    if let Some(at) = st.start_held.take() {
+                        if st.loaded_comp == Some(comp) && st.playing {
+                            send(&st, Cmd::Start(at));
+                            automation::start_pass(&mut st, at, None);
+                        }
+                    }
+                    st.polishing.then(|| {
+                        cancel = starting(&mut st, comp, &doc);
+                        ((comp, Arc::clone(&doc), seq), true)
+                    })
                 }
             }
         };
         match next {
-            Some((next_comp, next_doc, next_seq)) => {
+            Some(((next_comp, next_doc, next_seq), polish)) => {
                 comp = next_comp;
                 doc = next_doc;
                 seq = next_seq;
+                exact = polish;
             }
             None => break,
         }
@@ -79,22 +94,39 @@ fn queue_analysis(st: &mut AudioState, work: lumit_render::mix::analysis::ClipAn
 /// (swap when the same comp is already loaded, else load with the pending
 /// start + transport intent). `seq` is the edit count the request was made
 /// at: a fader held until its edit's mix lands is let go here.
-fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64, cancel: &AtomicBool) {
+fn prepare_once(
+    comp: Uuid,
+    doc: &Arc<Document>,
+    seq: u64,
+    exact: bool,
+    cancel: &AtomicBool,
+) -> bool {
     let cancelled = || cancel.load(std::sync::atomic::Ordering::Acquire);
     if cancelled() {
-        return;
+        return false;
+    }
+    let extra = lumit_render::voice::stamp() ^ rack_stamp().rotate_left(7);
+    {
+        let mut st = lock();
+        if !exact && st.loaded_extra == extra && super::holds_doc(&st, comp, doc) {
+            if let Some(loaded) = st.loaded_plan.as_ref() {
+                loaded.effect_preview.landed(seq);
+            }
+            automation::landed(&mut st, seq);
+            return st.loaded_rough;
+        }
     }
     let Some(c) = doc.comp(comp) else {
         let mut st = lock();
         if cancelled() {
-            return;
+            return false;
         }
         if st.loaded_comp == Some(comp) {
             send(&st, Cmd::Unload);
             forget(&mut st);
             st.bakes.clear_clip_analysis();
         }
-        return;
+        return false;
     };
     let duration_s = c.duration.0.to_f64();
 
@@ -105,12 +137,12 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64, cancel: &AtomicBool) 
         let mut st = lock();
         std::mem::take(&mut st.jobs)
     };
-    let jobs = builder.audio_jobs(doc, c);
+    let jobs = lumit_media::sequence::stamps_held(!exact, || builder.audio_jobs(doc, c));
     {
         let mut st = lock();
         st.jobs = builder;
         if cancelled() {
-            return;
+            return false;
         }
     }
 
@@ -119,7 +151,7 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64, cancel: &AtomicBool) 
         // the wall clock, exactly as egui's AudioSync::Silence path does).
         let mut st = lock();
         if cancelled() {
-            return;
+            return false;
         }
         if st.loaded_comp == Some(comp) {
             send(&st, Cmd::Unload);
@@ -127,7 +159,7 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64, cancel: &AtomicBool) 
             st.bakes.clear_clip_analysis();
         }
         st.silent_mix = Some((comp, Arc::downgrade(doc)));
-        return;
+        return false;
     }
     let sig = jobs_signature(&jobs, duration_s, c.master_volume_db)
         ^ desk_signature(c, &jobs).rotate_left(1)
@@ -135,9 +167,13 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64, cancel: &AtomicBool) 
     {
         let mut st = lock();
         if cancelled() {
-            return;
+            return false;
         }
-        if st.loaded_comp == Some(comp) && st.loaded_sig == Some(sig) {
+        if !exact
+            && st.loaded_comp == Some(comp)
+            && st.loaded_sig == Some(sig)
+            && st.loaded_extra == extra
+        {
             // This exact mix is already playing — a no-op, and the plan in
             // the engine already sounds as this document does. What it does
             // not hear (an automation mode) is read from this document now.
@@ -146,14 +182,14 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64, cancel: &AtomicBool) 
                 loaded.effect_preview.landed(seq);
             }
             automation::landed(&mut st, seq);
-            return;
+            return st.loaded_rough;
         }
     }
 
     // Resolve the device (first use builds the engine; may block this worker
     // briefly — never a caller).
     let Some((tx, rate, generation)) = ensure_device() else {
-        return;
+        return false;
     };
 
     // The plan names its files and decodes none of them: the engine reads
@@ -161,22 +197,29 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64, cancel: &AtomicBool) 
     // run here if the last build did not already run them. The bakes are
     // taken out of the state for it, as the jobs builder was, and the plan it
     // replaces is lent so its racks run on and its held faders stay held.
-    let (mut bakes, prev) = {
+    let (mut bakes, prev, soon) = {
         let mut st = lock();
         if cancelled() {
-            return;
+            return false;
         }
         let prev = st
             .loaded_plan
             .clone()
             .filter(|l| st.loaded_comp == Some(comp) && l.rate == rate);
-        (std::mem::take(&mut st.bakes), prev)
+        let soon = st
+            .start_held
+            .or(st.pending_start)
+            .or_else(|| super::heard(&st).map(|h| h.0))
+            .unwrap_or_default();
+        (std::mem::take(&mut st.bakes), prev, soon)
     };
     let effect_preview = prev.as_ref().map_or_else(
         || Arc::new(RackPreview::default()),
         |loaded| Arc::clone(&loaded.effect_preview),
     );
     bakes.set_preview(Arc::clone(&effect_preview));
+    bakes.soon = (!exact).then_some((soon * f64::from(rate)) as i64);
+    bakes.stand_ins = false;
     bakes.stamped(rack_stamp());
     bakes.defer_clip_analysis(true);
     let pool = lumit_audio::stream::pool();
@@ -201,8 +244,9 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64, cancel: &AtomicBool) 
         // plays on.
         let mut st = lock();
         st.bakes = bakes;
-        return;
+        return false;
     };
+    let rough = bakes.stand_ins;
     let plan = Arc::new(plan);
     // A mix about to start somewhere has that place decoded before it is
     // handed over, so it starts with its sound. This worker may wait; the
@@ -210,10 +254,12 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64, cancel: &AtomicBool) 
     let pending = {
         let mut st = lock();
         if cancelled() {
-            return;
+            return false;
         }
         let prime = st.prime_at.take_if(|(id, _)| *id == comp);
-        st.pending_start.or_else(|| prime.map(|(_, at)| at))
+        st.start_held
+            .or(st.pending_start)
+            .or_else(|| prime.map(|(_, at)| at))
     };
     if let Some(start) = pending {
         let from = (start * f64::from(rate)) as usize;
@@ -228,8 +274,8 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64, cancel: &AtomicBool) 
     // then speaks to an engine that is being closed, and recording the comp as
     // loaded would leave the transport thinking it can hear something it
     // cannot. Drop the work; the next prepare opens the new device.
-    if cancelled() || st.device_gen != generation {
-        return;
+    if cancelled() || st.device_gen != generation || (exact && st.loaded_comp != Some(comp)) {
+        return false;
     }
     st.bakes = bakes;
     let loaded = Loaded {
@@ -282,8 +328,11 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64, cancel: &AtomicBool) 
             automation::start_pass(&mut st, start.unwrap_or(0.0), None);
         }
     }
+    st.loaded_extra = extra;
+    st.loaded_rough = rough;
     master_peaks::retain(Some(mix_peaks::stamp(comp, sig, rate)));
     queue_analysis(&mut st, analysis);
+    rough
 }
 
 pub(super) fn starting(

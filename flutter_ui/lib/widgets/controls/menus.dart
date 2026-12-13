@@ -1,6 +1,5 @@
 
 import 'dart:async';
-import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -35,21 +34,20 @@ Widget menuTick(bool on, {Color? colour}) => SizedBox(
           : null,
     );
 
-/// How far a menu's rows stand in from its edge. A row's corner is the
-/// surface's corner less this, so the two curves run parallel.
-const double menuInset = 6;
-
 const double menuChordWidth = 150;
 
 class MenuDivider extends StatelessWidget {
   const MenuDivider({super.key});
 
   @override
-  Widget build(BuildContext context) => Container(
-        height: 1,
-        margin: const EdgeInsets.symmetric(vertical: 4),
-        color: ThemeScope.of(context).theme.hairline,
-      );
+  Widget build(BuildContext context) {
+    final m = ThemeScope.of(context).theme.m;
+    return Container(
+      height: m.edge,
+      margin: const EdgeInsets.symmetric(vertical: 3, horizontal: 6),
+      color: m.separator,
+    );
+  }
 }
 
 /// A menu row's contents: the name and, on the right, the chord it answers to
@@ -230,14 +228,6 @@ class _MenuRowState extends State<MenuRow> {
           valueListenable: _lights,
           builder: (context, lit, _) {
             final on = enabled && lit == _id;
-            // Over the selected row's own light fill rather than instead of
-            // it, so the chosen row still reads as chosen under the pointer.
-            // Clear rather than absent at rest, so the highlight has a colour
-            // to fade back to.
-            final tint = hoverTint(t, on ? 1 : 0);
-            final fill = widget.selected
-                ? Color.alphaBlend(tint, t.accent.withValues(alpha: 0.16))
-                : tint;
             // The highlight arrives at once and trails off behind the pointer
             // (docs/15 §8): a menu is read by where the highlight is, so it
             // may never lag, and the fade is only ever on the row just left.
@@ -248,23 +238,23 @@ class _MenuRowState extends State<MenuRow> {
                   ? Duration.zero
                   : scope.motion.rowTrail.duration,
               curve: scope.motion.rowTrail.curve,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: dress(
-                BoxDecoration(
-                  color: fill,
-                  borderRadius: BorderRadius.circular(
-                      math.max(0, t.tokens.floatRadius - menuInset)),
-                ),
-                partStyle(context, t, 'row', states: {
-                  if (on) 'hover',
-                  if (widget.selected) 'on',
-                  if (!enabled) 'disabled',
-                }),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              decoration: t.m.rowBox(
+                context,
+                {
+                  if (on) WidgetState.hovered,
+                  if (widget.selected) WidgetState.selected,
+                  if (!enabled) WidgetState.disabled,
+                },
+                radius: t.m.rowRadius,
+                menu: true,
               ),
               child: DefaultTextStyle(
-                style: enabled
-                    ? t.bodyPrimary
-                    : t.bodyPrimary.copyWith(color: t.textDisabled),
+                style: !enabled
+                    ? t.body.copyWith(color: t.textDisabled)
+                    : on || widget.selected
+                        ? t.bodyPrimary
+                        : t.body,
                 child: widget.child,
               ),
             );
@@ -291,8 +281,8 @@ final Set<LogicalKeyboardKey> _menuKeys = {
   LogicalKeyboardKey.numpadEnter,
 };
 
-/// The floating popup surface every menu and dropdown shares: `surface3`
-/// fill, hairline edge, the float radius and the real drop shadow.
+/// The floating popup surface every menu and dropdown shares: the overlay
+/// surface, its ring and its shadow, with the rows inset by the padding.
 ///
 /// It also carries the surface's hover state — which of its rows the pointer is
 /// over — because opening a flyout is one row's business and closing it again is
@@ -633,19 +623,15 @@ class _FloatSurfaceState extends State<FloatSurface> {
   Widget build(BuildContext context) {
     final scope = ThemeScope.of(context);
     final t = scope.theme;
-    final dressed = partStyle(context, t, 'menu');
-    final surface = frosted(dressed, BorderRadius.circular(dressed.radius ?? t.tokens.floatRadius), Container(
+    final m = t.m;
+    final dressed = m.part(context, 'menu');
+    final radius = BorderRadius.circular(dressed.radius ?? m.rLg);
+    final surface = frosted(dressed, radius, Container(
       width: widget.width,
-      padding: const EdgeInsets.all(menuInset),
-      decoration: dress(
-        BoxDecoration(
-          color: t.surface3,
-          borderRadius: BorderRadius.circular(t.tokens.floatRadius),
-          border: Border.all(color: t.hairline, width: 1),
-          boxShadow: widget.shadow ? t.floatShadow : null,
-        ),
-        widget.shadow ? dressed : dressed.withoutShadows(),
-      ),
+      padding: EdgeInsets.all(m.pad),
+      decoration:
+          m.overlayBox(context, shadow: widget.shadow, style: dressed),
+      foregroundDecoration: dressed.edge(radius),
       child: Entrance.content(
         spec: scope.motion.content,
         rise: scope.motion.contentRise,
@@ -827,7 +813,8 @@ class _SubmenuRowState extends State<SubmenuRow> {
     final box = context.findRenderObject();
     if (box is! RenderBox) return;
     final rtl = Directionality.of(context) == TextDirection.rtl;
-    final at = box.localToGlobal(Offset(rtl ? 6 : box.size.width - 6, -4));
+    final at = box.localToGlobal(Offset(
+        rtl ? 6 : box.size.width - 6, -ThemeScope.of(context).theme.m.pad));
     _out = true;
     showLumitPopup<void>(
       context: context,

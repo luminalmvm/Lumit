@@ -64,6 +64,8 @@ void _notePopupLeft(int depth) {
   });
 }
 
+bool _popupReplaced = false;
+
 void _truncatePopups(int depth) {
   while (_popupChain.length > depth) {
     _notePopupLeft(_popupChain.length - 1);
@@ -146,6 +148,11 @@ Offset overlayLocal(BuildContext context, Offset windowPoint) {
       : windowPoint;
 }
 
+Offset lineAnchor(RenderBox box) {
+  final at = box.localToGlobal(Offset.zero);
+  return at.dy < 200 ? at + Offset(0, box.size.height + 4) : at;
+}
+
 Future<T?> showLumitPopup<T>({
   required BuildContext context,
   // Where the popup is anchored, in **window** coordinates — what a control's
@@ -172,11 +179,22 @@ Future<T?> showLumitPopup<T>({
   final rtl = direction == TextDirection.rtl;
   final completer = Completer<T?>();
   final flipped = ValueNotifier<bool>(false);
+  final ghost = GlobalKey();
   late OverlayEntry entry;
   late _PopupHandle handle;
+  late final int depth;
   void close(T? v) {
     if (completer.isCompleted) return;
     completer.complete(v);
+    final motion = ghost.currentContext
+        ?.getInheritedWidgetOfExactType<ThemeScope>()
+        ?.motion;
+    if (depth == 0 && !_popupReplaced && motion != null && motion.leaves) {
+      leaveGhost(ghost, overlay,
+          spec: motion.popup.exit,
+          scale: 0.99,
+          alignment: Alignment(rtl ? 1 : -1, flipped.value ? 1 : -1));
+    }
     entry.remove();
     final at = _popupChain.indexOf(handle);
     if (at >= 0) _truncatePopups(at);
@@ -213,8 +231,10 @@ Future<T?> showLumitPopup<T>({
       }
     }
   }
+  _popupReplaced = true;
   _truncatePopups(parentDepth + 1);
-  final depth = _popupChain.length;
+  _popupReplaced = false;
+  depth = _popupChain.length;
   final takesOver = _popupJustLeft.contains(depth);
   handle = _PopupHandle(() => close(null));
   _popupChain.add(handle);
@@ -261,7 +281,8 @@ Future<T?> showLumitPopup<T>({
                       textDirection: direction,
                       child: ValueListenableBuilder<bool>(
                         valueListenable: flipped,
-                        child: builder(close),
+                        child: RepaintBoundary(
+                            key: ghost, child: builder(close)),
                         builder: (_, up, child) => _PopupEntrance(
                           flyout: depth > 0,
                           still: takesOver,
@@ -529,6 +550,7 @@ class _HoverTipState extends State<_HoverTip> {
   /// once and without its entrance, so running the pointer along a bar reads
   /// each control in turn without the wait.
   static DateTime? _lastGone;
+  static Offset? _lastAt;
   static const Duration _warm = Duration(milliseconds: 300);
 
   void _show(PointerEnterEvent e) {
@@ -549,9 +571,9 @@ class _HoverTipState extends State<_HoverTip> {
     // In the overlay's own space, or the UI scale puts the tip further from
     // its control the further the control is from the window's corner.
     final origin = overlayLocal(
-        context, box.localToGlobal(Offset(0, box.size.height + 4)));
+        context, box.localToGlobal(Offset(0, box.size.height + 6)));
     final above =
-        overlayLocal(context, box.localToGlobal(const Offset(0, -4))).dy;
+        overlayLocal(context, box.localToGlobal(const Offset(0, -6))).dy;
     final scope = ThemeScope.of(context);
     final t = scope.theme;
     // Null outside the shell (a bare widget test), where there is no keymap.
@@ -562,22 +584,36 @@ class _HoverTipState extends State<_HoverTip> {
             ?.keymap
             .chordFor(action);
     final tip = partStyle(context, t, 'tooltip');
+    final motion = scope.motion;
+    final last = _lastAt;
+    final travel = still && !motion.tooltip.isStill && last != null
+        ? last - origin
+        : Offset.zero;
+    _lastAt = origin;
     _entry = OverlayEntry(builder: (_) {
       // Read from the widget as it is now, not as it was when the tip opened,
       // so a message that moves (the update's per cent) moves while it is up.
       final body = widget.body;
       // The chord reads as a menu row's does: small and muted. Isolated left
       // to right, so a right to left tip keeps Shift+= as it is.
+      final words = body == null
+          ? t.body.copyWith(
+              color: t.surface1, fontSize: 10.5, fontWeight: FontWeight.w500)
+          : t.bodyPrimary;
       final says = chord == null
-          ? Text(widget.message, style: t.body)
+          ? Text(widget.message, style: words)
           : Text.rich(
               TextSpan(text: widget.message, children: [
                 TextSpan(
                   text: '  \u2066$chord\u2069',
-                  style: t.small.copyWith(color: t.textMuted),
+                  style: words.copyWith(
+                    fontSize: t.small.fontSize,
+                    fontWeight: FontWeight.w400,
+                    color: words.color!.withValues(alpha: 0.55),
+                  ),
                 ),
               ]),
-              style: t.body,
+              style: words,
             );
       return Positioned.fill(
         child: IgnorePointer(
@@ -594,23 +630,26 @@ class _HoverTipState extends State<_HoverTip> {
                   rise: up
                       ? -scope.motion.tooltipRise
                       : scope.motion.tooltipRise,
-                  child: child!,
+                  scale: motion.popupScale,
+                  child: TweenAnimationBuilder<Offset>(
+                    tween: Tween<Offset>(
+                        begin: travel.distance < 480 ? travel : Offset.zero,
+                        end: Offset.zero),
+                    duration: motion.slide.duration,
+                    curve: motion.slide.curve,
+                    child: child,
+                    builder: (_, off, child) =>
+                        Transform.translate(offset: off, child: child),
+                  ),
                 ),
-                child: frosted(tip, BorderRadius.circular(tip.radius ?? t.tokens.floatRadius), Container(
+                child: frosted(tip, BorderRadius.circular(tip.radius ?? t.m.rMd), Container(
                   constraints: BoxConstraints(
                       maxWidth: widget.maxWidth ?? double.infinity),
                   padding:
-                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                  decoration: dress(
-                    BoxDecoration(
-                      color: t.surface3,
-                      borderRadius:
-                          BorderRadius.circular(t.tokens.floatRadius),
-                      border: Border.all(color: t.hairline),
-                      boxShadow: t.tipShadow,
-                    ),
-                    tip,
-                  ),
+                      const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                  decoration: body == null
+                      ? t.m.tipBox(context, style: tip)
+                      : t.m.overlayBox(context, style: tip),
                   child: body == null
                       ? says
                       : Column(

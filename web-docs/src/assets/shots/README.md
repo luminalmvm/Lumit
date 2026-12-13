@@ -60,17 +60,7 @@ application at; the page scales it down, so oversized shots only cost bytes.
 | `effect-compositing.png` | [/use/effects/](/use/effects/) | Effect Controls with Compositing shut on one effect, reading its mix, and open on the next. |
 | `command-palette.png` | [/use/workspaces/](/use/workspaces/) | The command palette with a search typed, a badge on each row. |
 | `lottie-and-svg.png` | [/use/lottie-and-svg/](/use/lottie-and-svg/) | The Lottie and SVG window, with a line of its check open to its layers. |
-
-## Waiting on the feature
-
-One shot was asked for before the thing it shows existed, so it is off the list
-until it does:
-
-- `interpretation.png` - footage interpretation is not built. There is nowhere to
-  override a file's frame rate, alpha, or colour space.
-
-Proxies, which were on this list beside it, are built: `project-panel.png` shows a
-row wearing the `proxy` badge.
+| `portfolio.png` | [/use/portfolio/](/use/portfolio/) | The Portfolio window on **Page**, with the pointer on a preview. The one here shows a local test address, and wants a retake on the real host. |
 
 ## Waiting on the machine
 

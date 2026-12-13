@@ -6,6 +6,7 @@
 import '../../../../frb_generated.dart';
 import '../../../../lib.dart';
 import '../../../assets.dart';
+import '../../../assets/style.dart';
 import '../../../composition.dart';
 import '../../../effect.dart';
 import '../../../effect/dynamic_side.dart';

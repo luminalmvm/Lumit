@@ -286,7 +286,7 @@ impl CompositionReference {
     #[frb(sync)]
     pub fn has_nested_comps(&self) -> Result<bool, BridgeError> {
         let doc = self.document()?;
-        Ok(!crate::edits::nested_comps(&doc, &self.composition()?).is_empty())
+        Ok(!crate::edits::nested_comps(&doc, &*self.composition()?).is_empty())
     }
 
     /// **Duplicate**: a copy of this comp under a free name ("Scene copy"),

@@ -38,6 +38,7 @@ use lumit_aplug::ipc::proto::{
 };
 use lumit_aplug::ipc::ring::Ring;
 use lumit_aplug::process::{ParamEvent, INTERLEAVED_LEN};
+use lumit_aplug::transport::Transport;
 
 #[cfg(not(windows))]
 mod desktop;
@@ -201,8 +202,8 @@ impl Session {
                 sidechain,
                 output,
                 events,
-                steady,
-            } => self.process(instance, input, sidechain, output, &events, steady),
+                at,
+            } => self.process(instance, input, sidechain, output, &events, at),
             HostMessage::Save { instance } => self.save(instance),
             HostMessage::Destroy { instance } => {
                 self.editors.remove(&instance);
@@ -349,9 +350,9 @@ impl Session {
         sidechain: Option<Slot>,
         output: Slot,
         events: &[ParamEvent],
-        steady: i64,
+        at: Transport,
     ) -> Result<(), String> {
-        match self.play(instance, input, sidechain, output, events, steady) {
+        match self.play(instance, input, sidechain, output, events, at) {
             Ok(()) => say(&mut self.sender, &BrokerMessage::Processed { slot: output }),
             Err(why) => self.failed("process", &why),
         }
@@ -371,7 +372,7 @@ impl Session {
         sidechain: Option<Slot>,
         output: Slot,
         _events: &[ParamEvent],
-        steady: i64,
+        at: Transport,
     ) -> Result<(), String> {
         let Self {
             ring,
@@ -397,7 +398,7 @@ impl Session {
             None
         };
         if host
-            .process_staged(scratch, key, played, steady)
+            .process_staged(scratch, key, played, at)
             .map_err(|error| error.to_string())?
             && !self.feedback.contains(&instance)
         {

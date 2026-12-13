@@ -23,6 +23,14 @@ impl<T: Send + 'static> Compiling<T> {
         Self { done, compile }
     }
 
+    pub(crate) fn try_take(&self) -> Option<T> {
+        match self.done.try_recv() {
+            Ok(built) => Some(built),
+            Err(std::sync::mpsc::TryRecvError::Empty) => None,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => Some((self.compile)()),
+        }
+    }
+
     pub(crate) fn wait(self) -> T {
         self.done.recv().unwrap_or_else(|_| (self.compile)())
     }

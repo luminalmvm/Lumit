@@ -151,6 +151,7 @@ List<TourStep> tourSteps(LumitUiState ui) {
     ),
     TourStep(
       target: 'workspace-strip',
+      prefix: true,
       title: l10n.tourWorkspacesTitle,
       body: palette == null
           ? l10n.tourWorkspacesBodyNoShortcut

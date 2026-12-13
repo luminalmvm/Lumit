@@ -21,6 +21,7 @@
 //! shot, and silently bridging the hole would show the wrong picture at the
 //! wrong time without saying so.
 
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
@@ -264,9 +265,9 @@ pub struct MediaSource {
     /// of footage at exactly that rate. The rate is the item's, not the files'
     /// — stills carry no frame rate of their own, so somebody has to say.
     pub sequence_fps: Option<(u32, u32)>,
-    /// `Some((n, id))` reads layer `n` of a layered image file, or the one with `id`,
-    /// (`crate::psd`) rather than the picture the file opens as.
-    pub source_layer: Option<(u32, Option<u32>)>,
+    /// `Some((n, id, matted, artboard))` reads layer `n` of a layered image file, or the
+    /// one with `id`, rather than the picture the file opens as (`crate::psd`, `crate::ai`).
+    pub source_layer: Option<(u32, Option<u32>, bool, u32)>,
     /// The render pass of an EXR to read (`crate::exr::passes`). `None` is
     /// Auto, the beauty pass.
     pub render_pass: Option<String>,
@@ -387,10 +388,40 @@ fn briefly_held<T: Clone>(
     answer
 }
 
+type Stamp = Option<(u64, SystemTime)>;
+
+thread_local! {
+    static LENIENT: Cell<bool> = const { Cell::new(false) };
+    static SERVED: RefCell<Vec<(PathBuf, Stamp)>> = const { RefCell::new(Vec::new()) };
+}
+
+pub fn stamps_held<R>(held: bool, f: impl FnOnce() -> R) -> R {
+    LENIENT.with(|l| l.set(held));
+    let out = f();
+    LENIENT.with(|l| l.set(false));
+    out
+}
+
+#[must_use]
+pub fn stamps_moved() -> bool {
+    let served = SERVED.with(|s| std::mem::take(&mut *s.borrow_mut()));
+    served
+        .into_iter()
+        .any(|(path, was)| file_stamp(&path) != was)
+}
+
 type Stamps = Mutex<HashMap<PathBuf, (Instant, Option<(u64, SystemTime)>)>>;
 static STAMPS: LazyLock<Stamps> = LazyLock::new(Stamps::default);
 
 pub(crate) fn file_stamp(path: &Path) -> Option<(u64, SystemTime)> {
+    if LENIENT.with(Cell::get) {
+        if let Some((at, answer)) = STAMPS.lock().ok().and_then(|h| h.get(path).cloned()) {
+            if at.elapsed() >= Duration::from_millis(500) {
+                SERVED.with(|s| s.borrow_mut().push((path.to_path_buf(), answer)));
+            }
+            return answer;
+        }
+    }
     briefly_held(&STAMPS, path, || inspect_stamp(path))
 }
 

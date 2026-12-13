@@ -345,6 +345,14 @@ class CompModel extends ChangeNotifier {
         _cutLayers = cut;
       }
       final previous = _model;
+      if (previous == null || changes == null || changes.any((change) {
+        final was = previous.layers[change.index];
+        final now = next.layers[change.index];
+        return was.layer.internallayerId != now.layer.internallayerId ||
+            was.info.name != now.info.name || was.info.label != now.info.label;
+      })) {
+        stackStamp++;
+      }
       _model = next;
       if (changes != null && previous != null) {
         _placements?.update(heldCutLayers, changes,
@@ -372,6 +380,9 @@ class CompModel extends ChangeNotifier {
       media.clear();
     }
   }
+
+
+  int stackStamp = 0;
 
   /// Held while a Model layer's file is still being read, so the rows that
   /// come with the file are read again once a read lands.

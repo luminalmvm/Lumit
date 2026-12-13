@@ -323,8 +323,9 @@ pub const MAX_OPEN_DECODERS: usize = 12;
 /// a decoder opened afresh hands back the same frame.
 #[derive(Default)]
 pub struct OpenDecoders {
-    open: HashMap<Uuid, (u64, lumit_media::decode::VideoDecoder)>,
+    open: HashMap<Uuid, (u64, on_card::Opened)>,
     frame: u64,
+    card: Option<std::sync::Arc<lumit_budget::Ledger>>,
 }
 
 impl OpenDecoders {
@@ -357,9 +358,7 @@ impl OpenDecoders {
         item: Uuid,
         source: &lumit_media::sequence::MediaSource,
     ) -> Result<&mut lumit_media::decode::VideoDecoder, lumit_media::MediaError> {
-        if !self.open.contains_key(&item) {
-            self.make_room();
-        }
+        on_card::before_open(self, item);
         let frame = self.frame;
         let slot = match self.open.entry(item) {
             std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
@@ -368,10 +367,7 @@ impl OpenDecoders {
                 // index this decoder opens with, so the first frame costs a
                 // read rather than a fresh packet scan of the file.
                 let index = crate::media_index::load_or_build_index(source)?;
-                e.insert((
-                    frame,
-                    lumit_media::decode::VideoDecoder::open(source, index)?,
-                ))
+                e.insert((frame, on_card::open(self.card.as_ref(), source, index)?))
             }
         };
         slot.0 = frame;
@@ -432,7 +428,7 @@ pub struct DecodePool {
     /// where the frames are already going rather than on a second device of its
     /// own. Falls back to a headless device, then to the CPU oracle;
     /// lumit-flow degrades by itself and never faults.
-    flow_engine: Option<lumit_flow::FlowEngine>,
+    flow_engine: flow_engine::Lazy,
     /// The synthesis model, opened on the first frame whose Flow engine row
     /// names it and never before: a model runs only where a control names it
     /// (docs/impl/addons.md §2). The refusal is kept beside the model because
@@ -488,8 +484,8 @@ pub const DEFAULT_FLOW_CACHE_BYTES: usize = 256 * 1024 * 1024;
 /// flow-consuming effect on the same layer share one measurement instead of
 /// making it twice.
 struct CachedFlow {
-    fwd: lumit_flow::FlowField,
-    bwd: lumit_flow::FlowField,
+    fwd: Arc<lumit_flow::FlowField>,
+    bwd: Arc<lumit_flow::FlowField>,
 }
 
 impl lumit_cache::ByteSized for CachedFlow {
@@ -532,7 +528,7 @@ impl DecodePool {
             decoders: OpenDecoders::default(),
             sources: HashMap::new(),
             frame_cache: lumit_cache::ByteLru::new(DEFAULT_DECODE_CACHE_BYTES),
-            flow_engine: None,
+            flow_engine: flow_engine::Lazy::default(),
             synthesis: None,
             refuse_substitution: false,
             hand_over: false,
@@ -580,6 +576,7 @@ impl DecodePool {
             .account_against(std::sync::Arc::clone(&ledger), lumit_budget::Tier::Ram);
         self.flow_cache
             .account_against(&ledger, lumit_budget::Tier::Ram);
+        self.decoders.card = Some(std::sync::Arc::clone(&ledger));
         self.ledger = Some(ledger);
     }
 
@@ -956,20 +953,19 @@ fn decode(
 /// shutter draws eight moments from one pair and pays once.
 #[allow(clippy::too_many_arguments)]
 fn flow_for(
-    flow_engine: &mut Option<lumit_flow::FlowEngine>,
+    flow_engine: &mut flow_engine::Lazy,
     flow_cache: &mut flow_store::FlowCache,
     gpu: Option<&lumit_gpu::GpuContext>,
     item: Uuid,
     frame_a: usize,
     frame_b: usize,
-    a: &lumit_flow::Gray,
-    b: &lumit_flow::Gray,
+    grays: impl FnOnce() -> (lumit_flow::Gray, lumit_flow::Gray, bool),
     set: &lumit_flow::FlowSettings,
     settled: bool,
-) -> (lumit_flow::FlowField, lumit_flow::FlowField) {
+) -> Result<(Arc<lumit_flow::FlowField>, Arc<lumit_flow::FlowField>), String> {
     let key = (item, frame_a, frame_b, flow_settings_key(set), settled);
     if let Some(hit) = flow_cache.get(&key) {
-        return (hit.fwd.clone(), hit.bwd.clone());
+        return Ok((Arc::clone(&hit.fwd), Arc::clone(&hit.bwd)));
     }
     let (fwd, bwd) = if settled {
         // Steadied from the pair as measured, which is cached on its own so a
@@ -982,28 +978,28 @@ fn flow_for(
             item,
             frame_a,
             frame_b,
-            a,
-            b,
+            grays,
             set,
             false,
-        );
+        )?;
         (
-            lumit_flow::borrow_uncertain(&fwd, &bwd),
-            lumit_flow::borrow_uncertain(&bwd, &fwd),
+            Arc::new(lumit_flow::borrow_uncertain(&fwd, &bwd)),
+            Arc::new(lumit_flow::borrow_uncertain(&bwd, &fwd)),
         )
     } else {
-        flow_engine
-            .get_or_insert_with(|| flow_engine_for(gpu))
-            .flow_pair_with(a, b, set)
+        let engine = flow_engine.get(gpu)?;
+        let (a, b, _) = grays();
+        let (fwd, bwd) = engine.flow_pair_with(&a, &b, set);
+        (Arc::new(fwd), Arc::new(bwd))
     };
     flow_cache.insert(
         key,
         CachedFlow {
-            fwd: fwd.clone(),
-            bwd: bwd.clone(),
+            fwd: Arc::clone(&fwd),
+            bwd: Arc::clone(&bwd),
         },
     );
-    (fwd, bwd)
+    Ok((fwd, bwd))
 }
 
 /// Why the frame in front of you was painted by the built-in engine when the
@@ -1198,7 +1194,7 @@ fn synthesis_refusal_of(why: &lumit_ml::error::MlError) -> SynthesisRefusal {
 /// shared, otherwise a headless device of its own, otherwise the CPU oracle.
 fn flow_engine_for(gpu: Option<&lumit_gpu::GpuContext>) -> lumit_flow::FlowEngine {
     match gpu {
-        Some(ctx) => lumit_flow::FlowEngine::with_context(ctx),
+        Some(ctx) => lumit_flow::FlowEngine::with_context(ctx).yielding(crate::cancel::requested),
         None => lumit_flow::FlowEngine::new_auto(),
     }
 }
@@ -1258,7 +1254,7 @@ fn moment_key(source_key: u128, offset: f64) -> u128 {
 fn combine_pair(
     decoders: &mut OpenDecoders,
     cache: &mut lumit_cache::ByteLru<FrameCacheKey, CachedFrame>,
-    flow_engine: &mut Option<lumit_flow::FlowEngine>,
+    flow_engine: &mut flow_engine::Lazy,
     synthesis: &mut Option<(
         u64,
         Result<lumit_ml::synthesis::Synthesis, lumit_ml::error::MlError>,
@@ -1327,11 +1323,6 @@ fn combine_pair(
         }
     }
     let set = flow_settings(params);
-    let (ga, gb, _) = if float {
-        lumit_flow::flow_grays_f32(&a.rgba, &b.rgba, fw, fh, &set)
-    } else {
-        lumit_flow::flow_grays(&a.rgba, &b.rgba, fw, fh, &set)
-    };
     let (fwd, bwd) = flow_for(
         flow_engine,
         flow_cache,
@@ -1339,12 +1330,17 @@ fn combine_pair(
         job.item,
         a.frame,
         ceil,
-        &ga,
-        &gb,
+        || {
+            if float {
+                lumit_flow::flow_grays_f32(&a.rgba, &b.rgba, fw, fh, &set)
+            } else {
+                lumit_flow::flow_grays(&a.rgba, &b.rgba, fw, fh, &set)
+            }
+        },
         &set,
         true,
-    );
-    let engine = flow_engine.get_or_insert_with(|| flow_engine_for(gpu));
+    )?;
+    let engine = flow_engine.get(gpu)?;
     // The float synthesis runs on the processor (see `synthesize_at_f32`)
     // and gives the eight-bit one's picture without rounding it.
     Ok(Arc::new(if float {
@@ -1403,7 +1399,7 @@ pub(crate) fn opened(
 fn decode_comp(
     decoders: &mut OpenDecoders,
     cache: &mut lumit_cache::ByteLru<FrameCacheKey, CachedFrame>,
-    flow_engine: &mut Option<lumit_flow::FlowEngine>,
+    flow_engine: &mut flow_engine::Lazy,
     synthesis: &mut Option<(
         u64,
         Result<lumit_ml::synthesis::Synthesis, lumit_ml::error::MlError>,
@@ -1581,6 +1577,9 @@ fn decode_comp(
                 }
             }
         }
+        if crate::cancel::requested() {
+            return Err(crate::cancel::CANCELLED.to_owned());
+        }
         let (width, height) = (px.width, px.height);
         let mut rgba = combine_pair(
             decoders,
@@ -1635,9 +1634,12 @@ fn decode_comp(
     })
 }
 
+mod flow_engine;
 mod flow_store;
+mod held;
 mod neighbour_fields;
 mod neighbour_frames;
+pub(crate) mod on_card;
 pub(crate) mod source;
 
 #[cfg(test)]
@@ -1648,6 +1650,8 @@ mod float_flow_tests;
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
     use super::*;
+
+    mod make_room;
 
     fn pixels(bytes: usize) -> CompLayerPixels {
         CompLayerPixels {
@@ -1808,49 +1812,47 @@ mod tests {
     }
 
     #[test]
-    fn a_decoder_closed_to_make_room_reopens_on_the_same_frame() {
+    fn a_changed_file_is_not_decoded_from_its_old_index() {
         let dir = tempfile::tempdir().unwrap();
         let Some(file) = lumit_media::index::tests_support::fixture(dir.path()) else {
             eprintln!("skipping: no ffmpeg CLI available for fixture generation");
             return;
         };
         let cache = dir.path().join("media-index");
-        let want = |item: Uuid, frame: usize| crate::headless::PrefetchWant {
-            item,
-            source: lumit_media::sequence::MediaSource::file(file.clone()),
-            frame,
-            target_width: None,
+        let mut index = lumit_media::index::build_frame_index(&file).unwrap();
+        index.entries = index.entries.iter().take(10).cloned().collect();
+        index.save_to(&cache).unwrap();
+
+        let Some(replacement) = lumit_media::index::tests_support::vfr_fixture(dir.path()) else {
+            eprintln!("skipping: no ffmpeg CLI available for fixture generation");
+            return;
         };
-        crate::media_index::with_cache_dir(&cache, || {
-            let mut decoders = OpenDecoders::default();
-            let first = Uuid::now_v7();
-            let before = decoders.decode_want(&want(first, 7)).expect("frame 7");
+        std::fs::copy(&replacement, &file).unwrap();
+        let frames = lumit_media::index::build_frame_index(&file)
+            .unwrap()
+            .frame_count();
+        assert!(
+            frames > 40,
+            "the replacement must be longer than the stale index, got {frames} frames"
+        );
 
-            for _ in 0..MAX_OPEN_DECODERS + 3 {
-                decoders.next_frame();
-                decoders
-                    .decode_want(&want(Uuid::now_v7(), 3))
-                    .expect("frame 3");
-            }
-            assert_eq!(decoders.len(), MAX_OPEN_DECODERS, "the cap holds");
-            assert!(!decoders.open.contains_key(&first), "the oldest closed");
+        let mut pool = DecodePool::new();
+        let px = crate::media_index::with_cache_dir(&cache, || {
+            pool.decode_footage(&Request {
+                generation: 0,
+                item: Uuid::now_v7(),
+                source: lumit_media::sequence::MediaSource::file(file.clone()),
+                frame: 40,
+                target_width: None,
+                slate: None,
+                channels: None,
+            })
+        })
+        .expect("the replacement decodes");
 
-            decoders.next_frame();
-            let after = decoders
-                .decode_want(&want(first, 7))
-                .expect("frame 7 again");
-            assert_eq!((after.width, after.height), (before.width, before.height));
-            assert!(
-                after.rgba == before.rgba,
-                "a reopened decoder showed another frame"
-            );
-
-            let mut wide = OpenDecoders::default();
-            wide.next_frame();
-            for _ in 0..MAX_OPEN_DECODERS + 4 {
-                wide.decode_want(&want(Uuid::now_v7(), 0)).expect("frame 0");
-            }
-            assert_eq!(wide.len(), MAX_OPEN_DECODERS + 4);
-        });
+        assert_eq!(
+            px.frame, 40,
+            "a fingerprint mismatch must rebuild the index, never reuse it"
+        );
     }
 }

@@ -36,8 +36,8 @@ fn an_item_is_used_when_some_comps_layer_names_it() {
     doc.items.push(ProjectItem::Footage(footage));
     doc.items.push(ProjectItem::Footage(idle_footage));
     doc.items.push(ProjectItem::Solid(solid));
-    doc.items.push(ProjectItem::Composition(inner));
-    doc.items.push(ProjectItem::Composition(outer));
+    doc.items.push(ProjectItem::Composition(inner.into()));
+    doc.items.push(ProjectItem::Composition(outer.into()));
 
     let placed = doc.used_items();
     for item in &doc.items {
@@ -73,7 +73,7 @@ fn asking_every_item_of_a_huge_project_is_cheap() {
                 item: footage_ids[(c * 100 + l) % footage_ids.len()],
             }));
         }
-        doc.items.push(ProjectItem::Composition(comp));
+        doc.items.push(ProjectItem::Composition(comp.into()));
     }
 
     let started = std::time::Instant::now();

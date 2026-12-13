@@ -36,11 +36,13 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/layer/puppet.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
 import '../state/puppet_ghost.dart';
+import '../state/staged_edit.dart';
 import '../widgets/controls.dart';
 import '../widgets/escape_ladder.dart';
 import 'graph_maths.dart' show evaluateScalar;
@@ -124,6 +126,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   UuidValue? _dragging;
   LayerBox? _dragBox;
   Offset? _downAt;
+  final StagedEdit _tick = StagedEdit();
 
   /// Where the dragged pin is now, in layer pixels — what the overlay draws
   /// while the pointer is down. The document still holds where it was.
@@ -174,6 +177,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
       } catch (_) {
       }
     }
+    _tick.cancel();
     super.dispose();
   }
 
@@ -277,6 +281,7 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   }
 
   void _clearDrag() {
+    _tick.cancel();
     _dragging = null;
     _dragBox = null;
     _dragTo = null;
@@ -374,6 +379,8 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
                           seconds: _secondsAt(box),
                           dragging: _dragging,
                           dragTo: _dragTo,
+                          comp: widget.comp,
+                          frame: widget.uiState.playheadFrame.value,
                           mesh: t.hairline,
                           pin: t.accent,
                           outline: t.surface0,
@@ -417,6 +424,23 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     final kind = puppetKindFor(widget.tool);
     final number = (box.puppet?.pins.length ?? 0) + 1;
     try {
+      if (box.placement == null) {
+        switch (box.layer.addPuppetPinAt(
+          frame: widget.uiState.playheadFrame.value,
+          kind: kind,
+          name: '${puppetKindLabel(kind)} $number',
+          x: at.dx,
+          y: at.dy,
+        )) {
+          case BridgePuppetPinOutcome_Placed():
+            widget.onChanged();
+          case BridgePuppetPinOutcome_NoMesh():
+            widget.state.postNotice(l10n.puppetNoMesh);
+          case BridgePuppetPinOutcome_OutsideMesh():
+            widget.state.postNotice(l10n.puppetOutsideMesh);
+        }
+        return;
+      }
       final puppet = box.layer.puppetWithPinAt(
         frame: box.frameIn(widget.uiState.playheadFrame.value),
         kind: kind,
@@ -505,6 +529,11 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   }
 
   void _onPanUpdate(DragUpdateDetails details) {
+    _follow(details);
+    _tick.tick(widget.state.project, () => _movePin(preview: true));
+  }
+
+  void _follow(DragUpdateDetails details) {
     final box = _dragBox;
     final id = _dragging;
     if (box == null || id == null) return;
@@ -538,12 +567,16 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
   }
 
   void _onPanEnd() {
+    _movePin(preview: false);
+    setState(_clearDrag);
+  }
+
+  void _movePin({required bool preview}) {
     final box = _dragBox;
     final id = _dragging;
     final to = _dragTo;
     final rotation = _dragRotation;
     final scale = _dragScale;
-    setState(_clearDrag);
     if (box == null || id == null) return;
     final puppet = box.puppet;
     if (puppet == null) return;
@@ -565,8 +598,13 @@ class _ViewerPuppetLayerState extends State<ViewerPuppetLayer> {
     );
     if (next == was) return;
     try {
-      _editPin(box, id, (layer, current) =>
-          layer.setPuppetPin(pin: puppetPinCopy(next, id: current)));
+      if (preview) {
+        box.edit(widget.uiState, (layer) => layer.setPuppetPin(
+            pin: puppetPinCopy(next, id: box.member(layer, id))));
+      } else {
+        _editPin(box, id, (layer, current) =>
+            layer.setPuppetPin(pin: puppetPinCopy(next, id: current)));
+      }
     } catch (_) {
     }
   }
@@ -591,6 +629,9 @@ class PuppetOverlayPainter extends CustomPainter {
   final UuidValue? dragging;
   final Offset? dragTo;
 
+  final CompositionReference comp;
+  final int frame;
+
   final Color mesh;
   final Color pin;
   final Color outline;
@@ -603,6 +644,8 @@ class PuppetOverlayPainter extends CustomPainter {
     this.seconds = 0,
     required this.dragging,
     required this.dragTo,
+    required this.comp,
+    required this.frame,
     required this.mesh,
     required this.pin,
     required this.outline,
@@ -717,6 +760,7 @@ class PuppetOverlayPainter extends CustomPainter {
       old.seconds != seconds ||
       old.dragging != dragging ||
       old.dragTo != dragTo ||
+      old.frame != frame ||
       old.mesh != mesh ||
       old.pin != pin;
 }

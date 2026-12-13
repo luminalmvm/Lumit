@@ -73,6 +73,22 @@ impl Limiter {
         self.gain == 1.0 && self.frame.saturating_sub(self.last_cut) >= self.release_frames as u64
     }
 
+    pub(crate) fn copy_from(&mut self, from: &Limiter) {
+        if self.delay.len() != from.delay.len() || self.need.len() != from.need.len() {
+            return;
+        }
+        self.delay.copy_from_slice(&from.delay);
+        self.need.copy_from_slice(&from.need);
+        self.lookahead = from.lookahead;
+        self.pos = from.pos;
+        self.head = from.head;
+        self.len = from.len;
+        self.frame = from.frame;
+        self.gain = from.gain;
+        self.release = from.release;
+        self.upsampler = from.upsampler.clone();
+    }
+
     pub fn reset(&mut self) {
         self.frame = 0;
         self.last_cut = 0;

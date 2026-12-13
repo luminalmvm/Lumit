@@ -35,7 +35,8 @@ impl FxEngine {
             self.energy_line
                 .get_or_init(|| super::energy_line::EnergyLineFx::new(&ctx.device, ctx.working())),
             self.environment_fx(ctx),
-            self.film.get_or_init(|| super::film::FilmFx::new(ctx)),
+            self.film
+                .get_or_init(|| super::film::FilmFx::new(&ctx.device, ctx.working())),
             self.grade
                 .get_or_init(|| super::grade_fx::GradeFx::new(ctx, &self.layout)),
         );
@@ -46,10 +47,9 @@ impl FxEngine {
             return false;
         }
         prepare!(
-            self.lens_blur
-                .get_or_init(|| super::lens_blur::LensBlurFx::new(ctx)),
+            self.lens_blur.get_or_init(ctx),
             self.lens_dirt
-                .get_or_init(|| super::lens_dirt::LensDirtFx::new(ctx)),
+                .get_or_init(|| super::lens_dirt::LensDirtFx::new(&ctx.device, ctx.working())),
             self.prepare_lens_flare(ctx),
             self.light_rays
                 .get_or_init(|| super::light_rays::LightRaysFx::new(ctx, &self.layout)),
@@ -63,7 +63,10 @@ impl FxEngine {
             LazyLock::force(&self.points_field),
             self.smoke_pipes(ctx),
             self.sprite_flare
-                .get_or_init(|| super::sprite_flare::SpriteFlareFx::new(ctx)),
+                .get_or_init(|| super::sprite_flare::SpriteFlareFx::new(
+                    &ctx.device,
+                    ctx.working()
+                )),
             self.turbiniu
                 .get_or_init(|| super::turbiniu::TurbiniuPipelines::new(ctx)),
             LazyLock::force(&self.haze),

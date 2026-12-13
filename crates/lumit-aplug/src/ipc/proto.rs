@@ -20,10 +20,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::describe::ScanReport;
 use crate::process::ParamEvent;
+use crate::transport::Transport;
 
 /// The version both sides must agree on. Bump it whenever a message changes
 /// shape: an old broker beside a new host is a mismatch, not a crash.
-pub const PROTOCOL_VERSION: u32 = 13;
+pub const PROTOCOL_VERSION: u32 = 14;
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct EditorPlacement {
@@ -139,7 +140,7 @@ pub enum HostMessage {
         /// The parameter values for this block. Need not be sorted — the
         /// boundary sorts, because CLAP calls an unsorted list undefined.
         events: Vec<ParamEvent>,
-        steady: i64,
+        at: Transport,
     },
     Save {
         instance: InstanceId,

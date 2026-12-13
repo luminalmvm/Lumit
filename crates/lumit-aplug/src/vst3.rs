@@ -75,6 +75,7 @@ use crate::describe::{ParamDescription, PortInfo, Ports};
 use crate::instance::HostError;
 use crate::module::{ModuleEntry, ModuleError};
 use crate::port_routing::PortRouting;
+use crate::vst3_units::Units;
 use vst3::Steinberg::Vst::AudioBusBuffers;
 mod binary;
 mod handler;
@@ -448,6 +449,7 @@ impl Vst3Instance {
         // SAFETY: the controller's own function, on a live controller.
         let count = unsafe { controller.getParameterCount() };
         let mut params = Vec::with_capacity(count.max(0) as usize);
+        let units = Units::of(controller);
         for index in 0..count {
             let mut info = blank_parameter_info();
             // SAFETY: `index` is below the count just reported, and `info` is a
@@ -466,7 +468,7 @@ impl Vst3Instance {
             params.push(ParamDescription {
                 id: info.id,
                 name: wide_text(&info.title),
-                module: String::new(),
+                module: units.path(info.unitId),
                 min,
                 max,
                 default,
@@ -678,7 +680,7 @@ fn text_of(field: &[i8]) -> String {
 }
 
 /// A VST3 `String128` — UTF-16, nul-terminated — as one of ours.
-fn wide_text(field: &[TChar]) -> String {
+pub(crate) fn wide_text(field: &[TChar]) -> String {
     let units: Vec<u16> = field
         .iter()
         .take_while(|unit| **unit != 0)

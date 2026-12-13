@@ -75,8 +75,10 @@ Keep your `.lum` project for editable effects, Retime curves and mixing.
 
 A track's header carries the layer's name and switches: audible, solo, visible and lock on
 a picture track, audible, solo and lock on a sound track, and visible and lock on a plain
-bar. A footage layer's own sound track has no solo. Click the name to select the layer.
-Double-click it, or press `Enter`, to rename the layer.
+bar. A footage layer's own sound track has no solo. Solo and lock are drawn while they are
+on, or with the pointer over the header. On headers narrower than 150 pixels a
+picture track's solo is on its menu, and shows on the header only while it is on. Click the
+name to select the layer. Double-click it, or press `Enter`, to rename the layer.
 
 Media excerpts with a trimmed start show the source offset before the filename.
 
@@ -114,10 +116,10 @@ With **Settings ▸ Timeline ▸ Cut tracks in any order** on, the tracks stand 
 composition's layer order and there is no line. Drag a track's name up or down to move it.
 With the setting off, a track moves among the tracks on its side of the line.
 
-Drag the lower edge of a track's header to make the track taller or shorter. Double-click
-the edge to put it back. Heights are saved with the project. Drag the headers' right edge to
-make them wider or narrower, from 120 to 480 pixels. Double-click that edge, or right-click
-it for **Reset width**, to put them back.
+Drag the lower edge of a track's header to make the track taller or shorter, from half to
+four times the usual height. Double-click the edge to put it back. Heights are saved with the
+project. Drag the headers' right edge to make them wider or narrower, from 120 to 480
+pixels. Double-click that edge, or right-click it for **Reset width**, to put them back.
 
 A track's header has a **Vol** and a **Pan** slider on an Audio track and a **Level**
 slider on a Video track, where the track is tall enough. Use the Mixer for bus controls. Drag across one to
@@ -231,7 +233,7 @@ Click the Source timecode and type a time to jump to an exact frame.
 
 | Control | What it does |
 | --- | --- |
-| **Play** | Plays the footage from the frame shown, with its sound. |
+| **Play this footage** | Plays the footage from the frame shown, with its sound. |
 | **Previous frame**, **Next frame** | Step the footage a frame. |
 | **Go to In**, **Go to Out** | Stand the source on its marks. |
 | **In**, `I` | Marks the frame shown as the start of the stretch to place. |
@@ -242,7 +244,16 @@ Click the Source timecode and type a time to jump to an exact frame.
 | **Fit to fill**, `Shift+F` | Places the marked stretch over the Cut time selection, at whatever speed fills it. |
 
 A [multicam comp](/use/multicam/) loads as the angle viewer, which shows every angle at
-once. `M` puts a marker on the footage at the frame shown.
+once.
+
+The bar gives the time of the frame shown, counted from the file's own start timecode. With
+a mark set, **In**, **Out** and the marked length stand before it, the length in the accent
+colour. In a narrow bar only the length stays, with In and Out in its tooltip.
+
+`Shift+M` or `*` puts a marker on the footage at the frame shown, while the Viewer is active
+with the source view in front. The strip shows the markers. **Add marker** and **Clear
+markers** are on the source view's right-click menu, and right-clicking a marker on the strip
+offers **Delete marker**. The menu also has **Reveal in Project panel** and **Close source**.
 
 With no marks set, the whole item is placed. The clip lands on the selected picture track,
 or the lowest one, or a new track when the composition has none. The playhead moves to the
@@ -379,6 +390,11 @@ tool before on release.
 | **Slip** | `Y` | The clip shows earlier or later source, keeping its place and length. |
 | **Slide** | `Shift`+`Y` | The clip moves between its neighbours, which trim and extend to meet it. |
 
+`Shift`+click or `Ctrl`+click a clip to add it to the selection, with its linked clips while
+**Linked** is on, or to take that one clip out. A click on one clip of a larger selection,
+let go without a drag, narrows the selection to that clip, with its linked clips while
+**Linked** is on. A click on empty ground deselects.
+
 Pressing `B` during an edge drag with **Select** turns the ripple on for that drag, and
 releasing it turns it off.
 
@@ -389,6 +405,7 @@ drag its right edge to the new end. This changes the speed of that placement alo
 
 While an edge is dragged the Viewer shows the frame at the edge, the clip draws a faint
 outline of its whole source, and a readout beside the pointer counts the frames moved.
+During a stretch the readout gives the speed, in per cent.
 
 With **Snap** on, clip moves, trims, and razor placement latch as they cross a target.
 The ruler, the playhead moved with `C`, and the moving end of a time selection behave
@@ -440,7 +457,7 @@ With Live Update on, the Viewer previews the move before you release. It shows
 the playhead frame if it falls inside the moved clip, or the clip's new first
 frame otherwise.
 
-A switch turned on or off from the keyboard says so on the status line.
+A switch turned on or off from the keyboard says so in a notice.
 
 A sound clip that sits between two frames shows how far past the frame it starts.
 
@@ -565,9 +582,9 @@ repeat** at 100.
 A clip carries an effect stack of its own, which runs ahead of its track's. Selecting one
 clip shows its stack in [Effect controls](/panels/effect-controls/), marked **Clip**. An
 effect or a preset dragged from [Effects & presets](/panels/effects-presets/) onto a clip
-lands on that clip, and a double-click there applies to the selected clip. The Effect menu and
-the [Effects console](/use/fx-console/) add to the selected clip too. Click a track's name to see
-the track's own stack.
+lands on that clip, and a double-click there applies to the selected clip. An effect chosen
+from the Effect menu or the [Effects console](/use/fx-console/) is added to the selected clip
+too. Click a track's name to see the track's own stack.
 
 With several independent clips selected, Effect controls lists their names and start
 times. Click a name to inspect that clip, or use **Add effect** to apply an effect to
@@ -595,8 +612,8 @@ the clip's **Transform**. The layer's Transform still moves the whole track.
 The box writes the Transform's anchor, scale and rotation, at the playhead on a keyed
 property. The Crop's edges are set in Effect controls.
 
-**Blend mode** on a picture clip's menu gives the clip a blend mode of its own. **From
-layer** hands it back to the track's.
+**Blend mode** on a picture clip's menu, or under the header of Effect controls with the clip
+selected, gives the clip a blend mode of its own. **From layer** hands it back to the track's.
 
 Keyframes on a clip's effects move with the clip. A cut gives each piece its own copy of
 the stack. A shared grade still follows its group. During a wipe, each clip keeps
@@ -672,18 +689,21 @@ visible speed curve before switching.
 ## Paste attributes
 
 **Paste attributes** on a clip's menu, or `Ctrl`+`Alt`+`V`, gives the selected clips the
-copied clip's effects, gain, opacity, blend mode, fades and speed. Copy the clip first with
-`Ctrl`+`C`.
+copied clip's effects, whether they are bypassed, gain, opacity, blend mode, fades and speed.
+A fade longer than a clip is held to the clip's length, and the speed line is laid along it
+at the same speeds. Copy the clip first with `Ctrl`+`C`. With several clips copied, the
+first one's are given.
 
 ## Envelopes
 
 A sound track's volume and pan can be drawn as lines across the whole track, as in the
 [Audio timeline](/panels/audio/#audio-timeline). `Shift`+`V` shows and hides the volume envelope
 and `Shift`+`P` the pan envelope, on the selected clips' tracks or the track last clicked.
-**Volume envelope** and **Pan envelope** on a sound track's header menu do the same for that
-track. A track whose volume or pan has keys shows its envelope to begin with.
+**Volume envelope** and **Pan envelope** on a sound track's header menu, and on the menu of
+its **Vol** or **Pan** slider, do the same for that track. A track whose volume or pan has
+keys shows its envelope to begin with.
 
-<Shot file="use-cutting-envelope.webp" caption="A sound track's volume envelope, dipping between four keys." />
+<Shot file="use-cutting-envelope.webp" caption="A sound track's volume envelope, with keys that dip the volume and bring it back." />
 
 - Drag the line up or down. Between two keys both move.
 - Drag a key to move it in time and value. `Shift` or `Alt` held moves it in time only, and
@@ -699,7 +719,8 @@ the stretch under the pointer (**Linear**, **Fast**, **Slow**, **Smooth**, **Sha
 volume** (or pan), **Reset volume** or **Reset pan**, and the envelope's own switch, which
 hides it. **Thin points** takes away the keys the line does not need.
 
-An envelope shows on a track tall enough to take it, under the fade handles. A locked
+An envelope shows while **Select** is the tool, on a track tall enough to take it, under the
+fade handles. A locked
 track's envelope cannot be dragged, and a property driven by an expression has none.
 
 ## Groups
@@ -843,14 +864,14 @@ layer from direct edits as well.
 A ripple moves the clips after the edit on every unlocked Sequence layer, and the other
 layers that start after it. A clip that straddles the point stays where it is.
 
-A ripple that would move a clip onto one that stays is **refused**, and the status line says
+A ripple that would move a clip onto one that stays is **refused**, and a notice says
 so. Lock the track holding that clip, or clear the space.
 
 ## Refused edits
 
-An edit that cannot be made changes nothing, and the status line says why.
+An edit that cannot be made changes nothing, and a notice says why.
 
-| The status line says | When |
+| The notice says | When |
 | --- | --- |
 | *That would overlap another clip.* | A clip the edit carries along would land on one that stays. |
 | *Clips can't start before the composition.* | A clip would start before the composition does. |
@@ -884,6 +905,8 @@ The keys on this page are Lumit's own. The **Vegas** preset in
 | `Ctrl`+`Shift`+`V` | Pastes a clip's attributes onto the selected clips. |
 | `G`, `U` | Groups and ungroups the selected clips. |
 | `Q` | Turns looping on and off. |
+| `M` | Adds a marker, in place of `Shift`+`M` and `*`. |
+| `Ctrl`+`Q`, `Ctrl`+`Shift`+`Q`, `Ctrl`+`Alt`+`Shift`+`Q` | Adds an empty Audio, Sequence or Adjustment layer. Not on macOS. |
 
 **Slide** has no key in the Vegas preset.
 
@@ -906,7 +929,7 @@ composition with a window on the part in view. The slider on the bottom bar zoom
 middle-button drag pans.
 
 :::note[Not built yet]
-Captions, and EDL, XML or AAF interchange. Trimming with `J`, `K` and `L`.
+EDL, XML or AAF interchange. Trimming with `J`, `K` and `L`.
 :::
 
 ## Related
@@ -916,6 +939,7 @@ Captions, and EDL, XML or AAF interchange. Trimming with `J`, `K` and `L`.
 - [Mixing](/use/mixing/)
 - [Audio, Mixer and Audio timeline](/panels/audio/)
 - [Editing by transcript](/use/editing-by-transcript/)
+- [Captions](/use/captions/)
 - [Multicam](/use/multicam/)
 - [Cutting to the beat](/tutorials/cut-to-the-beat/)
 - [Workspaces and panels](/use/workspaces/)

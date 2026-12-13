@@ -224,7 +224,7 @@ fn clip_graph_reads_the_selected_sound_in_the_programme() {
     row.kind = LayerKind::Sequence {
         clips: vec![picture].into(),
     };
-    doc.items.push(ProjectItem::Composition(design));
+    doc.items.push(ProjectItem::Composition(design.into()));
 
     let pixels = |renderer: &mut HeadlessRenderer, doc: &Document| {
         let doc = std::sync::Arc::new(doc.clone());

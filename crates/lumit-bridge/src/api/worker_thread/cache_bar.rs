@@ -98,6 +98,7 @@ pub(super) fn sync_caches(state: &mut WorkerState) {
     //
     // Non-blocking, and once a turn: it drains what has already finished.
     state.renderer.reclaim_gpu();
+    crate::framecache::real::follow(&mut state.renderer);
 
     // The driver's own accounting. The byte figures are available on Vulkan
     // — Metal keeps none — so the live-object counts ride with them: those
@@ -253,7 +254,14 @@ pub(super) fn mark_banked(
 /// hashing hundreds of frames is not work for the thread that paints.
 ///
 #[frb(ignore)]
-pub(super) fn publish_cache_bar(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
+pub(super) fn publish_cache_bar(
+    state: &mut WorkerState,
+    stream: &mut WorkerResponseStream,
+    quiet: &lumit_eval::epoch::EpochToken,
+) {
+    if quiet.cancelled() {
+        return;
+    }
     if !crate::framecache::preview_enabled() {
         return;
     }
@@ -323,6 +331,7 @@ pub(super) fn publish_cache_bar(state: &mut WorkerState, stream: &mut WorkerResp
         (old.comp, old.view, old.frames, old.scale_q, old.revision)
             != (comp_id, view, frames, scale_q, revision)
     });
+    let published_at = state.bar_published_at;
     state.published_bar = Some(fingerprint);
     state.bar_published_at = web_time::Instant::now();
 
@@ -373,12 +382,17 @@ pub(super) fn publish_cache_bar(state: &mut WorkerState, stream: &mut WorkerResp
     }
     let started = web_time::Instant::now();
     let (anchor, refined_to) = (state.bar_anchor, state.bar_refined_to);
+    let mut yielded = false;
     let refined_to = refine_bar_strip(
         &mut strip,
         anchor,
         refined_to,
         frames,
         &mut |frame, previous| {
+            if quiet.cancelled() {
+                yielded = true;
+                return None;
+            }
             (started.elapsed() < BAR_SWEEP_BUDGET).then(|| {
                 if fingerprint.lookup_only
                     && state
@@ -402,6 +416,12 @@ pub(super) fn publish_cache_bar(state: &mut WorkerState, stream: &mut WorkerResp
             })
         },
     );
+    if yielded {
+        state.bar_strip = before;
+        state.published_bar = was;
+        state.bar_published_at = published_at;
+        return;
+    }
     state.bar_strip = strip;
     state.bar_refined_to = refined_to;
     let pixels_changed = state.bar_dirty || state.bar_strip != before;

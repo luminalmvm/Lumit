@@ -264,7 +264,7 @@ pub struct ScanOutcome {
     pub cache_changed: bool,
 }
 
-const DESCRIPTOR_REVISION: u32 = 8;
+const DESCRIPTOR_REVISION: u32 = 9;
 
 pub type ScanCache = BTreeMap<PathBuf, CachedModule>;
 

@@ -26,6 +26,9 @@ impl DocumentStore {
         was: Option<&Op>,
         journal: parking_lot::MutexGuard<'_, Journal>,
     ) -> Result<Arc<Document>, OpError> {
+        if self.staging.take(&op) {
+            return Ok(self.snapshot());
+        }
         let mut doc = Document::clone(&self.snapshot());
         let (op, inverse) = match was {
             Some(_) => land(&mut doc, &op, was)?,
@@ -83,16 +86,18 @@ impl DocumentStore {
         }
         if edit.changes.len() == 1 {
             let (op, inverse) = edit.changes.pop()?;
+            if self.staging.take(&op) {
+                return Some(edit.base);
+            }
             return Some(self.publish(edit.view, op, inverse, journal));
         }
         let (ops, mut inverses): (Vec<_>, Vec<_>) = edit.changes.into_iter().unzip();
+        let op = Op::Batch { ops };
+        if self.staging.take(&op) {
+            return Some(edit.base);
+        }
         inverses.reverse();
-        Some(self.publish(
-            edit.view,
-            Op::Batch { ops },
-            Op::Batch { ops: inverses },
-            journal,
-        ))
+        Some(self.publish(edit.view, op, Op::Batch { ops: inverses }, journal))
     }
 
     pub fn begin_edit(&self) -> PendingEdit {

@@ -13,6 +13,9 @@
 // gives it a real map.
 
 import 'timeline_snap.dart';
+import 'package:provider/provider.dart';
+import '../state/staged_edit.dart';
+import '../state/ui_state.dart';
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart' show kSecondaryMouseButton;
 import 'package:flutter/services.dart';
@@ -48,7 +51,6 @@ class SpeedEnvelope extends StatefulWidget {
   final int fpsDen;
   final List<SnapTarget> snapTargets;
   final bool magnet;
-  final void Function(BridgeClip clip, List<BridgeKeyframe> keys)? onPreview;
 
   /// Reports a click and answers whether it was the second of a double.
   final bool Function() onTapped;
@@ -74,7 +76,6 @@ class SpeedEnvelope extends StatefulWidget {
     required this.fpsDen,
     this.snapTargets = const [],
     this.magnet = true,
-    this.onPreview,
     required this.onTapped,
     this.onClip = false,
     this.shows,
@@ -161,7 +162,13 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
   /// moves both ends by the same amount.
   bool _segment = false;
 
-  bool _previewDue = false;
+  final _preview = StagedEdit();
+
+  @override
+  void dispose() {
+    _preview.cancel();
+    super.dispose();
+  }
 
   List<BridgeClip>? _clipList;
 
@@ -445,22 +452,13 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                         dx: dx,
                         fine: fine,
                       );
-                      // The picture follows the point. A retime decides *which*
-                      // frame is decoded, so this is the one drag where nothing
-                      // moves on screen until it is asked to. Once a frame at
-                      // most, with the latest keys.
-                      if (widget.onPreview != null && !_previewDue) {
-                        _previewDue = true;
-                        WidgetsBinding.instance.scheduleFrameCallback((_) {
-                          _previewDue = false;
-                          final now = _drag;
-                          if (mounted && now != null) {
-                            widget.onPreview?.call(now.clip, _shown(now.clip));
-                          }
-                        });
-                      }
+                      final ui = context.read<LumitUiState>();
+                      _preview.tick(ui.propertyScope.app.project, () {
+                        if (mounted && _drag != null) _commit(preview: true);
+                      });
                     }),
                     onPointerUp: (e) {
+                      _preview.cancel();
                       if (_secondary) {
                         _secondary = false;
                         return;
@@ -482,6 +480,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                       _downAt = null;
                     },
                     onPointerCancel: (_) => setState(() {
+                      _preview.cancel();
                       _drag = null;
                       _moving = false;
                       _frozen = null;
@@ -998,7 +997,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
     _write(clip, envelopeToKeys(grown, [...speeds]..insert(index, planted)));
   }
 
-  void _commit() {
+  void _commit({bool preview = false}) {
     final held = _drag;
     if (held == null) return;
     // Every clip the selection reaches into, not just the one under the
@@ -1023,14 +1022,14 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
         ),
     ];
     // Let go first, so a refused write never leaves the drag held.
-    setState(() => _drag = null);
-    _writeMaps(writes);
+    if (!preview) setState(() => _drag = null);
+    _writeMaps(writes, preview: preview);
   }
 
   void _write(BridgeClip clip, List<BridgeKeyframe> keys) =>
       _writeMaps([(clip, keys)]);
 
-  void _writeMaps(List<(BridgeClip, List<BridgeKeyframe>)> writes) {
+  void _writeMaps(List<(BridgeClip, List<BridgeKeyframe>)> writes, {bool preview = false}) {
     final edits = <BridgeClipCurve>[];
     for (final (clip, keys) in writes) {
       final was = _keysOf(clip);
@@ -1041,7 +1040,19 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
       }
       edits.add(BridgeClipCurve(clip: clip.id, value: BridgeScalar.keyframed(keys)));
     }
-    if (edits.isNotEmpty) applyClipCurves(context, edits);
+    if (edits.isEmpty) return;
+    if (preview) {
+      final ui = context.read<LumitUiState>();
+      final host = ui.selectedComp;
+      if (host == null || host.internalid != widget.entry.layer.internalcompId) return;
+      host.editSelection(
+        revision: ui.model.heldRevision,
+        action: BridgeSelectionEdit.curves(
+            curves: edits, linked: ui.carryTiming(edits.map((e) => e.clip))),
+      );
+    } else {
+      applyClipCurves(context, edits);
+    }
   }
 }
 

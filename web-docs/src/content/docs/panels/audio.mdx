@@ -43,14 +43,19 @@ Under them, a graph draws the short-term loudness of the last 30 seconds of play
 
 Right-click the bars, or any meter in the Mixer:
 
-- **Peak hold ▸**: **Off**, **3 s**, **10 s** or **Until reset**. 3 s by default.
-- **Reset peaks**: clears the hold lines and puts the limiter's lamps out.
-- **Reset loudness**: starts the integrated loudness and true peak again.
+- **Peak hold ▸**: **Off**, **3 s**, **10 s** or **Until reset**. 3 s by default. It is one
+  setting for every meter in both panels, kept between launches. Choosing one clears the
+  peaks.
+- **Reset peaks**: clears the hold lines and puts the clip lamps and the limiter's lamps out.
+- **Reset loudness**: starts the integrated loudness, the loudness range and the true peak
+  again.
 
 ### Selected layer
 
 The first selected layer's name, then its sound. With no layer selected the section is gone.
-Right-click the name for the [menu a track has](#a-tracks-menu).
+Right-click anywhere in the section for the [menu a track has](#a-tracks-menu), less the rows
+from **Volume envelope** to **Reset height**. It acts on every selected layer that makes a
+sound.
 
 - **Volume**: from −60 to +12 dB, with a stopwatch.
 - **Pan**: from −100 (left) to 100 (right), with a stopwatch and a dial.
@@ -66,8 +71,11 @@ Right-click the name for the [menu a track has](#a-tracks-menu).
   is picked. See [Lower behind](/use/mixing/#lower-behind). While it is set, the source and
   the amount stand under the buttons, and a click on them opens the popover.
 
-Right-click the **Volume** or the **Pan** row for the menu a
-[property row](/panels/timeline/#right-click-menus) has in the Timeline.
+Right-click the **Volume** or the **Pan** row for **Reset**, **Copy value**, **Paste value**,
+**Add keyframe** or **Remove keyframe**, and **Stop animating** on an animated row. A row
+that holds an expression has **Reset** and **Remove expression**. The Volume row also has
+**Add to controls** or **Remove from controls**, for the composition's
+[graphics template](/use/graphics-templates/#making-one).
 
 **Drive with audio…** with no free parameter says *No free number parameters on this layer's
 effects.* A chain the layer refuses says *The audio chain could not be built on this layer.*
@@ -79,7 +87,7 @@ A layer with no sound keeps only the two buttons.
 
 **Generate beat markers** on the heading places a [beat marker](/use/markers/) on each beat
 it finds, replacing the composition's beat markers with a new set. The twirl opens what it
-uses.
+uses. Right-click the heading for **Generate beat markers** and **Clear generated**.
 
 - **Source**: **This comp** listens to the composition's mix. The list also names each layer
   that makes a sound. A layer named here is heard whatever its audible and solo switches say.
@@ -94,13 +102,16 @@ uses.
   between 30 and 300 BPM. A pause of two seconds starts the count again.
 - **‹** and **›**: with a tempo set, move the markers the next run places 10 ms earlier or
   later. The total shows beside them.
+- **Beats per bar**: how many beats the ruler counts to a bar, from 1 to 32, 4 by default.
+  It changes the composition's bars at once, and detection keeps it.
 - **Clear generated**: removes the beat markers and keeps the ones placed by hand. Shown
   while there are any.
 
 <Shot file="panels-audio-beats.webp" caption="Beats open after a run, with the tempo used in the BPM well." />
 
-The status line says how many markers were placed, and the tempo when there is one. A run
-with nothing sounding in the source is **refused**, and the status line says so.
+A notice says how many markers were placed, and the tempo when there is one, or *No beats
+found*. A run that finds none removes the beat markers that were there. A run with nothing
+sounding in the source is **refused**, and a notice says so.
 
 **Composition ▸ Detect beats** runs the same detection on the whole mix, at sensitivity 50,
 over the whole composition, with no minimum spacing and the estimated tempo. See
@@ -116,8 +127,8 @@ Routing, solo, Gain and automation are on [Mixing](/use/mixing/).
 
 <Shot file="panels-audio-mixer.webp" caption="The Mixer during playback: a strip for each of five layers, two buses and the Master strip." />
 
-With no layer that makes a sound the panel reads **No sound**, with **Insert audio layer** and
-**Insert bus** under it.
+With no layer that makes a sound and no bus the panel reads **No sound**, with **Insert audio
+layer** and **Insert bus** under it.
 
 ### A layer's strip
 
@@ -151,12 +162,12 @@ animated Volume or Pan sets the keyframe at the playhead. A drag is one undo ste
 ### Meters
 
 Each meter draws its average level, its peak behind it, and a hold line that rests on the
-loudest peak. **Peak hold ▸** on a meter's right-click menu sets how long the line rests,
-as in the [Audio panel](#levels).
+loudest peak. **Peak hold ▸** on a meter's right-click menu sets how long every meter's line
+rests, as in the [Audio panel](#levels).
 
 <Shot file="panels-audio-meter-menu.webp" caption="A meter's right-click menu, with Peak hold open." />
 
-The first 32 strips are metered.
+The first 256 strips and buses are metered.
 
 ### The Master strip
 
@@ -164,9 +175,12 @@ The Master strip's fader sets the gain of the whole mix, ahead of the limiter, a
 keyed. The limiter holds the output at −0.3 dBFS, or at the true peak of the composition's
 [loudness target](/use/mixing/#loudness), in preview and in export. The **LIM** lamp
 lights when the limiter has held the mix back, and clicking it puts it out. The strip has its
-own automation mode chip. A slim bar beside its meter draws the short-term loudness, with
-the [loudness target](/use/mixing/#loudness) as a mark across it. Its loudness numbers are
-**M**, **S**, **I**, **TP** and **LRA**, with the target beside **I**.
+own automation mode chip. At the foot of the strip, **S** reads the short-term loudness over a
+slim bar, with the [loudness target](/use/mixing/#loudness) as a mark across it. Its loudness
+numbers are **M**, **S**, **I**, **TP** and **LRA**, with the target beside **I**. **M** is
+the momentary loudness, the last 400 ms, in LUFS. **LRA** is the loudness range, in LU.
+
+<Shot file="panels-audio-master-strip.webp" caption="The Master strip while the limiter holds the mix: the LIM lamp lit, the loudness beside the meter and S at the foot." />
 
 The [loudness](#levels) stands beside the Master's meter while the Mixer has room, and the
 integrated loudness alone under its dB well when it does not.

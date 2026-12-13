@@ -21,10 +21,39 @@
 
 use std::sync::{Arc, Weak};
 
-use crate::draw::CompLayerDraw;
 use lumit_core::fx::temporal::FlowWant;
 
 type TextureSamples = Vec<(i32, wgpu::Texture)>;
+use crate::draw::{CompLayerDraw, DrawSource};
+use crate::gpufx::{AuxData, AuxKind, AuxSlot};
+
+impl AuxSlot<'_> {
+    pub fn neighbour(self, offset: i32) -> Option<wgpu::Texture> {
+        match self.data {
+            AuxData::Fetch(fetch) => fetch(offset),
+            _ => self
+                .neighbours()
+                .iter()
+                .find(|(o, _)| *o == offset)
+                .map(|(_, t)| t.clone()),
+        }
+    }
+}
+
+pub(super) fn one_at_a_time(l: &CompLayerDraw) -> bool {
+    (!l.flow_below.is_empty() || !l.neighbours.is_empty())
+        && l.flow_below.iter().all(|n| n.3.is_empty())
+        && l.fx.iter().all(|op| {
+            let name = op.def.schema().match_name;
+            name == "echo"
+                || crate::gpufx::gpu_effect(name).is_some_and(|g| {
+                    !matches!(
+                        g.aux(),
+                        AuxKind::Neighbours | AuxKind::FlowField | AuxKind::FlowFields
+                    )
+                })
+        })
+}
 
 impl super::Realiser<'_> {
     pub(super) fn measure_below_flow(
@@ -58,9 +87,9 @@ impl super::Realiser<'_> {
         let cell = self.flow?;
         self.ctx.flush();
         let mut held = cell.borrow_mut();
-        let engine = held
-            .engine
-            .get_or_insert_with(|| lumit_flow::FlowEngine::with_context(&self.ctx));
+        let engine = held.engine.get_or_insert_with(|| {
+            lumit_flow::FlowEngine::with_context(&self.ctx).stopping(crate::cancel::requested)
+        });
         let set = lumit_flow::FlowSettings {
             divisor: 2,
             ..lumit_flow::FlowSettings::default()
@@ -166,6 +195,55 @@ impl super::Realiser<'_> {
         }
     }
 
+    pub(super) fn rebuilt_neighbour(
+        &self,
+        l: &CompLayerDraw,
+        offset: i32,
+        (width, height): (u32, u32),
+        background: [f64; 4],
+    ) -> Option<wgpu::Texture> {
+        let (_, draws, camera, _) = l.flow_below.iter().find(|n| n.0 == offset)?;
+        let then = self.realise(*camera, width, height, background, draws);
+        self.ctx.flush_paced();
+        Some(then)
+    }
+
+    pub(super) fn decoded_neighbour(
+        &self,
+        l: &CompLayerDraw,
+        offset: i32,
+    ) -> Option<wgpu::Texture> {
+        let n = l.neighbours.iter().find(|n| n.0 == offset)?;
+        let (format, colour_space) = match &l.source {
+            DrawSource::Pixels {
+                format,
+                colour_space,
+                ..
+            } => (*format, colour_space.clone()),
+            _ => (lumit_media::decode::PixelFormat::Srgb8, None),
+        };
+        let upload = |rgba: &[u8], nw, nh| self.upload_source(rgba, nw, nh, format, &colour_space);
+        let picture = match self.flow.map(|f| f.try_borrow_mut()) {
+            Some(Ok(mut kept)) => kept
+                .neighbours
+                .pictures(
+                    &self.ctx,
+                    self.colour_config,
+                    std::slice::from_ref(n),
+                    format,
+                    &colour_space,
+                    upload,
+                )
+                .pop()
+                .map(|(_, t)| t),
+            _ => Some(upload(&n.1, n.2, n.3)),
+        };
+        match l.premultiplied() {
+            true => picture,
+            false => picture.map(|t| self.fx.premultiply(&self.ctx, &t)),
+        }
+    }
+
     pub(super) fn let_go_of_kept(&self) {
         if let Some(Ok(mut flow)) = self.flow.map(|f| f.try_borrow_mut()) {
             flow.neighbours = NeighbourTextures::default();
@@ -229,6 +307,12 @@ impl super::CompositeFlow {
 
     pub fn take_refusal(&mut self) -> Option<String> {
         self.refused.take()
+    }
+
+    pub fn let_go_of_flow(&mut self) {
+        if let Some(engine) = self.engine.as_mut() {
+            engine.let_go_of_scratch();
+        }
     }
 }
 

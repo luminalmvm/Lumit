@@ -101,7 +101,7 @@ class _ChipState extends State<_Chip> {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final corner = Radius.circular(t.tokens.actionRadius);
+    final corner = Radius.circular(t.tokens.rAction);
     // Words on the person's colour are in the darkest ground, which every
     // person's colour is bright enough to carry.
     final ink = t.surface0;
@@ -133,7 +133,7 @@ class _ChipState extends State<_Chip> {
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 decoration: BoxDecoration(
                   color: ink.withValues(alpha: 0.22),
-                  borderRadius: BorderRadius.circular(t.tokens.actionRadius),
+                  borderRadius: BorderRadius.circular(t.tokens.rAction),
                 ),
                 child: Text(l10n.shareFollowStopShort,
                     style: t.small.copyWith(color: ink)),

@@ -70,7 +70,7 @@ impl Preview {
             }
             _ => return Err(BridgeError::InvalidLayer),
         }
-        doc.items.push(ProjectItem::Composition(changed));
+        doc.items.push(ProjectItem::Composition(changed.into()));
         Ok(())
     }
 }

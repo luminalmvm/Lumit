@@ -263,7 +263,7 @@ fn board() -> (Document, Uuid) {
         height: 360,
         extra: serde_json::Map::new(),
     }));
-    doc.items.push(ProjectItem::Composition(comp));
+    doc.items.push(ProjectItem::Composition(comp.into()));
     (doc, comp_id)
 }
 

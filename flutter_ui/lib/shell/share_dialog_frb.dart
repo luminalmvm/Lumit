@@ -817,7 +817,9 @@ class _ShareDialogState extends State<_ShareDialog> {
   Future<void> _keepOnline() async {
     final account = _ui.account;
     if (!account.signedIn && (!await showSignIn(context) || !mounted)) return;
-    if (!account.pro) return unawaited(showProWindow(context));
+    if (!account.pro) {
+      return unawaited(showProWindow(context, focus: ProFeature.online));
+    }
     final (name, password) = (_nameNow(), _passwordNow());
     setState(() {
       _busy = true;
@@ -1376,7 +1378,7 @@ class _ShareDialogState extends State<_ShareDialog> {
         clipBehavior: Clip.hardEdge,
         decoration: BoxDecoration(
           color: t.surface0,
-          borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+          borderRadius: BorderRadius.circular(t.tokens.rSm),
         ),
         child: _Veil(
           shown: shown,
@@ -1673,7 +1675,8 @@ class _ShareDialogState extends State<_ShareDialog> {
   /// for anyone else the badge, which leads to Lumit Pro. What it does is said
   /// on hover. [off] is a row the other tick has left with no part to play.
   Widget _proRow(LumitTheme t, String id, String label,
-          {required String use,
+          {required ProFeature feature,
+          required String use,
           required String pro,
           required bool value,
           required ValueChanged<bool> onChanged,
@@ -1700,15 +1703,7 @@ class _ShareDialogState extends State<_ShareDialog> {
                         ),
                       ),
                     )
-                  : HouseButton(
-                      key: ValueKey<String>('$id-pro'),
-                      small: true,
-                      frameless: true,
-                      padding: EdgeInsets.zero,
-                      onPressed: () => unawaited(showProWindow(context)),
-                      child: ProBadge(
-                          preview: _ui.account.config?.preview ?? false),
-                    ),
+                  : ProGate(feature, key: ValueKey<String>('$id-pro')),
             ),
             labelColumn: _labelColumn,
             dimmed: off && _ui.account.pro,
@@ -1717,6 +1712,7 @@ class _ShareDialogState extends State<_ShareDialog> {
       );
 
   Widget _cloudRow(LumitTheme t) => _proRow(t, 'share-cloud', l10n.shareCloud,
+      feature: ProFeature.relay,
       use: l10n.shareCloudUse,
       pro: l10n.shareCloudPro,
       value: _prefs.shareCloud,
@@ -1727,6 +1723,7 @@ class _ShareDialogState extends State<_ShareDialog> {
   /// it is what the one button at the foot does.
   Widget _onlineRow(LumitTheme t) =>
       _proRow(t, 'share-online', l10n.shareOnline,
+          feature: ProFeature.online,
           use: l10n.shareOnlineUse,
           pro: l10n.shareOnlinePro,
           value: _online,
@@ -2130,7 +2127,7 @@ class _ShareDialogState extends State<_ShareDialog> {
               height: _listRow - 2,
               child: Center(
                 child: icon != null
-                    ? lumitIcon(icon,
+                    ? lumitToggle(icon,
                         size: 13,
                         color: Color.lerp(
                             colour ?? t.textMuted, t.textPrimary, lit)!)
@@ -2335,7 +2332,8 @@ class _ShareDialogState extends State<_ShareDialog> {
           HouseButton(
             key: const ValueKey('share-online-pro'),
             small: true,
-            onPressed: () => unawaited(showProWindow(context)),
+            onPressed: () => unawaited(
+                showProWindow(context, focus: ProFeature.online)),
             child: Text(l10n.shareCloudSee, style: t.small),
           ),
         // Only the host makes a new invite, so only the others can need one,
@@ -2839,7 +2837,7 @@ class _ShareDialogState extends State<_ShareDialog> {
           top: 2,
           right: 10,
           child: Container(
-            color: t.surface1,
+            color: t.m.overlay,
             padding: const EdgeInsets.symmetric(horizontal: 4),
             child: Text(
                 l10n.shareOnlineCount(
@@ -3236,8 +3234,9 @@ class _PersonRowState extends State<_PersonRow> {
                                 height: _listRow,
                                 child: Align(
                                   alignment: AlignmentDirectional.centerEnd,
-                                  child: lumitIcon(
+                                  child: lumitToggle(
                                     LumitIcon.eye,
+                                    on: widget.followed,
                                     size: 14,
                                     color: widget.followed || _hover
                                         ? colour
@@ -3325,7 +3324,7 @@ class _ScrollListState extends State<_ScrollList> {
               gradient: LinearGradient(
                 begin: top ? Alignment.topCenter : Alignment.bottomCenter,
                 end: top ? Alignment.bottomCenter : Alignment.topCenter,
-                colors: [t.surface1, t.surface1.withValues(alpha: 0)],
+                colors: [t.m.overlay, t.m.overlay.withValues(alpha: 0)],
               ),
             ),
           ),
@@ -3352,8 +3351,8 @@ class _ScrollListState extends State<_ScrollList> {
             interactive: false,
             thumbVisibility: true,
             thickness: 3,
-            radius: const Radius.circular(2),
-            thumbColor: t.surface4,
+            radius: const Radius.circular(ShapeTokens.stadium),
+            thumbColor: t.m.inkAt(0.2),
             child: ScrollConfiguration(
               behavior:
                   ScrollConfiguration.of(context).copyWith(scrollbars: false),

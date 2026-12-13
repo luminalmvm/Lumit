@@ -102,13 +102,12 @@ fn pipeline_layout(
 }
 
 impl HologramFx {
-    fn new(ctx: &GpuContext) -> Self {
-        let device = &ctx.device;
+    fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-hologram"),
             source: wgpu::ShaderSource::Wgsl(
                 super::at_depth(
-                    ctx.working(),
+                    working,
                     concat!(
                         include_str!("../fx_holo_core.wgsl"),
                         include_str!("../fx_holo_relief.wgsl"),
@@ -126,7 +125,7 @@ impl HologramFx {
         let mut slots = vec![
             (0, Slot::Tex),
             (1, Slot::Uniform),
-            (2, Slot::Store(ctx.working())),
+            (2, Slot::Store(working)),
             (3, Slot::Tex),
             (4, Slot::Tex),
         ];
@@ -268,7 +267,7 @@ impl Halver {
 }
 
 /// Built on first use: most projects never draw a hologram.
-pub(super) type LazyHologram = OnceLock<Arc<HologramFx>>;
+pub(super) type LazyHologram = super::warm::Warm<Arc<HologramFx>>;
 
 /// Builds the other kernel (`first` was drawn) on a thread of its own. The
 /// thread holds the kernels weakly, so it does nothing once the engine has
@@ -296,7 +295,9 @@ impl FxEngine {
         ctx: &GpuContext,
         checkpoint: &impl Fn() -> bool,
     ) -> bool {
-        let fx = self.hologram.get_or_init(|| Arc::new(HologramFx::new(ctx)));
+        let fx = self
+            .hologram
+            .get_or_init(|| Arc::new(HologramFx::new(&ctx.device, ctx.working())));
         for variant in 0..fx.pipelines.len() {
             if !checkpoint() {
                 return false;
@@ -317,11 +318,6 @@ impl FxEngine {
         op: &HologramOp<'_>,
     ) -> wgpu::Texture {
         use wgpu::util::DeviceExt;
-        let mut first = false;
-        let fx = self.hologram.get_or_init(|| {
-            first = true;
-            Arc::new(HologramFx::new(ctx))
-        });
         // The bits Holographic foil's kernel reads, then the depth map (64)
         // and the backdrop (128).
         let flags = u32::from(op.matte.is_some())
@@ -331,10 +327,16 @@ impl FxEngine {
             | u32::from(op.backdrop.is_some()) << 7;
         // The full kernel for wear or a map only it reads.
         let full = usize::from(flags & FULL_PICTURES != 0 || op.rows[ROW_WEAR][1] > 0.0);
+        let (device, working) = (ctx.device.clone(), ctx.working());
+        let Some(fx) = self.hologram.get_or_start(self.stands_in(), move || {
+            let fx = Arc::new(HologramFx::new(&device, working));
+            fx.pipeline(full);
+            build_the_other(&fx, full);
+            fx
+        }) else {
+            return src.clone();
+        };
         let pipeline = fx.pipeline(full);
-        if first {
-            build_the_other(fx, full);
-        }
         let subject_mips = fx.halver.mips(ctx, src, w, h, false);
         let backdrop_mips = op
             .backdrop

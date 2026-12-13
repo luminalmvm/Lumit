@@ -59,7 +59,14 @@ impl PlaybackPicture {
             target_arch = "wasm32"
         ))]
         match staged.unwrap_or_else(|| renderer.present_prepared(prepared, view)) {
-            Ok(shared) => notify(stream, prepared, view, frame, shared.handle),
+            Ok(shared) => notify(
+                stream,
+                prepared,
+                view,
+                frame,
+                shared.handle,
+                renderer.effects_preparing(),
+            ),
             Err(err) => note!("Shared-texture present failed, dropping frame: {err}"),
         }
 
@@ -90,6 +97,8 @@ impl PlaybackPicture {
                     reach: prepared.reach().map(|r| r.rect.map(f64::from)),
                     reach_at_limit: prepared.reach().is_some_and(|r| r.at_limit),
                     cut: prepared.cut(),
+                    stand_in: false,
+                    preparing: renderer.effects_preparing(),
                 }));
             }
             Err(err) => note!("Shared DMA-BUF present failed, dropping frame: {err}"),
@@ -172,7 +181,13 @@ impl Playback {
                     let Some(timer) = &mut self.presenter else {
                         break;
                     };
-                    if !timer.arm(due, *frame, &picture.prepared, &mut picture.staged) {
+                    if !timer.arm(
+                        due,
+                        *frame,
+                        &picture.prepared,
+                        &mut picture.staged,
+                        renderer.effects_preparing(),
+                    ) {
                         break;
                     }
                 }
@@ -211,6 +226,7 @@ pub(super) fn notify(
     view: u32,
     frame: u64,
     handle: u64,
+    preparing: bool,
 ) {
     let (width, height) = prepared.size();
     _ = stream.add(WorkerResponse::RenderedSharedTexture(
@@ -224,6 +240,8 @@ pub(super) fn notify(
             reach: prepared.reach().map(|r| r.rect.map(f64::from)),
             reach_at_limit: prepared.reach().is_some_and(|r| r.at_limit),
             cut: prepared.cut(),
+            stand_in: false,
+            preparing,
         },
     ));
 }

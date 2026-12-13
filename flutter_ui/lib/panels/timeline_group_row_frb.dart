@@ -247,7 +247,7 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
           // A shade above the panel's ground, so a band of rows reads as one
           // region without a border round it. `surface_2` is the raised value
           // the mockup gives a grouping strip.
-          color: _hover ? t.surface3 : t.surface2,
+          color: _hover ? t.m.fill : t.m.wash,
         ),
         padding: const EdgeInsets.symmetric(horizontal: 8),
         child: Row(
@@ -289,10 +289,13 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
                 width: 16,
                 height: t.density.laneRow,
                 child: Center(
-                  child: glyph.LumitIcon(
-                    folded ? LumitIcons.expand : LumitIcons.collapse,
-                    size: iconSize,
-                    colour: t.textPrimary,
+                  child: TwirlTurn(
+                    open: !folded,
+                    child: glyph.LumitIcon(
+                      folded ? LumitIcons.expand : LumitIcons.collapse,
+                      size: iconSize,
+                      colour: t.textPrimary,
+                    ),
                   ),
                 ),
               ),
@@ -334,11 +337,12 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
                   width: 16,
                   height: t.density.laneRow,
                   child: Center(
-                    child: lumitIcon(
+                    child: lumitToggle(
                       LumitIcon.fx,
+                      on: widget.header.fxOpen,
                       size: iconSize,
                       color: widget.header.fxOpen
-                          ? t.accent
+                          ? t.textPrimary
                           : Color.lerp(t.textMuted, t.textPrimary, lit)!,
                     ),
                   ),
@@ -404,7 +408,7 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
               height: 11 + 2 * lit,
               decoration: BoxDecoration(
                 color: t.labelColour(_group.label),
-                borderRadius: BorderRadius.circular(2.5),
+                borderRadius: BorderRadius.circular(ShapeTokens.stadium),
               ),
             ),
           ),
@@ -442,7 +446,7 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
         SwitchCell.locked => (
             _group.locked,
             BridgeGroupSwitch.locked,
-            _group.locked ? LumitIcons.lock : LumitIcons.unlocked,
+            LumitIcons.lock,
             l10n.tipGroupLocked
           ),
         // Shy and the grid mark are per-layer filters, not things a band over
@@ -474,8 +478,9 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
                   ),
                   // A layer row's own rule: off rests dim and comes up under
                   // the pointer, and the eye and the speaker never go dim.
-                  child: glyph.LumitIcon(
+                  child: ToggleGlyph(
                     icon!,
+                    on: on,
                     size: iconSize,
                     colour: on
                         ? t.textPrimary
@@ -657,7 +662,7 @@ class _GroupBarState extends State<GroupBar> {
                   // otherwise.
                   color: t.labelColour(g.label).withValues(alpha: 0.35),
                   border: Border.all(color: t.labelColour(g.label)),
-                  borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+                  borderRadius: BorderRadius.circular(t.tokens.rSm),
                 ),
               ),
             ),

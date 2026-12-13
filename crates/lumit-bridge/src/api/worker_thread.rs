@@ -2,7 +2,6 @@ use std::sync::mpsc::Receiver;
 
 use crate::api::composition::BridgePlaybackMode;
 use flutter_rust_bridge::frb;
-use lumit_core::model::EffectInstance;
 use lumit_render::headless::HeadlessRenderer;
 
 // The quality policy is v0's, shared rather than copied: two implementations of
@@ -49,14 +48,19 @@ mod playback_picture;
 mod playback_schedule;
 use playback_schedule::{play_one_frame, start_playback};
 pub(crate) mod preview;
-use preview::{render_comp_with_preview, render_edit_preview, RenderCompRequestWithPreview};
+use preview::{
+    publish_preview, render_comp_with_preview, render_edit_preview, RenderCompRequestWithPreview,
+};
 mod presentation;
 use lumit_render::profile::viewer as frame_trace;
 use presentation::{prepare_frame, publish_frame};
 #[cfg(any(windows, target_os = "macos"))]
 mod resolve;
 mod scope;
+mod scrub;
+mod sharpen;
 mod shuttle;
+mod staged;
 pub(super) mod viewer_engines;
 mod views;
 #[cfg(target_arch = "wasm32")]
@@ -256,6 +260,7 @@ pub struct WorkerState {
     /// picture (serve the hit, measure afterwards). One slot: only the
     /// frame being looked at is worth the numbers.
     pending_measure: Option<(Uuid, u64, lumit_render::plan::Quality)>,
+    sharpen: Option<sharpen::Sharpen>,
     /// The last picture each view showed of each comp, newest last, so going
     /// back to a comp shows it at once while its frame is made ([`stand_in`]).
     // ponytail: capped at 8 and held outside the cache's budget, about 270 MB
@@ -480,6 +485,7 @@ pub enum WorkerRequest {
     RenderComp(RenderCompRequest),
     RenderCompWithPreview(RenderCompRequestWithPreview),
     RenderEditPreview(super::cut::EditPreview),
+    RenderStaged(Option<u64>),
     TraceScope(RenderScopeRequest),
     /// Read the pixels under the dropper (docs/07 §6.1).
     SamplePixels(SamplePixelsRequest),
@@ -681,6 +687,7 @@ struct Playback {
     /// The document revision the ring and the sound were made from. An edit
     /// moves the store's past it, which is how the run hears about one.
     revision: u64,
+    heard: u64,
     /// Recent render costs, sizing the ring (`capacity()`).
     costs: crate::playback::CostWindow,
     /// The highest frame whose source decodes have been posted to the
@@ -847,6 +854,7 @@ pub struct WorkerGone;
 #[frb(ignore)]
 #[derive(Default)]
 struct WorkerEpochs {
+    stops: std::sync::Mutex<crate::lanes::Lanes>,
     any: lumit_eval::epoch::Epoch,
     lanes: std::sync::Mutex<std::collections::HashMap<u32, PictureLane>>,
 }

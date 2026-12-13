@@ -14,7 +14,10 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeLayerKind;
 
-import '../state/layer_bounds.dart' show measuredText;
+import 'package:provider/provider.dart';
+import '../state/staged_edit.dart';
+import '../state/layer_bounds.dart'
+    show fromLying, isVerticalText, lyingText, measuredText, toLying;
 import 'graph_maths.dart' show evaluateScalar, rationalSeconds;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'text_animator_rows_frb.dart';
@@ -61,6 +64,13 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
   (_Bar, _Grip)? _held;
   double? _dragged;
   double _from = 0;
+  final StagedEdit _tick = StagedEdit();
+
+  @override
+  void dispose() {
+    _tick.cancel();
+    super.dispose();
+  }
 
   /// The one selected Text layer's box, when exactly one is selected.
   LayerBox? get _box {
@@ -79,9 +89,10 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
   @override
   Widget build(BuildContext context) {
     if (!widget.active) return const SizedBox.shrink();
-    return ValueListenableBuilder<int>(
-      valueListenable: widget.uiState.playheadFrame,
-      builder: (context, frame, _) => _build(context, frame),
+    return ListenableBuilder(
+      listenable: Listenable.merge([widget.uiState.playheadFrame, liveSelector]),
+      builder: (context, _) =>
+          _build(context, widget.uiState.playheadFrame.value),
     );
   }
 
@@ -93,10 +104,16 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
       return const SizedBox.shrink();
     }
     final animators = info.textAnimators;
+    final live=liveSelector.value;
     final bars = [
       for (var i = 0; i < animators.length; i++)
         for (var k = 0; k < selectorCount(animators[i]); k++)
-          if (selectorAt(animators[i], k)
+          if ((live != null &&
+                      live.layer == box.id &&
+                      live.index == i &&
+                      live.k == k
+                  ? live.selector
+                  : selectorAt(animators[i], k))
               case final s
               when s.kind == BridgeSelectorKind.range &&
                   s.mode == BridgeSelectorMode.range)
@@ -105,8 +122,14 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
     if (bars.isEmpty) return const SizedBox.shrink();
     final document = box.layer.getText();
     if (document == null) return const SizedBox.shrink();
-    final block = measuredText(document);
+    final vertical = isVerticalText(document);
+    final block = lyingText(measuredText(document), vertical);
     if (block.lines.isEmpty) return const SizedBox.shrink();
+    Offset screen(double x, double y) {
+      final p = fromLying(Offset(x, y), vertical);
+      return box.map.toScreen(p.dx, p.dy);
+    }
+
     var left = double.infinity, right = double.negativeInfinity;
     for (final line in block.lines) {
       if (line.carets.isEmpty) continue;
@@ -160,10 +183,16 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
             (valueOf(bar, _Grip.start) + valueOf(bar, _Grip.end)) / 2 +
                 offset),
       };
-      return box.map.toScreen(x, yOf(row));
+      return screen(x, yOf(row));
     }
 
-    void commit(_Bar bar, _Grip g, double v) {
+    TextAnimatorValue valueOfGrip(_Grip g) => switch (g) {
+          _Grip.start => TextAnimatorValue.rangeStart,
+          _Grip.end => TextAnimatorValue.rangeEnd,
+          _Grip.offset => TextAnimatorValue.rangeOffset,
+        };
+
+    void write(_Bar bar, _Grip g, double v) {
       final value = switch (g) {
         _Grip.start => TextAnimatorValue.rangeStart,
         _Grip.end => TextAnimatorValue.rangeEnd,
@@ -179,7 +208,7 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
             : scalarWithValueAt(scalar, v, comp, contentFrame),
         selector: bar.selector,
       ));
-      widget.onChanged();
+
     }
 
     final handles = <Widget>[];
@@ -193,36 +222,63 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
           width: 12,
           height: 12,
           child: MouseRegion(
-            cursor: SystemMouseCursors.resizeLeftRight,
-            child: GestureDetector(
+            cursor: vertical
+                ? SystemMouseCursors.resizeUpDown
+                : SystemMouseCursors.resizeLeftRight,
+            child: _AlongDrag(
               key: ValueKey<String>(
                   'viewer-range-${bar.animator}-${bar.selector}-${g.name}'),
-              behavior: HitTestBehavior.opaque,
-              dragStartBehavior: DragStartBehavior.down,
-              onHorizontalDragStart: (_) => setState(() {
+              vertical: vertical,
+              onStart: (_) => setState(() {
                 _held = (bar, g);
                 _from = valueOf(bar, g);
                 _dragged = _from;
               }),
-              onHorizontalDragUpdate: (d) {
+              onUpdate: (d) {
                 // Screen px to layer px along the bar, then to per cent.
-                final a = box.map.layerOf(p);
-                final b = box.map.layerOf(p + Offset(d.delta.dx, 0));
-                setState(() => _dragged = (_dragged ?? _from) +
-                    vOf(bar.s, b.dx - a.dx));
+                final a = toLying(box.map.layerOf(p), vertical);
+                final b = toLying(
+                    box.map.layerOf(p +
+                        (vertical
+                            ? Offset(0, d.delta.dy)
+                            : Offset(d.delta.dx, 0))),
+                    vertical);
+                final v = (_dragged ?? _from) + vOf(bar.s, b.dx - a.dx);
+                setState(() => _dragged = v);
+                showLiveSelector(
+                    box.layer,
+                    bar.animator,
+                    bar.selector,
+                    selectorWithScalar(
+                        bar.s, valueOfGrip(g), BridgeScalar.static_(v)));
+                _tick.tick(
+                    Provider.of<LumitState>(context, listen: false).project,
+                    () => write(bar, g, v));
               },
-              onHorizontalDragEnd: (_) {
+              onEnd: (_) {
                 final v = _dragged;
                 setState(() {
                   _held = null;
                   _dragged = null;
                 });
-                if (v != null && v != _from) commit(bar, g, v);
+                liveSelector.value = null;
+                try {
+                  if (v != null && v != _from) {
+                    write(bar, g, v);
+                    widget.onChanged();
+                  }
+                } finally {
+                  _tick.cancel();
+                }
               },
-              onHorizontalDragCancel: () => setState(() {
-                _held = null;
-                _dragged = null;
-              }),
+              onCancel: () {
+                setState(() {
+                  _held = null;
+                  _dragged = null;
+                });
+                liveSelector.value = null;
+                _tick.cancel();
+              },
               child: CustomPaint(
                 painter: _HandlePainter(grip: g, colour: widget.accent),
               ),
@@ -240,8 +296,8 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
                 lines: [
                   for (var row = 0; row < bars.length; row++)
                     (
-                      box.map.toScreen(left, yOf(row)),
-                      box.map.toScreen(right, yOf(row)),
+                      screen(left, yOf(row)),
+                      screen(right, yOf(row)),
                       at(row, bars[row], _Grip.start),
                       at(row, bars[row], _Grip.end),
                     ),
@@ -315,4 +371,38 @@ class _HandlePainter extends CustomPainter {
   @override
   bool shouldRepaint(_HandlePainter old) =>
       old.grip != grip || old.colour != colour;
+}
+
+class _AlongDrag extends StatelessWidget {
+  const _AlongDrag({
+    super.key,
+    required this.vertical,
+    required this.onStart,
+    required this.onUpdate,
+    required this.onEnd,
+    required this.onCancel,
+    required this.child,
+  });
+
+  final bool vertical;
+  final GestureDragStartCallback onStart;
+  final GestureDragUpdateCallback onUpdate;
+  final GestureDragEndCallback onEnd;
+  final GestureDragCancelCallback onCancel;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        dragStartBehavior: DragStartBehavior.down,
+        onHorizontalDragStart: vertical ? null : onStart,
+        onHorizontalDragUpdate: vertical ? null : onUpdate,
+        onHorizontalDragEnd: vertical ? null : onEnd,
+        onHorizontalDragCancel: vertical ? null : onCancel,
+        onVerticalDragStart: vertical ? onStart : null,
+        onVerticalDragUpdate: vertical ? onUpdate : null,
+        onVerticalDragEnd: vertical ? onEnd : null,
+        onVerticalDragCancel: vertical ? onCancel : null,
+        child: child,
+      );
 }

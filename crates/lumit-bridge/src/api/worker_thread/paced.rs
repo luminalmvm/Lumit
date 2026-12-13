@@ -12,6 +12,7 @@ struct Next {
     frame: u64,
     image: StagedFrame,
     prepared: PreparedFrame,
+    preparing: bool,
 }
 
 struct Schedule {
@@ -92,7 +93,14 @@ impl Presenter {
                     #[cfg(not(feature = "media"))]
                     let audio = None;
                     match post.image.publish() {
-                        Ok(handle) => notify(&stream, &post.prepared, view, post.frame, handle),
+                        Ok(handle) => notify(
+                            &stream,
+                            &post.prepared,
+                            view,
+                            post.frame,
+                            handle,
+                            post.preparing,
+                        ),
                         Err(err) => note!("Shared-texture present failed, dropping frame: {err}"),
                     }
                     if reply
@@ -124,6 +132,7 @@ impl Presenter {
         frame: u64,
         prepared: &PreparedFrame,
         staged: &mut Option<StagedFrame>,
+        preparing: bool,
     ) -> bool {
         let Ok(mut guard) = self.schedule.ready.lock() else {
             return false;
@@ -142,6 +151,7 @@ impl Presenter {
             frame,
             image,
             prepared: prepared.clone(),
+            preparing,
         });
         self.pending += 1;
         if queue.len() == 1 {

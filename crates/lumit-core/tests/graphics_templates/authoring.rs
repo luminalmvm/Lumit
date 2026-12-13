@@ -708,7 +708,7 @@ fn a_control_of_a_template_placed_inside_another_reaches_that_copy() {
     let inner_id = inner.id;
     let card = kit::comp("Card", 1920, 1080, 5, vec![inner]);
     let card_id = card.id;
-    kit.doc.items.push(ProjectItem::Composition(card));
+    kit.doc.items.push(ProjectItem::Composition(card.into()));
     let target = Target::Copy {
         layer: inner_id,
         control: "title".into(),

@@ -490,8 +490,8 @@ impl LayerReference {
         let edit = |list: &mut Vec<EffectInstance>| {
             let before = list.clone();
             edit(list)?;
-            lumit_core::fx::settle::settle(&before, list);
-            Ok::<_, BridgeError>(())
+            crate::plugin_answers::settle(&before, list);
+            Ok(())
         };
         let op = match home {
             InstanceHome::Effects | InstanceHome::Clip(_) => {

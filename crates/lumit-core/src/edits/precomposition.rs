@@ -203,7 +203,7 @@ pub(super) fn build(
         .count();
     ops.push(Op::AddItem {
         index: doc.items.len() + queued,
-        item: Box::new(ProjectItem::Composition(inner)),
+        item: Box::new(ProjectItem::Composition(inner.into())),
     });
     ops.push(file_into_folder_op(doc, folder, inner_id));
 

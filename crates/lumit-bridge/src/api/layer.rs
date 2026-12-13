@@ -23,7 +23,7 @@ pub mod clip_peaks;
 pub mod clip_transform;
 pub mod editorial_clips;
 pub mod property_edit;
-mod puppet;
+pub mod puppet;
 pub(crate) mod read;
 pub mod timing;
 use crate::editorial_placement::sources::{Source, Sources};
@@ -2488,19 +2488,13 @@ impl LayerReference {
         Ok(p.clone())
     }
 
-    /// The composition this layer lives in, cloned out of the current snapshot.
+    /// The composition this layer lives in, read from the current snapshot.
     /// The read lock is released by the time it returns, so a caller is free to
     /// take the write lock next.
     #[frb(ignore)]
-    pub(crate) fn composition(&self) -> Result<lumit_core::model::Composition, BridgeError> {
-        let snapshot = self.document()?;
-        match snapshot
-            .item(self.comp_id)
-            .ok_or(BridgeError::InvalidItem)?
-        {
-            lumit_core::model::ProjectItem::Composition(composition) => Ok(composition.clone()),
-            _ => Err(BridgeError::InvalidItem),
-        }
+    pub(crate) fn composition(&self) -> Result<crate::comp_view::CompView, BridgeError> {
+        crate::comp_view::CompView::of(self.document()?, self.comp_id)
+            .ok_or(BridgeError::InvalidItem)
     }
 
     /// The whole project as it stands, for the reads that need more than this
@@ -3243,6 +3237,7 @@ impl LayerReference {
                     for pin in &mut written.pins {
                         if let Some(was) = existing.pins.iter().find(|p| p.id == pin.id) {
                             pin.extra = was.extra.clone();
+                            pin.keep_rest_from(was);
                         }
                     }
                 }
@@ -3286,6 +3281,7 @@ impl LayerReference {
         // throw away the keyframes on its position.
         let mut written = pin.write_at(offset)?;
         written.extra = block.pins[at].extra.clone();
+        written.keep_rest_from(&block.pins[at]);
         block.pins[at] = written;
         self.commit_puppet(Some(block))
     }
@@ -3369,10 +3365,14 @@ impl LayerReference {
         name: String,
         x: f64,
         y: f64,
-    ) -> Result<Uuid, BridgeError> {
-        let (block, _, id) = self.prepare_puppet_pin(frame, kind, name, [x, y])?;
+    ) -> Result<puppet::BridgePuppetPinOutcome, BridgeError> {
+        let rest = match puppet::rest_of(self.layer_id, x, y) {
+            Ok(rest) => rest,
+            Err(refused) => return Ok(refused),
+        };
+        let (block, _, id) = self.prepare_puppet_pin(frame, kind, name, [x, y], rest)?;
         self.commit_puppet(Some(block))?;
-        Ok(id)
+        Ok(puppet::BridgePuppetPinOutcome::Placed { id })
     }
 
     #[frb(sync)]
@@ -3384,7 +3384,8 @@ impl LayerReference {
         x: f64,
         y: f64,
     ) -> Result<BridgePuppet, BridgeError> {
-        let (block, offset, _) = self.prepare_puppet_pin(frame, kind, name, [x, y])?;
+        let rest = puppet::rest_of(self.layer_id, x, y).map_err(|_| BridgeError::NoPuppet)?;
+        let (block, offset, _) = self.prepare_puppet_pin(frame, kind, name, [x, y], rest)?;
         Ok(BridgePuppet::read_at(&block, offset))
     }
 
@@ -5683,9 +5684,9 @@ impl LayerReference {
     /// undo step (docs/17 "commands down"), and the two frontends cannot drift
     /// apart on what an effect edit means.
     ///
-    /// Unlike v0 there is no drag overlay to discard here. The frb preview lives
-    /// in the render request (`CompositionReference::render_frame_with_preview`)
-    /// rather than in a field beside the document, so a failed edit cannot leave
+    /// Unlike v0 there is no drag overlay to discard here. A drag is staged on
+    /// the store (`ProjectReference::stage_arm`), never in a field beside the
+    /// document's own copy, so a failed edit cannot leave
     /// a stale staged value laid over later frames — the bug v0 had to clear the
     /// overlay at the top of `with_effects` to avoid.
     #[frb(ignore)]
@@ -5978,8 +5979,8 @@ impl LayerReference {
     }
 
     /// Commit a staged effect stack — the mouse-up for a gesture Dart has been
-    /// editing through `BridgeEffectInstance::set_value` and previewing through
-    /// `CompositionReference::render_frame_with_preview`. The whole drag becomes
+    /// editing through `BridgeEffectInstance::set_value` and staging through
+    /// this same call between `ProjectReference::stage_arm` and its disarm. The whole drag becomes
     /// one undo step, which is the entire point of staging (docs/17 ABI v12).
     ///
     /// Only parameter *values* may cross this way: the staged stack must still
@@ -6525,6 +6526,7 @@ impl LayerReference {
             (&t.scale_z, &default_t.scale_z),
         ];
         let transform = match kind {
+            _ if layer.audio_only => false,
             BridgeRevealKind::Animated => transform_props.iter().any(|(p, _)| animated(p)),
             BridgeRevealKind::Modified => transform_props
                 .iter()

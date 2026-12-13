@@ -22,10 +22,15 @@ It should only display values, and forward commands to the backend.
 This allows the backend to work without any GUI required, which can help with allowing exporting,
 and testing, without requiring the program to be opened.
 
+**lumit-cli** is the backend without the window. See [Command line](/use/command-line/).
+
 ## The crates making up the backend
 
 The Rust backend is split into separate libraries: GPU, media, audio, cache, document model, 
 etc. 
+
+Each OpenFX plugin bundle and each audio plugin file runs in a process of its own. See
+[Plugins](/use/plugins/#when-something-goes-wrong) and [Audio plugins](/use/audio-plugins/).
 
 ## GPU first
 

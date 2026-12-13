@@ -65,6 +65,7 @@ pub(crate) mod preview;
 pub(crate) mod record;
 pub(crate) mod scrub;
 mod signature;
+pub(crate) mod staged;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod transport;
 
@@ -205,6 +206,10 @@ struct AudioState {
     /// prepared: where, and how long. Sounded once that mix lands, so a scrub
     /// straight after an edit is never the mix from before it.
     scrub_held: Option<(f64, f64)>,
+    start_held: Option<f64>,
+    loaded_extra: u64,
+    loaded_rough: bool,
+    polishing: bool,
 }
 
 impl AudioState {
@@ -239,6 +244,10 @@ impl AudioState {
             live: automation::Live::default(),
             scrub_doc: std::sync::Weak::new(),
             scrub_held: None,
+            start_held: None,
+            loaded_extra: 0,
+            loaded_rough: false,
+            polishing: false,
         }
     }
 }
@@ -445,7 +454,7 @@ fn kick_prepare(st: &mut AudioState, comp: Uuid, doc: Arc<Document>) {
         // document, as the mix row does on every poll, stops nothing.
         if let Some((building, of, cancel)) = &st.build {
             if *building != comp || of.as_ptr() != Arc::as_ptr(&doc) {
-                cancel.store(true, std::sync::atomic::Ordering::Relaxed);
+                engine::stop(cancel);
             }
         }
         st.pending_prepare = Some((comp, doc, seq));
@@ -453,7 +462,7 @@ fn kick_prepare(st: &mut AudioState, comp: Uuid, doc: Arc<Document>) {
     }
     st.worker_busy = true;
     let cancel = prepare_mix::starting(st, comp, &doc);
-    engine::spawn(move || prepare_mix::run(comp, doc, seq, cancel));
+    engine::prepare(move || prepare_mix::run(comp, doc, seq, cancel));
 }
 
 fn stop_build(st: &AudioState) {
@@ -473,6 +482,7 @@ fn forget(st: &mut AudioState) {
     st.silent_mix = None;
     master_peaks::retain(None);
     clear_sidechain_monitor(st);
+    st.start_held = None;
 }
 
 /// Where the sound is heard now, in comp seconds, and whether it is playing.
@@ -509,6 +519,19 @@ pub(crate) fn prime(comp: Uuid, doc: Arc<Document>, seconds: f64) {
 pub(crate) fn prepare(comp: Uuid, doc: Arc<Document>) {
     let mut st = lock();
     kick_prepare(&mut st, comp, doc);
+}
+
+pub(crate) fn revised(doc: &Arc<Document>) {
+    refresh_effect_mix(Arc::clone(doc));
+}
+
+fn holds_doc(st: &AudioState, comp: Uuid, doc: &Arc<Document>) -> bool {
+    st.loaded_comp == Some(comp)
+        && st
+            .loaded_plan
+            .as_ref()
+            .and_then(|l| l.doc.as_ref())
+            .is_some_and(|d| Arc::ptr_eq(d, doc))
 }
 
 pub(crate) fn refresh_effect_mix(doc: Arc<Document>) {
@@ -636,6 +659,11 @@ pub(crate) fn play(comp: Uuid, start: f64, doc: Arc<Document>, slow: u32) {
         // A start from somewhere else, a loop going round: the pass being
         // written ends there and a new one begins.
         automation::end_pass(&mut st);
+        if (st.worker_busy && !st.polishing) || !holds_doc(&st, comp, &doc) {
+            st.start_held = Some(start.max(0.0));
+            kick_prepare(&mut st, comp, doc);
+            return;
+        }
         send(&st, Cmd::Start(start.max(0.0)));
         automation::start_pass(&mut st, start.max(0.0), Some(&doc));
         return;
@@ -656,6 +684,7 @@ pub(crate) fn play(comp: Uuid, start: f64, doc: Arc<Document>, slow: u32) {
 pub(crate) fn pause() {
     let mut st = lock();
     st.playing = false;
+    st.start_held = None;
     automation::end_pass(&mut st);
     send(&st, Cmd::Pause);
 }
@@ -665,6 +694,7 @@ pub(crate) fn pause() {
 pub(crate) fn hold_for_picture() {
     let mut st = lock();
     st.playing = false;
+    st.start_held = None;
     send(&st, Cmd::Pause);
 }
 
@@ -712,6 +742,9 @@ pub(crate) fn resume() {
 /// pass being written ends there, and a new one begins if it is playing.
 pub(crate) fn seek(secs: f64) {
     let mut st = lock();
+    if st.start_held.is_some() {
+        st.start_held = Some(secs.max(0.0));
+    }
     automation::end_pass(&mut st);
     send(&st, Cmd::Seek(secs.max(0.0)));
     if st.playing {
@@ -729,6 +762,7 @@ pub(crate) fn seek_for_picture(secs: f64) {
 pub(crate) fn stop() {
     let mut st = lock();
     st.playing = false;
+    st.start_held = None;
     automation::end_pass(&mut st);
     // Stop means stop: a preview whose file is still decoding does not then
     // start on its own a second later.

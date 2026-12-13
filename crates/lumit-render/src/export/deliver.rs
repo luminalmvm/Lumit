@@ -128,6 +128,7 @@ pub(super) fn run(
             cancel,
         );
     }
+    renderer.ledger().end_export();
     // The one way out of a run that did not finish: the stills removed, every
     // file closed, then the files beside the chosen one removed. The chosen
     // file and its caption files are the caller's to remove.

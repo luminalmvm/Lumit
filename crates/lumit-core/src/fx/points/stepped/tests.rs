@@ -152,7 +152,8 @@ fn a_collider_turned_in_3d_is_a_surface() {
     comp.layers = vec![owner.clone(), facing.clone(), floor.clone()];
     let mut doc = Document::new();
     doc.items.push(item.clone());
-    doc.items.push(ProjectItem::Composition(comp.clone()));
+    doc.items
+        .push(ProjectItem::Composition(comp.clone().into()));
     let context = ExpressionContext {
         document: Arc::new(doc.clone()),
         comp: Some(comp.id),

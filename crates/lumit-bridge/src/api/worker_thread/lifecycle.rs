@@ -16,6 +16,10 @@ fn build_viewer_renderer(
     stream: &WorkerResponseStream,
     view: &std::sync::Arc<std::sync::atomic::AtomicU32>,
 ) -> Option<HeadlessRenderer> {
+    crate::framecache::real::note_floor();
+    if lumit_budget::machine().0 == 0 {
+        crate::framecache::governor::publish_machine();
+    }
     let mut renderer = viewer_engines::acquire(project)?;
     // Which card that renderer is on, in the file a bug report is written
     // from. Once a session, however many renderers it builds.
@@ -42,6 +46,9 @@ fn build_viewer_renderer(
             renderer.unified_memory(),
         );
         renderer.set_memory_budgets(vram, ram);
+        renderer.ledger().join_process();
+        lumit_budget::process::set_process_budgets(vram, ram);
+        crate::framecache::account::account_against(renderer.ledger());
         crate::framecache::size_to_machine(vram, ram, crate::api::system::free_memory_bytes());
     }
     // This is the *Viewer's* renderer, so a Lens flare's bake is made beside
@@ -51,13 +58,14 @@ fn build_viewer_renderer(
     // own renderer and never asks for this, so an export still bakes exactly
     // and is bit-for-bit what it was.
     renderer.set_deferred_flare_bakes(true);
+    renderer.file_repeated_effect_outputs(true);
     #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
     viewer_engines::prepare_project_pipelines(project, &mut renderer);
     // A frame that can never fit the memory budget is not drawn here but
     // said ([`over_budget::tell`]). An export draws it anyway.
-    // Windows gives a card that shares the machine's memory a token figure of
-    // its own, so a budget from it, or from no figure, is not held to.
-    renderer.refuse_frames_over_budget(card != 0 && !(cfg!(windows) && renderer.unified_memory()));
+    // A budget from no figure is not held to. A card that shares the machine's
+    // memory is budgeted from that memory, so it is held to it.
+    renderer.refuse_frames_over_budget(card != 0 || renderer.unified_memory());
 
     // The two profiler sinks (docs/13 §7.1), installed for the session and fed
     // from inside a render — which is why they take a *clone* of the reply
@@ -151,7 +159,7 @@ pub(super) fn rebuild_renderer(state: &mut WorkerState, stream: &mut WorkerRespo
     // A renderer replaced is not a renderer reset: the way the user was
     // looking at the picture is session state, not something the device owned.
     apply_viewer_look(&mut renderer, &state.applied_look.1);
-    state.renderer = renderer;
+    lumit_budget::Ledger::stop_drawing(std::mem::replace(&mut state.renderer, renderer).ledger());
     // A card that faulted can be away for a while as its driver resets it,
     // and a rebuild in that window lands on the CPU rasteriser, which draws a
     // heavy comp a frame every few seconds. It is a stopgap, not a new home.
@@ -333,6 +341,7 @@ pub(super) fn worker_loop(
         bakes_seen: 0,
         layer_sample: None,
         pending_measure: None,
+        sharpen: None,
         stand_ins: Vec::new(),
         presented: None,
         epochs,
@@ -487,6 +496,7 @@ fn one_turn(
     // proceeds briskly yet yields to any request within one frame's
     // render. With nothing left to fill the wake does no work at all, so
     // an editor sitting still spins no core worth speaking of.
+    let waited = state.epochs.any.token();
     let request = if state.playback.is_some() {
         match receiver.try_recv() {
             Ok(request) => Some(request),
@@ -504,8 +514,10 @@ fn one_turn(
         } else {
             std::time::Duration::from_millis(2)
         };
-        match crate::turns::take_request(receiver, wait) {
+        let wait = sharpen::wait(state).map_or(wait, |due| due.min(wait));
+        match sharpen::take(receiver, wait) {
             Ok(request) => Some(request),
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) if sharpen::run(state, stream) => None,
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {
                 // A lens finished baking: the picture on screen was drawn
                 // with the lens before it, so make it again. This
@@ -513,13 +525,23 @@ fn one_turn(
                 // the frame the user is looking at keeps its old flare and
                 // is replaced the moment the new optics are ready.
                 republish_after_bake(state, stream);
-                let lull = state.last_request.elapsed() >= CACHE_IDLE_DELAY;
+                let after = sharpen::fill_lull(state);
+                if after.is_none() {
+                    state.fill_exhausted = true;
+                }
+                let lull = state.last_request.elapsed()
+                    >= after.unwrap_or(std::time::Duration::from_millis(200));
                 if lull {
                     // The numbers for the frame on screen, if a tier served
                     // it unmeasured — before the fill, so the column
                     // fills one idle turn after the picture.
-                    measure_pending(state);
-                    if !state.fill_exhausted && !state.card_cache.pause_fill() {
+                    if !waited.cancelled() {
+                        sharpen::measure(state);
+                    }
+                    if !state.fill_exhausted
+                        && !waited.cancelled()
+                        && !state.card_cache.pause_fill()
+                    {
                         idle_fill(state, stream);
                     }
                     // Alongside the fill, not after it. On a long
@@ -544,6 +566,11 @@ fn one_turn(
         }
     };
 
+    let quiet = if request.is_some() {
+        state.epochs.any.token()
+    } else {
+        waited
+    };
     if let Some(request) = request {
         // No second sync before serving. There used to be one, and it
         // mattered: a commit landing while the worker was parked in `recv`
@@ -573,6 +600,6 @@ fn one_turn(
     // After the frame, not before it: naming a long composition's frames can
     // take half a second, which a frame somebody asked for should not wait
     // behind.
-    publish_cache_bar(state, stream);
+    publish_cache_bar(state, stream, &quiet);
     Turn::Continue
 }

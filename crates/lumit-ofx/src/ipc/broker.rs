@@ -56,6 +56,8 @@ use crate::ipc::spawn::{
 use crate::quirks::Quirks;
 use crate::render::{RenderRequest, SOURCE_CLIP};
 
+mod heard;
+
 pub const STRIKES_BEFORE_DISABLED: u32 = 3;
 
 /// How long the host waits for a freshly spawned broker to connect and say

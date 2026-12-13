@@ -356,7 +356,7 @@ class _DotGridState extends State<_DotGrid> {
             // where this press would land.
             line: pick == null ? t.hairline : t.hairlineStrong,
             dot: pick == null ? t.textDisabled : t.textSecondary,
-            hot: t.accent,
+            hot: t.m.drop,
           ),
         ),
       ),

@@ -73,6 +73,7 @@ impl HeadlessRenderer {
         let _foreground = lumit_gpu::pipeline_cache::foreground(&self.gpu.device);
         let _trace = self.gpu.trace_session();
         let planning = lumit_gpu::GpuContext::trace_cpu_phase("plan");
+        let yields = self.gpu.frames_yielded();
         // The config the document names, before anything is drawn. Cheap when
         // nothing changed — one file read and a hash comparison — and the
         // reason a config edited on disk is picked up without anyone having to
@@ -103,7 +104,13 @@ impl HeadlessRenderer {
                 .parts
                 .as_ref()
                 .is_some_and(|p| p.fx_cache.borrow().enabled());
-        let keys = crate::cache::NestedKeys::new(doc, &probes, quality, stores_pictures);
+        let keys = crate::cache::NestedKeys::new(
+            doc,
+            &probes,
+            quality,
+            stores_pictures,
+            self.colour.frame_identity(),
+        );
         let jobs = {
             let held = |read: &Arc<Document>,
                         nested: &Composition,
@@ -132,9 +139,17 @@ impl HeadlessRenderer {
                 parts.fx_cache.borrow_mut().unpin_nested();
                 parts.flow.borrow_mut().next_frame();
             }
-            let held: Option<crate::plan::HeldNested<'_>> =
-                (stores_pictures && watcher.is_none()).then_some(&held);
+            let held: Option<crate::plan::HeldNested<'_>> = (stores_pictures
+                && !watcher
+                    .as_ref()
+                    .is_some_and(crate::profile::FrameProfiler::timing))
+            .then_some(&held);
             crate::plan::plan_comp_frame_held(doc, comp, t, quality, &probes, held)
+        };
+        let jobs = if crate::nearest::active() {
+            crate::nearest::stand_in(&self.pool, jobs)?
+        } else {
+            jobs
         };
         if let Some(w) = &watcher {
             w.planned();
@@ -214,6 +229,10 @@ impl HeadlessRenderer {
                 if let Some(w) = &watcher {
                     w.decoded(total, total);
                 }
+            }
+            if self.gpu.frames_yielded() != yields {
+                self.pool.forget_flow();
+                return Err(budget::YIELDED.into());
             }
             self.retained = Some(Retained {
                 comp: comp_id,
@@ -335,6 +354,9 @@ impl HeadlessRenderer {
             drop(compositing);
             if let Some(over) = self.skipped_over_budget(over_before) {
                 break 'frame Err(over.to_string());
+            }
+            if self.gpu.frames_yielded() != yields {
+                break 'frame Err(budget::YIELDED.into());
             }
             // A trail that stopped short is never shown. Any other picture is
             // whole, even when a newer one is waiting. Dropping it left its

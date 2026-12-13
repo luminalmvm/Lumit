@@ -357,6 +357,7 @@ class _AnimatorSection extends StatelessWidget {
             animatorSettingControl(
               context,
               layer: layer,
+              index: index,
               s: s,
               k: k,
               setting: setting,
@@ -373,6 +374,8 @@ class _AnimatorSection extends StatelessWidget {
             textAnimatorValueMax(value),
             textAnimatorDefault(value),
             (v) => putSelector(selectorWithScalar(s, value, v.first)),
+            live: (v) => showLiveSelector(
+                layer, index, k, selectorWithScalar(s, value, v.first)),
             decimals: textAnimatorValueDecimals(value),
             scale: value == TextAnimatorValue.staggerDelay
                 ? delayScale(s, comp)
@@ -651,6 +654,7 @@ class _AnimatorSection extends StatelessWidget {
     double scale = 1,
     Widget? trailing,
     double indent = animatorRowIndent,
+    ValueChanged<List<BridgeScalar>>? live,
   }) {
     // The playhead is listened to here, per row, rather than by the panel above
     // — and only where a channel can actually move under it. A card that
@@ -659,13 +663,13 @@ class _AnimatorSection extends StatelessWidget {
         Provider.of<LumitUiState>(context, listen: false).playheadFrame;
     if (scalars.every((s) => s is BridgeScalar_Static)) {
       return _numberRowAt(context, label, keyName, scalars, min, max, resetTo,
-          write, playhead.value, decimals, scale, trailing, indent);
+          write, playhead.value, decimals, scale, trailing, indent, live);
     }
     return ValueListenableBuilder<int>(
       valueListenable: playhead,
       builder: (context, at, _) => _numberRowAt(context, label, keyName,
           scalars, min, max, resetTo, write, at, decimals, scale, trailing,
-          indent),
+          indent, live),
     );
   }
 
@@ -683,6 +687,7 @@ class _AnimatorSection extends StatelessWidget {
     double scale = 1,
     Widget? trailing,
     double indent = animatorRowIndent,
+    ValueChanged<List<BridgeScalar>>? live,
   ]) {
     final t = ThemeScope.of(context).theme;
     // An animated channel shows what its curve reads at the playhead, sampled
@@ -746,6 +751,26 @@ class _AnimatorSection extends StatelessWidget {
                     resetTo: resetTo * scale,
                     decimals: decimals,
                     onChanged: (v) => commit(i, v),
+                    onStage: live == null
+                        ? null
+                        : (v) {
+                            commit(i, v);
+                            live([
+                              for (var j = 0; j < scalars.length; j++)
+                                if (j == i)
+                                  BridgeScalar.static_(v.toDouble() / scale)
+                                else
+                                  scalars[j],
+                            ]);
+                          },
+                    onChangeEnd: live == null
+                        ? null
+                        : (v) {
+                            liveSelector.value = null;
+                            commit(i, v);
+                          },
+                    onDragCancel:
+                        live == null ? null : () => liveSelector.value = null,
                   ),
                 ),
               ),
@@ -1920,6 +1945,19 @@ bool removeTextAnimatorValue(
   );
   return true;
 }
+
+final ValueNotifier<
+        ({UuidValue layer, int index, int k, BridgeRangeSelector selector})?>
+    liveSelector = ValueNotifier(null);
+
+void showLiveSelector(LayerReference layer, int index, int k,
+        BridgeRangeSelector selector) =>
+    liveSelector.value = (
+      layer: layer.internallayerId,
+      index: index,
+      k: k,
+      selector: selector,
+    );
 
 void writeTextAnimator(
     LayerReference layer, int index, BridgeTextAnimator next) {

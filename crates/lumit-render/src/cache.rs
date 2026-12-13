@@ -357,7 +357,20 @@ pub fn frame_key_at(
         },
         &stamper,
     )
-    .map(|k| k.0)
+    .map(|k| match doc.colour_depth {
+        lumit_core::model::ColourDepth::Sixteen => k.0,
+        depth => folded(b"depth/", k.0, &depth.bits().to_le_bytes()),
+    })
+}
+
+pub(crate) fn folded(tag: &[u8], key: u128, extra: &[u8]) -> u128 {
+    let mut h = blake3::Hasher::new();
+    h.update(tag);
+    h.update(&key.to_le_bytes());
+    h.update(extra);
+    let mut k = [0u8; 16];
+    k.copy_from_slice(&h.finalize().as_bytes()[..16]);
+    u128::from_le_bytes(k)
 }
 
 /// Names a nested comp's frame for the draw builder and the decode planner
@@ -406,6 +419,7 @@ pub trait NestedKeyer {
 /// The renderer's [`NestedKeyer`]: the probes a render already gathered, and
 /// the quality it renders at.
 pub struct NestedKeys<'a> {
+    colour: u64,
     document: &'a std::sync::Arc<Document>,
     probes: &'a dyn SourceProbes,
     quality: Quality,
@@ -419,8 +433,10 @@ impl<'a> NestedKeys<'a> {
         probes: &'a dyn SourceProbes,
         quality: Quality,
         stores_pictures: bool,
+        colour: u64,
     ) -> Self {
         Self {
+            colour,
             document,
             probes,
             quality,
@@ -441,13 +457,16 @@ impl NestedKeyer for NestedKeys<'_> {
         nested: &Composition,
         lt: f64,
     ) -> Option<u128> {
-        if self.quality.draft {
+        if self.quality.draft || crate::nearest::active() || crate::build::outlines_only() {
             return None;
         }
         // Named the way this thread shows models, as the frame around it is.
         let compute = || {
-            frame_key_at(doc, nested, lt, self.quality, self.probes)
-                .map(crate::model::named_as_shown)
+            let key = frame_key_at(doc, nested, lt, self.quality, self.probes)?;
+            Some(crate::model::named_as_shown(match self.colour {
+                0 => key,
+                colour => folded(b"colour/", key, &colour.to_le_bytes()),
+            }))
         };
         if !std::sync::Arc::ptr_eq(doc, self.document)
             || !doc
@@ -658,7 +677,8 @@ mod tests {
             motion_blur: Default::default(),
             extra: serde_json::Map::new(),
         };
-        doc.items.push(ProjectItem::Composition(comp.clone()));
+        doc.items
+            .push(ProjectItem::Composition(comp.clone().into()));
         (std::sync::Arc::new(doc), comp, item)
     }
 
@@ -705,6 +725,21 @@ mod tests {
         )
         .unwrap();
         assert_ne!(full, half);
+    }
+
+    #[test]
+    fn each_colour_depth_names_separately() {
+        let (doc, comp, item) = footage_comp();
+        let (q, probes) = (Quality::default(), probed(item));
+        let names = [8, 16, 32].map(|bits| {
+            let mut doc = (*doc).clone();
+            doc.colour_depth = lumit_core::model::ColourDepth::from_bits(bits);
+            frame_key(&std::sync::Arc::new(doc), &comp, 0, q, &probes).unwrap()
+        });
+        assert_eq!(names[1], frame_key(&doc, &comp, 0, q, &probes).unwrap());
+        assert_ne!(names[0], names[1]);
+        assert_ne!(names[2], names[1]);
+        assert_ne!(names[0], names[2]);
     }
 
     #[test]

@@ -25,6 +25,7 @@ mod auxiliary_cache;
 mod bounds;
 mod frame;
 mod grow;
+mod kept;
 mod layer_inputs;
 mod lighting;
 mod neighbour_textures;
@@ -540,7 +541,7 @@ impl Realiser<'_> {
 
     fn magnified(&self, k: f32) -> Realiser<'_> {
         Realiser {
-            ctx: self.ctx.child_composite(),
+            ctx: self.handle_after_flush(),
             render_scale: self.render_scale * k,
             ..*self
         }
@@ -549,7 +550,7 @@ impl Realiser<'_> {
     fn within_limit(&self, width: u32, height: u32) -> Option<Realiser<'_>> {
         let most = crate::build::raster_scale::most(width, height) as f32;
         (self.render_scale > most).then(|| Realiser {
-            ctx: self.ctx.clone_handle(),
+            ctx: self.handle_after_flush(),
             render_scale: most,
             ..*self
         })
@@ -584,11 +585,15 @@ impl Realiser<'_> {
         // A measured walk (docs/13 §7.1) wants a number on every row inside
         // the Precomp too, so it realises the nested comp whether or not the
         // picture is held — and still files what it made.
-        if self.profiler.is_none() {
+        if !self
+            .profiler
+            .is_some_and(crate::profile::FrameProfiler::timing)
+        {
             if let Some(held) = self.fx_cache.borrow_mut().nested(key) {
                 return held;
             }
         }
+        let marks = self.nested_marks();
         let made = self.realise(camera, width, height, background, layers);
         // Handed to the card now rather than with the rest of the frame: a
         // frame of heavy Precomps recorded as one batch is one job seconds long,
@@ -597,7 +602,7 @@ impl Realiser<'_> {
         // the card is kept close behind so what it finishes with is freed.
         self.ctx.flush_paced();
         // A frame asked to stop may have drawn this short.
-        if !crate::cancel::requested() {
+        if !crate::cancel::requested() && self.nested_marks() == marks {
             self.fx_cache.borrow_mut().put_nested(key, made.clone());
         }
         made
@@ -1131,6 +1136,9 @@ impl Realiser<'_> {
             self.transparent(1, 1)
         };
         self.ctx.end_frame();
+        if !self.ctx.in_frame() {
+            self.compositor.drop_unreserved();
+        }
         if let Some(p) = self.profiler {
             p.leave_comp();
         }
@@ -1171,6 +1179,12 @@ impl Realiser<'_> {
             Some((pose.zoom / ppm.max(1e-6)) as f32)
         });
         let mut depth: Option<wgpu::Texture> = None;
+        let mut acc_key = (acc.is_none()
+            && region.is_none()
+            && environment.is_none()
+            && metres_per_w.is_none()
+            && self.keeps_composites())
+        .then_some(kept::CLEARED);
         for (i, l) in layers.iter().enumerate() {
             // The haze ends its segment, and so does the picture glass bends.
             let haze = matches!(l.source, DrawSource::Haze(_));
@@ -1178,20 +1192,29 @@ impl Realiser<'_> {
             if !haze && !glass && !matches!(l.source, DrawSource::Adjust) {
                 continue;
             }
-            let below = self.realise_segment(
-                camera,
-                width,
-                height,
-                background,
-                &layers[start..i + usize::from(haze)],
-                &acc,
-                region,
-                None,
-                None,
-                metres_per_w.map(|m| (m, &mut depth)),
-                if haze { ground.take() } else { None },
-                environment,
-            );
+            let mut below_key = (!haze && !glass)
+                .then(|| {
+                    let at = (width, height);
+                    self.segment_key(acc_key, camera, at, background, &layers[start..i])
+                })
+                .flatten();
+            let below = self.kept_segment(&mut below_key, || {
+                self.realise_segment(
+                    camera,
+                    width,
+                    height,
+                    background,
+                    &layers[start..i + usize::from(haze)],
+                    &acc,
+                    region,
+                    None,
+                    None,
+                    metres_per_w.map(|m| (m, &mut depth)),
+                    if haze { ground.take() } else { None },
+                    environment,
+                )
+            });
+            acc_key = self.adjusted_key(Self::adjust_input(below_key, l), l);
             if haze || glass {
                 (acc, start) = (Some(below), i + usize::from(haze));
                 let at = (width, height);
@@ -1252,8 +1275,14 @@ impl Realiser<'_> {
             // below-stack was built again at each neighbour time; realise it
             // and measure between the two here, where both are textures.
             // Empty unless one of those effects is live.
-            let (flow_neighbours, flow) =
-                self.measure_below_flow(l, &fx_input, width, height, background);
+            let one_by_one = neighbour_textures::one_at_a_time(l);
+            let rebuild =
+                |offset: i32| self.rebuilt_neighbour(l, offset, (width, height), background);
+            let (flow_neighbours, flow) = if one_by_one {
+                (Vec::new(), Vec::new())
+            } else {
+                self.measure_below_flow(l, &fx_input, width, height, background)
+            };
             // A Node graph effect on an adjustment layer applies to the
             // composite below, which is the picture it is handed - so the
             // closures are built here exactly as they are for a layer's own
@@ -1286,11 +1315,13 @@ impl Realiser<'_> {
                     late: Some(&|slot: usize, points: usize| {
                         self.late_clones(l.dof_inputs.get(slot), points, tw, th, l.natural_size)
                     }),
+                    neighbour: one_by_one
+                        .then_some(&rebuild as &dyn Fn(i32) -> Option<wgpu::Texture>),
                     ..crate::fxops::Side::NONE
                 },
                 &graphs,
                 fx_ms.as_mut(),
-                None,
+                Self::adjust_input(below_key, l).map(|key| (self.fx_cache, key)),
             );
             // An adjustment layer's stack cannot grow the raster: what
             // follows blends it against the composite beneath it, texel for

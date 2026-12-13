@@ -32,10 +32,13 @@
 //! the setting back afterwards.
 
 use clap_sys::events::{
-    clap_event_header, clap_event_param_value, clap_input_events, clap_output_events,
-    CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE,
+    clap_event_header, clap_event_param_value, clap_event_transport, clap_input_events,
+    clap_output_events, CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_VALUE,
 };
 use serde::{Deserialize, Serialize};
+use vst3::Steinberg::Vst::ProcessContext;
+
+use crate::transport::Transport;
 
 /// Frames in one block. Fixed (docs/impl/audio-plugins.md §3): a block
 /// boundary is a fact about the layer, not about the playhead.
@@ -73,6 +76,8 @@ pub struct Block {
     /// The events for this block, time-sorted. CLAP calls an unsorted list
     /// undefined, and real plugins crash on one (§9).
     events: Vec<clap_event_param_value>,
+    transport: clap_event_transport,
+    context: ProcessContext,
 }
 
 impl Default for Block {
@@ -92,6 +97,8 @@ impl Block {
             // rate; sixteen covers every plugin worth automating and the Vec
             // grows once if one ever exceeds it.
             events: Vec::with_capacity(16),
+            transport: Transport::new(0, 0, 0, None).clap(),
+            context: Transport::new(0, 0, 0, None).vst3(),
         }
     }
 
@@ -130,8 +137,15 @@ impl Block {
         right.copy_from_slice(left);
     }
 
-    pub(crate) fn routed_planes(&mut self) -> (&mut [f32], &mut [f32], &mut [f32]) {
-        (&mut self.input, &mut self.output, &mut self.sidechain)
+    pub(crate) fn routed_planes(
+        &mut self,
+    ) -> (&mut [f32], &mut [f32], &mut [f32], &mut ProcessContext) {
+        (
+            &mut self.input,
+            &mut self.output,
+            &mut self.sidechain,
+            &mut self.context,
+        )
     }
 
     pub fn store(&self, dst: &mut [f32]) {
@@ -161,6 +175,11 @@ impl Block {
         self.events.sort_by_key(|event| event.header.time);
     }
 
+    pub fn set_transport(&mut self, at: Transport) {
+        self.transport = at.clap();
+        self.context = at.vst3();
+    }
+
     #[must_use]
     pub fn input(&self) -> &[f32] {
         &self.input
@@ -171,10 +190,10 @@ impl Block {
         &self.output
     }
 
-    /// Everything the boundary needs at once: the two planar buffers and the
-    /// sorted events. One method rather than three because the buffers are
-    /// handed over as `*mut` and the events as `*const` **in the same call**,
-    /// and three borrows of one block cannot be taken separately.
+    /// Everything the boundary needs at once: the two planar buffers, the
+    /// sorted events and the transport. One method because the buffers are
+    /// handed over as `*mut` and the rest as `*const` **in the same call**,
+    /// and separate borrows of one block cannot be taken together.
     pub(crate) fn parts(
         &mut self,
     ) -> (
@@ -182,12 +201,14 @@ impl Block {
         &mut [f32],
         &mut [f32],
         &[clap_event_param_value],
+        &clap_event_transport,
     ) {
         (
             &mut self.input,
             &mut self.output,
             &mut self.sidechain,
             &self.events,
+            &self.transport,
         )
     }
 }

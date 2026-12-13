@@ -173,18 +173,20 @@ fn is_backdrop(e: &lumit_core::model::EffectInstance) -> bool {
 
 const SHAPE_RASTER_PIXELS: f64 = 4096.0 * 4096.0;
 
-/// Whether the frames being built draw each layer as the outline of its own
-/// rectangle (a wireframe drag, After Effects CS6's Wireframe fast preview).
-/// Set by the one thread that renders, around a drag frame only, and back off
-/// before anything else is drawn; such a frame is never cached.
-static OUTLINES_ONLY: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+thread_local! {
+    /// Whether the frames being built draw each layer as the outline of its own
+    /// rectangle (a wireframe drag, After Effects CS6's Wireframe fast preview).
+    /// Set by the one thread that renders, around a drag frame only, and back off
+    /// before anything else is drawn; such a frame is never cached.
+    static OUTLINES_ONLY: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
 
 pub fn set_outlines_only(on: bool) {
-    OUTLINES_ONLY.store(on, std::sync::atomic::Ordering::Relaxed);
+    OUTLINES_ONLY.with(|o| o.set(on));
 }
 
 pub(crate) fn outlines_only() -> bool {
-    OUTLINES_ONLY.load(std::sync::atomic::Ordering::Relaxed)
+    OUTLINES_ONLY.with(std::cell::Cell::get)
 }
 
 /// A picture the size and kind of `rgba` (`w` × `h`, eight-bit or float
@@ -8179,7 +8181,7 @@ mod render_below_at_tests {
         ]
         .map(|(what, clip_id, before, nested)| {
             let nested_id = nested.id;
-            doc.items.push(ProjectItem::Composition(nested));
+            doc.items.push(ProjectItem::Composition(nested.into()));
             (what, clip_id, before, nested_id)
         });
         let rig = FlowRig::new();
@@ -8295,7 +8297,7 @@ mod render_below_at_tests {
         let alone_id = alone.id;
         let nested = comp_with(10, vec![alone]);
         let outer = precomp(nested.id, vec![previous_frame_effect()]);
-        doc.items.push(ProjectItem::Composition(nested));
+        doc.items.push(ProjectItem::Composition(nested.into()));
         let jobs = crate::plan::plan_comp_frame(
             &doc,
             &outer,
@@ -8458,7 +8460,7 @@ mod render_below_at_tests {
         let mut clip_layer = footage.clone();
         let nested = comp_with(10, vec![footage]);
         let nested_id = nested.id;
-        doc.items.push(ProjectItem::Composition(nested));
+        doc.items.push(ProjectItem::Composition(nested.into()));
         let precomp = |names: &[&str]| {
             let mut l = text_layer(0.0);
             l.kind = LayerKind::Precomp { comp: nested_id };
@@ -8563,7 +8565,7 @@ mod render_below_at_tests {
         let footage_id = footage.id;
         let nested = comp_with(10, vec![footage]);
         let nested_id = nested.id;
-        doc.items.push(ProjectItem::Composition(nested));
+        doc.items.push(ProjectItem::Composition(nested.into()));
         let precomp = |percent: f64| {
             let mut l = text_layer(0.0);
             l.kind = LayerKind::Precomp { comp: nested_id };
@@ -8611,7 +8613,7 @@ mod render_below_at_tests {
         let nested = comp_with(10, vec![sweeping_text(400.0)]);
         let nested_id = nested.id;
         let mut doc = Document::new();
-        doc.items.push(ProjectItem::Composition(nested));
+        doc.items.push(ProjectItem::Composition(nested.into()));
         let precomp = |names: &[&str]| {
             let mut l = text_layer(0.0);
             l.kind = LayerKind::Precomp { comp: nested_id };

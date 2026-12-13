@@ -7,8 +7,8 @@
 //! the sound's: what has been mixed, less what the worklet has still to play.
 
 use crate::{
-    block, fill_ahead, fill_smooth, loudness, nanos, rack_thread, slow, AudioEngine, AudioError,
-    Edge, Scrub, Shared,
+    block, fill_ahead, fill_smooth, held, loudness, nanos, rack_thread, slow, AudioEngine,
+    AudioError, Edge, Scrub, Shared,
 };
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
@@ -34,6 +34,7 @@ const STOPPED_AHEAD_S: f64 = 0.05;
 const FILLS_A_TURN: usize = 8;
 
 pub(crate) struct Output {
+    plans: held::Plans,
     scrub: Scrub,
     edge: Edge,
     stretch: slow::Stretch,
@@ -47,8 +48,10 @@ impl AudioEngine {
     /// Open the page's output. There is only the one, so `wanted` is not asked.
     pub fn new_on(_wanted: Option<&str>) -> Result<Self, AudioError> {
         let rate = open().map_err(|_| AudioError::NoDevice)? as u32;
+        let shared = Arc::new(Shared::new(None));
         Ok(Self {
             output: std::cell::RefCell::new(Output {
+                plans: held::Plans::new(rate, &shared),
                 scrub: Scrub::default(),
                 edge: Edge::default(),
                 stretch: slow::Stretch::new(rate),
@@ -57,7 +60,7 @@ impl AudioEngine {
                 buffer: Vec::new(),
                 racks: rack_thread::RackThread::new(rate),
             }),
-            shared: Arc::new(Shared::new(None)),
+            shared,
             device_rate: rate,
             channels: 2,
             // Waking them does nothing: the filling is done on every turn.
@@ -70,6 +73,7 @@ impl AudioEngine {
     /// [`PLAY_AHEAD_S`] ahead of the ear and set the clock by what is in it.
     pub fn turn(&self) {
         let shared = &*self.shared;
+        shared.bury();
         for _ in 0..FILLS_A_TURN {
             if !fill_ahead(shared, self.device_rate) {
                 break;
@@ -77,6 +81,7 @@ impl AudioEngine {
         }
         let mut output = self.output.borrow_mut();
         let Output {
+            plans,
             scrub,
             edge,
             stretch,
@@ -96,7 +101,7 @@ impl AudioEngine {
         let mut ahead = queued() as usize;
         let at_end = shared
             .plan
-            .read()
+            .load()
             .as_ref()
             .is_some_and(|plan| playhead >= plan.total_frames);
         // A start, a stop or a seek is heard now, not after what is queued.
@@ -120,7 +125,9 @@ impl AudioEngine {
         let frames = (wanted as usize).saturating_sub(ahead);
         if frames > 0 {
             buffer.resize(frames * 2, 0.0);
-            fill_smooth(shared, scrub, edge, stretch, work, loudness, buffer, 2);
+            fill_smooth(
+                shared, plans, scrub, edge, stretch, work, loudness, buffer, 2,
+            );
             write(buffer);
             ahead += frames;
         }

@@ -39,8 +39,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
+import '../state/app_state.dart' show LumitState;
+import '../state/staged_edit.dart';
 import '../widgets/controls.dart';
 import 'graph_maths.dart';
 import 'layer_fold_frb.dart';
@@ -292,7 +295,7 @@ class VolumeBand extends StatefulWidget {
   final void Function(int index, bool additive)? onSelectKey;
 
   /// The keyed line's colour, and the flat line a value with no keys draws.
-  /// Null takes the band's own: accent for volume, warning for pan.
+  /// Null takes the band's own: ink for volume, warning for pan.
   final Color? line;
   final Color? flat;
 
@@ -364,8 +367,21 @@ class VolumeBandState extends State<VolumeBand> {
     // nothing.
     if (_drag != null && _targetOf(oldWidget).scalar != _scalar) {
       _dropLive();
+      _tick.cancel();
       _drag = null;
     }
+  }
+
+  final StagedEdit _tick = StagedEdit();
+
+  BridgeScalar? _nextOf(int? index, double value) {
+    final keys = _keys;
+    if (index == null || keys.isEmpty) {
+      return value == _grabbedAt ? null : BridgeScalar.static_(value);
+    }
+    final next = _dragged(keys, index, value);
+    if (listEquals(next, keys)) return null;
+    return BridgeScalar.keyframed(_reshaped(next));
   }
 
   void _dropLive() {
@@ -377,6 +393,7 @@ class VolumeBandState extends State<VolumeBand> {
   @override
   void dispose() {
     _dropLive();
+    _tick.cancel();
     _hover.dispose();
     super.dispose();
   }
@@ -597,9 +614,19 @@ class VolumeBandState extends State<VolumeBand> {
     final value = _valueOfY(_y(_grabbedAt) + _travelled);
     if (_target.touch?.call(value) ?? false) _live = true;
     setState(() => _drag = (index: held.index, value: value));
+    final next = _live ? null : _nextOf(held.index, value);
+    if (next != null) {
+      _tick.tick(Provider.of<LumitState?>(context, listen: false)?.project,
+          () => _target.write(next));
+    }
   }
 
   void _commitDrag() {
+    _commitHeld();
+    _tick.cancel();
+  }
+
+  void _commitHeld() {
     final held = _drag;
     final keys = _keys;
     setState(() => _drag = null);
@@ -754,6 +781,16 @@ class VolumeBandState extends State<VolumeBand> {
       position: global,
       builder: (close) {
         var value = keys[index].value;
+        void take(num v) {
+          value = v.toDouble();
+          if (mounted) {
+            setState(() {
+              _timed = _span = false;
+              _drag = (index: index, value: value);
+            });
+          }
+        }
+
         return FloatSurface(
           width: 120,
           child: Padding(
@@ -768,15 +805,7 @@ class VolumeBandState extends State<VolumeBand> {
               signed: true,
               suffix: _pan ? null : l10n.unitSymbolDb,
               fill: t.surface0,
-              onChanged: (v) {
-                value = v.toDouble();
-                if (mounted) {
-                  setState(() {
-                    _timed = _span = false;
-                    _drag = (index: index, value: value);
-                  });
-                }
-              },
+              onChanged: take,
               onSubmitted: () => close(value),
             ),
           ),
@@ -936,8 +965,8 @@ class VolumeBandState extends State<VolumeBand> {
     final held = _drag;
     final id = _target.id;
     // Pan in the warning tone, so the two lines on one lane never read as
-    // each other. A lane hands its own: accent keyed, a hairline flat.
-    final line = widget.line ?? (_pan ? t.warning : t.accent);
+    // each other. A lane hands its own: ink keyed, a hairline flat.
+    final line = widget.line ?? (_pan ? t.warning : t.m.inkAt(0.6));
     return MouseRegion(
       cursor: SystemMouseCursors.resizeUpDown,
       // Only where the band itself answers (the painter's hitTest): the
@@ -963,6 +992,7 @@ class VolumeBandState extends State<VolumeBand> {
         onPanEnd: (_) => _commitDrag(),
         onPanCancel: () {
           _dropLive();
+          _tick.cancel();
           setState(() => _drag = null);
         },
         child: Listener(

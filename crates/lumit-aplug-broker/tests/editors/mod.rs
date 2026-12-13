@@ -53,7 +53,7 @@ fn a_slow_editor_callback_cannot_block_audio_or_polling() {
             &a_flat_block(0.125),
             &mut output,
             &events,
-            0,
+            lumit_aplug::transport::Transport::new(0, 0, 48000, None),
             margin,
         )
         .expect("warmup");
@@ -82,7 +82,7 @@ fn a_slow_editor_callback_cannot_block_audio_or_polling() {
                     &a_flat_block(0.25),
                     &mut output,
                     &events,
-                    512,
+                    lumit_aplug::transport::Transport::new(512, 0, 48000, None),
                     margin,
                 )
                 .expect("audio while opening");
@@ -111,7 +111,7 @@ fn a_slow_editor_callback_cannot_block_audio_or_polling() {
                         &a_flat_block(0.125),
                         &mut output,
                         &events,
-                        base,
+                        lumit_aplug::transport::Transport::new(base, 0, 48000, None),
                         margin,
                     )
                     .expect("change the gain");
@@ -140,7 +140,7 @@ fn a_slow_editor_callback_cannot_block_audio_or_polling() {
                         &a_flat_block(level),
                         &mut output,
                         &events,
-                        base + block * 512,
+                        lumit_aplug::transport::Transport::new(base + block * 512, 0, 48000, None),
                         margin,
                     )
                     .expect("process while the window is busy");
@@ -183,7 +183,7 @@ fn a_slow_editor_callback_cannot_block_audio_or_polling() {
                     &a_flat_block(0.25),
                     &mut output,
                     &held,
-                    34 * 512,
+                    lumit_aplug::transport::Transport::new(34 * 512, 0, 48000, None),
                     margin,
                 )
                 .expect("audio while closing");
@@ -213,7 +213,7 @@ fn a_slow_editor_callback_cannot_block_audio_or_polling() {
                 &a_flat_block(0.125),
                 &mut output,
                 &events,
-                35 * 512,
+                lumit_aplug::transport::Transport::new(35 * 512, 0, 48000, None),
                 margin,
             )
             .expect("audio after a failed open");
@@ -271,7 +271,14 @@ fn a_native_edit_reaches_audio_while_the_gesture_is_held() {
     let mut output = a_flat_block(0.0);
     let margin = Duration::from_secs(2);
     broker
-        .process(instance, &input, &mut output, &original, 0, margin)
+        .process(
+            instance,
+            &input,
+            &mut output,
+            &original,
+            lumit_aplug::transport::Transport::new(0, 0, 48000, None),
+            margin,
+        )
         .expect("original mix");
     assert!((output[0] - 0.125).abs() < 1e-6);
     #[cfg(windows)]
@@ -310,7 +317,14 @@ fn a_native_edit_reaches_audio_while_the_gesture_is_held() {
         window
     };
     broker
-        .process(instance, &input, &mut output, &original, 512, margin)
+        .process(
+            instance,
+            &input,
+            &mut output,
+            &original,
+            lumit_aplug::transport::Transport::new(512, 0, 48000, None),
+            margin,
+        )
         .expect("editing mix");
     let edit = broker
         .read_editor(instance, false)
@@ -344,7 +358,14 @@ fn a_native_edit_reaches_audio_while_the_gesture_is_held() {
         value: 0.125,
     }];
     broker
-        .process(instance, &input, &mut output, &automation, 768, margin)
+        .process(
+            instance,
+            &input,
+            &mut output,
+            &automation,
+            lumit_aplug::transport::Transport::new(768, 0, 48000, None),
+            margin,
+        )
         .expect("pending mix");
     assert!((output[0] - 0.125 * *gain as f32).abs() < 1e-6);
     broker
@@ -356,10 +377,24 @@ fn a_native_edit_reaches_audio_while_the_gesture_is_held() {
         value: *gain,
     }];
     broker
-        .process(instance, &input, &mut output, &committed, 1024, margin)
+        .process(
+            instance,
+            &input,
+            &mut output,
+            &committed,
+            lumit_aplug::transport::Transport::new(1024, 0, 48000, None),
+            margin,
+        )
         .expect("committed mix");
     broker
-        .process(instance, &input, &mut output, &original, 1536, margin)
+        .process(
+            instance,
+            &input,
+            &mut output,
+            &original,
+            lumit_aplug::transport::Transport::new(1536, 0, 48000, None),
+            margin,
+        )
         .expect("undo mix");
     assert!((output[0] - 0.125).abs() < 1e-6);
     #[cfg(windows)]
@@ -422,7 +457,7 @@ fn closing_an_editor_while_paused_keeps_native_only_edits_in_its_saved_state() {
             &a_flat_block(0.125),
             &mut output,
             &[],
-            0,
+            lumit_aplug::transport::Transport::new(0, 0, 48000, None),
             Duration::from_secs(2),
         )
         .expect("reloaded mix");
@@ -484,7 +519,14 @@ fn editor_wakes_the_host_without_audio_and_keeps_the_gesture_until_accepted(
     assert!(start.age_ns >= end.age_ns);
     assert_eq!((start.value, end.value), (0.5, 2.0));
     let mut output = a_flat_block(0.0);
-    broker.process(instance, &a_flat_block(0.125), &mut output, &[], 0, wait)?;
+    broker.process(
+        instance,
+        &a_flat_block(0.125),
+        &mut output,
+        &[],
+        lumit_aplug::transport::Transport::new(0, 0, 48000, None),
+        wait,
+    )?;
     assert!((output[0] - 0.125 * end.value as f32).abs() < 1e-6);
     broker.accept_editor(instance, gesture.serial)?;
     let closed = broker.read_editor(instance, true)?;

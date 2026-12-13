@@ -19,6 +19,7 @@ pub(super) fn repair(doc: &mut Document) {
         if !duplicate {
             continue;
         }
+        let comp = std::sync::Arc::make_mut(comp);
         let mut seen = HashSet::new();
         for sound in [false, true] {
             for layer in comp.layers.iter_mut().filter(|l| l.audio_only == sound) {
@@ -80,6 +81,7 @@ mod tests {
         let kind = LayerKind::Sequence {
             clips: vec![clip.clone()].into(),
         };
+        let comp = std::sync::Arc::make_mut(comp);
         comp.layers[0].kind = kind.clone();
         comp.layers[0].audio_only = true;
         comp.layers[1].kind = kind;

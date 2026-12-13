@@ -31,6 +31,7 @@ import 'package:lumit_flutter/state/ui_state.dart';
 import 'package:lumit_flutter/state/updates.dart' show versionFromBootLine;
 import 'package:lumit_flutter/theme/theme.dart' show AnimationLevel;
 import 'package:lumit_flutter/state/usage_data.dart' show UsageData;
+import 'package:lumit_flutter/widgets/wave.dart';
 
 // main.dart is the entry point and nothing else; the shell's parts live beside
 // it and are re-exported here so every existing `main.dart` import still finds
@@ -97,6 +98,7 @@ Future<void> _start(List<String> args) async {
   }
   await ExpressionsMetadata.load();
   await ExpressionTextEditingController.initSyntaxHighlighting();
+  unawaited(Wave.load());
   final state = LumitState();
   warnBeforeLeaving(() => state.unsavedNeedsAsking);
   // macOS says what a double-click or a clicked link asked for in an event,
@@ -157,6 +159,7 @@ Future<void> _start(List<String> args) async {
   // nothing anywhere.
   if (!kIsWeb) {
     ui.reviews.start();
+    ui.portfolio.start();
     ui.phones.start();
     ui.friendInvites.start();
     ui.library.start();

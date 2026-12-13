@@ -438,9 +438,9 @@ void main() {
         matching: find.byType(Container),
       );
       expect(
-        tester.widget<Container>(heading.first).color,
-        LumitTheme.forScheme(LumitColorScheme.dark, ThemeShape.studio)
-            .selectionFill,
+        (tester.widget<Container>(heading.first).decoration as BoxDecoration)
+            .color,
+        LumitTheme.forScheme(LumitColorScheme.dark, ThemeShape.studio).m.fill,
         reason: 'the picked heading did not take the selection fill — the '
             'Effect controls panel stopped following the pick',
       );

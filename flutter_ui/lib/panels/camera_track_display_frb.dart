@@ -112,7 +112,7 @@ class TrackSpanBar extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             if (done > 0)
-              Expanded(flex: done, child: ColoredBox(color: t.accent)),
+              Expanded(flex: done, child: ColoredBox(color: t.m.inkAt(0.55))),
             if (rest > 0)
               Expanded(flex: rest, child: ColoredBox(color: t.surface3)),
           ],
@@ -149,7 +149,7 @@ class TrackCorrectedDot extends StatelessWidget {
           key: ValueKey<String>(keyName),
           width: 5,
           height: 5,
-          decoration: BoxDecoration(color: t.accent, shape: BoxShape.circle),
+          decoration: BoxDecoration(color: t.textSecondary, shape: BoxShape.circle),
         ),
       ),
     );
@@ -350,7 +350,7 @@ class _CameraLinkBadgeState extends State<CameraLinkBadge> {
     final (text, colour) = switch (link.state) {
       BridgeLinkState.derived => (l10n.trackLinkFollowing, t.textMuted),
       BridgeLinkState.held => (l10n.trackLinkHolding, t.textMuted),
-      BridgeLinkState.unresolved => (l10n.trackLinkLost, t.accent),
+      BridgeLinkState.unresolved => (l10n.trackLinkLost, t.warning),
       BridgeLinkState.unlinked => ('', t.textMuted),
     };
     return Row(

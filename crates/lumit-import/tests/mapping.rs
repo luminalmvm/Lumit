@@ -732,3 +732,152 @@ fn an_ambient_light_keeps_its_kind_and_its_keyframes() {
         Reason::LightKindApproximated { .. }
     )));
 }
+
+#[test]
+fn text_on_a_path_runs_along_the_mask_it_names() {
+    let mask = |name: &str| {
+        serde_json::json!({
+            "match_name": "ADBE Mask Atom",
+            "name": name,
+            "mask": { "mode": "NONE" },
+            "group": [{
+                "match_name": "ADBE Mask Shape",
+                "value_type": "shape",
+                "value": {
+                    "vertices": [[0.0, 0.0], [400.0, 0.0]],
+                    "in_tangents": [[0.0, 0.0], [0.0, 0.0]],
+                    "out_tangents": [[0.0, 0.0], [0.0, 0.0]],
+                    "closed": false
+                }
+            }]
+        })
+    };
+    let capture: lumit_import::capture::Capture = serde_json::from_value(serde_json::json!({
+        "items": [{ "id": 1, "kind": "comp", "name": "Words" }],
+        "comps": [{
+            "id": 1,
+            "width": 1920,
+            "height": 1080,
+            "fps": 25.0,
+            "duration": 4.0,
+            "layers": [{
+                "index": 1,
+                "name": "Title",
+                "kind": "text",
+                "in_point": 0.0,
+                "out_point": 4.0,
+                "properties": [
+                    { "match_name": "ADBE Mask Parade", "group": [mask("Mask 1"), mask("Mask 2")] },
+                    {
+                        "match_name": "ADBE Text Properties",
+                        "group": [
+                            {
+                                "match_name": "ADBE Text Document",
+                                "value_type": "text_document",
+                                "value": { "text": "Along", "fontSize": 40.0 }
+                            },
+                            {
+                                "match_name": "ADBE Text Path Options",
+                                "group": [
+                                    { "match_name": "ADBE Text Path", "value_type": "mask", "value": 2 },
+                                    { "match_name": "ADBE Text First Margin", "value_type": "float", "value": 30.0 }
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            }]
+        }]
+    }))
+    .unwrap();
+    let (doc, report) = map_capture(&capture);
+    let title = layer(comp(&doc, "Words"), "Title");
+    let LayerKind::Text { document } = &title.kind else {
+        panic!("a text layer");
+    };
+    assert_eq!(document.path, Some(title.masks[1].id));
+    assert_eq!(document.path_offset.value_at(0.0), 30.0);
+    assert!(!reported(&report, |r| matches!(
+        r,
+        Reason::TextStylingNotMapped
+    )));
+}
+
+#[test]
+fn a_rectangle_comes_in_as_a_rectangle_with_its_keys() {
+    let key = |t: f64, v: serde_json::Value| serde_json::json!({ "t": t, "v": v, "in_interp": "LINEAR", "out_interp": "LINEAR" });
+    let rect = serde_json::json!({
+        "match_name": "ADBE Vector Shape - Rect",
+        "name": "Rectangle Path 1",
+        "group": [
+            {
+                "match_name": "ADBE Vector Rect Size",
+                "value_type": "point",
+                "keyframes": [key(0.0, serde_json::json!([100.0, 40.0])), key(2.0, serde_json::json!([300.0, 40.0]))]
+            },
+            { "match_name": "ADBE Vector Rect Position", "value_type": "point", "value": [10.0, 0.0] },
+            {
+                "match_name": "ADBE Vector Rect Roundness",
+                "value_type": "float",
+                "keyframes": [key(0.0, serde_json::json!(0.0)), key(2.0, serde_json::json!(20.0))]
+            }
+        ]
+    });
+    let group = serde_json::json!({
+        "match_name": "ADBE Vector Group",
+        "name": "Box",
+        "group": [
+            {
+                "match_name": "ADBE Vectors Group",
+                "group": [rect, { "match_name": "ADBE Vector Graphic - Fill", "name": "Fill 1", "group": [] }]
+            },
+            {
+                "match_name": "ADBE Vector Transform Group",
+                "group": [
+                    { "match_name": "ADBE Vector Position", "value_type": "point", "value": [100.0, 50.0] },
+                    { "match_name": "ADBE Vector Scale", "value_type": "point", "value": [200.0, 200.0] }
+                ]
+            }
+        ]
+    });
+    let capture: lumit_import::capture::Capture = serde_json::from_value(serde_json::json!({
+        "items": [{ "id": 1, "kind": "comp", "name": "Shapes" }],
+        "comps": [{
+            "id": 1,
+            "width": 1920,
+            "height": 1080,
+            "fps": 25.0,
+            "duration": 4.0,
+            "layers": [{
+                "index": 1,
+                "name": "Bar",
+                "kind": "shape",
+                "in_point": 0.0,
+                "out_point": 4.0,
+                "properties": [{ "match_name": "ADBE Root Vectors Group", "group": [group] }]
+            }]
+        }]
+    }))
+    .unwrap();
+    let (doc, _) = map_capture(&capture);
+    let LayerKind::Shape { contents } = &layer(comp(&doc, "Shapes"), "Bar").kind else {
+        panic!("a shape layer");
+    };
+    let art = lumit_core::shape::modifier::items(contents);
+    let rect = art[0].primitive.as_ref().expect("a rectangle");
+    assert!(art[0].path_keys.is_empty());
+    let at = |p: &lumit_core::anim::Property| {
+        keys(p)
+            .iter()
+            .map(|k| (k.time, k.value))
+            .collect::<Vec<_>>()
+    };
+    let (zero, two) = (Rational::ZERO, Rational::new(2, 1).unwrap());
+    assert_eq!(at(&rect.width), [(zero, 200.0), (two, 600.0)]);
+    assert_eq!(at(&rect.roundness), [(zero, 0.0), (two, 40.0)]);
+    assert_eq!(rect.height.value_at(1.0), 80.0);
+    assert_eq!(
+        (rect.position_x.value_at(0.0), rect.position_y.value_at(0.0)),
+        (120.0, 50.0)
+    );
+}

@@ -19,6 +19,7 @@ use uuid::Uuid;
 ///   an empty one.
 #[test]
 fn a_prefix_point_cuts_the_stack_and_names_its_own_frame() {
+    let _cache = crate::framecache::test_guard();
     use crate::api::state::prefix::BridgePrefixPoint;
 
     let (project, comp) = project_with_solid_of(4);
@@ -140,6 +141,7 @@ fn a_prefix_point_cuts_the_stack_and_names_its_own_frame() {
 /// either.
 #[test]
 fn a_prefix_point_at_a_box_rewires_the_output() {
+    let _cache = crate::framecache::test_guard();
     use lumit_core::comp_graph::{CompGraph, GraphEdge, GraphNode};
     use lumit_core::model::{Composition, LinearColour, ProjectItem};
     use lumit_core::time::{Duration, FrameRate, Rational};
@@ -195,7 +197,7 @@ fn a_prefix_point_at_a_box_rewires_the_output() {
             .store
             .commit(lumit_core::ops::Op::AddItem {
                 index: 0,
-                item: Box::new(ProjectItem::Composition(Composition {
+                item: Box::new(ProjectItem::Composition(std::sync::Arc::new(Composition {
                     graph: Some(graph),
                     master_volume_db: 0.0,
                     master_keys: None,
@@ -218,7 +220,7 @@ fn a_prefix_point_at_a_box_rewires_the_output() {
                     markers: Vec::new(),
                     motion_blur: Default::default(),
                     extra: serde_json::Map::new(),
-                })),
+                }))),
             })
             .expect("the node graph is filed");
     }

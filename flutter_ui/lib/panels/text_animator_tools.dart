@@ -34,6 +34,7 @@ import '../widgets/layer_picker.dart';
 import 'effect_param_row_frb.dart' show curvePointsOf;
 import 'graph_maths.dart' show evaluateScalar, keysOf, rationalSeconds;
 import '../state/font_axes.dart' show fontAxesReady;
+import '../state/staged_edit.dart';
 import 'fx_section.dart'
     show FxRenameField, fxKeyColumnWidth, fxRowHeight, fxTwoColumnRow;
 import 'text_animation_presets.dart' show reversedAnimator, reversedScalar;
@@ -452,6 +453,7 @@ bool selectorItemIdle(BridgeRangeSelector s, SelectorItem item) {
 Widget animatorSettingControl(
   BuildContext context, {
   required LayerReference layer,
+  required int index,
   required BridgeRangeSelector s,
   required int k,
   required AnimatorSetting setting,
@@ -542,6 +544,9 @@ Widget animatorSettingControl(
           SelectorCurvePreview(
             key: ValueKey<String>('$keyName-curve'),
             selector: s,
+            layer: layer,
+            index: index,
+            k: k,
             onEdit: s.shape == BridgeSelectorShape.custom && _shapedByRange(s)
                 ? put
                 : null,
@@ -653,42 +658,78 @@ void toggleAdvanced(String key) {
 /// keys) along. Drawn at the playhead for a Range, whose window moves.
 class SelectorCurvePreview extends StatelessWidget {
   final BridgeRangeSelector selector;
+  final LayerReference? layer;
+  final int index;
+  final int k;
   final ValueChanged<BridgeRangeSelector>? onEdit;
-  const SelectorCurvePreview({super.key, required this.selector, this.onEdit});
+  const SelectorCurvePreview({
+    super.key,
+    required this.selector,
+    this.layer,
+    this.index = 0,
+    this.k = 0,
+    this.onEdit,
+  });
 
   @override
   Widget build(BuildContext context) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final t = ThemeScope.of(context).theme;
+    final layer = this.layer;
     final edit = onEdit;
-    final picture = ValueListenableBuilder<int>(
-      valueListenable: ui.playheadFrame,
-      builder: (context, frame, _) {
+    final picture = ListenableBuilder(
+      listenable: Listenable.merge([ui.playheadFrame, liveSelector]),
+      builder: (context, _) {
         final comp = ui.selectedComp;
         final seconds = comp == null
             ? 0.0
-            : rationalSeconds(comp.timeOfFrame(frame: frame));
+            : rationalSeconds(
+                comp.timeOfFrame(frame: ui.playheadFrame.value));
+        final live = liveSelector.value;
+        final s = live != null &&
+                live.layer == layer?.internallayerId &&
+                live.index == index &&
+                live.k == k
+            ? live.selector
+            : selector;
         return CustomPaint(
           size: const Size(36, 16),
           painter: _CurvePainter(
-            weights: selectorPreviewWeights(selector, seconds),
+            weights: selectorPreviewWeights(s, seconds),
             ink: edit == null ? t.textSecondary : t.textPrimary,
             ground: edit == null ? t.hairline : t.hairlineStrong,
           ),
         );
       },
     );
-    if (edit == null) return picture;
+    if (edit == null || layer == null) return picture;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => showCurveEditorPopup(
-          context,
-          points: curvePointsOf(selector.curve),
-          onLive: (_) {},
-          onCommit: (p) => edit(selectorWith(selector, curve: _rawCurve(p))),
-        ),
+        onTap: () async {
+          final project =
+              Provider.of<LumitState>(context, listen: false).project;
+          final tick = StagedEdit();
+          BridgeRangeSelector drawn(List<List<double>> p) =>
+              selectorWith(selector, curve: _rawCurve(p));
+          await showCurveEditorPopup(
+            context,
+            points: curvePointsOf(selector.curve),
+            onLive: (p) {
+              final next = drawn(p);
+              showLiveSelector(layer, index, k, next);
+              tick.tick(project, () => edit(next));
+            },
+            onCommit: (p) {
+              liveSelector.value = null;
+              edit(drawn(p));
+              tick.cancel();
+            },
+          );
+          liveSelector.value = null;
+          tick.cancel();
+        },
         child: picture,
       ),
     );
@@ -1265,12 +1306,16 @@ class AnimatorHeading extends StatelessWidget {
             onTap: () => toggleAnimatorFold(animatorFoldKey(layer, index)),
             child: SizedBox(
               width: iconSize + 2,
-              child: glyph.LumitIcon(
-                  animatorFolded.value.contains(animatorFoldKey(layer, index))
-                      ? LumitIcons.expand
-                      : LumitIcons.collapse,
-                  size: iconSize,
-                  colour: t.textSecondary),
+              child: TwirlTurn(
+                open: !animatorFolded.value
+                    .contains(animatorFoldKey(layer, index)),
+                child: glyph.LumitIcon(
+                    animatorFolded.value.contains(animatorFoldKey(layer, index))
+                        ? LumitIcons.expand
+                        : LumitIcons.collapse,
+                    size: iconSize,
+                    colour: t.textSecondary),
+              ),
             ),
           ),
           animatorSwitch(context,
@@ -1573,7 +1618,7 @@ Widget animatorDropTarget(
                 position: DecorationPosition.foreground,
                 decoration: BoxDecoration(
                     border:
-                        Border(top: BorderSide(color: t.accent, width: 2))),
+                        Border(top: BorderSide(color: t.m.drop, width: 2))),
                 child: child,
               ),
       );
@@ -1596,12 +1641,8 @@ Widget animatorSwitch(BuildContext context,
       child: SizedBox(
         width: iconSize + 4,
         child: Center(
-          child: glyph.LumitIcon(
-              solo
-                  ? LumitIcons.solo
-                  : on
-                      ? LumitIcons.visible
-                      : LumitIcons.hidden,
+          child: ToggleGlyph(solo ? LumitIcons.solo : LumitIcons.visible,
+              on: on,
               size: iconSize,
               colour: on
                   ? t.textPrimary

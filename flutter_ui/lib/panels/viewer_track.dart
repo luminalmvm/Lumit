@@ -390,11 +390,8 @@ class _CreateBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-      decoration: BoxDecoration(
-        color: t.surface1,
-        border: Border.all(color: t.hairlineStrong),
-      ),
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3),
+      decoration: t.m.overlayBox(context),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

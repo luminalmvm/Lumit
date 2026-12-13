@@ -165,7 +165,7 @@ fn publish_zero_copy(
     feature = "shared-texture-linux",
     not(feature = "desktop-vulkan")
 ))]
-fn send_dmabuf(
+pub(super) fn send_dmabuf(
     state: &mut WorkerState,
     frame: u64,
     prepared: &lumit_render::headless::PreparedFrame,
@@ -203,6 +203,8 @@ fn send_dmabuf(
         reach: prepared.reach().map(|r| r.rect.map(f64::from)),
         reach_at_limit: prepared.reach().is_some_and(|r| r.at_limit),
         cut: prepared.cut(),
+        stand_in: lumit_render::nearest::active(),
+        preparing: state.renderer.effects_preparing(),
     }));
     true
 }
@@ -257,7 +259,7 @@ fn publish_zero_copy(
     all(target_os = "macos", feature = "shared-texture-macos"),
     target_arch = "wasm32"
 ))]
-fn send_shared(
+pub(super) fn send_shared(
     state: &mut WorkerState,
     frame: u64,
     prepared: &lumit_render::headless::PreparedFrame,
@@ -283,6 +285,8 @@ fn send_shared(
             reach: prepared.reach().map(|r| r.rect.map(f64::from)),
             reach_at_limit: prepared.reach().is_some_and(|r| r.at_limit),
             cut: prepared.cut(),
+            stand_in: lumit_render::nearest::active(),
+            preparing: state.renderer.effects_preparing(),
         },
     ));
     true
@@ -337,9 +341,24 @@ pub(super) fn prepare_frame(
         }
     }
     let hits_before = state.renderer.frame_texture_hits();
+    let started = web_time::Instant::now();
     let prepared = state
         .renderer
         .render_prepared_named(document, comp, frame, quality, bgra, name);
+    if state.renderer.frame_texture_hits() == hits_before {
+        let cost = started.elapsed().as_secs_f64();
+        match &prepared {
+            Ok(_) => crate::preview_size::observe_still(
+                comp,
+                state.view_id(),
+                quality.display_scale,
+                cost,
+            ),
+            Err(_) => {
+                crate::preview_size::observe_cut(comp, state.view_id(), quality.display_scale, cost)
+            }
+        }
+    }
 
     if state.renderer.frame_texture_hits() > hits_before {
         frame_trace::mark("cache_gpu", 0, 0, 0);

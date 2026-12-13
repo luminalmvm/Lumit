@@ -58,6 +58,7 @@ use crate::ipc::proto::{Bring, BrokerMessage, HostMessage, InstanceId, Slot, PRO
 use crate::ipc::ring::{Ring, RingError};
 use crate::process::ParamEvent;
 use crate::quirks::Quirks;
+use crate::transport::Transport;
 
 pub const STRIKES_BEFORE_DISABLED: u32 = 3;
 
@@ -586,10 +587,10 @@ impl Broker {
         input: &[f32],
         output: &mut [f32],
         events: &[ParamEvent],
-        steady: i64,
+        at: Transport,
         margin: Duration,
     ) -> Result<(), String> {
-        self.process_routed(instance, input, None, output, events, steady, margin)
+        self.process_routed(instance, input, None, output, events, at, margin)
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -600,7 +601,7 @@ impl Broker {
         sidechain: Option<&[f32]>,
         output: &mut [f32],
         events: &[ParamEvent],
-        steady: i64,
+        at: Transport,
         margin: Duration,
     ) -> Result<(), String> {
         if self.disabled {
@@ -635,7 +636,7 @@ impl Broker {
             sidechain,
             output: out_slot,
             events: events.to_vec(),
-            steady,
+            at,
         };
         let reply = self.exchange(&message, deadline.saturating_sub(started.elapsed()));
         if matches!(reply, Err(Fault::Timeout)) {

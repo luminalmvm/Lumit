@@ -267,7 +267,7 @@ impl Vst3Instance {
         if route.key.is_some_and(|(_, channels)| channels == 1) {
             block.fold_sidechain();
         }
-        let (input, output, sidechain) = block.routed_planes();
+        let (input, output, sidechain, context) = block.routed_planes();
         // Separate in and out, always: in-place is where plugin bugs live (§9).
         let (in_left, in_right) = input.split_at_mut(BLOCK_FRAMES);
         let (out_left, out_right) = output.split_at_mut(BLOCK_FRAMES);
@@ -309,7 +309,7 @@ impl Vst3Instance {
                 .map_or(std::ptr::null_mut(), ComPtr::as_ptr),
             inputEvents: std::ptr::null_mut(),
             outputEvents: std::ptr::null_mut(),
-            processContext: std::ptr::null_mut(),
+            processContext: context,
         };
 
         // Denormals off for the call and restored after it, as both standards

@@ -13,11 +13,13 @@ impl AudioEngine {
 
         let shared = Arc::new(Shared::new(None));
         let cb = shared.clone();
+        let mut plans = held::Plans::new(device_rate, &shared);
         let mut scrub = Scrub::default();
         let mut edge = Edge::default();
         let mut stretch = slow::Stretch::new(device_rate);
         let mut loudness = loudness::Loudness::new(device_rate);
         let mut work = block::MixWork::new(device_rate).owning_live();
+        let mut mmcss = None;
         let mut late = 0.0f64;
         let lost = shared.clone();
 
@@ -28,6 +30,7 @@ impl AudioEngine {
             .build_output_stream(
                 &config.config(),
                 move |out: &mut [f32], info: &cpal::OutputCallbackInfo| {
+                    mmcss.get_or_insert_with(priority::pro_audio);
                     let when = nanos();
                     let stamp = info.timestamp();
                     let began = cb.playhead.load(Ordering::Relaxed);
@@ -40,6 +43,7 @@ impl AudioEngine {
                     let meter = &mut loudness;
                     fill_smooth(
                         &cb,
+                        &mut plans,
                         &mut scrub,
                         &mut edge,
                         &mut stretch,

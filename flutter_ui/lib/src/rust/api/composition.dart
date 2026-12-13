@@ -7,6 +7,7 @@ import '../api.dart';
 import '../frb_generated.dart';
 import '../lib.dart';
 import 'assets.dart';
+import 'assets/style.dart';
 import 'beats.dart';
 import 'captions.dart';
 import 'comp_graph.dart';
@@ -39,6 +40,7 @@ import 'layer/editorial_clips.dart';
 import 'layer/property_edit.dart';
 import 'mixer.dart';
 import 'model.dart';
+import 'model_patch.dart';
 import 'model_rows.dart';
 import 'multicam.dart';
 import 'orient.dart';
@@ -2184,6 +2186,10 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceFrameAtTime(
           that: this, time: time);
 
+  String freeLayerName({required String name}) => BridgeLib.instance.api
+      .crateApiCompositionCompositionReferenceFreeLayerName(
+          that: this, name: name);
+
   /// The comp's confirmed beat grid, or `None` while no detection
   /// with a tempo has run — what the beat band numbers bars from.
   BridgeBeatGrid? getBeatGrid() =>
@@ -2235,6 +2241,10 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceGetModel(
         that: this,
       );
+
+  BridgeModelPatch getModelPatch({required int held}) => BridgeLib.instance.api
+      .crateApiCompositionCompositionReferenceGetModelPatch(
+          that: this, held: held);
 
   /// This composition's **node graph**, whole, in one crossing
   /// (docs/impl/node-graph-comp.md §4.1): every box the canvas draws with its
@@ -3335,6 +3345,10 @@ class CompositionReference {
           kinds: kinds,
           colours: colours,
           view: view);
+
+  void renderStagedAt({required int frame}) => BridgeLib.instance.api
+      .crateApiCompositionCompositionReferenceRenderStagedAt(
+          that: this, frame: frame);
 
   List<(ItemReference, String)> replacementSources(
           {required List<UuidValue> layers}) =>

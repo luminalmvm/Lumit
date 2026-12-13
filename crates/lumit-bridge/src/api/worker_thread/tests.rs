@@ -65,7 +65,7 @@ fn a_comp_viewed_through_a_view_gains_that_view_as_its_top_camera() {
     let mut other = two.comp(comp).expect("comp").clone();
     other.id = Uuid::now_v7();
     let (other_id, other_layers) = (other.id, other.layers.len());
-    two.items.push(ProjectItem::Composition(other));
+    two.items.push(ProjectItem::Composition(other.into()));
     let two = std::sync::Arc::new(two);
 
     let pose = CameraPose {
@@ -168,7 +168,8 @@ fn two_views_of_one_comp_never_trade_frames() {
     super::prepare_frame(&mut state, &shown, comp, 0, quality, bgra, Some(revision))
         .expect("the Top frame, held");
     crate::framecache::bar::want(comp, 4, 1000);
-    super::publish_cache_bar(&mut state, &mut stream);
+    let quiet = state.epochs.any.token();
+    super::publish_cache_bar(&mut state, &mut stream, &quiet);
     let strip = crate::framecache::bar::read(comp, 4, 1000);
     assert_eq!(
         crate::framecache::bar::storage_of(strip[0]),
@@ -258,6 +259,7 @@ fn the_idle_measure_does_not_hold_the_document_across_its_render() {
 /// rebuild that quietly reset it would rename the frame.
 #[test]
 fn a_lost_device_is_rebuilt_and_the_worker_draws_again() {
+    let _cache = crate::framecache::test_guard();
     let (project, comp) = project_with_solid();
     let Some(mut state) = worker_state(project) else {
         return;
@@ -341,6 +343,7 @@ fn a_lost_device_is_rebuilt_and_the_worker_draws_again() {
 /// time comes, and goes back onto it once it answers.
 #[test]
 fn a_renderer_left_on_the_rasteriser_goes_back_to_the_card() {
+    let _cache = crate::framecache::test_guard();
     let (project, _comp) = project_with_solid();
     let Some(mut state) = worker_state(project) else {
         return;
@@ -370,6 +373,7 @@ fn a_renderer_left_on_the_rasteriser_goes_back_to_the_card() {
 /// holding a command batch nothing will ever close.
 #[test]
 fn a_faulting_turn_is_caught_named_and_the_worker_draws_again() {
+    let _cache = crate::framecache::test_guard();
     let (project, comp) = project_with_solid();
     let Some(mut state) = worker_state(project) else {
         return;
@@ -478,6 +482,7 @@ pub(super) fn worker_state(
         bakes_seen: 0,
         layer_sample: None,
         pending_measure: None,
+        sharpen: None,
         stand_ins: Vec::new(),
         presented: None,
         epochs: std::sync::Arc::default(),
@@ -538,7 +543,7 @@ fn project_with_solid_sized(
             .store
             .commit(lumit_core::ops::Op::AddItem {
                 index: 0,
-                item: Box::new(ProjectItem::Composition(comp)),
+                item: Box::new(ProjectItem::Composition(comp.into())),
             })
             .expect("comp added");
     }

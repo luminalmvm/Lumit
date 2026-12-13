@@ -23,8 +23,9 @@ Added below two producers, it is wired to the nearest on Points and the next one
 Points B. A producer whose points already reach it through the first is skipped.
 
 The points are drawn as discs. No two share an identity, and a
-[Trail](/effects/points/trail/) below still follows each of them. The merged stream holds
-at most 1,000,000 points, and past that the newest are kept.
+[Trail](/effects/points/trail/) below still follows each of them. The merged stream runs
+in id order, not one input after the other: points with the same id on each input sit side
+by side. It holds at most 1,000,000 points, and past that the newest are kept.
 
 Every point carries the socket it came in on under the name `source`, 0 for Points to 3
 for Points D, whatever the two rows below say. An input that carries a `source` already
@@ -33,6 +34,12 @@ keeps its own apart, and each input's count on from the one before. See
 
 A name the inputs hold as different kinds, a number on one and a colour on another, is
 dropped from the merged stream.
+
+On a Shape or Text layer its points are cut at the art's box when the layer has a layer
+style, or when [Scatter](/effects/points/scatter/),
+[Emit from image](/effects/points/emit-from-image/) or an effect that is not a points
+effect changes the picture below it. See
+[Points along path](/effects/points/points-along-path/).
 
 ## Parameters
 

@@ -298,12 +298,13 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
                   onPressed: anyFavourite
                       ? () => setState(() => _favouritesOnly = !_favouritesOnly)
                       : null,
-                  child: lumitIcon(LumitIcon.star,
+                  child: lumitToggle(LumitIcon.star,
+                      on: _favouritesOnly,
                       size: iconSize,
                       color: !anyFavourite
                           ? t.textDisabled
                           : _favouritesOnly
-                              ? t.accent
+                              ? t.textPrimary
                               : t.textMuted),
                 ),
               ),
@@ -587,7 +588,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
           () => movePreset(path: d.data.presetPath!, group: library)),
       builder: (context, candidate, _) => candidate.isEmpty
           ? strip
-          : ColoredBox(color: t.accent.withValues(alpha: 0.12), child: strip),
+          : ColoredBox(color: t.m.drop.withValues(alpha: 0.1), child: strip),
     );
   }
 
@@ -965,11 +966,12 @@ Widget _star(BuildContext context,
           height: 20,
           child: on || hovered
               ? Center(
-                  child: lumitIcon(
+                  child: lumitToggle(
                     LumitIcon.star,
+                    on: on,
                     size: iconSize,
                     color: on
-                        ? t.accent
+                        ? t.textPrimary
                         : Color.lerp(t.hairlineStrong, t.textPrimary, lit)!,
                   ),
                 )
@@ -991,8 +993,7 @@ Widget _libraryRow(
 }) {
   final t = ThemeScope.of(context).theme;
   return HoverFill(
-    // Dragged or double-clicked, never pressed once, so no click cursor.
-    cursor: MouseCursor.defer,
+    inset: true,
     child: _Hovered(
       builder: (context, hovered) => SizedBox(
         height: 20,
@@ -1076,9 +1077,8 @@ class _PresetRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    return Draggable<EffectDragData>(
+    return LiftDraggable<EffectDragData>(
       data: EffectDragData.preset(preset.path, preset.name),
-      dragAnchorStrategy: pointerDragAnchorStrategy,
       feedback: FloatSurface(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),

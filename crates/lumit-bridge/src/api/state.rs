@@ -219,6 +219,8 @@ pub struct BridgeSharedFrameInfoLinux {
     /// Whether some of the frame was cut, or made smaller, to fit the largest
     /// picture.
     pub cut: bool,
+    pub stand_in: bool,
+    pub preparing: bool,
 }
 
 /// Identifies a renderer-owned viewer image to the native desktop shell.
@@ -258,6 +260,8 @@ pub struct BridgeSharedFrameInfo {
     /// Whether some of the frame was cut, or made smaller, to fit the largest
     /// picture.
     pub cut: bool,
+    pub stand_in: bool,
+    pub preparing: bool,
 }
 
 /// A small still picture as plain pixels — the thumbnail payload

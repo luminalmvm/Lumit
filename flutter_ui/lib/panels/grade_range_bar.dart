@@ -178,8 +178,8 @@ class _GradeRangeBarState extends State<GradeRangeBar> {
               : widget.keyed
                   ? t.animated
                   : _live != null
-                      ? t.accent
-                      : t.textPrimary,
+                      ? t.textPrimary
+                      : t.textSecondary,
           soft: t.textMuted,
           ground: t.surface0,
           faint: !widget.on || !widget.enabled,

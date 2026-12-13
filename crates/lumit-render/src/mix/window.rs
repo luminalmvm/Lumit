@@ -1,3 +1,4 @@
+use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
 use lumit_audio::mix::{GainEnvelope, PlacedAudio};
@@ -109,9 +110,15 @@ fn pieces_at(
             lumit_audio::mix::sum_stereo(&placed, len)
         };
         let zero = bus.zero_s * r - base as f64;
-        let Some((start_frame, samples)) =
-            read_retimed(&bus.retime, span, zero, rate, || total, read)
-        else {
+        let Some((start_frame, samples)) = read_retimed(
+            &bus.retime,
+            span,
+            zero,
+            rate,
+            || total,
+            read,
+            &AtomicBool::new(false),
+        ) else {
             continue;
         };
         let len = samples.len() / 2;
@@ -174,6 +181,7 @@ fn own(
                 rate,
                 || file.frames().unwrap_or(usize::MAX / 4),
                 |at, n| file.read(at, n, true),
+                &AtomicBool::new(false),
             )?;
             (start, at, samples)
         }

@@ -21,7 +21,6 @@ class MasterWaveformLane extends StatelessWidget {
       key: const ValueKey('atl-master-waveform'),
       height: t.density.laneRow * masterWaveformRows,
       decoration: BoxDecoration(
-        color: t.surface1,
         border: Border(top: BorderSide(color: t.hairlineStrong)),
       ),
       child: GestureDetector(

@@ -3,21 +3,24 @@ title: "OCIO colour space transform"
 description: "Convert a layer between two colour spaces of the project's OCIO config."
 ---
 
+import Compare from "../../../../components/Compare.astro";
+
 OCIO colour space transform is a [Colour](/effects/#colour) effect.
 
 {/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
 
-
+<Compare label="OCIO colour space transform" category="colour" slug="ocio-colour-space-transform" />
 
 {/* END GENERATED */}
 
 ## What it does
 
 Converts the layer's pixels from one colour space of the project's OCIO config to
-another. The lists come from the config chosen in **File ▸ Project settings ▸ Colour**.
+another. The lists come from the config chosen in **File ▸ Project settings… ▸ Colour**.
 A space left at **Working space** is the space Lumit composites in, so setting only
 **Output colour space** is an output transform and setting only **Input colour space** is
-an input transform.
+an input transform. A space the config marks as data leaves the layer unchanged. A space
+the config cannot make is listed and greyed out, with the reason on hover.
 
 :::note[Needs a config]
 With no config loaded, or a name the config no longer has, the effect passes the layer

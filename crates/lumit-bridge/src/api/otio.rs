@@ -105,6 +105,7 @@ impl OtioTransfer {
         for op in &mut comp_ops {
             if let Op::AddItem { item, .. } = op {
                 if let ProjectItem::Composition(comp) = item.as_mut() {
+                    let comp = std::sync::Arc::make_mut(comp);
                     comp.set_timeline(true);
                     comp.set_start_timecode(CompTime(imported.start));
                     comp.layers = imported.layers;

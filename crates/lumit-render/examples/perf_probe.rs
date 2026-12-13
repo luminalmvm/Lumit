@@ -66,7 +66,7 @@ fn doc_with(kind: LayerKind, extra_item: Option<ProjectItem>) -> (std::sync::Arc
         doc.items.push(item);
     }
     let comp_id = Uuid::now_v7();
-    doc.items.push(ProjectItem::Composition(Composition {
+    let comp = Composition {
         graph: None,
         master_volume_db: 0.0,
         master_keys: None,
@@ -89,7 +89,8 @@ fn doc_with(kind: LayerKind, extra_item: Option<ProjectItem>) -> (std::sync::Arc
         markers: Vec::new(),
         motion_blur: lumit_core::model::MotionBlur::default(),
         extra: serde_json::Map::new(),
-    }));
+    };
+    doc.items.push(ProjectItem::Composition(comp.into()));
     (std::sync::Arc::new(doc), comp_id)
 }
 

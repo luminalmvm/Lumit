@@ -1,5 +1,5 @@
 
-import 'package:lumit_flutter/src/rust/api/composition.dart';
+import '../src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:uuid/uuid.dart';
@@ -228,6 +228,7 @@ void _commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
   // one layer go in the one write.
   final shapes = <String,
       (LayerReference, List<(String, ShapeValue, int, BridgeScalar)>)>{};
+  final masks = <String, (LayerReference, BridgeMask)>{};
   (replace ? edits : withLinkedPartners(edits)).forEach((channel, edited) {
     final next =
         replace ? edited : keptUnderExpression(channel.scalar, edited);
@@ -255,7 +256,7 @@ void _commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     } else if (channel.animatorValue case final value?) {
       // One number of one animator, written through the whole document —
       // which is the op, so two curves on one animator are two writes
-      // and two undo steps, exactly as two on one mask are.
+      // and two undo steps.
       writeTextAnimatorScalar(
         layer: writer,
         index: channel.animator,
@@ -295,6 +296,9 @@ void _commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
       );
     }
   });
+  for (final (layer, mask) in masks.values) {
+    layer.setMask(mask: mask, at: null);
+  }
   for (final (layer, props, values) in transforms.values) {
     layer.setTransforms(props: props, values: values);
   }
@@ -360,6 +364,21 @@ void previewChannelEdits({
       first.entry.layer, (changes) => commitChannelEdits(edits, changes: changes),
       scope: first.scope ?? first.artwork?.target.scope,
       preview: (comp: comp, frame: frame, scale: scale, session: session));
+}
+
+(UuidValue, BridgeTransform)? liveTransformOf(
+    Map<GraphChannel, BridgeScalar> edits) {
+  if (edits.isEmpty || edits.keys.first.prop == null) return null;
+  final all = withLinkedPartners(edits);
+  final entry = all.keys.first.entry;
+  final id = entry.layer.internallayerId;
+  var transform = entry.info.transform;
+  all.forEach((channel, next) {
+    final prop = channel.prop;
+    if (prop == null || channel.entry.layer.internallayerId != id) return;
+    transform = writeScalar(transform, prop, next);
+  });
+  return (id, transform);
 }
 
 BridgeSideInterp sideWithInfluence(

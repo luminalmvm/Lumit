@@ -141,7 +141,7 @@ class _ReadingState extends State<_Reading> {
       child: DecoratedBox(
         decoration: BoxDecoration(
           color: t.surface0.withValues(alpha: 0.85),
-          borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+          borderRadius: BorderRadius.circular(t.m.rSm),
         ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),

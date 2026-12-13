@@ -398,9 +398,9 @@ class ValueColumn {
   const ValueColumn(this.width, this.rightInset);
 }
 
-/// The fixed width of everything to the right of [group] in the current order,
-/// seams included. The flexible identity group counts as whatever width it was
-/// last given — see [valueColumnFor] on why that is near enough.
+/// The width of everything to the right of [group] in the current order,
+/// seams included. Every group, the identity group too, is drawn at its width
+/// in [widths], so this is where the cells actually are.
 double rightInsetOf(List<TimelineGroup> order,
     Map<TimelineGroup, double> widths, TimelineGroup group) {
   final at = order.indexOf(group);

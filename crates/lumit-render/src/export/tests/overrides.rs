@@ -7,6 +7,7 @@ fn render_overrides_clear_fx_and_solo_everywhere_or_nothing_at_all() {
     let mut seeded = Document::clone(&doc);
     for item in &mut seeded.items {
         if let ProjectItem::Composition(c) = item {
+            let c = std::sync::Arc::make_mut(c);
             for l in &mut c.layers {
                 l.switches.fx = true;
                 l.switches.solo = true;
@@ -59,6 +60,7 @@ fn nested_guide_doc() -> (Arc<Document>, Uuid, Uuid, Uuid) {
                 g.id = inner_guide;
                 g.name = "Inner guide".into();
                 g.switches.guide = true;
+                let c = std::sync::Arc::make_mut(c);
                 c.layers.insert(0, g);
             }
         }
@@ -75,30 +77,33 @@ fn nested_guide_doc() -> (Arc<Document>, Uuid, Uuid, Uuid) {
     guide.name = "Outer guide".into();
     guide.switches.guide = true;
     let outer_id = Uuid::now_v7();
-    doc.items.push(ProjectItem::Composition(Composition {
-        graph: None,
-        master_volume_db: 0.0,
-        master_keys: None,
-        master_automation: Default::default(),
-        loudness_target: None,
-        lighting: Default::default(),
-        blending: Default::default(),
-        sound_mix: false,
-        groups: Vec::new(),
-        beat_grid: None,
-        id: outer_id,
-        name: "Outer".into(),
-        width: 32,
-        height: 16,
-        frame_rate: FrameRate::new(30, 1).unwrap(),
-        duration: CompDuration(Rational::new(5, 1).unwrap()),
-        background: LinearColour::BLACK,
-        work_area: None,
-        layers: vec![guide, precomp],
-        markers: Vec::new(),
-        motion_blur: lumit_core::model::MotionBlur::default(),
-        extra: serde_json::Map::new(),
-    }));
+    doc.items.push(ProjectItem::Composition(
+        Composition {
+            graph: None,
+            master_volume_db: 0.0,
+            master_keys: None,
+            master_automation: Default::default(),
+            loudness_target: None,
+            lighting: Default::default(),
+            blending: Default::default(),
+            sound_mix: false,
+            groups: Vec::new(),
+            beat_grid: None,
+            id: outer_id,
+            name: "Outer".into(),
+            width: 32,
+            height: 16,
+            frame_rate: FrameRate::new(30, 1).unwrap(),
+            duration: CompDuration(Rational::new(5, 1).unwrap()),
+            background: LinearColour::BLACK,
+            work_area: None,
+            layers: vec![guide, precomp],
+            markers: Vec::new(),
+            motion_blur: lumit_core::model::MotionBlur::default(),
+            extra: serde_json::Map::new(),
+        }
+        .into(),
+    ));
     (Arc::new(doc), outer_id, outer_guide, inner_guide)
 }
 
@@ -130,6 +135,7 @@ fn checked_blur_doc() -> (Arc<Document>, Uuid, Uuid) {
     for item in &mut doc.items {
         if let ProjectItem::Composition(c) = item {
             if c.id == inner_id {
+                let c = std::sync::Arc::make_mut(c);
                 for l in &mut c.layers {
                     l.switches.motion_blur = true;
                     // A layer standing still smears into itself, which no
@@ -155,32 +161,35 @@ fn checked_blur_doc() -> (Arc<Document>, Uuid, Uuid) {
     precomp.name = "Nested".into();
     precomp.kind = LayerKind::Precomp { comp: inner_id };
     let outer_id = Uuid::now_v7();
-    doc.items.push(ProjectItem::Composition(Composition {
-        graph: None,
-        master_volume_db: 0.0,
-        master_keys: None,
-        master_automation: Default::default(),
-        loudness_target: None,
-        lighting: Default::default(),
-        blending: Default::default(),
-        sound_mix: false,
-        groups: Vec::new(),
-        beat_grid: None,
-        id: outer_id,
-        name: "Outer".into(),
-        width: 32,
-        height: 16,
-        frame_rate: FrameRate::new(30, 1).unwrap(),
-        duration: CompDuration(Rational::new(5, 1).unwrap()),
-        background: LinearColour::BLACK,
-        work_area: None,
-        layers: vec![precomp],
-        markers: Vec::new(),
-        // Off, like the nested one: the point of *On for checked layers*
-        // is that it reaches a master that is off at every depth.
-        motion_blur: lumit_core::model::MotionBlur::default(),
-        extra: serde_json::Map::new(),
-    }));
+    doc.items.push(ProjectItem::Composition(
+        Composition {
+            graph: None,
+            master_volume_db: 0.0,
+            master_keys: None,
+            master_automation: Default::default(),
+            loudness_target: None,
+            lighting: Default::default(),
+            blending: Default::default(),
+            sound_mix: false,
+            groups: Vec::new(),
+            beat_grid: None,
+            id: outer_id,
+            name: "Outer".into(),
+            width: 32,
+            height: 16,
+            frame_rate: FrameRate::new(30, 1).unwrap(),
+            duration: CompDuration(Rational::new(5, 1).unwrap()),
+            background: LinearColour::BLACK,
+            work_area: None,
+            layers: vec![precomp],
+            markers: Vec::new(),
+            // Off, like the nested one: the point of *On for checked layers*
+            // is that it reaches a master that is off at every depth.
+            motion_blur: lumit_core::model::MotionBlur::default(),
+            extra: serde_json::Map::new(),
+        }
+        .into(),
+    ));
     (Arc::new(doc), outer_id, inner_id)
 }
 
@@ -226,6 +235,7 @@ fn the_motion_blur_override_reaches_every_comp_in_the_walk() {
     let mut seeded = Document::clone(&delivery);
     for item in &mut seeded.items {
         if let ProjectItem::Composition(c) = item {
+            let c = std::sync::Arc::make_mut(c);
             c.motion_blur.enabled = true;
         }
     }
@@ -283,30 +293,33 @@ fn blending_footage_doc() -> (
     layer.interpolation = Interpolation::Blend;
     layer.switches = Switches::default();
     let comp_id = Uuid::now_v7();
-    doc.items.push(ProjectItem::Composition(Composition {
-        graph: None,
-        master_volume_db: 0.0,
-        master_keys: None,
-        master_automation: Default::default(),
-        loudness_target: None,
-        lighting: Default::default(),
-        blending: Default::default(),
-        sound_mix: false,
-        groups: Vec::new(),
-        beat_grid: None,
-        id: comp_id,
-        name: "Scene".into(),
-        width: 32,
-        height: 16,
-        frame_rate: FrameRate::new(30, 1).unwrap(),
-        duration: CompDuration(Rational::new(5, 1).unwrap()),
-        background: LinearColour::BLACK,
-        work_area: None,
-        layers: vec![layer],
-        markers: Vec::new(),
-        motion_blur: lumit_core::model::MotionBlur::default(),
-        extra: serde_json::Map::new(),
-    }));
+    doc.items.push(ProjectItem::Composition(
+        Composition {
+            graph: None,
+            master_volume_db: 0.0,
+            master_keys: None,
+            master_automation: Default::default(),
+            loudness_target: None,
+            lighting: Default::default(),
+            blending: Default::default(),
+            sound_mix: false,
+            groups: Vec::new(),
+            beat_grid: None,
+            id: comp_id,
+            name: "Scene".into(),
+            width: 32,
+            height: 16,
+            frame_rate: FrameRate::new(30, 1).unwrap(),
+            duration: CompDuration(Rational::new(5, 1).unwrap()),
+            background: LinearColour::BLACK,
+            work_area: None,
+            layers: vec![layer],
+            markers: Vec::new(),
+            motion_blur: lumit_core::model::MotionBlur::default(),
+            extra: serde_json::Map::new(),
+        }
+        .into(),
+    ));
     let mut probes = std::collections::HashMap::new();
     probes.insert(
         item,
@@ -378,6 +391,7 @@ fn an_export_draws_the_focus_zebra_only_when_it_is_on() {
                         _ => {}
                     }
                 }
+                let c = std::sync::Arc::make_mut(c);
                 c.layers[0].effects.push(dof);
             }
         }
@@ -411,6 +425,7 @@ fn an_export_writes_the_same_file_as_if_the_guide_layers_were_not_there() {
     let mut without = Document::clone(&with_guides);
     for item in &mut without.items {
         if let ProjectItem::Composition(c) = item {
+            let c = std::sync::Arc::make_mut(c);
             c.layers
                 .retain(|l| l.id != outer_guide && l.id != inner_guide);
         }

@@ -58,6 +58,7 @@ impl JournalFile {
     }
 
     pub(super) fn keep_after(&self, bytes: u64, prefix: &str) -> Result<(), ProjectError> {
+        crate::journal_queue::flush();
         let mut all = match lumit_ingress::files::open(&self.path) {
             Ok(all) => all,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),

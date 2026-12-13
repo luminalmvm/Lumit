@@ -1,4 +1,5 @@
 
+import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/services.dart';
@@ -14,7 +15,6 @@ import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
-import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/text_documents.dart';
 
@@ -391,7 +391,3 @@ void main() {
     });
   });
 }
-
-// ignore: unused_element
-String _path(LayerReference layer) =>
-    animatorsPath(layer.internallayerId.toString());

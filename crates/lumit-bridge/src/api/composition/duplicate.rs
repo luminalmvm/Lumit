@@ -85,7 +85,7 @@ pub(crate) fn with_ids(
         .enumerate()
         .map(|(n, comp)| Op::AddItem {
             index: doc.items.len() + n,
-            item: Box::new(ProjectItem::Composition(comp)),
+            item: Box::new(ProjectItem::Composition(comp.into())),
         })
         .collect();
     for (id, copy) in &copies {

@@ -193,6 +193,7 @@ pub(super) fn apply_overrides(doc: &Arc<Document>, opts: &RenderOptions) -> Opti
         let ProjectItem::Composition(comp) = item else {
             continue;
         };
+        let comp = Arc::make_mut(comp);
         // The master switch is a comp setting, so it is set here rather than in
         // the layer loop — and in *every* comp, nested ones included, because
         // "on for checked layers" that stopped at the top comp would leave a
@@ -288,6 +289,12 @@ impl ExportSpec {
     /// including the same name a moment after the config moved.
     pub fn check_with_colour(&self, colour: &crate::colour::ColourState) -> Result<(), String> {
         if let Some(name) = self.colour_space.ocio_name() {
+            if self.depth.is_float() {
+                return Err(format!(
+                    "{} is written scene-linear and cannot be written in \"{name}\"",
+                    self.format.extension()
+                ));
+            }
             let usable = colour
                 .loaded()
                 .filter(|l| l.usable())

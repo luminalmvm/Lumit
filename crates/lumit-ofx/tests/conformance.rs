@@ -74,14 +74,85 @@ enum Outcome {
 }
 
 struct Row {
-    /// Whether this bundle is Lumit's own. Ours must pass; somebody else's is
-    /// measured (see the assertions at the end of this file).
+    /// Whether this bundle is Lumit's own. Ours must pass; somebody else's must
+    /// too, unless [`ACCEPTED`] names it.
     ours: bool,
     bundle: String,
     identifier: String,
     version: (u32, u32),
     context: &'static str,
     outcome: Outcome,
+}
+
+const ACCEPTED: &[(&str, &[&str])] = &[
+    (
+        "CImg answers ErrUnsupported to a full-frame render",
+        &[
+            "eu.cimg.CImgMatrix3x3",
+            "eu.cimg.CImgMatrix5x5",
+            "eu.cimg.Distance",
+            "eu.cimg.EdgeDetect",
+            "eu.cimg.EdgeExtend",
+            "eu.cimg.ErodeBlur",
+            "eu.cimg.Inpaint",
+            "net.sf.cimg.CImgBilateral",
+            "net.sf.cimg.CImgBilateralGuided",
+            "net.sf.cimg.CImgConvolve",
+            "net.sf.cimg.CImgDenoise",
+            "net.sf.cimg.CImgDilate",
+            "net.sf.cimg.CImgEqualize",
+            "net.sf.cimg.CImgErode",
+            "net.sf.cimg.CImgExpression",
+            "net.sf.cimg.CImgFilterErode",
+            "net.sf.cimg.CImgGuided",
+            "net.sf.cimg.CImgHistEQ",
+            "net.sf.cimg.CImgLaplacian",
+            "net.sf.cimg.CImgMedian",
+            "net.sf.cimg.CImgNoise",
+            "net.sf.cimg.CImgPlasma",
+            "net.sf.cimg.CImgRollingGuidance",
+            "net.sf.cimg.CImgSharpen",
+            "net.sf.cimg.CImgSharpenInvDiff",
+            "net.sf.cimg.CImgSharpenShock",
+            "net.sf.cimg.CImgSmooth",
+            "net.sf.cimg.CImgSoften",
+        ],
+    ),
+    (
+        "at its defaults it leaves the frame transparent",
+        &[
+            "net.sf.openfx.ColorBars",
+            "net.sf.openfx.ConstantPlugin",
+            "net.sf.openfx.CropPlugin",
+            "net.sf.openfx.DifferencePlugin",
+            "net.sf.openfx.FrameRange",
+            "net.sf.openfx.Radial",
+            "net.sf.openfx.Ramp",
+        ],
+    ),
+    (
+        "it needs other frames, which this pass does not hand over",
+        &[
+            "net.sf.openfx.FrameBlend",
+            "net.sf.openfx.Retime",
+            "net.sf.openfx.TimeBlur",
+        ],
+    ),
+    (
+        "it answers Failed to the render on Linux",
+        &["net.sf.openfx.HSVToolPlugin"],
+    ),
+    (
+        "ntsc-rs from git main answers ErrUnsupported to the render",
+        &["wtf.vala:NtscRs"],
+    ),
+];
+
+fn accepted(identifier: &str) -> Option<&'static str> {
+    ACCEPTED
+        .iter()
+        .find(|(_, identifiers)| identifiers.contains(&identifier))
+        .map(|(why, _)| *why)
 }
 
 fn test_plugin_file_name() -> &'static str {
@@ -320,7 +391,10 @@ fn table(rows: &[Row], bad_handle: u64, bad_value: u64) -> String {
                 what
             }
             Outcome::Rejected(why) => format!("rejected at describe — {why}"),
-            Outcome::Failed(why) => format!("**FAILED** — {why}"),
+            Outcome::Failed(why) => match accepted(&row.identifier).filter(|_| !row.ours) {
+                Some(known) => format!("failed, accepted ({known}) — {why}"),
+                None => format!("**FAILED** — {why}"),
+            },
         };
         let _ = writeln!(
             out,
@@ -426,18 +500,32 @@ fn the_bench_describes_instances_and_renders_with_no_refused_suite_call() {
         mine.len()
     );
 
-    let theirs = failed(false);
-    if !theirs.is_empty() {
-        eprintln!(
-            "the bench has {} plugin/context pairs this host cannot yet drive; the table \
-             above says which and why. Set LUMIT_OFX_BENCH_STRICT to make that a failure.",
-            theirs.len()
-        );
-        assert!(
-            std::env::var_os("LUMIT_OFX_BENCH_STRICT").is_none(),
-            "{} of the bench's plugin/context pairs failed:
+    let theirs: Vec<&Row> = failed(false)
+        .into_iter()
+        .filter(|row| accepted(&row.identifier).is_none())
+        .collect();
+    assert!(
+        theirs.is_empty(),
+        "{} of the bench's plugin/context pairs failed and ACCEPTED does not name them:
 {table}",
-            theirs.len()
+        theirs.len()
+    );
+    let mended: Vec<&str> = ACCEPTED
+        .iter()
+        .flat_map(|(_, identifiers)| identifiers.iter().copied())
+        .filter(|identifier| {
+            let driven = |row: &&Row| row.identifier == *identifier;
+            rows.iter().any(|row| driven(&row))
+                && !rows
+                    .iter()
+                    .filter(driven)
+                    .any(|row| matches!(row.outcome, Outcome::Failed(_)))
+        })
+        .collect();
+    if !mended.is_empty() {
+        eprintln!(
+            "these accepted plugins passed everywhere they were driven: {}",
+            mended.join(", ")
         );
     }
 

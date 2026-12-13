@@ -104,13 +104,11 @@ List<LayerSetting> layerSettings({
   bool threeD = false,
   bool twoNode = false,
 }) {
+  if (kind == BridgeLayerKind.audio || kind == BridgeLayerKind.bus) return [];
   if (kind != BridgeLayerKind.light) {
     return [
-      // A two-node camera is aimed already, and sound has nothing to turn.
-      if (!twoNode &&
-          kind != BridgeLayerKind.audio &&
-          kind != BridgeLayerKind.bus)
-        LayerSetting.orient,
+      // A two-node camera is aimed already.
+      if (!twoNode) LayerSetting.orient,
       if (threeD &&
           kind != BridgeLayerKind.camera &&
           kind != BridgeLayerKind.nullLayer) ...[
@@ -417,9 +415,10 @@ class LayerSettingRowFrb extends StatelessWidget {
           ),
         ),
     };
-    final name = Text(t.propertyCase(setting.label),
-        style: t.body, overflow: TextOverflow.ellipsis);
     final col = valueColumn;
+    final name = Text(t.propertyCase(setting.label),
+        style: col == null ? t.body : t.body.copyWith(color: t.textMuted),
+        overflow: TextOverflow.ellipsis);
     if (col == null) {
       return ParamRowMenu(
         menu: menu,

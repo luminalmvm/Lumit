@@ -103,6 +103,56 @@ pub(super) fn attach(
     Ok(())
 }
 
+const POOL_SURFACES: u64 = 20;
+
+thread_local! {
+    static IN_FLIGHT: std::cell::Cell<i64> = const { std::cell::Cell::new(256 << 20) };
+}
+
+pub(super) fn frames_in_flight() -> i64 {
+    IN_FLIGHT.get()
+}
+
+impl VideoDecoder {
+    pub fn open_lean(
+        src: impl Into<crate::sequence::MediaSource>,
+        index: crate::index::FrameIndex,
+        in_flight: i64,
+    ) -> Result<Self, MediaError> {
+        let usual = IN_FLIGHT.replace(in_flight);
+        let opened = Self::open_with(src, index, false);
+        IN_FLIGHT.set(usual);
+        opened
+    }
+
+    fn frame_bytes(&self) -> u64 {
+        let side = |v: i32| u64::try_from(v).unwrap_or(0);
+        let depth = if self.decoder.bits_per_raw_sample > 8 {
+            2
+        } else {
+            1
+        };
+        side(self.decoder.width) * side(self.decoder.height) * 3 / 2 * depth
+    }
+
+    #[must_use]
+    pub fn card_bytes(&self) -> u64 {
+        if self.decoder.hw_device_ctx.is_null() {
+            return 0;
+        }
+        POOL_SURFACES * self.frame_bytes()
+    }
+
+    #[must_use]
+    pub fn host_bytes(&self) -> u64 {
+        if !self.decoder.hw_device_ctx.is_null() {
+            return 0;
+        }
+        let held = self.decoder.refs.max(1) + self.decoder.thread_count.max(1) + 2;
+        u64::try_from(held).unwrap_or(0) * self.frame_bytes()
+    }
+}
+
 #[allow(unsafe_code)]
 unsafe extern "C" fn vulkan_format(
     _: *mut ffi::AVCodecContext,

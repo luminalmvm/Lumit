@@ -1,4 +1,5 @@
 
+import '../state/preview_throttle.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -13,7 +14,6 @@ import '../widgets/controls.dart';
 import '../widgets/time_readout.dart';
 import 'clip_curve_clock.dart' show CurvePlacement;
 import 'graph_editor_frb.dart';
-import 'package:lumit_flutter/state/preview_throttle.dart';
 import 'graph_maths.dart';
 import 'keyframe_controls_frb.dart';
 import 'param_row_menu.dart';
@@ -58,10 +58,10 @@ class RetimeRow extends StatefulWidget {
 
 class _RetimeRowState extends State<RetimeRow> {
   /// The value under the pointer during a drag, held so the whole gesture is
-  /// one undo step. The picture keeps up in the meantime: a retime drag decides
-  /// which frame is decoded, so it previews through its own door
-  /// (`renderFrameWithRetime`) rather than by re-compositing pixels already in
-  /// hand — the one edit where watching it move is the whole point.
+  /// one undo step. The picture and the sound keep up in the meantime: the
+  /// field stages the release's own write on every tick, and a retime decides
+  /// which frame is decoded and which sound is heard, so the staged document
+  /// carries it to both — the one edit where watching it move is the point.
   double? _staged;
 
   final PreviewThrottle _preview = PreviewThrottle();
@@ -109,6 +109,12 @@ class _RetimeRowState extends State<RetimeRow> {
     _preview.request(() => previewRetimeCurve(widget.comp, widget.layer, written,
         placement: widget.placement, frame: ui.playheadFrame.value, scale: ui.viewerScale));
   }
+
+  void _stage(BridgeScalar scalar, num value, int frame) =>
+      widget.layer.setRetimeProperty(
+        value:
+            scalarWithValueAt(scalar, value.toDouble(), widget.comp, frame),
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -187,7 +193,7 @@ class _RetimeRowState extends State<RetimeRow> {
                             overflow: TextOverflow.ellipsis,
                             style: t.body.copyWith(
                                 color: Color.lerp(
-                                    t.body.color, t.textPrimary, lit))),
+                                    t.textMuted, t.textPrimary, lit))),
                       ),
                       if (_speedAt(frame) case final speed?) ...[
                         const SizedBox(width: 8),
@@ -212,6 +218,7 @@ class _RetimeRowState extends State<RetimeRow> {
                       ? KeyedValueField(
                           fieldKey: const ValueKey('tl-retime-seconds'),
                           onLive: (v) => _live(scalar, v, frame),
+                          onStage: (v) => _stage(scalar, v, frame),
                           onStart: () => _plant(scalar, frame),
                           value: value,
                           // The same open range a transform axis gets: a
@@ -237,6 +244,7 @@ class _RetimeRowState extends State<RetimeRow> {
                           onChangeLive: (v) =>
                               _live(scalar, v.toDouble(), frame),
                           onChangeEnd: (v) => _commitAt(scalar, v, frame),
+                          onStage: (v) => _stage(scalar, v, frame),
                           onDragCancel: () => setState(() => _staged = null),
                         ))
                   // The clock face: which moment of the source is showing,
@@ -316,9 +324,6 @@ class _RetimeRowState extends State<RetimeRow> {
       fpsNum <= 0 ? 0 : frame * (fpsDen <= 0 ? 1 : fpsDen) / fpsNum;
 
   void _commitAt(BridgeScalar scalar, num value, int frame) {
-    // The write is the last word on the gesture: a held preview tick after it
-    // would put the provisional picture back.
-    _preview.cancel();
     rowValueDrag.value = null;
     _write(scalarWithValueAt(scalar, value.toDouble(), widget.comp, frame));
     setState(() => _staged = null);

@@ -81,6 +81,7 @@ impl Default for Buffers {
 pub(crate) struct Pool {
     capacity: Capacity,
     next: Option<Buffers>,
+    fade: Option<Buffers>,
 }
 
 impl Shared {
@@ -93,11 +94,14 @@ impl Shared {
             let size = old.grow(plan);
             let mut next = Buffers::new(size);
             next.allocate(size.nodes);
+            let mut fade = Buffers::new(size);
+            fade.allocate(size.nodes);
             self.meters.reserve(size.nodes);
             let mut pool = self.buffers.lock();
             if pool.capacity == old {
                 pool.capacity = size;
                 pool.next = Some(next);
+                pool.fade = Some(fade);
                 return;
             }
         }
@@ -122,6 +126,20 @@ impl MixWork {
 
     pub(crate) fn return_inputs(&mut self, pool: &mut Vec<Box<[f32]>>) {
         pool.push(std::mem::take(&mut self.buffers.scratch));
+    }
+
+    pub(crate) fn prepare_fade(&mut self, shared: &Shared, plan: &MixPlan) -> bool {
+        if self.buffers.capacity().fits(plan) {
+            return true;
+        }
+        let Some(mut pool) = shared.buffers.try_lock() else {
+            return false;
+        };
+        let Some(fade) = pool.fade.as_mut().filter(|b| b.capacity().fits(plan)) else {
+            return false;
+        };
+        self.buffers.replace(fade);
+        true
     }
 
     pub(crate) fn start_meters(

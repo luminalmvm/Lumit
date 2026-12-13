@@ -830,29 +830,40 @@ pub fn start(
     held::set(false);
     std::thread::spawn(move || {
         crate::model::stop_reads_with(Arc::clone(&flag));
+        let stopped = Arc::clone(&flag);
+        let _stop = crate::cancel::Scope::when(Box::new(move || stopped.load(Ordering::Relaxed)));
         let opened = AtomicBool::new(false);
+        if let Some(dir) = out_path.parent() {
+            let _ = lumit_ingress::files::create_dir_all(dir);
+        }
         let mut sidecars = Vec::new();
         let mut beside = Vec::new();
         // The caption files go beside the file, and go first: one that
         // cannot be written stops the export before the picture starts, not
         // after it, when failing would take the finished file with it.
         let stop = || flag.load(Ordering::Relaxed);
-        let result = captions::write_files(&doc, comp_id, &out_path, &spec, &stop)
-            .map(|written| sidecars = written)
-            .and_then(|()| {
-                deliver::run(
-                    &doc,
-                    comp_id,
-                    &audio,
-                    &out_path,
-                    &spec,
-                    &tx,
-                    &flag,
-                    &opened,
-                    &mut beside,
-                )
-            })
-            .and_then(|()| sound_only::write_stems(&doc, comp_id, &audio, &out_path, &spec, &flag));
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            captions::write_files(&doc, comp_id, &out_path, &spec, &stop)
+                .map(|written| sidecars = written)
+                .and_then(|()| {
+                    sound_only::write_stems(&doc, comp_id, &audio, &out_path, &spec, &flag)
+                })
+                .map(|stems| sidecars.extend(stems))
+                .and_then(|()| {
+                    deliver::run(
+                        &doc,
+                        comp_id,
+                        &audio,
+                        &out_path,
+                        &spec,
+                        &tx,
+                        &flag,
+                        &opened,
+                        &mut beside,
+                    )
+                })
+        }))
+        .unwrap_or_else(|_| Err("the export stopped unexpectedly".into()));
         // No half files, but only a file this export began. One that failed
         // before it opened anything has written nothing, and an image
         // sequence never writes to the name it was given, so whatever is
