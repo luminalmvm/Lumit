@@ -75,43 +75,34 @@ pub(super) fn info(src: &MediaSource) -> Option<(String, f64, u32)> {
     Some((key, rate, frames))
 }
 
-fn prominent(rgba: &[u8]) -> u32 {
-    let mut bins = [[0u32; 4]; 512];
-    let mut best = 0;
-    for pixel in rgba.chunks_exact(4).filter(|p| p[3] >= 128) {
-        let [r, g, b] = [
-            u32::from(pixel[0]),
-            u32::from(pixel[1]),
-            u32::from(pixel[2]),
-        ];
-        let index = (((r >> 5) << 6) | ((g >> 5) << 3) | (b >> 5)) as usize;
-        let bin = &mut bins[index];
-        bin[0] += 1;
-        bin[1] += r;
-        bin[2] += g;
-        bin[3] += b;
-        if bins[index][0] > bins[best][0] {
-            best = index;
+fn frame_colour(rgba: &[u8]) -> u32 {
+    let mut sums = [0u64; 3];
+    let mut weight = 0u64;
+    for pixel in rgba.chunks_exact(4) {
+        let alpha = u64::from(pixel[3]);
+        weight += alpha;
+        for (sum, &channel) in sums.iter_mut().zip(pixel) {
+            *sum += u64::from(channel) * alpha;
         }
     }
-    let [n, r, g, b] = bins[best];
-    if n == 0 {
+    if weight == 0 {
         return 0;
     }
-    let mean = |sum| (sum + n / 2) / n;
-    0xff000000 | (mean(r) << 16) | (mean(g) << 8) | mean(b)
+    let [r, g, b] = sums.map(|sum| ((sum + weight / 2) / weight) as u32);
+    0xff000000 | (r << 16) | (g << 8) | b
 }
 
 #[cfg(test)]
 mod color_tests {
-    use super::prominent;
+    use super::frame_colour;
     #[test]
-    fn the_dominant_bin_ignores_transparent_pixels() {
+    fn frame_colour_weights_all_visible_pixels() {
         let rgba = [
             250, 8, 10, 255, 248, 12, 14, 255, 0, 0, 255, 255, 0, 0, 255, 0,
         ];
-        assert_eq!(prominent(&rgba), 0xfff90a0c);
-        assert_eq!(prominent(&[0, 255, 0, 0]), 0);
+        assert_eq!(frame_colour(&rgba), 0xffa6075d);
+        assert_eq!(frame_colour(&[255, 0, 0, 128, 0, 0, 255, 64]), 0xffaa0055);
+        assert_eq!(frame_colour(&[0, 255, 0, 0]), 0);
     }
 }
 
@@ -183,6 +174,7 @@ mod native {
     // A partial or interleaved write fails the digest and is rebuilt.
     const BODY: usize = 1 + 4 * FRAMES;
     const SLOT: usize = BODY + 32;
+    const MEAN_COLOUR: u8 = 0x80;
 
     fn cached(path: &Path, page: u32, pages: u32) -> Option<Vec<u32>> {
         let mut file = File::open(path).ok()?;
@@ -195,7 +187,9 @@ mod native {
             if reader.read_exact(&mut slot).is_err() {
                 break;
             }
-            let count = usize::from(slot[0]);
+            let Some(count) = slot[0].checked_sub(MEAN_COLOUR).map(usize::from) else {
+                break;
+            };
             if !(1..=FRAMES).contains(&count)
                 || blake3::hash(&slot[..BODY]).as_bytes() != &slot[BODY..]
             {
@@ -215,7 +209,7 @@ mod native {
 
     fn save(path: &Path, page: u32, colors: &[u32]) -> std::io::Result<()> {
         let mut slot = [0; SLOT];
-        slot[0] = colors.len() as u8;
+        slot[0] = MEAN_COLOUR | colors.len() as u8;
         for (dest, color) in slot[1..BODY].chunks_exact_mut(4).zip(colors) {
             dest.copy_from_slice(&color.to_le_bytes());
         }
@@ -353,7 +347,7 @@ mod native {
                         Some(reader) => reader.frame(frame).ok()?,
                         None => lumit_media::read_own(&self.source, frame, Some(WIDTH))?.ok()?,
                     };
-                    Some(prominent(&crate::media::srgb8(image)))
+                    Some(frame_colour(&crate::media::srgb8(image)))
                 })
                 .collect()
         }
@@ -541,7 +535,7 @@ pub(super) fn read(
     (start..frames.min(start.saturating_add(FRAMES as u32)))
         .map(|n| {
             let (_, _, rgba) = crate::media::thumb_decode(&src, WIDTH, i64::from(n))?;
-            Some(prominent(&rgba))
+            Some(frame_colour(&rgba))
         })
         .collect::<Option<Vec<_>>>()
         .map(|colors| (colors, true))
