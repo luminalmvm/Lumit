@@ -148,19 +148,83 @@ struct Running {
     editor_snapshot: Option<Option<u64>>,
 }
 
+#[cfg(windows)]
+impl LocalHost {
+    pub fn stage_audio(&self, events: &[ParamEvent]) -> bool {
+        self.with(|running| {
+            running.editor.with_values(events, &mut running.events);
+            match &mut running.instance {
+                AnyInstance::Vst3(plugin) => plugin.stage(&running.events),
+                AnyInstance::Clap(_) => false,
+            }
+        })
+    }
+
+    pub fn prepare_audio(&self) {
+        self.with(|running| {
+            if let AnyInstance::Vst3(plugin) = &mut running.instance {
+                plugin.prepare(&running.events);
+            }
+        });
+    }
+
+    pub fn process_staged(
+        &self,
+        input: &[f32],
+        sidechain: Option<&[f32]>,
+        output: &mut [f32],
+        steady: i64,
+    ) -> Result<bool, HostError> {
+        self.with(|running| {
+            running.block.load(input);
+            running.block.load_sidechain(sidechain.unwrap_or_default());
+            let feedback = match &mut running.instance {
+                AnyInstance::Vst3(plugin) => plugin.process_prepared(&mut running.block)?,
+                AnyInstance::Clap(plugin) => {
+                    running.block.set_events(&running.events);
+                    plugin.process(&mut running.block, steady)?;
+                    false
+                }
+            };
+            running.block.store(output);
+            Ok(feedback)
+        })
+    }
+
+    pub fn take_feedback(&self, updates: &mut crate::vst3::ControllerUpdates) {
+        self.with(|running| {
+            if let AnyInstance::Vst3(plugin) = &mut running.instance {
+                plugin.take_feedback(updates);
+            }
+        });
+    }
+}
+
 impl LocalHost {
     pub fn show_editor(&self, title: &str, placement: crate::ipc::proto::EditorPlacement) -> Result<(), HostError> {
         #[cfg(windows)]
-        return self.with(|running| {
-            if running.editor_snapshot.is_none() {
-                running.instance.take_editor_edits(|_| {});
-                let before = running.instance.snapshot_state().ok().as_deref().map(state_hash);
-                running.instance.show_editor(title, placement)?;
-                running.editor_snapshot = Some(before);
+        {
+            let (mount, before) = self.with(|running| {
+                let mount = running.instance.prepare_editor()?;
+                let before = if mount.is_some() {
+                    running.instance.take_editor_edits(|_| {});
+                    running.instance.snapshot_state().ok().as_deref().map(state_hash)
+                } else {
+                    None
+                };
+                Ok::<_, HostError>((mount, before))
+            })?;
+            let Some(mount) = mount else {
                 return Ok(());
-            }
-            running.instance.show_editor(title, placement)
-        });
+            };
+            let editor = mount.open(title, placement)?;
+            self.with(|running| {
+                running.instance.install_editor(editor)?;
+                running.instance.take_editor_edits(|edit| running.editor.update(edit));
+                running.editor_snapshot = Some(before);
+                Ok(())
+            })
+        }
         #[cfg(not(windows))]
         {
             let _ = (title, placement);
@@ -176,15 +240,32 @@ impl LocalHost {
         });
     }
 
-    pub fn read_editor(&self, close: bool) -> Result<crate::ipc::proto::EditorStatus, HostError> {
+    pub fn detach_editor(&self, close: bool) -> (bool, Option<[i32; 2]>) {
         #[cfg(windows)]
         {
-            let (visible, edits, state, origin) = self.with(|running| {
-                let visible = running.instance.editor_visible() && !close;
-                let mut origin = None;
+            let (visible, editor, origin) = self.with(|running| {
+                if !close && running.instance.editor_visible() {
+                    return (true, None, None);
+                }
+                let (editor, origin) = running.instance.detach_editor();
+                (false, editor, origin)
+            });
+            drop(editor);
+            (visible, origin)
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = close;
+            (false, None)
+        }
+    }
+
+    pub fn editor_status(&self, visible: bool, origin: Option<[i32; 2]>) -> Result<crate::ipc::proto::EditorStatus, HostError> {
+        #[cfg(windows)]
+        {
+            let (edits, state) = self.with(|running| {
                 let before = running.editor_snapshot;
                 if !visible {
-                    origin = running.instance.close_editor();
                     running.editor_snapshot = None;
                 }
                 running.instance.take_editor_edits(|edit| running.editor.update(edit));
@@ -197,9 +278,8 @@ impl LocalHost {
                         .flatten()
                         .copied()
                         .collect::<std::collections::BTreeMap<_, _>>();
-                    running.events.clear();
-                    running.events.extend(latest.into_iter().map(|(id, value)| ParamEvent { time: 0, id, value }));
-                    running.instance.flush_editor_params(&running.events);
+                    let events: Vec<_> = latest.into_iter().map(|(id, value)| ParamEvent { time: 0, id, value }).collect();
+                    running.instance.flush_editor_params(&events);
                 }
                 let state = if capture {
                     running.instance.snapshot_state().ok().filter(|bytes| {
@@ -212,13 +292,13 @@ impl LocalHost {
                 } else {
                     None
                 };
-                (visible, edits, state, origin)
+                (edits, state)
             });
             Ok(crate::ipc::proto::EditorStatus { visible, edits, state, origin })
         }
         #[cfg(not(windows))]
         {
-            let _ = close;
+            let _ = (visible, origin);
             Err(HostError::EditorUnavailable)
         }
     }

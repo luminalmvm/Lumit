@@ -264,6 +264,8 @@ pub struct ScanOutcome {
     pub skipped: Vec<String>,
 }
 
+const DESCRIPTOR_REVISION: u32 = 8;
+
 pub type ScanCache = BTreeMap<PathBuf, CachedModule>;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
@@ -391,7 +393,7 @@ pub fn scan_brokered_controlled(
         file(&binary, index, total);
         let stamp = stamp_of(&binary);
         if let Some(cached) = cache.get(&binary).filter(|cached| {
-            cached.revision == crate::ipc::proto::PROTOCOL_VERSION
+            cached.revision == DESCRIPTOR_REVISION
                 && Some(cached.stamp) == stamp && cached.disabled.is_subset(&switched_off)
         }) {
             let described: Vec<PluginDescriptor> = cached
@@ -435,7 +437,7 @@ pub fn scan_brokered_controlled(
             cache.insert(
                 binary,
                 CachedModule {
-                    revision: crate::ipc::proto::PROTOCOL_VERSION,
+                    revision: DESCRIPTOR_REVISION,
                     stamp,
                     disabled: switched_off.clone(),
                     described: remembered,

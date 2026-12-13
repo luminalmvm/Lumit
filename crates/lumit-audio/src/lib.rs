@@ -178,6 +178,7 @@ pub const PLAY_AHEAD_SECONDS: usize = 8;
 pub const STOPPED_AHEAD_SECONDS: usize = 4;
 
 pub const START_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
+const COLD_RACK_WAIT: std::time::Duration = std::time::Duration::from_millis(500);
 
 /// How long the filling thread rests when there is nothing to decode. A seek,
 /// a new plan or a scrub wakes it at once.
@@ -494,11 +495,24 @@ impl AudioEngine {
     }
 
     pub fn load_plan(&self, plan: Arc<plan::MixPlan>) {
-        self.shared.playing.store(false, Ordering::Relaxed);
-        *self.shared.plan.write() = Some(plan);
-        self.shared.playhead.store(0, Ordering::Relaxed);
+        self.load_plan_at(plan, 0.0, false);
+    }
+
+    pub fn load_plan_at(&self, plan: Arc<plan::MixPlan>, start: f64, play: bool) {
+        let frame = (start.max(0.0) * f64::from(self.device_rate)) as usize;
+        let timeout = if plan.racks.is_empty() { START_WAIT } else { COLD_RACK_WAIT };
+        self.pause();
+        {
+            let mut active = self.shared.plan.write();
+            self.shared.step.store(0, Ordering::Relaxed);
+            self.shared.playhead.store(frame, Ordering::Relaxed);
+            *active = Some(plan);
+        }
         self.shared.meters.reset_loudness();
         self.wake();
+        if play {
+            self.play_when_ready(frame, timeout);
+        }
     }
 
     /// Replace the plan **without touching the clock or play state** — the
@@ -555,21 +569,26 @@ impl AudioEngine {
     /// there it starts at once.
     pub fn start_at(&self, t: f64) {
         let frame = (t.max(0.0) * f64::from(self.device_rate)) as usize;
-        let want = self.device_rate as usize / 20;
-        let ready = || {
-            let plan = self.shared.plan.read();
-            plan.as_ref()
-                .is_none_or(|p| p.ready(frame, want.min(p.total_frames.saturating_sub(frame))))
-        };
-        if cfg!(not(target_arch = "wasm32")) && !ready() {
+        if !self.ready_at(frame) {
             self.pause();
-            self.seek_seconds(t);
+        }
+        self.seek_seconds(t);
+        self.play_when_ready(frame, START_WAIT);
+    }
+
+    fn ready_at(&self, frame: usize) -> bool {
+        let want = self.device_rate as usize / 20;
+        let plan = self.shared.plan.read();
+        plan.as_ref()
+            .is_none_or(|p| p.ready(frame, want.min(p.total_frames.saturating_sub(frame))))
+    }
+
+    fn play_when_ready(&self, frame: usize, timeout: std::time::Duration) {
+        if cfg!(not(target_arch = "wasm32")) {
             let began = web_time::Instant::now();
-            while !ready() && began.elapsed() < START_WAIT {
+            while !self.ready_at(frame) && began.elapsed() < timeout {
                 std::thread::sleep(std::time::Duration::from_millis(1));
             }
-        } else {
-            self.seek_seconds(t);
         }
         self.play();
     }

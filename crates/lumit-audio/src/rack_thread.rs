@@ -291,10 +291,15 @@ mod tests {
         let mut racks = RackThread::new(rate);
         assert!(!rack_step(&shared, &mut racks));
         assert_eq!(opens.load(Ordering::Relaxed), 0);
+        assert!(plan.ready(0, 400));
+        assert!(plan.ready(3_900, 100));
+        assert!(!plan.ready(3_900, 200));
 
         shared.playhead.store(3_900, Ordering::Relaxed);
         while rack_step(&shared, &mut racks) {}
         assert_eq!(opens.load(Ordering::Relaxed), 1);
+        assert!(plan.ready(3_900, 200));
+        assert!(!plan.ready(9_000, 200));
         let mut output = [0.0; 400];
         let mut work = MixWork::new(rate);
         work.set_limiter(false);
@@ -306,6 +311,7 @@ mod tests {
 
         shared.playhead.store(19_000, Ordering::Relaxed);
         assert!(!rack_step(&shared, &mut racks));
+        assert!(plan.ready(19_000, 200));
         shared.playhead.store(3_900, Ordering::Relaxed);
         while rack_step(&shared, &mut racks) {}
         assert_eq!(opens.load(Ordering::Relaxed), 2);

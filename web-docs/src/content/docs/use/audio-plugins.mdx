@@ -55,7 +55,9 @@ A plugin that delays its output is lined up with the unprocessed sound.
 
 On Windows, right-click the effect in **Effect controls** and choose **Open plugin editor**.
 Choose it again to bring that editor forward. Its title bar uses Lumit's theme.
-Drag the title bar to move the editor during playback. Use its close button to dismiss it.
+Drag the title bar to move the editor during playback. Audio processing runs on
+a separate thread so the current settings keep playing while the editor repaints.
+Use its close button to dismiss it.
 The editor stays above Lumit when you click back into the workspace. Reopening it
 in the same session restores its position where it fits on screen.
 Lumit passes the monitor's display scale to native editors that support it.

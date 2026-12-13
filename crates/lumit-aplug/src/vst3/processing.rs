@@ -9,6 +9,151 @@ use vst3::Steinberg::Vst::{
 };
 use vst3::Steinberg::{kNotImplemented, kResultOk};
 
+#[cfg(windows)]
+#[derive(Default)]
+struct Conversions {
+    values: std::collections::BTreeMap<(u32, u64), f64>,
+    order: std::collections::VecDeque<(u32, u64)>,
+}
+
+#[cfg(windows)]
+impl Conversions {
+    fn remember(&mut self, id: u32, plain: f64, value: f64) {
+        let key = (id, plain.to_bits());
+        if self.values.insert(key, value).is_none() {
+            self.order.push_back(key);
+            if self.order.len() > super::queues::MAX_QUEUES {
+                if let Some(old) = self.order.pop_front() {
+                    self.values.remove(&old);
+                }
+            }
+        }
+    }
+}
+
+#[cfg(windows)]
+#[derive(Default)]
+pub(super) struct AudioState {
+    previous: Vec<ParamEvent>,
+    steady: bool,
+    feedback: Vec<(u32, f64)>,
+    conversions: Conversions,
+}
+
+#[cfg(windows)]
+impl Vst3Instance {
+    pub(crate) fn stage(&mut self, events: &[ParamEvent]) -> bool {
+        if self
+            .handler
+            .invalidated
+            .load(std::sync::atomic::Ordering::Acquire)
+        {
+            return true;
+        }
+        let previous = &self.audio.previous;
+        if !self.audio.steady || previous.len() != events.len() {
+            return true;
+        }
+        self.changes.reset();
+        if previous == events {
+            return false;
+        }
+        for (old, event) in previous.iter().zip(events) {
+            if old.id != event.id || event.time != 0 {
+                return true;
+            }
+            if old.value.to_bits() != event.value.to_bits() {
+                let key = (event.id, event.value.to_bits());
+                let Some(&value) = self.audio.conversions.values.get(&key) else {
+                    return true;
+                };
+                self.queue_normalised(event.id, 0, value);
+            }
+        }
+        self.audio.previous.copy_from_slice(events);
+        false
+    }
+
+    pub(crate) fn prepare(&mut self, events: &[ParamEvent]) {
+        if self
+            .handler
+            .invalidated
+            .swap(false, std::sync::atomic::Ordering::AcqRel)
+        {
+            self.audio.steady = false;
+            self.audio.conversions = Conversions::default();
+        }
+        let previous = std::mem::take(&mut self.audio.previous);
+        if self.audio.steady
+            && previous.len() == events.len()
+            && previous
+                .iter()
+                .zip(events)
+                .all(|(a, b)| a.id == b.id && b.time == 0)
+        {
+            self.changes.reset();
+            for (a, b) in previous.iter().zip(events) {
+                if a.value.to_bits() != b.value.to_bits() {
+                    self.queue_event(b);
+                }
+            }
+        } else {
+            self.load_changes(events);
+        }
+        self.audio.steady = false;
+        self.audio.previous = previous;
+        self.audio.previous.clear();
+        self.audio.previous.extend_from_slice(events);
+    }
+
+    pub(crate) fn process_prepared(&mut self, block: &mut Block) -> Result<bool, HostError> {
+        self.audio.steady = false;
+        self.process_loaded(block)?;
+        self.audio.steady = self.audio.previous.iter().all(|event| event.time == 0);
+        let feedback = &mut self.audio.feedback;
+        if self.controller.is_none() {
+            return Ok(false);
+        }
+        let empty = feedback.is_empty();
+        if empty {
+            self.changes
+                .for_latest(|id, value| feedback.push((id, value)));
+        }
+        let mut record = |id, value| {
+            if let Some((_, current)) = feedback.iter_mut().find(|(key, _)| *key == id) {
+                *current = value;
+            } else if feedback.len() < 2 * super::queues::MAX_QUEUES {
+                feedback.push((id, value));
+            }
+        };
+        if !empty {
+            self.changes.for_latest(&mut record);
+        }
+        self.outgoing.for_latest(record);
+        Ok(!feedback.is_empty())
+    }
+
+    pub(crate) fn take_feedback(&mut self, updates: &mut super::ControllerUpdates) {
+        updates.controller.clone_from(&self.controller);
+        updates.module = Some(self.module.clone());
+        std::mem::swap(&mut self.audio.feedback, &mut updates.values);
+    }
+}
+
+#[cfg(windows)]
+impl super::ControllerUpdates {
+    pub fn deliver(&mut self) {
+        if let Some(controller) = self.controller.take() {
+            for (id, value) in self.values.drain(..) {
+                update_controller(&controller, id, value);
+            }
+        } else {
+            self.values.clear();
+        }
+        self.module = None;
+    }
+}
+
 impl Vst3Instance {
     /// Prepare the plugin for 512-frame blocks at `rate` hertz, on a stereo
     /// pair.
@@ -112,7 +257,17 @@ impl Vst3Instance {
             return Err(HostError::NotProcessing);
         }
         self.load_changes(events);
+        self.process_loaded(block)?;
+        if !self.changes.is_empty() || !self.outgoing.is_empty() {
+            self.refresh_controller();
+        }
+        Ok(())
+    }
 
+    fn process_loaded(&mut self, block: &mut Block) -> Result<(), HostError> {
+        if !self.processing {
+            return Err(HostError::NotProcessing);
+        }
         let route = self.routing.as_ref().ok_or(HostError::BusRefused)?;
         if route.key.is_some_and(|(_, channels)| channels == 1) {
             block.fold_sidechain();
@@ -136,9 +291,10 @@ impl Vst3Instance {
             .to_com_ptr::<IParameterChanges>()
             .ok_or(HostError::ProcessFailed)?;
         self.outgoing.reset();
-        let outgoing = self.controller.as_ref().and_then(|_| {
-            self.outgoing.to_com_ptr::<IParameterChanges>()
-        });
+        let outgoing = self
+            .controller
+            .as_ref()
+            .and_then(|_| self.outgoing.to_com_ptr::<IParameterChanges>());
 
         let mut data = ProcessData {
             processMode: if self.offline {
@@ -170,9 +326,6 @@ impl Vst3Instance {
         if unsafe { self.processor.process(std::ptr::addr_of_mut!(data)) } != kResultOk {
             return Err(HostError::ProcessFailed);
         }
-        if !self.changes.is_empty() || !self.outgoing.is_empty() {
-            self.refresh_controller();
-        }
         if route.channels == 1 {
             block.repeat_mono_output();
         }
@@ -182,7 +335,7 @@ impl Vst3Instance {
 
     /// Lay this block's values into the queues: the project's baseline first,
     /// then whatever automation this block carries over the top.
-    fn load_changes(&self, events: &[ParamEvent]) {
+    fn load_changes(&mut self, events: &[ParamEvent]) {
         self.changes.reset();
         for (id, plain) in &self.initial {
             if self.applied.contains_key(id) || events.iter().any(|event| event.id == *id) {
@@ -190,16 +343,34 @@ impl Vst3Instance {
             }
             self.queue_change(*id, 0, *plain);
         }
+        if events.windows(2).all(|pair| pair[0].time <= pair[1].time) {
+            for event in events {
+                self.queue_event(event);
+            }
+            return;
+        }
         let mut sorted: Vec<&ParamEvent> = events.iter().collect();
         sorted.sort_by_key(|event| event.time);
         for event in sorted {
-            let offset = i32::try_from(event.time).unwrap_or(0);
-            self.queue_change(event.id, offset, event.value);
+            self.queue_event(event);
         }
     }
 
+    fn queue_event(&mut self, event: &ParamEvent) {
+        let offset = i32::try_from(event.time).unwrap_or(0);
+        let value = self.normalise(event.id, event.value);
+        #[cfg(windows)]
+        self.audio
+            .conversions
+            .remember(event.id, event.value, value);
+        self.queue_normalised(event.id, offset, value);
+    }
+
     fn queue_change(&self, id: u32, at: i32, plain: f64) {
-        let value = self.normalise(id, plain);
+        self.queue_normalised(id, at, self.normalise(id, plain));
+    }
+
+    fn queue_normalised(&self, id: u32, at: i32, value: f64) {
         if value.is_finite() && (at != 0 || self.applied.get(&id) != Some(&value)) {
             self.changes.point(id, at, value);
         }
@@ -213,18 +384,17 @@ impl Vst3Instance {
     }
 
     fn refresh_controller(&self) {
-        let Some(controller) = self.controller.as_ref() else { return; };
-        let update = |id, value: f64| unsafe {
-            if value.is_finite() && (controller.getParamNormalized(id) - value).abs() > 1e-8 {
-                controller.setParamNormalized(id, value);
-            }
+        let Some(controller) = self.controller.as_ref() else {
+            return;
         };
+        let update = |id, value| update_controller(controller, id, value);
         self.changes.for_latest(update);
         self.outgoing.for_latest(update);
     }
 
     #[cfg(windows)]
     pub(crate) fn flush_editor_params(&mut self, events: &[ParamEvent]) {
+        self.audio.steady = false;
         self.load_changes(events);
         let Some(changes) = self.changes.to_com_ptr::<IParameterChanges>() else {
             return;
@@ -248,9 +418,6 @@ impl Vst3Instance {
         }
     }
 
-    /// One plain value as the queue carries it. **Asked of the controller every
-    /// time** — never cached, because a plugin re-scales its ranges out of a
-    /// state blob (§9's second trap).
     fn normalise(&self, id: u32, plain: f64) -> f64 {
         match self.controller.as_ref() {
             // SAFETY: the controller's own function, on a live controller, from
@@ -281,6 +448,18 @@ impl Vst3Instance {
         // SAFETY: the plugin's own function, paired with the `setActive` that
         // succeeded.
         unsafe { self.component.setActive(0) };
+    }
+}
+
+fn update_controller(
+    controller: &ComPtr<vst3::Steinberg::Vst::IEditController>,
+    id: u32,
+    value: f64,
+) {
+    unsafe {
+        if value.is_finite() && (controller.getParamNormalized(id) - value).abs() > 1e-8 {
+            controller.setParamNormalized(id, value);
+        }
     }
 }
 

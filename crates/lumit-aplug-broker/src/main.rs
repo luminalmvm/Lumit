@@ -23,6 +23,7 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use interprocess::local_socket::RecvHalf;
 use interprocess::local_socket::SendHalf;
@@ -32,7 +33,7 @@ use lumit_aplug::describe::describe_module_except;
 use lumit_aplug::ipc::handles::{Handle, Registry, KIND_INSTANCE};
 use lumit_aplug::ipc::pipe::{self};
 use lumit_aplug::ipc::proto::{
-    Bring, BrokerMessage, HostMessage, InstanceId, Slot, PROTOCOL_VERSION,
+    Bring, BrokerMessage, EditorCommand, EditorStatus, HostMessage, InstanceId, Slot, PROTOCOL_VERSION,
 };
 use lumit_aplug::ipc::ring::Ring;
 use lumit_aplug::process::{ParamEvent, INTERLEAVED_LEN};
@@ -122,6 +123,8 @@ fn run(module_path: PathBuf, pipe_name: &str) -> Result<(), String> {
         sidechain: vec![0.0; INTERLEAVED_LEN],
         played: vec![0.0; INTERLEAVED_LEN],
         editors: BTreeSet::new(),
+        #[cfg(windows)]
+        feedback: Vec::new(),
     };
     session.serve(receiver)
 }
@@ -138,13 +141,21 @@ struct Session {
     /// The live plugins, by the handle the host minted. The handle carries a
     /// magic pattern and a kind, and a message quoting one that fails either is
     /// answered rather than followed.
-    instances: Registry<LocalHost>,
+    instances: Registry<Arc<LocalHost>>,
     scratch: Vec<f32>,
     sidechain: Vec<f32>,
     /// The block going out, allocated once and never the same buffer as the
     /// one coming in.
     played: Vec<f32>,
     editors: BTreeSet<InstanceId>,
+    #[cfg(windows)]
+    feedback: Vec<InstanceId>,
+}
+
+enum EditorResult {
+    Shown,
+    Read { visible: bool, origin: Option<[i32; 2]> },
+    Failed(String),
 }
 
 impl Session {
@@ -207,38 +218,53 @@ impl Session {
                 self.instances.remove(Handle::from_bits(instance));
                 say(&mut self.sender, &BrokerMessage::Done)
             }
-            HostMessage::ShowEditor { instance, title, placement } => self.show_editor(instance, &title, placement),
-            HostMessage::ReadEditor { instance, close } => self.read_editor(instance, close),
+            HostMessage::Editor { request, instance, command } => {
+                let task = self.editor_task(instance, command);
+                self.editor_reply(request, instance, task())
+            }
             HostMessage::Shutdown => Ok(()),
         }
     }
 
-    fn show_editor(&mut self, instance: InstanceId, title: &str, placement: lumit_aplug::ipc::proto::EditorPlacement) -> Result<(), String> {
-        let Some(plugin) = self.instances.get(Handle::from_bits(instance)) else {
-            return self.failed("showEditor", "no such plugin instance");
-        };
-        match plugin.show_editor(title, placement) {
-            Ok(()) => {
-                self.editors.insert(instance);
-                say(&mut self.sender, &BrokerMessage::EditorOpen)
+    fn editor_task(
+        &self,
+        instance: InstanceId,
+        command: EditorCommand,
+    ) -> impl FnOnce() -> EditorResult + 'static {
+        let plugin = self.instances.get(Handle::from_bits(instance)).cloned();
+        move || {
+            let Some(plugin) = plugin else {
+                return EditorResult::Failed("no such plugin instance".to_owned());
+            };
+            match command {
+                EditorCommand::Show { title, placement } => match plugin.show_editor(&title, placement) {
+                    Ok(()) => EditorResult::Shown,
+                    Err(why) => EditorResult::Failed(why.to_string()),
+                },
+                EditorCommand::Poll | EditorCommand::Close => {
+                    let (visible, origin) = plugin.detach_editor(matches!(command, EditorCommand::Close));
+                    EditorResult::Read { visible, origin }
+                }
             }
-            Err(why) => self.failed("showEditor", &why.to_string()),
         }
     }
 
-    fn read_editor(&mut self, instance: InstanceId, close: bool) -> Result<(), String> {
-        let Some(plugin) = self.instances.get(Handle::from_bits(instance)) else {
-            return self.failed("readEditor", "no such plugin instance");
+    fn editor_reply(&mut self, request: u64, instance: InstanceId, reply: EditorResult) -> Result<(), String> {
+        let result = match reply {
+            EditorResult::Shown => Ok(EditorStatus { visible: true, ..Default::default() }),
+            EditorResult::Failed(why) => Err(why),
+            EditorResult::Read { visible, origin } => self.instances.get(Handle::from_bits(instance))
+                .ok_or_else(|| "no such plugin instance".to_owned())
+                .and_then(|plugin| plugin.editor_status(visible, origin).map_err(|why| why.to_string())),
         };
-        match plugin.read_editor(close) {
-            Ok(status) => {
-                if !status.visible {
-                    self.editors.remove(&instance);
-                }
-                say(&mut self.sender, &BrokerMessage::EditorStatus(status))
+        if let Ok(status) = &result {
+            if status.visible {
+                self.editors.insert(instance);
+            } else {
+                self.editors.remove(&instance);
             }
-            Err(why) => self.failed("readEditor", &why.to_string()),
         }
+        say(&mut self.sender, &BrokerMessage::Editor { request, result })
     }
 
     /// The module, opening it if this is the first question that needs it.
@@ -290,7 +316,7 @@ impl Session {
             Ok(host) => {
                 let latency = host.latency();
                 let warning = host.warning().map(str::to_owned);
-                if !self.instances.insert(handle, host) {
+                if !self.instances.insert(handle, Arc::new(host)) {
                     return self.failed("createInstance", "that is not an instance handle");
                 }
                 say(
@@ -330,7 +356,7 @@ impl Session {
         input: Slot,
         sidechain: Option<Slot>,
         output: Slot,
-        events: &[ParamEvent],
+        _events: &[ParamEvent],
         steady: i64,
     ) -> Result<(), String> {
         let Self {
@@ -355,8 +381,17 @@ impl Session {
         } else {
             None
         };
-        host.process_routed(scratch, key, played, events, steady)
+        #[cfg(not(windows))]
+        host.process_routed(scratch, key, played, _events, steady)
             .map_err(|error| error.to_string())?;
+        #[cfg(windows)]
+        if host
+            .process_staged(scratch, key, played, steady)
+            .map_err(|error| error.to_string())?
+            && !self.feedback.contains(&instance)
+        {
+            self.feedback.push(instance);
+        }
         ring.write_block(output, played)
             .map_err(|error| error.to_string())?;
         Ok(())

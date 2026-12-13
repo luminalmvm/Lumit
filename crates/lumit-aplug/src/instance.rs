@@ -54,7 +54,7 @@ use crate::process::{input_events, output_events, to_clap, Block, BLOCK_FRAMES};
 use lumit_core::fx::audio_chain::Denormals;
 
 #[cfg(windows)]
-mod editor;
+pub(crate) mod editor;
 
 /// Everything a plugin can refuse to do, as a value.
 ///
@@ -679,7 +679,7 @@ impl Instance {
 impl Drop for Instance {
     fn drop(&mut self) {
         #[cfg(windows)]
-        self.close_editor();
+        self.editor.take();
         self.deactivate();
         if let Some(destroy) = self.vtable().destroy {
             // SAFETY: the plugin's own function, called once, after it has been

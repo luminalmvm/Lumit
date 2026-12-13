@@ -118,7 +118,7 @@ unsafe extern "C" fn receive_edit(
     true
 }
 
-pub(super) struct Editor {
+pub(crate) struct Editor {
     window: EditorWindow,
     gui: clap_plugin_gui,
     plugin: *const clap_plugin,
@@ -155,16 +155,30 @@ impl Drop for Editor {
 }
 
 impl Instance {
-    pub(crate) fn show_editor(&mut self, title: &str, placement: crate::ipc::proto::EditorPlacement) -> Result<(), HostError> {
+    pub(crate) fn prepare_editor(&mut self) -> Result<Option<Mount>, HostError> {
         if let Some(editor) = self.editor.as_ref().filter(|editor| editor.window.visible()) {
             editor.window.show();
-            return Ok(());
+            return Ok(None);
         }
         self.editor.take();
         let gui = self.extension(CLAP_EXT_GUI).cast::<clap_plugin_gui>();
-        let gui = unsafe { gui.as_ref() }
-            .copied()
-            .ok_or(HostError::EditorUnavailable)?;
+        let gui = unsafe { gui.as_ref() }.copied().ok_or(HostError::EditorUnavailable)?;
+        Ok(Some(Mount { gui, plugin: self.plugin }))
+    }
+
+    pub(crate) fn install_editor(&mut self, editor: Editor) {
+        self.editor = Some(editor);
+    }
+}
+
+pub(crate) struct Mount {
+    gui: clap_plugin_gui,
+    plugin: *const clap_plugin,
+}
+
+impl Mount {
+    pub(crate) fn open(self, title: &str, placement: crate::ipc::proto::EditorPlacement) -> Result<Editor, HostError> {
+        let gui = self.gui;
         let api = CLAP_WINDOW_API_WIN32.as_ptr();
         let supported = gui.is_api_supported.ok_or(HostError::EditorUnavailable)?;
         let create = gui.create.ok_or(HostError::EditorUnavailable)?;
@@ -198,18 +212,21 @@ impl Instance {
             return Err(HostError::EditorUnavailable);
         }
         editor.window.show();
-        self.editor = Some(editor);
-        Ok(())
+        Ok(editor)
     }
+}
 
+impl Instance {
     pub(crate) fn editor_visible(&self) -> bool {
         self.editor
             .as_ref()
             .is_some_and(|editor| editor.window.visible())
     }
 
-    pub(crate) fn close_editor(&mut self) -> Option<[i32; 2]> {
-        self.editor.take().and_then(|editor| editor.window.origin())
+    pub(crate) fn detach_editor(&mut self) -> (Option<Editor>, Option<[i32; 2]>) {
+        let editor = self.editor.take();
+        let origin = editor.as_ref().and_then(|editor| editor.window.origin());
+        (editor, origin)
     }
 
     pub(crate) fn editor_tick(&mut self) {

@@ -153,11 +153,7 @@ fn cached_broker(module: &std::path::Path, table: &Mutex<ModuleBrokers>) -> Resu
     }
     let mut config = BrokerConfig::new(&key);
     config.disabled = session_disabled();
-    let mut broker = Broker::spawn(config)?;
-    // Describe before anything asks for an instance: the broker's own
-    // descriptor cache is what a restart replays from.
-    broker.describe()?;
-    let broker = Arc::new(crate::exclusive::Exclusive::new(broker));
+    let broker = Arc::new(crate::exclusive::Exclusive::new(Broker::spawn(config)?));
     let active = table.lock().unwrap_or_else(PoisonError::into_inner)
         .entry(key).or_insert_with(|| Arc::clone(&broker)).clone();
     Ok(active)
@@ -268,20 +264,19 @@ impl BrokerConfig {
     }
 }
 
-#[derive(Clone)]
-struct InstanceRecord {
-    bring: Bring,
-    #[cfg(windows)]
-    editor_open: bool,
-}
-
 pub struct Created {
     pub instance: InstanceId,
     pub latency: u32,
     pub warning: Option<String>,
 }
 
+mod editors;
+
 struct Link {
+    #[cfg(windows)]
+    editors: editors::Replies,
+    #[cfg(windows)]
+    next_request: u64,
     child: Child,
     sender: SendHalf,
     incoming: Receiver<Incoming>,
@@ -299,7 +294,7 @@ pub struct Broker {
     link: Option<Link>,
     descriptors: Vec<PluginDescriptor>,
     rejected: Vec<Refusal>,
-    instances: BTreeMap<InstanceId, InstanceRecord>,
+    instances: BTreeMap<InstanceId, Bring>,
     next_index: u32,
     next_slot: Slot,
     strikes: u32,
@@ -378,8 +373,13 @@ impl Broker {
             }
         }
 
-        let (tx, rx) = mpsc::channel();
-        std::thread::spawn(move || read_loop(listener, &tx));
+        let (tx, rx) = mpsc::sync_channel(1);
+        let editors = editors::Replies::default();
+        let replies = editors.clone();
+        std::thread::spawn(move || {
+            read_loop(listener, &tx, &replies);
+            replies.disconnected();
+        });
 
         let sender = match rx.recv_timeout(HANDSHAKE_TIMEOUT) {
             Ok(Incoming::Connected(sender)) => sender,
@@ -389,6 +389,10 @@ impl Broker {
             child,
             sender,
             incoming: rx,
+            #[cfg(windows)]
+            editors,
+            #[cfg(windows)]
+            next_request: 0,
         });
 
         // Whoever connected says a nonce first. That much anybody can do; it
@@ -505,17 +509,20 @@ impl Broker {
     }
 
     pub fn create_instance(&mut self, bring: Bring) -> Result<Created, BrokerError> {
+        if self.is_switched_off(&bring.plugin_id) {
+            return Err(BrokerError::Disabled);
+        }
         let handle =
             Handle::encode(KIND_INSTANCE, self.next_index).ok_or(BrokerError::NoMoreHandles)?;
         self.next_index = self.next_index.saturating_add(1);
         let instance = handle.bits();
-        let record = InstanceRecord {
-            bring: bring.clone(),
-            #[cfg(windows)]
-            editor_open: false,
-        };
+        let record = bring.clone();
         let message = HostMessage::CreateInstance { instance, bring };
-        let control = self.config.quirks.control_timeout;
+        let control = if self.instances.is_empty() && self.descriptors.is_empty() {
+            describe_deadline(&self.config.quirks)
+        } else {
+            self.config.quirks.control_timeout
+        };
         match self.action(&message, control) {
             Ok(BrokerMessage::Created { latency, warning }) => {
                 self.instances.insert(instance, record);
@@ -618,57 +625,11 @@ impl Broker {
                 // plugin's memory of itself as of the last save rather than as
                 // of the day the project was opened.
                 if let Some(record) = self.instances.get_mut(&instance) {
-                    record.bring.state = Some(bytes.clone());
+                    record.state = Some(bytes.clone());
                 }
                 Ok(bytes)
             }
             Ok(_) => Err(BrokerError::Unexpected("something other than a state blob")),
-            Err(fault) => Err(self.fault_error(&fault)),
-        }
-    }
-
-    #[cfg(windows)]
-    pub fn show_editor(&mut self, instance: InstanceId, title: String, placement: super::proto::EditorPlacement) -> Result<(), BrokerError> {
-        if let Some(link) = &self.link {
-            unsafe { windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(link.child.id()); }
-        }
-        let control = self.config.quirks.control_timeout;
-        match self.action(&HostMessage::ShowEditor { instance, title, placement }, HANDSHAKE_TIMEOUT.max(control)) {
-            Ok(BrokerMessage::EditorOpen) => {
-                if let Some(record) = self.instances.get_mut(&instance) {
-                    record.editor_open = true;
-                }
-                Ok(())
-            }
-            Ok(_) => Err(BrokerError::Unexpected("something other than an editor")),
-            Err(fault) => Err(self.fault_error(&fault)),
-        }
-    }
-
-    #[cfg(windows)]
-    pub fn read_editor(&mut self, instance: InstanceId, close: bool) -> Result<BrokerMessage, BrokerError> {
-        if !close && self.late_audio.is_some() {
-            match self.finish_late_audio(Duration::ZERO) {
-                Ok(()) => {}
-                Err(Fault::Timeout) if self.late_audio.is_some() => {
-                    let visible = self.instances.get(&instance).is_some_and(|record| record.editor_open);
-                    return Ok(BrokerMessage::EditorStatus(super::proto::EditorStatus { visible, ..Default::default() }));
-                }
-                Err(fault) => return Err(self.fault_error(&fault)),
-            }
-        }
-        let control = self.config.quirks.control_timeout;
-        match self.action(&HostMessage::ReadEditor { instance, close }, control) {
-            Ok(BrokerMessage::EditorStatus(status)) => {
-                if let Some(record) = self.instances.get_mut(&instance) {
-                    record.editor_open = status.visible;
-                    if let Some(state) = &status.state {
-                        record.bring.state = Some(state.clone());
-                    }
-                }
-                Ok(BrokerMessage::EditorStatus(status))
-            }
-            Ok(_) => Err(BrokerError::Unexpected("something other than an editor status")),
             Err(fault) => Err(self.fault_error(&fault)),
         }
     }
@@ -813,10 +774,6 @@ impl Broker {
     fn restart(&mut self) -> Result<(), BrokerError> {
         self.kill();
         self.restarts = self.restarts.saturating_add(1);
-        #[cfg(windows)]
-        for record in self.instances.values_mut() {
-            record.editor_open = false;
-        }
         // A fresh ring, not the old one: the old ring's *name* is gone, because
         // it is unlinked as soon as the broker that died had it mapped, and a
         // replacement has no name to open. Which is the answer this function
@@ -829,27 +786,24 @@ impl Broker {
         self.next_slot = 0;
         self.start(&identifier)?;
 
-        let control = self.config.quirks.control_timeout;
-        let disabled = self.disabled_now().into_iter().collect();
-        if let Ok(BrokerMessage::Described { plugins, rejected }) =
-            self.exchange(&HostMessage::Describe { disabled }, control)
-        {
-            self.descriptors = plugins;
-            self.rejected = rejected;
-        }
-        let records: Vec<(InstanceId, InstanceRecord)> = self
+        let disabled = self.disabled_now();
+        self.descriptors.retain(|plugin| !disabled.contains(&plugin.id));
+        let records: Vec<(InstanceId, Bring)> = self
             .instances
             .iter()
+            .filter(|(_, record)| !disabled.contains(&record.plugin_id))
             .map(|(id, record)| (*id, record.clone()))
             .collect();
+        let mut control = describe_deadline(&self.config.quirks);
         for (instance, record) in records {
             let _ = self.exchange(
                 &HostMessage::CreateInstance {
                     instance,
-                    bring: record.bring,
+                    bring: record,
                 },
                 control,
             );
+            control = self.config.quirks.control_timeout;
         }
         Ok(())
     }
@@ -888,9 +842,7 @@ fn next_identifier() -> Result<String, BrokerError> {
 /// The reading thread: accept the one connection, hand the writing half back,
 /// then read until the pipe closes.
 ///
-/// It holds no lock and takes none, which is what lets the host wait on a
-/// deadline rather than on the plugin (docs/14 §1).
-fn read_loop(listener: Listener, tx: &mpsc::Sender<Incoming>) {
+fn read_loop(listener: Listener, tx: &mpsc::SyncSender<Incoming>, replies: &editors::Replies) {
     let Ok(stream) = pipe::accept(&listener) else {
         let _ = tx.send(Incoming::Gone);
         return;
@@ -901,6 +853,7 @@ fn read_loop(listener: Listener, tx: &mpsc::Sender<Incoming>) {
     }
     loop {
         match pipe::recv::<_, BrokerMessage>(&mut receiver) {
+            Ok(BrokerMessage::Editor { request, result }) => replies.complete(request, result),
             Ok(message) => {
                 if tx.send(Incoming::Message(Box::new(message))).is_err() {
                     return;

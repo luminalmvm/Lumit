@@ -724,6 +724,12 @@ impl IEditControllerTrait for Ctrl {
 
     unsafe fn setParamNormalized(&self, id: ParamID, value: ParamValue) -> tresult {
         note(self.kind, "setParamNormalized");
+        #[cfg(windows)]
+        if id == crate::PARAM_GAIN && std::env::var_os("LUMIT_APLUG_TEST_STALL")
+            .is_some_and(|path| std::fs::remove_file(std::path::Path::new(&path).with_extension("armed")).is_ok())
+        {
+            test_editor::stall();
+        }
         let Ok(mut values) = self.values.try_borrow_mut() else {
             return kInvalidArgument;
         };

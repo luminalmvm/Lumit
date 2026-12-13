@@ -86,14 +86,7 @@ pub(super) fn open(wanted: Option<String>, rx: Receiver<Cmd>) -> Option<Opened> 
 
 fn apply(engine: &AudioEngine, cmd: Cmd) {
     match cmd {
-        Cmd::Load { plan, start, play } => {
-            engine.load_plan(plan);
-            match (start, play) {
-                (s, true) => engine.start_at(s.unwrap_or(0.0)),
-                (Some(s), false) => engine.seek_seconds(s),
-                (None, false) => {}
-            }
-        }
+        Cmd::Load { plan, start, play } => engine.load_plan_at(plan, start.unwrap_or(0.0), play),
         Cmd::Swap { plan, preview, seq } => {
             engine.swap_plan(plan);
             if preview.active() {

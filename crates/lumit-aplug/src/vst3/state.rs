@@ -35,6 +35,10 @@ impl Vst3Instance {
             return Err(HostError::StateRefused);
         }
         self.applied.clear();
+        #[cfg(windows)]
+        {
+            self.audio = Default::default();
+        }
         if let Some(controller) = self.controller.as_ref() {
             stream.rewind();
             // SAFETY: as above — the controller reads the *processor's* blob so

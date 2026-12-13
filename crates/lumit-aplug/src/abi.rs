@@ -126,13 +126,45 @@ pub enum AnyInstance {
     Vst3(Vst3Instance),
 }
 
+#[cfg(windows)]
+pub(crate) enum EditorMount {
+    Clap(crate::instance::editor::Mount),
+    Vst3(crate::vst3::editor::Mount),
+}
+
+#[cfg(windows)]
+pub(crate) enum NativeEditor {
+    Clap(crate::instance::editor::Editor),
+    Vst3(crate::vst3::editor::Editor),
+}
+
+#[cfg(windows)]
+impl EditorMount {
+    pub(crate) fn open(self, title: &str, placement: crate::ipc::proto::EditorPlacement) -> Result<NativeEditor, HostError> {
+        match self {
+            Self::Clap(mount) => mount.open(title, placement).map(NativeEditor::Clap),
+            Self::Vst3(mount) => mount.open(title, placement).map(NativeEditor::Vst3),
+        }
+    }
+}
+
 impl AnyInstance {
     #[cfg(windows)]
-    pub(crate) fn show_editor(&mut self, title: &str, placement: crate::ipc::proto::EditorPlacement) -> Result<(), HostError> {
+    pub(crate) fn prepare_editor(&mut self) -> Result<Option<EditorMount>, HostError> {
         match self {
-            Self::Clap(plugin) => plugin.show_editor(title, placement),
-            Self::Vst3(plugin) => plugin.show_editor(title, placement),
+            Self::Clap(plugin) => Ok(plugin.prepare_editor()?.map(EditorMount::Clap)),
+            Self::Vst3(plugin) => Ok(plugin.prepare_editor()?.map(EditorMount::Vst3)),
         }
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn install_editor(&mut self, editor: NativeEditor) -> Result<(), HostError> {
+        match (self, editor) {
+            (Self::Clap(plugin), NativeEditor::Clap(editor)) => plugin.install_editor(editor),
+            (Self::Vst3(plugin), NativeEditor::Vst3(editor)) => plugin.install_editor(editor),
+            _ => return Err(HostError::EditorUnavailable),
+        }
+        Ok(())
     }
 
     #[cfg(windows)]
@@ -144,10 +176,16 @@ impl AnyInstance {
     }
 
     #[cfg(windows)]
-    pub(crate) fn close_editor(&mut self) -> Option<[i32; 2]> {
+    pub(crate) fn detach_editor(&mut self) -> (Option<NativeEditor>, Option<[i32; 2]>) {
         match self {
-            Self::Clap(plugin) => plugin.close_editor(),
-            Self::Vst3(plugin) => plugin.close_editor(),
+            Self::Clap(plugin) => {
+                let (editor, origin) = plugin.detach_editor();
+                (editor.map(NativeEditor::Clap), origin)
+            }
+            Self::Vst3(plugin) => {
+                let (editor, origin) = plugin.detach_editor();
+                (editor.map(NativeEditor::Vst3), origin)
+            }
         }
     }
 

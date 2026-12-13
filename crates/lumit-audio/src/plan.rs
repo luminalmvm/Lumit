@@ -703,12 +703,23 @@ impl MixPlan {
             Self::sounding(clip, from, to)
                 .is_none_or(|(_, first, count)| clip.source.ready(clip.src_start + first, count))
         });
-        let (at, end) = (from as i64, to as i64);
-        clips
-            && self
-                .racks
-                .iter()
-                .all(|r| r.ring.valid_from() <= at && r.ring.produced_to() >= end)
+        clips && self.racks.iter().all(|rack| {
+            let (at, count) = match rack.input_clip.and_then(|id| self.clips.get(id)) {
+                Some(clip) => {
+                    let len = clip.len.saturating_add(rack.ring.tail());
+                    let Some((offset, _, count)) = Self::sounding_span(clip.start_frame, len, from, to) else {
+                        return true;
+                    };
+                    if clip.silent {
+                        return true;
+                    }
+                    (from + offset, count)
+                }
+                None => (from, frames),
+            };
+            count == 0 || (rack.ring.valid_from() <= at as i64
+                && rack.ring.produced_to() >= at.saturating_add(count) as i64)
+        })
     }
 
     /// Decode everything sounding in `[from, to)` that is not in memory, and

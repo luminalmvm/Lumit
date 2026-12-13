@@ -388,8 +388,15 @@ impl Drop for EditorWindow {
 }
 
 pub fn dispatch_messages() {
+    dispatch_until(|| false);
+}
+
+pub fn dispatch_until(interrupt: impl Fn() -> bool) {
     let mut message = MSG::default();
     for _ in 0..64 {
+        if interrupt() {
+            break;
+        }
         if unsafe { PeekMessageW(&mut message, null_mut(), 0, 0, PM_REMOVE) } == 0 {
             break;
         }
@@ -407,8 +414,8 @@ mod tests {
     use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
 
     #[test]
-    fn caption_drag_moves_the_editor_and_releases_capture() {
-        let editor = EditorWindow::new("Test drag", Default::default()).expect("editor");
+    fn caption_drag_moves_the_editor_and_releases_capture() -> Result<(), HostError> {
+        let editor = EditorWindow::new("Test drag", Default::default())?;
         editor.show();
         let window = editor.handle();
         let mut frame = RECT::default();
@@ -439,11 +446,12 @@ mod tests {
         assert_eq!((moved.left, moved.top), (frame.left + 24, frame.top + 16));
         unsafe { SendMessageW(window, WM_LBUTTONUP, 0, 0) };
         assert!(unsafe { GetCapture() }.is_null());
+        Ok(())
     }
 
     #[test]
-    fn themed_editor_preserves_the_plugin_client_and_does_not_own_the_main_window() {
-        let host = EditorWindow::new("Test host", Default::default()).expect("host");
+    fn themed_editor_preserves_the_plugin_client_and_does_not_own_the_main_window() -> Result<(), HostError> {
+        let host = EditorWindow::new("Test host", Default::default())?;
         let editor = EditorWindow::new(
             "Test editor",
             EditorPlacement {
@@ -457,8 +465,7 @@ mod tests {
                 }),
                 ..Default::default()
             },
-        )
-        .expect("editor");
+        )?;
         let mut client = RECT::default();
         assert!(editor.resize(423, 267));
         assert_ne!(
@@ -476,5 +483,6 @@ mod tests {
         dispatch_messages();
         assert!(!editor.visible());
         assert!(host.visible());
+        Ok(())
     }
 }

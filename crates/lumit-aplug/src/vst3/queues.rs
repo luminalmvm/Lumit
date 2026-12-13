@@ -64,7 +64,7 @@ pub(super) struct Changes {
     live: Cell<usize>,
 }
 
-const MAX_QUEUES: usize = 4096;
+pub(super) const MAX_QUEUES: usize = 4096;
 
 impl Class for Changes {
     type Interfaces = (IParameterChanges,);
@@ -76,9 +76,9 @@ impl Changes {
     }
 
     pub(super) fn reset(&self) {
-        self.live.set(0);
+        let live = self.live.replace(0);
         if let Ok(queues) = self.queues.try_borrow() {
-            for queue in queues.iter() {
+            for queue in queues.iter().take(live) {
                 if let Ok(mut points) = queue.points.try_borrow_mut() {
                     points.clear();
                 }

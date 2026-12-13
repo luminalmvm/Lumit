@@ -86,7 +86,7 @@ mod state;
 use handler::Handler;
 use queues::Changes;
 #[cfg(windows)]
-mod editor;
+pub(crate) mod editor;
 
 /// The class category a plugin that makes sound declares. VST3 spells the
 /// category as prose in a fixed-width field; a module also holds controller
@@ -372,6 +372,14 @@ fn exit_symbols() -> &'static [&'static [u8]] {
     }
 }
 
+#[cfg(windows)]
+#[derive(Default)]
+pub struct ControllerUpdates {
+    controller: Option<ComPtr<IEditController>>,
+    module: Option<Arc<Vst3Module>>,
+    values: Vec<(u32, f64)>,
+}
+
 pub struct Vst3Instance {
     /// Kept so the module outlives the plugin.
     module: Arc<Vst3Module>,
@@ -398,6 +406,8 @@ pub struct Vst3Instance {
     /// note).
     initial: Vec<(u32, f64)>,
     applied: BTreeMap<u32, f64>,
+    #[cfg(windows)]
+    audio: processing::AudioState,
     offline: bool,
     activated: bool,
     processing: bool,
@@ -492,6 +502,8 @@ impl Vst3Instance {
             outgoing: ComWrapper::new(Changes::default()),
             initial: Vec::new(),
             applied: BTreeMap::new(),
+            #[cfg(windows)]
+            audio: processing::AudioState::default(),
             offline: false,
             activated: false,
             processing: false,
@@ -644,7 +656,7 @@ impl Vst3Instance {
 impl Drop for Vst3Instance {
     fn drop(&mut self) {
         #[cfg(windows)]
-        self.close_editor();
+        self.editor.take();
         self.deactivate();
         self.connections.take();
         if let Some(controller) = self.controller.as_ref() {

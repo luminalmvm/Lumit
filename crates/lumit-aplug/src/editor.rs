@@ -1,6 +1,6 @@
 use crate::def::{BrokerHost, InstanceSetup};
 use crate::ipc::broker::{module_broker, BrokerError};
-use crate::ipc::proto::{BrokerMessage, EditorPlacement, EditorStatus, PortSetup};
+use crate::ipc::proto::{EditorCommand, EditorPlacement, EditorStatus, PortSetup};
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -88,7 +88,11 @@ impl EditorSession {
         placement: EditorPlacement,
     ) -> Result<Self, BrokerError> {
         let host = playback_instance(effect, module, setup, ports)?;
-        let session = Self { host, title, placement };
+        let session = Self {
+            host,
+            title,
+            placement,
+        };
         session.show()?;
         let host = &session.host;
         host.editor_open.store(true, Ordering::Relaxed);
@@ -96,22 +100,24 @@ impl EditorSession {
     }
 
     pub fn show(&self) -> Result<(), BrokerError> {
-        self.host.broker.with(|broker| {
-            broker.show_editor(self.host.instance, self.title.clone(), self.placement.clone())
-        })
+        crate::ipc::broker::Broker::editor_shared(
+            &self.host.broker,
+            self.host.instance,
+            EditorCommand::Show {
+                title: self.title.clone(),
+                placement: self.placement.clone(),
+            },
+        )
+        .map(|_| ())
     }
 
     pub fn poll(&self, close: bool) -> Result<EditorStatus, BrokerError> {
-        let reply = self
-            .host
-            .broker
-            .with(|broker| broker.read_editor(self.host.instance, close))?;
-        match reply {
-            BrokerMessage::EditorStatus(status) => Ok(status),
-            _ => Err(BrokerError::Unexpected(
-                "something other than an editor status",
-            )),
-        }
+        let command = if close {
+            EditorCommand::Close
+        } else {
+            EditorCommand::Poll
+        };
+        crate::ipc::broker::Broker::editor_shared(&self.host.broker, self.host.instance, command)
     }
 
     pub fn accept_state(&self, effect: u128, state: &[u8]) {

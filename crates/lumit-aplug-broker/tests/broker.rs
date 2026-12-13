@@ -128,8 +128,179 @@ fn skipped(test: &str) {
 
 #[cfg(windows)]
 #[test]
+fn a_slow_editor_callback_cannot_block_audio_or_polling() {
+    use lumit_aplug::ipc::proto::EditorCommand;
+    use lumit_aplug::process::ParamEvent;
+    use std::time::Instant;
+
+    let root = tempfile::tempdir().expect("a scratch directory");
+    let flag = root.path().join("busy");
+    let mut broker = a_vst3_broker(
+        root.path(),
+        &[
+            ("LUMIT_APLUG_TEST_NATIVE_GESTURE", "idle"),
+            ("LUMIT_APLUG_TEST_STALL", flag.to_str().expect("path")),
+        ],
+    )
+    .expect("a broker with the slow editor fixture");
+    let plugin_id = broker
+        .descriptors()
+        .iter()
+        .find(|desc| desc.label == name_of(Kind::Gain))
+        .expect("gain is available")
+        .id
+        .clone();
+    let instance = broker
+        .create_instance(Bring {
+            plugin_id,
+            rate: 48_000,
+            params: vec![(PARAM_GAIN, 0.5)],
+            ..Default::default()
+        })
+        .expect("a live gain instance")
+        .instance;
+    let events = [ParamEvent {
+        time: 0,
+        id: PARAM_GAIN,
+        value: 0.5,
+    }];
+    let mut output = a_flat_block(0.0);
+    let margin = Duration::from_secs(2);
+    broker
+        .process(
+            instance,
+            &a_flat_block(0.125),
+            &mut output,
+            &events,
+            0,
+            margin,
+        )
+        .expect("warmup");
+    let shared = Exclusive::new(broker);
+    std::thread::scope(|scope| {
+        let opening = scope.spawn(|| {
+            Broker::editor_shared(&shared, instance, EditorCommand::Show { title: "Slow editor".into(), placement: Default::default() })
+        });
+        let start = Instant::now();
+        while !flag.exists() && start.elapsed() < margin {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(flag.exists(), "editor did not start opening");
+        let start = Instant::now();
+        shared.with(|broker| {
+            broker
+                .process(
+                    instance,
+                    &a_flat_block(0.25),
+                    &mut output,
+                    &events,
+                    512,
+                    margin,
+                )
+                .expect("audio while opening");
+        });
+        assert!(output.iter().all(|sample| (*sample - 0.125).abs() < 1e-6));
+        eprintln!("audio during window creation {:?}", start.elapsed());
+        assert!(flag.exists(), "audio waited for the editor to open");
+        opening
+            .join()
+            .expect("opening thread")
+            .expect("open editor");
+    });
+    shared.with(|broker| {
+        for (index, gain) in [0.5, 0.25].into_iter().enumerate() {
+            let events = [ParamEvent {
+                time: 0,
+                id: PARAM_GAIN,
+                value: gain,
+            }];
+            let base = (index as i64 * 17 + 1) * 512;
+            if index != 0 {
+                std::fs::write(flag.with_extension("armed"), b"").expect("arm the controller");
+                broker
+                    .process(
+                        instance,
+                        &a_flat_block(0.125),
+                        &mut output,
+                        &events,
+                        base,
+                        margin,
+                    )
+                    .expect("change the gain");
+            }
+            let start = Instant::now();
+            while !flag.exists() && start.elapsed() < margin {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert!(flag.exists(), "callback {index} did not run");
+            let start = Instant::now();
+            for block in 1..=16 {
+                let level = block as f32 / 32.0;
+                let gain = if index == 1 && block % 2 == 1 { 0.5 } else { gain };
+                let events = [ParamEvent { time: 0, id: PARAM_GAIN, value: gain }];
+                broker
+                    .process(
+                        instance,
+                        &a_flat_block(level),
+                        &mut output,
+                        &events,
+                        base + block * 512,
+                        margin,
+                    )
+                    .expect("process while the window is busy");
+                assert!(output
+                    .iter()
+                    .all(|sample| (*sample - level * gain as f32).abs() < 1e-6));
+            }
+            let audio = start.elapsed();
+            let status = broker.read_editor(instance, false).expect("poll");
+            assert!(status.visible);
+            eprintln!(
+                "callback {index}: 16 blocks {audio:?}, including editor poll {:?}",
+                start.elapsed()
+            );
+            assert!(flag.exists(), "playback waited for callback {index}");
+            while flag.exists() && start.elapsed() < margin {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            assert!(!flag.exists(), "callback {index} did not finish");
+        }
+    });
+    std::thread::scope(|scope| {
+        let closing = scope.spawn(|| Broker::editor_shared(&shared, instance, EditorCommand::Close));
+        let start = Instant::now();
+        while !flag.exists() && start.elapsed() < margin {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(flag.exists(), "editor did not start closing");
+        let start = Instant::now();
+        let held = [ParamEvent { time: 0, id: PARAM_GAIN, value: 0.25 }];
+        shared.with(|broker| {
+            broker.process(instance, &a_flat_block(0.25), &mut output, &held, 34 * 512, margin)
+                .expect("audio while closing");
+        });
+        assert!(output.iter().all(|sample| (*sample - 0.0625).abs() < 1e-6));
+        eprintln!("audio during window removal {:?}", start.elapsed());
+        assert!(flag.exists(), "audio waited for the editor to close");
+        assert!(!closing.join().expect("closing thread").expect("close editor").visible);
+    });
+    shared.with(|broker| {
+        assert!(matches!(
+            broker.show_editor(u32::MAX, "Unknown".into(), Default::default()),
+            Err(BrokerError::Refused(_))
+        ));
+        broker
+            .process(instance, &a_flat_block(0.125), &mut output, &events, 35 * 512, margin)
+            .expect("audio after a failed open");
+        assert!(output.iter().all(|sample| (*sample - 0.0625).abs() < 1e-6));
+        assert_eq!(broker.restarts(), 0);
+    });
+}
+
+#[cfg(windows)]
+#[test]
 fn a_native_edit_reaches_audio_while_the_gesture_is_held() {
-    use lumit_aplug::ipc::proto::{BrokerMessage, EditorPlacement};
+    use lumit_aplug::ipc::proto::EditorPlacement;
     use lumit_aplug::process::ParamEvent;
     use lumit_aplug::win_editor::{dispatch_messages, EditorWindow};
     use std::sync::mpsc::{channel, RecvTimeoutError};
@@ -175,17 +346,13 @@ fn a_native_edit_reaches_audio_while_the_gesture_is_held() {
     let dpi_context = unsafe { GetWindowDpiAwarenessContext(window) };
     assert_ne!(unsafe { AreDpiAwarenessContextsEqual(dpi_context, -4) }, 0);
     broker.process(instance, &input, &mut output, &original, 512, margin).expect("editing mix");
-    let BrokerMessage::EditorStatus(edit) = broker.read_editor(instance, false).expect("open editor status") else {
-        panic!("missing editor status");
-    };
+    let edit = broker.read_editor(instance, false).expect("open editor status");
     assert!(edit.visible);
     assert!(edit.edits.is_empty());
     assert!((output[0] - 0.125).abs() > 0.001);
     broker.show_editor(instance, "Lumit test gain".into(), placement).expect("raise editor");
     assert_eq!(unsafe { FindWindowW(std::ptr::null(), title.as_ptr()) }, window);
-    let BrokerMessage::EditorStatus(closed) = broker.read_editor(instance, true).expect("close editor") else {
-        panic!("missing close status");
-    };
+    let closed = broker.read_editor(instance, true).expect("close editor");
     assert!(!closed.visible);
     assert!(closed.origin.is_some());
     assert_eq!(closed.edits.len(), 1);
@@ -209,7 +376,6 @@ fn plugin_id(kind: Kind) -> String {
 #[cfg(windows)]
 #[test]
 fn closing_an_editor_while_paused_keeps_native_only_edits_in_its_saved_state() {
-    use lumit_aplug::ipc::proto::BrokerMessage;
 
     let root = tempfile::tempdir().expect("a scratch directory");
     let mut broker = a_vst3_broker(root.path(), &[("LUMIT_APLUG_TEST_NATIVE_GESTURE", "held-native")])
@@ -220,9 +386,7 @@ fn closing_an_editor_while_paused_keeps_native_only_edits_in_its_saved_state() {
     let bring = Bring { plugin_id: descriptor.id.clone(), rate: 48_000, ..Default::default() };
     let instance = broker.create_instance(bring.clone()).expect("paused gain").instance;
     broker.show_editor(instance, "Lumit native-only gain".into(), Default::default()).expect("open editor");
-    let BrokerMessage::EditorStatus(closed) = broker.read_editor(instance, true).expect("close editor") else {
-        panic!("missing editor status");
-    };
+    let closed = broker.read_editor(instance, true).expect("close editor");
     assert!(!closed.visible);
     let state = closed.state.expect("native-only state");
     broker.destroy(instance);
@@ -411,7 +575,7 @@ fn a_switched_off_plugin_is_never_described_in_the_broker_either() {
         return;
     };
     let disabled: DisableList = Arc::new(Mutex::new([plugin_id(Kind::Gain)].into_iter().collect()));
-    let Some(broker) = a_broker(root.path(), &[], &disabled) else {
+    let Some(mut broker) = a_broker(root.path(), &[], &disabled) else {
         return skipped("a_switched_off_plugin_is_never_described_in_the_broker_either");
     };
     assert!(
@@ -422,6 +586,14 @@ fn a_switched_off_plugin_is_never_described_in_the_broker_either() {
         "the list travels with the question, so the plugin is never created"
     );
     assert_eq!(broker.descriptors().len(), 6);
+    assert!(matches!(
+        broker.create_instance(Bring {
+            plugin_id: plugin_id(Kind::Gain),
+            rate: 48_000,
+            ..Default::default()
+        }),
+        Err(BrokerError::Disabled)
+    ));
 }
 
 #[test]

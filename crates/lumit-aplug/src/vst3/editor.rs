@@ -32,7 +32,7 @@ impl IPlugFrameTrait for Frame {
     }
 }
 
-pub(super) struct Editor {
+pub(crate) struct Editor {
     view: ComPtr<IPlugView>,
     window: EditorWindow,
     _frame: ComWrapper<Frame>,
@@ -95,16 +95,26 @@ impl Vst3Instance {
         }
     }
 
-    pub(crate) fn show_editor(&mut self, title: &str, placement: crate::ipc::proto::EditorPlacement) -> Result<(), HostError> {
+    pub(crate) fn prepare_editor(&mut self) -> Result<Option<Mount>, HostError> {
         if let Some(editor) = self.editor.as_ref().filter(|editor| editor.window.visible()) {
             editor.window.show();
-            return Ok(());
+            return Ok(None);
         }
         self.editor.take();
-        let controller = self
-            .controller
-            .as_ref()
-            .ok_or(HostError::EditorUnavailable)?;
+        let controller = self.controller.clone().ok_or(HostError::EditorUnavailable)?;
+        Ok(Some(Mount(controller)))
+    }
+
+    pub(crate) fn install_editor(&mut self, editor: Editor) {
+        self.editor = Some(editor);
+    }
+}
+
+pub(crate) struct Mount(ComPtr<vst3::Steinberg::Vst::IEditController>);
+
+impl Mount {
+    pub(crate) fn open(self, title: &str, placement: crate::ipc::proto::EditorPlacement) -> Result<Editor, HostError> {
+        let controller = self.0;
         let view = unsafe { ComPtr::from_raw(controller.createView(ViewType::kEditor)) }
             .ok_or(HostError::EditorUnavailable)?;
         if unsafe { view.isPlatformTypeSupported(kPlatformTypeHWND) } != kResultOk {
@@ -124,14 +134,15 @@ impl Vst3Instance {
         }
         window.place(origin);
         window.show();
-        self.editor = Some(Editor {
+        Ok(Editor {
             view,
             window,
             _frame: frame,
-        });
-        Ok(())
+        })
     }
+}
 
+impl Vst3Instance {
     pub(crate) fn editor_tick(&self) {
         if let Some(editor) = &self.editor {
             editor.window.sync_stacking();
@@ -145,7 +156,9 @@ impl Vst3Instance {
             .is_some_and(|editor| editor.window.visible())
     }
 
-    pub(crate) fn close_editor(&mut self) -> Option<[i32; 2]> {
-        self.editor.take().and_then(|editor| editor.window.origin())
+    pub(crate) fn detach_editor(&mut self) -> (Option<Editor>, Option<[i32; 2]>) {
+        let editor = self.editor.take();
+        let origin = editor.as_ref().and_then(|editor| editor.window.origin());
+        (editor, origin)
     }
 }

@@ -14,6 +14,8 @@ use vst3::Steinberg::Vst::{IComponentHandler2, IComponentHandler2Trait};
 pub(super) struct Handler {
     pub(super) restart: AtomicBool,
     #[cfg(windows)]
+    pub(super) invalidated: AtomicBool,
+    #[cfg(windows)]
     edits: SyncSender<Edit>,
 }
 
@@ -24,6 +26,7 @@ impl Handler {
         (
             Self {
                 restart: AtomicBool::new(false),
+                invalidated: AtomicBool::new(false),
                 edits,
             },
             receiver,
@@ -62,6 +65,8 @@ impl IComponentHandlerTrait for Handler {
 
     unsafe fn restartComponent(&self, flags: i32) -> tresult {
         self.restart.store(true, Ordering::Relaxed);
+        #[cfg(windows)]
+        self.invalidated.store(true, Ordering::Release);
         #[cfg(windows)]
         if flags & vst3::Steinberg::Vst::RestartFlags_::kParamValuesChanged != 0 {
             let _ = self.edits.try_send(Edit::ReadValues);
