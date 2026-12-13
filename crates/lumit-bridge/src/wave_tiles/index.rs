@@ -82,7 +82,7 @@ impl<'a> PeakFile<'a> {
                 .get_or_init(|| {
                     Some(
                         lumit_project::media_index_dir()?
-                            .join("wave-source-peaks-v1")
+                            .join(crate::timeline_cache::WAVEFORMS)
                             .join(source_key(self.sound)?),
                     )
                 })

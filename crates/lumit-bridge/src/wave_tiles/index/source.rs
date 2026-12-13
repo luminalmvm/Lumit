@@ -314,7 +314,7 @@ impl SourceRange {
         peaks.payload_size(u64::from(last))?;
         peaks.payload_size(u64::from(first))?;
         let base = lumit_project::media_index_dir()?
-            .join("wave-source-peaks-v1")
+            .join(crate::timeline_cache::WAVEFORMS)
             .join(source_key(sound)?);
         let begin = first / SHARD_PAGES as u32;
         // Clips, panels and trims can share the same source shard.

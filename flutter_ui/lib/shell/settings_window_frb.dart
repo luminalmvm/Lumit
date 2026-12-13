@@ -93,6 +93,7 @@ import 'resolve_install.dart';
 import 'run_script_frb.dart' show scriptsFolderIn;
 import 'settings_account.dart';
 import 'settings_rows.dart';
+import 'settings_timeline_cache.dart';
 import 'settings_scheme_grid.dart';
 import 'style_import.dart';
 import 'theme_editor_frb.dart';
@@ -4209,6 +4210,11 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         ],
       ),
       _diskCache(t, ui),
+      if (!kIsWeb)
+        (
+          l10n.settingsWaveformsAndStrips,
+          [_row(t, l10n.settingsInUse, const TimelineCacheUsage())],
+        ),
       // What the governor says about all of it. Above the memory report
       // because it is the answer rather than the evidence: the report weighs
       // each store, and this is the one account they are all registered

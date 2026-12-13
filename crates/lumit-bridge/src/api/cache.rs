@@ -13,6 +13,25 @@
 
 use flutter_rust_bridge::frb;
 
+pub fn timeline_cache_bytes(clear: bool, progress: crate::frb_generated::StreamSink<u64>) {
+    let result = lumit_project::media_index_dir()
+        .ok_or(crate::api::BridgeError::ReadFailed)
+        .and_then(|root| {
+            crate::timeline_cache::visit(&root, clear, |bytes| progress.add(bytes).is_ok()).map_err(
+                |_| {
+                    if clear {
+                        crate::api::BridgeError::WriteFailed
+                    } else {
+                        crate::api::BridgeError::ReadFailed
+                    }
+                },
+            )
+        });
+    if let Err(error) = result {
+        let _ = progress.add_error(error.to_string());
+    }
+}
+
 /// What the cache currently holds, for the Timeline's cache bar and the
 /// Settings window's budget control.
 #[frb(non_opaque)]

@@ -41,8 +41,10 @@ pub(super) fn info(src: &MediaSource) -> Option<(String, f64, u32)> {
     let key = identity(src);
     #[cfg(not(target_arch = "wasm32"))]
     let descriptor = src.stamp.as_ref().and_then(|_| {
-        lumit_project::media_index_dir()
-            .map(|dir| dir.join("frame-colors-v1").join(format!("{key}.info1")))
+        lumit_project::media_index_dir().map(|dir| {
+            dir.join(crate::timeline_cache::COLOURS)
+                .join(format!("{key}.info1"))
+        })
     });
     #[cfg(not(target_arch = "wasm32"))]
     if let Some((rate, frames)) = descriptor.as_deref().and_then(native::read_descriptor) {
@@ -381,8 +383,8 @@ mod native {
                     entry
                 }
                 _ => {
-                    let dir =
-                        lumit_project::media_index_dir().map(|dir| dir.join("frame-colors-v1"));
+                    let dir = lumit_project::media_index_dir()
+                        .map(|dir| dir.join(crate::timeline_cache::COLOURS));
                     let (key, files) = CacheFiles::for_source(&src, dir);
                     location.insert((src.clone(), key, files))
                 }
