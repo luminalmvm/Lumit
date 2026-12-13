@@ -73,6 +73,7 @@ import '../theme/theme.dart';
 import '../icons/icon_style.dart';
 import '../widgets/controls.dart';
 import '../widgets/drag_escape.dart';
+import '../widgets/share_marks.dart' show heldByOthers;
 import '../widgets/escape_ladder.dart';
 import '../widgets/marquee.dart' show MarqueeBox;
 import '../widgets/name_direction.dart';
@@ -105,7 +106,7 @@ import 'layer_fold_frb.dart' show asOneUndoStep, timeOfSubframe;
 import 'normalise_commands.dart';
 import 'placeholder.dart';
 import 'speed_envelope.dart';
-import 'timeline_bar_frb.dart' show BarGrab;
+import 'timeline_bar_frb.dart' show BarGrab, BarBounds, barBounds, clampBarDelta, frameOfTime;
 import 'timeline_extras_frb.dart';
 import 'timeline_lane_bottom_bar_frb.dart';
 import 'timeline_metrics_frb.dart';
@@ -151,6 +152,7 @@ typedef _Press = ({
   bool moved,
   int? track,
   BridgeClip? clip,
+  CutTrack? precomp,
   BarGrab grab,
   bool? fade,
   bool marquee,
@@ -294,6 +296,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// the pointer at rest, and the box a marquee is sweeping. The notifiers
   /// repaint the lanes without a rebuild.
   _Press? _press;
+  ({String id, int start, int end})? _precompSpan;
   final ValueNotifier<CutDrag?> _drag = ValueNotifier<CutDrag?>(null);
   final ValueNotifier<SnapTarget?> _caught = ValueNotifier<SnapTarget?>(null);
   final ValueNotifier<SnapTarget?> _playheadCaught = ValueNotifier(null);
@@ -318,6 +321,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         ...?_hover.value?.clips,
       ])
         if (_trackOfClip[id] case final at?) _tracks[at].id,
+      for (final id in _hover.value?.clips ?? const <String>{})
+        if (_rowFeedback.containsKey(id)) id,
     };
     for (final row in {..._feedbackRows, ...rows}) {
       final signal = _rowFeedback[row];
@@ -834,6 +839,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       moved: held.moved,
       track: held.track,
       clip: held.clip,
+      precomp: held.precomp,
       grab: held.grab,
       fade: held.fade,
       marquee: held.marquee,
@@ -1489,7 +1495,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     // gesture is let go, since the rows and clips it holds may be gone. The
     // painters are told now; the readouts after the frame.
     if (_tracksRevision != null &&
-        revision != _tracksRevision &&
+        (revision != _tracksRevision || comp != _tracksComp ||
+            (_press?.precomp != null &&
+                (!identical(focus, _focusRows) || anyOrder != _anyOrder))) &&
         (_press != null || _gainHeld != null)) {
       _press = null;
       _gainHeld = null;
@@ -2148,6 +2156,15 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     if (event.buttons != kPrimaryMouseButton) return;
     final keys = HardwareKeyboard.instance;
     var tool = _toolOf(ui);
+    final precompGrab = tool == CutTool.select
+        ? cutPrecompGrabAt(track, _laneAxis, at.dx) : null;
+    if (precompGrab != null && track != null) {
+      if (heldByOthers([track.id])) return;
+      _headPicked = true;
+      _changePick(() => _selected = {});
+      ui.setSelection([track.entry.layer]);
+      ui.cutTimeSelection.value = null;
+    }
     _toggleOnUp = null;
     // A fade handle, with Select: it takes its corner from the edge, the
     // body and the empty ground outside, as the Audio timeline's handle
@@ -2207,8 +2224,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     // Ctrl on an edge with Select or Ripple stretches the clip.
     final stretch = keys.isControlPressed &&
         fade == null &&
-        hit != null &&
-        hit.grab != BarGrab.move &&
+        (hit != null || precompGrab != null) &&
+        (precompGrab ?? hit!.grab) != BarGrab.move &&
         (tool == CutTool.select || tool == CutTool.ripple);
     final additive =
         !stretch && (keys.isShiftPressed || keys.isControlPressed);
@@ -2243,7 +2260,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     // What the press can do with the tool in hand. Roll wants an edit
     // point, which is an edge; Slip and Slide want a body. A press that
     // the tool has no use for still picks, and drags nothing.
-    final grab = hit?.grab ?? BarGrab.move;
+    final grab = precompGrab ?? hit?.grab ?? BarGrab.move;
     if (_autoRipple &&
         tool == CutTool.select &&
         fade == null &&
@@ -2265,7 +2282,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       CutTool.slip || CutTool.slide => grab == BarGrab.move,
       _ => true,
     };
-    if (hit == null &&
+    if (hit == null && precompGrab == null &&
         tool == CutTool.select &&
         !keys.isControlPressed &&
         !keys.isShiftPressed) {
@@ -2279,9 +2296,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       moved: false,
       track: index,
       clip: tool == CutTool.razor || !usable ? null : hit?.clip,
+      precomp: precompGrab == null ? null : track,
       grab: grab,
       fade: fade?.into,
-      marquee: hit == null && tool != CutTool.razor,
+      marquee: hit == null && precompGrab == null && tool != CutTool.razor,
       additive: additive,
       tool: tool,
       stretch: stretch,
@@ -2394,6 +2412,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// The edge or handle lit under the pointer stays lit through the drag
   /// and goes out here.
   void _clearDrag() {
+    final placement = _precompSpan;
+    _precompSpan = null;
+    if (placement != null) _rowFeedback[placement.id]?.value++;
     _boundsKey = null;
     _press = null;
     _drag.value = null;
@@ -2423,7 +2444,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   MouseCursor _laneCursor(bool razor) {
     if (razor) return SystemMouseCursors.none;
     final held = _press;
-    if (_drag.value != null && held != null && held.clip != null) {
+    if (held != null && (_drag.value != null || _precompSpan != null)) {
       return held.fade != null || held.grab != BarGrab.move
           ? SystemMouseCursors.resizeLeftRight
           : SystemMouseCursors.grabbing;
@@ -2576,6 +2597,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final under = track == null ? null : cutClipGrabAt(track, _laneAxis, at.dx);
     final fade = _press == null ? _fadeAt(ui, track, row, at, tool) : null;
     final canPick = _press == null && tool == CutTool.select;
+    final precompGrab = canPick ? cutPrecompGrabAt(track, _laneAxis, at.dx) : null;
     _overGain.value = canPick && under != null &&
         _onGainLine(track!, row!, under.clip, at);
     _overBadge.value = canPick && under != null && fade == null &&
@@ -2584,7 +2606,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     CutHover? next;
     if (_press == null && !HardwareKeyboard.instance.isAltPressed) {
       // The handle before the edge, the order a press takes them in.
-      if (fade != null) {
+      if (precompGrab != null && precompGrab != BarGrab.move) {
+        next = (clips: {track!.id}, grab: precompGrab, fade: null);
+      } else if (fade != null) {
         next = (
           clips: _withMates(fade.clip.id.toString()),
           grab: fade.grab,
@@ -2636,6 +2660,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       moved: moved,
       track: held.track,
       clip: held.clip,
+      precomp: held.precomp,
       grab: held.grab,
       fade: held.fade,
       marquee: held.marquee,
@@ -2651,6 +2676,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       _rangePreview.value = (start: min(a, b), end: max(a, b));
     } else if (held.marquee) {
       _marquee.value = Rect.fromPoints(held.from, at);
+    } else if (held.precomp case final track?) {
+      _previewPrecomp(_press!, track);
     } else if (held.clip != null) {
       _showDrag(_press!);
     }
@@ -2665,9 +2692,17 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final ranging = _ranging;
     final range = _rangePreview.value;
     final drag = _drag.value;
+    final placement = _precompSpan;
     final commit = _escape.end();
     _clearDrag();
     if (held == null || !commit) return;
+    if (held.precomp case final track? when placement != null) {
+      final comp = ui.selectedComp;
+      if (comp != null && comp == _tracksComp && !heldByOthers([track.id])) {
+        _commitPrecomp(comp, track, held, placement.start, placement.end);
+      }
+      return;
+    }
     if (ranging && held.moved) {
       final comp = ui.selectedComp;
       if (comp != null && range != null && range.end > range.start) {
@@ -2743,6 +2778,68 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _gainLive.value = null;
     _escape.end();
     _clearDrag();
+  }
+
+  void _previewPrecomp(_Press held, CutTrack track) {
+    final info = track.entry.info;
+    final start = info.inFrame;
+    final end = info.outFrame;
+    final axis = _laneAxis;
+    final snap = snappedDelta(
+      rawFrames: axis.framesOfPx(held.at.dx - held.from.dx),
+      perFrame: axis.perFrame,
+      sources: [
+        if (held.grab != BarGrab.trimOut) start.toDouble(),
+        if (held.grab != BarGrab.trimIn) end.toDouble(),
+      ],
+      targets: _snapTargets,
+      magnet: _magnet,
+      movingLayerId: track.id,
+    );
+    final (num, den) = _ui!.model.fpsExact;
+    final bounds = held.stretch ? BarBounds.free : barBounds(
+      startOffsetFrame: frameOfTime(info.span.startOffset, num, den),
+      sourceFrames: info.sourceFrames,
+      retimed: info.retime != null,
+    );
+    var shift = clampBarDelta(grab: held.grab, delta: snap.delta,
+        inFrame: start, outFrame: end, bounds: bounds);
+    if (held.grab != BarGrab.trimOut) shift = max(shift, -max(0, start));
+    _caught.value = shift == snap.delta ? snap.caught : null;
+    final span = (id: track.id,
+        start: held.grab == BarGrab.trimOut ? start : start + shift,
+        end: held.grab == BarGrab.trimIn ? end : end + shift);
+    if (_precompSpan != span) {
+      _precompSpan = span;
+      _rowFeedback[track.id]?.value++;
+    }
+    _hint.value = (at: held.at, row: held.track!,
+        text: l10n.cutDragDelta(shift > 0 ? '+$shift' : '$shift'));
+  }
+
+  void _commitPrecomp(CompositionReference comp, CutTrack track, _Press held,
+      int start, int end) {
+    final entry = track.entry;
+    final info = entry.info;
+    if (start == info.inFrame && end == info.outFrame) return;
+    _afterCut(_cut(() {
+      if (held.grab == BarGrab.move) {
+        comp.slideLayers(layerIds: [entry.layer.internallayerId],
+            delta: start - info.inFrame, nudgeTicks: 0);
+      } else {
+        final head = held.grab == BarGrab.trimIn
+            ? comp.timeOfFrame(frame: start) : info.span.inPoint;
+        final tail = held.grab == BarGrab.trimOut
+            ? comp.timeOfFrame(frame: end) : info.span.outPoint;
+        if (held.stretch) {
+          entry.layer.stretchTo(inPoint: head, outPoint: tail);
+        } else {
+          entry.layer.setSpan(span: BridgeSpan(inPoint: head, outPoint: tail,
+              startOffset: info.span.startOffset));
+        }
+      }
+      return BridgeCutResult.done;
+    }));
   }
 
   bool _onPrecompBar(_Press held) {
@@ -5274,6 +5371,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                       hScroll: _hLane,
                                       selected: _selected,
                                       currentSelection: () => _selected,
+                                      precompSpan: () => _precompSpan,
+                                      selectedPrecomp: _tracks[i].entry.info.kind == BridgeLayerKind.precomp &&
+                                          ui.selectedLayer.value == _tracks[i].entry.layer,
                                       drag: _drag,
                                       hover: _hover,
                                       overClip: _overClip,

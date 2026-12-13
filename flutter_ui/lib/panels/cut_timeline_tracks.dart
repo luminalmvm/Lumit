@@ -418,6 +418,17 @@ const double cutTrackMaxScale = 4;
   return (left, (axis.xOf(end) - left).clamp(2.0, double.infinity));
 }
 
+BarGrab? cutPrecompGrabAt(CutTrack? track, TimelineAxis axis, double x) {
+  if (track == null || track.kind != CutTrackKind.plain ||
+      track.entry.info.kind != BridgeLayerKind.precomp ||
+      track.entry.info.switches.locked) {
+    return null;
+  }
+  final info = track.entry.info;
+  final (left, width) = cutClipBox(axis, info.inFrame, info.outFrame);
+  return x < left || x > left + width ? null : barGrabAt(x - left, width);
+}
+
 /// Which clip a press at [x] takes hold of, and what of it, or null on empty
 /// ground. Every clip's edges are hit before any clip's body, which is what
 /// keeps the earlier clip's tail reachable under the later clip of a

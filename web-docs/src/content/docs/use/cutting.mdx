@@ -205,15 +205,20 @@ tool before on release.
 
 | Tool | Key | What a drag does |
 | --- | --- | --- |
-| **Select** | `V` | Moves clips in time and between tracks. An edge trims, and `Shift`+drag on an edge stretches. A drag over empty ground selects every clip it crosses. `Alt`+drag leaves the clips and moves copies. `Ctrl`+`A` selects every clip. |
+| **Select** | `V` | Moves clips in time and between tracks. Drag an edge to trim or `Ctrl`+drag it to stretch. |
 | **Razor** | `C` | A click cuts the clip under the pointer. On a footage layer's plain bar, or its sound track, the click makes the layer a Sequence layer and cuts it, as one undo step. A footage layer with a Retime is not cut. `Shift`+click cuts every track but the plain bars. |
-| **Ripple** | `B` | An edge trims, or with `Shift` stretches, and everything after the clip follows. |
+| **Ripple** | `B` | An edge trims, or with `Ctrl` stretches, and everything after the clip follows. |
 | **Roll** | `N` | An edit point moves: one clip trims as the next extends. |
 | **Slip** | `Y` | The clip shows earlier or later source, keeping its place and length. |
 | **Slide** | `U` | The clip moves between its neighbours, which trim and extend to meet it. |
 
 Pressing `B` during an edge drag with **Select** turns the ripple on for that drag, and
 releasing it turns it off.
+
+With **Select**, drag either edge of a Precomp layer's bar to trim its placement,
+or drag its middle to move it in time. A trim can reveal more of the source composition
+up to its ends. To play a five-second animation over eight seconds, hold `Ctrl` and
+drag its right edge to the new end. This changes the speed of that placement alone.
 
 While an edge is dragged the Viewer shows the frame at the edge, the clip draws a faint
 outline of its whole source, and a readout beside the pointer counts the frames moved.

@@ -143,6 +143,7 @@ SnapResult snapFrame({
   required Iterable<SnapTarget> targets,
   required bool magnet,
   Set<String> movingClipIds = const {},
+  String? movingLayerId,
 }) {
   if (!magnet || perFrame <= 0) {
     return (delta: rawFrames.round(), caught: null);
@@ -150,9 +151,10 @@ SnapResult snapFrame({
   var best = rawFrames.round();
   var bestPx = double.infinity;
   SnapTarget? caught;
-  final exclude = movingClipIds.isEmpty
+  final exclude = movingClipIds.isEmpty && movingLayerId == null
       ? null
-      : (SnapTarget target) => movingClipIds.contains(target.clipId);
+      : (SnapTarget target) => movingClipIds.contains(target.clipId) ||
+          (movingLayerId != null && target.layerId == movingLayerId);
   for (final source in sources) {
     final on = snapFrame(
       frame: source + rawFrames,
