@@ -39,10 +39,11 @@ halves means a mismatched library refuses to start.
 - Dart never holds the document. It holds handles (`ProjectReference`,
   `CompositionReference`, `LayerReference`, `ItemReference`) and calls methods on them.
 - A `ScopedChange` stream names which handle an edit touched, so only that part redraws.
-- Each user action is one call that maps to one `lumit_core` op, so one undo step.
-- An op takes a whole value, not a delta. A key drag in time and value is one write.
-- A drag stages rather than commits. `render_frame_with_preview` and its siblings render a
-  patched clone. Only the release commits.
+- A completed action publishes one engine edit and produces one undo entry. A
+  compound edit can stage several operations in a single batch.
+- A drag previews changes against the revision on which it began. The worker
+  receives a temporary document or an edit to apply to that revision. The
+  operation commits on release. Cancelling leaves the document unchanged.
 - The engine clamps parameter values to their declared range. The frontend's clamp is only
   it agreeing.
 - The frontend holds interaction state (playhead, zoom, selection). The engine holds
@@ -50,9 +51,27 @@ halves means a mismatched library refuses to start.
   in Rust.
 - Time crosses as exact `{num, den}` or frame indices, never float seconds. Use
   `time_of_frame` and `frame_at_time` rather than doing the maths in Dart.
-- Keyframes are stored in layer time and cross in comp time, converted by the layer's
-  `start_offset` in both directions.
+- Layer keys use layer time. A clip effect uses the placement's clock and an
+  authored element inside a clip uses its source clock. Use the same mapping
+  for drawing a key, dragging it and committing its new time.
 - Long calls report progress on their own stream.
+
+### Editing a selection
+
+A selection command names the composition and the selected placements or layers.
+A command prepared against an earlier snapshot includes its revision.
+Rust resolves the selection, checks locks and computes the change before publishing it. A successful
+`BridgeSelectionOutcome` can carry the resulting revision, affected layer
+ranges and the identities of copies and their members. Consume this information
+against the matching revision. A stale or refused command must leave existing
+selection and history intact.
+
+A `PropertyEdit` stages writes to the selected owner. Its preview takes the
+current staged snapshot and resets the draft to its starting point. Stage the
+final values again on release and call `finish` once. An edit inside shared
+artwork identifies the occurrence by its layer and clip. The preview isolates
+that use temporarily. The committed edit includes any required copy and its
+property changes together.
 
 ## Frames
 

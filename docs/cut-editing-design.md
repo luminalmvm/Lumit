@@ -4,7 +4,7 @@
 
 **First workflow to prove.** Type a title and fade it in on Cut. Open Nodes on that title to make it glow on a drum hit. Nudge the hit in Audio. Return to Cut, change the words and extend the title over the next shot. The original fade and the glow should still be editable, and the glow should follow the moved hit. The sections below propose how to get there.
 
-## Available in the local build
+## Shared editing model
 
 A title or rectangle placed in Cut is an editable clip. Open its node graph to see the result against the programme, or open Audio to move the cue driving its effect. Returning to Cut restores the selected placement. Focus selected layers narrows the rows in Cut and Audio while keeping the programme picture and mix.
 
@@ -14,7 +14,11 @@ shared composition updates both uses. A saved Precomp layer can be opened or sel
 on Cut without changing the document. Its first clip edit and any change to how the
 placement is stored share one undo step.
 
-Clips can move into and out of a uniquely used shot with matching timing and geometry. Nesting preserves supported matte, parent and fixed post-fader bus connections. Lumit explains a connection or timing map it cannot carry before making the edit. The implementation and review table below also records the wider programme qualification still to do.
+A selection can cross the boundary of a shot used once. Start with **Make independent**
+if other placements should keep the original contents. A forward, constant-speed shot
+can have a different frame rate, frame size, position and uniform scale. The move
+keeps supported matte, parent and fixed post-fader bus connections. Lumit checks the
+mapping and connections before committing the edit.
 
 ## What changes when the editor needs more room
 
@@ -67,6 +71,20 @@ uses that heading's owner. Selection commands use the selected clip, the pressed
 member of a linked selection, the explicitly selected clips, or the selected layers.
 Graph curves and Effect controls carry the same ownership through edits and Undo.
 
+A picture and its recorded sound can share a placement. A manual link lets a
+narration move with a shot while each keeps its own source. A group can move
+several placements. Only the first relationship establishes which streams belong
+together. Two independently placed recordings of the same file at the same time
+stay independent.
+
+When a picture effect listens to a specific audio clip, copying both clips points
+the copied effect at the copied cue. Copying just the picture leaves the original
+cue connected. Cutting both at the same point pairs each half with its own sound.
+Each excerpt pasted from the transcript gets its own links, even when two excerpts
+come from one take. A copy changes the identities of the members it owns and the
+references between them. Names, text, media keys and references to other sources
+keep their values.
+
 ### Names editors see
 
 | Label | Where it leads |
@@ -109,7 +127,7 @@ For each new source or entry point, establish three things before adding a gestu
    undo and save/reopen. Opening a page, selecting and cancelling a preview must leave
    document history untouched. A refused edit must preserve the whole selection.
 
-| Editing target | What the editor can do in the local build |
+| Editing target | Behaviour across workspaces |
 | --- | --- |
 | Footage, solid or composition placed on a layer | On Cut, select and trim its occurrence. Audio reads the same sound placement. A source at its original speed keeps its clip identity when its first edit is undone. |
 | Title, shape or template | Insert a title or rectangle in any layer composition and adjust this copy's controls. Text and paths drawn directly on a layer keep their original properties. Their bars support move, trim and split on Cut. |
@@ -284,7 +302,19 @@ The round trip has three acceptance conditions.
 
 An editor may discover halfway through that a logo outside a nested shot belongs inside it, or that a title inside should span the next cut. Provide **Move into composition** and **Move to parent** for the selected element and current occurrence. Keep both scopes accessible while choosing the destination. Moving the title out must work with the remaining contents still nested. Copying should be a separate, intentional action.
 
-For a simple placement starting at 20 seconds, a logo appearing at 22 seconds moves inside at 2 seconds. Moving it back restores 22 seconds. Preserve its generator, effects and their order, masks, keyframes, tangents, expressions, reference targets, source handles and sound offsets. Map its timing and coordinate space through the actual placement, including source trims, scaling and Retime. Preserve the identity of an object that moves so other elements can continue to refer to it. An independent copy gets its own identity.
+A logo at 22 seconds moves to 2 seconds inside a shot that starts at 20 seconds
+and plays from its beginning. At 200% it moves to 4 seconds inside the shot.
+A source trim offsets both answers by the start of the trimmed source. Map time
+before snapping anything to the destination frame grid. Curves, tangents, layer
+markers, fades and sound offsets must still line up when the logo moves back.
+
+The move requires one use, a selection inside its visible interval and a reversible
+mapping. A fixed translation and positive uniform scale can be applied to the
+outside of a moved stack. A freeze or a repeated passage can assign several
+programme times to one source frame. An expression can depend on the clock of the
+enclosing composition. Leave the existing edit intact where the mapping or a live
+connection cannot be preserved. The table describes the longer-term behaviour
+for more complex cases.
 
 | What the move crosses | Proposed behaviour |
 | --- | --- |
@@ -292,7 +322,7 @@ For a simple placement starting at 20 seconds, a logo appearing at 22 seconds mo
 | A composition used more than once | Show the affected uses. Offer to make the current placement independent before a move that should apply only here. Moving one title into one parent must not remove it from another edit by surprise. |
 | A freeze, repeated time, or a spatial or mixing operation that cannot be separated | Show the exact ambiguity. An animated title can have two different positions on two parent frames that map to the same frozen child frame. Keep the title live at its original scope and continue editing it in context. A move requiring a changed result needs an explicit choice. |
 
-Use the same engine operation from the Cut timeline, layer Timeline and Audio timeline, with an undo entry for the entire transfer. Before committing, check the timing map, compositing order and sound connections affected by the move. Compare actual frames and samples in the regression fixtures. A cancelled or unsupported move leaves the editable project intact. An editor who only needs easier access to the title can always focus it in place.
+Use the same engine operation from the NLE, Compositing and Audio timelines, with an undo entry for the entire transfer. Before committing, check the timing map, compositing order and sound connections affected by the move. Compare actual frames and samples in the regression fixtures. A cancelled or unsupported move leaves the editable project intact. An editor who only needs easier access to the title can always focus it in place.
 
 ## Implementation and review order
 
@@ -304,7 +334,13 @@ Use the same engine operation from the Cut timeline, layer Timeline and Audio ti
 | 4. Move material across a real boundary | Nest a graphic and its cue, move a logo in and the title back out, retain a live external matte and a parent bus send. Repeat on a reused child and a retimed occurrence. | Check the editable generators, keys and curves, the rendered frames and the exported audio including the reverb tail. Use a deterministic mix and compare samples. Check other uses, undo and reopen. A frozen child reports the ambiguous mapping and preserves the edit. |
 | 5. Qualify a full programme | Exercise captions, multicam, graphics, dialogue and music mixing, media relinking, recovery and range and full exports together. Test long edits throughout development and repeat on the integrated build. | Reopen a multihour edit with thousands of cuts, scrub to a distant uncached frame, trim, ripple and play across a nested shot. Measure warm and cold paths separately. Verify export, audio sync and recovery with mixed source sizes and rates. |
 
-For editable graphics on a Sequence layer, choose the representation after proving selection and editing across workspaces. A still already fits the footage source model. An inline graphics source would need save, copy and reference semantics. An internal composition can reuse layer authoring immediately but must earn its cost in file size, evaluation and project navigation. Measure both with repeated graphics and a large timeline. Either way, thousands of ordinary footage cuts should create zero additional compositions. Preserve existing standalone layers and their references when opening older files. [Sequence layers](../web-docs/src/content/docs/use/sequence-layers.mdx) · [Project glossary](01-GLOSSARY.md)
+An authored graphic on a Sequence layer uses a private composition so that the
+tool, property rows, overlay and nodes edit the native layer. The first edit to a
+shared graphic makes the selected use independent in the same undo step. An
+explicit composition from Project stays shared until the editor chooses otherwise.
+Ordinary footage cuts create no extra compositions. Check file size, evaluation
+cost, project navigation and recovery with both repeated graphics and a long
+timeline. [Sequence layers](../web-docs/src/content/docs/use/sequence-layers.mdx) · [Project glossary](01-GLOSSARY.md)
 
 Use the existing long-edit budgets as targets on their reference hardware. They include 16 ms to commit and journal a trim or ripple delete, 8 ms for the engine side of the Cut read model, and a first scrub preview within 50 ms on desktop or 100 ms on laptop. Record time to the exact requested frame separately. A title edit should invalidate its affected output and uses. It should leave unrelated media's waveform and colour strip reusable. These are acceptance targets for the proposed work. [Performance rules](13-PERFORMANCE-RULES.md)
 
