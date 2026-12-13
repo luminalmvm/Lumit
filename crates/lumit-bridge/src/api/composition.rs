@@ -1185,6 +1185,7 @@ impl CompositionReference {
         &self,
         comp: &CompositionReference,
         row: Option<u32>,
+        start_frame: Option<i64>,
     ) -> Result<LayerReference, BridgeError> {
         let inner = comp.composition()?;
         let outer = self.composition()?;
@@ -1200,8 +1201,24 @@ impl CompositionReference {
                 below.extend(crate::edits::nested_comps(&doc, c));
             }
         }
-        let layer = crate::edits::precomp_layer(&doc, &outer, &inner);
-        self.add_at(layer, row)
+        let mut layer = crate::edits::precomp_layer(&doc, &outer, &inner);
+        if let Some(frame) = start_frame {
+            let start = outer.frame_rate.time_of_frame(frame).map_err(|_| BridgeError::InvalidTime)?;
+            super::place::shift(&mut layer, lumit_core::time::Duration(start.0))?;
+        }
+        let (picture, sound) = crate::editorial_placement::separate_precomp_sound(
+            &doc, layer,
+            super::cut::place::track_name(outer.layers.iter().map(|l| l.name.as_str()), true),
+        )?;
+        let index = insert_row(row, outer.layers.len());
+        let id = picture.id;
+        self.commit(lumit_core::ops::Op::Batch {
+            ops: std::iter::once(picture).chain(sound).enumerate()
+                .map(|(offset, layer)| lumit_core::ops::Op::AddLayer {
+                    comp: self.id, index: index + offset, layer: Box::new(layer),
+                }).collect(),
+        })?;
+        Ok(LayerReference::new(self.project, self.id, id))
     }
 
     /// Pack `layer_ids` into a new composition and put that comp back in their
@@ -1257,7 +1274,7 @@ impl CompositionReference {
         let length = |src: &lumit_core::model::Layer| {
             LayerReference::new(self.project, self.id, src.id).source_length(src)
         };
-        let (ops, layer_id) = crate::edits::precompose_ops(
+        let (mut ops, layer_id) = crate::edits::precompose_ops(
             &doc,
             &comp,
             crate::edits::Precompose {
@@ -1274,6 +1291,7 @@ impl CompositionReference {
             lumit_core::ops::OpError::InvalidSpan => BridgeError::InvalidTime,
             e => BridgeError::OpError(e),
         })?;
+        crate::editorial_placement::separate_precomposed_sound(&doc, &comp, layer_id, &mut ops)?;
         self.commit(lumit_core::ops::Op::Batch { ops })?;
         Ok(LayerReference::new(self.project, self.id, layer_id))
     }
@@ -1406,7 +1424,7 @@ impl CompositionReference {
     pub fn add_sequence_layer(&self, row: Option<u32>) -> Result<LayerReference, BridgeError> {
         let comp = self.composition()?;
         let layer = crate::edits::base_layer(
-            "Sequence".into(),
+            super::cut::place::track_name(comp.layers.iter().map(|l| l.name.as_str()), false),
             lumit_core::model::LayerKind::Sequence { clips: Vec::new() },
             comp.duration.0,
             crate::edits::centred_transform(
@@ -1821,7 +1839,6 @@ impl CompositionReference {
         // "sound only" placement says so instead.
         let audio_only = audio_only || !Self::has_picture(&p, f);
         let runs = Self::runs_as_video(&p, f);
-        let sequenced = as_sequence && !audio_only && runs;
 
         // The stretch marked on the source side, when a video has one: the
         // layer starts on its In and lasts to its Out, in whole frames.
@@ -1844,9 +1861,12 @@ impl CompositionReference {
         // they were asked for apart.
         let streams = crate::streams::of_item(&p, f);
         let sounds = arrival.sounds(streams.len());
-        let (first, rest) = match sounds.split_first() {
-            Some((first, rest)) => (first.clone(), rest),
-            None => (Default::default(), &[][..]),
+        let separate = !audio_only && !streams.is_empty();
+        let sequenced = separate || as_sequence && !audio_only && runs;
+        let (first, rest) = match (separate, sounds.split_first()) {
+            (true, _) => (Default::default(), sounds.as_slice()),
+            (false, Some((first, rest))) => (first.clone(), rest),
+            (false, None) => (Default::default(), &[][..]),
         };
         // A stream on a row of its own is the same stretch of the file
         // as the picture, so the two are linked as a cut's are.
@@ -1860,7 +1880,7 @@ impl CompositionReference {
 
         let kind = if sequenced {
             lumit_core::model::LayerKind::Sequence {
-                clips: vec![clip_of(&first)],
+                clips: vec![Clip { audible: false, ..clip_of(&first) }],
             }
         } else {
             lumit_core::model::LayerKind::Footage { item }

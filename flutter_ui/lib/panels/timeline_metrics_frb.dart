@@ -527,6 +527,10 @@ String columnGroupLabel(TimelineGroup group) => switch (group) {
 /// **Animation ▸ Reveal** rows ask the same of the selection, with the
 /// wider filters. [compWidth]/[compHeight] ride along for the widest of them,
 /// which is the only one that needs to know where an unmoved layer sits.
+bool hasTimelineClips(BridgeLayerEntry entry) =>
+    entry.info.kind == BridgeLayerKind.sequence ||
+    entry.info.kind == BridgeLayerKind.audio && entry.info.clips.isNotEmpty;
+
 List<LayerRow> layerRows({
   required List<BridgeLayerEntry> layers,
   required Set<String> open,

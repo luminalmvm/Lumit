@@ -65,7 +65,6 @@ fn spoken_row() -> (
         0,
         false,
         true,
-        false,
         None,
     );
     assert_eq!(done.expect("placed"), BridgeCutResult::Done);
@@ -409,7 +408,7 @@ Nobody says this."
     ];
     let before = clips(&row).len();
     let placed = comp
-        .cut_place_words(Some(row), &footage, spans, 0, true, true, false, None)
+        .cut_place_words(Some(row), &footage, spans, 0, true, true, None)
         .expect("placed");
     assert_eq!(placed.result, BridgeCutResult::Done);
     let laid = clips(&row);

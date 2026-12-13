@@ -88,9 +88,9 @@ impl ProjectReference {
             })
             .ok_or(BridgeError::InvalidComp)?;
         comp.set_timeline(true);
-        for (name, audio) in [("Sequence", false), ("Audio", true)] {
+        for audio in [false, true] {
             let mut layer = crate::edits::base_layer(
-                name.into(),
+                super::cut::place::track_name(comp.layers.iter().map(|l| l.name.as_str()), audio),
                 LayerKind::Sequence { clips: Vec::new() },
                 comp.duration.0,
                 crate::edits::centred_transform(

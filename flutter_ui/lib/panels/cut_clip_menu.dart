@@ -84,6 +84,11 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
 
   bool get _linked => cutUi?.cutLinked.value ?? true;
 
+  bool linkedForClip(String id) =>
+      _linked && (!cutPicked.contains(id) || cutMatesOf(id).every(cutPicked.contains));
+
+  bool get _linkedPicks => _linked && cutPicked.every(linkedForClip);
+
   /// [id] and, while Linked is on, the clips linked to it.
   Set<String> _withMates(String id) =>
       _withAllMates([id]);
@@ -330,7 +335,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
   void _foldPicked(LumitUiState ui, CompositionReference comp) {
     final CompositionReference? made;
     try {
-      made = ui.foldTimelineSelection(comp, _selectedIds(), linked: _linked);
+      made = ui.foldTimelineSelection(comp, pickedClipIds(), linked: _linkedPicks);
     } catch (_) {
       return;
     }
@@ -380,7 +385,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                 ? const []
                 : [for (final track in _candidateTracks()) track.entry.layer],
             atFrame: ui.playheadFrame.value,
-            linked: _linked,
+            linked: all ? _linked : _linkedPicks,
           ));
     }, name: all ? 'Split all tracks' : 'Split');
     _afterCut(result);
@@ -388,7 +393,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
 
   bool _copyPicked(LumitUiState ui, CompositionReference comp) {
     final result =
-        _cut(() => comp.cutCopy(clips: _selectedIds(), linked: _linked));
+        _cut(() => comp.cutCopy(clips: pickedClipIds(), linked: _linkedPicks));
     ui.reportCut(result);
     if (result != BridgeCutResult.done) return false;
     cutClipsCopiedIn = Provider.of<LumitState>(context, listen: false).project;
@@ -436,9 +441,9 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     final comp = cutUi?.selectedComp;
     if (!mounted || comp == null || cutPicked.isEmpty) return false;
     final result = _cut(() => comp.cutDelete(
-          clips: _selectedIds(),
+          clips: pickedClipIds(),
           ripple: ripple,
-          linked: _linked,
+          linked: _linkedPicks,
         ));
     if (result == BridgeCutResult.done) cutPicked = ({});
     _afterCut(result);
@@ -447,7 +452,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
 
   /// The picked clips' ids, as the engine wants them; a clip the document no
   /// longer holds is left out, since an unknown id throws.
-  List<UuidValue> _selectedIds() => [
+  List<UuidValue> pickedClipIds() => [
         for (final id in cutPicked)
           if (cutTrackOf[id] case final at?)
             if (cutTracks[at].clip(id) case final clip?) clip.id,
@@ -598,6 +603,15 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     final owner = ui.model.byId(track.entry.layer.internallayerId);
     final native = owner != null && canRetime(owner) ? owner : null;
     if (!cutPicked.contains(id)) cutPicked = (_withMates(id));
+    final linkTargets = [
+      for (final picked in cutPicked)
+        if (cutTrackOf[picked] case final at?)
+          if (cutTracks[at].clip(picked) case final item?)
+            (track: cutTracks[at], clip: item),
+    ];
+    final hasLink = linkTargets.any((item) => item.clip.link != null);
+    final linkable = !hasLink && linkTargets.length > 1 &&
+        linkTargets.where((item) => !item.track.sound).length == 1;
     // The rows that open or look at one clip, which a wider pick can't mean.
     final one = _withMates(id).containsAll(cutPicked);
     final start = clip.startFrame.toInt();
@@ -699,10 +713,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
           ),
           if (canDetach && heard && clip.audible)
             _cell(close, 'ctl-menu-detach-audio', l10n.cutDetachAudio,
-                () => _sound(comp, detach: true))
-          else if (canDetach && cutMatesOf(id).isNotEmpty)
-            _cell(close, 'ctl-menu-attach-audio', l10n.cutAttachAudio,
-                () => _sound(comp, detach: false)),
+                () => _detachSound(comp)),
           // A file with several audio streams: which of them this clip plays,
           // a linked clip to each on a track of its own, and back onto one.
           // The list is for a clip that is heard. A silent picture clip has
@@ -768,7 +779,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                 'ctl-menu-join',
                 l10n.cutJoin,
                 () => _afterCut(_cut(() => comp.cutJoin(
-                    clips: one ? [seam.$1.id, seam.$2.id] : _selectedIds(),
+                    clips: one ? [seam.$1.id, seam.$2.id] : pickedClipIds(),
                     linked: _linked)))),
           _flyout(close, 'ctl-menu-trim', l10n.cutTrimMenu, [
             _cell(
@@ -993,14 +1004,14 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                 () => _badge(ui, track, clip, CutBadge.panCrop),
                 enabled: one),
           _cell(close, 'ctl-menu-focus', l10n.cutFocusLayers,
-              () => ui.focusTimelineLayers(_selectedIds(), layer: track.entry.layer)),
+              () => ui.focusTimelineLayers(pickedClipIds(), layer: track.entry.layer)),
           if (!one && clip.sourceIsComp && clip.angle == null)
             _cell(close, 'ctl-menu-move-inside', l10n.cutMoveIntoShot, () =>
-                ui.transferTimelineClips(_selectedIds().where((id) => id != clip.id).toList(),
+                ui.transferTimelineClips(pickedClipIds().where((id) => id != clip.id).toList(),
                     into: clip.id, linked: _linked)),
           if (ui.hasTimelineParent)
             _cell(close, 'ctl-menu-move-out', l10n.cutMoveToParent, () =>
-                ui.transferTimelineClips(_selectedIds(), linked: _linked)),
+                ui.transferTimelineClips(pickedClipIds(), linked: _linked)),
           if (!one)
             _cell(close, 'ctl-menu-fold', l10n.cutNewCompositionFromSelection,
                 () => _foldPicked(ui, comp))
@@ -1046,11 +1057,15 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
               'ctl-menu-paste-attributes',
               l10n.cutPasteAttributes,
               () => _afterCut(
-                  _cut(() => comp.cutPasteAttributes(clips: _selectedIds()))),
+                  _cut(() => comp.cutPasteAttributes(clips: pickedClipIds()))),
               action: 'cut.paste.attributes',
               enabled: _clipsHeld),
           const MenuDivider(),
           if (extra != null) ...[...extra(close), const MenuDivider()],
+          if (hasLink || linkable)
+            _cell(close, 'ctl-menu-link-clips', hasLink ? l10n.cutUnlinkClips : l10n.cutLinkClips,
+                () => _afterCut(_cut(() => comp.cutSetLink(
+                    clips: [for (final item in linkTargets) item.clip.id], linked: !hasLink)))),
           if (cutPicksMany)
             _cell(close, 'ctl-menu-group', l10n.cutGroup,
                 () => _group(join: true),
@@ -1275,7 +1290,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
   /// follows each clip's link, so asking it of a picture clip reaches the
   /// clip that carries its sound.
   void _streams(CompositionReference comp, {required bool split}) {
-    final clips = _selectedIds();
+    final clips = pickedClipIds();
     final result = _cut(() => split
         ? comp.cutSplitAudioStreams(clips: clips)
         : comp.cutMergeAudioStreams(clips: clips));
@@ -1291,18 +1306,13 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     _afterCut(result);
   }
 
-  /// Detach or attach the sound of the selected picture clips. The engine
-  /// passes over the clips each cannot be asked of, the sound clips among
-  /// them say.
-  void _sound(CompositionReference comp, {required bool detach}) {
-    final clips = _selectedIds();
-    final result = _cut(() => detach
-        ? comp.cutDetachAudio(clips: clips)
-        : comp.cutAttachAudio(clips: clips));
+  void _detachSound(CompositionReference comp) {
+    final clips = pickedClipIds();
+    final result = _cut(() => comp.cutDetachAudio(clips: clips));
     if (!mounted) return;
     if (result == BridgeCutResult.nothing) {
       Provider.of<LumitState>(context, listen: false).postNotice(
-          detach ? l10n.cutNoSoundToDetach : l10n.cutNoSoundToAttach);
+          l10n.cutNoSoundToDetach);
       return;
     }
     _afterCut(result);

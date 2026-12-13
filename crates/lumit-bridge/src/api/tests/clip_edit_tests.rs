@@ -40,11 +40,28 @@ fn folded_clips_keep_their_places_and_come_back_whole() {
 }
 
 #[test]
+#[cfg(feature = "media")]
 fn folding_keeps_a_shared_post_fader_send_on_a_dedicated_parent_layer() {
     use crate::api::cut::fold::BridgeFoldIssue;
     use crate::api::effect::BridgeScalar;
+    use crate::api::layer::BridgeLayerKind;
     use crate::api::routes::BridgeSend;
-    let (project, comp, row, _) = cut_row(3);
+    let dir = tempfile::tempdir().expect("temp dir");
+    let Some((project, comp, footage)) = two_stream_recording(dir.path()) else {
+        return;
+    };
+    let span = |num| BridgeRational { num, den: 1 };
+    let mut target = None;
+    for frame in [0, 60, 120] {
+        assert_eq!(
+            comp.cut_place(target, &footage, span(0), span(1), frame, false, true, None)
+                .expect("placed"),
+            BridgeCutResult::Done
+        );
+        target = comp.get_layers().expect("layers").first().copied();
+    }
+    let rows = comp.get_layers().expect("layers");
+    let (row, sound) = (rows[0], rows[1]);
     let clips = row_clips(&row);
     let bus = comp.add_bus_layer(None).expect("bus");
     let send = |pre| BridgeSend {
@@ -53,22 +70,28 @@ fn folding_keeps_a_shared_post_fader_send_on_a_dedicated_parent_layer() {
         pre,
         muted: false,
     };
-    row.set_audio_routes(None, vec![send(false)])
+    sound.set_audio_routes(None, vec![send(false)])
         .expect("route");
     let chosen = vec![clips[1].id, clips[2].id];
     let child = comp
-        .cut_fold_selection(chosen.clone(), false, "Montage".into())
+        .cut_fold_selection(chosen.clone(), true, "Montage".into())
         .expect("answer")
         .composition
         .expect("montage");
     let rows = comp.get_layers().expect("outer layers");
-    let wrapper = rows
+    let picture_wrapper = rows
         .iter()
-        .find(|r| r.id() != row.id() && r.id() != bus.id())
-        .expect("placement");
+        .find(|r| r.id() != row.id() && r.get_kind().expect("kind") == BridgeLayerKind::Sequence)
+        .expect("picture placement");
+    let sound_wrapper = rows
+        .iter()
+        .find(|r| r.id() != sound.id() && r.get_kind().expect("kind") == BridgeLayerKind::Audio)
+        .expect("sound placement");
+    assert!(!row_clips(picture_wrapper)[0].audible && row_clips(sound_wrapper)[0].audible);
+    assert_eq!(row_clips(picture_wrapper)[0].link, row_clips(sound_wrapper)[0].link);
     assert_eq!(
-        wrapper.item().expect("wrapper").audio_routes,
-        row.item().expect("original row").audio_routes
+        sound_wrapper.item().expect("wrapper").audio_routes,
+        sound.item().expect("original row").audio_routes
     );
     assert!(child.get_layers().expect("inner")[0]
         .item()
@@ -78,10 +101,10 @@ fn folding_keeps_a_shared_post_fader_send_on_a_dedicated_parent_layer() {
     assert_eq!(row_clips(&row), vec![clips[0].clone()]);
     project.undo().expect("undo");
     assert_eq!(row_clips(&row), clips);
-    row.set_audio_routes(None, vec![send(true)])
+    sound.set_audio_routes(None, vec![send(true)])
         .expect("pre-fader");
     let result = comp
-        .cut_fold_selection(chosen, false, "Montage".into())
+        .cut_fold_selection(chosen, true, "Montage".into())
         .expect("answer");
     assert_eq!(result.issue, Some(BridgeFoldIssue::SoundRouting));
     assert_eq!(row_clips(&row), clips);

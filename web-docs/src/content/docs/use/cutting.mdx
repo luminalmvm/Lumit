@@ -243,7 +243,7 @@ A loaded source and its marks stay beside the programme when you switch workspac
 Choose **One view** in the Viewer to give the programme the whole pane.
 
 Footage dragged from the Project panel onto a track makes a clip where it is dropped.
-Dropped on empty ground it makes a new track, named for its kind: **Picture 1**, **Sound 1**
+Dropped on empty ground it makes a new track, named for its kind: **Video Track 1**, **Audio Track 1**
 and so on. Several files dropped together land one after another on one track, in the
 Project panel's order. Hold `Shift` to give each a track of its own, all at the drop point.
 A still takes five seconds, and so does a solid. Files dragged in from outside Lumit are
@@ -251,8 +251,9 @@ imported and land the same way. While dragging, the clip-to-be shows where it wi
 its start or end snaps as a moved clip does. A composition with no layers reads *Drop
 footage here.* across the tracks.
 
-A composition or a solid dragged from the Project panel goes down as one clip, on the
-picture track under the pointer or a new one.
+A composition or a solid dragged from the Project panel places a picture clip on the
+video track under the pointer or a new one. A composition containing sound also places a
+linked clip on an audio track.
 
 A clip placed past the end of the composition lengthens the composition to fit.
 
@@ -263,14 +264,14 @@ the item.
 
 ## Linked clips
 
-Footage with picture and sound is placed as two **linked clips**: the picture on a picture
-track, its sound on a sound track. While **Linked** is on they select, move, trim and cut
-together. `Alt`+click selects one alone. `Shift`+`L` turns **Linked** on and off.
+Footage with picture and sound arrives as **linked clips**. The video track shows the
+picture and the audio track plays the sound. While **Linked** is on they select, move,
+trim and cut together. `Alt`+click selects one alone for a temporary independent edit.
 
-The picture clip is silent, and its sound is heard from the linked clip. With **Settings ▸
-Timeline ▸ Video sound in Cut** set to **With the picture**, the sound stays on the picture
-clip and is drawn along its foot. A picture track whose audible switch is off keeps its sound
-on linked clips either way.
+Right-click and choose **Unlink clips** to edit the picture and sound independently.
+Select one video clip and one or more audio clips, then choose **Link clips** to join
+them again. Linking keeps each clip where it is, so a sound edit that leads or trails
+the picture keeps its offset.
 
 Right-click a sound clip for **Normalise**, which sets the gain of every picked clip so its
 loudest sample lands at **Normalise to** in [Settings](/use/settings/#audio), as one undo step,
@@ -281,13 +282,8 @@ lands on the target and the rest keep their balance. **Keep pitch** is the
 [track's setting](/use/retime/#sound), and **Add audio effect ▸** adds an
 [audio effect](/use/audio/#audio-effects) to the clip.
 
-Right-click a picture clip for **Detach audio**, which puts its sound on a sound track as a
-linked clip, and **Attach audio**, which puts it back. **Attach audio** needs the sound clip
-to cover the same stretch as the picture. Where a picture clip has several rows about its
-sound, they are under **Sound ▸**.
-
-A sound file dropped on a picture track plays on that track, and sound clips move between
-sound tracks and picture tracks. A picture clip never goes on a sound track.
+Drop footage on an audio track to bring in its sound alone. Sound files land on audio
+tracks, and video clips move between video tracks.
 
 Footage with several [audio streams](/use/audio/#audio-streams) places every stream, mixed,
 unless the **Several audio streams arrive as** setting says otherwise. Right-click a clip

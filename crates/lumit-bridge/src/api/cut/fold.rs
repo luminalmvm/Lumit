@@ -141,7 +141,7 @@ impl Edit<'_> {
         };
         let length = self.time(self.frame_up(to.checked_sub(from)?)?)?;
         let carrier = boundary::linked_carrier(&self, &chosen, &moving);
-        let (id, ops, routes) = {
+        let (id, ops, routes, has_audio) = {
             let proj = self.of.project()?;
             let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
             let doc = state.store.snapshot();
@@ -159,6 +159,12 @@ impl Edit<'_> {
                 return Err(BridgeCutResult::Nothing.into());
             }
             let mut inner = self.folded_rows(&chosen, from)?;
+            let mut audio = lumit_render::headless::AudioJobsBuilder::new();
+            let has_audio = inner.iter().any(|layer| {
+                layer.switches.audible
+                    && matches!(&layer.kind, LayerKind::Sequence { clips } if clips.iter().any(|clip| clip.audible))
+                    && audio.layer_has_audio(&doc, layer)
+            });
             for layer in &mut inner {
                 layer.audio_routes = Default::default();
                 if Some(layer.id) == carrier {
@@ -193,7 +199,7 @@ impl Edit<'_> {
                     }
                 }
             }
-            (id, ops, routes)
+            (id, ops, routes, has_audio)
         };
         self.first = ops;
         // The row it goes on: the first with a chosen picture, or sound when
@@ -204,6 +210,7 @@ impl Edit<'_> {
             .rows
             .iter()
             .position(|row| holds(row) && row.audio_only == sound_only);
+        let picked_sound = self.rows.iter().position(|row| row.audio_only && holds(row));
         for row in &mut self.rows {
             row.clips.retain(|c| !chosen.contains(&c.id));
         }
@@ -234,17 +241,40 @@ impl Edit<'_> {
                 row
             }
         };
-        if let Some(layer) = self.rows[r].fresh.as_mut() {
-            layer.audio_routes = routes;
-        } else if !routes.is_master() {
-            self.first.push(Op::SetLayerRoutes {
-                comp: self.comp.id,
-                layer: self.rows[r].id,
-                routes,
-            });
+        let mut clip = playing(id, length, from);
+        clip.audible = sound_only;
+        if has_audio || sound_only {
+            let sound = if sound_only {
+                r
+            } else {
+                picked_sound.filter(|&index| {
+                    let row = &self.rows[index];
+                    !row.locked && !row.clips.iter().any(|clip| covers(clip, from, to))
+                        && self.comp.layers.iter().find(|layer| layer.id == row.id)
+                            .is_some_and(|layer| plain_row(layer, &self.comp))
+                        && routes.is_master()
+                }).unwrap_or_else(|| {
+                    self.add_row(None, true, f64::from(self.comp.width), f64::from(self.comp.height))
+                })
+            };
+            if let Some(layer) = self.rows[sound].fresh.as_mut() {
+                layer.audio_routes = routes;
+            } else if !routes.is_master() {
+                self.first.push(Op::SetLayerRoutes {
+                    comp: self.comp.id,
+                    layer: self.rows[sound].id,
+                    routes,
+                });
+            }
+            if !sound_only {
+                let link = Some(Uuid::now_v7());
+                clip.link = link;
+                let mut sound_clip = playing(id, length, from);
+                sound_clip.link = link;
+                self.rows[sound].clips.push(sound_clip);
+            }
         }
-        self.hear(r);
-        self.rows[r].clips.push(playing(id, length, from));
+        self.rows[r].clips.push(clip);
         // What is left of the rows the clips came off.
         let leaning = |id: Uuid| {
             self.comp

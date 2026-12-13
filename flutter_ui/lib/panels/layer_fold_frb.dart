@@ -3023,7 +3023,7 @@ List<LayerFoldRow> clipFoldRows({
   ];
   if (!expanded) return rows;
   final placement = programmeLayer == null ? null : (entry: programmeLayer, clip: clip);
-  if (placement != null && programmeLayer!.info.kind == BridgeLayerKind.sequence &&
+  if (placement != null && programmeLayer!.info.clips.isNotEmpty &&
       clip.retimed && canRetimeClip(clip)) {
     rows.add(FoldRetimeRow(clipCurveClock(clip.retime, placement.entry, clip),
         depth: 2, placement: placement));

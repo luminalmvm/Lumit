@@ -39,6 +39,7 @@ pub(crate) mod join;
 pub(crate) mod multicam;
 mod paste;
 pub(crate) mod place;
+mod link;
 pub(crate) mod razor;
 mod ripple;
 mod relink;
@@ -760,18 +761,6 @@ impl<'a> Edit<'a> {
         }
     }
 
-    /// Whether a clip on row `r` is sound: any clip on a sound row, and one
-    /// of a file with no picture on a picture row.
-    fn is_sound(&self, r: usize, clip: &Clip) -> Cut<bool> {
-        if self.rows[r].audio_only {
-            return Ok(true);
-        }
-        Ok(match clip.source {
-            ClipSource::Footage(item) => !self.kinds_of(item)?.0,
-            ClipSource::Comp(_) | ClipSource::Solid(_) | ClipSource::Adjustment => false,
-        })
-    }
-
     /// Whether a footage item has a picture, and whether it carries sound.
     /// Neither for anything else.
     fn kinds_of(&self, item: Uuid) -> Cut<(bool, bool)> {
@@ -965,23 +954,10 @@ impl<'a> Edit<'a> {
             Some(layer) => self.row_of(layer.id()).ok_or(BridgeError::NotSequence)?,
             None => from,
         };
-        // A picture clip moves among picture rows and sound among sound rows.
-        // The clips of the grabbed clip's kind all cross as many rows as it
-        // does, and the others, its linked sound say, stay on their own.
-        // Sound may also cross between a sound row and a picture row, and
-        // then only the grabbed clip's row moves.
+        // The other part of a linked placement keeps its current row.
         let sound = self.rows[from].audio_only;
-        let across = self.rows[to].audio_only != sound;
-        if across {
-            for clip in self.rows[from]
-                .clips
-                .iter()
-                .filter(|c| moving.contains(&c.id))
-            {
-                if !self.is_sound(from, clip)? {
-                    return Err(BridgeCutResult::WrongLayer.into());
-                }
-            }
+        if self.rows[to].audio_only != sound {
+            return Err(BridgeCutResult::WrongLayer.into());
         }
         let lane: Vec<usize> = (0..self.rows.len())
             .filter(|r| self.rows[*r].audio_only == sound)
@@ -996,13 +972,6 @@ impl<'a> Edit<'a> {
                 continue;
             }
             let landing = match (place(r), place(from), place(to)) {
-                _ if across => {
-                    if r == from {
-                        to
-                    } else {
-                        r
-                    }
-                }
                 (Some(here), Some(from), Some(to)) => (here + to)
                     .checked_sub(from)
                     .and_then(|i| lane.get(i).copied())
@@ -1367,7 +1336,6 @@ impl CompositionReference {
         at_frame: i64,
         insert: bool,
         linked: bool,
-        with_picture: bool,
         arrival: Option<BridgeStreamsArrival>,
     ) -> Result<BridgeCutResult, BridgeError> {
         let arrival = arrival.unwrap_or(BridgeStreamsArrival::First);
@@ -1380,7 +1348,6 @@ impl CompositionReference {
                 at_frame,
                 insert,
                 linked,
-                with_picture,
                 arrival,
                 None,
             )

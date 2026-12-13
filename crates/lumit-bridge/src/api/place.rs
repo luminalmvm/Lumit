@@ -317,7 +317,7 @@ pub(crate) fn stage_rows(
 }
 
 /// Move a layer and what it holds later by `by`.
-fn shift(layer: &mut Layer, by: Duration) -> Result<(), BridgeError> {
+pub(super) fn shift(layer: &mut Layer, by: Duration) -> Result<(), BridgeError> {
     let at = |t: CompTime| t.add_dur(by).map_err(|_| BridgeError::InvalidTime);
     layer.in_point = at(layer.in_point)?;
     layer.out_point = at(layer.out_point)?;

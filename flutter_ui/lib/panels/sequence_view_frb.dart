@@ -14,10 +14,11 @@
 
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
-import 'package:lumit_flutter/src/rust/api/cut.dart' show BridgeCutResult;
+import 'package:lumit_flutter/src/rust/api/cut.dart' show BridgeCutMove, BridgeCutResult;
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:provider/provider.dart';
@@ -31,7 +32,7 @@ import '../widgets/escape_ladder.dart';
 import 'audio_timeline_zoom.dart' show waveBandsResolve, waveBuckets;
 import 'cut_timeline_panel_frb.dart' show CutClipMenu;
 import 'cut_timeline_tracks.dart'
-    show CutTrack, cutClipsHeld, cutTimelineTracks;
+    show CutClipLinks, CutTrack, cutClipsHeld, cutTimelineTracks;
 import 'graph_maths.dart';
 import 'speed_envelope.dart';
 import 'timeline_disclosure.dart';
@@ -163,6 +164,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     super.initState();
     _ui = Provider.of<LumitUiState>(context, listen: false);
     _ui!.cutClip.addListener(_onPick);
+    _ui!.timelineClipIds.addListener(_onPick);
     widget.hScroll?.addListener(_queueWaves);
     _escapeRelease = EscapeLadder.register(EscapeRung.selection, () {
       if (!_pickIsOurs) return false;
@@ -177,11 +179,19 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
 
   /// A click on a clip: its layer is picked, as before, and the clip itself,
   /// so Delete takes the clip and Effect controls shows its own stack.
-  void _pickClip(BridgeClip clip) {
-    widget.onSelect?.call();
-    _ui?.selectTimelineClip(widget.entry.layer, clip.id);
-    // Delete is about the clip now, not an effect row picked before it.
-    _ui?.clearEffectSelection();
+  void _pickClip(BridgeClip clip, {bool extend = false}) {
+    final ui = _ui;
+    if (ui == null) return;
+    _readTracks(ui);
+    final keys = HardwareKeyboard.instance;
+    final id = clip.id.toString();
+    final mates = {id, if (_linked && !keys.isAltPressed) ...cutMatesOf(id)};
+    final next = extend && (keys.isControlPressed || keys.isMetaPressed || keys.isShiftPressed)
+        ? cutPicked.contains(id) && !keys.isShiftPressed
+            ? ({...cutPicked}..removeAll(mates))
+            : {...cutPicked, ...mates}
+        : mates;
+    _publishPick(next, next.contains(id) ? id : next.firstOrNull);
   }
   /// The clip being dragged, what the gesture is doing to it, and how far it
   /// has travelled — so the drag previews and commits once, on release.
@@ -204,7 +214,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   bool _waveFrame = false;
 
   void _queueWaves() {
-    if (_waveFrame) return;
+    if (_waveFrame || widget.entry.info.kind != BridgeLayerKind.audio) return;
     _waveFrame = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _waveFrame = false;
@@ -231,6 +241,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     widget.hScroll?.removeListener(_queueWaves);
     _waveReads.clear();
     _ui?.cutClip.removeListener(_onPick);
+    _ui?.timelineClipIds.removeListener(_onPick);
     _escapeRelease?.call();
     super.dispose();
   }
@@ -606,7 +617,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     // the trim commits and the peaks are asked for again.
     final originSeconds = rationalSeconds(clip.placeStart) +
         (moving && drag.grab == _Grab.start ? shift / widget.fps : 0);
-    final picked = _ui?.cutClip.value?.clip == clip.id;
+    final picked = cutPicked.contains(clip.id.toString());
     final label = t.labelColour(shownClipLabel(clip) ?? widget.entry.info.label);
     final edge = picked ? t.accent : label.withValues(alpha: 0.6);
     final name = shownClipStripName(clip);
@@ -625,11 +636,14 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
           behavior: HitTestBehavior.opaque,
           onSecondaryTapDown: (d) =>
               _clipMenu(clip, d.globalPosition, d.localPosition.dx),
-          onTapUp: widget.razor ? null : (_) => _pickClip(clip),
+          onTapUp: widget.razor ? null : (_) => _pickClip(clip, extend: true),
           supportedDevices: dragDevices,
-          onHorizontalDragStart: (d) => setState(() {
+          onHorizontalDragStart: (d) {
+            if (!cutPicked.contains(clip.id.toString()) || HardwareKeyboard.instance.isAltPressed) {
+              _pickClip(clip);
+            }
             final where = d.localPosition.dx;
-            _drag = (
+            setState(() => _drag = (
               clip: clip,
               grab: where < _edgeGrab
                   ? _Grab.start
@@ -637,8 +651,8 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                       ? _Grab.end
                       : _Grab.body,
               dx: 0,
-            );
-          }),
+            ));
+          },
           onHorizontalDragUpdate: (d) => setState(() {
             final held = _drag;
             if (held != null) {
@@ -681,6 +695,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                   width: clipEdgeWidth,
                   child: ColoredBox(color: label),
                 ),
+                if (widget.entry.info.kind == BridgeLayerKind.audio)
                 Positioned.fill(
                   top: width >= 25 ? header : 0,
                   child: WaveformView(
@@ -765,12 +780,16 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   //
   // A clip here has the menu it has in the Cut timeline: the same rows over
   // the same commands, read against every track as Cut reads them, so its
-  // links and its neighbours are the same ones. This view picks one clip at a
-  // time, so the rows that only pick several are left out.
+  // links and its neighbours are the same ones.
 
+  static final _trackIndex = Expando<({
+    List<CutTrack> tracks,
+    Map<String, int> of,
+    CutClipLinks links,
+  })>();
   List<CutTrack> _cutTracks = const [];
   Map<String, int> _cutTrackOf = const {};
-  Map<String, Set<String>> _cutMates = const {};
+  CutClipLinks _clipLinks = CutClipLinks(const []);
 
   @override
   LumitUiState? get cutUi => _ui;
@@ -779,9 +798,9 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   @override
   Map<String, int> get cutTrackOf => _cutTrackOf;
   @override
-  Iterable<String> cutMatesOf(String id) => _cutMates[id] ?? const {};
+  Iterable<String> cutMatesOf(String id) => _clipLinks.expand([id])..remove(id);
   @override
-  bool get cutPicksMany => false;
+  bool get cutPicksMany => true;
   @override
   bool cutHeard(CutTrack track, BridgeClip clip) => track.sound;
   @override
@@ -790,41 +809,57 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   LayerReference? cutPasteTarget(LumitUiState ui) => widget.entry.layer;
 
   @override
-  Set<String> get cutPicked {
-    final pick = _pickIsOurs ? _ui?.cutClip.value?.clip.toString() : null;
-    if (pick == null) return const {};
-    return {pick, if (_linked) ...?_cutMates[pick]};
-  }
+  Set<String> get cutPicked => _ui?.timelineClipIds.value ?? const {};
 
   @override
   set cutPicked(Set<String> picked) {
-    for (final clip in _clips) {
-      if (picked.contains(clip.id.toString())) {
-        _pickClip(clip);
-        return;
-      }
+    final primary = _ui?.cutClip.value?.clip.toString();
+    _publishPick(picked, picked.contains(primary) ? primary : picked.firstOrNull);
+  }
+
+  void _publishPick(Set<String> picked, String? primary) {
+    final ui = _ui;
+    if (ui == null) return;
+    if (primary == null) {
+      ui.clearTimelineClips();
+      return;
     }
-    if (_pickIsOurs) _ui?.clearTimelineClips();
+    final at = _cutTrackOf[primary];
+    if (at == null) return;
+    final track = _cutTracks[at];
+    final clip = track.clip(primary);
+    if (clip == null) return;
+    ui.selectTimelineClip(track.entry.layer, clip.id);
+    ui.timelineClipIds.value = picked;
+    ui.cutClips.value = [
+      for (final id in picked)
+        if (_cutTrackOf[id] case final row? when !_cutTracks[row].sound)
+          if (_cutTracks[row].clip(id) case final item?)
+            (layer: _cutTracks[row].entry.layer, clip: item.id),
+    ];
+    ui.clearEffectSelection();
   }
 
   void _readTracks(LumitUiState ui) {
-    _cutTracks = cutTimelineTracks(ui.model.layers);
-    final of = <String, int>{};
-    final byLink = <String, Set<String>>{};
-    for (var i = 0; i < _cutTracks.length; i++) {
-      for (final clip in _cutTracks[i].clips) {
-        final id = clip.id.toString();
-        of[id] = i;
-        if (clip.link case final link?) {
-          byLink.putIfAbsent(link.toString(), () => {}).add(id);
+    final layers = ui.model.layers;
+    final index = _trackIndex[layers] ??= () {
+      final tracks = cutTimelineTracks(layers);
+      final of = <String, int>{};
+      final byLink = <String, Set<String>>{};
+      for (var i = 0; i < tracks.length; i++) {
+        for (final clip in tracks[i].clips) {
+          final id = clip.id.toString();
+          of[id] = i;
+          for (final link in [clip.link, clip.group].nonNulls) {
+            byLink.putIfAbsent(link.toString(), () => {}).add(id);
+          }
         }
       }
-    }
-    _cutTrackOf = of;
-    _cutMates = {
-      for (final ids in byLink.values)
-        for (final id in ids) id: {...ids}..remove(id),
-    };
+      return (tracks: tracks, of: of, links: CutClipLinks(byLink.values));
+    }();
+    _cutTracks = index.tracks;
+    _cutTrackOf = index.of;
+    _clipLinks = index.links;
   }
 
   /// The Cut clip menu for [clip], with this row's own cuts as a group of
@@ -946,35 +981,24 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   void _commitDrag() {
     final drag = _drag;
     setState(() => _drag = null);
-    if (drag == null) return;
+    final comp = widget.comp;
+    if (drag == null || comp == null) return;
     final shift = _draggedFrames(drag.dx);
     if (shift == 0) return;
-    final layer = widget.entry.layer;
+    final clip = drag.clip;
+    final linked = linkedForClip(clip.id.toString());
     switch (drag.grab) {
       case _Grab.body:
-        layer.slideClip(
-          clip: drag.clip.id,
-          toFrame: drag.clip.startFrame + shift,
-          nudgeTicks: 0,
-          // A slide on a picture row overwrites what it lands on. Overlapping
-          // by a slide is the audio row's own rule, and a dissolve on a
-          // picture row is made by its own command.
-          overlap: false,
-        );
+        _edit(() => comp.cutMove(clips: pickedClipIds(), grabbed: clip.id,
+            byFrames: shift, linked: linked,
+            how: const BridgeCutMove(overlap: false, ripple: false, nudgeTicks: 0)));
       case _Grab.start:
-        layer.trimClip(
-          clip: drag.clip.id,
-          startFrame: drag.clip.startFrame + shift,
-          endFrame: drag.clip.endFrame,
-        );
+        _edit(() => comp.cutTrim(clip: clip.id, startFrame: clip.startFrame + shift,
+            endFrame: clip.endFrame, linked: linked, ripple: false, overlap: false));
       case _Grab.end:
-        layer.trimClip(
-          clip: drag.clip.id,
-          startFrame: drag.clip.startFrame,
-          endFrame: drag.clip.endFrame + shift,
-        );
+        _edit(() => comp.cutTrim(clip: clip.id, startFrame: clip.startFrame,
+            endFrame: clip.endFrame + shift, linked: linked, ripple: false, overlap: false));
     }
-    widget.onChanged();
   }
 }
 

@@ -40,6 +40,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/cut.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart' show FootageReference;
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
@@ -1330,7 +1331,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   Map<String, double> get _sequenceExtra {
     final sequences = {
       for (final e in _ui!.model.heldLayers)
-        if (e.info.kind == BridgeLayerKind.sequence)
+        if (hasTimelineClips(e))
           e.layer.internallayerId.toString(),
     };
     final theme = ThemeScope.of(context).theme;
@@ -1398,7 +1399,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       return;
     }
     final id = entry.layer.internallayerId.toString();
-    if (entry.info.kind != BridgeLayerKind.sequence && !_captions.has(id)) {
+    if (!hasTimelineClips(entry) && !_captions.has(id)) {
       return;
     }
     setState(() {
@@ -1847,11 +1848,26 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     int frame,
     VoidCallback onChanged,
   ) {
+    final keys = HardwareKeyboard.instance;
+    final comp = ui.selectedComp;
+    if (comp != null && clicked != null && hasTimelineClips(clicked) &&
+        !keys.isShiftPressed) {
+      try {
+        final result = comp.cutRazor(
+          layers: [clicked.layer],
+          atFrame: frame,
+          linked: ui.cutLinked.value && !keys.isAltPressed,
+        );
+        if (result == BridgeCutResult.done) onChanged();
+      } catch (_) {
+      }
+      return;
+    }
     final targets = razorTargets(
       ui.model.layers,
       frame,
       clicked: clicked,
-      allLayers: HardwareKeyboard.instance.isShiftPressed,
+      allLayers: keys.isShiftPressed,
     );
     final made = razorCut(targets, frame);
     if (!made.cut) return;
@@ -2581,7 +2597,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     final id = pick.layer.internallayerId;
     if (_ui!.model.heldLayers.any((entry) =>
         entry.layer.internallayerId == id &&
-        entry.info.kind == BridgeLayerKind.sequence &&
+        hasTimelineClips(entry) &&
         entry.info.clips.any((clip) => clip.id == pick.clip))) {
       _sequenceOpen.add(id.toString());
     }
@@ -5279,7 +5295,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                   inserted.addAll(placed);
                   showDroppedModelSettingsFrb(context, placed);
                 case CompDragData(comp: final dropped):
-                  final layer = _addAt(comp, frame, () => comp.addPrecompLayer(comp: dropped, row: at));
+                  final layer = comp.addPrecompLayer(comp: dropped, row: at, startFrame: frame);
                   if (layer != null) inserted.add(layer);
                 case SolidDragData(:final solid):
                   final layer = _addAt(comp, frame, () => comp.addSolidItemLayer(solid: solid, row: at));

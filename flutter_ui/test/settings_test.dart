@@ -48,7 +48,6 @@ void main() {
       retimeInSeconds: true,
       videoAsSequenceLayer: true,
       streamsArrival: StreamsArrival.split,
-      cutSoundWithPicture: true,
       cutTracksAnyOrder: true,
       playheadStaysOnStop: true,
       pasteLayersAtOriginalTime: true,
@@ -116,7 +115,6 @@ void main() {
     expect(back.retimeInSeconds, isTrue);
     expect(back.videoAsSequenceLayer, isTrue);
     expect(back.streamsArrival, StreamsArrival.split);
-    expect(back.cutSoundWithPicture, isTrue);
     expect(back.cutTracksAnyOrder, isTrue);
     expect(back.playheadStaysOnStop, isTrue);
     expect(back.pasteLayersAtOriginalTime, isTrue);
@@ -176,7 +174,7 @@ void main() {
     expect(back.newKeyframes, NewKeyframes.hold);
     // Every field is one of the above: a new one added without a line here is
     // a setting nothing checks survives the file.
-    expect(all.toJson().keys.length, 70);
+    expect(all.toJson().keys.length, 69);
   });
 
   // The whole first-run rule in two lines: no file means ask, a file means

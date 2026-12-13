@@ -504,7 +504,6 @@ impl Edit<'_> {
         source_out: Rational,
         at_frame: i64,
         insert: bool,
-        with_picture: bool,
         picture: Option<Uuid>,
         sound: Option<Uuid>,
     ) -> Cut {
@@ -558,43 +557,15 @@ impl Edit<'_> {
             Some(r) => Some(r),
             None => Some(self.add_row(None, false, width, height)),
         };
-        let heard = picture_row.is_some_and(|r| self.rows[r].audible);
-        let picture_sounds = has_sound && heard && with_picture;
-        let sound_row = if !has_sound || picture_sounds {
+        let sound_row = if !has_sound {
             None
         } else if onto_sound {
             target
         } else {
-            // The sound row this picture row keeps its sound on, else the
-            // first one with room, else a new one at the bottom.
-            let links: Vec<Uuid> = picture_row
-                .into_iter()
-                .flat_map(|r| self.rows[r].clips.iter().filter_map(|c| c.link))
-                .collect();
-            let open = |row: &&Row| row.audio_only && row.ripples();
-            let paired = |row: &&Row| {
-                row.clips
-                    .iter()
-                    .any(|c| c.link.is_some_and(|l| links.contains(&l)))
-            };
-            let free = |row: &&Row| {
-                !row.clips.iter().any(|c| {
-                    if insert {
-                        c.place_start < at && at < c.place_end()
-                    } else {
-                        covers(c, at, end)
-                    }
-                })
-            };
-            let found = self.rows.iter().filter(open).find(paired);
-            let found = found.or_else(|| self.rows.iter().filter(open).find(free));
-            match found.map(|row| row.id) {
-                Some(id) => Some(self.row_of(id).ok_or(BridgeError::InvalidLayer)?),
-                None => {
-                    let (w, h) = (f64::from(self.comp.width), f64::from(self.comp.height));
-                    Some(self.add_row(None, true, w, h))
-                }
-            }
+            Some(self.sound_landing(picture_row, at, end, insert, &[]).unwrap_or_else(|| {
+                let (w, h) = (f64::from(self.comp.width), f64::from(self.comp.height));
+                self.add_row(None, true, w, h)
+            }))
         };
         let rows: Vec<usize> = picture_row.into_iter().chain(sound_row).collect();
         if rows.is_empty() {
@@ -616,7 +587,7 @@ impl Edit<'_> {
             let is_picture = Some(r) == picture_row;
             clip.angle = if is_picture { picture } else { sound };
             clip.link = link;
-            clip.audible = !is_picture || picture_sounds;
+            clip.audible = !is_picture;
             let dropped = clip.id;
             let row = &mut self.rows[r];
             row.clips.push(clip);
@@ -748,7 +719,6 @@ impl CompositionReference {
         source_out: BridgeRational,
         at_frame: i64,
         insert: bool,
-        with_picture: bool,
         picture: Option<Uuid>,
         sound: Option<Uuid>,
     ) -> Result<BridgeCutResult, BridgeError> {
@@ -765,7 +735,6 @@ impl CompositionReference {
                 source_out,
                 at_frame,
                 insert,
-                with_picture,
                 picture,
                 sound,
             )

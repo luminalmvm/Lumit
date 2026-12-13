@@ -52,7 +52,7 @@ extension CutMulticamMenu<W extends StatefulWidget> on CutClipMenu<W> {
         if (half != top) half.$2.angle!.id,
     };
     void switchTo(UuidValue angle, BridgeAngleSwitch mode) {
-      ui.multicam.switchTo(angle, clips: _selectedIds(), mode: mode);
+      ui.multicam.switchTo(angle, clips: pickedClipIds(), mode: mode);
       _afterWrite();
     }
 
@@ -107,7 +107,7 @@ extension CutMulticamMenu<W extends StatefulWidget> on CutClipMenu<W> {
       _cell(close, 'ctl-menu-open-multicam', l10n.multicamOpen,
           () => _openAsComposition(ui, comp, layer, clip)),
       _cell(close, 'ctl-menu-flatten', l10n.cutFlatten, () {
-        ui.multicam.flatten(_selectedIds());
+        ui.multicam.flatten(pickedClipIds());
         _afterWrite();
       }),
     ];

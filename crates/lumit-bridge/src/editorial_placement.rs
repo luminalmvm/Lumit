@@ -1,7 +1,9 @@
 use std::borrow::Cow;
 
-use lumit_core::anim::Animation;
-use lumit_core::model::{Layer, LayerKind};
+use lumit_core::anim::{Animation, Property};
+use lumit_core::captions::CaptionsEdit;
+use lumit_core::model::{Composition, Document, Layer, LayerKind, ProjectItem};
+use lumit_core::ops::Op;
 use lumit_core::sequence::{placement, Clip};
 use lumit_core::time::Rational;
 use uuid::Uuid;
@@ -11,6 +13,118 @@ use crate::api::BridgeError;
 
 pub(crate) fn layer(native: &Layer) -> Result<Option<Layer>, BridgeError> {
     lumit_core::sequence::placement::as_sequence(native).map_err(|_| BridgeError::InvalidTime)
+}
+
+pub(crate) fn composition_has_audio(doc: &Document, host: &Composition, source: &Composition) -> bool {
+    let precomp = crate::edits::precomp_layer(doc, host, source);
+    lumit_render::headless::AudioJobsBuilder::new().layer_has_audio(doc, &precomp)
+}
+
+pub(crate) fn separate_precomp_sound(
+    doc: &Document,
+    picture: Layer,
+    audio_name: String,
+) -> Result<(Layer, Option<Layer>), BridgeError> {
+    if !lumit_render::headless::AudioJobsBuilder::new().layer_has_audio(doc, &picture) {
+        return Ok((picture, None));
+    }
+    let (picture, sound) = split_precomp_sound(picture, audio_name)?;
+    Ok((picture, Some(sound)))
+}
+
+pub(crate) fn split_precomp_sound(
+    mut picture: Layer,
+    audio_name: String,
+) -> Result<(Layer, Layer), BridgeError> {
+    let mut sound_clip = placement::from_layer(&picture)
+        .map_err(|_| BridgeError::InvalidTime)?
+        .ok_or(BridgeError::InvalidLayer)?;
+    let link = Uuid::now_v7();
+    let mut picture_clip = sound_clip.clone();
+    picture_clip.link = Some(link);
+    picture_clip.audible = false;
+    sound_clip.id = Uuid::now_v7();
+    sound_clip.link = Some(link);
+    sound_clip.audible = true;
+    let mut sound = crate::edits::base_layer(
+        audio_name,
+        LayerKind::Sequence { clips: Vec::new() },
+        picture.out_point.0,
+        Default::default(),
+    );
+    sound.in_point = picture.in_point;
+    sound.start_offset = picture.start_offset;
+    sound.switches.solo = picture.switches.solo;
+    sound.switches.locked = picture.switches.locked;
+    sound.switches.audible = picture.switches.audible;
+    sound.audio_only = true;
+    sound.label = 1;
+    sound.volume_db = std::mem::replace(&mut picture.volume_db, Property::zero());
+    sound.pan = std::mem::replace(&mut picture.pan, Property::zero());
+    sound.audio_routes = std::mem::take(&mut picture.audio_routes);
+    sound.audio_gain_db = std::mem::take(&mut picture.audio_gain_db);
+    sound.pitch_follows_speed = std::mem::take(&mut picture.pitch_follows_speed);
+    for (layer, clip) in [(&mut picture, picture_clip), (&mut sound, sound_clip)] {
+        layer.kind = LayerKind::Sequence { clips: vec![clip] };
+        layer.graph_inputs = None;
+        layer.retime = None;
+    }
+    Ok((picture, sound))
+}
+
+pub(crate) fn separate_precomposed_sound(
+    doc: &Document,
+    outer: &Composition,
+    picture_id: Uuid,
+    ops: &mut Vec<Op>,
+) -> Result<(), BridgeError> {
+    let mut audio = lumit_render::headless::AudioJobsBuilder::new();
+    let has_sound = ops.iter().any(|op| match op {
+        Op::AddItem { item, .. } => match item.as_ref() {
+            ProjectItem::Composition(inner) => inner
+                .layers
+                .iter()
+                .any(|layer| audio.layer_has_audio(doc, layer)),
+            _ => false,
+        },
+        _ => false,
+    });
+    if !has_sound {
+        return Ok(());
+    }
+    let track_name = crate::api::cut::place::track_name(
+        outer.layers.iter().map(|layer| layer.name.as_str()),
+        true,
+    );
+    let mut addition = None;
+    for op in ops.iter_mut() {
+        let Op::AddLayer { index, layer, .. } = op else {
+            continue;
+        };
+        if layer.id == picture_id && !layer.is_adjustment() {
+            let (picture, sound) = split_precomp_sound((**layer).clone(), track_name)?;
+            **layer = picture;
+            addition = Some((*index + 1, sound));
+            break;
+        }
+    }
+    if let Some((index, sound)) = addition {
+        for op in ops.iter_mut() {
+            if let Op::EditCaptions { edit, .. } = op {
+                if let CaptionsEdit::Set(Some(captions)) = edit.as_mut() {
+                    if captions.source == Some(picture_id) {
+                        std::sync::Arc::make_mut(captions).source = Some(sound.id);
+                    }
+                }
+            }
+        }
+        ops.push(Op::AddLayer {
+            comp: outer.id,
+            index,
+            layer: Box::new(sound),
+        });
+    }
+    Ok(())
 }
 
 pub(crate) fn displayed_map(clip: &Clip) -> BridgeScalar {

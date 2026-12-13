@@ -186,7 +186,7 @@ impl CompositionReference {
     pub fn add_empty_audio_layer(&self, row: Option<u32>) -> Result<LayerReference, BridgeError> {
         let comp = self.composition()?;
         let mut layer = crate::edits::base_layer(
-            "Audio".into(),
+            super::cut::place::track_name(comp.layers.iter().map(|l| l.name.as_str()), true),
             lumit_core::model::LayerKind::Sequence { clips: Vec::new() },
             comp.duration.0,
             crate::edits::centred_transform(

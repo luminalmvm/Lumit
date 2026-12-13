@@ -233,7 +233,7 @@ List<RetimeClip> retimeClips(LumitUiState ui) {
   final entries = {for (final entry in ui.model.heldLayers) entry.layer: entry};
   for (final pick in {if (primary != null) primary, ...ui.cutClips.value}) {
     final entry = entries[pick.layer];
-    if (entry == null || entry.info.kind != BridgeLayerKind.sequence ||
+    if (entry == null || entry.info.clips.isEmpty ||
         entry.info.switches.locked) continue;
     for (final clip in entry.info.clips) {
       if (clip.id == pick.clip && canRetimeClip(clip)) {

@@ -419,7 +419,6 @@ impl Edit<'_> {
         at: Rational,
         insert: bool,
         linked: bool,
-        with_picture: bool,
         arrival: BridgeStreamsArrival,
     ) -> Cut<Rational> {
         if spans.is_empty() {
@@ -448,9 +447,9 @@ impl Edit<'_> {
                 0,
                 insert,
                 linked,
-                with_picture,
                 arrival,
                 Some((at, until)),
+                None,
             )?;
             if target.is_none() {
                 let fresh = self.rows.get(made..).unwrap_or_default();

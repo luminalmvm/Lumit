@@ -10,6 +10,16 @@ use super::*;
 use crate::api::layer::BridgeSpan;
 use lumit_core::anim::Property;
 use lumit_core::model::{EffectInstance, EffectValue};
+use std::collections::HashSet;
+
+pub(crate) fn track_name<'a>(names: impl IntoIterator<Item = &'a str>, audio_only: bool) -> String {
+    let prefix = if audio_only { "Audio Track " } else { "Video Track " };
+    let taken: HashSet<_> = names.into_iter().collect();
+    (1..)
+        .map(|n| format!("{prefix}{n}"))
+        .find(|name| !taken.contains(name.as_str()))
+        .unwrap_or_else(|| format!("{prefix}1"))
+}
 
 fn picture_fit(
     source: (f64, f64),
@@ -63,17 +73,39 @@ impl Edit<'_> {
     /// What a new row is called: Picture or Sound, and the first number no
     /// layer in the composition, or made by this edit, already has with it.
     pub(super) fn row_name(&self, audio_only: bool) -> String {
-        let kind = if audio_only { "Sound" } else { "Picture" };
         let made = self.rows.iter().filter_map(|r| r.fresh.as_ref());
-        let names: Vec<&str> = self
-            .comp
-            .layers
-            .iter()
-            .chain(made)
-            .map(|l| l.name.as_str())
+        track_name(self.comp.layers.iter().chain(made).map(|l| l.name.as_str()), audio_only)
+    }
+
+    pub(super) fn sound_landing(
+        &self,
+        picture: Option<usize>,
+        at: Rational,
+        end: Rational,
+        insert: bool,
+        reserved: &[Option<usize>],
+    ) -> Option<usize> {
+        let links: HashSet<_> = picture
+            .into_iter()
+            .flat_map(|r| self.rows[r].clips.iter().filter_map(|clip| clip.link))
             .collect();
-        let free = (1..).find(|n| !names.contains(&format!("{kind} {n}").as_str()));
-        format!("{kind} {}", free.unwrap_or(1))
+        let open = || {
+            self.rows.iter().enumerate().filter(|(index, row)| {
+                row.audio_only && row.ripples() && !reserved.contains(&Some(*index))
+            })
+        };
+        let paired = open().find(|(_, row)| {
+            row.clips.iter().any(|clip| clip.link.is_some_and(|id| links.contains(&id)))
+        });
+        paired.or_else(|| open().find(|(_, row)| {
+            !row.clips.iter().any(|clip| {
+                if insert {
+                    clip.place_start < at && at < clip.place_end()
+                } else {
+                    covers(clip, at, end)
+                }
+            })
+        })).map(|(index, _)| index)
     }
 
     /// `target` is the row's layer. `span`, when given, is where on the row
@@ -89,7 +121,6 @@ impl Edit<'_> {
         at_frame: i64,
         insert: bool,
         linked: bool,
-        with_picture: bool,
         arrival: BridgeStreamsArrival,
         span: Option<(Rational, Rational)>,
     ) -> Cut {
@@ -101,9 +132,9 @@ impl Edit<'_> {
             at_frame,
             insert,
             linked,
-            with_picture,
             arrival,
             span,
+            None,
         )?;
         self.commit()
     }
@@ -119,9 +150,9 @@ impl Edit<'_> {
         at_frame: i64,
         insert: bool,
         linked: bool,
-        with_picture: bool,
         arrival: BridgeStreamsArrival,
         span: Option<(Rational, Rational)>,
+        replace_one: Option<(Uuid, Option<Uuid>)>,
     ) -> Cut {
         let source_in = Rational::new(source_in.num, source_in.den)?;
         let source_out = Rational::new(source_out.num, source_out.den)?;
@@ -166,11 +197,8 @@ impl Edit<'_> {
 
         // Dropped on a sound row, a file gives its sound and nothing else.
         let onto_sound = target.is_some_and(|r| self.rows[r].audio_only);
-        // A file with no picture dropped on a picture row is sound on that
-        // row, which is made heard for it.
-        let onto_picture = !picture && target.is_some_and(|r| !self.rows[r].audio_only);
-        if let (true, Some(r)) = (onto_picture, target) {
-            self.hear(r);
+        if replace_one.is_some() && !onto_sound && !picture {
+            return Err(BridgeCutResult::WrongLayer.into());
         }
         let picture_row = match target {
             _ if !picture || onto_sound => None,
@@ -182,72 +210,22 @@ impl Edit<'_> {
                 f64::from(self.comp.height),
             )),
         };
-        // With `with_picture` the picture clip plays the first of them itself,
-        // and with `linked` the rest go down as sound clips beside it.
-        let heard = picture_row.is_some_and(|r| self.rows[r].audible);
-        let picture_sounds = sound && heard && with_picture;
-        // Otherwise the sound goes down as a clip of its own, linked to the
-        // picture, and the picture clip is silent. A picture row made silent
-        // before rows were all heard is left as it is, its clips' sound with
-        // it.
-        let silenced = sound && heard && !picture_sounds;
-        let wanted = sound
-            && match picture_row {
-                Some(_) => linked && !picture_sounds,
-                None => true,
-            };
-        let on_sound_rows: &[AudioStreams] = match (wanted, picture_sounds && linked) {
-            (true, _) => &sounds,
-            (false, true) => sounds.get(1..).unwrap_or_default(),
-            (false, false) => &[],
+        let on_sound_rows: &[AudioStreams] = match (sound, replace_one, onto_sound) {
+            (true, None, _) => &sounds,
+            (true, Some(_), true) => &sounds[..sounds.len().min(1)],
+            _ => &[],
         };
         // A row there already for each, where one will do, and `None` where
         // one has to be made.
         let mut landings: Vec<Option<usize>> = Vec::with_capacity(on_sound_rows.len());
         for n in 0..on_sound_rows.len() {
-            // The sound of the file itself goes where it always has. A stream
-            // split off beside it goes on a row nothing of this file is on.
-            let whole = n == 0 && wanted;
-            if whole && (onto_sound || onto_picture) {
+            if n == 0 && onto_sound {
                 landings.push(target);
                 continue;
             }
-            // The sound row this picture row already keeps its sound on,
-            // else the first one with room, else a new one at the bottom.
-            let links: Vec<Uuid> = picture_row
-                .into_iter()
-                .flat_map(|r| self.rows[r].clips.iter().filter_map(|c| c.link))
-                .collect();
-            let taken: Vec<Uuid> = landings
-                .iter()
-                .flatten()
-                .map(|r| self.rows[*r].id)
-                .collect();
-            let open = |row: &&Row| row.audio_only && row.ripples() && !taken.contains(&row.id);
-            let paired = |row: &&Row| {
-                whole
-                    && row
-                        .clips
-                        .iter()
-                        .any(|c| c.link.is_some_and(|l| links.contains(&l)))
-            };
-            // An insert opens its own room, so only a clip the point
-            // falls inside is in the way.
-            let free = |row: &&Row| {
-                !row.clips.iter().any(|c| {
-                    if insert {
-                        c.place_start < at && at < c.place_end()
-                    } else {
-                        covers(c, at, end)
-                    }
-                })
-            };
-            let found = self.rows.iter().filter(open).find(paired);
-            let found = found.or_else(|| self.rows.iter().filter(open).find(free));
-            landings.push(match found.map(|row| row.id) {
-                Some(id) => Some(self.row_of(id).ok_or(BridgeError::InvalidLayer)?),
-                None => None,
-            });
+            landings.push(self.sound_landing(
+                if n == 0 { picture_row } else { None }, at, end, insert, &landings,
+            ));
         }
         // The rows to make, the last stream's first: each new sound row goes
         // in above the one made before it, so the streams read down the
@@ -258,7 +236,7 @@ impl Edit<'_> {
             }
             let (w, h) = (f64::from(self.comp.width), f64::from(self.comp.height));
             let name = match plays.places() {
-                [place] if n > 0 || !wanted => {
+                [place] if n > 0 => {
                     Some(crate::streams::split_name(&name, *place, &streams))
                 }
                 _ => None,
@@ -289,21 +267,18 @@ impl Edit<'_> {
         let link = (rows.len() > 1).then(Uuid::now_v7);
         // The picture clip first where there is one, then a clip to each
         // sound row, in the order the streams were given their rows.
-        let picture_plays = picture_row.map(|_| match picture_sounds {
-            true => sounds.first().cloned().unwrap_or_default(),
-            false => AudioStreams::default(),
-        });
+        let picture_plays = picture_row.map(|_| AudioStreams::default());
         let plays = picture_plays
             .into_iter()
             .chain(on_sound_rows.iter().cloned());
-        for (n, (r, plays)) in rows.into_iter().zip(plays).enumerate() {
+        for (r, plays) in rows.into_iter().zip(plays) {
             let mut clip = Clip::new(ClipSource::Footage(item), source_in, source_out, at, length);
             if fills != length {
                 clip = clip.stretched(at, end).ok_or(BridgeCutResult::Limit)?;
             }
-            clip.link = link;
+            clip.link = replace_one.map_or(link, |(_, link)| link);
             clip.audio_streams = plays;
-            clip.audible = !(n == 0 && silenced && picture_row.is_some());
+            clip.audible = picture_row != Some(r);
             if picture_row == Some(r) {
                 let row = &self.rows[r];
                 let layer = row
@@ -323,8 +298,12 @@ impl Edit<'_> {
                     ));
                 }
             }
-            let dropped = clip.id;
             let row = &mut self.rows[r];
+            if let Some((id, _)) = replace_one {
+                row.clips.retain(|c| c.id != id);
+                clip.id = id;
+            }
+            let dropped = clip.id;
             row.clips.push(clip);
             row.clips = placed(std::mem::take(&mut row.clips), dropped, false);
         }
@@ -343,7 +322,7 @@ impl Edit<'_> {
         if comp == self.comp.id {
             return Err(BridgeCutResult::WrongLayer.into());
         }
-        let (length, width, height, multicam) = {
+        let (length, width, height, multicam, has_audio) = {
             let doc = self.of.document()?;
             let inner = doc.comp(comp).ok_or(BridgeError::InvalidComp)?;
             (
@@ -351,6 +330,7 @@ impl Edit<'_> {
                 f64::from(inner.width),
                 f64::from(inner.height),
                 inner.is_multicam(),
+                crate::editorial_placement::composition_has_audio(&doc, &self.comp, inner),
             )
         };
         // A multicam comp goes down as its picture and its sound, linked.
@@ -363,27 +343,40 @@ impl Edit<'_> {
                 length,
                 at_frame,
                 false,
-                false,
                 None,
                 None,
             );
         }
         let at = self.time(at_frame.max(0))?;
-        let r = match target {
-            Some(layer) => self.row_of(layer.id()).ok_or(BridgeError::NotSequence)?,
-            None => self.add_row(None, false, width, height),
+        let target = match target {
+            Some(layer) => Some(self.row_of(layer.id()).ok_or(BridgeError::NotSequence)?),
+            None => None,
         };
-        if self.rows[r].audio_only {
-            return Err(BridgeCutResult::WrongLayer.into());
-        }
-        if self.rows[r].locked {
+        let end = at.checked_add(length)?;
+        let (picture, sound) = if target.is_some_and(|index| self.rows[index].audio_only) {
+            if !has_audio {
+                return Err(BridgeCutResult::WrongLayer.into());
+            }
+            (None, target)
+        } else {
+            let picture = Some(target.unwrap_or_else(|| self.add_row(None, false, width, height)));
+            let sound = has_audio.then(|| self.sound_landing(picture, at, end, false, &[])
+                .unwrap_or_else(|| self.add_row(None, true, width, height)));
+            (picture, sound)
+        };
+        if picture.into_iter().chain(sound).any(|r| self.rows[r].locked) {
             return Err(BridgeCutResult::Locked.into());
         }
-        let clip = Clip::new(ClipSource::Comp(comp), Rational::ZERO, length, at, length);
-        let dropped = clip.id;
-        let row = &mut self.rows[r];
-        row.clips.push(clip);
-        row.clips = placed(std::mem::take(&mut row.clips), dropped, false);
+        let link = (picture.is_some() && sound.is_some()).then(Uuid::now_v7);
+        for r in picture.into_iter().chain(sound) {
+            let mut clip = Clip::new(ClipSource::Comp(comp), Rational::ZERO, length, at, length);
+            clip.audible = Some(r) == sound;
+            clip.link = link;
+            let dropped = clip.id;
+            let row = &mut self.rows[r];
+            row.clips.push(clip);
+            row.clips = placed(std::mem::take(&mut row.clips), dropped, false);
+        }
         self.commit()
     }
 
@@ -429,17 +422,17 @@ impl Edit<'_> {
     /// **Replace**: the source from `source_in` over `clip`, which keeps its
     /// row, its place and its length. `Limit` when the file runs out first.
     pub(super) fn replace(
-        self,
+        mut self,
         clip: Uuid,
         footage: &FootageReference,
         source_in: BridgeRational,
         linked: bool,
-        with_picture: bool,
         arrival: BridgeStreamsArrival,
     ) -> Cut {
         let (r, c) = self.find(clip)?;
         let old = &self.rows[r].clips[c];
         let (row, at, length) = (self.rows[r].id, old.place_start, old.place_duration);
+        let replace_one = (!linked || old.link.is_none()).then_some((clip, old.link));
         let out = Rational::new(source_in.num, source_in.den)?.checked_add(length)?;
         if self.media_length(footage)?.is_some_and(|media| out > media) {
             return Err(BridgeCutResult::Limit.into());
@@ -450,7 +443,7 @@ impl Edit<'_> {
         };
         let span = Some((at, at.checked_add(length)?));
         let (insert, at_frame) = (false, 0);
-        self.place(
+        self.place_only(
             Some(row),
             footage,
             source_in,
@@ -458,10 +451,11 @@ impl Edit<'_> {
             at_frame,
             insert,
             linked,
-            with_picture,
             arrival,
             span,
-        )
+            replace_one,
+        )?;
+        self.commit()
     }
 
     /// **Fit to fill**: the source from `source_in` to `source_out` over a
@@ -475,7 +469,6 @@ impl Edit<'_> {
         source_in: BridgeRational,
         source_out: BridgeRational,
         linked: bool,
-        with_picture: bool,
         arrival: BridgeStreamsArrival,
         destination: Option<BridgeSpan>,
     ) -> Cut {
@@ -498,7 +491,6 @@ impl Edit<'_> {
             at_frame,
             insert,
             linked,
-            with_picture,
             arrival,
             Some((start, end)),
         )
@@ -532,11 +524,10 @@ pub(crate) fn replace_clip(
     footage: &FootageReference,
     source_in: BridgeRational,
     linked: bool,
-    with_picture: bool,
     arrival: BridgeStreamsArrival,
 ) -> Result<BridgeCutResult, BridgeError> {
     cut(of, |edit| {
-        edit.replace(clip, footage, source_in, linked, with_picture, arrival)
+        edit.replace(clip, footage, source_in, linked, arrival)
     })
 }
 
@@ -550,7 +541,6 @@ pub(crate) fn fit_clip(
     source_in: BridgeRational,
     source_out: BridgeRational,
     linked: bool,
-    with_picture: bool,
     arrival: BridgeStreamsArrival,
     destination: Option<BridgeSpan>,
 ) -> Result<BridgeCutResult, BridgeError> {
@@ -561,7 +551,6 @@ pub(crate) fn fit_clip(
             source_in,
             source_out,
             linked,
-            with_picture,
             arrival,
             destination,
         )

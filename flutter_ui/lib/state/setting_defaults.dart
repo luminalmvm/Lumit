@@ -65,7 +65,6 @@ final Map<String, Object?> shippedSettings = () {
     'settings-retime-in-seconds': i.retimeInSeconds,
     'settings-video-as-sequence': i.videoAsSequenceLayer,
     'settings-streams-arrival': i.streamsArrival,
-    'settings-cut-sound-with-picture': i.cutSoundWithPicture,
     'settings-cut-tracks-any-order': i.cutTracksAnyOrder,
     'settings-paste-at-original-time': i.pasteLayersAtOriginalTime,
     'settings-playhead-stays': i.playheadStaysOnStop,

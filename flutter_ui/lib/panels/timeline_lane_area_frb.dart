@@ -944,12 +944,7 @@ class LayerArea extends StatelessWidget {
                                             // double-click on the outline's
                                             // name performs; the panel's
                                             // handler tells the kinds apart.
-                                            onOpenSequence: rows[i]
-                                                            .entry
-                                                            .info
-                                                            .kind ==
-                                                        BridgeLayerKind
-                                                            .sequence ||
+                                            onOpenSequence: hasTimelineClips(rows[i].entry) ||
                                                     rows[i].entry.info.kind ==
                                                         BridgeLayerKind
                                                             .precomp ||

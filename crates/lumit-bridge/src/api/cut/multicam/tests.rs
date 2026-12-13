@@ -168,22 +168,29 @@ fn a_multicam_clip_cuts_and_switches_its_halves() {
     assert_eq!(angles(&sound)[0], Some(recorder));
     assert_eq!(clips(&sound).len(), 4);
 
-    // A picture clip that plays its own sound never takes a sound angle.
     let (zero, one) = (
         BridgeRational { num: 0, den: 1 },
         BridgeRational { num: 1, den: 1 },
     );
     let placed = edit
-        .cut_place_multicam(None, mc, zero, one, 600, false, true, None, None)
+        .cut_place_multicam(None, mc, zero, one, 600, false, None, None)
         .expect("answered");
     assert_eq!(placed, BridgeCutResult::Done);
-    let heard = edit.get_layers().expect("layers")[0];
-    assert!(clips(&heard)[0].audible, "heard");
+    let rows = edit.get_layers().expect("layers");
+    let shot = clips(&rows[0]).remove(0);
+    assert!(!shot.audible);
+    let sound = rows
+        .iter()
+        .flat_map(clips)
+        .find(|c| c.audible && c.link == shot.link)
+        .expect("linked sound");
+    let next_angle = if sound.angle == Some(recorder) { b } else { recorder };
     assert_eq!(
-        edit.cut_to_angle(610, recorder, BridgeAngleSwitch::Sound, Some(heard), true)
+        edit.cut_to_angle(610, next_angle, BridgeAngleSwitch::Sound, Some(rows[0]), true)
             .expect("answered"),
-        BridgeCutResult::Nothing
+        BridgeCutResult::Done
     );
+    assert!(clips(&rows[0]).iter().all(|c| c.angle == shot.angle && !c.audible));
 }
 
 #[test]

@@ -2408,22 +2408,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
               }),
             ),
           ),
-          _row(
-            t,
-            l10n.settingsVideoSoundInCut,
-            _dropdown<bool>(
-              key: 'settings-cut-sound-with-picture',
-              width: _ddWide,
-              value: settings.cutSoundWithPicture,
-              options: const [false, true],
-              label: (on) =>
-                  on ? l10n.cutSoundWithPicture : l10n.cutSoundOnItsOwnTrack,
-              onChanged: (on) => setState(() {
-                settings.cutSoundWithPicture = on;
-                changed();
-              }),
-            ),
-          ),
           _flag(t, 'settings-cut-tracks-any-order',
               l10n.settingsCutTracksInAnyOrder,
               value: settings.cutTracksAnyOrder, set: (on) {

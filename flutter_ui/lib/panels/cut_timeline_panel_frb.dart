@@ -164,6 +164,7 @@ typedef _Press = ({
   bool? fade,
   bool marquee,
   bool additive,
+  bool isolated,
   CutTool tool,
   bool stretch,
 });
@@ -860,6 +861,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       fade: held.fade,
       marquee: held.marquee,
       additive: held.additive,
+      isolated: held.isolated,
       tool: tool,
       stretch: held.stretch,
     );
@@ -1010,10 +1012,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       case 'cut.take.next' || 'cut.take.prev':
         if (comp == null || _selected.isEmpty) return true;
         _afterCut(_cut(() => comp.cutNextTake(
-            clips: _selectedIds(), back: action == 'cut.take.prev')));
+            clips: pickedClipIds(), back: action == 'cut.take.prev')));
       case 'cut.paste.attributes':
         if (comp == null || _selected.isEmpty) return true;
-        _afterCut(_cut(() => comp.cutPasteAttributes(clips: _selectedIds())));
+        _afterCut(_cut(() => comp.cutPasteAttributes(clips: pickedClipIds())));
       case 'cut.tracks.minimise':
         _minimiseTracks();
       case 'cut.envelope.volume':
@@ -1350,7 +1352,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// carries the rest of its kind across as many tracks as it goes.
   void _nudge(CompositionReference? comp, {int frames = 0, int tracks = 0}) {
     if (comp == null) return;
-    final ids = _selectedIds();
+    final ids = pickedClipIds();
     if (ids.isEmpty) return;
     final rows = _candidateTracks();
     final row = tracks > 0 ? rows.last : rows.first;
@@ -2270,6 +2272,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         (tool == CutTool.select || tool == CutTool.ripple);
     final additive =
         !stretch && (keys.isShiftPressed || keys.isControlPressed);
+    final isolated = keys.isAltPressed && !additive;
     if (hit != null && tool != CutTool.razor) {
       final id = hit.clip.id.toString();
       // A press picks the clip and, while Linked is on, the clips linked to
@@ -2278,13 +2281,15 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       // selection, and one on a picked clip keeps the set so the whole of
       // it can be dragged.
       _lastPressed = id;
-      final these = _withMates(id);
+      final these = isolated ? {id} : _withMates(id);
       final range = keys.isShiftPressed && !keys.isControlPressed
           ? _rangeTo(id)
           : null;
       if (!keys.isShiftPressed) _rangeAnchor = id;
       _changePick(() {
-        if (range != null) {
+        if (isolated) {
+          _selected = these;
+        } else if (range != null) {
           _selected = range;
         } else if (additive &&
             keys.isControlPressed &&
@@ -2341,6 +2346,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       fade: fade?.into,
       marquee: hit == null && tool != CutTool.razor,
       additive: additive,
+      isolated: isolated,
       tool: tool,
       stretch: stretch,
     );
@@ -2689,6 +2695,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       fade: held.fade,
       marquee: held.marquee,
       additive: held.additive,
+      isolated: held.isolated,
       tool: held.tool,
       stretch: held.stretch,
     );
@@ -2760,7 +2767,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     if (held.clip case final clip?
         when !held.moved && !held.additive && _toggleOnUp == null) {
       final id = clip.id.toString();
-      final alone = _withMates(id);
+      final alone = held.isolated ? {id} : _withMates(id);
       if (!setEquals(_selected, alone)) _changePick(() => _selected = alone);
     }
     // A track click seeks directly to the frame under the pointer.
@@ -2839,12 +2846,12 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   }
 
   Object? _boundsKey;
-  late ({double earliest, Set<int> rows, bool picture}) _bounds;
+  late ({double earliest, Set<int> rows}) _bounds;
 
-  void _readDragBounds(Object key, Set<String> ids, int grabbedRow) {
+  void _readDragBounds(Object key, Set<String> ids) {
     if (_boundsKey == key) return;
     final rows = <int>{};
-    var earliest = double.infinity, picture = false;
+    var earliest = double.infinity;
     for (final id in ids) {
       final row = _trackOfClip[id];
       if (row == null) continue;
@@ -2853,9 +2860,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       rows.add(row);
       // startExact already includes the sequence layer's compositing offset.
       earliest = min(earliest, clip.startExact);
-      if (row == grabbedRow && !_heard(track, clip)) picture = true;
     }
-    _bounds = (earliest: earliest.isFinite ? earliest : 0, rows: rows, picture: picture);
+    _bounds = (earliest: earliest.isFinite ? earliest : 0, rows: rows);
     _boundsKey = key;
   }
 
@@ -2882,15 +2888,18 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     // and, while Linked is on, its links for an edge, a slip or a slide; a
     // roll takes the clips either side of the edit point and their links.
     final Set<String> clips;
+    final linked = linkedForClip(id);
     if (tool == CutTool.roll) {
       clips = {
-        ..._withMates(id),
-        if (next != null) ..._withMates(next.id.toString()),
+        id,
+        if (linked) ...cutMatesOf(id),
+        if (next != null) next.id.toString(),
+        if (next != null && linked) ...cutMatesOf(next.id.toString()),
       };
     } else if (move && tool != CutTool.slide && _selected.contains(id)) {
       clips = _selected;
     } else {
-      clips = _withMates(id);
+      clips = {id, if (linked) ...cutMatesOf(id)};
     }
     // Exclude the dragged clips by identity so the stationary side of a
     // shared edit point remains a snap target.
@@ -2971,8 +2980,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       }
     }
     if (held.track != null && tool != CutTool.slip) {
-      _readDragBounds((_tracks, _selected, id, tool, held.grab, _linked),
-          clips, held.track!);
+      _readDragBounds((_tracks, _selected, id, tool, held.grab, linked),
+          clips);
       if (move || (held.grab == BarGrab.trimIn && tool == CutTool.select)) {
         (whole, sub) = cutBoundMove(whole, sub, _bounds.earliest,
             _ui!.model.heldFps, fractional: freeAudio);
@@ -2997,8 +3006,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       // The preview and commit both use the nearest valid destination.
       final from = held.track!;
       final target = over ?? from;
-      trackShift = _moveRows.target(from, target, _bounds.rows,
-          pictureOnGrabbedRow: _bounds.picture) - from;
+      trackShift = _moveRows.target(from, target, _bounds.rows) - from;
     }
     // A slide's neighbours trim and extend to stay against each sliding
     // clip: the one ending where it starts by its end, the one starting
@@ -3093,7 +3101,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       _transition(ui, comp, pressed, endEdge: !into, frames: frames);
       return;
     }
-    final linked = _linked;
+    final linked = linkedForClip(pressed.id.toString());
     // Shift on an edge: the clip plays faster or slower to fill its new
     // length.
     if (stretch && drag.grab != BarGrab.move) {
@@ -3438,7 +3446,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             ..._syncAngleRows(close, ui, comp, track),
           const MenuDivider(),
         ],
-        if (track.kind == CutTrackKind.picture || track.below)
+        if (track.pictureCarriesAudio || track.below)
           _row(close, 'ctl-head-mute', l10n.audioMute,
               () => flip(BridgeLayerSwitch.audible, !s.audible),
               ticked: !s.audible),
@@ -3981,7 +3989,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
               atFrame: frame,
               insert: false,
               linked: _linked,
-              withPicture: ui.workspace.interface.cutSoundWithPicture,
               arrival: ui.streamsArrival,
             ));
         if (result != BridgeCutResult.done) break;
@@ -4012,7 +4019,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final index = at == null ? null : cutTrackAt(_tracks, at.dy, _tops);
     final track = index == null ? null : _tracks[index];
     final target =
-        track?.kind == CutTrackKind.picture ? track!.entry.layer : null;
+        track?.takesClips == true ? track!.entry.layer : null;
     final frame = atFrame ??
         (at == null ? ui.playheadFrame.value : _laneAxis.frameAt(at.dx));
     _afterCut(_cut(() =>
@@ -5117,23 +5124,20 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                     )),
                   ),
           ),
-          // A picture track may carry sound, and is muted as a sound track is.
-          if (track.kind == CutTrackKind.picture) ...[
+          if (track.pictureCarriesAudio)
             _switch(t, comp, track, 'audible', s.audible,
                 BridgeLayerSwitch.audible,
                 mark: LumitIcons.audio,
                 offMark: LumitIcons.muted,
                 height: top,
                 tip: s.audible ? l10n.switchAudible : l10n.switchMuted),
-            // Solo, as a Vegas video track has, where the head is wide
-            // enough to leave the name readable beside four switches.
-            if (_outlineWidth >= 150 || s.solo)
-              _switch(t, comp, track, 'solo', s.solo, BridgeLayerSwitch.solo,
-                  mark: LumitIcons.solo,
-                  offMark: LumitIcons.solo,
-                  height: top,
-                  tip: s.solo ? l10n.switchSoloed : l10n.switchSolo),
-          ],
+          if (track.kind == CutTrackKind.picture &&
+              (_outlineWidth >= 150 || s.solo))
+            _switch(t, comp, track, 'solo', s.solo, BridgeLayerSwitch.solo,
+                mark: LumitIcons.solo,
+                offMark: LumitIcons.solo,
+                height: top,
+                tip: s.solo ? l10n.switchSoloed : l10n.switchSolo),
           if (track.below) ...[
             _switch(t, comp, track, 'audible', s.audible,
                 BridgeLayerSwitch.audible,

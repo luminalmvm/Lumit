@@ -75,30 +75,31 @@ impl CompositionReference {
         let source = doc.comp(self.id()).ok_or(BridgeError::InvalidComp)?;
         let (id, mut ops) =
             ProjectReference::new_comp_ops(&doc, name, Some(self.get_settings()?), None)?;
-        let clip = Clip::new(
+        let mut clip = Clip::new(
             ClipSource::Comp(source.id),
             Rational::ZERO,
             source.duration.0,
             Rational::ZERO,
             source.duration.0,
         );
-        let layer = crate::edits::base_layer(
-            source.name.clone(),
-            LayerKind::Sequence { clips: vec![clip] },
-            source.duration.0,
-            crate::edits::centred_transform(
-                f64::from(source.width),
-                f64::from(source.height),
-                source.width,
-                source.height,
-            ),
-        );
+        clip.audible = false;
         for op in &mut ops {
             if let Op::AddItem { item, .. } = op {
                 if let ProjectItem::Composition(timeline) = item.as_mut() {
                     timeline.set_timeline(true);
                     timeline.set_start_timecode(source.start_timecode());
-                    timeline.layers.push(layer);
+                    let mut layer = crate::edits::precomp_layer(&doc, timeline, source);
+                    layer.name = super::track_name(std::iter::empty(), false);
+                    let (mut picture, sound) = crate::editorial_placement::separate_precomp_sound(
+                        &doc,
+                        layer,
+                        super::track_name(std::iter::empty(), true),
+                    )?;
+                    if sound.is_none() {
+                        picture.kind = LayerKind::Sequence { clips: vec![clip] };
+                    }
+                    timeline.layers.push(picture);
+                    timeline.layers.extend(sound);
                     break;
                 }
             }

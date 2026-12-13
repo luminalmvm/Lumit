@@ -119,7 +119,7 @@ class TimelineCutRows {
 
   Set<String> get _pickedClipIds => {
     for (final entry in _ui.model.heldLayers)
-      if (entry.info.kind == BridgeLayerKind.sequence)
+      if (hasTimelineClips(entry))
         for (final clip in entry.info.clips)
           if (_ui.timelineClipIds.value.contains(clip.id.toString())) clip.id.toString(),
   };

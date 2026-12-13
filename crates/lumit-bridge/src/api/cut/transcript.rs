@@ -687,7 +687,6 @@ impl CompositionReference {
         at_frame: i64,
         insert: bool,
         linked: bool,
-        with_picture: bool,
         arrival: Option<BridgeStreamsArrival>,
     ) -> Result<BridgeCutPaste, BridgeError> {
         let arrival = arrival.unwrap_or(BridgeStreamsArrival::First);
@@ -701,7 +700,6 @@ impl CompositionReference {
                 at,
                 insert,
                 linked,
-                with_picture,
                 arrival,
             )?;
             end_frame = edit.frame_up(end)?;

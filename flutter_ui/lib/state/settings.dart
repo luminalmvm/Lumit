@@ -455,7 +455,6 @@ class InterfaceSettings {
 
   /// Whether a video placed in the Cut timeline keeps its sound on its
   /// picture clip. Off, the sound goes on a linked clip on a sound track.
-  bool cutSoundWithPicture;
 
   /// Whether the Cut timeline stands its tracks in stack order, sound among
   /// picture, with no dividing line.
@@ -703,7 +702,6 @@ class InterfaceSettings {
     this.quantiseSound = true,
     this.peakHoldSeconds = 3,
     this.streamsArrival = StreamsArrival.mixed,
-    this.cutSoundWithPicture = false,
     this.cutTracksAnyOrder = false,
     this.playheadStaysOnStop = false,
     this.newKeyframes = NewKeyframes.neighbours,
@@ -779,7 +777,6 @@ class InterfaceSettings {
         'quantise_sound': quantiseSound,
         'peak_hold_seconds': peakHoldSeconds,
         'audio_streams_arrival': streamsArrival.name,
-        'cut_sound_with_picture': cutSoundWithPicture,
         'cut_tracks_any_order': cutTracksAnyOrder,
         'playhead_stays_on_stop': playheadStaysOnStop,
         'new_keyframes': newKeyframes.name,
@@ -887,7 +884,6 @@ class InterfaceSettings {
                 (j['audio_streams_arrival'] ??
                     (j['streams_arrival'] == 'split' ? 'split' : null)),
             orElse: () => StreamsArrival.mixed),
-        cutSoundWithPicture: j['cut_sound_with_picture'] as bool? ?? false,
         cutTracksAnyOrder: j['cut_tracks_any_order'] as bool? ?? false,
         // Absent means off here too, but for the opposite reason: the returning
         // playhead is the *new* default, so a settings file written

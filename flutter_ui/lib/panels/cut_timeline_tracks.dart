@@ -135,6 +135,9 @@ class CutTrack {
 
   bool get bus => kind == CutTrackKind.bus;
 
+  late final bool pictureCarriesAudio =
+      kind == CutTrackKind.picture && clips.any((clip) => clip.audible);
+
   /// An audio file placed from another page can still be a plain footage
   /// layer. Its source is on the layer itself until it is converted to clips.
   bool get layerWave => kind == CutTrackKind.layerSound ||
@@ -272,17 +275,17 @@ class CutMoveRows {
 
   int? moved(int from, int to, int row) {
     final kind = tracks[from].kind;
-    if (tracks[to].kind != kind) return row == from ? to : row;
+    if (tracks[to].kind != kind) return null;
     if (tracks[row].kind != kind) return row;
     final lanes = _lanes[kind]!;
     final at = _position[row]! + _position[to]! - _position[from]!;
     return at < 0 || at >= lanes.length ? null : lanes[at];
   }
 
-  int target(int from, int over, Set<int> rows, {required bool pictureOnGrabbedRow}) {
+  int target(int from, int over, Set<int> rows) {
     final step = (over - from).sign;
     for (var to = over; to != from; to -= step) {
-      if (!tracks[to].takesClips || (tracks[to].sound && pictureOnGrabbedRow)) continue;
+      if (!tracks[to].takesClips || tracks[from].kind != tracks[to].kind) continue;
       if (rows.every((row) {
         final dest = moved(from, to, row);
         return dest != null && !tracks[dest].entry.info.switches.locked;

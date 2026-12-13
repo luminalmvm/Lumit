@@ -915,7 +915,7 @@ class _OutlineRowState extends State<OutlineRow> {
         onCancel: _cancelRename,
       );
     }
-    final sequence = info.kind == BridgeLayerKind.sequence;
+    final sequence = hasTimelineClips(widget.entry);
     // A property link dropped on the name writes the layer alone.
     return LinkDrop(
       ref: (link) => PropertyRef.layer(info.name,

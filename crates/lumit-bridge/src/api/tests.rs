@@ -1459,7 +1459,12 @@ fn detaching_audio_leaves_the_comp_sounding_exactly_as_it_did() {
     // is the row this command exists for. (Footage that draws and sings needs a
     // real container; the precomp asks the same question of the same walk.)
     let outer = add_comp(&project, "Edit");
-    let precomp = outer.add_precomp_layer(&inner, None).expect("nested");
+    let template = crate::edits::precomp_layer(
+        &outer.document().expect("document"),
+        &outer.composition().expect("outer"),
+        &inner.composition().expect("inner"),
+    );
+    let precomp = outer.add_at(template, None).expect("nested");
     precomp
         .set_volume_db(BridgeScalar::Static(-3.0))
         .expect("a level to carry across");
@@ -2223,7 +2228,7 @@ fn a_composition_nests_into_another_but_not_into_itself() {
     let inner = project.new_composition("Inner".into(), None).expect("comp");
     let outer = project.new_composition("Outer".into(), None).expect("comp");
 
-    let placed = outer.add_precomp_layer(&inner, None).expect("nested");
+    let placed = outer.add_precomp_layer(&inner, None, None).expect("nested");
     assert_eq!(placed.get_kind().expect("kind"), BridgeLayerKind::Precomp);
     assert_eq!(placed.get_name().expect("name"), "Inner");
 
@@ -2233,7 +2238,7 @@ fn a_composition_nests_into_another_but_not_into_itself() {
     assert!(matches!(source, ItemReference::Composition(_)));
 
     assert!(matches!(
-        outer.add_precomp_layer(&outer, None),
+        outer.add_precomp_layer(&outer, None, None),
         Err(BridgeError::InvalidComp)
     ));
     assert_eq!(outer.get_layers().expect("layers").len(), 1);
@@ -4435,7 +4440,6 @@ fn a_linked_ripple_delete_closes_both_layers_in_one_step() {
             at,
             false,
             true,
-            false,
             None,
         );
         assert_eq!(done.expect("placed"), BridgeCutResult::Done);
@@ -4531,7 +4535,6 @@ pub(super) fn cut_row(clips: i64) -> (ProjectReference, CompositionReference, La
             at,
             false,
             true,
-            false,
             None,
         );
         assert_eq!(done.expect("placed"), BridgeCutResult::Done);
@@ -5667,7 +5670,7 @@ fn dropping_a_comp_in_copies_its_markers_onto_the_layer() {
         }])
         .expect("marked");
 
-    let placed = outer.add_precomp_layer(&source, None).expect("placed");
+    let placed = outer.add_precomp_layer(&source, None, None).expect("placed");
     let on_layer = placed.get_markers().expect("layer markers");
     assert_eq!(on_layer.len(), 1, "the marker came along");
     assert_eq!(on_layer[0].label, "Drop");
@@ -5984,7 +5987,7 @@ fn switching_retime_off_re_hangs_the_layer_on_its_source() {
         )
         .expect("comp");
     let outer = project.new_composition("Outer".into(), None).expect("comp");
-    let layer = outer.add_precomp_layer(&inner, None).expect("nested");
+    let layer = outer.add_precomp_layer(&inner, None, None).expect("nested");
 
     // Retimed, a layer is any length it likes: stretched to twenty seconds.
     layer.toggle_retime_property().expect("on");
@@ -6086,7 +6089,7 @@ fn a_flattened_retime_is_removed_rather_than_freezing_the_layer() {
         )
         .expect("comp");
     let outer = project.new_composition("Outer".into(), None).expect("comp");
-    let layer = outer.add_precomp_layer(&inner, None).expect("nested");
+    let layer = outer.add_precomp_layer(&inner, None, None).expect("nested");
 
     layer.toggle_retime_property().expect("on");
     assert!(layer.get_retime_property().expect("read").is_some());
@@ -6190,7 +6193,7 @@ fn enabling_retime_keys_the_layer_where_it_sits() {
     let project = LumitBridgeState::new_project(None).expect("a new project");
     let comp = project.new_composition("Scene".into(), None).expect("comp");
     let inner = project.new_composition("Inner".into(), None).expect("comp");
-    let layer = comp.add_precomp_layer(&inner, None).expect("nested");
+    let layer = comp.add_precomp_layer(&inner, None, None).expect("nested");
 
     // Moved to comp second 3 and trimmed a second off its head: its own zero
     // sits at comp second 2, so local time at the in point is one second.
@@ -7037,9 +7040,9 @@ fn get_flow_names_the_comps_either_side() {
     let (project, ..) = project_with_folder();
     let comp = |name: &str| project.new_composition(name.into(), None).expect("comp");
     let (film, shot, plate, grain) = (comp("Film"), comp("Shot"), comp("Plate"), comp("Grain"));
-    film.add_precomp_layer(&shot, None).expect("nested");
-    shot.add_precomp_layer(&plate, None).expect("nested");
-    plate.add_precomp_layer(&grain, None).expect("nested");
+    film.add_precomp_layer(&shot, None, None).expect("nested");
+    shot.add_precomp_layer(&plate, None, None).expect("nested");
+    plate.add_precomp_layer(&grain, None, None).expect("nested");
 
     let flow = shot.get_flow().expect("flow");
     assert_eq!(flow.name, "Shot");
@@ -9417,7 +9420,7 @@ fn a_layer_with_no_inputs_is_offered_a_fresh_one_and_adopts_it_on_commit() {
     let (project, graph, _) = node_graph_to_wire();
     let comp = add_comp(&project, "Scene");
     a_graph_with_inputs(&graph, &["amount"]);
-    let layer = comp.add_precomp_layer(&graph, None).expect("placed");
+    let layer = comp.add_precomp_layer(&graph, None, None).expect("placed");
 
     // Strip them, which is how a layer from an older file arrives.
     let state = project.state().expect("state");
@@ -9971,7 +9974,7 @@ fn audio_streams_split_onto_rows_and_merge_back_sounding_the_same() {
     let Some((project, comp, footage)) = two_stream_recording(dir.path()) else {
         return; // no ffmpeg on this machine
     };
-    comp.add_footage_layer(&footage, false, None, None)
+    comp.add_audio_layer(&footage, None)
         .expect("placed");
     let layer = comp.get_layers().expect("layers").remove(0);
 
@@ -10026,12 +10029,11 @@ fn audio_streams_split_onto_rows_and_merge_back_sounding_the_same() {
     assert!(apart(&mix_of(&project, &comp), &first_alone) == 0.0);
     project.redo().expect("redone");
 
-    // Asked of the row that was split off, it is the picture's row that stays.
     let off = comp.get_layers().expect("layers").remove(1);
     assert!(off.merge_audio_streams().expect("merged"));
     let rows = comp.get_layers().expect("layers");
     assert_eq!(rows.len(), 1);
-    assert!(rows[0].equals(&layer));
+    let layer = &rows[0];
     assert_eq!(layer.audio_streams().expect("asked").chosen, [0, 1]);
     assert!(
         apart(&mix_of(&project, &comp), &split) < 1e-5,
@@ -10052,26 +10054,61 @@ fn audio_streams_split_onto_rows_and_merge_back_sounding_the_same() {
 #[test]
 #[cfg(feature = "media")]
 fn a_recording_arrives_with_its_streams_as_the_setting_says() {
+    use crate::api::cut::{BridgeCutMove, BridgeCutResult};
     use crate::api::layer::BridgeLayerKind;
     use crate::api::streams::BridgeStreamsArrival;
     let dir = tempfile::tempdir().expect("temp dir");
     let Some((project, comp, footage)) = two_stream_recording(dir.path()) else {
         return; // no ffmpeg on this machine
     };
-    let chosen = |layer: &LayerReference| layer.audio_streams().expect("asked").chosen;
+    let clip_of = |row: &LayerReference| {
+        let lumit_core::model::LayerKind::Sequence { mut clips } = row.item().expect("row").kind
+        else {
+            panic!("a Sequence layer");
+        };
+        clips.remove(0)
+    };
 
     comp.add_footage_layer(&footage, false, None, Some(BridgeStreamsArrival::Mixed))
         .expect("placed mixed");
     let rows = comp.get_layers().expect("layers");
-    assert_eq!(rows.len(), 1);
-    assert_eq!(chosen(&rows[0]), [0, 1]);
+    assert_eq!(rows.len(), 2);
+    let (picture, sound) = (clip_of(&rows[0]), clip_of(&rows[1]));
+    assert_eq!(sound.audio_streams.places(), [0, 1]);
+    assert!(!picture.audible && sound.audible);
+    assert!(picture.link.is_some() && picture.link == sound.link);
+    let before = mix_of(&project, &comp);
+    let link = |on| comp.cut_set_link(vec![picture.id, sound.id], on).expect("link");
+    assert_eq!(link(false), BridgeCutResult::Done);
+    let move_sound = |frames| {
+        comp.cut_move(
+            vec![sound.id],
+            sound.id,
+            frames,
+            None,
+            true,
+            BridgeCutMove { overlap: false, ripple: false, nudge_ticks: 0, transition: None },
+        )
+        .expect("move")
+    };
+    assert_eq!(move_sound(12), BridgeCutResult::Done);
+    let moved = row_frames(&rows[1])[0].0;
+    assert_eq!((row_frames(&rows[0])[0].0, moved), (0, 12));
+    assert_eq!(link(true), BridgeCutResult::Done);
+    assert_eq!(row_frames(&rows[1])[0].0, moved);
+    assert_eq!(move_sound(5), BridgeCutResult::Done);
+    assert_eq!((row_frames(&rows[0])[0].0, row_frames(&rows[1])[0].0), (5, 17));
+    for _ in 0..4 {
+        project.undo().expect("undone");
+    }
+    assert!(apart(&mix_of(&project, &comp), &before) < 1e-5);
     project.undo().expect("undone");
 
     comp.add_footage_layer(&footage, false, None, Some(BridgeStreamsArrival::Split))
         .expect("placed apart");
     let rows = comp.get_layers().expect("layers");
-    assert_eq!(rows.len(), 2);
-    assert_eq!((chosen(&rows[0]), chosen(&rows[1])), (vec![0], vec![1]));
+    assert_eq!(rows.len(), 3);
+    assert_eq!((clip_of(&rows[1]).audio_streams.places(), clip_of(&rows[2]).audio_streams.places()), (&[0][..], &[1][..]));
     assert_eq!(rows[1].get_kind().expect("kind"), BridgeLayerKind::Audio);
     // One placement, one undo step.
     project.undo().expect("undone");
@@ -10080,24 +10117,26 @@ fn a_recording_arrives_with_its_streams_as_the_setting_says() {
     comp.add_footage_layer(&footage, true, None, Some(BridgeStreamsArrival::Split))
         .expect("placed apart, as clips");
     let rows = comp.get_layers().expect("layers");
-    assert_eq!(rows.len(), 2);
-    let clip_of = |row: &LayerReference| {
-        let lumit_core::model::LayerKind::Sequence { mut clips } = row.item().expect("row").kind
-        else {
-            panic!("a Sequence layer");
-        };
-        clips.remove(0)
-    };
+    assert_eq!(rows.len(), 3);
     let (picture, sound) = (clip_of(&rows[0]), clip_of(&rows[1]));
     assert!(picture.link.is_some() && picture.link == sound.link);
-    assert_eq!(sound.audio_streams.places(), [1]);
+    assert_eq!(sound.audio_streams.places(), [0]);
     assert!(rows[1].item().expect("row").audio_only);
     // Merged from the row, the picture's clip takes both and the sound row
     // goes with its clip.
     assert!(rows[0].merge_audio_streams().expect("merged"));
     let rows = comp.get_layers().expect("layers");
-    assert_eq!(rows.len(), 1);
-    assert_eq!(clip_of(&rows[0]).audio_streams.places(), [0, 1]);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(clip_of(&rows[1]).audio_streams.places(), [0, 1]);
+    assert!(!clip_of(&rows[0]).audible);
+    let nested = add_comp(&project, "Nested");
+    nested.add_precomp_layer(&comp, None, Some(12)).expect("nested");
+    let rows = nested.get_layers().expect("nested layers");
+    assert_eq!(rows.len(), 2);
+    let (picture, sound) = (clip_of(&rows[0]), clip_of(&rows[1]));
+    assert!(picture.link.is_some() && picture.link == sound.link);
+    assert_eq!((row_frames(&rows[0])[0].0, row_frames(&rows[1])[0].0), (12, 12));
+    assert!(!picture.audible && sound.audible);
 }
 
 /// In the Cut timeline a recording's streams are linked sound clips, a track
@@ -10122,7 +10161,6 @@ fn a_cut_places_splits_and_merges_a_recordings_streams_as_linked_clips() {
         0,
         false,
         true,
-        false,
         arrival,
     );
     assert_eq!(placed.expect("placed"), BridgeCutResult::Done);

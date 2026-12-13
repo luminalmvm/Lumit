@@ -88,7 +88,6 @@ impl CompositionReference {
         footage: &FootageReference,
         source_in: BridgeRational,
         linked: bool,
-        with_picture: bool,
         arrival: Option<BridgeStreamsArrival>,
     ) -> Result<BridgeCutResult, BridgeError> {
         let arrival = arrival.unwrap_or(BridgeStreamsArrival::First);
@@ -98,7 +97,6 @@ impl CompositionReference {
             footage,
             source_in,
             linked,
-            with_picture,
             arrival,
         )
     }
@@ -115,7 +113,6 @@ impl CompositionReference {
         source_in: BridgeRational,
         source_out: BridgeRational,
         linked: bool,
-        with_picture: bool,
         arrival: Option<BridgeStreamsArrival>,
         destination: Option<BridgeSpan>,
     ) -> Result<BridgeCutResult, BridgeError> {
@@ -128,7 +125,6 @@ impl CompositionReference {
             source_in,
             source_out,
             linked,
-            with_picture,
             arrival,
             destination,
         )

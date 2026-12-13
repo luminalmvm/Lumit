@@ -1189,7 +1189,7 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     int? end;
     final done = _ui.placeLikeSource(
       name: name,
-      (target, linked, withPicture, arrival) {
+      (target, linked, arrival) {
         final placed = comp.cutPlaceWords(
           target: fronted ? target : null,
           footage: footage,
@@ -1197,7 +1197,6 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
           atFrame: at,
           insert: insert,
           linked: linked,
-          withPicture: withPicture,
           arrival: arrival,
         );
         end = placed.endFrame;

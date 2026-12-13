@@ -803,10 +803,10 @@ class CompositionReference {
   /// The render still guards against a loop a hand-edited file brings,
   /// and the Hierarchy panel bounds its own recursion.
   LayerReference addPrecompLayer(
-          {required CompositionReference comp, int? row}) =>
+          {required CompositionReference comp, int? row, int? startFrame}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceAddPrecompLayer(
-              that: this, comp: comp, row: row);
+              that: this, comp: comp, row: row, startFrame: startFrame);
 
   /// Add an empty Sequence layer — a clip row spanning the comp.
   LayerReference addSequenceLayer({int? row}) => BridgeLib.instance.api
@@ -1274,7 +1274,6 @@ class CompositionReference {
           required BridgeRational sourceIn,
           required BridgeRational sourceOut,
           required bool linked,
-          required bool withPicture,
           BridgeStreamsArrival? arrival,
           BridgeSpan? destination}) =>
       BridgeLib.instance.api
@@ -1285,7 +1284,6 @@ class CompositionReference {
               sourceIn: sourceIn,
               sourceOut: sourceOut,
               linked: linked,
-              withPicture: withPicture,
               arrival: arrival,
               destination: destination);
 
@@ -1568,7 +1566,6 @@ class CompositionReference {
           required int atFrame,
           required bool insert,
           required bool linked,
-          required bool withPicture,
           BridgeStreamsArrival? arrival}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceCutPlace(
           that: this,
@@ -1579,7 +1576,6 @@ class CompositionReference {
           atFrame: atFrame,
           insert: insert,
           linked: linked,
-          withPicture: withPicture,
           arrival: arrival);
 
   /// Put the whole of `comp` down at `at_frame` as one clip, the drop of a
@@ -1606,7 +1602,6 @@ class CompositionReference {
           required BridgeRational sourceOut,
           required int atFrame,
           required bool insert,
-          required bool withPicture,
           UuidValue? picture,
           UuidValue? sound}) =>
       BridgeLib.instance.api
@@ -1618,7 +1613,6 @@ class CompositionReference {
               sourceOut: sourceOut,
               atFrame: atFrame,
               insert: insert,
-              withPicture: withPicture,
               picture: picture,
               sound: sound);
 
@@ -1653,7 +1647,6 @@ class CompositionReference {
           required int atFrame,
           required bool insert,
           required bool linked,
-          required bool withPicture,
           BridgeStreamsArrival? arrival}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceCutPlaceWords(
@@ -1664,7 +1657,6 @@ class CompositionReference {
               atFrame: atFrame,
               insert: insert,
               linked: linked,
-              withPicture: withPicture,
               arrival: arrival);
 
   void cutPreviewMove(
@@ -1733,7 +1725,6 @@ class CompositionReference {
           required FootageReference footage,
           required BridgeRational sourceIn,
           required bool linked,
-          required bool withPicture,
           BridgeStreamsArrival? arrival}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceCutReplace(
           that: this,
@@ -1741,7 +1732,6 @@ class CompositionReference {
           footage: footage,
           sourceIn: sourceIn,
           linked: linked,
-          withPicture: withPicture,
           arrival: arrival);
 
   /// Insert a clipboard selection at the playhead, splitting every unlocked sequence row.
@@ -1775,6 +1765,11 @@ class CompositionReference {
           endEdge: endEdge,
           toFrame: toFrame,
           linked: linked);
+
+  BridgeCutResult cutSetLink(
+          {required List<UuidValue> clips, required bool linked}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceCutSetLink(
+          that: this, clips: clips, linked: linked);
 
   /// Show take number `take` of `clip`. `Nothing` for take nought or one
   /// it does not hold.

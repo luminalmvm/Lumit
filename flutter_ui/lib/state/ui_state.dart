@@ -4925,7 +4925,6 @@ class LumitUiState extends ChangeNotifier {
           sourceOut: seconds(last + 1),
           atFrame: at,
           insert: insert,
-          withPicture: workspace.interface.cutSoundWithPicture,
           picture: view.anglePicture,
           sound: view.angleSound,
         ));
@@ -5062,7 +5061,6 @@ class LumitUiState extends ChangeNotifier {
           atFrame: at,
           insert: insert,
           linked: cutLinked.value,
-          withPicture: workspace.interface.cutSoundWithPicture,
           arrival: streamsArrival,
         ));
     if (!done) return;
@@ -5074,19 +5072,16 @@ class LumitUiState extends ChangeNotifier {
   /// A placing edit made by another panel, the Transcript panel's words going
   /// into the composition: the same target layer and switches the source
   /// side's Insert and Overwrite use, so the two doors cannot disagree.
-  /// [edit] is handed the layer to land on and the Linked, sound-with-picture
-  /// and streams settings as the engine's calls take them. Answers whether it
+  /// [edit] is handed the target layer and the Linked and streams settings. Answers whether it
   /// went through.
   bool placeLikeSource(
-    BridgeCutResult Function(LayerReference? target, bool linked,
-            bool withPicture, BridgeStreamsArrival arrival)
+    BridgeCutResult Function(LayerReference? target, bool linked, BridgeStreamsArrival arrival)
         edit, {
     String? name,
   }) =>
       _sourceEdit(
           name: name,
-          () => edit(_sourceTarget(), cutLinked.value,
-              workspace.interface.cutSoundWithPicture, streamsArrival));
+          () => edit(_sourceTarget(), cutLinked.value, streamsArrival));
 
   /// The source side's Replace: the source from its In over the clip picked
   /// in the Cut timeline, which keeps its place and its length.
@@ -5100,7 +5095,6 @@ class LumitUiState extends ChangeNotifier {
           footage: marked.footage,
           sourceIn: marked.from,
           linked: cutLinked.value,
-          withPicture: workspace.interface.cutSoundWithPicture,
           arrival: streamsArrival,
         ));
   }
@@ -5128,7 +5122,6 @@ class LumitUiState extends ChangeNotifier {
           sourceIn: marked.from,
           sourceOut: marked.to,
           linked: cutLinked.value,
-          withPicture: workspace.interface.cutSoundWithPicture,
           arrival: streamsArrival,
           destination: destination,
         ));

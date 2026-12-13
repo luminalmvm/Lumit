@@ -1082,8 +1082,7 @@ class Outline extends StatelessWidget {
                   key: ValueKey<String>('tl-row-${rows[i].id}'),
                   comp: comp,
                   entry: rows[i].entry,
-                  onOpenSequence: rows[i].entry.info.kind ==
-                              BridgeLayerKind.sequence ||
+                  onOpenSequence: hasTimelineClips(rows[i].entry) ||
                           rows[i].captions
                       ? () => onOpenSequence?.call(rows[i].entry)
                       : null,
