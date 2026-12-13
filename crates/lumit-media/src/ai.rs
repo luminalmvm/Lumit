@@ -488,7 +488,7 @@ fn contents(page: &Page<'_>) -> Vec<(i32, i32)> {
 
 fn one_run(page: &Page<'_>, doc: &AiArtboard, keep: usize, run: u32) -> Option<Vec<u8>> {
     let layer = doc.layers.get(keep)?;
-    if layer.blends.len() < 2 {
+    if layer.blends.len() < 2 || usize::try_from(run).ok()? >= layer.blends.len() {
         return None;
     }
     let data = page.page_stream()?;
@@ -548,7 +548,10 @@ fn picked(
             .filter(|keep| *keep < doc.layers.len())
             .ok_or_else(|| bad("no such layer"))?;
         let page = page(&pdf, artboard)?;
-        let content = run.and_then(|run| one_run(page, &doc, keep, run));
+        let gone = || bad("no such layer");
+        let content = run
+            .map(|run| one_run(page, &doc, keep, run).ok_or_else(gone))
+            .transpose()?;
         pdf = Pdf::new(only(&pdf, page, &doc, keep, content)?)
             .map_err(|_| bad("the layers can't be told apart"))?;
         if !took(&pdf, doc.layers.len()) {
