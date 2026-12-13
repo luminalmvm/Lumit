@@ -2,7 +2,7 @@
 //!
 //! # In plain terms
 //!
-//! "Probing" a file means opening it far enough to read its vital statistics —
+//! "Probing" a file means opening it far enough to read its vital statistics â€”
 //! how big the picture is, how fast it runs, how long it lasts, whether it
 //! carries sound. It is not a decode, but it is still FFmpeg opening a
 //! container off a disk, and on a slow drive or a network share it can take
@@ -20,7 +20,7 @@
 //!   Importing a file, opening a project and relinking all say it, so the
 //!   answers are usually already waiting by the time a panel asks.
 //! - [`ensure_probed`] says "I need the answer now". It takes a cached answer
-//!   when there is one and otherwise probes on the spot — the **fallback** that
+//!   when there is one and otherwise probes on the spot â€” the **fallback** that
 //!   makes this a speed-up and never a change of behaviour. Every route that
 //!   used to call `lumit_media::probe::probe` directly calls this instead, so
 //!   the answer is identical whether or not the worker got there first.
@@ -28,7 +28,7 @@
 //! **Nothing is drained and nothing is polled**, and that is deliberate. The
 //! worker files its results straight into the cache under a key that carries
 //! the file's own size and modification time, so a result can only ever be read
-//! back for the exact file it was taken from — the same discipline the
+//! back for the exact file it was taken from â€” the same discipline the
 //! decode-ahead threads use (`lumit_render::prefetch`: correctness rides the key, not
 //! timing). A file that is replaced, moved or deleted between one question and
 //! the next re-stamps to a different key and is probed again, which is what
@@ -36,7 +36,7 @@
 //!
 //! The lock is never held across a probe: a look-up takes it, clones what it
 //! found and lets go; a miss probes with nothing held and takes the lock back
-//! only to file the result (docs/14 §3).
+//! only to file the result (docs/14 Â§3).
 
 #[cfg(feature = "media")]
 use lumit_media::sequence::MediaSource;
@@ -67,7 +67,7 @@ pub(crate) enum Probed {
 
 /// A file's identity for cache purposes: its length and modification time.
 ///
-/// Cheap — one `stat` — and enough to notice the cases that matter: a relink to
+/// Cheap â€” one `stat` â€” and enough to notice the cases that matter: a relink to
 /// a different file, a re-export over the top of the old one, a file that has
 /// gone away. It is not a content hash and does not pretend to be; the cost of
 /// being wrong is one stale readout, and the fingerprinting that *does* hash
@@ -77,13 +77,13 @@ type Stamp = (u64, Option<SystemTime>);
 
 /// How many files' answers to keep. A project's footage list is tens of items;
 /// this holds a large one whole and evicts oldest-first past it, because
-/// correctness never depends on the cache (docs/14 §5) — a miss is a probe.
+/// correctness never depends on the cache (docs/14 Â§5) â€” a miss is a probe.
 #[cfg(feature = "media")]
 const MAX_ENTRIES: usize = 512;
 
 /// How many probes may be waiting for the worker at once. Past this a request
 /// is simply dropped: the file still probes, on whichever thread asks for it
-/// first, and an unbounded queue of paths is not a thing to grow (docs/14 §5).
+/// first, and an unbounded queue of paths is not a thing to grow (docs/14 Â§5).
 #[cfg(feature = "media")]
 const MAX_QUEUED: usize = 256;
 
@@ -93,7 +93,7 @@ struct Entry {
     probed: Probed,
     /// Whether the worker produced this, rather than a caller probing inline.
     /// Only the tests read it, and they read it to prove which of the two
-    /// paths ran — a counter would have said "a probe happened somewhere",
+    /// paths ran â€” a counter would have said "a probe happened somewhere",
     /// which is not the same claim.
     #[cfg_attr(not(test), allow(dead_code))]
     off_thread: bool,
@@ -116,8 +116,8 @@ fn cache() -> &'static Mutex<Cache> {
 }
 
 /// The generation queued work belongs to. [`clear`] bumps it, and the worker
-/// drops any job stamped with an older one — the cancellation rule (docs/14
-/// §6): a project that has closed must not have its files probed on the next
+/// drops any job stamped with an older one â€” the cancellation rule (docs/14
+/// Â§6): a project that has closed must not have its files probed on the next
 /// project's time.
 #[cfg(feature = "media")]
 fn generation() -> &'static AtomicU64 {
@@ -172,7 +172,7 @@ fn run(rx: &Receiver<Job>) {
 }
 
 /// This file's length and modification time, or `None` when it is not a file
-/// we can read at all — which is the same answer a probe of it would give.
+/// we can read at all â€” which is the same answer a probe of it would give.
 #[cfg(feature = "media")]
 fn stamp(src: &MediaSource) -> Option<Stamp> {
     let path = src.on_disk();
@@ -214,7 +214,7 @@ fn lookup(src: &MediaSource, stamp: Stamp) -> Option<Probed> {
 }
 
 /// File an answer, evicting oldest-first to stay inside the budget, and take
-/// the path off the queue in the same turn of the lock — so a queue that has
+/// the path off the queue in the same turn of the lock â€” so a queue that has
 /// emptied means every answer is readable.
 #[cfg(feature = "media")]
 fn store(src: &MediaSource, stamp: Stamp, probed: Probed, off_thread: bool) {
@@ -238,7 +238,7 @@ fn store(src: &MediaSource, stamp: Stamp, probed: Probed, off_thread: bool) {
     }
     while held.order.len() > MAX_ENTRIES {
         // `order` is non-empty here (its length is over the cap), but the
-        // no-panic rule (docs/14 §4) prefers a match to an index.
+        // no-panic rule (docs/14 Â§4) prefers a match to an index.
         let Some(oldest) = held.order.first().cloned() else {
             break;
         };
@@ -260,13 +260,15 @@ fn unqueue(src: &MediaSource) {
 fn whole_file(mut src: MediaSource) -> MediaSource {
     let piece = src
         .source_layer
-        .and_then(|l| l.1)
+        .and_then(|l| l.run)
         .is_some_and(lumit_media::ai::is_piece);
     if !(piece && lumit_media::ai::is_ai(src.on_disk())) {
-        src.source_layer = src
-            .source_layer
-            .filter(|l| l.3 != 0)
-            .map(|l| (0, None, false, l.3));
+        src.source_layer = src.source_layer.filter(|l| l.artboard != 0).map(|l| {
+            lumit_core::file_layer::FileLayer {
+                artboard: l.artboard,
+                ..Default::default()
+            }
+        });
     }
     src
 }
@@ -319,8 +321,8 @@ pub(crate) fn request(src: impl Into<MediaSource>) {
 }
 
 /// The same call in a build with no decoder, where there is nothing to probe
-/// and so nothing to do. It still takes whatever the caller has — a path, a
-/// `MediaSource` — because the callers are the same callers, and the
+/// and so nothing to do. It still takes whatever the caller has â€” a path, a
+/// `MediaSource` â€” because the callers are the same callers, and the
 /// documented promise ("nothing depends on this having run") is the promise
 /// that lets this be empty rather than a stub that pretends to queue.
 #[cfg(not(feature = "media"))]
@@ -438,7 +440,7 @@ mod tests {
     }
 
     /// Spin until `path` has an answer, up to two seconds. Returns whether one
-    /// arrived — a bounded wait rather than a sleep, so the test is as quick as
+    /// arrived â€” a bounded wait rather than a sleep, so the test is as quick as
     /// the machine is and still cannot hang the suite.
     fn wait_for(path: &std::path::Path) -> bool {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);

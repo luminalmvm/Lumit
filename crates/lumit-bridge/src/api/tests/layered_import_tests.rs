@@ -424,8 +424,9 @@ fn a_clipped_layer_takes_its_base_as_its_matte_and_reads_whole() {
     };
     let saved = serde_json::to_string(item).expect("the item saves");
     let back: FootageItem = serde_json::from_str(&saved).expect("the item loads");
-    let (place, id, matted, _) = back.file_layer().expect("a file layer");
-    let frame = lumit_media::psd::read_layer(&path, (place, id, matted)).expect("the layer reads");
+    let layer = back.source_layer.expect("a file layer");
+    let frame = lumit_media::psd::read_layer(&path, (layer.place, layer.id, layer.matted))
+        .expect("the layer reads");
     assert_eq!(frame.rgba[3], 255, "the matte clips it, not its picture");
 }
 
@@ -554,7 +555,10 @@ fn an_illustrator_document_imports_as_a_comp_of_its_layers() {
     }));
     let second = lumit_media::sequence::MediaSource {
         path: cards,
-        source_layer: Some((0, None, false, 1)),
+        source_layer: Some(lumit_core::file_layer::FileLayer {
+            artboard: 1,
+            ..Default::default()
+        }),
         ..Default::default()
     };
     let probe = crate::probe::ensure_probed(&second).expect("the artboard probes");
@@ -600,7 +604,7 @@ fn an_illustrator_layer_of_two_blend_modes_comes_in_as_a_layer_for_each() {
         .map(|l| {
             let pick = match &l.kind {
                 LayerKind::Footage { item } => match doc.item(*item) {
-                    Some(ProjectItem::Footage(f)) => f.file_layer().map(|l| (l.0, l.1)),
+                    Some(ProjectItem::Footage(f)) => f.source_layer.map(|l| (l.place, l.run)),
                     _ => None,
                 },
                 _ => None,
@@ -721,7 +725,7 @@ fn comes_in_as_a_comp_of_its_sublayers(
         .map(|l| {
             let pick = match &l.kind {
                 LayerKind::Footage { item } => match doc.item(*item) {
-                    Some(ProjectItem::Footage(f)) => f.file_layer().map(|l| (l.0, l.1)),
+                    Some(ProjectItem::Footage(f)) => f.source_layer.map(|l| (l.place, l.run)),
                     _ => None,
                 },
                 _ => None,
@@ -749,8 +753,8 @@ fn comes_in_as_a_comp_of_its_sublayers(
         };
         let path = std::path::Path::new(&footage.media.absolute_path);
         let (index, run) = footage
-            .file_layer()
-            .and_then(|(i, r, ..)| Some((i, r?)))
+            .source_layer
+            .and_then(|l| Some((l.place, l.run?)))
             .unwrap();
         let [left, top, width, height] = lumit_media::ai::piece_box(path, 0, index, run).unwrap();
         assert!(

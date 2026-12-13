@@ -51,8 +51,16 @@ impl AiBuild<'_> {
         }
         let id = Uuid::now_v7();
         let at = (index, self.artboard);
-        self.items
-            .push(layer_item(self.path, id, at, &name, run, false));
+        self.items.push(layer_item(
+            self.path,
+            id,
+            at,
+            &name,
+            FileLayer {
+                run,
+                ..Default::default()
+            },
+        ));
         let mut layer =
             crate::edits::base_layer(name, LayerKind::Footage { item: id }, self.out, transform);
         layer.blend = blend;
