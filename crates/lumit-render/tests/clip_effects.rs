@@ -268,6 +268,93 @@ fn an_adjustment_clip_processes_the_tracks_below_only_during_its_span() {
 }
 
 #[test]
+fn clip_placement_reaches_the_canvas_before_the_picture_is_cropped() {
+    use lumit_core::anim::Property;
+    use lumit_core::model::EffectValue;
+    use lumit_core::sequence::effect_stack::PLACEMENT;
+    let Ok(mut renderer) = lumit_render::headless::HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let second = |n| Rational::new(n, 1).unwrap();
+    let def = Uuid::now_v7();
+    let mut doc = Document::new();
+    doc.items
+        .push(solid(def, "Card", [1.0, 0.0, 0.0, 1.0], 32, 32));
+    let card = |at: i64| {
+        let mut c = Clip::new(
+            ClipSource::Solid(def),
+            Rational::ZERO,
+            second(2),
+            second(at),
+            second(2),
+        );
+        let mut place =
+            lumit_core::fx::builtins::instantiate_for_raster("transform", 32.0, 32.0).unwrap();
+        place.id = c.id;
+        place.extra.insert(PLACEMENT.into(), true.into());
+        for (name, n) in [
+            ("position_x", 32.0),
+            ("position_y", 32.0),
+            ("scale_x", 200.0),
+            ("scale_y", 200.0),
+        ] {
+            place
+                .params
+                .iter_mut()
+                .find(|p| p.id == name)
+                .unwrap()
+                .value = EffectValue::Float(Property::fixed(n));
+        }
+        c.effects.push(place);
+        c
+    };
+    let row = layer(
+        "Picture",
+        LayerKind::Sequence {
+            clips: vec![card(0), card(1)].into(),
+        },
+    );
+    let host = comp_of("Programme", vec![row]);
+    let id = host.id;
+    doc.items.push(ProjectItem::Composition(host));
+    let original = Arc::new(doc);
+    let red = |px: [u8; 3]| px[0] > 200 && px[1] < 30;
+    for n in [30, 90, 150] {
+        let (px, w, h) = renderer.render_rgba(&original, id, n, 1.0).unwrap();
+        for (x, y) in [(4, 4), (w - 5, h - 5), (w - 5, 4), (4, h - 5)] {
+            assert!(
+                red(rgb(&px, w, x, y)),
+                "lost part of the card at frame {n}, ({x}, {y})"
+            );
+        }
+    }
+    let mut plain = original.clone();
+    let row = &mut Arc::make_mut(&mut plain).comp_mut(id).unwrap().layers[0];
+    if let LayerKind::Sequence { clips } = &mut row.kind {
+        clips[0].effects[0].extra.remove(PLACEMENT);
+    }
+    assert_ne!(key_of(&original, id, 0.5), key_of(&plain, id, 0.5));
+    let (px, w, h) = renderer.render_rgba(&plain, id, 30, 1.0).unwrap();
+    assert!(!red(rgb(&px, w, w - 5, h - 5)));
+    let mut moved = original.clone();
+    let row = &mut Arc::make_mut(&mut moved).comp_mut(id).unwrap().layers[0];
+    row.transform.position_x = Property::fixed(-56.0);
+    if let LayerKind::Sequence { clips } = &mut row.kind {
+        for c in clips.iter_mut() {
+            let x = c.effects[0]
+                .params
+                .iter_mut()
+                .find(|p| p.id == "position_x")
+                .unwrap();
+            x.value = EffectValue::Float(Property::fixed(88.0));
+        }
+    }
+    let (px, w, h) = renderer.render_rgba(&moved, id, 30, 1.0).unwrap();
+    assert!(red(rgb(&px, w, w - 5, h - 5)));
+}
+
+#[test]
 fn a_clips_effects_and_blend_reach_that_clip_alone() {
     let Ok(mut r) = lumit_render::headless::HeadlessRenderer::shared() else {
         lumit_gpu::no_adapter();

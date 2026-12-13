@@ -11,6 +11,7 @@ struct Analysis {
     stamp: String,
     index: OnceLock<MixPeaks>,
     failed: AtomicBool,
+    cancel: AtomicBool,
 }
 
 #[derive(Default)]
@@ -32,7 +33,9 @@ pub(crate) fn retain(expected: Option<String>) {
             .as_ref()
             .is_some_and(|active| expected.as_ref() != Some(&active.stamp))
         {
-            state.analysis = None;
+            if let Some(active) = state.analysis.take() {
+                active.cancel.store(true, Ordering::Release);
+            }
             state.plan = None;
             state.through = 0;
         }
@@ -72,6 +75,7 @@ pub(crate) fn peaks(
             stamp,
             index: OnceLock::new(),
             failed: AtomicBool::new(false),
+            cancel: AtomicBool::new(false),
         });
         state.analysis = Some(Arc::clone(&analysis));
         state.plan = Some(loaded);
@@ -168,6 +172,6 @@ fn write(
         }
         let through = held.through;
         drop(held);
-        writer.step(index, through)?;
+        writer.step_until(index, through, &analysis.cancel)?;
     }
 }

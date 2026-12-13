@@ -19,7 +19,7 @@ use lumit_gpu::composite::Blend;
 use lumit_media::decode::PixelFormat;
 use uuid::Uuid;
 
-use crate::build::read_draw;
+use crate::build::{clip_placement, read_draw};
 use crate::decode::{CompJob, CompLayerPixels, Cut};
 use crate::draw::{CompLayerDraw, DrawSource};
 
@@ -288,7 +288,14 @@ pub(crate) fn mixed(
         ),
         _ => {
             let own = apart.map(|(_, clips, _)| clips);
-            dissolved((doc, layer, lt), going, coming, own, run)
+            dissolved(
+                (doc, comp, layer),
+                (lt, frame_lt, context),
+                going,
+                coming,
+                own,
+                run,
+            )
         }
     }
 }
@@ -307,14 +314,47 @@ pub(crate) fn faded(layer: &Layer, picture: Picture, share: f64, lt: f64) -> Pic
 /// [`Blend::Plus`], as `lumit_core::pixels::dissolve_rgba` mixes two footage
 /// clips, so two whole pictures sum to a whole one. Drawn apart, each clip's
 /// own stack runs on its own picture first, as it does where it shows alone.
+fn canvas(
+    comp: &Composition,
+    (outgoing, incoming): (&Clip, &Clip),
+    size: (f32, f32),
+) -> (f32, f32) {
+    if [outgoing, incoming].iter().any(|c| {
+        c.fx && c
+            .effects
+            .iter()
+            .any(|e| e.enabled && lumit_core::sequence::effect_stack::is_intrinsic(e))
+    }) {
+        (comp.width as f32, comp.height as f32)
+    } else {
+        size
+    }
+}
+
+fn place_part(
+    draw: &mut CompLayerDraw,
+    own: &mut Layer,
+    comp: &Composition,
+    times: (f64, f64),
+    context: &Arc<ExpressionContext>,
+) {
+    if let Some(placement) = clip_placement::take(own, comp, times, context, |_| Default::default())
+    {
+        draw.position = draw.anchor;
+        draw.scale = (100.0, 100.0);
+        placement.apply(draw);
+    }
+}
+
 fn dissolved(
-    (doc, layer, lt): (&Document, &Layer, f64),
+    (doc, comp, layer): (&Document, &Composition, &Layer),
+    (lt, frame_lt, context): (f64, f64, Arc<ExpressionContext>),
     (going, away): (Picture, f64),
     (coming, here): (Picture, f64),
     apart: Option<(&Clip, &Clip)>,
     mut run: impl FnMut(&Layer, &Clip, &mut CompLayerDraw),
 ) -> Picture {
-    let natural = coming.1;
+    let natural = apart.map_or(coming.1, |pair| canvas(comp, pair, coming.1));
     let mut under = part(layer, going, natural);
     under.opacity = (away * 100.0) as f32;
     let mut over = part(layer, coming, natural);
@@ -328,6 +368,7 @@ fn dissolved(
             }
             let mut own = layer.clone();
             (own.effects, own.styles) = (stack, Vec::new());
+            place_part(draw, &mut own, comp, (lt, frame_lt), &context);
             run(&own, clip, draw);
         }
     }
@@ -364,7 +405,7 @@ pub(crate) fn wiped(
     mut prepare: impl FnMut(&Layer, &Clip, &mut CompLayerDraw),
 ) -> Picture {
     let (going, coming) = (whole(layer, going, lt), whole(layer, coming, lt));
-    let natural = coming.1;
+    let natural = canvas(comp, (outgoing, incoming), coming.1);
     let size = going.1;
     let local = lt - incoming.place_start.to_f64();
     let swept = |side, (w, h): (f32, f32)| {
@@ -384,7 +425,7 @@ pub(crate) fn wiped(
     let mut come = own_stack(incoming);
     let sweep = transition::kind(&effect.effect.match_name).map(|k| k.sweep);
     if matches!(sweep, Some(Sweep::Both | Sweep::Peak { .. })) {
-        come.extend(swept(Side::In, natural));
+        come.extend(swept(Side::In, coming.1));
     }
     let diag = ((comp.width as f32).powi(2) + (comp.height as f32).powi(2)).sqrt();
     let markers = MarkerContext::for_layer(comp, layer);
@@ -392,6 +433,7 @@ pub(crate) fn wiped(
         let mut own = layer.clone();
         own.effects = stack;
         own.styles.clear();
+        place_part(draw, &mut own, comp, (lt, frame_lt), &context);
         prepare(&own, clip, draw);
         let (fx_ids, fx) = lumit_core::fx::resolved::resolve_stack_temporal_named(
             &own.effects,
@@ -412,8 +454,8 @@ pub(crate) fn wiped(
     run(&mut going, gone, outgoing);
     let draws = match transition::share(effect, u) {
         Some(here) => {
-            going.opacity = ((1.0 - here) * 100.0) as f32;
-            coming.opacity = (here * 100.0) as f32;
+            going.opacity *= (1.0 - here) as f32;
+            coming.opacity *= here as f32;
             coming.blend = Blend::Plus;
             vec![going, coming]
         }

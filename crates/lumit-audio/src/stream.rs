@@ -87,8 +87,7 @@ impl Slot {
     }
 }
 
-struct File {
-    sound: SoundSource,
+struct Pages {
     pool: Weak<Pool>,
     id: u64,
     block_frames: usize,
@@ -100,7 +99,7 @@ struct File {
     total: AtomicU64,
 }
 
-impl File {
+impl Pages {
     /// The slot for `block` if its table has been made. Lock-free.
     fn slot(&self, block: usize) -> Option<&Slot> {
         self.tables
@@ -137,9 +136,18 @@ impl File {
     }
 }
 
+pub trait SampleStream: Send + Sync {
+    fn read(&self, start: usize, frames: usize, exact: bool, cancel: &AtomicBool) -> Option<Block>;
+}
+
+enum Feed {
+    Media(SoundSource),
+    Mix(Box<dyn SampleStream>),
+}
+
 enum Kind {
     Whole(Arc<AudioBuffer>),
-    File(Box<File>),
+    Paged(Arc<Pages>, Feed),
 }
 
 pub struct Source {
@@ -163,13 +171,19 @@ impl Source {
 
     #[must_use]
     pub fn is_file(&self) -> bool {
-        matches!(self.kind, Kind::File(_))
+        matches!(self.kind, Kind::Paged(_, Feed::Media(_)))
+    }
+
+    #[must_use]
+    pub fn is_streaming(&self) -> bool {
+        matches!(self.kind, Kind::Paged(..))
     }
 
     #[must_use]
     pub fn sound(&self) -> Option<&SoundSource> {
         match &self.kind {
-            Kind::File(file) => Some(&file.sound),
+            Kind::Paged(_, Feed::Media(sound)) => Some(sound),
+            Kind::Paged(_, Feed::Mix(_)) => None,
             Kind::Whole(_) => None,
         }
     }
@@ -180,7 +194,7 @@ impl Source {
     pub fn frames(&self) -> Option<usize> {
         match &self.kind {
             Kind::Whole(buffer) => Some(buffer.samples.len() / 2),
-            Kind::File(file) => file.total(),
+            Kind::Paged(file, _) => file.total(),
         }
     }
 
@@ -191,13 +205,16 @@ impl Source {
         if let Some(frames) = self.frames() {
             return frames;
         }
-        let Kind::File(file) = &self.kind else {
+        let Kind::Paged(file, _) = &self.kind else {
             return 0;
         };
         let Some(pool) = file.pool.upgrade() else {
             return 0;
         };
-        let Some((generation, mut reader)) = pool.reader(file, self.rate, 0, false) else {
+        let Kind::Paged(_, Feed::Media(sound)) = &self.kind else {
+            return 0;
+        };
+        let Some((generation, mut reader)) = pool.reader(file, sound, self.rate, 0, false) else {
             return 0;
         };
         let total = match reader.length() {
@@ -232,7 +249,7 @@ impl Source {
                 }
                 0
             }
-            Kind::File(file) => {
+            Kind::Paged(file, _) => {
                 let end = match file.total() {
                     Some(total) => start.saturating_add(frames).min(total),
                     None => start.saturating_add(frames),
@@ -277,7 +294,7 @@ impl Source {
     pub fn ready(&self, start: usize, frames: usize) -> bool {
         match &self.kind {
             Kind::Whole(_) => true,
-            Kind::File(file) => {
+            Kind::Paged(file, _) => {
                 if file.block_frames == 0 || frames == 0 {
                     return true;
                 }
@@ -296,7 +313,7 @@ impl Source {
                 *buffer.samples.get(index * 2)?,
                 *buffer.samples.get(index * 2 + 1)?,
             )),
-            Kind::File(file) => {
+            Kind::Paged(file, _) => {
                 if file.block_frames == 0 {
                     return None;
                 }
@@ -324,7 +341,7 @@ impl Source {
                 let to = start.saturating_add(frames).saturating_mul(2).min(len);
                 buffer.samples[from..to].to_vec()
             }
-            Kind::File(file) => {
+            Kind::Paged(file, _) => {
                 let mut out = Vec::with_capacity(frames.min(1 << 24) * 2);
                 let stamp = now();
                 let end = start.saturating_add(frames);
@@ -353,20 +370,20 @@ impl Source {
     /// The blocks `[start, start + frames)` touches, for a file. `None` for a
     /// whole buffer, which has none to fetch.
     fn blocks(&self, start: usize, frames: usize) -> Option<std::ops::Range<usize>> {
-        let Kind::File(file) = &self.kind else {
+        let Kind::Paged(file, _) = &self.kind else {
             return None;
         };
         if frames == 0 || file.block_frames == 0 {
             return None;
         }
-        Some(start / file.block_frames..(start + frames - 1) / file.block_frames + 1)
+        Some(start / file.block_frames..start.saturating_add(frames - 1) / file.block_frames + 1)
     }
 
     /// Mark the blocks under `[start, start + frames)` as wanted at `stamp`
     /// and answer the first of them that is not in memory, if any, with how
     /// many frames into the stretch it begins.
     pub(crate) fn want(&self, start: usize, frames: usize, stamp: u64) -> Option<(usize, usize)> {
-        let Kind::File(file) = &self.kind else {
+        let Kind::Paged(file, _) = &self.kind else {
             return None;
         };
         let mut first = None;
@@ -390,7 +407,37 @@ impl Source {
         exact: bool,
         stamp: u64,
     ) -> Option<Arc<Block>> {
-        let Kind::File(file) = &self.kind else {
+        self.read_block(index, exact, stamp, &AtomicBool::new(false))
+    }
+
+    pub(crate) fn prepare(
+        self: &Arc<Self>,
+        start: usize,
+        frames: usize,
+        exact: bool,
+        stamp: u64,
+        cancel: &AtomicBool,
+    ) {
+        let Some(blocks) = self.blocks(start, frames) else {
+            return;
+        };
+        for block in blocks {
+            if cancel.load(Ordering::Relaxed)
+                || self.read_block(block, exact, stamp, cancel).is_none()
+            {
+                break;
+            }
+        }
+    }
+
+    fn read_block(
+        self: &Arc<Self>,
+        index: usize,
+        exact: bool,
+        stamp: u64,
+        cancel: &AtomicBool,
+    ) -> Option<Arc<Block>> {
+        let Kind::Paged(file, _) = &self.kind else {
             return None;
         };
         let slot = file.slot_made(index)?;
@@ -409,9 +456,24 @@ impl Source {
             file.failed.store(true, Ordering::Relaxed);
             return None;
         };
-        let start = (index * file.block_frames) as u64;
-        let (generation, mut reader) = pool.reader(file, self.rate, start, exact)?;
-        let block = match reader.read(start, file.block_frames, exact) {
+        let start = index.checked_mul(file.block_frames)?;
+        let sound = match &self.kind {
+            Kind::Paged(_, Feed::Media(sound)) => sound,
+            Kind::Paged(_, Feed::Mix(mix)) => {
+                let count = file.total()?.saturating_sub(start).min(file.block_frames);
+                if count == 0 {
+                    return None;
+                }
+                let block = Arc::new(mix.read(start, count, exact, cancel)?);
+                pool.keep(file, index, Arc::clone(&block), stamp);
+                return Some(block);
+            }
+            Kind::Whole(_) => return None,
+        };
+        let start = start as u64;
+        let (generation, mut reader) = pool.reader(file, sound, self.rate, start, exact)?;
+        let block = match reader.read_until(start, file.block_frames, exact, cancel) {
+            Err(lumit_media::MediaError::Interrupted) => return None,
             Ok((samples, exact)) => Arc::new(Block { samples, exact }),
             Err(_) => {
                 // A file that fails part way is not asked again: the rest of
@@ -424,7 +486,7 @@ impl Source {
             file.total.store(total, Ordering::Relaxed);
         }
         pool.put_back(generation, file.id, reader);
-        pool.keep(self, index, Arc::clone(&block), stamp);
+        pool.keep(file, index, Arc::clone(&block), stamp);
         Some(block)
     }
 }
@@ -467,7 +529,7 @@ struct PoolState {
     /// and that holds no block is forgotten, and made again for nothing if it
     /// is asked for.
     sources: HashMap<(SoundSource, u32), Arc<Source>>,
-    held: Vec<(Arc<Source>, usize)>,
+    held: Vec<(Arc<Pages>, usize)>,
     readers: Vec<OpenReader>,
     generation: u64,
     next_id: u64,
@@ -500,29 +562,50 @@ impl Pool {
             return Arc::clone(source);
         }
         if state.sources.len() >= KEPT_SOURCES {
-            let holding: std::collections::HashSet<*const Source> =
-                state.held.iter().map(|(s, _)| Arc::as_ptr(s)).collect();
-            state
-                .sources
-                .retain(|_, s| Arc::strong_count(s) > 1 || holding.contains(&Arc::as_ptr(s)));
+            state.sources.retain(|_, s| {
+                Arc::strong_count(s) > 1
+                    || matches!(&s.kind, Kind::Paged(pages,_) if Arc::strong_count(pages) > 1)
+            });
         }
         state.next_id += 1;
         let source = Arc::new(Source {
             rate,
-            kind: Kind::File(Box::new(File {
-                sound: sound.clone(),
-                pool: Arc::downgrade(self),
-                id: state.next_id,
-                block_frames: BLOCK_SECONDS * rate as usize,
-                tables: std::array::from_fn(|_| OnceLock::new()),
-                failed: AtomicBool::new(false),
-                total: AtomicU64::new(u64::MAX),
-            })),
+            kind: Kind::Paged(
+                self.pages(state.next_id, BLOCK_SECONDS * rate as usize, None),
+                Feed::Media(sound.clone()),
+            ),
         });
         state
             .sources
             .insert((sound.clone(), rate), Arc::clone(&source));
         source
+    }
+
+    #[must_use]
+    pub fn mix(
+        self: &Arc<Self>,
+        rate: u32,
+        frames: usize,
+        mix: Box<dyn SampleStream>,
+    ) -> Arc<Source> {
+        let chunk = (rate as usize / 4)
+            .max(frames.div_ceil(TABLES * TABLE_BLOCKS))
+            .max(1);
+        Arc::new(Source {
+            rate,
+            kind: Kind::Paged(self.pages(0, chunk, Some(frames)), Feed::Mix(mix)),
+        })
+    }
+
+    fn pages(self: &Arc<Self>, id: u64, block_frames: usize, total: Option<usize>) -> Arc<Pages> {
+        Arc::new(Pages {
+            pool: Arc::downgrade(self),
+            id,
+            block_frames,
+            tables: std::array::from_fn(|_| OnceLock::new()),
+            failed: AtomicBool::new(false),
+            total: AtomicU64::new(total.map_or(u64::MAX, |n| n as u64)),
+        })
     }
 
     #[must_use]
@@ -541,7 +624,8 @@ impl Pool {
     /// it failed.
     fn reader(
         &self,
-        file: &File,
+        file: &Pages,
+        sound: &SoundSource,
         rate: u32,
         start: u64,
         exact: bool,
@@ -581,7 +665,7 @@ impl Pool {
             return Some((generation, reader));
         }
         // Opened with nothing held: it is a file access and an FFmpeg call.
-        match SoundReader::open(&file.sound, rate) {
+        match SoundReader::open(sound, rate) {
             Ok(mut reader) => {
                 if let Some(total) = file.total() {
                     reader.set_total(total as u64);
@@ -633,16 +717,18 @@ impl Pool {
     /// budget, drop the blocks that have gone longest unwanted. A block wanted
     /// until `stamp` or later is never dropped to make room: the caller is
     /// about to read those, and so is whoever stamped the later ones.
-    fn keep(&self, source: &Arc<Source>, index: usize, block: Arc<Block>, stamp: u64) {
-        let Kind::File(file) = &source.kind else {
-            return;
-        };
+    fn keep(&self, file: &Arc<Pages>, index: usize, block: Arc<Block>, stamp: u64) {
         let Some(slot) = file.slot_made(index) else {
             return;
         };
         let bytes = block.samples.len() * std::mem::size_of::<f32>();
         let mut state = self.state.lock();
-        let was = slot.held.write().replace(block);
+        let mut held = slot.held.write();
+        if held.as_ref().is_some_and(|old| old.exact && !block.exact) {
+            return;
+        }
+        let was = held.replace(block);
+        drop(held);
         slot.there.store(true, Ordering::Relaxed);
         match was {
             Some(old) => {
@@ -651,7 +737,7 @@ impl Pool {
                     Ordering::Relaxed,
                 );
             }
-            None => state.held.push((Arc::clone(source), index)),
+            None => state.held.push((Arc::clone(file), index)),
         }
         self.bytes.fetch_add(bytes, Ordering::Relaxed);
         if self.bytes.load(Ordering::Relaxed) <= self.budget {
@@ -659,11 +745,9 @@ impl Pool {
         }
         // Over: drop the stalest down to seven eighths, so the next block in
         // does not have to do this again.
-        let used = |(s, b): &(Arc<Source>, usize)| match &s.kind {
-            Kind::File(f) => f
-                .slot(*b)
-                .map_or(0, |slot| slot.used.load(Ordering::Relaxed)),
-            Kind::Whole(_) => 0,
+        let used = |(s, b): &(Arc<Pages>, usize)| {
+            s.slot(*b)
+                .map_or(0, |slot| slot.used.load(Ordering::Relaxed))
         };
         state.held.sort_by_key(used);
         let floor = self.budget / 8 * 7;
@@ -680,10 +764,7 @@ impl Pool {
 
     /// Take one block out of memory. The write lock waits for a callback that
     /// is reading it, so the samples are freed here and never there.
-    fn drop_block(&self, source: &Source, index: usize) {
-        let Kind::File(file) = &source.kind else {
-            return;
-        };
+    fn drop_block(&self, file: &Pages, index: usize) {
         let Some(slot) = file.slot(index) else {
             return;
         };
@@ -792,6 +873,14 @@ pub(crate) mod tests {
         assert_eq!(missed, 0, "past the end is silence, not sound that is late");
         assert!(run_of == whole.samples[at * 2..]);
 
+        if let Kind::Paged(file, _) = &source.kind {
+            let stale = Arc::new(Block {
+                samples: vec![0.; tail.len()],
+                exact: false,
+            });
+            pool.keep(file, at / file.block_frames, stale, now());
+            assert_eq!(source.read(at, RATE as usize, false), tail);
+        }
         let gone = pool.file(Path::new("/definitely/not/a/file.wav"), RATE);
         assert!(gone.block(0, false, now()).is_none());
         assert_eq!(gone.read_runs(0, 100, |_, _| {}), 0);

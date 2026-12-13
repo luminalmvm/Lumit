@@ -66,6 +66,7 @@ fn baked(
 fn job(path: &str, in_s: f64, out_s: f64, offset_s: f64) -> AudioJob {
     let item = Uuid::now_v7();
     AudioJob {
+        child: None,
         item,
         layer: item,
         clip: None,

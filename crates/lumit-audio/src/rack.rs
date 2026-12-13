@@ -322,6 +322,19 @@ pub struct RackPuller {
     pub missed: usize,
 }
 
+impl crate::plan::PlanRack {
+    pub fn sidechain_buffers(&self, frames: usize) -> Vec<RackSidechain> {
+        self.sidechains
+            .iter()
+            .map(|&(effect, node)| RackSidechain {
+                effect,
+                node,
+                samples: vec![0.0; frames * 2],
+            })
+            .collect()
+    }
+}
+
 impl RackPuller {
     #[must_use]
     pub fn new(rate: u32, offline: bool) -> Self {
@@ -372,15 +385,7 @@ impl RackPuller {
                     .map(|tap| (tap.effect, tap.node))
                     .ne(rack.sidechains.iter().copied())
                 {
-                    pull.sidechains = rack
-                        .sidechains
-                        .iter()
-                        .map(|&(effect, node)| RackSidechain {
-                            effect,
-                            node,
-                            samples: vec![0.0; AUDIO_BLOCK_FRAMES * 2],
-                        })
-                        .collect();
+                    pull.sidechains = rack.sidechain_buffers(AUDIO_BLOCK_FRAMES);
                 }
                 pull.ring = Some(Arc::clone(&rack.ring));
                 if pull.opened == Some(rack.opener.identity()) {

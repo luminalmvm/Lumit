@@ -139,10 +139,7 @@ pub(super) fn place_clips(
     cancel: &AtomicBool,
 ) -> Result<PlacedAudio, Cancelled> {
     let stopped = || cancel.load(Ordering::Relaxed);
-    let sourced: Vec<(Arc<Source>, &AudioJob)> = jobs
-        .iter()
-        .filter_map(|job| Some((source_of(job).filter(|s| s.rate() == rate)?, job)))
-        .collect();
+    let sourced = super::nested::sources(jobs, source_of, rate, offline, bakes, cancel)?;
     let mut kept: Vec<(BakeKey, Baked)> = Vec::new();
     let give_back = |bakes: &mut RackBakes, kept: Vec<(BakeKey, Baked)>| {
         bakes.held.extend(kept);

@@ -246,6 +246,9 @@ impl MixPeaks {
         rate: u32,
         total: usize,
     ) -> io::Result<Vec<f32>> {
+        if buckets == 0 || rate == 0 || !start.is_finite() || !end.is_finite() || end <= start {
+            return Ok(Vec::new());
+        }
         let signal = match node {
             Some(id) => self
                 .buses
@@ -287,6 +290,15 @@ pub struct MixPeaksWriter {
 
 impl MixPeaksWriter {
     pub fn step(&mut self, index: &MixPeaks, stop: usize) -> io::Result<()> {
+        self.step_until(index, stop, &std::sync::atomic::AtomicBool::new(false))
+    }
+
+    pub fn step_until(
+        &mut self,
+        index: &MixPeaks,
+        stop: usize,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> io::Result<()> {
         let goal = stop
             .div_ceil(BLOCK_FRAMES)
             .saturating_mul(BLOCK_FRAMES)
@@ -298,7 +310,9 @@ impl MixPeaksWriter {
             return Ok(());
         }
         let mixed = &mut self.mixed[..len * 2];
-        self.render.fill(mixed);
+        if !self.render.fill_until(mixed, cancel) {
+            return Ok(());
+        }
         let end = self.frames + len;
         for (&node, index) in &index.buses {
             let input = self
@@ -362,6 +376,41 @@ mod tests {
     use lumit_media::audio::AudioBuffer;
 
     #[test]
+    fn plan_peaks_bucket_the_mixed_output() -> Result<(), Box<dyn std::error::Error>> {
+        let rate = 48_000;
+        let frames = rate as usize;
+        let mut samples = vec![-0.25; 6];
+        samples.extend(std::iter::repeat_n(0.5, frames));
+        samples.extend(std::iter::repeat_n(0., frames));
+        let plan = MixPlan::single(
+            vec![PlacedClip {
+                source: Source::whole(Arc::new(AudioBuffer { rate, samples })),
+                start_frame: 0,
+                src_start: 3,
+                len: frames,
+                gain: [1.; 2],
+                envelope: None,
+                node: 0,
+                silent: false,
+            }],
+            frames,
+        );
+        let bin = MixPeaks::new([])?;
+        let mut writer = bin.writer(Arc::new(plan), rate);
+        while writer.frames < frames {
+            writer.step(&bin, frames)?;
+        }
+        let peaks = bin.read(None, 0., 1., 2, rate, frames)?;
+        assert_eq!(peaks.len(), 6);
+        assert_eq!(&peaks[..3], &[0.5; 3]);
+        assert_eq!(&peaks[3..], &[0.; 3]);
+        assert_eq!(bin.read(None, 0., 1., 1, rate, frames)?[1], 0.5);
+        assert!(bin.read(None, 1., 0.5, 4, rate, frames)?.is_empty());
+        assert!(bin.read(None, 0., 1., 0, rate, frames)?.is_empty());
+        Ok(())
+    }
+
+    #[test]
     fn master_peak_index_matches_the_processed_samples_at_every_bucket_size(
     ) -> Result<(), Box<dyn std::error::Error>> {
         let rate = 48_000;
@@ -391,6 +440,8 @@ mod tests {
         ));
         let bin = MixPeaks::new([])?;
         let mut writer = bin.writer(Arc::clone(&plan), rate);
+        writer.step_until(&bin, frames, &std::sync::atomic::AtomicBool::new(true))?;
+        assert_eq!(writer.frames, 0);
         let seconds = |sample: usize| (sample as f64 - 0.125) / f64::from(rate);
         assert!(bin
             .read(None, seconds(1), seconds(frames), 7, rate, frames)?

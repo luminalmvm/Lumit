@@ -55,6 +55,18 @@ pub fn chain_bake_until(
     offline: bool,
     cancel: &AtomicBool,
 ) -> Option<(Vec<f32>, u32)> {
+    routed_until(chain, samples, &[], start_frame, rate, offline, cancel)
+}
+
+pub(super) fn routed_until(
+    chain: &AudioChain,
+    samples: &[f32],
+    sidechains: &[lumit_audio::rack::RackSidechain],
+    start_frame: i64,
+    rate: u32,
+    offline: bool,
+    cancel: &AtomicBool,
+) -> Option<(Vec<f32>, u32)> {
     use lumit_core::fx::audio_chain::AUDIO_BLOCK_FRAMES;
 
     let frames = samples.len() / 2;
@@ -92,7 +104,16 @@ pub fn chain_bake_until(
             },
         )
         .collect();
-    let out = lumit_core::fx::audio_chain::run_chain_until(&links, samples, cancel)?;
+    let inputs: Vec<_> = ids
+        .iter()
+        .map(|id| {
+            sidechains
+                .iter()
+                .find(|s| s.effect == id.as_u128())
+                .map(|s| s.samples.as_slice())
+        })
+        .collect();
+    let out = lumit_core::fx::audio_chain::run_routed_until(&links, samples, &inputs, cancel)?;
     // The badge, per link (AP5, docs/12 §2.3): a link that shipped any block
     // dry files the host's own sentence against *its* instance — the same
     // table an OFX frame files into, read by the same `badge_of` — and a link

@@ -33,6 +33,8 @@ use std::sync::Arc;
 use uuid::Uuid;
 use walk::Walk;
 
+pub(crate) mod clip_placement;
+use clip_placement::resolve_layer_fx;
 mod clone_deformer;
 mod decoded;
 pub(crate) mod fx_key;
@@ -1312,58 +1314,6 @@ fn invert3(m: &[[f32; 3]; 3]) -> Option<[[f32; 3]; 3]> {
         }
     }
     Some(out)
-}
-
-#[allow(clippy::too_many_arguments)]
-fn resolve_layer_fx(
-    layer: &lumit_core::model::Layer,
-    drivers: &lumit_core::fx::drivers::ResolvedDrivers,
-    effect_lt: f64,
-    frame_lt: f64,
-    diag_px: f32,
-    px_scale: f32,
-    markers: &lumit_core::fx::markers::MarkerContext,
-    context: Arc<ExpressionContext>,
-) -> (Vec<Uuid>, lumit_core::fx::params::ResolvedStack) {
-    let (mut ids, mut ops) = lumit_core::fx::resolved::resolve_stack_temporal_named(
-        &layer.effects,
-        drivers,
-        effect_lt,
-        frame_lt,
-        diag_px,
-        px_scale,
-        markers,
-        context.clone(),
-    );
-    if layer.styles.is_empty() {
-        let still = ops.iter().all(|op| op.def.leaves_picture(op.params));
-        return if still {
-            Default::default()
-        } else {
-            (ids, ops)
-        };
-    }
-    let outers = lumit_core::fx::styles::outer_prefix(&layer.styles);
-    let (outer, interior) = layer.styles.split_at(outers);
-    // The interiors as one walk, then the outers one at a time and in reverse:
-    // each composites underneath what is already there, so the one run last is
-    // the one that ends up furthest back, and §2 puts the Drop shadow there.
-    let walks = std::iter::once(interior).chain((0..outer.len()).rev().map(|i| &outer[i..=i]));
-    for slice in walks {
-        let (style_ids, style_ops) = lumit_core::fx::resolved::resolve_stack_temporal_named(
-            slice,
-            drivers,
-            effect_lt,
-            frame_lt,
-            diag_px,
-            px_scale,
-            markers,
-            context.clone(),
-        );
-        ids.extend(style_ids);
-        ops.append(style_ops);
-    }
-    (ids, ops)
 }
 
 /// Build a comp's draw list recursively (preview side of Precomp layers).
@@ -3625,9 +3575,18 @@ fn comp_walk(
             }
             _ => None,
         };
-        let worn = match placement {
+        let mut worn = match placement {
             Some(picture) => lumit_core::grade::groups::worn_for_picture(doc, layer, picture),
             None => lumit_core::grade::groups::worn_at(doc, layer, lt),
+        };
+        let placed_clip = match (placement, worn.as_mut()) {
+            (Some(lumit_core::sequence::Shown::One { .. }), Some(worn)) => {
+                let frame_lt = lumit_core::time::layer_time(frame_t, worn.start_offset.0);
+                clip_placement::take(worn, comp, (lt, frame_lt), &context, |l| {
+                    drivers_for(l, lt, context.clone())
+                })
+            }
+            _ => None,
         };
         let layer = worn.as_ref().unwrap_or(layer);
         // The true frame time in this layer's own time base, for effects a
@@ -4879,7 +4838,7 @@ fn comp_walk(
 
         let lift = |s| kept_raster::lifted(s, origin_of(layer.id, lt));
         let placed = lift(drawn(layer, lt, &context));
-        draws.push(crate::trails::with_sprites(CompLayerDraw {
+        let mut draw = CompLayerDraw {
             layer: layer.id,
             source,
             natural_size: natural,
@@ -4973,7 +4932,11 @@ fn comp_walk(
             accumulation_below: None,
             flow_below,
             in_scene: crate::realise::scene::carried(doc, comp, layer, t_comp, source_frame),
-        }));
+        };
+        if let Some(p) = placed_clip {
+            p.apply(&mut draw);
+        }
+        draws.push(crate::trails::with_sprites(draw));
     }
     // A live span reaching the top of the stack closes with the walk itself.
     if let Some((_, group, mark)) = open_unit {

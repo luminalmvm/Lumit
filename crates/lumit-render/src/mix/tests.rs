@@ -16,6 +16,7 @@ fn volume_bake_static_gain_and_animated_envelope() {
     use lumit_core::anim::{Animation, Keyframe, Property, SideInterp};
     use lumit_core::time::Rational;
     let job = |volume: Property, offset_s: f64| AudioJob {
+        child: None,
         item: uuid::Uuid::nil(),
         layer: uuid::Uuid::nil(),
         clip: None,
@@ -219,6 +220,7 @@ fn a_panned_and_faded_clip_mixes_the_same_in_both_paths() {
         interp_out: SideInterp::Linear,
     };
     let job = AudioJob {
+        child: None,
         item: uuid::Uuid::nil(),
         layer: uuid::Uuid::nil(),
         clip: None,
@@ -370,6 +372,7 @@ fn rack_of(effects: Vec<lumit_core::model::EffectInstance>) -> Arc<AudioChain> {
 /// `crate::headless` pins the switches to.
 fn racked_job(clip: Option<Arc<AudioChain>>, row: Option<Arc<AudioChain>>) -> AudioJob {
     AudioJob {
+        child: None,
         item: Uuid::nil(),
         layer: Uuid::nil(),
         clip: None,

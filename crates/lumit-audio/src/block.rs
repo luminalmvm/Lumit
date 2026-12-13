@@ -504,7 +504,7 @@ impl MixPlan {
         missed
     }
 
-    pub(crate) fn mix_rack_input(
+    pub fn mix_rack_input(
         &self,
         start: usize,
         out: &mut [f32],
@@ -514,14 +514,19 @@ impl MixPlan {
     ) -> usize {
         let (node, sidechains, offset) = tap;
         work.adopt(self);
-        self.mix_chunk(
-            start,
-            out,
-            work,
-            racks,
-            None,
-            (Some(node), sidechains, offset),
-        )
+        let mut missed = 0;
+        for (index, chunk) in out.chunks_mut(SCRATCH_FRAMES * 2).enumerate() {
+            let at = index * SCRATCH_FRAMES;
+            missed += self.mix_chunk(
+                start + at,
+                chunk,
+                work,
+                racks,
+                None,
+                (Some(node), sidechains, offset + at * 2),
+            );
+        }
+        missed
     }
 
     fn mix_chunk(

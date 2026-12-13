@@ -1,8 +1,33 @@
+use lumit_core::model::{Composition, Document};
 use std::sync::Arc;
 use uuid::Uuid;
 
+pub struct ChildMix {
+    pub doc: Arc<Document>,
+    pub id: Uuid,
+    pub(crate) variant: Option<Arc<Composition>>,
+    pub jobs: Vec<AudioJob>,
+}
+
+impl ChildMix {
+    pub fn composition(&self) -> Option<&Composition> {
+        self.variant.as_deref().or_else(|| self.doc.comp(self.id))
+    }
+}
+
+impl PartialEq for ChildMix {
+    fn eq(&self, other: &Self) -> bool {
+        std::ptr::eq(self, other)
+            || (self.id == other.id
+                && Arc::ptr_eq(&self.doc, &other.doc)
+                && self.variant == other.variant
+                && self.jobs == other.jobs)
+    }
+}
+
 #[derive(Clone, PartialEq)]
 pub struct AudioJob {
+    pub child: Option<Arc<ChildMix>>,
     /// The footage item the audio comes from — the key the preview path uses
     /// to reuse an already-decoded buffer instead of re-decoding the file.
     pub item: uuid::Uuid,

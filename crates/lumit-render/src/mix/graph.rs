@@ -300,11 +300,12 @@ pub fn build_graph(
                     .of
                     .into_iter()
                     .flat_map(|layer| &layer.audio_routes.sidechains)
-                    .filter_map(|route| {
-                        let source = node_at.get(&route.source).copied()?;
-                        (e.sidechains.contains(&usize::from(source))
-                            && !edges[usize::from(source)].muted)
-                            .then_some((route.effect.as_u128(), source))
+                    .map(|route| {
+                        let source = node_at.get(&route.source).copied().filter(|&source| {
+                            let at = usize::from(source);
+                            e.sidechains.contains(&at) && !edges[at].muted
+                        });
+                        (route.effect.as_u128(), source.unwrap_or(NONE))
                     })
                     .collect(),
                 ring: ring_for(prev, spec, opener.identity(), rate),
@@ -415,7 +416,7 @@ fn specs<'a>(doc: &Arc<Document>, comp: &'a Composition, jobs: &[AudioJob]) -> V
             continue;
         }
         let rack = if l.is_bus() {
-            crate::headless::bus_chain_of(doc, comp, l, l.start_offset.0.to_f64(), 0.0)
+            crate::headless::sound::bus_chain_of(doc, comp, l, l.start_offset.0.to_f64(), 0.0)
         } else {
             None
         };

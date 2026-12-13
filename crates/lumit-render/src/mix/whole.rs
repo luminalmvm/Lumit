@@ -15,7 +15,7 @@ use lumit_audio::stream::Source;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use super::bake::chain_bake_until;
+use super::bake::routed_until;
 use super::graph::Cancelled;
 use super::jobs::AudioChain;
 use super::live::{Baked, RackBakes, WholeKey};
@@ -86,6 +86,13 @@ fn bake_one(
     let hi = hi.saturating_add(i64::from(rate)).max(lo);
     let frames = (hi - lo) as usize;
     let mut input = vec![0.0f32; frames * 2];
+    let mut sidechains = plan
+        .nodes
+        .get(node)
+        .and_then(|n| n.rack)
+        .and_then(|r| plan.racks.get(usize::from(r)))
+        .map(|r| r.sidechain_buffers(frames))
+        .unwrap_or_default();
     let mut work = MixWork::new(rate);
     let mut racks = RackPuller::new(rate, offline);
     let mut at = lo as usize;
@@ -94,11 +101,25 @@ fn bake_one(
             return Err(Cancelled);
         }
         let n = chunk.len() / 2;
-        plan.warm(at, at + n + rate as usize);
-        plan.mix_block(at, chunk, &mut work, &mut racks, None, Some(node as u16));
+        if !plan.prepare(at, at + n, offline, cancel) {
+            return Err(Cancelled);
+        }
+        plan.mix_rack_input(
+            at,
+            chunk,
+            &mut work,
+            &mut racks,
+            (node as u16, &mut sidechains, (at - lo as usize) * 2),
+        );
         at += n;
     }
-    let heard = fingerprint(&input);
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(&fingerprint(&input));
+    for key in &sidechains {
+        hasher.update(&key.effect.to_le_bytes());
+        hasher.update(&fingerprint(&key.samples));
+    }
+    let heard = *hasher.finalize().as_bytes();
     let key = WholeKey {
         chain,
         rate,
@@ -109,7 +130,7 @@ fn bake_one(
         let (key, baked) = bakes.whole.swap_remove(at);
         return Ok((key, baked));
     }
-    let baked = chain_bake_until(&key.chain, &input, lo, rate, offline, cancel);
+    let baked = routed_until(&key.chain, &input, &sidechains, lo, rate, offline, cancel);
     if stopped() {
         return Err(Cancelled);
     }

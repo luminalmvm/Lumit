@@ -34,6 +34,7 @@ use algo::ALGO_VERSION;
 mod algo;
 mod blend_tag;
 mod edge_key;
+mod effect_key;
 pub mod epoch;
 pub mod exec;
 mod file_stamp;
@@ -734,29 +735,7 @@ fn feed_effect_stack(
         marker_layer.map_or(lumit_core::time::Rational::ZERO, |l| l.start_offset.0),
     );
     for e in effects.iter().chain(drivers).filter(|e| e.enabled) {
-        h.update(&[match e.effect.namespace {
-            lumit_core::model::EffectNamespace::Builtin => 0,
-            lumit_core::model::EffectNamespace::Ofx => 1,
-            lumit_core::model::EffectNamespace::Lfx => 2,
-            lumit_core::model::EffectNamespace::Placeholder => 3,
-            // An audio plugin changes no pixel, so it never reaches a frame
-            // key in practice — it is here because the match is exhaustive and
-            // a silent `_` arm would give the next namespace somebody else's
-            // number.
-            lumit_core::model::EffectNamespace::Clap => 4,
-        }]);
-        h.update(e.effect.match_name.as_bytes());
-        h.update(&e.effect.version.to_le_bytes());
-        // The per-effect temporal opt-out (docs/impl/temporal-rerender.md
-        // §6): an effect flagged sample_temporally == false renders at the frame
-        // time (not the held/sample time) inside a temporal re-render below a
-        // Posterize/accumulation adjustment, so the flag is content. Feed only the
-        // non-default (false), so ordinary keys — every effect sampling, the
-        // overwhelming case — are unchanged, but toggling it off is never a stale
-        // cache hit.
-        if !e.sample_temporally {
-            h.update(b"no-temporal-sample/");
-        }
+        effect_key::header(h, e);
         // **An LFX effect's own files**: its shader, passes and version live
         // in the extension, so editing the plugin must rename its frames.
         // The instance supplies the shader's seed; its clock only matters

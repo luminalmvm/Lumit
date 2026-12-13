@@ -748,7 +748,7 @@ fn fill_ahead(shared: &Shared, rate: u32) -> bool {
     // it always used to be: a song and a few clips never wait for a block
     // wherever the playhead is put.
     if plan
-        .file_frames()
+        .streamed_frames()
         .saturating_mul(2 * std::mem::size_of::<f32>())
         <= stream::DEFAULT_BUDGET_BYTES / 2
     {

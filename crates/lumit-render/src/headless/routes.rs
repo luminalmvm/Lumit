@@ -37,7 +37,7 @@ pub(super) fn buses(doc: &Arc<Document>, comp: &Composition, base_s: f64) -> Vec
                     pan: l.pan.clone(),
                     offset_s,
                     fade: None,
-                    chain: super::bus_chain_of(doc, comp, l, offset_s, base_s),
+                    chain: super::sound::bus_chain_of(doc, comp, l, offset_s, base_s),
                     retime: None,
                     scope: crate::mix::jobs::ExpressionScope::of(doc, comp.id, l.id, base_s),
                 },
@@ -331,5 +331,93 @@ mod tests {
             near(got, want),
             "nothing sent into the safe bus: {got} for {want}"
         );
+    }
+    #[test]
+    fn nested_copies_keep_the_bus_sidechain_and_a_muted_key_is_silence(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        use lumit_core::time::{CompTime, Rational};
+        let (mut doc, child, ids) = desk(2, 2);
+        let parent = push_comp(&mut doc, "Programme", 32, 32);
+        push_layer(&mut doc, parent, LayerKind::Precomp { comp: child });
+        push_layer(&mut doc, parent, LayerKind::Precomp { comp: child });
+        let split = Rational::new(5, 2)?;
+        let layers = &mut doc.comp_mut(parent).ok_or("missing parent")?.layers;
+        layers[0].out_point = CompTime(split);
+        layers[1].in_point = CompTime(split);
+        layers[1].start_offset = CompTime(split);
+        let nested = doc.comp_mut(child).ok_or("missing child")?;
+        nested.duration.0 = split;
+        let layers = &mut nested.layers;
+        layers[1].audio_routes.output = Some(ids[2]);
+        layers[2].audio_routes.output = Some(ids[3]);
+        let effect =
+            lumit_core::fx::builtins::instantiate("audio_compressor").ok_or("compressor")?;
+        layers[2]
+            .audio_routes
+            .set_sidechain(effect.id, Some(ids[0]));
+        layers[2].effects.push(effect);
+        let source = |stereo: [f32; 2]| {
+            lumit_audio::stream::Source::whole(Arc::new(lumit_media::audio::AudioBuffer {
+                rate: 48000,
+                samples: stereo.repeat(120000),
+            }))
+        };
+        let key = source([0.72, 0.0]);
+        let music = source([0.0, 0.26]);
+        let render = |doc: &Document, comp: Uuid| -> Result<Vec<f32>, Box<dyn std::error::Error>> {
+            let doc = Arc::new(doc.clone());
+            let c = doc.comp(comp).ok_or("missing composition")?;
+            let jobs = AudioJobsBuilder::new().audio_jobs(&doc, c);
+            let (plan, _) = build_graph(
+                &doc,
+                c,
+                jobs,
+                &|job| Some(Arc::clone(if job.layer == ids[0] { &key } else { &music })),
+                48000,
+                if comp == child { 2.5 } else { 5.0 },
+                &mut RackBakes::default(),
+                None,
+                true,
+                &AtomicBool::new(false),
+                None,
+            )?;
+            if comp == parent {
+                assert_eq!(plan.clips.len(), 2);
+                assert!(Arc::ptr_eq(&plan.clips[0].source, &plan.clips[1].source));
+            }
+            Ok(crate::mix::render::render(
+                Arc::new(plan),
+                48000,
+                true,
+                &mut |_| {},
+            ))
+        };
+        for muted in [false, true] {
+            doc.comp_mut(child).ok_or("child")?.layers[0]
+                .switches
+                .audible = !muted;
+            let direct = render(&doc, child)?;
+            let programme = render(&doc, parent)?;
+            assert_eq!(programme.len(), direct.len() * 2);
+            for repeat in programme.chunks_exact(direct.len()) {
+                let max = repeat
+                    .iter()
+                    .zip(&direct)
+                    .map(|(a, b)| (a - b).abs())
+                    .fold(0.0f32, f32::max);
+                assert!(max < 0.00001, "nested output changed by {max}");
+            }
+            if muted {
+                assert!(near(direct[96001], 0.26));
+            } else {
+                assert!(direct[96001] > 0.01 && direct[96001] < 0.125);
+            }
+        }
+        doc.comp_mut(child).ok_or("child")?.layers[2]
+            .audio_routes
+            .sidechains
+            .clear();
+        assert!(render(&doc, parent)?[96001] < 0.21);
+        Ok(())
     }
 }

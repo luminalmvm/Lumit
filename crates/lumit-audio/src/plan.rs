@@ -15,7 +15,7 @@
 //! checks it and works out what each rack needs), and shared read-only with
 //! the audio callback, the filling thread and the rack thread. Editing sound
 //! (solo, mute, a move, a trim) is building a new one and swapping it in. The
-//! readers here ([`MixPlan::peaks`], [`MixPlan::frame_at`] and the rest) run
+//! readers here ([`MixPlan::frame_at`] and the rest) run
 //! on whichever thread asks and may wait for a decode; none of them is for
 //! the callback.
 
@@ -43,11 +43,6 @@ pub const NONE: u16 = u16::MAX;
 /// How long a block a waiting caller has just had decoded stays safe from
 /// being dropped for another, in milliseconds: long enough to be read.
 const WARM_HOLD_MS: u64 = 2_000;
-
-/// How many frames of a bucket [`MixPlan::peaks`] reads at most before it
-/// starts striding: enough that a column's level is honest, few enough that
-/// four thousand columns over a long comp stay a short walk.
-pub const PEAK_SAMPLES_PER_BUCKET: usize = 256;
 
 #[derive(Clone)]
 pub struct PlacedClip {
@@ -286,7 +281,7 @@ impl MixPlan {
             if rack
                 .sidechains
                 .iter()
-                .any(|&(_, source)| source >= rack.node)
+                .any(|&(_, source)| source != NONE && source >= rack.node)
             {
                 return Err(PlanError::Order {
                     node: usize::from(rack.node),
@@ -387,198 +382,6 @@ impl MixPlan {
         self.live.seed_from(&old.live, &fader_carry, &send_carry);
     }
 
-    /// The mix summarised over `[start_s, end_s)` in `buckets` buckets, as the
-    /// waveform lanes take a source's peaks: `min`, `max`, `rms` per bucket,
-    /// each in −1..1, laid out as `3 * bucket`. What the Timeline's Sound mix
-    /// row draws, read through [`Self::frame_at`].
-    ///
-    /// A bucket longer than [`PEAK_SAMPLES_PER_BUCKET`] frames is read on a
-    /// stride, so a comp-wide view costs a bounded walk whatever the comp's
-    /// length.
-    // ponytail: a strided bucket can miss a one-frame transient at a wide
-    // zoom; a pyramid built on the prepare worker is the upgrade if the
-    // row ever needs to be cut against rather than read.
-    #[must_use]
-    pub fn peaks(&self, rate: u32, start_s: f64, end_s: f64, buckets: usize) -> Vec<f32> {
-        let mut out = vec![0.0f32; buckets * 3];
-        if buckets == 0 || rate == 0 || end_s <= start_s {
-            return out;
-        }
-        let rate_f = f64::from(rate);
-        let step_s = (end_s - start_s) / buckets as f64;
-        for b in 0..buckets {
-            let from = ((start_s + step_s * b as f64) * rate_f).floor().max(0.0) as usize;
-            let to = ((start_s + step_s * (b + 1) as f64) * rate_f)
-                .ceil()
-                .max(0.0) as usize;
-            let to = to.min(self.total_frames);
-            if to <= from {
-                continue;
-            }
-            let stride = ((to - from) / PEAK_SAMPLES_PER_BUCKET).max(1);
-            let (mut lo, mut hi, mut sq, mut n) = (0.0f32, 0.0f32, 0.0f64, 0u32);
-            // The clips sounding in this bucket, found once for the bucket
-            // and not once per frame read from it.
-            let sounding: Vec<&PlacedClip> = self
-                .clips
-                .iter()
-                .filter(|c| Self::sounding(c, from, to).is_some())
-                .collect();
-            let mut i = from;
-            while i < to {
-                let (l, r) = self.frame_of(i, sounding.iter().copied());
-                lo = lo.min(l.min(r));
-                hi = hi.max(l.max(r));
-                sq += f64::from(l * l + r * r) * 0.5;
-                n += 1;
-                i += stride;
-            }
-            if n > 0 {
-                out[b * 3] = lo;
-                out[b * 3 + 1] = hi;
-                out[b * 3 + 2] = (sq / f64::from(n)).sqrt() as f32;
-            }
-        }
-        out
-    }
-
-    /// [`Self::peaks`] for a window too wide to read sample by sample: every
-    /// file clip's part of each bucket comes from that file's own peak
-    /// pyramid, asked of `pyramid_of`, and the parts are put together.
-    ///
-    /// # In plain terms
-    ///
-    /// Two hours of mix across a row two thousand columns wide is three and a
-    /// half seconds a column. Reading that off the samples would mean having
-    /// every file of the cut decoded, which is the thing a long cut cannot
-    /// do. Each file already has a summary of itself at every zoom, so the
-    /// row asks those: a clip's swing in a column is its file's swing over
-    /// the same stretch, scaled by the clip's gain and the faders on its way
-    /// out to the master.
-    ///
-    /// Where one clip sounds in a column, which is most columns of a cut,
-    /// that is the mix. Where two overlap it is an upper bound on the swing
-    /// and the energies are added as if the two were unrelated sound. A
-    /// picture of how loud the mix is, not a measurement of it.
-    ///
-    /// A clip with no pyramid (a baked rack's output, a file that will not
-    /// summarise) is read from whatever of it is in memory.
-    #[must_use]
-    pub fn peaks_wide(
-        &self,
-        rate: u32,
-        start_s: f64,
-        end_s: f64,
-        buckets: usize,
-        pyramid_of: &mut dyn FnMut(
-            &lumit_media::audio::SoundSource,
-        ) -> Option<Arc<crate::peaks::PeakPyramid>>,
-    ) -> Vec<f32> {
-        let mut out = vec![0.0f32; buckets * 3];
-        if buckets == 0 || rate == 0 || end_s <= start_s {
-            return out;
-        }
-        let rate_f = f64::from(rate);
-        let step_s = (end_s - start_s) / buckets as f64;
-        let mut sums = vec![(0.0f32, 0.0f32, 0.0f64); buckets];
-        for clip in self.clips.iter().filter(|c| !c.silent) {
-            let c0 = clip.start_frame as f64 / rate_f;
-            let c1 = c0 + clip.len as f64 / rate_f;
-            let (from_s, to_s) = (
-                c0.max(start_s),
-                c1.min(end_s).min(self.total_frames as f64 / rate_f),
-            );
-            if to_s <= from_s {
-                continue;
-            }
-            let pyramid = clip.source.sound().and_then(&mut *pyramid_of);
-            let first = ((from_s - start_s) / step_s).floor().max(0.0) as usize;
-            let last = (((to_s - start_s) / step_s).ceil().max(0.0) as usize).min(buckets);
-            for (b, sum) in sums.iter_mut().enumerate().take(last).skip(first) {
-                let b0 = start_s + step_s * b as f64;
-                let (a, z) = (b0.max(from_s), (b0 + step_s).min(to_s));
-                if z <= a {
-                    continue;
-                }
-                let at = ((a - c0) * rate_f) as usize;
-                let count = (((z - a) * rate_f) as usize).max(1);
-                let own = clip
-                    .envelope
-                    .as_ref()
-                    .map_or(clip.gain, |e| e.gain_at(at + count / 2));
-                let path = self.path_gain(clip.node, (a * rate_f) as usize + count / 2);
-                let g = [own[0] * path[0], own[1] * path[1]];
-                let (lo, hi, rms) = match &pyramid {
-                    Some(pyramid) => {
-                        let s0 = (clip.src_start + at) as f64 / rate_f;
-                        let w = pyramid.window(crate::peaks::Band::Full, s0, s0 + (z - a));
-                        // The pyramid is of the two sides' mean.
-                        let gm = 0.5 * (g[0] + g[1]);
-                        (w.min * gm, w.max * gm, w.rms * gm)
-                    }
-                    None => {
-                        let stride = (count / PEAK_SAMPLES_PER_BUCKET).max(1);
-                        let (mut lo, mut hi, mut sq, mut n) = (0.0f32, 0.0f32, 0.0f64, 0u32);
-                        for i in (at..at + count).step_by(stride) {
-                            let Some((l, r)) = clip.source.frame(clip.src_start + i) else {
-                                continue;
-                            };
-                            let (l, r) = (l * g[0], r * g[1]);
-                            lo = lo.min(l.min(r));
-                            hi = hi.max(l.max(r));
-                            sq += f64::from(l * l + r * r) * 0.5;
-                            n += 1;
-                        }
-                        let rms = if n == 0 {
-                            0.0
-                        } else {
-                            (sq / f64::from(n)).sqrt() as f32
-                        };
-                        (lo, hi, rms)
-                    }
-                };
-                sum.0 += lo;
-                sum.1 += hi;
-                sum.2 += f64::from(rms * rms) * ((z - a) / step_s);
-            }
-        }
-        let ceiling = self.ceiling;
-        for (b, (lo, hi, sq)) in sums.into_iter().enumerate() {
-            let at = ((start_s + step_s * (b as f64 + 0.5)) * rate_f).max(0.0) as usize;
-            let g = self.master.at(at);
-            let gm = 0.5 * (g[0] + g[1]);
-            let held = |v: f32| (v * gm).clamp(-ceiling, ceiling);
-            out[b * 3] = held(lo);
-            out[b * 3 + 1] = held(hi);
-            out[b * 3 + 2] = held(sq.sqrt() as f32);
-        }
-        out
-    }
-
-    /// The faders a node's sound passes on its way out to the master, at
-    /// timeline frame `frame`, multiplied together; the master's own is not
-    /// in it. Sends are not followed, and a strip that is off gives nought.
-    fn path_gain(&self, node: u16, frame: usize) -> [f32; 2] {
-        let mut g = [1.0f32, 1.0];
-        let mut at = node;
-        // At most one step per node: edges only run upward.
-        for _ in 0..=self.nodes.len() {
-            if at == NONE {
-                return g;
-            }
-            let Some(n) = self.nodes.get(usize::from(at)) else {
-                return g;
-            };
-            if !n.out_on {
-                return [0.0, 0.0];
-            }
-            let f = n.fader.at(frame);
-            g = [g[0] * f[0], g[1] * f[1]];
-            at = n.out.unwrap_or(NONE);
-        }
-        g
-    }
-
     /// The `(left, right)` of output frame `i` through the whole desk: every
     /// covering clip into its node, each node through its sends, fader and
     /// output, then the master fader and the ceiling as a plain clamp. Racks
@@ -591,14 +394,10 @@ impl MixPlan {
     /// use. Not for the callback.
     #[must_use]
     pub fn frame_at(&self, i: usize) -> (f32, f32) {
-        self.frame_of(i, self.clips.iter())
-    }
-
-    fn frame_of<'a>(&self, i: usize, clips: impl Iterator<Item = &'a PlacedClip>) -> (f32, f32) {
         let count = self.nodes.len().min(MAX_NODES);
         let mut acc = [[0.0f32; 2]; MAX_NODES];
         let mut master = [0.0f32; 2];
-        for clip in clips.filter(|c| !c.silent) {
+        for clip in self.clips.iter().filter(|c| !c.silent) {
             let Ok(idx) = usize::try_from(i as i64 - clip.start_frame) else {
                 continue;
             };
@@ -756,46 +555,46 @@ impl MixPlan {
     /// Decode everything sounding in `[from, to)` that is not in memory, and
     /// wait for it: a scrub about to sound, a stretch about to be summarised.
     pub fn warm(&self, from: usize, to: usize) {
-        let until = crate::stream::now().saturating_add(WARM_HOLD_MS);
-        while self.fill_step(from, to, until) {}
+        self.prepare(from, to, false, &std::sync::atomic::AtomicBool::new(false));
     }
 
-    /// How many frames of file sound the plan places, every clip counted: what
-    /// the whole plan would hold if all of it were in memory at once.
+    pub fn prepare(
+        &self,
+        from: usize,
+        to: usize,
+        exact: bool,
+        cancel: &std::sync::atomic::AtomicBool,
+    ) -> bool {
+        use std::sync::atomic::Ordering;
+        let until = crate::stream::now().saturating_add(WARM_HOLD_MS);
+        for clip in self
+            .clips
+            .iter()
+            .filter(|c| !c.silent && c.source.is_streaming())
+        {
+            if cancel.load(Ordering::Relaxed) {
+                return false;
+            }
+            if let Some((_, first, count)) = Self::sounding(clip, from, to) {
+                clip.source.prepare(
+                    clip.src_start.saturating_add(first),
+                    count,
+                    exact,
+                    until,
+                    cancel,
+                );
+            }
+        }
+        !cancel.load(Ordering::Relaxed)
+    }
+
     #[must_use]
-    pub fn file_frames(&self) -> usize {
+    pub fn streamed_frames(&self) -> usize {
         self.clips
             .iter()
-            .filter(|c| c.source.is_file())
+            .filter(|c| c.source.is_streaming())
             .map(|c| c.len)
             .sum()
-    }
-
-    /// Timeline waveform peaks straight off the plan, no whole-comp buffer
-    /// ever made. Same bucket shape as [`crate::mix::waveform_peaks`].
-    #[must_use]
-    pub fn waveform_peaks(&self, buckets: usize) -> Vec<(f32, f32)> {
-        if self.total_frames == 0 || buckets == 0 {
-            return Vec::new();
-        }
-        let mut out = Vec::with_capacity(buckets);
-        for b in 0..buckets {
-            let start = b * self.total_frames / buckets;
-            let end =
-                (((b + 1) * self.total_frames / buckets).max(start + 1)).min(self.total_frames);
-            let (mut lo, mut hi) = (f32::MAX, f32::MIN);
-            for i in start..end {
-                let (l, r) = self.frame_at(i);
-                let m = 0.5 * (l + r);
-                lo = lo.min(m);
-                hi = hi.max(m);
-            }
-            if lo > hi {
-                (lo, hi) = (0.0, 0.0);
-            }
-            out.push((lo, hi));
-        }
-        out
     }
 }
 
@@ -871,32 +670,6 @@ mod tests {
     }
 
     #[test]
-    fn plan_peaks_bucket_the_mixed_output() {
-        let rate = 100;
-        let mut samples = vec![0.5f32; 100];
-        samples.extend(std::iter::repeat_n(0.0f32, 100));
-        let plan = MixPlan::single(vec![clip(whole(samples), 0, 0, 100)], 100);
-        let peaks = plan.peaks(rate, 0.0, 1.0, 2);
-        assert_eq!(peaks.len(), 6);
-        assert!(
-            (peaks[1] - 0.5).abs() < 1e-6,
-            "the first bucket's max is the tone"
-        );
-        assert!((peaks[2] - 0.5).abs() < 1e-6, "and so is its rms");
-        assert_eq!(&peaks[3..], &[0.0, 0.0, 0.0], "the second bucket is silent");
-
-        let wide = MixPlan::single(
-            vec![clip(whole(vec![0.5f32; 60_000]), 0, 0, 30_000)],
-            30_000,
-        );
-        let peaks = wide.peaks(rate, 0.0, 300.0, 1);
-        assert!((peaks[1] - 0.5).abs() < 1e-6);
-
-        assert!(plan.peaks(rate, 1.0, 0.5, 4).iter().all(|v| *v == 0.0));
-        assert!(plan.peaks(rate, 0.0, 1.0, 0).is_empty());
-    }
-
-    #[test]
     fn a_mix_plan_matches_the_baked_mix_sample_for_sample() {
         let (a, b) = (tone(6, 0.6), tone(4, 0.7));
         let baked = mix_stereo(
@@ -935,8 +708,5 @@ mod tests {
         assert!((trimmed.frame_at(0).0 - 0.3).abs() < 1e-6);
         assert!((trimmed.frame_at(1).0 - 0.4).abs() < 1e-6);
         assert_eq!(trimmed.frame_at(2), (0.0, 0.0), "past the trim: silence");
-        let peaks = trimmed.waveform_peaks(2);
-        assert_eq!(peaks.len(), 2);
-        assert!((peaks[0].1 - 0.4).abs() < 1e-6);
     }
 }

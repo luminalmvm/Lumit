@@ -9,6 +9,7 @@ pub mod graph;
 pub mod jobs;
 pub mod live;
 pub mod mixdown;
+mod nested;
 mod order;
 pub mod peaks;
 pub mod rack_preview;

@@ -17,7 +17,7 @@ pub struct Render {
     plan: Arc<MixPlan>,
     work: MixWork,
     racks: RackPuller,
-    rate: u32,
+    offline: bool,
     at: usize,
     /// Frames the limiter still owes: the master comes out this late, so the
     /// first ones mixed are not the mix.
@@ -27,15 +27,25 @@ pub struct Render {
 impl Render {
     #[must_use]
     pub fn new(plan: Arc<MixPlan>, rate: u32, limit: bool) -> Self {
+        Self::at_frame(plan, rate, limit, true, 0)
+    }
+
+    pub(super) fn at_frame(
+        plan: Arc<MixPlan>,
+        rate: u32,
+        limit: bool,
+        offline: bool,
+        at: usize,
+    ) -> Self {
         let mut work = MixWork::new(rate);
         work.set_limiter(limit);
         let owed = work.latency() as usize;
         Self {
             plan,
             work,
-            racks: RackPuller::new(rate, true),
-            rate,
-            at: 0,
+            racks: RackPuller::new(rate, offline),
+            offline,
+            at,
             owed,
         }
     }
@@ -43,13 +53,19 @@ impl Render {
     /// The next frames of the mix into `out` (interleaved stereo,
     /// overwritten).
     pub fn fill(&mut self, out: &mut [f32]) {
+        self.fill_until(out, &AtomicBool::new(false));
+    }
+
+    pub(super) fn fill_until(&mut self, out: &mut [f32], cancel: &AtomicBool) -> bool {
         let mut spare = [0.0f32; SCRATCH_FRAMES * 2];
         while self.owed > 0 {
             let n = self.owed.min(SCRATCH_FRAMES);
-            self.mix(&mut spare[..n * 2]);
+            if !self.mix(&mut spare[..n * 2], cancel) {
+                return false;
+            }
             self.owed -= n;
         }
-        self.mix(out);
+        self.mix(out, cancel)
     }
 
     pub(super) fn plan(&self) -> &MixPlan {
@@ -76,31 +92,16 @@ impl Render {
         self.work.observed_input(node)
     }
 
-    fn mix(&mut self, out: &mut [f32]) {
+    fn mix(&mut self, out: &mut [f32], cancel: &AtomicBool) -> bool {
         let frames = out.len() / 2;
-        // Racks read ahead of the mix by their delay; a second covers it.
-        exact(&self.plan, self.at, self.at + frames + self.rate as usize);
+        let to = self.at.saturating_add(frames);
+        if !self.plan.prepare(self.at, to, self.offline, cancel) {
+            return false;
+        }
         self.plan
             .mix_block(self.at, out, &mut self.work, &mut self.racks, None, None);
-        self.at += frames;
-    }
-}
-
-/// Have every file sound in `[from, to)` in memory as a decode of the whole
-/// file holds it, so an export's samples never depend on how the playback
-/// that came before happened to decode them.
-fn exact(plan: &MixPlan, from: usize, to: usize) {
-    for clip in plan
-        .clips
-        .iter()
-        .filter(|c| !c.silent && c.source.is_file())
-    {
-        let a = (from as i64).max(clip.start_frame);
-        let b = (to as i64).min(clip.start_frame.saturating_add(clip.len as i64));
-        if b > a {
-            let first = clip.src_start + (a - clip.start_frame) as usize;
-            let _ = clip.source.read(first, (b - a) as usize, true);
-        }
+        self.at = to;
+        true
     }
 }
 
@@ -150,9 +151,13 @@ pub(crate) fn render_range(
         }
         let next = at.saturating_add(STEP_FRAMES).min(total);
         if first <= at && next <= end {
-            run.fill(&mut out[(at - first) * 2..(next - first) * 2]);
+            if !run.fill_until(&mut out[(at - first) * 2..(next - first) * 2], cancel) {
+                return None;
+            }
         } else {
-            run.fill(&mut scratch[..(next - at) * 2]);
+            if !run.fill_until(&mut scratch[..(next - at) * 2], cancel) {
+                return None;
+            }
             let begin = first.max(at);
             let stop = end.min(next);
             if begin < stop {

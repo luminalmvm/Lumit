@@ -11,7 +11,19 @@ pub(crate) fn jobs_signature(jobs: &[AudioJob], duration_s: f64, master_db: f64)
     jobs.len().hash(&mut h);
     duration_s.to_bits().hash(&mut h);
     master_db.to_bits().hash(&mut h);
+    let mut placed = std::collections::HashSet::new();
     for j in jobs {
+        if let Some(child) = &j.child {
+            if !placed.insert(std::sync::Arc::as_ptr(child)) {
+                continue;
+            }
+            if let Some(comp) = child.composition() {
+                comp.id.hash(&mut h);
+                jobs_signature(&child.jobs, comp.duration.0.to_f64(), comp.master_volume_db)
+                    .hash(&mut h);
+                desk_signature(comp, &child.jobs).hash(&mut h);
+            }
+        }
         // Which strip it sums into: the same sound moved to another row is
         // another desk.
         j.layer.hash(&mut h);

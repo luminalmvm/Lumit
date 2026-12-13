@@ -41,6 +41,24 @@ fn cubic_turns(keys: &[Keyframe], index: usize, out: &mut Vec<Rational>) {
 }
 
 impl Clip {
+    pub fn source_bounds(&self) -> Option<(Rational, Rational)> {
+        if self
+            .retime
+            .as_ref()
+            .is_some_and(|p| matches!(p.animation, Animation::Expression(_)))
+        {
+            return None;
+        }
+        let start = self.source_at(self.place_start)?;
+        let end = self.source_at(self.place_end())?;
+        let mut range = (start.min(end), start.max(end));
+        for local in self.source_turns() {
+            let sampled = self.source_at(self.place_start.checked_add(local).ok()?)?;
+            range = (range.0.min(sampled), range.1.max(sampled));
+        }
+        Some(range)
+    }
+
     pub fn source_turns(&self) -> Vec<Rational> {
         let mut turns = Vec::new();
         let Some(Animation::Keyframed(keys)) = self.retime.as_ref().map(|p| &p.animation) else {

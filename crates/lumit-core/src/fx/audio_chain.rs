@@ -242,6 +242,16 @@ pub fn run_chain_until(
     input: &[f32],
     stop: &std::sync::atomic::AtomicBool,
 ) -> Option<ChainOutput> {
+    run_routed_until(chain, input, &[], stop)
+}
+
+#[must_use]
+pub fn run_routed_until(
+    chain: &[ChainLink],
+    input: &[f32],
+    sidechains: &[Option<&[f32]>],
+    stop: &std::sync::atomic::AtomicBool,
+) -> Option<ChainOutput> {
     let frames = input.len() / AUDIO_CHANNELS;
     let latency: u32 = chain
         .iter()
@@ -307,9 +317,23 @@ pub fn run_chain_until(
                 .or_else(|| link.values.last())
                 .map_or(&[][..], Vec::as_slice);
             let steady = (b * AUDIO_BLOCK_FRAMES) as i64;
-            *flag = link
-                .processor
-                .process(&src[at..end], &mut dst[at..end], values, steady);
+            let mut tail = [0.0; AUDIO_BLOCK_SAMPLES];
+            let sidechain = sidechains.get(li).copied().flatten().map(|samples| {
+                if let Some(full) = samples.get(at..end) {
+                    return full;
+                }
+                if let Some(part) = samples.get(at..) {
+                    tail[..part.len()].copy_from_slice(part);
+                }
+                &tail[..]
+            });
+            *flag = link.processor.process_with_sidechain(
+                &src[at..end],
+                sidechain,
+                &mut dst[at..end],
+                values,
+                steady,
+            );
             if !*flag {
                 dst[at..end].copy_from_slice(&src[at..end]);
                 dry_blocks += 1;

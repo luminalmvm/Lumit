@@ -113,8 +113,32 @@ pub(super) fn crop_comp_to_region(
         duration: c.duration,
         background: c.background,
     }];
+    let parents: std::collections::HashSet<_> = c.layers.iter().filter_map(|l| l.parent).collect();
+    let original =
+        crate::edits::centred_transform(f64::from(c.width), f64::from(c.height), c.width, c.height);
     for l in &c.layers {
         if l.parent.is_some() {
+            continue;
+        }
+        if matches!(&l.kind, crate::model::LayerKind::Sequence { clips } if clips.is_empty())
+            && l.transform == original
+            && !parents.contains(&l.id)
+        {
+            let moves = [
+                (TransformProp::AnchorX, width),
+                (TransformProp::AnchorY, height),
+                (TransformProp::PositionX, width),
+                (TransformProp::PositionY, height),
+            ]
+            .into_iter()
+            .map(|(prop, n)| Op::SetTransformProperty {
+                comp,
+                layer: l.id,
+                prop,
+                animation: Animation::Static(f64::from(n) * 0.5),
+            })
+            .collect();
+            ops.extend(through_lock(comp, l, moves));
             continue;
         }
         let moves: Vec<Op> = [

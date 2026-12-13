@@ -1,6 +1,17 @@
 use super::{shown_at, transition, Clip, ClipSource, Shown};
 use crate::model::{EffectInstance, Layer, LayerKind};
 
+pub const PLACEMENT: &str = "clip_transform";
+
+pub fn is_intrinsic(effect: &EffectInstance) -> bool {
+    effect.effect.match_name == "transform"
+        && effect
+            .extra
+            .get(PLACEMENT)
+            .and_then(serde_json::Value::as_bool)
+            == Some(true)
+}
+
 impl Clip {
     pub fn artwork_source(&self) -> Option<uuid::Uuid> {
         match self.source {

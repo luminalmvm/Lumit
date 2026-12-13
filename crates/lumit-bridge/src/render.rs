@@ -8,25 +8,10 @@
 //! too; the bridge reaches it through its headless seam
 //! (`lumit_render::headless`). Nothing here depends on a frontend.
 //!
-//! Two render entry points, and the difference is the point:
-//!
-//! - [`render_comp_frame`] serves the Viewer. It names each frame by its content
-//!   and serves it from [`crate::framecache`] when it has been rendered before,
-//!   so a re-scrubbed frame never touches the GPU.
-//! - [`render_preview_frame`] serves a live drag. It re-composites from pixels
-//!   the renderer already holds, so a drag tick decodes nothing.
-//!
-//! The GPU renderer is expensive to build (it acquires an adapter and compiles
-//! shaders), so it is created **once**, lazily, on the first render call and
-//! kept alive for the session behind its own lock — separate from the document
-//! lock, so a slow render never blocks an edit. A machine with no GPU adapter
-//! resolves to a calm "unavailable" state on that first call and stays there:
-//! every render then returns null (never a crash, never a retry storm).
-//!
 //! Without the `render` feature this module is absent and
 //! [`crate::ffi::lumit_bridge_render_comp_frame`] always returns null.
 
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Condvar, Mutex, PoisonError};
 use uuid::Uuid;
 
 /// The session-lifetime renderer, created lazily on first use. `Failed` is the
@@ -34,6 +19,7 @@ use uuid::Uuid;
 /// not open): once there, every render returns null without retrying.
 enum Slot {
     Uninit,
+    Busy(std::thread::ThreadId),
     Failed,
     /// A live renderer, holding its GPU context, engines and decoder pool.
     /// Boxed: the renderer is far larger than the empty variants, so the enum
@@ -41,10 +27,34 @@ enum Slot {
     Ready(Box<lumit_render::headless::HeadlessRenderer>),
 }
 
-/// The renderer lives behind its OWN lock, distinct from the document lock, so a
-/// long render does not block document edits (and vice versa). One Flutter
-/// window means one renderer; the lock serialises the render calls it makes.
-static RENDERER: OnceLock<Mutex<Slot>> = OnceLock::new();
+static RENDERER: Mutex<Slot> = Mutex::new(Slot::Uninit);
+static RETURNED: Condvar = Condvar::new();
+
+struct Acquired(Slot);
+
+impl Acquired {
+    fn take() -> Option<Self> {
+        let thread = std::thread::current().id();
+        let mut slot = RENDERER.lock().unwrap_or_else(PoisonError::into_inner);
+        while let Slot::Busy(owner) = *slot {
+            if owner == thread || cfg!(target_arch = "wasm32") {
+                return None;
+            }
+            slot = RETURNED.wait(slot).unwrap_or_else(PoisonError::into_inner);
+        }
+        Some(Self(std::mem::replace(&mut *slot, Slot::Busy(thread))))
+    }
+}
+
+impl Drop for Acquired {
+    fn drop(&mut self) {
+        let mut slot = RENDERER.lock().unwrap_or_else(PoisonError::into_inner);
+        std::mem::swap(&mut *slot, &mut self.0);
+        drop(slot);
+        RETURNED.notify_one();
+    }
+}
+
 /// The preview quality one Viewer render asks for. The Dart side sends a single
 /// `scale`, which the realtime controller drives; below 1.0 it means
 /// "this frame is being shown smaller than the comp, so decode it smaller".
@@ -117,24 +127,11 @@ const PREVIEW_RUNGS: f32 = 32.0;
 pub(crate) fn preview_rung(scale: f32) -> f32 {
     ((scale * PREVIEW_RUNGS).ceil() / PREVIEW_RUNGS).clamp(1.0 / PREVIEW_RUNGS, 1.0)
 }
-/// Run `f` against the session-lifetime headless renderer, building it lazily on
-/// first use. `None` when the machine has no GPU adapter (the renderer resolves
-/// to `Failed` and stays there — a calm, permanent "no frame"). The renderer's
-/// own lock serialises the call, separate from the document lock, so a slow
-/// render or export prep never blocks an edit. Shared by the Viewer render path
-/// and the export-input builder ([`with_export_inputs`]) so both drive the one
-/// renderer and share its probe cache.
 pub(crate) fn with_ready<R>(
     f: impl FnOnce(&mut lumit_render::headless::HeadlessRenderer) -> R,
 ) -> Option<R> {
-    let mutex = RENDERER.get_or_init(|| Mutex::new(Slot::Uninit));
-    let mut guard = mutex.lock().unwrap_or_else(|poison| poison.into_inner());
-    // A device that has been lost takes this renderer with it. The
-    // worker rebuilds its own; this one is rebuilt by putting the slot back to
-    // where the first call finds it, which is the same road and no new one.
-    // Without this, one driver reset would leave the export path holding a dead
-    // renderer for the rest of the session, silently, while the Viewer beside
-    // it recovered.
+    let mut renderer = Acquired::take()?;
+    let guard = &mut renderer.0;
     if matches!(&*guard, Slot::Ready(renderer) if renderer.device_lost()) {
         *guard = Slot::Uninit;
     }
@@ -144,7 +141,7 @@ pub(crate) fn with_ready<R>(
             Err(_) => Slot::Failed,
         };
     }
-    let Slot::Ready(renderer) = &mut *guard else {
+    let Slot::Ready(renderer) = guard else {
         return None;
     };
     Some(f(renderer))

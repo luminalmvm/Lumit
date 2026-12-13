@@ -31,7 +31,7 @@ mod editing;
 pub mod effect_stack;
 mod freeze_auto;
 pub mod list;
-mod nested;
+pub mod nested;
 pub mod ownership;
 pub mod picture_index;
 pub mod placement;
