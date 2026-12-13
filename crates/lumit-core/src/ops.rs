@@ -13,11 +13,10 @@ use uuid::Uuid;
 
 mod comp_presentation;
 mod folders;
-mod guards;
 mod layer_kind;
-mod locks;
 mod mixer;
 mod reshape;
+mod scope;
 pub mod sequence;
 mod switches;
 
@@ -432,7 +431,7 @@ pub enum Op {
     /// **The lock has nothing to say about it.** A group is Timeline
     /// bookkeeping like shy and the label colour: it moves no layer, changes no
     /// timing and touches no pixel, so a locked layer can still be gathered
-    /// into one (`lock_guards` answers `None` for it).
+    /// into one.
     GroupLayers {
         comp: Uuid,
         index: usize,
@@ -1139,46 +1138,8 @@ pub enum AutoFolderKind {
     Templates,
 }
 
-#[must_use]
-fn is_node_graph(doc: &Document, comp: Uuid) -> bool {
-    doc.comp(comp).is_some_and(|c| c.graph.is_some())
-}
-
-/// Whether `layer` in `comp` is locked. An unknown comp or layer is not locked:
-/// the op's own arm reports what is actually missing, which is a better error
-/// than "locked".
-#[must_use]
-fn is_locked(doc: &Document, comp: Uuid, layer: Uuid) -> bool {
-    doc.comp(comp)
-        .and_then(|c| c.layers.iter().find(|l| l.id == layer))
-        .is_some_and(|l| l.switches.locked)
-}
-
 pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
-    // **The lock is enforced here, not in the interface**. The Timeline
-    // already refused the *gestures* — the bar, the razor, rename, reorder,
-    // delete — but a locked layer's transform, effect and volume rows went on
-    // editing it, so the switch did not mean what it says. One guard covers
-    // every op, every caller and every op yet to be written; a guard per row
-    // would have to be remembered each time a row is added, and forgetting one
-    // is exactly how this hole opened.
-    //
-    // A `Batch` is guarded by its members: each goes through here on its way
-    // in, and a refusal rolls the whole batch back, so a batch is still all or
-    // nothing.
-    if let Some((comp, layer)) = locks::lock_guards(op) {
-        if is_locked(doc, comp, layer) {
-            return Err(OpError::LayerLocked);
-        }
-    }
-    // And a node graph has no layers to edit, by the same road and for the
-    // same reason: one guard here covers every layer op there is and every one
-    // there will be.
-    if let Some(comp) = guards::comp_guards(op) {
-        if is_node_graph(doc, comp) {
-            return Err(OpError::CompIsNodeGraph);
-        }
-    }
+    op.guard(doc)?;
     // A linked camera's transform and zoom **used** to be refused here.
     // They are not any more: writing them is how a solve is corrected,
     // and the write lands where every other transform write lands. What the

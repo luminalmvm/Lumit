@@ -1,10 +1,7 @@
-// What can be done to a layer's Retime, in one place, for the Retime panel and
-// the Retime row's menu. Each command runs over every layer it is given as one
-// undo step, and a layer that refuses is passed over.
-
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/composition/layer_edit.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart';
 import 'package:lumit_flutter/src/rust/api/cut/selection.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -15,6 +12,7 @@ import 'package:provider/provider.dart';
 import '../l10n/strings.dart';
 import '../shell/stretch_dialog_frb.dart';
 import '../state/comp_time.dart' show sampledScalar;
+import '../state/layer_edits.dart';
 import '../widgets/controls.dart';
 import 'clip_curve_clock.dart';
 import 'graph_maths.dart';
@@ -30,18 +28,6 @@ void writeRetimeCurve(LayerReference layer, BridgeScalar value,
     layer.setClipRetime(clip: placement.clip.id, value: clipCurveClock(
         value, placement.entry, placement.clip, local: true));
   }
-}
-
-void writeLayerRetimeCurve(BuildContext context, BridgeLayerEntry entry,
-    BridgeScalar value) {
-  if (entry.info.retime != null) {
-    writeRetimeCurve(entry.layer, value);
-    return;
-  }
-  asOneUndoStep(Provider.of<LumitState>(context, listen: false).project, () {
-    entry.layer.toggleRetimeProperty();
-    writeRetimeCurve(entry.layer, value);
-  });
 }
 
 void previewRetimeCurve(CompositionReference comp, LayerReference layer,
@@ -68,7 +54,7 @@ bool canRetime(BridgeLayerEntry entry) =>
 List<BridgeLayerEntry> retimeTargets(LumitUiState ui) => [
       for (final entry in ui.model.heldLayers)
         if (ui.selectedLayerIds.contains(entry.layer.internallayerId) &&
-            canRetime(entry) && !entry.info.switches.locked) entry,
+            canRetime(entry)) entry,
     ];
 
 /// The keys of [entry]'s Retime, or empty when it has none or an expression.
@@ -94,33 +80,52 @@ double averageSpeed(BridgeLayerEntry entry, double fps) {
 LumitUiState _uiOf(BuildContext context) =>
     Provider.of<LumitUiState>(context, listen: false);
 
-void _forEach(BuildContext context, List<BridgeLayerEntry> targets,
-    void Function(BridgeLayerEntry entry) body) {
-  asOneUndoStep(Provider.of<LumitState>(context, listen: false).project, () {
-    for (final entry in targets) {
-      try {
-        body(entry);
-      } catch (_) {}
-    }
+void _layerTiming(BuildContext context, List<BridgeLayerEntry> targets,
+    BridgeLayerEdit action) {
+  final ui = _uiOf(context);
+  final comp = ui.selectedComp;
+  if (targets.isEmpty || comp == null) return;
+  final app = Provider.of<LumitState>(context, listen: false);
+  final result = editLayers(app, comp, targets.map((t) => t.layer), action, ui.model.heldRevision);
+  if (result != null) app.notifyDocumentChanged();
+  ui.model.refresh();
+}
+
+void _mapLayers(BuildContext context, List<BridgeLayerEntry> targets,
+    BridgeScalar? Function(BridgeLayerEntry) curve) {
+  final maps = [for (final entry in targets) curve(entry)];
+  if (maps.contains(null)) {
+    Provider.of<LumitState>(context, listen: false).postNotice(l10n.layerEditRefused);
+    return;
+  }
+  _layerTiming(context, targets, BridgeLayerEdit.retimeMaps(maps: [
+    for (final (i, entry) in targets.indexed)
+      (entry.layer.internallayerId, maps[i]!),
+  ]));
+}
+
+void _editLayerKeys(BuildContext context, List<BridgeLayerEntry> targets,
+    List<BridgeKeyframe> Function(List<BridgeKeyframe>) change) {
+  _mapLayers(context, targets, (entry) {
+    final clip = entry.cutInfo?.clips.firstOrNull;
+    final map = entry.info.retime ?? (clip == null ? null :
+        clipCurveClock(clip.displayedRetime, entry, clip));
+    if (map is! BridgeScalar_Keyframed || map.field0.length < 2) return null;
+    return BridgeScalar.keyframed(change(map.field0));
   });
-  _uiOf(context).model.refresh();
 }
 
 void setRetime(BuildContext context, List<BridgeLayerEntry> targets, bool on) =>
-    _forEach(context, targets, (entry) {
-      if ((entry.info.retime != null) != on) {
-        entry.layer.toggleRetimeProperty();
-      }
-    });
+    _layerTiming(context, targets, BridgeLayerEdit.retime(enabled: on));
 
 void setLayersSpeed(
     BuildContext context, List<BridgeLayerEntry> targets, double percent) {
   final ui = _uiOf(context);
-  _forEach(context, targets, (entry) {
+  _mapLayers(context, targets, (entry) {
     final span = entry.info.span;
     final from = rationalSeconds(span.inPoint);
     final length = rationalSeconds(span.outPoint) - from;
-    if (length <= 0) return;
+    if (length <= 0) return null;
     final start = switch (entry.info.retime) {
       final BridgeScalar_Expression curve => sampleScalarWithContext(
           scalar: curve, time: span.inPoint, layer: entry.layer),
@@ -131,10 +136,10 @@ void setLayersSpeed(
     BridgeKeyframe key(BridgeRational time, double value) => BridgeKeyframe(
         time: time, value: value, interpIn: const BridgeSideInterp.linear(),
         interpOut: const BridgeSideInterp.linear());
-    writeLayerRetimeCurve(context, entry, BridgeScalar.keyframed([
+    return BridgeScalar.keyframed([
       key(span.inPoint, start),
       key(span.outPoint, start + length * speed / 100),
-    ]));
+    ]);
   });
 }
 
@@ -145,8 +150,7 @@ void stretchToLength(
   if (targets.isEmpty || frames < 1) return;
   final was = targets.first.info.outFrame - targets.first.info.inFrame;
   if (was <= 0) return;
-  _forEach(context, targets,
-      (entry) => entry.layer.stretch(speedPercent: was / frames * 100));
+  _layerTiming(context, targets, BridgeLayerEdit.stretch(speedPercent: was / frames * 100));
 }
 
 Future<void> askToStretch(
@@ -158,8 +162,7 @@ Future<void> askToStretch(
     durationFrames: first.outFrame - first.inFrame,
   );
   if (percent == null || !context.mounted) return;
-  _forEach(
-      context, targets, (entry) => entry.layer.stretch(speedPercent: percent));
+  _layerTiming(context, targets, BridgeLayerEdit.stretch(speedPercent: percent));
 }
 
 /// A length in seconds as whole frames of this composition, at least one.
@@ -173,11 +176,7 @@ void freezeAtPlayhead(BuildContext context, List<BridgeLayerEntry> targets) {
   final ui = _uiOf(context);
   final frame = ui.playheadFrame.value;
   final hold = _framesOf(ui, ui.workspace.interface.retimeHoldSeconds);
-  _forEach(
-      context,
-      targets,
-      (entry) =>
-          entry.layer.freezeAtPlayhead(frame: frame, holdFrames: hold));
+  _layerTiming(context, targets, BridgeLayerEdit.freeze(frame: frame, holdFrames: hold));
 }
 
 void setSpeedAtPlayhead(
@@ -186,16 +185,9 @@ void setSpeedAtPlayhead(
   final (fpsNum, fpsDen) = ui.model.fpsExact;
   final fps = ui.model.fps;
   final at = ui.playheadFrame.value;
-  _forEach(context, targets, (entry) {
-    if (entry.info.retime == null) entry.layer.toggleRetimeProperty();
-    final map = entry.layer.getRetimeProperty();
-    if (map is! BridgeScalar_Keyframed) return;
-    BridgeRational timeOf(double seconds) =>
-        timeOfSubframe(seconds * fps, fpsNum, fpsDen);
-    entry.layer.setRetimeProperty(
-        value: BridgeScalar.keyframed(
-            envelopeWithSpeedAt(map.field0, at / fps, percent, timeOf)));
-  });
+  _editLayerKeys(context, targets, (keys) => envelopeWithSpeedAt(
+      keys, at / fps, percent,
+      (seconds) => timeOfSubframe(seconds * fps, fpsNum, fpsDen)));
 }
 
 void rampLayers(BuildContext context, List<BridgeLayerEntry> targets,
@@ -204,19 +196,9 @@ void rampLayers(BuildContext context, List<BridgeLayerEntry> targets,
   final (fpsNum, fpsDen) = model.fpsExact;
   final fps = model.fps;
   final at = _uiOf(context).playheadFrame.value;
-  _forEach(context, targets, (entry) {
-    if (entry.info.retime == null) entry.layer.toggleRetimeProperty();
-    final map = entry.layer.getRetimeProperty();
-    if (map is! BridgeScalar_Keyframed) return;
-    entry.layer.setRetimeProperty(
-        value: BridgeScalar.keyframed(rampEnvelope(
-            map.field0,
-            at / fps,
-            (at + frames) / fps,
-            percent,
-            curve,
-            (seconds) => timeOfSubframe(seconds * fps, fpsNum, fpsDen))));
-  });
+  _editLayerKeys(context, targets, (keys) => rampEnvelope(
+      keys, at / fps, (at + frames) / fps, percent, curve,
+      (seconds) => timeOfSubframe(seconds * fps, fpsNum, fpsDen)));
 }
 
 typedef RetimeClip = ({LayerReference layer, BridgeClip clip});
@@ -246,7 +228,8 @@ void toggleClipRetime(BuildContext context, List<RetimeClip> clips, bool on) {
 
 /// The speed [clip] plays at across its whole length, in per cent.
 double clipAverageSpeed(BridgeClip clip, double fps) {
-  final keys = keysOf(clip.retime);
+  if (!clip.retimed) return 100;
+  final keys = keysOf(clip.displayedRetime);
   final length = (clip.endFrame - clip.startFrame).toDouble();
   if (keys.isEmpty || length <= 0 || fps <= 0) return 100;
   return (evaluateKeys(keys, length / fps) - evaluateKeys(keys, 0)) /
@@ -274,9 +257,12 @@ void _editCurves(BuildContext context, List<RetimeClip> clips,
         BridgeClipCurve(clip: item.clip.id, value: curve),
   ];
   if (curves.isNotEmpty) {
-    _applyTiming(context, BridgeSelectionEdit.curves(curves: curves));
+    applyClipCurves(context, curves);
   }
 }
+
+void applyClipCurves(BuildContext context, List<BridgeClipCurve> curves) =>
+    _applyTiming(context, BridgeSelectionEdit.curves(curves: curves));
 
 void setClipsSpeed(BuildContext context, List<RetimeClip> clips, double percent) =>
     _applyTiming(context, BridgeSelectionEdit.speed(
@@ -292,7 +278,7 @@ void setClipsSpeedAtPlayhead(
   final at = ui.playheadFrame.value;
   _editCurves(context, clips, (clip) {
     if (at < clip.startFrame || at >= clip.endFrame) return null;
-    final keys = keysOf(clip.retime);
+    final keys = keysOf(clip.displayedRetime);
     if (keys.isEmpty) return null;
     return BridgeScalar.keyframed(envelopeWithSpeedAt(
         keys, (at - clip.startFrame) / fps, percent,
@@ -315,7 +301,7 @@ void reverseClips(BuildContext context, List<RetimeClip> clips) {
   final (fpsNum, fpsDen) = model.fpsExact;
   final fps = model.fps;
   _editCurves(context, clips, (clip) {
-    final keys = keysOf(clip.retime);
+    final keys = keysOf(clip.displayedRetime);
     if (keys.isEmpty) return null;
     return BridgeScalar.keyframed(reversedKeys(
         keys, (seconds) => timeOfSubframe(seconds * fps, fpsNum, fpsDen)));
@@ -328,7 +314,7 @@ void resetClips(BuildContext context, List<RetimeClip> clips) =>
         percent: 100, keepDirection: false));
 
 void enableClipRetime(BuildContext context, List<RetimeClip> clips) =>
-    _editCurves(context, clips, (clip) => canRetimeClip(clip) && !clip.retimed ? clip.retime : null);
+    _editCurves(context, clips, (clip) => canRetimeClip(clip) && !clip.retimed ? clip.displayedRetime : null);
 
 void rampClips(BuildContext context, List<RetimeClip> clips, double percent,
     int frames, SpeedCurve curve) {
@@ -340,7 +326,7 @@ void rampClips(BuildContext context, List<RetimeClip> clips, double percent,
     if (at < clip.startFrame || at >= clip.endFrame) return null;
     final from = (at - clip.startFrame.toInt()) / fps;
     return BridgeScalar.keyframed(rampEnvelope(
-        keysOf(clip.retime), from, from + frames / fps, percent, curve,
+        keysOf(clip.displayedRetime), from, from + frames / fps, percent, curve,
         (seconds) => timeOfSubframe(seconds * fps, fpsNum, fpsDen)));
   });
 }
@@ -434,14 +420,8 @@ void reverseLayers(BuildContext context, List<BridgeLayerEntry> targets) {
   final model = _uiOf(context).model;
   final (fpsNum, fpsDen) = model.fpsExact;
   final fps = model.fps;
-  _forEach(context, targets, (entry) {
-    if (entry.info.retime == null) entry.layer.toggleRetimeProperty();
-    final map = entry.layer.getRetimeProperty();
-    if (map is! BridgeScalar_Keyframed) return;
-    entry.layer.setRetimeProperty(
-        value: BridgeScalar.keyframed(reversedKeys(map.field0,
-            (seconds) => timeOfSubframe(seconds * fps, fpsNum, fpsDen))));
-  });
+  _editLayerKeys(context, targets, (keys) => reversedKeys(keys,
+      (seconds) => timeOfSubframe(seconds * fps, fpsNum, fpsDen)));
 }
 
 /// Reverse as a menu row on the selection, greyed when nothing picked can be
@@ -453,22 +433,11 @@ VoidCallback? reverseRow(BuildContext context, LumitUiState ui) {
 
 /// One straight run at 100% again, keeping the Retime.
 void resetSpeed(BuildContext context, List<BridgeLayerEntry> targets) =>
-    _forEach(context, targets, (entry) {
-      final keys = retimeKeysOf(entry);
-      if (keys.length < 2) return;
-      entry.layer.setRetimeProperty(
-          value: BridgeScalar.keyframed(resetEnvelope(keys)));
-    });
+    _editLayerKeys(context, targets, resetEnvelope);
 
 void setInterpolation(BuildContext context, List<BridgeLayerEntry> targets,
-        BridgeRetimeInterp interpolation) =>
-    _forEach(context, targets,
-        (entry) {
-      // The one it has already makes no undo step.
-      if (entry.layer.getInterpolation() != interpolation) {
-        entry.layer.setInterpolation(interpolation: interpolation);
-      }
-    });
+    BridgeRetimeInterp interpolation) =>
+    _layerTiming(context, targets, BridgeLayerEdit.interpolation(value: interpolation));
 
 String interpLabel(BridgeRetimeInterp interp) => switch (interp) {
       BridgeRetimeInterp.nearest => l10n.interpNearest,

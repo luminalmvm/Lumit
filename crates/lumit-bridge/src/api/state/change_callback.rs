@@ -3,7 +3,7 @@
 use lumit_core::store::DocumentChange;
 use uuid::Uuid;
 
-use super::{scope, LumitBridgeState, ScopedChange, SharedJournal, STREAMS};
+use super::{LumitBridgeState, ScopedChange, SharedJournal, STREAMS};
 use crate::api::{
     composition::CompositionReference, layer::LayerReference, project::ProjectReference,
     project_item::ItemReference,
@@ -33,7 +33,7 @@ impl LumitBridgeState {
             }
         }
 
-        let (comp, layer, items) = scope::op_scope(&document_change.op);
+        let (comp, layer, items) = document_change.op.scope();
         // What this machine has and wants of a shared project's footage is
         // looked at again, on that project's own thread: a clip placed in
         // a composition is one it now wants a stand-in of.

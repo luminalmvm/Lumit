@@ -5,6 +5,10 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'timeline_selection.dart';
 import 'package:lumit_flutter/src/rust/api/composition/timeline_model.dart';
 
+BridgeLayerEntry timelineLayer(BridgeLayerEntry layer) => layer.cutInfo == null
+    ? layer
+    : BridgeLayerEntry(layer: layer.layer, info: layer.cutInfo!);
+
 BridgeCompModel mergeTimelineRead(
     BridgeCompModel? held, BridgeTimelineRead update) {
   final next = update.model;
@@ -13,7 +17,8 @@ BridgeCompModel mergeTimelineRead(
   if (held == null || changes.length != next.layers.length) {
     throw StateError('Inconsistent timeline update');
   }
-  final layers = List<BridgeLayerEntry>.of(held.layers);
+  final layers =
+      changes.isEmpty ? held.layers : List<BridgeLayerEntry>.of(held.layers);
   for (var i = 0; i < changes.length; i++) {
     final change = changes[i];
     final entry = next.layers[i];
@@ -115,12 +120,15 @@ class TimelinePlacements {
     }
   }
 
-  void update(List<BridgeLayerEntry> layers, List<BridgeClipChange> changes) {
+  void update(List<BridgeLayerEntry> layers, List<BridgeClipChange> changes,
+      {required bool Function(int row) projected}) {
     final before = _layers;
     for (final change in changes) {
       final old = before[change.index].info.clips;
-      for (final clip
-          in old.getRange(change.start, change.start + change.removed)) {
+      final removed = projected(change.index)
+          ? old
+          : old.getRange(change.start, change.start + change.removed);
+      for (final clip in removed) {
         final id = clip.id.toString();
         _locations.remove(id);
         links.remove(id);
@@ -133,6 +141,10 @@ class TimelinePlacements {
     _layers = layers;
     for (final change in changes) {
       final clips = layers[change.index].info.clips;
+      if (projected(change.index)) {
+        _add(change.index, clips);
+        continue;
+      }
       final added = clips.length -
           before[change.index].info.clips.length +
           change.removed;

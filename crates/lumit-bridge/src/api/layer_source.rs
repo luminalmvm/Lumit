@@ -6,10 +6,7 @@ use lumit_core::model::{Composition, Document, LayerKind, TransformProp};
 use lumit_core::ops::Op;
 use uuid::Uuid;
 
-use crate::api::{
-    composition::CompositionReference, layer::LayerReference, project_item::ItemReference,
-    BridgeError,
-};
+use crate::api::{layer::LayerReference, project_item::ItemReference, BridgeError};
 
 /// Whether `inner` shows `outer` somewhere inside it, however deep.
 fn nests(doc: &Document, inner: Uuid, outer: Uuid, seen: &mut Vec<Uuid>) -> bool {
@@ -82,10 +79,13 @@ impl LayerReference {
         }
         let proj = self.project()?;
         let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
+        let file = state.path.clone();
+        drop(state);
+        let source = crate::editorial_placement::sources::Source::footage(file.as_deref(), footage);
         Ok(if layer.audio_only {
-            has_sound(&state, footage)
+            source.accepts_sound()
         } else {
-            CompositionReference::has_picture(&state, footage)
+            source.picture()
         })
     }
 
@@ -127,9 +127,11 @@ impl LayerReference {
         let sizes = {
             let proj = self.project()?;
             let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
+            let file = state.path.clone();
+            drop(state);
             (
-                size_of(&state, &doc, &comp, &layer.kind),
-                size_of(&state, &doc, &comp, &kind),
+                size_of(file.as_deref(), &doc, &comp, &layer.kind),
+                size_of(file.as_deref(), &doc, &comp, &kind),
             )
         };
         if let (Some((from_w, from_h)), Some((to_w, to_h))) = sizes {
@@ -166,29 +168,6 @@ impl LayerReference {
     }
 }
 
-/// Whether a footage item's file carries sound. One that can't be read is
-/// given the benefit of the doubt, as [`CompositionReference::has_picture`]
-/// gives it.
-fn has_sound(
-    state: &crate::api::state::LumitBridgeState,
-    footage: &lumit_core::model::FootageItem,
-) -> bool {
-    #[cfg(feature = "media")]
-    {
-        let Some(src) = crate::api::footage::FootageReference::resolve_source(state, footage)
-        else {
-            return true;
-        };
-        crate::probe::ensure_probed(&src).is_none_or(|p| p.audio_streams().next().is_some())
-    }
-
-    #[cfg(not(feature = "media"))]
-    {
-        let _ = (state, footage);
-        true
-    }
-}
-
 /// The project item a layer of this kind shows.
 fn source_of(kind: &LayerKind) -> Option<Uuid> {
     match kind {
@@ -201,7 +180,7 @@ fn source_of(kind: &LayerKind) -> Option<Uuid> {
 
 /// How big a picture this kind of layer has, in its own pixels.
 fn size_of(
-    state: &crate::api::state::LumitBridgeState,
+    file: Option<&std::path::Path>,
     doc: &Document,
     comp: &Composition,
     kind: &LayerKind,
@@ -211,7 +190,8 @@ fn size_of(
             let Some(lumit_core::model::ProjectItem::Footage(f)) = doc.item(*item) else {
                 return None;
             };
-            let (_, w, h) = CompositionReference::footage_span_and_size(state, f, comp);
+            let (_, w, h) =
+                crate::editorial_placement::sources::Source::footage(file, f).span_and_size(comp);
             (w, h)
         }
         LayerKind::Solid { def } => {

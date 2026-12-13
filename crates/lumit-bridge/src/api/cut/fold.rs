@@ -353,8 +353,10 @@ impl Edit<'_> {
             // length and a sound file no size, and each takes this
             // composition's. Never shorter than what the clip plays, which
             // a still held past the composition's end would be.
-            let (length, width, height) =
-                CompositionReference::footage_span_and_size(&state, f, &self.comp);
+            let file = state.path.clone();
+            drop(state);
+            let source = Source::footage(file.as_deref(), f);
+            let (length, width, height) = source.span_and_size(&self.comp);
             let length = length.max(self.time(self.frame_up(this.source_out)?)?);
             let rate = self.comp.frame_rate;
             let settings = BridgeCompSettings {
@@ -383,7 +385,7 @@ impl Edit<'_> {
                     length,
                     crate::edits::centred_transform(width, height, inner.width, inner.height),
                 );
-                layer.audio_only = !CompositionReference::has_picture(&state, f);
+                layer.audio_only = !source.picture();
                 // The composition sounds the streams the clip did.
                 layer.audio_streams = this.audio_streams.clone();
                 inner.layers = vec![layer];

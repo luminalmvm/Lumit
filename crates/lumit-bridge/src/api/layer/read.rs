@@ -1,10 +1,10 @@
 use super::*;
 
 #[frb(ignore)]
-pub(crate) fn info(
+pub(crate) fn info<'a>(
     project: Uuid,
-    state: &LumitBridgeState,
-    doc: &lumit_core::model::Document,
+    sources: &mut Sources<'a>,
+    doc: &'a lumit_core::model::Document,
     comp: &lumit_core::model::Composition,
     layer: &Layer,
     range: Option<std::ops::Range<usize>>,
@@ -22,7 +22,7 @@ pub(crate) fn info(
             .and_then(|r| clips.get(r))
             .unwrap_or(clips)
             .iter()
-            .map(|c| bridge_clip(state, doc, comp, layer, c))
+            .map(|c| bridge_clip(sources, doc, comp, layer, c))
             .collect(),
         _ => Vec::new(),
     };

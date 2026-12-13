@@ -42,15 +42,7 @@ pub(crate) fn of_item(state: &LumitBridgeState, footage: &FootageItem) -> Vec<St
         let Some(info) = probed else {
             return Vec::new();
         };
-        info.audio_streams()
-            .map(|a| Stream {
-                codec: a.codec.clone(),
-                channels: u32::try_from(a.channels).unwrap_or(0),
-                sample_rate: u32::try_from(a.sample_rate).unwrap_or(0),
-                title: a.title.clone(),
-                language: a.language.clone(),
-            })
-            .collect()
+        described(&info)
     }
 
     #[cfg(not(feature = "media"))]
@@ -58,6 +50,19 @@ pub(crate) fn of_item(state: &LumitBridgeState, footage: &FootageItem) -> Vec<St
         let _ = (state, footage);
         Vec::new()
     }
+}
+
+#[cfg(feature = "media")]
+pub(crate) fn described(info: &lumit_media::probe::MediaProbe) -> Vec<Stream> {
+    info.audio_streams()
+        .map(|a| Stream {
+            codec: a.codec.clone(),
+            channels: u32::try_from(a.channels).unwrap_or(0),
+            sample_rate: u32::try_from(a.sample_rate).unwrap_or(0),
+            title: a.title.clone(),
+            language: a.language.clone(),
+        })
+        .collect()
 }
 
 pub(crate) fn all(count: usize) -> AudioStreams {

@@ -388,7 +388,7 @@ List<GraphChannel> graphChannels({
     // Retime: one channel, source time in seconds. An ordinary curve
     // here — the lens, the handles and the interp buttons all treat it as one.
     if (path == retimePath(layerId)) {
-      final scalar = placement == null ? entry.info.retime : clipCurveClock(placement.retime, entry, placement);
+      final scalar = placement == null ? entry.info.retime : clipCurveClock(placement.displayedRetime, entry, placement);
       if (scalar != null) {
         out.add(GraphChannel(
           path: path,

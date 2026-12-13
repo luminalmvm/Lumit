@@ -41760,8 +41760,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeClip dco_decode_bridge_clip(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 39)
-      throw Exception('unexpected arr length: expect 39 but see ${arr.length}');
+    if (arr.length != 40)
+      throw Exception('unexpected arr length: expect 40 but see ${arr.length}');
     return BridgeClip(
       id: dco_decode_Uuid(arr[0]),
       sourceMap: dco_decode_opt_box_autoadd_bridge_source_map(arr[1]),
@@ -41771,37 +41771,38 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       startFrame: dco_decode_CastedPrimitive_i_64(arr[5]),
       endFrame: dco_decode_CastedPrimitive_i_64(arr[6]),
       speedPercent: dco_decode_opt_box_autoadd_f_64(arr[7]),
-      retimed: dco_decode_bool(arr[8]),
-      retime: dco_decode_bridge_scalar(arr[9]),
-      reachStartFrame: dco_decode_opt_CastedPrimitive_i_64(arr[10]),
-      reachEndFrame: dco_decode_opt_CastedPrimitive_i_64(arr[11]),
-      fadeIn: dco_decode_bridge_clip_fade(arr[12]),
-      fadeOut: dco_decode_bridge_clip_fade(arr[13]),
-      effects: dco_decode_list_bridge_effect_instance_info(arr[14]),
-      fx: dco_decode_bool(arr[15]),
-      gainDb: dco_decode_f_64(arr[16]),
-      sourceName: dco_decode_String(arr[17]),
-      opacity: dco_decode_f_64(arr[18]),
-      takes: dco_decode_list_String(arr[19]),
-      transition: dco_decode_opt_String(arr[20]),
-      link: dco_decode_opt_Uuid(arr[21]),
-      audible: dco_decode_bool(arr[22]),
-      sourceIn: dco_decode_bridge_rational(arr[23]),
-      sourceOut: dco_decode_bridge_rational(arr[24]),
-      sourceIsComp: dco_decode_bool(arr[25]),
-      solid: dco_decode_opt_box_autoadd_bridge_placed_solid(arr[26]),
-      sourceIsAdjustment: dco_decode_bool(arr[27]),
-      transformEffect: dco_decode_opt_Uuid(arr[28]),
-      source: dco_decode_Uuid(arr[29]),
-      blend: dco_decode_opt_box_autoadd_u_32(arr[30]),
-      label: dco_decode_opt_box_autoadd_u_8(arr[31]),
-      artworkLabel: dco_decode_opt_box_autoadd_u_8(arr[32]),
-      group: dco_decode_opt_Uuid(arr[33]),
-      startExact: dco_decode_f_64(arr[34]),
-      endExact: dco_decode_f_64(arr[35]),
-      angle: dco_decode_opt_box_autoadd_bridge_clip_angle(arr[36]),
-      copy: dco_decode_opt_box_autoadd_bridge_copy(arr[37]),
-      waveformStreams: dco_decode_opt_list_prim_u_32_strict(arr[38]),
+      everyFrameSpeed: dco_decode_opt_box_autoadd_f_64(arr[8]),
+      retimed: dco_decode_bool(arr[9]),
+      retime: dco_decode_opt_box_autoadd_bridge_scalar(arr[10]),
+      reachStartFrame: dco_decode_opt_CastedPrimitive_i_64(arr[11]),
+      reachEndFrame: dco_decode_opt_CastedPrimitive_i_64(arr[12]),
+      fadeIn: dco_decode_bridge_clip_fade(arr[13]),
+      fadeOut: dco_decode_bridge_clip_fade(arr[14]),
+      effects: dco_decode_list_bridge_effect_instance_info(arr[15]),
+      fx: dco_decode_bool(arr[16]),
+      gainDb: dco_decode_f_64(arr[17]),
+      sourceName: dco_decode_String(arr[18]),
+      opacity: dco_decode_f_64(arr[19]),
+      takes: dco_decode_list_String(arr[20]),
+      transition: dco_decode_opt_String(arr[21]),
+      link: dco_decode_opt_Uuid(arr[22]),
+      audible: dco_decode_bool(arr[23]),
+      sourceIn: dco_decode_bridge_rational(arr[24]),
+      sourceOut: dco_decode_bridge_rational(arr[25]),
+      sourceIsComp: dco_decode_bool(arr[26]),
+      solid: dco_decode_opt_box_autoadd_bridge_placed_solid(arr[27]),
+      sourceIsAdjustment: dco_decode_bool(arr[28]),
+      transformEffect: dco_decode_opt_Uuid(arr[29]),
+      source: dco_decode_Uuid(arr[30]),
+      blend: dco_decode_opt_box_autoadd_u_32(arr[31]),
+      label: dco_decode_opt_box_autoadd_u_8(arr[32]),
+      artworkLabel: dco_decode_opt_box_autoadd_u_8(arr[33]),
+      group: dco_decode_opt_Uuid(arr[34]),
+      startExact: dco_decode_f_64(arr[35]),
+      endExact: dco_decode_f_64(arr[36]),
+      angle: dco_decode_opt_box_autoadd_bridge_clip_angle(arr[37]),
+      copy: dco_decode_opt_box_autoadd_bridge_copy(arr[38]),
+      waveformStreams: dco_decode_opt_list_prim_u_32_strict(arr[39]),
     );
   }
 
@@ -44139,6 +44140,27 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         return BridgeLayerEdit_MuteSend(
           bus: dco_decode_Uuid(raw[1]),
           muted: dco_decode_bool(raw[2]),
+        );
+      case 16:
+        return BridgeLayerEdit_Retime(
+          enabled: dco_decode_bool(raw[1]),
+        );
+      case 17:
+        return BridgeLayerEdit_RetimeMaps(
+          maps: dco_decode_list_record_uuid_bridge_scalar(raw[1]),
+        );
+      case 18:
+        return BridgeLayerEdit_Stretch(
+          speedPercent: dco_decode_f_64(raw[1]),
+        );
+      case 19:
+        return BridgeLayerEdit_Freeze(
+          frame: dco_decode_CastedPrimitive_i_64(raw[1]),
+          holdFrames: dco_decode_CastedPrimitive_i_64(raw[2]),
+        );
+      case 20:
+        return BridgeLayerEdit_Interpolation(
+          value: dco_decode_bridge_retime_interp(raw[1]),
         );
       default:
         throw Exception("unreachable");
@@ -50099,6 +50121,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  List<(UuidValue, BridgeScalar)> dco_decode_list_record_uuid_bridge_scalar(
+      dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_record_uuid_bridge_scalar)
+        .toList();
+  }
+
+  @protected
   List<(UuidValue, UuidValue)> dco_decode_list_record_uuid_uuid(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return (raw as List<dynamic>).map(dco_decode_record_uuid_uuid).toList();
@@ -51293,6 +51324,19 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     return (
       dco_decode_u_32(arr[0]),
       dco_decode_u_32(arr[1]),
+    );
+  }
+
+  @protected
+  (UuidValue, BridgeScalar) dco_decode_record_uuid_bridge_scalar(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2) {
+      throw Exception('Expected 2 elements, got ${arr.length}');
+    }
+    return (
+      dco_decode_Uuid(arr[0]),
+      dco_decode_bridge_scalar(arr[1]),
     );
   }
 
@@ -53945,8 +53989,9 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_startFrame = sse_decode_CastedPrimitive_i_64(deserializer);
     var var_endFrame = sse_decode_CastedPrimitive_i_64(deserializer);
     var var_speedPercent = sse_decode_opt_box_autoadd_f_64(deserializer);
+    var var_everyFrameSpeed = sse_decode_opt_box_autoadd_f_64(deserializer);
     var var_retimed = sse_decode_bool(deserializer);
-    var var_retime = sse_decode_bridge_scalar(deserializer);
+    var var_retime = sse_decode_opt_box_autoadd_bridge_scalar(deserializer);
     var var_reachStartFrame = sse_decode_opt_CastedPrimitive_i_64(deserializer);
     var var_reachEndFrame = sse_decode_opt_CastedPrimitive_i_64(deserializer);
     var var_fadeIn = sse_decode_bridge_clip_fade(deserializer);
@@ -53987,6 +54032,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         startFrame: var_startFrame,
         endFrame: var_endFrame,
         speedPercent: var_speedPercent,
+        everyFrameSpeed: var_everyFrameSpeed,
         retimed: var_retimed,
         retime: var_retime,
         reachStartFrame: var_reachStartFrame,
@@ -56457,6 +56503,23 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         var var_bus = sse_decode_Uuid(deserializer);
         var var_muted = sse_decode_bool(deserializer);
         return BridgeLayerEdit_MuteSend(bus: var_bus, muted: var_muted);
+      case 16:
+        var var_enabled = sse_decode_bool(deserializer);
+        return BridgeLayerEdit_Retime(enabled: var_enabled);
+      case 17:
+        var var_maps = sse_decode_list_record_uuid_bridge_scalar(deserializer);
+        return BridgeLayerEdit_RetimeMaps(maps: var_maps);
+      case 18:
+        var var_speedPercent = sse_decode_f_64(deserializer);
+        return BridgeLayerEdit_Stretch(speedPercent: var_speedPercent);
+      case 19:
+        var var_frame = sse_decode_CastedPrimitive_i_64(deserializer);
+        var var_holdFrames = sse_decode_CastedPrimitive_i_64(deserializer);
+        return BridgeLayerEdit_Freeze(
+            frame: var_frame, holdFrames: var_holdFrames);
+      case 20:
+        var var_value = sse_decode_bridge_retime_interp(deserializer);
+        return BridgeLayerEdit_Interpolation(value: var_value);
       default:
         throw UnimplementedError('');
     }
@@ -63958,6 +64021,19 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  List<(UuidValue, BridgeScalar)> sse_decode_list_record_uuid_bridge_scalar(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <(UuidValue, BridgeScalar)>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(sse_decode_record_uuid_bridge_scalar(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<(UuidValue, UuidValue)> sse_decode_list_record_uuid_uuid(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -65764,6 +65840,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_field0 = sse_decode_u_32(deserializer);
     var var_field1 = sse_decode_u_32(deserializer);
+    return (var_field0, var_field1);
+  }
+
+  @protected
+  (UuidValue, BridgeScalar) sse_decode_record_uuid_bridge_scalar(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_field0 = sse_decode_Uuid(deserializer);
+    var var_field1 = sse_decode_bridge_scalar(deserializer);
     return (var_field0, var_field1);
   }
 
@@ -68320,8 +68405,9 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_CastedPrimitive_i_64(self.startFrame, serializer);
     sse_encode_CastedPrimitive_i_64(self.endFrame, serializer);
     sse_encode_opt_box_autoadd_f_64(self.speedPercent, serializer);
+    sse_encode_opt_box_autoadd_f_64(self.everyFrameSpeed, serializer);
     sse_encode_bool(self.retimed, serializer);
-    sse_encode_bridge_scalar(self.retime, serializer);
+    sse_encode_opt_box_autoadd_bridge_scalar(self.retime, serializer);
     sse_encode_opt_CastedPrimitive_i_64(self.reachStartFrame, serializer);
     sse_encode_opt_CastedPrimitive_i_64(self.reachEndFrame, serializer);
     sse_encode_bridge_clip_fade(self.fadeIn, serializer);
@@ -70200,6 +70286,25 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_encode_i_32(15, serializer);
         sse_encode_Uuid(bus, serializer);
         sse_encode_bool(muted, serializer);
+      case BridgeLayerEdit_Retime(enabled: final enabled):
+        sse_encode_i_32(16, serializer);
+        sse_encode_bool(enabled, serializer);
+      case BridgeLayerEdit_RetimeMaps(maps: final maps):
+        sse_encode_i_32(17, serializer);
+        sse_encode_list_record_uuid_bridge_scalar(maps, serializer);
+      case BridgeLayerEdit_Stretch(speedPercent: final speedPercent):
+        sse_encode_i_32(18, serializer);
+        sse_encode_f_64(speedPercent, serializer);
+      case BridgeLayerEdit_Freeze(
+          frame: final frame,
+          holdFrames: final holdFrames
+        ):
+        sse_encode_i_32(19, serializer);
+        sse_encode_CastedPrimitive_i_64(frame, serializer);
+        sse_encode_CastedPrimitive_i_64(holdFrames, serializer);
+      case BridgeLayerEdit_Interpolation(value: final value):
+        sse_encode_i_32(20, serializer);
+        sse_encode_bridge_retime_interp(value, serializer);
     }
   }
 
@@ -75909,6 +76014,16 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  void sse_encode_list_record_uuid_bridge_scalar(
+      List<(UuidValue, BridgeScalar)> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_record_uuid_bridge_scalar(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_record_uuid_uuid(
       List<(UuidValue, UuidValue)> self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -77549,6 +77664,14 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_u_32(self.$1, serializer);
     sse_encode_u_32(self.$2, serializer);
+  }
+
+  @protected
+  void sse_encode_record_uuid_bridge_scalar(
+      (UuidValue, BridgeScalar) self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_Uuid(self.$1, serializer);
+    sse_encode_bridge_scalar(self.$2, serializer);
   }
 
   @protected

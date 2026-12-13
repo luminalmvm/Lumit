@@ -1174,18 +1174,19 @@ fn a_layer_edit_scopes_to_its_layer_and_not_the_item_list() {
     let (comp, layer) = (Uuid::now_v7(), Uuid::now_v7());
 
     assert_eq!(
-        crate::api::state::scope::op_scope(&Op::SetLayerVisible {
+        Op::SetLayerVisible {
             comp,
             layer,
             visible: false,
-        }),
+        }
+        .scope(),
         (Some(comp), Some(layer), false)
     );
 
     // Adding or removing a layer changes the comp's layer list, not one layer's
     // contents, so it reports the comp alone.
     assert_eq!(
-        crate::api::state::scope::op_scope(&Op::RemoveLayer { comp, layer }),
+        Op::RemoveLayer { comp, layer }.scope(),
         (Some(comp), None, false)
     );
 }
@@ -5266,51 +5267,40 @@ fn trimming_a_clip_pulls_one_edge_in() {
 /// a clip nobody has cut. Every clip after a cut begins part way into its
 /// media, so ramping one threw it back to the top of the file.
 ///
-/// The map now crosses the bridge whether or not the clip has one, built from
-/// the clip's real trim-in, so there is nothing to assume.
 #[test]
-fn a_cut_clips_map_starts_where_the_clip_does() {
+fn a_cut_clips_map_starts_where_the_clip_does() -> Result<(), Box<dyn std::error::Error>> {
     let (_project, _comp, layer) = sequenced_layer();
-    let whole = layer.get_info().expect("info");
-    layer
-        .cut_clip_at((whole.in_frame + whole.out_frame) / 2)
-        .expect("cut");
-
-    let clips = layer.get_clips().expect("clips");
+    let whole = layer.get_info()?;
+    layer.cut_clip_at((whole.in_frame + whole.out_frame) / 2)?;
+    let clips = layer.get_clips()?;
     assert_eq!(clips.len(), 2);
     let right = clips
         .iter()
         .max_by_key(|c| c.start_frame)
-        .expect("the later half");
-    assert!(!right.retimed, "neither half is retimed by a cut");
-
-    // The map it plays by opens on the moment it was cut at, not on zero.
-    let BridgeScalar::Keyframed(keys) = &right.retime else {
-        panic!("a clip always reports the map it plays by");
-    };
-    let opens_at = keys.first().expect("a first key").value;
+        .ok_or("later half")?;
+    assert!(!right.retimed);
+    assert!(right.retime.is_none());
+    let opens_at = right.source_in.num as f64 / right.source_in.den as f64;
     assert!(
         opens_at > 0.0,
         "the later half starts part way into its media, not at the top of it"
     );
 
     // And ramping it keeps that: the first frame it shows is the one it showed.
-    layer
-        .set_clip_speed(right.id, 300.0, 300.0)
-        .expect("ramped");
+    layer.set_clip_speed(right.id, 300.0, 300.0)?;
     let ramped = layer
-        .get_clips()
-        .expect("clips")
+        .get_clips()?
         .into_iter()
         .max_by_key(|c| c.start_frame)
-        .expect("the later half");
-    let BridgeScalar::Keyframed(after) = &ramped.retime else {
-        panic!("still a map");
+        .ok_or("ramped")?;
+    let Some(BridgeScalar::Keyframed(after)) = &ramped.retime else {
+        return Err("missing clip map".into());
     };
     assert!(
-        (after.first().expect("a first key").value - opens_at).abs() < 1e-6,
+        (after.first().ok_or("missing first key")?.value - opens_at).abs() < 1e-6,
         "re-speeding pins a clip's first frame, it does not move it          back to the start of the media"
     );
+    Ok(())
 }
 
 // --- Video arriving as a Sequence layer -----------------------------------

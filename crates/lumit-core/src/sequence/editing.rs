@@ -82,14 +82,17 @@ impl Clip {
         }
     }
 
+    pub fn identity_end(&self) -> Rational {
+        self.source_in
+            .checked_add(self.place_duration)
+            .unwrap_or(self.source_in)
+    }
+
     pub fn effective_retime(&self) -> Property {
         if let Some(map) = &self.retime {
             return map.clone();
         }
-        let end = self
-            .source_in
-            .checked_add(self.place_duration)
-            .unwrap_or(self.source_in);
+        let end = self.identity_end();
         Property {
             animation: Animation::Keyframed(vec![
                 Keyframe {

@@ -14,17 +14,13 @@ impl<'a> Edit<'a> {
         let proj = self.of.project()?;
         let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
         let doc = state.store.snapshot();
-        if clip.source == ClipSource::Adjustment {
+        let file = state.path.clone();
+        drop(state);
+        let source = Source::read(file.as_deref(), &doc, clip.source);
+        if clip.source == ClipSource::Adjustment || source.still() {
             return Ok(None);
         }
-        if let ClipSource::Footage(item) = clip.source {
-            if let Some(ProjectItem::Footage(f)) = doc.item(item) {
-                if is_still(&state, f) {
-                    return Ok(None);
-                }
-            }
-        }
-        let length = clip_source_duration(&state, &doc, clip.source);
+        let length = source.duration;
         Ok(clip.spare(at_start, length))
     }
 
@@ -190,11 +186,13 @@ impl<'a> Edit<'a> {
         let proj = self.of.project()?;
         let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
         let doc = state.store.snapshot();
+        let file = state.path.clone();
+        drop(state);
         Ok(match doc.item(item) {
-            Some(ProjectItem::Footage(f)) => (
-                CompositionReference::has_picture(&state, f),
-                has_sound(&state, f),
-            ),
+            Some(ProjectItem::Footage(f)) => {
+                let source = Source::footage(file.as_deref(), f);
+                (source.picture(), source.sound())
+            }
             _ => (false, false),
         })
     }

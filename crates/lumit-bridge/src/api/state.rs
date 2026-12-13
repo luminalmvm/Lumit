@@ -19,7 +19,6 @@ use crate::{
 
 mod change_callback;
 pub mod prefix;
-pub(crate) mod scope;
 
 #[frb(ignore_all)]
 pub struct LumitBridgeState {

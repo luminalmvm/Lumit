@@ -2,6 +2,7 @@ use super::*;
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
+#[derive(Default)]
 pub struct Change {
     pub start: usize,
     pub removed: usize,
@@ -10,46 +11,124 @@ pub struct Change {
 
 pub type Changes = BTreeMap<Uuid, Change>;
 
-fn collect(
-    op: &Op,
-    inverse: &Op,
-    id: Uuid,
-    changes: &mut Changes,
-    spans: &mut Vec<Uuid>,
-) -> Option<()> {
-    match (op, inverse) {
-        (Op::Batch { ops }, Op::Batch { ops: back }) if ops.len() == back.len() => {
-            for (step, undo) in ops.iter().zip(back.iter().rev()) {
-                collect(step, undo, id, changes, spans)?;
-            }
+impl Change {
+    fn append(&mut self, next: Change) -> Option<()> {
+        if self.removed == 0 && self.inserted == 0 {
+            *self = next;
+            return Some(());
         }
-        (Op::SpliceSequence { comp, layer, edit }, _) if *comp == id => {
-            let change = Change {
+        let first = self.start.min(next.start);
+        let old_end = self.start.checked_add(self.inserted)?;
+        let new_end = next.start.checked_add(next.removed)?;
+        self.removed = self
+            .removed
+            .checked_add(self.start - first)?
+            .checked_add(new_end.saturating_sub(old_end))?;
+        self.inserted = next
+            .inserted
+            .checked_add(next.start - first)?
+            .checked_add(old_end.saturating_sub(new_end))?;
+        self.start = first;
+        Some(())
+    }
+}
+
+fn collect(op: &Op, inverse: &Op, id: Uuid, doc: &Document, changes: &mut Changes) -> Option<()> {
+    use crate::model::LayerKind;
+    if let (Op::Batch { ops }, Op::Batch { ops: back }) = (op, inverse) {
+        if ops.len() != back.len() {
+            return None;
+        }
+        for (step, undo) in ops.iter().zip(back.iter().rev()) {
+            collect(step, undo, id, doc, changes)?;
+        }
+        return Some(());
+    }
+    let (Some(comp), Some(layer), false) = op.scope() else {
+        return None;
+    };
+    let source = doc.comp(comp)?;
+    if comp != id {
+        if crate::sequence::ownership::is_artwork(source)
+            && !source.is_template()
+            && matches!(
+                op,
+                Op::SetTextDocument { .. }
+                    | Op::SetShapeContents { .. }
+                    | Op::SetTransformProperty { .. }
+                    | Op::SetTransformAxisMode { .. }
+                    | Op::SetTransformExpressionSlot { .. }
+                    | Op::SetLayerPaint { .. }
+                    | Op::SetLayerMasks { .. }
+                    | Op::SetLayerPuppet { .. }
+            )
+        {
+            return Some(());
+        }
+        return None;
+    }
+    let row = source.layers.iter().find(|row| row.id == layer)?;
+    if let LayerKind::Camera {
+        solve_link: Some(target),
+        ..
+    } = row.kind
+    {
+        changes.entry(target).or_default();
+    }
+    match (op, inverse) {
+        (Op::SpliceSequence { edit, .. }, _) => {
+            return changes.entry(layer).or_default().append(Change {
                 start: edit.start(),
                 removed: edit.removed(),
                 inserted: edit.inserted(),
-            };
-            if changes.insert(*layer, change).is_some() {
-                return None;
-            }
+            });
+        }
+        (Op::SetSequenceClips { clips, .. }, Op::SetSequenceClips { clips: old, .. }) => {
+            return changes.entry(layer).or_default().append(Change {
+                start: 0,
+                removed: old.len(),
+                inserted: clips.len(),
+            });
         }
         (
-            Op::SetLayerSpan {
-                comp,
-                layer,
-                start_offset,
-                ..
-            },
+            Op::SetLayerSpan { start_offset, .. },
             Op::SetLayerSpan {
                 start_offset: old, ..
             },
-        ) if *comp == id && start_offset == old => spans.push(*layer),
-        _ => return None,
+        ) => {
+            if start_offset != old && matches!(row.kind, LayerKind::Sequence { .. }) {
+                return None;
+            }
+        }
+        (Op::RenameLayer { .. }, _) => {
+            for child in source.layers.iter().filter(|l| l.parent == Some(layer)) {
+                changes.entry(child.id).or_default();
+            }
+        }
+        (Op::SetCameraSolveLink { .. }, Op::SetCameraSolveLink { solve_link, .. }) => {
+            for target in solve_link.iter() {
+                changes.entry(*target).or_default();
+            }
+        }
+        (Op::SetLayerMatte { matte, .. }, Op::SetLayerMatte { matte: old, .. }) => {
+            for target in matte.iter().chain(old) {
+                changes.entry(target.layer).or_default();
+            }
+        }
+        (
+            Op::SetSequenceClips { .. }
+            | Op::SetLayerSpan { .. }
+            | Op::SetCameraSolveLink { .. }
+            | Op::SetLayerMatte { .. },
+            _,
+        ) => return None,
+        _ => {}
     }
+    changes.entry(layer).or_default();
     Some(())
 }
 
-fn latest(journal: &Journal, revision: u64, id: Uuid) -> Option<Changes> {
+fn latest(journal: &Journal, revision: u64, id: Uuid, doc: &Document) -> Option<Changes> {
     if journal.shared.is_some() {
         return None;
     }
@@ -67,12 +146,8 @@ fn latest(journal: &Journal, revision: u64, id: Uuid) -> Option<Changes> {
         (&e.inverse, &e.op)
     };
     let mut changes = Changes::new();
-    let mut spans = Vec::new();
-    collect(op, inverse, id, &mut changes, &mut spans)?;
-    spans
-        .iter()
-        .all(|id| changes.contains_key(id))
-        .then_some(changes)
+    collect(op, inverse, id, doc, &mut changes)?;
+    Some(changes)
 }
 
 pub struct Read {
@@ -87,7 +162,9 @@ impl DocumentStore {
         let revision = self.revision();
         let snapshot = self.snapshot();
         let changes = match since {
-            Some(last) if last.checked_add(1) == Some(revision) => latest(&journal, revision, comp),
+            Some(last) if last.checked_add(1) == Some(revision) => {
+                latest(&journal, revision, comp, &snapshot)
+            }
             _ => None,
         };
         Read {

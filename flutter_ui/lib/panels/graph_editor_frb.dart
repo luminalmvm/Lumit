@@ -32,7 +32,6 @@ import 'package:lumit_flutter/state/comp_model.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
-import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/state/preview_throttle.dart';
 import 'package:provider/provider.dart';
 
@@ -543,14 +542,12 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     super.initState();
     rowValueDrag.addListener(_rowDragChanged);
     hiddenCurves.addListener(_rowDragChanged);
-    _probeRates();
     widget.hScroll?.addListener(_scrolled);
   }
 
   @override
   void didUpdateWidget(GraphEditorFrb oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _probeRates();
     if (oldWidget.hScroll != widget.hScroll) {
       oldWidget.hScroll?.removeListener(_scrolled);
       widget.hScroll?.addListener(_scrolled);
@@ -594,42 +591,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     if (mounted) setState(() {});
   }
 
-  /// The speed at which each Retime channel's footage shows every one of its
-  /// frames once, by layer id, where the footage runs faster than the comp. A
-  /// null entry is a layer already asked about.
-  final Map<String, double?> _everyFrame = {};
-  (int?, double)? _ratesFor;
-
-  void _probeRates() {
-    final key = (
-      Provider.of<LumitState?>(context, listen: false)?.itemsRevision,
-      widget.fps
-    );
-    if (key != _ratesFor) {
-      _ratesFor = key;
-      _everyFrame.clear();
-    }
-    for (final channel in _channels) {
-      if (!channel.retime) continue;
-      final id = channel.entry.layer.internallayerId.toString();
-      if (_everyFrame.containsKey(id)) continue;
-      _everyFrame[id] = null;
-      final source = channel.entry.info.source;
-      if (source is! ItemReference_Footage) continue;
-      source.field0.mediaInfo().then((info) {
-        if (!mounted || info == null || info.fpsNum <= 0 || info.fpsDen <= 0) {
-          return;
-        }
-        final speed = everyFrameSpeed(widget.fps, info.fpsNum / info.fpsDen);
-        if (speed != null) setState(() => _everyFrame[id] = speed);
-      });
-    }
-  }
-
-  /// Where [channel]'s every-frame guide stands, in per cent, or null when it
-  /// draws none: not an envelope, or footage no faster than the comp.
   double? _guideOf(GraphChannel channel) => isEnvelope(channel)
-      ? _everyFrame[channel.entry.layer.internallayerId.toString()]
+      ? (channel.clip ?? channel.entry.cutInfo?.clips.firstOrNull)?.everyFrameSpeed
       : null;
 
   // Every drag in the graph begins and ends with a `setState` here, so

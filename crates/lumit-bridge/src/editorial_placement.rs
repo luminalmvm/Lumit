@@ -1,3 +1,5 @@
+pub(crate) mod sources;
+
 use std::borrow::Cow;
 
 use lumit_core::anim::{Animation, Property};

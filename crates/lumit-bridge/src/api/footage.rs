@@ -155,8 +155,13 @@ impl FootageReference {
     /// exists on disk. The caller reports that as missing media, which is what
     /// it is; it is not an error worth surfacing separately.
     pub(crate) fn resolve_path(p: &LumitBridgeState, f: &FootageItem) -> Option<PathBuf> {
+        Self::path_at(p.path.as_deref(), f)
+    }
+
+    #[frb(ignore)]
+    fn path_at(project: Option<&std::path::Path>, f: &FootageItem) -> Option<PathBuf> {
         if f.media.absolute_path.is_empty() {
-            let path = p.path.clone()?;
+            let path = project?;
             let path = path.parent()?;
             let path = path.join(PathBuf::from(&f.media.relative_path));
             path.canonicalize().ok()
@@ -198,8 +203,17 @@ impl FootageReference {
         p: &LumitBridgeState,
         f: &FootageItem,
     ) -> Option<lumit_media::sequence::MediaSource> {
+        Self::source_at(p.path.as_deref(), f)
+    }
+
+    #[frb(ignore)]
+    #[cfg(feature = "media")]
+    pub(crate) fn source_at(
+        project: Option<&std::path::Path>,
+        f: &FootageItem,
+    ) -> Option<lumit_media::sequence::MediaSource> {
         Some(lumit_media::sequence::MediaSource {
-            path: Self::resolve_path(p, f)?,
+            path: Self::path_at(project, f)?,
             sequence_fps: f
                 .sequence
                 .as_ref()

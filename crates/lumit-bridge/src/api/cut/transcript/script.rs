@@ -127,7 +127,14 @@ impl Edit<'_> {
             let length_of = |item: Uuid| -> Cut<Option<Rational>> {
                 let proj = self.of.project()?;
                 let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-                Ok(clip_source_duration(&state, doc, ClipSource::Footage(item)))
+                let file = state.path.clone();
+                drop(state);
+                Ok(crate::editorial_placement::sources::Source::read(
+                    file.as_deref(),
+                    doc,
+                    ClipSource::Footage(item),
+                )
+                .duration)
             };
             let Some(best) = matches.first() else {
                 missing.push(line.clone());

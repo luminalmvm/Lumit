@@ -175,20 +175,20 @@ impl LayerReference {
 }
 
 #[frb(ignore)]
-pub(super) fn bridge_clip(
-    state: &LumitBridgeState,
-    doc: &lumit_core::model::Document,
+pub(super) fn bridge_clip<'a>(
+    sources: &mut Sources<'a>,
+    doc: &'a lumit_core::model::Document,
     comp: &lumit_core::model::Composition,
     layer: &Layer,
     clip: &lumit_core::sequence::Clip,
 ) -> BridgeClip {
     use lumit_core::time::CompTime;
-    let source_duration = clip_source_duration(state, doc, clip.source);
+    let source = sources.get(doc, clip.source);
     let at = |t: lumit_core::time::Rational| {
         comp.frame_rate
             .frame_at(CompTime(layer.start_offset.0.checked_add(t).unwrap_or(t)))
     };
-    let reach = clip.source_reach(source_duration);
+    let reach = clip.source_reach(source.duration);
     let exact = |t: lumit_core::time::Rational| {
         (layer.start_offset.0.to_f64() + t.to_f64()) * f64::from(comp.frame_rate.num())
             / f64::from(comp.frame_rate.den())
@@ -212,7 +212,8 @@ pub(super) fn bridge_clip(
         end_frame: at(clip.place_end()),
         speed_percent: clip.constant_speed().map(|s| s * 100.0),
         retimed: clip.retime.is_some(),
-        retime: crate::editorial_placement::displayed_map(clip),
+        retime: (clip.retime.is_some() || clip.identity_end() != clip.source_out)
+            .then(|| crate::editorial_placement::displayed_map(clip)),
         reach_start_frame: reach.map(|(start, _)| at(start)),
         reach_end_frame: reach.map(|(_, end)| at(end)),
         fade_in: clip.fade_in.into(),
@@ -226,7 +227,8 @@ pub(super) fn bridge_clip(
             .collect(),
         fx: clip.fx,
         gain_db: clip.gain_db,
-        source_name: name(clip.source),
+        source_name: source.name.to_owned(),
+        every_frame_speed: source.every_frame_speed(comp.frame_rate),
         opacity: clip.opacity,
         takes: match clip.takes.is_empty() {
             true => Vec::new(),

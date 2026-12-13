@@ -2,6 +2,25 @@ import '../src/rust/api/effect.dart';
 import '../src/rust/api/composition.dart';
 import '../src/rust/api/layer.dart';
 import '../src/rust/api/shape.dart';
+import 'graph_maths.dart' show rationalSeconds;
+
+extension ClipCurve on BridgeClip {
+  static final _linear = Expando<BridgeScalar>();
+
+  BridgeScalar get displayedRetime =>
+      retime ?? (_linear[this] ??= BridgeScalar.keyframed([
+        _endpoint(const BridgeRational(num: 0, den: 1), sourceIn),
+        _endpoint(placeDuration, sourceOut),
+      ]));
+
+  static BridgeKeyframe _endpoint(BridgeRational time, BridgeRational source) =>
+      BridgeKeyframe(
+        time: time,
+        value: rationalSeconds(source),
+        interpIn: const BridgeSideInterp.linear(),
+        interpOut: const BridgeSideInterp.linear(),
+      );
+}
 
 typedef CurvePlacement = ({BridgeLayerEntry entry, BridgeClip clip});
 

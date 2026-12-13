@@ -20,9 +20,7 @@ use std::sync::Arc;
 
 use flutter_rust_bridge::frb;
 use lumit_core::anim::{Animation, Keyframe, SideInterp};
-use lumit_core::model::{
-    Document, EffectInstance, EffectValue, LayerKind, ProjectItem, TransformGroup,
-};
+use lumit_core::model::{Document, EffectInstance, EffectValue, LayerKind, TransformGroup};
 use lumit_core::sequence::ClipSource;
 use lumit_core::time::{CompTime, Rational};
 use lumit_render::track::{LumaFrames, Requested};
@@ -300,21 +298,13 @@ impl LayerReference {
                 (f64::from(inner.width), f64::from(inner.height))
             }
             (None, Source::Footage(item)) => {
-                let footage = doc
-                    .items
-                    .iter()
-                    .find_map(|i| match i {
-                        ProjectItem::Footage(f) if f.id == *item => Some(f),
-                        _ => None,
-                    })
-                    .ok_or(BridgeError::InvalidItem)?;
-                let proj = self.project()?;
-                let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-                let (_, w, h) =
-                    crate::api::composition::CompositionReference::footage_span_and_size(
-                        &state, footage, comp,
-                    );
-                (w, h)
+                let (w, h) = crate::editorial_placement::sources::picture_size(
+                    self.project_id,
+                    &doc,
+                    comp,
+                    *item,
+                )?;
+                (f64::from(w), f64::from(h))
             }
         };
         let own = own_pixels(&doc, self.comp_id, self.layer_id, raster);

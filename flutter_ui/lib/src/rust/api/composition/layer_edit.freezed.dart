@@ -67,6 +67,11 @@ extension BridgeLayerEditPatterns on BridgeLayerEdit {
     TResult Function(BridgeLayerEdit_Output value)? output,
     TResult Function(BridgeLayerEdit_Send value)? send,
     TResult Function(BridgeLayerEdit_MuteSend value)? muteSend,
+    TResult Function(BridgeLayerEdit_Retime value)? retime,
+    TResult Function(BridgeLayerEdit_RetimeMaps value)? retimeMaps,
+    TResult Function(BridgeLayerEdit_Stretch value)? stretch,
+    TResult Function(BridgeLayerEdit_Freeze value)? freeze,
+    TResult Function(BridgeLayerEdit_Interpolation value)? interpolation,
     required TResult orElse(),
   }) {
     final _that = this;
@@ -103,6 +108,16 @@ extension BridgeLayerEditPatterns on BridgeLayerEdit {
         return send(_that);
       case BridgeLayerEdit_MuteSend() when muteSend != null:
         return muteSend(_that);
+      case BridgeLayerEdit_Retime() when retime != null:
+        return retime(_that);
+      case BridgeLayerEdit_RetimeMaps() when retimeMaps != null:
+        return retimeMaps(_that);
+      case BridgeLayerEdit_Stretch() when stretch != null:
+        return stretch(_that);
+      case BridgeLayerEdit_Freeze() when freeze != null:
+        return freeze(_that);
+      case BridgeLayerEdit_Interpolation() when interpolation != null:
+        return interpolation(_that);
       case _:
         return orElse();
     }
@@ -139,6 +154,12 @@ extension BridgeLayerEditPatterns on BridgeLayerEdit {
     required TResult Function(BridgeLayerEdit_Output value) output,
     required TResult Function(BridgeLayerEdit_Send value) send,
     required TResult Function(BridgeLayerEdit_MuteSend value) muteSend,
+    required TResult Function(BridgeLayerEdit_Retime value) retime,
+    required TResult Function(BridgeLayerEdit_RetimeMaps value) retimeMaps,
+    required TResult Function(BridgeLayerEdit_Stretch value) stretch,
+    required TResult Function(BridgeLayerEdit_Freeze value) freeze,
+    required TResult Function(BridgeLayerEdit_Interpolation value)
+        interpolation,
   }) {
     final _that = this;
     switch (_that) {
@@ -174,6 +195,16 @@ extension BridgeLayerEditPatterns on BridgeLayerEdit {
         return send(_that);
       case BridgeLayerEdit_MuteSend():
         return muteSend(_that);
+      case BridgeLayerEdit_Retime():
+        return retime(_that);
+      case BridgeLayerEdit_RetimeMaps():
+        return retimeMaps(_that);
+      case BridgeLayerEdit_Stretch():
+        return stretch(_that);
+      case BridgeLayerEdit_Freeze():
+        return freeze(_that);
+      case BridgeLayerEdit_Interpolation():
+        return interpolation(_that);
     }
   }
 
@@ -207,6 +238,11 @@ extension BridgeLayerEditPatterns on BridgeLayerEdit {
     TResult? Function(BridgeLayerEdit_Output value)? output,
     TResult? Function(BridgeLayerEdit_Send value)? send,
     TResult? Function(BridgeLayerEdit_MuteSend value)? muteSend,
+    TResult? Function(BridgeLayerEdit_Retime value)? retime,
+    TResult? Function(BridgeLayerEdit_RetimeMaps value)? retimeMaps,
+    TResult? Function(BridgeLayerEdit_Stretch value)? stretch,
+    TResult? Function(BridgeLayerEdit_Freeze value)? freeze,
+    TResult? Function(BridgeLayerEdit_Interpolation value)? interpolation,
   }) {
     final _that = this;
     switch (_that) {
@@ -242,6 +278,16 @@ extension BridgeLayerEditPatterns on BridgeLayerEdit {
         return send(_that);
       case BridgeLayerEdit_MuteSend() when muteSend != null:
         return muteSend(_that);
+      case BridgeLayerEdit_Retime() when retime != null:
+        return retime(_that);
+      case BridgeLayerEdit_RetimeMaps() when retimeMaps != null:
+        return retimeMaps(_that);
+      case BridgeLayerEdit_Stretch() when stretch != null:
+        return stretch(_that);
+      case BridgeLayerEdit_Freeze() when freeze != null:
+        return freeze(_that);
+      case BridgeLayerEdit_Interpolation() when interpolation != null:
+        return interpolation(_that);
       case _:
         return null;
     }
@@ -277,6 +323,11 @@ extension BridgeLayerEditPatterns on BridgeLayerEdit {
     TResult Function(UuidValue? bus)? output,
     TResult Function(UuidValue bus, bool enabled)? send,
     TResult Function(UuidValue bus, bool muted)? muteSend,
+    TResult Function(bool enabled)? retime,
+    TResult Function(List<(UuidValue, BridgeScalar)> maps)? retimeMaps,
+    TResult Function(double speedPercent)? stretch,
+    TResult Function(int frame, int holdFrames)? freeze,
+    TResult Function(BridgeRetimeInterp value)? interpolation,
     required TResult orElse(),
   }) {
     final _that = this;
@@ -313,6 +364,16 @@ extension BridgeLayerEditPatterns on BridgeLayerEdit {
         return send(_that.bus, _that.enabled);
       case BridgeLayerEdit_MuteSend() when muteSend != null:
         return muteSend(_that.bus, _that.muted);
+      case BridgeLayerEdit_Retime() when retime != null:
+        return retime(_that.enabled);
+      case BridgeLayerEdit_RetimeMaps() when retimeMaps != null:
+        return retimeMaps(_that.maps);
+      case BridgeLayerEdit_Stretch() when stretch != null:
+        return stretch(_that.speedPercent);
+      case BridgeLayerEdit_Freeze() when freeze != null:
+        return freeze(_that.frame, _that.holdFrames);
+      case BridgeLayerEdit_Interpolation() when interpolation != null:
+        return interpolation(_that.value);
       case _:
         return orElse();
     }
@@ -349,6 +410,11 @@ extension BridgeLayerEditPatterns on BridgeLayerEdit {
     required TResult Function(UuidValue? bus) output,
     required TResult Function(UuidValue bus, bool enabled) send,
     required TResult Function(UuidValue bus, bool muted) muteSend,
+    required TResult Function(bool enabled) retime,
+    required TResult Function(List<(UuidValue, BridgeScalar)> maps) retimeMaps,
+    required TResult Function(double speedPercent) stretch,
+    required TResult Function(int frame, int holdFrames) freeze,
+    required TResult Function(BridgeRetimeInterp value) interpolation,
   }) {
     final _that = this;
     switch (_that) {
@@ -384,6 +450,16 @@ extension BridgeLayerEditPatterns on BridgeLayerEdit {
         return send(_that.bus, _that.enabled);
       case BridgeLayerEdit_MuteSend():
         return muteSend(_that.bus, _that.muted);
+      case BridgeLayerEdit_Retime():
+        return retime(_that.enabled);
+      case BridgeLayerEdit_RetimeMaps():
+        return retimeMaps(_that.maps);
+      case BridgeLayerEdit_Stretch():
+        return stretch(_that.speedPercent);
+      case BridgeLayerEdit_Freeze():
+        return freeze(_that.frame, _that.holdFrames);
+      case BridgeLayerEdit_Interpolation():
+        return interpolation(_that.value);
     }
   }
 
@@ -417,6 +493,11 @@ extension BridgeLayerEditPatterns on BridgeLayerEdit {
     TResult? Function(UuidValue? bus)? output,
     TResult? Function(UuidValue bus, bool enabled)? send,
     TResult? Function(UuidValue bus, bool muted)? muteSend,
+    TResult? Function(bool enabled)? retime,
+    TResult? Function(List<(UuidValue, BridgeScalar)> maps)? retimeMaps,
+    TResult? Function(double speedPercent)? stretch,
+    TResult? Function(int frame, int holdFrames)? freeze,
+    TResult? Function(BridgeRetimeInterp value)? interpolation,
   }) {
     final _that = this;
     switch (_that) {
@@ -452,6 +533,16 @@ extension BridgeLayerEditPatterns on BridgeLayerEdit {
         return send(_that.bus, _that.enabled);
       case BridgeLayerEdit_MuteSend() when muteSend != null:
         return muteSend(_that.bus, _that.muted);
+      case BridgeLayerEdit_Retime() when retime != null:
+        return retime(_that.enabled);
+      case BridgeLayerEdit_RetimeMaps() when retimeMaps != null:
+        return retimeMaps(_that.maps);
+      case BridgeLayerEdit_Stretch() when stretch != null:
+        return stretch(_that.speedPercent);
+      case BridgeLayerEdit_Freeze() when freeze != null:
+        return freeze(_that.frame, _that.holdFrames);
+      case BridgeLayerEdit_Interpolation() when interpolation != null:
+        return interpolation(_that.value);
       case _:
         return null;
     }
@@ -1457,6 +1548,352 @@ class _$BridgeLayerEdit_MuteSendCopyWithImpl<$Res>
           ? _self.muted
           : muted // ignore: cast_nullable_to_non_nullable
               as bool,
+    ));
+  }
+}
+
+/// @nodoc
+
+class BridgeLayerEdit_Retime extends BridgeLayerEdit {
+  const BridgeLayerEdit_Retime({required this.enabled}) : super._();
+
+  final bool enabled;
+
+  /// Create a copy of BridgeLayerEdit
+  /// with the given fields replaced by the non-null parameter values.
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  @pragma('vm:prefer-inline')
+  $BridgeLayerEdit_RetimeCopyWith<BridgeLayerEdit_Retime> get copyWith =>
+      _$BridgeLayerEdit_RetimeCopyWithImpl<BridgeLayerEdit_Retime>(
+          this, _$identity);
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other.runtimeType == runtimeType &&
+            other is BridgeLayerEdit_Retime &&
+            (identical(other.enabled, enabled) || other.enabled == enabled));
+  }
+
+  @override
+  int get hashCode => Object.hash(runtimeType, enabled);
+
+  @override
+  String toString() {
+    return 'BridgeLayerEdit.retime(enabled: $enabled)';
+  }
+}
+
+/// @nodoc
+abstract mixin class $BridgeLayerEdit_RetimeCopyWith<$Res>
+    implements $BridgeLayerEditCopyWith<$Res> {
+  factory $BridgeLayerEdit_RetimeCopyWith(BridgeLayerEdit_Retime value,
+          $Res Function(BridgeLayerEdit_Retime) _then) =
+      _$BridgeLayerEdit_RetimeCopyWithImpl;
+  @useResult
+  $Res call({bool enabled});
+}
+
+/// @nodoc
+class _$BridgeLayerEdit_RetimeCopyWithImpl<$Res>
+    implements $BridgeLayerEdit_RetimeCopyWith<$Res> {
+  _$BridgeLayerEdit_RetimeCopyWithImpl(this._self, this._then);
+
+  final BridgeLayerEdit_Retime _self;
+  final $Res Function(BridgeLayerEdit_Retime) _then;
+
+  /// Create a copy of BridgeLayerEdit
+  /// with the given fields replaced by the non-null parameter values.
+  @pragma('vm:prefer-inline')
+  $Res call({
+    Object? enabled = null,
+  }) {
+    return _then(BridgeLayerEdit_Retime(
+      enabled: null == enabled
+          ? _self.enabled
+          : enabled // ignore: cast_nullable_to_non_nullable
+              as bool,
+    ));
+  }
+}
+
+/// @nodoc
+
+class BridgeLayerEdit_RetimeMaps extends BridgeLayerEdit {
+  const BridgeLayerEdit_RetimeMaps(
+      {required final List<(UuidValue, BridgeScalar)> maps})
+      : _maps = maps,
+        super._();
+
+  final List<(UuidValue, BridgeScalar)> _maps;
+  List<(UuidValue, BridgeScalar)> get maps {
+    if (_maps is EqualUnmodifiableListView) return _maps;
+    // ignore: implicit_dynamic_type
+    return EqualUnmodifiableListView(_maps);
+  }
+
+  /// Create a copy of BridgeLayerEdit
+  /// with the given fields replaced by the non-null parameter values.
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  @pragma('vm:prefer-inline')
+  $BridgeLayerEdit_RetimeMapsCopyWith<BridgeLayerEdit_RetimeMaps>
+      get copyWith =>
+          _$BridgeLayerEdit_RetimeMapsCopyWithImpl<BridgeLayerEdit_RetimeMaps>(
+              this, _$identity);
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other.runtimeType == runtimeType &&
+            other is BridgeLayerEdit_RetimeMaps &&
+            const DeepCollectionEquality().equals(other._maps, _maps));
+  }
+
+  @override
+  int get hashCode =>
+      Object.hash(runtimeType, const DeepCollectionEquality().hash(_maps));
+
+  @override
+  String toString() {
+    return 'BridgeLayerEdit.retimeMaps(maps: $maps)';
+  }
+}
+
+/// @nodoc
+abstract mixin class $BridgeLayerEdit_RetimeMapsCopyWith<$Res>
+    implements $BridgeLayerEditCopyWith<$Res> {
+  factory $BridgeLayerEdit_RetimeMapsCopyWith(BridgeLayerEdit_RetimeMaps value,
+          $Res Function(BridgeLayerEdit_RetimeMaps) _then) =
+      _$BridgeLayerEdit_RetimeMapsCopyWithImpl;
+  @useResult
+  $Res call({List<(UuidValue, BridgeScalar)> maps});
+}
+
+/// @nodoc
+class _$BridgeLayerEdit_RetimeMapsCopyWithImpl<$Res>
+    implements $BridgeLayerEdit_RetimeMapsCopyWith<$Res> {
+  _$BridgeLayerEdit_RetimeMapsCopyWithImpl(this._self, this._then);
+
+  final BridgeLayerEdit_RetimeMaps _self;
+  final $Res Function(BridgeLayerEdit_RetimeMaps) _then;
+
+  /// Create a copy of BridgeLayerEdit
+  /// with the given fields replaced by the non-null parameter values.
+  @pragma('vm:prefer-inline')
+  $Res call({
+    Object? maps = null,
+  }) {
+    return _then(BridgeLayerEdit_RetimeMaps(
+      maps: null == maps
+          ? _self._maps
+          : maps // ignore: cast_nullable_to_non_nullable
+              as List<(UuidValue, BridgeScalar)>,
+    ));
+  }
+}
+
+/// @nodoc
+
+class BridgeLayerEdit_Stretch extends BridgeLayerEdit {
+  const BridgeLayerEdit_Stretch({required this.speedPercent}) : super._();
+
+  final double speedPercent;
+
+  /// Create a copy of BridgeLayerEdit
+  /// with the given fields replaced by the non-null parameter values.
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  @pragma('vm:prefer-inline')
+  $BridgeLayerEdit_StretchCopyWith<BridgeLayerEdit_Stretch> get copyWith =>
+      _$BridgeLayerEdit_StretchCopyWithImpl<BridgeLayerEdit_Stretch>(
+          this, _$identity);
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other.runtimeType == runtimeType &&
+            other is BridgeLayerEdit_Stretch &&
+            (identical(other.speedPercent, speedPercent) ||
+                other.speedPercent == speedPercent));
+  }
+
+  @override
+  int get hashCode => Object.hash(runtimeType, speedPercent);
+
+  @override
+  String toString() {
+    return 'BridgeLayerEdit.stretch(speedPercent: $speedPercent)';
+  }
+}
+
+/// @nodoc
+abstract mixin class $BridgeLayerEdit_StretchCopyWith<$Res>
+    implements $BridgeLayerEditCopyWith<$Res> {
+  factory $BridgeLayerEdit_StretchCopyWith(BridgeLayerEdit_Stretch value,
+          $Res Function(BridgeLayerEdit_Stretch) _then) =
+      _$BridgeLayerEdit_StretchCopyWithImpl;
+  @useResult
+  $Res call({double speedPercent});
+}
+
+/// @nodoc
+class _$BridgeLayerEdit_StretchCopyWithImpl<$Res>
+    implements $BridgeLayerEdit_StretchCopyWith<$Res> {
+  _$BridgeLayerEdit_StretchCopyWithImpl(this._self, this._then);
+
+  final BridgeLayerEdit_Stretch _self;
+  final $Res Function(BridgeLayerEdit_Stretch) _then;
+
+  /// Create a copy of BridgeLayerEdit
+  /// with the given fields replaced by the non-null parameter values.
+  @pragma('vm:prefer-inline')
+  $Res call({
+    Object? speedPercent = null,
+  }) {
+    return _then(BridgeLayerEdit_Stretch(
+      speedPercent: null == speedPercent
+          ? _self.speedPercent
+          : speedPercent // ignore: cast_nullable_to_non_nullable
+              as double,
+    ));
+  }
+}
+
+/// @nodoc
+
+class BridgeLayerEdit_Freeze extends BridgeLayerEdit {
+  const BridgeLayerEdit_Freeze({required this.frame, required this.holdFrames})
+      : super._();
+
+  final int frame;
+  final int holdFrames;
+
+  /// Create a copy of BridgeLayerEdit
+  /// with the given fields replaced by the non-null parameter values.
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  @pragma('vm:prefer-inline')
+  $BridgeLayerEdit_FreezeCopyWith<BridgeLayerEdit_Freeze> get copyWith =>
+      _$BridgeLayerEdit_FreezeCopyWithImpl<BridgeLayerEdit_Freeze>(
+          this, _$identity);
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other.runtimeType == runtimeType &&
+            other is BridgeLayerEdit_Freeze &&
+            (identical(other.frame, frame) || other.frame == frame) &&
+            (identical(other.holdFrames, holdFrames) ||
+                other.holdFrames == holdFrames));
+  }
+
+  @override
+  int get hashCode => Object.hash(runtimeType, frame, holdFrames);
+
+  @override
+  String toString() {
+    return 'BridgeLayerEdit.freeze(frame: $frame, holdFrames: $holdFrames)';
+  }
+}
+
+/// @nodoc
+abstract mixin class $BridgeLayerEdit_FreezeCopyWith<$Res>
+    implements $BridgeLayerEditCopyWith<$Res> {
+  factory $BridgeLayerEdit_FreezeCopyWith(BridgeLayerEdit_Freeze value,
+          $Res Function(BridgeLayerEdit_Freeze) _then) =
+      _$BridgeLayerEdit_FreezeCopyWithImpl;
+  @useResult
+  $Res call({int frame, int holdFrames});
+}
+
+/// @nodoc
+class _$BridgeLayerEdit_FreezeCopyWithImpl<$Res>
+    implements $BridgeLayerEdit_FreezeCopyWith<$Res> {
+  _$BridgeLayerEdit_FreezeCopyWithImpl(this._self, this._then);
+
+  final BridgeLayerEdit_Freeze _self;
+  final $Res Function(BridgeLayerEdit_Freeze) _then;
+
+  /// Create a copy of BridgeLayerEdit
+  /// with the given fields replaced by the non-null parameter values.
+  @pragma('vm:prefer-inline')
+  $Res call({
+    Object? frame = null,
+    Object? holdFrames = null,
+  }) {
+    return _then(BridgeLayerEdit_Freeze(
+      frame: null == frame
+          ? _self.frame
+          : frame // ignore: cast_nullable_to_non_nullable
+              as int,
+      holdFrames: null == holdFrames
+          ? _self.holdFrames
+          : holdFrames // ignore: cast_nullable_to_non_nullable
+              as int,
+    ));
+  }
+}
+
+/// @nodoc
+
+class BridgeLayerEdit_Interpolation extends BridgeLayerEdit {
+  const BridgeLayerEdit_Interpolation({required this.value}) : super._();
+
+  final BridgeRetimeInterp value;
+
+  /// Create a copy of BridgeLayerEdit
+  /// with the given fields replaced by the non-null parameter values.
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  @pragma('vm:prefer-inline')
+  $BridgeLayerEdit_InterpolationCopyWith<BridgeLayerEdit_Interpolation>
+      get copyWith => _$BridgeLayerEdit_InterpolationCopyWithImpl<
+          BridgeLayerEdit_Interpolation>(this, _$identity);
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other.runtimeType == runtimeType &&
+            other is BridgeLayerEdit_Interpolation &&
+            (identical(other.value, value) || other.value == value));
+  }
+
+  @override
+  int get hashCode => Object.hash(runtimeType, value);
+
+  @override
+  String toString() {
+    return 'BridgeLayerEdit.interpolation(value: $value)';
+  }
+}
+
+/// @nodoc
+abstract mixin class $BridgeLayerEdit_InterpolationCopyWith<$Res>
+    implements $BridgeLayerEditCopyWith<$Res> {
+  factory $BridgeLayerEdit_InterpolationCopyWith(
+          BridgeLayerEdit_Interpolation value,
+          $Res Function(BridgeLayerEdit_Interpolation) _then) =
+      _$BridgeLayerEdit_InterpolationCopyWithImpl;
+  @useResult
+  $Res call({BridgeRetimeInterp value});
+}
+
+/// @nodoc
+class _$BridgeLayerEdit_InterpolationCopyWithImpl<$Res>
+    implements $BridgeLayerEdit_InterpolationCopyWith<$Res> {
+  _$BridgeLayerEdit_InterpolationCopyWithImpl(this._self, this._then);
+
+  final BridgeLayerEdit_Interpolation _self;
+  final $Res Function(BridgeLayerEdit_Interpolation) _then;
+
+  /// Create a copy of BridgeLayerEdit
+  /// with the given fields replaced by the non-null parameter values.
+  @pragma('vm:prefer-inline')
+  $Res call({
+    Object? value = null,
+  }) {
+    return _then(BridgeLayerEdit_Interpolation(
+      value: null == value
+          ? _self.value
+          : value // ignore: cast_nullable_to_non_nullable
+              as BridgeRetimeInterp,
     ));
   }
 }

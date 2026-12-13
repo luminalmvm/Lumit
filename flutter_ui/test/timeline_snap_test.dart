@@ -67,7 +67,6 @@ void main() {
               startExact: 90,
               endExact: 150,
               retimed: false,
-              retime: const BridgeScalar.static_(0),
               fadeIn: const BridgeClipFade(
                   seconds: 0, shape: BridgeClipFadeShape.linear()),
               fadeOut: const BridgeClipFade(

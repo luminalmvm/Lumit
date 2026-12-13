@@ -24,7 +24,6 @@ void main() {
         startExact: start.toDouble(),
         endExact: end.toDouble(),
         retimed: false,
-        retime: const BridgeScalar.static_(0),
         fadeIn: BridgeClipFade(seconds: fadeIn, shape: shape),
         fadeOut: BridgeClipFade(seconds: fadeOut, shape: shape),
         effects: const [],

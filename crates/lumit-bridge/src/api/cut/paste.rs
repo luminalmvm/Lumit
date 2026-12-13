@@ -80,6 +80,8 @@ impl Edit<'_> {
             let proj = self.of.project()?;
             let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
             let doc = state.store.snapshot();
+            let mut sources = crate::editorial_placement::sources::Sources::new(state.path.clone());
+            drop(state);
             let mut keys: Vec<(bool, usize)> = held.iter().map(|h| (h.sound, h.lane)).collect();
             keys.sort_unstable();
             keys.dedup();
@@ -97,11 +99,11 @@ impl Edit<'_> {
                             (f64::from(inner.width), f64::from(inner.height))
                         }
                         ClipSource::Footage(id) => {
-                            let Some(ProjectItem::Footage(f)) = doc.item(id) else {
+                            let Some(ProjectItem::Footage(_)) = doc.item(id) else {
                                 return Err(BridgeCutResult::Nothing.into());
                             };
                             let (_, w, h) =
-                                CompositionReference::footage_span_and_size(&state, f, &self.comp);
+                                sources.get(&doc, clip.source).span_and_size(&self.comp);
                             (w, h)
                         }
                         ClipSource::Adjustment => {

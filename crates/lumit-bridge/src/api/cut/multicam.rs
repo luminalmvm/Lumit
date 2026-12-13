@@ -514,6 +514,8 @@ impl Edit<'_> {
             let proj = self.of.project()?;
             let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
             let doc = state.store.snapshot();
+            let file = state.path.clone();
+            drop(state);
             let mc = doc.comp(comp).ok_or(BridgeError::InvalidComp)?;
             let (p, s) = lumit_core::multicam::starting_angles(mc);
             let sounds = |layer: &Layer| {
@@ -521,7 +523,9 @@ impl Edit<'_> {
                     || match &layer.kind {
                         LayerKind::Sequence { clips } => clips.iter().any(|c| match c.source {
                             ClipSource::Footage(item) => match doc.item(item) {
-                                Some(ProjectItem::Footage(f)) => has_sound(&state, f),
+                                Some(ProjectItem::Footage(f)) => {
+                                    Source::footage(file.as_deref(), f).sound()
+                                }
                                 _ => false,
                             },
                             _ => false,

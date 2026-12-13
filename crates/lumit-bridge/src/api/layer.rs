@@ -4,7 +4,7 @@ use std::sync::Arc;
 use flutter_rust_bridge::frb;
 use lumit_core::anim::{Animation, Keyframe, Property};
 use lumit_core::model::{EffectInstance, Layer};
-use lumit_core::time::{CompTime, Duration, Rational, SourceTime};
+use lumit_core::time::{CompTime, Rational};
 
 use uuid::Uuid;
 
@@ -24,6 +24,8 @@ pub mod clip_transform;
 pub mod editorial_clips;
 mod puppet;
 pub(crate) mod read;
+pub mod timing;
+use crate::editorial_placement::sources::{Source, Sources};
 use editorial_clips::bridge_clip;
 
 /// The layer-styles seam's own tests. Its own file beside the module
@@ -1103,21 +1105,13 @@ pub struct BridgeClip {
     /// says something one number cannot — a ramp, or a richer curve. The row
     /// shows the envelope for those rather than a number.
     pub speed_percent: Option<f64>,
+    pub every_frame_speed: Option<f64>,
     /// Whether the clip carries a map at all. `false` is "plays at source
     /// rate", a different state from a map that happens to be 100%.
     pub retimed: bool,
     /// The map this clip actually plays by, keyed in **clip-local** time —
     /// what the sequence view's envelope draws and edits.
-    ///
-    /// Always present, even for a clip with no map of its own: it then holds
-    /// the identity that clip is playing, running from its real trim-in.
-    /// [`Self::retimed`] is what says which of the two it is.
-    ///
-    /// Carried rather than left for the frontend to construct, because
-    /// constructing it means knowing where the clip's source starts — and a
-    /// frontend that assumed zero sent every clip after a cut back to the top
-    /// of its media the moment it was ramped.
-    pub retime: crate::api::effect::BridgeScalar,
+    pub retime: Option<crate::api::effect::BridgeScalar>,
     /// Where the **whole source** would sit on the comp's clock if none of it
     /// had been trimmed away, in frames — the faint ghost a trimmed clip draws
     /// inside a Sequence lane (docs/15 §12A.1), the clip-level twin of
@@ -1210,54 +1204,6 @@ pub struct BridgeSourceMap {
     pub clock: editorial_clips::ClipClock,
     pub unclamped: bool,
     pub turns: Vec<BridgeRational>,
-}
-
-/// How long a clip's source runs, which is the one thing
-/// [`lumit_core::sequence::Clip::source_reach`] cannot work out for itself: a
-/// nested comp's length is on the comp, and a footage item's comes from the
-/// media probe, so only a caller holding the project can answer.
-///
-/// `None` — a source this document no longer has, or a file that will not probe
-/// — is the honest "no reach", and that is exactly how the reach is drawn.
-#[frb(ignore)]
-pub(crate) fn clip_source_duration(
-    state: &LumitBridgeState,
-    doc: &lumit_core::model::Document,
-    source: lumit_core::sequence::ClipSource,
-) -> Option<lumit_core::time::Rational> {
-    match source {
-        lumit_core::sequence::ClipSource::Comp(id) => Some(doc.comp(id)?.duration.0),
-        // A colour is the same for ever, so it can be stretched as far as asked.
-        lumit_core::sequence::ClipSource::Solid(_)
-        | lumit_core::sequence::ClipSource::Adjustment => None,
-        lumit_core::sequence::ClipSource::Footage(id) => {
-            let lumit_core::model::ProjectItem::Footage(footage) = doc.item(id)? else {
-                return None;
-            };
-            #[cfg(not(feature = "media"))]
-            let _path = FootageReference::resolve_path(state, footage)?;
-            #[cfg(feature = "media")]
-            let _path = FootageReference::resolve_source(state, footage)?;
-            #[cfg(not(feature = "media"))]
-            {
-                // No decoder, so no honest length — and a guess here would put
-                // a ghost on the row that no build with a decoder agrees with.
-                None
-            }
-            #[cfg(feature = "media")]
-            {
-                // The answer already held, not a fresh look at the disk: this
-                // runs for every clip of the comp each time the read model is
-                // built.
-                let probed = crate::probe::held_or_probed(&_path)?;
-                // The only sanctioned route back from the container's
-                // floating-point duration is an explicit grid
-                // (docs/impl/rational-time.md §4) — the same millisecond grid
-                // `media_info` reports on, so the two cannot disagree.
-                lumit_core::time::Rational::from_f64_on_grid(probed.duration_seconds, 1000).ok()
-            }
-        }
-    }
 }
 
 /// Everything the Timeline outline, its bars, and the Hierarchy draw for one
@@ -2650,7 +2596,16 @@ impl LayerReference {
             .iter()
             .find(|l| l.id == self.layer_id)
             .ok_or(BridgeError::InvalidLayer)?;
-        Ok(read::info(self.project_id, &state, &doc, comp, layer, None))
+        let mut sources = Sources::new(state.path.clone());
+        drop(state);
+        Ok(read::info(
+            self.project_id,
+            &mut sources,
+            &doc,
+            comp,
+            layer,
+            None,
+        ))
     }
 
     #[frb(sync)]
@@ -3806,9 +3761,11 @@ impl LayerReference {
         let Some(lumit_core::model::ProjectItem::Composition(comp)) = doc.item(self.comp_id) else {
             return Err(BridgeError::InvalidItem);
         };
+        let mut sources = Sources::new(state.path.clone());
+        drop(state);
         Ok(clips
             .iter()
-            .map(|c| bridge_clip(&state, &doc, comp, &layer, c))
+            .map(|c| bridge_clip(&mut sources, &doc, comp, &layer, c))
             .collect())
     }
 
@@ -3951,7 +3908,9 @@ impl LayerReference {
             if doc.item(item).is_none() {
                 return Err(BridgeError::InvalidItem);
             }
-            clip_source_duration(&state, &doc, source)
+            let file = state.path.clone();
+            drop(state);
+            Source::read(file.as_deref(), &doc, source).duration
         }
         .unwrap_or(comp.duration.0);
 
@@ -5541,337 +5500,6 @@ impl LayerReference {
         Ok(lumit_render::headless::AudioJobsBuilder::new().layer_has_audio(&snapshot, &layer))
     }
 
-    /// This layer's Retime property — layer-local time → source time, in
-    /// seconds — or `None` when the layer is not retimed, which is what
-    /// hides the row.
-    #[frb(sync)]
-    pub fn get_retime_property(&self) -> Result<Option<BridgeScalar>, BridgeError> {
-        let layer = self.item()?;
-        Ok(layer
-            .retime
-            .as_ref()
-            .map(|r| BridgeScalar::read_at(r, layer.start_offset.0)))
-    }
-
-    /// Turn Retime on or off (Ctrl+Alt+T), returning whether it is now on.
-    ///
-    /// On installs the identity map — source time running alongside local time
-    /// — so switching it on changes nothing visible and gives the row something
-    /// to key, exactly as AE's Time Remap does. Off removes the property
-    /// rather than flattening it: "not retimed" and "retimed to exactly 1×" are
-    /// different states in the file, and only the first skips the map.
-    ///
-    /// Off also re-hangs the layer on its source. A retimed layer can be
-    /// any length, so when the map goes away the layer has to be given one
-    /// again: it keeps its in point and the frame showing there, then plays at
-    /// source rate until the source runs out or its own out point arrives,
-    /// whichever comes first. It never grows. One undo step covers both.
-    #[frb(sync)]
-    pub fn toggle_retime_property(&self) -> Result<bool, BridgeError> {
-        let layer = self.item()?;
-        // **A Sequence layer has no Retime of its own**: its clips
-        // each carry one, edited in the sequence view, and a second map over
-        // the whole row would be a rival to those. Refused rather than quietly
-        // ignored, so the menu and the chord can say why.
-        if matches!(layer.kind, lumit_core::model::LayerKind::Sequence { .. }) {
-            return Err(BridgeError::NotRetimeable);
-        }
-        let on = layer.retime.is_none();
-        // The layer's own span in ITS time, which is where the two keys belong:
-        // its comp in and out less where its zero sits. A layer that
-        // has been moved or trimmed does not start at its own zero, and keys at
-        // zero would sit at the start of the composition on screen and leave
-        // the tail past `duration` frozen on one frame.
-        let retime = on.then(|| {
-            let local = |t: lumit_core::time::CompTime| {
-                t.0.checked_sub(layer.start_offset.0).unwrap_or(t.0)
-            };
-            Layer::identity_retime(local(layer.in_point), local(layer.out_point))
-        });
-        let removal = lumit_core::ops::Op::SetRetimeProperty {
-            comp: self.comp_id,
-            layer: self.layer_id,
-            retime,
-        };
-        // Switching it off re-hangs the layer on its source; switching
-        // it on changes nothing but the map.
-        self.commit(if on {
-            removal
-        } else {
-            self.unretime_op(&layer, removal)
-        })?;
-        Ok(on)
-    }
-
-    /// One op that switches a Retime off: `removal` — whichever of the two
-    /// retime routes is being cleared — with the layer's span re-anchored on
-    /// the frame that was showing, as a single undo step.
-    ///
-    /// Plain `removal` when the new span cannot be worked out (unreadable
-    /// source time, or arithmetic that would overflow): switching Retime off
-    /// must always work, even when nothing can be said about the source.
-    #[frb(ignore)]
-    pub(crate) fn unretime_op(
-        &self,
-        layer: &Layer,
-        removal: lumit_core::ops::Op,
-    ) -> lumit_core::ops::Op {
-        let Some((in_point, out_point, start_offset)) = self.reanchored_span(layer) else {
-            return removal;
-        };
-        lumit_core::ops::Op::Batch {
-            ops: vec![
-                removal,
-                lumit_core::ops::Op::SetLayerSpan {
-                    comp: self.comp_id,
-                    layer: self.layer_id,
-                    in_point,
-                    out_point,
-                    start_offset,
-                },
-            ],
-        }
-    }
-
-    /// Where this layer's span lands once its Retime goes away: anchored on the
-    /// source moment showing at its in point, running at source rate until the
-    /// source or its own out point ends it (`lumit_core::ops::unretimed_span`).
-    ///
-    /// The anchor is snapped to the **comp's** frame grid rather than kept at
-    /// full precision, because the start offset it produces is what every later
-    /// trim measures from: an offset sitting between two frames puts the
-    /// layer's own zero between two frames for good, and the timeline edits in
-    /// whole frames.
-    #[frb(ignore)]
-    fn reanchored_span(&self, layer: &Layer) -> Option<(CompTime, CompTime, CompTime)> {
-        let rate = self.composition().ok()?.frame_rate;
-        // The source moment showing at the in point, read through the map that
-        // is about to be removed.
-        let local = layer.in_point.0.checked_sub(layer.start_offset.0).ok()?;
-        let seconds = layer.source_time_at(local.to_f64());
-        let approximate = CompTime(Rational::from_f64_on_grid(seconds, Rational::FLICK_DEN).ok()?);
-        let anchor = SourceTime(rate.time_of_frame(rate.frame_at(approximate)).ok()?.0);
-        lumit_core::ops::unretimed_span(
-            layer.in_point,
-            layer.out_point,
-            anchor,
-            self.source_length(layer),
-        )
-    }
-
-    /// How long this layer's source runs, when it has one that can be measured:
-    /// a nested comp's duration, or a footage file's probed length. `None` for
-    /// every generated kind, for media that will not read, and in builds
-    /// without the `media` feature — "no length" is never a guessed length.
-    #[frb(ignore)]
-    pub(crate) fn source_length(&self, layer: &Layer) -> Option<Duration> {
-        let proj = self.project().ok()?;
-        let proj = proj.read().ok()?;
-        let doc = proj.store.snapshot();
-        match layer.kind {
-            lumit_core::model::LayerKind::Precomp { comp } => match doc.item(comp) {
-                Some(lumit_core::model::ProjectItem::Composition(inner)) => Some(inner.duration),
-                _ => None,
-            },
-            #[cfg(feature = "media")]
-            lumit_core::model::LayerKind::Footage { item, .. } => {
-                let Some(lumit_core::model::ProjectItem::Footage(footage)) = doc.item(item) else {
-                    return None;
-                };
-                let src = crate::api::footage::FootageReference::resolve_source(&proj, footage)?;
-                let info = crate::probe::ensure_probed(&src)?;
-                // The one sanctioned route back from the container's floating
-                // point duration is an explicit grid (docs/impl/rational-time.md
-                // §4) — the same millisecond grid `media_info` reports on.
-                Some(Duration(
-                    Rational::from_f64_on_grid(info.duration_seconds, 1000).ok()?,
-                ))
-            }
-            _ => None,
-        }
-    }
-
-    /// Replace the Retime property's whole animation, as one undoable step —
-    /// the same coarse-grained shape as a transform property, for the same
-    /// invertibility reason. Refused on a layer that is not retimed: the row
-    /// only exists once it is.
-    ///
-    /// **A map that has become one constant takes the Retime away** rather than
-    /// being written. Every route that produces one is the user saying "no more
-    /// retime": the row's stopwatch turned off, or the last key deleted. Written
-    /// as it arrived, a constant map is a layer frozen on a single frame for its
-    /// whole length, with the row gone quiet and nothing on screen to say why —
-    /// which is not a state Retime has ("no freeze") and not what either gesture
-    /// means. So it takes the Ctrl+Alt+T-off route instead: the property goes,
-    /// and the layer is re-hung on its source at source rate, in one
-    /// undo step.
-    #[frb(sync)]
-    pub fn set_retime_property(&self, value: BridgeScalar) -> Result<(), BridgeError> {
-        let layer = self.item()?;
-        let animation = value.animation_at(layer.start_offset.0)?;
-        let mut retime = layer.retime.clone().ok_or(BridgeError::NotRetimed)?;
-        let removal = lumit_core::ops::Op::SetRetimeProperty {
-            comp: self.comp_id,
-            layer: self.layer_id,
-            retime: None,
-        };
-        if matches!(animation, lumit_core::anim::Animation::Static(_)) {
-            return self.commit(self.unretime_op(&layer, removal));
-        }
-        value.put(&mut retime, animation, layer.start_offset.0);
-        self.commit(lumit_core::ops::Op::SetRetimeProperty {
-            comp: self.comp_id,
-            layer: self.layer_id,
-            retime: Some(retime),
-        })
-    }
-
-    /// The map this layer plays by, or the identity one it would play by if it
-    /// were retimed — so a command that writes a map need not care which of the
-    /// two states it started in.
-    ///
-    /// The identity runs over the layer's **own** span, the same two
-    /// keys Ctrl+Alt+T installs.
-    #[frb(ignore)]
-    pub(crate) fn retime_or_identity(
-        &self,
-        layer: &Layer,
-        from: Rational,
-        to: Rational,
-    ) -> Property {
-        match &layer.retime {
-            // A map that is one constant is not a map (see `set_retime_property`):
-            // there is nothing to scale or split, so the identity stands in.
-            Some(p) if matches!(p.animation, Animation::Keyframed(ref k) if k.len() > 1) => {
-                p.clone()
-            }
-            _ => Layer::identity_retime(from, to),
-        }
-    }
-
-    /// **Stretch** the layer (docs/04 §11.2): play it at `speed_percent` of the
-    /// rate it plays at now, and give it the length that implies — 50% is half
-    /// speed and twice as long.
-    ///
-    /// **Stretch is sugar over Retime**. It is not a second rate
-    /// multiplier hiding behind the map: the map itself is rescaled, so the
-    /// graph editor goes on showing the true curve and nothing about playback
-    /// consults a stretch factor. That is the same lowering the After Effects
-    /// importer already does with an imported layer's stretch, from the other
-    /// direction.
-    ///
-    /// **Anchored at the in point**, which is the simplest honest default:
-    /// After Effects offers three anchors (in point, current frame, out point)
-    /// and Lumit offers the one that needs no extra question — the layer starts
-    /// where it started and its end moves. The start offset is untouched, so
-    /// the frame showing at the in point is the frame that stays there.
-    ///
-    /// The existing curve is kept: every key's time is scaled about the in
-    /// point and every stored side speed is divided by the same factor, which
-    /// is the shape said over a longer or shorter stretch rather than a new
-    /// shape. A layer with no map yet gets the identity one first, so stretching
-    /// an ordinary layer means what it looks like it means.
-    ///
-    /// One undo step — the span and the map move together or not at all.
-    /// Refused on a Sequence layer (its clips carry the maps, and
-    /// `set_clip_speed` is their road) and on a speed that is not a positive,
-    /// finite number.
-    #[frb(sync)]
-    pub fn stretch(&self, speed_percent: f64) -> Result<(), BridgeError> {
-        if !speed_percent.is_finite() || speed_percent <= 0.0 {
-            return Err(BridgeError::InvalidTime);
-        }
-        // The factor the layer's *length* is multiplied by, which is the
-        // reciprocal of the speed: at half speed it takes twice as long.
-        let k = Rational::from_f64_on_grid(100.0 / speed_percent, Rational::FLICK_DEN)
-            .map_err(|_| BridgeError::InvalidTime)?;
-        self.stretch_by(k, Rational::ZERO)
-    }
-
-    /// [`Self::stretch`] to the given ends, the way dragging either end of the
-    /// bar with Shift held does. Moving the in point slides the whole layer so
-    /// its out point holds. The factor is worked out exactly, so the ends land
-    /// on the frames they were dropped on rather than a flick short of them.
-    #[frb(sync)]
-    pub fn stretch_to(
-        &self,
-        in_point: BridgeRational,
-        out_point: BridgeRational,
-    ) -> Result<(), BridgeError> {
-        let layer = self.item()?;
-        let bad = |_| BridgeError::InvalidTime;
-        let from = comp_time(in_point)?;
-        let shift = from.checked_sub(layer.in_point.0).map_err(bad)?;
-        let k = comp_time(out_point)?
-            .checked_sub(from)
-            .and_then(|want| {
-                layer
-                    .out_point
-                    .0
-                    .checked_sub(layer.in_point.0)
-                    .and_then(|span| want.checked_div(span))
-            })
-            .map_err(bad)?;
-        if k <= Rational::ZERO {
-            return Err(BridgeError::InvalidTime);
-        }
-        self.stretch_by(k, shift)
-    }
-
-    /// Stretch by `k` about the in point, then slide the layer `shift` along.
-    fn stretch_by(&self, k: Rational, shift: Rational) -> Result<(), BridgeError> {
-        let layer = self.item()?;
-        if matches!(layer.kind, lumit_core::model::LayerKind::Sequence { .. }) {
-            return Err(BridgeError::NotRetimeable);
-        }
-        let bad = |_| BridgeError::InvalidTime;
-        let in_local = layer
-            .in_point
-            .0
-            .checked_sub(layer.start_offset.0)
-            .map_err(bad)?;
-        let out_local = layer
-            .out_point
-            .0
-            .checked_sub(layer.start_offset.0)
-            .map_err(bad)?;
-        let stretched = out_local
-            .checked_sub(in_local)
-            .and_then(|span| span.checked_mul(k))
-            .and_then(|span| in_local.checked_add(span))
-            .map_err(bad)?;
-        let slid = |t: Rational| t.checked_add(shift).map(CompTime).map_err(bad);
-        let start_offset = slid(layer.start_offset.0)?;
-        let out_point = CompTime(start_offset.0.checked_add(stretched).map_err(bad)?);
-
-        let map = self.retime_or_identity(&layer, in_local, out_local);
-        let Animation::Keyframed(keys) = &map.animation else {
-            return Err(BridgeError::NotRetimed);
-        };
-        let scaled =
-            lumit_core::retime::stretch_keys(keys, in_local, k).ok_or(BridgeError::InvalidTime)?;
-
-        self.commit(lumit_core::ops::Op::Batch {
-            ops: vec![
-                lumit_core::ops::Op::SetLayerSpan {
-                    comp: self.comp_id,
-                    layer: self.layer_id,
-                    in_point: slid(layer.in_point.0)?,
-                    out_point,
-                    start_offset,
-                },
-                lumit_core::ops::Op::SetRetimeProperty {
-                    comp: self.comp_id,
-                    layer: self.layer_id,
-                    retime: Some(Property {
-                        animation: Animation::Keyframed(scaled),
-                        extra: map.extra.clone(),
-                    }),
-                },
-            ],
-        })
-    }
-
     /// This layer's Volume, in dB (docs/09 §6): 0 is unity.
     #[frb(sync)]
     pub fn get_volume_db(&self) -> Result<BridgeScalar, BridgeError> {
@@ -6574,30 +6202,28 @@ impl LayerReference {
     #[frb(ignore)]
     pub(crate) fn clip_picture_size(&self, clip: Uuid) -> Result<(f64, f64), BridgeError> {
         use lumit_core::sequence::ClipSource;
-        let comp = self.composition()?;
-        let own = (f64::from(comp.width), f64::from(comp.height));
-        let source = Some(self.clip_in(self.document()?.as_ref(), clip)?.source);
         let proj = self.project()?;
         let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
         let doc = state.store.snapshot();
-        Ok(match source {
-            Some(ClipSource::Footage(item)) => match doc.item(item) {
+        let file = state.path.clone();
+        drop(state);
+        let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidComp)?;
+        let own = (f64::from(comp.width), f64::from(comp.height));
+        Ok(match self.clip_in(&doc, clip)?.source {
+            ClipSource::Footage(item) => match doc.item(item) {
                 Some(lumit_core::model::ProjectItem::Footage(f)) => {
-                    let (_, w, h) =
-                        crate::api::composition::CompositionReference::footage_span_and_size(
-                            &state, f, &comp,
-                        );
+                    let (_, w, h) = Source::footage(file.as_deref(), f).span_and_size(comp);
                     (w, h)
                 }
                 _ => own,
             },
-            Some(ClipSource::Comp(id)) => doc
+            ClipSource::Comp(id) => doc
                 .comp(id)
                 .map_or(own, |c| (f64::from(c.width), f64::from(c.height))),
-            Some(ClipSource::Solid(id)) => doc
+            ClipSource::Solid(id) => doc
                 .solid(id)
                 .map_or(own, |s| (f64::from(s.width), f64::from(s.height))),
-            Some(ClipSource::Adjustment) | None => own,
+            ClipSource::Adjustment => own,
         })
     }
 

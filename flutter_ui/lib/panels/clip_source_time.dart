@@ -119,7 +119,7 @@ class ClipSourceTime {
     if (_samples case final samples?) return samples.time(along);
     final first = rationalSeconds(clip.sourceIn);
     if (!clip.retimed) return first + along;
-    final value = evaluateScalar(clip.retime, along);
+    final value = evaluateScalar(clip.retime!, along);
     if (clip.sourceMap?.unclamped == true) return value;
     final last = rationalSeconds(clip.sourceOut);
     return value.clamp(math.min(first, last), math.max(first, last));
@@ -129,7 +129,7 @@ class ClipSourceTime {
     if (!clip.retimed) return const [];
     return _samples?.turns ??
         clip.sourceMap?.turns.map(rationalSeconds) ??
-        keysOf(clip.retime).map((k) => rationalSeconds(k.time));
+        keysOf(clip.retime!).map((k) => rationalSeconds(k.time));
   }
 
   (double, double) bounds(double start, double end) {

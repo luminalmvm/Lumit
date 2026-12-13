@@ -95,7 +95,7 @@ class CutTrack {
     if (!clip.retimed && clip.effects.isEmpty) return const [];
     return _clipKeyFrames.putIfAbsent((clip.id, fps), () =>
         summaryFrames([
-          if (clip.retimed) ...?keysOfScalar(clip.retime),
+          if (clip.retimed) ...?keysOfScalar(clip.retime!),
           for (final effect in clip.effects)
             for (final param in effect.values) ...effectValueKeys(param.value),
         ], fps));

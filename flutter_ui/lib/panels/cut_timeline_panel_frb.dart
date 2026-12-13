@@ -58,8 +58,8 @@ import 'cut_kinds.dart';
 import 'template_place.dart' show placeTemplateInCut;
 import 'retime_commands.dart' show askToFreezeClips, canRetime, canRetimeClip,
     enableClipRetime, freezeAtPlayhead, setRetime,
-    writeLayerRetimeCurve, previewRetimeCurve;
-import 'clip_curve_clock.dart' show clipCurveClock;
+    previewRetimeCurve;
+import 'clip_curve_clock.dart' show ClipCurve, clipCurveClock;
 import '../shell/menu_layer_frb.dart' show blendModeNames;
 import '../shell/number_dialog_frb.dart' show askNumberFrb;
 import '../shell/stretch_dialog_frb.dart';
@@ -5290,7 +5290,6 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       snapTargets: _snapTargets,
       magnet: _snap,
       entry: track.entry,
-      comp: comp,
       axis: axis,
       hScroll: _hLane,
       fps: fps,
@@ -5312,9 +5311,6 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
           clipCurveClock(BridgeScalar.keyframed(keys), native ?? track.entry, clip),
           frame: ui.playheadFrame.value, scale: ui.viewerScale,
           placement: native == null ? (entry: track.entry, clip: clip) : null),
-      onWrite: native == null ? null : (clip, keys) => writeLayerRetimeCurve(
-          context, native, clipCurveClock(BridgeScalar.keyframed(keys), native, clip)),
-      onChanged: () => _afterCut(BridgeCutResult.done),
     );
   }
 

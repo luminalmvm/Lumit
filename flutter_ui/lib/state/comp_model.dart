@@ -260,22 +260,23 @@ class CompModel extends ChangeNotifier {
       if (changes == null) {
         _placements = null;
         _cutLayers = next.layers.any((entry) => entry.cutInfo != null)
-            ? [
-                for (final entry in next.layers)
-                  if (entry.cutInfo case final info?)
-                    BridgeLayerEntry(layer: entry.layer, info: info)
-                  else
-                    entry,
-              ]
+            ? next.layers.map(timelineLayer).toList()
             : null;
-      } else if (_cutLayers case final previous?) {
-        _cutLayers = List.of(previous);
+      } else if (changes.isNotEmpty && (_cutLayers != null ||
+          update.model.layers.any((entry) => entry.cutInfo != null))) {
+        final cut = List.of(heldCutLayers);
         for (final change in changes) {
-          _cutLayers![change.index] = next.layers[change.index];
+          cut[change.index] = timelineLayer(next.layers[change.index]);
         }
+        _cutLayers = cut;
       }
+      final previous = _model;
       _model = next;
-      if (changes != null) _placements?.update(heldCutLayers, changes);
+      if (changes != null && previous != null) {
+        _placements?.update(heldCutLayers, changes,
+            projected: (i) => previous.layers[i].cutInfo != null ||
+                next.layers[i].cutInfo != null);
+      }
       _revision = update.revision;
       media.read(comp, next.layers, notifyListeners, sourcesChanged: sourcesChanged);
       _whileReading(reads);

@@ -26,6 +26,8 @@ impl CompositionReference {
         let proj = self.project()?;
         let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
         let read = state.store.timeline(self.id, since);
+        let mut sources=crate::editorial_placement::sources::Sources::new(state.path.clone());
+        drop(state);
         let doc = read.snapshot;
         let Some(lumit_core::model::ProjectItem::Composition(comp)) = doc.item(self.id) else {
             return Err(BridgeError::InvalidComp);
@@ -70,31 +72,31 @@ impl CompositionReference {
                 .map(|(index, layer)| {
                     let range = match read.changes.as_ref().and_then(|rows| rows.get(&layer.id)) {
                         Some(change) => {
-                            let lumit_core::model::LayerKind::Sequence { clips } = &layer.kind
-                            else {
-                                return Err(BridgeError::ReadFailed);
+                            let count = match &layer.kind {
+                                lumit_core::model::LayerKind::Sequence { clips } => clips.len(),
+                                _ => 0,
                             };
                             let end = change
                                 .start
                                 .checked_add(change.inserted)
-                                .filter(|v| *v <= clips.len())
+                                .filter(|v| *v <= count)
                                 .ok_or(BridgeError::ReadFailed)?;
                             if let Some(changes) = &mut changes {
                                 changes.push(BridgeClipChange {
                                     index: index as u32,
                                     start: change.start as u32,
                                     removed: change.removed as u32,
-                                    total: clips.len() as u32,
+                                    total: count as u32,
                                 });
                             }
-                            Some(change.start..end)
+                            (count > 0).then_some(change.start..end)
                         }
                         None => None,
                     };
-                    let read = |layer: &lumit_core::model::Layer| {
+                    let mut read = |layer: &lumit_core::model::Layer| {
                         crate::api::layer::read::info(
                             self.project,
-                            &state,
+                            &mut sources,
                             &doc,
                             comp,
                             layer,

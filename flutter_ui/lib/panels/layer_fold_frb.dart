@@ -3043,7 +3043,7 @@ List<LayerFoldRow> clipFoldRows({
   }
   if (placement != null && programmeLayer!.info.clips.isNotEmpty &&
       clip.retimed && canRetimeClip(clip)) {
-    rows.add(FoldRetimeRow(clipCurveClock(clip.retime, placement.entry, clip),
+    rows.add(FoldRetimeRow(clipCurveClock(clip.displayedRetime, placement.entry, clip),
         depth: 2, placement: placement));
   }
   void appendEffect(BridgeEffectInstanceInfo effect, int depth, {String? label}) {

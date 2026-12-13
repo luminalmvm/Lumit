@@ -103,7 +103,23 @@ fn independent_nested_sound_follows_only_its_picture_through_a_split(
     );
     assert_eq!(edit.cut_make_independent(right)?, BridgeCutResult::Locked);
     assert_eq!(before, (row_clips(&picture), row_clips(&sound)));
+    let locked_at = edit.document_revision()?;
+    let old_model = edit.get_model()?;
     sound.set_switch(BridgeLayerSwitch::Locked, false)?;
+    let unlocked = edit.read_timeline(Some(locked_at))?;
+    let rows = unlocked.changes.ok_or("incremental switch read")?;
+    assert_eq!(rows.len(), 1);
+    let change = &rows[0];
+    let row = change.index as usize;
+    let mut entry = unlocked.model.layers.into_iter().next().ok_or("row")?;
+    assert!(entry.info.clips.is_empty());
+    assert_eq!((change.start, change.removed, change.total), (0, 0, 2));
+    entry
+        .info
+        .clips
+        .clone_from(&old_model.layers[row].info.clips);
+    assert_eq!(entry.layer, sound);
+    assert_eq!(entry.info, edit.get_model()?.layers[row].info);
     let revision = edit.document_revision()?;
     assert_eq!(
         edit.edit_selection(speed(), Some(revision))?,
@@ -289,6 +305,13 @@ fn copying_a_layer_keeps_the_routing_on_its_own_effect() -> Result<(), Box<dyn s
     let at = comp.document_revision()?;
     source.set_switch(crate::api::layer::BridgeLayerSwitch::Locked, true)?;
     let frozen = comp.document_revision()?;
+    assert!(source
+        .commit(lumit_core::ops::Op::SetLayerAudioLayout {
+            comp: comp.id(),
+            layer: source.id(),
+            layout: lumit_core::mixer::AudioChannelLayout::Mono,
+        })
+        .is_err());
     for action in [
         Edit::NewBus { row: None },
         Edit::Gain { db: -3.0 },

@@ -21,6 +21,7 @@ import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
 import '../widgets/time_readout.dart';
+import 'clip_curve_clock.dart';
 import 'graph_maths.dart';
 import 'retime_commands.dart';
 import 'timeline_extras_frb.dart' show Segment, SegmentOption;
@@ -339,7 +340,7 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
       LumitTheme t, BridgeLayerEntry? entry, BridgeClip? clip, double height,
       {ValueChanged<double>? onSpeed}) {
     final keys = clip != null
-        ? keysOf(clip.retime)
+        ? keysOf(clip.displayedRetime)
         : entry == null
             ? const <BridgeKeyframe>[]
             : retimeKeysOf(entry);

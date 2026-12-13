@@ -12,6 +12,7 @@
 
 use std::sync::Mutex;
 
+use crate::editorial_placement::sources::Source;
 use flutter_rust_bridge::frb;
 use lumit_core::model::{AudioStreams, Composition, FootageItem, Layer, LayerKind, ProjectItem};
 use lumit_core::ops::Op;
@@ -23,9 +24,8 @@ use crate::api::{
     composition::{BridgeCompSettings, CompositionReference},
     effect::BridgeRational,
     footage::FootageReference,
-    layer::{clip_source_duration, trimmed, LayerReference},
+    layer::{trimmed, LayerReference},
     project::ProjectReference,
-    state::LumitBridgeState,
     streams::BridgeStreamsArrival,
     worker_thread::WorkerRequest,
     BridgeError,
@@ -250,42 +250,6 @@ fn cut<'a>(
         Ok(()) => Ok(BridgeCutResult::Done),
         Err(Stop::Refused(why)) => Ok(why),
         Err(Stop::Failed(error)) => Err(error),
-    }
-}
-
-/// Whether this media carries sound. Media that will not probe answers false:
-/// a sound clip of a file that cannot be read would be a silent box.
-#[frb(ignore)]
-fn has_sound(state: &LumitBridgeState, footage: &FootageItem) -> bool {
-    #[cfg(feature = "media")]
-    {
-        FootageReference::resolve_source(state, footage)
-            .and_then(|src| crate::probe::ensure_probed(&src))
-            .is_some_and(|info| info.audio.is_some())
-    }
-
-    #[cfg(not(feature = "media"))]
-    {
-        let _ = (state, footage);
-        false
-    }
-}
-
-/// Whether this media is a still: a picture with no length of its own. Media
-/// that will not probe answers false.
-#[frb(ignore)]
-pub(crate) fn is_still(state: &LumitBridgeState, footage: &FootageItem) -> bool {
-    #[cfg(feature = "media")]
-    {
-        FootageReference::resolve_source(state, footage)
-            .and_then(|src| crate::probe::ensure_probed(&src))
-            .is_some_and(|info| info.has_picture() && !info.runs_as_video())
-    }
-
-    #[cfg(not(feature = "media"))]
-    {
-        let _ = (state, footage);
-        false
     }
 }
 

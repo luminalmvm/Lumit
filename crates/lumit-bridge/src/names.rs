@@ -92,20 +92,9 @@ impl NameCache {
         if let Some(name) = self.get(revision, view, comp, frame, tag) {
             return Some(name);
         }
+        let timer = lumit_render::profile::viewer::Transfer::start();
         let name = compute()?;
-        self.remember(revision, view, comp, frame, tag, name);
-        Some(name)
-    }
-
-    pub(crate) fn remember(
-        &mut self,
-        revision: u64,
-        view: u32,
-        comp: Uuid,
-        frame: u64,
-        tag: u32,
-        name: u128,
-    ) {
+        timer.record("cache_name", 0, frame);
         if revision != self.revision {
             self.map.clear();
             self.revision = revision;
@@ -114,6 +103,7 @@ impl NameCache {
             self.map.clear();
         }
         self.map.insert((view, comp, frame, tag), name);
+        Some(name)
     }
 }
 

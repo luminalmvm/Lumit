@@ -53,7 +53,11 @@ impl CompositionReference {
     ) -> Result<Vec<LayerReference>, BridgeError> {
         let arrival = arrival.unwrap_or(BridgeStreamsArrival::First);
         let proj = self.project()?;
-        let comp = self.composition()?;
+        let p = proj.read().map_err(|_| BridgeError::ReadFailed)?;
+        let doc = p.store.snapshot();
+        let mut sources = crate::editorial_placement::sources::Sources::new(p.path.clone());
+        drop(p);
+        let comp = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
         let mut index = insert_row(row, comp.layers.len());
         let last = comp.frame_rate.frame_at(CompTime(comp.duration.0)) - 1;
         let origin = comp
@@ -71,15 +75,23 @@ impl CompositionReference {
         let mut ops = Vec::new();
         let mut placed = Vec::new();
         {
-            let p = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-            let doc = p.store.snapshot();
             for item in &footage {
-                let (layer, beside) =
-                    Self::footage_layers(&p, &doc, &comp, item.id(), as_sequence, false, arrival)?;
+                let (layer, beside) = Self::footage_layers(
+                    &mut sources,
+                    &doc,
+                    comp,
+                    item.id(),
+                    as_sequence,
+                    false,
+                    arrival,
+                )?;
                 let fills = match doc.item(item.id()) {
                     Some(ProjectItem::Footage(f)) => {
-                        lumit_scene::is_model(f.media.on_disk())
-                            || (Self::has_picture(&p, f) && !Self::runs_as_video(&p, f))
+                        lumit_scene::is_model(f.media.on_disk()) || {
+                            let source = sources
+                                .get(&doc, lumit_core::sequence::ClipSource::Footage(item.id()));
+                            source.picture() && !source.runs()
+                        }
                     }
                     _ => false,
                 };
@@ -129,7 +141,7 @@ impl CompositionReference {
             matches!(op, Op::AddLayer { layer, .. } if matches!(layer.kind, LayerKind::Model { .. }))
         });
         if model {
-            for light in Self::first_lights(&comp, light_names.as_deref()) {
+            for light in Self::first_lights(comp, light_names.as_deref()) {
                 ops.push(Op::AddLayer {
                     comp: self.id,
                     index: 0,
@@ -149,9 +161,13 @@ impl CompositionReference {
             });
         }
         let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
-        proj.store
-            .commit(Op::Batch { ops })
-            .map_err(BridgeError::OpError)?;
+        if !proj
+            .store
+            .commit_if_current(&doc, Op::Batch { ops })
+            .map_err(BridgeError::OpError)?
+        {
+            return Err(BridgeError::StaleEdit);
+        }
         Ok(placed)
     }
 

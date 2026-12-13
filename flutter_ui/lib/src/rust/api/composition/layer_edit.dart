@@ -4,8 +4,11 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../../frb_generated.dart';
+import '../effect.dart';
+import '../effect/dynamic_side.dart';
 import '../layer.dart';
 import '../mixer.dart';
+import '../retime.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
@@ -75,4 +78,20 @@ sealed class BridgeLayerEdit with _$BridgeLayerEdit {
     required UuidValue bus,
     required bool muted,
   }) = BridgeLayerEdit_MuteSend;
+  const factory BridgeLayerEdit.retime({
+    required bool enabled,
+  }) = BridgeLayerEdit_Retime;
+  const factory BridgeLayerEdit.retimeMaps({
+    required List<(UuidValue, BridgeScalar)> maps,
+  }) = BridgeLayerEdit_RetimeMaps;
+  const factory BridgeLayerEdit.stretch({
+    required double speedPercent,
+  }) = BridgeLayerEdit_Stretch;
+  const factory BridgeLayerEdit.freeze({
+    required int frame,
+    required int holdFrames,
+  }) = BridgeLayerEdit_Freeze;
+  const factory BridgeLayerEdit.interpolation({
+    required BridgeRetimeInterp value,
+  }) = BridgeLayerEdit_Interpolation;
 }

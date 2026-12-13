@@ -1,6 +1,8 @@
 use super::CompositionReference;
+use crate::api::effect::BridgeScalar;
 use crate::api::layer::{BridgeLayerSwitch, LayerReference};
 use crate::api::mixer::{BridgeAudioChannelLayout, BridgeAutomationMode, BridgeDuck};
+use crate::api::retime::BridgeRetimeInterp;
 use crate::api::BridgeError;
 use flutter_rust_bridge::frb;
 use lumit_core::edits::layers::{self, RouteEdit, Selection};
@@ -59,6 +61,22 @@ pub enum BridgeLayerEdit {
     MuteSend {
         bus: Uuid,
         muted: bool,
+    },
+    Retime {
+        enabled: bool,
+    },
+    RetimeMaps {
+        maps: Vec<(Uuid, BridgeScalar)>,
+    },
+    Stretch {
+        speed_percent: f64,
+    },
+    Freeze {
+        frame: i64,
+        hold_frames: i64,
+    },
+    Interpolation {
+        value: BridgeRetimeInterp,
     },
 }
 
@@ -172,6 +190,17 @@ impl Plan<'_> {
                 }
             }
             Remove => self.ops = selected.removal(),
+            RetimeMaps { maps } => {
+                if maps.len() != selected.rows.len() {
+                    return Err(BridgeError::InvalidLayer);
+                }
+                let maps: std::collections::BTreeMap<_, _> = maps.into_iter().collect();
+                for (_, l) in selected.rows {
+                    let value = maps.get(&l.id).ok_or(BridgeError::InvalidLayer)?;
+                    let reference = LayerReference::new(self.target.project_id(), comp, l.id);
+                    self.ops.push(reference.map_op(l, value)?);
+                }
+            }
             NewBus { row } => {
                 let bus = crate::api::routes::bus_layer(self.comp);
                 let output = RouteEdit::Output(Some(bus.id));
@@ -197,11 +226,18 @@ impl Plan<'_> {
         use BridgeLayerEdit::*;
         let comp = self.comp.id;
         let layer = l.id;
+        let reference = LayerReference::new(self.target.project_id(), comp, layer);
         Ok(match *action {
-            Effect { ref name } => Some(
-                LayerReference::new(self.target.project_id(), comp, layer)
-                    .add_effect_op(name, self.doc, self.comp, l)?,
-            ),
+            Effect { ref name } => Some(reference.add_effect_op(name, self.doc, self.comp, l)?),
+            Retime { enabled } => (enabled != l.retime.is_some())
+                .then(|| reference.toggle_op(l, enabled))
+                .transpose()?,
+            Interpolation { value } => (value != BridgeRetimeInterp::read(&l.interpolation))
+                .then(|| reference.interpolation_op(l, value)),
+            Stretch { speed_percent } => Some(reference.stretch_op(l, speed_percent)?),
+            Freeze { frame, hold_frames } => {
+                Some(reference.freeze_op(l, self.comp.frame_rate, frame, hold_frames)?)
+            }
             Switch { which, enabled } => {
                 if matches!(which, BridgeLayerSwitch::Adjustment) {
                     return Err(BridgeError::NotConvertible);
@@ -252,7 +288,7 @@ impl Plan<'_> {
             Output { bus } => RouteEdit::Output(bus).operation(comp, l),
             Send { bus, enabled } => RouteEdit::Send { bus, enabled }.operation(comp, l),
             MuteSend { bus, muted } => RouteEdit::Mute { bus, muted }.operation(comp, l),
-            Paste { .. } | Duplicate | Remove | NewBus { .. } => {
+            Paste { .. } | Duplicate | Remove | NewBus { .. } | RetimeMaps { .. } => {
                 return Err(BridgeError::InvalidLayer)
             }
         })

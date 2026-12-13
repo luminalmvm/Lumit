@@ -3,10 +3,8 @@
 //! Transition menu, and the source side's Replace and Fit to fill.
 
 use flutter_rust_bridge::frb;
-use lumit_core::anim::{Animation, Keyframe, SideInterp};
-use lumit_core::model::LayerKind;
 use lumit_core::sequence::transition::{swept_rows, Group, TABLE};
-use lumit_core::time::{CompTime, Rational};
+use lumit_core::time::Rational;
 use uuid::Uuid;
 
 use crate::api::{
@@ -158,93 +156,6 @@ impl CompositionReference {
 }
 
 impl LayerReference {
-    /// **Insert a freeze at the playhead** (docs/04 §7.3,
-    /// `retime.freeze_at_playhead`): the moment showing at `frame` is held for
-    /// `hold_frames`, everything after it is pushed that far later, and the map
-    /// is cropped back to the layer's own out point, so the layer's length never
-    /// changes and the beat-sync covenant holds. The tail may newly overrun,
-    /// which is drawn rather than repaired.
-    ///
-    /// The hold is two ordinary keyframes afterwards, so it is dragged like
-    /// anything else.
-    ///
-    /// A layer with no map yet gets the identity one first: freezing a frame
-    /// is a reasonable first retime to ask for, and refusing it because the
-    /// stopwatch had not been touched would be a rule with no purpose.
-    ///
-    /// Refused on a Sequence layer (its clips carry the maps) and at a moment
-    /// on or outside the layer's own ends, where there is nothing to split.
-    #[frb(sync)]
-    pub fn freeze_at_playhead(&self, frame: i64, hold_frames: i64) -> Result<(), BridgeError> {
-        let layer = self.item()?;
-        if matches!(layer.kind, LayerKind::Sequence { .. }) {
-            return Err(BridgeError::NotRetimeable);
-        }
-        let bad = |_| BridgeError::InvalidTime;
-        if hold_frames < 1 {
-            return Err(BridgeError::InvalidTime);
-        }
-        let rate = self.composition()?.frame_rate;
-        let at = rate.time_of_frame(frame).map_err(bad)?;
-        let local = |t: CompTime| t.0.checked_sub(layer.start_offset.0).map_err(bad);
-        let (in_local, out_local, at_local) =
-            (local(layer.in_point)?, local(layer.out_point)?, local(at)?);
-        if at_local <= in_local || at_local >= out_local {
-            return Err(BridgeError::InvalidTime);
-        }
-        let hold: Rational = rate.time_of_frame(hold_frames).map_err(bad)?.0;
-        let resume = at_local.checked_add(hold).map_err(bad)?;
-
-        let mut map = self.retime_or_identity(&layer, in_local, out_local);
-        // Split the curve where the freeze begins without changing it (the
-        // razor's own move), so the moment held is exactly the moment that was
-        // showing.
-        map.insert_key_preserving_shape(at_local);
-        let Animation::Keyframed(keys) = &mut map.animation else {
-            return Err(BridgeError::NotRetimed);
-        };
-        let split = at_local.to_f64();
-        let Some(i) = keys
-            .iter()
-            .position(|k| (k.time.to_f64() - split).abs() < 1e-12)
-        else {
-            return Err(BridgeError::InvalidTime);
-        };
-        // What the curve did after this moment, handed to the key the freeze
-        // ends on: the movement resumes where it left off rather than
-        // restarting as a straight line.
-        let resumes = keys[i].interp_out;
-        let held = keys[i].value;
-        keys[i].interp_out = SideInterp::Hold;
-        for key in keys.iter_mut().skip(i + 1) {
-            key.time = key.time.checked_add(hold).map_err(bad)?;
-        }
-        keys.insert(
-            i + 1,
-            Keyframe {
-                time: resume,
-                value: held,
-                interp_in: SideInterp::Hold,
-                interp_out: resumes,
-            },
-        );
-        // Crop back to the layer's own out point: what the freeze pushed past
-        // the end is gone, and the span straddling the end is split there so
-        // the part that survives is the part that was already drawn.
-        if keys.last().is_some_and(|k| k.time > out_local) {
-            map.insert_key_preserving_shape(out_local);
-            if let Animation::Keyframed(keys) = &mut map.animation {
-                keys.retain(|k| k.time <= out_local);
-            }
-        }
-
-        self.commit(lumit_core::ops::Op::SetRetimeProperty {
-            comp: self.comp_id(),
-            layer: self.id(),
-            retime: Some(map),
-        })
-    }
-
     /// The instance behind the overlap at `clip`'s start, as a staged copy on
     /// the comp's clock like [`Self::get_clip_effects`] with `on_comp_clock`.
     /// `None` for a dissolve.

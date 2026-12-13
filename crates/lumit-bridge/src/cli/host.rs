@@ -576,7 +576,7 @@ impl Host for Headless {
         // relinked.
         let doc = self.store.snapshot();
         let (layer, beside) = CompositionReference::footage_layers(
-            &self.bridge_state(),
+            &mut crate::editorial_placement::sources::Sources::new(self.path.borrow().clone()),
             &doc,
             comp,
             item,

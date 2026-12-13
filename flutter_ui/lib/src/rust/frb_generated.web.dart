@@ -3213,6 +3213,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   List<(String, String)> dco_decode_list_record_string_string(dynamic raw);
 
   @protected
+  List<(UuidValue, BridgeScalar)> dco_decode_list_record_uuid_bridge_scalar(
+      dynamic raw);
+
+  @protected
   List<(UuidValue, UuidValue)> dco_decode_list_record_uuid_uuid(dynamic raw);
 
   @protected
@@ -3755,6 +3759,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   (int, int) dco_decode_record_u_32_u_32(dynamic raw);
+
+  @protected
+  (UuidValue, BridgeScalar) dco_decode_record_uuid_bridge_scalar(dynamic raw);
 
   @protected
   (UuidValue, int) dco_decode_record_uuid_casted_primitive_i_64(dynamic raw);
@@ -7367,6 +7374,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  List<(UuidValue, BridgeScalar)> sse_decode_list_record_uuid_bridge_scalar(
+      SseDeserializer deserializer);
+
+  @protected
   List<(UuidValue, UuidValue)> sse_decode_list_record_uuid_uuid(
       SseDeserializer deserializer);
 
@@ -7984,6 +7995,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   (int, int) sse_decode_record_u_32_u_32(SseDeserializer deserializer);
+
+  @protected
+  (UuidValue, BridgeScalar) sse_decode_record_uuid_bridge_scalar(
+      SseDeserializer deserializer);
 
   @protected
   (UuidValue, int) sse_decode_record_uuid_casted_primitive_i_64(
@@ -11825,6 +11840,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       List<(String, String)> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_record_uuid_bridge_scalar(
+      List<(UuidValue, BridgeScalar)> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_record_uuid_uuid(
       List<(UuidValue, UuidValue)> self, SseSerializer serializer);
 
@@ -12431,6 +12450,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   void sse_encode_record_u_32_u_32((int, int) self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_record_uuid_bridge_scalar(
+      (UuidValue, BridgeScalar) self, SseSerializer serializer);
 
   @protected
   void sse_encode_record_uuid_casted_primitive_i_64(

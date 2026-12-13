@@ -312,7 +312,7 @@ mod tests {
     #[test]
     fn a_recorded_take_keeps_its_clock_and_never_overwrites_another_clip(
     ) -> Result<(), Box<dyn std::error::Error>> {
-        let project = LumitBridgeState::new_project(None)?;
+        let project = crate::api::state::LumitBridgeState::new_project(None)?;
         let comp = project.new_composition("Edit".into(), None)?;
         let target = comp.add_empty_audio_layer(None)?;
         let recording = |frames, start| {

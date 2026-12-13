@@ -47,7 +47,7 @@ import 'transcript.dart';
 import 'wire_tie.dart';
 part 'layer.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `bands_of`, `bridge_kind`, `bridge_switches`, `clamped_property`, `clip_picture_size`, `clip_source_duration`, `clip_under`, `commit_clips_with_offset`, `commit_clips`, `commit_masks`, `commit_paint`, `commit_puppet`, `commit_shape_items`, `commit`, `comp_time`, `composition`, `core`, `core`, `core`, `core`, `core`, `core`, `document`, `edit_shape_item`, `empty`, `empty`, `exr_path`, `instance_home`, `is_graph_inputs`, `item`, `layer_time_of_frame`, `leaving`, `migrate_in`, `of`, `of`, `of`, `of`, `of`, `placed_graph_of`, `placed`, `project`, `rational_of`, `read_at`, `read_at`, `read_at`, `read_layer`, `read`, `read`, `reanchored_span`, `reload_extract_channels`, `retime_or_identity`, `seed_extract_channels`, `sequenced`, `shape_ops`, `source_length`, `stretch_by`, `transform_ops`, `trimmed`, `unretime_op`, `with_effects`, `with_instances`, `write_at`, `write_at`, `write_fade`, `write_layer`, `write_over`, `write`, `write`, `write`
+// These functions are ignored because they are not marked as `pub`: `bands_of`, `bridge_kind`, `bridge_switches`, `clamped_property`, `clip_picture_size`, `clip_under`, `commit_clips_with_offset`, `commit_clips`, `commit_masks`, `commit_paint`, `commit_puppet`, `commit_shape_items`, `commit`, `comp_time`, `composition`, `core`, `core`, `core`, `core`, `core`, `core`, `document`, `edit_shape_item`, `empty`, `empty`, `exr_path`, `instance_home`, `is_graph_inputs`, `item`, `layer_time_of_frame`, `leaving`, `migrate_in`, `of`, `of`, `of`, `of`, `of`, `placed_graph_of`, `placed`, `project`, `rational_of`, `read_at`, `read_at`, `read_at`, `read_layer`, `read`, `read`, `reload_extract_channels`, `seed_extract_channels`, `sequenced`, `shape_ops`, `transform_ops`, `trimmed`, `with_effects`, `with_instances`, `write_at`, `write_at`, `write_fade`, `write_layer`, `write_over`, `write`, `write`, `write`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `InstanceHome`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `try_from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `comp_id`, `id`, `new`, `project_id`
@@ -446,6 +446,7 @@ class BridgeClip {
   /// says something one number cannot — a ramp, or a richer curve. The row
   /// shows the envelope for those rather than a number.
   final double? speedPercent;
+  final double? everyFrameSpeed;
 
   /// Whether the clip carries a map at all. `false` is "plays at source
   /// rate", a different state from a map that happens to be 100%.
@@ -453,16 +454,7 @@ class BridgeClip {
 
   /// The map this clip actually plays by, keyed in **clip-local** time —
   /// what the sequence view's envelope draws and edits.
-  ///
-  /// Always present, even for a clip with no map of its own: it then holds
-  /// the identity that clip is playing, running from its real trim-in.
-  /// [`Self::retimed`] is what says which of the two it is.
-  ///
-  /// Carried rather than left for the frontend to construct, because
-  /// constructing it means knowing where the clip's source starts — and a
-  /// frontend that assumed zero sent every clip after a cut back to the top
-  /// of its media the moment it was ramped.
-  final BridgeScalar retime;
+  final BridgeScalar? retime;
 
   /// Where the **whole source** would sit on the comp's clock if none of it
   /// had been trimmed away, in frames — the faint ghost a trimmed clip draws
@@ -577,8 +569,9 @@ class BridgeClip {
     required this.startFrame,
     required this.endFrame,
     this.speedPercent,
+    this.everyFrameSpeed,
     required this.retimed,
-    required this.retime,
+    this.retime,
     this.reachStartFrame,
     this.reachEndFrame,
     required this.fadeIn,
@@ -620,6 +613,7 @@ class BridgeClip {
       startFrame.hashCode ^
       endFrame.hashCode ^
       speedPercent.hashCode ^
+      everyFrameSpeed.hashCode ^
       retimed.hashCode ^
       retime.hashCode ^
       reachStartFrame.hashCode ^
@@ -665,6 +659,7 @@ class BridgeClip {
           startFrame == other.startFrame &&
           endFrame == other.endFrame &&
           speedPercent == other.speedPercent &&
+          everyFrameSpeed == other.everyFrameSpeed &&
           retimed == other.retimed &&
           retime == other.retime &&
           reachStartFrame == other.reachStartFrame &&
@@ -3816,22 +3811,6 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceFollowDataRow(
           that: this, row: row, clip: clip);
 
-  /// **Insert a freeze at the playhead** (docs/04 §7.3,
-  /// `retime.freeze_at_playhead`): the moment showing at `frame` is held for
-  /// `hold_frames`, everything after it is pushed that far later, and the map
-  /// is cropped back to the layer's own out point, so the layer's length never
-  /// changes and the beat-sync covenant holds. The tail may newly overrun,
-  /// which is drawn rather than repaired.
-  ///
-  /// The hold is two ordinary keyframes afterwards, so it is dragged like
-  /// anything else.
-  ///
-  /// A layer with no map yet gets the identity one first: freezing a frame
-  /// is a reasonable first retime to ask for, and refusing it because the
-  /// stopwatch had not been touched would be a rule with no purpose.
-  ///
-  /// Refused on a Sequence layer (its clips carry the maps) and at a moment
-  /// on or outside the layer's own ends, where there is nothing to split.
   void freezeAtPlayhead({required int frame, required int holdFrames}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceFreezeAtPlayhead(
           that: this, frame: frame, holdFrames: holdFrames);
@@ -4192,9 +4171,6 @@ class LayerReference {
         that: this,
       );
 
-  /// This layer's Retime property — layer-local time → source time, in
-  /// seconds — or `None` when the layer is not retimed, which is what
-  /// hides the row.
   BridgeScalar? getRetimeProperty() =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceGetRetimeProperty(
         that: this,
@@ -5316,20 +5292,6 @@ class LayerReference {
   void setPuppetPin({required BridgePuppetPin pin}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceSetPuppetPin(that: this, pin: pin);
 
-  /// Replace the Retime property's whole animation, as one undoable step —
-  /// the same coarse-grained shape as a transform property, for the same
-  /// invertibility reason. Refused on a layer that is not retimed: the row
-  /// only exists once it is.
-  ///
-  /// **A map that has become one constant takes the Retime away** rather than
-  /// being written. Every route that produces one is the user saying "no more
-  /// retime": the row's stopwatch turned off, or the last key deleted. Written
-  /// as it arrived, a constant map is a layer frozen on a single frame for its
-  /// whole length, with the row gone quiet and nothing on screen to say why —
-  /// which is not a state Retime has ("no freeze") and not what either gesture
-  /// means. So it takes the Ctrl+Alt+T-off route instead: the property goes,
-  /// and the layer is re-hung on its source at source rate, in one
-  /// undo step.
   void setRetimeProperty({required BridgeScalar value}) => BridgeLib
       .instance.api
       .crateApiLayerLayerReferenceSetRetimeProperty(that: this, value: value);
@@ -5577,33 +5539,6 @@ class LayerReference {
         that: this,
       );
 
-  /// **Stretch** the layer (docs/04 §11.2): play it at `speed_percent` of the
-  /// rate it plays at now, and give it the length that implies — 50% is half
-  /// speed and twice as long.
-  ///
-  /// **Stretch is sugar over Retime**. It is not a second rate
-  /// multiplier hiding behind the map: the map itself is rescaled, so the
-  /// graph editor goes on showing the true curve and nothing about playback
-  /// consults a stretch factor. That is the same lowering the After Effects
-  /// importer already does with an imported layer's stretch, from the other
-  /// direction.
-  ///
-  /// **Anchored at the in point**, which is the simplest honest default:
-  /// After Effects offers three anchors (in point, current frame, out point)
-  /// and Lumit offers the one that needs no extra question — the layer starts
-  /// where it started and its end moves. The start offset is untouched, so
-  /// the frame showing at the in point is the frame that stays there.
-  ///
-  /// The existing curve is kept: every key's time is scaled about the in
-  /// point and every stored side speed is divided by the same factor, which
-  /// is the shape said over a longer or shorter stretch rather than a new
-  /// shape. A layer with no map yet gets the identity one first, so stretching
-  /// an ordinary layer means what it looks like it means.
-  ///
-  /// One undo step — the span and the map move together or not at all.
-  /// Refused on a Sequence layer (its clips carry the maps, and
-  /// `set_clip_speed` is their road) and on a speed that is not a positive,
-  /// finite number.
   void stretch({required double speedPercent}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceStretch(
           that: this, speedPercent: speedPercent);
@@ -5618,10 +5553,6 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceStretchClip(
           that: this, clip: clip, startFrame: startFrame, endFrame: endFrame);
 
-  /// [`Self::stretch`] to the given ends, the way dragging either end of the
-  /// bar with Shift held does. Moving the in point slides the whole layer so
-  /// its out point holds. The factor is worked out exactly, so the ends land
-  /// on the frames they were dropped on rather than a flick short of them.
   void stretchTo(
           {required BridgeRational inPoint,
           required BridgeRational outPoint}) =>
@@ -5654,19 +5585,6 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceToggleMaskPathKey(
           that: this, id: id, time: time);
 
-  /// Turn Retime on or off (Ctrl+Alt+T), returning whether it is now on.
-  ///
-  /// On installs the identity map — source time running alongside local time
-  /// — so switching it on changes nothing visible and gives the row something
-  /// to key, exactly as AE's Time Remap does. Off removes the property
-  /// rather than flattening it: "not retimed" and "retimed to exactly 1×" are
-  /// different states in the file, and only the first skips the map.
-  ///
-  /// Off also re-hangs the layer on its source. A retimed layer can be
-  /// any length, so when the map goes away the layer has to be given one
-  /// again: it keeps its in point and the frame showing there, then plays at
-  /// source rate until the source runs out or its own out point arrives,
-  /// whichever comes first. It never grows. One undo step covers both.
   bool toggleRetimeProperty() =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceToggleRetimeProperty(
         that: this,

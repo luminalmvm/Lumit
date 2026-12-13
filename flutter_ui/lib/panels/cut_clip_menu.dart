@@ -905,7 +905,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                   ticked: false),
               const MenuDivider(),
               _cell(close, 'ctl-menu-speed-copy', l10n.cutCopySpeed,
-                  () => speedLineClipboard = keysOf(clip.retime),
+                  () => speedLineClipboard = keysOf(clip.displayedRetime),
                   ticked: false),
               _cell(close, 'ctl-menu-speed-paste', l10n.cutPasteSpeed,
                   () => _pasteSpeed(ui),
@@ -1214,7 +1214,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     final (fpsNum, fpsDen) = ui.model.fpsExact;
     final changes = <BridgeClipCurve>[];
     for (final (_, clip) in picked) {
-      final own = keysOf(clip.retime);
+      final own = keysOf(clip.displayedRetime);
       if (own.isEmpty || fps <= 0) continue;
       final keys = envelopeStretchedOnto(
         copied,

@@ -57,8 +57,12 @@ impl LayerReference {
         let Ok(project) = self.project() else {
             return false;
         };
-        let state = project.read();
-        state.is_ok_and(|state| crate::api::cut::is_still(&state, footage))
+        let Ok(state) = project.read() else {
+            return false;
+        };
+        let file = state.path.clone();
+        drop(state);
+        crate::editorial_placement::sources::Source::footage(file.as_deref(), footage).still()
     }
 
     /// Project a picture on every material of this Model layer, as one undo

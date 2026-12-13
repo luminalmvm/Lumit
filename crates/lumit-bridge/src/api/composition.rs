@@ -1741,21 +1741,20 @@ impl CompositionReference {
     ) -> Result<(), BridgeError> {
         let arrival = arrival.unwrap_or(crate::api::streams::BridgeStreamsArrival::First);
         let proj = self.project()?;
-        let comp = self.composition()?;
-
-        let (layer, beside) = {
-            let p = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-            let doc = p.store.snapshot();
-            Self::footage_layers(
-                &p,
-                &doc,
-                &comp,
-                footage.id(),
-                as_sequence,
-                audio_only,
-                arrival,
-            )?
-        };
+        let p = proj.read().map_err(|_| BridgeError::ReadFailed)?;
+        let doc = p.store.snapshot();
+        let mut sources = crate::editorial_placement::sources::Sources::new(p.path.clone());
+        drop(p);
+        let comp = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
+        let (layer, beside) = Self::footage_layers(
+            &mut sources,
+            &doc,
+            comp,
+            footage.id(),
+            as_sequence,
+            audio_only,
+            arrival,
+        )?;
 
         // The layer, and directly below it each row split off beside it.
         let index = insert_row(row, comp.layers.len());
@@ -1776,7 +1775,13 @@ impl CompositionReference {
             _ => lumit_core::ops::Op::Batch { ops },
         };
         let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
-        proj.store.commit(op).map_err(BridgeError::OpError)?;
+        if !proj
+            .store
+            .commit_if_current(&doc, op)
+            .map_err(BridgeError::OpError)?
+        {
+            return Err(BridgeError::StaleEdit);
+        }
         Ok(())
     }
 
@@ -1784,9 +1789,9 @@ impl CompositionReference {
     /// is added: the layer itself, and each sound row split off beside it.
     /// What [`Self::add_footage_layer`] adds, and what a script adds too.
     #[frb(ignore)]
-    pub(crate) fn footage_layers(
-        p: &LumitBridgeState,
-        doc: &lumit_core::model::Document,
+    pub(crate) fn footage_layers<'a>(
+        sources: &mut crate::editorial_placement::sources::Sources<'a>,
+        doc: &'a lumit_core::model::Document,
         comp: &lumit_core::model::Composition,
         item: Uuid,
         as_sequence: bool,
@@ -1801,13 +1806,14 @@ impl CompositionReference {
             return Ok((crate::api::model::dropped_layer(comp, f), Vec::new()));
         }
 
-        let (out, nat_w, nat_h) = Self::footage_span_and_size(&p, f, &comp);
+        let source = sources.get(doc, ClipSource::Footage(item));
+        let (out, nat_w, nat_h) = source.span_and_size(comp);
         // Media with no picture at all can only ever be an Audio layer, so
         // it becomes one whichever route placed it — the caller does not
         // have to know what the file turned out to hold. A deliberate
         // "sound only" placement says so instead.
-        let audio_only = audio_only || !Self::has_picture(&p, f);
-        let runs = Self::runs_as_video(&p, f);
+        let audio_only = audio_only || !source.picture();
+        let runs = source.runs();
 
         // The stretch marked on the source side, when a video has one: the
         // layer starts on its In and lasts to its Out, in whole frames.
@@ -1828,7 +1834,7 @@ impl CompositionReference {
         // What the layer sounds, and what each row split off beside it
         // does: nothing beside it unless the file has several streams and
         // they were asked for apart.
-        let streams = crate::streams::of_item(&p, f);
+        let streams = source.streams();
         let sounds = arrival.sounds(streams.len());
         let separate = !audio_only && !streams.is_empty();
         let sequenced = separate || as_sequence && !audio_only && runs;
@@ -1900,132 +1906,6 @@ impl CompositionReference {
             })
             .collect();
         Ok((layer, beside))
-    }
-
-    /// Whether this media is something to cut: a video stream that runs for
-    /// more than a single frame.
-    ///
-    /// A still image probes with a video stream too — one frame of it — which
-    /// is why the question is about duration and not about the stream being
-    /// there. Media that will not probe answers **false**: a Sequence layer is
-    /// the more elaborate shape, and guessing wrong towards the plain one is
-    /// the cheaper mistake to undo.
-    ///
-    /// Image sequences will qualify by this same rule once they are a footage
-    /// kind at all (docs/TODO.md) — they run, so they answer true with no
-    /// change here.
-    /// Whether this media carries a picture at all — a video stream, still
-    /// image or otherwise. A music file answers false and is placed as
-    /// an Audio layer.
-    ///
-    /// Media that will not probe answers **true**: guessing towards a picture
-    /// is the cheaper mistake, because a footage layer that turns out to be
-    /// silent simply shows nothing, where a wrongly-flagged Audio layer would
-    /// have quietly dropped a picture the user placed and could not get back
-    /// without deleting the layer.
-    #[frb(ignore)]
-    pub(crate) fn has_picture(
-        state: &LumitBridgeState,
-        footage: &lumit_core::model::FootageItem,
-    ) -> bool {
-        #[cfg(feature = "media")]
-        {
-            let Some(src) = FootageReference::resolve_source(state, footage) else {
-                return true;
-            };
-            let Some(info) = crate::probe::ensure_probed(&src) else {
-                return true;
-            };
-            info.has_picture()
-        }
-
-        #[cfg(not(feature = "media"))]
-        {
-            let _ = (state, footage);
-            true
-        }
-    }
-
-    #[frb(ignore)]
-    pub(crate) fn runs_as_video(
-        state: &LumitBridgeState,
-        footage: &lumit_core::model::FootageItem,
-    ) -> bool {
-        #[cfg(feature = "media")]
-        {
-            let Some(src) = FootageReference::resolve_source(state, footage) else {
-                return false;
-            };
-            // `ensure_probed`, not the prober: the file was queued for the
-            // worker when it was imported, so this is normally a look-up. It
-            // probes here and now when it is not, because `add_footage_layer`
-            // is synchronous and must answer with what the file actually is
-            // rather than with a guess it would have to revise.
-            let Some(info) = crate::probe::ensure_probed(&src) else {
-                return false;
-            };
-            // The rule itself lives on the probe result, so the Project
-            // panel's still-versus-video readout and this drop cannot disagree.
-            info.runs_as_video()
-        }
-
-        #[cfg(not(feature = "media"))]
-        {
-            let _ = (state, footage);
-            false
-        }
-    }
-
-    /// The span end and natural pixel size a placed clip should take: the media's
-    /// own when it probes, the comp's when it does not. A still takes the
-    /// comp's length either way.
-    #[frb(ignore)]
-    pub(crate) fn footage_span_and_size(
-        state: &LumitBridgeState,
-        footage: &lumit_core::model::FootageItem,
-        comp: &lumit_core::model::Composition,
-    ) -> (lumit_core::time::Rational, f64, f64) {
-        let fallback = (
-            comp.duration.0,
-            f64::from(comp.width),
-            f64::from(comp.height),
-        );
-
-        #[cfg(feature = "media")]
-        {
-            let Some(src) = FootageReference::resolve_source(state, footage) else {
-                return fallback;
-            };
-            let Some(info) = crate::probe::ensure_probed(&src) else {
-                return fallback;
-            };
-            // A still has no length of its own, so it lasts as long as the comp
-            // does and is dragged shorter from there.
-            let out = if info.has_picture() && !info.runs_as_video() {
-                comp.duration.0
-            } else {
-                let frames = (info.duration_seconds * comp.frame_rate.fps()).round() as i64;
-                comp.frame_rate
-                    .time_of_frame(frames.max(1))
-                    .map(|t| t.0)
-                    .unwrap_or(comp.duration.0)
-            };
-            // Audio-only media has no video stream at all, so it takes the comp's
-            // size — there is no natural size to anchor on.
-            let (nat_w, nat_h) = match &info.video {
-                Some(v) if v.width > 0 && v.height > 0 => (f64::from(v.width), f64::from(v.height)),
-                _ => (f64::from(comp.width), f64::from(comp.height)),
-            };
-            (out, nat_w, nat_h)
-        }
-
-        // Without the media feature nothing probes, so a placed clip spans the
-        // whole comp at comp size.
-        #[cfg(not(feature = "media"))]
-        {
-            let _ = (state, footage);
-            fallback
-        }
     }
 
     /// The **shape every animated mask is actually showing** at `frame`, so the

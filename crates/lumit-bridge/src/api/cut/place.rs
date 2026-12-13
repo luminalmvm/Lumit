@@ -180,12 +180,15 @@ impl Edit<'_> {
             let Some(ProjectItem::Footage(f)) = doc.item(item) else {
                 return Err(BridgeError::InvalidItem.into());
             };
+            let file = state.path.clone();
+            drop(state);
+            let source = Source::footage(file.as_deref(), f);
             (
                 f.name.clone(),
-                CompositionReference::has_picture(&state, f),
-                has_sound(&state, f),
-                crate::streams::of_item(&state, f),
-                CompositionReference::footage_span_and_size(&state, f, &self.comp),
+                source.picture(),
+                source.sound(),
+                source.streams(),
+                source.span_and_size(&self.comp),
             )
         };
         // What each clip that sounds plays: the first stream as ever, every
@@ -521,17 +524,14 @@ impl Edit<'_> {
         let proj = self.of.project()?;
         let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
         let doc = state.store.snapshot();
-        let item = footage.id();
-        if let Some(ProjectItem::Footage(f)) = doc.item(item) {
-            if is_still(&state, f) {
-                return Ok(None);
-            }
-        }
-        Ok(clip_source_duration(
-            &state,
-            &doc,
-            ClipSource::Footage(item),
-        ))
+        let file = state.path.clone();
+        drop(state);
+        let source = Source::read(file.as_deref(), &doc, ClipSource::Footage(footage.id()));
+        Ok(if source.still() {
+            None
+        } else {
+            source.duration
+        })
     }
 }
 

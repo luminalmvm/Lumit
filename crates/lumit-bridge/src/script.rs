@@ -491,27 +491,12 @@ impl Host for AppHost<'_> {
             .project
             .state()
             .map_err(|_| failed("The project is closed."))?;
-        // Probed first and kept, so reading the file is not done under the
-        // project's lock.
-        #[cfg(feature = "media")]
-        {
-            let source = {
-                let state = state.read().map_err(|_| failed("The project is closed."))?;
-                match state.store.snapshot().item(item) {
-                    Some(lumit_core::model::ProjectItem::Footage(f)) => {
-                        crate::api::footage::FootageReference::resolve_source(&state, f)
-                    }
-                    _ => None,
-                }
-            };
-            if let Some(source) = source {
-                let _ = crate::probe::ensure_probed(source);
-            }
-        }
         let state = state.read().map_err(|_| failed("The project is closed."))?;
         let doc = state.store.snapshot();
+        let mut sources = crate::editorial_placement::sources::Sources::new(state.path.clone());
+        drop(state);
         let (layer, beside) = CompositionReference::footage_layers(
-            &state,
+            &mut sources,
             &doc,
             comp,
             item,

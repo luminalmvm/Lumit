@@ -1,0 +1,188 @@
+use crate::api::BridgeError;
+use lumit_core::{
+    model::{Document, FootageItem, ProjectItem},
+    sequence::ClipSource,
+    time::{FrameRate, Rational},
+};
+use std::{
+    collections::BTreeMap,
+    path::{Path, PathBuf},
+};
+use uuid::Uuid;
+
+#[derive(Default)]
+pub(crate) struct Source<'a> {
+    pub name: &'a str,
+    pub duration: Option<Rational>,
+    #[cfg(feature = "media")]
+    probe: Option<std::sync::Arc<lumit_media::probe::MediaProbe>>,
+}
+
+impl<'a> Source<'a> {
+    pub fn footage(path: Option<&Path>, item: &'a FootageItem) -> Self {
+        #[cfg(feature = "media")]
+        if let Some(media) = crate::api::footage::FootageReference::source_at(path, item)
+            .and_then(crate::probe::ensure_probed)
+        {
+            return Self {
+                duration: Rational::from_f64_on_grid(media.duration_seconds, 1000).ok(),
+                name: &item.name,
+                probe: Some(media),
+            };
+        }
+        #[cfg(not(feature = "media"))]
+        let _ = path;
+        Self {
+            name: &item.name,
+            ..Self::default()
+        }
+    }
+
+    pub fn read(path: Option<&Path>, doc: &'a Document, source: ClipSource) -> Self {
+        match doc.item(source.id()) {
+            Some(ProjectItem::Footage(item)) => Self::footage(path, item),
+            Some(ProjectItem::Composition(c)) => Self {
+                name: &c.name,
+                duration: Some(c.duration.0),
+                ..Self::default()
+            },
+            Some(item) => Self {
+                name: item.name(),
+                ..Self::default()
+            },
+            None => Self::default(),
+        }
+    }
+
+    pub fn picture(&self) -> bool {
+        #[cfg(feature = "media")]
+        if let Some(p) = &self.probe {
+            return p.has_picture();
+        }
+        true
+    }
+
+    pub fn sound(&self) -> bool {
+        #[cfg(feature = "media")]
+        if let Some(p) = &self.probe {
+            return p.audio.is_some();
+        }
+        false
+    }
+
+    pub fn accepts_sound(&self) -> bool {
+        #[cfg(feature = "media")]
+        if let Some(p) = &self.probe {
+            return p.audio_streams().next().is_some();
+        }
+        true
+    }
+
+    pub fn still(&self) -> bool {
+        #[cfg(feature = "media")]
+        if let Some(p) = &self.probe {
+            return p.has_picture() && !p.runs_as_video();
+        }
+        false
+    }
+
+    pub fn runs(&self) -> bool {
+        #[cfg(feature = "media")]
+        if let Some(p) = &self.probe {
+            return p.runs_as_video();
+        }
+        false
+    }
+
+    pub fn streams(&self) -> Vec<crate::streams::Stream> {
+        #[cfg(feature = "media")]
+        if let Some(p) = &self.probe {
+            return crate::streams::described(p);
+        }
+        Vec::new()
+    }
+
+    pub fn span_and_size(&self, comp: &lumit_core::model::Composition) -> (Rational, f64, f64) {
+        let w = f64::from(comp.width);
+        let h = f64::from(comp.height);
+        #[cfg(feature = "media")]
+        if let Some(p) = &self.probe {
+            let end = if self.still() {
+                comp.duration.0
+            } else {
+                let frames = (p.duration_seconds * comp.frame_rate.fps()).round() as i64;
+                comp.frame_rate
+                    .time_of_frame(frames.max(1))
+                    .map(|t| t.0)
+                    .unwrap_or(comp.duration.0)
+            };
+            let (w, h) = match &p.video {
+                Some(v) if v.width > 0 && v.height > 0 => (f64::from(v.width), f64::from(v.height)),
+                _ => (w, h),
+            };
+            return (end, w, h);
+        }
+        (comp.duration.0, w, h)
+    }
+
+    pub fn every_frame_speed(&self, composition: FrameRate) -> Option<f64> {
+        #[cfg(feature = "media")]
+        {
+            let video = self.probe.as_ref()?.video.as_ref()?;
+            let fps = composition.fps();
+            let source = FrameRate::new(
+                video.fps_num.try_into().ok()?,
+                video.fps_den.try_into().ok()?,
+            )
+            .ok()?
+            .fps();
+            (source > fps * 1.005).then_some(100. * fps / source)
+        }
+        #[cfg(not(feature = "media"))]
+        {
+            let _ = composition;
+            None
+        }
+    }
+}
+
+pub(crate) struct Sources<'a> {
+    file: Option<PathBuf>,
+    seen: BTreeMap<Uuid, Source<'a>>,
+}
+
+impl<'a> Sources<'a> {
+    pub fn new(file: Option<PathBuf>) -> Self {
+        Self {
+            file,
+            seen: BTreeMap::new(),
+        }
+    }
+
+    pub fn get(&mut self, doc: &'a Document, source: ClipSource) -> &Source<'a> {
+        self.seen
+            .entry(source.id())
+            .or_insert_with(|| Source::read(self.file.as_deref(), doc, source))
+    }
+}
+
+pub(crate) fn picture_size(
+    project: Uuid,
+    doc: &Document,
+    comp: &lumit_core::model::Composition,
+    item: Uuid,
+) -> Result<(u32, u32), BridgeError> {
+    match doc.item(item) {
+        Some(ProjectItem::Composition(c)) => Ok((c.width, c.height)),
+        Some(ProjectItem::Footage(footage)) => {
+            let holder = crate::api::composition::CompositionReference::new(project, comp.id);
+            let state = holder.project()?;
+            let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
+            let file = state.path.clone();
+            drop(state);
+            let (_, w, h) = Source::footage(file.as_deref(), footage).span_and_size(comp);
+            Ok((w.round().max(0.0) as u32, h.round().max(0.0) as u32))
+        }
+        _ => Ok((0, 0)),
+    }
+}

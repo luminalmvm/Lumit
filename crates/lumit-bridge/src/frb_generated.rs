@@ -43934,8 +43934,9 @@ impl SseDecode for crate::api::layer::BridgeClip {
         let mut var_startFrame = <i64>::sse_decode(deserializer);
         let mut var_endFrame = <i64>::sse_decode(deserializer);
         let mut var_speedPercent = <Option<f64>>::sse_decode(deserializer);
+        let mut var_everyFrameSpeed = <Option<f64>>::sse_decode(deserializer);
         let mut var_retimed = <bool>::sse_decode(deserializer);
-        let mut var_retime = <crate::api::effect::BridgeScalar>::sse_decode(deserializer);
+        let mut var_retime = <Option<crate::api::effect::BridgeScalar>>::sse_decode(deserializer);
         let mut var_reachStartFrame = <Option<i64>>::sse_decode(deserializer);
         let mut var_reachEndFrame = <Option<i64>>::sse_decode(deserializer);
         let mut var_fadeIn = <crate::api::layer::BridgeClipFade>::sse_decode(deserializer);
@@ -43980,6 +43981,7 @@ impl SseDecode for crate::api::layer::BridgeClip {
             start_frame: var_startFrame,
             end_frame: var_endFrame,
             speed_percent: var_speedPercent,
+            every_frame_speed: var_everyFrameSpeed,
             retimed: var_retimed,
             retime: var_retime,
             reach_start_frame: var_reachStartFrame,
@@ -47147,6 +47149,40 @@ impl SseDecode for crate::api::composition::layer_edit::BridgeLayerEdit {
                 return crate::api::composition::layer_edit::BridgeLayerEdit::MuteSend {
                     bus: var_bus,
                     muted: var_muted,
+                };
+            }
+            16 => {
+                let mut var_enabled = <bool>::sse_decode(deserializer);
+                return crate::api::composition::layer_edit::BridgeLayerEdit::Retime {
+                    enabled: var_enabled,
+                };
+            }
+            17 => {
+                let mut var_maps =
+                    <Vec<(uuid::Uuid, crate::api::effect::BridgeScalar)>>::sse_decode(deserializer);
+                return crate::api::composition::layer_edit::BridgeLayerEdit::RetimeMaps {
+                    maps: var_maps,
+                };
+            }
+            18 => {
+                let mut var_speedPercent = <f64>::sse_decode(deserializer);
+                return crate::api::composition::layer_edit::BridgeLayerEdit::Stretch {
+                    speed_percent: var_speedPercent,
+                };
+            }
+            19 => {
+                let mut var_frame = <i64>::sse_decode(deserializer);
+                let mut var_holdFrames = <i64>::sse_decode(deserializer);
+                return crate::api::composition::layer_edit::BridgeLayerEdit::Freeze {
+                    frame: var_frame,
+                    hold_frames: var_holdFrames,
+                };
+            }
+            20 => {
+                let mut var_value =
+                    <crate::api::retime::BridgeRetimeInterp>::sse_decode(deserializer);
+                return crate::api::composition::layer_edit::BridgeLayerEdit::Interpolation {
+                    value: var_value,
                 };
             }
             _ => {
@@ -56261,6 +56297,18 @@ impl SseDecode for Vec<(String, String)> {
     }
 }
 
+impl SseDecode for Vec<(uuid::Uuid, crate::api::effect::BridgeScalar)> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut len_ = <i32>::sse_decode(deserializer);
+        let mut ans_ = Vec::with_capacity(len_ as usize);
+        for idx_ in 0..len_ {
+            ans_.push(<(uuid::Uuid, crate::api::effect::BridgeScalar)>::sse_decode(deserializer));
+        }
+        return ans_;
+    }
+}
+
 impl SseDecode for Vec<(uuid::Uuid, uuid::Uuid)> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -58241,6 +58289,15 @@ impl SseDecode for (u32, u32) {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_field0 = <u32>::sse_decode(deserializer);
         let mut var_field1 = <u32>::sse_decode(deserializer);
+        return (var_field0, var_field1);
+    }
+}
+
+impl SseDecode for (uuid::Uuid, crate::api::effect::BridgeScalar) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_field0 = <uuid::Uuid>::sse_decode(deserializer);
+        let mut var_field1 = <crate::api::effect::BridgeScalar>::sse_decode(deserializer);
         return (var_field0, var_field1);
     }
 }
@@ -62021,6 +62078,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::layer::BridgeClip {
             self.start_frame.into_into_dart().into_dart(),
             self.end_frame.into_into_dart().into_dart(),
             self.speed_percent.into_into_dart().into_dart(),
+            self.every_frame_speed.into_into_dart().into_dart(),
             self.retimed.into_into_dart().into_dart(),
             self.retime.into_into_dart().into_dart(),
             self.reach_start_frame.into_into_dart().into_dart(),
@@ -66022,6 +66080,26 @@ impl flutter_rust_bridge::IntoDart for crate::api::composition::layer_edit::Brid
                 muted.into_into_dart().into_dart(),
             ]
             .into_dart(),
+            crate::api::composition::layer_edit::BridgeLayerEdit::Retime { enabled } => {
+                [16.into_dart(), enabled.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::composition::layer_edit::BridgeLayerEdit::RetimeMaps { maps } => {
+                [17.into_dart(), maps.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::composition::layer_edit::BridgeLayerEdit::Stretch { speed_percent } => {
+                [18.into_dart(), speed_percent.into_into_dart().into_dart()].into_dart()
+            }
+            crate::api::composition::layer_edit::BridgeLayerEdit::Freeze { frame, hold_frames } => {
+                [
+                    19.into_dart(),
+                    frame.into_into_dart().into_dart(),
+                    hold_frames.into_into_dart().into_dart(),
+                ]
+                .into_dart()
+            }
+            crate::api::composition::layer_edit::BridgeLayerEdit::Interpolation { value } => {
+                [20.into_dart(), value.into_into_dart().into_dart()].into_dart()
+            }
             _ => {
                 unimplemented!("");
             }
@@ -75651,8 +75729,9 @@ impl SseEncode for crate::api::layer::BridgeClip {
         <i64>::sse_encode(self.start_frame, serializer);
         <i64>::sse_encode(self.end_frame, serializer);
         <Option<f64>>::sse_encode(self.speed_percent, serializer);
+        <Option<f64>>::sse_encode(self.every_frame_speed, serializer);
         <bool>::sse_encode(self.retimed, serializer);
-        <crate::api::effect::BridgeScalar>::sse_encode(self.retime, serializer);
+        <Option<crate::api::effect::BridgeScalar>>::sse_encode(self.retime, serializer);
         <Option<i64>>::sse_encode(self.reach_start_frame, serializer);
         <Option<i64>>::sse_encode(self.reach_end_frame, serializer);
         <crate::api::layer::BridgeClipFade>::sse_encode(self.fade_in, serializer);
@@ -77987,6 +78066,27 @@ impl SseEncode for crate::api::composition::layer_edit::BridgeLayerEdit {
                 <i32>::sse_encode(15, serializer);
                 <uuid::Uuid>::sse_encode(bus, serializer);
                 <bool>::sse_encode(muted, serializer);
+            }
+            crate::api::composition::layer_edit::BridgeLayerEdit::Retime { enabled } => {
+                <i32>::sse_encode(16, serializer);
+                <bool>::sse_encode(enabled, serializer);
+            }
+            crate::api::composition::layer_edit::BridgeLayerEdit::RetimeMaps { maps } => {
+                <i32>::sse_encode(17, serializer);
+                <Vec<(uuid::Uuid, crate::api::effect::BridgeScalar)>>::sse_encode(maps, serializer);
+            }
+            crate::api::composition::layer_edit::BridgeLayerEdit::Stretch { speed_percent } => {
+                <i32>::sse_encode(18, serializer);
+                <f64>::sse_encode(speed_percent, serializer);
+            }
+            crate::api::composition::layer_edit::BridgeLayerEdit::Freeze { frame, hold_frames } => {
+                <i32>::sse_encode(19, serializer);
+                <i64>::sse_encode(frame, serializer);
+                <i64>::sse_encode(hold_frames, serializer);
+            }
+            crate::api::composition::layer_edit::BridgeLayerEdit::Interpolation { value } => {
+                <i32>::sse_encode(20, serializer);
+                <crate::api::retime::BridgeRetimeInterp>::sse_encode(value, serializer);
             }
             _ => {
                 unimplemented!("");
@@ -84851,6 +84951,16 @@ impl SseEncode for Vec<(String, String)> {
     }
 }
 
+impl SseEncode for Vec<(uuid::Uuid, crate::api::effect::BridgeScalar)> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i32>::sse_encode(self.len() as _, serializer);
+        for item in self {
+            <(uuid::Uuid, crate::api::effect::BridgeScalar)>::sse_encode(item, serializer);
+        }
+    }
+}
+
 impl SseEncode for Vec<(uuid::Uuid, uuid::Uuid)> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -86487,6 +86597,14 @@ impl SseEncode for (u32, u32) {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <u32>::sse_encode(self.0, serializer);
         <u32>::sse_encode(self.1, serializer);
+    }
+}
+
+impl SseEncode for (uuid::Uuid, crate::api::effect::BridgeScalar) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <uuid::Uuid>::sse_encode(self.0, serializer);
+        <crate::api::effect::BridgeScalar>::sse_encode(self.1, serializer);
     }
 }
 
