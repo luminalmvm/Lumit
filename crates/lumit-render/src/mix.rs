@@ -4,6 +4,7 @@
 //! them, never the realtime callback.
 
 pub mod bake;
+pub mod analysis;
 pub mod graph;
 pub mod jobs;
 pub mod live;

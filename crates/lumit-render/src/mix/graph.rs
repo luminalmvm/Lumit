@@ -305,9 +305,8 @@ pub fn build_graph(
             Some((rack.opener.identity(), (clip, &rack.ring)))
         })
     }).collect();
-    for (input, chain) in clip_racks {
+    for (input, opener) in clip_racks {
         let Some(clip) = clips.get(input) else { continue; };
-        let opener = NodeRack::new(chain, bakes.stamp);
         let ring = old_racks.get(&opener.identity()).filter(|(old, _)| {
             old.start_frame == clip.start_frame && old.src_start == clip.src_start
                 && old.len == clip.len && Arc::ptr_eq(&old.source, &clip.source)
@@ -357,10 +356,17 @@ pub fn build_graph(
     plan.ceiling = ceiling;
     plan.racks = racks;
     plan.carry = carry;
+    if offline || !bakes.defer_analysis || !whole.is_empty() {
+        bakes.take_clip_analysis().run(Some(cancel));
+        if cancel.load(std::sync::atomic::Ordering::Relaxed) {
+            return Err(Cancelled);
+        }
+    }
     let plan = match plan.finish() {
         Ok(plan) => super::whole::bake_all(plan, whole, rate, offline, bakes, cancel)?,
         Err(_) => unrouted(fallback, total_frames),
     };
+    bakes.analyses.finish();
     Ok((plan, info))
 }
 

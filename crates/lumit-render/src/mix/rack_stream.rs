@@ -22,6 +22,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use super::bake::{file_badge, open_links, rows_of};
+use super::analysis::ResultSlot;
 use super::jobs::AudioChain;
 
 pub(crate) fn sounds(effects: &[EffectInstance]) -> bool {
@@ -38,6 +39,13 @@ fn audio_effect(e: &EffectInstance) -> bool {
 pub struct NodeRack {
     chain: Arc<AudioChain>,
     identity: u64,
+    prepared: Option<(Uuid, i64, ResultSlot)>,
+}
+
+pub(super) enum ClipProcessing {
+    Stream,
+    Prepare(Uuid, Arc<dyn AudioProcessor>),
+    Bake,
 }
 
 impl NodeRack {
@@ -71,6 +79,7 @@ impl NodeRack {
         Self {
             chain,
             identity: u64::from_le_bytes(first),
+            prepared: None,
         }
     }
 
@@ -96,6 +105,36 @@ impl NodeRack {
     #[must_use]
     pub fn chain(&self) -> &Arc<AudioChain> {
         &self.chain
+    }
+
+    pub(super) fn clip_processing(&self, rate: u32, offline: bool, can_prepare: bool) -> ClipProcessing {
+        let mut processing = ClipProcessing::Stream;
+        let effects = self.chain.effects.iter().filter(|effect| effect.enabled && audio_effect(effect));
+        for (index, instance) in effects.enumerate() {
+            if lumit_core::fx::builtins::audio_plugin_id(&instance.effect.match_name).is_some() {
+                continue;
+            }
+            let Some(def) = lumit_core::fx::catalogue::BUILTIN_DEFS.get(&instance.effect.match_name) else {
+                continue;
+            };
+            let values = rows_of(instance, def).map_or_else(Vec::new, |rows| rows.at(&self.chain, instance.id, 0, rate));
+            let Some(processor) = crate::voice::open_audio(instance, def, &values, rate, offline) else {
+                continue;
+            };
+            if processor.bakes_whole() {
+                if index != 0 || !can_prepare || !processor.can_prepare_analysis() {
+                    return ClipProcessing::Bake;
+                }
+                processing = ClipProcessing::Prepare(instance.id, processor);
+            }
+        }
+        processing
+    }
+
+    pub(super) fn with_analysis(mut self, id: Uuid, start: i64, result: ResultSlot) -> Self {
+        self.identity ^= u64::MAX;
+        self.prepared = Some((id, start, result));
+        self
     }
 }
 
@@ -124,6 +163,7 @@ impl NodeRack {
             steady: 0,
             src: Vec::new(),
             dst: Vec::new(),
+            prepared: self.prepared.clone().map(|(id, start, slot)| (id, start, slot, false)),
         };
         stream.hold_values();
         Some(Box::new(stream))
@@ -175,6 +215,7 @@ struct NodeStream {
     steady: i64,
     src: Vec<f32>,
     dst: Vec<f32>,
+    prepared: Option<(Uuid, i64, ResultSlot, bool)>,
 }
 
 impl NodeStream {
@@ -226,7 +267,21 @@ impl RackStream for NodeStream {
             steady,
             src,
             dst,
+            prepared,
         } = self;
+        if let Some((id, start, slot, installed)) = prepared {
+            let Some(result) = slot.get() else { return false; };
+            if let Some(link) = links.iter_mut().find(|link| link.id == *id) {
+                if !*installed {
+                    if let Some(analysis) = result {
+                        link.processor.use_analysis(analysis);
+                    }
+                    link.wet = false;
+                    *installed = true;
+                }
+                link.processor.analysis_position(at.saturating_sub(*start));
+            }
+        }
         src.clear();
         src.extend_from_slice(&input[..n]);
         dst.clear();

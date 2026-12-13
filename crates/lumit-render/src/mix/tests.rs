@@ -431,7 +431,12 @@ fn a_clips_rack_runs_ahead_of_the_rows_and_a_missing_rack_is_not_run() {
         let c = doc.comp(comp).unwrap().clone();
         let mut job = AudioJobsBuilder::new().audio_jobs(&doc, &c).remove(0);
         job.out_s = 0.25;
-        job.clip_chain = clip;
+        job.clip_chain = clip.map(|mut chain| {
+            let chain_context = Arc::get_mut(&mut chain).unwrap();
+            chain_context.comp = comp;
+            chain_context.layer = job.layer;
+            chain
+        });
         mixdown_prepared(&doc, &c, &[(Arc::clone(&input), job)], rate, 0.25)
     };
 
@@ -465,6 +470,62 @@ fn a_clips_rack_runs_ahead_of_the_rows_and_a_missing_rack_is_not_run() {
         .is_none(),
         "no rack, no bake"
     );
+}
+
+#[test]
+fn adaptive_noise_analysis_is_reused_after_a_reduction_change_and_cancelled_after_source_change() {
+    use lumit_core::anim::Property;
+    use lumit_core::model::EffectValue;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use super::{graph::build_graph, live::RackBakes};
+
+    let rate = 48_000;
+    let mut doc = Document::new();
+    let item = push_footage_item(&mut doc, "noise.wav");
+    seed_has_audio(&doc, item);
+    let id = push_comp(&mut doc, "noise", 32, 32);
+    push_layer(&mut doc, id, LayerKind::Footage { item });
+    let doc = Arc::new(doc);
+    let comp = doc.comp(id).unwrap();
+    let mut job = AudioJobsBuilder::new().audio_jobs(&doc, comp).remove(0);
+    job.out_s = 1.0;
+    let mut chain = rack_of(vec![audio_effect("audio_denoise", &[])]);
+    Arc::get_mut(&mut chain).unwrap().comp = comp.id;
+    job.clip_chain = Some(chain);
+    let source = Source::whole(tone(rate, rate as usize, 0.1));
+    let mut bakes = RackBakes::default();
+    bakes.defer_clip_analysis(true);
+    let stop = AtomicBool::new(false);
+    let plan = |job: AudioJob, source: &Arc<Source>, bakes: &mut RackBakes| {
+        build_graph(&doc, comp, vec![job], &|_| Some(Arc::clone(source)),
+            rate, 1.0, bakes, None, false, &stop, None).unwrap().0
+    };
+    let initial = plan(job.clone(), &source, &mut bakes);
+    assert_eq!(initial.racks.len(), 1);
+    assert_eq!(initial.racks[0].input_clip, Some(0));
+    assert!(bakes.clip_analysis_pending());
+    assert_eq!(bakes.bytes(), 0);
+
+    stop.store(true, Ordering::Relaxed);
+    bakes.take_clip_analysis().run(Some(&stop));
+    assert!(bakes.clip_analysis_pending());
+    stop.store(false, Ordering::Relaxed);
+    let _retry = plan(job.clone(), &source, &mut bakes);
+    bakes.take_clip_analysis().run(None);
+    assert!(!bakes.clip_analysis_pending());
+
+    let mut effect = job.clip_chain.as_ref().unwrap().effects[0].clone();
+    let value = effect.params.iter_mut().find(|row| row.id == "reduction").unwrap();
+    value.value = EffectValue::Float(Property::fixed(20.0));
+    let mut chain = rack_of(vec![effect]);
+    Arc::get_mut(&mut chain).unwrap().comp = comp.id;
+    job.clip_chain = Some(chain);
+    let _ready = plan(job.clone(), &source, &mut bakes);
+    assert!(bakes.take_clip_analysis().is_empty());
+
+    let different = Source::whole(tone(rate, rate as usize, 0.2));
+    let _new_source = plan(job, &different, &mut bakes);
+    assert!(bakes.clip_analysis_pending());
 }
 
 fn tone(rate: u32, frames: usize, level: f32) -> Arc<lumit_media::audio::AudioBuffer> {

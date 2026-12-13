@@ -67,6 +67,8 @@ pub const AUDIO_BLOCK_SAMPLES: usize = AUDIO_BLOCK_FRAMES * AUDIO_CHANNELS;
 /// The splice ramp either side of a dry stretch: 5 ms at 48 kHz.
 pub const AUDIO_SPLICE_FRAMES: usize = 240;
 
+pub type AudioAnalysis = Arc<dyn std::any::Any + Send + Sync>;
+
 /// One live audio effect the mixer can play sound through.
 ///
 /// Implemented by the plugin host (`lumit-aplug`'s brokered CLAP instance
@@ -140,6 +142,22 @@ pub trait AudioProcessor: Send + Sync {
     fn bakes_whole(&self) -> bool {
         false
     }
+
+    fn can_prepare_analysis(&self) -> bool {
+        false
+    }
+
+    fn prepared_analysis(
+        &self, _input: &[f32], _cancel: &std::sync::atomic::AtomicBool,
+    ) -> Option<AudioAnalysis> {
+        None
+    }
+
+    fn use_analysis(&self, _analysis: &AudioAnalysis) -> bool {
+        false
+    }
+
+    fn analysis_position(&self, _frame: i64) {}
 
     /// The whole of this link's input, once, before its first block.
     ///

@@ -5,9 +5,11 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 use super::bake::{job_bake, volume_bake};
+use super::analysis::{ClipAnalyses, ClipAnalysisWork};
 use super::graph::Cancelled;
 use super::jobs::{AudioChain, AudioJob, Retimed};
 use super::mixdown::{buses, dry_run, place};
+use super::rack_stream::{sounds, ClipProcessing, NodeRack};
 use super::stage::{in_a_bus, RunOf};
 
 /// What the racks made of each job the last time a plan was built, so the next
@@ -30,6 +32,8 @@ pub struct RackBakes {
     /// Whatever else the racks' answers depend on that the keys cannot see:
     /// the caller's own stamp, and a changed one empties the lot.
     pub(super) stamp: u64,
+    pub(super) analyses: ClipAnalyses,
+    pub(super) defer_analysis: bool,
 }
 
 /// What a job's racks came to: the processed sound and the latency it is
@@ -62,10 +66,27 @@ pub(super) struct WholeKey {
 
 pub(super) struct PlacedAudio {
     pub clips: Vec<PlacedClip>,
-    pub racks: Vec<(usize, Arc<AudioChain>)>,
+    pub racks: Vec<(usize, NodeRack)>,
 }
 
 impl RackBakes {
+    pub fn defer_clip_analysis(&mut self, defer: bool) {
+        self.defer_analysis = defer;
+    }
+
+    #[cfg(test)]
+    pub fn clip_analysis_pending(&self) -> bool {
+        self.analyses.pending()
+    }
+
+    pub fn clear_clip_analysis(&mut self) {
+        self.analyses = ClipAnalyses::default();
+    }
+
+    pub fn take_clip_analysis(&mut self) -> ClipAnalysisWork {
+        self.analyses.take_work()
+    }
+
     /// Forget every bake unless `stamp` is the one they were made under. The
     /// caller folds in what a rack's sound depends on beyond the job itself,
     /// which today is the list of plugins switched off for now.
@@ -73,6 +94,7 @@ impl RackBakes {
         if self.stamp != stamp {
             self.held.clear();
             self.whole.clear();
+            self.clear_clip_analysis();
             self.stamp = stamp;
         }
     }
@@ -124,6 +146,7 @@ pub(super) fn place_clips(
     };
     let mut clips = Vec::with_capacity(sourced.len());
     let mut racks = Vec::new();
+    bakes.analyses.begin();
     let staged = buses(&sourced, rate, offline, cancel);
     if stopped() {
         return Err(Cancelled);
@@ -158,13 +181,15 @@ pub(super) fn place_clips(
             continue;
         }
         let streamed = job.clip_chain.as_ref().filter(|chain| {
-            job.chain.is_none() && chain.comp == comp
-                && chain.effects.iter().any(|effect| effect.enabled
-                    && lumit_core::fx::builtins::audio_plugin_id(&effect.effect.match_name).is_some())
-                && !super::rack_stream::NodeRack::new(Arc::clone(chain), bakes.stamp).bakes_whole(rate)
+            job.chain.is_none() && chain.comp == comp && sounds(&chain.effects)
+        }).and_then(|chain| {
+            let rack = NodeRack::new(Arc::clone(chain), bakes.stamp);
+            let processing = rack.clip_processing(rate, offline, job.retime.is_none());
+            (!matches!(processing, ClipProcessing::Bake)).then_some((rack, processing))
         });
         let dry;
-        let job = if streamed.is_some() {
+        let skip_clip_bake = streamed.is_some() || job.clip_chain.as_ref().is_some_and(|chain| !sounds(&chain.effects));
+        let job = if skip_clip_bake {
             dry = AudioJob { clip_chain: None, ..(*job).clone() };
             &dry
         } else {
@@ -228,8 +253,13 @@ pub(super) fn place_clips(
             None => (Arc::clone(source), start_frame, src_start, len),
         };
         let (gain, envelope) = volume_bake(job, start_frame, len, rate);
-        if let Some(chain) = streamed {
-            racks.push((clips.len(), Arc::clone(chain)));
+        if let Some((mut rack, processing)) = streamed {
+            if let ClipProcessing::Prepare(id, processor) = processing {
+                let stamp = bakes.stamp ^ crate::voice::stamp();
+                let analysis = bakes.analyses.need(id, processor, &source, src_start, len, stamp, offline);
+                rack = rack.with_analysis(id, start_frame, analysis);
+            }
+            racks.push((clips.len(), rack));
         }
         clips.push(PlacedClip {
             source,
