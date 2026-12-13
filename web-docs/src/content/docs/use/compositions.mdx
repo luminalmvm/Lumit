@@ -15,6 +15,12 @@ It holds an ordered stack of [layers](/use/layers/).
 One project can have multiple compositions. A composition is an asset, so it sits in 
 the Project panel.
 
+Choose **New timeline…** to start in Cut with an empty picture layer and sound layer.
+**New composition…** starts in Edit with an empty layer stack. Both use the same
+settings and can open in any workspace. To change how an existing item appears in
+Project, right-click it and toggle **Show as timeline**. Its layers, timing and
+every placement that uses it keep their identity.
+
 ## Make a composition
 
 1. Choose **Composition ▸ New composition…**, `Ctrl+N` by default, or **New composition**
@@ -26,8 +32,10 @@ The dialogue opens named *Comp* and a number, with the size, frame rate, duratio
 background, shutter angle and samples of the last composition made with it, and at
 1920 × 1080, 60 fps and 30 seconds the first time. **New node graph…** shares what is
 remembered, and it is kept with the [profile](/use/profiles/).
-Opened from footage, by a double-click on a footage row, a drop on **New composition** in
-the Project panel or **New composition from selection** on a row's menu, it opens at the
+Drop footage on **New composition** in the Project panel or choose **New composition
+from selection** on a row's menu. A double-click on footage opens it in the source
+view when a Viewer is available. In a layout without a Viewer, it opens the
+creation dialogue instead. A composition made from footage opens at the
 footage's size and frame rate, and the footage lands in the new composition as a layer.
 Its length is that of the longest item, or the remembered duration when none has a length
 of its own, as with stills. With several items the size and frame rate are those of the

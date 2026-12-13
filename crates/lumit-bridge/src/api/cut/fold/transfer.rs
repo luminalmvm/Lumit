@@ -122,20 +122,24 @@ fn references(comp: &Composition, mut visit: impl FnMut(Uuid)) {
 }
 
 fn reused(doc: &Document, wanted: Uuid) -> bool {
-    let mut count = 0;
+    count_uses(doc, wanted, 2) >= 2
+}
+
+fn count_uses(doc: &Document, wanted: Uuid, limit: u32) -> u32 {
+    let mut count = 0u32;
     for item in &doc.items {
         if let ProjectItem::Composition(comp) = item {
             references(comp, |id| {
                 if id == wanted {
-                    count += 1
+                    count = count.saturating_add(1);
                 }
             });
-            if count > 1 {
-                return true;
+            if count >= limit {
+                break;
             }
         }
     }
-    false
+    count
 }
 
 fn contains_source(doc: &Document, source: Uuid, destination: Uuid) -> bool {
@@ -312,6 +316,11 @@ impl Crossing<'_> {
 }
 
 impl CompositionReference {
+    #[frb(sync)]
+    pub fn composition_use_count(&self) -> Result<u32, BridgeError> {
+        Ok(count_uses(self.document()?.as_ref(), self.id(), u32::MAX))
+    }
+
     #[frb(sync)]
     pub fn cut_move_across_composition(
         &self,

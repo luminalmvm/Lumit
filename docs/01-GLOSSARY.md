@@ -24,6 +24,7 @@ its entry here first. AE and Vegas names are noted only to help people arriving 
 | **Folder** | A group in the Project panel. Not *bin* |
 | **Comment** | A line of text kept on an asset. Scripts set and read it, as After Effects' item comment |
 | **Composition (comp)** | Resolution, frame rate, duration, background, and a layer stack or a node graph |
+| **Timeline (Project item)** | A composition identified in Project as an edit. New timeline opens Cut with one picture layer and one sound layer. The same item can be opened in every workspace or placed inside another composition |
 | **Node graph** | A comp whose picture is made by nodes and wires instead of layers |
 | **Multicam comp** | A comp whose Sequence layers are the **angles** of one shoot, each holding one camera's or recorder's files at the moments they were filmed. Made from footage by **New multicam comp**, which **syncs** the files by their sound, their timecode, their In marks or their first markers |
 | **Angle** | One Sequence layer of a multicam comp, numbered from the top. A **sound angle** is an audio-only one, such as a recorder |

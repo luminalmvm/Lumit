@@ -93,6 +93,7 @@ impl CompositionReference {
         for op in &mut ops {
             if let Op::AddItem { item, .. } = op {
                 if let ProjectItem::Composition(timeline) = item.as_mut() {
+                    timeline.set_timeline(true);
                     timeline.set_start_timecode(source.start_timecode());
                     timeline.layers.push(layer);
                     break;

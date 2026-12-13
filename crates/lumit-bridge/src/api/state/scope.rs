@@ -78,6 +78,7 @@ pub(crate) fn op_scope(op: &lumit_core::ops::Op) -> (Option<Uuid>, Option<Uuid>,
         // so they report the widest scope the settings do.
         Op::SetCompSettings { comp, .. }
         | Op::SetCompStart { comp, .. }
+        | Op::SetCompTimeline { comp, .. }
         // The Project panel's row wears the multicam mark.
         | Op::SetCompMulticam { comp, .. }
         // And the template mark, with its update chip.

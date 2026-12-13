@@ -11,6 +11,7 @@ use crate::time::{CompTime, Duration, FrameRate};
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
+mod comp_presentation;
 mod folders;
 mod guards;
 mod locks;
@@ -962,6 +963,7 @@ pub enum Op {
         width: u32,
         height: u32,
     },
+    SetCompTimeline { comp: Uuid, timeline: bool },
 }
 
 impl Op {
@@ -1102,7 +1104,7 @@ impl Op {
             Op::SetCompLighting { .. } => "Set lighting",
             Op::SetCompBlending { .. } => "Set blending",
             Op::SetSolidDef { .. } => "Edit solid",
-            Op::SetCompStart { .. } => "Composition settings",
+            Op::SetCompStart { .. } | Op::SetCompTimeline { .. } => "Composition settings",
             Op::SetCompMulticam { .. } => "Set multicam",
             Op::SetCompTemplate { .. } => "Edit controls",
             Op::SetCompTemplateData { .. } => "Link data",
@@ -2665,15 +2667,8 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
         // document: the batch's inverse is exact and its all-or-nothing
         // rollback is the one already written, so a command that reshapes a
         // whole comp adds no new way for the document to go wrong.
-        Op::SetCompStart { comp, start } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let previous = c.start_timecode();
-            c.set_start_timecode(*start);
-            Ok(Op::SetCompStart {
-                comp: *comp,
-                start: previous,
-            })
-        }
+        Op::SetCompStart { comp, start } => comp_presentation::set_start(doc, *comp, *start),
+        Op::SetCompTimeline { comp, timeline } => comp_presentation::set_timeline(doc, *comp, *timeline),
         Op::SetCompMulticam { comp, multicam } => crate::multicam::set_mark(doc, *comp, multicam),
         Op::SetCompTemplate { comp, template } => {
             crate::template::set_template(doc, *comp, template)

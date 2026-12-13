@@ -65,9 +65,12 @@ void main() {
     /// double-clicked is a comp to put it in, already its size, rate and
     /// length. Renaming footage moved to the row menu with this.
     testWidgets(
-        'clicking footage selects it, and a double-click makes a comp of it',
+        'double-clicking footage in a layout without a Viewer makes a comp of it',
         (tester) async {
       final p = freshProject();
+      p.uiState.workspace.dock = DockSplit(DockAxis.horizontal,
+          [DockPane(Panel.project), DockPane(Panel.timeline)], [0.4, 0.6]);
+      expect(p.uiState.canOpenInSource, isFalse);
       p.state.project!.importFootage(path: 'C:/clips/shot.mov');
 
       await tester.pumpWidget(hostPanel(

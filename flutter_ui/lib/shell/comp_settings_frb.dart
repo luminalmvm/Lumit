@@ -248,6 +248,7 @@ Future<CompositionReference?> showNewCompositionFrb({
   /// a node graph is sized and timed like any comp, and only the door it goes
   /// through differs, because a comp is born one or the other.
   bool nodeGraph = false,
+  bool timeline = false,
   BridgeCompSettings? remembered,
 }) async {
   // Probed before the dialog opens rather than inside it: `mediaInfo` reads the
@@ -287,15 +288,15 @@ Future<CompositionReference?> showNewCompositionFrb({
   // Asked once, here, rather than in a build: both doors show the name the
   // engine would have chosen, counted over their own kind. A field cleared by
   // hand falls back to it, which is the same name either way.
-  final name =
-      nodeGraph ? project.nextNodeGraphName() : project.nextCompName();
+  final name = timeline ? project.nextTimelineName()
+      : nodeGraph ? project.nextNodeGraphName() : project.nextCompName();
   var placed = const <LayerReference>[];
   BridgeRational? start;
   final made = await showLumitModal<CompositionReference>(
     context: context,
     id: 'new-comp',
     builder: (close) => _CompSettingsBody(
-      title: nodeGraph ? l10n.newNodeGraph : l10n.newComposition,
+      title: timeline ? l10n.newTimeline : nodeGraph ? l10n.newNodeGraph : l10n.newComposition,
       confirm: l10n.create,
       initial: BridgeCompSettings(
         name: name,
@@ -316,7 +317,9 @@ Future<CompositionReference?> showNewCompositionFrb({
       onConfirm: (settings, likeAfterEffects, display) {
         late CompositionReference comp;
         asOneUndoStep(project, () {
-          comp = nodeGraph
+          comp = timeline
+              ? project.newTimeline(name: settings.name, settings: settings)
+              : nodeGraph
               ? project.newNodeGraph(name: settings.name, settings: settings)
               : project.newComposition(
                   name: settings.name, settings: settings);

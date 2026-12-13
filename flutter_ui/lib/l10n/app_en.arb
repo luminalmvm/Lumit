@@ -9524,6 +9524,23 @@
     "description": "Field label."
   },
   "menuNewComposition": "New composition…",
+  "newTimeline": "New timeline",
+  "@newTimeline": {
+    "description": "Create a composition with empty picture and sound layers in the Cut workspace."
+  },
+  "menuNewTimeline": "New timeline…",
+  "@menuNewTimeline": {
+    "description": "Menu command that opens the new timeline dialogue."
+  },
+  "showAsTimeline": "Show as timeline",
+  "timelineReturnTo": "Return to {name}",
+  "@timelineReturnTo": {
+    "description": "Timeline breadcrumb for the edit containing the opened placement.",
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "@showAsTimeline": {
+    "description": "Project item menu toggle for the timeline name and icon."
+  },
   "@menuNewComposition": {
     "description": "Composition menu: opens the settings dialogue for a new composition. The ellipsis says a dialogue follows; the Project panel's button of the same name has none."
   },
@@ -13643,6 +13660,14 @@
     "type": "text"
   },
   "unitSymbolSeconds": "s",
+  "unitSymbolMinutes": "m",
+  "@unitSymbolMinutes": {
+    "description": "Compact minutes suffix on a timeline ruler."
+  },
+  "unitSymbolHours": "h",
+  "@unitSymbolHours": {
+    "description": "Compact hours suffix on a timeline ruler."
+  },
   "@unitSymbolSeconds": {
     "description": "The unit rider beside an effect parameter's value when the number is a length of time in seconds. Abbreviated because it sits in a narrow column beside the number.",
     "type": "text"

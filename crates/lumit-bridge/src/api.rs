@@ -68,6 +68,7 @@ pub mod place;
 pub mod planes;
 pub mod presets;
 pub mod project;
+pub mod timeline_preset;
 pub mod project_item;
 pub mod projection;
 pub mod remote;

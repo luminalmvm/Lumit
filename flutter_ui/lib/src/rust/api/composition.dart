@@ -1106,6 +1106,11 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceClearLook(
           that: this, id: id, option: option);
 
+  int compositionUseCount() => BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCompositionUseCount(
+        that: this,
+      );
+
   /// A caption layer showing what `source` says, at the top of the stack,
   /// styled as `look`. The source's footage must be transcribed first. One
   /// undo step.
@@ -3971,6 +3976,10 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceShots(
         that: this,
       );
+
+  void showAsTimeline({required bool timeline}) => BridgeLib.instance.api
+      .crateApiCompositionCompositionReferenceShowAsTimeline(
+          that: this, timeline: timeline);
 
   /// Show row `row` of this template's data in the Viewer without changing
   /// the project: on the copy `host` when one is given, else on the

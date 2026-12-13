@@ -30,6 +30,7 @@ import 'shell.dart';
 import 'solid.dart';
 import 'state.dart';
 import 'template/library.dart';
+import 'timeline_preset.dart';
 import 'transcript.dart';
 import 'vector.dart';
 
@@ -541,6 +542,11 @@ class ProjectReference {
         that: this,
       );
 
+  List<BridgeCompositionKind> compositionKinds() =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceCompositionKinds(
+        that: this,
+      );
+
   /// Correct words, across any number of items, as one undo step. Each
   /// edit puts `texts` where `remove` words from `at` were: the same number
   /// keep their times, speaker and paragraph, any other number is spread
@@ -828,6 +834,11 @@ class ProjectReference {
       BridgeLib.instance.api.crateApiProjectProjectReferenceNewNodeGraph(
           that: this, name: name, settings: settings);
 
+  CompositionReference newTimeline(
+          {required String name, BridgeCompSettings? settings}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceNewTimeline(
+          that: this, name: name, settings: settings);
+
   /// The name a comp made right now would get, if nobody typed one — "Comp 3"
   /// when the project holds two. What the New composition dialog puts in its
   /// Name field before the user touches it, so the field shows the same name
@@ -852,6 +863,11 @@ class ProjectReference {
   /// same call that names the solid, so the two cannot disagree.
   String nextSolidName() =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceNextSolidName(
+        that: this,
+      );
+
+  String nextTimelineName() =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceNextTimelineName(
         that: this,
       );
 

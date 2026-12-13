@@ -65,6 +65,7 @@ import 'package:lumit_flutter/src/rust/api/model.dart'
 import 'package:lumit_flutter/src/rust/api/new_keys.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
+import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/system.dart'
     show gpuKind, setWindowInFront, systemMemoryBytes, videoMemoryBytes;
 import 'package:lumit_flutter/src/rust/api/shell.dart'
@@ -3465,6 +3466,11 @@ class LumitUiState extends ChangeNotifier {
     _changes = state.onChange.listen((event) {
       clearCompTimeCache(rate: event.items);
       model.refreshIfMoved();
+      final changed = event.item;
+      if (_timelinePath.isNotEmpty && (event.items ||
+          changed is! ItemReference_Composition || changed.field0 != selectedComp)) {
+        _refreshTimelinePath(event.items);
+      }
       _primeFirstAudio();
       final restored = _app.project?.takeHistoryPlayhead();
       if (restored != null) {
@@ -3929,7 +3935,7 @@ class LumitUiState extends ChangeNotifier {
   /// start offset and Retime map. Coming in any other way — the tab strip, the
   /// Project panel, the palette — is a return, and a return goes back to where
   /// you were.
-  void setSelectedComp(CompositionReference? reference, {int? atFrame}) {
+  void setSelectedComp(CompositionReference? reference, {int? atFrame, bool nested = false}) {
     if (reference != null && !openComps.contains(reference.internalid)) {
       openComps.add(reference.internalid);
     }
@@ -3955,6 +3961,7 @@ class LumitUiState extends ChangeNotifier {
     final leaving = _selectedComp?.internalid;
     final arriving = reference?.internalid;
     final moved = arriving != leaving;
+    if (moved && !nested) _timelinePath.clear();
     if (moved) {
       _previousComp = leaving;
       // The comp being left keeps its place. Only the playhead is written
@@ -3969,7 +3976,7 @@ class LumitUiState extends ChangeNotifier {
         _timelineVisits[old] = (ids: timelineClipIds.value, primary: cutClip.value);
         if (focusedTimelineLayers.value.isNotEmpty) _timelineFocusVisits[old] = focusedTimelineLayers.value;
       } else {
-        _timelineParents.clear();
+        _timelinePath.clear();
         _timelineFocusVisits.clear();
         _timelineVisits.clear();
       }
@@ -4521,13 +4528,54 @@ class LumitUiState extends ChangeNotifier {
   }
 
   final focusedTimelineLayers = ValueNotifier<Set<UuidValue>>(const {});
-  final _timelineParents = <CompositionReference, ({CompositionReference host, UuidValue clip})>{};
-  bool get hasTimelineParent => _timelineParents.containsKey(selectedComp);
+  final _timelinePath = <({CompositionReference host, UuidValue clip, int frame, int uses})>[];
+  bool get hasTimelineParent => _timelinePath.isNotEmpty;
+  Iterable<CompositionReference> get timelineAncestors => _timelinePath.map((p) => p.host);
+  int get nestedSourceUses => _timelinePath.lastOrNull?.uses ?? 0;
+
+  void openProjectComposition(CompositionReference source) {
+    _timelinePath.clear();
+    setSelectedComp(source);
+  }
+
+  void _refreshTimelinePath(bool itemsChanged) {
+    final source = selectedComp;
+    if (source == null || _timelinePath.isEmpty) return;
+    if (itemsChanged) {
+      final kinds = _app.compositionKinds;
+      if (!kinds.containsKey(source.internalid.toString()) ||
+          _timelinePath.any((p) => !kinds.containsKey(p.host.internalid.toString()))) {
+        _timelinePath.clear();
+        notifyListeners();
+        return;
+      }
+    }
+    final last = _timelinePath.last;
+    final int uses;
+    try {
+      uses = source.compositionUseCount();
+    } on BridgeError {
+      _timelinePath.clear();
+      return;
+    }
+    if (last.uses == uses) return;
+    _timelinePath.last = (host: last.host, clip: last.clip, frame: last.frame, uses: uses);
+    notifyListeners();
+  }
+
+  void returnToTimeline(CompositionReference host) {
+    final index = _timelinePath.indexWhere((p) => p.host == host);
+    if (index < 0) return;
+    final frame = _timelinePath[index].frame;
+    _timelinePath.removeRange(index, _timelinePath.length);
+    setSelectedComp(host, atFrame: frame, nested: true);
+    _refreshTimelinePath(false);
+  }
 
   void transferTimelineClips(List<UuidValue> clips, {UuidValue? into, required bool linked}) {
     final source = selectedComp;
     if (source == null) return;
-    final parent = _timelineParents[source];
+    final parent = _timelinePath.lastOrNull;
     final host = into == null ? parent?.host : source;
     final occurrence = into ?? parent?.clip;
     if (host == null || occurrence == null || clips.isEmpty) return;
@@ -4541,9 +4589,13 @@ class LumitUiState extends ChangeNotifier {
     }
     final target = _compositionEditResult(outcome);
     if (target == null) return;
-    if (into != null) _timelineParents[target] = (host: host, clip: occurrence);
+    if (into != null) {
+      _timelinePath.add((host: host, clip: occurrence, frame: playheadFrame.value, uses: target.compositionUseCount()));
+    } else {
+      _timelinePath.removeLast();
+    }
     _app.notifyDocumentChanged();
-    setSelectedComp(target, atFrame: outcome.frame);
+    setSelectedComp(target, atFrame: outcome.frame, nested: true);
     model.refresh();
     final selected = clips.toSet();
     final placed = [
@@ -4576,8 +4628,8 @@ class LumitUiState extends ChangeNotifier {
     final frame = host.cutNestedFrame(layer: layer.internallayerId,
         clip: clip, frame: playheadFrame.value);
     selectTimelineClip(layer, clip);
-    _timelineParents[source] = (host: host, clip: clip);
-    setSelectedComp(source, atFrame: frame);
+    _timelinePath.add((host: host, clip: clip, frame: playheadFrame.value, uses: source.compositionUseCount()));
+    setSelectedComp(source, atFrame: frame, nested: true);
   }
 
   void clearTimelineClips() {

@@ -9,6 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/shell/comp_settings_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/import.dart'
     show BridgeImportReport, cancelImport;
@@ -26,6 +27,8 @@ import 'package:lumit_flutter/state/transcription.dart';
 import 'package:lumit_flutter/state/ui_state.dart';
 import 'package:lumit_flutter/state/usage_data.dart' show UsageData;
 import 'package:lumit_flutter/state/workspace.dart';
+import 'package:lumit_flutter/state/dock.dart' show WorkspacePreset;
+import 'package:lumit_flutter/src/rust/api/timeline_preset.dart';
 import 'package:provider/provider.dart';
 
 export 'open_requests.dart';
@@ -1406,6 +1409,7 @@ class LumitState extends ChangeNotifier {
     BuildContext context, {
     List<FootageReference> footage = const [],
     bool endToEnd = false,
+    bool timeline = false,
   }) async {
     final project = this.project;
     if (project == null) return null;
@@ -1415,12 +1419,20 @@ class LumitState extends ChangeNotifier {
       project: project,
       footage: footage,
       endToEnd: endToEnd,
+      timeline: timeline,
       asSequence: ui.workspace.interface.videoAsSequenceLayer,
       arrival: ui.streamsArrival,
       remembered: compSettingsFromJson(ui.workspace.lastCompSettings),
     );
     if (comp == null) return null;
-    if (footage.isEmpty) _rememberCompSettings(ui, comp);
+    if (footage.isEmpty) {
+      _compsCache = null;
+      refreshCompositionKinds();
+      _rememberCompSettings(ui, comp);
+      final preset = timeline ? WorkspacePreset.cut : WorkspacePreset.edit;
+      if (ui.workspace.activePreset != preset) ui.workspace.applyWorkspacePreset(preset);
+      ui.setSelectedComp(comp);
+    }
     notifyDocumentChanged();
     return comp;
   }
@@ -1465,6 +1477,7 @@ class LumitState extends ChangeNotifier {
     // the next build of the comp-tab strip re-read `get_settings` for all
     // forty-eight comps in the project (docs/impl/ui-performance.md §4.5).
     if (event.items) {
+      if (event.project != project || !refreshCompositionKinds()) return;
       _compsCache = null;
       itemsRevision++;
     }
@@ -1484,6 +1497,18 @@ class LumitState extends ChangeNotifier {
   /// so the comp tabs cost no bridge calls per rebuild. Invalidated
   /// whenever the item tree changes.
   List<(CompositionReference, String)>? _compsCache;
+  Map<String, BridgeCompositionKind> compositionKinds = {};
+  bool refreshCompositionKinds() {
+    try {
+      compositionKinds = {
+        for (final kind in project?.compositionKinds() ?? const <BridgeCompositionKind>[])
+          kind.id.toString(): kind,
+      };
+      return true;
+    } on BridgeError {
+      return false;
+    }
+  }
   int itemsRevision = 0;
   List<(CompositionReference, String)> comps() {
     if (_compsCache != null) return _compsCache!;

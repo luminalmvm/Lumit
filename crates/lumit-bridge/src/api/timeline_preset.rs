@@ -1,0 +1,122 @@
+use crate::api::composition::{BridgeCompSettings, CompositionReference};
+use crate::api::project::ProjectReference;
+use crate::api::BridgeError;
+use flutter_rust_bridge::frb;
+use lumit_core::model::{Document, LayerKind, ProjectItem};
+use lumit_core::ops::Op;
+use std::collections::HashSet;
+use uuid::Uuid;
+
+#[frb(non_opaque)]
+pub struct BridgeCompositionKind {
+    pub id: Uuid,
+    pub timeline: bool,
+    pub node_graph: bool,
+    pub multicam: bool,
+}
+
+fn next_name(doc: &Document) -> String {
+    let names: HashSet<_> = doc.items.iter().map(ProjectItem::name).collect();
+    let mut number = 1;
+    loop {
+        let name = format!("Timeline {number}");
+        if !names.contains(name.as_str()) {
+            return name;
+        }
+        number += 1;
+    }
+}
+
+impl ProjectReference {
+    #[frb(sync)]
+    pub fn composition_kinds(&self) -> Result<Vec<BridgeCompositionKind>, BridgeError> {
+        let state = self.state()?;
+        let doc = state
+            .read()
+            .map_err(|_| BridgeError::ReadFailed)?
+            .store
+            .snapshot();
+        Ok(doc
+            .items
+            .iter()
+            .filter_map(|item| match item {
+                ProjectItem::Composition(c) => Some(BridgeCompositionKind {
+                    id: c.id,
+                    timeline: c.is_timeline(),
+                    node_graph: c.graph.is_some(),
+                    multicam: c.is_multicam(),
+                }),
+                _ => None,
+            })
+            .collect())
+    }
+
+    #[frb(sync)]
+    pub fn next_timeline_name(&self) -> Result<String, BridgeError> {
+        let state = self.state()?;
+        let doc = state
+            .read()
+            .map_err(|_| BridgeError::ReadFailed)?
+            .store
+            .snapshot();
+        Ok(next_name(&doc))
+    }
+
+    #[frb(sync)]
+    pub fn new_timeline(
+        &self,
+        name: String,
+        settings: Option<BridgeCompSettings>,
+    ) -> Result<CompositionReference, BridgeError> {
+        let state = self.state()?;
+        let state = state.write().map_err(|_| BridgeError::WriteFailed)?;
+        let doc = state.store.snapshot();
+        let name = if name.trim().is_empty() {
+            next_name(&doc)
+        } else {
+            name
+        };
+        let (id, mut ops) = Self::new_comp_ops(&doc, name, settings, None)?;
+        let comp = ops
+            .iter_mut()
+            .find_map(|op| match op {
+                Op::AddItem { item, .. } => match item.as_mut() {
+                    ProjectItem::Composition(c) if c.id == id => Some(c),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .ok_or(BridgeError::InvalidComp)?;
+        comp.set_timeline(true);
+        for (name, audio) in [("Sequence", false), ("Audio", true)] {
+            let mut layer = crate::edits::base_layer(
+                name.into(),
+                LayerKind::Sequence { clips: Vec::new() },
+                comp.duration.0,
+                crate::edits::centred_transform(
+                    f64::from(comp.width),
+                    f64::from(comp.height),
+                    comp.width,
+                    comp.height,
+                ),
+            );
+            layer.audio_only = audio;
+            comp.layers.push(layer);
+        }
+        state
+            .store
+            .commit(Op::Batch { ops })
+            .map_err(BridgeError::OpError)?;
+        Ok(CompositionReference::new(self.id, id))
+    }
+}
+
+impl CompositionReference {
+    #[frb(sync)]
+    pub fn show_as_timeline(&self, timeline: bool) -> Result<(), BridgeError> {
+        self.commit(Op::SetCompTimeline {
+            comp: self.id(),
+            timeline,
+        })
+    }
+}

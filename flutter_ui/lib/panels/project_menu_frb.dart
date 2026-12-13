@@ -46,6 +46,7 @@ enum _ProjectMenuAction {
   revealInComp,
   newCompFromSelection,
   timelineFromComp,
+  showAsTimeline,
   newMulticam,
   multicam,
   openInSource,
@@ -371,16 +372,10 @@ Future<void> showProjectMenuFrb({
   });
   final transcribing =
       Provider.of<LumitState>(context, listen: false).transcription.running;
-  final isMulticam = switch (item) {
-    ItemReference_Composition(:final field0) => () {
-        try {
-          return field0.isMulticam();
-        } catch (_) {
-          return false;
-        }
-      }(),
-    _ => false,
-  };
+  final kind = item is ItemReference_Composition
+      ? context.read<LumitState>().compositionKinds[item.field0.internalid.toString()]
+      : null;
+  final isMulticam = kind?.multicam ?? false;
   final usedIn = several || item is ItemReference_Folder
       ? const <(CompositionReference, String)>[]
       : compsUsing(item);
@@ -434,6 +429,8 @@ Future<void> showProjectMenuFrb({
             if (isComp) ...[
               row(_ProjectMenuAction.open, l10n.projectOpen,
                   key: 'open', enabled: !several),
+              row(_ProjectMenuAction.showAsTimeline, l10n.showAsTimeline,
+                  key: 'show-as-timeline', enabled: !several, ticked: kind?.timeline ?? false),
               row(_ProjectMenuAction.timelineFromComp, l10n.cutTimelineFromSource,
                   key: 'timeline-from-comp', enabled: !several),
               row(_ProjectMenuAction.compSettings,
@@ -728,7 +725,7 @@ Future<void> showProjectMenuFrb({
   switch (action) {
     case _ProjectMenuAction.open:
       if (item case ItemReference_Composition(:final field0)) {
-        ui.setSelectedComp(field0);
+        ui.openProjectComposition(field0);
       }
     case _ProjectMenuAction.export:
       if (item case ItemReference_Composition(:final field0)) {
@@ -739,6 +736,12 @@ Future<void> showProjectMenuFrb({
       onLocalEdit();
     case _ProjectMenuAction.revealInComp:
       revealInComposition(ui, item);
+    case _ProjectMenuAction.showAsTimeline:
+      if (item case ItemReference_Composition(:final field0)) {
+        field0.showAsTimeline(timeline: !(kind?.timeline ?? false));
+        context.read<LumitState>().refreshCompositionKinds();
+        onLocalEdit();
+      }
     case _ProjectMenuAction.timelineFromComp:
       if (item case ItemReference_Composition(:final field0)) {
         final app = context.read<LumitState>();
@@ -960,6 +963,7 @@ void showProjectGroundMenu({
   required BuildContext context,
   required Offset position,
   required VoidCallback? onNewComposition,
+  required VoidCallback? onNewTimeline,
   required VoidCallback? onNewNodeGraph,
   required VoidCallback? onNewFolder,
   required VoidCallback? onImport,
@@ -1000,6 +1004,7 @@ void showProjectGroundMenu({
           children: [
             row('new-comp', l10n.newComposition, onNewComposition,
                 chord: 'comp.new'),
+            row('new-timeline', l10n.newTimeline, onNewTimeline),
             row('new-node-graph', l10n.newNodeGraph, onNewNodeGraph),
             row('new-folder', l10n.newFolder, onNewFolder),
             const MenuDivider(),

@@ -10,6 +10,7 @@ import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/panels/graph_editor_frb.dart';
 import 'package:lumit_flutter/panels/timeline_key_lane_frb.dart';
 import 'package:lumit_flutter/panels/timeline_navigator.dart';
+import 'package:lumit_flutter/panels/timeline_extras_frb.dart' show CompTabsFrb;
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart'
     show TimelinePanelFrb;
 import 'package:lumit_flutter/theme/theme.dart' show ThemeShape;
@@ -36,6 +37,48 @@ Iterable<CompositionReference> compositions(List<ItemReference> items) sync* {
 
 void main() {
   setUpAll(initEngineForTests);
+  testWidgets('a nested timeline returns to its placement through workspace changes', (tester) async {
+    final p = freshProject();
+    final project = p.state.project!;
+    final ui = p.uiState;
+    final root = project.newTimeline(name: '');
+    expect(root.getSettings().name, 'Timeline 1');
+    final layers = root.getModel().layers;
+    expect(layers.map((r) => r.info.kind), [BridgeLayerKind.sequence, BridgeLayerKind.audio]);
+    final picture = layers.first.layer;
+    project.undo();
+    expect(project.compositionKinds().where((k) => k.id == root.internalid), isEmpty);
+    project.redo();
+    expect(root.getLayers().first, picture);
+    final child = project.newComposition(name: 'Bumper');
+    expect(child.getLayers(), isEmpty);
+    child.addSolidLayer().addEffect(name: 'blur');
+    expect(root.cutPlaceComp(comp: child, target: picture, atFrame: 60), BridgeCutResult.done);
+    expect(root.cutRazor(layers: [picture], atFrame: 100, linked: false), BridgeCutResult.done);
+    final second = picture.getClips().last.id;
+    ui.setSelectedComp(root, atFrame: 125);
+    ui.openTimelineSource(root, picture, second, child);
+    expect(ui.playheadFrame.value, 65);
+    expect(ui.nestedSourceUses, 2);
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.audio);
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+    expect(ui.selectedComp, child);
+    expect(ui.timelineAncestors, [root]);
+    ui.scrubTo(8);
+    await tester.pumpWidget(hostPanel(state: p.state, uiState: ui,
+        child: CompTabsFrb(state: p.state, uiState: ui, onExport: () {})));
+    await tester.tap(find.byKey(ValueKey('timeline-parent-${root.internalid}')));
+    await tester.pump();
+    expect(ui.selectedComp, root);
+    expect(ui.playheadFrame.value, 125);
+    expect(ui.cutClip.value?.clip, second);
+    expect(ui.hasTimelineParent, isFalse);
+    expect(child.getLayers().single.getEffects(), hasLength(1));
+    ui.openTimelineSource(root, picture, second, child);
+    ui.setSelectedComp(root);
+    ui.setSelectedComp(child);
+    expect(ui.hasTimelineParent, isFalse);
+  });
   testWidgets('the expanded Cut layer adds effects to the heading that was clicked',
       (tester) async {
     const size = Size(1600, 900);
@@ -750,8 +793,15 @@ void main() {
       BridgeLayerEntry rowFor(LayerReference row) =>
           comp.getModel().layers.firstWhere((entry) => entry.layer == row);
       final stable = rowFor(original).cutInfo!.clips.single.id;
+      comp.showAsTimeline(timeline: true);
+      bool shownAsTimeline() => project!.compositionKinds().firstWhere((k) => k.id == comp.internalid).timeline;
+      expect(shownAsTimeline(), isTrue);
+      project.undo();
+      expect(shownAsTimeline(), isFalse);
+      project.redo();
       project = await reopen(project);
       comp = programmeOf(project);
+      expect(shownAsTimeline(), isTrue);
       final native =
           comp.getLayers().firstWhere((r) => r.internallayerId == nativeId);
       final fromProject =

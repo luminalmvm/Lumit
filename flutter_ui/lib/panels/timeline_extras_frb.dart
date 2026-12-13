@@ -305,8 +305,29 @@ class CompTabsFrb extends StatelessWidget {
     List<(CompositionReference, String)> comps,
     UuidValue? selected,
   ) {
+    final ancestors = uiState.timelineAncestors.toList();
+    final names = {if (ancestors.isNotEmpty) for (final (comp, name) in state.comps()) comp: name};
+    final path = [
+        for (final parent in ancestors)
+          if (names.containsKey(parent))
+            LumitTooltip(
+              message: l10n.timelineReturnTo(names[parent]!),
+              child: SegmentOption(
+                key: ValueKey('timeline-parent-${parent.internalid}'),
+                active: false,
+                onTap: () => uiState.returnToTimeline(parent),
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 160),
+                  child: Text('${names[parent]} ›', style: t.small, maxLines: 1,
+                      overflow: TextOverflow.ellipsis),
+                ),
+              ),
+            ),
+    ];
     return [
         for (var i = 0; i < comps.length; i++)
+          if (!ancestors.contains(comps[i].$1)) ...[
+          if (selected == comps[i].$1.internalid) ...path,
           DragTarget<UuidValue>(
             onWillAcceptWithDetails: (d) => d.data != comps[i].$1.internalid,
             onAcceptWithDetails: (d) =>
@@ -323,6 +344,7 @@ class CompTabsFrb extends StatelessWidget {
               child: _CompTab(
                 key: ValueKey<String>('tl-tab-${comps[i].$1.internalid}'),
                 name: comps[i].$2,
+                uses: selected == comps[i].$1.internalid ? uiState.nestedSourceUses : 0,
                 active: selected == comps[i].$1.internalid,
                 dropping: candidate.isNotEmpty,
                 onTap: () => uiState.setSelectedComp(comps[i].$1),
@@ -342,6 +364,7 @@ class CompTabsFrb extends StatelessWidget {
               ),
             ),
           ),
+          ],
     ];
   }
 }
@@ -813,6 +836,7 @@ Future<void> showCompTabMenuFrb({
 
 class _CompTab extends StatefulWidget {
   final String name;
+  final int uses;
   final bool active;
 
   final bool dropping;
@@ -823,6 +847,7 @@ class _CompTab extends StatefulWidget {
   const _CompTab({
     super.key,
     required this.name,
+    required this.uses,
     required this.active,
     required this.dropping,
     required this.onTap,
@@ -844,6 +869,7 @@ class _CompTabState extends State<_CompTab> {
     final round = t.tokens.actionRadius == ShapeTokens.stadium;
     final desk = t.shape == ThemeShape.desk;
     final name = widget.name;
+    final title = widget.uses > 1 ? '$name · ${l10n.projectUsedCount(widget.uses)}' : name;
     final active = widget.active;
     final dropping = widget.dropping;
     final tab = Container(
@@ -898,9 +924,9 @@ class _CompTabState extends State<_CompTab> {
                   // text (§7.1), and the mockup sets both states at 11. Only
                   // the colour tells the fronted tab from the rest.
                   child: LumitTooltip(
-                    message: name,
+                    message: title,
                     child: Text(
-                      name,
+                      title,
                       style: active
                           ? t.bodyPrimary
                           : t.body.copyWith(color: t.textMuted),
@@ -4266,12 +4292,22 @@ double rulerLabelStepSeconds({required double pixelsPerSecond}) {
     60.0,
     120.0,
     300.0,
-    600.0
+    600.0,
+    900.0,
+    1800.0,
+    3600.0,
+    7200.0,
+    10800.0,
+    21600.0,
+    43200.0,
+    86400.0,
   ];
   for (final step in nice) {
     if (step * pixelsPerSecond >= 80) return step;
   }
-  return nice.last;
+  return pixelsPerSecond > 0
+      ? nice.last * (80 / (nice.last * pixelsPerSecond)).ceil()
+      : nice.last;
 }
 
 /// How many pixels a second must span before the ruler labels finer than half
@@ -4513,37 +4549,25 @@ const double clipEdgeHoverLift = 0.3;
 /// that reads on a 2px edge shouts on a 12px pill.
 const double markerHoverLift = 0.15;
 
-/// A ruler label. Seconds and minutes are zero-padded (`00s 02s`, `01:05s`) so
-/// a row of labels keeps one rhythm; hours are not (`1:00:00s`) — the owner's
-/// ruling. Deep zoom labels fractions as decimals, at most two places and
-/// with trailing zeros dropped: `0.5s`, `0.25s`, `02.5s`. The finest steps
-/// keep up to four places: `04.5005s`.
 String rulerLabelOf(double seconds) {
-  final whole = seconds.round();
-  final isWhole = (seconds - whole).abs() < 1e-9;
-  if (seconds < 60) {
-    if (!isWhole) {
-      final hundredths = seconds * 100;
-      var text = seconds.toStringAsFixed(2);
-      if ((hundredths - hundredths.round()).abs() > 1e-6) {
-        text = seconds.toStringAsFixed(4).replaceFirst(RegExp(r'0+$'), '');
-      } else if (text.endsWith('0')) {
-        text = text.substring(0, text.length - 1);
-      }
-      final dot = text.indexOf('.');
-      // Sub-second labels keep their bare `0.` — `00.5s` reads as a timecode.
-      final head = seconds >= 1
-          ? text.substring(0, dot).padLeft(2, '0')
-          : text.substring(0, dot);
-      return '$head${text.substring(dot)}s';
-    }
-    return '${whole.toString().padLeft(2, '0')}s';
+  final ticks = (seconds.abs() * 10000).round();
+  final sign = seconds < 0 && ticks != 0 ? '−' : '';
+  final whole = ticks ~/ 10000;
+  final fraction = ticks % 10000;
+  final hours = whole ~/ 3600;
+  final minutes = whole ~/ 60 % 60;
+  final secs = whole % 60;
+  if (whole >= 60 && secs == 0 && fraction == 0) {
+    if (hours == 0) return '$sign$minutes${l10n.unitSymbolMinutes}';
+    final h = '$sign$hours${l10n.unitSymbolHours}';
+    return minutes == 0 ? h : '$h $minutes${l10n.unitSymbolMinutes}';
   }
-  final h = whole ~/ 3600;
-  final m = (whole % 3600) ~/ 60;
-  final ss = (whole % 60).toString().padLeft(2, '0');
-  final mm = m.toString().padLeft(2, '0');
-  return h > 0 ? '$h:$mm:${ss}s' : '$mm:${ss}s';
+  final decimal = fraction == 0 ? '' :
+      '.${fraction.toString().padLeft(4, '0').replaceFirst(RegExp(r'0+$'), '')}';
+  final ss = secs.toString().padLeft(whole == 0 && fraction != 0 ? 1 : 2, '0');
+  if (whole < 60) return '$sign$ss$decimal${l10n.unitSymbolSeconds}';
+  final mm = minutes.toString().padLeft(2, '0');
+  return hours == 0 ? '$sign$mm:$ss$decimal' : '$sign$hours:$mm:$ss$decimal';
 }
 
 /// The ruler's ticks and time labels (docs/15 §12A.1).
