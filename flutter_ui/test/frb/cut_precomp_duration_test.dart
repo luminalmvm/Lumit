@@ -11,6 +11,7 @@ import 'package:lumit_flutter/panels/cut_timeline_tracks.dart';
 import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/panels/graph_editor_frb.dart';
+import 'package:lumit_flutter/panels/retime_commands.dart' show enableClipRetime, reverseClips, retimeClips;
 import 'package:lumit_flutter/panels/timeline_key_lane_frb.dart';
 import 'package:lumit_flutter/panels/timeline_metrics_frb.dart' show LazyBlocks;
 import 'package:lumit_flutter/panels/timeline_navigator.dart';
@@ -19,6 +20,7 @@ import 'package:lumit_flutter/panels/timeline_panel_frb.dart'
     show TimelinePanelFrb;
 import 'package:lumit_flutter/theme/theme.dart' show ThemeShape;
 import 'package:lumit_flutter/src/rust/api/cut.dart';
+import 'package:lumit_flutter/src/rust/api/cut/selection.dart';
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -321,10 +323,11 @@ void main() {
       expect(map.field1, language);
       expect(map.field2!.map((k) => k.time),
           [comp.timeOfFrame(frame: -42), comp.timeOfFrame(frame: -18)]);
-      layer.setClipRetime(
-          clip: right,
-          value:
-              BridgeScalar.expression('(${map.field0})', language, map.field2));
+      expect(comp.editSelection(action: BridgeSelectionEdit.curves(linked: true, curves: [
+        BridgeClipCurve(
+            clip: right,
+            value: BridgeScalar.expression('(${map.field0})', language, map.field2)),
+      ])), BridgeCutResult.done);
       await project.save(path: path);
       project.close();
       project = (await LumitBridgeState.openProject(path: path)
@@ -978,6 +981,28 @@ void main() {
     project.undo();
     expect(layer.getSpan(), beforeStretch);
     expect(layer.getClips().single.retimed, isFalse);
+    ui.model.refresh();
+    final current = layer.getClips().single;
+    ui.selectTimelineClip(layer, current.id);
+    enableClipRetime(tester.element(lane), retimeClips(ui));
+    final line = layer.getClips().single.retime as BridgeScalar_Keyframed;
+    expect(line.field0.map((k) => programme.frameAtTime(time: k.time)), [0,96]);
+    expect(sourceFrame(72), 24);
+    expect(sourceFrame(167), 119);
+    project.undo();
+    ui.model.refresh();
+    expect(ui.model.placement(current.id.toString())!.clip.retimed, isFalse);
+    await tester.pumpWidget(const SizedBox.shrink());
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+    await tester.pumpWidget(hostPanel(
+      child: const TimelinePanelFrb(), state: session.state, uiState: ui));
+    await tester.pumpAndSettle();
+    reverseClips(tester.element(find.byType(TimelinePanelFrb)), retimeClips(ui));
+    expect(sourceFrame(96), 96);
+    expect(sourceFrame(144), 48);
+    project.undo();
+    ui.model.refresh();
+    expect(sourceFrame(144), 96);
     await tester.pumpWidget(const SizedBox.shrink());
     expect(programme.cutRazor(layers: [layer], atFrame: 96, linked: false),
         BridgeCutResult.done);

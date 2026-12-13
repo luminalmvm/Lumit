@@ -50,9 +50,11 @@ sealed class BridgeSelectionEdit with _$BridgeSelectionEdit {
     required List<UuidValue> clips,
     required double percent,
     required bool keepDirection,
+    required bool linked,
   }) = BridgeSelectionEdit_Speed;
   const factory BridgeSelectionEdit.curves({
     required List<BridgeClipCurve> curves,
+    required bool linked,
   }) = BridgeSelectionEdit_Curves;
   const factory BridgeSelectionEdit.stretch({
     required List<UuidValue> clips,

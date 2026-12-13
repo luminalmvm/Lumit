@@ -102,8 +102,8 @@ def report(path, fps):
             elif name.startswith("host_"):
                 reasons[name] += 1
             elif name == "cache_name":
-            measures["cache key computation"].append(b)
-        elif name in transfers:
+                measures["cache key computation"].append(b)
+            elif name in transfers:
                 moved[name] += a
                 measures[name].append(b)
             elif name == "upload_ram":

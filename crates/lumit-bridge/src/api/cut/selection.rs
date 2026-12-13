@@ -64,9 +64,11 @@ pub enum BridgeSelectionEdit {
         clips: Vec<Uuid>,
         percent: f64,
         keep_direction: bool,
+        linked: bool,
     },
     Curves {
         curves: Vec<BridgeClipCurve>,
+        linked: bool,
     },
     Stretch {
         clips: Vec<Uuid>,
@@ -101,27 +103,48 @@ impl Edit<'_> {
             | Blend { clips, .. }
             | Speed { clips, .. }
             | Stretch { clips, .. } => clips.clone(),
-            Curves { curves } => curves.iter().map(|curve| curve.clip).collect(),
+            Curves { curves, .. } => curves.iter().map(|curve| curve.clip).collect(),
         };
         if requested.is_empty() {
             return Err(BridgeCutResult::Nothing.into());
         }
-        let locations: std::collections::HashMap<_, _> = {
-            let ids: std::collections::HashSet<_> =
-                self.chosen(&requested, false)?.into_iter().collect();
-            self.rows
+        let linked = matches!(
+            action,
+            Curves { linked: true, .. } | Speed { linked: true, .. }
+        );
+        let targets = if linked {
+            sequence::selection::components(self.rows.iter().flat_map(|row| &row.clips), &requested)
+                .ok_or(BridgeCutResult::Stale)?
+        } else {
+            requested.iter().map(|&id| (id, Vec::new())).collect()
+        };
+        let ids: std::collections::HashSet<_> = targets
+            .iter()
+            .flat_map(|(id, peers)| std::iter::once(id).chain(peers))
+            .copied()
+            .collect();
+        let mut locations = std::collections::HashMap::with_capacity(ids.len());
+        for (r, row) in self.rows.iter().enumerate() {
+            for (i, clip) in row
+                .clips
                 .iter()
                 .enumerate()
-                .flat_map(|(r, row)| {
-                    row.clips
-                        .iter()
-                        .enumerate()
-                        .map(move |(i, c)| (c.id, (r, i)))
-                })
-                .filter(|(id, _)| ids.contains(id))
-                .collect()
-        };
-        if locations.len() != requested.len() {
+                .filter(|(_, clip)| ids.contains(&clip.id))
+            {
+                if row.locked {
+                    return Err(BridgeCutResult::Locked.into());
+                }
+                locations.insert(clip.id, (r, i));
+            }
+        }
+        if locations.len() != ids.len()
+            || requested
+                .iter()
+                .copied()
+                .collect::<std::collections::HashSet<_>>()
+                .len()
+                != requested.len()
+        {
             return Err(BridgeCutResult::Stale.into());
         }
         let locate = |id: &Uuid| locations.get(id).copied().ok_or(BridgeCutResult::Stale);
@@ -156,25 +179,30 @@ impl Edit<'_> {
                 keep_direction,
                 ..
             } => {
-                for id in requested {
-                    let (r, i) = locate(&id)?;
-                    self.retime_selected(r, i, |clip| {
-                        let value = if keep_direction && clip.source_out < clip.source_in {
-                            -percent.abs()
+                let rate =
+                    |percent: f64| Rational::from_f64_on_grid(percent / 100., Rational::FLICK_DEN);
+                let (forward, reverse) = (rate(percent)?, rate(-percent.abs())?);
+                for (id, peers) in targets {
+                    self.retime_selected(locate(&id)?, peers, &locate, |clip| {
+                        let rate = if keep_direction && clip.source_out < clip.source_in {
+                            reverse
                         } else {
-                            percent
+                            forward
                         };
-                        let speed = Rational::from_f64_on_grid(value / 100., Rational::FLICK_DEN)?;
-                        clip.set_speed(speed, speed).ok_or(BridgeCutResult::Limit)?;
+                        clip.set_speed(rate, rate).ok_or(BridgeCutResult::Limit)?;
                         Ok(())
                     })?;
                 }
             }
-            Curves { curves } => {
-                for curve in curves {
-                    let (r, i) = locate(&curve.clip)?;
-                    self.retime_selected(r, i, |clip| {
-                        crate::editorial_placement::edit_retime(clip, curve.value)?;
+            Curves { curves, .. } => {
+                let mut values: std::collections::HashMap<_, _> = curves
+                    .into_iter()
+                    .map(|curve| (curve.clip, curve.value))
+                    .collect();
+                for (id, peers) in targets {
+                    let value = values.remove(&id).ok_or(BridgeCutResult::Stale)?;
+                    self.retime_selected(locate(&id)?, peers, &locate, |clip| {
+                        crate::editorial_placement::edit_retime(clip, value)?;
                         Ok(())
                     })?;
                 }
@@ -219,8 +247,9 @@ impl Edit<'_> {
 
     fn retime_selected(
         &mut self,
-        r: usize,
-        i: usize,
+        (r, i): (usize, usize),
+        peers: Vec<Uuid>,
+        locate: &impl Fn(&Uuid) -> Result<(usize, usize), BridgeCutResult>,
         change: impl FnOnce(&mut Clip) -> Cut,
     ) -> Cut {
         let row = &mut self.rows[r];
@@ -231,7 +260,16 @@ impl Edit<'_> {
             .and_then(|c| c.layers.iter().find(|l| l.id == row.id))
             .ok_or(BridgeError::InvalidLayer)?;
         if matches!(original.kind, LayerKind::Sequence { .. }) {
-            return change(&mut row.clips[i]);
+            let before = row.clips[i].clone();
+            change(&mut row.clips[i])?;
+            let after = row.clips[i].clone();
+            for id in peers {
+                let (r, i) = locate(&id)?;
+                self.rows[r].clips[i]
+                    .follow_timing(&before, &after)
+                    .ok_or(BridgeCutResult::Limit)?;
+            }
+            return Ok(());
         }
         let mut clip = row.clips[i].clone();
         change(&mut clip)?;

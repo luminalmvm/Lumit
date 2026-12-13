@@ -34,6 +34,9 @@ import 'package:lumit_flutter/widgets/controls.dart'
     show closeLumitPopups, lumitPopupOpen;
 
 import 'frb_test_support.dart';
+import 'package:lumit_flutter/panels/graph_channels.dart' show graphChannels;
+import 'package:lumit_flutter/panels/graph_edits.dart' show commitChannelEdits;
+import 'package:lumit_flutter/panels/layer_fold_frb.dart' show retimePath;
 import 'test_signal.dart';
 
 /// Counts widget rebuilds by name, from the framework's own log - the rebuild
@@ -364,6 +367,38 @@ void main() {
     await tester.pumpWidget(hostPanel(child: audioPanel,
         state: session.state, uiState: ui));
     await settleFrb(tester, minRounds: 3);
+    await tester.tapAt(clipBox(tester, sound, start).center);
+    await settleFrb(tester);
+    expect(ui.cutClip.value?.clip, start.id);
+    Object timing(BridgeClip c) => (c.id, c.link, c.componentLink, c.source, c.sourceIn,
+        c.sourceOut, c.startFrame, c.endFrame, c.retime, c.retimed);
+    final original = timing(picture.getClips().single);
+    Future<void> ramp() async {
+      final path = retimePath('c:${start.id}');
+      final channel = graphChannels(layers: ui.model.layers, selected: [path],
+          writeClips: ui.writeClipCurves).single;
+      final keys = channel.keys;
+      commitChannelEdits({channel: BridgeScalar.keyframed([
+        keys.first,
+        BridgeKeyframe(time: keys.last.time, value: keys.last.value * .5,
+            interpIn: keys.last.interpIn, interpOut: keys.last.interpOut),
+      ])});
+      await settleFrb(tester);
+      expect(sound.getClips().single.retimed, isTrue);
+    }
+    await ramp();
+    expect(timing(picture.getClips().single), original);
+    project.undo();
+    ui.model.refresh();
+    ui.audioLinked.value = true;
+    await ramp();
+    expect(picture.getClips().single.retime, sound.getClips().single.retime);
+    project.undo();
+    ui.model.refresh();
+    expect(timing(picture.getClips().single), original);
+    expect(timing(sound.getClips().single), timing(start));
+    ui.audioLinked.value = false;
+    await settleFrb(tester);
     Future<void> cut(int frame) async {
       final item = sound.getClips().first;
       final box = clipBox(tester, sound, item);

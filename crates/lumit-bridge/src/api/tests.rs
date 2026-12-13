@@ -4247,12 +4247,10 @@ fn audio_row() -> (
 /// promises the whole editing surface rests on.
 #[test]
 fn a_clips_speed_holds_its_place_and_its_first_frame() {
-    let (project, _comp, layer) = sequenced_layer();
+    let (project, comp, layer) = sequenced_layer();
     let before = layer.get_clips().expect("clips").remove(0);
 
-    layer
-        .set_clip_speed(before.id, 200.0, 200.0)
-        .expect("re-speeded");
+    clip_edit_tests::speed(&comp, before.id, 200.0);
     let after = layer.get_clips().expect("clips").remove(0);
 
     assert_eq!(after.start_frame, before.start_frame, "the edit point held");
@@ -4624,7 +4622,7 @@ fn paste_attributes_gives_the_look_and_keeps_the_place() {
     let nothing = comp.cut_paste_attributes(vec![ids[1]]);
     assert_eq!(nothing.expect("answered"), BridgeCutResult::Nothing);
     top.set_clip_opacity(ids[0], 0.5).expect("opacity");
-    top.set_clip_speed(ids[0], 200.0, 200.0).expect("speed");
+    clip_edit_tests::speed(&comp, ids[0], 200.0);
     assert_eq!(
         comp.cut_copy(vec![ids[0]], false).expect("copied"),
         BridgeCutResult::Done
@@ -5037,7 +5035,7 @@ fn a_clips_gain_round_trips_and_undoes() {
 fn a_sequence_layer_converts_back_to_footage() {
     let (_project, comp, layer) = sequenced_layer();
     let clip = layer.get_clips().expect("clips").remove(0);
-    layer.set_clip_speed(clip.id, 250.0, 250.0).expect("ramped");
+    clip_edit_tests::speed(&comp, clip.id, 250.0);
 
     layer.convert_from_sequenced().expect("converted back");
     let back = comp.get_layers().expect("layers").remove(0);
@@ -5076,9 +5074,7 @@ fn a_sequence_shape_copies_onto_another_layer() {
         .into_iter()
         .min_by_key(|c| c.start_frame)
         .expect("the earlier half");
-    layer
-        .set_clip_speed(first.id, 250.0, 250.0)
-        .expect("ramped");
+    clip_edit_tests::speed(&comp, first.id, 250.0);
     let shape = layer.copy_sequence_shape(None).expect("copied");
 
     // A second sequence layer over *different* media, uncut.
@@ -5269,7 +5265,7 @@ fn trimming_a_clip_pulls_one_edge_in() {
 ///
 #[test]
 fn a_cut_clips_map_starts_where_the_clip_does() -> Result<(), Box<dyn std::error::Error>> {
-    let (_project, _comp, layer) = sequenced_layer();
+    let (_project, comp, layer) = sequenced_layer();
     let whole = layer.get_info()?;
     layer.cut_clip_at((whole.in_frame + whole.out_frame) / 2)?;
     let clips = layer.get_clips()?;
@@ -5287,7 +5283,7 @@ fn a_cut_clips_map_starts_where_the_clip_does() -> Result<(), Box<dyn std::error
     );
 
     // And ramping it keeps that: the first frame it shows is the one it showed.
-    layer.set_clip_speed(right.id, 300.0, 300.0)?;
+    clip_edit_tests::speed(&comp, right.id, 300.0);
     let ramped = layer
         .get_clips()?
         .into_iter()

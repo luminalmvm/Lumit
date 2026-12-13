@@ -20,6 +20,7 @@ import 'package:lumit_flutter/panels/viewer_puppet.dart';
 import 'package:lumit_flutter/panels/viewer_shapes.dart' show shapeMask;
 import 'package:lumit_flutter/panels/viewer_type.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart';
+import 'package:lumit_flutter/src/rust/api/cut/selection.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics.dart';
@@ -737,9 +738,11 @@ void main() {
         interpIn: const BridgeSideInterp.linear(),
         interpOut: const BridgeSideInterp.linear());
     }
-    title.row.setClipRetime(clip: left, value: BridgeScalar.keyframed([
-      point(0,0),point(8,16),point(20,16),point(28,0),
-    ]));
+    expect(ui.writeClipCurves([
+      BridgeClipCurve(clip: left, value: BridgeScalar.keyframed([
+        point(0,0),point(8,16),point(20,16),point(28,0),
+      ])),
+    ]), isTrue);
     ui.model.refresh();
     await tester.pumpAndSettle();
     final repeated = tester.widget<GraphEditorFrb>(find.byType(GraphEditorFrb))

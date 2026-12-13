@@ -14,7 +14,8 @@ import 'clip_curve_clock.dart';
 import 'key_block.dart';
 import 'keyframe_controls_frb.dart' show asKeyed, scaledScalar;
 import 'layer_fold_frb.dart';
-import 'retime_commands.dart' show previewRetimeCurve, writeRetimeCurve;
+import 'retime_commands.dart' show previewRetimeCurve;
+import '../src/rust/api/cut/selection.dart';
 import 'shape_entries.dart';
 import 'text_animator_rows_frb.dart';
 import 'transform_rows_frb.dart';
@@ -158,13 +159,23 @@ BridgeScalar keptUnderExpression(BridgeScalar was, BridgeScalar next) =>
 void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     {bool replace = false}) {
   final ordinary = <GraphChannel, BridgeScalar>{};
+  final timing = <ClipCurveWriter, List<BridgeClipCurve>>{};
   final artwork = <ArtworkEditTarget, Map<GraphChannel, BridgeScalar>>{};
   for (final MapEntry(key: channel, value: scalar) in edits.entries) {
     if (channel.artwork case (target: final target, source: final source)) {
       (artwork[target] ??= {})[source] = target.onSourceClock(scalar,source.scalar);
+    } else if (channel.retime && channel.clip != null) {
+      final write = channel.writeClips;
+      if (write == null) return;
+      (timing[write] ??= []).add(localCurve(
+          (entry: channel.entry, clip: channel.clip!),
+          replace ? scalar : keptUnderExpression(channel.scalar, scalar)));
     } else {
       ordinary[channel] = scalar;
     }
+  }
+  for (final entry in timing.entries) {
+    if (!entry.key(entry.value)) return;
   }
   _commitChannelEdits(ordinary, replace: replace);
   for (final MapEntry(key: target, value: channels) in artwork.entries) {
@@ -199,10 +210,7 @@ void _commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
       slot.$2.add(channel.prop!);
       slot.$3.add(next);
     } else if (channel.retime) {
-      // One Retime per layer, so there is nothing to batch: the write is
-      // already one op and therefore one undo step.
-      writeRetimeCurve(writer, next, placement: channel.clip == null
-          ? null : (entry: channel.entry, clip: channel.clip!));
+      writer.setRetimeProperty(value: next);
     } else if (channel.volume) {
       writer.setVolumeDb(value: next);
     } else if (channel.text case final source?) {

@@ -20,14 +20,11 @@ import 'layer_fold_frb.dart';
 import 'retime_popovers.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
 
-void writeRetimeCurve(LayerReference layer, BridgeScalar value,
-    {CurvePlacement? placement}) {
-  if (placement == null) {
-    layer.setRetimeProperty(value: value);
-  } else {
-    layer.setClipRetime(clip: placement.clip.id, value: clipCurveClock(
-        value, placement.entry, placement.clip, local: true));
-  }
+bool writeRetimeCurve(LayerReference layer, BridgeScalar value,
+    {CurvePlacement? placement, required ClipCurveWriter writeClips}) {
+  if (placement != null) return writeClips([localCurve(placement, value)]);
+  layer.setRetimeProperty(value: value);
+  return true;
 }
 
 void previewRetimeCurve(CompositionReference comp, LayerReference layer,
@@ -208,13 +205,18 @@ bool canRetimeClip(BridgeClip clip) =>
 
 /// The clips picked in the Cut timeline that a Retime command reaches, the
 /// pressed one first.
-List<RetimeClip> retimeClips(LumitUiState ui) {
-  final primary = ui.cutClip.value?.clip.toString();
-  final ids = {if (primary != null) primary, ...ui.timelineClipIds.value};
+List<RetimeClip> retimeClips(LumitUiState ui, {Set<String>? selection}) {
+  final picked = selection ?? ui.timelineClipIds.value;
+  final focus = ui.cutClip.value?.clip.toString();
+  final primary = picked.contains(focus) ? focus : null;
+  final ids = {if (primary != null) primary, ...picked};
+  final lead = primary == null ? null : ui.model.placement(primary)?.clip;
+  final manual = ui.linkedForEdit && lead?.componentLink == null ? lead?.link : null;
   return [
     for (final id in ids)
       if (ui.model.placement(id) case final pick? when canRetimeClip(pick.clip))
-        (layer: pick.entry.layer, clip: pick.clip),
+        if (manual == null || id == primary || pick.clip.link != manual)
+          (layer: pick.entry.layer, clip: pick.clip),
   ];
 }
 
@@ -237,18 +239,6 @@ double clipAverageSpeed(BridgeClip clip, double fps) {
       100;
 }
 
-void _applyTiming(BuildContext context, BridgeSelectionEdit action) {
-  final ui = _uiOf(context);
-  final comp = ui.selectedComp;
-  if (comp == null) return;
-  final result = comp.editSelection(action: action, revision: ui.model.heldRevision);
-  ui.reportCut(result);
-  if (result == BridgeCutResult.done) {
-    Provider.of<LumitState>(context, listen: false).notifyDocumentChanged();
-  }
-  ui.model.refresh();
-}
-
 void _editCurves(BuildContext context, List<RetimeClip> clips,
     BridgeScalar? Function(BridgeClip) update) {
   final curves = [
@@ -262,12 +252,19 @@ void _editCurves(BuildContext context, List<RetimeClip> clips,
 }
 
 void applyClipCurves(BuildContext context, List<BridgeClipCurve> curves) =>
-    _applyTiming(context, BridgeSelectionEdit.curves(curves: curves));
+    _uiOf(context).writeClipCurves(curves);
 
-void setClipsSpeed(BuildContext context, List<RetimeClip> clips, double percent) =>
-    _applyTiming(context, BridgeSelectionEdit.speed(
-      clips: [for (final item in clips) item.clip.id],
-      percent: percent.abs(), keepDirection: true));
+void setClipsSpeed(BuildContext context, List<RetimeClip> clips, double percent,
+    {bool reset = false}) {
+  final ui = _uiOf(context);
+  final ids = [for (final item in clips) item.clip.id];
+  if (ids.isEmpty) return;
+  ui.commitClipEdit(BridgeSelectionEdit.speed(
+      clips: ids,
+      linked: ui.carryTiming(ids),
+      percent: percent.abs(),
+      keepDirection: !reset));
+}
 
 void setClipsSpeedAtPlayhead(
     BuildContext context, List<RetimeClip> clips, double percent) {
@@ -289,7 +286,7 @@ void setClipsSpeedAtPlayhead(
 void stretchClipsToLength(BuildContext context, List<RetimeClip> clips, int frames) {
   final ui = _uiOf(context);
   if (clips.isEmpty || frames < 1) return;
-  _applyTiming(context, BridgeSelectionEdit.stretch(
+  ui.commitClipEdit(BridgeSelectionEdit.stretch(
     clips: [for (final item in clips) item.clip.id],
     frames: frames, ripple: ui.workspace.interface.cutAutoRipple,
     linked: ui.linkedForEdit,
@@ -309,9 +306,7 @@ void reverseClips(BuildContext context, List<RetimeClip> clips) {
 }
 
 void resetClips(BuildContext context, List<RetimeClip> clips) =>
-    _applyTiming(context, BridgeSelectionEdit.speed(
-        clips: [for (final item in clips) item.clip.id],
-        percent: 100, keepDirection: false));
+    setClipsSpeed(context, clips, 100, reset: true);
 
 void enableClipRetime(BuildContext context, List<RetimeClip> clips) =>
     _editCurves(context, clips, (clip) => canRetimeClip(clip) && !clip.retimed ? clip.displayedRetime : null);

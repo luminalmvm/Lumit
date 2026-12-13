@@ -20,6 +20,8 @@ import 'expression_editor.dart';
 import 'key_block.dart';
 import 'graph_editor_frb.dart';
 import 'graph_maths.dart';
+import 'clip_curve_clock.dart' show ClipCurveWriter;
+import '../src/rust/api/cut/selection.dart';
 import 'timeline_source_wave.dart';
 import 'timeline_extras_frb.dart';
 import 'sequence_view_frb.dart';
@@ -80,6 +82,7 @@ class SelectedKey {
 ///
 /// Returns whether anything was written.
 bool commitKeyGesture({
+  required ClipCurveWriter writeClips,
   required List<SelectedKey> places,
   required KeyStretch moved,
   required bool whole,
@@ -101,6 +104,7 @@ bool commitKeyGesture({
   var changed = false;
   asOneUndoStep(project, () {
     final channels = <GraphChannel>[];
+    final curves = <BridgeClipCurve>[];
     final picked = <String>{};
     for (final (place, times) in byRow.values) {
       if (place.artwork case final target?) {
@@ -118,10 +122,15 @@ bool commitKeyGesture({
         }
         channels.addAll(bindings);
       } else if (moveLaneKeys(
+          writeClips: (values) {
+            curves.addAll(values);
+            return false;
+          },
           entry: place.entry, row: place.row, times: times, comp: comp)) {
         changed = true;
       }
     }
+    if (curves.isNotEmpty && writeClips(curves)) changed = true;
     if (picked.isNotEmpty) {
       final fps = fpsNum / fpsDen;
       changed = moveSelectedKeys(
@@ -188,6 +197,7 @@ List<SnapTarget> timelineSnapTargets({
 
 class LayerArea extends StatelessWidget {
   final CompositionReference comp;
+  final ClipCurveWriter writeClips;
   final RazorSnap razorSnap;
 
   /// The layers as the panel decided them — the same [LayerRow] list the
@@ -367,6 +377,7 @@ class LayerArea extends StatelessWidget {
   const LayerArea({
     super.key,
     required this.comp,
+    required this.writeClips,
     required this.razorSnap,
     required this.rows,
     this.barNames = false,
@@ -498,7 +509,7 @@ class LayerArea extends StatelessWidget {
         ? axis.frameAt(local.dx).toDouble()
         : axis.frameAtExact(local.dx);
     final planted = plantKeyOnChannels(
-      channels: graphChannels(layers: [at.layer.entry], selected: [at.rowId],
+      channels: graphChannels(writeClips: writeClips, layers: [at.layer.entry], selected: [at.rowId],
           artworkOf: (_) => at.layer.artwork[at.row]?.placement),
       frame: frame,
       fps: fps,
@@ -535,6 +546,7 @@ class LayerArea extends StatelessWidget {
   /// block stretch commits here.
   void _moveHeldKeys(KeyStretch moved) {
     if (commitKeyGesture(
+      writeClips: writeClips,
       places: _selectedKeyPlaces(),
       moved: moved,
       whole: magnet &&
@@ -1189,6 +1201,7 @@ class LayerArea extends StatelessWidget {
                                     valueListenable: selectedKeys,
                                     builder: (context, _, __) =>
                                         KeyBlockOverlay(
+                                          writeClips: writeClips,
                                           places: _selectedKeyPlaces(),
                                           axis: axis,
                                           stretch: stretch,
@@ -1374,6 +1387,7 @@ class LayerArea extends StatelessWidget {
     // pressed to open it, as a row with no keys shows it in its own lane.
     if (row case FoldExpressionRow(:final parent)) {
       final channels = graphChannels(
+        writeClips: writeClips,
         layers: [entry],
         selected: [owner?.pathOf(parent) ?? foldRowPath(id, parent)],
         artworkOf: (_) => artwork,
@@ -1418,7 +1432,7 @@ class LayerArea extends StatelessWidget {
           row is! FoldTransformRow) {
         return null;
       }
-      final channels = graphChannels(layers: [entry], selected: [rowId],
+      final channels = graphChannels(writeClips: writeClips, layers: [entry], selected: [rowId],
           artworkOf: (_) => artwork);
       final driven = [
         for (final channel in channels)

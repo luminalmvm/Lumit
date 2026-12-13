@@ -901,7 +901,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                   ticked: false),
               _cell(close, 'ctl-menu-speed-reset', l10n.clipResetSpeed,
                   () => _setSpeed(100, reset: true),
-                  enabled: _pickedRetime().any((p) => p.$2.retimed),
+                  enabled: _pickedRetime().any((p) => p.clip.retimed),
                   ticked: false),
               const MenuDivider(),
               _cell(close, 'ctl-menu-speed-copy', l10n.cutCopySpeed,
@@ -1172,10 +1172,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
   }
 
   void _editSelection(BridgeSelectionEdit action) {
-    final ui = cutUi;
-    final comp = ui?.selectedComp;
-    if (ui == null || comp == null) return;
-    _afterCut(_cut(() => comp.editSelection(action: action, revision: ui.model.heldRevision)));
+    cutUi?.commitClipEdit(action);
   }
 
   void _group({required bool join}) {
@@ -1184,12 +1181,11 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     _editSelection(BridgeSelectionEdit.group(clips: ids, join: join));
   }
 
-  List<(CutTrack, BridgeClip)> _pickedRetime() => [
-        for (final id in cutPicked)
-          if (cutTrackOf[id] case final at?)
-            if (cutTracks[at].clip(id) case final clip? when canRetimeClip(clip))
-              (cutTracks[at], clip),
-      ];
+  List<RetimeClip> _pickedRetime() {
+    final ui = cutUi;
+    if (ui == null) return const [];
+    return retimeClips(ui, selection: cutPicked);
+  }
 
   Future<void> _askSpeed() async {
     final percent =
@@ -1198,10 +1194,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
   }
 
   void _setSpeed(double percent, {bool reset = false}) {
-    final ids = [for (final p in _pickedRetime()) p.$2.id];
-    if (ids.isEmpty) return;
-    _editSelection(BridgeSelectionEdit.speed(
-        clips: ids, percent: percent, keepDirection: !reset));
+    setClipsSpeed(context, _pickedRetime(), percent, reset: reset);
   }
 
   /// The copied speed line onto every picked picture clip, stretched to
@@ -1213,7 +1206,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     final fps = ui.model.fps;
     final (fpsNum, fpsDen) = ui.model.fpsExact;
     final changes = <BridgeClipCurve>[];
-    for (final (_, clip) in picked) {
+    for (final (:clip, layer: _) in picked) {
       final own = keysOf(clip.displayedRetime);
       if (own.isEmpty || fps <= 0) continue;
       final keys = envelopeStretchedOnto(
@@ -1226,7 +1219,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
         changes.add(BridgeClipCurve(clip: clip.id, value: BridgeScalar.keyframed(keys)));
       }
     }
-    if (changes.isNotEmpty) _editSelection(BridgeSelectionEdit.curves(curves: changes));
+    ui.writeClipCurves(changes);
   }
 
   void _setBlend(int? index) {

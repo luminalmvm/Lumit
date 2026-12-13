@@ -46,3 +46,37 @@ pub fn resolve<'a>(
     }
     Some(ids)
 }
+
+pub fn components<'a>(
+    clips: impl Iterator<Item = &'a Clip>,
+    ids: &[Uuid],
+) -> Option<Vec<(Uuid, Vec<Uuid>)>> {
+    let mut wanted: HashMap<_, _> = ids.iter().map(|&id| (id, None)).collect();
+    let mut by_link: HashMap<Uuid, Vec<&Clip>> = HashMap::new();
+    for clip in clips {
+        if let Some(item) = wanted.get_mut(&clip.id) {
+            *item = Some(clip);
+        }
+        if let Some(link) = clip.component_link() {
+            by_link.entry(link).or_default().push(clip);
+        }
+    }
+    let mut seen = HashSet::new();
+    let mut result = Vec::new();
+    for id in ids {
+        if !seen.insert(*id) {
+            continue;
+        }
+        let clip = wanted.get(id).copied().flatten()?;
+        let peers = clip
+            .component_link()
+            .and_then(|link| by_link.get(&link))
+            .into_iter()
+            .flatten()
+            .filter(|other| clip.shares_placement(other) && seen.insert(other.id))
+            .map(|other| other.id)
+            .collect();
+        result.push((*id, peers));
+    }
+    Some(result)
+}

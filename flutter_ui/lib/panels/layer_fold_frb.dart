@@ -2409,6 +2409,7 @@ void asOneUndoStep(ProjectReference? project, void Function() body,
 /// caller wraps them in an undo group ([asOneUndoStep]) so the whole of it is
 /// one step; that is the reason the group exists.
 bool moveLaneKeys({
+  required ClipCurveWriter writeClips,
   required BridgeLayerEntry entry,
   required LayerFoldRow row,
   required Map<int, BridgeRational> times,
@@ -2573,8 +2574,8 @@ bool moveLaneKeys({
       if (keys == null) return false;
       final next = moved(keys);
       if (next == null) return false;
-      writeRetimeCurve(entry.layer, withKeys(scalar, next, 0), placement: placement);
-      return true;
+      return writeRetimeCurve(entry.layer, withKeys(scalar, next, 0),
+          placement: placement, writeClips: writeClips);
 
     case FoldVolumeRow(:final scalar):
       if (scalar is! BridgeScalar_Keyframed) return false;

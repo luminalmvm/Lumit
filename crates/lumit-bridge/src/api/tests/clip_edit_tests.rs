@@ -656,3 +656,16 @@ fn moving_an_overlay_into_a_shot_and_back_preserves_its_clock_words_and_undo(
 }
 
 mod ownership;
+
+pub(super) fn speed(comp: &CompositionReference, clip: Uuid, percent: f64) {
+    let edit = crate::api::cut::selection::BridgeSelectionEdit::Speed {
+        clips: vec![clip],
+        percent,
+        keep_direction: false,
+        linked: false,
+    };
+    assert!(matches!(
+        comp.edit_selection(edit, None),
+        Ok(BridgeCutResult::Done)
+    ));
+}

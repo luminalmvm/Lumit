@@ -4,7 +4,6 @@
 
 use flutter_rust_bridge::frb;
 use lumit_core::sequence::transition::{swept_rows, Group, TABLE};
-use lumit_core::time::Rational;
 use uuid::Uuid;
 
 use crate::api::{
@@ -175,36 +174,5 @@ impl LayerReference {
             .transition
             .as_ref()
             .map(|e| BridgeEffectInstance::new(e.clone(), offset)))
-    }
-
-    /// Set one clip's playback speed, as a percentage.
-    ///
-    /// The clip keeps its place on the row: its start and its length are
-    /// untouched, so an edit point already on a beat stays on it, and the
-    /// stretch of source it plays follows from the speed. Its first frame is
-    /// pinned, so re-speeding never moves where a clip begins.
-    ///
-    /// `end_percent` makes it a ramp, running straight from one speed to the
-    /// other; leave it equal to `percent` for a constant speed. Negative runs
-    /// the clip backwards. A speed that turns the clip round starts it from
-    /// the far end of what it played, so Reset after Reverse plays the same
-    /// stretch forwards again. Straight through at 100% is no retime at all,
-    /// so after a Reset the clip is as it was before it was ever retimed.
-    #[frb(sync)]
-    pub fn set_clip_speed(
-        &self,
-        clip: Uuid,
-        percent: f64,
-        end_percent: f64,
-    ) -> Result<(), BridgeError> {
-        let (mut clips, index) = self.clips_and_index(clip)?;
-        let rate = |v: f64| {
-            Rational::from_f64_on_grid(v / 100.0, Rational::FLICK_DEN)
-                .map_err(|_| BridgeError::InvalidTime)
-        };
-        clips[index]
-            .set_speed(rate(percent)?, rate(end_percent)?)
-            .ok_or(BridgeError::InvalidTime)?;
-        self.commit_clips(clips)
     }
 }

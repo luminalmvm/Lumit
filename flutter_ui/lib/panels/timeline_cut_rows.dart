@@ -660,6 +660,7 @@ class TimelineProperties {
                             return;
                           }
                         final channels = graphChannels(
+                          writeClips: _ui.writeClipCurves,
                             layers: [layer.entry],
                             selected: [layer.pathOf(row)],
                             artworkOf: (_) => artwork);
@@ -706,6 +707,7 @@ class TimelineProperties {
                         if (places.length > 1)
                           Positioned.fill(
                               child: KeyBlockOverlay(
+                                writeClips: _ui.writeClipCurves,
                                   places: places,
                                   axis: axis,
                                   stretch: _panel._keyStretch,
@@ -791,6 +793,7 @@ class TimelineProperties {
       for (final layer in _rows.values) ..._places(layer, selected: moved.keys)
     ];
     if (commitKeyGesture(
+        writeClips: _ui.writeClipCurves,
         places: places,
         moved: moved,
         whole: magnet &&

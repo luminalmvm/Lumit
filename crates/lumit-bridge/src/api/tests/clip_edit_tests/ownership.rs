@@ -80,7 +80,8 @@ fn independent_nested_sound_follows_only_its_picture_through_a_split(
     let right = before.0[1].id;
     use crate::api::cut::selection::BridgeSelectionEdit;
     let speed = || BridgeSelectionEdit::Speed {
-        clips: vec![right, before.1[1].id],
+        clips: vec![right],
+        linked: true,
         percent: 200.0,
         keep_direction: true,
     };
@@ -147,6 +148,61 @@ fn independent_nested_sound_follows_only_its_picture_through_a_split(
         2
     );
     assert!(edit.read_timeline(Some(revision))?.changes.is_none());
+    let end = picture.get_clips()?[1].end_frame;
+    assert_eq!(
+        edit.cut_trim(right, 27, end, false, false, false, None)?,
+        BridgeCutResult::Done
+    );
+    assert_eq!(edit.edit_selection(speed(), None)?, BridgeCutResult::Done);
+    let common = |frame| -> Result<(), Box<dyn std::error::Error>> {
+        let t = edit.time_of_frame(frame)?;
+        let at = lumit_core::time::Rational::new(t.num, t.den)?;
+        let pic = &row_clips(&picture)[1];
+        let snd = &row_clips(&sound)[1];
+        assert_ne!(pic.place_start, snd.place_start);
+        assert_eq!(
+            pic.source_at(at).ok_or("picture")?,
+            snd.source_at(at).ok_or("sound")?
+        );
+        Ok(())
+    };
+    common(30)?;
+    common(44)?;
+    project.undo()?;
+    use crate::api::effect::{BridgeKeyframe, BridgeScalar, BridgeSideInterp};
+    let mut keys = Vec::new();
+    for (frame, from) in [(0, 27), (10, 37), (16, 37), (30, 27)] {
+        let t = edit.time_of_frame(from)?;
+        keys.push(BridgeKeyframe {
+            time: edit.time_of_frame(frame)?,
+            value: t.num as f64 / t.den as f64,
+            interp_in: BridgeSideInterp::Linear,
+            interp_out: BridgeSideInterp::Linear,
+        });
+    }
+    let curves = |linked| BridgeSelectionEdit::Curves {
+        curves: vec![crate::api::cut::selection::BridgeClipCurve {
+            clip: right,
+            value: BridgeScalar::Keyframed(keys.clone()),
+        }],
+        linked,
+    };
+    assert_eq!(
+        edit.edit_selection(curves(false), None)?,
+        BridgeCutResult::Done
+    );
+    assert_eq!(row_clips(&sound), before.1);
+    project.undo()?;
+    assert_eq!(
+        edit.edit_selection(curves(true), None)?,
+        BridgeCutResult::Done
+    );
+    for f in [27, 33, 38, 43, 51, 57] {
+        common(f)?;
+    }
+    project.undo()?;
+    project.undo()?;
+    assert_eq!(before, (row_clips(&picture), row_clips(&sound)));
     assert_eq!(edit.cut_make_independent(right)?, BridgeCutResult::Done);
     let after = (row_clips(&picture), row_clips(&sound));
     assert_eq!(after.0[0], before.0[0]);
@@ -178,6 +234,13 @@ fn independent_nested_sound_follows_only_its_picture_through_a_split(
         edit.cut_set_link(vec![right, after.1[1].id], true)?,
         BridgeCutResult::Done
     );
+    let narration = row_clips(&sound);
+    assert_eq!(
+        edit.edit_selection(curves(true), None)?,
+        BridgeCutResult::Done
+    );
+    assert_eq!(row_clips(&sound), narration);
+    project.undo()?;
     assert_eq!(edit.cut_make_independent(right)?, BridgeCutResult::Done);
     assert_eq!(row_clips(&sound)[1].source, after.1[1].source);
     project.close()?;
@@ -385,6 +448,67 @@ fn copying_a_layer_keeps_the_routing_on_its_own_effect() -> Result<(), Box<dyn s
     let other = project.new_composition("Other".into(), None)?;
     let outside = other.paste_layer(original.copy_layer()?, None)?;
     assert!(outside.item()?.audio_routes.sidechains.is_empty());
+    project.close()?;
+    Ok(())
+}
+
+#[test]
+fn native_timing_edits_keep_their_layer_owners_and_undo_together(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::api::composition::layer_edit::BridgeLayerEdit as Edit;
+    use crate::api::layer::BridgeLayerSwitch;
+    let project = LumitBridgeState::new_project(None)?;
+    let source = project.new_composition("Shot".into(), None)?;
+    source.add_solid_layer(None)?;
+    let edit = project.new_composition("Scene".into(), None)?;
+    let a = edit.add_precomp_layer(&source, None, Some(12))?;
+    let b = edit.add_precomp_layer(&source, None, Some(40))?;
+    let selected = vec![a.id(), b.id()];
+    let initial = a.get_info()?;
+    let change = |at| edit.edit_layers(selected.clone(), Edit::Retime { enabled: true }, Some(at));
+    b.set_switch(BridgeLayerSwitch::Locked, true)?;
+    let rev = edit.document_revision()?;
+    assert!(change(rev).is_err());
+    assert_eq!(edit.document_revision()?, rev);
+    assert_eq!(a.get_info()?, initial);
+    project.undo()?;
+    assert!(change(rev).is_err());
+    let rev = edit.document_revision()?;
+    change(rev)?;
+    assert_eq!(edit.document_revision()?, rev + 1);
+    let ra = a.get_retime_property()?.ok_or("first map")?;
+    let rb = b.get_retime_property()?.ok_or("second map")?;
+    assert_ne!(ra, rb);
+    let missing = Edit::RetimeMaps {
+        maps: vec![(a.id(), ra.clone()), (a.id(), ra.clone())],
+    };
+    assert!(edit.edit_layers(selected.clone(), missing, None).is_err());
+    assert_eq!(edit.document_revision()?, rev + 1);
+    project.undo()?;
+    assert_eq!(a.get_info()?, initial);
+    assert!(b.get_retime_property()?.is_none());
+    project.redo()?;
+    let at = edit.document_revision()?;
+    edit.edit_layers(
+        selected.clone(),
+        Edit::Stretch {
+            speed_percent: 200.,
+        },
+        Some(at),
+    )?;
+    assert_ne!(a.get_retime_property()?, Some(ra.clone()));
+    assert_ne!(b.get_retime_property()?, Some(rb.clone()));
+    for layer in [a, b] {
+        assert!(
+            matches!(layer.item()?.kind,lumit_core::model::LayerKind::Precomp{comp} if comp==source.id())
+        );
+        let placed = layer.get_clips()?;
+        assert_eq!(placed.len(), 1);
+        assert!(placed[0].retimed);
+    }
+    project.undo()?;
+    assert_eq!(a.get_retime_property()?, Some(ra));
+    assert_eq!(b.get_retime_property()?, Some(rb));
     project.close()?;
     Ok(())
 }

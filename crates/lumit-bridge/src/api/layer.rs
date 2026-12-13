@@ -3769,19 +3769,6 @@ impl LayerReference {
             .collect())
     }
 
-    /// Replace one clip's whole retime map, keyed in clip-local time.
-    ///
-    /// The envelope in the sequence view writes through here: it speaks the
-    /// same keyframes the graph editor's Vegas lens does (they are one
-    /// representation), so one editor serves both. The clip keeps its place;
-    /// what it plays follows from the map.
-    #[frb(sync)]
-    pub fn set_clip_retime(&self, clip: Uuid, value: BridgeScalar) -> Result<(), BridgeError> {
-        let (mut clips, index) = self.clips_and_index(clip)?;
-        crate::editorial_placement::edit_retime(&mut clips[index], value)?;
-        self.commit_clips(clips)
-    }
-
     /// Set the fade at one end of a clip, or at both
     /// (docs/impl/audio-timeline.md §3).
     ///

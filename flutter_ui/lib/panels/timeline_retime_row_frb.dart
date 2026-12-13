@@ -116,7 +116,8 @@ class _RetimeRowState extends State<RetimeRow> {
   }
 
   void _write(BridgeScalar value) =>
-      writeRetimeCurve(widget.layer, value, placement: widget.placement);
+      writeRetimeCurve(widget.layer, value, placement: widget.placement,
+          writeClips: Provider.of<LumitUiState>(context, listen: false).writeClipCurves);
 
   /// A drag starting on a frame with **no key plants one** holding the value
   /// already showing: nothing moves, and the preview then *replaces* a real

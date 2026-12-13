@@ -66,21 +66,18 @@ class ClipLinks {
 
   bool contains(String id) => _memberships.containsKey(id);
 
+  Iterable<String> linked(UuidValue link) => _groups[(false, link)] ?? const {};
+
   Set<String> expand(Iterable<String> ids, {bool Function(String)? visible}) {
-    final result = <String>{};
-    final firstHop = <Object>{};
-    final secondHop = <Object>{};
-    for (final id in ids) {
-      result.add(id);
-      for (final key in _memberships[id] ?? const []) {
-        if (!firstHop.add(key)) continue;
+    final result = ids.toSet();
+    final pending = result.toList();
+    final seen = <Object>{};
+    for (var i = 0; i < pending.length; i++) {
+      for (final key in _memberships[pending[i]] ?? const []) {
+        if (!seen.add(key)) continue;
         for (final peer in _groups[key]!) {
           if (visible != null && !visible(peer)) continue;
-          for (final group in _memberships[peer]!) {
-            if (!secondHop.add(group)) continue;
-            final members = _groups[group]!;
-            result.addAll(visible == null ? members : members.where(visible));
-          }
+          if (result.add(peer)) pending.add(peer);
         }
       }
     }

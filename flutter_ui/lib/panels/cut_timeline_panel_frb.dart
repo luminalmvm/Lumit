@@ -58,7 +58,7 @@ import 'cut_kinds.dart';
 import 'template_place.dart' show placeTemplateInCut;
 import 'retime_commands.dart' show askToFreezeClips, canRetime, canRetimeClip,
     enableClipRetime, freezeAtPlayhead, setRetime,
-    previewRetimeCurve;
+    previewRetimeCurve, RetimeClip, retimeClips, setClipsSpeed;
 import 'clip_curve_clock.dart' show ClipCurve, clipCurveClock;
 import '../shell/menu_layer_frb.dart' show blendModeNames;
 import '../shell/number_dialog_frb.dart' show askNumberFrb;

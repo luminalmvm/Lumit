@@ -164,9 +164,10 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
   TResult maybeWhen<TResult extends Object?>({
     TResult Function(List<UuidValue> clips, bool join)? group,
     TResult Function(List<UuidValue> clips, int? index)? blend,
-    TResult Function(List<UuidValue> clips, double percent, bool keepDirection)?
+    TResult Function(List<UuidValue> clips, double percent, bool keepDirection,
+            bool linked)?
         speed,
-    TResult Function(List<BridgeClipCurve> curves)? curves,
+    TResult Function(List<BridgeClipCurve> curves, bool linked)? curves,
     TResult Function(
             List<UuidValue> clips, int frames, bool ripple, bool linked)?
         stretch,
@@ -179,9 +180,10 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
       case BridgeSelectionEdit_Blend() when blend != null:
         return blend(_that.clips, _that.index);
       case BridgeSelectionEdit_Speed() when speed != null:
-        return speed(_that.clips, _that.percent, _that.keepDirection);
+        return speed(
+            _that.clips, _that.percent, _that.keepDirection, _that.linked);
       case BridgeSelectionEdit_Curves() when curves != null:
-        return curves(_that.curves);
+        return curves(_that.curves, _that.linked);
       case BridgeSelectionEdit_Stretch() when stretch != null:
         return stretch(_that.clips, _that.frames, _that.ripple, _that.linked);
       case _:
@@ -206,10 +208,10 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
   TResult when<TResult extends Object?>({
     required TResult Function(List<UuidValue> clips, bool join) group,
     required TResult Function(List<UuidValue> clips, int? index) blend,
-    required TResult Function(
-            List<UuidValue> clips, double percent, bool keepDirection)
+    required TResult Function(List<UuidValue> clips, double percent,
+            bool keepDirection, bool linked)
         speed,
-    required TResult Function(List<BridgeClipCurve> curves) curves,
+    required TResult Function(List<BridgeClipCurve> curves, bool linked) curves,
     required TResult Function(
             List<UuidValue> clips, int frames, bool ripple, bool linked)
         stretch,
@@ -221,9 +223,10 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
       case BridgeSelectionEdit_Blend():
         return blend(_that.clips, _that.index);
       case BridgeSelectionEdit_Speed():
-        return speed(_that.clips, _that.percent, _that.keepDirection);
+        return speed(
+            _that.clips, _that.percent, _that.keepDirection, _that.linked);
       case BridgeSelectionEdit_Curves():
-        return curves(_that.curves);
+        return curves(_that.curves, _that.linked);
       case BridgeSelectionEdit_Stretch():
         return stretch(_that.clips, _that.frames, _that.ripple, _that.linked);
     }
@@ -245,10 +248,10 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
   TResult? whenOrNull<TResult extends Object?>({
     TResult? Function(List<UuidValue> clips, bool join)? group,
     TResult? Function(List<UuidValue> clips, int? index)? blend,
-    TResult? Function(
-            List<UuidValue> clips, double percent, bool keepDirection)?
+    TResult? Function(List<UuidValue> clips, double percent, bool keepDirection,
+            bool linked)?
         speed,
-    TResult? Function(List<BridgeClipCurve> curves)? curves,
+    TResult? Function(List<BridgeClipCurve> curves, bool linked)? curves,
     TResult? Function(
             List<UuidValue> clips, int frames, bool ripple, bool linked)?
         stretch,
@@ -260,9 +263,10 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
       case BridgeSelectionEdit_Blend() when blend != null:
         return blend(_that.clips, _that.index);
       case BridgeSelectionEdit_Speed() when speed != null:
-        return speed(_that.clips, _that.percent, _that.keepDirection);
+        return speed(
+            _that.clips, _that.percent, _that.keepDirection, _that.linked);
       case BridgeSelectionEdit_Curves() when curves != null:
-        return curves(_that.curves);
+        return curves(_that.curves, _that.linked);
       case BridgeSelectionEdit_Stretch() when stretch != null:
         return stretch(_that.clips, _that.frames, _that.ripple, _that.linked);
       case _:
@@ -441,7 +445,8 @@ class BridgeSelectionEdit_Speed extends BridgeSelectionEdit {
   const BridgeSelectionEdit_Speed(
       {required final List<UuidValue> clips,
       required this.percent,
-      required this.keepDirection})
+      required this.keepDirection,
+      required this.linked})
       : _clips = clips,
         super._();
 
@@ -454,6 +459,7 @@ class BridgeSelectionEdit_Speed extends BridgeSelectionEdit {
 
   final double percent;
   final bool keepDirection;
+  final bool linked;
 
   /// Create a copy of BridgeSelectionEdit
   /// with the given fields replaced by the non-null parameter values.
@@ -471,16 +477,21 @@ class BridgeSelectionEdit_Speed extends BridgeSelectionEdit {
             const DeepCollectionEquality().equals(other._clips, _clips) &&
             (identical(other.percent, percent) || other.percent == percent) &&
             (identical(other.keepDirection, keepDirection) ||
-                other.keepDirection == keepDirection));
+                other.keepDirection == keepDirection) &&
+            (identical(other.linked, linked) || other.linked == linked));
   }
 
   @override
-  int get hashCode => Object.hash(runtimeType,
-      const DeepCollectionEquality().hash(_clips), percent, keepDirection);
+  int get hashCode => Object.hash(
+      runtimeType,
+      const DeepCollectionEquality().hash(_clips),
+      percent,
+      keepDirection,
+      linked);
 
   @override
   String toString() {
-    return 'BridgeSelectionEdit.speed(clips: $clips, percent: $percent, keepDirection: $keepDirection)';
+    return 'BridgeSelectionEdit.speed(clips: $clips, percent: $percent, keepDirection: $keepDirection, linked: $linked)';
   }
 }
 
@@ -491,7 +502,8 @@ abstract mixin class $BridgeSelectionEdit_SpeedCopyWith<$Res>
           $Res Function(BridgeSelectionEdit_Speed) _then) =
       _$BridgeSelectionEdit_SpeedCopyWithImpl;
   @useResult
-  $Res call({List<UuidValue> clips, double percent, bool keepDirection});
+  $Res call(
+      {List<UuidValue> clips, double percent, bool keepDirection, bool linked});
 }
 
 /// @nodoc
@@ -509,6 +521,7 @@ class _$BridgeSelectionEdit_SpeedCopyWithImpl<$Res>
     Object? clips = null,
     Object? percent = null,
     Object? keepDirection = null,
+    Object? linked = null,
   }) {
     return _then(BridgeSelectionEdit_Speed(
       clips: null == clips
@@ -523,6 +536,10 @@ class _$BridgeSelectionEdit_SpeedCopyWithImpl<$Res>
           ? _self.keepDirection
           : keepDirection // ignore: cast_nullable_to_non_nullable
               as bool,
+      linked: null == linked
+          ? _self.linked
+          : linked // ignore: cast_nullable_to_non_nullable
+              as bool,
     ));
   }
 }
@@ -531,7 +548,7 @@ class _$BridgeSelectionEdit_SpeedCopyWithImpl<$Res>
 
 class BridgeSelectionEdit_Curves extends BridgeSelectionEdit {
   const BridgeSelectionEdit_Curves(
-      {required final List<BridgeClipCurve> curves})
+      {required final List<BridgeClipCurve> curves, required this.linked})
       : _curves = curves,
         super._();
 
@@ -541,6 +558,8 @@ class BridgeSelectionEdit_Curves extends BridgeSelectionEdit {
     // ignore: implicit_dynamic_type
     return EqualUnmodifiableListView(_curves);
   }
+
+  final bool linked;
 
   /// Create a copy of BridgeSelectionEdit
   /// with the given fields replaced by the non-null parameter values.
@@ -556,16 +575,17 @@ class BridgeSelectionEdit_Curves extends BridgeSelectionEdit {
     return identical(this, other) ||
         (other.runtimeType == runtimeType &&
             other is BridgeSelectionEdit_Curves &&
-            const DeepCollectionEquality().equals(other._curves, _curves));
+            const DeepCollectionEquality().equals(other._curves, _curves) &&
+            (identical(other.linked, linked) || other.linked == linked));
   }
 
   @override
-  int get hashCode =>
-      Object.hash(runtimeType, const DeepCollectionEquality().hash(_curves));
+  int get hashCode => Object.hash(
+      runtimeType, const DeepCollectionEquality().hash(_curves), linked);
 
   @override
   String toString() {
-    return 'BridgeSelectionEdit.curves(curves: $curves)';
+    return 'BridgeSelectionEdit.curves(curves: $curves, linked: $linked)';
   }
 }
 
@@ -576,7 +596,7 @@ abstract mixin class $BridgeSelectionEdit_CurvesCopyWith<$Res>
           $Res Function(BridgeSelectionEdit_Curves) _then) =
       _$BridgeSelectionEdit_CurvesCopyWithImpl;
   @useResult
-  $Res call({List<BridgeClipCurve> curves});
+  $Res call({List<BridgeClipCurve> curves, bool linked});
 }
 
 /// @nodoc
@@ -592,12 +612,17 @@ class _$BridgeSelectionEdit_CurvesCopyWithImpl<$Res>
   @pragma('vm:prefer-inline')
   $Res call({
     Object? curves = null,
+    Object? linked = null,
   }) {
     return _then(BridgeSelectionEdit_Curves(
       curves: null == curves
           ? _self._curves
           : curves // ignore: cast_nullable_to_non_nullable
               as List<BridgeClipCurve>,
+      linked: null == linked
+          ? _self.linked
+          : linked // ignore: cast_nullable_to_non_nullable
+              as bool,
     ));
   }
 }

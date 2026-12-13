@@ -1,3 +1,4 @@
+import '../src/rust/api/cut/selection.dart';
 import '../src/rust/api/effect.dart';
 import '../src/rust/api/composition.dart';
 import '../src/rust/api/layer.dart';
@@ -23,6 +24,14 @@ extension ClipCurve on BridgeClip {
 }
 
 typedef CurvePlacement = ({BridgeLayerEntry entry, BridgeClip clip});
+
+typedef ClipCurveWriter = bool Function(List<BridgeClipCurve> curves);
+
+BridgeClipCurve localCurve(CurvePlacement placement, BridgeScalar value) =>
+    BridgeClipCurve(
+      clip: placement.clip.id,
+      value: clipCurveClock(value, placement.entry, placement.clip, local: true),
+    );
 
 class ProgrammeClipEffects {
   (CurvePlacement, List<BridgeEffectInstanceInfo>)? _held;

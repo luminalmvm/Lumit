@@ -1,4 +1,5 @@
 
+import 'clip_curve_clock.dart' show ClipCurveWriter;
 import 'dart:math';
 
 import 'package:flutter/foundation.dart';
@@ -70,6 +71,7 @@ class KeyBlockOverlay extends StatefulWidget {
 
   /// For a group header's rows, whose stack lives on the comp.
   final CompositionReference? comp;
+  final ClipCurveWriter writeClips;
   final ValueChanged<Offset> onEase;
   final VoidCallback onChanged;
 
@@ -90,6 +92,7 @@ class KeyBlockOverlay extends StatefulWidget {
     required this.fpsDen,
     required this.project,
     this.comp,
+    required this.writeClips,
     required this.onEase,
     required this.onChanged,
     required this.onSelectKey,
@@ -157,6 +160,7 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
   /// list rather than one key at a time.
   void commit(KeyStretch moved) {
     if (commitKeyGesture(
+      writeClips: widget.writeClips,
       places: widget.places,
       moved: moved,
       whole: _whole,

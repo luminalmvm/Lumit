@@ -112,6 +112,45 @@ impl Clip {
         }
     }
 
+    pub fn follow_timing(&mut self, before: &Clip, after: &Clip) -> Option<()> {
+        let own = self.place_start;
+        let end = self.place_end();
+        let same_take = self.source_in == before.source_in
+            && self.source_out == before.source_out
+            && self.place_duration == before.place_duration
+            && self.retime == before.retime;
+        let mut next = after.clone();
+        if !same_take {
+            let at = own.max(before.place_start);
+            if at >= end.min(before.place_end()) {
+                return None;
+            }
+            let shift = self
+                .source_at(at)?
+                .checked_sub(before.source_at(at)?)
+                .ok()?;
+            if own < next.place_start {
+                next = next.extend_start(own)?;
+            }
+            if end > next.place_end() {
+                next = next.extend_end(end)?;
+            }
+            if own > next.place_start {
+                next = next.trim_start(own)?;
+            }
+            if end < next.place_end() {
+                next = next.trim_end(end)?;
+            }
+            if !shift.is_zero() {
+                next = next.slip(shift)?;
+            }
+        }
+        self.source_in = next.source_in;
+        self.source_out = next.source_out;
+        self.retime.clone_from(&next.retime);
+        Some(())
+    }
+
     pub fn stretched(&self, start: Rational, end: Rational) -> Option<Clip> {
         let length = end.checked_sub(start).ok()?;
         if length <= Rational::ZERO || self.place_duration <= Rational::ZERO {
@@ -123,6 +162,7 @@ impl Clip {
             Animation::Keyframed(keys) => {
                 Animation::Keyframed(crate::retime::stretch_keys(keys, Rational::ZERO, k)?)
             }
+            Animation::Expression(_) => return None,
             held => held.clone(),
         };
         Some(Clip::from(ClipData {

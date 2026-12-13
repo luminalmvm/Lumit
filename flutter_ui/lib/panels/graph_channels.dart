@@ -129,6 +129,7 @@ class GraphChannel {
   /// True for the layer's Retime channel, which is neither a transform
   /// property nor an effect parameter but reads and writes like both.
   final bool retime;
+  final ClipCurveWriter? writeClips;
 
   /// True for the layer's Volume channel, in dB, written back through
   /// `setVolumeDb` the way the Retime goes through its own setter.
@@ -209,6 +210,7 @@ class GraphChannel {
     this.param,
     this.linkedParam,
     this.retime = false,
+    this.writeClips,
     this.volume = false,
     this.text,
     this.toolProperty,
@@ -247,6 +249,7 @@ class GraphChannel {
       param: source.param,
       linkedParam: source.linkedParam,
       retime: source.retime,
+      writeClips: source.writeClips,
       volume: source.volume,
       text: source.text,
       toolProperty: source.toolProperty,
@@ -326,6 +329,7 @@ List<GraphChannel> graphChannels({
   required List<BridgeLayerEntry> layers,
   required List<String> selected,
   ArtworkEditTarget? Function(String clipId)? artworkOf,
+  ClipCurveWriter? writeClips,
 }) {
   final out = <GraphChannel>[];
   for (final path in selected) {
@@ -398,6 +402,7 @@ List<GraphChannel> graphChannels({
           scalar: scalar,
           entry: entry,
           retime: true,
+          writeClips: writeClips,
           clip: placement,
         ));
       }

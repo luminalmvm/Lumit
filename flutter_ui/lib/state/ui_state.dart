@@ -46,12 +46,13 @@ import 'package:lumit_flutter/shell/welcome_frb.dart' show projectDisplayName;
 import 'package:lumit_flutter/src/rust/api/assets.dart'
     show BridgeTextDocument;
 import 'package:lumit_flutter/src/rust/api/audio.dart'
-    show audioClock, audioSetMuted, audioSetOffsetMs, setAudioDevice;
+    show audioClock, audioPause, audioSetMuted, audioSetOffsetMs, setAudioDevice;
 import 'package:lumit_flutter/src/rust/api/blender.dart';
 import 'package:lumit_flutter/src/rust/api/cache.dart';
 import 'package:lumit_flutter/src/rust/api/colour.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart' show BridgeCutResult;
+import 'package:lumit_flutter/src/rust/api/cut/selection.dart';
 import 'package:lumit_flutter/src/rust/api/cut/fold.dart' show BridgeCompositionEdit, BridgeFoldIssue;
 import 'package:lumit_flutter/src/rust/api/effect.dart'
     show BridgeRational, BridgeSideInterp;
@@ -1339,19 +1340,19 @@ class LumitUiState extends ChangeNotifier {
   /// the user: scrubbing the ruler stops playback *in order to* move the
   /// playhead, so putting it back would undo the very gesture that stopped it.
   void stopPlayback({bool restorePlayhead = true}) {
-    playing.value = false;
-    _loop = null;
-    _loopModeOverride = null;
-    _reverse = false;
-    _turned = false;
     selectedComp?.stopPlayback();
-    _returnPlayhead(restore: restorePlayhead);
+    _finishPlayback(restore: restorePlayhead);
   }
 
   /// The half of stopping that moves the playhead — shared by the user's stop
   /// and by playback running off the end on its own, because "where am I when
   /// it stops" should not depend on *why* it stopped.
-  void _returnPlayhead({bool restore = true}) {
+  void _finishPlayback({bool restore = true}) {
+    playing.value = false;
+    _loop = null;
+    _loopModeOverride = null;
+    _reverse = false;
+    _turned = false;
     _clock.stop();
     _clockWatch.stop();
     final from = _playedFrom;
@@ -1966,9 +1967,7 @@ class LumitUiState extends ChangeNotifier {
           _turn(comp, loop.start, reverse: false);
         }
       case LoopMode.once:
-        if (frame >= loop.end) {
-          stopPlayback();
-        }
+        break;
       case LoopMode.pingPong:
         // The turn frame has just been shown, so the next leg starts one
         // frame past it rather than showing it twice.
@@ -3540,12 +3539,11 @@ class LumitUiState extends ChangeNotifier {
             _turned = false;
             break;
           }
-          playing.value = false;
-          // Running off the end returns the playhead too: where you are
-          // when the transport stops should not depend on whether you stopped
-          // it or the composition ran out.
-          _returnPlayhead();
-        case WorkerResponse_CacheFilled():
+          if (playing.value) {
+          audioPause();
+          _finishPlayback();
+        }
+      case WorkerResponse_CacheFilled():
           cacheChanged.value++;
         // The pixels under the dropper. Held rather than acted on: the
         // magnifier draws whatever the last read said, and the click that
@@ -4431,6 +4429,36 @@ class LumitUiState extends ChangeNotifier {
   /// The one clip picked in the Cut timeline, with the layer it is on: what
   /// Effect controls shows the stack of, and where an effect applied from
   /// Effects & presets lands. Null with no clip picked, or several.
+  bool carryTiming(Iterable<UuidValue> clips) {
+    if (!linkedForEdit) return false;
+    final selected = timelineClipIds.value;
+    for (final clip in clips) {
+      final id = clip.toString();
+      if (!selected.contains(id)) continue;
+      final link = model.placement(id)?.clip.componentLink;
+      if (link != null &&
+          !model.placements.links.linked(link).every(selected.contains) &&
+          !(activePanel == Panel.audioTimeline && audioLinked.value)) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  bool commitClipEdit(BridgeSelectionEdit action) {
+    final comp = selectedComp;
+    if (comp == null) return false;
+    final result = comp.editSelection(action: action, revision: model.heldRevision);
+    reportCut(result);
+    if (result == BridgeCutResult.done) _app.notifyDocumentChanged();
+    model.refresh();
+    return result == BridgeCutResult.done;
+  }
+
+  bool writeClipCurves(List<BridgeClipCurve> curves) =>
+      curves.isNotEmpty && commitClipEdit(BridgeSelectionEdit.curves(
+        curves: curves, linked: carryTiming(curves.map((c) => c.clip))));
+
   final _timelineSelection = TimelineSelection();
   ValueListenable<ClipSelection?> get cutClip => _timelineSelection.focus;
   ClipSelection? get focusedPicture => _timelineSelection.picture;
