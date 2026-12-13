@@ -1,6 +1,29 @@
 use super::{shown_at, transition, Clip, ClipSource, Shown};
 use crate::model::{EffectInstance, Layer, LayerKind};
 
+impl Clip {
+    pub fn artwork_source(&self) -> Option<uuid::Uuid> {
+        match self.source {
+            ClipSource::Comp(source) => Some(source),
+            ClipSource::Adjustment => self.adjustment_coverage,
+            _ => None,
+        }
+    }
+}
+
+pub fn adjustment_coverage<'a>(
+    doc: &'a crate::model::Document,
+    picture: Option<Shown<'_>>,
+    lt: f64,
+) -> Option<(&'a crate::model::Composition, &'a Layer, f64)> {
+    let Shown::One { clip, .. } = picture? else {
+        return None;
+    };
+    let coverage = doc.comp(clip.adjustment_coverage?)?;
+    let layer = coverage.layers.first().filter(|layer| layer.is_adjustment())?;
+    Some((coverage, layer, clip.nested_time(coverage, lt)))
+}
+
 pub fn adjustment_gain(layer: &Layer, lt: f64) -> Option<f32> {
     let LayerKind::Sequence { clips } = &layer.kind else {
         return None;

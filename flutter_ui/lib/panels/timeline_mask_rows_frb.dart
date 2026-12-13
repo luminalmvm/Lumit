@@ -20,6 +20,7 @@ import '../state/template_controls.dart' show ControlRow;
 import '../state/timeline_columns.dart';
 import '../widgets/controls.dart';
 import 'package:lumit_flutter/state/preview_throttle.dart';
+import 'clip_artwork_binding.dart';
 import 'control_rows.dart' show ControlMark, maskControlRow;
 import 'timeline_extras_frb.dart';
 import 'keyframe_controls_frb.dart';
@@ -31,6 +32,7 @@ import 'timeline_layer_menu_frb.dart' show showMenuEntriesAt;
 /// every edit and every preview here is "the mask, with this changed".
 BridgeMask maskWith(
   BridgeMask m, {
+  UuidValue? id,
   String? name,
   List<BridgeVertex>? vertices,
   bool? closed,
@@ -42,7 +44,7 @@ BridgeMask maskWith(
   BridgeScalar? expansion,
 }) =>
     BridgeMask(
-      id: m.id,
+      id: id ?? m.id,
       name: name ?? m.name,
       vertices: vertices ?? m.vertices,
       closed: closed ?? m.closed,
@@ -56,6 +58,15 @@ BridgeMask maskWith(
       // never moves them (`set_mask` patches them back).
       pathKeys: m.pathKeys,
     );
+
+void _editMask(ClipArtworkBinding? artwork, LayerReference layer, UuidValue id,
+    void Function(LayerReference, UuidValue) write) {
+  if (artwork == null) {
+    write(layer, id);
+  } else if (artwork.ui.selectedComp == artwork.host) {
+    artwork.placement.editMask(id, write);
+  }
+}
 
 String maskModeLabel(BridgeMaskMode mode) => switch (mode) {
       BridgeMaskMode.none => l10n.maskModeNone,
@@ -185,6 +196,7 @@ mixin _InlineRename<T extends StatefulWidget> on State<T> {
 /// calls [onLabelTap], the outline highlights it, and Delete acts on it.
 class MaskRow extends StatefulWidget {
   final LayerReference layer;
+  final ClipArtworkBinding? artwork;
   final BridgeMask mask;
   final ValueColumn valueColumn;
 
@@ -195,6 +207,7 @@ class MaskRow extends StatefulWidget {
 
   const MaskRow({super.key, 
     required this.layer,
+    this.artwork,
     required this.mask,
     required this.valueColumn,
     required this.onChanged,
@@ -222,13 +235,14 @@ class _MaskRowState extends State<MaskRow> with _InlineRename<MaskRow> {
     List<BridgeScalar>? vertexFeather,
   }) {
     try {
-      widget.layer.setMask(
+      _editMask(widget.artwork, widget.layer, widget.mask.id, (layer, id) => layer.setMask(
         mask: maskWith(widget.mask,
+            id: id,
             name: name,
             inverted: inverted,
             mode: mode,
             vertexFeather: vertexFeather),
-      );
+      ));
       widget.onChanged();
     } catch (_) {
       // The mask or its layer went away between the draw and the click.
@@ -307,6 +321,28 @@ class _MaskRowState extends State<MaskRow> with _InlineRename<MaskRow> {
   void _menu(BuildContext context, Offset at) {
     final app = Provider.of<LumitState>(context, listen: false);
     final ui = Provider.of<LumitUiState>(context, listen: false);
+    if (widget.artwork != null) {
+      widget.onLabelTap?.call();
+      final mask = widget.mask;
+      final perPoint = mask.vertexFeather.isNotEmpty;
+      showMenuEntriesAt(context, at, [
+        MenuEntry(l10n.rename, startRename, action: 'layer.rename'),
+        MenuEntry(perPoint ? l10n.maskFeatherOneWidth : l10n.maskFeatherPerPoint,
+            () => _write(vertexFeather: perPoint ? const [] :
+                List<BridgeScalar>.filled(mask.vertices.length, mask.feather))),
+        MenuEntry(l10n.menuDuplicate, () {
+          _editMask(widget.artwork, widget.layer, mask.id, (layer, id) =>
+              layer.duplicateMasks(masks: [id]));
+          widget.onChanged();
+        }, action: 'layer.duplicate'),
+        MenuEntry(l10n.deleteMask, () {
+          _editMask(widget.artwork, widget.layer, mask.id, (layer, id) =>
+              layer.deleteMask(id: id));
+          widget.onChanged();
+        }, action: 'edit.delete.selection'),
+      ]);
+      return;
+    }
     final mine = pickedMasks(ui).any((p) => p.$2.contains(widget.mask.id));
     if (!mine) widget.onLabelTap?.call();
     final picked = pickedMaskSet(ui);
@@ -473,6 +509,7 @@ bool pasteMasksOnto(
 /// a mask.
 class MaskValueRow extends StatefulWidget {
   final LayerReference layer;
+  final ClipArtworkBinding? artwork;
   final CompositionReference comp;
   final BridgeMask mask;
   final MaskValue value;
@@ -489,6 +526,7 @@ class MaskValueRow extends StatefulWidget {
 
   const MaskValueRow({super.key, 
     required this.layer,
+    this.artwork,
     required this.comp,
     required this.mask,
     required this.value,
@@ -535,10 +573,11 @@ class _MaskValueRowState extends State<MaskValueRow> {
   }
 
   void _preview(BridgeScalar v) {
+    if (widget.artwork?.shared == true) return;
     final ui = Provider.of<LumitUiState>(context, listen: false);
     _throttle.request(() {
       try {
-        widget.comp.renderFrameWithMaskPreview(
+        (widget.artwork?.host ?? widget.comp).renderFrameWithMaskPreview(
           frame: ui.playheadFrame.value,
           scale: ui.viewerScale,
           layer: widget.layer,
@@ -559,8 +598,9 @@ class _MaskValueRowState extends State<MaskValueRow> {
   void _write(BridgeScalar v) {
     setState(() => _staged = null);
     try {
-      widget.layer.setMask(
-          mask: maskWithScalar(widget.mask, widget.value, v, widget.vertex));
+      _editMask(widget.artwork, widget.layer, widget.mask.id, (layer, id) =>
+          layer.setMask(mask: maskWithScalar(
+              maskWith(widget.mask, id: id), widget.value, v, widget.vertex)));
       widget.onChanged();
     } catch (_) {
       // The mask or its layer went away mid-drag.
@@ -577,6 +617,7 @@ class _MaskValueRowState extends State<MaskValueRow> {
       onWrite: (s) => _write(s.first),
       comp: widget.comp,
       onSeek: widget.onSeek,
+      playheadOverride: widget.artwork?.playhead,
       rowKey: _rowKey,
       navigatorApart: true,
     );
@@ -585,19 +626,20 @@ class _MaskValueRowState extends State<MaskValueRow> {
         : PathKeyframesFrb(
             keys: widget.mask.pathKeys,
             rowKey: 'tl-mask-path-${widget.mask.id}',
-            onToggleKey: (time) =>
-                widget.layer.toggleMaskPathKey(id: widget.mask.id, time: time),
-            onClear: (time) =>
-                widget.layer.clearMaskPathKeys(id: widget.mask.id, time: time),
+            onToggleKey: (time) => _editMask(widget.artwork, widget.layer, widget.mask.id,
+                (layer, id) => layer.toggleMaskPathKey(id: id, time: time)),
+            onClear: (time) => _editMask(widget.artwork, widget.layer, widget.mask.id,
+                (layer, id) => layer.clearMaskPathKeys(id: id, time: time)),
             comp: widget.comp,
             onSeek: widget.onSeek,
             onChanged: widget.onChanged,
+            playheadOverride: widget.artwork?.playhead,
             navigatorApart: true,
           );
     final RowKeys lead = pathKeys ?? keys;
     // Opacity, Feather and Expansion can be controls. The path cannot.
-    final control = maskControlRow(
-        widget.layer.internallayerId, widget.mask.id, widget.value);
+    final control = widget.artwork == null ? maskControlRow(
+        widget.layer.internallayerId, widget.mask.id, widget.value) : null;
     final row = Row(
       children: [
         pathKeys ?? keys,
@@ -682,7 +724,7 @@ class _MaskValueRowState extends State<MaskValueRow> {
     if (widget.mask.pathKeys.isNotEmpty) {
       try {
         final moving = widget.comp
-            .animatedMaskPathsAt(frame: ui.playheadFrame.value)
+            .animatedMaskPathsAt(frame: widget.artwork?.playhead.value ?? ui.playheadFrame.value)
             .where((p) => p.mask == widget.mask.id)
             .firstOrNull;
         if (moving != null) vertices = moving.vertices;
@@ -697,6 +739,14 @@ class _MaskValueRowState extends State<MaskValueRow> {
   void _pastePath() {
     final copied = _copiedMaskPath;
     if (copied == null) return;
+    if (widget.artwork case final artwork?) {
+      _editMask(artwork, widget.layer, widget.mask.id, (layer, id) => layer.setMask(
+        mask: maskWith(widget.mask, id: id, vertices: copied.vertices, closed: copied.closed),
+        at: widget.mask.pathKeys.isEmpty ? null : widget.comp.timeOfFrame(frame: artwork.playhead.value),
+      ));
+      widget.onChanged();
+      return;
+    }
     final app = Provider.of<LumitState>(context, listen: false);
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final paths = ui.selectedProperties.value;
@@ -766,6 +816,7 @@ class _MaskValueRowState extends State<MaskValueRow> {
       fieldKey: key,
       scalar: scalar,
       comp: widget.comp,
+      playheadOverride: widget.artwork?.playhead,
       min: min,
       max: max,
       decimals: _decimals,

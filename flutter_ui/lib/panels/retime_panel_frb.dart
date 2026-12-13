@@ -15,6 +15,7 @@ import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
 import '../shell/menu_layer_frb.dart' show selectedEntries;
+import '../state/copies.dart' show shownClipLabel;
 import '../state/timecode.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -158,7 +159,7 @@ class _RetimePanelFrbState extends State<RetimePanelFrb> {
     final named = first ?? picked.firstOrNull;
     final name = clip?.clip.sourceName ?? named?.info.name ?? '';
     final tint = clip != null
-        ? clip.clip.label ??
+        ? shownClipLabel(clip.clip) ??
             _ui.model.byId(clip.layer.internallayerId)?.info.label
         : named?.info.label;
     void toSpeed(double percent) => clip != null

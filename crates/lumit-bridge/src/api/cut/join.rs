@@ -29,7 +29,8 @@ fn joined(a: &Clip, b: &Clip) -> Option<Clip> {
         && a.label == b.label
         && a.takes == b.takes
         && a.extra == b.extra;
-    if a.source != b.source || !meet || !plain || !open || !alike {
+    if a.source != b.source || a.adjustment_coverage != b.adjustment_coverage
+        || !meet || !plain || !open || !alike {
         return None;
     }
     // The later piece's keys sit on its own clock, which starts where `a`'s

@@ -1389,18 +1389,7 @@ impl CompositionReference {
     #[frb(sync)]
     pub fn add_adjustment_layer(&self, row: Option<u32>) -> Result<LayerReference, BridgeError> {
         let comp = self.composition()?;
-        let layer = crate::edits::base_layer(
-            "Adjustment".into(),
-            lumit_core::model::LayerKind::Adjustment,
-            comp.duration.0,
-            crate::edits::centred_transform(
-                f64::from(comp.width),
-                f64::from(comp.height),
-                comp.width,
-                comp.height,
-            ),
-        );
-        self.add_at(layer, row)
+        self.add_at(crate::edits::adjustment_layer(&comp), row)
     }
 
     /// Add a Null layer: an invisible layer with no source of its own, carrying

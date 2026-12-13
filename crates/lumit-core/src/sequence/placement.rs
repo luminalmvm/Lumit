@@ -38,6 +38,7 @@ impl Clip {
         Self {
             id,
             source,
+            adjustment_coverage: None,
             angle: None,
             source_in,
             source_out,

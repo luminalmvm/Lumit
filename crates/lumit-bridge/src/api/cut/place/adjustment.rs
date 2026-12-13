@@ -1,5 +1,6 @@
 use super::super::*;
 use super::graphics::BridgeGraphicPlacement;
+use super::graphics::native::artwork_source_ops;
 
 pub(in crate::api::cut) fn validate(rows: &[Row]) -> Cut {
     for row in rows {
@@ -33,6 +34,41 @@ pub(in crate::api::cut) fn validate(rows: &[Row]) -> Cut {
     Ok(())
 }
 
+fn coverage_ops(
+    host: &CompositionReference,
+    comp: &Composition,
+    mut settings: BridgeCompSettings,
+    length: Rational,
+) -> Result<(Uuid, Vec<Op>), BridgeError> {
+    let duration = comp.duration.0.max(length);
+    settings.duration = BridgeRational { num: duration.num(), den: duration.den() };
+    settings.background = [0.0; 4];
+    artwork_source_ops(host.document()?.as_ref(), settings, crate::edits::adjustment_layer(comp), duration)
+}
+
+pub(in crate::api::cut) fn add_coverage(
+    host: &CompositionReference,
+    owner: Uuid,
+    clip: Uuid,
+) -> Result<bool, BridgeError> {
+    let settings = host.get_settings()?;
+    let result = cut(host, |mut edit| {
+        let (r, c) = edit.find(clip)?;
+        if edit.rows[r].id != owner || edit.rows[r].locked {
+            return Err(BridgeCutResult::Locked.into());
+        }
+        let placement = &mut edit.rows[r].clips[c];
+        if placement.source != ClipSource::Adjustment || placement.adjustment_coverage.is_some() {
+            return Err(BridgeCutResult::Nothing.into());
+        }
+        let (source, ops) = coverage_ops(host, &edit.comp, settings, placement.source_out)?;
+        placement.adjustment_coverage = Some(source);
+        edit.first = ops;
+        edit.commit()
+    })?;
+    Ok(result == BridgeCutResult::Done)
+}
+
 impl CompositionReference {
     #[frb(sync)]
     pub fn cut_insert_adjustment(
@@ -41,6 +77,7 @@ impl CompositionReference {
         start_frame: i64,
         end_frame: Option<i64>,
     ) -> Result<BridgeGraphicPlacement, BridgeError> {
+        let settings = self.get_settings()?;
         let mut made = None;
         let result = cut(self, |mut edit| {
             if edit.comp.graph.is_some() {
@@ -62,6 +99,9 @@ impl CompositionReference {
             let row = edit.overlay_row(target, at, end)?;
             let mut clip = Clip::new(ClipSource::Adjustment, Rational::ZERO, length, at, length);
             clip.audible = false;
+            let (source, ops) = coverage_ops(self, &edit.comp, settings, length)?;
+            clip.adjustment_coverage = Some(source);
+            edit.first = ops;
             made = Some(BridgeGraphicPlacement {
                 layer: LayerReference::new(self.project_id(), self.id(), edit.rows[row].id),
                 clip: clip.id,

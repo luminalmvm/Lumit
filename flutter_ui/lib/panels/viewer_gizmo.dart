@@ -282,6 +282,19 @@ class LayerBox {
     return artwork.editTarget.edit(write);
   }
 
+  bool editMask(LumitUiState ui, UuidValue id,
+      void Function(LayerReference, UuidValue) write) {
+    final artwork = placement;
+    if (artwork == null) {
+      write(layer, id);
+      return true;
+    }
+    if (ui.selectedComp != artwork.host || ui.cutClip.value != artwork.target) {
+      return false;
+    }
+    return artwork.editTarget.editMask(id, write);
+  }
+
   /// A point of the layer's **art** on screen.
   ///
   /// A mask's vertex is already in layer pixels and goes straight through
@@ -1581,13 +1594,15 @@ BridgeMask? maskEdited(LayerBox box, BridgeMask mask, VertexEdit edit) {
 
 BridgeMask maskWith(
   BridgeMask mask, {
+  UuidValue? id,
+  String? name,
   List<BridgeVertex>? vertices,
   List<BridgeScalar>? vertexFeather,
   bool? closed,
 }) =>
     BridgeMask(
-      id: mask.id,
-      name: mask.name,
+      id: id ?? mask.id,
+      name: name ?? mask.name,
       vertices: vertices ?? mask.vertices,
       closed: closed ?? mask.closed,
       inverted: mask.inverted,
@@ -3233,15 +3248,15 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     ];
     try {
       if (mask != null) {
-        box.layer.setMask(
+        box.editMask(widget.uiState, mask.id, (layer, id) => layer.setMask(
           mask: maskWith(mask,
+              id: id,
               vertices: vertices,
               vertexFeather: mask.vertexFeather.isEmpty
                   ? null
                   : [for (final i in order) mask.vertexFeather[i]]),
-          at: widget.comp
-              .timeOfFrame(frame: widget.uiState.playheadFrame.value),
-        );
+          at: _compositionOf(box).timeOfFrame(frame: _frameOf(box)),
+        ));
         widget.onChanged();
       } else {
         final first = path.keyOf(0);
@@ -3258,20 +3273,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     try {
       for (final mask in box.masks) {
         if (mask.id != id) continue;
-        box.layer.setMask(
-            mask: BridgeMask(
-          id: mask.id,
-          name: name,
-          vertices: mask.vertices,
-          closed: mask.closed,
-          inverted: mask.inverted,
-          opacity: mask.opacity,
-          mode: mask.mode,
-          feather: mask.feather,
-          vertexFeather: mask.vertexFeather,
-          expansion: mask.expansion,
-          pathKeys: mask.pathKeys,
-        ));
+        box.editMask(widget.uiState, id, (layer, actual) =>
+            layer.setMask(mask: maskWith(mask, id: actual, name: name)));
       }
       if (box.offeredItems.any((i) => i.id == id)) {
         box.layer.setShapeContents(contents: [
@@ -3294,7 +3297,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   void _removePath(LayerBox box, UuidValue id) {
     try {
       if (box.masks.any((m) => m.id == id)) {
-        box.layer.deleteMask(id: id);
+        box.editMask(widget.uiState, id, (layer, actual) => layer.deleteMask(id: actual));
       } else {
         box.layer.setShapeContents(contents: [
           for (final entry in box.shapeContents)
@@ -4565,8 +4568,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           // The playhead goes with it: on a mask whose shape is keyed, the
           // drag belongs to the key sitting there rather than to the static
           // path, which `path_at` would ignore.
-          _editLayer(box, (layer) => layer.setMask(
-            mask: moved,
+          box.editMask(widget.uiState, mask.id, (layer, id) => layer.setMask(
+            mask: maskWith(moved, id: id),
             at: _compositionOf(box).timeOfFrame(frame: _frameOf(box)),
           ));
           landed = true;
@@ -4575,8 +4578,9 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           // is the one the author now wants to see, and without this the key
           // lands on a row nobody is looking at.
           if (mask.pathKeys.isNotEmpty) {
+            final path = '${box.id}/masks/${mask.id}/${MaskValue.path.name}';
             widget.uiState.requestSelectProperty(
-              '${box.id}/masks/${mask.id}/${MaskValue.path.name}',
+              box.placement?.editTarget.propertyPath(path) ?? path,
             );
           }
         } catch (_) {
@@ -4634,7 +4638,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
             box.masks.any((m) => maskEdited(box, m, editFor(box)) != null))
           box,
     ];
-    if (touched.length != 1) return;
+    if (touched.length != 1 || touched.single.placement?.shared == true) return;
     final box = touched.single;
     _throttle.request(() => _sendEditPreview(box, editFor(box)));
   }
@@ -4738,10 +4742,11 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         if (left.length == mask.vertices.length) continue;
         try {
           if (left.isEmpty) {
-            box.layer.deleteMask(id: mask.id);
+            box.editMask(widget.uiState, mask.id, (layer, id) => layer.deleteMask(id: id));
           } else {
-            box.layer.setMask(
-                mask: maskEdited(box, mask, (_, __, ___) => left)!, at: at);
+            final changed = maskEdited(box, mask, (_, __, ___) => left)!;
+            box.editMask(widget.uiState, mask.id, (layer, id) =>
+                layer.setMask(mask: maskWith(changed, id: id), at: at));
           }
           landed = true;
         } catch (_) {
@@ -4832,7 +4837,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   void _previewFeather() {
     final f = _featherAt;
     final mask = _featherNow();
-    if (f == null || mask == null) return;
+    if (f == null || mask == null || f.box.placement?.shared == true) return;
     _throttle.request(() {
       try {
         widget.comp.renderFrameWithMaskPreview(
@@ -4854,10 +4859,10 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final mask = _featherNow();
     if (f == null || mask == null || _delta == Offset.zero) return;
     try {
-      f.box.layer.setMask(
-        mask: mask,
-        at: widget.comp.timeOfFrame(frame: widget.uiState.playheadFrame.value),
-      );
+      f.box.editMask(widget.uiState, mask.id, (layer, id) => layer.setMask(
+        mask: maskWith(mask, id: id),
+        at: _compositionOf(f.box).timeOfFrame(frame: _frameOf(f.box)),
+      ));
       widget.onChanged();
     } catch (_) {
     }

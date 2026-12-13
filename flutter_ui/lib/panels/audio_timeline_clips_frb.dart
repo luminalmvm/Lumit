@@ -30,6 +30,7 @@ import '../icons/icons.dart';
 import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
+import '../state/copies.dart' show shownClipLabel;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/drag_escape.dart';
@@ -847,7 +848,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
   }
 
   Widget _clip(LumitTheme t, BridgeClip clip) {
-    final label = t.labelColour(clip.label ?? widget.track.entry.info.label);
+    final label = t.labelColour(shownClipLabel(clip) ?? widget.track.entry.info.label);
     final (left, width) = _place(clip);
     final picked = widget.selected.contains(clip.id.toString());
     return Positioned(

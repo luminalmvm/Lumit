@@ -80,11 +80,9 @@ fn references(comp: &Composition, mut visit: impl FnMut(Uuid)) {
             LayerKind::Precomp { comp } => visit(*comp),
             LayerKind::Sequence { clips } => {
                 for c in clips {
-                    for source in
-                        std::iter::once(&c.source).chain(c.takes.iter().map(|t| &t.source))
-                    {
+                    for source in c.sources() {
                         if let ClipSource::Comp(id) = source {
-                            visit(*id);
+                            visit(id);
                         }
                     }
                     for effect in c.effects.iter().chain(&c.transition) {

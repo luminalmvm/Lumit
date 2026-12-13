@@ -34,6 +34,12 @@ class ClipArtworkBinding {
   bool get canSeek => placement.programmeOffset != null;
   String keyOf(String row) => 'artwork-$row';
 
+  Map<String, String> propertyIdsFrom(ClipArtworkBinding previous) => {
+    previous.layer.internallayerId: layer.internallayerId,
+    ...shapeIdsBetween(previous.info.shapeContents, info.shapeContents),
+    ...artworkMaskIds(previous.info.masks, info.masks),
+  }.map((from, to) => MapEntry(from.toString(), to.toString()));
+
   void seek(int frame) {
     if (placement.programmeFrame(frame) case final programme?) {
       ui.scrubTo(programme);

@@ -3699,8 +3699,6 @@ List<LayerFoldRow> layerFoldRows({
     }
   }
 
-  if (artworkContents) return rows;
-
   // Masks, above Effects because that is the order they are applied in: a mask
   // gates the layer's alpha *before* its effects run (docs/06 render order), so
   // the fold-out reads top to bottom the way the picture is built. Like
@@ -3734,6 +3732,8 @@ List<LayerFoldRow> layerFoldRows({
       }
     }
   }
+
+  if (artworkContents) return rows;
 
   // Paint, between Masks and Effects, because that is where it happens: strokes
   // are stamped into the layer's own pixels, which the masks then gate and the

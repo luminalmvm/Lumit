@@ -2211,6 +2211,19 @@ fn feed_source(
         // does — the same tag on purpose, because the two render alike.
         _ if layer.adjustment => {
             h.update(b"adjust");
+            if let LayerKind::Sequence { clips } = &layer.kind {
+                let picture = lumit_core::sequence::shown_at(clips, lt);
+                if let Some((coverage, _, time)) =
+                    lumit_core::sequence::effect_stack::adjustment_coverage(doc, Some(picture), lt)
+                {
+                    if !visited.contains(&coverage.id) {
+                        visited.push(coverage.id);
+                        let key = comp_key_visited(doc, coverage, time, quality, stamper, visited);
+                        visited.pop();
+                        h.update(&key?.0.to_le_bytes());
+                    }
+                }
+            }
         }
         LayerKind::Footage { item } => {
             // The retime maps local time → source time; the cache key must key

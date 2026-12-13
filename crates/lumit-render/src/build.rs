@@ -4539,14 +4539,22 @@ fn comp_walk(
                     continue;
                 }
 
-                // A layer drawn as one only for its backdrop effect covers the
-                // whole comp, unmoved: its masks and transform already shaped
-                // the picture that effect takes, and it is the effect, not
-                // the coverage, that leaves the rest of the comp as it was.
                 let native = layer.is_adjustment();
                 let clip_gain = lumit_core::sequence::effect_stack::adjustment_gain(layer, lt);
+                let coverage = lumit_core::sequence::effect_stack::adjustment_coverage(
+                    doc, placement, lt);
+                let (coverage_comp, coverage_layer, coverage_time) =
+                    coverage.unwrap_or((comp, layer, lt));
+                let coverage_context = coverage.map(|(comp, layer, time)| {
+                    Arc::new(ExpressionContext {
+                        comp: Some(comp.id), layer: Some(layer.id), comp_time: time,
+                        ..context.as_ref().clone()
+                    })
+                });
                 let placed = if native && clip_gain.is_none() {
                     drawn(layer, lt, &context)
+                } else if let Some(context) = &coverage_context {
+                    drawn(coverage_layer, coverage_time, context)
                 } else {
                     lumit_gpu::composite::MbSample {
                         position: (0.0, 0.0),
@@ -4562,38 +4570,37 @@ fn comp_walk(
                 draws.push(crate::trails::with_sprites(CompLayerDraw {
                     layer: layer.id,
                     source: DrawSource::Adjust,
-                    natural_size: (comp.width as f32, comp.height as f32),
+                    natural_size: (coverage_comp.width as f32, coverage_comp.height as f32),
                     position: placed.position,
                     anchor: placed.anchor,
                     scale: placed.scale,
                     rotation_deg: placed.rotation_deg,
                     opacity: tr.opacity.value_at_with_context(lt, context.clone()) as f32
-                        * clip_gain.unwrap_or(1.0),
+                        * clip_gain.unwrap_or(1.0)
+                        * coverage_context.map_or(1.0, |context| {
+                            (coverage_layer.transform.opacity.value_at_with_context(coverage_time, context.clone())
+                                / 100.0) as f32
+                        }),
                     z: placed.z,
                     rotation_x_deg: placed.rotation_x_deg,
                     rotation_y_deg: placed.rotation_y_deg,
                     three_d: native && layer.switches.three_d,
                     ends_run: false,
-                    // The adjustment's own Matte gates where its stack lands,
-                    // exactly as a matte gates an ordinary layer's picture: it
-                    // multiplies into the coverage the blend uses (realise.rs).
                     matte,
                     display_blend: false,
                     blend,
-                    mask_cov: (native && !layer.masks.is_empty()).then(|| {
-                        // Adjustment masks live in comp space (comp-sized
-                        // natural), same as the property panel treats them.
+                    mask_cov: (native && !coverage_layer.masks.is_empty()).then(|| {
                         (
                             mask_rgba(&lumit_core::mask::combined_coverage(
-                                &layer.masks,
-                                comp.width,
-                                comp.height,
-                                f64::from(comp.width),
-                                f64::from(comp.height),
-                                lt,
+                                &coverage_layer.masks,
+                                coverage_comp.width,
+                                coverage_comp.height,
+                                f64::from(coverage_comp.width),
+                                f64::from(coverage_comp.height),
+                                coverage_time,
                             )),
-                            comp.width,
-                            comp.height,
+                            coverage_comp.width,
+                            coverage_comp.height,
                         )
                     }),
                     pre: if native {

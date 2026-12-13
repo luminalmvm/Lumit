@@ -25,7 +25,9 @@ impl Clip {
     /// Every source the clip holds: the take shown, then the rest. What a
     /// project counts as in use, and what a removed item is taken out of.
     pub fn sources(&self) -> impl Iterator<Item = ClipSource> + '_ {
-        std::iter::once(self.source).chain(self.takes.iter().map(|t| t.source))
+        std::iter::once(self.source)
+            .chain(self.takes.iter().map(|t| t.source))
+            .chain(self.adjustment_coverage.map(ClipSource::Comp))
     }
 
     /// This clip showing its take number `n`, by the numbering above. Its place,

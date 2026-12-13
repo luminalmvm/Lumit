@@ -122,7 +122,7 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
 
     final rows = <Widget>[
       if (text != null) ..._textRows(t, text),
-      if (solid != null) ..._solidRows(t, solid),
+      if (solid != null) ..._solidRows(context, t, solid, solid.getDefinition(), widget.onChanged),
       if (widget.artwork == null) ..._retimeRows(t),
     ];
     if (rows.isEmpty) return const SizedBox.shrink();
@@ -283,8 +283,8 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
       _row(
         t,
         l10n.toolFill,
-        _swatch(
-          t,
+        _sourceSwatch(
+          context, t,
           keyName: 'src-text-fill',
           colour: document.fill,
           onPicked: (c) => write(fill: c),
@@ -578,65 +578,6 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
     return l10n.missingMask;
   }
 
-  List<Widget> _solidRows(LumitTheme t, SolidReference solid) {
-    final definition = solid.getDefinition();
-
-    void write({BridgeColourRgba? colour, int? width, int? height}) {
-      solid.setDefinition(
-        definition: BridgeSolidDef(
-          name: definition.name,
-          colour: colour ?? definition.colour,
-          width: width ?? definition.width,
-          height: height ?? definition.height,
-        ),
-      );
-      widget.onChanged();
-    }
-
-    return [
-      _row(
-        t,
-        l10n.sourceSolidColour,
-        _swatch(
-          t,
-          keyName: 'src-solid-colour',
-          colour: definition.colour,
-          onPicked: (c) => write(colour: c),
-        ),
-      ),
-      _row(
-        t,
-        l10n.sourceSolidSize,
-        Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Flexible(child: SizedBox(
-              width: _cellWidth,
-              child: DragValueField(
-                key: const ValueKey('src-solid-width'),
-                value: definition.width,
-                min: 1,
-                max: 16384,
-                onChanged: (v) => write(width: v.toInt()),
-              ),
-            )),
-            const SizedBox(width: 6),
-            Flexible(child: SizedBox(
-              width: _cellWidth,
-              child: DragValueField(
-                key: const ValueKey('src-solid-height'),
-                value: definition.height,
-                min: 1,
-                max: 16384,
-                onChanged: (v) => write(height: v.toInt()),
-              ),
-            )),
-          ],
-        ),
-      ),
-    ];
-  }
-
   /// How in-between frames are made — the one retiming-adjacent control that
   /// belongs on a card rather than in a graph.
   ///
@@ -692,77 +633,166 @@ class _SourceRowsFrbState extends State<SourceRowsFrb> {
     ];
   }
 
-  Widget _swatch(
-    LumitTheme t, {
-    required String keyName,
-    required BridgeColourRgba colour,
-    required ValueChanged<BridgeColourRgba> onPicked,
-  }) {
-    // Kept in linear light, drawn as the Viewer shows it.
-    final exact = PickedColour(colour.r, colour.g, colour.b);
-    final shown = exact.onScreen.clipped;
-    void pick(PickedColour picked) => onPicked(
-        BridgeColourRgba(r: picked.r, g: picked.g, b: picked.b, a: colour.a));
-
-    return SizedBox(
-      width: _cellWidth,
-      child: Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: GestureDetector(
-          key: ValueKey<String>(keyName),
-          behavior: HitTestBehavior.opaque,
-          onTap: () async {
-            final box = context.findRenderObject();
-            if (box is! RenderBox) return;
-            await showColourPicker(
-              context: context,
-              position: box.localToGlobal(Offset(0, box.size.height + 4)),
-              initial: exact,
-              // A solid's colour is chosen as a display colour, so its
-              // channels read 0–255: the colour as the Viewer shows it.
-              scale: ColourScale.bytes,
-              linear: true,
-              // It applies as it is chosen — there is no cheaper preview of a
-              // solid than the solid itself.
-              onCommit: pick,
-            );
-          },
-          onSecondaryTapUp: (details) => showColourWellMenu(
-            context,
-            details.globalPosition,
-            current: PickedColour(colour.r, colour.g, colour.b),
-            onPicked: pick,
-            linear: true,
-          ),
-          child: HoverMark(
-            swells: true,
-            builder: (_, lit) => Container(
-              width: 28,
-              height: 18,
-              decoration: BoxDecoration(
-                color: shown,
-                borderRadius: BorderRadius.circular(t.tokens.controlRadius),
-                border: Border.all(
-                    color:
-                        Color.lerp(t.hairlineStrong, t.textPrimary, 0.7 * lit)!),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _row(LumitTheme t, String label, Widget control) => fxTwoColumnRow(
-        context: context,
-        // A source row is not a keyable property, so its name is plain text —
-        // there is no curve for the graph editor to aim at.
-        name: Text(t.propertyCase(label),
-            style: t.body, overflow: TextOverflow.ellipsis),
-        control: control,
-      );
+  Widget _row(LumitTheme t, String label, Widget control) =>
+      _sourceRow(context, t, label, control);
 }
 
 /// Matches the Effect controls panel's own cell width, so the two sections'
 /// values line up down the panel.
 const double _cellWidth = 78;
+
+class SolidSourceSection extends StatelessWidget {
+  final SolidReference solid;
+  final BridgeSolidDef definition;
+  final String scope;
+  final VoidCallback onChanged;
+  final bool open;
+  final VoidCallback onToggle;
+
+  const SolidSourceSection({
+    super.key,
+    required this.solid,
+    required this.definition,
+    required this.scope,
+    required this.onChanged,
+    required this.open,
+    required this.onToggle,
+  });
+
+  @override
+  Widget build(BuildContext context) => FxSection(
+        title: l10n.sourceSection,
+        scope: scope,
+        open: open,
+        onToggle: onToggle,
+        rows: _solidRows(context, ThemeScope.of(context).theme, solid, definition, onChanged),
+      );
+}
+
+List<Widget> _solidRows(BuildContext context, LumitTheme t, SolidReference solid,
+    BridgeSolidDef definition, VoidCallback onChanged) {
+  void write({BridgeColourRgba? colour, int? width, int? height}) {
+    solid.setDefinition(
+      definition: BridgeSolidDef(
+        name: definition.name,
+        colour: colour ?? definition.colour,
+        width: width ?? definition.width,
+        height: height ?? definition.height,
+      ),
+    );
+    onChanged();
+  }
+
+  return [
+    _sourceRow(
+      context, t,
+      l10n.sourceSolidColour,
+      _sourceSwatch(
+        context, t,
+        keyName: 'src-solid-colour',
+        colour: definition.colour,
+        onPicked: (c) => write(colour: c),
+      ),
+    ),
+    _sourceRow(
+      context, t,
+      l10n.sourceSolidSize,
+      Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Flexible(child: SizedBox(
+            width: _cellWidth,
+            child: DragValueField(
+              key: const ValueKey('src-solid-width'),
+              value: definition.width,
+              min: 1,
+              max: 16384,
+              onChanged: (v) => write(width: v.toInt()),
+            ),
+          )),
+          const SizedBox(width: 6),
+          Flexible(child: SizedBox(
+            width: _cellWidth,
+            child: DragValueField(
+              key: const ValueKey('src-solid-height'),
+              value: definition.height,
+              min: 1,
+              max: 16384,
+              onChanged: (v) => write(height: v.toInt()),
+            ),
+          )),
+        ],
+      ),
+    ),
+  ];
+}
+
+Widget _sourceSwatch(
+  BuildContext context, LumitTheme t, {
+  required String keyName,
+  required BridgeColourRgba colour,
+  required ValueChanged<BridgeColourRgba> onPicked,
+}) {
+  // Kept in linear light, drawn as the Viewer shows it.
+  final exact = PickedColour(colour.r, colour.g, colour.b);
+  final shown = exact.onScreen.clipped;
+  void pick(PickedColour picked) => onPicked(
+      BridgeColourRgba(r: picked.r, g: picked.g, b: picked.b, a: colour.a));
+
+  return SizedBox(
+    width: _cellWidth,
+    child: Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: GestureDetector(
+        key: ValueKey<String>(keyName),
+        behavior: HitTestBehavior.opaque,
+        onTap: () async {
+          final box = context.findRenderObject();
+          if (box is! RenderBox) return;
+          await showColourPicker(
+            context: context,
+            position: box.localToGlobal(Offset(0, box.size.height + 4)),
+            initial: exact,
+            // A solid's colour is chosen as a display colour, so its
+            // channels read 0–255: the colour as the Viewer shows it.
+            scale: ColourScale.bytes,
+            linear: true,
+            // It applies as it is chosen — there is no cheaper preview of a
+            // solid than the solid itself.
+            onCommit: pick,
+          );
+        },
+        onSecondaryTapUp: (details) => showColourWellMenu(
+          context,
+          details.globalPosition,
+          current: PickedColour(colour.r, colour.g, colour.b),
+          onPicked: pick,
+          linear: true,
+        ),
+        child: HoverMark(
+          swells: true,
+          builder: (_, lit) => Container(
+            width: 28,
+            height: 18,
+            decoration: BoxDecoration(
+              color: shown,
+              borderRadius: BorderRadius.circular(t.tokens.controlRadius),
+              border: Border.all(
+                  color:
+                      Color.lerp(t.hairlineStrong, t.textPrimary, 0.7 * lit)!),
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+Widget _sourceRow(BuildContext context, LumitTheme t, String label, Widget control) => fxTwoColumnRow(
+      context: context,
+      // A source row is not a keyable property, so its name is plain text —
+      // there is no curve for the graph editor to aim at.
+      name: Text(t.propertyCase(label),
+          style: t.body, overflow: TextOverflow.ellipsis),
+      control: control,
+    );

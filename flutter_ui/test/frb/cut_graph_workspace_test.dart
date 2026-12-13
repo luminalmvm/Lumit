@@ -4,11 +4,14 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/audio_timeline_panel_frb.dart';
+import 'package:lumit_flutter/panels/artwork_target.dart' show selectedViewerClip;
+import 'package:lumit_flutter/panels/clip_artwork_controls.dart';
 import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/cut_timeline_lane.dart';
 import 'package:lumit_flutter/panels/graph_panel.dart';
 import 'package:lumit_flutter/panels/graph_editor_frb.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
+import 'package:lumit_flutter/panels/properties_panel_frb.dart';
 import 'package:lumit_flutter/panels/cut_insert.dart';
 import 'package:lumit_flutter/panels/text_animation_presets.dart';
 import 'package:lumit_flutter/panels/viewer_gizmo.dart' show GizmoHandle, ViewerGizmoLayer;
@@ -16,6 +19,7 @@ import 'package:lumit_flutter/panels/viewer_menus.dart' show ViewerMenuHost;
 import 'package:lumit_flutter/panels/viewer_panel_frb.dart';
 import 'package:lumit_flutter/panels/viewer_puppet.dart';
 import 'package:lumit_flutter/panels/viewer_stage.dart';
+import 'package:lumit_flutter/panels/viewer_shapes.dart' show shapeMask;
 import 'package:lumit_flutter/panels/viewer_type.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
@@ -24,9 +28,10 @@ import 'package:lumit_flutter/src/rust/api/cut/place/graphics.dart';
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart'
-    show BridgePuppet, BridgePuppetPin, BridgePuppetPinKind, BridgeSpan;
+    show BridgePuppet, BridgePuppetPin, BridgePuppetPinKind, BridgeSpan, BridgeVertex;
 import 'package:lumit_flutter/src/rust/api/project.dart' show compsInFile;
 import 'package:lumit_flutter/src/rust/api/shape.dart' show BridgeShapeEntryKind_Item;
+import 'package:lumit_flutter/src/rust/api/solid.dart' show SolidReference;
 import 'package:lumit_flutter/src/rust/api/state.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/layer_fold_frb.dart' show clipFoldPrefix;
@@ -204,6 +209,12 @@ void main() {
         target: original.internallayerId, startFrame: 10, endFrame: 80);
     expect(made.layer, original);
     expect(original.getClips().single.sourceIsAdjustment, isTrue);
+    final authored = comp.artworkLayer(layer: original.internallayerId, clip: made.clip)!;
+    expect(original.getClips().single.artworkLabel, authored.getInfo().label);
+    authored.addMask(mask: shapeMask(name: 'Coverage', closed: true, vertices: [
+      for (final (x, y) in [(0.0, 0.0), (200.0, 0.0), (200.0, 200.0), (0.0, 200.0)])
+        BridgeVertex(x: x, y: y, tanInX: 0, tanInY: 0, tanOutX: 0, tanOutY: 0),
+    ]));
     original.addClipEffect(clip: made.clip, name: 'invert');
     expect(comp.cutMove(clips: [made.clip], grabbed: made.clip, byFrames: 0,
         target: target, linked: false,
@@ -229,6 +240,30 @@ void main() {
         (record) => record.invocation.memberName == #drawRRect))));
 
     final right = pieces.last;
+    expect(comp.artworkLayer(layer: target.internallayerId, clip: right.id), authored);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(hostPanel(
+        child: const PropertiesPanelFrb(), state: session.state, uiState: ui));
+    await tester.pumpAndSettle();
+    ui.playheadFrame.value = 50;
+    ui.selectTimelineClip(target, right.id);
+    await tester.pumpAndSettle();
+    expect(ui.artworkTargets.read(comp, ui.model, (layer: target, clip: right.id))?.layer, authored);
+    expect(selectedViewerClip(ui)?.clip, right.id);
+    expect(find.byType(ClipArtworkControls), findsOneWidget);
+    final sections = tester.widget<LayerPropertySections>(find.byType(LayerPropertySections));
+    final bound = sections.artwork!;
+    expect(bound.target.clip, right.id);
+    final mask = bound.info.masks.single;
+    final invert = find.byKey(ValueKey('tl-mask-invert-${mask.id}'));
+    await tester.ensureVisible(invert);
+    await tester.tap(invert);
+    await tester.pumpAndSettle();
+    final left = comp.artworkLayer(layer: target.internallayerId, clip: pieces.first.id)!;
+    final edited = comp.artworkLayer(layer: target.internallayerId, clip: right.id)!;
+    expect(left.getMasks().single.inverted, isFalse);
+    expect(edited.getMasks().single.inverted, isTrue);
+
     final graph = comp.cutAddNodeGraph(clip: right.id, name: 'Adjustment')!;
     ui.model.refresh();
     await tester.pumpAndSettle();
@@ -236,6 +271,7 @@ void main() {
     ui.selectTimelineClip(target, right.id);
     ui.editClipGraph(target, right.id, graph);
     ui.workspace.applyWorkspacePreset(WorkspacePreset.nodes);
+    await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpWidget(hostPanel(
         child: const GraphPanelFrb(), state: session.state, uiState: ui));
     await tester.pumpAndSettle();
@@ -270,6 +306,22 @@ void main() {
     expect(clips.last.sourceName, 'Slate');
     expect((clips.last.startFrame, clips.last.endFrame), (20, 50));
     expect(project.historyEntries().length, history + 1);
+    final asset = SolidReference(internalproject: comp.internalproject,
+        internalid: clips.last.source);
+    final ui = session.uiState;
+    ui.setSelectedComp(comp);
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+    ui.model.refresh();
+    ui.selectTimelineClip(track, solid.clip);
+    await tester.pumpWidget(hostPanel(
+        state: session.state, uiState: ui, child: const PropertiesPanelFrb()));
+    await tester.pumpAndSettle();
+    tester.widget<DragValueField>(find.byKey(const ValueKey('src-solid-width')))
+        .onChanged(1280);
+    await tester.pumpAndSettle();
+    expect(asset.getDefinition().width, 1280);
+    project.undo();
+    expect(asset.getDefinition().width, 1920);
     project.undo();
     expect(track.getClips().single.id, title.clip);
   });
@@ -490,6 +542,13 @@ void main() {
     final left = halves.first.id;
     final right = halves.last.id;
     final row = title.row.internallayerId;
+    final titleColour = title.content.getInfo().label;
+    expect(halves.map((clip) => clip.artworkLabel), everyElement(titleColour));
+    title.row.setClipLabel(clip: right, label: (titleColour + 1) % 16);
+    final recoloured = title.row.getClips().last;
+    expect(recoloured.label, isNot(titleColour));
+    expect(recoloured.artworkLabel, titleColour);
+    title.row.setClipLabel(clip: right, label: null);
     ui.model.refresh();
     ui.playheadFrame.value = 48;
     ui.selectTimelineClip(title.row, right);
@@ -514,6 +573,12 @@ void main() {
     final keys = edited.getText()!.keys!.index as BridgeScalar_Keyframed;
     expect(keys.field0.single.time, clock.timeOfFrame(frame: 36));
     expect(title.content.getText()!.keys, isNull);
+    await tester.pumpWidget(hostPanel(
+        state: session.state, uiState: ui, child: const PropertiesPanelFrb()));
+    await tester.pumpAndSettle();
+    final shared = tester.widget<LayerPropertySections>(find.byType(LayerPropertySections));
+    expect(shared.artwork?.layer, edited);
+    expect(find.byKey(const ValueKey('text-size')), findsOneWidget);
     final prefix = clipFoldPrefix(left);
     ui.folds.timelineOpen.add(prefix);
     await tester.pumpWidget(const SizedBox.shrink());

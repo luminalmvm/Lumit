@@ -170,7 +170,10 @@ void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     target.edit((layer) {
       final ids = layer == target.layer
           ? const <UuidValue, UuidValue>{}
-          : shapeIdsBetween(target.info.shapeContents, layer.getShapeContents());
+          : {
+              ...shapeIdsBetween(target.info.shapeContents, layer.getShapeContents()),
+              ...artworkMaskIds(target.info.masks, layer.getMasks()),
+            };
       _commitChannelEdits(channels,
           replace: replace, artworkLayer: layer, shapeIds: ids);
     }, group: channels.length > 1);
@@ -248,13 +251,17 @@ void _commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
       // A shape key holds a path, not a number, so only its time and its eases
       // can be written — which is exactly what a graph edit changes.
       writer.setMaskPathKeys(
-        id: channel.mask!.id,
+        id: shapeIds[channel.mask!.id] ?? channel.mask!.id,
         keys: keysOf(next),
       );
     } else if (channel.mask case final mask?) {
+      final id = shapeIds[mask.id] ?? mask.id;
+      final current = artworkLayer == null
+          ? mask
+          : writer.getMasks().firstWhere((candidate) => candidate.id == id);
       writer.setMask(
         mask:
-            maskWithScalar(mask, channel.maskValue!, next, channel.maskVertex),
+            maskWithScalar(current, channel.maskValue!, next, channel.maskVertex),
         at: null,
       );
     }

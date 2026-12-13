@@ -129,8 +129,14 @@ and animator controls. A shape clip has the same **Contents** rows as a shape la
 including its shapes, groups and modifiers. Use **Transform** under the clip's chevron
 to animate its artwork. The Viewer handles edit that same Transform. Select an animated
 property to work on its curve in the graph editor. If the clip is retimed, open its
-source to edit the curve on its original clock. **Effect controls** also shows artwork
-controls for the selected clip.
+source to edit the curve on its original clock. **Properties** and **Effect controls**
+show the same artwork sections as the compositing layer. Effects added to the clip
+appear under **Clip effects**. New and existing title and shape clips take their
+colour from the artwork. Use **Clip colour** to override it for one placement.
+Choose **Default colour** to clear that override.
+
+Open a solid clip's **Source** section to set its colour and size. This edits the
+project solid, so every clip and layer using that solid updates together.
 Double-click a title or a rectangle to open its source for detailed path
 and layer editing. Each plain title or rectangle has its own artwork. Titles inserted
 using a favourite template show the template's published controls.
@@ -159,9 +165,13 @@ that Video track. If the span is occupied, the solid goes on a free track above 
 An adjustment clip applies its effects to the picture below its track during its
 span. Insert one over a region or at the playhead, then trim, split or move it like
 other clips. It can share a Video track with other clips at different times. Use its
-own fade handles to ease the adjustment in or out. In Edit, open the Sequence layer
-and the same clip to edit its properties. A node graph added to the adjustment
-receives the live composite through **Picture below**.
+own fade handles to ease the adjustment in or out. With a new adjustment clip selected,
+draw a mask with a Shape or Pen tool in the Viewer. Open its chevron or the **Properties**
+panel to edit and keyframe the mask and Transform. The mask and Transform move with
+the clip, and edits to one half after a split apply to that half. A node graph added
+to the adjustment receives the live composite through **Picture below**. On a
+previously saved adjustment clip, choose **Enable masks and Transform** to add
+these controls.
 
 <Shot file="use-cutting-ground-menu.webp" caption="The menu on the empty ground under the tracks." />
 

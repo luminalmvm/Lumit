@@ -23,6 +23,7 @@ mod editorial_clips;
 pub mod clip_peaks;
 mod duplicate;
 mod puppet;
+use editorial_clips::bridge_clip;
 
 /// The layer-styles seam's own tests. Its own file beside the module
 /// rather than a corner of `api/tests.rs`, because what it exercises is one
@@ -1184,6 +1185,7 @@ pub struct BridgeClip {
     pub blend: Option<u32>,
     /// The clip's own label colour, or `None` while it wears its layer's.
     pub label: Option<u8>,
+    pub artwork_label: Option<u8>,
     /// The group the clip is in, or `None`.
     pub group: Option<Uuid>,
     /// Where the clip starts and ends on the comp's clock in frames, with the
@@ -1244,106 +1246,6 @@ pub(crate) fn clip_source_duration(
                 lumit_core::time::Rational::from_f64_on_grid(probed.duration_seconds, 1000).ok()
             }
         }
-    }
-}
-
-/// One clip as the Timeline draws it. The one place the mapping lives: the
-/// comp read model, `get_info` and `get_clips` all build clips through here,
-/// and three copies of it is three chances for a clip to sit somewhere
-/// different depending on which read found it.
-#[frb(ignore)]
-fn bridge_clip(
-    state: &LumitBridgeState,
-    doc: &lumit_core::model::Document,
-    comp: &lumit_core::model::Composition,
-    layer: &Layer,
-    clip: &lumit_core::sequence::Clip,
-) -> BridgeClip {
-    use lumit_core::time::CompTime;
-    let source_duration = clip_source_duration(state, doc, clip.source);
-    // A clip's `place_*` are in layer time; every frame below carries the
-    // layer's own zero already added.
-    let at = |t: lumit_core::time::Rational| {
-        comp.frame_rate
-            .frame_at(CompTime(layer.start_offset.0.checked_add(t).unwrap_or(t)))
-    };
-    let reach = clip.source_reach(source_duration);
-    let exact = |t: lumit_core::time::Rational| {
-        (layer.start_offset.0.to_f64() + t.to_f64()) * f64::from(comp.frame_rate.num())
-            / f64::from(comp.frame_rate.den())
-    };
-    let name = |source: lumit_core::sequence::ClipSource| {
-        doc.item(source.id())
-            .map(|i| i.name().to_string())
-            .unwrap_or_default()
-    };
-    BridgeClip {
-        id: clip.id,
-        place_start: rational_of(clip.place_start),
-        place_duration: rational_of(clip.place_duration),
-        start_frame: at(clip.place_start),
-        end_frame: at(clip.place_end()),
-        speed_percent: clip.constant_speed().map(|s| s * 100.0),
-        retimed: clip.retime.is_some(),
-        // Keyed in clip time, so it crosses with no offset applied — unlike a
-        // layer's, which the bridge carries out by the layer's own zero.
-        // A clip's zero *is* its start.
-        retime: crate::editorial_placement::displayed_map(clip),
-        reach_start_frame: reach.map(|(start, _)| at(start)),
-        reach_end_frame: reach.map(|(_, end)| at(end)),
-        fade_in: clip.fade_in.into(),
-        fade_out: clip.fade_out.into(),
-        // Offset zero, for the reason the retime above crosses that way: a
-        // clip's effects are keyed in clip time and a clip's zero is its own
-        // start, so nothing is carried out here. The panel walks the keys out
-        // by the clip's place and the layer's offset when it draws them.
-        effects: clip
-            .effects
-            .iter()
-            .map(|e| {
-                crate::api::effect::read_instance_info(e, lumit_core::time::Rational::ZERO, false)
-            })
-            .collect(),
-        fx: clip.fx,
-        gain_db: clip.gain_db,
-        source_name: name(clip.source),
-        opacity: clip.opacity,
-        takes: match clip.takes.is_empty() {
-            true => Vec::new(),
-            false => std::iter::once(clip.source)
-                .chain(clip.takes.iter().map(|t| t.source))
-                .map(name)
-                .collect(),
-        },
-        transition: clip
-            .transition
-            .as_ref()
-            .map(|t| t.effect.match_name.clone()),
-        link: clip.link,
-        audible: clip.audible,
-        source_in: rational_of(clip.source_in),
-        source_out: rational_of(clip.source_out),
-        source_is_comp: matches!(clip.source, lumit_core::sequence::ClipSource::Comp(_)),
-        source_is_solid: matches!(clip.source, lumit_core::sequence::ClipSource::Solid(_)),
-        source_is_adjustment: clip.source == lumit_core::sequence::ClipSource::Adjustment,
-        transform_effect: clip.effects.iter().find(|e| clip_transform::is_intrinsic(e)).map(|e| e.id),
-        source: clip.source.id(),
-        blend: clip.blend.map(|blend| {
-            lumit_core::model::BlendMode::ALL
-                .iter()
-                .position(|b| *b == blend)
-                .unwrap_or(0) as u32
-        }),
-        label: clip.label,
-        group: clip.group,
-        start_exact: exact(clip.place_start),
-        end_exact: exact(clip.place_end()),
-        angle: crate::api::multicam::clip_angle(doc, clip),
-        copy: crate::api::template::copy::clip_template_of(doc, clip).and_then(|comp| {
-            crate::api::template::copy::bridge_copy(doc, comp, clip.inputs.as_ref())
-        }),
-        waveform_streams: (!clip.audio_streams.places().is_empty())
-            .then(|| clip.audio_streams.places().to_vec()),
     }
 }
 

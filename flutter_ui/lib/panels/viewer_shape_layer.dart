@@ -726,11 +726,12 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
         ], at: at));
       } else {
         final mask = box.masks.firstWhere((m) => m.id == carrying.id);
-        _editLayer(box, (layer) => layer.setMask(
+        box.editMask(widget.uiState, mask.id, (layer, id) => layer.setMask(
           mask: maskWith(maskEdited(box, mask, (_, __, ___) => points)!,
-              closed: closed),
+              id: id, closed: closed),
           at: at,
         ));
+        widget.onChanged();
       }
     } catch (_) {
       // The path went away while it was being carried on.

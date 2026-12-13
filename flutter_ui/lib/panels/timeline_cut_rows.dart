@@ -471,7 +471,7 @@ class TimelineCutRows {
       ];
       final byPrefix = {
         for (final clip in opened[layer.id] ?? const <BridgeClip>[])
-          if (clip.sourceIsComp &&
+          if ((clip.sourceIsSolid || clip.artworkLabel != null) &&
               (!hasReveal(clipFoldPrefix(clip.id)) ||
                   _clipReveals[clipFoldPrefix(clip.id)]?.artwork != null))
             clipFoldPrefix(clip.id): clip,

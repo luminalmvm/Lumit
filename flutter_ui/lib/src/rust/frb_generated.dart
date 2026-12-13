@@ -39559,8 +39559,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeClip dco_decode_bridge_clip(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 36)
-      throw Exception('unexpected arr length: expect 36 but see ${arr.length}');
+    if (arr.length != 37)
+      throw Exception('unexpected arr length: expect 37 but see ${arr.length}');
     return BridgeClip(
       id: dco_decode_Uuid(arr[0]),
       placeStart: dco_decode_bridge_rational(arr[1]),
@@ -39592,12 +39592,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       source: dco_decode_Uuid(arr[27]),
       blend: dco_decode_opt_box_autoadd_u_32(arr[28]),
       label: dco_decode_opt_box_autoadd_u_8(arr[29]),
-      group: dco_decode_opt_Uuid(arr[30]),
-      startExact: dco_decode_f_64(arr[31]),
-      endExact: dco_decode_f_64(arr[32]),
-      angle: dco_decode_opt_box_autoadd_bridge_clip_angle(arr[33]),
-      copy: dco_decode_opt_box_autoadd_bridge_copy(arr[34]),
-      waveformStreams: dco_decode_opt_list_prim_u_32_strict(arr[35]),
+      artworkLabel: dco_decode_opt_box_autoadd_u_8(arr[30]),
+      group: dco_decode_opt_Uuid(arr[31]),
+      startExact: dco_decode_f_64(arr[32]),
+      endExact: dco_decode_f_64(arr[33]),
+      angle: dco_decode_opt_box_autoadd_bridge_clip_angle(arr[34]),
+      copy: dco_decode_opt_box_autoadd_bridge_copy(arr[35]),
+      waveformStreams: dco_decode_opt_list_prim_u_32_strict(arr[36]),
     );
   }
 
@@ -50760,6 +50761,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_source = sse_decode_Uuid(deserializer);
     var var_blend = sse_decode_opt_box_autoadd_u_32(deserializer);
     var var_label = sse_decode_opt_box_autoadd_u_8(deserializer);
+    var var_artworkLabel = sse_decode_opt_box_autoadd_u_8(deserializer);
     var var_group = sse_decode_opt_Uuid(deserializer);
     var var_startExact = sse_decode_f_64(deserializer);
     var var_endExact = sse_decode_f_64(deserializer);
@@ -50798,6 +50800,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         source: var_source,
         blend: var_blend,
         label: var_label,
+        artworkLabel: var_artworkLabel,
         group: var_group,
         startExact: var_startExact,
         endExact: var_endExact,
@@ -64059,6 +64062,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_Uuid(self.source, serializer);
     sse_encode_opt_box_autoadd_u_32(self.blend, serializer);
     sse_encode_opt_box_autoadd_u_8(self.label, serializer);
+    sse_encode_opt_box_autoadd_u_8(self.artworkLabel, serializer);
     sse_encode_opt_Uuid(self.group, serializer);
     sse_encode_f_64(self.startExact, serializer);
     sse_encode_f_64(self.endExact, serializer);

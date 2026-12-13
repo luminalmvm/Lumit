@@ -1,22 +1,23 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/src/rust/api/assets.dart' show BridgeSolidDef;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/solid.dart';
 import 'package:provider/provider.dart';
 
+import '../l10n/strings.dart';
 import '../state/timeline_columns.dart';
-import '../widgets/controls.dart' show ThemeScope;
+import '../widgets/controls.dart' show HouseButton, ThemeScope;
 import 'artwork_edit_target.dart';
 import 'clip_artwork_binding.dart';
 import 'layer_fold_frb.dart'
-    show contentsPath, everyFoldPath, foldRowPath, isUnderPath,
-        FoldTransformRow, LayerFoldRow, layerFoldRows, RevealFilter, revealFoldRows,
-        textSourcePath, transformPath,
+    show animatorsPath, everyFoldPath, foldRowPath, isUnderPath,
+        LayerFoldRow, layerFoldRows, RevealFilter, revealFoldRows,
         withHeadingsShut;
-import 'shape_entries.dart';
+import 'properties_panel_frb.dart' show LayerPropertySections;
 import 'source_rows_frb.dart';
-import 'text_animator_rows_frb.dart';
 import 'text_property_sections.dart';
 import 'timeline_layer_rows_frb.dart' show FoldRow;
 
@@ -58,18 +59,16 @@ List<LayerFoldRow> artworkTimelineRows(ArtworkEditTarget target,
         compWidth: target.sourceSettings.width.toDouble(),
         compHeight: target.sourceSettings.height.toDouble()), open);
   }
-  final root = entry.info.kind == BridgeLayerKind.text
-      ? textSourcePath(id)
-      : contentsPath(id);
+  final animators = animatorsPath(id);
   return rows.where((row) {
     final path = foldRowPath(id, row);
-    return path == root || isUnderPath(root, path) ||
-        path == transformPath(id) || row is FoldTransformRow;
+    return path != animators && !isUnderPath(animators, path);
   }).toList();
 }
 
 class _ClipArtworkControlsState extends State<ClipArtworkControls> {
   ClipArtworkBinding? _held;
+  (SolidReference, BridgeSolidDef)? _solid;
   bool _queued = false;
   bool _measureQueued = false;
   List<LayerFoldRow> _visibleReveal = const [];
@@ -119,6 +118,7 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
     }
     if (oldWidget.comp != widget.comp || oldWidget.clip.id != widget.clip.id) {
       _held = null;
+      _solid = null;
       _changedFolds.clear();
       _shapeFolds.clear();
       _schedule();
@@ -134,6 +134,17 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _queued = false;
       if (!mounted) return;
+      if (widget.clip.sourceIsSolid) {
+        final solid = SolidReference(internalproject: widget.comp.internalproject,
+            internalid: widget.clip.source);
+        BridgeSolidDef? definition;
+        try {
+          definition = solid.getDefinition();
+        } catch (_) {}
+        final next = definition == null ? null : (solid, definition);
+        if (next != _solid) setState(() => _solid = next);
+        return;
+      }
       ClipArtworkBinding? next;
       try {
         next = _read();
@@ -143,10 +154,7 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
         setState(() {
           final previous = _held;
           if (previous != null && next != null && previous.layer != next.layer) {
-            final ids = {
-              previous.layer.internallayerId: next.layer.internallayerId,
-              ...shapeIdsBetween(previous.info.shapeContents, next.info.shapeContents),
-            }.map((from, to) => MapEntry(from.toString(), to.toString()));
+            final ids = next.propertyIdsFrom(previous);
             remap = ids;
             final paths = [
               for (final path in _shapeFolds)
@@ -224,47 +232,58 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
   }
 
   Widget _body(ClipArtworkBinding? artwork) {
-    if (artwork == null) return const SizedBox.shrink();
     void changed() {
       widget.onChanged();
       _schedule();
     }
 
+    if (_solid case (final solid, final definition)) {
+      return IgnorePointer(
+        ignoring: widget.row.info.switches.locked,
+        child: SolidSourceSection(solid: solid, definition: definition,
+            scope: 'c:${widget.clip.id}/source', onChanged: changed,
+            open: _isOpen('source'), onToggle: () => _toggle('source')),
+      );
+    }
+    if (artwork == null && widget.clip.sourceIsAdjustment &&
+        widget.clip.source.toString() == '00000000-0000-0000-0000-000000000000') {
+      return Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: HouseButton(
+          small: true,
+          onPressed: widget.row.info.switches.locked ? null : () {
+            try {
+              if (widget.comp.editArtworkLayer(layer: widget.row.layer.internallayerId,
+                  clip: widget.clip.id) != null) changed();
+            } catch (_) {}
+          },
+          child: Text(l10n.enableAdjustmentCoverage),
+        ),
+      );
+    }
+    if (artwork == null) return const SizedBox.shrink();
     return IgnorePointer(
-      ignoring: widget.row.info.switches.locked,
-      child: Column(
+      ignoring: widget.row.info.switches.locked || artwork.info.switches.locked,
+      child: widget.onLayout == null && widget.revealed == null
+          ? LayerPropertySections(entry: artwork.placement.entry, comp: artwork.source,
+              artwork: artwork, onChanged: changed)
+          : Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (widget.revealed != null)
             ..._sourceRows(artwork, changed)
           else if (artwork.text != null) ...[
-            if (widget.onLayout != null)
-              ..._sourceRows(artwork, changed)
-            else
-              SourceRowsFrb(
-              key: ValueKey(artwork.layer),
-              layer: artwork.layer,
-              comp: artwork.source,
-              artwork: artwork,
-              onChanged: changed,
-              open: _isOpen('source'),
-              onToggle: () => _toggle('source'),
-              sizeAndFill: false,
-            ),
-            if (widget.onLayout == null)
-              ..._sourceRows(artwork, changed, onlyTransform: true),
+            ..._sourceRows(artwork, changed),
             ...textPropertySections(
-                isOpen: _isOpen, toggle: _toggle, artwork: artwork),
-            TextAnimatorRowsFrb(
-              key: ValueKey(('animators', artwork.layer)),
               layer: artwork.layer,
               comp: artwork.source,
               artwork: artwork,
+              showFormatting: true,
               onChanged: changed,
               playheadFrame: 0,
               onSeek: artwork.seek,
-              open: _isOpen('animators'),
-              onToggle: () => _toggle('animators'),
+              isOpen: _isOpen,
+              toggle: _toggle,
             ),
           ] else
             ..._sourceRows(artwork, changed),
@@ -273,8 +292,7 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
     );
   }
 
-  Iterable<Widget> _sourceRows(ClipArtworkBinding artwork, VoidCallback changed,
-      {bool onlyTransform = false}) sync* {
+  Iterable<Widget> _sourceRows(ClipArtworkBinding artwork, VoidCallback changed) sync* {
     final id = artwork.layer.internallayerId.toString();
     final rowHeight = ThemeScope.of(context).theme.density.laneRow;
     final entries = widget.revealed == null
@@ -290,9 +308,6 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
 
     for (final row in entries) {
       final path = foldRowPath(id, row);
-      if (onlyTransform && path != transformPath(id) && row is! FoldTransformRow) {
-        continue;
-      }
       yield SizedBox(
         key: ValueKey(path),
         height: rowHeight,

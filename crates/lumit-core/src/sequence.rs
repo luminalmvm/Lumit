@@ -169,9 +169,8 @@ impl Fade {
 pub struct Clip {
     pub id: Uuid,
     pub source: ClipSource,
-    /// The angle a multicam clip plays: one Sequence layer of the comp it
-    /// plays, by id ([`crate::multicam`]). Unset on every other clip, and left
-    /// out of the file then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub adjustment_coverage: Option<Uuid>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub angle: Option<Uuid>,
     /// Trim into the source (seconds).
@@ -749,6 +748,7 @@ impl Clip {
         let left = Clip {
             id: Uuid::now_v7(),
             source: self.source,
+            adjustment_coverage: self.adjustment_coverage,
             angle: self.angle,
             source_in: self.source_in,
             source_out: s_cut,
@@ -779,6 +779,7 @@ impl Clip {
         let right = Clip {
             id: Uuid::now_v7(),
             source: self.source,
+            adjustment_coverage: self.adjustment_coverage,
             angle: self.angle,
             source_in: s_cut,
             source_out: self.source_out,

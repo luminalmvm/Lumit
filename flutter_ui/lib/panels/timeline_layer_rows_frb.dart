@@ -482,7 +482,7 @@ class FoldRow extends StatelessWidget {
           showTransformMenu(context, at, layer, onChanged: onChanged);
     }
     if (path == effectsPath(id)) return _effectsMenu;
-    if (path == masksPath(id)) return _masksMenu;
+    if (path == masksPath(id)) return artwork == null ? _masksMenu : null;
     if (_animatorIndexOf(locked ? null : path) case final index?) {
       return (context, at) => _animatorMenu(context, at, index);
     }
@@ -1243,6 +1243,7 @@ class FoldRow extends StatelessWidget {
         ),
       FoldSettingRow(:final setting, :final info) => LayerSettingRowFrb(
           layer: layer,
+          artwork: artwork,
           setting: setting,
           light: info.light,
           material: info.material,
@@ -1389,6 +1390,7 @@ class FoldRow extends StatelessWidget {
       FoldMaskRow(:final mask) => MaskRow(
           comp: comp,
           layer: layer,
+          artwork: artwork,
           mask: mask,
           valueColumn: valueColumn,
           onChanged: () {
@@ -1402,6 +1404,7 @@ class FoldRow extends StatelessWidget {
           onLabelTap: () => onSelectProperty(path),
           comp: comp,
           layer: layer,
+          artwork: artwork,
           mask: mask,
           value: value,
           vertex: vertex,

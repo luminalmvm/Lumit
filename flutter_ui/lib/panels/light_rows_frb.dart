@@ -11,6 +11,7 @@ import '../state/ui_state.dart';
 import '../state/timeline_columns.dart';
 import '../widgets/controls.dart';
 import '../widgets/layer_picker.dart';
+import 'clip_artwork_binding.dart';
 import 'fx_section.dart';
 import 'param_row_menu.dart';
 import 'transform_rows_frb.dart';
@@ -209,6 +210,7 @@ BridgeLightSettings lightSettingsWith(
 /// One choice row. Each pick is one op, so one undo step.
 class LayerSettingRowFrb extends StatelessWidget {
   final LayerReference layer;
+  final ClipArtworkBinding? artwork;
   final LayerSetting setting;
   final BridgeLightSettings? light;
   final BridgeMaterialSettings? material;
@@ -227,6 +229,7 @@ class LayerSettingRowFrb extends StatelessWidget {
   const LayerSettingRowFrb({
     super.key,
     required this.layer,
+    this.artwork,
     required this.setting,
     required this.light,
     this.material,
@@ -244,26 +247,32 @@ class LayerSettingRowFrb extends StatelessWidget {
     final t = ThemeScope.of(context).theme;
     final s = light ?? plainLight;
     final m = material ?? plainMaterial;
+    void edit(void Function(LayerReference) write) {
+      final binding = artwork;
+      if (binding == null) {
+        write(layer);
+      } else {
+        binding.edit(write);
+      }
+      onChanged();
+    }
     void shadows(
         {BridgeShadowMode? casts, BridgeShadowMode? accepts, bool? holdout}) {
-      layer.setMaterialSettings(
+      edit((target) => target.setMaterialSettings(
         settings: BridgeMaterialSettings(
           castsShadows: casts ?? m.castsShadows,
           acceptsShadows: accepts ?? m.acceptsShadows,
           holdout: holdout ?? m.holdout,
         ),
-      );
-      onChanged();
+      ));
     }
 
     void write(BridgeLightSettings next) {
-      layer.setLightSettings(settings: next);
-      onChanged();
+      edit((target) => target.setLightSettings(settings: next));
     }
 
     void lights(bool on) {
-      layer.setSwitch(switch_: BridgeLayerSwitch.acceptsLights, on_: on);
-      onChanged();
+      edit((target) => target.setSwitch(switch_: BridgeLayerSwitch.acceptsLights, on_: on));
     }
 
     final key = ValueKey<String>('$keyPrefix-${setting.name}');
@@ -289,10 +298,7 @@ class LayerSettingRowFrb extends StatelessWidget {
           orientChoices(threeD: threeD, kind: kind, now: orient),
           orient,
           orientLabel,
-          (o) {
-            layer.setOrient(orient: o);
-            onChanged();
-          },
+          (o) => edit((target) => target.setOrient(orient: o)),
           BridgeOrient.off),
       LayerSetting.lightType => menuOf(BridgeLightKind.values, s.kind,
           lightKindLabel, (k) => write(lightSettingsWith(s, kind: k)),
@@ -332,10 +338,7 @@ class LayerSettingRowFrb extends StatelessWidget {
           value: orient,
           options: orientChoices(threeD: threeD, kind: kind, now: orient),
           label: orientLabel,
-          onChanged: (o) {
-            layer.setOrient(orient: o);
-            onChanged();
-          },
+          onChanged: (o) => edit((target) => target.setOrient(orient: o)),
         ),
       LayerSetting.lightType => BareDropdown<BridgeLightKind>(
           key: key,

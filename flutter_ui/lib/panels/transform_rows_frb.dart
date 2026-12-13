@@ -463,6 +463,7 @@ List<TransformGroup> transformGroups({
 class TransformRowsFrb extends StatelessWidget {
   final CompositionReference comp;
   final LayerReference layer;
+  final ClipArtworkBinding? artwork;
 
   /// The layer's transform and 3D flag, from the read model — so
   /// drawing the rows costs no bridge calls.
@@ -497,6 +498,7 @@ class TransformRowsFrb extends StatelessWidget {
     super.key,
     required this.comp,
     required this.layer,
+    this.artwork,
     required this.transform,
     required this.threeD,
     this.kind = BridgeLayerKind.footage,
@@ -547,6 +549,7 @@ class TransformRowsFrb extends StatelessWidget {
         if (setting.section != section || !kept(setting)) continue;
         out.add(LayerSettingRowFrb(
           layer: layer,
+          artwork: artwork,
           setting: setting,
           light: light,
           material: material,
@@ -578,6 +581,7 @@ class TransformRowsFrb extends StatelessWidget {
       out.add(TransformRowFrb(
         comp: comp,
         layer: layer,
+        artwork: artwork,
         transform: transform,
         group: group,
         playheadFrame: playheadFrame,
@@ -839,6 +843,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
       comp: widget.comp,
       onSeek: widget.onSeek,
       playheadOverride: widget.artwork?.playhead,
+      steps: widget.artwork?.canSeek ?? true,
       rowKey: '${widget.keyPrefix}-${group.axes.first.prop.name}',
       // The Effect controls panel's fixed columns; the Timeline's
       // fold-out draws the same rows against its own column group and keeps
@@ -918,11 +923,11 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
         context: context,
         name: label,
         keyframeControls: keyframes,
-        lane: FxKeyLane(
+        lane: widget.artwork == null ? FxKeyLane(
           rowKey: keyframes.rowKey,
           scalars: keyframes.scalars,
           onWrite: keyframes.onWrite,
-        ),
+        ) : widget.artwork!.lane(keyframes.rowKey, keyframes.scalars, keyframes.onWrite),
         control: Row(
           mainAxisSize: MainAxisSize.min,
           children: [

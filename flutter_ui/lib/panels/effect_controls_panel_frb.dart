@@ -68,6 +68,7 @@ import '../widgets/curve_editor.dart';
 import 'cut_kinds.dart';
 import 'clip_curve_clock.dart';
 import 'clip_artwork_controls.dart';
+import 'clip_artwork_binding.dart';
 import 'effect_param_row_frb.dart';
 import 'viewer_effect_points.dart' show pickForPoint;
 import 'graph_panel.dart' show DrivenParam, drivenParamsIn, graphCompById;
@@ -1139,7 +1140,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       children: [
                         if (copyCard != null) copyCard,
-                        if (clip.sourceIsComp && copy == null)
+                        if ((clip.sourceIsSolid || clip.artworkLabel != null) && copy == null)
                           ClipArtworkControls(
                             key: ValueKey(('clip-artwork', clipId)),
                             comp: comp,
@@ -1147,11 +1148,14 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                             clip: clip,
                             onChanged: changed,
                           ),
-                        if (stack.isEmpty) _EmptyStack(onAdd: addToClip),
-                        for (var i = 0; i < stack.length; i++)
-                          _clipEffectCard(
-                              context, ui, comp, layer, clipId, stack[i], i,
-                              changed, stack: stack),
+                        if (stack.isEmpty) _EmptyStack(onAdd: addToClip)
+                        else ...[
+                          _groupHeading(context, 'clip-effects', l10n.clipEffectsHeading),
+                          if (_isOpen('clip-effects'))
+                            for (var i = 0; i < stack.length; i++)
+                              _clipEffectCard(context, ui, comp, layer, clipId, stack[i], i,
+                                  changed, stack: stack),
+                        ],
                       ],
                     ),
                   ),
@@ -3796,6 +3800,7 @@ class _SwapPairState extends State<_SwapPair> {
 
 class TransformCard extends StatelessWidget {
   final LayerReference layer;
+  final ClipArtworkBinding? artwork;
   final CompositionReference comp;
   final BridgeTransform transform;
   final bool threeD;
@@ -3824,6 +3829,7 @@ class TransformCard extends StatelessWidget {
   const TransformCard({
     super.key,
     required this.layer,
+    this.artwork,
     required this.comp,
     required this.transform,
     required this.threeD,
@@ -3854,6 +3860,7 @@ class TransformCard extends StatelessWidget {
     final rows = TransformRowsFrb(
       comp: comp,
       layer: layer,
+      artwork: artwork,
       transform: transform,
       threeD: threeD,
       kind: kind,
@@ -3873,7 +3880,7 @@ class TransformCard extends StatelessWidget {
         title: title,
         open: open || needle.isNotEmpty,
         onToggle: onToggle,
-        onContextMenu: (at) =>
+        onContextMenu: artwork != null ? null : (at) =>
             showTransformMenu(context, at, layer, onChanged: onChanged),
         // A solve-linked camera says so where its numbers are, because that is
         // where the surprise would otherwise be: the rows below are still

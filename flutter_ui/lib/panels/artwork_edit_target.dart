@@ -86,6 +86,15 @@ class ArtworkEditTarget {
       ? scalar
       : shiftCurveClock(scalar, programmeOffset!, subtract: true);
 
+  bool editMask(UuidValue id, void Function(LayerReference, UuidValue) write) {
+    final index = info.masks.indexWhere((mask) => mask.id == id);
+    if (index < 0) return false;
+    return edit((layer) {
+      final next = layer == this.layer ? id : layer.getMasks().elementAtOrNull(index)?.id;
+      if (next != null) write(layer, next);
+    });
+  }
+
   bool edit(void Function(LayerReference) write, {bool group = false}) {
     if (owner.info.switches.locked ||
         info.switches.locked ||
@@ -107,6 +116,11 @@ class ArtworkEditTarget {
     return changed;
   }
 }
+
+Map<UuidValue, UuidValue> artworkMaskIds(List<BridgeMask> before, List<BridgeMask> after) => {
+  for (final (index, mask) in before.indexed)
+    if (after.elementAtOrNull(index) case final next?) mask.id: next.id,
+};
 
 class ArtworkEditTargets {
   (CompositionReference, int?)? _revision;
@@ -149,7 +163,7 @@ class ArtworkEditTargets {
         row?.info.clips.where((clip) => clip.id == pick.clip).firstOrNull;
     if (row == null ||
         clip == null ||
-        !clip.sourceIsComp ||
+        (!clip.sourceIsComp && !clip.sourceIsAdjustment) ||
         clip.angle != null) {
       return null;
     }
@@ -158,7 +172,8 @@ class ArtworkEditTargets {
     if (layer == null) return null;
     final info = layer.getInfo();
     if (info.kind != BridgeLayerKind.text &&
-        info.kind != BridgeLayerKind.shape) {
+        info.kind != BridgeLayerKind.shape &&
+        info.kind != BridgeLayerKind.adjustment) {
       return null;
     }
     _nativeSources.add(clip.source);

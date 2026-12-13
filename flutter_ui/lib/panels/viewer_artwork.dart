@@ -64,6 +64,14 @@ class ViewerArtwork {
           ? Offset(x, y)
           : Offset(parent.a * x + parent.c * y + parent.e,
               parent.b * x + parent.d * y + parent.f);
+      if (clip.sourceIsAdjustment) {
+        final trackParent = row.map.parent;
+        if (trackParent == null) return local;
+        return Offset(
+          trackParent.a * local.dx + trackParent.c * local.dy + trackParent.e,
+          trackParent.b * local.dx + trackParent.d * local.dy + trackParent.f,
+        );
+      }
       final p = clipMap?.toScreen(local.dx, local.dy) ?? local;
       return (row.map.toScreen(p.dx, p.dy) - row.map.origin) /
           row.map.viewScale;

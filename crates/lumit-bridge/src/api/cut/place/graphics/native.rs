@@ -8,6 +8,36 @@ pub(crate) fn is_artwork(comp: &Composition) -> bool {
     comp.extra.get(ARTWORK).and_then(|value| value.as_bool()) == Some(true)
 }
 
+pub(crate) fn artwork_content(comp: &Composition) -> Option<&Layer> {
+    is_artwork(comp)
+        .then(|| comp.layers.iter().find(|layer| {
+            layer.extra.get(ARTWORK).and_then(|value| value.as_bool()) == Some(true)
+        }))
+        .flatten()
+}
+
+pub(in crate::api::cut) fn artwork_source_ops(
+    doc: &lumit_core::model::Document,
+    settings: BridgeCompSettings,
+    mut content: Layer,
+    duration: Rational,
+) -> Result<(Uuid, Vec<Op>), BridgeError> {
+    let (source, mut ops) = ProjectReference::new_comp_ops(
+        doc, content.name.clone(), Some(settings), None)?;
+    let comp = ops.iter_mut().find_map(|op| match op {
+        Op::AddItem { item, .. } => match item.as_mut() {
+            ProjectItem::Composition(comp) if comp.id == source => Some(comp),
+            _ => None,
+        },
+        _ => None,
+    }).ok_or(BridgeError::InvalidComp)?;
+    content.out_point = CompTime(duration);
+    content.extra.insert(ARTWORK.into(), true.into());
+    comp.layers.push(content);
+    comp.extra.insert(ARTWORK.into(), true.into());
+    Ok((source, ops))
+}
+
 #[frb(non_opaque)]
 pub enum BridgeArtwork {
     Title {
@@ -100,28 +130,10 @@ impl CompositionReference {
             };
             settings.background = [0.0; 4];
             let content = artwork.into_layer(&edit.comp)?;
-            let (source, ops) =
-                ProjectReference::new_comp_ops(&doc, content.name.clone(), Some(settings), None)?;
-            let mut source_comp = ops
-                .into_iter()
-                .find_map(|op| match op {
-                    Op::AddItem { item, .. } => match *item {
-                        ProjectItem::Composition(comp) if comp.id == source => Some(comp),
-                        _ => None,
-                    },
-                    _ => None,
-                })
-                .ok_or(BridgeError::InvalidComp)?;
-            let mut content = content;
-            content.out_point = CompTime(duration);
-            content.extra.insert(ARTWORK.into(), true.into());
-            let content_ref = LayerReference::new(project, source, content.id);
-            source_comp.layers.push(content);
-            source_comp.extra.insert(ARTWORK.into(), true.into());
-            edit.first = vec![Op::AddItem {
-                index: doc.items.len(),
-                item: Box::new(ProjectItem::Composition(source_comp)),
-            }];
+            let id = content.id;
+            let (source, ops) = artwork_source_ops(&doc, settings, content, duration)?;
+            let content_ref = LayerReference::new(project, source, id);
+            edit.first = ops;
             let clip = Clip::new(ClipSource::Comp(source), Rational::ZERO, length, at, length);
             made = Some(BridgeArtworkPlacement {
                 row: LayerReference::new(project, edit.comp.id, edit.rows[row].id),
@@ -147,13 +159,11 @@ impl CompositionReference {
             .and_then(|c| c.layers.iter().find(|l| l.id == layer))
             .ok_or(BridgeError::InvalidLayer)?;
         let placement = crate::editorial_placement::find(row, clip)?;
-        let ClipSource::Comp(source) = placement.source else {
+        let Some(source) = placement.artwork_source() else {
             return Ok(None);
         };
-        Ok(doc.comp(source).filter(|c| is_artwork(c)).and_then(|comp| {
-            let layer = comp.layers.iter().find(|layer| {
-                layer.extra.get(ARTWORK).and_then(|value| value.as_bool()) == Some(true)
-            })?;
+        Ok(doc.comp(source).and_then(|comp| {
+            let layer = artwork_content(comp)?;
             Some(LayerReference::new(self.project_id(), comp.id, layer.id))
         }))
     }
@@ -165,6 +175,9 @@ impl CompositionReference {
         clip: Uuid,
     ) -> Result<Option<LayerReference>, BridgeError> {
         let Some(content) = self.artwork_layer(layer, clip)? else {
+            if super::super::adjustment::add_coverage(self, layer, clip)? {
+                return self.artwork_layer(layer, clip);
+            }
             return Ok(None);
         };
         let doc = self.document()?;

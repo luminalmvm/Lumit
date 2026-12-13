@@ -18,7 +18,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 
 import '../icons/icons.dart' show iconSize;
-import '../state/copies.dart' show shownClipStripName;
+import '../state/copies.dart' show shownClipLabel, shownClipStripName;
 import 'audio_timeline_fades_frb.dart' show ClipFadePainter;
 import 'clip_fades.dart' show ClipFadeRamp, clipFadeGain;
 import 'copy_ends.dart';
@@ -408,7 +408,7 @@ class CutTrackPainter extends CustomPainter {
           ui.TileMode.repeated);
   }
 
-  Color _labelOf(BridgeClip clip) => switch (clip.label ?? clip.angle?.label) {
+  Color _labelOf(BridgeClip clip) => switch (shownClipLabel(clip)) {
     final own? => colours.labels[own % colours.labels.length],
     null => colours.label,
   };
@@ -979,7 +979,7 @@ class CutTrackPainter extends CustomPainter {
           ground: ground, draw: _squares);
     }
     final glyph = compGlyph;
-    if (!clip.sourceIsComp || glyph == null || glyph.size.isEmpty) return from;
+    if (!clip.sourceIsComp || clip.artworkLabel != null || glyph == null || glyph.size.isEmpty) return from;
     final tall = band ?? box.height;
     final side = min(iconSize, tall - 4);
     if (box.width - from < side + 12) return from;

@@ -9589,6 +9589,10 @@
     "description": "The Effect controls heading when several independent clips are selected together.",
     "placeholders": { "count": { "type": "int" } }
   },
+  "enableAdjustmentCoverage": "Enable masks and Transform",
+  "@enableAdjustmentCoverage": {
+    "description": "Button on a previously saved adjustment clip that enables its own mask and Transform controls."
+  },
   "clipEffectsHeading": "Clip effects",
   "@clipEffectsHeading": {
     "description": "Timeline group for effects added to a single clip."
@@ -14300,9 +14304,9 @@
   "@clipColour": {
     "description": "Submenu on a clip's right-click menu in the Cut timeline and the Audio timeline. It gives the picked clips a colour of their own, in place of their track's."
   },
-  "clipColourFromTrack": "Track colour",
+  "clipColourFromTrack": "Default colour",
   "@clipColourFromTrack": {
-    "description": "The first row of the Clip colour submenu. The clip takes its track's colour again and has none of its own."
+    "description": "The first row of the Clip colour submenu, which clears the clip's colour override."
   },
   "cutBypassEffects": "Bypass effects",
   "@cutBypassEffects": {

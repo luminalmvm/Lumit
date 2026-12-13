@@ -41441,6 +41441,7 @@ impl SseDecode for crate::api::layer::BridgeClip {
         let mut var_source = <uuid::Uuid>::sse_decode(deserializer);
         let mut var_blend = <Option<u32>>::sse_decode(deserializer);
         let mut var_label = <Option<u8>>::sse_decode(deserializer);
+        let mut var_artworkLabel = <Option<u8>>::sse_decode(deserializer);
         let mut var_group = <Option<uuid::Uuid>>::sse_decode(deserializer);
         let mut var_startExact = <f64>::sse_decode(deserializer);
         let mut var_endExact = <f64>::sse_decode(deserializer);
@@ -41480,6 +41481,7 @@ impl SseDecode for crate::api::layer::BridgeClip {
             source: var_source,
             blend: var_blend,
             label: var_label,
+            artwork_label: var_artworkLabel,
             group: var_group,
             start_exact: var_startExact,
             end_exact: var_endExact,
@@ -58279,6 +58281,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::layer::BridgeClip {
             self.source.into_into_dart().into_dart(),
             self.blend.into_into_dart().into_dart(),
             self.label.into_into_dart().into_dart(),
+            self.artwork_label.into_into_dart().into_dart(),
             self.group.into_into_dart().into_dart(),
             self.start_exact.into_into_dart().into_dart(),
             self.end_exact.into_into_dart().into_dart(),
@@ -71126,6 +71129,7 @@ impl SseEncode for crate::api::layer::BridgeClip {
         <uuid::Uuid>::sse_encode(self.source, serializer);
         <Option<u32>>::sse_encode(self.blend, serializer);
         <Option<u8>>::sse_encode(self.label, serializer);
+        <Option<u8>>::sse_encode(self.artwork_label, serializer);
         <Option<uuid::Uuid>>::sse_encode(self.group, serializer);
         <f64>::sse_encode(self.start_exact, serializer);
         <f64>::sse_encode(self.end_exact, serializer);

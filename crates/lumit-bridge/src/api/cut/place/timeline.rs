@@ -35,7 +35,7 @@ impl CompositionReference {
                 return Err(BridgeCutResult::Locked.into());
             }
             let placement = &mut edit.rows[r].clips[c];
-            let ClipSource::Comp(source) = placement.source else {
+            let Some(source) = placement.artwork_source() else {
                 return Err(BridgeCutResult::WrongLayer.into());
             };
             if placement.angle.is_some() {
@@ -43,7 +43,10 @@ impl CompositionReference {
             }
             let doc = self.document()?;
             let (copy, ops) = crate::api::composition::duplicate::ops(&doc, source, false)?;
-            placement.source = ClipSource::Comp(copy);
+            match placement.source {
+                ClipSource::Adjustment => placement.adjustment_coverage = Some(copy),
+                _ => placement.source = ClipSource::Comp(copy),
+            }
             if let Some(inputs) = &mut placement.inputs {
                 lumit_core::fx::effects::template::rebind(inputs, copy);
                 if lumit_core::fx::effects::node_graph::comp_of(inputs) == Some(source) {
@@ -129,7 +132,7 @@ fn nested_frame(
         .find(|l| l.id == layer)
         .ok_or(BridgeError::InvalidLayer)?;
     let clip = crate::editorial_placement::find(row, clip)?;
-    let ClipSource::Comp(id) = clip.source else {
+    let Some(id) = clip.artwork_source() else {
         return Err(BridgeError::InvalidComp);
     };
     let inner = doc.comp(id).ok_or(BridgeError::InvalidComp)?;

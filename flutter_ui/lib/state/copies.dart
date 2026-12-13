@@ -22,6 +22,8 @@ String shownLayerName(BridgeLayerInfo info) {
 String shownClipName(BridgeClip clip) =>
     clip.sourceIsAdjustment ? l10n.adjustmentClip : clip.angle?.name ?? clip.copy?.title ?? clip.sourceName;
 
+int? shownClipLabel(BridgeClip clip) => clip.label ?? clip.artworkLabel ?? clip.angle?.label;
+
 String shownClipStripName(BridgeClip clip) {
   final name = shownClipName(clip);
   if (clip.sourceIsComp || clip.sourceIsSolid || clip.sourceIsAdjustment ||

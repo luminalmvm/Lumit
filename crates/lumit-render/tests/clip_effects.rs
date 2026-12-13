@@ -166,6 +166,13 @@ fn an_adjustment_clip_processes_the_tracks_below_only_during_its_span() {
     let sec = Rational::new(1, 1).unwrap();
     let mut adjustment = Clip::new(ClipSource::Adjustment, Rational::ZERO, sec, sec, sec);
     adjustment.effects.push(lumit_core::fx::builtins::instantiate("invert").unwrap());
+    let mut coverage = comp_of("Coverage", vec![]);
+    let mut coverage_layer = lumit_core::edits::adjustment_layer(&coverage);
+    coverage_layer.masks.push(lumit_core::mask::Mask::rectangle(0.0, 0.0, 36.0, 64.0));
+    coverage.layers.push(coverage_layer);
+    adjustment.adjustment_coverage = Some(coverage.id);
+    let coverage_id = coverage.id;
+    doc.items.push(ProjectItem::Composition(coverage));
     let mut graph = CompGraph::new_with_output();
     let out = graph.nodes[0].id();
     let input = Uuid::now_v7();
@@ -208,17 +215,28 @@ fn an_adjustment_clip_processes_the_tracks_below_only_during_its_span() {
     doc.items.push(ProjectItem::Composition(lower));
     doc.items.push(ProjectItem::Composition(higher));
     let doc = Arc::new(doc);
-    let mut sample = |id, frame| {
-        let (px, width, _) = renderer.render_rgba(&doc, id, frame, 1.0).unwrap();
-        rgb(&px, width, COMP / 2, COMP / 2)
+    let mut sample = |doc: &Arc<Document>, id, frame, x| {
+        let (px, width, _) = renderer.render_rgba(doc, id, frame, 1.0).unwrap();
+        rgb(&px, width, x, COMP / 2)
     };
-    let original = sample(higher_id, 30);
+    let original = sample(&doc, higher_id, 30, 12);
     assert!(original[0] < 30 && original[1] > 200 && original[2] < 30);
-    assert_eq!(sample(lower_id, 90), original);
-    let adjusted = sample(higher_id, 90);
+    assert_eq!(sample(&doc, lower_id, 90, 12), original);
+    let adjusted = sample(&doc, higher_id, 90, 12);
     assert!(adjusted[0] > 200 && adjusted[1] < 30 && adjusted[2] > 200, "{adjusted:?}");
-    assert_eq!(sample(higher_id, 150), original);
-    assert_eq!(sample(higher_id, 210), adjusted);
+    assert_eq!(sample(&doc, higher_id, 90, 54), original);
+    assert_eq!(sample(&doc, higher_id, 150, 12), original);
+    assert_eq!(sample(&doc, higher_id, 210, 54), adjusted);
+
+    let mut moved = doc.as_ref().clone();
+    let coverage = moved.items.iter_mut().find_map(|item| match item {
+        ProjectItem::Composition(comp) if comp.id == coverage_id => Some(comp),
+        _ => None,
+    }).unwrap();
+    coverage.layers[0].transform.position_x = lumit_core::anim::Property::fixed(56.0);
+    let moved = Arc::new(moved);
+    assert_eq!(sample(&moved, higher_id, 90, 12), original);
+    assert_eq!(sample(&moved, higher_id, 90, 54), adjusted);
 }
 
 #[test]

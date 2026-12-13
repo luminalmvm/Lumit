@@ -167,3 +167,106 @@ impl LayerReference {
         Ok(LayerReference::new(self.project_id, self.comp_id, new_id))
     }
 }
+
+#[frb(ignore)]
+pub(super) fn bridge_clip(
+    state: &LumitBridgeState,
+    doc: &lumit_core::model::Document,
+    comp: &lumit_core::model::Composition,
+    layer: &Layer,
+    clip: &lumit_core::sequence::Clip,
+) -> BridgeClip {
+    use lumit_core::time::CompTime;
+    let source_duration = clip_source_duration(state, doc, clip.source);
+    let at = |t: lumit_core::time::Rational| {
+        comp.frame_rate
+            .frame_at(CompTime(layer.start_offset.0.checked_add(t).unwrap_or(t)))
+    };
+    let reach = clip.source_reach(source_duration);
+    let exact = |t: lumit_core::time::Rational| {
+        (layer.start_offset.0.to_f64() + t.to_f64()) * f64::from(comp.frame_rate.num())
+            / f64::from(comp.frame_rate.den())
+    };
+    let name = |source: lumit_core::sequence::ClipSource| {
+        doc.item(source.id())
+            .map(|i| i.name().to_string())
+            .unwrap_or_default()
+    };
+    BridgeClip {
+        id: clip.id,
+        place_start: rational_of(clip.place_start),
+        place_duration: rational_of(clip.place_duration),
+        start_frame: at(clip.place_start),
+        end_frame: at(clip.place_end()),
+        speed_percent: clip.constant_speed().map(|s| s * 100.0),
+        retimed: clip.retime.is_some(),
+        retime: crate::editorial_placement::displayed_map(clip),
+        reach_start_frame: reach.map(|(start, _)| at(start)),
+        reach_end_frame: reach.map(|(_, end)| at(end)),
+        fade_in: clip.fade_in.into(),
+        fade_out: clip.fade_out.into(),
+        effects: clip
+            .effects
+            .iter()
+            .map(|e| {
+                crate::api::effect::read_instance_info(e, lumit_core::time::Rational::ZERO, false)
+            })
+            .collect(),
+        fx: clip.fx,
+        gain_db: clip.gain_db,
+        source_name: name(clip.source),
+        opacity: clip.opacity,
+        takes: match clip.takes.is_empty() {
+            true => Vec::new(),
+            false => std::iter::once(clip.source)
+                .chain(clip.takes.iter().map(|t| t.source))
+                .map(name)
+                .collect(),
+        },
+        transition: clip
+            .transition
+            .as_ref()
+            .map(|t| t.effect.match_name.clone()),
+        link: clip.link,
+        audible: clip.audible,
+        source_in: rational_of(clip.source_in),
+        source_out: rational_of(clip.source_out),
+        source_is_comp: matches!(clip.source, lumit_core::sequence::ClipSource::Comp(_)),
+        source_is_solid: matches!(clip.source, lumit_core::sequence::ClipSource::Solid(_)),
+        source_is_adjustment: clip.source == lumit_core::sequence::ClipSource::Adjustment,
+        transform_effect: clip.effects.iter().find(|e| clip_transform::is_intrinsic(e)).map(|e| e.id),
+        source: clip.adjustment_coverage.unwrap_or_else(|| clip.source.id()),
+        blend: clip.blend.map(|blend| {
+            lumit_core::model::BlendMode::ALL
+                .iter()
+                .position(|b| *b == blend)
+                .unwrap_or(0) as u32
+        }),
+        label: clip.label,
+        artwork_label: match clip.source {
+            lumit_core::sequence::ClipSource::Comp(source) if clip.angle.is_none() => doc
+                .comp(source)
+                .and_then(crate::api::cut::place::graphics::native::artwork_content)
+                .map(|content| content.label),
+            lumit_core::sequence::ClipSource::Solid(def) => {
+                Some(lumit_core::model::LayerKind::Solid { def }.default_label())
+            }
+            lumit_core::sequence::ClipSource::Adjustment => Some(
+                clip.adjustment_coverage.and_then(|source| doc.comp(source))
+                    .and_then(crate::api::cut::place::graphics::native::artwork_content)
+                    .map_or_else(|| lumit_core::model::LayerKind::Adjustment.default_label(),
+                        |coverage| coverage.label),
+            ),
+            _ => None,
+        },
+        group: clip.group,
+        start_exact: exact(clip.place_start),
+        end_exact: exact(clip.place_end()),
+        angle: crate::api::multicam::clip_angle(doc, clip),
+        copy: crate::api::template::copy::clip_template_of(doc, clip).and_then(|comp| {
+            crate::api::template::copy::bridge_copy(doc, comp, clip.inputs.as_ref())
+        }),
+        waveform_streams: (!clip.audio_streams.places().is_empty())
+            .then(|| clip.audio_streams.places().to_vec()),
+    }
+}

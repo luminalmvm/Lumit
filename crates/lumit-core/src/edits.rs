@@ -29,6 +29,20 @@ pub fn centred_transform(nat_w: f64, nat_h: f64, comp_w: u32, comp_h: u32) -> Tr
     }
 }
 
+pub fn adjustment_layer(comp: &lumit_core::model::Composition) -> Layer {
+    base_layer(
+        "Adjustment".into(),
+        LayerKind::Adjustment,
+        comp.duration.0,
+        centred_transform(
+            f64::from(comp.width),
+            f64::from(comp.height),
+            comp.width,
+            comp.height,
+        ),
+    )
+}
+
 /// A fresh Camera layer for `comp` (docs/impl/camera.md §1): the eye sits
 /// the After Effects 50 mm zoom behind the comp centre looking down +z, the
 /// point of interest is the centre, and the focus is on that plane. A camera
@@ -894,6 +908,9 @@ pub fn visit_comp_refs(comp: &mut lumit_core::model::Composition, f: &mut dyn Fn
             }
             LayerKind::Sequence { clips } => {
                 for clip in clips {
+                    if let Some(coverage) = &mut clip.adjustment_coverage {
+                        f(coverage);
+                    }
                     if let lumit_core::sequence::ClipSource::Comp(id) = &mut clip.source {
                         f(id);
                         if let Some(inputs) = &mut clip.inputs {
