@@ -2689,6 +2689,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       layers: ui.model.layers,
       selected: paths,
       artworkOf: (id) {
+        if (_cutRows.revealedArtwork(id) case final artwork?) return artwork;
         final comp = ui.selectedComp;
         final pick = ui.cutClip.value;
         if (comp == null || pick == null || pick.clip.toString() != id) return null;

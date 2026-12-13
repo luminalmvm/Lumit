@@ -17,6 +17,7 @@ import '../state/layer_bounds.dart' show measuredText;
 import 'graph_maths.dart' show evaluateScalar, rationalSeconds;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'text_animator_rows_frb.dart';
+import 'viewer_artwork.dart' show ViewerArtworkBox;
 import 'viewer_gizmo.dart' show LayerBox;
 
 /// One Range selector's bar: which animator and selector, and its numbers.
@@ -35,6 +36,7 @@ class ViewerRangeHandles extends StatefulWidget {
   final CompositionReference comp;
   final LumitUiState uiState;
   final List<LayerBox> boxes;
+  final ViewerArtworkBox? artwork;
   final Color accent;
   final VoidCallback onChanged;
 
@@ -44,6 +46,7 @@ class ViewerRangeHandles extends StatefulWidget {
     required this.comp,
     required this.uiState,
     required this.boxes,
+    this.artwork,
     required this.accent,
     required this.onChanged,
   });
@@ -60,11 +63,14 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
 
   /// The one selected Text layer's box, when exactly one is selected.
   LayerBox? get _box {
+    if (widget.artwork case (:final scope, :final box) when scope.isText) {
+      return box;
+    }
     final selected = widget.uiState.selectedLayers.value;
     if (selected.length != 1) return null;
     final id = selected.first.internallayerId;
     for (final b in widget.boxes) {
-      if (b.id == id || b.placement?.isText == true) return b;
+      if (b.id == id) return b;
     }
     return null;
   }

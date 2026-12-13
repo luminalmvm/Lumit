@@ -10,6 +10,7 @@ import 'package:lumit_flutter/panels/graph_panel.dart';
 import 'package:lumit_flutter/panels/graph_editor_frb.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/panels/cut_insert.dart';
+import 'package:lumit_flutter/panels/text_animation_presets.dart';
 import 'package:lumit_flutter/panels/viewer_gizmo.dart' show GizmoHandle, ViewerGizmoLayer;
 import 'package:lumit_flutter/panels/viewer_menus.dart' show ViewerMenuHost;
 import 'package:lumit_flutter/panels/viewer_stage.dart';
@@ -350,6 +351,15 @@ void main() {
     expect(project.historyEntries().length, before + 1);
     await tester.pump();
     expect(tester.widget<ViewerTypeLayer>(view).artwork, isNotNull);
+    final title = comp.artworkLayer(layer: picked.layer.internallayerId, clip: clip.id)!;
+    final source = CompositionReference(
+        internalproject: title.internalprojectId, internalid: title.internalcompId);
+    expect(addTextPreset(title, TextAnimationPreset.fadeByLetter, source, 0), isTrue);
+    ui.model.refresh();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('viewer-range-0-0-offset')), findsOneWidget);
+    project.undo();
+    ui.model.refresh();
     ui.tools.select(ToolMode.select);
     await tester.pump();
     final gizmo = tester.widget<ViewerGizmoLayer>(find.byType(ViewerGizmoLayer));

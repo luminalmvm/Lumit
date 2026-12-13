@@ -914,6 +914,7 @@ class AnimatorValueRow extends StatefulWidget {
   final VoidCallback onChanged;
 
   final VoidCallback? onLabelTap;
+  final ClipArtworkBinding? artwork;
 
   const AnimatorValueRow({super.key, 
     required this.comp,
@@ -927,6 +928,7 @@ class AnimatorValueRow extends StatefulWidget {
     required this.onSeek,
     required this.onChanged,
     this.onLabelTap,
+    this.artwork,
   });
 
   @override
@@ -951,13 +953,18 @@ class _AnimatorValueRowState extends State<AnimatorValueRow> {
   void _write(BridgeScalar v) {
     setState(() => _staged = null);
     try {
-      writeTextAnimatorScalar(
-        layer: widget.layer,
-        index: widget.index,
-        value: widget.value,
-        to: v,
-        selector: widget.selector,
-      );
+      void write(LayerReference layer) => writeTextAnimatorScalar(
+            layer: layer,
+            index: widget.index,
+            value: widget.value,
+            to: v,
+            selector: widget.selector,
+          );
+      if (widget.artwork case final artwork?) {
+        artwork.edit(write);
+      } else {
+        write(widget.layer);
+      }
       widget.onChanged();
     } catch (_) {
     }
@@ -965,6 +972,20 @@ class _AnimatorValueRowState extends State<AnimatorValueRow> {
 
   void _commitStatic(num v) =>
       _write(BridgeScalar.static_(v.toDouble() / _scale));
+
+  void _remove() {
+    void remove(LayerReference layer) {
+      if (removeTextAnimatorValue(layer, widget.index, widget.value)) {
+        widget.onChanged();
+      }
+    }
+
+    if (widget.artwork case final artwork?) {
+      artwork.edit(remove);
+    } else {
+      remove(widget.layer);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -974,6 +995,8 @@ class _AnimatorValueRowState extends State<AnimatorValueRow> {
       onWrite: (s) => _write(s.first),
       comp: widget.comp,
       onSeek: widget.onSeek,
+      playheadOverride: widget.artwork?.playhead,
+      steps: widget.artwork?.canSeek ?? true,
       rowKey: _rowKey,
       navigatorApart: true,
     );
@@ -1014,12 +1037,7 @@ class _AnimatorValueRowState extends State<AnimatorValueRow> {
                       key: ValueKey<String>('$_rowKey-remove'),
                       small: true,
                       frameless: true,
-                      onPressed: () {
-                        if (removeTextAnimatorValue(
-                            widget.layer, widget.index, widget.value)) {
-                          widget.onChanged();
-                        }
-                      },
+                      onPressed: _remove,
                       child: const Text('×'),
                     ),
                 ],
@@ -1056,6 +1074,7 @@ class _AnimatorValueRowState extends State<AnimatorValueRow> {
       fieldKey: key,
       scalar: scalar,
       comp: widget.comp,
+      playheadOverride: widget.artwork?.playhead,
       min: -100000,
       max: 100000,
       resetTo: textAnimatorDefault(widget.value),
@@ -1897,6 +1916,7 @@ class AnimatorSettingRow extends StatelessWidget {
   final VoidCallback onChanged;
 
   final VoidCallback? onLabelTap;
+  final ClipArtworkBinding? artwork;
 
   const AnimatorSettingRow({
     super.key,
@@ -1908,12 +1928,17 @@ class AnimatorSettingRow extends StatelessWidget {
     required this.valueColumn,
     required this.onChanged,
     this.onLabelTap,
+    this.artwork,
   });
 
   void _put(BridgeRangeSelector next) {
     try {
-      writeTextAnimator(
-          layer, index, animatorWithSelectorAt(animator, selector, next));
+      final updated = animatorWithSelectorAt(animator, selector, next);
+      if (artwork case final clip?) {
+        clip.edit((content) => writeTextAnimator(content, index, updated));
+      } else {
+        writeTextAnimator(layer, index, updated);
+      }
       onChanged();
     } catch (_) {
     }
@@ -1978,6 +2003,7 @@ class AnimatorLinkRow extends StatelessWidget {
   final ValueColumn valueColumn;
   final VoidCallback onChanged;
   final VoidCallback? onLabelTap;
+  final ClipArtworkBinding? artwork;
 
   const AnimatorLinkRow({
     super.key,
@@ -1989,11 +2015,16 @@ class AnimatorLinkRow extends StatelessWidget {
     required this.valueColumn,
     required this.onChanged,
     this.onLabelTap,
+    this.artwork,
   });
 
   void _put(BridgeTextAnimator next) {
     try {
-      writeTextAnimator(layer, index, next);
+      if (artwork case final clip?) {
+        clip.edit((content) => writeTextAnimator(content, index, next));
+      } else {
+        writeTextAnimator(layer, index, next);
+      }
       onChanged();
     } catch (_) {
       // The animator or its layer went away between the draw and the click.

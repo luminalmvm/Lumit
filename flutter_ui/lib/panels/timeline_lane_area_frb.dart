@@ -15,6 +15,7 @@ import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
 import '../widgets/marquee.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
+import 'artwork_edit_target.dart' show ArtworkEditTarget;
 import 'expression_editor.dart';
 import 'key_block.dart';
 import 'graph_editor_frb.dart';
@@ -47,6 +48,7 @@ import 'timeline_toolbar_frb.dart' show TimelineFoldRows, showTimelineMoreMenu;
 /// the commit groups them back by ([entry], [row]) into one write per row.
 class SelectedKey {
   final BridgeLayerEntry entry;
+  final ArtworkEditTarget? artwork;
   final LayerFoldRow row;
   final String rowId;
   final int index;
@@ -56,6 +58,7 @@ class SelectedKey {
 
   const SelectedKey({
     required this.entry,
+    this.artwork,
     required this.row,
     required this.rowId,
     required this.index,
@@ -96,11 +99,40 @@ bool commitKeyGesture({
   if (byRow.isEmpty) return false;
   var changed = false;
   asOneUndoStep(project, () {
+    final channels = <GraphChannel>[];
+    final picked = <String>{};
     for (final (place, times) in byRow.values) {
-      if (moveLaneKeys(
+      if (place.artwork case final target?) {
+        final bindings = graphChannels(
+          layers: [target.entry],
+          selected: [place.rowId],
+          artworkOf: (_) => target,
+        );
+        for (final channel in bindings) {
+          for (final index in times.keys) {
+            if (channel.ownKeyIndex(index) case final own?) {
+              picked.add('${channel.id}#$own');
+            }
+          }
+        }
+        channels.addAll(bindings);
+      } else if (moveLaneKeys(
           entry: place.entry, row: place.row, times: times, comp: comp)) {
         changed = true;
       }
+    }
+    if (picked.isNotEmpty) {
+      final fps = fpsNum / fpsDen;
+      changed = moveSelectedKeys(
+        channels: channels,
+        selectedKeys: picked,
+        fps: fps,
+        fpsNum: fpsNum,
+        fpsDen: fpsDen,
+        preserveOrder: true,
+        frameOf: (channel, frame) =>
+            moved.frameOf(frame, whole: whole, row: channel.path),
+      ) || changed;
     }
   });
   return changed;

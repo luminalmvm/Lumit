@@ -3180,6 +3180,7 @@ String waveformPath(String layerId) => '$layerId/audio/waveform';
 List<LayerFoldRow> layerFoldRows({
   required BridgeLayerEntry entry,
   bool layerEffectsTransform = false,
+  bool artworkContents = false,
   required Set<String> open,
   required bool hasAudio,
   BridgeFlowParams? flowParams,
@@ -3218,7 +3219,7 @@ List<LayerFoldRow> layerFoldRows({
   // the source the rest of the fold-out then transforms. A layer that has not
   // been given one shows no row rather than a dead control — and it stands
   // down while a solo is in force, for the same reason the other four rows do.
-  if (info.retime case final retime? when !soloed) {
+  if (info.retime case final retime? when !soloed && !artworkContents) {
     rows.add(FoldRetimeRow(retime, depth: 1));
   }
 
@@ -3227,7 +3228,7 @@ List<LayerFoldRow> layerFoldRows({
   // moment between two frames, and the transform then places the result. Only
   // on a layer whose flow switch is on — an empty heading is a promise the row
   // cannot keep.
-  if (info.flow && !soloed) {
+  if (info.flow && !soloed && !artworkContents) {
     final flowOpen = open.contains(flowPath(id));
     rows.add(FoldGroupRow(
       path: flowPath(id),
@@ -3675,6 +3676,8 @@ List<LayerFoldRow> layerFoldRows({
       }
     }
   }
+
+  if (artworkContents) return rows;
 
   // Masks, above Effects because that is the order they are applied in: a mask
   // gates the layer's alpha *before* its effects run (docs/06 render order), so

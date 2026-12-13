@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 
 import '../state/timeline_columns.dart';
 import '../widgets/controls.dart' show ThemeScope;
+import 'artwork_edit_target.dart';
 import 'clip_artwork_binding.dart';
 import 'layer_fold_frb.dart'
     show contentsPath, everyFoldPath, foldRowPath, isUnderPath,
@@ -24,7 +25,7 @@ class ClipArtworkControls extends StatefulWidget {
   final BridgeLayerEntry row;
   final BridgeClip clip;
   final VoidCallback onChanged;
-  final ValueChanged<double>? onHeight;
+  final void Function(double, ArtworkEditTarget?, List<LayerFoldRow>)? onLayout;
   final RevealFilter? reveal;
 
   const ClipArtworkControls({
@@ -33,7 +34,7 @@ class ClipArtworkControls extends StatefulWidget {
     required this.row,
     required this.clip,
     required this.onChanged,
-    this.onHeight,
+    this.onLayout,
     this.reveal,
   });
 
@@ -44,27 +45,31 @@ class ClipArtworkControls extends StatefulWidget {
 List<LayerFoldRow> artworkTimelineRows(BridgeLayerEntry entry,
     {required Set<String> open, RevealFilter? reveal}) {
   final id = entry.layer.internallayerId.toString();
+  final rows = layerFoldRows(
+    entry: entry,
+    artworkContents: true,
+    open: reveal == null ? open : everyFoldPath,
+    hasAudio: false,
+  );
+  if (reveal != null) {
+    return withHeadingsShut(revealFoldRows(rows, reveal, layerId: id), open);
+  }
   final root = entry.info.kind == BridgeLayerKind.text
       ? textSourcePath(id)
       : contentsPath(id);
-  final rows = layerFoldRows(
-    entry: entry,
-    open: reveal == null ? open : everyFoldPath,
-    hasAudio: false,
-  ).where((row) {
+  return rows.where((row) {
     final path = foldRowPath(id, row);
     return path == root || isUnderPath(root, path) ||
         path == transformPath(id) || row is FoldTransformRow;
   }).toList();
-  return reveal == null
-      ? rows
-      : withHeadingsShut(revealFoldRows(rows, reveal, layerId: id), open);
 }
 
 class _ClipArtworkControlsState extends State<ClipArtworkControls> {
   ClipArtworkBinding? _held;
   bool _queued = false;
   bool _measureQueued = false;
+  List<LayerFoldRow> _visibleReveal = const [];
+  (ClipArtworkBinding, RevealFilter)? _revealSnapshot;
   LumitUiState? _ui;
   final _changedFolds = <String>{};
   final _shapeFolds = <String>{};
@@ -181,8 +186,18 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
 
   @override
   Widget build(BuildContext context) {
-    final child = _body();
-    if (widget.onHeight == null) return child;
+    final artwork = _held;
+    final reveal = widget.reveal;
+    if (artwork == null || reveal == null) {
+      _revealSnapshot = null;
+      _visibleReveal = const [];
+    } else if (_revealSnapshot != (artwork, reveal)) {
+      _revealSnapshot = (artwork, reveal);
+      _visibleReveal = artworkTimelineRows(artwork.placement.entry,
+          open: _revealShut, reveal: reveal);
+    }
+    final child = _body(artwork);
+    if (widget.onLayout == null) return child;
     _measure();
     return NotificationListener<SizeChangedLayoutNotification>(
       onNotification: (_) {
@@ -200,12 +215,13 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
       _measureQueued = false;
       if (!mounted) return;
       final height = context.size?.height;
-      if (height != null) widget.onHeight?.call(height);
+      if (height != null) {
+        widget.onLayout?.call(height, _held?.placement, _visibleReveal);
+      }
     });
   }
 
-  Widget _body() {
-    final artwork = _held;
+  Widget _body(ClipArtworkBinding? artwork) {
     if (artwork == null) return const SizedBox.shrink();
     void changed() {
       widget.onChanged();
@@ -220,7 +236,7 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
           if (widget.reveal != null)
             ..._sourceRows(artwork, changed)
           else if (artwork.text != null) ...[
-            if (widget.onHeight != null)
+            if (widget.onLayout != null)
               ..._sourceRows(artwork, changed)
             else
               SourceRowsFrb(
@@ -233,7 +249,7 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
               onToggle: () => _toggle('source'),
               sizeAndFill: false,
             ),
-            if (widget.onHeight == null)
+            if (widget.onLayout == null)
               ..._sourceRows(artwork, changed, onlyTransform: true),
             ...textPropertySections(
                 isOpen: _isOpen, toggle: _toggle, artwork: artwork),
@@ -259,11 +275,9 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
       {bool onlyTransform = false}) sync* {
     final id = artwork.layer.internallayerId.toString();
     final rowHeight = ThemeScope.of(context).theme.density.laneRow;
-    final entries = artworkTimelineRows(
-      BridgeLayerEntry(layer: artwork.layer, info: artwork.info),
-      open: widget.reveal == null ? _shapeFolds : _revealShut,
-      reveal: widget.reveal,
-    );
+    final entries = widget.reveal == null
+        ? artworkTimelineRows(artwork.placement.entry, open: _shapeFolds)
+        : _visibleReveal;
     final ui = artwork.ui;
     void select(String path) {
       if (ui.cutClip.value != artwork.target) {
@@ -305,6 +319,7 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
             onToggle: (path) => setState(() {
               final open = widget.reveal == null ? _shapeFolds : _revealShut;
               if (!open.remove(path)) open.add(path);
+              _revealSnapshot = null;
             }),
             onChanged: changed,
             locked: artwork.info.switches.locked ||

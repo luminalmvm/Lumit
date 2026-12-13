@@ -708,7 +708,7 @@ class FoldRow extends StatelessWidget {
   }
 
   int? _animatorIndexOf(String? path) {
-    if (path == null) return null;
+    if (path == null || artwork != null) return null;
     final stem = '${animatorsPath(layer.internallayerId.toString())}/';
     if (!path.startsWith(stem)) return null;
     return int.tryParse(path.substring(stem.length));
@@ -1046,6 +1046,7 @@ class FoldRow extends StatelessWidget {
                     ),
                   ),
                 ] else if (!locked &&
+                    artwork == null &&
                     path ==
                         animatorsPath(layer.internallayerId.toString())) ...[
                   Expanded(child: _headingName(context, label, named, lit)),
@@ -1475,6 +1476,7 @@ class FoldRow extends StatelessWidget {
       ) =>
         AnimatorSettingRow(
           layer: layer,
+          artwork: artwork,
           index: index,
           animator: animator,
           setting: setting,
@@ -1494,6 +1496,7 @@ class FoldRow extends StatelessWidget {
       ) =>
         AnimatorLinkRow(
           layer: layer,
+          artwork: artwork,
           index: index,
           animator: animator,
           others: others,
@@ -1514,6 +1517,7 @@ class FoldRow extends StatelessWidget {
         AnimatorValueRow(
           comp: comp,
           layer: layer,
+          artwork: artwork,
           index: index,
           animator: animator,
           value: value,

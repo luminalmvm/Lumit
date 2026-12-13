@@ -1108,10 +1108,14 @@ class ViewerStage extends StatelessWidget {
                       // A selected Text layer's Range selectors: Start, End
                       // and Offset as handles under its words.
                       ViewerRangeHandles(
-                        active: uiState.tools.tool.group == ToolGroup.select,
+                        active: switch (uiState.tools.tool.group) {
+                          ToolGroup.select || ToolGroup.type => true,
+                          _ => false,
+                        },
                         comp: comp,
                         uiState: uiState,
-                        boxes: editingBoxes,
+                        boxes: boxes,
+                        artwork: subject,
                         accent: t.accent,
                         onChanged: onChanged,
                       ),

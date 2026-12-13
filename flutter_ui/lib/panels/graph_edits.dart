@@ -778,7 +778,7 @@ List<double> selectedKeyFrames({
 /// sides alone would turn the times round while leaving the motion's shape
 /// pointing the way it was. Stagger does not: a stagger is a shift, and a shift
 /// changes nothing about how the movement runs.
-void moveSelectedKeys({
+bool moveSelectedKeys({
   required List<GraphChannel> channels,
   required Set<String> selectedKeys,
   required double fps,
@@ -786,6 +786,7 @@ void moveSelectedKeys({
   required int fpsDen,
   required double Function(GraphChannel channel, double frame) frameOf,
   bool swapSides = false,
+  bool preserveOrder = false,
 }) {
   final edits = <GraphChannel, BridgeScalar>{};
   for (final channel in channels) {
@@ -812,8 +813,10 @@ void moveSelectedKeys({
       ));
     }
     if (!touched) continue;
-    next.sort(
-        (a, b) => rationalSeconds(a.time).compareTo(rationalSeconds(b.time)));
+    if (!preserveOrder) {
+      next.sort(
+          (a, b) => rationalSeconds(a.time).compareTo(rationalSeconds(b.time)));
+    }
     // Two keys landing on one time is a curve the engine must refuse, so the
     // channel keeps what it had rather than being written into a state that
     // cannot be saved.
@@ -826,7 +829,9 @@ void moveSelectedKeys({
     }
     if (!clash) edits[channel] = BridgeScalar.keyframed(next);
   }
-  if (edits.isNotEmpty) commitChannelEdits(edits);
+  if (edits.isEmpty) return false;
+  commitChannelEdits(edits);
+  return true;
 }
 
 /// Reverse the selection in time: the block plays backwards where it stands

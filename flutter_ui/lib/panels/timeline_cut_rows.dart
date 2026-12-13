@@ -1,5 +1,13 @@
 part of 'timeline_panel_frb.dart';
 
+typedef _ArtworkLane = ({
+  String path,
+  LayerFoldRow row,
+  List<BridgeKeyframe> keys,
+  double offset,
+  ArtworkEditTarget target,
+});
+
 class TimelineCutRows {
   TimelineCutRows._(this._panel);
 
@@ -7,6 +15,12 @@ class TimelineCutRows {
   final _rows = <String, LayerRow>{};
   final _artworkAfter = <String, BridgeClip>{};
   final _artworkHeights = <UuidValue, double>{};
+  final _artworkLanes = <String, ({
+    ArtworkEditTarget? target,
+    List<LayerFoldRow> rows,
+    double rowHeight,
+    List<_ArtworkLane> lanes,
+  })>{};
   final _propertyTops = <String, List<double>>{};
   bool _onProperty = false;
   bool get ownsKeys => _panel._graph || _onProperty;
@@ -101,6 +115,7 @@ class TimelineCutRows {
       final path = 'c:$id';
       clipReveal.remove(path);
       _artworkReveal.remove(path);
+      _artworkLanes.remove(id);
       _panel._revealShut.removeWhere((p) => p == path || isUnderPath(path, p));
       _panel._open.remove(path);
       _panel._dropSelectionUnder(path);
@@ -284,7 +299,10 @@ class TimelineCutRows {
     ];
     final revision = (_ui.selectedComp, _ui.model.heldRevision);
     if (_revision != revision) {
-      if (_revision?.$1 != revision.$1) _artworkHeights.clear();
+      if (_revision?.$1 != revision.$1) {
+        _artworkHeights.clear();
+        _artworkLanes.clear();
+      }
       _revision = revision;
       _flow.clear();
       _driven.clear();
@@ -357,8 +375,11 @@ class TimelineCutRows {
     if (!setEquals(shown, _shownClips)) _shownClips = shown;
     _panel._visibleKeyCounts = {
       for (final r in rows)
-        for (final prop in r.drawnRows)
-          foldRowPath(r.id, prop): laneKeysOf(prop).length
+        for (final prop in r.drawnRows) ...{
+          foldRowPath(r.id, prop): laneKeysOf(prop).length,
+          for (final lane in _artworkLanesAfter(foldRowPath(r.id, prop)))
+            lane.path: lane.keys.length,
+        },
     };
     _panel._visiblePropertyPaths = _panel._visibleKeyCounts.keys.toList();
     _panel
@@ -371,6 +392,8 @@ class TimelineCutRows {
     _propertyTops.clear();
     _artworkHeights.removeWhere((id, _) =>
         !_clipPaths.contains(clipFoldPrefix(id)));
+    _artworkLanes.removeWhere((id, _) =>
+        !clipReveal.containsKey('c:$id'));
     for (final layer in _rows.values) {
       final paths = [
         for (final row in layer.drawnRows) foldRowPath(layer.id, row)
@@ -399,6 +422,57 @@ class TimelineCutRows {
     }
   }
 
+  List<_ArtworkLane> _artworkLanesAfter(String path) =>
+      _artworkLanes[_artworkAfter[path]?.id.toString()]?.lanes ?? const [];
+
+  ArtworkEditTarget? revealedArtwork(String clip) {
+    final target = _artworkLanes[clip]?.target;
+    return target == null ? null : _ui.artworkTargets.held(
+        _ui.selectedComp, _ui.model, target.selection);
+  }
+
+  void _artworkLayout(String id, BridgeClip clip, double height,
+      ArtworkEditTarget? target, List<LayerFoldRow> rows) {
+    final clipId = clip.id.toString();
+    final previous = _artworkLanes[clipId];
+    final rowHeight = _rows[id]!.rowHeight;
+    final heightChanged = (_artworkHeights[clip.id] ?? 0) != height;
+    final lanesChanged = rows.isEmpty
+        ? previous != null
+        : previous?.target != target || previous?.rows != rows ||
+            previous?.rowHeight != rowHeight;
+    if (!heightChanged && !lanesChanged) return;
+    if (heightChanged) holdHeader?.call(id, clipFoldPrefix(clip.id));
+    _artworkHeights[clip.id] = height;
+    if (lanesChanged) {
+      if (rows.isEmpty) {
+        _artworkLanes.remove(clipId);
+      } else {
+        _artworkLanes[clipId] = (target: target, rows: rows,
+            rowHeight: rowHeight, lanes: _projectLanes(target, rows, rowHeight));
+      }
+    }
+    _panel._foldExtrasReady();
+  }
+
+  List<_ArtworkLane> _projectLanes(ArtworkEditTarget? target,
+      List<LayerFoldRow> rows, double rowHeight) {
+    if (target == null || target.programmeOffset == null) return const [];
+    final sourceId = target.layer.internallayerId.toString();
+    return [
+      for (final (index, row) in rows.indexed)
+        if (laneKeysOf(row) case final keys when keys.isNotEmpty)
+          (
+            path: target.propertyPath(foldRowPath(sourceId, row)),
+            row: row,
+            keys: (target.onProgrammeClock(BridgeScalar.keyframed(keys))
+                    as BridgeScalar_Keyframed).field0,
+            offset: (index + 1) * rowHeight,
+            target: target,
+          ),
+    ];
+  }
+
   Widget? artworkBelow(String id, LayerFoldRow row) {
     final path = foldRowPath(id, row);
     final clip = _artworkAfter[path];
@@ -414,14 +488,12 @@ class TimelineCutRows {
         _panel.context.read<LumitState>().notifyDocumentChanged();
         _ui.model.refresh();
       },
-      onHeight: (height) {
+      onLayout: (height, target, rows) {
         if (!_panel.mounted || _ui.selectedComp != comp ||
-            (_artworkHeights[clip.id] ?? 0) == height) {
+            _artworkAfter[path]?.id != clip.id) {
           return;
         }
-        holdHeader?.call(id, clipFoldPrefix(clip.id));
-        _artworkHeights[clip.id] = height;
-        _panel._foldExtrasReady();
+        _artworkLayout(id, clip, height, target, rows);
       },
     );
   }
@@ -431,7 +503,10 @@ class TimelineCutRows {
     final frames = {
       for (final r in _rows.values)
         for (final row in r.drawnRows)
-          for (final k in laneKeysOf(row)) laneKeyFrame(k, _ui.model.heldFps)
+          for (final k in laneKeysOf(row)) laneKeyFrame(k, _ui.model.heldFps),
+      for (final snapshot in _artworkLanes.values)
+        for (final lane in snapshot.lanes)
+          for (final k in lane.keys) laneKeyFrame(k, _ui.model.heldFps),
     };
     return withKeyTargets(timeline, frames, _ui.playheadFrame);
   }
@@ -494,14 +569,23 @@ class TimelineCutRows {
   Iterable<SelectedKey> _places(LayerRow layer,
       {Set<String>? selected, Rect? box, TimelineAxis? axis}) sync* {
     if (layer.entry.info.switches.locked) return;
+    final lanes = <(LayerFoldRow, String, double, List<BridgeKeyframe>, ArtworkEditTarget?)>[];
     for (final (index, row) in layer.drawnRows.indexed) {
+      final path = foldRowPath(layer.id, row);
       final top = _propertyTops[layer.id]![index];
+      lanes.add((row, path, top, laneKeysOf(row), null));
+      for (final lane in _artworkLanesAfter(path)) {
+        if (!lane.target.info.switches.locked) {
+          lanes.add((lane.row, lane.path, top + lane.offset, lane.keys, lane.target));
+        }
+      }
+    }
+    for (final (row, path, top, keys, artwork) in lanes) {
       if (box != null &&
           (top > box.bottom || top + layer.rowHeight < box.top)) {
         continue;
       }
-      final path = foldRowPath(layer.id, row);
-      for (final (i, key) in laneKeysOf(row).indexed) {
+      for (final (i, key) in keys.indexed) {
         if (selected != null && !selected.contains('$path#$i')) continue;
         final frame = laneKeyFrame(key, _ui.model.fps);
         if (box != null &&
@@ -510,6 +594,7 @@ class TimelineCutRows {
         }
         yield SelectedKey(
             entry: layer.entry,
+            artwork: artwork,
             row: row,
             rowId: path,
             index: i,
@@ -559,12 +644,22 @@ class TimelineCutRows {
                               return;
                             }
                             final index = tops.indexWhere((top) => top > at.dy) - 1;
-                            if (index < 0 || at.dy >= tops[index] + layer.rowHeight) return;
+                            if (index < 0) return;
                             final row = rows[index];
-                            if (laneKeysOf(row).isEmpty) return;
+                            final path = foldRowPath(id, row);
+                            final relative = at.dy - tops[index];
+                            final artwork = relative < layer.rowHeight
+                                ? null
+                                : _artworkLanesAfter(path).where((lane) =>
+                                    relative >= lane.offset &&
+                                    relative < lane.offset + layer.rowHeight).firstOrNull;
+                            if (relative < layer.rowHeight
+                                ? laneKeysOf(row).isEmpty
+                                : artwork == null) return;
                             final channels = graphChannels(
                                 layers: [layer.entry],
-                                selected: [foldRowPath(id, row)]);
+                                selected: [artwork?.path ?? path],
+                                artworkOf: (_) => artwork?.target);
                             if (plantKeyOnChannels(
                                 channels: channels,
                                 frame: magnet
@@ -610,6 +705,18 @@ class TimelineCutRows {
                                   ),
                                 ),
                             ]),
+                        for (final (i, row) in rows.indexed)
+                          for (final lane in _artworkLanesAfter(foldRowPath(id, row)))
+                            Positioned(
+                              top: tops[i] + lane.offset,
+                              height: layer.rowHeight,
+                              width: axis.width,
+                              child: IgnorePointer(
+                                ignoring: lane.target.info.switches.locked,
+                                child: _lane(layer, lane.row, axis, magnet,
+                                    targets, selected, artwork: lane),
+                              ),
+                            ),
                         if (places.length > 1)
                           Positioned.fill(
                               child: KeyBlockOverlay(
@@ -631,15 +738,15 @@ class TimelineCutRows {
   }
 
   Widget _lane(LayerRow layer, LayerFoldRow row, TimelineAxis axis, bool magnet,
-      List<SnapTarget> targets, Set<String> selected) {
-    final path = foldRowPath(layer.id, row);
+      List<SnapTarget> targets, Set<String> selected, {_ArtworkLane? artwork}) {
+    final path = artwork?.path ?? foldRowPath(layer.id, row);
     final (n, d) = _ui.model.fpsExact;
     return KeyLane(
         key: ValueKey('tl-keys-$path'),
-        entry: layer.entry,
+        entry: artwork?.target.entry ?? layer.entry,
         row: row,
         rowId: path,
-        keys: laneKeysOf(row),
+        keys: artwork?.keys ?? laneKeysOf(row),
         axis: axis,
         fps: _ui.model.fps,
         fpsNum: n,

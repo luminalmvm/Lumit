@@ -1,12 +1,18 @@
 
+import 'dart:ui' show PointerDeviceKind;
+
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/layer_fold_frb.dart';
+import 'package:lumit_flutter/panels/text_animation_presets.dart';
 import 'package:lumit_flutter/panels/text_animator_rows_frb.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/state/dock.dart';
@@ -50,6 +56,72 @@ void main() {
       expect((p.uiState as LumitUiState).deleteClaim!(), isTrue);
       await tester.pumpAndSettle();
     }
+
+    testWidgets('Cut reveals a preset range and can step through its keys',
+        (tester) async {
+      final p = withComp();
+      final artwork = p.comp.createArtwork(
+        artwork: const BridgeArtwork.title(name: 'Title'),
+        span: const BridgeArtworkSpan(startFrame: 60, endFrame: 180),
+      );
+      final source = CompositionReference(
+        internalproject: artwork.content.internalprojectId,
+        internalid: artwork.content.internalcompId,
+      );
+      expect(
+          addTextPreset(artwork.content, TextAnimationPreset.fadeByLetter,
+              source, 8),
+          isTrue);
+      final ui = p.uiState;
+      ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+      ui.model.refresh();
+      ui.selectTimelineClip(artwork.row, artwork.clip!);
+      ui.activePane.value = Panel.cutTimeline.pane();
+      ui.scrubTo(60);
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(hostPanel(
+        child: const CutTimelinePanelFrb(),
+        state: p.state,
+        uiState: ui,
+        size: const Size(1440, 900),
+      ));
+      await tester.pumpAndSettle();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyU);
+      await tester.pumpAndSettle();
+      final diamonds = find.byKey(ValueKey(
+          'tl-keys-c:${artwork.clip}/artwork/animators/0/rangeOffset'));
+      final lane = tester.widget<KeyLane>(diamonds);
+      expect(lane.keys.map((key) => p.comp.frameAtTime(time: key.time)),
+          [68, 68 + p.comp.fps().round()]);
+      final next = find.byKey(const ValueKey('kf-next-tl-anim-0-rangeOffset'));
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      expect(ui.playheadFrame.value, 68);
+      await tester.tap(next);
+      await tester.pumpAndSettle();
+      expect(ui.playheadFrame.value, 68 + p.comp.fps().round());
+
+      if (lane.magnet) {
+        await tester.tap(find.byKey(const ValueKey('ctl-snap')));
+        await tester.pumpAndSettle();
+      }
+      final laneBounds = tester.getRect(diamonds);
+      final firstKey = Offset(
+          laneBounds.left + lane.axis.xOf(68), laneBounds.center.dy);
+      final drag = await tester.startGesture(firstKey, kind: PointerDeviceKind.mouse);
+      for (var frame = 0; frame < 10; frame++) {
+        await drag.moveBy(Offset(lane.axis.perFrame, 0));
+      }
+      await tester.pump();
+      await drag.up();
+      await tester.pumpAndSettle();
+      final keys = tester.widget<KeyLane>(diamonds).keys;
+      expect(keys.map((key) => p.comp.frameAtTime(time: key.time)),
+          [78, 68 + p.comp.fps().round()]);
+    });
 
     testWidgets('Add animator on the Animators heading adds one by property',
         (tester) async {
