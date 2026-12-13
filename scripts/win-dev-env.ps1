@@ -34,9 +34,8 @@
     Set them for this shell and persist them for all future shells.
 
 .NOTES
-    Get the FFmpeg build from https://github.com/BtbN/FFmpeg-Builds/releases (the
-    "ffmpeg-n9.1-latest-win64-gpl-shared-9.1.zip" asset) and extract it under
-    %USERPROFILE%\ffmpeg\. Install LLVM 18 (winget install LLVM.LLVM --version 18.1.8):
+    Prepare the desktop SDK as described in docs/GUIDE.md.
+    Install LLVM 18 (winget install LLVM.LLVM --version 18.1.8):
     bindgen 0.71 mis-generates opaque structs against very new libclang, so pin 18.
     See docs/GUIDE.md "Build and run".
 #>
@@ -55,6 +54,7 @@ function Find-FfmpegDir {
     $candidates = @()
     if ($Explicit)               { $candidates += $Explicit }
     if ($env:LUMIT_FFMPEG_DIR)   { $candidates += $env:LUMIT_FFMPEG_DIR }
+    $candidates += (& python (Join-Path $PSScriptRoot 'desktop-media.py') locate)
 
     foreach ($base in @("$env:USERPROFILE\ffmpeg", 'C:\ffmpeg')) {
         if (Test-Path $base) {
@@ -87,9 +87,7 @@ function Find-LibclangDir {
 $ff = Find-FfmpegDir -Explicit $FfmpegDir
 if (-not $ff) {
     Write-Error @"
-Could not find an FFmpeg 8.x or 9.x shared/GPL build.
-Download ffmpeg-n9.1-latest-win64-gpl-shared-9.1.zip from
-https://github.com/BtbN/FFmpeg-Builds/releases and extract it under %USERPROFILE%\ffmpeg\,
+Could not find the desktop FFmpeg SDK. Follow docs/GUIDE.md
 or pass -FfmpegDir <path-to-the-extracted-folder>.
 "@
     return
@@ -109,6 +107,7 @@ $libs    = "$ff\lib"
 $include = "$ff\include"
 $bin     = "$ff\bin"
 
+$env:LUMIT_FFMPEG_DIR   = $ff
 $env:FFMPEG_LIBS_DIR    = $libs
 $env:FFMPEG_INCLUDE_DIR = $include
 $env:LIBCLANG_PATH      = $clang

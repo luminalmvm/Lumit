@@ -11,7 +11,7 @@ runs:
       id: shell
       with:
         path: .lumit-deps/flutter-shell
-        key: flutter-vulkan-${{ runner.os }}-${{ runner.arch }}-${{ inputs.mode }}-${{ hashFiles('flutter_ui/native/vulkan/*.cc', 'flutter_ui/native/vulkan/*.h', 'flutter_ui/native/vulkan/*.patch', 'flutter_ui/native/vulkan/*.py') }}
+        key: flutter-vulkan-${{ runner.os }}-${{ runner.arch }}-${{ inputs.mode }}-${{ hashFiles('scripts/desktop-runtime.json', 'flutter_ui/native/vulkan/*.cc', 'flutter_ui/native/vulkan/*.h', 'flutter_ui/native/vulkan/*.patch', 'flutter_ui/native/vulkan/*.py') }}
     - if: steps.shell.outputs.cache-hit != 'true'
       shell: bash
       env:

@@ -96,14 +96,27 @@ jobs:
       - name: Release-mode compile check (owner runs --release)
         run: cargo check --workspace --release
 
+  desktop-media:
+    uses: ./.github/workflows/desktop-media.yml
+    with:
+      ref: ${{ github.sha }}
+
+  shell-release:
+    uses: ./.github/workflows/linux-shell.yml
+    with:
+      ref: ${{ github.sha }}
+      mode: release
+
+  shell-debug:
+    uses: ./.github/workflows/linux-shell.yml
+    with:
+      ref: ${{ github.sha }}
+      mode: debug
+
   windows:
+    needs: [desktop-media]
     name: tests (Windows, ${{ matrix.part }})
     runs-on: windows-latest
-    # Split across two runners. As one job it took an hour, most of it
-    # lumit-render's tests running one test program after another on WARP.
-    # Five runners made the wall clock shorter and the queue longer: each
-    # one compiled the engine again, which was most of its time, and a busy
-    # day of pull requests waited on them for hours.
     strategy:
       fail-fast: false
       matrix:
@@ -113,19 +126,6 @@ jobs:
           - part: everything else
             test: --workspace --exclude lumit-render
             clippy: true
-    env:
-      # BtbN "shared, GPL" build: GPL matches Lumit's licence, shared gives the
-      # import libs + DLLs rsmpeg links against, n8.1 matches the crate's
-      # `ffmpeg8` feature. Pinned to a dated autobuild, not the rolling "latest"
-      # tag: latest rotated its n7.1 assets out on 2026-08-17 and every job 404'd.
-      # A dated tag's assets are immutable, so re-pin deliberately rather than
-      # tracking a moving URL.
-      # Before re-pinning, check hevc_nvenc still opens on a 580-branch NVIDIA
-      # driver (FFmpeg logs "Loaded Nvenc version 13.0"). Builds with the 13.1
-      # NVIDIA headers need driver 610 or later, which GTX 10-series cards
-      # never get.
-      FFMPEG_ASSET: ffmpeg-n8.1.2-50-g1a748fe2cd-win64-gpl-shared-8.1
-      FFMPEG_SHA256: 0a41f31caff48e3035b48f09f5d840bd8d1863008240fc43e457f15e589cf5b3
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 scripts/prepare-crates.py
@@ -134,23 +134,7 @@ jobs:
         with:
           toolchain: stable
           components: rustfmt, clippy
-      # FFmpeg 8.1 dev libs for lumit-media. rusty_ffmpeg links the import libs in
-      # FFMPEG_LIBS_DIR and reads headers from FFMPEG_INCLUDE_DIR (it ignores
-      # pkg-config on Windows); the DLLs and the ffmpeg CLI (test fixtures) go on
-      # PATH. See docs/impl/phase-0-kickoff.md slice 4 and docs/GUIDE.md.
-      - name: Install FFmpeg 8.1 (BtbN shared build)
-        shell: pwsh
-        run: |
-          $url = "https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-31-13-27/$env:FFMPEG_ASSET.zip"
-          Invoke-WebRequest -MaximumRetryCount 5 -RetryIntervalSec 10 -Uri $url -OutFile "$env:RUNNER_TEMP\ffmpeg.zip"
-          # The archive must match the hash pinned beside its name above.
-          $hash = (Get-FileHash "$env:RUNNER_TEMP\ffmpeg.zip" -Algorithm SHA256).Hash
-          if ($hash -ne $env:FFMPEG_SHA256) { throw "FFmpeg archive hash $hash is not the pinned $env:FFMPEG_SHA256" }
-          Expand-Archive "$env:RUNNER_TEMP\ffmpeg.zip" -DestinationPath "$env:RUNNER_TEMP\ffmpeg"
-          $root = (Get-ChildItem "$env:RUNNER_TEMP\ffmpeg" -Directory | Select-Object -First 1).FullName
-          "FFMPEG_LIBS_DIR=$root\lib"        >> $env:GITHUB_ENV
-          "FFMPEG_INCLUDE_DIR=$root\include" >> $env:GITHUB_ENV
-          "$root\bin"                        >> $env:GITHUB_PATH
+      - uses: ./.github/actions/desktop-media
       # bindgen (via rusty_ffmpeg) needs libclang. Pin LLVM 18: bindgen 0.71 emits
       # broken opaque structs against very new libclang (20+). Installed to a temp
       # dir so it never clashes with any LLVM preinstalled on the runner.
@@ -172,37 +156,18 @@ jobs:
       # the desktop-dev setup unlocked (previously Windows built --no-default-features).
       - if: matrix.clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
-      # Every GPU test borrows the process's one
-      # device and one set of compiled engines under a lock
-      # (crates/lumit-gpu/src/test_support.rs), so the GPU tests run one at a
-      # time by construction while the CPU tests around them run in parallel.
-      # That is what lets this runner — no graphics card, so the pinned DX12
-      # backend enumerates WARP, a software rasteriser — survive the suite: a
-      # dozen tests each opening a device of their own took the whole process
-      # down with `exit code: 2173` and no failing test named (2026-09-01),
-      # and the cure until the fixture existed was three separate
-      # single-threaded runs that cost fifty minutes.
-      #
-      # The backtrace is for the failure this job has actually had, the process
-      # dying rather than a test failing. Which adapter was picked, the first
-      # question about a GPU failure on a runner with no graphics card, is
-      # printed by every context as it opens.
       - run: cargo test ${{ matrix.test }}
         shell: bash
         env:
           RUST_BACKTRACE: 1
 
   linux:
+    needs: [desktop-media]
     name: tests (Linux, with media)
     # Held on 24.04: on 26.04's software Vulkan driver (Mesa 26.0.8) the
     # lumit-render GPU tests crash. Back to ubuntu-latest once that's solved.
     runs-on: ubuntu-24.04
     env:
-      # The same BtbN "shared, GPL" n8.1 build the Windows job takes, so all
-      # three platforms link an identical FFmpeg. The distro's own is 6.x,
-      # which the crate's `ffmpeg8` feature does not match.
-      FFMPEG_ASSET: ffmpeg-n8.1.2-50-g1a748fe2cd-linux64-gpl-shared-8.1
-      FFMPEG_SHA256: 35dc428bf78d3f8a4447a68707338ecf9560ebcc7459967974f9ff5b1f84be24
       # This runner installs Mesa's lavapipe below, so every GPU test MUST run
       # here: a missing adapter is a broken runner, not a machine without a
       # graphics card, and `lumit_gpu::no_adapter` turns the polite skip into a
@@ -236,31 +201,7 @@ jobs:
             libxkbcommon-dev libxkbcommon-x11-dev \
             libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxcb1-dev \
             libwayland-dev mesa-vulkan-drivers libclang-18-dev
-      - name: Install FFmpeg 8.1 (BtbN shared build)
-        run: |
-          url="https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-31-13-27/${FFMPEG_ASSET}.tar.xz"
-          curl -fsSL --retry 5 --retry-all-errors "$url" -o "$RUNNER_TEMP/ffmpeg.tar.xz"
-          # Checked against the hash pinned beside the asset name above.
-          echo "$FFMPEG_SHA256  $RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/ffmpeg"
-          tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP/ffmpeg" --strip-components=1
-          root="$RUNNER_TEMP/ffmpeg"
-          # The tarball's .pc files carry the build machine's prefix, so
-          # pkg-config would emit -L/-I paths that do not exist here. Point
-          # them at where we actually unpacked.
-          sed -i "s|^prefix=.*|prefix=$root|" "$root"/lib/pkgconfig/*.pc
-          # PKG_CONFIG_PATH, *not* FFMPEG_PKG_CONFIG_PATH. Setting the
-          # latter takes rusty_ffmpeg's explicit-override branch, which is the one
-          # macOS and Windows need and which no Linux contributor uses: a distro
-          # install puts the .pc files on pkg-config's ordinary search path and
-          # leaves the variable unset. Exporting the override here was masking
-          # exactly that — it is how a broken .cargo/config.toml passed CI while
-          # every fresh Linux clone failed. Adding to PKG_CONFIG_PATH exercises
-          # the contributor's code path with a pinned FFmpeg 8.1 (the runner's
-          # own distro still ships FFmpeg 6, so the tarball stays).
-          echo "PKG_CONFIG_PATH=$root/lib/pkgconfig:${PKG_CONFIG_PATH:-}" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$root/lib" >> "$GITHUB_ENV"
-          echo "$root/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/desktop-media
       # bindgen wants LLVM 18 exactly (newer libclang makes it emit opaque FFI
       # structs and rsmpeg stops compiling) — installed above from the distro.
       - name: Point bindgen at libclang
@@ -308,6 +249,7 @@ jobs:
   # CLI the harness generates its clips with, libclang 18 for bindgen, and
   # mesa-vulkan-drivers for the Vulkan adapter.
   performance:
+    needs: [desktop-media]
     name: performance gates (ratio vs baseline)
     # Pull requests into nightly skip this: the ratio gate is noisy on a shared
     # runner and a regression is as visible on the push after the merge. A push
@@ -322,8 +264,6 @@ jobs:
     # fraction, and the harness refuses a mismatch outright.
     timeout-minutes: 60
     env:
-      FFMPEG_ASSET: ffmpeg-n8.1.2-50-g1a748fe2cd-linux64-gpl-shared-8.1
-      FFMPEG_SHA256: 35dc428bf78d3f8a4447a68707338ecf9560ebcc7459967974f9ff5b1f84be24
       BENCH_SPAN_FRACTION: "10"
       # A missing adapter is a broken runner here, exactly as in the `linux` job:
       # a benchmark that measured nothing must not report green.
@@ -343,21 +283,7 @@ jobs:
             libxkbcommon-dev libxkbcommon-x11-dev \
             libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxcb1-dev \
             libwayland-dev mesa-vulkan-drivers libclang-18-dev
-      # Identical to the `linux` job's — see there for why the .pc prefixes are
-      # rewritten and why this exports PKG_CONFIG_PATH rather than the override.
-      - name: Install FFmpeg 8.1 (BtbN shared build)
-        run: |
-          url="https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-31-13-27/${FFMPEG_ASSET}.tar.xz"
-          curl -fsSL --retry 5 --retry-all-errors "$url" -o "$RUNNER_TEMP/ffmpeg.tar.xz"
-          # Checked against the hash pinned beside the asset name above.
-          echo "$FFMPEG_SHA256  $RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/ffmpeg"
-          tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP/ffmpeg" --strip-components=1
-          root="$RUNNER_TEMP/ffmpeg"
-          sed -i "s|^prefix=.*|prefix=$root|" "$root"/lib/pkgconfig/*.pc
-          echo "PKG_CONFIG_PATH=$root/lib/pkgconfig:${PKG_CONFIG_PATH:-}" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$root/lib" >> "$GITHUB_ENV"
-          echo "$root/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/desktop-media
       - name: Point bindgen at libclang
         run: echo "LIBCLANG_PATH=/usr/lib/llvm-18/lib" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -428,6 +354,7 @@ jobs:
   # Setup is the `flutter-linux` job's (the Linux runner needs GTK and the
   # bridge needs FFmpeg and libclang), plus Xvfb and Mesa's software GL.
   ui-budget:
+    needs: [desktop-media, shell-debug]
     name: UI budgets B1 and B2 (real window, record only)
     # Not run for pull requests into nightly: it gates nothing there, and a
     # push to nightly or main, or a pull request into main, still runs it.
@@ -440,13 +367,11 @@ jobs:
     # as likely the runner's as Lumit's, so it does not block a merge. Delete
     # this line the first time the job passes, and B2 gates from then on.
     continue-on-error: true
-    env:
-      FFMPEG_ASSET: ffmpeg-n8.1.2-50-g1a748fe2cd-linux64-gpl-shared-8.1
-      FFMPEG_SHA256: 35dc428bf78d3f8a4447a68707338ecf9560ebcc7459967974f9ff5b1f84be24
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 scripts/prepare-crates.py
       - uses: ./.github/actions/vulkan-sdk
+        id: desktop
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: stable
@@ -460,19 +385,7 @@ jobs:
             libwayland-dev mesa-vulkan-drivers libclang-18-dev \
             clang cmake ninja-build libgtk-3-dev libwebkit2gtk-4.1-dev \
             xvfb libgl1-mesa-dri libegl-mesa0
-      # Identical to the `linux` job's; see there for the .pc prefix rewrite.
-      - name: Install FFmpeg 8.1 (BtbN shared build)
-        run: |
-          url="https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-31-13-27/${FFMPEG_ASSET}.tar.xz"
-          curl -fsSL --retry 5 --retry-all-errors "$url" -o "$RUNNER_TEMP/ffmpeg.tar.xz"
-          echo "$FFMPEG_SHA256  $RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/ffmpeg"
-          tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP/ffmpeg" --strip-components=1
-          root="$RUNNER_TEMP/ffmpeg"
-          sed -i "s|^prefix=.*|prefix=$root|" "$root"/lib/pkgconfig/*.pc
-          echo "PKG_CONFIG_PATH=$root/lib/pkgconfig:${PKG_CONFIG_PATH:-}" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$root/lib" >> "$GITHUB_ENV"
-          echo "$root/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/desktop-media
       - name: Point bindgen at libclang
         run: echo "LIBCLANG_PATH=/usr/lib/llvm-18/lib" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -480,7 +393,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
-          flutter-version: 3.47.1
+          flutter-version: ${{ steps.desktop.outputs.flutter }}
           channel: stable
       - name: Cache pub packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -496,6 +409,10 @@ jobs:
       # gets a frame here (LUMIT_NO_ZERO_COPY_VIEWER, as in `flutter-linux`);
       # the harness does not wait for one. The table is written to the path
       # in the define, which the app process receives and the shell does not.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: linux-shell-debug
+          path: .lumit-deps/flutter-shell/linux/debug
       - name: Drive the gestures on a real window (Xvfb)
         working-directory: flutter_ui
         env:
@@ -523,19 +440,16 @@ jobs:
           if-no-files-found: warn
 
   flutter-linux:
+    needs: [desktop-media, shell-release]
     name: flutter frontend (Linux build + analyze + test)
     # Held on 24.04 with the tests job: the Flutter tests' engine crashes on
     # 26.04's software Vulkan driver as it shuts down.
     runs-on: ubuntu-24.04
-    env:
-      # The same BtbN "shared, GPL" n8.1 build the other jobs take, so the
-      # bridge .so links the identical FFmpeg lumit-media expects.
-      FFMPEG_ASSET: ffmpeg-n8.1.2-50-g1a748fe2cd-linux64-gpl-shared-8.1
-      FFMPEG_SHA256: 35dc428bf78d3f8a4447a68707338ecf9560ebcc7459967974f9ff5b1f84be24
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 scripts/prepare-crates.py
       - uses: ./.github/actions/vulkan-sdk
+        id: desktop
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: stable
@@ -553,29 +467,7 @@ jobs:
             libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxcb1-dev \
             libwayland-dev mesa-vulkan-drivers libclang-18-dev \
             clang cmake ninja-build libgtk-3-dev libwebkit2gtk-4.1-dev
-          # libgles-dev provides GLES2/gl2*.h + glesv2.pc; libegl-dev provides
-          # EGL/egl*.h + egl.pc. The Linux zero-copy Viewer plugin
-          # (linux/runner/viewer_texture_bridge.cc) imports engine DMA-BUF
-          # frames into GL external textures, so it links EGL + GLESv2.
-      # Same FFmpeg 8.1 install the `linux` job uses (its .pc prefix rewrite +
-      # env exports), so the bridge's `media` feature links here identically.
-      - name: Install FFmpeg 8.1 (BtbN shared build)
-        run: |
-          url="https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-31-13-27/${FFMPEG_ASSET}.tar.xz"
-          curl -fsSL --retry 5 --retry-all-errors "$url" -o "$RUNNER_TEMP/ffmpeg.tar.xz"
-          # Checked against the hash pinned beside the asset name above.
-          echo "$FFMPEG_SHA256  $RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/ffmpeg"
-          tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP/ffmpeg" --strip-components=1
-          root="$RUNNER_TEMP/ffmpeg"
-          # The tarball's .pc files carry the build machine's prefix; point them
-          # at where we unpacked (mirrors the `linux` job).
-          sed -i "s|^prefix=.*|prefix=$root|" "$root"/lib/pkgconfig/*.pc
-          # PKG_CONFIG_PATH, not FFMPEG_PKG_CONFIG_PATH — the contributor's path;
-          # see the `linux` job for why.
-          echo "PKG_CONFIG_PATH=$root/lib/pkgconfig:${PKG_CONFIG_PATH:-}" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$root/lib" >> "$GITHUB_ENV"
-          echo "$root/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/desktop-media
       - name: Point bindgen at libclang
         run: echo "LIBCLANG_PATH=/usr/lib/llvm-18/lib" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -588,7 +480,7 @@ jobs:
       # cache is cached below; the SDK is not (see the note on caches above).
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
-          flutter-version: 3.47.1
+          flutter-version: ${{ steps.desktop.outputs.flutter }}
           channel: stable
       - name: Cache pub packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -671,7 +563,10 @@ jobs:
       # `linux/runner/CMakeLists.txt` and is not behind any feature or define, so
       # this step is the compile gate for the C++ half of the zero-copy Viewer,
       # the same way the clippy step above is for the Rust half.
-      - uses: ./.github/actions/vulkan-shell
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: linux-shell-release
+          path: .lumit-deps/flutter-shell/linux/release
       - name: flutter build linux --release
         working-directory: flutter_ui
         run: flutter build linux --release
@@ -764,15 +659,14 @@ jobs:
   #
   # Setup is the `ui-budget` job's.
   extension-page-linux:
+    needs: [desktop-media, shell-debug]
     name: extension page on a real window (Linux)
     runs-on: ubuntu-latest
-    env:
-      FFMPEG_ASSET: ffmpeg-n8.1.2-50-g1a748fe2cd-linux64-gpl-shared-8.1
-      FFMPEG_SHA256: 35dc428bf78d3f8a4447a68707338ecf9560ebcc7459967974f9ff5b1f84be24
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 scripts/prepare-crates.py
       - uses: ./.github/actions/vulkan-sdk
+        id: desktop
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: stable
@@ -786,19 +680,7 @@ jobs:
             libwayland-dev mesa-vulkan-drivers libclang-18-dev \
             clang cmake ninja-build libgtk-3-dev libwebkit2gtk-4.1-dev \
             xvfb libgl1-mesa-dri libegl-mesa0
-      # Identical to the `linux` job's; see there for the .pc prefix rewrite.
-      - name: Install FFmpeg 8.1 (BtbN shared build)
-        run: |
-          url="https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-31-13-27/${FFMPEG_ASSET}.tar.xz"
-          curl -fsSL --retry 5 --retry-all-errors "$url" -o "$RUNNER_TEMP/ffmpeg.tar.xz"
-          echo "$FFMPEG_SHA256  $RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/ffmpeg"
-          tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP/ffmpeg" --strip-components=1
-          root="$RUNNER_TEMP/ffmpeg"
-          sed -i "s|^prefix=.*|prefix=$root|" "$root"/lib/pkgconfig/*.pc
-          echo "PKG_CONFIG_PATH=$root/lib/pkgconfig:${PKG_CONFIG_PATH:-}" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$root/lib" >> "$GITHUB_ENV"
-          echo "$root/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/desktop-media
       - name: Point bindgen at libclang
         run: echo "LIBCLANG_PATH=/usr/lib/llvm-18/lib" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -806,7 +688,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
-          flutter-version: 3.47.1
+          flutter-version: ${{ steps.desktop.outputs.flutter }}
           channel: stable
       - name: Cache pub packages
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -819,9 +701,10 @@ jobs:
         run: flutter pub get
       # WebKit starts a page in a sandbox of its own, which a hosted runner
       # does not always allow, so that is off for this step and nowhere else.
-      - uses: ./.github/actions/vulkan-shell
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
-          mode: debug
+          name: linux-shell-debug
+          path: .lumit-deps/flutter-shell/linux/debug
       - name: An extension's page on a real window (Xvfb)
         working-directory: flutter_ui
         env:
@@ -930,15 +813,14 @@ jobs:
   # Linux. Generating compiles lumit-bridge, so this job installs the same
   # native dependencies the `linux` job does.
   codegen-fresh:
+    needs: [desktop-media]
     name: bridge codegen is fresh (generate produces no diff)
     runs-on: ubuntu-latest
-    env:
-      FFMPEG_ASSET: ffmpeg-n8.1.2-50-g1a748fe2cd-linux64-gpl-shared-8.1
-      FFMPEG_SHA256: 35dc428bf78d3f8a4447a68707338ecf9560ebcc7459967974f9ff5b1f84be24
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: python3 scripts/prepare-crates.py
       - uses: ./.github/actions/vulkan-sdk
+        id: desktop
       - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # master
         with:
           toolchain: stable
@@ -946,7 +828,7 @@ jobs:
       # the same version the other Flutter job takes.
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:
-          flutter-version: 3.47.1
+          flutter-version: ${{ steps.desktop.outputs.flutter }}
           channel: stable
       # Generating compiles lumit-bridge, so this job needs the same native
       # dependencies the `linux` job installs — FFmpeg for rusty_ffmpeg and
@@ -960,21 +842,7 @@ jobs:
             libxkbcommon-dev libxkbcommon-x11-dev \
             libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxcb1-dev \
             libwayland-dev mesa-vulkan-drivers libclang-18-dev
-      - name: Install FFmpeg 8.1 (BtbN shared build)
-        run: |
-          url="https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-31-13-27/${FFMPEG_ASSET}.tar.xz"
-          curl -fsSL --retry 5 --retry-all-errors "$url" -o "$RUNNER_TEMP/ffmpeg.tar.xz"
-          # Checked against the hash pinned beside the asset name above.
-          echo "$FFMPEG_SHA256  $RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/ffmpeg"
-          tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP/ffmpeg" --strip-components=1
-          root="$RUNNER_TEMP/ffmpeg"
-          sed -i "s|^prefix=.*|prefix=$root|" "$root"/lib/pkgconfig/*.pc
-          # PKG_CONFIG_PATH, not FFMPEG_PKG_CONFIG_PATH — the contributor's path;
-          # see the `linux` job for why.
-          echo "PKG_CONFIG_PATH=$root/lib/pkgconfig:${PKG_CONFIG_PATH:-}" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$root/lib" >> "$GITHUB_ENV"
-          echo "$root/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/desktop-media
       - name: Point bindgen at libclang
         run: echo "LIBCLANG_PATH=/usr/lib/llvm-18/lib" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -1075,14 +943,13 @@ jobs:
   # the day a run proves the build works — that is the overview's open question
   # about how the bench reaches CI, answered by evidence rather than by hope.
   ofx-conformance:
+    needs: [desktop-media]
     name: OFX conformance bench (openfx-misc, ntsc-rs)
     # Not run for pull requests into nightly: it gates nothing there, and a
     # push to nightly or main, or a pull request into main, still runs it.
     if: github.event_name != 'pull_request' || github.base_ref == 'main'
     runs-on: ubuntu-latest
     env:
-      FFMPEG_ASSET: ffmpeg-n8.1.2-50-g1a748fe2cd-linux64-gpl-shared-8.1
-      FFMPEG_SHA256: 35dc428bf78d3f8a4447a68707338ecf9560ebcc7459967974f9ff5b1f84be24
       LUMIT_OFX_BENCH: ${{ github.workspace }}/target/ofx-bench
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1095,19 +962,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends             pkg-config libasound2-dev libgl-dev libegl-dev             libxkbcommon-dev libxkbcommon-x11-dev             libx11-dev libxcursor-dev libxi-dev libxrandr-dev libxcb1-dev             libwayland-dev libclang-18-dev cmake
-      - name: Install FFmpeg 8.1 (BtbN shared build)
-        run: |
-          url="https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-31-13-27/${FFMPEG_ASSET}.tar.xz"
-          curl -fsSL --retry 5 --retry-all-errors "$url" -o "$RUNNER_TEMP/ffmpeg.tar.xz"
-          # Checked against the hash pinned beside the asset name above.
-          echo "$FFMPEG_SHA256  $RUNNER_TEMP/ffmpeg.tar.xz" | sha256sum -c -
-          mkdir -p "$RUNNER_TEMP/ffmpeg"
-          tar -xJf "$RUNNER_TEMP/ffmpeg.tar.xz" -C "$RUNNER_TEMP/ffmpeg" --strip-components=1
-          root="$RUNNER_TEMP/ffmpeg"
-          sed -i "s|^prefix=.*|prefix=$root|" "$root"/lib/pkgconfig/*.pc
-          echo "PKG_CONFIG_PATH=$root/lib/pkgconfig:${PKG_CONFIG_PATH:-}" >> "$GITHUB_ENV"
-          echo "LD_LIBRARY_PATH=$root/lib" >> "$GITHUB_ENV"
-          echo "$root/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/desktop-media
       - name: Point bindgen at libclang
         run: echo "LIBCLANG_PATH=/usr/lib/llvm-18/lib" >> "$GITHUB_ENV"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
