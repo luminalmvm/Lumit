@@ -4507,9 +4507,15 @@ class LayerReference {
           {required UuidValue effect,
           UuidValue? clip,
           required int frame,
-          required int owner}) =>
+          required int owner,
+          BridgeAudioEditorChrome? chrome}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceOpenAudioPluginEditor(
-          that: this, effect: effect, clip: clip, frame: frame, owner: owner);
+          that: this,
+          effect: effect,
+          clip: clip,
+          frame: frame,
+          owner: owner,
+          chrome: chrome);
 
   /// The turn at comp frame `frame`, `None` with Orient off.
   BridgeOrientTurn? orientTurnAt({required int frame}) => BridgeLib.instance.api

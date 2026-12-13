@@ -25,12 +25,12 @@
 //! quirks table only puts a floor under it. Control actions — describe, create,
 //! save — keep the two seconds, because those happen when nothing is playing.
 //!
-//! **Three consecutive failures disable the plugin for the session.** A missed
-//! deadline and a dead process are the same kind of event: a strike. One or two
-//! strikes cost that block and buy a restart; the third stops trying, and every
-//! block from then on comes back failed so the caller ships the sound dry. A
-//! successful action puts the count back to nought — *consecutive* is the word
-//! docs/12 §2.3 uses and it is the word this obeys.
+//! A late block is sent dry while the broker finishes the in-flight request.
+//! The next request drains that reply before reusing the shared slots. A crash
+//! or a block still pending at the control deadline puts the broker through
+//! the restart path. Three consecutive failures disable the module for the
+//! session and subsequent blocks pass through dry. A successful response
+//! clears the failure count.
 //!
 //! **A restart is a replay, not a recovery.** The broker keeps nothing worth
 //! keeping: the host owns every parameter value and the last state blob, so a
@@ -271,6 +271,8 @@ impl BrokerConfig {
 #[derive(Clone)]
 struct InstanceRecord {
     bring: Bring,
+    #[cfg(windows)]
+    editor_open: bool,
 }
 
 pub struct Created {
@@ -303,6 +305,7 @@ pub struct Broker {
     strikes: u32,
     disabled: bool,
     restarts: usize,
+    late_audio: Option<Instant>,
 }
 
 impl Broker {
@@ -324,6 +327,7 @@ impl Broker {
             strikes: 0,
             disabled: false,
             restarts: 0,
+            late_audio: None,
         };
         broker.start(&identifier)?;
         Ok(broker)
@@ -507,6 +511,8 @@ impl Broker {
         let instance = handle.bits();
         let record = InstanceRecord {
             bring: bring.clone(),
+            #[cfg(windows)]
+            editor_open: false,
         };
         let message = HostMessage::CreateInstance { instance, bring };
         let control = self.config.quirks.control_timeout;
@@ -565,6 +571,9 @@ impl Broker {
             return Err("no such plugin instance".to_owned());
         }
 
+        let deadline = self.config.quirks.block_deadline(margin);
+        let started = Instant::now();
+        self.finish_late_audio(deadline).map_err(|fault| fault.sentence())?;
         let in_slot = self.take_slot();
         let out_slot = self.take_slot();
         if let Err(error) = self.ring.write_block(in_slot, input) {
@@ -586,8 +595,12 @@ impl Broker {
             events: events.to_vec(),
             steady,
         };
-        let deadline = self.config.quirks.block_deadline(margin);
-        match self.action(&message, deadline) {
+        let reply = self.exchange(&message, deadline.saturating_sub(started.elapsed()));
+        if matches!(reply, Err(Fault::Timeout)) {
+            self.late_audio = Some(started);
+            return Err(Fault::Timeout.sentence());
+        }
+        match self.complete(reply) {
             Ok(BrokerMessage::Processed { slot }) => match self.ring.read_block(slot, output) {
                 Ok(_) => Ok(()),
                 Err(error) => Err(error.to_string()),
@@ -621,7 +634,12 @@ impl Broker {
         }
         let control = self.config.quirks.control_timeout;
         match self.action(&HostMessage::ShowEditor { instance, title, placement }, HANDSHAKE_TIMEOUT.max(control)) {
-            Ok(BrokerMessage::EditorOpen) => Ok(()),
+            Ok(BrokerMessage::EditorOpen) => {
+                if let Some(record) = self.instances.get_mut(&instance) {
+                    record.editor_open = true;
+                }
+                Ok(())
+            }
             Ok(_) => Err(BrokerError::Unexpected("something other than an editor")),
             Err(fault) => Err(self.fault_error(&fault)),
         }
@@ -629,11 +647,24 @@ impl Broker {
 
     #[cfg(windows)]
     pub fn read_editor(&mut self, instance: InstanceId, close: bool) -> Result<BrokerMessage, BrokerError> {
+        if !close && self.late_audio.is_some() {
+            match self.finish_late_audio(Duration::ZERO) {
+                Ok(()) => {}
+                Err(Fault::Timeout) if self.late_audio.is_some() => {
+                    let visible = self.instances.get(&instance).is_some_and(|record| record.editor_open);
+                    return Ok(BrokerMessage::EditorStatus(super::proto::EditorStatus { visible, ..Default::default() }));
+                }
+                Err(fault) => return Err(self.fault_error(&fault)),
+            }
+        }
         let control = self.config.quirks.control_timeout;
         match self.action(&HostMessage::ReadEditor { instance, close }, control) {
             Ok(BrokerMessage::EditorStatus(status)) => {
-                if let Some((record, state)) = self.instances.get_mut(&instance).zip(status.state.as_ref()) {
-                    record.bring.state = Some(state.clone());
+                if let Some(record) = self.instances.get_mut(&instance) {
+                    record.editor_open = status.visible;
+                    if let Some(state) = &status.state {
+                        record.bring.state = Some(state.clone());
+                    }
                 }
                 Ok(BrokerMessage::EditorStatus(status))
             }
@@ -691,7 +722,25 @@ impl Broker {
                 "the plugin is disabled for this session".to_owned(),
             ));
         }
-        match self.exchange(message, deadline) {
+        let started = Instant::now();
+        self.finish_late_audio(deadline)?;
+        let reply = self.exchange(message, deadline.saturating_sub(started.elapsed()));
+        self.complete(reply)
+    }
+
+    fn finish_late_audio(&mut self, wait: Duration) -> Result<(), Fault> {
+        let Some(started) = self.late_audio else { return Ok(()); };
+        let watchdog = self.config.quirks.control_timeout;
+        let result = self.wait_for(wait.min(watchdog.saturating_sub(started.elapsed())));
+        if matches!(result, Err(Fault::Timeout)) && started.elapsed() < watchdog {
+            return Err(Fault::Timeout);
+        }
+        self.late_audio = None;
+        self.complete(result).map(|_| ())
+    }
+
+    fn complete(&mut self, result: Result<BrokerMessage, Fault>) -> Result<BrokerMessage, Fault> {
+        match result {
             Ok(BrokerMessage::Failed { action, message }) => {
                 // A plugin that answers "no" is not a plugin that has gone
                 // wrong: the block is lost, the process is fine, and the next
@@ -764,6 +813,10 @@ impl Broker {
     fn restart(&mut self) -> Result<(), BrokerError> {
         self.kill();
         self.restarts = self.restarts.saturating_add(1);
+        #[cfg(windows)]
+        for record in self.instances.values_mut() {
+            record.editor_open = false;
+        }
         // A fresh ring, not the old one: the old ring's *name* is gone, because
         // it is unlinked as soon as the broker that died had it mapped, and a
         // replacement has no name to open. Which is the answer this function
@@ -802,6 +855,7 @@ impl Broker {
     }
 
     fn kill(&mut self) {
+        self.late_audio = None;
         if let Some(mut link) = self.link.take() {
             let _ = pipe::send(&mut link.sender, &HostMessage::Shutdown);
             let _ = link.child.kill();

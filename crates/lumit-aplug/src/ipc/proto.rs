@@ -25,12 +25,22 @@ use crate::process::ParamEvent;
 /// shape: an old broker beside a new host is a mismatch, not a crash.
 ///
 /// Two, since a descriptor carries the standard the plugin speaks.
-pub const PROTOCOL_VERSION: u32 = 7;
+pub const PROTOCOL_VERSION: u32 = 8;
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct EditorPlacement {
     pub owner: u64,
     pub origin: Option<[i32; 2]>,
+    pub chrome: Option<EditorChrome>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+pub struct EditorChrome {
+    pub surface: u32,
+    pub text: u32,
+    pub border: u32,
+    pub pressed: u32,
+    pub close_label: String,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]

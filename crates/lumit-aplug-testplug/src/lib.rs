@@ -549,9 +549,13 @@ unsafe extern "C" fn plugin_process(
     // call.
     unsafe { this.read_events(p.in_events, block) };
 
-    if this.kind == Kind::Hang && std::env::var_os(HANG_ENV).is_some() {
-        loop {
-            std::thread::sleep(std::time::Duration::from_millis(50));
+    if this.kind == Kind::Hang {
+        match std::env::var(HANG_ENV).as_deref() {
+            Ok("slow") if block == 0 => std::thread::sleep(std::time::Duration::from_millis(300)),
+            Ok("1") => loop {
+                std::thread::sleep(std::time::Duration::from_millis(50));
+            },
+            _ => {}
         }
     }
     if this.kind == Kind::Crash {

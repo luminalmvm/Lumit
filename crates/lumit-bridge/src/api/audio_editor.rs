@@ -12,6 +12,15 @@ pub struct AudioPluginEditor {
     inner: windows::Editor,
 }
 
+#[frb(non_opaque)]
+pub struct BridgeAudioEditorChrome {
+    pub surface: u32,
+    pub text: u32,
+    pub border: u32,
+    pub pressed: u32,
+    pub close_label: String,
+}
+
 impl LayerReference {
     pub fn open_audio_plugin_editor(
         &self,
@@ -19,12 +28,13 @@ impl LayerReference {
         clip: Option<Uuid>,
         frame: i64,
         owner: i64,
+        chrome: Option<BridgeAudioEditorChrome>,
     ) -> Result<AudioPluginEditor, BridgeError> {
         #[cfg(windows)]
-        return windows::Editor::open(self, effect, clip, frame, owner as u64).map(|inner| AudioPluginEditor { inner });
+        return windows::Editor::open(self, effect, clip, frame, owner as u64, chrome).map(|inner| AudioPluginEditor { inner });
         #[cfg(not(windows))]
         {
-            let _ = (effect, clip, frame, owner);
+            let _ = (effect, clip, frame, owner, chrome);
             Err(BridgeError::InvalidEffect)
         }
     }

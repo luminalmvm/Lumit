@@ -365,9 +365,9 @@ impl RackStream for NodeStream {
                         f[1] = last[1] * (1.0 - x) + f[1] * x;
                     }
                 }
-                link.refused = true;
             }
             link.wet = wet;
+            link.refused = !wet;
             if let [.., l, r] = dst.as_slice() {
                 link.last = [*l, *r];
             }

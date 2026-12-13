@@ -509,6 +509,22 @@ pub(crate) fn prepare(comp: Uuid, doc: Arc<Document>) {
     kick_prepare(&mut st, comp, doc);
 }
 
+pub(crate) fn refresh_effect_mix(doc: Arc<Document>) {
+    let mut st = lock();
+    let wanted = st
+        .pending_prepare
+        .as_ref()
+        .map(|(comp, pending, _)| (*comp, pending.id))
+        .or_else(|| {
+            let (comp, building, _) = st.build.as_ref()?;
+            Some((*comp, building.upgrade()?.id))
+        })
+        .or_else(|| Some((st.loaded_comp?, st.loaded_plan.as_ref()?.doc.as_ref()?.id)));
+    if let Some((comp, _)) = wanted.filter(|(comp, id)| *id == doc.id && doc.comp(*comp).is_some()) {
+        kick_prepare(&mut st, comp, doc);
+    }
+}
+
 pub(crate) fn preview_effect(comp: Uuid, effect: Uuid, param: &str, value: f64) -> bool {
     let preview = {
         let st = lock();

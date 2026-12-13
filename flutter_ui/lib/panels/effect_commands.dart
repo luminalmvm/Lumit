@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/src/rust/api/audio_editor.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/effect_presets.dart'
@@ -79,7 +80,15 @@ class EffectCommands {
 
   void openNativeEditor(BuildContext context) {
     if (!canOpenNativeEditor) return;
-    context.read<LumitUiState>().audioPluginEditors.open(comp, layer, info.id, clip);
+    final theme = ThemeScope.of(context).theme;
+    final chrome = BridgeAudioEditorChrome(
+      surface: theme.surface1.toARGB32(),
+      text: theme.textPrimary.toARGB32(),
+      border: theme.hairlineStrong.toARGB32(),
+      pressed: theme.surface3.toARGB32(),
+      closeLabel: l10n.close,
+    );
+    context.read<LumitUiState>().audioPluginEditors.open(comp, layer, info.id, clip, chrome);
   }
 
   List<BridgeEffectInstance> instances() {

@@ -45,7 +45,8 @@ A plugin is added to a layer's effect stack like any effect. In the
 [Audio timeline](/panels/audio/#a-clips-header) it can also go on one clip. A clip's
 effects run first, then its layer's, then the layer's Volume and Pan.
 
-A plugin's parameters are rows in Effect controls and take keyframes. A layer's strip in the
+Use **Effect controls** to adjust a plugin or keyframe its parameters. Both work with
+the plugin editor closed. A layer's strip in the
 [Mixer](/panels/audio/#mixer) has an **fx** switch while audio effects are on in its stack.
 
 A plugin that delays its output is lined up with the unprocessed sound.
@@ -53,10 +54,10 @@ A plugin that delays its output is lined up with the unprocessed sound.
 ## Open the plugin editor
 
 On Windows, right-click the effect in **Effect controls** and choose **Open plugin editor**.
-Choose it again to bring that editor forward. The editor stays open when you switch
-workspaces and uses its own window, so a plug-in menu or dialog can stay open while
-you work in Lumit. Reopening an editor in the same session restores its position
-where it fits on screen.
+Choose it again to bring that editor forward. Its title bar uses Lumit's theme.
+Drag the title bar to move the editor during playback. Use its close button to dismiss it.
+The editor stays above Lumit when you click back into the workspace. Reopening it
+in the same session restores its position where it fits on screen.
 Lumit passes the monitor's display scale to native editors that support it.
 
 Adjust a control while the composition plays to hear it move, either in the plugin's
@@ -91,9 +92,11 @@ the sound passes through it unchanged.
 
 ## When something goes wrong
 
-Each plugin file runs in a **process of its own**. A plugin that crashes or hangs passes
-the sound through unprocessed for that moment and is started again. After three failures in
-a row every plugin in that file is left off until Lumit is restarted.
+Each plugin file runs in a **process of its own**. When one audio block misses its
+deadline, Lumit plays that block unprocessed and gives the plug-in time to catch up.
+A crash or sustained hang starts the process again from its last saved state.
+After three consecutive failures every plugin in that file is left off until
+Lumit is restarted.
 
 The effect's card in Effect controls says why a plugin is not working:
 

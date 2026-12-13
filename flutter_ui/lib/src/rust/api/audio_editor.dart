@@ -15,3 +15,38 @@ abstract class AudioPluginEditor implements RustOpaqueInterface {
 
   Future<void> raiseWindow();
 }
+
+class BridgeAudioEditorChrome {
+  final int surface;
+  final int text;
+  final int border;
+  final int pressed;
+  final String closeLabel;
+
+  const BridgeAudioEditorChrome({
+    required this.surface,
+    required this.text,
+    required this.border,
+    required this.pressed,
+    required this.closeLabel,
+  });
+
+  @override
+  int get hashCode =>
+      surface.hashCode ^
+      text.hashCode ^
+      border.hashCode ^
+      pressed.hashCode ^
+      closeLabel.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeAudioEditorChrome &&
+          runtimeType == other.runtimeType &&
+          surface == other.surface &&
+          text == other.text &&
+          border == other.border &&
+          pressed == other.pressed &&
+          closeLabel == other.closeLabel;
+}

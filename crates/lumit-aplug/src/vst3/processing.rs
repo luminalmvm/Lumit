@@ -2,7 +2,6 @@ use super::Vst3Instance;
 use crate::instance::HostError;
 use crate::ipc::proto::PortSetup;
 use crate::process::{Block, ParamEvent, BLOCK_FRAMES, CHANNELS};
-#[cfg(windows)]
 use vst3::ComPtr;
 use vst3::Steinberg::Vst::{
     AudioBusBuffers, BusDirections_, IAudioProcessorTrait, IComponentTrait, IEditControllerTrait,
@@ -136,9 +135,8 @@ impl Vst3Instance {
             .changes
             .to_com_ptr::<IParameterChanges>()
             .ok_or(HostError::ProcessFailed)?;
-        #[cfg(windows)]
-        let outgoing = self.editor.as_ref().and_then(|_| {
-            self.outgoing.reset();
+        self.outgoing.reset();
+        let outgoing = self.controller.as_ref().and_then(|_| {
             self.outgoing.to_com_ptr::<IParameterChanges>()
         });
 
@@ -155,12 +153,9 @@ impl Vst3Instance {
             inputs: self.inputs.as_mut_ptr(),
             outputs: self.outputs.as_mut_ptr(),
             inputParameterChanges: changes.as_ptr(),
-            #[cfg(windows)]
             outputParameterChanges: outgoing
                 .as_ref()
                 .map_or(std::ptr::null_mut(), ComPtr::as_ptr),
-            #[cfg(not(windows))]
-            outputParameterChanges: std::ptr::null_mut(),
             inputEvents: std::ptr::null_mut(),
             outputEvents: std::ptr::null_mut(),
             processContext: std::ptr::null_mut(),
@@ -175,8 +170,7 @@ impl Vst3Instance {
         if unsafe { self.processor.process(std::ptr::addr_of_mut!(data)) } != kResultOk {
             return Err(HostError::ProcessFailed);
         }
-        #[cfg(windows)]
-        if outgoing.is_some() {
+        if !self.changes.is_empty() || !self.outgoing.is_empty() {
             self.refresh_controller();
         }
         if route.channels == 1 {
@@ -216,6 +210,17 @@ impl Vst3Instance {
         self.changes.for_latest(|id, value| {
             applied.insert(id, value);
         });
+    }
+
+    fn refresh_controller(&self) {
+        let Some(controller) = self.controller.as_ref() else { return; };
+        let update = |id, value: f64| unsafe {
+            if value.is_finite() && (controller.getParamNormalized(id) - value).abs() > 1e-8 {
+                controller.setParamNormalized(id, value);
+            }
+        };
+        self.changes.for_latest(update);
+        self.outgoing.for_latest(update);
     }
 
     #[cfg(windows)]

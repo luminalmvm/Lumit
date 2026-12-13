@@ -144,14 +144,20 @@ struct Running {
     events: Vec<ParamEvent>,
     #[cfg(windows)]
     project_params: std::collections::BTreeSet<u32>,
+    #[cfg(windows)]
+    editor_snapshot: Option<Option<u64>>,
 }
 
 impl LocalHost {
     pub fn show_editor(&self, title: &str, placement: crate::ipc::proto::EditorPlacement) -> Result<(), HostError> {
         #[cfg(windows)]
         return self.with(|running| {
-            if !running.instance.editor_visible() {
+            if running.editor_snapshot.is_none() {
                 running.instance.take_editor_edits(|_| {});
+                let before = running.instance.snapshot_state().ok().as_deref().map(state_hash);
+                running.instance.show_editor(title, placement)?;
+                running.editor_snapshot = Some(before);
+                return Ok(());
             }
             running.instance.show_editor(title, placement)
         });
@@ -173,16 +179,19 @@ impl LocalHost {
     pub fn read_editor(&self, close: bool) -> Result<crate::ipc::proto::EditorStatus, HostError> {
         #[cfg(windows)]
         {
-            let (visible, edits, dirty, origin) = self.with(|running| {
+            let (visible, edits, state, origin) = self.with(|running| {
                 let visible = running.instance.editor_visible() && !close;
                 let mut origin = None;
+                let before = running.editor_snapshot;
                 if !visible {
                     origin = running.instance.close_editor();
+                    running.editor_snapshot = None;
                 }
                 running.instance.take_editor_edits(|edit| running.editor.update(edit));
                 let (edits, dirty) = running.editor.take(!visible);
                 let dirty = dirty || edits.iter().flatten().any(|(id, _)| !running.project_params.contains(id));
-                if dirty && !edits.is_empty() {
+                let capture = dirty || (!visible && before.is_some());
+                if capture && !edits.is_empty() {
                     let latest = edits
                         .iter()
                         .flatten()
@@ -192,9 +201,19 @@ impl LocalHost {
                     running.events.extend(latest.into_iter().map(|(id, value)| ParamEvent { time: 0, id, value }));
                     running.instance.flush_editor_params(&running.events);
                 }
-                (visible, edits, dirty, origin)
+                let state = if capture {
+                    running.instance.snapshot_state().ok().filter(|bytes| {
+                        let hash = Some(state_hash(bytes));
+                        if visible {
+                            running.editor_snapshot = Some(hash);
+                        }
+                        before.flatten() != hash
+                    })
+                } else {
+                    None
+                };
+                (visible, edits, state, origin)
             });
-            let state = if dirty { self.save().ok() } else { None };
             Ok(crate::ipc::proto::EditorStatus { visible, edits, state, origin })
         }
         #[cfg(not(windows))]
@@ -225,6 +244,8 @@ impl LocalHost {
             if let Err(error) = instance.load_state(bytes) {
                 warning = Some(error.to_string());
             }
+        } else {
+            instance.initialise_default_state();
         }
 
         let events: Vec<ParamEvent> = setup
@@ -262,6 +283,8 @@ impl LocalHost {
                 events: Vec::new(),
                 #[cfg(windows)]
                 project_params,
+                #[cfg(windows)]
+                editor_snapshot: None,
             }),
             latency,
             warning,
@@ -331,20 +354,16 @@ impl AudioHost for LocalHost {
     }
 
     fn save(&self) -> Result<Vec<u8>, HostError> {
-        // Saving is a main-thread call that CLAP forbids while processing
-        // (§9), so the plugin steps out of the stream and back into it. Once
-        // per project save, never per block.
-        self.with(|running| {
-            running.instance.stop_processing();
-            let saved = running.instance.save_state();
-            let restarted = running.instance.start_processing();
-            match (saved, restarted) {
-                (Ok(bytes), Ok(())) => Ok(bytes),
-                (Ok(bytes), Err(_)) => Ok(bytes),
-                (Err(error), _) => Err(error),
-            }
-        })
+        self.with(|running| running.instance.snapshot_state())
     }
+}
+
+#[cfg(windows)]
+fn state_hash(bytes: &[u8]) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    let mut hash = DefaultHasher::new();
+    bytes.hash(&mut hash);
+    hash.finish()
 }
 
 pub const BLOCK_SAMPLES: usize = INTERLEAVED_LEN;

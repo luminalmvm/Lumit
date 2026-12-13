@@ -26523,11 +26523,15 @@ fn wire__crate__api__layer__layer_reference_open_audio_plugin_editor_impl(
             let api_clip = <Option<uuid::Uuid>>::sse_decode(&mut deserializer);
             let api_frame = <i64>::sse_decode(&mut deserializer);
             let api_owner = <i64>::sse_decode(&mut deserializer);
+            let api_chrome =
+                <Option<crate::api::audio_editor::BridgeAudioEditorChrome>>::sse_decode(
+                    &mut deserializer,
+                );
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, BridgeError>((move || {
                     let output_ok = crate::api::layer::LayerReference::open_audio_plugin_editor(
-                        &api_that, api_effect, api_clip, api_frame, api_owner,
+                        &api_that, api_effect, api_clip, api_frame, api_owner, api_chrome,
                     )?;
                     Ok(output_ok)
                 })())
@@ -42433,6 +42437,24 @@ impl SseDecode for crate::api::audio::BridgeAudioDevices {
     }
 }
 
+impl SseDecode for crate::api::audio_editor::BridgeAudioEditorChrome {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_surface = <u32>::sse_decode(deserializer);
+        let mut var_text = <u32>::sse_decode(deserializer);
+        let mut var_border = <u32>::sse_decode(deserializer);
+        let mut var_pressed = <u32>::sse_decode(deserializer);
+        let mut var_closeLabel = <String>::sse_decode(deserializer);
+        return crate::api::audio_editor::BridgeAudioEditorChrome {
+            surface: var_surface,
+            text: var_text,
+            border: var_border,
+            pressed: var_pressed,
+            close_label: var_closeLabel,
+        };
+    }
+}
+
 impl SseDecode for crate::api::audio::BridgeAudioLoudness {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -55418,6 +55440,19 @@ impl SseDecode for Option<crate::api::cut::place::graphics::native::BridgeArtwor
     }
 }
 
+impl SseDecode for Option<crate::api::audio_editor::BridgeAudioEditorChrome> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(
+                <crate::api::audio_editor::BridgeAudioEditorChrome>::sse_decode(deserializer),
+            );
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::beats::BridgeBeatGrid> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -59504,6 +59539,30 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::audio::BridgeAudioDevices>
     for crate::api::audio::BridgeAudioDevices
 {
     fn into_into_dart(self) -> crate::api::audio::BridgeAudioDevices {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::audio_editor::BridgeAudioEditorChrome {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.surface.into_into_dart().into_dart(),
+            self.text.into_into_dart().into_dart(),
+            self.border.into_into_dart().into_dart(),
+            self.pressed.into_into_dart().into_dart(),
+            self.close_label.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::audio_editor::BridgeAudioEditorChrome
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::audio_editor::BridgeAudioEditorChrome>
+    for crate::api::audio_editor::BridgeAudioEditorChrome
+{
+    fn into_into_dart(self) -> crate::api::audio_editor::BridgeAudioEditorChrome {
         self
     }
 }
@@ -73159,6 +73218,17 @@ impl SseEncode for crate::api::audio::BridgeAudioDevices {
     }
 }
 
+impl SseEncode for crate::api::audio_editor::BridgeAudioEditorChrome {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.surface, serializer);
+        <u32>::sse_encode(self.text, serializer);
+        <u32>::sse_encode(self.border, serializer);
+        <u32>::sse_encode(self.pressed, serializer);
+        <String>::sse_encode(self.close_label, serializer);
+    }
+}
+
 impl SseEncode for crate::api::audio::BridgeAudioLoudness {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -82923,6 +82993,16 @@ impl SseEncode for Option<crate::api::cut::place::graphics::native::BridgeArtwor
             <crate::api::cut::place::graphics::native::BridgeArtworkSpan>::sse_encode(
                 value, serializer,
             );
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::audio_editor::BridgeAudioEditorChrome> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::audio_editor::BridgeAudioEditorChrome>::sse_encode(value, serializer);
         }
     }
 }

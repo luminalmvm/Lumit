@@ -54,18 +54,14 @@ impl Vst3Instance {
     ///
     /// # Errors
     ///
-    /// [`HostError::WhileProcessing`] mid-stream and
     /// [`HostError::StateUnsaved`] when the component will not save.
     pub fn save_state(&self) -> Result<Vec<u8>, HostError> {
-        if self.processing {
-            return Err(HostError::WhileProcessing);
-        }
         let processor_state = ComWrapper::new(Stream::default());
         let pointer = processor_state
             .to_com_ptr::<IBStream>()
             .ok_or(HostError::StateUnsaved)?;
         // SAFETY: the plugin's own function, with a stream that outlives the
-        // call, while the plugin is not processing.
+        // call, on the host's control thread.
         if unsafe { self.component.getState(pointer.as_ptr()) } != kResultOk {
             return Err(HostError::StateUnsaved);
         }

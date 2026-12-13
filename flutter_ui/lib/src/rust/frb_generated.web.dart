@@ -405,6 +405,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeArtworkSpan dco_decode_box_autoadd_bridge_artwork_span(dynamic raw);
 
   @protected
+  BridgeAudioEditorChrome dco_decode_box_autoadd_bridge_audio_editor_chrome(
+      dynamic raw);
+
+  @protected
   BridgeAutoSide dco_decode_box_autoadd_bridge_auto_side(dynamic raw);
 
   @protected
@@ -955,6 +959,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeAudioDevices dco_decode_bridge_audio_devices(dynamic raw);
+
+  @protected
+  BridgeAudioEditorChrome dco_decode_bridge_audio_editor_chrome(dynamic raw);
 
   @protected
   BridgeAudioLoudness dco_decode_bridge_audio_loudness(dynamic raw);
@@ -3144,6 +3151,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dynamic raw);
 
   @protected
+  BridgeAudioEditorChrome?
+      dco_decode_opt_box_autoadd_bridge_audio_editor_chrome(dynamic raw);
+
+  @protected
   BridgeBeatGrid? dco_decode_opt_box_autoadd_bridge_beat_grid(dynamic raw);
 
   @protected
@@ -3826,6 +3837,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeAudioEditorChrome sse_decode_box_autoadd_bridge_audio_editor_chrome(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeAutoSide sse_decode_box_autoadd_bridge_auto_side(
       SseDeserializer deserializer);
 
@@ -4494,6 +4509,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeAudioDevices sse_decode_bridge_audio_devices(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeAudioEditorChrome sse_decode_bridge_audio_editor_chrome(
       SseDeserializer deserializer);
 
   @protected
@@ -7081,6 +7100,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeAudioEditorChrome?
+      sse_decode_opt_box_autoadd_bridge_audio_editor_chrome(
+          SseDeserializer deserializer);
+
+  @protected
   BridgeBeatGrid? sse_decode_opt_box_autoadd_bridge_beat_grid(
       SseDeserializer deserializer);
 
@@ -7822,6 +7846,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeArtworkSpan self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_bridge_audio_editor_chrome(
+      BridgeAudioEditorChrome self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_bridge_auto_side(
       BridgeAutoSide self, SseSerializer serializer);
 
@@ -8505,6 +8533,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_audio_devices(
       BridgeAudioDevices self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_audio_editor_chrome(
+      BridgeAudioEditorChrome self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_audio_loudness(
@@ -11297,6 +11329,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_artwork_span(
       BridgeArtworkSpan? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_audio_editor_chrome(
+      BridgeAudioEditorChrome? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_beat_grid(

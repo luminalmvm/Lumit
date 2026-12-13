@@ -481,11 +481,18 @@ impl LayerReference {
         edit: impl FnOnce(&mut Vec<EffectInstance>) -> Result<(), BridgeError>,
         light_names: Option<&[String]>,
     ) -> Result<(), BridgeError> {
+        let audio_changed = std::cell::Cell::new(false);
         // A plugin on the list answers the edit in the same undo step.
         let edit = |list: &mut Vec<EffectInstance>| {
             let before = list.clone();
             edit(list)?;
             lumit_core::fx::settle::settle(&before, list);
+            if matches!(home, InstanceHome::Effects | InstanceHome::Clip(_)) {
+                let sounds = |effect: &&EffectInstance| {
+                    crate::api::effect::is_audio_effect(&effect.effect.match_name)
+                };
+                audio_changed.set(before.iter().filter(sounds).ne(list.iter().filter(sounds)));
+            }
             Ok(())
         };
         let op = match home {
@@ -531,7 +538,9 @@ impl LayerReference {
             InstanceHome::Clip(clip) => {
                 let (mut clips, index) = self.clips_and_index(clip)?;
                 edit(&mut clips[index].effects)?;
-                return self.commit_clips(clips);
+                self.commit_clips(clips)?;
+                self.refresh_edited_audio(audio_changed.get());
+                return Ok(());
             }
             // One instance, carried as a list of at most one, as the Inputs are.
             InstanceHome::ClipTransition(clip) => {
@@ -602,7 +611,21 @@ impl LayerReference {
         let proj = self.project()?;
         let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
         proj.store.commit(op).map_err(BridgeError::OpError)?;
+        drop(proj);
+        self.refresh_edited_audio(audio_changed.get());
         Ok(())
+    }
+
+    #[frb(ignore)]
+    fn refresh_edited_audio(&self, changed: bool) {
+        #[cfg(feature = "media")]
+        if changed {
+            if let Ok(doc) = self.document() {
+                crate::audio::refresh_effect_mix(doc);
+            }
+        }
+        #[cfg(not(feature = "media"))]
+        let _ = changed;
     }
 
     /// The op that keeps a Model layer's material rows once `edit` has

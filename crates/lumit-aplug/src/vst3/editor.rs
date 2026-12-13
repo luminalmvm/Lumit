@@ -67,22 +67,6 @@ impl Drop for Editor {
 }
 
 impl Vst3Instance {
-    pub(super) fn refresh_controller(&self) {
-        let Some(controller) = self.controller.as_ref() else {
-            return;
-        };
-        self.changes.for_latest(|id, value| unsafe {
-            if value.is_finite() && (controller.getParamNormalized(id) - value).abs() > 1e-8 {
-                controller.setParamNormalized(id, value);
-            }
-        });
-        self.outgoing.for_latest(|id, value| unsafe {
-            if value.is_finite() {
-                controller.setParamNormalized(id, value);
-            }
-        });
-    }
-
     pub(crate) fn take_edits(&self, mut accept: impl FnMut(crate::gestures::Edit)) {
         use crate::gestures::Edit;
         for edit in self.edits.try_iter() {
@@ -126,6 +110,7 @@ impl Vst3Instance {
         if unsafe { view.isPlatformTypeSupported(kPlatformTypeHWND) } != kResultOk {
             return Err(HostError::EditorUnavailable);
         }
+        let origin = placement.origin;
         let window = EditorWindow::new(title, placement)?;
         let frame = ComWrapper::new(Frame(window.handle() as isize));
         let com = frame
@@ -133,11 +118,11 @@ impl Vst3Instance {
             .ok_or(HostError::EditorUnavailable)?;
         unsafe { view.setFrame(com.as_ptr()) };
         sync_scale(&window, &view);
-        if unsafe { view.attached(window.handle(), kPlatformTypeHWND) } != kResultOk {
+        if unsafe { view.attached(window.content_handle(), kPlatformTypeHWND) } != kResultOk {
             unsafe { view.setFrame(std::ptr::null_mut()) };
             return Err(HostError::EditorUnavailable);
         }
-        window.place(placement.origin);
+        window.place(origin);
         window.show();
         self.editor = Some(Editor {
             view,
@@ -149,6 +134,7 @@ impl Vst3Instance {
 
     pub(crate) fn editor_tick(&self) {
         if let Some(editor) = &self.editor {
+            editor.window.sync_stacking();
             sync_scale(&editor.window, &editor.view);
         }
     }

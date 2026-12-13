@@ -246,6 +246,14 @@ impl AnyInstance {
         }
     }
 
+    pub(crate) fn initialise_default_state(&mut self) {
+        if let Self::Vst3(plugin) = self {
+            if let Ok(state) = plugin.save_state() {
+                let _ = plugin.load_state(&state);
+            }
+        }
+    }
+
     /// The blob to write into the `.lum`. Never parsed, always round-tripped.
     ///
     /// # Errors
@@ -255,6 +263,18 @@ impl AnyInstance {
         match self {
             Self::Clap(instance) => instance.save_state(),
             Self::Vst3(instance) => instance.save_state(),
+        }
+    }
+
+    pub(crate) fn snapshot_state(&mut self) -> Result<Vec<u8>, HostError> {
+        match self {
+            Self::Vst3(plugin) => plugin.save_state(),
+            Self::Clap(plugin) => {
+                plugin.stop_processing();
+                let saved = plugin.save_state();
+                plugin.start_processing()?;
+                saved
+            }
         }
     }
 

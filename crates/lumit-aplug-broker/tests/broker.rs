@@ -166,9 +166,9 @@ fn a_native_edit_reaches_audio_while_the_gesture_is_held() {
             dispatch_messages();
         }
     });
-    let placement = EditorPlacement { owner: owner.recv().expect("owner handle"), origin: None };
+    let placement = EditorPlacement { owner: owner.recv().expect("owner handle"), ..Default::default() };
     let title: Vec<u16> = "Lumit test gain".encode_utf16().chain([0]).collect();
-    broker.show_editor(instance, "Lumit test gain".into(), placement).expect("open editor");
+    broker.show_editor(instance, "Lumit test gain".into(), placement.clone()).expect("open editor");
     let window = unsafe { FindWindowW(std::ptr::null(), title.as_ptr()) };
     assert!(!window.is_null());
     assert!(unsafe { GetWindow(window, 4) }.is_null());
@@ -468,6 +468,21 @@ fn a_crash_costs_exactly_one_block_and_the_blocks_after_it_flow() {
 }
 
 #[test]
+fn a_late_block_leaves_the_running_instance_intact() {
+    let root = tempfile::tempdir().expect("a scratch directory");
+    let broker = a_broker(root.path(), &[(HANG_ENV, "slow")], &nothing_disabled())
+        .expect("a broker with late audio");
+    let broker = Arc::new(Exclusive::new(broker));
+    let setup = InstanceSetup { plugin_id: plugin_id(Kind::Hang), ..Default::default() };
+    let host = BrokerHost::open(Arc::clone(&broker), &setup).expect("an instance");
+    let (outputs, failures) = a_batch(&host, 3, 0.75);
+    assert!(failures[0].as_deref().is_some_and(|error| error.contains("deadline")));
+    assert!(failures[1..].iter().all(Option::is_none), "{failures:?}");
+    assert!((first_of(&outputs, 1) - 0.75).abs() < 1e-6);
+    assert_eq!(broker.with(|broker| broker.restarts()), 0);
+}
+
+#[test]
 fn a_hang_trips_the_deadline_and_the_third_strike_disables_the_plugin() {
     let Ok(root) = tempfile::tempdir() else {
         return;
@@ -482,7 +497,7 @@ fn a_hang_trips_the_deadline_and_the_third_strike_disables_the_plugin() {
     };
     let host = BrokerHost::open(Arc::clone(&broker), &setup).expect("an instance");
 
-    let (_, failures) = a_batch(&host, 3, 0.75);
+    let (_, failures) = a_batch(&host, 85, 0.75);
     assert!(
         failures.iter().all(Option::is_some),
         "a block that never came back is failed, and the caller ships it dry: \

@@ -3177,7 +3177,8 @@ abstract class BridgeLibApi extends BaseApi {
       required UuidValue effect,
       UuidValue? clip,
       required int frame,
-      required int owner});
+      required int owner,
+      BridgeAudioEditorChrome? chrome});
 
   BridgeOrientTurn? crateApiLayerLayerReferenceOrientTurnAt(
       {required LayerReference that, required int frame});
@@ -26502,7 +26503,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       required UuidValue effect,
       UuidValue? clip,
       required int frame,
-      required int owner}) {
+      required int owner,
+      BridgeAudioEditorChrome? chrome}) {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
@@ -26511,6 +26513,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_encode_opt_Uuid(clip, serializer);
         sse_encode_CastedPrimitive_i_64(frame, serializer);
         sse_encode_CastedPrimitive_i_64(owner, serializer);
+        sse_encode_opt_box_autoadd_bridge_audio_editor_chrome(
+            chrome, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
             funcId: 733, port: port_);
       },
@@ -26521,7 +26525,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
             sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError,
       ),
       constMeta: kCrateApiLayerLayerReferenceOpenAudioPluginEditorConstMeta,
-      argValues: [that, effect, clip, frame, owner],
+      argValues: [that, effect, clip, frame, owner, chrome],
       apiImpl: this,
     ));
   }
@@ -26530,7 +26534,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       get kCrateApiLayerLayerReferenceOpenAudioPluginEditorConstMeta =>
           const TaskConstMeta(
             debugName: "layer_reference_open_audio_plugin_editor",
-            argNames: ["that", "effect", "clip", "frame", "owner"],
+            argNames: ["that", "effect", "clip", "frame", "owner", "chrome"],
           );
 
   @override
@@ -39339,6 +39343,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeAudioEditorChrome dco_decode_box_autoadd_bridge_audio_editor_chrome(
+      dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_bridge_audio_editor_chrome(raw);
+  }
+
+  @protected
   BridgeAutoSide dco_decode_box_autoadd_bridge_auto_side(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_bridge_auto_side(raw);
@@ -40554,6 +40565,21 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       devices: dco_decode_list_bridge_audio_device(arr[0]),
       active: dco_decode_String(arr[1]),
       fellBack: dco_decode_bool(arr[2]),
+    );
+  }
+
+  @protected
+  BridgeAudioEditorChrome dco_decode_bridge_audio_editor_chrome(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
+    return BridgeAudioEditorChrome(
+      surface: dco_decode_u_32(arr[0]),
+      text: dco_decode_u_32(arr[1]),
+      border: dco_decode_u_32(arr[2]),
+      pressed: dco_decode_u_32(arr[3]),
+      closeLabel: dco_decode_String(arr[4]),
     );
   }
 
@@ -49340,6 +49366,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeAudioEditorChrome?
+      dco_decode_opt_box_autoadd_bridge_audio_editor_chrome(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null
+        ? null
+        : dco_decode_box_autoadd_bridge_audio_editor_chrome(raw);
+  }
+
+  @protected
   BridgeBeatGrid? dco_decode_opt_box_autoadd_bridge_beat_grid(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return raw == null ? null : dco_decode_box_autoadd_bridge_beat_grid(raw);
@@ -50803,6 +50838,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeAudioEditorChrome sse_decode_box_autoadd_bridge_audio_editor_chrome(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bridge_audio_editor_chrome(deserializer));
+  }
+
+  @protected
   BridgeAutoSide sse_decode_box_autoadd_bridge_auto_side(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -52121,6 +52163,23 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_fellBack = sse_decode_bool(deserializer);
     return BridgeAudioDevices(
         devices: var_devices, active: var_active, fellBack: var_fellBack);
+  }
+
+  @protected
+  BridgeAudioEditorChrome sse_decode_bridge_audio_editor_chrome(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_surface = sse_decode_u_32(deserializer);
+    var var_text = sse_decode_u_32(deserializer);
+    var var_border = sse_decode_u_32(deserializer);
+    var var_pressed = sse_decode_u_32(deserializer);
+    var var_closeLabel = sse_decode_String(deserializer);
+    return BridgeAudioEditorChrome(
+        surface: var_surface,
+        text: var_text,
+        border: var_border,
+        pressed: var_pressed,
+        closeLabel: var_closeLabel);
   }
 
   @protected
@@ -62665,6 +62724,19 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeAudioEditorChrome?
+      sse_decode_opt_box_autoadd_bridge_audio_editor_chrome(
+          SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_bridge_audio_editor_chrome(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   BridgeBeatGrid? sse_decode_opt_box_autoadd_bridge_beat_grid(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -64715,6 +64787,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  void sse_encode_box_autoadd_bridge_audio_editor_chrome(
+      BridgeAudioEditorChrome self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_audio_editor_chrome(self, serializer);
+  }
+
+  @protected
   void sse_encode_box_autoadd_bridge_auto_side(
       BridgeAutoSide self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -65975,6 +66054,17 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_list_bridge_audio_device(self.devices, serializer);
     sse_encode_String(self.active, serializer);
     sse_encode_bool(self.fellBack, serializer);
+  }
+
+  @protected
+  void sse_encode_bridge_audio_editor_chrome(
+      BridgeAudioEditorChrome self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.surface, serializer);
+    sse_encode_u_32(self.text, serializer);
+    sse_encode_u_32(self.border, serializer);
+    sse_encode_u_32(self.pressed, serializer);
+    sse_encode_String(self.closeLabel, serializer);
   }
 
   @protected
@@ -73980,6 +74070,17 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_bridge_artwork_span(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_audio_editor_chrome(
+      BridgeAudioEditorChrome? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_bridge_audio_editor_chrome(self, serializer);
     }
   }
 

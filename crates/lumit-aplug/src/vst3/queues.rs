@@ -71,6 +71,10 @@ impl Class for Changes {
 }
 
 impl Changes {
+    pub(super) fn is_empty(&self) -> bool {
+        self.live.get() == 0
+    }
+
     pub(super) fn reset(&self) {
         self.live.set(0);
         if let Ok(queues) = self.queues.try_borrow() {

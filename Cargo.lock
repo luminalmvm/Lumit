@@ -2333,6 +2333,7 @@ dependencies = [
  "lumit-core",
  "lumit-peer",
  "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

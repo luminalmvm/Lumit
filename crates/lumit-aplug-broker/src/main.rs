@@ -37,6 +37,9 @@ use lumit_aplug::ipc::proto::{
 use lumit_aplug::ipc::ring::Ring;
 use lumit_aplug::process::{ParamEvent, INTERLEAVED_LEN};
 
+#[cfg(windows)]
+mod windows;
+
 /// The protocol version this broker announces. Normally [`PROTOCOL_VERSION`];
 /// an environment variable overrides it so that a test can put a host and a
 /// broker that disagree in the same room and watch the host refuse rather than
@@ -158,45 +161,6 @@ impl Session {
                 HostMessage::Shutdown => return Ok(()),
                 other => self.handle(other)?,
             }
-        }
-    }
-
-    #[cfg(windows)]
-    fn serve(&mut self, mut receiver: RecvHalf) -> Result<(), String> {
-        use std::sync::mpsc::{sync_channel, RecvTimeoutError};
-        use std::time::Duration;
-
-        let (send, receive) = sync_channel::<HostMessage>(1);
-        std::thread::Builder::new().name("audio-plugin-control".into()).spawn(move || {
-            while let Ok(message) = pipe::recv(&mut receiver) {
-                if send.send(message).is_err() {
-                    break;
-                }
-            }
-        }).map_err(|why| why.to_string())?;
-        loop {
-            let message = if !self.editors.is_empty() {
-                lumit_aplug::win_editor::dispatch_messages();
-                for &editor in &self.editors {
-                    if let Some(plugin) = self.instances.get(Handle::from_bits(editor)) {
-                        plugin.editor_tick();
-                    }
-                }
-                match receive.recv_timeout(Duration::from_millis(12)) {
-                    Ok(message) => message,
-                    Err(RecvTimeoutError::Timeout) => continue,
-                    Err(RecvTimeoutError::Disconnected) => return Ok(()),
-                }
-            } else {
-                match receive.recv() {
-                    Ok(message) => message,
-                    Err(_) => return Ok(()),
-                }
-            };
-            if matches!(message, HostMessage::Shutdown) {
-                return Ok(());
-            }
-            self.handle(message)?;
         }
     }
 

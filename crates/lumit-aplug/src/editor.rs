@@ -97,7 +97,7 @@ impl EditorSession {
 
     pub fn show(&self) -> Result<(), BrokerError> {
         self.host.broker.with(|broker| {
-            broker.show_editor(self.host.instance, self.title.clone(), self.placement)
+            broker.show_editor(self.host.instance, self.title.clone(), self.placement.clone())
         })
     }
 

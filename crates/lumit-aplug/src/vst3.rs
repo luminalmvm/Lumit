@@ -391,7 +391,6 @@ pub struct Vst3Instance {
     context: ComWrapper<HostContext>,
     /// The queues one block's parameter values are laid into, allocated once.
     changes: ComWrapper<Changes>,
-    #[cfg(windows)]
     outgoing: ComWrapper<Changes>,
     /// The project's values, in **plain** units, by the plugin's own parameter
     /// id. Sent as its initial values: VST3's processor has no door
@@ -490,7 +489,6 @@ impl Vst3Instance {
             handler,
             context,
             changes: ComWrapper::new(Changes::default()),
-            #[cfg(windows)]
             outgoing: ComWrapper::new(Changes::default()),
             initial: Vec::new(),
             applied: BTreeMap::new(),

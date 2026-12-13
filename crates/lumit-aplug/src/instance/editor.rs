@@ -173,6 +173,7 @@ impl Instance {
         if !unsafe { supported(self.plugin, api, false) } {
             return Err(HostError::EditorUnavailable);
         }
+        let origin = placement.origin;
         let window = EditorWindow::new(title, placement)?;
         if !unsafe { create(self.plugin, api, false) } {
             return Err(HostError::EditorUnavailable);
@@ -186,13 +187,13 @@ impl Instance {
         let parent = clap_window {
             api,
             specific: clap_window_handle {
-                win32: editor.window.handle(),
+                win32: editor.window.content_handle(),
             },
         };
         if !unsafe { set_parent(self.plugin, &parent) } {
             return Err(HostError::EditorUnavailable);
         }
-        editor.window.place(placement.origin);
+        editor.window.place(origin);
         if !unsafe { show(self.plugin) } {
             return Err(HostError::EditorUnavailable);
         }
@@ -213,6 +214,7 @@ impl Instance {
 
     pub(crate) fn editor_tick(&mut self) {
         if let Some(editor) = &self.editor {
+            editor.window.sync_stacking();
             editor.sync_scale();
         }
         if self

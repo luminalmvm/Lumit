@@ -1,9 +1,9 @@
-use super::{BridgeError, LayerReference};
+use super::{BridgeAudioEditorChrome, BridgeError, LayerReference};
 use crate::api::layer::InstanceHome;
 use lumit_aplug::def::InstanceSetup;
 use lumit_aplug::describe::PluginDescriptor;
 use lumit_aplug::editor::EditorSession;
-use lumit_aplug::ipc::proto::{EditorPlacement, EditorStatus, PortSetup};
+use lumit_aplug::ipc::proto::{EditorChrome, EditorPlacement, EditorStatus, PortSetup};
 use lumit_aplug::schema::ValueRoute;
 use lumit_core::anim::{Animation, Keyframe, SideInterp};
 use lumit_core::model::{EffectInstance, EffectValue, LayerKind};
@@ -32,6 +32,7 @@ impl Editor {
         clip: Option<Uuid>,
         frame: i64,
         owner: u64,
+        chrome: Option<BridgeAudioEditorChrome>,
     ) -> Result<Self, BridgeError> {
         let comp = layer.composition()?;
         let item = layer.item()?;
@@ -82,7 +83,17 @@ impl Editor {
         };
         let name = effect.effect.match_name.clone();
         let origin = POSITIONS.lock().ok().and_then(|positions| positions.get(&name).copied());
-        let placement = EditorPlacement { owner, origin };
+        let placement = EditorPlacement {
+            owner,
+            origin,
+            chrome: chrome.map(|chrome| EditorChrome {
+                surface: chrome.surface,
+                text: chrome.text,
+                border: chrome.border,
+                pressed: chrome.pressed,
+                close_label: chrome.close_label,
+            }),
+        };
         let editor = EditorSession::open(id.as_u128(), &module, &setup, title, ports, placement)
             .map_err(|_| BridgeError::InvalidEffect)?;
         Ok(Self {
