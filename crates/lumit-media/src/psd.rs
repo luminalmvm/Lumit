@@ -32,6 +32,7 @@ use crate::MediaError;
 use outline::{vector_outline, Mask, VectorMask};
 mod ids;
 pub mod outline;
+mod room;
 
 /// What one read may spend. A picture's worth of bytes, and room for more
 /// records than an image has, since a heavy document runs to thousands of
@@ -226,24 +227,6 @@ pub fn open(path: &Path) -> Result<PsdDocument, MediaError> {
     parse(&mut r, &mut Budget::new(LIMITS))
 }
 
-pub fn probe(path: &Path) -> Result<crate::probe::MediaProbe, MediaError> {
-    let doc = open(path)?;
-    Ok(crate::probe::MediaProbe {
-        duration_seconds: 0.0,
-        container: "psd_pipe".into(),
-        video: Some(crate::probe::VideoInfo {
-            width: doc.width,
-            height: doc.height,
-            fps_num: 25,
-            fps_den: 1,
-            codec: "psd".into(),
-        }),
-        audio: None,
-        more_audio: Vec::new(),
-        timecode: None,
-    })
-}
-
 /// One layer's pixels on a transparent frame the size of the document. `at` is a
 /// place in [`PsdDocument::layers`], an id, and true when a matte does its clipping mask.
 /// A record with no picture reads as an empty frame, and an adjustment as where it acts.
@@ -256,38 +239,6 @@ pub fn read_layer(
     read_layer_from(&mut r, at, target_width)
 }
 
-const READ_ROOM: u64 = 2 << 30;
-
-static ROOM_TAKEN: std::sync::Mutex<u64> = std::sync::Mutex::new(0);
-static ROOM_FREED: std::sync::Condvar = std::sync::Condvar::new();
-
-struct Room(u64);
-
-impl Room {
-    fn take(bytes: u64) -> Self {
-        let mut taken = ROOM_TAKEN
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        while *taken > 0 && *taken + bytes > READ_ROOM {
-            taken = ROOM_FREED
-                .wait(taken)
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-        }
-        *taken += bytes;
-        Self(bytes)
-    }
-}
-
-impl Drop for Room {
-    fn drop(&mut self) {
-        let mut taken = ROOM_TAKEN
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        *taken = taken.saturating_sub(self.0);
-        ROOM_FREED.notify_all();
-    }
-}
-
 fn read_layer_from<R: Read + Seek>(
     r: &mut Reader<R>,
     (place, id, matted): (u32, Option<u32>, bool),
@@ -295,12 +246,11 @@ fn read_layer_from<R: Read + Seek>(
 ) -> Result<DecodedFrame, MediaError> {
     let mut budget = Budget::new(LIMITS);
     let doc = parse(r, &mut budget)?;
-    let pixels = u64::from(doc.width) * u64::from(doc.height);
-    let sample = doc.sample();
-    let floats = if sample == 2 { 16 } else { 0 };
-    let _room = Room::take(pixels * (8 * sample as u64 + floats));
+    let _room = room::Room::for_layer_of(&doc);
     let index = doc.place_of((place, id));
     let mut rgba = layer_rgba(&doc, r, &mut budget, index)?;
+
+    let sample = doc.sample();
     if !matted && doc.layers.get(index).is_some_and(PsdLayer::bakes_clip) {
         if let Some(base) = clip_base(&doc, index) {
             let base = layer_rgba(&doc, r, &mut budget, base)?;
@@ -1831,10 +1781,10 @@ mod tests {
         ));
     }
 
-    /// A layer item is probed as the file it lives in, so ffmpeg has to open
+    /// A layer item is probed as the file it lives in, so the probe has to read
     /// the document and report the size every layer is read at.
     #[test]
-    fn ffmpeg_probes_the_document_as_a_still_of_its_own_size() {
+    fn the_probe_reads_the_document_as_a_still_of_its_own_size() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("art.psd");
         std::fs::write(&path, document(4, 3, 8, &sample())).unwrap();
@@ -1844,48 +1794,11 @@ mod tests {
         let video = probe.video.as_ref().unwrap();
         assert_eq!((video.width, video.height), (4, 3));
         assert!(!probe.runs_as_video());
-        let src = crate::sequence::MediaSource::file(&path);
-        let ffmpeg = crate::probe::probe_container(&src).unwrap();
-        assert_eq!(format!("{probe:?}"), format!("{ffmpeg:?}"));
-        let mut layer = src.clone();
-        layer.source_layer = Some((2, None, false, 0));
-        let index = crate::index::build_frame_index(layer).unwrap();
-        let scanned = crate::index::build_frame_index(src).unwrap();
-        assert_eq!(
-            format!("{:?}", index.entries),
-            format!("{:?}", scanned.entries)
-        );
-        assert_eq!(
-            (index.timebase_num, index.timebase_den),
-            (scanned.timebase_num, scanned.timebase_den)
-        );
 
         let doc = open(&path).unwrap();
         assert_eq!(doc.layers.len(), 4);
-        assert_eq!(
-            read_layer(&path, (2, None, false), None)
-                .unwrap()
-                .rgba
-                .len(),
-            48
-        );
-    }
-
-    #[test]
-    fn a_read_waits_for_room_and_a_big_one_goes_ahead_alone() {
-        let big = Room::take(READ_ROOM * 3);
-        let (tx, rx) = std::sync::mpsc::channel();
-        let waiting = std::thread::spawn(move || {
-            let room = Room::take(1);
-            tx.send(()).unwrap();
-            drop(room);
-        });
-        let early = rx.recv_timeout(std::time::Duration::from_millis(200));
-        assert!(early.is_err(), "a read went ahead while the room was full");
-        drop(big);
-        rx.recv_timeout(std::time::Duration::from_secs(5))
-            .expect("the read went ahead once the room was given back");
-        waiting.join().unwrap();
+        let layer = read_layer(&path, (2, None, false), None).unwrap();
+        assert_eq!(layer.rgba.len(), 48);
     }
 
     #[test]
