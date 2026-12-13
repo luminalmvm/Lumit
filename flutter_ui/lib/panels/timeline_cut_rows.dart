@@ -239,13 +239,9 @@ class TimelineProperties {
 
   Map<String, List<BridgeClip>> get openedClips {
     final layers = _ui.model.heldLayers;
-    if (!identical(layers, _clipLayers) && _clipReveals.isNotEmpty) {
-      final live = {
-        for (final entry in layers)
-          for (final clip in entry.cutInfo?.clips ?? entry.info.clips)
-            clipFoldPrefix(clip.id),
-      };
-      _clipReveals.removeWhere((path, _) => !live.contains(path));
+    if (!identical(layers, _clipLayers)) {
+      _clipReveals.removeWhere((path, _) =>
+          _ui.model.placement(path.substring(2)) == null);
     }
     final paths = {
       ..._panel._open.where((p) => p.startsWith('c:') && !p.contains('/')),
@@ -255,13 +251,15 @@ class TimelineProperties {
     _clipLayers = layers;
     _clipPaths = paths;
     final found = <String, List<BridgeClip>>{};
-    if (paths.isNotEmpty) {
-      for (final entry in layers) {
-        for (final clip in entry.cutInfo?.clips ?? entry.info.clips) {
-          if (paths.contains(clipFoldPrefix(clip.id))) {
-            (found[entry.layer.internallayerId.toString()] ??= []).add(clip);
-          }
-        }
+    for (final path in paths) {
+      final match = _ui.model.placement(path.substring(2));
+      if (match == null) continue;
+      final row = match.entry.layer.internallayerId.toString();
+      (found[row] ??= []).add(match.clip);
+    }
+    for (final clips in found.values) {
+      if (clips.length > 1) {
+        clips.sort((a, b) => a.startFrame.compareTo(b.startFrame));
       }
     }
     return _openedClips = found;
@@ -350,14 +348,14 @@ class TimelineProperties {
 
   final _driven = <String, Map<String, DrivenParam>>{};
   final _loaded = <String>{};
-  final _summaries = <String, ({List<BridgeKeyframe> keys, List<double> frames})>{};
+  final _summaries = Map<BridgeLayerEntry, ({List<BridgeKeyframe> keys, List<double> frames})>.identity();
   final _pendingSummaries = <String, BridgeLayerEntry>{};
   final _projectedInputs = <String, BridgeEffectInstanceInfo>{};
   (CompositionReference?, int?, int)? _revision;
 
   ({List<BridgeKeyframe> keys, List<double> frames}) summary(BridgeLayerEntry entry) {
     final id = entry.layer.internallayerId.toString();
-    if (_summaries[id] case final cached?) return cached;
+    if (_summaries[entry] case final cached?) return cached;
     if (_pendingSummaries.isEmpty) {
       final revision = _revision;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -370,7 +368,7 @@ class TimelineProperties {
             if (_projectedInputs[item.key] case final inputs?)
               for (final param in inputs.values) ...effectValueKeys(param.value),
           ];
-          _summaries[item.key] = (keys: keys, frames: summaryFrames(keys, _ui.model.heldFps));
+          _summaries[layer] = (keys: keys, frames: summaryFrames(keys, _ui.model.heldFps));
           changed |= keys.isNotEmpty;
         }
         _pendingSummaries.clear();
@@ -397,10 +395,15 @@ class TimelineProperties {
     ];
     final revision = (_ui.selectedComp, _ui.model.heldRevision, _ui.model.media.generation);
     if (_revision != revision) {
+      if (_revision?.$3 == revision.$3 && _summaries.isNotEmpty) {
+        final live = Set<BridgeLayerEntry>.identity()..addAll(entries);
+        _summaries.removeWhere((entry, _) => !live.contains(entry));
+      } else {
+        _summaries.clear();
+      }
       _revision = revision;
       _driven.clear();
       _loaded.clear();
-      _summaries.clear();
       _pendingSummaries.clear();
       _projectedInputs
         ..clear()

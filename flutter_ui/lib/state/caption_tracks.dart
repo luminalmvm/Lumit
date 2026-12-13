@@ -115,9 +115,7 @@ class CaptionTracks extends ChangeNotifier {
   /// Text layers that are not caption layers, so they are not asked again.
   final Set<String> _plain = {};
 
-  /// How every other layer sits in time, last time it was looked at. A linked
-  /// caption layer follows its source, so a change here reads it again.
-  String? _timing;
+  Map<String, BridgeLayerEntry> _sources = const {};
   String? _comp;
 
   CaptionTrack? track(String id) => _tracks[id];
@@ -153,7 +151,8 @@ class CaptionTracks extends ChangeNotifier {
     try {
       revision = comp?.documentRevision();
       final held = _tracks[id];
-      if (held != null && revision != null && held.revision == revision) {
+      if (held != null && revision != null && held.revision == revision &&
+          held.fps == _ui.model.heldFps) {
         return false;
       }
       captions = layer.captions();
@@ -169,29 +168,6 @@ class CaptionTracks extends ChangeNotifier {
     return true;
   }
 
-  static String _r(BridgeRational r) => '${r.num}/${r.den}';
-
-  static String _timingOf(BridgeLayerEntry e) {
-    final b = StringBuffer()
-      ..write(e.layer.internallayerId)
-      ..write(_r(e.info.span.inPoint))
-      ..write(_r(e.info.span.outPoint))
-      ..write(_r(e.info.span.startOffset));
-    for (final c in e.info.clips) {
-      b
-        ..write(c.id)
-        ..write(_r(c.placeStart))
-        ..write(_r(c.placeDuration))
-        ..write(c.startFrame)
-        ..write(c.endFrame)
-        ..write(c.speedPercent)
-        ..write(c.retimed);
-    }
-    return b.toString();
-  }
-
-  /// The model moved: find new caption layers, let go of gone ones, and read
-  /// linked ones again when another layer has moved in time.
   void _sync() {
     final comp = _ui.selectedComp?.internalid.toString();
     var moved = false;
@@ -200,36 +176,35 @@ class CaptionTracks extends ChangeNotifier {
       moved = _tracks.isNotEmpty;
       _tracks.clear();
       _plain.clear();
-      _timing = null;
+      _sources = const {};
     }
     final fps = _ui.model.heldFps;
     final layers = _ui.model.heldLayers;
-    final ids = <String>{};
-    final timing = StringBuffer()..write(fps);
-    for (final e in layers) {
-      final id = e.layer.internallayerId.toString();
-      ids.add(id);
-      if (e.info.kind == BridgeLayerKind.text &&
-          !_tracks.containsKey(id) &&
-          !_plain.contains(id)) {
-        moved |= _read(e.layer);
+    final text = <String, LayerReference>{};
+    for (final entry in layers) {
+      if (entry.info.kind != BridgeLayerKind.text) continue;
+      final id = entry.layer.internallayerId.toString();
+      text[id] = entry.layer;
+      if (!_tracks.containsKey(id) && !_plain.contains(id)) {
+        moved |= _read(entry.layer);
       }
-      if (!_tracks.containsKey(id)) timing.write(_timingOf(e));
     }
     final before = _tracks.length;
-    _tracks.removeWhere((id, _) => !ids.contains(id));
-    _plain.removeWhere((id) => !ids.contains(id));
+    _tracks.removeWhere((id, _) => !text.containsKey(id));
+    _plain.removeWhere((id) => !text.containsKey(id));
     moved |= _tracks.length != before;
-    final now = timing.toString();
-    if (_timing != null && now != _timing) {
-      for (final e in layers) {
-        final track = _tracks[e.layer.internallayerId.toString()];
-        if (track != null && (track.linked || track.fps != fps)) {
-          moved |= _read(e.layer);
-        }
+    final sources = _tracks.values.any((t) => t.linked)
+        ? {for (final e in layers) e.layer.internallayerId.toString(): e}
+        : const <String, BridgeLayerEntry>{};
+    for (final id in text.keys) {
+      final track = _tracks[id];
+      if (track == null) continue;
+      if (track.fps != fps ||
+          track.linked && !identical(_sources[track.source], sources[track.source])) {
+        moved |= _read(text[id]!);
       }
     }
-    _timing = now;
+    _sources = sources;
     if (moved) notifyListeners();
   }
 

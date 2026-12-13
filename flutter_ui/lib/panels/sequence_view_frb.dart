@@ -36,7 +36,7 @@ import 'audio_timeline_clips_frb.dart' show audioClipHeader, clipHolds;
 import 'audio_timeline_zoom.dart' show waveBandsResolve, waveBuckets;
 import 'cut_timeline_panel_frb.dart' show CutClipMenu;
 import 'cut_timeline_tracks.dart'
-    show CutClipLinks, CutTrack, cutClipsHeld, cutTimelineTracks;
+    show CutTrackIndex, CutTrack, cutClipsHeld, cutTimelineTracks;
 import 'graph_maths.dart';
 import 'speed_envelope.dart';
 import 'timeline_disclosure.dart';
@@ -847,23 +847,18 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   // the same commands, read against every track as Cut reads them, so its
   // links and its neighbours are the same ones.
 
-  static final _trackIndex = Expando<({
-    List<CutTrack> tracks,
-    Map<String, int> of,
-    CutClipLinks links,
-  })>();
+  static final _trackIndex = Expando<({List<CutTrack> tracks, CutTrackIndex of})>();
   List<CutTrack> _cutTracks = const [];
-  Map<String, int> _cutTrackOf = const {};
-  CutClipLinks _clipLinks = CutClipLinks(const []);
+  CutTrackIndex _cutTrackOf = const CutTrackIndex.empty();
 
   @override
   LumitUiState? get cutUi => _ui;
   @override
   List<CutTrack> get cutTracks => _cutTracks;
   @override
-  Map<String, int> get cutTrackOf => _cutTrackOf;
+  CutTrackIndex get cutTrackOf => _cutTrackOf;
   @override
-  Iterable<String> cutMatesOf(String id) => _clipLinks.expand([id])..remove(id);
+  Iterable<String> cutMatesOf(String id) => _cutTrackOf.expand([id])..remove(id);
   @override
   bool get cutPicksMany => true;
   @override
@@ -902,22 +897,10 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     final layers = ui.model.layers;
     final index = _trackIndex[layers] ??= () {
       final tracks = cutTimelineTracks(layers);
-      final of = <String, int>{};
-      final byLink = <String, Set<String>>{};
-      for (var i = 0; i < tracks.length; i++) {
-        for (final clip in tracks[i].clips) {
-          final id = clip.id.toString();
-          of[id] = i;
-          for (final link in [clip.link, clip.group].nonNulls) {
-            byLink.putIfAbsent(link.toString(), () => {}).add(id);
-          }
-        }
-      }
-      return (tracks: tracks, of: of, links: CutClipLinks(byLink.values));
+      return (tracks: tracks, of: CutTrackIndex(ui.model.placements, tracks));
     }();
     _cutTracks = index.tracks;
     _cutTrackOf = index.of;
-    _clipLinks = index.links;
   }
 
   /// The Cut clip menu for [clip], with this row's own cuts as a group of

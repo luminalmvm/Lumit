@@ -35,7 +35,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
   TimelineProperties? get cutRows => null;
 
   List<CutTrack> get cutTracks;
-  Map<String, int> get cutTrackOf;
+  CutTrackIndex get cutTrackOf;
   Iterable<String> cutMatesOf(String id);
 
   /// The picked clips by id. Setting it shows the pick.

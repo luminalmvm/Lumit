@@ -222,13 +222,13 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   @override
   List<CutTrack> get cutTracks => _tracks;
   @override
-  Map<String, int> get cutTrackOf => _trackOfClip;
+  CutTrackIndex get cutTrackOf => _trackOfClip;
   @override
   Iterable<String> cutMatesOf(String id) =>
-      _mates.contains(id) ? _mates.expand([id]) : const <String>[];
+      _trackOfClip.mates(id);
   @override
   Set<String> _withAllMates(Iterable<String> ids) =>
-      _linked ? _mates.expand(ids) : ids.toSet();
+      _linked ? _trackOfClip.expand(ids) : ids.toSet();
   @override
   Set<String> get cutPicked => _selected;
   @override
@@ -296,7 +296,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   List<CutTrack> _tracks = const [];
   Set<UuidValue> _focusRows = const {};
   late CutMoveRows _moveRows = CutMoveRows(_tracks);
-  Map<String, int> _trackOfClip = const {};
+  CutTrackIndex _trackOfClip = const CutTrackIndex.empty();
   int? _tracksRevision;
   int? _audioGeneration;
   CompositionReference? _tracksComp;
@@ -311,11 +311,6 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
 
   final _spectralTracks = <String>{};
   final _spectralReads = WaveformReads();
-
-  /// The clips that share a link, by clip id: a picture clip and the clip
-  /// carrying its sound, which select and travel together while the strip's
-  /// Linked switch is on.
-  CutClipLinks _mates = CutClipLinks(const []);
 
   Set<String> _soundOnPicture = const {};
 
@@ -366,7 +361,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       for (final id in [
         _overClip.value, _dropOn.value, _gainLive.value?.clip,
         ...?_hover.value?.clips,
-      ])
+      ].nonNulls)
         if (_trackOfClip[id] case final at?) _tracks[at].id,
     };
     for (final row in {..._feedbackRows, ...rows}) {
@@ -1553,19 +1548,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         if (mounted) _clearDrag();
       });
     }
-    // The picked clips as they stood, so a cut that gives a picked clip new
-    // pieces leaves the pieces picked: an S on the selection keeps it.
-    final picked = <String, (String, int, int)>{
-      for (final id in _selected)
-        if (_trackOfClip[id] case final at?)
-          if (_tracks[at].clip(id) case final clip?)
-            id: (
-              _tracks[at].id,
-              clip.startFrame.toInt(),
-              clip.endFrame.toInt()
-            ),
-    };
-    final known = _trackOfClip;
+    final previous = comp == _tracksComp ? _tracks : const <CutTrack>[];
     _tracksRevision = revision;
     _audioGeneration = model.media.generation;
     _tracksComp = comp;
@@ -1587,27 +1570,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       _mix.keep({null, for (final track in all) if (track.bus) track.entry.layer.internallayerId});
     }
     _moveRows = CutMoveRows(_tracks, allTracks: _tracks.length == all.length ? null : all);
-    final of = <String, int>{};
-    final byLink = <String, Set<String>>{};
-    final sounding = <String>{};
-    for (var i = 0; i < _tracks.length; i++) {
-      for (final clip in _tracks[i].clips) {
-        final id = clip.id.toString();
-        of[id] = i;
-        if (_tracks[i].kind == CutTrackKind.picture && clip.audible &&
-            model.media.audioOnly.contains(clip.source)) {
-          sounding.add(id);
-        }
-        if (clip.link case final link?) {
-          byLink.putIfAbsent(link.toString(), () => {}).add(id);
-        }
-        if (clip.group case final group?) {
-          byLink.putIfAbsent('group $group', () => {}).add(id);
-        }
-      }
-    }
-    _trackOfClip = of;
-    _soundOnPicture = sounding;
+    final of = _trackOfClip = CutTrackIndex(model.placements, _tracks);
+    _soundOnPicture = model.placements.soundOnPicture(model.media.audioOnly);
     // A row that has gone takes its height with it, or it would be written
     // back out with the project for ever.
     // A layer's own sound row arrives after its file has been asked about
@@ -1621,23 +1585,26 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       signal.dispose();
       return true;
     });
-    // A clip's link and its group, and the links of the clips in its group,
-    // so a grouped picture clip brings its sound along.
-    _mates = CutClipLinks(byLink.values);
     final kept = _ui!.timelineClipIds.value.where(of.containsKey).toSet();
     var selectedNewPiece = false;
-    final byRow = {for (final track in _tracks) track.id: track};
-    for (final MapEntry(key: id, value: (row, from, to)) in picked.entries) {
-      if (of.containsKey(id)) continue;
-      final track = byRow[row];
-      if (track == null) continue;
-      final (lo, hi) = track.window(from, to);
-      for (var i = lo; i < hi; i++) {
-        final clip = track.clips[i];
-        final piece = clip.id.toString();
-        if (!known.containsKey(piece) &&
-            clip.startFrame.toInt() < to && clip.endFrame.toInt() > from) {
-          if (kept.add(piece)) selectedNewPiece = true;
+    final lost = _selected.where((id) => !of.containsKey(id)).toSet();
+    if (lost.isNotEmpty && previous.isNotEmpty) {
+      final byRow = {for (final track in _tracks) track.id: track};
+      final known = {for (final row in previous) for (final c in row.clips) c.id};
+      for (final row in previous) {
+        final track = byRow[row.id];
+        if (track == null) continue;
+        for (final old in row.clips) {
+          if (!lost.contains(old.id.toString())) continue;
+          final from = old.startFrame.toInt();
+          final to = old.endFrame.toInt();
+          final (lo, hi) = track.window(from, to);
+          for (var i = lo; i < hi; i++) {
+            final clip = track.clips[i];
+            if (clip.startFrame < to && clip.endFrame > from && !known.contains(clip.id)) {
+              if (kept.add(clip.id.toString())) selectedNewPiece = true;
+            }
+          }
         }
       }
     }

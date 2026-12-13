@@ -27,6 +27,7 @@ import 'dart:collection';
 import 'package:flutter/foundation.dart';
 
 import '../src/rust/api/composition.dart';
+import 'timeline_clip_window.dart';
 import 'graph_maths.dart' show rationalSeconds;
 
 /// What a snap landed on. The kind is for the *indicator* — a snap to a marker
@@ -279,29 +280,24 @@ List<SnapTarget> snapTargetsOf({
       out.add(SnapTarget(frame + marker.durationFrames!, SnapKind.marker, markerId: id));
     }
   }
+  final edits = <_EditPoints>[];
+  var edgeCount = 0;
   for (final entry in layers) {
     final info = entry.info;
     final layerId = entry.layer.internallayerId.toString();
-    final beforeClips = out.length;
-    // A Sequence layer's cuts. A clip's start frame is already the comp frame
-    // its box is drawn at, so it is taken as it stands: the row's start offset
-    // is in it, and an in point is not the same thing. Its end too, which is
-    // the next clip's start only where nothing lies between them.
-    for (final clip in info.clips) {
-      final clipId = clip.id.toString();
-      out
-        ..add(SnapTarget(clip.startFrame.toDouble(), SnapKind.editPoint,
-            clipId: clipId, layerId: layerId))
-        ..add(SnapTarget(clip.endFrame.toDouble(), SnapKind.editPoint,
-            clipId: clipId, layerId: layerId));
-    }
     final layerTargets = [
       SnapTarget(info.inFrame.toDouble(), SnapKind.layerIn, layerId: layerId),
       SnapTarget(info.outFrame.toDouble(), SnapKind.layerOut, layerId: layerId),
       for (final m in info.markers)
         SnapTarget(m.frame.toDouble(), SnapKind.marker, layerId: layerId),
     ];
-    out.insertAll(cutTargets ? out.length : beforeClips, layerTargets);
+    if (!cutTargets) out.addAll(layerTargets);
+    if (info.clips.isNotEmpty) {
+      final window = TimelineClipWindow.of(info.clips);
+      edits.add(_EditPoints(out.length, edgeCount, layerId, window));
+      edgeCount += window.clips.length * 2;
+    }
+    if (cutTargets) out.addAll(layerTargets);
   }
   // One target per frame, however many lanes are keyed on it. A baked import
   // keys all seven of a camera's curves on every frame, so what a drag can land
@@ -315,53 +311,45 @@ List<SnapTarget> snapTargetsOf({
       if (seen.add(frame)) out.add(SnapTarget(frame, SnapKind.keyframe));
     }
   }
-  final targets = playhead == null ? out : _LivePlayheadTargets(out, playhead);
-  return _IndexedCutTargets(targets);
+  return _SnapTargets(out, playhead, edits);
 }
 
 List<SnapTarget> withKeyTargets(List<SnapTarget> timeline,
-    Set<SnapTarget> keys, ValueListenable<int> playhead) =>
-    keys.isEmpty ? timeline
-        : _IndexedCutTargets(_LivePlayheadTargets([...timeline, ...keys], playhead));
-
-/// A gathered target list whose playhead entry is read when it is asked for.
-///
-/// The playhead is always the list's first entry (see [snapTargetsOf]), so
-/// that is the one answered from [_playhead]. The rest is the list as built.
-class _LivePlayheadTargets extends ListBase<SnapTarget> {
-  _LivePlayheadTargets(this._built, this._playhead);
-
-  final List<SnapTarget> _built;
-  final ValueListenable<int> _playhead;
-
-  @override
-  int get length => _built.length;
-
-  @override
-  set length(int _) => throw UnsupportedError('snap targets are read-only');
-
-  @override
-  SnapTarget operator [](int index) => index == 0
-      ? SnapTarget(_playhead.value.toDouble(), SnapKind.playhead)
-      : _built[index];
-
-  @override
-  void operator []=(int index, SnapTarget value) =>
-      throw UnsupportedError('snap targets are read-only');
+    Set<SnapTarget> keys, ValueListenable<int> playhead) {
+  if (keys.isEmpty) return timeline;
+  if (timeline is _SnapTargets) {
+    return _SnapTargets([...timeline.targets, ...keys], playhead, timeline.edits);
+  }
+  return _SnapTargets([...timeline, ...keys], playhead, const []);
 }
 
-
 Iterable<SnapTarget> _near(Iterable<SnapTarget> targets, double frame, double radius) =>
-    targets is _IndexedCutTargets ? targets.near(frame, radius) : targets;
+    targets is _SnapTargets ? targets.near(frame, radius) : targets;
 
-/// Keep the public list in gather order, including the live playhead first.
-/// Only the static entries are indexed. Equal distances keep their original
-/// priority, including both owners of a shared edit point.
-class _IndexedCutTargets extends ListBase<SnapTarget> {
+class _EditPoints {
+  _EditPoints(this.before, this.offset, this.layer, this.window);
+  final int before;
+  final int offset;
+  final String layer;
+  final TimelineClipWindow window;
+  int get start => before + offset;
+  int get end => start + window.clips.length * 2;
+
+  SnapTarget edge(int index) {
+    final clip = window.clips[index ~/ 2];
+    return SnapTarget(
+        (index.isEven ? clip.startFrame : clip.endFrame).toDouble(),
+        SnapKind.editPoint, clipId: clip.id.toString(), layerId: layer);
+  }
+}
+
+class _SnapTargets extends ListBase<SnapTarget> {
   final List<SnapTarget> targets;
+  final ValueListenable<int>? playhead;
+  final List<_EditPoints> edits;
   final List<int> byFrame;
 
-  _IndexedCutTargets(this.targets)
+  _SnapTargets(this.targets, this.playhead, this.edits)
       : byFrame = List.generate(targets.length - 1, (i) => i + 1)
           ..sort((a, b) => targets[a].frame.compareTo(targets[b].frame));
 
@@ -380,39 +368,61 @@ class _IndexedCutTargets extends ListBase<SnapTarget> {
   }
 
   Iterable<SnapTarget> near(double frame, double radius) sync* {
-    yield targets.first;
-    final lo = _bound(frame - radius, after: false);
-    final hi = _bound(frame + radius, after: true);
-    if (hi <= lo) return;
-    if (hi == lo + 1) {
-      yield targets[byFrame[lo]];
-      return;
+    yield this[0];
+    final low = frame - radius;
+    final high = frame + radius;
+    final lo = _bound(low, after: false);
+    final hi = _bound(high, after: true);
+    final fixed = byFrame.sublist(lo, hi)..sort();
+    var next = 0;
+    for (final row in edits) {
+      while (next < fixed.length && fixed[next] < row.before) {
+        yield targets[fixed[next++]];
+      }
+      final (first, last) = row.window.window(low.floor(), high.ceil());
+      for (var i = first; i < last; i++) {
+        final clip = row.window.clips[i];
+        if (clip.startFrame >= low && clip.startFrame <= high) yield row.edge(2 * i);
+        if (clip.endFrame >= low && clip.endFrame <= high) yield row.edge(2 * i + 1);
+      }
     }
-    final inOrder = byFrame.sublist(lo, hi)..sort();
-    for (final i in inOrder) {
-      yield targets[i];
+    while (next < fixed.length) {
+      yield targets[fixed[next++]];
     }
   }
 
   @override
-  bool contains(Object? element) {
-    if (element is! SnapTarget) return false;
-    if (element == targets.first) return true;
-    final start = _bound(element.frame, after: false);
-    for (var i = start; i < byFrame.length; i++) {
-      final target = targets[byFrame[i]];
-      if (target.frame != element.frame) break;
-      if (target == element) return true;
-    }
-    return false;
-  }
+  bool contains(Object? element) => element is SnapTarget &&
+      near(element.frame, 0).contains(element);
 
   @override
-  int get length => targets.length;
+  int get length => edits.isEmpty
+      ? targets.length
+      : edits.last.end + targets.length - edits.last.before;
+
   @override
   set length(int _) => throw UnsupportedError('snap targets are read-only');
+
   @override
-  SnapTarget operator [](int index) => targets[index];
+  SnapTarget operator [](int index) {
+    if (index == 0 && playhead != null) {
+      return SnapTarget(playhead!.value.toDouble(), SnapKind.playhead);
+    }
+    var lo = 0, hi = edits.length;
+    while (lo < hi) {
+      final mid = (lo + hi) >> 1;
+      final row = edits[mid];
+      if (index < row.start) {
+        hi = mid;
+      } else if (index >= row.end) {
+        lo = mid + 1;
+      } else {
+        return row.edge(index - row.start);
+      }
+    }
+    return targets[index - (lo == 0 ? 0 : edits[lo - 1].end - edits[lo - 1].before)];
+  }
+
   @override
   void operator []=(int index, SnapTarget value) =>
       throw UnsupportedError('snap targets are read-only');

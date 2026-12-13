@@ -256,17 +256,26 @@ class CompModel extends ChangeNotifier {
       final reads = modelReads();
       final update = comp.readTimeline(since: _revision);
       final next = mergeTimelineRead(_model, update);
+      final changes = update.changes;
+      if (changes == null) {
+        _placements = null;
+        _cutLayers = next.layers.any((entry) => entry.cutInfo != null)
+            ? [
+                for (final entry in next.layers)
+                  if (entry.cutInfo case final info?)
+                    BridgeLayerEntry(layer: entry.layer, info: info)
+                  else
+                    entry,
+              ]
+            : null;
+      } else if (_cutLayers case final previous?) {
+        _cutLayers = List.of(previous);
+        for (final change in changes) {
+          _cutLayers![change.index] = next.layers[change.index];
+        }
+      }
       _model = next;
-      _placements = null;
-      _cutLayers = next.layers.any((entry) => entry.cutInfo != null)
-          ? [
-              for (final entry in next.layers)
-                if (entry.cutInfo case final info?)
-                  BridgeLayerEntry(layer: entry.layer, info: info)
-                else
-                  entry,
-            ]
-          : null;
+      if (changes != null) _placements?.update(heldCutLayers, changes);
       _revision = update.revision;
       media.read(comp, next.layers, notifyListeners, sourcesChanged: sourcesChanged);
       _whileReading(reads);
@@ -311,15 +320,10 @@ class CompModel extends ChangeNotifier {
     super.dispose();
   }
 
-  Map<String, TimelinePlacement>? _placements;
-  TimelinePlacement? placement(String id) {
-    final lookup = _placements ??= {
-      for (final entry in heldCutLayers)
-        for (final clip in entry.info.clips)
-          clip.id.toString(): (entry: entry, clip: clip),
-    };
-    return lookup[id];
-  }
+  TimelinePlacements? _placements;
+  TimelinePlacements get placements =>
+      _placements ??= TimelinePlacements(heldCutLayers);
+  TimelinePlacement? placement(String id) => placements[id];
 
   BridgeLayerEntry? byId(UuidValue id, {bool placement = false}) {
     for (final entry in placement ? cutLayers : layers) {

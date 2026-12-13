@@ -2907,13 +2907,12 @@ class LumitUiState extends ChangeNotifier {
   void _dropVanishedFromSelection() {
     final pick = cutClip.value;
     if (pick != null && model.heldRevision != null) {
-      final row = model.heldCutLayers.where((e) => e.layer == pick.layer).firstOrNull;
-      final clip = row?.info.clips.where((c) => c.id == pick.clip).firstOrNull;
-      if (clip == null) {
+      final placed = model.placement(pick.clip.toString());
+      if (placed == null || placed.entry.layer != pick.layer) {
         _reconcileTimelineClips(pick);
       } else if (clipGraph.value case final graph?) {
-        _nodeOffset = row?.info.span.startOffset;
-        if (!clip.effects.any((e) => e.nodeGraphComp == graph.internalid)) {
+        _nodeOffset = placed.entry.info.span.startOffset;
+        if (!placed.clip.effects.any((e) => e.nodeGraphComp == graph.internalid)) {
           clipGraph.value = null;
           compGraphNode.value = null;
         } else {
@@ -2940,11 +2939,9 @@ class LumitUiState extends ChangeNotifier {
   }
 
   void _reconcileTimelineClips(({LayerReference layer, UuidValue clip})? primary) {
-    final ids = timelineClipIds.value;
     final live = [
-      for (final entry in model.heldCutLayers)
-        for (final clip in entry.info.clips)
-          if (ids.contains(clip.id.toString())) (entry: entry, clip: clip),
+      for (final id in timelineClipIds.value)
+        if (model.placement(id) case final placed?) placed,
     ];
     if (live.isEmpty) {
       clearTimelineClips();

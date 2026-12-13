@@ -13,7 +13,7 @@ import 'dart:math' show max, min, pi;
 import 'dart:typed_data' show Float32List;
 import 'dart:ui' as ui;
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/foundation.dart' show ValueListenable, listEquals, setEquals;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 
@@ -1123,17 +1123,19 @@ class CutTrackPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(CutTrackPainter old) =>
-      old.track != track || old.busWave!=busWave ||
-      old.openClips != openClips ||
-      old.layerKeyFrames != layerKeyFrames ||
+      old.track != track || old.busWave != busWave ||
+      old.spectral != spectral ||
+      old.transitionNames != transitionNames ||
+      !setEquals(old.openClips, openClips) ||
+      !listEquals(old.layerKeyFrames, layerKeyFrames) ||
       old.keyInk != keyInk ||
       old.index != index ||
-      old.tracks != tracks ||
+      drag.value != null && old.tracks != tracks ||
       old.axis.frames != axis.frames ||
       old.axis.width != axis.width ||
       old.fps != fps ||
-      old.selected != selected ||
-      old.soundOnPicture != soundOnPicture ||
+      !setEquals(old.selected, selected) ||
+      !setEquals(old.soundOnPicture, soundOnPicture) ||
       old.compGlyph != compGlyph ||
       old.linkGlyph != linkGlyph ||
       old.handles != handles ||

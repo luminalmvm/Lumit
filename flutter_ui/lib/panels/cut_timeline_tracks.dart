@@ -17,6 +17,8 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:uuid/uuid.dart' show UuidValue;
 
+import '../state/timeline_update.dart' show TimelinePlacements;
+import 'timeline_clip_window.dart';
 import 'clip_fades.dart' show clipFadeEdge;
 import 'keyframe_controls_frb.dart' show keysOfScalar;
 import 'layer_fold_frb.dart' show effectValueKeys;
@@ -46,39 +48,24 @@ enum CutTrackKind {
   bus,
 }
 
-/// Links and groups share their member lists. Expand two hops on demand so
-/// picking a group includes its linked sound without chaining into a third
-/// group. A marquee crossing many members visits each shared list once per hop.
-class CutClipLinks {
-  final _memberships = <String, List<Set<String>>>{};
+class CutTrackIndex {
+  CutTrackIndex(this._placements, List<CutTrack> tracks) : _byLayer = {
+    for (final (i, track) in tracks.indexed)
+      if (track.takesClips) track.entry.layer.internallayerId: i,
+  };
+  const CutTrackIndex.empty() : _placements = null, _byLayer = const {};
 
-  CutClipLinks(Iterable<Set<String>> groups) {
-    for (final group in groups) {
-      for (final id in group) {
-        (_memberships[id] ??= []).add(group);
-      }
-    }
-  }
+  final TimelinePlacements? _placements;
+  final Map<UuidValue, int> _byLayer;
 
-  bool contains(String id) => _memberships.containsKey(id);
+  int? operator [](String id) => _byLayer[_placements?[id]?.entry.layer.internallayerId];
+  bool containsKey(String id) => this[id] != null;
 
-  Set<String> expand(Iterable<String> ids) {
-    final result = <String>{};
-    final firstHop = Set<Set<String>>.identity();
-    final secondHop = Set<Set<String>>.identity();
-    for (final id in ids) {
-      result.add(id);
-      for (final peers in _memberships[id] ?? const <Set<String>>[]) {
-        if (!firstHop.add(peers)) continue;
-        for (final peer in peers) {
-          for (final group in _memberships[peer]!) {
-            if (secondHop.add(group)) result.addAll(group);
-          }
-        }
-      }
-    }
-    return result;
-  }
+  Set<String> expand(Iterable<String> ids) =>
+      _placements?.links.expand(ids, visible: containsKey) ?? ids.toSet();
+
+  Iterable<String> mates(String id) =>
+      _placements?.links.contains(id) == true ? expand([id]) : const [];
 }
 
 class CutTrack {
@@ -89,8 +76,8 @@ class CutTrack {
   /// The layer's clips sorted by start frame, with a prefix of how far the
   /// clips up to each index reach, so the clips over a stretch of time are
   /// found by two binary searches rather than a walk.
-  final List<BridgeClip> clips;
-  final List<int> _reach;
+  final TimelineClipWindow _window;
+  List<BridgeClip> get clips => _window.clips;
   late final bool hasRetime = clips.any((c) => c.retimed);
   late final bool mayHaveClipKeys = hasRetime || clips.any((c) => c.effects.isNotEmpty);
   late final _clipsById = {for (final clip in clips) clip.id.toString(): clip};
@@ -99,7 +86,7 @@ class CutTrack {
       clips.any((c) => c.fadeIn.seconds > 0 || c.fadeOut.seconds > 0);
   late final int longestClip =
       clips.fold(0, (n, c) => max(n, (c.endFrame - c.startFrame).toInt()));
-  late final bool hasOverlaps = _overlaps();
+  bool get hasOverlaps => _window.hasOverlaps;
   late final List<bool> throughAt = List.generate(clips.length,
       (i) => i > 0 && cutThroughEdit(clips[i - 1], clips[i]));
   late final _clipKeyFrames = <(UuidValue, double), List<double>>{};
@@ -114,22 +101,24 @@ class CutTrack {
         ], fps));
   }
 
-  bool _overlaps() {
-    for (var i = 1; i < clips.length; i++) {
-      if (clips[i].startFrame < _reach[i - 1]) return true;
+  static final _main = Expando<CutTrack>();
+  static final _sound = Expando<CutTrack>();
+
+  factory CutTrack._(BridgeLayerEntry entry, String id, CutTrackKind kind,
+      {bool pictureCarriesAudio = false}) {
+    final cache = kind == CutTrackKind.layerSound ? _sound : _main;
+    final found = cache[entry];
+    if (found != null && found.kind == kind &&
+        found.pictureCarriesAudio == pictureCarriesAudio) {
+      return found;
     }
-    return false;
+    final track = CutTrack._read(entry, id, kind, pictureCarriesAudio);
+    cache[entry] = track;
+    return track;
   }
 
-  CutTrack._(this.entry, this.id, this.kind, this.clips, {this.pictureCarriesAudio = false})
-      : _reach = List<int>.filled(clips.length, 0) {
-    var far = 0;
-    for (var i = 0; i < clips.length; i++) {
-      final end = clips[i].endFrame.toInt();
-      if (i == 0 || end > far) far = end;
-      _reach[i] = far;
-    }
-  }
+  CutTrack._read(this.entry, this.id, this.kind, this.pictureCarriesAudio)
+      : _window = TimelineClipWindow.of(entry.info.clips);
 
   bool get sound => kind == CutTrackKind.sound;
 
@@ -155,31 +144,7 @@ class CutTrack {
   /// The index range `[lo, hi)` of the clips touching `[from, to]` in comp
   /// frames. Both ends by binary search: the starts are sorted, and the
   /// prefix reach is monotone by construction.
-  (int, int) window(int from, int to) {
-    if (clips.isEmpty) return (0, 0);
-    var lo = 0;
-    var hi = clips.length;
-    while (lo < hi) {
-      final mid = (lo + hi) >> 1;
-      if (_reach[mid] < from) {
-        lo = mid + 1;
-      } else {
-        hi = mid;
-      }
-    }
-    final first = lo;
-    lo = first;
-    hi = clips.length;
-    while (lo < hi) {
-      final mid = (lo + hi) >> 1;
-      if (clips[mid].startFrame.toInt() <= to) {
-        lo = mid + 1;
-      } else {
-        hi = mid;
-      }
-    }
-    return first < lo ? (first, lo) : (0, 0);
-  }
+  (int, int) window(int from, int to) => _window.window(from, to);
 
   BridgeClip? clip(String id) => _clipsById[id];
 }
@@ -205,25 +170,19 @@ List<CutTrack> cutTimelineTracks(List<BridgeLayerEntry> layers,
   for (final entry in layers) {
     final info = entry.info;
     final id = entry.layer.internallayerId.toString();
-    var clips = info.clips;
-    for (var i = 1; i < clips.length; i++) {
-      if (clips[i - 1].startFrame > clips[i].startFrame) {
-        clips = [...clips]..sort((a, b) => a.startFrame.compareTo(b.startFrame));
-        break;
-      }
-    }
+    final clips = info.clips;
     final sound = info.sourceSound ?? hasAudio[id] ?? false;
     if (info.kind == BridgeLayerKind.audio) {
-      (anyOrder ? above : below).add(CutTrack._(entry, id, CutTrackKind.sound, clips));
+      (anyOrder ? above : below).add(CutTrack._(entry, id, CutTrackKind.sound));
     } else if (info.kind == BridgeLayerKind.bus) {
-      (anyOrder ? above : buses).add(CutTrack._(entry, id, CutTrackKind.bus, clips));
+      (anyOrder ? above : buses).add(CutTrack._(entry, id, CutTrackKind.bus));
     } else if (clips.isNotEmpty || info.kind == BridgeLayerKind.sequence) {
-      above.add(CutTrack._(entry, id, CutTrackKind.picture, clips,
+      above.add(CutTrack._(entry, id, CutTrackKind.picture,
           pictureCarriesAudio: sound));
     } else {
-      above.add(CutTrack._(entry, id, CutTrackKind.plain, clips));
+      above.add(CutTrack._(entry, id, CutTrackKind.plain));
       if (info.kind == BridgeLayerKind.footage && sound) {
-        (anyOrder ? above : own).add(CutTrack._(entry, '$id-sound', CutTrackKind.layerSound, clips));
+        (anyOrder ? above : own).add(CutTrack._(entry, '$id-sound', CutTrackKind.layerSound));
       }
     }
   }
