@@ -96,11 +96,11 @@ pub(super) fn path_entries(
     place: &ItemPath,
     p: &usvg::Path,
     fade: f64,
-    clip: Option<&BezierPath>,
+    clips: &[BezierPath],
     out: &mut Vec<ShapeEntry>,
 ) -> Result<(), LottieError> {
     let name = cx.name(p.id(), String::from("Path"));
-    let mut shapes = path_shapes(cx, place, p, fade, clip)?;
+    let mut shapes = path_shapes(cx, place, p, fade, clips)?;
     match shapes.as_mut_slice() {
         [] => {}
         [one] if one.len() == 1 => out.append(one),
@@ -141,7 +141,7 @@ pub(super) fn path_shapes(
     place: &ItemPath,
     p: &usvg::Path,
     fade: f64,
-    clip: Option<&BezierPath>,
+    clips: &[BezierPath],
 ) -> Result<Vec<Vec<ShapeEntry>>, LottieError> {
     if !p.is_visible() {
         return Ok(Vec::new());
@@ -196,7 +196,7 @@ pub(super) fn path_shapes(
     {
         cx.approximated(place, "Line cap");
     }
-    if stroke.is_some() && clip.is_some() {
+    if stroke.is_some() && !clips.is_empty() {
         cx.approximated(place, "Clip path");
     }
     let stroke_first = p.paint_order() == usvg::PaintOrder::StrokeAndFill;
@@ -209,14 +209,14 @@ pub(super) fn path_shapes(
         Err(_) => vec![(0..pieces.len()).collect()],
     };
     let count = groups.len();
-    let clip_points = clip.map_or(0, |c| c.vertices.len()) as u64;
+    let clip_points = clips.iter().map(|c| c.vertices.len()).sum::<usize>() as u64;
     cx.budget
         .take_work(clip_points.saturating_mul(count as u64))?;
     let mut shapes = Vec::with_capacity(count);
     for (n, group) in groups.into_iter().enumerate() {
         let label = shape_label(&name, n, count);
         let pieces: Vec<&BezierPath> = group.iter().filter_map(|&i| pieces.get(i)).collect();
-        shapes.push(shape(&fill, &stroke, &pieces, clip, stroke_first, &label));
+        shapes.push(shape(&fill, &stroke, &pieces, clips, stroke_first, &label));
     }
     Ok(shapes)
 }
@@ -225,7 +225,7 @@ fn shape(
     fill: &Option<(ShapeItem, bool)>,
     stroke: &Option<ShapeItem>,
     pieces: &[&BezierPath],
-    clip: Option<&BezierPath>,
+    clips: &[BezierPath],
     stroke_first: bool,
     name: &str,
 ) -> Vec<ShapeEntry> {
@@ -236,8 +236,7 @@ fn shape(
         item.path = path.clone();
         item
     };
-    if let (Some((f, _)), Some(s), [piece], None, false) =
-        (fill, stroke, pieces, clip, stroke_first)
+    if let (Some((f, _)), Some(s), [piece], [], false) = (fill, stroke, pieces, clips, stroke_first)
     {
         if f.opacity == s.opacity {
             let mut item = named(f, piece);
@@ -265,7 +264,7 @@ fn shape(
             };
             fills.push(ShapeEntry::Item(item));
         }
-        if let Some(clip) = clip {
+        for clip in clips {
             let mut cut = named(f, clip);
             cut.name = String::from("Clip path");
             cut.combine = 3;

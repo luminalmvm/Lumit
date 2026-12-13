@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
@@ -360,7 +361,7 @@ fn part(cx: &mut Sx, node: &usvg::Node, n: usize, out: &mut Vec<Layer>) -> Resul
                 cx.apart = Some(Vec::new());
                 cx.part.clone_from(&name);
             }
-            walk(cx, &place, g, 1.0, None, &mut contents, &mut pictures)?;
+            walk(cx, &place, g, 1.0, &[], &mut contents, &mut pictures)?;
             let apart = cx.apart.take();
             let masks = clip_masks(cx, &place, g)?;
             let mut pieces = match apart {
@@ -392,7 +393,7 @@ fn part(cx: &mut Sx, node: &usvg::Node, n: usize, out: &mut Vec<Layer>) -> Resul
             let name = cx.name(p.id(), format!("Path {}", n + 1));
             let place = cx.comp.layer(&name);
             if cx.layers_per == SvgLayers::Paths {
-                let shapes = path_shapes(cx, &place, p, 1.0, None)?;
+                let shapes = path_shapes(cx, &place, p, 1.0, &[])?;
                 let count = shapes.len();
                 for (k, shape) in shapes.into_iter().enumerate() {
                     let label = shape_label(&name, k, count);
@@ -401,7 +402,7 @@ fn part(cx: &mut Sx, node: &usvg::Node, n: usize, out: &mut Vec<Layer>) -> Resul
                 return Ok(());
             }
             let mut contents = Vec::new();
-            path_entries(cx, &place, p, 1.0, None, &mut contents)?;
+            path_entries(cx, &place, p, 1.0, &[], &mut contents)?;
             if !contents.is_empty() {
                 out.push(shape_layer(cx, name, contents, Vec::new()));
             }
@@ -437,7 +438,7 @@ fn walk(
     place: &ItemPath,
     g: &usvg::Group,
     fade: f64,
-    clip: Option<&BezierPath>,
+    clips: &[BezierPath],
     out: &mut Vec<ShapeEntry>,
     pictures: &mut Vec<(usvg::Image, f64)>,
 ) -> Result<(), LottieError> {
@@ -465,9 +466,16 @@ fn walk(
                         }
                     },
                 };
-                let clip = own_clip.as_ref().or(clip);
+                let clips: Cow<'_, [BezierPath]> = match own_clip {
+                    None => Cow::Borrowed(clips),
+                    Some(own) => {
+                        let points = clips.iter().map(|c| c.vertices.len()).sum::<usize>();
+                        cx.budget.take_work(points as u64)?;
+                        Cow::Owned([clips, &[own]].concat())
+                    }
+                };
                 let mut inner = Vec::new();
-                walk(cx, place, sub, fade * opacity, clip, &mut inner, pictures)?;
+                walk(cx, place, sub, fade * opacity, &clips, &mut inner, pictures)?;
                 if inner.is_empty() {
                     continue;
                 }
@@ -478,7 +486,7 @@ fn walk(
                 out.push(ShapeEntry::Group(ShapeGroup::new(name, inner)));
             }
             usvg::Node::Path(p) if cx.apart.is_some() => {
-                let shapes = path_shapes(cx, place, p, fade, clip)?;
+                let shapes = path_shapes(cx, place, p, fade, clips)?;
                 let made = cx.apart.as_ref().map_or(0, Vec::len);
                 let name = cx.name(p.id(), format!("{} {}", cx.part, made + 1));
                 let count = shapes.len();
@@ -489,7 +497,7 @@ fn walk(
                     }
                 }
             }
-            usvg::Node::Path(p) => path_entries(cx, place, p, fade, clip, out)?,
+            usvg::Node::Path(p) => path_entries(cx, place, p, fade, clips, out)?,
             usvg::Node::Image(image) => {
                 pictures.push(((**image).clone(), fade));
                 if n + 1 < g.children().len() {
