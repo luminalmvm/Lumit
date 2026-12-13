@@ -43,29 +43,6 @@ class ClipArtworkBinding {
       placement.clip.endFrame > placement.clip.startFrame;
   String keyOf(String row) => 'artwork-$row';
 
-  Map<String, String> propertyIdsFrom(ClipArtworkBinding previous) =>
-      previous.placement.idsFor(layer).map(
-            (from, to) => MapEntry(from.toString(), to.toString()),
-          );
-
-  void followSourceCopy(ClipArtworkBinding previous) {
-    final ids = propertyIdsFrom(previous);
-    final prefix = '${placement.propertyRoot}/';
-    String remap(String path) => path.startsWith(prefix)
-        ? path.split('/').map((part) => ids[part] ?? part).join('/')
-        : path;
-    final open = ui.folds.timelineOpen;
-    final paths = open.where((path) => path.startsWith(prefix)).toList();
-    open
-      ..removeAll(paths)
-      ..addAll(paths.map(remap));
-    if (ui.cutClip.value == target) {
-      final selected = ui.selectedProperties;
-      final remapped = selected.value.map(remap).toList();
-      if (!listEquals(remapped, selected.value)) selected.value = remapped;
-    }
-  }
-
   void seek(int frame) {
     placement.seek(frame, ui.scrubTo);
   }
@@ -76,9 +53,7 @@ class ClipArtworkBinding {
 
   void editToolItem(
       UuidValue id, void Function(LayerReference, UuidValue) write) {
-    edit((layer) {
-      if (placement.copiedId(layer, id) case final next?) write(layer, next);
-    });
+    edit((layer) => write(layer, placement.member(layer, id)));
   }
 
   void editShapeContents(
@@ -96,13 +71,8 @@ class ClipArtworkBinding {
   }
 
   void editShapeEntry(
-      UuidValue id, void Function(LayerReference, UuidValue) write) {
-    edit((content) {
-      if (placement.copiedId(content, id) case final next?) {
-        write(content, next);
-      }
-    });
-  }
+          UuidValue id, void Function(LayerReference, UuidValue) write) =>
+      editToolItem(id, write);
 
   Widget? lane(String key, List<BridgeScalar> scalars,
       ValueChanged<List<BridgeScalar>> write) {

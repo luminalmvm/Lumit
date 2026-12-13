@@ -174,27 +174,9 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
       });
 
   void _flip(String path) => setState(() {
-        if (!_flipped.remove(path)) _flipped.add(path);
-      });
-
-  @override
-  void didUpdateWidget(LayerPropertySections oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final previous = oldWidget.artwork;
-    final current = widget.artwork;
-    if (previous == null || current == null || previous.target != current.target ||
-        previous.layer == current.layer) {
-      return;
-    }
-    final ids = current.propertyIdsFrom(previous);
-    final paths = [
-      for (final path in _flipped)
-        path.split('/').map((part) => ids[part] ?? part).join('/'),
-    ];
-    _flipped
-      ..clear()
-      ..addAll(paths);
-  }
+    final key = widget.artwork?.placement.propertyPath(path) ?? path;
+    if (!_flipped.remove(key)) _flipped.add(key);
+  });
 
   @override
   void dispose() {
@@ -354,11 +336,14 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
       if (info.shapeContents.length <= _shapesShownOpen)
         for (final e in info.shapeContents) '$contents/${shapeEntryId(e)}',
     };
+    final flipped = artwork == null
+        ? _flipped
+        : _flipped.map(artwork.placement.layerPath).toSet();
     final rows = layerFoldRows(
       entry: entry,
       open: {
-        ...starts.difference(_flipped),
-        ..._flipped.difference(starts),
+        ...starts.difference(flipped),
+        ...flipped.difference(starts),
       },
       artworkContents: artwork != null,
       hasAudio: artwork == null && ui.model.media.hasAudio(entry),

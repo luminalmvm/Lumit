@@ -2620,12 +2620,6 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         } on Exception {
           binding = null;
         }
-        final previous = held?.$2;
-        if (previous != null &&
-            binding != null &&
-            previous.layer != binding.layer) {
-          binding.followSourceCopy(previous);
-        }
         setState(() => _clipBindings[pick] = (latest, binding));
       });
     }

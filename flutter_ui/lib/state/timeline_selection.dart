@@ -1,8 +1,9 @@
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
+import '../src/rust/api/cut/selection.dart';
 import '../src/rust/api/layer.dart';
-import 'timeline_update.dart' show TimelinePlacement;
+import 'timeline_update.dart' show TimelinePlacement, TimelinePlacements;
 
 typedef ClipSelection = ({LayerReference layer, UuidValue clip});
 
@@ -60,5 +61,60 @@ class TimelineSelection {
     _edit.dispose();
     _focus.dispose();
     _video.dispose();
+  }
+}
+
+class TimelineReplacements {
+  final _bySource = <String, BridgeEditCopy>{};
+
+  TimelineReplacements(
+      List<BridgeEditCopy> copies, TimelinePlacements live, int frame) {
+    final distance = <String, int>{};
+    for (final copy in copies) {
+      final id = copy.source.toString();
+      if (live[id] != null) continue;
+      final piece = live[copy.copy.toString()]?.clip;
+      if (piece == null) continue;
+      final start = piece.startFrame.toInt();
+      final end = piece.endFrame.toInt();
+      final gap = frame < start
+          ? start - frame
+          : frame >= end
+              ? frame - end + 1
+              : 0;
+      final current = distance[id];
+      if (current == null || gap < current) {
+        distance[id] = gap;
+        _bySource[id] = copy;
+      }
+    }
+  }
+
+  bool get isEmpty => _bySource.isEmpty;
+  bool replaces(String id) => _bySource.containsKey(id);
+  String clip(String id) => _bySource[id]?.copy.toString() ?? id;
+
+  String path(String path) {
+    if (!path.startsWith('c:')) return path;
+    final slash = path.indexOf('/');
+    final copy = _bySource[path.substring(2, slash < 0 ? null : slash)];
+    if (copy == null) return path;
+    final root = 'c:${copy.copy}';
+    if (slash < 0) return root;
+    final tail = path.substring(slash);
+    const effects = '/effects/';
+    if (!tail.startsWith(effects)) return '$root$tail';
+    final last = tail.indexOf('/', effects.length);
+    final end = last < 0 ? tail.length : last;
+    final member = tail.substring(effects.length, end);
+    final next = member == copy.source.toString()
+        ? copy.copy
+        : copy.ids
+            .where((pair) => pair.$1.toString() == member)
+            .firstOrNull
+            ?.$2;
+    return next == null
+        ? '$root$tail'
+        : '$root$effects$next${tail.substring(end)}';
   }
 }

@@ -929,13 +929,16 @@ void main() {
         artwork: const BridgeArtwork.rectangle(name: 'Backdrop'),
         span: const BridgeArtworkSpan(startFrame: 0, endFrame: 80));
     artwork.content.setSwitch(switch_: BridgeLayerSwitch.threeD, on_: true);
-    comp.cutRazor(layers: [artwork.row], atFrame: 40, linked: false);
-    final clips = artwork.row.getClips();
-    final right = clips.last.id;
     ui.model.refresh();
-    ui.selectTimelineClip(artwork.row, right);
+    final whole = artwork.row.getClips().single.id;
+    ui.selectTimelineClip(artwork.row, whole);
     ui.playheadFrame.value = 45;
-    ui.folds.timelineOpen.add(clipFoldPrefix(right));
+    ui.folds.timelineOpen.add(clipFoldPrefix(whole));
+    expect(ui.commitClipEdit(BridgeSelectionEdit.razor(
+        layers: [artwork.row], atFrame: 40, linked: false)), isTrue);
+    final right = artwork.row.getClips().last.id;
+    expect(ui.cutClip.value?.clip, right);
+    expect(ui.folds.timelineOpen, contains(clipFoldPrefix(right)));
     await tester.pumpWidget(hostPanel(
         state: session.state, uiState: ui, child: const CutTimelinePanelFrb()));
     await tester.pumpAndSettle();
@@ -966,7 +969,7 @@ void main() {
     final edited = comp.artworkLayer(layer: artwork.row.internallayerId, clip: right)!;
     final after = (edited.getInfo().shapeContents.single.kind as BridgeShapeEntryKind_Item).field0;
     expect(after.primitive!.width, BridgeScalar.static_(field.value.toDouble() + 30));
-    final geometry = edited.getMaterials().singleWhere((material) =>
+    final geometry = source.getMaterials().singleWhere((material) =>
         material.getInfo().name == 'geometry_options');
     final depthPath = '${clipFoldPrefix(right)}/artwork/materials/${geometry.id()}/extrusion_depth';
     ui.requestRevealInGraph(depthPath);
@@ -1118,8 +1121,23 @@ void main() {
         internalid: edited.internalcompId);
     final x = edited.getPuppet()!.pins.single.x as BridgeScalar_Keyframed;
     expect(x.field0.map((k) => source.frameAtTime(time: k.time)), [0, 70]);
+    final pinPath = '${clipFoldPrefix(right)}/artwork/puppet/${pin.id}/positionX';
+    void checkPin() {
+      ui.model.refresh();
+      final target = ui.artworkTargets.read(comp, ui.model, (layer: artwork.row, clip: right))!;
+      final local = target.layer.getPuppet()!.pins.single.id;
+      final path = '${target.layer.internallayerId}/puppet/$local/positionX';
+      expect(target.propertyPath(path), pinPath);
+      expect(target.layerPath(pinPath), path);
+    }
+    checkPin();
     session.state.project!.undo();
     expect(comp.artworkLayer(layer: row, clip: right), artwork.content);
+    checkPin();
+    session.state.project!.redo();
+    checkPin();
+    session.state.project!.undo();
+    checkPin();
 
     await tester.pumpWidget(const SizedBox.shrink());
     ui.model.refresh();

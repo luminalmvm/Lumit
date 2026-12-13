@@ -88,10 +88,6 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
       } catch (_) {}
       if (next == _held) return;
       if (next != null || _held != null) {
-        final previous = _held;
-        if (next != null && previous != null && previous.layer != next.layer) {
-          next.followSourceCopy(previous);
-        }
         setState(() => _held = next);
       }
     });

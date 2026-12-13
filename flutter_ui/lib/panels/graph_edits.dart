@@ -204,9 +204,8 @@ bool commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
   _commitChannelEdits(ordinary, replace: replace, changes: changes);
   for (final MapEntry(key: target, value: channels) in artwork.entries) {
     if (!target.edit((layer) {
-      final ids = target.idsFor(layer);
       _commitChannelEdits(channels, replace: replace, changes: changes,
-          artworkLayer: layer, shapeIds: ids);
+          artworkLayer: layer, target: target);
     }, changes: changes)) {
       return false;
     }
@@ -218,7 +217,9 @@ void _commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     {required bool replace,
     required PropertyChanges changes,
     LayerReference? artworkLayer,
-    Map<UuidValue, UuidValue> shapeIds = const {}}) {
+    ArtworkEditTarget? target}) {
+  UuidValue member(UuidValue id) =>
+      target == null ? id : target.member(artworkLayer!, id);
   final transforms = <String,
       (LayerReference, List<BridgeTransformProp>, List<BridgeScalar>)>{};
   final effects =
@@ -240,7 +241,7 @@ void _commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     } else if (channel.retime) {
       writer.setRetimeProperty(value: next);
     } else if (channel.property case final row?) {
-      if (!writeRowScalar(writer, row, next, ids: shapeIds)) {
+      if (!writeRowScalar(writer, row, next, ids: target?.idsFor(writer) ?? const {})) {
         PropertyChanges.refuse();
       }
     } else if (channel.effect != null && channel.param != null) {
@@ -249,7 +250,7 @@ void _commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
           ? (clipEffects[(writer, clip.id)] ??= {})
           : (effects[layerId] ??= (writer, {})).$2;
       final id = channel.effect!.id;
-      (byEffect[(shapeIds[id] ?? id).toString()] ??= {})[channel.component < 0
+      (byEffect[member(id).toString()] ??= {})[channel.component < 0
           ? channel.param!.id
           : '${channel.param!.id}#${channel.component}'] = next;
     } else if (channel.animatorValue case final value?) {
@@ -266,13 +267,13 @@ void _commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     } else if (channel.isShapePath) {
       final id = channel.shape!.id;
       writer.setShapePathKeys(
-        id: shapeIds[id] ?? id,
+        id: member(id),
         keys: keysOf(next),
       );
     } else if (channel.shapeValue case final value?) {
       final id = channel.shapeModifier?.id ?? channel.shape!.id;
       (shapes[layerId] ??= (writer, [])).$2.add((
-        (shapeIds[id] ?? id).toString(),
+        member(id).toString(),
         value,
         channel.shapeStop,
         next
@@ -281,11 +282,11 @@ void _commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
       // A shape key holds a path, not a number, so only its time and its eases
       // can be written — which is exactly what a graph edit changes.
       writer.setMaskPathKeys(
-        id: shapeIds[channel.mask!.id] ?? channel.mask!.id,
+        id: member(channel.mask!.id),
         keys: keysOf(next),
       );
     } else if (channel.mask case final mask?) {
-      final id = shapeIds[mask.id] ?? mask.id;
+      final id = member(mask.id);
       final current = writer.getMasks().where((candidate) =>
           candidate.id == id).firstOrNull ?? PropertyChanges.refuse();
       writer.setMask(

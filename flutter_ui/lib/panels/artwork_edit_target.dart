@@ -8,24 +8,16 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:uuid/uuid.dart';
 
+import '../state/artwork_address.dart';
 import '../state/comp_model.dart';
 import '../state/property_changes.dart';
 import '../state/timeline_selection.dart';
 import 'clip_curve_clock.dart';
 import 'artwork_clock.dart';
-import 'layer_fold_frb.dart' show clipFoldPrefix;
 
 export '../state/timeline_selection.dart' show ClipSelection;
 
-String? artworkClipIdOf(String path) {
-  final parts = path.split('/');
-  if (parts.length < 3 ||
-      parts[1] != 'artwork' ||
-      !parts.first.startsWith('c:')) {
-    return null;
-  }
-  return parts.first.substring(2);
-}
+String? artworkClipIdOf(String path) => ArtworkAddress.clipOf(path);
 
 class ArtworkEditTarget {
   final CompositionReference host;
@@ -37,10 +29,14 @@ class ArtworkEditTarget {
   final bool shared;
   final PropertyScope scope;
   final ArtworkEditTargets _targets;
+  late final address = ArtworkAddress(selection, layer, _targets.copies.of(layer));
+
   Map<UuidValue, UuidValue> idsFor(LayerReference copy) =>
-      _targets.idsFor(selection, layer, copy);
-  UuidValue? copiedId(LayerReference copy, UuidValue id) =>
-      layer == copy.unbound ? id : idsFor(copy)[id];
+      address.members.to(_targets.copies.of(copy));
+
+  UuidValue member(LayerReference copy, UuidValue id) =>
+      layer == copy.unbound ? id : idsFor(copy)[id] ?? PropertyChanges.refuse();
+
   final BridgeRational programmeStart;
   final ArtworkClock clock;
   final PlacementClock _timing;
@@ -65,21 +61,16 @@ class ArtworkEditTarget {
         _sourceFrame = ValueNotifier(timing.sourceFrame(frame: targets.programme.value));
 
   ClipSelection get selection => (layer: owner.layer, clip: clip.id);
+  (UuidValue, UuidValue) get occurrence => (owner.layer.internallayerId, clip.id);
   LayerReference get layer => entry.layer;
   BridgeLayerInfo get info => entry.info;
 
-  String get propertyRoot => '${clipFoldPrefix(clip.id)}/artwork';
+  String get propertyRoot => address.root;
+  String propertyPath(String layerPath) => address.programme(layerPath);
+  String layerPath(String propertyPath) => address.localPath(propertyPath);
 
-  String propertyPath(String layerPath) =>
-      '$propertyRoot/${layerPath.substring(layerPath.indexOf('/') + 1)}';
-
-  String layerPath(String propertyPath) =>
-      '${layer.internallayerId}${propertyPath.substring(propertyRoot.length)}';
-
-  List<String> toLayerPaths(List<String> selection) => [
-        for (final path in selection)
-          path.startsWith('$propertyRoot/') ? layerPath(path) : path,
-      ];
+  List<String> toLayerPaths(List<String> selection) =>
+      selection.map(address.localPath).toList();
 
   int sourceFrame(int frame) => frame == _targets.programme.value
       ? _sourceFrame.value
@@ -121,7 +112,7 @@ class ArtworkEditTarget {
   bool editMask(UuidValue id, void Function(LayerReference, UuidValue) write) {
     if (!info.masks.any((mask) => mask.id == id)) return false;
     return edit((layer) {
-      write(layer, copiedId(layer, id) ?? PropertyChanges.refuse());
+      write(layer, member(layer, id));
     });
   }
 
@@ -130,35 +121,30 @@ class ArtworkEditTarget {
       return PropertyChanges.run(layer, (change) => edit(write, changes: change),
           scope: scope);
     }
+    write(bind(changes));
+    return true;
+  }
+
+  LayerReference bind(PropertyChanges changes) {
     final editable = changes.draft.stageArtwork(
       host: host,
       layer: owner.layer.internallayerId,
       clip: clip.id,
       expected: layer,
     );
-    if (editable.content != layer) {
-      final previous = _targets._copies[selection];
-      changes.onDiscard(() {
-        if (previous == null) {
-          _targets._copies.remove(selection);
-        } else {
-          _targets._copies[selection] = previous;
-        }
-      });
-      _targets._copies[selection] = (
-        from: layer,
-        to: editable.content,
-        ids: {for (final (old, copy) in editable.ids) old: copy}
-      );
+    final copy = editable.content;
+    if (copy != layer) {
+      _targets.copies.remember(layer.internalprojectId, layer.internalcompId,
+          copy.internalcompId, editable.ids);
+      changes.onDiscard(() => _targets.copies.discard(copy));
     }
-    write(changes.bind(editable.content));
-    return true;
+    return changes.bind(copy);
   }
 }
 
 class ArtworkEditTargets {
   final PropertyScope Function(int) scopeAt;
-
+  final ArtworkCopies copies = ArtworkCopies();
   int _seek = 0;
   final ValueListenable<int> programme;
   ArtworkEditTargets(this.scopeAt, this.programme);
@@ -170,24 +156,6 @@ class ArtworkEditTargets {
       if (frame != programme.value) break;
       target._sourceFrame.value = target._timing.sourceFrame(frame: frame);
     }
-  }
-
-  final _copies = <ClipSelection,
-      ({
-    LayerReference from,
-    LayerReference to,
-    Map<UuidValue, UuidValue> ids,
-  })>{};
-
-  Map<UuidValue, UuidValue> idsFor(
-      ClipSelection pick, LayerReference from, LayerReference to) {
-    final copy = _copies[pick];
-    if (copy == null) return const {};
-    if (copy.from == from && copy.to == to.unbound) return copy.ids;
-    if (copy.to == from && copy.from == to.unbound) {
-      return {for (final e in copy.ids.entries) e.value: e.key};
-    }
-    return const {};
   }
 
   (CompositionReference, int?)? _revision;
@@ -204,7 +172,6 @@ class ArtworkEditTargets {
       CompositionReference host, CompModel model, ClipSelection pick) {
     final revision = (host, model.heldRevision);
     if (_revision != revision) {
-      if (_revision?.$1 != host) _copies.clear();
       _revision = revision;
       _targets.clear();
     }

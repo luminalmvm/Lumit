@@ -4485,8 +4485,28 @@ class LumitUiState extends ChangeNotifier {
     if (comp == null) return false;
     final response = comp.editSelection(action: action, revision: revision ?? model.heldRevision);
     final changed = _selectionResult(response);
+    if (response.artwork case final copy?) {
+      artworkTargets.copies.remember(comp.internalproject, copy.source, copy.copy, copy.ids);
+    }
+    final ids = timelineClipIds.value;
+    final primary = cutClip.value?.clip.toString();
+    final scope = _timelineSelection.scope;
+    final paths = selectedProperties.value;
     if (changed) _app.notifyDocumentChanged();
     model.refresh();
+    if (response.copies.isNotEmpty && selectedComp == comp &&
+        response.revision == model.heldRevision) {
+      final follow = TimelineReplacements(response.copies, model.placements, playheadFrame.value);
+      if (!follow.isEmpty) {
+        final open = folds.timelineOpen.map(follow.path).toSet();
+        folds.timelineOpen..clear()..addAll(open);
+        if (ids.any(follow.replaces)) {
+          selectTimelineClips(ids.map(follow.clip).toSet(),
+            primary: primary == null ? null : follow.clip(primary), scope: scope);
+          if (paths.isNotEmpty) selectedProperties.value = paths.map(follow.path).toList();
+        }
+      }
+    }
     return changed;
   }
 
