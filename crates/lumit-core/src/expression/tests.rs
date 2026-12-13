@@ -388,6 +388,48 @@ fn on_rig(rig: &(Arc<Document>, Uuid, Uuid), time: f64) -> Arc<ExpressionContext
 }
 
 #[test]
+fn javascript_samples_follow_the_document_property_and_time_budget() -> Result<(), &'static str> {
+    let mut rig = rigged();
+    let value = |rig: &(Arc<Document>, Uuid, Uuid), t: f64, own: f64| {
+        evaluate_with(
+            Language::JavaScript,
+            "thisComp.width + value + time",
+            Some(on_rig(rig, t)),
+            Slot::new(&[own], 0, 1),
+        )
+    };
+    assert_eq!(value(&rig, 1.0, 5.0), 1926.0);
+    assert_eq!(value(&rig, 1.0, 5.0), 1926.0);
+    assert_eq!(value(&rig, 1.0, 8.0), 1929.0);
+    assert_eq!(value(&rig, 2.0, 5.0), 1927.0);
+    assert_eq!(within_steps(0, || value(&rig, 1.0, 5.0)), 5.0);
+    Arc::make_mut(&mut rig.0)
+        .comp_mut(rig.1)
+        .ok_or("missing composition")?
+        .width = 3840;
+    assert_eq!(value(&rig, 1.0, 5.0), 3846.0);
+    let item = Uuid::now_v7();
+    let layer = Arc::make_mut(&mut rig.0)
+        .comp_mut(rig.1)
+        .ok_or("missing composition")?
+        .layers
+        .first_mut()
+        .ok_or("missing layer")?;
+    layer.kind = crate::model::LayerKind::Footage { item };
+    let width = || {
+        evaluate_in(
+            Language::JavaScript,
+            "thisLayer.width",
+            Some(on_rig(&rig, 0.0)),
+        )
+    };
+    assert_eq!(width(), 3840.0);
+    crate::fx::drivers::measure::note_footage_frame(item, 1280, 720);
+    assert_eq!(width(), 1280.0);
+    Ok(())
+}
+
+#[test]
 fn an_after_effects_expression_reads_its_layer() {
     let rig = rigged();
     let number = |source: &str, time: f64| {

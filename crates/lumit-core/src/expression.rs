@@ -22,20 +22,21 @@
 //! [Rhai]: https://rhai.rs
 
 use std::cell::RefCell;
-use std::collections::HashMap;
-use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
 use crate::model::Document;
 use rhai::{exported_module, Dynamic, Engine, Scope};
 use uuid::Uuid;
 
+mod budget;
 pub mod channel;
 mod comp;
 mod layer;
 mod math;
 mod point_row;
+mod samples;
 pub mod script;
+use samples::{javascript_number, program_for, run_javascript};
 pub(crate) mod space;
 
 use script::{Language, Slot, SLOT_KEY};
@@ -218,7 +219,8 @@ fn eval_dynamic(
 
     // A Rhai expression shares the JavaScript budget, so what it asks of the
     // engine (`to_comp` and the like) is counted as well.
-    let _running = script::interp::Running::begin();
+    let _running = budget::Running::begin();
+    budget::external();
     with_engine(|engine| {
         if let Some(context) = context {
             engine.set_default_tag(Dynamic::from(context));
@@ -229,82 +231,6 @@ fn eval_dynamic(
 }
 
 const MAXIMUM_DEPTH: u32 = 100;
-
-type Read = Result<Rc<script::parse::Program>, Rc<str>>;
-
-thread_local! {
-    /// JavaScript programs already read, by their text. A text that does not
-    /// read is remembered with why, so it is not tried again on every frame.
-    ///
-    /// Reading a text is most of the cost of running a short one, and the same
-    /// few are run for every frame, so each is read once per thread.
-    static PROGRAMS: RefCell<HashMap<String, Read>> = RefCell::new(HashMap::new());
-}
-
-/// More texts than this in one thread's cache and it is emptied: somebody is
-/// typing, and every keystroke is a new text.
-const MAX_CACHED_PROGRAMS: usize = 512;
-
-/// The JavaScript program for `expression`, read once per thread, or why the
-/// text does not read as JavaScript.
-fn program_for(expression: &str) -> Read {
-    if let Some(found) = PROGRAMS.with(|programs| programs.borrow().get(expression).cloned()) {
-        return found;
-    }
-    let program = script::compile(expression)
-        .map(Rc::new)
-        .map_err(|why| Rc::from(why.as_str()));
-    PROGRAMS.with(|programs| {
-        let mut programs = programs.borrow_mut();
-        if programs.len() >= MAX_CACHED_PROGRAMS {
-            programs.clear();
-        }
-        programs.insert(expression.to_owned(), program.clone());
-    });
-    program
-}
-
-fn run_javascript(
-    expression: &str,
-    context: Option<&ExpressionContext>,
-    slot: Slot,
-    vars: &[(&str, f64)],
-) -> Result<script::Answer, String> {
-    let program = program_for(expression).map_err(|why| why.to_string())?;
-    let detached;
-    let context = match context {
-        Some(context) => context,
-        None => {
-            detached = ExpressionContext::detached();
-            &detached
-        }
-    };
-    if context.current_depth >= MAXIMUM_DEPTH {
-        return Err(
-            "expressions nest more than a hundred deep — most likely two properties refer to \
-             each other"
-                .into(),
-        );
-    }
-    script::run(&program, context, slot, vars)
-}
-
-/// A JavaScript expression's answer as the one number a property wants.
-///
-/// A list answers with the number this property is of it. An expression that
-/// fails leaves the property at the value it had before the expression, where
-/// that is known, which is what After Effects shows for a broken one.
-fn javascript_number(expression: &str, context: Option<&ExpressionContext>, slot: Slot) -> f64 {
-    let answer = match run_javascript(expression, context, slot, &[]) {
-        Ok(script::Answer::Number(n)) => Some(n),
-        Ok(script::Answer::List(list)) => list.get(usize::from(slot.axis)).copied(),
-        _ => None,
-    };
-    answer
-        .filter(|n| n.is_finite())
-        .or(slot.own())
-        .unwrap_or(-1.0)
-}
 
 /// The slot of the property on the context's layer that carries `expression`.
 ///
@@ -568,7 +494,7 @@ pub fn is_runnable(expression: &str) -> bool {
 /// run as [`is_runnable`] has, because nearly every one reads its layer and
 /// there is none yet.
 pub fn is_javascript(expression: &str) -> bool {
-    program_for(expression).is_ok_and(|program| script::names_known(&program))
+    program_for(expression).is_ok_and(|program| script::names_known(&program.code))
 }
 
 /// What a JavaScript expression may spend when it is run from the interface's
@@ -583,7 +509,7 @@ pub const INTERFACE_STEPS: u32 = MAX_EXPRESSION_OPERATIONS as u32;
 /// its curve, on the thread that draws the window. A loop that never ends
 /// would otherwise freeze it for as long as a render lets the same loop run.
 pub fn within_steps<T>(steps: u32, work: impl FnOnce() -> T) -> T {
-    script::interp::sparingly(steps, work)
+    budget::sparingly(steps, work)
 }
 
 /// Run a Rhai expression for the one number a property wants. `-1` when it

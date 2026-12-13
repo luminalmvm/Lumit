@@ -21,7 +21,7 @@
 mod ae;
 mod ae_parts;
 mod essential;
-pub(crate) mod interp;
+mod interp;
 mod lex;
 pub(crate) mod parse;
 
@@ -250,7 +250,7 @@ pub(crate) fn run(
     slot: Slot,
     vars: &[(&str, f64)],
 ) -> Result<Answer, String> {
-    let _running = interp::Running::begin();
+    let _running = super::budget::Running::begin();
     let mut interp = Interp::new(program, ae::Ae::new(context, slot, vars));
     let value = interp.run()?;
     let value = interp.plain(value).map_err(|abort| match abort {
