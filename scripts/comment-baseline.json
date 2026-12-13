@@ -108,7 +108,7 @@
   "crates/lumit-bridge/src/api/cut/transition.rs": 46,
   "crates/lumit-bridge/src/api/denoise.rs": 162,
   "crates/lumit-bridge/src/api/drive.rs": 7,
-  "crates/lumit-bridge/src/api/effect.rs": 1203,
+  "crates/lumit-bridge/src/api/effect.rs": 1193,
   "crates/lumit-bridge/src/api/effect/tests.rs": 11,
   "crates/lumit-bridge/src/api/effect_duplicate.rs": 7,
   "crates/lumit-bridge/src/api/effect_presets.rs": 39,

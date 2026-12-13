@@ -47,7 +47,7 @@ impl AudioPluginScan {
         module: Option<String>,
         progress: Option<StreamSink<super::effect::BridgeScanProgress>>,
     ) -> Result<BridgeAudioPlugins, BridgeError> {
-        scan(
+        prepare(
             module.as_deref().map(Path::new),
             &|| self.cancelled.load(Ordering::Acquire),
             &mut |path, done, total| {
@@ -61,7 +61,8 @@ impl AudioPluginScan {
                     });
                 }
             },
-        )?;
+        )?
+        .publish()?;
         Ok(audio_plugin_preferences())
     }
 }
@@ -205,16 +206,22 @@ fn snapshot(prefs: PluginPrefs) -> BridgeAudioPlugins {
 }
 
 #[frb(ignore)]
-pub(super) fn scan(
+pub(super) fn prepare(
     retry: Option<&Path>,
     cancelled: &dyn Fn() -> bool,
     progress: &mut dyn FnMut(&Path, usize, usize),
-) -> Result<super::effect::BridgePluginScan, BridgeError> {
+) -> Result<PendingScan, BridgeError> {
     SCANNING
         .compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed)
         .map_err(|_| BridgeError::AnalysisBusy)?;
-    let _slot = ScanSlot;
-    scan_inner(retry, cancelled, progress)
+    let slot = ScanSlot;
+    #[cfg(target_arch = "wasm32")]
+    let _ = (retry, cancelled, progress);
+    Ok(PendingScan {
+        _slot: slot,
+        #[cfg(not(target_arch = "wasm32"))]
+        scan: scan_inner(retry, cancelled, progress),
+    })
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -222,7 +229,7 @@ fn scan_inner(
     retry: Option<&Path>,
     cancelled: &dyn Fn() -> bool,
     progress: &mut dyn FnMut(&Path, usize, usize),
-) -> Result<super::effect::BridgePluginScan, BridgeError> {
+) -> Option<(lumit_aplug::discover::ScanOutcome, bool)> {
     use lumit_aplug::{discover, ipc::broker};
 
     let prefs = PluginPrefs::load_default();
@@ -242,31 +249,44 @@ fn scan_inner(
         cancelled,
     );
     if cancelled() {
-        return Ok(super::effect::BridgePluginScan::default());
+        return None;
     }
     let persisted =
         catalogue.save_changes(retry.is_some() || outcome.cache_changed, &outcome.skipped);
-    let lumit_aplug::catalogue::Changes {
-        registered,
-        changed,
-    } = lumit_aplug::catalogue::publish(outcome.found);
-    if changed {
-        CATALOGUE_VERSION.fetch_add(1, Ordering::Release);
-    }
-    if !persisted {
-        return Err(BridgeError::WriteFailed);
-    }
-    Ok(super::effect::BridgePluginScan {
-        registered,
-        skipped: outcome.skipped,
-    })
+    Some((outcome, persisted))
 }
 
-#[cfg(target_arch = "wasm32")]
-fn scan_inner(
-    _retry: Option<&Path>,
-    _cancelled: &dyn Fn() -> bool,
-    _progress: &mut dyn FnMut(&Path, usize, usize),
-) -> Result<super::effect::BridgePluginScan, BridgeError> {
-    Ok(super::effect::BridgePluginScan::default())
+#[frb(ignore)]
+pub(super) struct PendingScan {
+    _slot: ScanSlot,
+    #[cfg(not(target_arch = "wasm32"))]
+    scan: Option<(lumit_aplug::discover::ScanOutcome, bool)>,
+}
+
+impl PendingScan {
+    #[frb(ignore)]
+    pub(super) fn publish(self) -> Result<super::effect::BridgePluginScan, BridgeError> {
+        #[cfg(target_arch = "wasm32")]
+        return Ok(super::effect::BridgePluginScan::default());
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let Some((outcome, persisted)) = self.scan else {
+                return Ok(super::effect::BridgePluginScan::default());
+            };
+            let lumit_aplug::catalogue::Changes {
+                registered,
+                changed,
+            } = lumit_aplug::catalogue::publish(outcome.found);
+            if changed {
+                CATALOGUE_VERSION.fetch_add(1, Ordering::Release);
+            }
+            if !persisted {
+                return Err(BridgeError::WriteFailed);
+            }
+            Ok(super::effect::BridgePluginScan {
+                registered,
+                skipped: outcome.skipped,
+            })
+        }
+    }
 }

@@ -213,6 +213,7 @@ pub const NAMESPACE_AUDIO: &str = "audio";
 
 mod catalogue;
 pub(crate) mod read;
+mod scan;
 use catalogue::catalogue;
 
 /// What one scan of the machine's plugin folders did (docs/12 §2.6).
@@ -273,99 +274,7 @@ pub struct BridgeScanProgress {
 ///
 /// `progress` hears about each bundle as it is opened and each effect it adds.
 pub fn rescan_plugins(progress: Option<StreamSink<BridgeScanProgress>>) -> BridgePluginScan {
-    let say = |stage, bundle: &str, effect: &str, done: usize, total: usize| {
-        if let Some(sink) = &progress {
-            let _ = sink.add(BridgeScanProgress {
-                stage,
-                bundle: bundle.to_owned(),
-                effect: effect.to_owned(),
-                done: u32::try_from(done).unwrap_or(u32::MAX),
-                total: u32::try_from(total).unwrap_or(u32::MAX),
-            });
-        }
-    };
-    // The extensions' LFX effects first: they are files read, not bundles
-    // opened, so a project opened during the scan finds them soonest.
-    say(BridgeScanStage::Extensions, "", "", 0, 1);
-    let (lfx_added, lfx_skipped) = crate::api::extensions::register_effects();
-    let prefs = lumit_project::plugins::PluginPrefs::load_default();
-    // The stored preference becomes the running one first, so a plugin
-    // registered by an earlier scan and switched off since is switched off for
-    // this scan's renders too, not only absent from it.
-    lumit_ofx::discover::set_disabled(&prefs.disabled);
-    let options = lumit_ofx::discover::ScanOptions {
-        disabled: prefs.disabled.clone(),
-        ..crate::api::extensions::scan_options(&prefs)
-    };
-    // The bundle being opened, so an effect it adds can be named beside it.
-    let opening = std::cell::RefCell::new((String::new(), 0, 0));
-    let outcome = lumit_ofx::discover::scan_reporting(
-        &options,
-        &mut |def| {
-            let added = lumit_render::gpufx::ofx::register(def);
-            if added {
-                let (bundle, done, total) = &*opening.borrow();
-                say(
-                    BridgeScanStage::Effects,
-                    bundle,
-                    def.schema().label,
-                    *done,
-                    *total,
-                );
-            }
-            added
-        },
-        &mut |binary, done, total| {
-            *opening.borrow_mut() = (bundle_name(binary), done, total);
-            say(
-                BridgeScanStage::Effects,
-                &bundle_name(binary),
-                "",
-                done,
-                total,
-            );
-        },
-    );
-    let mut scan = BridgePluginScan {
-        registered: lfx_added
-            .into_iter()
-            .chain(outcome.registered.iter().map(|found| found.label.clone()))
-            .collect(),
-        skipped: lfx_skipped.into_iter().chain(outcome.skipped).collect(),
-    };
-    if let Ok(audio) = super::audio_plugins::scan(None, &|| false, &mut |binary, done, total| {
-        say(
-            BridgeScanStage::Audio,
-            &bundle_name(binary),
-            "",
-            done,
-            total,
-        );
-    }) {
-        scan.registered.extend(audio.registered);
-        scan.skipped.extend(audio.skipped);
-    }
-    // Written beside plugins.json so someone whose plugin is missing can send
-    // us why. Only when something was turned away, so the last report stays.
-    if !scan.skipped.is_empty() {
-        if let Some(dir) = lumit_project::plugins::plugin_prefs_path()
-            .as_deref()
-            .and_then(std::path::Path::parent)
-        {
-            let _ = std::fs::create_dir_all(dir);
-            let _ = std::fs::write(dir.join("plugin-scan.txt"), scan.skipped.join("\n"));
-        }
-    }
-    scan
-}
-
-/// A plugin file's own name, without the folders a bundle keeps it in or its
-/// extension: `Sapphire.ofx.bundle/Contents/Win64/Sapphire.ofx` is "Sapphire".
-fn bundle_name(binary: &std::path::Path) -> String {
-    binary
-        .file_stem()
-        .map(|stem| stem.to_string_lossy().into_owned())
-        .unwrap_or_default()
+    scan::run(progress)
 }
 
 /// Switch a discovered plugin on or off, by the `match_name` the listing hands
