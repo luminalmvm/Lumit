@@ -15,10 +15,11 @@ def report(path, fps):
     shown, useful, exact = set(), set(), set()
     acquired, previous, swap = {}, {}, set()
     runs, started, published = {}, {}, {}
-    shown_plays, active_us, forward = 0, 0, 0
+    shown_plays = 0
+    cadence, skipped, intervals = Counter(), Counter(), Counter()
     counts, moved, reasons = Counter(), Counter(), Counter()
     measures = defaultdict(list)
-    lost, skipped, intervals, previous_time = 0, 0, 0, 0
+    lost, previous_time = 0, 0
     transfers = {"flow_read", "flow_upload", "model_read", "model_upload",
                  "export_gpu", "export_recovery", "export_u8", "export_u16",
                  "export_float", "resolve_shared_buffer"}
@@ -77,14 +78,17 @@ def report(path, fps):
                         started[run] = frame
                     last = previous.get(previous_key)
                     previous[previous_key] = at, frame
-                    if last and frame > last[1] and runs.get(run, (0, 1))[1] == 1:
+                    if last and frame != last[1] and runs.get(run, (0, 1))[1] == 1:
+                        step = frame - last[1]
+                        if abs(step) > 1 and frame == started.get(run):
+                            continue
                         gap = at - last[0]
-                        forward += 1
-                        active_us += gap
-                        measures["forward playback interval"].append(gap)
-                        skipped += frame - last[1] - 1
+                        direction = "forward" if step > 0 else "reverse"
+                        cadence[direction] += gap
+                        measures[f"{direction} playback interval"].append(gap)
+                        skipped[direction] += abs(step) - 1
                         if fps and gap > 1_500_000 / fps:
-                            intervals += 1
+                            intervals[direction] += 1
                 elif image in ("stand_in", "requested_picture"):
                     if owner not in useful:
                         measures["first picture after scrub"].append(elapsed)
@@ -119,8 +123,10 @@ def report(path, fps):
     print(f"{counts['request']} scrub requests, {counts['scrub']} started, {len(exact)} requested pictures presented")
     print(f"{len(started)} of {len(runs)} playback starts reached presentation")
     print(f"{counts['play']} playback frames begun, {shown_plays} shown, {len(shown)} distinct images shown in all modes")
-    if active_us > 0:
-        print(f"{forward * 1_000_000 / active_us:.2f} presentations per second within forward playback runs")
+    for direction, elapsed in cadence.items():
+        if elapsed > 0:
+            n = len(measures[f"{direction} playback interval"])
+            print(f"{n * 1_000_000 / elapsed:.2f} presentations per second within {direction} playback runs")
     print(f"{counts['discard']} discarded, {counts['unmatched']} unmatched presentations, {lost} lost events")
     if counts["reader_open"] or counts["reader_warm"] or counts["reader_used"]:
         print(f"Vulkan readers opened on demand {counts['reader_open']}, prepared readers used {counts['reader_used']}")
@@ -132,7 +138,9 @@ def report(path, fps):
         print(f"{label:34} n={len(series):5d}   p50 / p95 / p99 / max in ms   " +
               " / ".join(f"{n:.3f}" for n in stats))
     if fps:
-        print(f"{intervals} intervals over 1.5 frames at {fps:g} fps, {skipped} forward frame numbers skipped")
+        for direction in cadence:
+            print(f"{intervals[direction]} intervals over 1.5 frames at {fps:g} fps, "
+                  f"{skipped[direction]} {direction} frame numbers skipped")
     for label, amount in moved.items():
         print(f"{label:34} {amount:,} bytes")
     for label, n in reasons.items():

@@ -25,6 +25,7 @@ extern "C" {
         matrix: *const i32,
         width: i32,
         height: i32,
+        input_bytes: *mut u64,
         error: *mut c_char,
         capacity: usize,
     ) -> i32;
@@ -120,9 +121,19 @@ impl VulkanColour {
 
     pub fn rgba_sized(
         &mut self,
-        mut input: AVFrame,
+        input: AVFrame,
         target_width: Option<u32>,
     ) -> Result<AVFrame, MediaError> {
+        self.rgba_and_input_bytes(input, target_width)
+            .map(|(image, _)| image)
+    }
+
+    pub fn rgba_and_input_bytes(
+        &mut self,
+        mut input: AVFrame,
+        target_width: Option<u32>,
+    ) -> Result<(AVFrame, u64), MediaError> {
+        let mut input_bytes = 0;
         if input.format != ffi::AV_PIX_FMT_VULKAN
             || input.hw_frames_ctx.is_null()
             || input.data[0].is_null()
@@ -181,6 +192,7 @@ impl VulkanColour {
                 matrix.as_ptr(),
                 width,
                 height,
+                &mut input_bytes,
                 error.as_mut_ptr(),
                 error.len(),
             ) != 0
@@ -192,7 +204,7 @@ impl VulkanColour {
                 ));
             }
         }
-        Ok(output)
+        Ok((output, input_bytes))
     }
 }
 

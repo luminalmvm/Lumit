@@ -11,6 +11,7 @@ use uuid::Uuid;
 mod ahead;
 mod mix;
 mod open;
+mod reverse;
 mod temporal;
 
 const MAX_IDLE_STREAMS: usize = 4;
@@ -40,8 +41,10 @@ impl Drop for Decoder {
 
 struct Stream {
     source: MediaSource,
-    decoder: Option<Box<Decoder>>,
+    decoder: Option<reverse::Reader>,
     last: Option<(usize, Option<u32>, wgpu::Texture)>,
+    backwards: Option<reverse::Span>,
+    surface_bytes: u64,
 }
 
 #[derive(Default)]
@@ -50,6 +53,7 @@ pub(crate) struct VideoSources {
     colour: VulkanColour,
     mix: Option<mix::Mix>,
     ahead: Option<ahead::Ahead>,
+    forecast: reverse::Forecast,
     open: Arc<AtomicUsize>,
     temporal_frames: Option<lumit_cache::ByteLru<temporal::Key, temporal::Cached>>,
     active: HashMap<ReaderKey, Stream>,
@@ -82,7 +86,9 @@ impl VideoSources {
                 break;
             };
             if background {
-                if let (Some(worker), Some(reader)) = (&self.ahead, stream.decoder) {
+                if let (Some(worker), Some(reader)) =
+                    (&self.ahead, stream.decoder.and_then(reverse::Reader::idle))
+                {
                     worker.retire(reader);
                 }
             }
@@ -123,12 +129,15 @@ impl VideoSources {
         if let Some(ahead) = &mut self.ahead {
             ahead.clear();
         }
-        for stream in self
-            .active
-            .values_mut()
-            .chain(self.idle.iter_mut().map(|(_, s)| s))
-        {
+        self.forecast = reverse::Forecast::default();
+        self.active.retain(|_, stream| {
             stream.last = None;
+            let was_open = stream.decoder.is_some();
+            stream.rest();
+            !was_open || stream.decoder.is_some()
+        });
+        for (_, stream) in &mut self.idle {
+            stream.last = None
         }
     }
 
@@ -155,8 +164,11 @@ impl VideoSources {
         if current.is_some_and(|s| s.decoder.is_none()) {
             return false;
         }
-        if imminent && (current.is_some() || !self.active.contains_key(&reader)) {
-            return true;
+        if imminent {
+            self.forecast.expect_frame(reader, job, at);
+            if current.is_some() || !self.active.contains_key(&reader) {
+                return true;
+            }
         }
         if previous.is_some_and(|n| first == n || n.checked_add(1) == Some(first)) {
             return true;
@@ -230,7 +242,8 @@ impl VideoSources {
         let retired = self
             .active
             .extract_if(|id, stream| wanted.get(id).copied() != Some(&stream.source));
-        for (layer, stream) in retired {
+        for (layer, mut stream) in retired {
+            stream.rest();
             if stream.decoder.is_some() {
                 self.idle.push_front((layer, stream));
                 decoder_retired = true;
@@ -359,14 +372,19 @@ impl VideoSources {
                 reader,
                 Stream {
                     source: job.source.clone(),
-                    decoder: Some(decoder),
+                    decoder: Some(reverse::Reader::Ready(decoder)),
                     last: None,
+                    backwards: None,
+                    surface_bytes: 0,
                 },
             );
-            if let Some(stream) =
+            if let Some(mut stream) =
                 existing.filter(|s| s.decoder.is_some() && !ctx.vram_pressure().should_trim())
             {
-                self.idle.push_front((reader, stream));
+                stream.rest();
+                if stream.decoder.is_some() {
+                    self.idle.push_front((reader, stream));
+                }
                 self.trim_idle(MAX_IDLE_STREAMS, true);
             }
         }
@@ -397,17 +415,19 @@ impl VideoSources {
                 slot.insert(stream)
             }
         };
-        let decoder = stream.decoder.as_mut()?;
+        stream.decoder.as_ref()?;
+        let forecast = self.forecast.frames.get(&reader).copied();
         if let Some((n, width, texture)) = &stream.last {
             if *n == source_frame && *width == job.target_width {
-                return Some(texture.clone());
+                let texture = texture.clone();
+                if let Some(plan) = forecast {
+                    stream.start_return(ctx, self.ahead.as_ref(), source_frame, plan);
+                }
+                return Some(texture);
             }
         }
         crate::profile::viewer::mark("decode_gpu", source_frame as u64, 0, 0);
-        let frame = match decoder
-            .video
-            .frame_until(source_frame, crate::cancel::requested)
-        {
+        let frame = match stream.frame(ctx, self.ahead.as_ref(), source_frame, forecast) {
             Err(lumit_media::MediaError::Interrupted) => return None,
             result => result.ok(),
         };
@@ -418,7 +438,19 @@ impl VideoSources {
             0,
         );
         let picture = frame.and_then(|frame| {
-            let rgba = self.colour.rgba_sized(frame, job.target_width).ok()?;
+            let (rgba, bytes) = self
+                .colour
+                .rgba_and_input_bytes(frame, job.target_width)
+                .ok()?;
+            if bytes > stream.surface_bytes {
+                stream.surface_bytes = bytes;
+                crate::profile::viewer::mark(
+                    "surface_bytes",
+                    bytes,
+                    job.natural_w as u64,
+                    job.natural_h as u64,
+                );
+            }
             sampled_texture(ctx, rgba).ok()
         });
         match picture.as_ref() {

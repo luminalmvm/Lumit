@@ -48,7 +48,7 @@ use crate::def::{BrokerHost, LocalHost, OfxEffectDef, PluginHost, Rendering, Sha
 use crate::describe::{describe_bundle, Context, PluginDescriptor};
 use crate::image::Frame16;
 use crate::instance::{ParamSnapshot, Settled};
-use crate::ipc::broker::{Broker, BrokerConfig};
+use crate::ipc::broker::{Broker, BrokerConfig, BrokerError};
 use crate::schema::schema_of;
 
 mod cache;
@@ -319,22 +319,57 @@ pub fn scan_reporting(
         .filter(|_| options.hosting == Hosting::Broker)
         .map(|file| file.with_file_name("ofx-descriptions-v1.bin"));
     let mut descriptions = catalogue.as_deref().map(cache::Descriptions::load);
-    for (index, binary) in binaries.iter().enumerate() {
-        bundle(binary, index, binaries.len());
-        match options.hosting {
-            Hosting::Broker => {
-                scan_through_broker(
-                    binary,
-                    options,
-                    register,
-                    &mut outcome,
-                    &mut known,
-                    descriptions.as_mut(),
-                );
+    std::thread::scope(|scope| {
+        let mut pending = std::collections::VecDeque::new();
+        let mut candidates = binaries.iter().enumerate();
+        let limit = std::thread::available_parallelism()
+            .map_or(1, usize::from)
+            .min(4);
+        for (index, binary) in binaries.iter().enumerate() {
+            bundle(binary, index, binaries.len());
+            if options.hosting == Hosting::InProcess {
+                scan_in_process(binary, options, register, &mut outcome);
+                continue;
             }
-            Hosting::InProcess => scan_in_process(binary, options, register, &mut outcome),
+            while pending.len() < limit {
+                let Some((i, path)) = candidates.next() else {
+                    break;
+                };
+                if known.as_ref().is_some_and(|(list, _)| list.holds(path))
+                    || descriptions
+                        .as_ref()
+                        .and_then(|cache| cache.get(path))
+                        .is_some()
+                {
+                    continue;
+                }
+                if let Ok(task) = std::thread::Builder::new()
+                    .name("lumit-ofx-describe".into())
+                    .spawn_scoped(scope, move || describe(path))
+                {
+                    pending.push_back((i, task));
+                }
+            }
+            let opened = pending.pop_front_if(|(i, _)| *i == index).map(|(_, task)| {
+                task.join()
+                    .map_err(|_| {
+                        BrokerError::Spawn(std::io::Error::other(
+                            "effect description worker stopped",
+                        ))
+                    })
+                    .and_then(|result| result)
+            });
+            scan_through_broker(
+                binary,
+                options,
+                register,
+                &mut outcome,
+                &mut known,
+                descriptions.as_mut(),
+                opened,
+            );
         }
-    }
+    });
     if let (Some(file), Some((list, true))) = (&file, &known) {
         list.save(file);
     }
@@ -429,6 +464,13 @@ fn stamp(binary: &std::path::Path) -> Option<(u64, u128)> {
     Some((meta.len(), written))
 }
 
+fn describe(binary: &std::path::Path) -> Result<Broker, BrokerError> {
+    let mut broker = Broker::spawn(BrokerConfig::new(binary, SCAN_FRAME))?;
+    broker.describe()?;
+    broker.park();
+    Ok(broker)
+}
+
 fn scan_through_broker(
     binary: &std::path::Path,
     options: &ScanOptions,
@@ -436,6 +478,7 @@ fn scan_through_broker(
     outcome: &mut ScanOutcome,
     known: &mut Option<(KnownEmpty, bool)>,
     mut descriptions: Option<&mut cache::Descriptions>,
+    opened: Option<Result<Broker, BrokerError>>,
 ) {
     if known.as_ref().is_some_and(|(list, _)| list.holds(binary)) {
         outcome.skipped.push(skip_line(
@@ -444,10 +487,9 @@ fn scan_through_broker(
         ));
         return;
     }
-    let config = BrokerConfig::new(binary, SCAN_FRAME);
     let cached = descriptions.as_ref().and_then(|cache| cache.get(binary));
     let result = if let Some(entry) = cached {
-        Broker::parked(config).map(|mut broker| {
+        Broker::parked(BrokerConfig::new(binary, SCAN_FRAME)).map(|mut broker| {
             broker.restore_description(
                 entry.plugins.clone(),
                 entry.paths.clone(),
@@ -456,14 +498,15 @@ fn scan_through_broker(
             broker
         })
     } else {
-        Broker::spawn(config).and_then(|mut broker| {
-            if !broker.describe()?.is_empty() {
-                if let Some(cache) = descriptions.as_mut() {
-                    cache.note(binary, &broker);
+        opened
+            .unwrap_or_else(|| describe(binary))
+            .inspect(|broker| {
+                if !broker.descriptors().is_empty() {
+                    if let Some(cache) = descriptions.as_mut() {
+                        cache.note(binary, broker);
+                    }
                 }
-            }
-            Ok(broker)
-        })
+            })
     };
     let broker = match result {
         Ok(broker) => broker,
@@ -497,9 +540,6 @@ fn scan_through_broker(
     // A definition holds it now, so it lives for the session. Otherwise it
     // ends here, as a rescan's broker for a bundle it knows does.
     if Arc::strong_count(&shared) > 1 {
-        // Parked until a plugin of the bundle is applied or rendered: the
-        // description is all the catalogue needs (see `Broker::park`).
-        shared.broker.lock().park();
         if let Ok(mut brokers) = BROKERS.lock() {
             brokers.push((binary.to_path_buf(), shared));
         }

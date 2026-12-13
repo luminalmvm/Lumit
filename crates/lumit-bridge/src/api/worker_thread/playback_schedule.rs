@@ -82,7 +82,13 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
         return;
     };
 
-    if playback.ring.len() < playback.capacity() {
+    let due_soon = matches!(playback.mode, BridgePlaybackMode::EveryFrame)
+        && playback.next_present_due.is_some_and(|due| {
+            let remaining = due.saturating_duration_since(web_time::Instant::now());
+            playback.costs.would_delay_picture(remaining, playback.fps)
+        })
+        && playback.ready_frames().next().is_some();
+    if !due_soon && playback.ring.len() < playback.capacity() {
         let (document, revision) = {
             let Ok(document) = state.project.state() else {
                 return;

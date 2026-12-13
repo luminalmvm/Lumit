@@ -177,8 +177,8 @@ class Converter {
     av_buffer_unref(&device_ref_);
   }
 
-  void Convert(AVFrame* input, AVFrame* output, const int32_t* matrix,
-               int width, int height) {
+  uint64_t Convert(AVFrame* input, AVFrame* output, const int32_t* matrix,
+                   int width, int height) {
     auto* source = pool(input);
     const auto* fmt = av_pix_fmt_desc_get(source->sw_format);
     if (!fmt || source->device_ctx != ff_device_)
@@ -355,6 +355,11 @@ class Converter {
       frame->sem_value[k] = signal_values[i];
     }
     next_ = (next_ + 1) % slots_.size();
+    uint64_t bytes = 0;
+    for (unsigned i = 0; i < AV_NUM_DATA_POINTERS; ++i) {
+      if (read.surface->mem[i] != VK_NULL_HANDLE) bytes += read.surface->size[i];
+    }
+    return bytes;
   }
 
  private:
@@ -441,10 +446,12 @@ extern "C" void* lumit_vk_colour_create(AVBufferRef* device, char* error,
 }
 extern "C" int lumit_vk_colour_frame(void* converter, AVFrame* input,
                                      AVFrame* output, const int32_t* matrix,
-                                     int width, int height,
+                                     int width, int height, uint64_t* input_bytes,
                                      char* error, size_t capacity) {
+  if (!input_bytes) return AVERROR(EINVAL);
   try {
-    static_cast<Converter*>(converter)->Convert(input, output, matrix, width, height);
+    *input_bytes =
+        static_cast<Converter*>(converter)->Convert(input, output, matrix, width, height);
     return 0;
   } catch (const std::exception& e) {
     std::snprintf(error, capacity, "%s", e.what());

@@ -15,8 +15,6 @@
 //! are testable on their own. The ring itself lives with the worker's
 //! `Playback` state; its entries are `lumit_render::headless::PreparedFrame`s.
 
-use std::collections::VecDeque;
-
 /// How many recent render costs the p95 is taken over. Small on purpose: the
 /// lookahead should follow the comp the playhead is in NOW, not the average of
 /// the whole session.
@@ -68,7 +66,10 @@ pub(crate) fn cut_window(
 /// slow frames cost, not by the typical one.
 #[derive(Default)]
 pub(crate) struct CostWindow {
-    samples: VecDeque<f64>,
+    samples: [f64; COST_WINDOW],
+    next: usize,
+    len: usize,
+    recent: Option<f64>,
 }
 
 impl CostWindow {
@@ -76,23 +77,24 @@ impl CostWindow {
         if !cost_secs.is_finite() || cost_secs < 0.0 {
             return;
         }
-        if self.samples.len() == COST_WINDOW {
-            self.samples.pop_front();
-        }
-        self.samples.push_back(cost_secs);
+        self.samples[self.next] = cost_secs;
+        self.next = (self.next + 1) % COST_WINDOW;
+        self.len = (self.len + 1).min(COST_WINDOW);
+        let mut sorted = self.samples;
+        let rank = (self.len * 95).div_ceil(100) - 1;
+        let (_, cost, _) = sorted[..self.len].select_nth_unstable_by(rank, f64::total_cmp);
+        self.recent = Some(*cost);
     }
 
     /// The 95th-percentile cost over the window, or `None` before any sample —
     /// a fresh run has nothing to size its lookahead by yet.
     pub(crate) fn p95(&self) -> Option<f64> {
-        if self.samples.is_empty() {
-            return None;
-        }
-        let mut sorted: Vec<f64> = self.samples.iter().copied().collect();
-        sorted.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-        // Nearest-rank p95: the value 95% of samples sit at or below.
-        let rank = ((sorted.len() as f64) * 0.95).ceil() as usize;
-        Some(sorted[rank.saturating_sub(1).min(sorted.len() - 1)])
+        self.recent
+    }
+
+    pub(crate) fn would_delay_picture(&self, remaining: std::time::Duration, fps: f64) -> bool {
+        self.recent
+            .is_some_and(|cost| remaining.as_secs_f64() < cost.min(0.5 / fps.max(1.0)))
     }
 }
 

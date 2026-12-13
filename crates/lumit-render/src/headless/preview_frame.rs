@@ -164,12 +164,19 @@ impl HeadlessRenderer {
         );
         if !reusable {
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-            let resident = self.video_sources.pictures(
+            let video_jobs = jobs
+                .iter()
+                .filter(|j| eligible.contains(&(j.layer, j.at.to_bits())));
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            self.video_sources.reverse_plan(
                 &self.gpu,
                 frame,
-                jobs.iter()
-                    .filter(|j| eligible.contains(&(j.layer, j.at.to_bits()))),
+                video_jobs.clone(),
+                |id, at, cap| super::prepare_sources::reverse_span(comp, id, at, cap),
+                |at| crate::plan::plan_comp_frame(doc, comp, at as f64 / fps, quality, &probes),
             );
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            let resident = self.video_sources.pictures(&self.gpu, frame, video_jobs);
             if crate::cancel::requested() {
                 return Err(crate::cancel::CANCELLED.into());
             }

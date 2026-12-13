@@ -77,6 +77,7 @@ impl Request {
 enum Action {
     Warm(Request),
     Retire(Box<Decoder>),
+    Reverse(super::reverse::Read),
 }
 
 pub(super) struct Ahead {
@@ -102,6 +103,7 @@ impl Ahead {
                 for action in actions {
                     match action {
                         Action::Retire(reader) => drop(reader),
+                        Action::Reverse(task) => task.run(),
                         Action::Warm(job) => {
                             if done.send(job.warm()).is_err() {
                                 return;
@@ -176,6 +178,16 @@ impl Ahead {
             .any(|t| (!t.cut || t.at == self.now) && t.matches(reader, source))
     }
 
+    pub(super) fn reverse(&self, task: super::reverse::Read) -> Option<super::reverse::Read> {
+        match self.gpu.try_send(Action::Reverse(task)) {
+            Err(
+                mpsc::TrySendError::Full(Action::Reverse(job))
+                | mpsc::TrySendError::Disconnected(Action::Reverse(job)),
+            ) => Some(job),
+            _ => None,
+        }
+    }
+
     pub(super) fn retire(&self, decoder: Box<Decoder>) {
         let _ = self.gpu.try_send(Action::Retire(decoder));
     }
@@ -222,7 +234,7 @@ impl Ahead {
                 .or_else(|| {
                     idle.iter()
                         .position(|(_, stream)| stream.source == ticket.source)
-                        .and_then(|i| idle.remove(i)?.1.decoder)
+                        .and_then(|i| idle.remove(i)?.1.decoder?.idle())
                 });
             if self
                 .requests

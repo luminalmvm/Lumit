@@ -7,6 +7,34 @@ fn first_frame_at_or_after(rate: FrameRate, at: CompTime) -> Option<u64> {
     u64::try_from(floor.saturating_add(i64::from(fraction))).ok()
 }
 
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+pub(super) fn reverse_span(
+    comp: &Composition,
+    layer: Uuid,
+    frame: u64,
+    cap: usize,
+) -> (usize, bool) {
+    let range = || {
+        let layer = comp.layers.iter().find(|l| l.id == layer)?;
+        let LayerKind::Sequence { clips } = &layer.kind else {
+            return None;
+        };
+        let rate = comp.frame_rate;
+        let offset = layer.start_offset.0;
+        let at = |n| rate.time_of_frame(n).ok()?.0.checked_sub(offset).ok();
+        let now = i64::try_from(frame).ok()?;
+        let start = at(now.saturating_sub(2 * cap as i64 + 1))?;
+        let end = at(now)?;
+        let boundary = clips.starting_in(start, end).map(|c| c.place_start).max()?;
+        let first = first_frame_at_or_after(rate, CompTime(boundary.checked_add(offset).ok()?))?;
+        let left = usize::try_from(frame.checked_sub(first)?)
+            .ok()?
+            .saturating_add(1);
+        Some((left.div_ceil(left.div_ceil(cap)), left <= cap))
+    };
+    range().unwrap_or((cap, false))
+}
+
 impl HeadlessRenderer {
     #[must_use]
     pub fn decode_memory(&self) -> (usize, usize) {

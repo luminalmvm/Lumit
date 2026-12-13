@@ -117,7 +117,8 @@ mod tests {
             let n = count / 2;
             let reference = software.frame_rgba(n, None)?;
             let target = reference.width / 3 + 1;
-            let reduced = colour.rgba_sized(gpu.frame(n)?, Some(target))?;
+            let (reduced, bytes) = colour.rgba_and_input_bytes(gpu.frame(n)?, Some(target))?;
+            assert!(bytes >= u64::from(reference.width) * u64::from(reference.height));
             let (w, h) = (reduced.width as u32, reduced.height as u32);
             assert_eq!(w, target);
             assert_eq!(h, (reference.height * w / reference.width).max(2) & !1);

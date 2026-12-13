@@ -22,8 +22,10 @@ impl Stream {
     ) -> Self {
         Self {
             source: source.clone(),
-            decoder: Decoder::open(device, count, source, index),
+            decoder: Decoder::open(device, count, source, index).map(reverse::Reader::Ready),
             last: None,
+            backwards: None,
+            surface_bytes: 0,
         }
     }
 }

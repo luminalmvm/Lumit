@@ -30,6 +30,8 @@ pub mod engines;
 mod prepare_graphics;
 mod prepare_sources;
 mod preview_frame;
+#[cfg(all(test, feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+mod replay;
 
 use crate::decode::{CompFrame, CompJob, DecodePool};
 use crate::mix::jobs::AudioJob;
@@ -6687,6 +6689,7 @@ pub(crate) mod tests {
             unreachable!()
         };
         let sec = |n| Rational::new(n, 1).unwrap();
+        let video_rate = (video.fps_num, video.fps_den);
         const VIDEO_LAYERS: usize = 8;
         comp.layers = (0..VIDEO_LAYERS)
             .map(|i| {
@@ -6808,6 +6811,8 @@ pub(crate) mod tests {
                 &renderer.gpu,
                 crate::vulkan_sources::VideoDevice::open(&renderer.gpu),
             );
+            let replay = super::replay::compare(&mut renderer, &doc, id, quality, video_rate);
+            assert_eq!(replay, Ok(()));
             renderer.prefetch_wants(&echo_doc, id, frame, quality);
             let (gpu, _, _) = renderer
                 .render_preview(&echo_doc, id, frame, quality, 1.0)
@@ -6849,15 +6854,8 @@ pub(crate) mod tests {
         });
     }
 
-    fn resident_frames(
-        renderer: &HeadlessRenderer,
-    ) -> impl Iterator<Item = &crate::decode::CompLayerPixels> {
-        renderer
-            .retained
-            .iter()
-            .flat_map(|frame| &frame.pixels.layers)
-            .filter(|layer| layer.source.texture().is_some())
-    }
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    use super::replay::resident_frames;
 
     /// A footage fixture written into a directory of this test's own, and the
     /// directory beside it — which the caller must keep alive, because dropping
