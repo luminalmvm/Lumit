@@ -79,6 +79,18 @@ pub(super) enum Arrival {
     Take,
 }
 
+struct FootagePlacement {
+    target: Option<Uuid>,
+    item: Uuid,
+    source_in: Rational,
+    source_out: Rational,
+    at: Rational,
+    end: Rational,
+    insert: bool,
+    linked: bool,
+    arrival: BridgeStreamsArrival,
+}
+
 impl Edit<'_> {
     fn fit_picture(&self, row: usize, clip: &mut Clip, size: (f64, f64)) -> Cut {
         let row = &self.rows[row];
@@ -216,7 +228,7 @@ impl Edit<'_> {
     ) -> Option<usize> {
         let links: HashSet<_> = picture
             .into_iter()
-            .flat_map(|r| self.rows[r].clips.iter().filter_map(|clip| clip.link))
+            .flat_map(|r| self.rows[r].clips.iter().filter_map(Clip::component_link))
             .collect();
         let open = || {
             self.rows.iter().enumerate().filter(|(index, row)| {
@@ -226,7 +238,7 @@ impl Edit<'_> {
         let paired = open().find(|(_, row)| {
             row.clips
                 .iter()
-                .any(|clip| clip.link.is_some_and(|id| links.contains(&id)))
+                .any(|clip| clip.component_link().is_some_and(|id| links.contains(&id)))
         });
         paired
             .or_else(|| {
@@ -279,44 +291,167 @@ impl Edit<'_> {
         arrival: BridgeStreamsArrival,
         span: Option<(Rational, Rational)>,
     ) -> Cut {
+        let file = self
+            .of
+            .project()?
+            .read()
+            .map_err(|_| BridgeError::ReadFailed)?
+            .path
+            .clone();
+        let doc = self.base.clone().ok_or(BridgeError::InvalidComp)?;
+        let source = self.footage_source(&doc, file.as_deref(), footage)?;
         let source_in = Rational::new(source_in.num, source_in.den)?;
         let source_out = Rational::new(source_out.num, source_out.den)?;
-        let length = source_out.checked_sub(source_in)?;
-        if source_in.is_negative() || length <= Rational::ZERO {
-            return Err(BridgeError::InvalidTime.into());
-        }
         let (at, end) = match span {
             Some(span) => span,
             None => {
                 let at = self.time(at_frame.max(0))?;
-                (at, at.checked_add(length)?)
+                (at, at.checked_add(source_out.checked_sub(source_in)?)?)
             }
         };
+        self.land_footage(
+            FootagePlacement {
+                target,
+                item: footage.id(),
+                source_in,
+                source_out,
+                at,
+                end,
+                insert,
+                linked,
+                arrival,
+            },
+            &source,
+        )?;
+        Ok(())
+    }
+
+    fn footage_source<'d>(
+        &self,
+        doc: &'d lumit_core::model::Document,
+        file: Option<&std::path::Path>,
+        footage: &FootageReference,
+    ) -> Cut<Source<'d>> {
+        if footage.project_id() != self.of.project_id() {
+            return Err(BridgeError::InvalidItem.into());
+        }
+        let Some(ProjectItem::Footage(f)) = doc.item(footage.id()) else {
+            return Err(BridgeError::InvalidItem.into());
+        };
+        Ok(Source::footage(file, f))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn place_selection(
+        &mut self,
+        items: &[FootageReference],
+        target: Option<LayerReference>,
+        at_frame: i64,
+        across: bool,
+        sound_only: bool,
+        linked: bool,
+        arrival: BridgeStreamsArrival,
+    ) -> Cut {
+        if items.is_empty() {
+            return Err(BridgeCutResult::Nothing.into());
+        }
+        let file = self
+            .of
+            .project()?
+            .read()
+            .map_err(|_| BridgeError::ReadFailed)?
+            .path
+            .clone();
+        let doc = self.base.clone().ok_or(BridgeError::InvalidComp)?;
+        let mut at = self.time(at_frame.max(0))?;
+        let mut picture = None;
+        let mut sound = None;
+        if let Some(layer) = target.filter(|_| !across) {
+            let r = self.row_of(layer.id()).ok_or(BridgeCutResult::Stale)?;
+            if self.rows[r].locked {
+                return Err(Stop::Locked(self.rows[r].id));
+            }
+            if self.rows[r].audio_only {
+                sound = Some(layer.id());
+            } else {
+                picture = Some(layer.id());
+            }
+        }
+        let sound_only = sound_only || sound.is_some();
+        for footage in items {
+            let source = self.footage_source(&doc, file.as_deref(), footage)?;
+            let item = footage.id();
+            let trim = doc.footage_trims.get(&item).filter(|_| !source.still());
+            let source_in = trim.and_then(|t| t.in_point).unwrap_or(Rational::ZERO);
+            let source_out = trim
+                .and_then(|t| t.out_point)
+                .or_else(|| {
+                    source
+                        .duration
+                        .filter(|&n| n > Rational::ZERO && !source.still())
+                })
+                .unwrap_or(Rational::new(5, 1)?);
+            let end = at.checked_add(source_out.checked_sub(source_in)?)?;
+            let video = !sound_only && source.picture();
+            if !video && !source.sound() {
+                return Err(BridgeCutResult::MissingStreams.into());
+            }
+            let onto = if video { &mut picture } else { &mut sound };
+            if !video && onto.is_none() && (sound_only || across) {
+                let r = self.add_row(
+                    None,
+                    true,
+                    f64::from(self.comp.width),
+                    f64::from(self.comp.height),
+                );
+                *onto = Some(self.rows[r].id);
+            }
+            let placed = self.land_footage(
+                FootagePlacement {
+                    target: *onto,
+                    item,
+                    source_in,
+                    source_out,
+                    at,
+                    end,
+                    insert: false,
+                    linked,
+                    arrival,
+                },
+                &source,
+            )?;
+            if across {
+                *onto = None;
+            } else {
+                *onto = Some(placed);
+                at = end;
+            }
+        }
+        Ok(())
+    }
+
+    fn land_footage(&mut self, placement: FootagePlacement, source: &Source<'_>) -> Cut<Uuid> {
+        let FootagePlacement {
+            target,
+            item,
+            source_in,
+            source_out,
+            at,
+            end,
+            insert,
+            linked,
+            arrival,
+        } = placement;
+        let length = source_out.checked_sub(source_in)?;
         let fills = end.checked_sub(at)?;
-        if fills <= Rational::ZERO {
+        if source_in.is_negative() || length <= Rational::ZERO || fills <= Rational::ZERO {
             return Err(BridgeError::InvalidTime.into());
         }
-        let item = footage.id();
-        let (name, picture, sound, streams, (_, width, height)) = {
-            let proj = self.of.project()?;
-            let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-            let doc = state.store.snapshot();
-            let Some(ProjectItem::Footage(f)) = doc.item(item) else {
-                return Err(BridgeError::InvalidItem.into());
-            };
-            let file = state.path.clone();
-            drop(state);
-            let source = Source::footage(file.as_deref(), f);
-            (
-                f.name.clone(),
-                source.picture(),
-                source.sound(),
-                source.streams(),
-                source.span_and_size(&self.comp),
-            )
-        };
-        // What each clip that sounds plays: the first stream as ever, every
-        // stream mixed, or a clip to a stream.
+        let picture = source.picture();
+        let sound = source.sound();
+        let streams = source.streams();
+        let (_, width, height) = source.span_and_size(&self.comp);
+        let name = source.name;
         let sounds = arrival.sounds(streams.len());
         let target = match target {
             Some(layer) => Some(self.row_of(layer).ok_or(BridgeError::NotSequence)?),
@@ -361,7 +496,7 @@ impl Edit<'_> {
             }
             let (w, h) = (f64::from(self.comp.width), f64::from(self.comp.height));
             let name = match plays.places() {
-                [place] if n > 0 => Some(crate::streams::split_name(&name, *place, &streams)),
+                [place] if n > 0 => Some(crate::streams::split_name(name, *place, &streams)),
                 _ => None,
             };
             landings[n] = Some(self.add_row(name, true, w, h));
@@ -372,11 +507,9 @@ impl Edit<'_> {
             .into_iter()
             .chain(sound_rows.iter().copied())
             .collect();
-        if rows.is_empty() {
-            return Err(BridgeCutResult::WrongLayer.into());
-        }
-        if rows.iter().any(|r| self.rows[*r].locked) {
-            return Err(BridgeCutResult::Locked.into());
+        let landed = self.rows[*rows.first().ok_or(BridgeCutResult::WrongLayer)?].id;
+        if let Some(&r) = rows.iter().find(|&&r| self.rows[r].locked) {
+            return Err(Stop::Locked(self.rows[r].id));
         }
         if insert {
             // A clip the point falls inside is cut there, so its later half
@@ -410,7 +543,7 @@ impl Edit<'_> {
             row.clips.push(clip);
             row.clips = self.divisions.overwrite(&row.clips, dropped).into();
         }
-        Ok(())
+        Ok(landed)
     }
 
     pub(super) fn place_comp(

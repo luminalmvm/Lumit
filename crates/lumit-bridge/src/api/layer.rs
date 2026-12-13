@@ -6121,19 +6121,7 @@ impl LayerReference {
     /// asked for.
     #[frb(sync)]
     pub fn add_clip_effect(&self, clip: Uuid, name: String) -> Result<(), BridgeError> {
-        if lumit_core::fx::catalogue::BUILTIN_DEFS
-            .get(&name)
-            .is_some_and(|def| def.schema().category.is_driver())
-            || name == lumit_core::fx::effects::grade_group::GRADE_GROUP
-        {
-            return Err(BridgeError::UnknownEffectName);
-        }
-        // The clip's own picture is the raster its effects run on, so a
-        // Transform lands centred on that, not on the composition.
-        let (width, height) = self.clip_picture_size(clip)?;
-        let mut instance = lumit_core::fx::builtins::instantiate_for_raster(&name, width, height)
-            .ok_or(BridgeError::UnknownEffectName)?;
-        lumit_core::fx::builtins::point_self_layer_params_at(&mut instance, self.layer_id);
+        let instance = self.fresh_clip_effect(clip, &name)?;
         self.with_instances(InstanceHome::Clip(clip), move |effects| {
             effects.push(instance);
             Ok(())

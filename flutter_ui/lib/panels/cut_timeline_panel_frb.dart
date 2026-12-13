@@ -11,6 +11,7 @@
 // Everything drawn rides in on the read model. The bridge is crossed from a
 // released gesture and from the picture fetches for the visible clips alone.
 
+import '../state/timeline_selection.dart' show ClipSelectionScope;
 import 'dart:async';
 import 'dart:math';
 
@@ -30,7 +31,7 @@ import 'package:lumit_flutter/src/rust/api/cut/selection.dart';
 import 'package:lumit_flutter/src/rust/api/cut/multicam.dart';
 import 'package:lumit_flutter/src/rust/api/multicam.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart'
-    show BridgeKeyframe, BridgeRational, BridgeScalar, BridgeScalar_Static;
+    show BridgeKeyframe, BridgeScalar, BridgeScalar_Static;
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -141,6 +142,7 @@ import 'volume_band_frb.dart'
     show BandKind, EnvelopesShown, VolumeBand, VolumeBandState, volumeBandFloorDb;
 
 part 'cut_clip_menu.dart';
+part 'clip_edit_preview.dart';
 part 'cut_microphone.dart';
 part 'audio_nle_master.dart';
 part 'audio_nle_spectrum.dart';
@@ -531,6 +533,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _audioOutline.dispose();
     _audioLane.dispose();
     _hLane.dispose();
+    clipPreview.finish(restore: false);
     _drag.dispose();
     _layerPreview.dispose();
     _caught.dispose();
@@ -609,7 +612,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
 
   // A click changes the painted selection and the panels observing cutClip.
   // Leave row layout, the ruler and media scheduling out of the pointer path.
-  void _changePick(VoidCallback update) {
+  void _changePick(VoidCallback update, {bool isolated = false}) {
     final previous = _selected;
     update();
     if (!identical(previous, _selected)) {
@@ -626,12 +629,12 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         if (signal != null) signal.value++;
       }
     }
-    _publishPick();
+    _publishPick(isolated: isolated);
   }
 
   /// The clip Effect controls shows: the pressed clip when the selection is
   /// that clip and no more than the clips linked to it, else none.
-  void _publishPick() {
+  void _publishPick({bool isolated = false}) {
     final ui = _ui;
     if (ui == null) return;
     ({LayerReference layer, UuidValue clip})? pick;
@@ -651,7 +654,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       ui.setSelection([pick.layer]);
       _selected = ids;
     }
-    ui.selectTimelineClips(_selected, primary: pick?.clip.toString(), selectLayer: false);
+    ui.selectTimelineClips(_selected, primary: pick?.clip.toString(), selectLayer: false,
+        scope: isolated ? ClipSelectionScope.individual
+            : widget.audio ? ClipSelectionScope.audioTracks : ClipSelectionScope.allTracks);
   }
 
   /// Another layer picked anywhere lets the clips go: Effect controls is
@@ -1051,7 +1056,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       case 'cut.transition.default':
         _defaultTransition(ui, comp);
       case 'cut.duplicate':
-        if (comp != null && cutPicked.isNotEmpty) _duplicatePicked(comp);
+        if (comp != null && cutPicked.isNotEmpty) _duplicatePicked();
       case 'cut.insert.title':
         if (widget.audio) return false;
         if (comp != null) {
@@ -1294,36 +1299,13 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       ui.reportCut(BridgeCutResult.nothing);
       return;
     }
-    final done = <String>{};
-    for (final track in tracks) {
-      BridgeClip? clip;
-      var endEdge = true;
-      final (lo, hi) = track.window(point, point);
-      for (var i = lo; i < hi; i++) {
-        final each = track.clips[i];
-        if (each.endFrame.toInt() == point) {
-          clip = each;
-          endEdge = true;
-          break;
-        }
-        if (each.startFrame.toInt() == point) {
-          clip = each;
-          endEdge = false;
-        }
-      }
-      if (clip == null || done.contains(clip.id.toString())) continue;
-      done.addAll(_withMates(clip.id.toString()));
-      // A kind wants an edit point to be, and a lone edge just fades.
-      final kind = _settings.cutDefaultTransition;
-      if (kind != null &&
-          track.kind == CutTrackKind.picture &&
-          cutClipAcross(track, clip, endEdge: endEdge) != null) {
-        _setKind(comp, track, clip, endEdge, kind, _secondFrames(ui));
-      } else {
-        _transition(ui, comp, clip,
-            endEdge: endEdge, frames: _secondFrames(ui));
-      }
-    }
+    _editSelection(BridgeSelectionEdit.transitionAt(
+      layers: [for (final track in tracks) track.entry.layer.internallayerId],
+      frame: point,
+      frames: _secondFrames(ui),
+      kind: _settings.cutDefaultTransition,
+      linked: picked ? _linkedPicks : _linked,
+    ));
   }
 
   /// F: what the clip under the playhead is showing, on the track in hand
@@ -1354,12 +1336,12 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       ui.reportCut(BridgeCutResult.nothing);
       return;
     }
-    _afterCut(_cut(() => comp.cutRoll(
+    _editSelection(BridgeSelectionEdit.roll(
           clip: clip.id,
           endEdge: next,
           toFrame: at,
-          linked: _linked,
-        )));
+          linked: linkedForClip(clip.id.toString()),
+        ));
   }
 
   /// Alt with an arrow: the picked clips move by a frame or five, or up or
@@ -1383,14 +1365,15 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       }
       target = _tracks[to].entry.layer;
     }
-    _afterCut(_cut(() => comp.cutMove(
+    _editSelection(BridgeSelectionEdit.move(
           clips: ids,
           grabbed: grabbed.id,
           byFrames: frames,
           target: target,
-          linked: _linked,
-          how: _how(),
-        )));
+          linked: _linkedPicks,
+          copy: false,
+      how: _how(),
+        ));
   }
 
   /// D: the clips under the playhead become the selection, on the picked
@@ -2205,7 +2188,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         } else if (!_selected.contains(id)) {
           _selected = these;
         }
-      });
+      }, isolated: isolated);
     }
     // What the press can do with the tool in hand. Roll wants an edit
     // point, which is an edge; Slip and Slide want a body. A press that
@@ -2366,6 +2349,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _clipDragSnap.reset();
     _boundsKey = null;
     _press = null;
+    clipPreview.finish();
     _drag.value = null;
     _caught.value = null;
     _hint.value = null;
@@ -2373,11 +2357,6 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _hover.value = null;
     _overGain.value = false;
     _overBadge.value = false;
-    // The Viewer goes back to the playhead's frame after a trim's preview.
-    if (_edgeShown) {
-      _edgeShown = false;
-      _ui?.requestFrame();
-    }
     if (_ranging) {
       _rangeStart = null;
       _rangePreview.value = null;
@@ -2422,89 +2401,17 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     );
   }
 
-  /// The drag as it stands, published for the lanes: the frames, what it
-  /// snapped to, and the readout beside the pointer, which says how far a
-  /// clip has gone, or how long a fade in hand now is.
-  /// The Viewer samples the latest drag once per animation frame, so mouse
-  /// polling faster than the display does not queue more render requests.
-  bool _edgeDue = false;
-  bool _edgeShown = false;
-
-  void _showEdge() {
-    if (_edgeDue) return;
-    _edgeDue = true;
-    WidgetsBinding.instance.scheduleFrameCallback((_) {
-      _edgeDue = false;
-      final held = _press;
-      final drag = _drag.value;
-      final ui = _ui;
-      final comp = ui?.selectedComp;
-      final clip = held?.clip;
-      final row = held?.track;
-      if (held == null ||
-          drag == null ||
-          ui == null ||
-          comp == null ||
-          clip == null ||
-          (ui.playing.value || ui.viewerSuspended.value)) {
-        return;
-      }
-      if (row == null || row >= _tracks.length) return;
-      if (held.grab == BarGrab.move) {
-        if (drag.shift == 0 && drag.trackShift == 0 && drag.sub == 0) {
-          if (_edgeShown) ui.requestFrame();
-          _edgeShown = false;
-          return;
-        }
-        final start = max(0, clip.startFrame + drag.shift);
-        final end = clip.endFrame + drag.shift;
-        final playhead = ui.playheadFrame.value;
-        final frame = playhead >= start && playhead < end ? playhead : start;
-        try {
-          comp.cutPreviewMove(
-            frame: frame,
-            scale: ui.viewerScale,
-            clips: _moveClipIds(drag),
-            grabbed: clip.id,
-            byFrames: drag.shift,
-            target: _moveTarget(clip, drag.trackShift),
-            linked: _linked,
-            copy: drag.copy,
-            how: _how(sub: drag.sub, copy: drag.copy),
-          );
-          _edgeShown = true;
-        } catch (_) {}
-        return;
-      }
-      final head = held.grab == BarGrab.trimIn;
-      final start = clip.startFrame.toInt() + (head ? drag.shift : 0);
-      final end = clip.endFrame.toInt() + (head ? 0 : drag.shift);
-      if (end <= start) return;
-      try {
-        comp.renderFrameWithClipSpan(
-          frame: max(0, head ? start : end - 1),
-          scale: 1.0,
-          layer: _tracks[row].entry.layer,
-          clip: clip.id,
-          startFrame: start,
-          endFrame: end,
-        );
-        _edgeShown = true;
-      } catch (_) {}
-    });
-  }
-
   void _showDrag(_Press held) {
     final drag = _dragOf(held);
     final was = _drag.value;
     if (was == null || !_sameDrag(was, drag)) {
       _drag.value = drag;
       if (held.fade == null) _queueRefresh();
-      if (held.fade == null &&
-          !held.stretch &&
-          held.clip != null &&
-          (held.tool == CutTool.select || held.tool == CutTool.ripple)) {
-        _showEdge();
+      final revision = _tracksRevision;
+      if (revision == null || (drag.shift == 0 && drag.trackShift == 0 && drag.sub == 0)) {
+        clipPreview.finish();
+      } else {
+        clipPreview.update(_ui!, revision, held.clip!, _dragEdit(drag, held));
       }
     }
     final row = cutTrackAt(_tracks, held.at.dy, _tops) ?? held.track ?? 0;
@@ -2626,8 +2533,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     if (held == null) return;
     final ranging = _ranging;
     final range = _rangePreview.value;
-    final drag = _drag.value;
     final commit = _escape.end();
+    clipPreview.finish(commit: commit);
     _clearDrag();
     if (!commit) return;
     if (ranging && held.moved) {
@@ -2642,7 +2549,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     if (held.tool == CutTool.razor) {
       if (held.moved || held.track == null) return;
       _razorCut(
-          _tracks[held.track!].entry, _razorFrameAt(held.from.dx).round());
+          _tracks[held.track!].entry, _razorFrameAt(held.from.dx).round(),
+            isolated: held.isolated);
       return;
     }
     if (!held.moved &&
@@ -2673,7 +2581,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         when !held.moved && !held.additive && _toggleOnUp == null) {
       final id = clip.id.toString();
       final alone = held.isolated ? {id} : _withMates(id);
-      if (!setEquals(_selected, alone)) _changePick(() => _selected = alone);
+      if (!setEquals(_selected, alone)) _changePick(() => _selected = alone, isolated: held.isolated);
     }
     // A track click seeks directly to the frame under the pointer.
     if (!held.moved && held.tool == CutTool.select) {
@@ -2688,9 +2596,6 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       }
       _selectIn(Rect.fromPoints(held.from, held.at), held.additive);
       return;
-    }
-    if (drag != null) {
-      _commit(drag, stretch: held.stretch);
     }
   }
 
@@ -2989,77 +2894,59 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     return null;
   }
 
-  /// A gesture let go: written through the one Cut call the tool means, so
-  /// the links hold and the whole of it is one undo step. The engine decides
-  /// what it will take, and says why when it will not.
-  void _commit(CutDrag drag, {bool stretch = false}) {
-    final comp = _ui?.selectedComp;
-    if (comp == null) return;
-    if (drag.shift == 0 && drag.trackShift == 0 && drag.sub == 0) return;
-    final pressed = _pressedClip(drag);
-    if (pressed == null) return;
-    // A fade handle let go: the fade at that end is the length the handle
-    // was dragged to, and none at all back at the corner.
-    if (drag.fade case final into?) {
-      final ui = _ui!;
-      final fps = ui.model.fps;
-      final frames = cutFadeFrames(pressed, fps, into: into, shift: drag.shift);
-      if (frames == cutFadeFrames(pressed, fps, into: into)) return;
-      _transition(ui, comp, pressed, endEdge: !into, frames: frames);
-      return;
-    }
-    final linked = linkedForClip(pressed.id.toString());
-    if (stretch && drag.grab != BarGrab.move) {
-      final into = drag.grab == BarGrab.trimIn;
-      _ui!.commitClipEdit(BridgeSelectionEdit.stretch(
-        clips: [pressed.id],
-        frames: pressed.endFrame - pressed.startFrame + (into ? -drag.shift : drag.shift),
-        fromStart: into,
-        ripple: drag.tool == CutTool.ripple,
+  BridgeSelectionEdit _dragEdit(CutDrag drag, _Press held) {
+    final clip = held.clip!;
+    final linked = linkedForClip(clip.id.toString());
+    final shift = drag.shift;
+    final into = drag.grab == BarGrab.trimIn;
+    final ripple = drag.tool == CutTool.ripple;
+    if (drag.fade case final rising?) {
+      return BridgeSelectionEdit.transition(
+        clip: clip.id,
+        endEdge: !rising,
+        frames: cutFadeFrames(clip, _ui!.model.heldFps, into: rising, shift: shift),
         linked: linked,
-      ));
-      return;
+      );
     }
-    final result = _cut(() => switch ((drag.tool, drag.grab)) {
-          (CutTool.roll, _) => comp.cutRoll(
-              clip: pressed.id,
-              endEdge: drag.grab == BarGrab.trimOut,
-              toFrame: drag.editPoint! + drag.shift,
-              linked: linked,
-            ),
-          (CutTool.slip, _) =>
-            comp.cutSlip(clip: pressed.id, byFrames: drag.shift, linked: linked),
-          (CutTool.slide, _) => comp.cutSlide(
-              clip: pressed.id, byFrames: drag.shift, linked: linked),
-          (_, BarGrab.trimIn) => comp.cutTrim(
-              clip: pressed.id,
-              startFrame: pressed.startFrame + drag.shift,
-              endFrame: pressed.endFrame,
-              ripple: drag.tool == CutTool.ripple,
-              linked: linked,
-              overlap: _autoCrossfade,
-              transition: _settings.cutDefaultTransition,
-            ),
-          (_, BarGrab.trimOut) => comp.cutTrim(
-              clip: pressed.id,
-              startFrame: pressed.startFrame,
-              endFrame: pressed.endFrame + drag.shift,
-              ripple: drag.tool == CutTool.ripple,
-              linked: linked,
-              overlap: _autoCrossfade,
-              transition: _settings.cutDefaultTransition,
-            ),
-          (_, BarGrab.move) =>
-            (_duplicating ? comp.cutDuplicate : comp.cutMove)(
-              clips: _moveClipIds(drag),
-              grabbed: pressed.id,
-              byFrames: drag.shift,
-              target: _moveTarget(pressed, drag.trackShift),
-              linked: linked,
-              how: _how(sub: drag.sub, copy: _duplicating),
-            ),
-        });
-    _afterCut(result);
+    if (held.stretch && drag.grab != BarGrab.move) {
+      return BridgeSelectionEdit.stretch(
+        clips: [clip.id],
+        frames: clip.endFrame - clip.startFrame + (into ? -shift : shift),
+        fromStart: into,
+        ripple: ripple,
+        linked: linked,
+      );
+    }
+    return switch ((drag.tool, drag.grab)) {
+      (CutTool.roll, _) => BridgeSelectionEdit.roll(
+          clip: clip.id,
+          endEdge: !into,
+          toFrame: drag.editPoint! + shift,
+          linked: linked,
+        ),
+      (CutTool.slip, _) => BridgeSelectionEdit.slip(
+          clip: clip.id, byFrames: shift, linked: linked),
+      (CutTool.slide, _) => BridgeSelectionEdit.slide(
+          clip: clip.id, byFrames: shift, linked: linked),
+      (_, BarGrab.move) => BridgeSelectionEdit.move(
+          clips: _moveClipIds(drag),
+          grabbed: clip.id,
+          byFrames: shift,
+          target: _moveTarget(clip, drag.trackShift),
+          linked: linked,
+          copy: drag.copy,
+          how: _how(sub: drag.sub, copy: drag.copy),
+        ),
+      _ => BridgeSelectionEdit.trim(
+          clip: clip.id,
+          startFrame: clip.startFrame + (into ? shift : 0),
+          endFrame: clip.endFrame + (into ? 0 : shift),
+          ripple: ripple,
+          linked: linked,
+          overlap: drag.overlap,
+          transition: _settings.cutDefaultTransition,
+        ),
+    };
   }
 
   List<UuidValue> _moveClipIds(CutDrag drag) => [
@@ -3067,16 +2954,6 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
           if (_trackOfClip[id] case final at?)
             if (_tracks[at].clip(id) case final clip?) clip.id,
       ];
-
-  /// The clip the press began on, which [_press] no longer holds once the
-  /// pointer is up: what a move of several is grabbed by, and what an edge
-  /// gesture acts on.
-  BridgeClip? _pressedClip(CutDrag drag) {
-    final id = _lastPressed;
-    if (id == null || !drag.clips.contains(id)) return null;
-    final at = _trackOfClip[id];
-    return at == null ? null : _tracks[at].clip(id);
-  }
 
   String? _lastPressed;
 
@@ -3092,20 +2969,15 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
 
   /// The razor, aimed at the track that was clicked, or with Shift at every
   /// unlocked track, which an empty list means to the engine.
-  void _razorCut(BridgeLayerEntry clicked, int frame) {
+  void _razorCut(BridgeLayerEntry clicked, int frame, {required bool isolated}) {
     final comp = _ui?.selectedComp;
     if (comp == null) return;
     final all = HardwareKeyboard.instance.isShiftPressed;
-    var result = BridgeCutResult.nothing;
-    // Named here, or a footage layer's step takes its first op's name.
-    asOneUndoStep(Provider.of<LumitState>(context, listen: false).project, () {
-      result = _cut(() => comp.cutRazor(
-            layers: all ? const [] : [clicked.layer],
-            atFrame: frame,
-            linked: _linked,
-          ));
-    }, name: all ? 'Split all tracks' : 'Split');
-    _afterCut(result);
+    _editSelection(BridgeSelectionEdit.razor(
+      layers: all ? const [] : [clicked.layer],
+      atFrame: frame,
+      linked: _linked && !isolated,
+    ));
   }
 
   List<Widget> _regionRows(LumitUiState ui, CompositionReference comp,
@@ -3595,7 +3467,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       width: 200,
       rows: (close) => [
         if (kinds) ...[
-          ..._kindRows((_) => close(null), 'ctl-fade-kind', comp, track, clip,
+          ..._kindRows((_) => close(null), 'ctl-fade-kind', track, clip,
               !into, 0),
           const MenuDivider(),
         ],
@@ -3648,7 +3520,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         decimals: 0,
       );
       if (typed == null || !mounted || typed.round() == now) return;
-      _transition(ui, comp, clip, endEdge: !into, frames: typed.round());
+      _transition(clip, endEdge: !into, frames: typed.round());
       return;
     }
     if (picked == 'custom') {
@@ -3666,43 +3538,19 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     } else if (picked is BridgeClipFadeShape) {
       _applyFade(clip, into, picked, picked);
     } else {
-      _transition(ui, comp, clip, endEdge: !into, frames: 0);
+      _transition(clip, endEdge: !into, frames: 0);
     }
   }
 
   void _applyFade(BridgeClip clip, bool into,
       BridgeClipFadeShape? outgoing, BridgeClipFadeShape? incoming) {
-    // Each fade keeps its own length: an overlap takes its length from the
-    // clips, and a stored 0 stays 0 when they are pulled apart.
-    void write(CutTrack on, BridgeClip c, {required bool rising}) {
-      final shape = rising ? incoming : outgoing;
-      if (shape == null) return;
-      final held = rising ? c.fadeIn : c.fadeOut;
-      final fade = BridgeClipFade(seconds: held.seconds, shape: shape);
-      try {
-        on.entry.layer.setClipFade(
-            clip: c.id,
-            fadeIn: rising ? fade : null,
-            fadeOut: rising ? null : fade);
-      } catch (_) {}
-    }
-
-    asOneUndoStep(Provider.of<LumitState>(context, listen: false).project, () {
-      for (final id in _withMates(clip.id.toString())) {
-        final at = _trackOfClip[id];
-        final each = at == null ? null : _tracks[at].clip(id);
-        if (at == null || each == null) continue;
-        final on = _tracks[at];
-        final other = clipFadePartner(on.clips, each, into: into);
-        // A clip the menu reaches through its links or its group, with no
-        // fade or overlap at that end, is left as it is.
-        final held = into ? each.fadeIn : each.fadeOut;
-        if (each.id != clip.id && held.seconds <= 0 && other == null) continue;
-        write(on, each, rising: into);
-        if (other != null) write(on, other, rising: !into);
-      }
-    });
-    _afterCut(BridgeCutResult.done);
+    _editSelection(BridgeSelectionEdit.fadeCurve(
+      clip: clip.id,
+      into: into,
+      linked: linkedForClip(clip.id.toString()),
+      outgoing: outgoing,
+      incoming: incoming,
+    ));
   }
 
   Offset? _pointOnLanes(Offset global) {
@@ -3874,86 +3722,32 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final under = track == null || at == null
         ? null
         : cutClipGrabAt(track, _laneAxis, at.dx)?.clip;
-    if (under != null && HardwareKeyboard.instance.isAltPressed) {
-      var result = BridgeCutResult.nothing;
-      asOneUndoStep(Provider.of<LumitState>(context, listen: false).project,
-          () {
-        for (final f in footage) {
-          result = _cut(() => comp.cutAddTake(clip: under.id, footage: f));
-          if (result != BridgeCutResult.done) break;
-        }
-      });
-      _afterCut(result);
+    final takes = under != null && HardwareKeyboard.instance.isAltPressed;
+    final across = HardwareKeyboard.instance.isShiftPressed;
+    final frame = atFrame ??
+        (at == null ? ui.playheadFrame.value : _laneAxis.frameAt(at.dx));
+    final revision = comp.documentRevision();
+    final action = takes
+        ? BridgeSelectionEdit.takes(clip: under.id, footage: footage)
+        : BridgeSelectionEdit.place(
+            footage: footage,
+            target: target,
+            atFrame: frame,
+            across: across,
+            soundOnly: widget.audio,
+            linked: _linked,
+            arrival: ui.streamsArrival,
+          );
+    for (final item in footage) {
+      if (!mounted || ui.selectedComp != comp) return;
+      try {
+        if ((ui.itemFacts(item) ?? await item.mediaInfo()) != null) continue;
+      } catch (_) {}
+      if (mounted) ui.reportCut(BridgeCutResult.missingStreams);
       return;
     }
-    // Shift lays each file on a track of its own, all at one frame, as
-    // Vegas's Add across tracks.
-    final across = HardwareKeyboard.instance.isShiftPressed;
-    final drops = <(FootageReference, BridgeMediaInfo)>[];
-    for (final f in footage) {
-      // The item's length is what the Project panel has usually probed
-      // already. One it has not is probed here, and one that will not probe
-      // has no length to place.
-      var facts = ui.itemFacts(f);
-      try {
-        facts ??= await f.mediaInfo();
-      } catch (_) {
-        continue;
-      }
-      if (facts != null && (!widget.audio || facts.audioCodec != null)) {
-        drops.add((f, facts));
-      }
-    }
-    if (!mounted) return;
-    var frame = atFrame ??
-        (at == null ? ui.playheadFrame.value : _laneAxis.frameAt(at.dx));
-    var onto = across ? null : target;
-    var result = BridgeCutResult.nothing;
-    var placed = false;
-    asOneUndoStep(Provider.of<LumitState>(context, listen: false).project,
-        () {
-      for (final (f, facts) in drops) {
-        // A still has no length of its own, so it takes five seconds.
-        final length = facts.duration.num > 0 && facts.duration.den > 0
-            ? facts.duration
-            : const BridgeRational(num: 5, den: 1);
-        BridgeFootageTrim? trim;
-        if (LumitUiState.framesOf(facts) > 1) {
-          try {
-            trim = f.trim();
-          } catch (_) {}
-        }
-        final start = trim?.trimIn ?? const BridgeRational(num: 0, den: 1);
-        final end = trim?.trimOut ?? length;
-        final destination = widget.audio
-            ? onto ?? comp.addEmptyAudioLayer()
-            : onto;
-        result = _cut(() => comp.cutPlace(
-              target: destination,
-              footage: f,
-              sourceIn: start,
-              sourceOut: end,
-              atFrame: frame,
-              insert: false,
-              linked: _linked,
-              arrival: ui.streamsArrival,
-            ));
-        if (result != BridgeCutResult.done) break;
-        placed = true;
-        if (across) continue;
-        // The rest follow on the track the first made, one after another in
-        // the order they were picked.
-        onto ??= widget.audio ? destination
-            : facts.videoCodec == null ? null : comp.getLayers().firstOrNull;
-        frame += ((end.num / end.den - start.num / start.den) * ui.model.fps)
-            .round();
-      }
-    });
-    _afterCut(result);
-    // A refusal part way leaves the files before it down.
-    if (placed && result != BridgeCutResult.done) {
-      _afterCut(BridgeCutResult.done);
-    }
+    if (!mounted || ui.selectedComp != comp) return;
+    ui.commitClipEdit(action, revision: revision);
   }
 
   void _dropComp(

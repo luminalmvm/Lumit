@@ -78,7 +78,7 @@ impl Edit<'_> {
 
     /// Add a footage item to a clip as one more take, from its marked In or
     /// its start, and show it.
-    pub(super) fn add_take(mut self, clip: Uuid, footage: &FootageReference) -> Cut {
+    pub(super) fn add_take(&mut self, clip: Uuid, footage: &FootageReference) -> Cut {
         if self.of.project_id() != footage.project_id() {
             return Err(BridgeError::InvalidItem.into());
         }
@@ -95,7 +95,7 @@ impl Edit<'_> {
             })
             .collect();
         self.replace(focus, &targets, footage.id(), super::place::Arrival::Take)?;
-        self.commit()
+        Ok(())
     }
 }
 
@@ -106,7 +106,10 @@ impl CompositionReference {
         clip: Uuid,
         footage: &FootageReference,
     ) -> Result<BridgeCutResult, BridgeError> {
-        cut(self, |edit| edit.add_take(clip, footage))
+        self.cut_action(BridgeSelectionEdit::Takes {
+            clip,
+            footage: vec![footage.clone()],
+        })
     }
 
     #[frb(sync)]

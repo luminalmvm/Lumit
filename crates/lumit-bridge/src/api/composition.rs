@@ -2321,26 +2321,6 @@ impl CompositionReference {
         }))
     }
 
-    /// Ask for `frame` with one clip trimmed to `start_frame..end_frame`, as
-    /// `LayerReference::trim_clip` would leave it: the live edge drag, which
-    /// never touches the document. A moved head moves the source in-point
-    /// with it, so the Viewer shows the frame at the edge.
-    #[frb(sync)]
-    pub fn render_frame_with_clip_span(
-        &self,
-        frame: u64,
-        scale: f32,
-        layer: LayerReference,
-        clip: Uuid,
-        start_frame: i64,
-        end_frame: i64,
-    ) -> Result<(), BridgeError> {
-        self.dispatch(RenderCompWithPreview(RenderCompRequestWithPreview {
-            clip_span: Some((clip, start_frame, end_frame)),
-            ..self.preview_frame(frame, scale, layer)
-        }))
-    }
-
     /// Ask for `frame` with one layer's Retime map replaced — the live graph
     /// drag on the Retime channel, which never touches the document.
     ///

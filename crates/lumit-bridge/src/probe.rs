@@ -413,6 +413,38 @@ pub(crate) fn probed_off_thread(path: &std::path::Path) -> Option<bool> {
         .map(|e| e.off_thread)
 }
 
+#[cfg(feature = "media")]
+pub(crate) fn duration(
+    info: &lumit_media::probe::MediaProbe,
+) -> Option<lumit_core::time::Rational> {
+    use lumit_core::time::{CompTime, FrameRate, Rational};
+    let length = Rational::from_f64_on_grid(info.duration_seconds, Rational::FLICK_DEN).ok()?;
+    let video = info
+        .video
+        .as_ref()
+        .and_then(|v| FrameRate::new(v.fps_num.try_into().ok()?, v.fps_den.try_into().ok()?).ok());
+    let audio = info
+        .audio
+        .as_ref()
+        .and_then(|a| FrameRate::new(a.sample_rate.try_into().ok()?, 1).ok());
+    let unit = Rational::new(1, 1_000_000).ok()?;
+    for grid in video.into_iter().chain(audio) {
+        let n = grid.nearest_frame_at(CompTime(length));
+        if n > 0 {
+            if let Ok(CompTime(exact)) = grid.time_of_frame(n) {
+                if exact
+                    .max(length)
+                    .checked_sub(exact.min(length))
+                    .is_ok_and(|gap| gap <= unit)
+                {
+                    return Some(exact);
+                }
+            }
+        }
+    }
+    Some(length)
+}
+
 #[cfg(all(test, feature = "media"))]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {

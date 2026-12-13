@@ -12,6 +12,7 @@
 // Zero bridge calls to draw: every clip and its map ride in on the comp read
 // model. The bridge is crossed only when a gesture commits.
 
+import '../state/timeline_selection.dart' show ClipSelectionScope;
 import 'timeline_snap.dart' show SnapTarget;
 import 'dart:math' as math;
 
@@ -19,6 +20,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/cut/selection.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart' show BridgeCutMove, BridgeCutResult;
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -207,11 +209,11 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
             ? ({...cutPicked}..removeAll(mates))
             : {...cutPicked, ...mates}
         : mates;
-    _publishPick(next, next.contains(id) ? id : next.firstOrNull);
+    _publishPick(next, next.contains(id) ? id : next.firstOrNull, isolated: keys.isAltPressed && next.length == 1);
   }
   /// The clip being dragged, what the gesture is doing to it, and how far it
   /// has travelled — so the drag previews and commits once, on release.
-  ({BridgeClip clip, _Grab grab, double dx})? _drag;
+  _InlineDrag? _drag;
 
   /// Each clip's waveform peaks, by clip id — the sound *inside* the
   /// cut, which is what a beat-checked edit is actually aimed at (docs/09 §4).
@@ -266,6 +268,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     widget.sourceWaves?.assets.removeListener(_queueWaves);
     widget.hScroll?.removeListener(_queueWaves);
     _waveReads.clear();
+    clipPreview.finish(restore: false);
     widget.sourceWaves?.views.keepRow(_waveRow, {});
     _ui?.cutClip.removeListener(_onPick);
     _ui?.timelineClipIds.removeListener(_onPick);
@@ -539,17 +542,10 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             supportedDevices: dragDevices,
-            onHorizontalDragStart: (_) =>
-                setState(() => _drag = (clip: clip, grab: grab, dx: 0)),
-            onHorizontalDragUpdate: (d) => setState(() {
-              final held = _drag;
-              if (held != null) {
-                _drag =
-                    (clip: held.clip, grab: held.grab, dx: held.dx + d.delta.dx);
-              }
-            }),
-            onHorizontalDragEnd: (_) => _commitDrag(),
-            onHorizontalDragCancel: () => setState(() => _drag = null),
+            onHorizontalDragStart: (_) => _beginDrag(clip, grab),
+            onHorizontalDragUpdate: (d) => _shiftDrag(d.delta.dx),
+            onHorizontalDragEnd: (_) => _finishDrag(commit: true),
+            onHorizontalDragCancel: _finishDrag,
             child: Center(
               child: Transform.rotate(
                 angle: math.pi / 4,
@@ -682,32 +678,16 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
           onTapUp: widget.razor ? null : (_) => _pickClip(clip, extend: true),
           supportedDevices: dragDevices,
           onHorizontalDragStart: (d) {
-            if (!cutPicked.contains(clip.id.toString()) || HardwareKeyboard.instance.isAltPressed) {
-              _pickClip(clip);
-            }
             final where = d.localPosition.dx;
-            setState(() => _drag = (
-              clip: clip,
-              grab: where < _edgeGrab
-                  ? _Grab.start
-                  : where > width - _edgeGrab
-                      ? _Grab.end
-                      : _Grab.body,
-              dx: 0,
-            ));
+            _beginDrag(clip, where < _edgeGrab
+                ? _Grab.start
+                : where > width - _edgeGrab
+                ? _Grab.end
+                : _Grab.body);
           },
-          onHorizontalDragUpdate: (d) => setState(() {
-            final held = _drag;
-            if (held != null) {
-              _drag = (
-                clip: held.clip,
-                grab: held.grab,
-                dx: held.dx + d.delta.dx,
-              );
-            }
-          }),
-          onHorizontalDragEnd: (_) => _commitDrag(),
-          onHorizontalDragCancel: () => setState(() => _drag = null),
+          onHorizontalDragUpdate: (d) => _shiftDrag(d.delta.dx),
+          onHorizontalDragEnd: (_) => _finishDrag(commit: true),
+          onHorizontalDragCancel: _finishDrag,
           child: Container(
             decoration: BoxDecoration(
               color: Color.alphaBlend(label.withValues(alpha: 0.26), t.surface1),
@@ -875,7 +855,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     _publishPick(picked, picked.contains(primary) ? primary : picked.firstOrNull);
   }
 
-  void _publishPick(Set<String> picked, String? primary) {
+  void _publishPick(Set<String> picked, String? primary, {bool isolated = false}) {
     final ui = _ui;
     if (ui == null) return;
     if (primary == null) {
@@ -887,7 +867,8 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     final track = _cutTracks[at];
     final clip = track.clip(primary);
     if (clip == null) return;
-    ui.selectTimelineClips(picked, primary: primary);
+    ui.selectTimelineClips(picked, primary: primary,
+        scope: isolated ? ClipSelectionScope.individual : ClipSelectionScope.allTracks);
     ui.clearEffectSelection();
   }
 
@@ -1017,28 +998,68 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     }
   }
 
-  void _commitDrag() {
-    final drag = _drag;
-    setState(() => _drag = null);
-    final comp = widget.comp;
-    if (drag == null || comp == null) return;
-    final shift = _draggedFrames(drag.dx);
-    if (shift == 0) return;
-    final clip = drag.clip;
-    final linked = linkedForClip(clip.id.toString());
-    switch (drag.grab) {
-      case _Grab.body:
-        _edit(() => comp.cutMove(clips: pickedClipIds(), grabbed: clip.id,
-            byFrames: shift, linked: linked,
-            how: const BridgeCutMove(overlap: false, ripple: false, nudgeTicks: 0)));
-      case _Grab.start:
-        _edit(() => comp.cutTrim(clip: clip.id, startFrame: clip.startFrame + shift,
-            endFrame: clip.endFrame, linked: linked, ripple: false, overlap: false));
-      case _Grab.end:
-        _edit(() => comp.cutTrim(clip: clip.id, startFrame: clip.startFrame,
-            endFrame: clip.endFrame + shift, linked: linked, ripple: false, overlap: false));
+  void _beginDrag(BridgeClip clip, _Grab grab) {
+    final ui = _ui;
+    final revision = ui?.model.heldRevision;
+    if (ui == null || revision == null || widget.comp != ui.selectedComp) return;
+    final id = clip.id.toString();
+    if (!cutPicked.contains(id) || HardwareKeyboard.instance.isAltPressed) {
+      _pickClip(clip);
     }
+    setState(() => _drag = _InlineDrag(clip, grab, revision, linkedForClip(id), pickedClipIds()));
   }
+
+  void _shiftDrag(double delta) {
+    final ui = _ui;
+    final held = _drag;
+    if (ui == null || held == null) return;
+    if (ui.selectedComp != widget.comp || ui.model.heldRevision != held.revision) {
+      _finishDrag();
+      return;
+    }
+    final was = _draggedFrames(held.dx);
+    held.dx += delta;
+    final shift = _draggedFrames(held.dx);
+    if (shift == was) return;
+    setState(() {});
+    if (shift == 0) {
+      clipPreview.finish();
+      return;
+    }
+    clipPreview.update(ui, held.revision, held.clip, held.motion(shift));
+  }
+
+  void _finishDrag({bool commit = false}) {
+    clipPreview.finish(commit: commit);
+    if (mounted) setState(() => _drag = null);
+  }
+}
+
+class _InlineDrag {
+  final BridgeClip clip;
+  final _Grab grab;
+  final int revision;
+  final bool linked;
+  final List<UuidValue> ids;
+  double dx = 0;
+
+  _InlineDrag(this.clip, this.grab, this.revision, this.linked, this.ids);
+
+  BridgeSelectionEdit motion(int shift) => grab == _Grab.body
+      ? BridgeSelectionEdit.move(
+          clips: ids,
+          grabbed: clip.id,
+          byFrames: shift,
+          linked: linked,
+          copy: false,
+          how: const BridgeCutMove(overlap: false, ripple: false, nudgeTicks: 0))
+      : BridgeSelectionEdit.trim(
+          clip: clip.id,
+          startFrame: clip.startFrame + (grab == _Grab.start ? shift : 0),
+          endFrame: clip.endFrame + (grab == _Grab.end ? shift : 0),
+          linked: linked,
+          ripple: false,
+          overlap: false);
 }
 
 enum _Grab { body, start, end }

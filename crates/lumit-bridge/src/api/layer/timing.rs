@@ -114,10 +114,7 @@ impl LayerReference {
                 let src = crate::api::footage::FootageReference::resolve_source(&proj, footage)?;
                 drop(proj);
                 let info = crate::probe::ensure_probed(&src)?;
-
-                Some(Duration(
-                    Rational::from_f64_on_grid(info.duration_seconds, 1000).ok()?,
-                ))
+                crate::probe::duration(&info).map(Duration)
             }
             _ => None,
         }

@@ -74,7 +74,7 @@ Future<void> showPrecomposeDialogFrb({
       onConfirm: (name, moveAttributes, adjustDuration, openNewComp) async {
         if (selectedClips.isNotEmpty) {
           final made = ui.foldTimelineSelection(comp, selectedClips,
-              linked: ui.cutLinked.value, name: name);
+              linked: ui.linkedForEdit, name: name);
           if (made == null) return l10n.precomposeFailed;
           ui.model.refresh();
           for (final row in ui.model.cutLayers) {

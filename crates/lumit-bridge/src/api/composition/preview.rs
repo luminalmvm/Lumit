@@ -22,7 +22,6 @@ impl CompositionReference {
             contents: None,
             masks: None,
             clip_retime: None,
-            clip_span: None,
             solid: None,
             retime: None,
         }

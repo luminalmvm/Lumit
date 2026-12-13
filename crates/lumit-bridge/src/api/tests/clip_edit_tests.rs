@@ -674,3 +674,179 @@ pub(super) fn speed(comp: &CompositionReference, clip: Uuid, percent: f64) {
         Ok(BridgeCutResult::Done)
     ));
 }
+
+#[cfg(feature = "media")]
+#[test]
+fn a_drop_and_its_effects_never_leave_a_partial_selection() -> Result<(), Box<dyn std::error::Error>>
+{
+    use crate::api::cut::selection::BridgeSelectionEdit as Edit;
+    use crate::api::layer::BridgeLayerSwitch;
+    use crate::api::streams::BridgeStreamsArrival;
+    use lumit_core::time::Rational;
+    let folder = tempfile::tempdir()?;
+    let project = LumitBridgeState::new_project(None)?;
+    let host = project.new_composition("Programme".into(), None)?;
+    let mut files = Vec::new();
+    for i in 0..3 {
+        let path = folder.path().join(format!("take-{i}.wav"));
+        std::fs::write(&path, wav(48_000, &vec![1000; 15989]))?;
+        files.push(project.import_footage(path.to_string_lossy().into_owned())?);
+    }
+    let picture = project.import_footage("stand-in.mov".into())?;
+    let place = |items, across| Edit::Place {
+        footage: items,
+        target: None,
+        at_frame: 0,
+        across,
+        sound_only: true,
+        linked: false,
+        arrival: BridgeStreamsArrival::First,
+    };
+    let revision = host.document_revision()?;
+    let partial = host.edit_selection(
+        place(vec![files[0].clone(), picture], false),
+        Some(revision),
+    )?;
+    assert_eq!(partial.result, BridgeCutResult::MissingStreams);
+    assert_eq!(host.document_revision()?, revision);
+    assert!(host.get_layers()?.is_empty());
+    assert_eq!(
+        host.edit_selection(place(files.clone(), false), Some(revision))?
+            .result,
+        BridgeCutResult::Done
+    );
+    let row = host.get_layers()?[0].clone();
+    let clips = row_clips(&row);
+    let duration = Rational::new(15989, 48000)?;
+    assert_eq!(clips.len(), 3);
+    for (i, clip) in clips.iter().enumerate() {
+        assert_eq!(clip.place_start, Rational::new(i as i64 * 15989, 48000)?);
+        assert_eq!(clip.place_duration, duration);
+    }
+    let effect = |clips| Edit::AudioEffect {
+        clips,
+        name: "audio_compressor".into(),
+    };
+    let selected: Vec<_> = clips.iter().map(|c| c.id).collect();
+    assert_eq!(
+        host.edit_selection(effect(selected), None)?.result,
+        BridgeCutResult::Done
+    );
+    assert!(row_clips(&row).iter().all(|c| c.effects.len() == 1));
+    project.undo()?;
+    assert_eq!(row_clips(&row), clips);
+    project.undo()?;
+    assert!(host.get_layers()?.is_empty());
+    assert_eq!(
+        host.edit_selection(place(files, true), None)?.result,
+        BridgeCutResult::Done
+    );
+    let rows = host.get_layers()?;
+    assert_eq!(rows.len(), 3);
+    rows[2].set_switch(BridgeLayerSwitch::Locked, true)?;
+    let frozen = host.document_revision()?;
+    let ids = rows.iter().map(|r| row_clips(r)[0].id).collect::<Vec<_>>();
+    for action in [
+        effect(ids.clone()),
+        Edit::Fade {
+            clips: ids.clone(),
+            end_edge: true,
+            frames: 4,
+        },
+        Edit::Label {
+            clips: ids,
+            label: Some(2),
+        },
+    ] {
+        let denied = host.edit_selection(action, Some(frozen))?;
+        assert_eq!(denied.locked_layer, Some(rows[2].id()));
+        assert_eq!(host.document_revision()?, frozen);
+    }
+    Ok(())
+}
+
+#[test]
+fn a_cut_clips_map_starts_where_the_clip_does() -> Result<(), Box<dyn std::error::Error>> {
+    let (_project, comp, layer) = sequenced_layer();
+    let whole = layer.get_info()?;
+    layer.cut_clip_at((whole.in_frame + whole.out_frame) / 2)?;
+    let clips = layer.get_clips()?;
+    assert_eq!(clips.len(), 2);
+    let right = clips
+        .iter()
+        .max_by_key(|c| c.start_frame)
+        .ok_or("later half")?;
+    assert!(!right.retimed);
+    assert!(right.retime.is_none());
+    let opens_at = right.source_in.num as f64 / right.source_in.den as f64;
+    assert!(
+        opens_at > 0.0,
+        "the later half starts part way into its media, not at the top of it"
+    );
+
+    speed(&comp, right.id, 300.0);
+    let ramped = layer
+        .get_clips()?
+        .into_iter()
+        .max_by_key(|c| c.start_frame)
+        .ok_or("ramped")?;
+    let Some(BridgeScalar::Keyframed(after)) = &ramped.retime else {
+        return Err("missing clip map".into());
+    };
+    assert!(
+        (after.first().ok_or("missing first key")?.value - opens_at).abs() < 1e-6,
+        "re-speeding pins a clip's first frame, it does not move it          back to the start of the media"
+    );
+    Ok(())
+}
+
+#[test]
+fn one_transition_on_two_rows_checks_the_last_row_before_changing_the_first(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::api::cut::selection::BridgeSelectionEdit as Edit;
+    use crate::api::layer::BridgeLayerSwitch;
+    let (project, host, top, frame) = cut_row(2);
+    let second = host.add_sequence_layer(None)?;
+    let old = row_clips(&top);
+    assert_eq!(
+        host.cut_duplicate(
+            old.iter().map(|c| c.id).collect(),
+            old[0].id,
+            0,
+            Some(second.clone()),
+            false,
+            BridgeCutMove {
+                overlap: false,
+                ripple: false,
+                nudge_ticks: 0,
+                transition: None
+            }
+        )?,
+        BridgeCutResult::Done
+    );
+    let also = row_clips(&second);
+    let action = || Edit::TransitionAt {
+        layers: vec![top.id(), second.id()],
+        frame,
+        frames: 10,
+        kind: None,
+        linked: false,
+    };
+    second.set_switch(BridgeLayerSwitch::Locked, true)?;
+    let revision = host.document_revision()?;
+    let refused = host.edit_selection(action(), Some(revision))?;
+    assert_eq!(refused.locked_layer, Some(second.id()));
+    assert_eq!(host.document_revision()?, revision);
+    assert_eq!(row_clips(&top), old);
+    second.set_switch(BridgeLayerSwitch::Locked, false)?;
+    assert_eq!(
+        host.edit_selection(action(), None)?.result,
+        BridgeCutResult::Done
+    );
+    assert_eq!(row_frames(&top), [(0, frame + 5), (frame - 5, 2 * frame)]);
+    assert_eq!(row_frames(&top), row_frames(&second));
+    project.undo()?;
+    assert_eq!(row_clips(&top), old);
+    assert_eq!(row_clips(&second), also);
+    Ok(())
+}

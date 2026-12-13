@@ -1301,7 +1301,3 @@ mod tests {
         assert_eq!(bar::read(comp, 5, 1000), vec![0; 5], "cleared means blank");
     }
 }
-
-#[cfg(test)]
-#[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-mod transport_cost {}

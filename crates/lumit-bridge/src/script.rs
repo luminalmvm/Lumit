@@ -382,7 +382,7 @@ pub(crate) fn footage_source(
 pub(crate) fn footage_info(
     source: lumit_media::sequence::MediaSource,
 ) -> Option<lumit_script::FootageInfo> {
-    use lumit_core::time::{Duration, FrameRate, Rational};
+    use lumit_core::time::{Duration, FrameRate};
     let info = crate::probe::held_or_probed(source)?;
     let video = info.video.as_ref();
     let runs = info.runs_as_video();
@@ -397,14 +397,13 @@ pub(crate) fn footage_info(
     // are 127/30 seconds exactly. Sound alone is read to the millisecond.
     let duration = match rate {
         Some(rate) => {
-            let frames = (info.duration_seconds * rate.fps()).round() as i64;
+            let duration = crate::probe::duration(&info)?;
+            let frames = rate.nearest_frame_at(lumit_core::time::CompTime(duration));
             rate.time_of_frame(frames.max(1))
                 .ok()
                 .map(|t| Duration(t.0))
         }
-        None if video.is_none() => Rational::from_f64_on_grid(info.duration_seconds, 1000)
-            .ok()
-            .map(Duration),
+        None if video.is_none() => crate::probe::duration(&info).map(Duration),
         None => None,
     };
     Some(lumit_script::FootageInfo {

@@ -5256,51 +5256,6 @@ fn trimming_a_clip_pulls_one_edge_in() {
     );
 }
 
-/// **A clip after a cut keeps starting where it starts.**
-///
-/// The reported fault: ramping the whole clip was fine, and ramping either
-/// half after one cut sent the picture insane — frozen on a frame or two. The
-/// map a clip plays by was being *constructed* by the frontend for a clip that
-/// had none of its own, and it built it starting at source zero: true only of
-/// a clip nobody has cut. Every clip after a cut begins part way into its
-/// media, so ramping one threw it back to the top of the file.
-///
-#[test]
-fn a_cut_clips_map_starts_where_the_clip_does() -> Result<(), Box<dyn std::error::Error>> {
-    let (_project, comp, layer) = sequenced_layer();
-    let whole = layer.get_info()?;
-    layer.cut_clip_at((whole.in_frame + whole.out_frame) / 2)?;
-    let clips = layer.get_clips()?;
-    assert_eq!(clips.len(), 2);
-    let right = clips
-        .iter()
-        .max_by_key(|c| c.start_frame)
-        .ok_or("later half")?;
-    assert!(!right.retimed);
-    assert!(right.retime.is_none());
-    let opens_at = right.source_in.num as f64 / right.source_in.den as f64;
-    assert!(
-        opens_at > 0.0,
-        "the later half starts part way into its media, not at the top of it"
-    );
-
-    // And ramping it keeps that: the first frame it shows is the one it showed.
-    clip_edit_tests::speed(&comp, right.id, 300.0);
-    let ramped = layer
-        .get_clips()?
-        .into_iter()
-        .max_by_key(|c| c.start_frame)
-        .ok_or("ramped")?;
-    let Some(BridgeScalar::Keyframed(after)) = &ramped.retime else {
-        return Err("missing clip map".into());
-    };
-    assert!(
-        (after.first().ok_or("missing first key")?.value - opens_at).abs() < 1e-6,
-        "re-speeding pins a clip's first frame, it does not move it          back to the start of the media"
-    );
-    Ok(())
-}
-
 // --- Video arriving as a Sequence layer -----------------------------------
 
 /// Placing footage answers with the media's own size and length whether the

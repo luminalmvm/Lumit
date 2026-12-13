@@ -194,7 +194,7 @@ impl Edit<'_> {
     /// clip across take the other edge, so a picture's sound crossfades where
     /// the picture dissolves even when only one side has a sound clip.
     pub(super) fn transition(
-        mut self,
+        &mut self,
         clip: Uuid,
         end_edge: bool,
         frames: i64,
@@ -261,7 +261,7 @@ impl Edit<'_> {
         for (id, end_edge) in alone {
             self.fade_alone(id, end_edge, length, &spans)?;
         }
-        self.commit()
+        Ok(())
     }
 
     /// A fresh instance of the kind named at `look`, its first with `None`,
@@ -289,7 +289,7 @@ impl Edit<'_> {
     /// An edit point that only meets gets an overlap of `frames` first, and a
     /// sound row takes its crossfade and no kind.
     pub(super) fn set_transition(
-        mut self,
+        &mut self,
         clip: Uuid,
         end_edge: bool,
         frames: i64,
@@ -381,7 +381,7 @@ impl Edit<'_> {
         for (id, end_edge) in alone {
             self.fade_alone(id, end_edge, length, &spans)?;
         }
-        self.commit()
+        Ok(())
     }
 
     /// Clear the kind from any clip no longer overlapped at its start, and give
@@ -442,7 +442,143 @@ pub(crate) fn set_kind(
     look: Option<u32>,
     linked: bool,
 ) -> Result<BridgeCutResult, BridgeError> {
-    cut(of, |edit| {
-        edit.set_transition(clip, end_edge, frames, kind, look, linked)
+    of.cut_action(BridgeSelectionEdit::TransitionKind {
+        clip,
+        end_edge,
+        frames,
+        kind: kind.map(str::to_owned),
+        look,
+        linked,
     })
+}
+
+impl Edit<'_> {
+    pub(super) fn transition_at(
+        &mut self,
+        layers: &[Uuid],
+        frame: i64,
+        frames: i64,
+        kind: Option<&str>,
+        linked: bool,
+    ) -> Cut {
+        let mut actions = Vec::new();
+        let rate = self.comp.frame_rate;
+        for layer in layers {
+            let Some(r) = self.row_of(*layer) else {
+                continue;
+            };
+            let row = &self.rows[r];
+            let end = row
+                .clips
+                .iter()
+                .find(|c| rate.frame_at(CompTime(c.place_end())) == frame);
+            let start = || {
+                row.clips
+                    .iter()
+                    .find(|c| rate.frame_at(CompTime(c.place_start)) == frame)
+            };
+            let Some(clip) = end.or_else(start) else {
+                continue;
+            };
+            let end_edge = end.is_some();
+            let neighbour = row.clips.iter().any(|o| {
+                o.id != clip.id
+                    && if end_edge {
+                        follows(clip, o)
+                    } else {
+                        follows(o, clip)
+                    }
+            });
+            let kind = kind.filter(|_| !row.audio_only && neighbour);
+            actions.push((row.audio_only, clip.id, end_edge, kind));
+        }
+        if actions.is_empty() {
+            return Err(BridgeCutResult::Nothing.into());
+        }
+        actions.sort_by_key(|a| a.0);
+        let mut done = std::collections::HashSet::new();
+        for (_, id, end_edge, kind) in actions {
+            if done.contains(&id) {
+                continue;
+            }
+            done.extend(
+                self.edges(id, end_edge, linked)?
+                    .into_iter()
+                    .map(|(id, _)| id),
+            );
+            if let Some(name) = kind {
+                self.set_transition(id, end_edge, frames, Some(name), None, linked)?;
+            } else {
+                self.transition(id, end_edge, frames, linked)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn fade_ends(&mut self, clips: &[Uuid], end_edge: bool, frames: i64) -> Cut {
+        let length = self.time(frames.max(0))?;
+        let mut changed = false;
+        for id in self.chosen(clips, false)? {
+            let (r, c) = self.find(id)?;
+            let row = &self.rows[r];
+            let this = &row.clips[c];
+            if row.clips.iter().any(|o| {
+                o.id != id
+                    && if end_edge {
+                        follows(this, o)
+                    } else {
+                        follows(o, this)
+                    }
+            }) {
+                continue;
+            }
+            self.fade_alone(id, end_edge, length, &[])?;
+            changed = true;
+        }
+        if !changed {
+            return Err(BridgeCutResult::Nothing.into());
+        }
+        Ok(())
+    }
+
+    pub(super) fn curve(
+        &mut self,
+        clip: Uuid,
+        into: bool,
+        linked: bool,
+        outgoing: Option<FadeShape>,
+        incoming: Option<FadeShape>,
+    ) -> Cut {
+        let shape = |clip: &mut Clip, rising: bool| {
+            if rising {
+                if let Some(value) = incoming {
+                    clip.fade_in.shape = value;
+                }
+            } else if let Some(value) = outgoing {
+                clip.fade_out.shape = value;
+            }
+        };
+        for id in self.chosen(&[clip], linked)? {
+            let (r, c) = self.find(id)?;
+            let row = &mut self.rows[r];
+            let this = &row.clips[c];
+            let (edge, length) = if into {
+                (this.place_start, this.fade_in.seconds)
+            } else {
+                (this.place_end(), this.fade_out.seconds)
+            };
+            let partner = row
+                .clips
+                .iter()
+                .position(|o| o.id != id && o.place_start < edge && edge < o.place_end());
+            if id != clip && length.is_zero() && partner.is_none() {
+                continue;
+            }
+            shape(&mut row.clips[c], into);
+            if let Some(other) = partner {
+                shape(&mut row.clips[other], !into);
+            }
+        }
+        Ok(())
+    }
 }

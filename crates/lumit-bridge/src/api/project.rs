@@ -14,6 +14,7 @@ use crate::api::{
 };
 use crate::frb_generated::StreamSink;
 
+mod contents;
 mod swatch;
 
 /// Whether undo and redo have anything to do, for greying the menu items.
@@ -130,25 +131,7 @@ pub struct BridgeFileComp {
 /// Not `#[frb(sync)]`: it reads and parses a whole file.
 pub fn comps_in_file(path: String) -> Option<Vec<BridgeFileComp>> {
     let (doc, _) = lumit_project::open(std::path::Path::new(&path)).ok()?;
-    let comps = doc.items.iter().filter_map(|item| match item {
-        lumit_core::model::ProjectItem::Composition(comp)
-            if !lumit_core::sequence::ownership::is_artwork(comp) =>
-        {
-            Some(BridgeFileComp {
-                id: comp.id,
-                name: comp.name.clone(),
-                width: comp.width,
-                height: comp.height,
-                fps_num: comp.frame_rate.num(),
-                fps_den: comp.frame_rate.den(),
-                duration_frames: comp
-                    .frame_rate
-                    .frame_at(lumit_core::time::CompTime(comp.duration.0)),
-            })
-        }
-        _ => None,
-    });
-    Some(comps.collect())
+    Some(doc.items.iter().filter_map(BridgeFileComp::of).collect())
 }
 
 #[derive(Debug, Clone)]

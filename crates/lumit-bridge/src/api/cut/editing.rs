@@ -13,7 +13,7 @@ impl<'a> Edit<'a> {
     pub(super) fn room(&self, clip: &Clip, at_start: bool) -> Cut<Option<Rational>> {
         let proj = self.of.project()?;
         let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-        let doc = state.store.snapshot();
+        let doc = self.base.clone().unwrap_or_else(|| state.store.snapshot());
         let file = state.path.clone();
         drop(state);
         let source = Source::read(file.as_deref(), &doc, clip.source);
@@ -43,13 +43,10 @@ impl<'a> Edit<'a> {
 
     pub(super) fn chosen(&self, clips: &[Uuid], linked: bool) -> Cut<Vec<Uuid>> {
         let ids = self.with_linked(clips, linked)?;
-        let locked = self.rows.iter().filter(|row| row.locked);
+        let mut locked = self.rows.iter().filter(|row| row.locked);
         let picked: std::collections::HashSet<_> = ids.iter().copied().collect();
-        if locked
-            .flat_map(|row| &row.clips)
-            .any(|c| picked.contains(&c.id))
-        {
-            return Err(BridgeCutResult::Locked.into());
+        if let Some(row) = locked.find(|row| row.clips.iter().any(|c| picked.contains(&c.id))) {
+            return Err(Stop::Locked(row.id));
         }
         Ok(ids)
     }
@@ -185,7 +182,7 @@ impl<'a> Edit<'a> {
     pub(super) fn kinds_of(&self, item: Uuid) -> Cut<(bool, bool)> {
         let proj = self.of.project()?;
         let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-        let doc = state.store.snapshot();
+        let doc = self.base.clone().unwrap_or_else(|| state.store.snapshot());
         let file = state.path.clone();
         drop(state);
         Ok(match doc.item(item) {
@@ -301,7 +298,7 @@ impl<'a> Edit<'a> {
         self.commit()
     }
 
-    pub(super) fn delete(mut self, clips: &[Uuid], ripple: bool, linked: bool) -> Cut {
+    pub(super) fn delete(&mut self, clips: &[Uuid], ripple: bool, linked: bool) -> Cut {
         let gone = self.chosen(clips, linked)?;
         let mut spans: Vec<(Rational, Rational)> = Vec::new();
         for row in &mut self.rows {
@@ -319,12 +316,12 @@ impl<'a> Edit<'a> {
                 self.ripple(end, start.checked_sub(end)?)?;
             }
         }
-        self.commit()
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
     pub(super) fn move_by(
-        mut self,
+        &mut self,
         clips: &[Uuid],
         grabbed: Uuid,
         by_frames: i64,
@@ -332,7 +329,7 @@ impl<'a> Edit<'a> {
         linked: bool,
         copy: bool,
         how: BridgeCutMove,
-    ) -> Cut<Self> {
+    ) -> Cut {
         self.arriving = how.overlap.then(|| how.transition.clone());
         let mut delta = self.time(by_frames)?;
         let mut named = clips.to_vec();
@@ -386,7 +383,7 @@ impl<'a> Edit<'a> {
             self.rows[r].exclude_from_ripple = false;
             self.rows[landing].exclude_from_ripple = false;
             if self.rows[landing].locked {
-                return Err(BridgeCutResult::Locked.into());
+                return Err(Stop::Locked(self.rows[landing].id));
             }
             let (go, stay): (Vec<Clip>, Vec<Clip>) = std::mem::take(&mut self.rows[r].clips)
                 .into_iter()
@@ -423,12 +420,12 @@ impl<'a> Edit<'a> {
             self.ripple(at, delta)?;
         }
         self.land(lifted, how.overlap)?;
-        Ok(self)
+        Ok(())
     }
 
     #[allow(clippy::too_many_arguments)]
     pub(super) fn trim(
-        mut self,
+        &mut self,
         clip: Uuid,
         start_frame: i64,
         end_frame: i64,
@@ -470,10 +467,10 @@ impl<'a> Edit<'a> {
         if ripple {
             self.ripple(was.place_end(), by_end.checked_sub(by_start)?)?;
         }
-        self.commit()
+        Ok(())
     }
 
-    pub(super) fn roll(mut self, clip: Uuid, end_edge: bool, to_frame: i64, linked: bool) -> Cut {
+    pub(super) fn roll(&mut self, clip: Uuid, end_edge: bool, to_frame: i64, linked: bool) -> Cut {
         let to = self.time(to_frame)?;
         let (r, c) = self.find(clip)?;
         let row = &self.rows[r];
@@ -520,20 +517,20 @@ impl<'a> Edit<'a> {
             };
             self.rows[r].clips[c] = next.ok_or(BridgeCutResult::Limit)?;
         }
-        self.commit()
+        Ok(())
     }
 
-    pub(super) fn slip(mut self, clip: Uuid, by_frames: i64, linked: bool) -> Cut {
+    pub(super) fn slip(&mut self, clip: Uuid, by_frames: i64, linked: bool) -> Cut {
         let delta = self.time(by_frames)?;
         for id in self.chosen(&[clip], linked)? {
             let (r, c) = self.find(id)?;
             let slot = &mut self.rows[r].clips[c];
             *slot = slot.slip(delta).ok_or(BridgeCutResult::Limit)?;
         }
-        self.commit()
+        Ok(())
     }
 
-    pub(super) fn slide(mut self, clip: Uuid, by_frames: i64, linked: bool) -> Cut {
+    pub(super) fn slide(&mut self, clip: Uuid, by_frames: i64, linked: bool) -> Cut {
         let delta = self.time(by_frames)?;
         for id in self.chosen(&[clip], linked)? {
             let (r, _) = self.find(id)?;
@@ -541,7 +538,7 @@ impl<'a> Edit<'a> {
                 .ok_or(BridgeCutResult::Limit)?
                 .into();
         }
-        self.commit()
+        Ok(())
     }
 
     pub(super) fn close_gap(mut self, layer: &LayerReference, at_frame: i64) -> Cut {

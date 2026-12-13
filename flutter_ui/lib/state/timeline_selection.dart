@@ -15,7 +15,12 @@ class _Field<T> extends ChangeNotifier implements ValueListenable<T> {
   void changed() => notifyListeners();
 }
 
+enum ClipSelectionScope { allTracks, audioTracks, individual }
+
 class TimelineSelection {
+  ClipSelectionScope? _scope;
+  ClipSelectionScope? get scope => _scope;
+
   ClipSelection? _primary;
   List<ClipSelection> _pictures = const [];
   Set<String> _ids = const {};
@@ -29,7 +34,9 @@ class TimelineSelection {
   ClipSelection? get picture =>
       _pictures.singleOrNull == _primary ? _primary : null;
 
-  void replace(List<TimelinePlacement> live, ClipSelection? primary) {
+  void replace(List<TimelinePlacement> live, ClipSelection? primary,
+      {ClipSelectionScope? scope}) {
+    _scope = live.isEmpty ? null : scope ?? _scope ?? ClipSelectionScope.allTracks;
     final ordered = [
       for (final p in live)
         if (p.entry.info.kind == BridgeLayerKind.sequence)

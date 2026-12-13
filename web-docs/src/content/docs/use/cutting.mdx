@@ -148,8 +148,10 @@ timeline rows a Text layer has. Use **Properties** or the **Text** panel for tex
 and paragraph formatting. A shape clip has the same **Contents** rows as a shape layer,
 including its shapes, groups and modifiers. Use **Transform** under the clip's chevron
 to animate its artwork. The Viewer handles edit that same Transform. Select an animated
-property to work on its curve in the graph editor. If the clip is retimed, open its
-source to edit the curve on its original clock. **Properties** and **Effect controls**
+property to work on its curve in the graph editor. Its keys follow the source through
+speed changes. On a reverse pass they appear in reverse order. When a frame plays
+twice, changing its source key updates both appearances.
+**Properties** and **Effect controls**
 show the same artwork sections as the compositing layer. Effects added to the clip
 appear under **Clip effects**. New and existing title and shape clips take their
 colour from the artwork. Use **Clip colour** to override it for one placement.
@@ -234,8 +236,16 @@ once. `M` puts a marker on the footage at the frame shown.
 
 With no marks set, the whole item is placed. The clip lands on the selected picture track,
 or the lowest one, or a new track when the composition has none. The playhead moves to the
-end of the placed clip. Replace lands on the picked clip's own track, and is **refused**
-where the footage ends before the clip does. Each is one undo step. In a narrow source view
+end of the placed clip.
+
+**Replace** keeps the clip's effects, fades, gain, animation and speed curve. With
+**Linked** on, picture and sound from the same placement change together. A sound
+edit that starts before the picture keeps its lead. To replace just the voice,
+hold `Alt` when you select the sound clip. The new source needs the selected
+streams and enough material for the whole speed curve, including reverse sections.
+If a track is locked or the new source is too short, the edit stays as it was.
+
+Each edit is one undo step. In a narrow source view
 **Replace** and **Fit to fill** are on its menu only, and narrower still the steps go.
 
 The duration beside the Source timecode shows how much footage is marked. In and Out
@@ -292,7 +302,13 @@ use a sound tint and show their waveform below the name when the track is tall e
 Right-click and choose **Unlink clips** to edit the picture and sound independently.
 Select one video clip and one or more audio clips, then choose **Link clips** to join
 them again. Linking keeps each clip where it is, so a sound edit that leads or trails
-the picture keeps its offset.
+the picture keeps its offset. A manual link moves the selected clips together.
+It leaves each source independent. You can link a separate narration to a picture
+and still replace the picture without changing the narration.
+
+Click the picture to work on its effects, Roto or node graph. Click the sound to
+work on its gain or audio effects. The controls follow the part you clicked even
+when both parts move together.
 
 Right-click a sound clip for **Normalise**, which sets the gain of every picked clip so its
 loudest sample lands at **Normalise to** in [Settings](/use/settings/#audio), as one undo step,
@@ -323,7 +339,9 @@ the toolbar shows the recording time and input level. The microphone is never
 fed back to the speakers. Recording continues if the timeline reaches its end.
 Click **Stop recording** to keep the take.
 
-The take appears as a regular audio clip and a Project item, as one undo step.
+Lumit lines the recorded samples up with playback using the timing reported by
+the audio device. The take appears as a regular audio clip and a Project item in one
+undo step.
 If the recording overlaps an existing clip, it goes on another audio track.
 The WAV is kept in a `.recordings` folder next to a saved project, or in Lumit's
 local recordings folder for an unsaved project.
@@ -598,7 +616,9 @@ A retimed clip shows its line by default. The points and curves behave as in the
 
 <Shot file="use-cutting-speed-menu.webp" caption="A picture clip's menu, with Speed open." />
 
-A picture clip's linked sound clip plays at normal speed.
+When **Linked** is on, sound placed with the picture follows the same speed
+changes. If you trimmed one part separately, its offset is preserved. Hold
+`Alt` when selecting one clip to retime it on its own.
 
 ## Gain
 
@@ -626,8 +646,10 @@ A clip can hold several takes: other footage shown in the same place, as in Vega
 
 <Shot file="use-cutting-take-menu.webp" caption="A clip's menu with Take open, on a clip of three takes." />
 
-A take keeps the clip's place, length, speed, effects and fades. A linked sound clip of the
-same footage changes take with it.
+A take keeps the clip's place, length, speed, effects and fades. Sound placed
+with the picture changes take with it. A separate voiceover that you linked
+by hand keeps its own source. Lumit checks the new take against the whole
+visible speed curve before switching.
 
 ## Paste attributes
 
@@ -702,8 +724,13 @@ opens it. The clip plays that composition from then on, showing what it showed. 
 sound clip is left as it was. On a clip that already plays a composition the row reads
 **Open composition**. Opening it maps the programme playhead to the frame this particular
 occurrence shows. Returning to the programme tab restores its playhead and the selected
-occurrence. **Make independent** gives this placement its own copy of the source
-composition. Its trim, words, effects and timing stay on the clip.
+occurrence.
+
+**Make independent** gives that use its own editable copy of the composition.
+Picture and sound placed together follow the same copy, even if their edges
+differ. Other uses keep the original. If you want the sound to keep following
+the original while the picture changes, choose **Unlink clips** first.
+If a required track is locked, unlock it before making the copy.
 
 While the source is open, switch between the NLE and Compositing timelines to edit it.
 On the NLE timeline, drag the middle of an authored layer's bar to move it, or drag an
@@ -732,8 +759,14 @@ elements together in the programme.
 To move a title, logo or cue into a shot you have already nested, select it along with
 the destination clip. Right-click the destination and choose **Move other selected clips
 into this composition**. Lumit opens the shot and keeps the transferred material selected.
-To bring something back out, open the shot from its occurrence, select the clips and choose
-**Move selected clips to parent**. Each move is one undo step.
+In the Compositing timeline, select the layers, put the playhead over the
+destination and choose **Move into composition** from the layer menu. Choose
+the shot from the list.
+
+To bring something back out, open the shot from its occurrence, select clips
+or layers and choose **Move selection to parent**. A title at frame 48 inside
+a shot that starts at frame 120 lands at frame 168 in the parent when the shot
+plays from its beginning. The title keeps its animation. Each move is one undo step.
 
 These moves support a plain, original-speed occurrence at the same picture size and frame
 rate. The selection must fit inside the occurrence. Picture overlays enter at the top

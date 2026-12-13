@@ -26,7 +26,7 @@ impl<'a> Source<'a> {
             .and_then(crate::probe::ensure_probed)
         {
             return Self {
-                duration: Rational::from_f64_on_grid(media.duration_seconds, 1000).ok(),
+                duration: crate::probe::duration(&media),
                 name: &item.name,
                 rate: media.video.as_ref().and_then(|video| {
                     FrameRate::new(
@@ -119,7 +119,10 @@ impl<'a> Source<'a> {
             let end = if self.still() {
                 comp.duration.0
             } else {
-                let frames = (p.duration_seconds * comp.frame_rate.fps()).round() as i64;
+                let frames = self.duration.map_or(1, |d| {
+                    comp.frame_rate
+                        .nearest_frame_at(lumit_core::time::CompTime(d))
+                });
                 comp.frame_rate
                     .time_of_frame(frames.max(1))
                     .map(|t| t.0)

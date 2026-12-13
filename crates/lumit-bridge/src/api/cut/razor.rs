@@ -5,7 +5,7 @@ use super::*;
 
 impl Edit<'_> {
     pub(super) fn razor_at(
-        mut self,
+        &mut self,
         layers: &[LayerReference],
         at_frame: i64,
         linked: bool,
@@ -26,7 +26,7 @@ impl Edit<'_> {
         if self.razor(&rows, at, linked)? == 0 {
             return Err(BridgeCutResult::Nothing.into());
         }
-        self.commit()
+        Ok(())
     }
 
     /// A plain footage layer that `at` falls inside, as a row of the one clip
@@ -55,7 +55,7 @@ impl Edit<'_> {
             return Ok(None);
         }
         if made.switches.locked {
-            return Err(BridgeCutResult::Locked.into());
+            return Err(Stop::Locked(id));
         }
         let comp = self.comp.id;
         self.first.push(Op::RemoveLayer { comp, layer: id });

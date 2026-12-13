@@ -386,3 +386,26 @@ impl ClipClock {
         Ok(points)
     }
 }
+
+impl LayerReference {
+    #[frb(ignore)]
+    pub(crate) fn fresh_clip_effect(
+        &self,
+        clip: Uuid,
+        name: &str,
+    ) -> Result<lumit_core::model::EffectInstance, BridgeError> {
+        if lumit_core::fx::catalogue::BUILTIN_DEFS
+            .get(name)
+            .is_some_and(|def| def.schema().category.is_driver())
+            || name == lumit_core::fx::effects::grade_group::GRADE_GROUP
+        {
+            return Err(BridgeError::UnknownEffectName);
+        }
+
+        let (width, height) = self.clip_picture_size(clip)?;
+        let mut instance = lumit_core::fx::builtins::instantiate_for_raster(name, width, height)
+            .ok_or(BridgeError::UnknownEffectName)?;
+        lumit_core::fx::builtins::point_self_layer_params_at(&mut instance, self.layer_id);
+        Ok(instance)
+    }
+}

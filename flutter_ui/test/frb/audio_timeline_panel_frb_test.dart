@@ -364,6 +364,14 @@ void main() {
     focusAudio(ui);
     ui.setSelectedComp(scene);
     ui.model.refresh();
+    final image = picture.getClips().single.id;
+    final both = {image.toString(), start.id.toString()};
+    ui.selectTimelineClips(both, primary: image.toString());
+    ui.openTimelineSource(scene, picture, image, angles);
+    ui.returnToTimeline(scene);
+    expect(ui.timelineClipIds.value, both);
+    expect(ui.carryTiming([image]), isTrue);
+    ui.clearTimelineClips();
     await tester.pumpWidget(hostPanel(child: audioPanel,
         state: session.state, uiState: ui));
     await settleFrb(tester, minRounds: 3);
@@ -406,8 +414,20 @@ void main() {
     project.undo();
     ui.model.refresh();
     ui.audioLinked.value = true;
+    ui.activePane.value = Panel.retime.pane();
     await ramp();
     expect(picture.getClips().single.retime, sound.getClips().single.retime);
+    project.undo();
+    ui.model.refresh();
+    ui.activePane.value = Panel.audioTimeline.pane();
+    await settleFrb(tester);
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    await tester.tapAt(clipBox(tester, sound, start).center);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+    await settleFrb(tester);
+    await ramp();
+    expect(timing(picture.getClips().single), original);
     project.undo();
     ui.model.refresh();
     expect(timing(picture.getClips().single), original);

@@ -208,10 +208,17 @@ shortcuts to split, trim, slip, zoom and pan. `Shift`+wheel changes track height
 dragging with the middle button pans both ways. Drag in the empty lanes to select a
 time range shared with Cut.
 
+The **Linked** switch is off by default in the Audio timeline, so a trim or cut here normally leaves
+the picture alone. Turn it on to carry linked picture too. That choice follows
+the selection into Retime and the graph editor. Hold `Alt` when clicking a clip to
+edit just that part.
+
 An Audio track has its own effects and accepts audio clips. Expand a track or clip
 to work on its properties and keyframes. Use the track menu to set its format, output,
 sends, and Volume or Pan envelope. A bus accepts routed audio and sends. Its waveform
-shows the audio arriving before its own processing.
+shows the audio arriving before its own effects and fader. All zoom levels use
+the mixed samples. Two identical signals with opposite polarity cancel here,
+even if each source has a large waveform.
 
 Drag an audio effect from **Effects & presets** onto a track or bus header to apply it
 to the whole track or bus. An empty part of its lane works as well. Drop on a clip to
@@ -225,7 +232,9 @@ Choose **Apply** to commit the change in one undo step.
 The Master waveform stays on screen under the tracks. Every zoom level reads the
 processed stereo mix, including the effects and limiter. Lumit analyses the mix in the
 background and replaces the waveform in place as the new result arrives. Long mixes
-take time to analyse. Zooming uses the audio already analysed.
+take time to analyse. Zooming uses the audio already analysed. Lumit can reuse
+the unchanged beginning of a mix after an edit later in the programme. An effect
+with a long tail may need to run again from the beginning.
 Muting a track updates the waveforms of the buses it feeds. When no tracks
 contribute to the mix, the Master waveform shows silence.
 

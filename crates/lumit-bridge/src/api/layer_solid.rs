@@ -147,7 +147,6 @@ impl CompositionReference {
                 contents: None,
                 masks: None,
                 clip_retime: None,
-                clip_span: None,
                 solid: Some((colour, all_layers)),
                 retime: None,
             },

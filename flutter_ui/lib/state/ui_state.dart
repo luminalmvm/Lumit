@@ -2538,6 +2538,10 @@ class LumitUiState extends ChangeNotifier {
 
   void setSelection(List<LayerReference> layers) {
     clearTimelineClips();
+    _selectLayers(layers);
+  }
+
+  void _selectLayers(List<LayerReference> layers) {
     selectedLayers.value = List.unmodifiable(layers);
     selectedLayer.value = layers.isEmpty ? null : layers.first;
     // An effect belongs to a layer, so picking a different layer cannot leave
@@ -2940,6 +2944,7 @@ class LumitUiState extends ChangeNotifier {
   }
 
   void _reconcileTimelineClips(({LayerReference layer, UuidValue clip})? primary) {
+    final scope = _timelineSelection.scope;
     final live = [
       for (final id in timelineClipIds.value)
         if (model.placement(id) case final placed?) placed,
@@ -2952,14 +2957,16 @@ class LumitUiState extends ChangeNotifier {
         (live.length == 1 ? live.first : null);
     if (pick != null && cutClip.value != (layer: pick.entry.layer, clip: pick.clip.id)) {
       final graph = clipGraph.value;
-      selectTimelineClip(pick.entry.layer, pick.clip.id);
+      selectTimelineClips({for (final p in live) p.clip.id.toString()},
+          primary: pick.clip.id.toString(), scope: scope);
       if (graph != null && pick.clip.effects.any((e) => e.nodeGraphComp == graph.internalid)) {
         _focusClipGraph(pick.entry.layer, graph);
       }
+      return;
     } else if (primary != null && pick == null) {
       clipGraph.value = null;
   }
-    _timelineSelection.replace(live, pick == null ? null : (layer: pick.entry.layer, clip: pick.clip.id));
+    _timelineSelection.replace(live, pick == null ? null : (layer: pick.entry.layer, clip: pick.clip.id), scope: scope);
   }
 
   void _syncSelection() {
@@ -3983,7 +3990,7 @@ class LumitUiState extends ChangeNotifier {
       final old = _selectedComp;
       old?.audioStopSidechainMonitor();
       if (old != null && reference?.internalproject == old.internalproject) {
-        _timelineVisits[old] = (ids: timelineClipIds.value, primary: cutClip.value);
+        _timelineVisits[old] = (ids: timelineClipIds.value, primary: cutClip.value, scope: _timelineSelection.scope);
         if (focusedTimelineLayers.value.isNotEmpty) _timelineFocusVisits[old] = focusedTimelineLayers.value;
       } else {
         _timelinePath.clear();
@@ -4001,7 +4008,7 @@ class LumitUiState extends ChangeNotifier {
     if (moved && arriving != null) {
       final visit = _timelineVisits.remove(reference);
       if (visit != null && visit.ids.isNotEmpty) {
-        selectTimelineClips(visit.ids, primary: visit.primary?.clip.toString());
+        selectTimelineClips(visit.ids, primary: visit.primary?.clip.toString(), scope: visit.scope);
       }
       final want = atFrame ?? compViews[arriving.toString()]?.frame ?? 0;
       // A comp shortened since it was last left must not open past its end.
@@ -4439,12 +4446,14 @@ class LumitUiState extends ChangeNotifier {
   /// Not written down.
   final ValueNotifier<bool> cutLinked = ValueNotifier(true);
   final ValueNotifier<bool> audioLinked = ValueNotifier(false);
-  bool get linkedForEdit =>
-      activePanel == Panel.audioTimeline ? audioLinked.value : cutLinked.value;
+  bool get _audioSelection => _timelineSelection.scope == ClipSelectionScope.audioTracks;
+  bool get linkedForEdit => switch (_timelineSelection.scope) {
+    ClipSelectionScope.individual => false,
+    ClipSelectionScope.audioTracks => audioLinked.value,
+    ClipSelectionScope.allTracks => cutLinked.value,
+    null => activePanel == Panel.audioTimeline ? audioLinked.value : cutLinked.value,
+  };
 
-  /// The one clip picked in the Cut timeline, with the layer it is on: what
-  /// Effect controls shows the stack of, and where an effect applied from
-  /// Effects & presets lands. Null with no clip picked, or several.
   bool carryTiming(Iterable<UuidValue> clips) {
     if (!linkedForEdit) return false;
     final selected = timelineClipIds.value;
@@ -4452,19 +4461,23 @@ class LumitUiState extends ChangeNotifier {
       final id = clip.toString();
       if (!selected.contains(id)) continue;
       final link = model.placement(id)?.clip.componentLink;
-      if (link != null &&
-          !model.placements.links.linked(link).every(selected.contains) &&
-          !(activePanel == Panel.audioTimeline && audioLinked.value)) {
+      if (link == null) continue;
+      for (final peer in model.placements.links.linked(link)) {
+        if (selected.contains(peer)) continue;
+        if (_audioSelection &&
+            model.placement(peer)?.entry.info.kind == BridgeLayerKind.sequence) {
+          continue;
+        }
         return false;
       }
     }
     return true;
   }
 
-  bool commitClipEdit(BridgeSelectionEdit action) {
+  bool commitClipEdit(BridgeSelectionEdit action, {int? revision}) {
     final comp = selectedComp;
     if (comp == null) return false;
-    final response = comp.editSelection(action: action, revision: model.heldRevision);
+    final response = comp.editSelection(action: action, revision: revision ?? model.heldRevision);
     final changed = _selectionResult(response);
     if (changed) _app.notifyDocumentChanged();
     model.refresh();
@@ -4727,7 +4740,7 @@ class LumitUiState extends ChangeNotifier {
 
   ValueListenable<Set<String>> get timelineClipIds => _timelineSelection.ids;
   final _timelineVisits = <CompositionReference,
-      ({Set<String> ids, ({LayerReference layer, UuidValue clip})? primary})>{};
+      ({Set<String> ids, ClipSelection? primary, ClipSelectionScope? scope})>{};
 
   void openTimelineSource(CompositionReference host, LayerReference layer,
       UuidValue clip, CompositionReference source) {
@@ -4744,7 +4757,11 @@ class LumitUiState extends ChangeNotifier {
     _timelineSelection.replace(const [], null);
   }
 
-  void selectTimelineClips(Set<String> ids, {String? primary, bool selectLayer = true}) {
+  void selectTimelineClips(Set<String> ids, {String? primary,
+      bool selectLayer = true, ClipSelectionScope? scope}) {
+    final origin = scope ?? (_timelineSelection.ids.value.contains(primary)
+        ? _timelineSelection.scope
+        : null) ?? ClipSelectionScope.allTracks;
     final placements = [
       for (final id in ids)
         if (model.placement(id) case final p?) p,
@@ -4753,13 +4770,13 @@ class LumitUiState extends ChangeNotifier {
         placements.singleOrNull;
     final selected = focus == null ? null : (layer: focus.entry.layer, clip: focus.clip.id);
     if (selectLayer && selected != null && selectedLayer.value != selected.layer) {
-      setSelection([selected.layer]);
+      _selectLayers([selected.layer]);
     }
     if (cutClip.value != selected) {
       clipGraph.value = null;
       cutOverlap.value = null;
     }
-    _timelineSelection.replace(placements, selected);
+    _timelineSelection.replace(placements, selected, scope: origin);
   }
 
   void selectPlacedLayers(List<LayerReference> layers) {
@@ -4775,13 +4792,14 @@ class LumitUiState extends ChangeNotifier {
       selectTimelineClip(placed.first.entry.layer, placed.first.clip.id);
       return;
     }
-    _timelineSelection.replace(placed, null);
+    _timelineSelection.replace(placed, null, scope: ClipSelectionScope.allTracks);
   }
 
   void selectTimelineClip(LayerReference layer, UuidValue clip) {
     final id = clip.toString();
     if (model.placement(id)?.entry.layer != layer) return;
-    selectTimelineClips({id}, primary: id);
+    final existing = timelineClipIds.value;
+    selectTimelineClips(existing.contains(id) ? existing : {id}, primary: id);
   }
 
   GradeTarget get grade => _grade ??= GradeTarget(

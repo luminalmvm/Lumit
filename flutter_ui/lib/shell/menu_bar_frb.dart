@@ -2372,10 +2372,10 @@ VoidCallback? rampRow(BuildContext context, LumitUiState ui) {
 /// one clip then plays where they were. Refused on a locked track.
 void foldCutClips(LumitState app, LumitUiState ui) {
   final comp = ui.selectedComp;
-  if (comp == null || ui.cutClips.value.isEmpty) return;
+  if (comp == null || ui.selectedCutPlacements.isEmpty) return;
   CompositionReference? made;
   try {
-    made = ui.foldTimelineSelection(comp, [for (final pick in ui.cutClips.value) pick.clip], linked: ui.cutLinked.value);
+    made = ui.foldTimelineSelection(comp, ui.selectedCutPlacements, linked: ui.linkedForEdit);
   } catch (_) {
     return;
   }

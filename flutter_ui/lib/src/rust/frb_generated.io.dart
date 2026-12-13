@@ -563,6 +563,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeClipFade dco_decode_box_autoadd_bridge_clip_fade(dynamic raw);
 
   @protected
+  BridgeClipFadeShape dco_decode_box_autoadd_bridge_clip_fade_shape(
+      dynamic raw);
+
+  @protected
   BridgeColour dco_decode_box_autoadd_bridge_colour(dynamic raw);
 
   @protected
@@ -3391,6 +3395,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeClipFade? dco_decode_opt_box_autoadd_bridge_clip_fade(dynamic raw);
 
   @protected
+  BridgeClipFadeShape? dco_decode_opt_box_autoadd_bridge_clip_fade_shape(
+      dynamic raw);
+
+  @protected
   BridgeColour? dco_decode_opt_box_autoadd_bridge_colour(dynamic raw);
 
   @protected
@@ -4248,6 +4256,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeClipFade sse_decode_box_autoadd_bridge_clip_fade(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeClipFadeShape sse_decode_box_autoadd_bridge_clip_fade_shape(
       SseDeserializer deserializer);
 
   @protected
@@ -7616,6 +7628,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeClipFadeShape? sse_decode_opt_box_autoadd_bridge_clip_fade_shape(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeColour? sse_decode_opt_box_autoadd_bridge_colour(
       SseDeserializer deserializer);
 
@@ -8529,6 +8545,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_clip_fade(
       BridgeClipFade self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_clip_fade_shape(
+      BridgeClipFadeShape self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_colour(
@@ -12120,6 +12140,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_clip_fade(
       BridgeClipFade? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_clip_fade_shape(
+      BridgeClipFadeShape? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_colour(

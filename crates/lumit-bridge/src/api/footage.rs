@@ -813,15 +813,12 @@ impl FootageReference {
         let Some(src) = Self::resolve_source(&proj, footage) else {
             return Ok(None);
         };
+        drop(proj);
         let Some(info) = crate::probe::ensure_probed(&src) else {
             return Ok(None);
         };
 
-        // The only sanctioned route back from the container's floating-point
-        // duration is an explicit grid (docs/impl/rational-time.md §4); the
-        // millisecond grid is the resolution the Duration field edits in anyway.
-        let duration = lumit_core::time::Rational::from_f64_on_grid(info.duration_seconds, 1000)
-            .unwrap_or(lumit_core::time::Rational::ZERO);
+        let duration = crate::probe::duration(&info).unwrap_or(lumit_core::time::Rational::ZERO);
         let video = info.video.as_ref();
         let shown = video.and_then(|v| {
             let (num, den) = (

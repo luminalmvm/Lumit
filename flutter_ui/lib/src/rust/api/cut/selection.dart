@@ -4,15 +4,21 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../../frb_generated.dart';
+import '../../lib.dart';
 import '../cut.dart';
 import '../effect.dart';
 import '../effect/dynamic_side.dart';
+import '../footage.dart';
+import '../layer.dart';
+import '../layer/property_edit.dart';
+import '../streams.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
 part 'selection.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `apply_selection`, `outcome`, `place_stretch`, `retime_selected`
+// These functions are ignored because they are not marked as `pub`: `apply_selection`, `locate`, `outcome`, `place_stretch`, `propose`, `resolve`, `retime_selected`
+// These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `Resolved`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `eq`, `fmt`
 
 class BridgeClipCurve {
@@ -40,6 +46,108 @@ class BridgeClipCurve {
 sealed class BridgeSelectionEdit with _$BridgeSelectionEdit {
   const BridgeSelectionEdit._();
 
+  const factory BridgeSelectionEdit.label({
+    required List<UuidValue> clips,
+    int? label,
+  }) = BridgeSelectionEdit_Label;
+  const factory BridgeSelectionEdit.audioEffect({
+    required List<UuidValue> clips,
+    required String name,
+  }) = BridgeSelectionEdit_AudioEffect;
+  const factory BridgeSelectionEdit.takes({
+    required UuidValue clip,
+    required List<FootageReference> footage,
+  }) = BridgeSelectionEdit_Takes;
+  const factory BridgeSelectionEdit.place({
+    required List<FootageReference> footage,
+    LayerReference? target,
+    required int atFrame,
+    required bool across,
+    required bool soundOnly,
+    required bool linked,
+    required BridgeStreamsArrival arrival,
+  }) = BridgeSelectionEdit_Place;
+  const factory BridgeSelectionEdit.fade({
+    required List<UuidValue> clips,
+    required bool endEdge,
+    required int frames,
+  }) = BridgeSelectionEdit_Fade;
+  const factory BridgeSelectionEdit.transition({
+    required UuidValue clip,
+    required bool endEdge,
+    required int frames,
+    required bool linked,
+  }) = BridgeSelectionEdit_Transition;
+  const factory BridgeSelectionEdit.transitionAt({
+    required List<UuidValue> layers,
+    required int frame,
+    required int frames,
+    String? kind,
+    required bool linked,
+  }) = BridgeSelectionEdit_TransitionAt;
+  const factory BridgeSelectionEdit.transitionKind({
+    required UuidValue clip,
+    required bool endEdge,
+    required int frames,
+    String? kind,
+    int? look,
+    required bool linked,
+  }) = BridgeSelectionEdit_TransitionKind;
+  const factory BridgeSelectionEdit.fadeCurve({
+    required UuidValue clip,
+    required bool into,
+    required bool linked,
+    BridgeClipFadeShape? outgoing,
+    BridgeClipFadeShape? incoming,
+  }) = BridgeSelectionEdit_FadeCurve;
+  const factory BridgeSelectionEdit.move({
+    required List<UuidValue> clips,
+    required UuidValue grabbed,
+    required int byFrames,
+    LayerReference? target,
+    required bool linked,
+    required bool copy,
+    required BridgeCutMove how,
+  }) = BridgeSelectionEdit_Move;
+  const factory BridgeSelectionEdit.trim({
+    required UuidValue clip,
+    required int startFrame,
+    required int endFrame,
+    required bool ripple,
+    required bool linked,
+    required bool overlap,
+    String? transition,
+  }) = BridgeSelectionEdit_Trim;
+  const factory BridgeSelectionEdit.roll({
+    required UuidValue clip,
+    required bool endEdge,
+    required int toFrame,
+    required bool linked,
+  }) = BridgeSelectionEdit_Roll;
+  const factory BridgeSelectionEdit.slip({
+    required UuidValue clip,
+    required int byFrames,
+    required bool linked,
+  }) = BridgeSelectionEdit_Slip;
+  const factory BridgeSelectionEdit.slide({
+    required UuidValue clip,
+    required int byFrames,
+    required bool linked,
+  }) = BridgeSelectionEdit_Slide;
+  const factory BridgeSelectionEdit.link({
+    required List<UuidValue> clips,
+    required bool linked,
+  }) = BridgeSelectionEdit_Link;
+  const factory BridgeSelectionEdit.delete({
+    required List<UuidValue> clips,
+    required bool ripple,
+    required bool linked,
+  }) = BridgeSelectionEdit_Delete;
+  const factory BridgeSelectionEdit.razor({
+    required List<LayerReference> layers,
+    required int atFrame,
+    required bool linked,
+  }) = BridgeSelectionEdit_Razor;
   const factory BridgeSelectionEdit.replace({
     required UuidValue clip,
     required UuidValue footage,

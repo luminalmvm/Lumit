@@ -22,8 +22,8 @@ impl CompositionReference {
                 f64::from(edit.comp.height),
             );
             let target = LayerReference::new(self.project_id(), edit.comp.id, edit.rows[row].id);
-            edit.move_by(&[], clip, by_frames, Some(target), linked, false, how)?
-                .commit()
+            edit.move_by(&[], clip, by_frames, Some(target), linked, false, how)?;
+            edit.commit()
         })
     }
 

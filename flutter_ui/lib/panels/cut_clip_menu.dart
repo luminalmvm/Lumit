@@ -31,6 +31,7 @@ void openClipInSource(LumitUiState ui, CompositionReference comp,
 }
 
 mixin CutClipMenu<W extends StatefulWidget> on State<W> {
+  final clipPreview = ClipEditPreview();
   LumitUiState? get cutUi;
   TimelineProperties? get cutRows => null;
 
@@ -85,7 +86,8 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
   bool get _linked => cutUi?.cutLinked.value ?? true;
 
   bool linkedForClip(String id) =>
-      _linked && (!cutPicked.contains(id) || cutMatesOf(id).every(cutPicked.contains));
+      _linked && (!cutPicked.contains(id) ||
+          (cutUi?.linkedForEdit != false && cutMatesOf(id).every(cutPicked.contains)));
 
   bool get _linkedPicks => _linked && cutPicked.every(linkedForClip);
 
@@ -143,15 +145,15 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
       ui.reportCut(BridgeCutResult.nothing);
       return;
     }
-    _afterCut(_cut(() => comp.cutTrim(
+    _editSelection(BridgeSelectionEdit.trim(
           clip: clip.id,
           startFrame: start ? at : clip.startFrame,
           endFrame: start ? clip.endFrame : at,
           ripple: ripple,
-          linked: _linked,
+          linked: linkedForClip(clip.id.toString()),
           overlap: _autoCrossfade,
           transition: _settings.cutDefaultTransition,
-        )));
+        ));
   }
 
   /// The trim to the playhead across tracks: W removes from the playhead to
@@ -194,43 +196,30 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
   /// One second in this composition's frames: the default transition.
   int _secondFrames(LumitUiState ui) => max(1, ui.model.fps.round());
 
-  BridgeCutResult _named(String name, BridgeCutResult Function() edit) {
-    var result = BridgeCutResult.nothing;
-    asOneUndoStep(Provider.of<LumitState>(context, listen: false).project,
-        () => result = edit(),
-        name: name);
-    return result;
-  }
-
-  void _transition(LumitUiState ui, CompositionReference comp, BridgeClip clip,
-      {required bool endEdge, required int frames}) {
-    _afterCut(_cut(() => _named(
-        'Transition',
-        () => comp.cutTransition(
-              clip: clip.id,
-              endEdge: endEdge,
-              frames: frames,
-              linked: _linked,
-            ))));
+  void _transition(BridgeClip clip, {required bool endEdge, required int frames}) {
+    _editSelection(BridgeSelectionEdit.transition(
+      clip: clip.id,
+      endEdge: endEdge,
+      frames: frames,
+      linked: linkedForClip(clip.id.toString()),
+    ));
   }
 
   /// Make the overlap at one edge of [clip] the kind named at [look], or the
   /// dissolve with none, making the overlap first where the edit point only
   /// meets. A kind's rows come up in Effect controls when [show] is set.
-  void _setKind(CompositionReference comp, CutTrack track, BridgeClip clip,
+  void _setKind(CutTrack track, BridgeClip clip,
       bool endEdge, String? kind, int frames,
       {int? look, bool show = false}) {
-    _afterCut(_cut(() => _named(
-        'Transition',
-        () => comp.cutSetTransition(
-              clip: clip.id,
-              endEdge: endEdge,
-              frames: frames,
-              kind: kind,
-              look: look,
-              linked: _linked,
-            ))));
-    if (kind != null && show) {
+    final changed = cutUi?.commitClipEdit(BridgeSelectionEdit.transitionKind(
+      clip: clip.id,
+      endEdge: endEdge,
+      frames: frames,
+      kind: kind,
+      look: look,
+      linked: linkedForClip(clip.id.toString()),
+    ));
+    if (changed == true && kind != null && show) {
       final other = cutClipAcross(track, clip, endEdge: endEdge);
       _showOverlap(track, endEdge ? other : clip);
     }
@@ -247,7 +236,6 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
   List<Widget> _kindRows(
     void Function(void) close,
     String key,
-    CompositionReference comp,
     CutTrack track,
     BridgeClip clip,
     bool endEdge,
@@ -262,7 +250,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
             ? 'cut.transition.default'
             : null;
     void pick(BridgeTransitionKind kind, int? look) =>
-        _setKind(comp, track, clip, endEdge, kind.matchName, frames,
+        _setKind(track, clip, endEdge, kind.matchName, frames,
             look: look, show: true);
     Widget kindRow(BridgeTransitionKind kind) {
       final looks = kind.looks;
@@ -286,7 +274,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     ];
     return [
       _row(close, '$key-dissolve', l10n.cutDissolve,
-          () => _setKind(comp, track, clip, endEdge, null, frames),
+          () => _setKind(track, clip, endEdge, null, frames),
           action: _settings.cutDefaultTransition == null
               ? 'cut.transition.default'
               : null,
@@ -378,17 +366,13 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
   void _addEdit(LumitUiState ui, CompositionReference? comp,
       {required bool all}) {
     if (comp == null) return;
-    var result = BridgeCutResult.nothing;
-    asOneUndoStep(Provider.of<LumitState>(context, listen: false).project, () {
-      result = _cut(() => comp.cutRazor(
-            layers: all || cutPicked.isEmpty
-                ? const []
-                : [for (final track in _candidateTracks()) track.entry.layer],
-            atFrame: ui.playheadFrame.value,
-            linked: all ? _linked : _linkedPicks,
-          ));
-    }, name: all ? 'Split all tracks' : 'Split');
-    _afterCut(result);
+    _editSelection(BridgeSelectionEdit.razor(
+      layers: all || cutPicked.isEmpty
+          ? const []
+          : [for (final track in _candidateTracks()) track.entry.layer],
+      atFrame: ui.playheadFrame.value,
+      linked: all ? _linked : _linkedPicks,
+    ));
   }
 
   bool _copyPicked(LumitUiState ui, CompositionReference comp) {
@@ -440,13 +424,12 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
   bool _deleteSelected({required bool ripple}) {
     final comp = cutUi?.selectedComp;
     if (!mounted || comp == null || cutPicked.isEmpty) return false;
-    final result = _cut(() => comp.cutDelete(
-          clips: pickedClipIds(),
-          ripple: ripple,
-          linked: _linkedPicks,
-        ));
-    if (result == BridgeCutResult.done) cutPicked = ({});
-    _afterCut(result);
+    final done = cutUi!.commitClipEdit(BridgeSelectionEdit.delete(
+      clips: pickedClipIds(),
+      ripple: ripple,
+      linked: _linkedPicks,
+    ));
+    if (done) cutPicked = {};
     return true;
   }
 
@@ -552,22 +535,13 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
 
   /// An audio effect on every picked clip on a sound track, as one undo step.
   void _addClipAudioEffect(String name) {
-    final app = Provider.of<LumitState>(context, listen: false);
-    asOneUndoStep(app.project, () {
-      for (final id in cutPicked) {
-        final at = cutTrackOf[id];
-        if (at == null || !cutTracks[at].sound) continue;
-        final clip = cutTracks[at].clip(id);
-        if (clip == null) continue;
-        try {
-          cutTracks[at].entry.layer.addClipEffect(clip: clip.id, name: name);
-        } catch (_) {
-          // A locked track refuses, and the rest still take it.
-        }
-      }
-    });
-    app.notifyDocumentChanged();
-    _afterWrite();
+    final clips = [
+      for (final id in cutPicked)
+        if (cutTrackOf[id] case final at?)
+          if (cutTracks[at].sound)
+            if (cutTracks[at].clip(id) case final clip?) clip.id,
+    ];
+    _editSelection(BridgeSelectionEdit.audioEffect(clips: clips, name: name));
   }
 
   void _selectTrack(CutTrack track) => cutPicked =
@@ -576,23 +550,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
   /// Give the picked clips a colour of their own, or hand them back to their
   /// track's with null. One undo step for all of them.
   void _setClipLabel(int? label) {
-    final app = Provider.of<LumitState>(context, listen: false);
-    asOneUndoStep(app.project, () {
-      for (final id in cutPicked) {
-        final at = cutTrackOf[id];
-        if (at == null) continue;
-        final clip = cutTracks[at].clip(id);
-        // The colour it already has makes no undo step.
-        if (clip == null || clip.label == label) continue;
-        try {
-          cutTracks[at].entry.layer.setClipLabel(clip: clip.id, label: label);
-        } catch (_) {
-          // A locked track refuses, and the rest still take it.
-        }
-      }
-    });
-    app.notifyDocumentChanged();
-    _afterWrite();
+    _editSelection(BridgeSelectionEdit.label(clips: pickedClipIds(), label: label));
   }
 
   Future<void> openCutClipMenu(LumitUiState ui, CompositionReference comp,
@@ -780,7 +738,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                 l10n.cutJoin,
                 () => _afterCut(_cut(() => comp.cutJoin(
                     clips: one ? [seam.$1.id, seam.$2.id] : pickedClipIds(),
-                    linked: _linked)))),
+                    linked: _linkedPicks)))),
           _flyout(close, 'ctl-menu-trim', l10n.cutTrimMenu, [
             _cell(
                 close,
@@ -820,18 +778,18 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                     close,
                     'ctl-menu-dissolve',
                     dissolved ? l10n.cutRemoveDissolve : l10n.cutAddDissolve,
-                    () => _transition(ui, comp, clip,
+                    () => _transition(clip,
                         endEdge: endEdge, frames: dissolved ? 0 : second),
                     action: 'cut.transition.default'),
               if (across && track.kind == CutTrackKind.picture) ...[
-                ..._kindRows(close, 'ctl-menu-kind', comp, track, clip, endEdge,
+                ..._kindRows(close, 'ctl-menu-kind', track, clip, endEdge,
                     second),
                 if (dissolved)
                   _cell(
                       close,
                       'ctl-menu-transition-remove',
                       l10n.cutRemoveTransition,
-                      () => _transition(ui, comp, clip,
+                      () => _transition(clip,
                           endEdge: endEdge, frames: 0),
                       ticked: false),
                 if (fadesIn || fadesOut) const MenuDivider(),
@@ -843,7 +801,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                     clip.fadeIn.seconds > 0
                         ? l10n.cutRemoveFadeIn
                         : l10n.cutFadeIn,
-                    () => _transitionPicked(ui, comp,
+                    () => _transitionPicked(
                         endEdge: false,
                         frames: clip.fadeIn.seconds > 0 ? 0 : second),
                     ticked: false),
@@ -854,7 +812,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                     clip.fadeOut.seconds > 0
                         ? l10n.cutRemoveFadeOut
                         : l10n.cutFadeOut,
-                    () => _transitionPicked(ui, comp,
+                    () => _transitionPicked(
                         endEdge: true,
                         frames: clip.fadeOut.seconds > 0 ? 0 : second),
                     ticked: false),
@@ -1008,10 +966,10 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
           if (!one && clip.sourceIsComp && clip.angle == null)
             _cell(close, 'ctl-menu-move-inside', l10n.cutMoveIntoShot, () =>
                 ui.transferTimelineSelection(clips: pickedClipIds().where((id) => id != clip.id).toList(),
-                    into: clip.id, linked: _linked)),
+                    into: clip.id, linked: _linkedPicks)),
           if (ui.hasTimelineParent)
             _cell(close, 'ctl-menu-move-out', l10n.cutMoveToParent, () =>
-                ui.transferTimelineSelection(clips: pickedClipIds(), linked: _linked)),
+                ui.transferTimelineSelection(clips: pickedClipIds(), linked: _linkedPicks)),
           if (!one)
             _cell(close, 'ctl-menu-fold', l10n.cutNewCompositionFromSelection,
                 () => _foldPicked(ui, comp))
@@ -1050,7 +1008,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
               () => _pasteAtPlayhead(ui, comp),
               action: 'edit.paste', enabled: _clipsHeld),
           _cell(close, 'ctl-menu-duplicate', l10n.menuDuplicate,
-              () => _duplicatePicked(comp),
+              () => _duplicatePicked(),
               action: 'cut.duplicate'),
           _cell(
               close,
@@ -1064,8 +1022,8 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
           if (extra != null) ...[...extra(close), const MenuDivider()],
           if (hasLink || linkable)
             _cell(close, 'ctl-menu-link-clips', hasLink ? l10n.cutUnlinkClips : l10n.cutLinkClips,
-                () => _afterCut(_cut(() => comp.cutSetLink(
-                    clips: [for (final item in linkTargets) item.clip.id], linked: !hasLink)))),
+                () => _editSelection(BridgeSelectionEdit.link(
+                    clips: [for (final item in linkTargets) item.clip.id], linked: !hasLink))),
           if (cutPicksMany)
             _cell(close, 'ctl-menu-group', l10n.cutGroup,
                 () => _group(join: true),
@@ -1126,39 +1084,22 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
 
   /// A fade on one end of every picked clip, or none when [frames] is zero.
   /// One undo step.
-  void _transitionPicked(LumitUiState ui, CompositionReference comp,
-      {required bool endEdge, required int frames}) {
-    var refused = BridgeCutResult.done;
-    asOneUndoStep(Provider.of<LumitState>(context, listen: false).project, () {
-      for (final id in cutPicked) {
-        final at = cutTrackOf[id];
-        final clip = at == null ? null : cutTracks[at].clip(id);
-        if (at == null || clip == null) continue;
-        // A clip the picked clip's link reached with a neighbour at that end
-        // has a dissolve to keep, and no fade to give.
-        if (cutClipAcross(cutTracks[at], clip, endEdge: endEdge) != null) {
-          continue;
-        }
-        final result = _cut(() => comp.cutTransition(
-            clip: clip.id, endEdge: endEdge, frames: frames, linked: false));
-        if (result != BridgeCutResult.done) refused = result;
-      }
-    }, name: 'Transition');
-    _afterCut(BridgeCutResult.done);
-    ui.reportCut(refused);
+  void _transitionPicked({required bool endEdge, required int frames}) {
+    _editSelection(BridgeSelectionEdit.fade(
+      clips: pickedClipIds(),
+      endEdge: endEdge,
+      frames: frames,
+    ));
   }
 
-  /// A copy of the picked clips straight after them, or at the far end of
-  /// their tracks where something is in the way, since a clip that lands on
-  /// another overwrites it.
-  void _duplicatePicked(CompositionReference comp) {
+  void _duplicatePicked() {
     final picked = [
       for (final id in cutPicked)
         if (cutTrackOf[id] case final at?)
           if (cutTracks[at].clip(id) case final clip?) (at, clip),
     ];
     if (picked.isEmpty) return;
-    _afterCut(_cut(() => comp.cutDuplicate(
+    _editSelection(BridgeSelectionEdit.move(
           clips: [for (final p in picked) p.$2.id],
           grabbed: picked.first.$2.id,
           byFrames: cutDuplicateFrames(
@@ -1166,9 +1107,10 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
             [for (final at in {for (final p in picked) p.$1}) cutTracks[at].clips],
           ),
           target: null,
-          linked: _linked,
-          how: _how(copy: true),
-        )));
+          linked: _linkedPicks,
+          copy: true,
+      how: _how(copy: true),
+        ));
   }
 
   void _editSelection(BridgeSelectionEdit action) {

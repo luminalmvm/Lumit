@@ -159,21 +159,17 @@ pub(crate) fn forget_copied(project: Uuid) {
 }
 
 use commit::Stop;
+use selection::BridgeSelectionEdit;
 
 type Cut<T = ()> = Result<T, Stop>;
 
 #[frb(ignore)]
-pub struct CutMovePreview {
+pub struct CutPreview {
     pub comp: CompositionReference,
     pub frame: u64,
     pub scale: f32,
-    clips: Vec<Uuid>,
-    grabbed: Uuid,
-    by_frames: i64,
-    target: Option<LayerReference>,
-    linked: bool,
-    copy: bool,
-    how: BridgeCutMove,
+    revision: u64,
+    action: BridgeSelectionEdit,
 }
 
 /// One Sequence layer as an edit works on it. Its clips are placed in **comp
@@ -428,7 +424,11 @@ impl CompositionReference {
         ripple: bool,
         linked: bool,
     ) -> Result<BridgeCutResult, BridgeError> {
-        cut(self, |edit| edit.delete(&clips, ripple, linked))
+        self.cut_action(BridgeSelectionEdit::Delete {
+            clips,
+            ripple,
+            linked,
+        })
     }
 
     /// Move clips by `by_frames`, overwriting what they land on.
@@ -449,9 +449,14 @@ impl CompositionReference {
         linked: bool,
         how: BridgeCutMove,
     ) -> Result<BridgeCutResult, BridgeError> {
-        cut(self, |edit| {
-            edit.move_by(&clips, grabbed, by_frames, target, linked, false, how)?
-                .commit()
+        self.cut_action(BridgeSelectionEdit::Move {
+            clips,
+            grabbed,
+            by_frames,
+            target,
+            linked,
+            copy: false,
+            how,
         })
     }
 
@@ -469,38 +474,37 @@ impl CompositionReference {
         linked: bool,
         how: BridgeCutMove,
     ) -> Result<BridgeCutResult, BridgeError> {
-        cut(self, |edit| {
-            edit.move_by(&clips, grabbed, by_frames, target, linked, true, how)?
-                .commit()
-        })
-    }
-
-    #[frb(sync)]
-    #[allow(clippy::too_many_arguments)]
-    pub fn cut_preview_move(
-        &self,
-        frame: u64,
-        scale: f32,
-        clips: Vec<Uuid>,
-        grabbed: Uuid,
-        by_frames: i64,
-        target: Option<LayerReference>,
-        linked: bool,
-        copy: bool,
-        how: BridgeCutMove,
-    ) -> Result<(), BridgeError> {
-        self.dispatch(WorkerRequest::RenderCutMovePreview(CutMovePreview {
-            comp: self.clone(),
-            frame,
-            scale,
+        self.cut_action(BridgeSelectionEdit::Move {
             clips,
             grabbed,
             by_frames,
             target,
             linked,
-            copy,
+            copy: true,
             how,
+        })
+    }
+
+    #[frb(sync)]
+    pub fn preview_selection(
+        &self,
+        frame: u64,
+        scale: f32,
+        revision: u64,
+        action: BridgeSelectionEdit,
+    ) -> Result<(), BridgeError> {
+        self.dispatch(WorkerRequest::RenderCutPreview(CutPreview {
+            comp: self.clone(),
+            frame,
+            scale,
+            revision,
+            action,
         }))
+    }
+
+    #[frb(ignore)]
+    fn cut_action(&self, action: BridgeSelectionEdit) -> Result<BridgeCutResult, BridgeError> {
+        self.edit_selection(action, None).map(|o| o.result)
     }
 
     /// Trim a clip so its edges land on `start_frame` and `end_frame`, as
@@ -527,16 +531,14 @@ impl CompositionReference {
         overlap: bool,
         transition: Option<String>,
     ) -> Result<BridgeCutResult, BridgeError> {
-        cut(self, |edit| {
-            edit.trim(
-                clip,
-                start_frame,
-                end_frame,
-                ripple,
-                linked,
-                overlap,
-                transition,
-            )
+        self.cut_action(BridgeSelectionEdit::Trim {
+            clip,
+            start_frame,
+            end_frame,
+            ripple,
+            linked,
+            overlap,
+            transition,
         })
     }
 
@@ -554,7 +556,12 @@ impl CompositionReference {
         to_frame: i64,
         linked: bool,
     ) -> Result<BridgeCutResult, BridgeError> {
-        cut(self, |edit| edit.roll(clip, end_edge, to_frame, linked))
+        self.cut_action(BridgeSelectionEdit::Roll {
+            clip,
+            end_edge,
+            to_frame,
+            linked,
+        })
     }
 
     /// Slip a clip: it keeps its place and its length, and shows source
@@ -567,7 +574,11 @@ impl CompositionReference {
         by_frames: i64,
         linked: bool,
     ) -> Result<BridgeCutResult, BridgeError> {
-        cut(self, |edit| edit.slip(clip, by_frames, linked))
+        self.cut_action(BridgeSelectionEdit::Slip {
+            clip,
+            by_frames,
+            linked,
+        })
     }
 
     /// Slide a clip between its neighbours by `by_frames`: it keeps its
@@ -581,7 +592,11 @@ impl CompositionReference {
         by_frames: i64,
         linked: bool,
     ) -> Result<BridgeCutResult, BridgeError> {
-        cut(self, |edit| edit.slide(clip, by_frames, linked))
+        self.cut_action(BridgeSelectionEdit::Slide {
+            clip,
+            by_frames,
+            linked,
+        })
     }
 
     /// Close the gap on `layer` that `at_frame` falls in: everything after
@@ -608,7 +623,11 @@ impl CompositionReference {
         at_frame: i64,
         linked: bool,
     ) -> Result<BridgeCutResult, BridgeError> {
-        cut(self, |edit| edit.razor_at(&layers, at_frame, linked))
+        self.cut_action(BridgeSelectionEdit::Razor {
+            layers,
+            at_frame,
+            linked,
+        })
     }
 
     /// Put a transition of `frames` on one edge of a clip: its end when
@@ -638,7 +657,12 @@ impl CompositionReference {
         frames: i64,
         linked: bool,
     ) -> Result<BridgeCutResult, BridgeError> {
-        cut(self, |edit| edit.transition(clip, end_edge, frames, linked))
+        self.cut_action(BridgeSelectionEdit::Transition {
+            clip,
+            end_edge,
+            frames,
+            linked,
+        })
     }
 
     /// Lift or extract a span: cut at `start_frame` and `end_frame` on

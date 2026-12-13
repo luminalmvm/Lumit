@@ -58,7 +58,8 @@ frame**, **Ramp…**, **Reverse**, **Reset speed**, **In-between frames ▸** on
 and **Enable Retime** or **Disable Retime**. With clips picked, the panel's menu is **Freeze
 frame**, **Ramp…**, **Reverse** and **Reset speed**.
 
-On a clip, **Duration** stretches its end, as `Shift`+dragging that edge does.
+On a clip, **Duration** stretches its end. In the NLE timeline you can also
+hold `Ctrl` and drag that edge.
 
 ## Speed on a clip
 
@@ -124,6 +125,11 @@ across each picture clip.
 A ramp made in Layers can be split and trimmed on Cut. Both pieces retain the source
 timing through the cut, including holds, reverse motion and audio. Drag the speed line
 on either clip to adjust that piece.
+
+When artwork plays faster, its animation keys move closer together in the
+programme. A key on a frame that plays more than once can appear in several
+places. The arrows beside the property use the pass nearest the playhead.
+During a hold, a single change to the source affects the entire hold.
 
 Footage and Precomp layers have a **Retime** of their own. Turn it on with
 **Layer ▸ Retime ▸ Enable Retime**, `Ctrl+Alt+T`, or **Retime ▸ Enable Retime** on the layer's
@@ -198,8 +204,8 @@ and the line lights. It appears only for footage faster than the composition.
 **Stretch…** plays a layer at a new speed and gives it the length that speed implies.
 Right-click the layer's row in the Timeline and choose **Retime ▸ Stretch…**, or hold
 `Shift` and drag either end of the layer's bar. Dragging the start holds the end where it
-is. In the Audio and Cut workspaces, `Shift`+drag on either edge of a clip stretches the
-clip.
+is. In the Audio and Cut workspaces, hold `Ctrl` and drag either edge
+of a clip to stretch it. The other edge stays in place.
 
 The dialogue takes a **Speed**, from 1% to 10000%, or a **Duration** as a timecode.
 Editing either moves the other. The layer's in point holds and its end moves.
@@ -284,8 +290,10 @@ pitch**, on the right-click menu of a layer or clip with sound, holds the pitch.
 default. Off, the pitch rises and falls with the speed, as on tape. Every clip on a layer
 follows the layer's setting.
 
-**Detach audio** on the layer's right-click menu moves its sound to an Audio layer of its own.
-**Convert to sequence layer** is refused on a retimed layer.
+With **Linked** on, retiming picture and sound placed together preserves
+their sync, including a sound edit that leads the picture. Select one part with
+`Alt` to retime it separately. A link you made by hand lets you move a voiceover
+with a shot while keeping its speed independent.
 
 ## Overrun
 

@@ -23,7 +23,8 @@ include a custom location. Lumit searches vendor folders inside each location, a
 also reads folders in the `CLAP_PATH` and `VST3_PATH` environment variables.
 
 Use **Rescan** to find plugins installed while Lumit is running. The scan lists plugins
-it could not load, with a reason and a **Retry** button.
+it could not load, with a reason and a **Retry** button. Rescan after moving a
+plugin to another folder or updating it in place.
 
 ## What is hosted
 
@@ -65,7 +66,9 @@ Lumit passes the monitor's display scale to native editors that support it.
 Adjust a control while the composition plays to hear it move, either in the plugin's
 editor or in Lumit. A completed control adjustment is one undo step. Settings that
 are only available inside the plug-in editor are saved with the effect, including
-when you close the editor while playback is paused.
+when you close the editor while playback is paused. During playback, recorded
+changes follow the position at which the host received the adjustment, even
+when a busy panel takes longer to redraw.
 
 ## Sidechain
 
@@ -73,7 +76,13 @@ On a track or bus effect that exposes a sidechain input, right-click the effect 
 **Sidechain** to choose a source in the same composition. The source feeds that input
 after its fader while keeping its usual destination. For example, put a compressor on
 the music bus and select the dialogue track as its sidechain. The routing menu blocks
-choices that would feed the signal back to itself.
+choices that would feed the signal back to itself. The built-in **Compressor**
+and **Gate** can also use a sidechain. Muting the source silences its key input.
+
+When you duplicate the receiving effect, the copy keeps its sidechain. Duplicate
+the source and receiver together to route the copies to one another. If the
+effect is inside a nested composition, the parent hears that composition's mix,
+including its bus effects and sidechains.
 
 Choose **Sidechain ▸ Listen** to audition the plug-in's key input. The status line names
 the source while you listen, even when playback is paused or you change workspaces.

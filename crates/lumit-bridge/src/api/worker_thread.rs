@@ -1822,7 +1822,7 @@ pub enum WorkerRequest {
     ResolveFrame(resolve::Request),
     RenderComp(RenderCompRequest),
     RenderCompWithPreview(RenderCompRequestWithPreview),
-    RenderCutMovePreview(super::cut::CutMovePreview),
+    RenderCutPreview(super::cut::CutPreview),
     TraceScope(RenderScopeRequest),
     /// Read the pixels under the dropper (docs/07 §6.1).
     SamplePixels(SamplePixelsRequest),
@@ -2741,9 +2741,6 @@ pub struct RenderCompRequestWithPreview {
     /// pointer is let go, which is the one edit where watching it matters
     /// most.
     pub clip_retime: Option<(Uuid, crate::api::effect::BridgeScalar)>,
-    /// One clip's edges as comp frames, while one of them is being dragged,
-    /// so the Viewer shows the frame at the edge.
-    pub clip_span: Option<(Uuid, i64, i64)>,
     pub solid: Option<(crate::api::assets::BridgeColourRgba, bool)>,
     /// The layer's own Retime map, while a key of it is being dragged
     /// in the graph editor. Exactly `clip_retime`'s reason, for the property
@@ -3552,10 +3549,10 @@ fn handle_requests(
                         lumit_render::cancel::Scope::new(state.epochs.lane(u32::MAX).token());
                     render_comp_with_preview(req, state, stream)
                 }
-                WorkerRequest::RenderCutMovePreview(req) => {
+                WorkerRequest::RenderCutPreview(req) => {
                     let _stop =
                         lumit_render::cancel::Scope::new(state.epochs.lane(u32::MAX).token());
-                    render_cut_move_preview(req, state, stream)
+                    render_cut_preview(req, state, stream)
                 }
                 WorkerRequest::Play(req) => start_playback(req, state),
                 WorkerRequest::StopPlayback => {
@@ -3676,7 +3673,7 @@ fn classify_request(r: &WorkerRequest) -> DrainClass {
         // whichever view was latched, and a drag fronts the view it is in
         // before it stages anything (docs/impl/multi-viewer.md §2.1). So the
         // whole preview lane collapses together, as it always did.
-        WorkerRequest::RenderCompWithPreview(_) | WorkerRequest::RenderCutMovePreview(_) => {
+        WorkerRequest::RenderCompWithPreview(_) | WorkerRequest::RenderCutPreview(_) => {
             DrainClass::PictureNewestWins(PREVIEW_LANE)
         }
     }
@@ -3903,21 +3900,24 @@ fn staged_clip<'a>(
     })
 }
 
-fn render_cut_move_preview(
-    req: super::cut::CutMovePreview,
+fn render_cut_preview(
+    req: super::cut::CutPreview,
     state: &mut WorkerState,
     stream: &mut WorkerResponseStream,
 ) -> Result<(), BridgeError> {
     if !crate::realtime::live_update() {
         return Ok(());
     }
-    let mut document = {
+    let (base, revision) = {
         let project = state.project.state()?;
         let project = project.read().map_err(|_| BridgeError::ReadFailed)?;
-        (*project.store.snapshot()).clone()
+        project.store.snapshot_and_revision()
     };
-    req.stage(&mut document)?;
-    publish_preview(state, stream, &req.comp, req.frame, req.scale, document)
+    let (comp, frame, scale) = (req.comp.clone(), req.frame, req.scale);
+    let Some(document) = req.stage(base, revision)? else {
+        return Ok(());
+    };
+    publish_preview(state, stream, &comp, frame, scale, document)
 }
 
 #[frb(ignore)]
@@ -4073,21 +4073,6 @@ fn render_comp_with_preview(
     }
     if let Some((clip, map)) = req.clip_retime {
         crate::editorial_placement::preview_retime(&mut comp.layers[index], clip, map)?;
-    }
-    if let Some((clip, start, end)) = req.clip_span {
-        // The row's own zero comes off, then the same trim the commit makes.
-        let offset = comp.layers[index].start_offset.0;
-        let rate = comp.frame_rate;
-        let at = |f: i64| rate.time_of_frame(f).ok()?.0.checked_sub(offset).ok();
-        if let (Some(start), Some(end), lumit_core::model::LayerKind::Sequence { clips }) =
-            (at(start), at(end), &mut comp.layers[index].kind)
-        {
-            if let Some(c) = clips.iter_mut().find(|c| c.id == clip) {
-                if let Some(next) = crate::api::layer::trimmed(c, start, end) {
-                    *c = next;
-                }
-            }
-        }
     }
     if let Some(masks) = req.masks {
         // The preview's masks are the layer's own, so they read on its clock.

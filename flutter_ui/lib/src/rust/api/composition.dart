@@ -1671,29 +1671,6 @@ class CompositionReference {
               linked: linked,
               arrival: arrival);
 
-  void cutPreviewMove(
-          {required int frame,
-          required double scale,
-          required List<UuidValue> clips,
-          required UuidValue grabbed,
-          required int byFrames,
-          LayerReference? target,
-          required bool linked,
-          required bool copy,
-          required BridgeCutMove how}) =>
-      BridgeLib.instance.api
-          .crateApiCompositionCompositionReferenceCutPreviewMove(
-              that: this,
-              frame: frame,
-              scale: scale,
-              clips: clips,
-              grabbed: grabbed,
-              byFrames: byFrames,
-              target: target,
-              linked: linked,
-              copy: copy,
-              how: how);
-
   /// Razor: cut every clip under `at_frame` on `layers`, or on every
   /// unlocked Sequence layer when the list is empty. With `linked` a clip
   /// linked to one that was cut is cut too, and the later halves are
@@ -3044,6 +3021,19 @@ class CompositionReference {
           .crateApiCompositionCompositionReferencePrecomposeSplitsLinks(
               that: this, layerIds: layerIds, leaveAttributes: leaveAttributes);
 
+  void previewSelection(
+          {required int frame,
+          required double scale,
+          required int revision,
+          required BridgeSelectionEdit action}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferencePreviewSelection(
+              that: this,
+              frame: frame,
+              scale: scale,
+              revision: revision,
+              action: action);
+
   /// **Export rows**: queue one export for each of `rows`, written into
   /// `folder` under `pattern`, folded under one heading in the queue. With
   /// `host` the composition that copy sits in is exported with the copy
@@ -3214,27 +3204,6 @@ class CompositionReference {
               layer: layer,
               clip: clip,
               retime: retime);
-
-  /// Ask for `frame` with one clip trimmed to `start_frame..end_frame`, as
-  /// `LayerReference::trim_clip` would leave it: the live edge drag, which
-  /// never touches the document. A moved head moves the source in-point
-  /// with it, so the Viewer shows the frame at the edge.
-  void renderFrameWithClipSpan(
-          {required int frame,
-          required double scale,
-          required LayerReference layer,
-          required UuidValue clip,
-          required int startFrame,
-          required int endFrame}) =>
-      BridgeLib.instance.api
-          .crateApiCompositionCompositionReferenceRenderFrameWithClipSpan(
-              that: this,
-              frame: frame,
-              scale: scale,
-              layer: layer,
-              clip: clip,
-              startFrame: startFrame,
-              endFrame: endFrame);
 
   /// Ask for `frame` with `layer`'s **driver graph nodes** replaced by
   /// `drivers` — the live drag on a driver's number, which never touches the

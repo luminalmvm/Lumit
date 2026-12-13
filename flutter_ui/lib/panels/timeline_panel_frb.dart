@@ -40,7 +40,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
-import 'package:lumit_flutter/src/rust/api/cut.dart';
+import 'package:lumit_flutter/src/rust/api/cut/selection.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart' show FootageReference;
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
@@ -1747,15 +1747,11 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     final comp = ui.selectedComp;
     if (comp != null && clicked != null && hasTimelineClips(clicked) &&
         !keys.isShiftPressed) {
-      try {
-        final result = comp.cutRazor(
-          layers: [clicked.layer],
-          atFrame: frame,
-          linked: ui.cutLinked.value && !keys.isAltPressed,
-        );
-        if (result == BridgeCutResult.done) onChanged();
-      } catch (_) {
-      }
+      ui.commitClipEdit(BridgeSelectionEdit.razor(
+        layers: [clicked.layer],
+        atFrame: frame,
+        linked: ui.cutLinked.value && !keys.isAltPressed,
+      ));
       return;
     }
     final targets = razorTargets(

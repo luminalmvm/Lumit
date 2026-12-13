@@ -8,12 +8,12 @@ impl CompositionReference {
         clips: Vec<Uuid>,
         linked: bool,
     ) -> Result<BridgeCutResult, BridgeError> {
-        cut(self, |edit| edit.set_link(&clips, linked))
+        self.cut_action(selection::BridgeSelectionEdit::Link { clips, linked })
     }
 }
 
 impl Edit<'_> {
-    fn set_link(mut self, clips: &[Uuid], linked: bool) -> Cut {
+    pub(super) fn set_link(&mut self, clips: &[Uuid], linked: bool) -> Cut {
         let picked = self.chosen(clips, false)?;
         let ids: HashSet<_> = picked.into_iter().collect();
         let mut old = HashSet::new();
@@ -45,13 +45,13 @@ impl Edit<'_> {
                 };
                 if change {
                     if row.locked {
-                        return Err(BridgeCutResult::Locked.into());
+                        return Err(Stop::Locked(row.id));
                     }
                     clip.link = link;
                     clip.linked_by_user = linked;
                 }
             }
         }
-        self.commit()
+        Ok(())
     }
 }
