@@ -46,10 +46,24 @@ fn reference(raw: *mut ffi::AVBufferRef) -> Result<AVBufferRef, MediaError> {
     })
 }
 
+#[derive(Clone)]
+pub struct ExportPicture(AVFrame);
+
+impl ExportPicture {
+    #[must_use]
+    pub fn size(&self) -> (i32, i32) {
+        (self.0.width, self.0.height)
+    }
+}
+
 pub struct ExportPool(AVBufferRef);
 
 impl ExportPool {
-    pub fn allocate(&self) -> Result<AVFrame, MediaError> {
+    pub fn allocate(&self) -> Result<ExportPicture, MediaError> {
+        self.allocate_raw().map(ExportPicture)
+    }
+
+    pub(super) fn allocate_raw(&self) -> Result<AVFrame, MediaError> {
         let mut frame = AVFrame::new();
         let result =
             unsafe { ffi::av_hwframe_get_buffer(self.0.as_ptr() as *mut _, frame.as_mut_ptr(), 0) };
@@ -66,7 +80,7 @@ impl ExportPool {
 /// Caller must own the frame, keep it alive until GPU work retires, and
 /// submit the write on the named Vulkan device and graphics family.
 pub unsafe fn destination(
-    frame: &mut AVFrame,
+    ExportPicture(frame): &mut ExportPicture,
     device: *mut c_void,
     family: u32,
 ) -> Result<(u64, u64, u64, i32), MediaError> {
@@ -93,7 +107,7 @@ pub unsafe fn destination(
 /// # Safety
 /// The caller must have submitted the copy into this frame with the
 /// given timeline signal, leaving its image in TRANSFER_DST_OPTIMAL.
-pub unsafe fn written(frame: &mut AVFrame, ready: u64) {
+pub unsafe fn written(ExportPicture(frame): &mut ExportPicture, ready: u64) {
     unsafe { lumit_vk_export_written(frame.as_mut_ptr(), ready) }
 }
 
@@ -229,7 +243,7 @@ impl Encoder {
                         .checked_mul(v.height as usize)
                         .ok_or_else(|| MediaError::Ffmpeg("export dimensions overflow".into()))?;
                     unsafe { std::ptr::write_bytes(black.data[0], 0, len) };
-                    let mut rgb = graph.rgb()?.allocate()?;
+                    let mut rgb = graph.rgb()?.allocate_raw()?;
                     rgb.hwframe_transfer_data(&black)?;
                     let mut pictures = graph.process(Some(rgb))?;
                     pictures.extend(graph.process(None)?);
@@ -273,7 +287,7 @@ impl Encoder {
         }
     }
 
-    pub fn write_vulkan(&mut self, frame: AVFrame) -> Result<(), MediaError> {
+    pub fn write_vulkan(&mut self, ExportPicture(frame): ExportPicture) -> Result<(), MediaError> {
         let track = self
             .video
             .as_mut()

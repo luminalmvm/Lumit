@@ -1,7 +1,6 @@
 use ash::vk::{self, Handle};
 use lumit_gpu::GpuContext;
-use lumit_media::decode::vulkan::AVFrame;
-use lumit_media::encode::vulkan::{self, ExportPool};
+use lumit_media::encode::vulkan::{self, ExportPicture, ExportPool};
 
 #[cfg(test)]
 std::thread_local!(pub(crate) static COPIES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) });
@@ -10,10 +9,10 @@ pub(super) fn publish(
     ctx: &GpuContext,
     source: &wgpu::Texture,
     pool: &ExportPool,
-) -> Result<AVFrame, String> {
+) -> Result<ExportPicture, String> {
     let mut frame = pool.allocate().map_err(|e| e.to_string())?;
     let size = source.size();
-    if (frame.width, frame.height) != (size.width as i32, size.height as i32) {
+    if frame.size() != (size.width as i32, size.height as i32) {
         return Err("Vulkan export dimensions differ from the rendered frame".into());
     }
     let queues = ctx

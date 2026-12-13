@@ -982,7 +982,7 @@ impl Encoder {
                 src.set_format(ffi::AV_PIX_FMT_RGB0);
                 src.alloc_buffer()?;
                 copy_pixels_into(&mut src, rgba, track.width, track.height, 4, false)?;
-                let mut image = graph.rgb()?.allocate()?;
+                let mut image = graph.rgb()?.allocate_raw()?;
                 image.hwframe_transfer_data(&src)?;
                 for yuv in graph.process(Some(image))? {
                     write_video_frame(track, output, yuv)?;

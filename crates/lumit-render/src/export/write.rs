@@ -178,9 +178,10 @@ pub(super) fn frames(
                                 .render_for_encoder(doc, comp_id, src as u64, quality, pool)?
                             {
                                 Ok(image) => {
+                                    let (width, height) = image.size();
                                     transfer.record(
                                         "export_gpu",
-                                        image.width as u64 * image.height as u64 * 4,
+                                        width as u64 * height as u64 * 4,
                                         src as u64,
                                     );
                                     Rendered::Bytes(vec![Picture::Vulkan(image)])
@@ -515,7 +516,7 @@ fn pack_all<T: Clone>(
 enum Picture {
     Bytes(Vec<u8>),
     #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-    Vulkan(lumit_media::decode::vulkan::AVFrame),
+    Vulkan(lumit_media::encode::vulkan::ExportPicture),
 }
 
 enum Rendered {
