@@ -84,6 +84,23 @@ fn independent_bumper_lifts_animated_words_at_double_speed_without_changing_the_
         BridgeTransformProp::PositionX,
         BridgeScalar::Keyframed(keys),
     )?;
+    title.set_transform(
+        BridgeTransformProp::Ambient,
+        BridgeScalar::Keyframed(vec![
+            BridgeKeyframe {
+                time: source.time_of_frame(12)?,
+                value: 10.0,
+                interp_in: BridgeSideInterp::Linear,
+                interp_out: BridgeSideInterp::Linear,
+            },
+            BridgeKeyframe {
+                time: source.time_of_frame(84)?,
+                value: 90.0,
+                interp_in: BridgeSideInterp::Linear,
+                interp_out: BridgeSideInterp::Linear,
+            },
+        ]),
+    )?;
     let host = project.new_composition("Programme".into(), Some(settings(30, 400, 240, 12)))?;
     assert_eq!(
         host.cut_place_comp(None, &source, 0)?,
@@ -172,6 +189,9 @@ fn independent_bumper_lifts_animated_words_at_double_speed_without_changing_the_
         let transform = picture.item()?.transform;
         let shift = transform.position_x.value_at(0.0) - transform.anchor_x.value_at(0.0);
         assert!((outside - inside - shift).abs() < 1e-6);
+        let ambient = before.transform.material.ambient.value_at(t);
+        let lifted = raised.transform.material.ambient.value_at(t * 0.5);
+        assert!((ambient - lifted).abs() < 1e-6);
     }
     if let (Some(renderer), Some(prior)) = (&mut renderer, original_pixels) {
         let after = frames(&host, renderer)?;

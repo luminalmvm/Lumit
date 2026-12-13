@@ -91,6 +91,28 @@ pub(super) fn issue(
         clips,
         partial: &partial,
     };
+    let external = |effect: &EffectInstance, inside, shared| {
+        boundary.crosses(effect, inside, shared, false, &mut HashSet::new())
+    };
+    if comp
+        .groups
+        .iter()
+        .flat_map(|group| &group.effects)
+        .any(|e| external(e, false, false))
+    {
+        return Some(BridgeFoldIssue::LayerLink);
+    }
+    let leaves = |id: &Uuid| layers.contains(id) && !partial.contains(id);
+    if comp.template().is_some_and(|t| {
+        t.controls.iter().any(|c| {
+            leaves(&c.target.layer()) || c.looks.iter().flatten().any(|s| leaves(&s.target.layer()))
+        })
+    }) || comp
+        .multicam()
+        .is_some_and(|m| m.picture.iter().chain(&m.sound).any(leaves))
+    {
+        return Some(BridgeFoldIssue::LayerLink);
+    }
     for layer in &comp.layers {
         let moving = layers.contains(&layer.id);
         let split = partial.contains(&layer.id);
@@ -141,25 +163,16 @@ pub(super) fn issue(
                 return Some(BridgeFoldIssue::LayerLink);
             }
         }
-        let external = |effect: &EffectInstance, inside, shared| {
-            let mut seen = HashSet::new();
-            boundary.crosses(effect, inside, shared, false, &mut seen)
-        };
-        if layer
-            .effects
-            .iter()
-            .chain(&layer.styles)
-            .chain(&layer.graph.nodes)
-            .chain(&layer.graph_inputs)
-            .chain(
-                layer
-                    .grade_versions
-                    .iter()
-                    .flat_map(|g| &g.versions)
-                    .flat_map(|v| &v.effects),
-            )
-            .any(|e| external(e, moving, split))
+        if let LayerKind::Camera {
+            solve_link: Some(target),
+            ..
+        } = &layer.kind
         {
+            if moving != layers.contains(target) || moving && partial.contains(target) {
+                return Some(BridgeFoldIssue::LayerLink);
+            }
+        }
+        if layer.stored_effects().any(|e| external(e, moving, split)) {
             return Some(BridgeFoldIssue::LayerLink);
         }
         if let LayerKind::Sequence { clips: row } = &layer.kind {
@@ -167,16 +180,7 @@ pub(super) fn issue(
                 if c.source == ClipSource::Adjustment && clips.contains(&c.id) {
                     return Some(BridgeFoldIssue::LayerOrder);
                 }
-                if c.effects
-                    .iter()
-                    .chain(&c.inputs)
-                    .chain(&c.transition)
-                    .chain(
-                        c.grade_versions
-                            .iter()
-                            .flat_map(|g| &g.versions)
-                            .flat_map(|v| &v.effects),
-                    )
+                if c.stored_effects()
                     .any(|e| external(e, clips.contains(&c.id), false))
                 {
                     return Some(BridgeFoldIssue::LayerLink);
