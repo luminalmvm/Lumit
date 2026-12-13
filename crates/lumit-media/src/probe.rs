@@ -361,7 +361,9 @@ fn probe_file(src: &MediaSource) -> Result<MediaProbe, MediaError> {
     if crate::ai::is_ai(src.on_disk()) {
         return crate::ai::probe(src.on_disk(), src.source_layer.map_or(0, |l| l.3));
     }
-    if crate::psd::is_psd(src.on_disk()) {
+    if crate::psd::is_psd(src.on_disk())
+        && (!cfg!(target_arch = "wasm32") || src.source_layer.is_some())
+    {
         if let Ok(probe) = psd_header(src.on_disk()) {
             return Ok(probe);
         }

@@ -298,6 +298,10 @@ fn unqueue(src: &MediaSource) {
 /// the artboard's own size, so every layer of one artboard shares one answer.
 #[cfg(feature = "media")]
 fn whole_file(mut src: MediaSource) -> MediaSource {
+    if cfg!(target_arch = "wasm32") && lumit_media::psd::is_psd(src.on_disk()) {
+        src.source_layer = src.source_layer.map(|_| (0, None, false, 0));
+        return src;
+    }
     src.source_layer = src
         .source_layer
         .filter(|l| l.3 != 0)
