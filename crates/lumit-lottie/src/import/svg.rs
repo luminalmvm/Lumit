@@ -382,9 +382,13 @@ fn part(cx: &mut Sx, node: &usvg::Node, n: usize, out: &mut Vec<Layer>) -> Resul
                 out.push(layer);
             }
             for (picture, fade) in pictures {
-                if let Some(layer) =
+                if let Some(mut layer) =
                     picture_layer(cx, &picture, fade * f64::from(g.opacity().get()))?
                 {
+                    if !masks.is_empty() {
+                        cx.approximated(&place, "Clip path");
+                    }
+                    layer.blend = blend(g.blend_mode());
                     out.push(layer);
                 }
             }
@@ -499,6 +503,9 @@ fn walk(
             }
             usvg::Node::Path(p) => path_entries(cx, place, p, fade, clips, out)?,
             usvg::Node::Image(image) => {
+                if !clips.is_empty() {
+                    cx.approximated(place, "Clip path");
+                }
                 pictures.push(((**image).clone(), fade));
                 if n + 1 < g.children().len() {
                     cx.approximated(place, "Picture order");
