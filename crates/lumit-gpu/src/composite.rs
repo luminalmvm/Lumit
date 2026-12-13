@@ -10,6 +10,9 @@
 use crate::{ColourEngine, GpuContext};
 use glam::Mat4;
 
+mod attachments;
+#[cfg(not(target_arch = "wasm32"))]
+mod warm;
 mod cut;
 mod display;
 mod join;
@@ -552,10 +555,12 @@ pub struct Compositor {
     black: wgpu::Texture,
     /// The last multisample attachment and the ledger's charge for it, kept
     /// for the next composite of the same shape.
-    kept: std::sync::Mutex<Option<(wgpu::Texture, lumit_budget::Reservation)>>,
+    kept: attachments::Attachments,
     /// The motion blur's scratch, kept for the next blurring layer.
     mb_kept: std::sync::Mutex<Option<([wgpu::Texture; 3], lumit_budget::Reservation)>>,
     joins: join::Joins,
+    #[cfg(not(target_arch = "wasm32"))]
+    warming_models: std::sync::atomic::AtomicBool,
 }
 
 impl Compositor {
@@ -775,9 +780,11 @@ impl Compositor {
             sampler,
             white,
             black,
-            kept: std::sync::Mutex::new(None),
+            kept: Default::default(),
             mb_kept: std::sync::Mutex::new(None),
             joins: Default::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            warming_models: Default::default(),
         }
     }
 
@@ -788,9 +795,7 @@ impl Compositor {
     /// once. The Viewer lets go of it when it goes
     /// idle, so an idle project holds none.
     pub fn drop_attachment(&self) {
-        if let Ok(mut k) = self.kept.lock() {
-            k.take();
-        }
+        self.kept.clear();
         if let Ok(mut k) = self.mb_kept.lock() {
             k.take();
         }
@@ -799,30 +804,16 @@ impl Compositor {
     /// The kept attachment when it has this shape, or a new one. Every
     /// composite clears it before drawing, so what it held last time never
     /// shows.
-    fn attachment(&self, ctx: &GpuContext, desc: &wgpu::TextureDescriptor<'_>) -> wgpu::Texture {
-        let kept = self.kept.lock().ok().and_then(|mut k| k.take());
-        match kept {
-            Some((t, _))
-                if t.size() == desc.size
-                    && t.sample_count() == desc.sample_count
-                    && t.format() == desc.format =>
-            {
-                t
-            }
-            _ => ctx.device.create_texture(desc),
-        }
+    fn attachment(
+        &self,
+        ctx: &GpuContext,
+        desc: &wgpu::TextureDescriptor<'_>,
+    ) -> attachments::Attachment {
+        self.kept.get(ctx, desc)
     }
 
-    fn give_back(&self, ctx: &GpuContext, texture: wgpu::Texture) {
-        let size = texture.size();
-        let bytes = crate::texture_bytes(texture.format(), size.width, size.height)
-            .saturating_mul(u64::from(texture.sample_count()));
-        let Ok(held) = ctx.ledger().reserve(lumit_budget::Tier::Vram, bytes) else {
-            return;
-        };
-        if let Ok(mut k) = self.kept.lock() {
-            *k = Some((texture, held));
-        }
+    fn give_back(&self, ctx: &GpuContext, texture: attachments::Attachment) {
+        self.kept.put(ctx, texture);
     }
 
     /// The four geometry pipelines plus the seed blit, built for one sample
@@ -1021,10 +1012,14 @@ impl Compositor {
                 cut,
             ))
         };
-        match self.pipelines.lock() {
-            Ok(mut map) => std::sync::Arc::clone(map.entry(key).or_insert_with(build)),
-            Err(_) => build(),
+        if let Some(pipeline) = self.pipelines.lock().ok().and_then(|map| map.get(&key).cloned()) {
+            return pipeline;
         }
+        let built = build();
+        self.pipelines.lock().map_or_else(
+            |_| built.clone(),
+            |mut map| std::sync::Arc::clone(map.entry(key).or_insert_with(|| built.clone())),
+        )
     }
 
     /// Render layers bottom-up over a linear background colour; returns the

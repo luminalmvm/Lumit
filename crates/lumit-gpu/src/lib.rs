@@ -3409,7 +3409,7 @@ impl ColourEngine {
 pub struct SharedGpu {
     pub ctx: GpuContext,
     pub colour: ColourEngine,
-    pub compositor: Compositor,
+    pub compositor: std::sync::Arc<Compositor>,
     pub fx: fx::FxEngine,
     pub scope: scope::ScopeEngine,
 }
@@ -3419,7 +3419,7 @@ impl SharedGpu {
         let ctx = GpuContext::headless()?;
         Ok(Self {
             colour: ColourEngine::new(&ctx),
-            compositor: Compositor::new(&ctx),
+            compositor: std::sync::Arc::new(Compositor::new(&ctx)),
             fx: fx::FxEngine::new(&ctx),
             scope: scope::ScopeEngine::new(&ctx),
             ctx,

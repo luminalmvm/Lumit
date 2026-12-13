@@ -72,15 +72,30 @@ impl VideoSources {
         }
     }
 
-    pub(crate) fn prepare_ahead(&mut self, job: &CompJob, instance: usize, outgoing: bool) -> bool {
+    pub(crate) fn prepare_ahead(
+        &mut self,
+        job: &CompJob,
+        instance: usize,
+        outgoing: bool,
+        previous: Option<usize>,
+    ) -> bool {
         let reader = (job.layer, instance, outgoing);
+        let first = temporal::frames(job).min().unwrap_or(job.source_frame);
+        let mut seek = false;
         if let Some(stream) = self.active.get(&reader).filter(|s| s.source == job.source) {
-            return stream.decoder.is_some();
+            let Some(decoder) = &stream.decoder else {
+                return false;
+            };
+            seek = previous.is_some_and(|frame| decoder.needs_seek_after(frame, first));
+            if !seek {
+                return true;
+            }
         }
-        if self
-            .idle
-            .iter()
-            .any(|(key, s)| *key == reader && s.source == job.source)
+        if !seek
+            && self
+                .idle
+                .iter()
+                .any(|(key, s)| *key == reader && s.source == job.source)
         {
             return true;
         }
@@ -90,10 +105,11 @@ impl VideoSources {
         if self.ahead.is_none() {
             self.ahead = ahead::Ahead::start(device.clone());
         }
-        self.ahead.as_mut().is_some_and(|ahead| {
-            let first = temporal::frames(job).min().unwrap_or(job.source_frame);
-            ahead.queue(reader, &job.source, first)
-        })
+        let queued = self
+            .ahead
+            .as_mut()
+            .is_some_and(|ahead| ahead.queue(reader, &job.source, first, seek));
+        seek || queued
     }
 
     #[cfg(test)]
@@ -258,6 +274,29 @@ impl VideoSources {
             }
         }
         let device = self.device.as_ref()?;
+        if let Some(decoder) = self.ahead.as_mut().and_then(|ahead| {
+            ahead.take(
+                reader,
+                &job.source,
+                source_frame,
+                self.active.contains_key(&reader),
+            )
+        }) {
+            let existing = self.active.insert(
+                reader,
+                Stream {
+                    source: job.source.clone(),
+                    decoder: Some(decoder),
+                    last: None,
+                },
+            );
+            if let Some(stream) =
+                existing.filter(|s| s.decoder.is_some() && !ctx.vram_pressure().should_trim())
+            {
+                self.idle.push_front((reader, stream));
+                self.idle.truncate(MAX_IDLE_STREAMS);
+            }
+        }
         let stream = match self.active.entry(reader) {
             std::collections::hash_map::Entry::Occupied(slot) => slot.into_mut(),
             std::collections::hash_map::Entry::Vacant(slot) => {
@@ -273,17 +312,7 @@ impl VideoSources {
                             s.source == job.source && wanted.get(id).copied() != Some(&s.source)
                         })
                     });
-                let prepared = self
-                    .ahead
-                    .as_mut()
-                    .and_then(|ahead| ahead.take(reader, &job.source));
-                let stream = if let Some(decoder) = prepared.flatten() {
-                    Stream {
-                        source: job.source.clone(),
-                        decoder: Some(decoder),
-                        last: None,
-                    }
-                } else if let Some(i) = cached {
+                let stream = if let Some(i) = cached {
                     self.idle.remove(i)?.1
                 } else {
                     let index = crate::media_index::load_or_build_index(&job.source).ok()?;
@@ -363,6 +392,10 @@ pub(crate) fn eligible_jobs(jobs: &[CompJob]) -> HashSet<(Uuid, u64)> {
 fn simple_picture(job: &CompJob) -> bool {
     !job.needs_host
         && !job.slate
+        && job.source.sequence_fps.is_none()
+        && job.source.source_layer.is_none()
+        && job.source.interpret.is_plain()
+        && !lumit_media::sequence::is_still(&job.source.path)
         && job.channels.is_none()
         && job.flow.is_none()
         && job

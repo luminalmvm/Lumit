@@ -95,7 +95,7 @@ pub struct FxEngine {
     energy_line: std::sync::OnceLock<energy_line::EnergyLineFx>,
     turbiniu: std::sync::OnceLock<turbiniu::TurbiniuPipelines>,
     audio_spectrum: audio_spectrum::LazyAudioSpectrum,
-    pub(crate) mesh: std::sync::OnceLock<crate::mesh::MeshFx>,
+    pub(crate) mesh: std::sync::Arc<std::sync::OnceLock<crate::mesh::MeshFx>>,
     pub(crate) environment: std::sync::OnceLock<environment::EnvironmentFx>,
     light_wrap_pack: EffectPipeline,
     light_wrap_combine: EffectPipeline,

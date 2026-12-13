@@ -209,6 +209,12 @@ struct Scratch {
 }
 
 impl MeshFx {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn prepare(ctx: &GpuContext, mesh: &OnceLock<MeshFx>, samples: u32) {
+        let fx = mesh.get_or_init(|| Self::new(ctx));
+        fx.pipeline(&ctx.device, samples, 0);
+    }
+
     fn pipeline(
         &self,
         device: &wgpu::Device,
@@ -278,10 +284,15 @@ impl MeshFx {
             };
             Arc::new(make(set == 2 || set == 3, cull, writes))
         };
-        match self.sets.lock() {
-            Ok(mut sets) => Arc::clone(sets.entry((samples, set)).or_insert_with(build)),
-            Err(_) => build(),
+        let key = (samples, set);
+        if let Some(pipeline) = self.sets.lock().ok().and_then(|sets| sets.get(&key).cloned()) {
+            return pipeline;
         }
+        let built = build();
+        self.sets.lock().map_or_else(
+            |_| built.clone(),
+            |mut sets| Arc::clone(sets.entry(key).or_insert_with(|| built.clone())),
+        )
     }
 
     /// The model kept for `scene`, uploaded now if it has none. Models whose

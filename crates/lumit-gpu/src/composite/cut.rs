@@ -693,27 +693,29 @@ impl Compositor {
             i = end;
         }
         let cut_depth = (draws.len() > layers.len()).then(|| {
-            let depth = ctx.device.create_texture(&wgpu::TextureDescriptor {
-                label: Some("comp-cut-depth"),
-                size: wgpu::Extent3d {
-                    width: tw,
-                    height: th,
-                    depth_or_array_layers: 1,
+            let depth = self.attachment(
+                ctx,
+                &wgpu::TextureDescriptor {
+                    label: Some("comp-cut-depth"),
+                    size: wgpu::Extent3d {
+                        width: tw,
+                        height: th,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: samples,
+                    dimension: wgpu::TextureDimension::D2,
+                    format: CUT_DEPTH,
+                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+                    view_formats: &[],
                 },
-                mip_level_count: 1,
-                sample_count: samples,
-                dimension: wgpu::TextureDimension::D2,
-                format: CUT_DEPTH,
-                usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                view_formats: &[],
-            });
-            ctx.charge_vram(
-                crate::texture_bytes(CUT_DEPTH, tw, th).saturating_mul(u64::from(samples)),
             );
+            let view = depth.create_view(&Default::default());
             (
                 self.pipelines(ctx, samples, Some(wgpu::CompareFunction::Less)),
                 self.pipelines(ctx, samples, Some(wgpu::CompareFunction::Equal)),
-                depth.create_view(&Default::default()),
+                view,
+                depth,
             )
         });
         let joins =
@@ -793,7 +795,7 @@ impl Compositor {
                 end += 1;
             }
             let depth = match (run, &cut_depth) {
-                (Some(run), Some((_, _, view))) => {
+                (Some(run), Some((_, _, view, _))) => {
                     let load = if cleared == Some(run) {
                         wgpu::LoadOp::Load
                     } else {
@@ -844,8 +846,8 @@ impl Compositor {
                         continue;
                     }
                     let set = match (go, &cut_depth) {
-                        (Go::Behind, Some((behind, _, _))) => behind,
-                        (Go::Depth | Go::Front, Some((_, front, _))) => front,
+                        (Go::Behind, Some((behind, ..))) => behind,
+                        (Go::Depth | Go::Front, Some((_, front, ..))) => front,
                         _ => &pipelines,
                     };
                     let pipeline = match (go, layers[idx].blend) {
@@ -898,6 +900,9 @@ impl Compositor {
         drop(linear_keep);
         if let Some(msaa) = msaa {
             self.give_back(ctx, msaa);
+        }
+        if let Some((_, _, _, depth)) = cut_depth {
+            self.give_back(ctx, depth);
         }
         target
     }

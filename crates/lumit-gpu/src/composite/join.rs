@@ -178,10 +178,21 @@ impl Compositor {
                 make("fs_join", None, W::ALL, Some((false, C::Less))),
             ])
         };
-        match self.joins.sets.lock() {
-            Ok(mut sets) => Arc::clone(sets.entry((samples, format)).or_insert_with(build)),
-            Err(_) => build(),
+        let key = (samples, format);
+        if let Some(pipeline) = self
+            .joins
+            .sets
+            .lock()
+            .ok()
+            .and_then(|sets| sets.get(&key).cloned())
+        {
+            return pipeline;
         }
+        let built = build();
+        self.joins.sets.lock().map_or_else(
+            |_| built.clone(),
+            |mut sets| Arc::clone(sets.entry(key).or_insert_with(|| built.clone())),
+        )
     }
 
     pub(super) fn join_group(

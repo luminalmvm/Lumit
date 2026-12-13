@@ -56,7 +56,7 @@ mod web;
 /// afterwards, so a failed frame never discards the compiled pipelines.
 struct Parts {
     colour: lumit_gpu::ColourEngine,
-    compositor: lumit_gpu::composite::Compositor,
+    compositor: Arc<lumit_gpu::composite::Compositor>,
     /// One effect engine per **working format** (docs/06 §3.4), built on first
     /// use and kept.
     ///
@@ -655,7 +655,7 @@ impl HeadlessRenderer {
         let compositor = lumit_gpu::composite::Compositor::new(&gpu);
         let fx = lumit_gpu::fx::FxEngine::new(&gpu);
         let scope = lumit_gpu::scope::ScopeEngine::new(&gpu);
-        Ok(Self::from_engines(gpu, colour, compositor, fx, scope))
+        Ok(Self::from_engines(gpu, colour, Arc::new(compositor), fx, scope))
     }
 
     /// A renderer around the device and engines another one has finished
@@ -697,7 +697,7 @@ impl HeadlessRenderer {
     fn from_engines(
         gpu: lumit_gpu::GpuContext,
         colour: lumit_gpu::ColourEngine,
-        compositor: lumit_gpu::composite::Compositor,
+        compositor: Arc<lumit_gpu::composite::Compositor>,
         fx: lumit_gpu::fx::FxEngine,
         scope: lumit_gpu::scope::ScopeEngine,
     ) -> Self {

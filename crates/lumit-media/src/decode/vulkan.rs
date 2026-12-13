@@ -65,6 +65,11 @@ impl VulkanVideoDecoder {
     ) -> Result<AVFrame, MediaError> {
         self.0.decode_exact_until(n, interrupted)
     }
+
+    pub fn needs_seek_after(&self, previous: usize, next: usize) -> bool {
+        next < previous
+            || self.0.index.nearest_keyframe_at_or_before(next) > previous.saturating_add(1)
+    }
 }
 
 #[cfg(test)]

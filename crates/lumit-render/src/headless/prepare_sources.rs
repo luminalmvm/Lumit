@@ -8,23 +8,23 @@ impl HeadlessRenderer {
         frame: u64,
         quality: Quality,
     ) -> Vec<PrefetchWant> {
-        self.prefetch_at(doc, comp_id, frame, quality, true)
+        let jobs = self.prefetch_plan(doc, comp_id, frame, quality);
+        self.prefetch_jobs(&jobs, None)
     }
 
-    fn prefetch_at(
-        &mut self,
+    fn prefetch_plan(
+        &self,
         doc: &Document,
         comp_id: Uuid,
         frame: u64,
         quality: Quality,
-        prepare: bool,
-    ) -> Vec<PrefetchWant> {
+    ) -> Vec<crate::decode::CompJob> {
         let Some(comp) = doc.comp(comp_id) else {
             return Vec::new();
         };
         let fps = comp.frame_rate.fps().max(1.0);
         let t = frame as f64 / fps;
-        let jobs = plan_comp_frame(
+        plan_comp_frame(
             doc,
             comp,
             t,
@@ -33,14 +33,21 @@ impl HeadlessRenderer {
                 doc,
                 probes: &self.probes,
             },
-        );
+        )
+    }
+
+    fn prefetch_jobs(
+        &mut self,
+        jobs: &[crate::decode::CompJob],
+        previous: Option<&[crate::decode::CompJob]>,
+    ) -> Vec<PrefetchWant> {
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-        let resident = crate::vulkan_sources::eligible_jobs(&jobs);
+        let resident = crate::vulkan_sources::eligible_jobs(jobs);
         let mut wants = Vec::new();
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
         let missing = {
             let mut visits = std::collections::HashMap::<Uuid, usize>::new();
-            let prepare = prepare && !self.gpu.vram_pressure().should_trim();
+            let prepare = !self.gpu.vram_pressure().should_trim();
             let sources = &mut self.video_sources;
             let probes = self.probes.borrow();
             let moving = move |job: &CompJob| {
@@ -62,9 +69,17 @@ impl HeadlessRenderer {
                 if resident.contains(&(job.layer, job.at.to_bits())) {
                     let visit = visits.entry(job.layer).or_default();
                     if prepare {
-                        head = !moving(job) || !sources.prepare_ahead(job, *visit, false);
+                        let before = previous
+                            .and_then(|before| {
+                                before
+                                    .iter()
+                                    .filter(|p| p.layer == job.layer && p.source == job.source)
+                                    .nth(*visit)
+                            })
+                            .map(|p| p.source_frame);
+                        head = !moving(job) || !sources.prepare_ahead(job, *visit, false, before);
                         tail = under.is_some_and(|under| {
-                            !moving(under) || !sources.prepare_ahead(under, *visit, true)
+                            !moving(under) || !sources.prepare_ahead(under, *visit, true, None)
                         });
                     }
                     *visit += 1;
@@ -76,7 +91,7 @@ impl HeadlessRenderer {
         };
         #[cfg(not(all(feature = "desktop-vulkan", any(windows, target_os = "linux"))))]
         let missing = {
-            let _ = prepare;
+            let _ = previous;
             jobs.iter()
                 .flat_map(|job| std::iter::once(job).chain(crate::overlap::under(job)))
         };
@@ -127,10 +142,15 @@ impl HeadlessRenderer {
                 let first = ((clip.place_start.to_f64() + offset) * fps - 1e-6).ceil();
                 if first > after as f64 && first <= through as f64 {
                     starts.push(first as u64);
-                } else if first > through as f64 && first <= further {
+                }
+                if first > after as f64 && first <= further {
                     let items = match clip.source {
                         lumit_core::sequence::ClipSource::Footage(item) => vec![item],
                         lumit_core::sequence::ClipSource::Comp(nested) => {
+                            #[cfg(not(target_arch = "wasm32"))]
+                            if let Some(nested) = doc.comp(nested) {
+                                self.warm_nested_models(doc, nested);
+                            }
                             lumit_core::multicam::angle_items(doc, clip).unwrap_or_else(|| {
                                 doc.comp(nested).map_or_else(Vec::new, |c| {
                                     lumit_core::model::comp_footage_items(doc, c)
@@ -157,9 +177,14 @@ impl HeadlessRenderer {
         starts.dedup();
         let mut wants = Vec::new();
         for start in starts {
-            let playing = self.prefetch_at(doc, comp_id, start - 1, quality, false);
-            for mut want in self.prefetch_wants(doc, comp_id, start, quality) {
-                if playing.iter().any(|p| p.item == want.item) {
+            let playing = self.prefetch_plan(doc, comp_id, start - 1, quality);
+            let incoming = self.prefetch_plan(doc, comp_id, start, quality);
+            for mut want in self.prefetch_jobs(&incoming, Some(&playing)) {
+                if playing
+                    .iter()
+                    .flat_map(|job| std::iter::once(job).chain(crate::overlap::under(job)))
+                    .any(|p| p.item == want.item && p.source == want.source)
+                {
                     continue;
                 }
                 want.frame = want.frame.saturating_sub(1);
@@ -167,5 +192,27 @@ impl HeadlessRenderer {
             }
         }
         wants
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    fn warm_nested_models(&self, doc: &Document, comp: &Composition) {
+        if !comp.layers.iter().any(|layer| {
+            layer.switches.visible
+                && matches!(layer.kind, LayerKind::Mesh { .. } | LayerKind::Model { .. })
+        }) {
+            return;
+        }
+        let Some(parts) = &self.parts else { return };
+        let format = lumit_gpu::working_format_for(doc.colour_depth.bits());
+        if self.gpu.working() != format {
+            return;
+        }
+        if let Some(fx) = parts.fx.get(&format) {
+            parts.compositor.warm_models(
+                &self.gpu,
+                fx,
+                doc.anti_aliasing.samples_for(comp.width, comp.height),
+            );
+        }
     }
 }

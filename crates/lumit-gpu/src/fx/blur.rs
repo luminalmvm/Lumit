@@ -804,6 +804,9 @@ impl FxEngine {
         matte: Option<&wgpu::Texture>,
         op: &GlowOp,
     ) -> wgpu::Texture {
+        if op.intensity == 0.0 || op.mix == 0.0 {
+            return src.clone();
+        }
         let bright = work_texture(ctx, w, h, "fx-glow-bright");
         let out = work_texture(ctx, w, h, "fx-glow-out");
         let params = GlowParams {
@@ -820,10 +823,6 @@ impl FxEngine {
             rolloff: op.rolloff,
             _pad: [0.0; 2],
         };
-        // The bright pass wants ONE picture, so its `orig` slot is free and the
-        // matte rides in it (the kernel's own comment says so). Passing it as
-        // the matte binding instead would work equally well; this keeps the
-        // shared blur kernel below the only user of binding 4.
         self.dispatch(
             ctx,
             &self.glow_bright,

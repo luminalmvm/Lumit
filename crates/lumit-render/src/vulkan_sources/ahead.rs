@@ -11,6 +11,7 @@ struct Ticket {
     reader: ReaderKey,
     source: MediaSource,
     frame: usize,
+    seek: bool,
     cancelled: AtomicBool,
 }
 
@@ -69,18 +70,27 @@ impl Ahead {
         }
     }
 
-    pub(super) fn queue(&mut self, reader: ReaderKey, source: &MediaSource, frame: usize) -> bool {
+    pub(super) fn queue(
+        &mut self,
+        reader: ReaderKey,
+        source: &MediaSource,
+        frame: usize,
+        seek: bool,
+    ) -> bool {
         self.collect();
-        if let Some(prepared) = self.ready.iter().find(|p| p.ticket.matches(reader, source)) {
+        let matches =
+            |t: &Ticket| t.matches(reader, source) && t.seek == seek && (!seek || t.frame == frame);
+        if let Some(prepared) = self.ready.iter().find(|p| matches(&p.ticket)) {
             return prepared.decoder.is_some();
         }
-        if self.pending.len() >= LIMIT || self.pending.iter().any(|p| p.matches(reader, source)) {
+        if self.pending.len() >= LIMIT || self.pending.iter().any(|p| matches(p)) {
             return true;
         }
         let ticket = Arc::new(Ticket {
             reader,
             source: source.clone(),
             frame,
+            seek,
             cancelled: AtomicBool::new(false),
         });
         if self.requests.try_send(Arc::clone(&ticket)).is_err() {
@@ -94,16 +104,18 @@ impl Ahead {
         &mut self,
         reader: ReaderKey,
         source: &MediaSource,
-    ) -> Option<Option<VulkanVideoDecoder>> {
+        frame: usize,
+        active: bool,
+    ) -> Option<VulkanVideoDecoder> {
         self.collect();
-        if let Some(ticket) = self.pending.iter().find(|p| p.matches(reader, source)) {
+        let matches = |t: &Ticket| {
+            t.matches(reader, source) && if t.seek { t.frame == frame } else { !active }
+        };
+        for ticket in self.pending.iter().filter(|p| matches(p)) {
             ticket.cancelled.store(true, Ordering::Relaxed);
         }
-        let index = self
-            .ready
-            .iter()
-            .position(|p| p.ticket.matches(reader, source))?;
-        self.ready.remove(index).map(|p| p.decoder)
+        let index = self.ready.iter().position(|p| matches(&p.ticket))?;
+        self.ready.remove(index)?.decoder
     }
 
     pub(super) fn clear(&mut self) {
