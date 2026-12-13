@@ -940,6 +940,15 @@ static void window_method_cb(FlMethodChannel* channel,
       // One reopened at start leaves the keyboard with the main window. It
       // is first shown on its first frame, after this.
       gtk_window_set_focus_on_map(window, !flag(args, "quiet"));
+      FlValue* min_width = argument(args, "minWidth", FL_VALUE_TYPE_INT);
+      FlValue* min_height = argument(args, "minHeight", FL_VALUE_TYPE_INT);
+      if (min_width != nullptr && min_height != nullptr) {
+        GdkGeometry smallest = {};
+        smallest.min_width = static_cast<gint>(fl_value_get_int(min_width));
+        smallest.min_height = static_cast<gint>(fl_value_get_int(min_height));
+        gtk_window_set_geometry_hints(window, nullptr, &smallest,
+                                      GDK_HINT_MIN_SIZE);
+      }
       follow_normal_bounds(window);
       g_signal_handlers_disconnect_by_func(window, (gpointer)key_group_cb,
                                            self);

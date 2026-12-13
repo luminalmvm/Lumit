@@ -3637,6 +3637,7 @@ impl LayerReference {
                     for pin in &mut written.pins {
                         if let Some(was) = existing.pins.iter().find(|p| p.id == pin.id) {
                             pin.extra = was.extra.clone();
+                            pin.keep_rest_from(was);
                         }
                     }
                 }
@@ -3680,6 +3681,7 @@ impl LayerReference {
         // throw away the keyframes on its position.
         let mut written = pin.write_at(offset)?;
         written.extra = block.pins[at].extra.clone();
+        written.keep_rest_from(&block.pins[at]);
         block.pins[at] = written;
         self.commit_puppet(Some(block))
     }

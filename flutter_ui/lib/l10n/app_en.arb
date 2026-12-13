@@ -2149,11 +2149,23 @@
   },
   "easingAmplitude": "Amplitude",
   "@easingAmplitude": {
-    "description": "Field for a bounce, elastic or back keyframe shape: how strongly it overshoots, in per cent of the usual strength."
+    "description": "Field for an elastic keyframe shape: the amplitude of its swing."
   },
   "easingPeriod": "Period",
   "@easingPeriod": {
-    "description": "Field for an elastic keyframe shape: how long one swing of the spring lasts, in per cent of the span between the two keys."
+    "description": "Field for an elastic keyframe shape: how long one swing of the spring lasts, as a share of the span between the two keys."
+  },
+  "easingRebound": "Rebound",
+  "@easingRebound": {
+    "description": "Field for a bounce keyframe shape: the share of its speed each bounce keeps."
+  },
+  "easingOvershoot": "Overshoot",
+  "@easingOvershoot": {
+    "description": "Field for a back keyframe shape: how far it overshoots."
+  },
+  "easingBounces": "Bounces",
+  "@easingBounces": {
+    "description": "Field for a bounce keyframe shape: how many times it bounces before it settles."
   },
   "easingBounceAndElastic": "Bounce and elastic",
   "@easingBounceAndElastic": {
