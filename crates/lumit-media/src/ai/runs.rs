@@ -264,16 +264,45 @@ pub(super) fn runs(paints: &[&Paint]) -> (Vec<String>, Vec<usize>) {
 }
 
 pub(super) fn without(data: &[u8], ops: &[Op], drop: &[usize]) -> Vec<u8> {
+    let text = |range: (usize, usize)| data.get(range.0..range.1).unwrap_or_default();
     let mut out = Vec::with_capacity(data.len());
     let mut at = 0;
+    let mut seen = 0;
+    let mut render_modes: Vec<&[u8]> = vec![b"0 "];
     for &index in drop {
         let Some(op) = ops.get(index) else {
             continue;
         };
-        let name = data.get(op.name.0..op.name.1).unwrap_or_default();
-        let (from, put): (usize, &[u8]) = match name {
+        for earlier in ops.get(seen..index).unwrap_or_default() {
+            match text(earlier.name) {
+                b"q" => render_modes.push(render_modes.last().copied().unwrap_or(b"0 ")),
+                b"Q" if render_modes.len() > 1 => {
+                    render_modes.pop();
+                }
+                b"Tr" => {
+                    if let Some(mode) = render_modes.last_mut() {
+                        let given = text((earlier.from, earlier.name.0));
+                        *mode = if given.is_empty() { b"0 " } else { given };
+                    }
+                }
+                _ => {}
+            }
+        }
+        seen = index + 1;
+        let (from, put): (usize, &[u8]) = match text(op.name) {
             b"f" | b"F" | b"f*" | b"S" | b"s" | b"B" | b"B*" | b"b" | b"b*" => (op.name.0, b"n"),
-            b"'" | b"\"" => (op.from, b" T* "),
+            b"Tj" | b"TJ" | b"'" | b"\"" => {
+                let shown = text((op.from, op.to));
+                let restored = render_modes.last().copied().unwrap_or(b"0 ");
+                out.extend_from_slice(data.get(at..op.from).unwrap_or_default());
+                out.extend_from_slice(b" 3 Tr ");
+                out.extend_from_slice(shown);
+                out.extend_from_slice(b" ");
+                out.extend_from_slice(restored);
+                out.extend_from_slice(b"Tr ");
+                at = op.to;
+                continue;
+            }
             _ => (op.from, b" "),
         };
         out.extend_from_slice(data.get(at..from).unwrap_or_default());
@@ -324,7 +353,7 @@ mod tests {
         let out = without(data, &ops, &painted);
         assert_eq!(
             String::from_utf8(out).unwrap(),
-            "0 0 m 1 1 l W n 0 0 5 5 re n q /GS3 gs   Q  T* "
+            "0 0 m 1 1 l W n 0 0 5 5 re n q /GS3 gs   Q  3 Tr (hi) ' 0 Tr "
         );
     }
 
