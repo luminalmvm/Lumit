@@ -72,7 +72,7 @@ pub(super) fn paths(
             let doc = super::describe(&pdf, page)?;
             usize::try_from(keep)
                 .ok()
-                .and_then(|keep| super::objects(&pdf, page, &doc, keep))
+                .and_then(|keep| super::pieces::objects(&pdf, page, &doc, keep))
         }
         _ => None,
     };

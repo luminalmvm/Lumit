@@ -7,7 +7,8 @@ use lumit_media::ai::AiArtboard;
 use lumit_media::sequence::MediaSource;
 use uuid::Uuid;
 
-use super::{ai_ops, psd_ops, stem, AiShapes, Layered};
+use super::illustrator::ai_ops;
+use super::{psd_ops, stem, AiShapes, Layered};
 use crate::api::composition::BridgeCompSettings;
 use crate::api::project::{BridgeAiImport, ProjectReference};
 use crate::api::BridgeError;
