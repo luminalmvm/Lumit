@@ -318,13 +318,7 @@ impl Session {
             return self.failed("describe", "the module did not load");
         };
         let report = describe_module_except(&module, &skip);
-        say(
-            &mut self.sender,
-            &BrokerMessage::Described {
-                plugins: report.described,
-                rejected: report.rejected,
-            },
-        )
+        say(&mut self.sender, &BrokerMessage::Described(report))
     }
 
     /// Make one instance, in the order [`lumit_aplug::HOST_ACTIONS`] pins.

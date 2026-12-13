@@ -210,8 +210,9 @@ pub struct Refusal {
     pub reason: String,
 }
 
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default, Deserialize, PartialEq, Serialize)]
 pub struct ScanReport {
+    pub deferred: Vec<crate::module::ModuleEntry>,
     pub described: Vec<PluginDescriptor>,
     pub rejected: Vec<Refusal>,
 }
@@ -237,6 +238,7 @@ pub fn describe_module_except(module: &AnyModule, disabled: &BTreeSet<String>) -
     let mut report = ScanReport::default();
     for entry in module.entries() {
         if disabled.contains(&entry.id) {
+            report.deferred.push(entry.clone());
             continue;
         }
         match describe(module, &entry.id) {

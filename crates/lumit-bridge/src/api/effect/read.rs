@@ -1,34 +1,5 @@
 use super::*;
 
-fn animated(p: &lumit_core::model::EffectParam) -> bool {
-    use lumit_core::{
-        anim::{Animation, Property},
-        model::EffectValue as V,
-    };
-    let active = |p: &Property| !matches!(p.animation, Animation::Static(_));
-    if p.seed_keys.as_ref().is_some_and(active) {
-        return true;
-    }
-    match &p.value {
-        V::Float(x) => active(x),
-        V::Point(x, y) => active(x) || active(y),
-        V::Colour(c) => c.iter().any(active),
-        V::File(f) => active(&f.index),
-        V::Gradient(stops) => stops
-            .iter()
-            .any(|s| active(&s.position) || active(&s.opacity) || s.colour.iter().any(active)),
-        V::Choice(_)
-        | V::Bool(_)
-        | V::Seed(_)
-        | V::Text(_)
-        | V::Layer(_)
-        | V::Clip(_)
-        | V::Curve(_)
-        | V::Shape(_)
-        | V::MaskPath(_) => false,
-    }
-}
-
 #[frb(ignore)]
 pub(crate) fn instance(
     effect: &EffectInstance,
@@ -62,7 +33,7 @@ pub(crate) fn instance(
         values: effect
             .params
             .iter()
-            .filter(|p| controls || animated(p))
+            .filter(|p| controls || animation_of(p) != (false, false))
             .map(|p| BridgeParamValue {
                 id: p.id.to_string(),
                 value: BridgeEffectValue::read_at(p, offset),

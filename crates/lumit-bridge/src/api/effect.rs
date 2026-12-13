@@ -2852,17 +2852,12 @@ fn derived_params_of(effect: &EffectInstance) -> Vec<BridgeParamInfo> {
 #[frb(ignore)]
 fn animation_of(param: &EffectParam) -> (bool, bool) {
     use lumit_core::anim::Animation;
-    use lumit_core::model::EffectValue;
-    let channels: Vec<&lumit_core::anim::Property> = match &param.value {
-        EffectValue::Float(p) => vec![p],
-        EffectValue::Point(x, y) => vec![x, y],
-        EffectValue::Colour(c) => c.iter().collect(),
-        _ => param.keyed_seed().into_iter().collect(),
-    };
-    let keyframed = channels.iter().any(|p| p.is_animated());
-    let expression = channels
-        .iter()
-        .any(|p| matches!(p.animation, Animation::Expression(_)));
+    let mut keyframed = false;
+    let mut expression = false;
+    param.for_each_property(|p| {
+        keyframed |= p.is_animated();
+        expression |= matches!(p.animation, Animation::Expression(_));
+    });
     (keyframed, expression)
 }
 

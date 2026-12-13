@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 #[cfg(not(target_arch = "wasm32"))]
-use lumit_aplug::discover::ScanCache;
+use crate::audio_catalogue::Catalogue;
 
 static SCANNING: AtomicBool = AtomicBool::new(false);
 static CATALOGUE_VERSION: AtomicU64 = AtomicU64::new(0);
@@ -134,13 +134,27 @@ fn label_of(path: &Path) -> String {
 fn snapshot(prefs: PluginPrefs) -> BridgeAudioPlugins {
     #[cfg(not(target_arch = "wasm32"))]
     let plugins = {
-        use lumit_aplug::schema::match_name;
-        let cache: ScanCache = serde_json::from_value(prefs.audio_cache).unwrap_or_default();
+        let catalogue = Catalogue::load();
         let mut plugins = Vec::new();
         let mut seen = std::collections::BTreeSet::new();
-        for (path, cached) in cache {
-            for descriptor in cached.described {
-                let effect = match_name(&descriptor);
+        for (path, cached) in catalogue.modules {
+            let Some(abi) = lumit_aplug::abi::Abi::of(&path) else {
+                continue;
+            };
+            let entries = cached
+                .report
+                .described
+                .into_iter()
+                .map(|d| (d.id, d.label, d.vendor))
+                .chain(
+                    cached
+                        .report
+                        .deferred
+                        .into_iter()
+                        .map(|e| (e.id, e.name, e.vendor)),
+                );
+            for (id, name, vendor) in entries {
+                let effect = format!("{}{id}", abi.prefix());
                 if seen.insert(effect.clone()) {
                     let format = if effect.starts_with("clap:") {
                         "CLAP"
@@ -149,17 +163,17 @@ fn snapshot(prefs: PluginPrefs) -> BridgeAudioPlugins {
                     };
                     plugins.push(BridgeAudioPluginRow {
                         effect: Some(effect),
-                        name: descriptor.label,
-                        vendor: descriptor.vendor,
+                        name,
+                        vendor,
                         format: format.to_owned(),
                         module: path.to_string_lossy().into_owned(),
-                        enabled: !prefs.disabled.contains(&descriptor.id),
+                        enabled: !prefs.disabled.contains(&id),
                         issue: None,
                     });
                 }
             }
         }
-        for entry in prefs.audio_rejections {
+        for entry in catalogue.skipped {
             if let Some((module, reason)) = entry.split_once(": ") {
                 let path = Path::new(module);
                 let format = if path.extension().is_some_and(|ext| ext == "vst3") {
@@ -215,33 +229,32 @@ fn scan_inner(
     let mut paths = discover::search_paths();
     paths.extend(prefs.audio_folders);
     broker::set_disabled(&prefs.disabled);
-    let mut cache: ScanCache = serde_json::from_value(prefs.audio_cache).unwrap_or_default();
+    let mut catalogue = Catalogue::load();
     if let Some(module) = retry {
-        cache.remove(module);
+        catalogue.modules.remove(module);
     }
     let outcome = discover::scan_brokered_controlled(
         &paths,
         &broker::session_disabled(),
         None,
-        &mut cache,
+        &mut catalogue.modules,
         progress,
         cancelled,
     );
     if cancelled() {
         return Ok(super::effect::BridgePluginScan::default());
     }
-    let encoded = serde_json::to_value(&cache).map_err(|_| BridgeError::WriteFailed)?;
-    PluginPrefs::update_default(|latest| {
-        latest.audio_cache = encoded;
-        latest.audio_rejections = outcome.skipped.clone();
-    })
-    .map_err(|_| BridgeError::WriteFailed)?;
+    let persisted =
+        catalogue.save_changes(retry.is_some() || outcome.cache_changed, &outcome.skipped);
     let lumit_aplug::catalogue::Changes {
         registered,
         changed,
     } = lumit_aplug::catalogue::publish(outcome.found);
     if changed {
         CATALOGUE_VERSION.fetch_add(1, Ordering::Release);
+    }
+    if !persisted {
+        return Err(BridgeError::WriteFailed);
     }
     Ok(super::effect::BridgePluginScan {
         registered,

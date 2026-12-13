@@ -45,7 +45,7 @@ use std::sync::{Arc, PoisonError};
 use serde::{Deserialize, Serialize};
 
 use crate::abi::AnyModule;
-use crate::describe::{describe_module_except, PluginDescriptor, Refusal};
+use crate::describe::{describe_module_except, PluginDescriptor, ScanReport};
 use crate::ipc::broker::{Broker, BrokerConfig, DisableList};
 use crate::schema::{match_name, validate};
 
@@ -261,6 +261,7 @@ pub struct DiscoveredPlugin {
 pub struct ScanOutcome {
     pub found: Vec<DiscoveredPlugin>,
     pub skipped: Vec<String>,
+    pub cache_changed: bool,
 }
 
 const DESCRIPTOR_REVISION: u32 = 8;
@@ -274,12 +275,7 @@ pub struct CachedModule {
     /// The file's size and when it was last written, so an update in place is
     /// described again.
     pub stamp: (u64, u64),
-    /// What was switched off then. Those plugins were never described, so one
-    /// switched back on since sends the module to the broker again.
-    pub disabled: BTreeSet<String>,
-    pub described: Vec<PluginDescriptor>,
-    #[serde(default)]
-    pub rejected: Vec<Refusal>,
+    pub report: ScanReport,
 }
 
 /// A file's size and when it was last written, in nanoseconds. `None` when
@@ -324,7 +320,7 @@ fn scan_module(binary: &Path, options: &ScanOptions, outcome: &mut ScanOutcome) 
     // Before describe, not after: a switched-off plugin is never created, so
     // its code never runs.
     let report = describe_module_except(&module, &options.disabled);
-    offer(binary, &report.described, &report.rejected, outcome);
+    offer(binary, &report, &options.disabled, outcome);
 }
 
 /// Scan the named directories with every module opened **inside a broker
@@ -380,76 +376,91 @@ pub fn scan_brokered_controlled(
         return outcome;
     }
     let total = binaries.len();
+    let old_count = cache.len();
     cache.retain(|path, _| binaries.binary_search(path).is_ok());
+    outcome.cache_changed = cache.len() != old_count;
     let switched_off = disabled
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .clone();
-    for (index, binary) in binaries.into_iter().enumerate() {
+    let width = std::thread::available_parallelism().map_or(1, |n| n.get().min(4));
+    let mut done = 0;
+    for batch in binaries.chunks(width) {
         if cancelled() {
             break;
         }
-        file(&binary, index, total);
-        let stamp = stamp_of(&binary);
-        if let Some(cached) = cache.get(&binary).filter(|cached| {
-            cached.revision == DESCRIPTOR_REVISION
-                && Some(cached.stamp) == stamp
-                && cached.disabled.is_subset(&switched_off)
-        }) {
-            let described: Vec<PluginDescriptor> = cached
-                .described
-                .iter()
-                .filter(|plugin| !switched_off.contains(&plugin.id))
-                .cloned()
-                .collect();
-            offer(&binary, &described, &cached.rejected, &mut outcome);
-            continue;
-        }
-        let previous = cache.remove(&binary);
-        let mut config = BrokerConfig::new(&binary);
-        config.disabled = Arc::clone(disabled);
-        config.exe = exe.map(Path::to_path_buf);
-        // The shipped quirks are keyed by plugin id and a scan does not know
-        // one yet, so a describe runs on the defaults. The per-plugin entry
-        // is read where it matters — when a layer opens a live instance.
-        let mut broker = match Broker::spawn(config) {
-            Ok(broker) => broker,
-            Err(error) => {
-                outcome.skipped.push(skip_line(&binary, &error.to_string()));
-                continue;
+        std::thread::scope(|scope| {
+            let mut jobs = Vec::with_capacity(batch.len());
+            for binary in batch {
+                if cancelled() {
+                    break;
+                }
+                let stamp = stamp_of(binary);
+                let hit = cache.get(binary).is_some_and(|cached| {
+                    cached.revision == DESCRIPTOR_REVISION
+                        && Some(cached.stamp) == stamp
+                        && cached
+                            .report
+                            .deferred
+                            .iter()
+                            .all(|entry| switched_off.contains(&entry.id))
+                });
+                let task = (!hit).then(|| {
+                    std::thread::Builder::new()
+                        .spawn_scoped(scope, move || inspect(binary, disabled, exe))
+                });
+                jobs.push((binary, stamp, task));
             }
-        };
-        if let Err(error) = broker.describe() {
-            outcome.skipped.push(skip_line(&binary, &error.to_string()));
-            continue;
-        }
-        let described = broker.descriptors().to_vec();
-        let rejected = broker.rejected().to_vec();
-        drop(broker);
-        offer(&binary, &described, &rejected, &mut outcome);
-        if let Some(stamp) = stamp {
-            let mut remembered = described;
-            if let Some(previous) = previous {
-                remembered.extend(
-                    previous
-                        .described
-                        .into_iter()
-                        .filter(|plugin| switched_off.contains(&plugin.id)),
-                );
+            for (binary, stamp, task) in jobs {
+                file(binary, done, total);
+                done += 1;
+                if let Some(task) = task {
+                    let result = task.map_err(|error| error.to_string()).and_then(|handle| {
+                        handle
+                            .join()
+                            .unwrap_or_else(|_| Err("plugin scan interrupted".to_owned()))
+                    });
+                    outcome.cache_changed = true;
+                    cache.remove(binary);
+                    match result {
+                        Ok(report) if stamp_of(binary) == stamp => {
+                            offer(binary, &report, &switched_off, &mut outcome);
+                            if let Some(stamp) = stamp {
+                                cache.insert(
+                                    binary.clone(),
+                                    CachedModule {
+                                        revision: DESCRIPTOR_REVISION,
+                                        stamp,
+                                        report,
+                                    },
+                                );
+                            }
+                        }
+                        Ok(_) => outcome
+                            .skipped
+                            .push(skip_line(binary, "module changed during scan")),
+                        Err(error) => outcome.skipped.push(skip_line(binary, &error)),
+                    }
+                } else if let Some(cached) = cache.get(binary) {
+                    offer(binary, &cached.report, &switched_off, &mut outcome);
+                }
             }
-            cache.insert(
-                binary,
-                CachedModule {
-                    revision: DESCRIPTOR_REVISION,
-                    stamp,
-                    disabled: switched_off.clone(),
-                    described: remembered,
-                    rejected,
-                },
-            );
-        }
+        });
     }
     outcome
+}
+
+fn inspect(
+    binary: &Path,
+    disabled: &DisableList,
+    exe: Option<&Path>,
+) -> Result<ScanReport, String> {
+    let mut config = BrokerConfig::new(binary);
+    config.disabled = Arc::clone(disabled);
+    config.exe = exe.map(Path::to_path_buf);
+    let mut broker = Broker::spawn(config).map_err(|error| error.to_string())?;
+    broker.describe().map_err(|error| error.to_string())?;
+    Ok(broker.into_report())
 }
 
 /// Turn one module's describe into catalogue entries and report lines.
@@ -458,17 +469,23 @@ pub fn scan_brokered_controlled(
 /// ran*, and in nothing else that anybody downstream can see.
 fn offer(
     binary: &Path,
-    described: &[PluginDescriptor],
-    rejected: &[Refusal],
+    report: &ScanReport,
+    disabled: &BTreeSet<String>,
     outcome: &mut ScanOutcome,
 ) {
-    for refused in rejected {
+    for refused in &report.rejected {
+        if disabled.contains(&refused.id) {
+            continue;
+        }
         outcome.skipped.push(skip_line(
             binary,
             &format!("{}: {}", refused.id, refused.reason),
         ));
     }
-    for descriptor in described {
+    for descriptor in &report.described {
+        if disabled.contains(&descriptor.id) {
+            continue;
+        }
         if let Err(error) = validate(descriptor) {
             outcome
                 .skipped

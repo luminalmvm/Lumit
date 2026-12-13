@@ -21,8 +21,9 @@ impl AudioEngine {
         let mut late = 0.0f64;
         let lost = shared.clone();
 
-        let silent_output =
-            cfg!(test) || std::env::var("LUMIT_TEST_SILENT_OUTPUT").as_deref() == Ok("1");
+        let silent_output = cfg!(test)
+            || std::env::var("FLUTTER_TEST").as_deref() == Ok("true")
+            || std::env::var("LUMIT_TEST_SILENT_OUTPUT").as_deref() == Ok("1");
         let stream = device
             .build_output_stream(
                 &config.config(),

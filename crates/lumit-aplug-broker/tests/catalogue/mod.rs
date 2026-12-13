@@ -113,14 +113,13 @@ fn a_verified_module_is_offered_from_the_cache_without_a_broker() {
     let paths = [root.path().to_path_buf()];
     let exe = PathBuf::from(env!("CARGO_BIN_EXE_lumit-aplug-broker"));
     let mut cache = ScanCache::default();
-    let _ = scan_brokered_reporting(
-        &paths,
-        &nothing_disabled(),
-        Some(&exe),
-        &mut cache,
-        &mut |_, _, _| {},
-    );
+    let other = Arc::new(Mutex::new(
+        ["unrelated.disabled".to_owned()].into_iter().collect(),
+    ));
+    let verified =
+        scan_brokered_reporting(&paths, &other, Some(&exe), &mut cache, &mut |_, _, _| {});
 
+    assert!(verified.cache_changed);
     let nowhere = root.path().join("no-broker-here");
     let outcome = scan_brokered_reporting(
         &paths,
@@ -138,6 +137,7 @@ fn a_verified_module_is_offered_from_the_cache_without_a_broker() {
         outcome.skipped
     );
 
+    assert!(!outcome.cache_changed);
     let later = std::time::SystemTime::now() + Duration::from_secs(60);
     let touched = std::fs::File::options()
         .write(true)

@@ -621,7 +621,7 @@ fn fast_against_fast_holds_the_power_and_linear_the_amplitude() {
 }
 
 #[test]
-fn a_cut_divides_the_fades_and_freshens_the_effects() {
+fn a_cut_divides_the_fades_and_freshens_the_effects() -> Result<(), Box<dyn std::error::Error>> {
     let mut c = clip(Uuid::now_v7(), 0, 4);
     c.fade_in = Fade {
         seconds: rat(1, 2),
@@ -633,7 +633,7 @@ fn a_cut_divides_the_fades_and_freshens_the_effects() {
     };
     c.fx = false;
     c.gain_db = -6.0;
-    c.effects = vec![instance()];
+    c.effects = vec![crate::fx::builtins::instantiate("particulate").ok_or("Particulate")?];
     let mut inputs = instance();
     let key = |at| Keyframe {
         time: rat(at, 1),
@@ -652,6 +652,26 @@ fn a_cut_divides_the_fades_and_freshens_the_effects() {
             .expect("scalar");
         prop.animation = Animation::Keyframed(vec![key(0), key(4)]);
     }
+    let ramp = |scale: f64| Property {
+        animation: Animation::Keyframed(vec![
+            key(0),
+            Keyframe {
+                value: 40.0 * scale,
+                ..key(4)
+            },
+        ]),
+        extra: Default::default(),
+    };
+    let colour = c.effects[0]
+        .params
+        .iter_mut()
+        .find(|p| p.id == "colour_over_life")
+        .ok_or("colour over life")?;
+    colour.value = crate::model::EffectValue::Gradient(vec![crate::shape::GradientStop {
+        position: ramp(1.),
+        colour: std::array::from_fn(|_| ramp(0.025)),
+        opacity: ramp(2.),
+    }]);
     c.inputs = Some(inputs);
     let trimmed = c.trim_start(rat(2, 1)).expect("trimmed");
     let restored = trimmed.extend_start(rat(0, 1)).expect("extended");
@@ -659,6 +679,18 @@ fn a_cut_divides_the_fades_and_freshens_the_effects() {
     assert_eq!(restored.inputs, c.inputs);
     let (left, right) = c.cut(rat(2, 1)).expect("a cut inside the clip");
 
+    let Some(crate::model::EffectValue::Gradient(stops)) =
+        right.effects[0].param("colour_over_life")
+    else {
+        return Err("gradient lost".into());
+    };
+    let at_cut = stops.first().ok_or("missing stop")?;
+    assert_eq!(at_cut.position.value_at(0.), 20.);
+    assert_eq!(at_cut.opacity.value_at(0.), 40.);
+    assert!(at_cut
+        .colour
+        .iter()
+        .all(|channel| channel.value_at(0.) == 0.5));
     assert_eq!(trimmed.effects[0].params, right.effects[0].params);
     assert_eq!(
         trimmed.inputs.as_ref().map(|e| &e.params),
@@ -691,6 +723,7 @@ fn a_cut_divides_the_fades_and_freshens_the_effects() {
     assert_eq!(trimmed.fade_in, c.fade_in);
     assert_eq!(trimmed.fade_out, c.fade_out);
     assert_eq!(trimmed.effects[0].id, c.effects[0].id);
+    Ok(())
 }
 
 #[test]

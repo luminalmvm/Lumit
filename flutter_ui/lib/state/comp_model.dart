@@ -285,7 +285,9 @@ class CompModel extends ChangeNotifier {
     // usually code checking its own edit landed — so those always ask.
     final binding = SchedulerBinding.instance;
     if (!explicit &&
-        binding.schedulerPhase == SchedulerPhase.persistentCallbacks) return;
+        binding.schedulerPhase == SchedulerPhase.persistentCallbacks) {
+      return;
+    }
     final frame = binding.schedulerPhase == SchedulerPhase.idle
         ? null
         : binding.currentFrameTimeStamp;

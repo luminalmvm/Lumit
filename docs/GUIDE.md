@@ -67,8 +67,8 @@ cargo build -p lumit_bridge                 # the library the Flutter tests load
 .\scripts\check.ps1 -Crate lumit-core       # the same, one crate
 ```
 
-`scripts/check.ps1` silences the sound device while tests run. For other local
-playback tests, set `LUMIT_TEST_SILENT_OUTPUT=1` on the test process only.
+`scripts/check.ps1` and `flutter test` keep test playback out of your speakers.
+For other local playback tests, set `LUMIT_TEST_SILENT_OUTPUT=1` on the test process only.
 The mix, meters, playback clock and exported sound still run as usual.
 
 From `flutter_ui/`:

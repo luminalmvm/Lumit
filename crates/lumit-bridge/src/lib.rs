@@ -82,6 +82,8 @@ mod project_cache;
 
 #[cfg(feature = "media")]
 mod audio;
+#[cfg(not(target_arch = "wasm32"))]
+mod audio_catalogue;
 mod autosave;
 mod awake;
 mod beats;

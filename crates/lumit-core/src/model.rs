@@ -13,6 +13,7 @@ mod light;
 mod light_file;
 mod material;
 mod media_ref;
+mod parameters;
 mod parent_placement;
 mod seed;
 mod speed;
@@ -1731,10 +1732,6 @@ impl EffectInstance {
                 true
             }
         }
-    }
-
-    pub fn param(&self, id: &str) -> Option<&EffectValue> {
-        self.params.iter().find(|p| p.id == id).map(|p| &p.value)
     }
 
     pub fn float_at(&self, id: &str, lt: f64) -> Option<f64> {

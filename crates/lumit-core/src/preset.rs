@@ -119,16 +119,18 @@ pub fn instantiated(preset: &EffectPreset) -> Vec<EffectInstance> {
 #[must_use]
 pub fn first_key_time(effects: &[EffectInstance]) -> Option<crate::time::Rational> {
     let mut earliest: Option<crate::time::Rational> = None;
-    for_each_property(effects, &mut |property| {
-        if let crate::anim::Animation::Keyframed(keys) = &property.animation {
-            if let Some(first) = keys.first() {
-                earliest = Some(match earliest {
-                    Some(held) if held <= first.time => held,
-                    _ => first.time,
-                });
+    for param in effects.iter().flat_map(|e| &e.params) {
+        param.for_each_property(|property| {
+            if let crate::anim::Animation::Keyframed(keys) = &property.animation {
+                if let Some(first) = keys.first() {
+                    earliest = Some(match earliest {
+                        Some(held) if held <= first.time => held,
+                        _ => first.time,
+                    });
+                }
             }
-        }
-    });
+        });
+    }
     earliest
 }
 
@@ -141,96 +143,16 @@ pub fn shift_keys(effects: &mut [EffectInstance], delta: crate::time::Rational) 
     if delta.is_zero() {
         return;
     }
-    for_each_property_mut(effects, &mut |property| {
-        if let crate::anim::Animation::Keyframed(keys) = &mut property.animation {
-            for key in keys.iter_mut() {
-                if let Ok(moved) = key.time.checked_add(delta) {
-                    key.time = moved;
-                }
-            }
-        }
-    });
-}
-
-/// Visit every animatable [`crate::anim::Property`] in `effects`.
-///
-/// **Exhaustive on purpose**, like `fx::rescale_px`: a new `EffectValue`
-/// variant must decide here whether it carries animation, so a parameter added
-/// later cannot quietly stop being shifted by a paste.
-fn for_each_property(effects: &[EffectInstance], visit: &mut impl FnMut(&crate::anim::Property)) {
-    for effect in effects {
-        for param in &effect.params {
-            if let Some(keys) = &param.seed_keys {
-                visit(keys);
-            }
-            match &param.value {
-                crate::model::EffectValue::Float(p) => visit(p),
-                crate::model::EffectValue::Point(x, y) => {
-                    visit(x);
-                    visit(y);
-                }
-                crate::model::EffectValue::Colour(channels) => {
-                    for channel in channels {
-                        visit(channel);
+    for param in effects.iter_mut().flat_map(|e| &mut e.params) {
+        param.for_each_property_mut(|property| {
+            if let crate::anim::Animation::Keyframed(keys) = &mut property.animation {
+                for key in keys.iter_mut() {
+                    if let Ok(moved) = key.time.checked_add(delta) {
+                        key.time = moved;
                     }
                 }
-                crate::model::EffectValue::File(f) => visit(&f.index),
-                // Carry no animation: a bool, a dropdown choice, a random
-                // seed (its keys sit beside it), a layer reference, a clip
-                // reference, a mask-path reference, a tone
-                // curve and a colour name are all static in v1 (docs/03 §8).
-                // A mask path's *shape* animates, but it animates on the mask,
-                // not here - this value is only which mask; a curve's shape is
-                // right here and still does not animate, because a list that
-                // grows has nothing to interpolate.
-                crate::model::EffectValue::Bool(_)
-                | crate::model::EffectValue::Choice(_)
-                | crate::model::EffectValue::Seed(_)
-                | crate::model::EffectValue::Layer(_)
-                | crate::model::EffectValue::Clip(_)
-                | crate::model::EffectValue::MaskPath(_)
-                | crate::model::EffectValue::Curve(_)
-                | crate::model::EffectValue::Shape(_)
-                | crate::model::EffectValue::Gradient(_)
-                | crate::model::EffectValue::Text(_) => {}
             }
-        }
-    }
-}
-
-fn for_each_property_mut(
-    effects: &mut [EffectInstance],
-    visit: &mut impl FnMut(&mut crate::anim::Property),
-) {
-    for effect in effects {
-        for param in &mut effect.params {
-            if let Some(keys) = &mut param.seed_keys {
-                visit(keys);
-            }
-            match &mut param.value {
-                crate::model::EffectValue::Float(p) => visit(p),
-                crate::model::EffectValue::Point(x, y) => {
-                    visit(x);
-                    visit(y);
-                }
-                crate::model::EffectValue::Colour(channels) => {
-                    for channel in channels {
-                        visit(channel);
-                    }
-                }
-                crate::model::EffectValue::File(f) => visit(&mut f.index),
-                crate::model::EffectValue::Bool(_)
-                | crate::model::EffectValue::Choice(_)
-                | crate::model::EffectValue::Seed(_)
-                | crate::model::EffectValue::Layer(_)
-                | crate::model::EffectValue::Clip(_)
-                | crate::model::EffectValue::MaskPath(_)
-                | crate::model::EffectValue::Curve(_)
-                | crate::model::EffectValue::Shape(_)
-                | crate::model::EffectValue::Gradient(_)
-                | crate::model::EffectValue::Text(_) => {}
-            }
-        }
+        });
     }
 }
 

@@ -18,14 +18,14 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::describe::{PluginDescriptor, Refusal};
+use crate::describe::ScanReport;
 use crate::process::ParamEvent;
 
 /// The version both sides must agree on. Bump it whenever a message changes
 /// shape: an old broker beside a new host is a mismatch, not a crash.
 ///
 /// Two, since a descriptor carries the standard the plugin speaks.
-pub const PROTOCOL_VERSION: u32 = 11;
+pub const PROTOCOL_VERSION: u32 = 12;
 
 #[derive(Clone, Debug, Default, Deserialize, Serialize)]
 pub struct EditorPlacement {
@@ -192,10 +192,7 @@ pub enum BrokerMessage {
     /// acknowledgement that is never coming; the ring's file is left where it
     /// is, since the host may yet try again through it.
     RingRefused,
-    Described {
-        plugins: Vec<PluginDescriptor>,
-        rejected: Vec<Refusal>,
-    },
+    Described(ScanReport),
     Created {
         /// What it reports now that it is active — the number a describe could
         /// not honestly ask for (docs/impl/audio-plugins.md §4).

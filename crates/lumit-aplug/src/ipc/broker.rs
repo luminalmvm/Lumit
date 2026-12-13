@@ -51,7 +51,7 @@ use interprocess::local_socket::traits::Stream as _;
 use interprocess::local_socket::{Listener, SendHalf};
 use thiserror::Error;
 
-use crate::describe::{PluginDescriptor, Refusal};
+use crate::describe::{PluginDescriptor, Refusal, ScanReport};
 use crate::ipc::handles::{Handle, KIND_INSTANCE};
 use crate::ipc::pipe::{self, PipeError};
 use crate::ipc::proto::{Bring, BrokerMessage, HostMessage, InstanceId, Slot, PROTOCOL_VERSION};
@@ -326,8 +326,7 @@ pub struct Broker {
     config: BrokerConfig,
     ring: Ring,
     link: Option<Link>,
-    descriptors: Vec<PluginDescriptor>,
-    rejected: Vec<Refusal>,
+    report: ScanReport,
     instances: BTreeMap<InstanceId, Bring>,
     next_index: u32,
     next_slot: Slot,
@@ -348,8 +347,7 @@ impl Broker {
             config,
             ring,
             link: None,
-            descriptors: Vec::new(),
-            rejected: Vec::new(),
+            report: ScanReport::default(),
             instances: BTreeMap::new(),
             next_index: 0,
             next_slot: 0,
@@ -520,10 +518,9 @@ impl Broker {
         let disabled = self.disabled_now().into_iter().collect();
         let deadline = describe_deadline(&self.config.quirks);
         match self.action(&HostMessage::Describe { disabled }, deadline) {
-            Ok(BrokerMessage::Described { plugins, rejected }) => {
-                self.descriptors = plugins;
-                self.rejected = rejected;
-                Ok(&self.descriptors)
+            Ok(BrokerMessage::Described(report)) => {
+                self.report = report;
+                Ok(&self.report.described)
             }
             Ok(_) => Err(BrokerError::Unexpected(
                 "something other than a description",
@@ -532,14 +529,18 @@ impl Broker {
         }
     }
 
+    pub(crate) fn into_report(mut self) -> ScanReport {
+        std::mem::take(&mut self.report)
+    }
+
     #[must_use]
     pub fn descriptors(&self) -> &[PluginDescriptor] {
-        &self.descriptors
+        &self.report.described
     }
 
     #[must_use]
     pub fn rejected(&self) -> &[Refusal] {
-        &self.rejected
+        &self.report.rejected
     }
 
     pub fn create_instance(&mut self, bring: Bring) -> Result<Created, BrokerError> {
@@ -552,7 +553,7 @@ impl Broker {
         let instance = handle.bits();
         let record = bring.clone();
         let message = HostMessage::CreateInstance { instance, bring };
-        let control = if self.instances.is_empty() && self.descriptors.is_empty() {
+        let control = if self.instances.is_empty() && self.report.described.is_empty() {
             describe_deadline(&self.config.quirks)
         } else {
             self.config.quirks.control_timeout
@@ -826,7 +827,8 @@ impl Broker {
         self.start(&identifier)?;
 
         let disabled = self.disabled_now();
-        self.descriptors
+        self.report
+            .described
             .retain(|plugin| !disabled.contains(&plugin.id));
         let records: Vec<(InstanceId, Bring)> = self
             .instances

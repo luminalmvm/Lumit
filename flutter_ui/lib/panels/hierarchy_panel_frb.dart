@@ -90,9 +90,10 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
           _scheduled = true;
           WidgetsBinding.instance.addPostFrameCallback((_) {
             _scheduled = false;
-            if (mounted)
+            if (mounted) {
               setState(() => _loadBranches(
                   Provider.of<LumitUiState>(context, listen: false)));
+            }
           });
         }
         final rows = <Widget>[];
