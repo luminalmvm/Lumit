@@ -947,14 +947,16 @@ class CompositionReference {
           {required double startSeconds,
           required double endSeconds,
           required int buckets,
-          UuidValue? bus}) =>
+          UuidValue? bus,
+          String? expectedStamp}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceAudioMixPeaks(
               that: this,
               startSeconds: startSeconds,
               endSeconds: endSeconds,
               buckets: buckets,
-              bus: bus);
+              bus: bus,
+              expectedStamp: expectedStamp);
 
   Future<String?> audioMixStamp() => BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceAudioMixStamp(

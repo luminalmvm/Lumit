@@ -1,6 +1,6 @@
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show kIsWeb;
+import 'package:flutter/foundation.dart' show ValueListenable, kIsWeb;
 import 'package:flutter/widgets.dart';
 
 import '../src/rust/api/footage.dart';
@@ -121,7 +121,10 @@ class SourceWavePainter extends CustomPainter {
     this.shift = 0,
     this.height,
     this.full,
-  }) : super(repaint: Listenable.merge([views.animationFor(row), scroll]));
+    this.columns,
+    this.reveal,
+    this.pinned = false,
+  }) : super(repaint: Listenable.merge([views.animationFor(row), scroll, columns, reveal]));
 
   final SourceWaveViews views;
   final String id;
@@ -131,18 +134,25 @@ class SourceWavePainter extends CustomPainter {
   final Color colour;
   final Color? full;
   final WaveformStyle style;
+  final ValueListenable<SourceWaveQuery?>? columns;
+  final Animation<double>? reveal;
+  final bool pinned;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (step <= 0) return;
-    final position = scroll != null && scroll!.hasClients ? scroll!.position : null;
+    final position = scroll?.positions.firstOrNull;
     final laidOut = position != null && position.hasContentDimensions;
     final left = laidOut ? position.pixels - contentLeft : 0.0;
-    final right = laidOut ? left + position.viewportDimension : size.width;
+    final right = pinned ? left + size.width :
+        laidOut ? left + position.viewportDimension : size.width;
     final h = height ?? size.height;
     views.paint(
       canvas, id, Rect.fromLTWH(start, size.height - h, end - start, h),
-      math.max(start, left), math.min(end, right), step, shift, gainDb, colour, style: style, full: full,
+      math.max(start, left), math.min(end, right), step, shift, gainDb, colour,
+      style: style, full: full, columnsOf: columns?.value,
+      destinationLeft: pinned ? left : 0,
+      reveal: reveal?.value ?? 1,
     );
   }
 
@@ -151,7 +161,7 @@ class SourceWavePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(SourceWavePainter old) =>
-      (views, id, scroll, contentLeft, start, end, step, gainDb, shift, height, colour, style, full) !=
+      (views, id, scroll, contentLeft, start, end, step, gainDb, shift, height, colour, style, full, columns, reveal, pinned) !=
       (old.views, old.id, old.scroll, old.contentLeft, old.start, old.end, old.step,
-        old.gainDb, old.shift, old.height, old.colour, old.style, old.full);
+        old.gainDb, old.shift, old.height, old.colour, old.style, old.full, old.columns, old.reveal, old.pinned);
 }

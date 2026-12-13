@@ -167,6 +167,7 @@ impl CompositionReference {
         end_seconds: f64,
         buckets: u32,
         bus: Option<uuid::Uuid>,
+        expected_stamp: Option<String>,
     ) -> Result<BridgeAudioPeaks, BridgeError> {
         let document = self.document_snapshot()?;
         #[cfg(feature = "media")]
@@ -178,8 +179,11 @@ impl CompositionReference {
                 start_seconds,
                 end_seconds,
                 buckets as usize,
+                expected_stamp.as_deref(),
             );
-            crate::audio::prepare(self.id, document);
+            if expected_stamp.is_none() {
+                crate::audio::prepare(self.id, document);
+            }
             if let Some((values, duration_seconds)) = peaks {
                 return Ok(BridgeAudioPeaks {
                     duration_seconds,
@@ -193,7 +197,7 @@ impl CompositionReference {
             }
         }
         #[cfg(not(feature = "media"))]
-        let _ = (document, start_seconds, end_seconds, buckets, bus);
+        let _ = (document, start_seconds, end_seconds, buckets, bus, expected_stamp);
         Ok(BridgeAudioPeaks::empty())
     }
 

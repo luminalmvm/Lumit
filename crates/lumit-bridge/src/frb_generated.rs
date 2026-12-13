@@ -5657,6 +5657,7 @@ fn wire__crate__api__composition__composition_reference_audio_mix_peaks_impl(
             let api_end_seconds = <f64>::sse_decode(&mut deserializer);
             let api_buckets = <u32>::sse_decode(&mut deserializer);
             let api_bus = <Option<uuid::Uuid>>::sse_decode(&mut deserializer);
+            let api_expected_stamp = <Option<String>>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| {
                 transform_result_sse::<_, BridgeError>((move || {
@@ -5666,6 +5667,7 @@ fn wire__crate__api__composition__composition_reference_audio_mix_peaks_impl(
                         api_end_seconds,
                         api_buckets,
                         api_bus,
+                        api_expected_stamp,
                     )?;
                     Ok(output_ok)
                 })())

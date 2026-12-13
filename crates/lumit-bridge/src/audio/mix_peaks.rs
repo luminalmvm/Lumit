@@ -3,6 +3,10 @@ use lumit_core::model::Document;
 use std::sync::Arc;
 use uuid::Uuid;
 
+fn stamp(comp: Uuid, signature: u64, rate: u32) -> String {
+    format!("{comp}:{signature:x}:{rate}")
+}
+
 pub(crate) fn mix_stamp(comp: Uuid, doc: &Arc<Document>) -> Option<String> {
     let st = lock();
     let loaded = st.loaded_plan.as_ref()?;
@@ -11,7 +15,7 @@ pub(crate) fn mix_stamp(comp: Uuid, doc: &Arc<Document>) -> Option<String> {
     {
         return None;
     }
-    st.loaded_sig.map(|sig| format!("{comp}:{sig:x}:{}", loaded.rate))
+    st.loaded_sig.map(|sig| stamp(comp, sig, loaded.rate))
 }
 
 /// The loaded mix summarised over `[start_s, end_s)` - `min`, `max`, `rms`
@@ -30,6 +34,7 @@ pub(crate) fn mix_peaks(
     start_s: f64,
     end_s: f64,
     buckets: usize,
+    expected_stamp: Option<&str>,
 ) -> Option<(Vec<f32>, f64)> {
     let loaded = {
         let st = lock();
@@ -41,7 +46,13 @@ pub(crate) fn mix_peaks(
         if st.loaded_comp != Some(comp) {
             return None;
         }
-        st.loaded_plan.clone()?
+        let loaded = st.loaded_plan.as_ref()?;
+        if expected_stamp.is_some_and(|expected| {
+            st.loaded_sig.is_none_or(|sig| stamp(comp, sig, loaded.rate) != expected)
+        }) {
+            return None;
+        }
+        loaded.clone()
     };
     let node = match bus {
         Some(bus) => Some(

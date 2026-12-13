@@ -194,6 +194,7 @@ class SoundMixLane extends StatelessWidget {
   final ScrollController hScroll;
   final double secondsPerPixel;
   final WaveformStyle style;
+  final CustomPainter? waveform;
 
   final VoidCallback? onOpen;
 
@@ -206,6 +207,7 @@ class SoundMixLane extends StatelessWidget {
     required this.hScroll,
     required this.secondsPerPixel,
     required this.style,
+    this.waveform,
     this.onOpen,
     this.onMenu,
   });
@@ -227,7 +229,9 @@ class SoundMixLane extends StatelessWidget {
         onDoubleTap: onOpen,
         onSecondaryTapUp:
             onMenu == null ? null : (d) => onMenu!(d.globalPosition),
-        child: AnimatedBuilder(
+        child: waveform != null
+            ? RepaintBoundary(child: CustomPaint(painter: waveform, child: const SizedBox.expand()))
+            : AnimatedBuilder(
           animation: hScroll,
           builder: (context, _) => LayoutBuilder(
             builder: (context, box) => WaveformView(

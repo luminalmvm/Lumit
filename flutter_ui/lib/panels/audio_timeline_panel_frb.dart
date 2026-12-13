@@ -88,6 +88,7 @@ import '../state/share.dart';
 import '../widgets/share_marks.dart';
 import 'normalise_commands.dart';
 import 'microphone_status.dart';
+import 'mix_waveform.dart';
 import 'placeholder.dart';
 import 'sound_mix_row_frb.dart' show SoundMixLane, soundMixRows;
 import 'spectral_lane_frb.dart';
@@ -107,6 +108,7 @@ import 'retime_commands.dart' show askToFreezeClips;
 import 'volume_band_frb.dart';
 import 'waveform_frb.dart';
 import 'waveform_view.dart';
+import 'waveform_reveal.dart';
 import 'timeline_source_wave.dart';
 
 /// How wide the outline stands, and so where the seam between the halves is.
@@ -150,6 +152,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   double _rowCarry = 0;
 
   final MasterTrack _master = MasterTrack();
+  late final _masterWaveform = MixWaveform(this);
   final Map<String, MixPeaks> _busMix = {};
   final Set<String> _busWaves = {};
   late final AudioMeterFeed _meters;
@@ -360,7 +363,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     _boundTools?.removeListener(_onToolChanged);
     _ui?.timelineClipIds.removeListener(_followTimelineSelection);
     _ui?.model.removeListener(_onModel);
-    _master.dispose();
+    _masterWaveform.dispose();
     for (final mix in _busMix.values) {
       mix.dispose();
     }
@@ -441,7 +444,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       _mixStamp = null;
       _mixRetry?.cancel();
       _endRange(cancel: true);
-      _master.mix.reset();
+      _masterWaveform.reset();
       for (final mix in _busMix.values) {
         mix.dispose();
       }
@@ -1202,8 +1205,29 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       if (mounted) _refreshPeaks(_lastTracks);
     }
     if (_master.open) {
-      _master.refreshPeaks(comp: comp, viewStart: viewStart, viewEnd: viewEnd,
-          pixels: _laneViewport, stamp: stamp, onPeaks: landed, retry: retry);
+      final fps = _ui!.model.fps;
+      final axis = _laneAxis;
+      final left = positionOf(_hLane)?.pixels ?? 0;
+      final right = left + _laneViewport;
+      if (fps > 0 && axis.perFrame > 0) {
+        _masterWaveform.refresh(
+          stamp: stamp,
+          start: axis.frameAtExact(left) / fps,
+          end: axis.frameAtExact(right) / fps,
+          pixels: _laneViewport,
+          duration: _ui!.model.durationFrames / fps,
+          animate: !_ui!.playing.value && waveRevealEnabled(context),
+          read: (request) => comp.audioMixPeaks(
+              startSeconds: request.startSeconds, endSeconds: request.endSeconds,
+              buckets: request.buckets, expectedStamp: stamp),
+          onUnavailable: () {
+            if (!mounted || !_master.open || _mixStamp != stamp) return;
+            _mixRequest = null;
+            _queueWaveRefresh();
+            WidgetsBinding.instance.ensureVisualUpdate();
+          },
+        );
+      }
     }
     refreshBusMixes(_busMix, buses.map((track) => track.entry), comp: comp,
         viewStart: viewStart, viewEnd: viewEnd, pixels: _laneViewport,
@@ -1229,6 +1253,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
         });
       } else {
         _mixRequest = null;
+        _masterWaveform.clear();
       }
       return;
     }
@@ -1818,7 +1843,10 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
             // arithmetic never learns it exists.
             MasterOutlineRow(
               open: _master.open,
-              onToggleOpen: () => setState(() => _master.open = !_master.open),
+              onToggleOpen: () {
+                setState(() => _master.open = !_master.open);
+                if (!_master.open) _masterWaveform.hide();
+              },
               mode: _master.mode,
               keyed: _master.keyed,
               onMode: (mode) {
@@ -3308,11 +3336,21 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
           ),
           if (_master.open)
             SoundMixLane(
-              peaks: _master.peaks,
+              peaks: null,
               hScroll: _hLane,
               secondsPerPixel:
                   axis.perFrame <= 0 || fps <= 0 ? 0.0 : 1 / (axis.perFrame * fps),
               style: _waveformStyle,
+              waveform: SourceWavePainter(
+                views: _sourceWaves.views, id: 'master-waveform', row: 'master',
+                scroll: _hLane, contentLeft: 0,
+                start: axis.xOf(0), end: axis.xOf(frames),
+                step: axis.perFrame <= 0 || fps <= 0 ? 0 : 1 / (axis.perFrame * fps),
+                colour: t.waveform.rest, full: t.error,
+                style: _mixStyle, gainDb: 0, pinned: true,
+                columns: _masterWaveform.columns,
+                reveal: _masterWaveform.reveal,
+              ),
               onMenu: (at) => _masterMenu(comp, at),
             ),
           if (_master.open)

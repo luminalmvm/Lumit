@@ -622,14 +622,20 @@ class SourceWaveViews {
   // descend into PCM when available. Every intermediate zoom uses this same
   // query, and a full-page accelerator gives the same result as its cells.
   void paint(Canvas canvas, String id, Rect box, double left, double right,
-      double spp, double slip, double gainDb, Color ink, {WaveformStyle? style, Color? full}) {
+      double spp, double slip, double gainDb, Color ink, {
+      WaveformStyle? style, Color? full, SourceWaveQuery? columnsOf,
+      double destinationLeft = 0, double reveal = 1,
+  }) {
     final v = _views[id];
-    if (v == null || right <= left || box.height <= 1) return;
+    if ((v == null && columnsOf == null) || right <= left || box.height <= 1) return;
     final width = (right - left).ceil();
-    double sample(double x) =>
-        math.max(0.0, v.time((x - box.left) * spp + slip) * _rate);
-    final query = v.query;
-    if (query == null && !store.hasSound(v.source)) return;
+    double sample(double x) {
+      final time = (x - box.left) * spp + slip;
+      return math.max(0.0, (v?.time(time) ?? time) * _rate);
+    }
+    final query = columnsOf ?? v?.query;
+    final source = v?.source ?? id;
+    if (query == null && !store.hasSound(source)) return;
     // Skia's path vertices are floats. At the far end of a long zoomed lane
     // adjacent columns can round to the same coordinate. Keep the path near
     // zero and position its picture with an exactly representable origin.
@@ -637,14 +643,18 @@ class SourceWaveViews {
     final destination = canvas;
     void draw(Picture picture) {
       destination.save();
-      destination.translate(origin, 0);
+      destination.translate(origin - destinationLeft, 0);
       destination.drawPicture(picture);
       destination.restore();
     }
 
     final geometry =
-        (v.source, v.mapping, box, left, right, spp, slip, gainDb, ink, query, style, full);
-    final moving = query == null && animate && _arrived.keys.any(v.includes);
+        (source, v?.mapping, box, left, right, spp, slip, gainDb, ink, query, style, full);
+    final front = reveal < 1
+        ? Wavefront(left + (right - left + waveFeatherPixels) * reveal, waveFeatherPixels)
+        : null;
+    final moving = front != null ||
+        (v != null && query == null && animate && _arrived.keys.any(v.includes));
     if (_pictures[id] case final cached?
         when !moving && cached.$1 == geometry) {
       draw(cached.$2);
@@ -705,22 +715,22 @@ class SourceWaveViews {
       final l = left + x, r = math.min(right, l + 1), b = sample(r);
       final from = math.min(a, b), to = math.max(a, b);
       final pageIndex = (from / (_cells * _block)).floor();
-      final summary = store._pages[(v.source, pageIndex, false)];
+      final summary = columns == null ? store._pages[(source, pageIndex, false)] : null;
       final rawPage = from.floor() ~/ _cells;
       final raw =
-          to - from < _block ? store._pages[(v.source, rawPage, true)] : null;
+          columns == null && to - from < _block ? store._pages[(source, rawPage, true)] : null;
       final stop = math.max(from.floor() + 1, (to - 1e-8).ceil());
       final crosses = (stop - 1) ~/ _cells != rawPage;
       final next = raw != null && crosses
-          ? store._pages[(v.source, rawPage + 1, true)]
+          ? store._pages[(source, rawPage + 1, true)]
           : null;
       final channels = columns == null
           ? summary?.channels ?? raw?.channels ?? 2
           : columns.length ~/ (3 * width);
       final separate = box.height >= 36;
       final h = separate ? box.height / channels : box.height;
-      final arrival = _arrived[(v.source, pageIndex, false)];
-      var growth = 1.0;
+      final arrival = moving ? _arrived[(source, pageIndex, false)] : null;
+      var growth = front?.growthAt((l + r) * .5) ?? 1.0;
       if (moving && arrival != null) {
         final unit = (a / (_cells * _block)) % 1;
         final phase =
@@ -735,11 +745,11 @@ class SourceWaveViews {
               crosses ? _cells : (stop - 1) % _cells + 1);
           if (next != null) next.range(e, c, 0, (stop - 1) % _cells + 1);
         } else if (columns == null) {
-          _interval(v.source, c, from, to, e);
+          _interval(source, c, from, to, e);
         } else {
           final i = (x * channels + c) * 3;
           final rms = columns[i + 2];
-          e.add(columns[i], columns[i + 1], rms * rms, 1);
+          if (rms.isFinite) e.add(columns[i], columns[i + 1], rms * rms, 1);
         }
         if (e.count == 0) {
           close(c);

@@ -5,6 +5,8 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/source_waveform.dart';
 import 'package:lumit_flutter/panels/cut_color_strip.dart';
+import 'package:lumit_flutter/panels/mix_waveform.dart';
+import 'package:lumit_flutter/panels/waveform_frb.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 
 BridgeAudioPeaks page(int index, bool samples) {
@@ -29,6 +31,88 @@ BridgeAudioPeaks page(int index, bool samples) {
 }
 
 void main() {
+  testWidgets('the master wave holds during edits and reveals once per composition',
+      (tester) async {
+    final mix = MixWaveform(tester);
+    final reads = <(WaveformRequest, Completer<BridgeAudioPeaks>)>[];
+    void show(String stamp, double start, double end) => mix.refresh(
+          stamp: stamp,
+          start: start,
+          end: end,
+          pixels: 600,
+          duration: 120,
+          animate: true,
+          read: (request) {
+            final landed = Completer<BridgeAudioPeaks>();
+            reads.add((request, landed));
+            return landed.future;
+          },
+          onUnavailable: () => fail('the test has a prepared mix'),
+        );
+    void land(int i, double peak) {
+      final (request, read) = reads[i];
+      final values = Float32List(request.buckets * 3);
+      for (var b = 0; b < request.buckets; b++) {
+        values[b * 3] = -peak;
+        values[b * 3 + 1] = peak;
+        values[b * 3 + 2] = peak;
+      }
+      read.complete(BridgeAudioPeaks(
+        durationSeconds: 120,
+        startSeconds: request.startSeconds,
+        endSeconds: request.endSeconds,
+        bands: 1,
+        buckets: request.buckets,
+        channels: 1,
+        values: values,
+      ));
+    }
+
+    double peakAt(double a, double b) =>
+        mix.columns.value!(Float64List.fromList([a * waveSampleRate, b * waveSampleRate]))[1];
+
+    show('mix a', 0, 120);
+    land(0, .25);
+    await tester.pump();
+    expect(mix.reveal.value, lessThan(1));
+    await tester.pump(const Duration(seconds: 1));
+    show('mix a', 40, 48);
+    expect(peakAt(44, 44.01), .25);
+    land(1, .75);
+    await tester.pump();
+    expect(peakAt(44, 44.01), .75);
+    show('mix a', 0, 120);
+    expect(peakAt(80, 80.1), .25);
+    expect(reads.length, 2);
+
+    show('mix a', 80, 84);
+    show('mix b', 80, 84);
+    expect(peakAt(81, 81.1), .25);
+    land(2, 1);
+    await tester.pump();
+    expect(peakAt(81, 81.1), .25);
+    land(3, .5);
+    await tester.pump();
+    expect(peakAt(81, 81.1), .5);
+    expect(mix.reveal.value, 1);
+
+    mix.clear();
+    expect(mix.columns.value, isNull);
+    show('mix c', 0, 120);
+    land(4, .75);
+    await tester.pump();
+    expect(mix.reveal.value, 1);
+
+    mix.reset();
+    expect(mix.columns.value, isNull);
+    show('another composition', 0, 120);
+    land(5, .25);
+    await tester.pump();
+    expect(mix.reveal.value, lessThan(1));
+    await tester.pump(const Duration(seconds: 1));
+    mix.dispose();
+  });
+
   testWidgets(
       'a split, slip, reverse, and a replacement panel reuse indexed source audio',
       (tester) async {

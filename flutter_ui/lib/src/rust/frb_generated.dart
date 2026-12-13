@@ -625,7 +625,8 @@ abstract class BridgeLibApi extends BaseApi {
       required double startSeconds,
       required double endSeconds,
       required int buckets,
-      UuidValue? bus});
+      UuidValue? bus,
+      String? expectedStamp});
 
   Future<String?> crateApiCompositionCompositionReferenceAudioMixStamp(
       {required CompositionReference that});
@@ -8534,7 +8535,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       required double startSeconds,
       required double endSeconds,
       required int buckets,
-      UuidValue? bus}) {
+      UuidValue? bus,
+      String? expectedStamp}) {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
@@ -8543,6 +8545,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_encode_f_64(endSeconds, serializer);
         sse_encode_u_32(buckets, serializer);
         sse_encode_opt_Uuid(bus, serializer);
+        sse_encode_opt_String(expectedStamp, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
             funcId: 142, port: port_);
       },
@@ -8552,7 +8555,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
             sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeError,
       ),
       constMeta: kCrateApiCompositionCompositionReferenceAudioMixPeaksConstMeta,
-      argValues: [that, startSeconds, endSeconds, buckets, bus],
+      argValues: [that, startSeconds, endSeconds, buckets, bus, expectedStamp],
       apiImpl: this,
     ));
   }
@@ -8561,7 +8564,14 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       get kCrateApiCompositionCompositionReferenceAudioMixPeaksConstMeta =>
           const TaskConstMeta(
             debugName: "composition_reference_audio_mix_peaks",
-            argNames: ["that", "startSeconds", "endSeconds", "buckets", "bus"],
+            argNames: [
+              "that",
+              "startSeconds",
+              "endSeconds",
+              "buckets",
+              "bus",
+              "expectedStamp"
+            ],
           );
 
   @override

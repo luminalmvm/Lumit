@@ -56,10 +56,6 @@ class MasterTrack {
   int? _revision;
   CompositionReference? _comp;
 
-  final MixPeaks mix = MixPeaks();
-
-  BridgeAudioPeaks? get peaks => mix.peaks;
-
   bool get keyed => scalar is BridgeScalar_Keyframed;
 
   /// Read the master once per document revision. Called from the model's
@@ -77,26 +73,6 @@ class MasterTrack {
       // A comp that has gone keeps the last reading.
     }
   }
-
-  void refreshPeaks({
-    required CompositionReference comp,
-    required double viewStart,
-    required double viewEnd,
-    required double pixels,
-    required String stamp,
-    required VoidCallback onPeaks,
-    required VoidCallback retry,
-  }) =>
-      mix.refresh(
-          comp: comp,
-          viewStart: viewStart,
-          viewEnd: viewEnd,
-          pixels: pixels,
-          stamp: stamp,
-          onPeaks: onPeaks,
-          retry: retry);
-
-  void dispose() => mix.dispose();
 
   AutomationLane lane(double rowHeight, Map<String, int> rows) =>
       AutomationLane(
@@ -306,13 +282,6 @@ class MixPeaks {
     _peakKey = 'closed';
   }
 
-  void reset() {
-    dispose();
-    _peakKey = null;
-    _askKey = null;
-    _asks = 0;
-    peaks = null;
-  }
 }
 
 /// Each of [buses]' mixes over the lanes' window, held in [mixes] by layer
