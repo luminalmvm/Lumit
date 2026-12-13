@@ -36,8 +36,7 @@ Future<List<String>> importLottieFrb(
       continue;
     }
     if (svg && perPath == null) {
-      if (!context.mounted) break;
-      perPath = await _askSvgLayers(context);
+      perPath = context.mounted ? await _askSvgLayers(context) : null;
       if (perPath == null) {
         perPath = false;
         skipSvg = true;
