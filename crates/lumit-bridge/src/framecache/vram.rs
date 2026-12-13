@@ -70,14 +70,12 @@ pub(crate) struct CardCache {
 }
 
 impl CardCache {
-    pub(crate) fn retaining_blocks(&self) -> bool {
-        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-        return self.pressure.reserve != 0;
-        #[cfg(not(all(feature = "desktop-vulkan", any(windows, target_os = "linux"))))]
-        false
-    }
-
-    pub(crate) fn sync(&mut self, renderer: &mut HeadlessRenderer, active: bool) -> bool {
+    pub(crate) fn sync(
+        &mut self,
+        renderer: &mut HeadlessRenderer,
+        playing: bool,
+        since_request: std::time::Duration,
+    ) -> bool {
         let ceiling = if renderer.refuses_frames_over_budget() {
             usize::try_from(renderer.governor().vram.budget / 2).unwrap_or(usize::MAX)
         } else {
@@ -89,10 +87,14 @@ impl CardCache {
             0
         };
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-        let budget = self.pressure.limit(renderer, request, active);
+        let budget = {
+            let active =
+                playing || (self.pressure.reserve != 0 && since_request < Pressure::SETTLE);
+            self.pressure.limit(renderer, request, active)
+        };
         #[cfg(not(all(feature = "desktop-vulkan", any(windows, target_os = "linux"))))]
         let budget = {
-            let _ = active;
+            let _ = (playing, since_request);
             request
         };
         if self.applied == Some(budget) {
@@ -135,6 +137,8 @@ struct Pressure {
 
 #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 impl Pressure {
+    const SETTLE: std::time::Duration = std::time::Duration::from_secs(2);
+
     fn reserve(&mut self, renderer: &HeadlessRenderer, bytes: u64) {
         if self.reserve != bytes {
             renderer.set_transient_reserve(bytes);
@@ -203,7 +207,7 @@ impl Pressure {
             self.clear = None;
         } else if self.cap.is_some() || self.paused {
             let since = *self.clear.get_or_insert(now);
-            if now.duration_since(since) >= Duration::from_secs(2) {
+            if now.duration_since(since) >= Self::SETTLE {
                 self.cap = (limit < requested).then_some(limit);
                 self.clear = None;
                 self.paused = false;

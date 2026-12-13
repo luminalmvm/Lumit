@@ -43,10 +43,6 @@ pub(super) struct BarFingerprint {
     lookup_only: bool,
 }
 
-fn recent_request(state: &WorkerState) -> bool {
-    state.last_request.elapsed() < CACHE_IDLE_DELAY
-}
-
 /// Apply cross-thread cache controls, move frames between the tiers, and keep
 /// the meters fresh — run once per worker loop turn, cheap when nothing
 /// changed (a handful of atomic loads).
@@ -58,9 +54,11 @@ pub(super) fn sync_caches(state: &mut WorkerState) {
     // by content now (docs/06 §5.2), so an edit renames exactly the frames
     // it changed and leaves the rest addressable — which is what keeps the cache
     // bar green through a rename, and what makes an undo instantly valid.
-    let active =
-        state.playback.is_some() || (state.card_cache.retaining_blocks() && recent_request(state));
-    if state.card_cache.sync(&mut state.renderer, active) {
+    if state.card_cache.sync(
+        &mut state.renderer,
+        state.playback.is_some(),
+        state.last_request.elapsed(),
+    ) {
         state.fill_exhausted = false;
     }
     let clears = crate::framecache::vram::clears();
@@ -284,7 +282,6 @@ pub(super) fn publish_cache_bar(state: &mut WorkerState, stream: &mut WorkerResp
     };
     // The bar shows what the active view will be served, so its frames are
     // named the way that view's are, under its look.
-    let lookup_only = state.playback.is_some() || recent_request(state);
     let view = state.serve_active();
     let camera = state.camera_views.get(&view).copied();
     let document = viewed_kept(
@@ -304,7 +301,7 @@ pub(super) fn publish_cache_bar(state: &mut WorkerState, stream: &mut WorkerResp
         vram_version: state.renderer.frame_texture_version(),
         ram_entries,
         disk_entries,
-        lookup_only,
+        lookup_only: state.playback.is_some() || state.last_request.elapsed() < CACHE_IDLE_DELAY,
     };
     let was = state.published_bar;
     let changed = was != Some(fingerprint);
