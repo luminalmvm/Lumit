@@ -14,27 +14,20 @@ class ArtworkMembers {
   static final original = ArtworkMembers(const {});
 
   UuidValue stable(UuidValue local) => _stable[local] ?? local;
-  UuidValue local(UuidValue stable) => _local[stable] ?? stable;
+  UuidValue? copied(ArtworkMembers copy, UuidValue id) =>
+      copy._local[stable(id)];
 
-  Map<UuidValue, UuidValue> to(ArtworkMembers copy) => identical(copy, this)
-      ? const {}
-      : {for (final e in copy._local.entries) local(e.key): e.value};
+  Map<UuidValue, UuidValue> to(ArtworkMembers copy) {
+    if (identical(copy, this)) return const {};
+    if (_stable.isEmpty) return copy._local;
+    return {for (final e in copy._local.entries) (_local[e.key] ?? e.key): e.value};
+  }
 
   static Map<String, String> _keys(Map<UuidValue, UuidValue> ids) =>
       {for (final e in ids.entries) e.key.toString(): e.value.toString()};
 
-  static String _member(String row, Map<String, String> names) {
-    if (names.isEmpty) return row;
-    final start = row.indexOf('/') + 1;
-    if (start == 0) return row;
-    final last = row.indexOf('/', start);
-    final end = last < 0 ? row.length : last;
-    final id = names[row.substring(start, end)];
-    return id == null ? row : row.replaceRange(start, end, id);
-  }
-
-  String localRow(String row) => _member(row, _toLocal);
-  String stableRow(String row) => _member(row, _toStable);
+  String localRow(String row) => remapRowMember(row, _toLocal);
+  String stableRow(String row) => remapRowMember(row, _toStable);
 }
 
 class ArtworkAddress {
@@ -76,12 +69,15 @@ class ArtworkCopies {
       ? _sources[layer.internalcompId] ?? ArtworkMembers.original
       : ArtworkMembers.original;
 
+  void bind(UuidValue? project) {
+    if (project == _project) return;
+    _sources.clear();
+    _project = project;
+  }
+
   void remember(UuidValue project, UuidValue source, UuidValue copy,
       Iterable<(UuidValue, UuidValue)> ids) {
-    if (project != _project) {
-      _sources.clear();
-      _project = project;
-    }
+    bind(project);
     final before = _sources[source] ?? ArtworkMembers.original;
     _sources[copy] = ArtworkMembers(
         {for (final (old, next) in ids) next: before.stable(old)});

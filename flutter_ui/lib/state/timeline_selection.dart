@@ -64,8 +64,19 @@ class TimelineSelection {
   }
 }
 
+String remapRowMember(String row, Map<String, String> names) {
+  if (names.isEmpty) return row;
+  final start = row.indexOf('/') + 1;
+  if (start == 0) return row;
+  final last = row.indexOf('/', start);
+  final end = last < 0 ? row.length : last;
+  final id = names[row.substring(start, end)];
+  return id == null ? row : row.replaceRange(start, end, id);
+}
+
 class TimelineReplacements {
   final _bySource = <String, BridgeEditCopy>{};
+  final _members = <UuidValue, Map<String, String>>{};
 
   TimelineReplacements(
       List<BridgeEditCopy> copies, TimelinePlacements live, int frame) {
@@ -101,20 +112,12 @@ class TimelineReplacements {
     if (copy == null) return path;
     final root = 'c:${copy.copy}';
     if (slash < 0) return root;
-    final tail = path.substring(slash);
-    const effects = '/effects/';
-    if (!tail.startsWith(effects)) return '$root$tail';
-    final last = tail.indexOf('/', effects.length);
-    final end = last < 0 ? tail.length : last;
-    final member = tail.substring(effects.length, end);
-    final next = member == copy.source.toString()
-        ? copy.copy
-        : copy.ids
-            .where((pair) => pair.$1.toString() == member)
-            .firstOrNull
-            ?.$2;
-    return next == null
-        ? '$root$tail'
-        : '$root$effects$next${tail.substring(end)}';
+    final row = path.substring(slash + 1);
+    if (!row.startsWith('effects/')) return '$root/$row';
+    final names = _members.putIfAbsent(copy.source, () => {
+      copy.source.toString(): copy.copy.toString(),
+      for (final (old, next) in copy.ids) old.toString(): next.toString(),
+    });
+    return '$root/${remapRowMember(row, names)}';
   }
 }

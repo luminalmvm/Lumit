@@ -3993,6 +3993,7 @@ class LumitUiState extends ChangeNotifier {
     }
     if (moved) {
       final old = _selectedComp;
+      artworkTargets.leaveComposition(reference);
       old?.audioStopSidechainMonitor();
       if (old != null && reference?.internalproject == old.internalproject) {
         _timelineVisits[old] = (ids: timelineClipIds.value, primary: cutClip.value, scope: _timelineSelection.scope);

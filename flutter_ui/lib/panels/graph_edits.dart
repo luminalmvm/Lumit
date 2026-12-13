@@ -240,7 +240,7 @@ void _commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     } else if (channel.retime) {
       writer.setRetimeProperty(value: next);
     } else if (channel.property case final row?) {
-      if (!writeRowScalar(writer, row, next, ids: target?.idsFor(writer) ?? const {})) {
+      if (!writeRowScalar(writer, row, next, member: member)) {
         PropertyChanges.refuse();
       }
     } else if (channel.effect != null && channel.param != null) {

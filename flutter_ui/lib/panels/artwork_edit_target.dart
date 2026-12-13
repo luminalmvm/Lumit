@@ -34,8 +34,11 @@ class ArtworkEditTarget {
   Map<UuidValue, UuidValue> idsFor(LayerReference copy) =>
       address.members.to(_targets.copies.of(copy));
 
-  UuidValue member(LayerReference copy, UuidValue id) =>
-      layer == copy.unbound ? id : idsFor(copy)[id] ?? PropertyChanges.refuse();
+  UuidValue member(LayerReference copy, UuidValue id) {
+    if (layer == copy.unbound) return id;
+    return address.members.copied(_targets.copies.of(copy), id) ??
+        PropertyChanges.refuse();
+  }
 
   final BridgeRational programmeStart;
   final ArtworkClock clock;
@@ -148,6 +151,13 @@ class ArtworkEditTargets {
   int _seek = 0;
   final ValueListenable<int> programme;
   ArtworkEditTargets(this.scopeAt, this.programme);
+
+  void leaveComposition(CompositionReference? next) {
+    _seek++;
+    _targets.clear();
+    _revision = null;
+    copies.bind(next?.internalproject);
+  }
 
   void followPlayhead() {
     if (_targets.isEmpty) return;

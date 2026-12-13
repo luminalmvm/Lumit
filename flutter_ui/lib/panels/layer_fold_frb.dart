@@ -2388,7 +2388,7 @@ void asOneUndoStep(ProjectReference? project, void Function() body,
 }
 
 bool writeRowScalar(LayerReference layer, LayerFoldRow row, BridgeScalar next,
-    {Map<UuidValue, UuidValue> ids = const {}}) {
+    {UuidValue Function(UuidValue)? member}) {
   switch (row) {
     case FoldVolumeRow():
       layer.setVolumeDb(value: next);
@@ -2401,12 +2401,12 @@ bool writeRowScalar(LayerReference layer, LayerFoldRow row, BridgeScalar next,
     case FoldFlowRow(kind: FlowRowKind.inputRate):
       layer.setFlowInputRate(value: next);
     case FoldStrokeValueRow(:final stroke, :final value):
-      final id = ids[stroke.id] ?? stroke.id;
+      final id = member?.call(stroke.id) ?? stroke.id;
       final current = layer.getPaint().where((item) => item.id == id).firstOrNull;
       if (current == null) return false;
       layer.setStroke(stroke: strokeWithScalar(current, value, next));
     case FoldPuppetValueRow(:final pin, :final value):
-      final id = ids[pin.id] ?? pin.id;
+      final id = member?.call(pin.id) ?? pin.id;
       final current = layer.getPuppet()?.pins.where((item) => item.id == id).firstOrNull;
       if (current == null) return false;
       layer.setPuppetPin(pin: puppetPinWithScalar(current, value, next));
