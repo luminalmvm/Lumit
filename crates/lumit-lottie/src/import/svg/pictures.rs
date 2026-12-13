@@ -1,4 +1,5 @@
 use std::path::{Component, Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
 use lumit_core::anim::Property;
@@ -11,25 +12,34 @@ use super::paths::affine;
 use super::{Sx, LIMITS};
 use crate::LottieError;
 
-pub(super) fn linked_pictures(beside: PathBuf) -> usvg::ImageHrefStringResolverFn<'static> {
-    Box::new(move |href: &str, _options: &usvg::Options| {
-        let linked = Path::new(href);
-        let inside = linked
-            .components()
-            .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
-        if !inside {
-            return None;
-        }
-        let data = lumit_ingress::read_capped(&beside.join(linked), LIMITS.bytes).ok()?;
-        let data = Arc::new(data);
-        match imagesize::image_type(&data).ok()? {
-            imagesize::ImageType::Jpeg => Some(usvg::ImageKind::JPEG(data)),
-            imagesize::ImageType::Png => Some(usvg::ImageKind::PNG(data)),
-            imagesize::ImageType::Gif => Some(usvg::ImageKind::GIF(data)),
-            imagesize::ImageType::Webp => Some(usvg::ImageKind::WEBP(data)),
-            _ => None,
-        }
-    })
+pub(super) fn pictures(beside: PathBuf) -> usvg::ImageHrefResolver<'static> {
+    let spent = AtomicU64::new(0);
+    usvg::ImageHrefResolver {
+        resolve_data: Box::new(|_: &str, data: Arc<Vec<u8>>, _: &usvg::Options| raster(data)),
+        resolve_string: Box::new(move |href: &str, _: &usvg::Options| {
+            let linked = Path::new(href);
+            let inside = linked
+                .components()
+                .all(|c| matches!(c, Component::Normal(_) | Component::CurDir));
+            if !inside {
+                return None;
+            }
+            let left = LIMITS.bytes.saturating_sub(spent.load(Ordering::Relaxed));
+            let data = lumit_ingress::read_capped(&beside.join(linked), left).ok()?;
+            spent.fetch_add(data.len() as u64, Ordering::Relaxed);
+            raster(Arc::new(data))
+        }),
+    }
+}
+
+fn raster(data: Arc<Vec<u8>>) -> Option<usvg::ImageKind> {
+    match imagesize::image_type(&data).ok()? {
+        imagesize::ImageType::Jpeg => Some(usvg::ImageKind::JPEG(data)),
+        imagesize::ImageType::Png => Some(usvg::ImageKind::PNG(data)),
+        imagesize::ImageType::Gif => Some(usvg::ImageKind::GIF(data)),
+        imagesize::ImageType::Webp => Some(usvg::ImageKind::WEBP(data)),
+        _ => None,
+    }
 }
 
 pub(super) fn picture_layer(

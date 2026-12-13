@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use lumit_core::anim::Property;
@@ -20,7 +20,7 @@ use super::{Imported, LIMITS};
 use crate::LottieError;
 use clips::{clip_masks, inner_clip};
 use paths::{path_entries, path_shapes, shape_label};
-use pictures::{linked_pictures, picture_layer};
+use pictures::{picture_layer, pictures};
 
 mod clips;
 mod paint;
@@ -48,15 +48,23 @@ pub fn import_as(bytes: &[u8], source: &Path, layers: SvgLayers) -> Result<Impor
     budget.take_bytes(u64::try_from(bytes.len()).map_err(|_| IngressError::Overflow)?)?;
 
     let beside = source.parent().map(Path::to_path_buf).unwrap_or_default();
-    let mut options = usvg::Options {
+    let options = usvg::Options {
         resources_dir: Some(beside.clone()),
         max_depth: LIMITS.depth,
+        image_href_resolver: pictures(beside.clone()),
         ..usvg::Options::default()
     };
-    options.image_href_resolver.resolve_string = linked_pictures(beside.clone());
-    let tree = usvg::Tree::from_data(bytes, &options).map_err(|_| LottieError::NotSvg)?;
-    let source_text = String::from_utf8_lossy(bytes);
-    let labels = Labels::of(&source_text);
+    let text = std::str::from_utf8(bytes).map_err(|_| LottieError::NotSvg)?;
+    let xml = roxmltree::ParsingOptions {
+        allow_dtd: true,
+        nodes_limit: u32::try_from(LIMITS.items).unwrap_or(u32::MAX),
+        ..roxmltree::ParsingOptions::default()
+    };
+    let doc =
+        roxmltree::Document::parse_with_options(text, xml).map_err(|_| LottieError::NotSvg)?;
+    take_reuses(&doc, &mut budget)?;
+    let tree = usvg::Tree::from_xmltree(&doc, &options).map_err(|_| LottieError::NotSvg)?;
+    let labels = Labels::of(&doc);
 
     let stem = source
         .file_stem()
@@ -157,6 +165,60 @@ pub fn import_as(bytes: &[u8], source: &Path, layers: SvgLayers) -> Result<Impor
     })
 }
 
+type Ids<'a, 'i> = HashMap<&'a str, roxmltree::Node<'a, 'i>>;
+
+fn take_reuses(doc: &roxmltree::Document<'_>, budget: &mut Budget) -> Result<(), LottieError> {
+    let ids: Ids<'_, '_> = doc
+        .descendants()
+        .filter_map(|n| Some((n.attribute("id")?, n)))
+        .collect();
+    let mut weights = HashMap::new();
+    for node in doc.descendants().filter(|n| n.tag_name().name() == "use") {
+        if let Some(target) = used(node, &ids) {
+            budget.take_work(weight(target, &ids, &mut weights, 0)?)?;
+        }
+    }
+    Ok(())
+}
+
+fn used<'a, 'i>(
+    node: roxmltree::Node<'a, 'i>,
+    ids: &Ids<'a, 'i>,
+) -> Option<roxmltree::Node<'a, 'i>> {
+    let href = node.attributes().find(|a| a.name() == "href")?.value();
+    ids.get(href.trim().strip_prefix('#')?).copied()
+}
+
+fn weight(
+    node: roxmltree::Node<'_, '_>,
+    ids: &Ids<'_, '_>,
+    weights: &mut HashMap<roxmltree::NodeId, u64>,
+    depth: u32,
+) -> Result<u64, IngressError> {
+    if let Some(&w) = weights.get(&node.id()) {
+        return Ok(w);
+    }
+    if depth > LIMITS.depth {
+        return Err(IngressError::Depth {
+            limit: LIMITS.depth,
+        });
+    }
+    weights.insert(node.id(), 0);
+    let mut w = 0u64;
+    for n in node.descendants().filter(roxmltree::Node::is_element) {
+        let attributes: usize = n.attributes().map(|a| a.value().len() + 1).sum();
+        w = w.saturating_add(attributes as u64 + 1);
+        if let Some(target) = used(n, ids).filter(|_| n.tag_name().name() == "use") {
+            w = w.saturating_add(weight(target, ids, weights, depth + 1)?);
+        }
+        if w > LIMITS.work {
+            return Err(IngressError::Work { limit: LIMITS.work });
+        }
+    }
+    weights.insert(node.id(), w);
+    Ok(w)
+}
+
 fn dimension(v: f32) -> u32 {
     f64::from(v).round().clamp(1.0, 16384.0) as u32
 }
@@ -176,15 +238,7 @@ struct Labels {
 }
 
 impl Labels {
-    fn of(text: &str) -> Labels {
-        let options = roxmltree::ParsingOptions {
-            allow_dtd: true,
-            nodes_limit: u32::try_from(LIMITS.items).unwrap_or(u32::MAX),
-            ..roxmltree::ParsingOptions::default()
-        };
-        let Ok(doc) = roxmltree::Document::parse_with_options(text, options) else {
-            return Labels::default();
-        };
+    fn of(doc: &roxmltree::Document<'_>) -> Labels {
         let mut out = Labels::default();
         for node in doc.descendants().filter(roxmltree::Node::is_element) {
             let id = node.attribute("id").unwrap_or_default();
