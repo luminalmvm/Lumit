@@ -11,7 +11,7 @@ use std::sync::Arc;
 
 use uuid::Uuid;
 
-use super::ae_parts::Parts;
+use super::ae_parts::{find_param, Parts};
 use super::interp::{fail, to_number, Interp, Res, Value};
 use super::parse::Binary;
 use super::Slot;
@@ -494,51 +494,6 @@ fn transform_name(layer: &Layer, name: &str) -> Option<Tr> {
         "zoom" if camera => Tr::Zoom,
         _ => return None,
     })
-}
-
-/// The row of `inst` that goes by `name`, and its other half when the name is
-/// a point's.
-fn find_param(inst: &EffectInstance, name: &str) -> Option<(usize, Option<usize>)> {
-    let at = |id: &str| inst.params.iter().position(|p| p.id == id);
-    let name = name.trim();
-    // A set of Custom controls is asked for a control by name many times a
-    // frame, so its list is read as it is stored and no rows are built.
-    if let Some(i) = crate::fx::effects::custom_controls::id_of(inst, name).and_then(at) {
-        return Some((i, None));
-    }
-    if let Some(def) = crate::fx::builtins::def(&inst.effect.match_name) {
-        let schema = def.schema();
-        let row = schema
-            .params
-            .iter()
-            .chain(def.derived(inst))
-            .find(|row| row.label.eq_ignore_ascii_case(name));
-        if let Some(i) = row.and_then(|row| at(row.id)) {
-            return Some((i, None));
-        }
-        // "Position" names the pair Lumit keeps as `position_x` and
-        // `position_y`, and After Effects calls the anchor "Anchor Point".
-        let stem = name.to_ascii_lowercase().replace(' ', "_");
-        let pair = schema
-            .pairs()
-            .find(|pair| pair.stem == stem || (pair.stem == "anchor" && stem == "anchor_point"));
-        if let Some(pair) = pair {
-            if let (Some(x), Some(y)) = (at(pair.x), at(pair.y)) {
-                return Some((x, Some(y)));
-            }
-        }
-    }
-    at(name)
-        .or_else(|| {
-            // An effect Lumit does not know keeps the names its rows had.
-            inst.params.iter().position(|p| {
-                p.extra
-                    .get("name")
-                    .and_then(serde_json::Value::as_str)
-                    .is_some_and(|kept| kept.eq_ignore_ascii_case(name))
-            })
-        })
-        .map(|i| (i, None))
 }
 
 fn smooth(u: f64) -> f64 {

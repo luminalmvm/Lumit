@@ -1,4 +1,4 @@
-use crate::{texture_bytes, GpuContext};
+use crate::{texture_bytes, GpuContext, WORK_USAGE};
 use lumit_budget::{Reservation, Tier};
 use std::collections::VecDeque;
 use std::sync::Mutex;
@@ -32,6 +32,43 @@ impl ScratchTextures {
 }
 
 impl GpuContext {
+    pub fn recycle(&self, tex: wgpu::Texture) {
+        if self.frame_depth.get() == 0
+            || tex.usage() != WORK_USAGE
+            || tex.dimension() != wgpu::TextureDimension::D2
+            || tex.sample_count() != 1
+            || tex.mip_level_count() != 1
+            || tex.depth_or_array_layers() != 1
+        {
+            return;
+        }
+        self.pool.borrow_mut().push(tex);
+    }
+
+    pub(super) fn cleared_work_texture(&self, w: u32, h: u32) -> Option<wgpu::Texture> {
+        if self.frame.try_borrow().is_err() {
+            return None;
+        }
+        let tex = self.recycled_texture(w, h)?;
+        let view = tex.create_view(&Default::default());
+        let mut enc = self.encoder("work-texture-clear");
+        let _ = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: Some("work-texture-clear"),
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: &view,
+                resolve_target: None,
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: None,
+            timestamp_writes: None,
+            occlusion_query_set: None,
+        });
+        Some(tex)
+    }
+
     pub(super) fn recycled_texture(&self, w: u32, h: u32) -> Option<wgpu::Texture> {
         let format = self.working();
         let mut pool = self.pool.borrow_mut();

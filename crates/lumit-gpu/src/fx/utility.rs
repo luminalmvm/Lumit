@@ -10,7 +10,7 @@
 
 use crate::GpuContext;
 
-use super::{work_texture, FxEngine};
+use super::{overwrite_texture, source_bounded_output, work_texture, FxEngine};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct SetMatteOp {
@@ -125,7 +125,7 @@ impl FxEngine {
         matte: Option<&wgpu::Texture>,
         op: &SetMatteOp,
     ) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-set-matte-out");
+        let out = source_bounded_output(ctx, src, w, h, "fx-set-matte-out");
         self.dispatch_matted(
             ctx,
             &self.set_matte,
@@ -229,7 +229,7 @@ impl FxEngine {
         {
             return src.clone();
         }
-        let out = work_texture(ctx, w, h, "fx-crop-out");
+        let out = source_bounded_output(ctx, src, w, h, "fx-crop-out");
         self.dispatch_matted(
             ctx,
             &self.crop,
@@ -704,7 +704,7 @@ impl FxEngine {
 impl FxEngine {
     pub fn premultiply(&self, ctx: &GpuContext, src: &wgpu::Texture) -> wgpu::Texture {
         let (w, h) = (src.width(), src.height());
-        let out = work_texture(ctx, w, h, "fx-premultiply-out");
+        let out = overwrite_texture(ctx, w, h, "fx-premultiply-out");
         self.dispatch(ctx, &self.premultiply, src, src, &out, w, h, &[0u8; 16]);
         out
     }

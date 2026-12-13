@@ -78,25 +78,6 @@ fn turbulent_displace(@builtin(global_invocation_id) gid: vec3<u32>) {
     let o = textureLoad(src, xy, 0);
     let px = f32(xy.x) + 0.5;
     let py = f32(xy.y) + 0.5;
-    let qx = (px - p.offset_axes.x) * p.inv_size;
-    let qy = (py - p.offset_axes.y) * p.inv_size;
-    let field_x = FractalField(p.seed_x, p.octaves, p.gain, p.lacunarity, 3u, p.cycle);
-    let field_y = FractalField(p.seed_y, p.octaves, p.gain, p.lacunarity, 3u, p.cycle);
-    var nx: f32;
-    var ny: f32;
-    if (p.bulge > 0.5) {
-        // == cpu::turbulent_bulge: the slope by central differences.
-        // The plain Perlin sum (flags 1): a fold's crease would tear.
-        let plain = FractalField(p.seed_x, p.octaves, p.gain, p.lacunarity, 1u, p.cycle);
-        let e = 0.05;
-        let k = 0.25 / (2.0 * e);
-        nx = (nc_fractal(plain, qx + e, qy, p.z) - nc_fractal(plain, qx - e, qy, p.z)) * k;
-        ny = (nc_fractal(plain, qx, qy + e, p.z) - nc_fractal(plain, qx, qy - e, p.z)) * k;
-    } else {
-        nx = nc_fractal(field_x, qx, qy, p.z);
-        ny = nc_fractal(field_y, qx, qy, p.z);
-    }
-
     // Pinning ramps the WHOLE vector to zero across the last |Amount| pixels
     // before a pinned edge, measured to the OUTERMOST PIXEL CENTRE so the border
     // row is exactly still. A lerp toward 1 rather than a branch, matching the
@@ -113,8 +94,28 @@ fn turbulent_displace(@builtin(global_invocation_id) gid: vec3<u32>) {
         k = matte_k(xy);
     }
     let s = p.pin_amount.z * pin_x * pin_y * k;
-    let v = bilinear_repeat(px + nx * p.offset_axes.z * s,
-                            py + ny * p.offset_axes.w * s,
-                            size);
+    var displacement = vec2<f32>(0.0);
+    if (s != 0.0) {
+        let qx = (px - p.offset_axes.x) * p.inv_size;
+        let qy = (py - p.offset_axes.y) * p.inv_size;
+        var nx: f32;
+        var ny: f32;
+        if (p.bulge > 0.5) {
+            // == cpu::turbulent_bulge: the slope by central differences.
+            // The plain Perlin sum (flags 1): a fold's crease would tear.
+            let plain = FractalField(p.seed_x, p.octaves, p.gain, p.lacunarity, 1u, p.cycle);
+            let e = 0.05;
+            let slope = 0.25 / (2.0 * e);
+            nx = (nc_fractal(plain, qx + e, qy, p.z) - nc_fractal(plain, qx - e, qy, p.z)) * slope;
+            ny = (nc_fractal(plain, qx, qy + e, p.z) - nc_fractal(plain, qx, qy - e, p.z)) * slope;
+        } else {
+            let field_x = FractalField(p.seed_x, p.octaves, p.gain, p.lacunarity, 3u, p.cycle);
+            let field_y = FractalField(p.seed_y, p.octaves, p.gain, p.lacunarity, 3u, p.cycle);
+            nx = nc_fractal(field_x, qx, qy, p.z);
+            ny = nc_fractal(field_y, qx, qy, p.z);
+        }
+        displacement = vec2(nx, ny) * p.offset_axes.zw * s;
+    }
+    let v = bilinear_repeat(px + displacement.x, py + displacement.y, size);
     textureStore(dst, xy, o * (1.0 - p.mix_amt) + v * p.mix_amt);
 }

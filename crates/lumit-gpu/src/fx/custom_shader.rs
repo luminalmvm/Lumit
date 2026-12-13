@@ -29,7 +29,7 @@ use std::sync::{Arc, Mutex};
 
 use crate::GpuContext;
 
-use super::{work_texture, FxEngine};
+use super::{overwrite_texture, source_bounded_output, FxEngine};
 
 /// How many compiled pipelines are kept. An eviction is a recompile, never a
 /// wrong picture, so the number only has to be larger than the stacks people
@@ -520,7 +520,11 @@ impl FxEngine {
     ) -> wgpu::Texture {
         use wgpu::util::DeviceExt;
         let [src, orig, matte, input2] = inputs;
-        let out = work_texture(ctx, w, h, "fx-custom-shader-out");
+        let out = if passes.is_empty() {
+            source_bounded_output(ctx, src, w, h, "fx-custom-shader-out")
+        } else {
+            overwrite_texture(ctx, w, h, "fx-custom-shader-out")
+        };
         let head = ctx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {

@@ -765,8 +765,27 @@ pub(crate) fn at_depth(working: wgpu::TextureFormat, wgsl: &str) -> String {
 /// comes back if it matches in size and format, and it arrives cleared, so the
 /// caller cannot tell which it got.
 fn work_texture(ctx: &GpuContext, w: u32, h: u32, label: &str) -> wgpu::Texture {
+    ctx.cleared_work_texture(w, h)
+        .unwrap_or_else(|| new_work_texture(ctx, w, h, label))
+}
+
+fn overwrite_texture(ctx: &GpuContext, w: u32, h: u32, label: &str) -> wgpu::Texture {
     ctx.recycled_texture(w, h)
         .unwrap_or_else(|| new_work_texture(ctx, w, h, label))
+}
+
+fn source_bounded_output(
+    ctx: &GpuContext,
+    src: &wgpu::Texture,
+    w: u32,
+    h: u32,
+    label: &str,
+) -> wgpu::Texture {
+    if w <= src.width() && h <= src.height() {
+        overwrite_texture(ctx, w, h, label)
+    } else {
+        work_texture(ctx, w, h, label)
+    }
 }
 
 /// A work texture of its own, never one from the pool.

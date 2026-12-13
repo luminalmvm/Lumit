@@ -32,8 +32,13 @@ fn recycled_work_textures_stay_charged_and_clear_across_frames() {
         "a texture out of the pool is memory already counted"
     );
 
-    let original = again.clone();
-    ctx.recycle(again);
+    ctx.flush();
+    let pixels = readback_linear_f32(&ctx, &again, 64, 36).expect("scratch readback");
+    assert!(pixels.iter().all(|&channel| channel == 0.0));
+    drop(again);
+    let dirty = upload_linear_f32(&ctx, &[1.0; 64 * 36 * 4], 64, 36);
+    let original = dirty.clone();
+    ctx.recycle(dirty);
     drop(b);
     ctx.end_frame();
     assert_eq!(ctx.ledger().used(Tier::Vram), before + one);
@@ -43,6 +48,7 @@ fn recycled_work_textures_stay_charged_and_clear_across_frames() {
     let kept = work_texture(&next, 64, 36, "next-frame");
     assert_eq!(kept, original);
     assert_eq!(ctx.ledger().used(Tier::Vram), before + one);
+    next.flush();
     let pixels = readback_linear_f32(&next, &kept, 64, 36).expect("scratch readback");
     assert!(pixels.iter().all(|&channel| channel == 0.0));
     drop((kept, original));
@@ -94,6 +100,10 @@ fn a_frame_hands_a_finished_work_texture_to_the_pass_after_it() {
     assert_ne!(a, b, "two textures in hand at once are two textures");
 
     ctx.recycle(a.clone());
+    let active = ctx.encoder("pool-compute");
+    let separate = work_texture(&ctx, 64, 36, "pool-while-encoding");
+    assert_ne!(separate, a);
+    drop(active);
     assert_eq!(
         work_texture(&ctx, 64, 36, "pool-again"),
         a,
@@ -132,8 +142,8 @@ fn a_frame_hands_a_finished_work_texture_to_the_pass_after_it() {
 
     assert_eq!(
         ctx.work_textures_made() - made_before,
-        4,
-        "four shapes were asked for, so four textures were made"
+        5,
+        "the live encoder needs one new texture alongside the usual four"
     );
 
     ctx.end_frame();

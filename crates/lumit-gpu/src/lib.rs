@@ -1214,47 +1214,6 @@ impl GpuContext {
             .map_or(0, |frames| frames.len())
     }
 
-    /// Offer a work texture back to the frame's pool, for a later pass in the
-    /// same queue to write into (see [`Self::pool`]).
-    ///
-    /// The caller promises that nothing recorded from here on reads it. Outside
-    /// a frame batch this does nothing, which is what keeps the pool inside the
-    /// one command buffer whose order makes it safe.
-    ///
-    /// The texture is cleared on the way in, so no pass can tell a reused one
-    /// from a fresh one: wgpu zeroes a new texture before its first use, and an
-    /// effect that loads its target instead of overwriting it would otherwise
-    /// read the last picture.
-    pub fn recycle(&self, tex: wgpu::Texture) {
-        if self.frame_depth.get() == 0
-            || tex.usage() != WORK_USAGE
-            || tex.dimension() != wgpu::TextureDimension::D2
-            || tex.sample_count() != 1
-            || tex.mip_level_count() != 1
-            || tex.depth_or_array_layers() != 1
-        {
-            return;
-        }
-        let view = tex.create_view(&Default::default());
-        let mut enc = self.encoder("recycle");
-        let _ = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: Some("work-texture-clear"),
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &view,
-                resolve_target: None,
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: None,
-            timestamp_writes: None,
-            occlusion_query_set: None,
-        });
-        drop(enc);
-        self.pool.borrow_mut().push(tex);
-    }
-
     #[must_use]
     pub fn work_textures_made(&self) -> u64 {
         self.work_made.get()
