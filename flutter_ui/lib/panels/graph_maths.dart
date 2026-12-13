@@ -252,18 +252,26 @@ BridgeSideInterp resolvedSide(List<BridgeKeyframe> keys, int index,
   };
 }
 
+int keyIndexAt(List<BridgeKeyframe> keys, double time, {bool after = false}) {
+  var lo = 0, hi = keys.length;
+  while (lo < hi) {
+    final mid = lo + ((hi - lo) >> 1);
+    final at = rationalSeconds(keys[mid].time);
+    if (at < time || (after && at == time)) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}
+
 /// The span of a sorted key list holding `t` — the index of its first key, its
 /// two keys and their times. Callers have already handled `t` outside the
 /// keys, so a span always exists.
 (int, BridgeKeyframe, BridgeKeyframe, double, double) _spanAt(
     List<BridgeKeyframe> keys, double t) {
-  var idx = keys.length - 2;
-  for (var i = 0; i + 1 < keys.length; i++) {
-    if (t < rationalSeconds(keys[i + 1].time)) {
-      idx = i;
-      break;
-    }
-  }
+  final idx = (keyIndexAt(keys, t, after: true) - 1).clamp(0, keys.length - 2);
   final a = keys[idx], b = keys[idx + 1];
   return (idx, a, b, rationalSeconds(a.time), rationalSeconds(b.time));
 }
@@ -1382,17 +1390,19 @@ double _stepShare(SpeedCurve curve) => switch (curve) {
 ///
 /// The last point after a Hold span arrives at the held speed, so its own
 /// is kept on its outgoing side, which plays nothing.
+double envelopeSpeedAtKey(List<BridgeKeyframe> keys, int i) =>
+    switch (keys[i].interpOut) {
+      BridgeSideInterp_Bezier(:final field0)
+          when i == keys.length - 1 &&
+              i > 0 &&
+              speedCurveOf(keys[i - 1].interpOut) == SpeedCurve.hold =>
+        field0.speed,
+      _ => sideSpeedAtKey(keys, i, isOut: i < keys.length - 1),
+    } *
+    100;
+
 List<double> envelopeSpeeds(List<BridgeKeyframe> keys) => [
-      for (var i = 0; i < keys.length; i++)
-        switch (keys[i].interpOut) {
-          BridgeSideInterp_Bezier(:final field0)
-              when i == keys.length - 1 &&
-                  i > 0 &&
-                  speedCurveOf(keys[i - 1].interpOut) == SpeedCurve.hold =>
-            field0.speed,
-          _ => sideSpeedAtKey(keys, i, isOut: i < keys.length - 1),
-        } *
-            100,
+      for (var i = 0; i < keys.length; i++) envelopeSpeedAtKey(keys, i),
     ];
 
 /// Keys carrying [speeds] (per cent, one per key), with the source positions

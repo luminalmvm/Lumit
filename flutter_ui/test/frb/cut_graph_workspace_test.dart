@@ -823,6 +823,14 @@ void main() {
     expect(at(24), closeTo(148, 1e-6));
     expect(at(36), closeTo(124, 1e-6));
     final graph = tester.widget<GraphEditorFrb>(find.byType(GraphEditorFrb));
+    final dragged = [scale(12, 130), ramp.keys.last];
+    for (final frame in [16, 36]) {
+      expect(ramp.drawnValueAt(dragged, frame / graph.fps), closeTo(144, 1e-6));
+    }
+    expect(ramp.curve(dragged, GraphLens.speed)(16 / graph.fps),
+        closeTo(3.5 * graph.fps, 1e-5));
+    expect(ramp.curve(dragged, GraphLens.speed)(36 / graph.fps),
+        closeTo(-3.5 * graph.fps, 1e-5));
     bool plant(int frame) => plantKeyOnChannels(
           channels: [ramp],
           frame: frame.toDouble(),

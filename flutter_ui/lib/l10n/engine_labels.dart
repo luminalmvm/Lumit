@@ -2703,6 +2703,7 @@ Map<String, String> get _built => {
       "Replace the picked clip": l10n.keyReplaceThePickedClip,
       "Fit to fill the work area": l10n.keyFitToFillTheWorkArea,
       "Ripple delete": l10n.keyRippleDelete,
+      "Ripple participation": l10n.cutIncludeInRipple,
       "Select clips": l10n.keySelectClips,
       "Cut clips with the razor": l10n.keyCutClipsWithTheRazor,
       "Ripple trim": l10n.keyRippleTrim,

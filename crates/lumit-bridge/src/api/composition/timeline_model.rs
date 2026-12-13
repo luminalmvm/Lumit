@@ -53,6 +53,9 @@ pub struct BridgeSourceRate {
 pub struct BridgeTimelineRead {
     pub rates: Vec<BridgeSourceRate>,
     pub revision: u64,
+    pub work_area: Option<(i64, i64)>,
+    pub is_template: bool,
+    pub model_reads: u64,
     pub model: BridgeCompModel,
     pub changes: Option<Vec<BridgeClipChange>>,
 }
@@ -125,6 +128,7 @@ impl CompositionReference {
         }
         let visible = controls.map(|i| i.visible.into_iter().collect::<BTreeSet<_>>());
         let mut changes = read.changes.as_ref().map(|_| Vec::new());
+        let model_reads = crate::api::model::model_reads();
         let model = BridgeCompModel {
             duration_frames: comp
                 .frame_rate
@@ -211,6 +215,11 @@ impl CompositionReference {
         Ok(BridgeTimelineRead {
             model,
             revision: read.revision,
+            work_area: comp
+                .work_area
+                .map(|(a, b)| (comp.frame_rate.frame_at(a), comp.frame_rate.frame_at(b))),
+            is_template: comp.is_template(),
+            model_reads,
             rates: sources
                 .rates()
                 .map(|(source, rate)| BridgeSourceRate {

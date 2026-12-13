@@ -7,6 +7,7 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/scheduler.dart' show Ticker, TickerProvider;
 
+import '../theme/theme.dart' show LumitTheme;
 import 'clip_source_time.dart';
 import '../src/rust/api/footage.dart';
 import '../src/rust/api/layer.dart';
@@ -398,7 +399,7 @@ class _StripDrawing {
         ink.shader = null;
         ink.color = colors.first;
       } else {
-        ink.color = const Color(0xffffffff);
+        ink.color = LumitTheme.opaqueWhite;
         ink.shader = Gradient.linear(rect.centerLeft, rect.centerRight, colors,
             [for (var i = 0; i < count; i++) (i + .5) / count]);
       }
@@ -482,28 +483,13 @@ class _StripDrawing {
         final area = feather.intersect(bounds);
         final ink = Paint()
           ..blendMode = BlendMode.srcATop
-          ..shader = Gradient.linear(
-              feather.topLeft,
-              feather.bottomRight,
-              const [Color(0x00ffffff), Color(0x1affffff), Color(0x00ffffff)],
-              const [0, .56, 1]);
+          ..shader = Gradient.linear(feather.topLeft, feather.bottomRight,
+              LumitTheme.stripSheen, const [0, .56, 1]);
         canvas.drawRect(area, ink);
         ink
           ..blendMode = BlendMode.dstIn
-          ..shader =
-              Gradient.linear(feather.centerLeft, feather.centerRight, const [
-            Color(0xffffffff),
-            Color(0xffffffff),
-            Color(0xceffffff),
-            Color(0x56ffffff),
-            Color(0x00ffffff)
-          ], const [
-            0,
-            .16,
-            .43,
-            .76,
-            1
-          ]);
+          ..shader = Gradient.linear(feather.centerLeft, feather.centerRight,
+              LumitTheme.stripFeather, const [0, .16, .43, .76, 1]);
         canvas.drawRect(area, ink);
       }
       canvas.restore();

@@ -20,6 +20,18 @@ import 'shape_entries.dart';
 import 'text_animator_rows_frb.dart';
 import 'transform_rows_frb.dart';
 
+bool renameChannelLayer(GraphChannel channel, String name) {
+  void rename(LayerReference layer) => layer.rename(name: name);
+  if (channel.artwork case (:final target, source: _)) {
+    return target.edit(rename);
+  }
+  final layer = channel.entry.layer;
+  return PropertyChanges.run(layer, (changes) {
+    rename(changes.bind(layer));
+    return true;
+  }, scope: channel.scope);
+}
+
 /// [edits] with each linked partner's curve written beside its lead's.
 ///
 /// A linked pair is one curve on the graph, so a write to the lead is the

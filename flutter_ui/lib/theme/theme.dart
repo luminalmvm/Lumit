@@ -2419,6 +2419,14 @@ class LumitTheme {
 
   Color get modalBackdrop => const Color(0x59000000);
 
+  static const opaqueWhite = Color(0xFFFFFFFF);
+  static const stripSheen = [
+    Color(0x00FFFFFF), Color(0x1AFFFFFF), Color(0x00FFFFFF)
+  ];
+  static const stripFeather = [
+    opaqueWhite, opaqueWhite, Color(0xCEFFFFFF), Color(0x56FFFFFF), Color(0x00FFFFFF)
+  ];
+
   /// The one-click presets on the comp background swatch.
   ///
   /// These are **content**, not chrome: a comp background of black must be
@@ -2429,7 +2437,7 @@ class LumitTheme {
   /// that control is reached for nine times in ten, so they are one click
   /// rather than a trip round the wheel.
   List<Color> get backgroundPresets =>
-      const [Color(0xFF000000), Color(0xFFFFFFFF)];
+      const [Color(0xFF000000), opaqueWhite];
 
   /// The six accents the Settings drawing offers as one click each: spruce in
   /// front, clay right behind it (one click back for anyone who preferred it),

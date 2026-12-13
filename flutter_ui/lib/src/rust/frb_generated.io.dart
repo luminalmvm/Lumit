@@ -1005,6 +1005,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   PropertyEdit dco_decode_box_autoadd_property_edit(dynamic raw);
 
   @protected
+  (int, int)
+      dco_decode_box_autoadd_record_casted_primitive_i_64_casted_primitive_i_64(
+          dynamic raw);
+
+  @protected
   (double, int) dco_decode_box_autoadd_record_f_64_u_32(dynamic raw);
 
   @protected
@@ -3705,6 +3710,13 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   PropertyEdit? dco_decode_opt_box_autoadd_property_edit(dynamic raw);
 
   @protected
+  (
+    int,
+    int
+  )? dco_decode_opt_box_autoadd_record_casted_primitive_i_64_casted_primitive_i_64(
+      dynamic raw);
+
+  @protected
   (double, int)? dco_decode_opt_box_autoadd_record_f_64_u_32(dynamic raw);
 
   @protected
@@ -3823,6 +3835,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   (BridgeTransformProp, String) dco_decode_record_bridge_transform_prop_string(
+      dynamic raw);
+
+  @protected
+  (int, int) dco_decode_record_casted_primitive_i_64_casted_primitive_i_64(
       dynamic raw);
 
   @protected
@@ -4821,6 +4837,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   PropertyEdit sse_decode_box_autoadd_property_edit(
       SseDeserializer deserializer);
+
+  @protected
+  (int, int)
+      sse_decode_box_autoadd_record_casted_primitive_i_64_casted_primitive_i_64(
+          SseDeserializer deserializer);
 
   @protected
   (double, int) sse_decode_box_autoadd_record_f_64_u_32(
@@ -8006,6 +8027,13 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  (
+    int,
+    int
+  )? sse_decode_opt_box_autoadd_record_casted_primitive_i_64_casted_primitive_i_64(
+      SseDeserializer deserializer);
+
+  @protected
   (double, int)? sse_decode_opt_box_autoadd_record_f_64_u_32(
       SseDeserializer deserializer);
 
@@ -8138,6 +8166,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   (BridgeTransformProp, String) sse_decode_record_bridge_transform_prop_string(
+      SseDeserializer deserializer);
+
+  @protected
+  (int, int) sse_decode_record_casted_primitive_i_64_casted_primitive_i_64(
       SseDeserializer deserializer);
 
   @protected
@@ -9142,6 +9174,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_property_edit(
       PropertyEdit self, SseSerializer serializer);
+
+  @protected
+  void
+      sse_encode_box_autoadd_record_casted_primitive_i_64_casted_primitive_i_64(
+          (int, int) self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_record_f_64_u_32(
@@ -12543,6 +12580,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       PropertyEdit? self, SseSerializer serializer);
 
   @protected
+  void
+      sse_encode_opt_box_autoadd_record_casted_primitive_i_64_casted_primitive_i_64(
+          (int, int)? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_record_f_64_u_32(
       (double, int)? self, SseSerializer serializer);
 
@@ -12670,6 +12712,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_record_bridge_transform_prop_string(
       (BridgeTransformProp, String) self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_record_casted_primitive_i_64_casted_primitive_i_64(
+      (int, int) self, SseSerializer serializer);
 
   @protected
   void sse_encode_record_f_64_f_64(

@@ -1,9 +1,9 @@
 import '../src/rust/api/composition.dart';
 import '../src/rust/api/effect.dart';
 import '../src/rust/api/layer.dart';
-import '../src/rust/api/layer/editorial_clips.dart';
 import 'clip_curve_clock.dart';
 import 'clip_source_time.dart';
+import 'curve_window.dart' show curveTime;
 import 'graph_maths.dart' show keysInTimeOrder, rationalSeconds;
 import 'layer_fold_frb.dart' show layerKeys;
 
@@ -137,36 +137,58 @@ class ArtworkClock {
     if (!clip.retimed) return shiftCurveClock(scalar, _offset, subtract: true);
     final edited = _keys(scalar);
     if (edited == null && scalar is! BridgeScalar_Static) return scalar;
-    final incoming = {
-      for (final k in edited ?? const <BridgeKeyframe>[]) k.time: k
-    };
-    final original = _keys(old) ?? const <BridgeKeyframe>[];
+    final restored = restoredKeys(edited ?? const [], _keys(old) ?? const []);
+    if (restored.isEmpty && scalar is BridgeScalar_Static) return scalar;
+    return _replace(scalar, restored);
+  }
+
+  List<BridgeKeyframe> restoredKeys(
+      List<BridgeKeyframe> edited, List<BridgeKeyframe> original,
+      {ClipSourceTime? preview}) {
+    final incoming = {for (final k in edited) _normalTime(k.time): k};
     final preserved = {for (final key in original) key.time: key};
     final changes =
         <(_Visit, BridgeKeyframe, BridgeKeyframe, BridgeKeyframe)>[];
     for (final (visit, key) in _visible(original).values) {
       final next = incoming.remove(visit.time);
       final was = _map(key, visit);
-      if (next == was) continue;
+      if (next != null &&
+          next.value == was.value &&
+          next.interpIn == was.interpIn &&
+          next.interpOut == was.interpOut) {
+        continue;
+      }
       preserved.remove(key.time);
       if (next != null) changes.add((visit, key, was, next));
     }
     final added = incoming.values.toList();
-    final samples = added.isEmpty
-        ? const <BridgeSourceVisit>[]
-        : clip.sourceMap!.clock.sourceSamples(local: [
-            for (final k in added) addCurveTime(k.time, start, subtract: true)
-          ]);
-    for (final (i, k) in added.indexed) {
-      final point = samples[i];
-      preserved[point.source] =
-          _sourceKey(k, point.source, point.speedIn, point.speedOut);
+    if (preview != null) {
+      for (final k in added) {
+        final t = (rationalSeconds(k.time) - first).clamp(0.0, duration);
+        final source = curveTime(preview.time(t));
+        final speed = preview.derivatives(t).$1;
+        preserved[source] = _sourceKey(k, source, speed, speed);
+      }
+    } else if (added.isNotEmpty) {
+      final samples = clip.sourceMap!.clock.sourceSamples(local: [
+        for (final k in added) addCurveTime(k.time, start, subtract: true)
+      ]);
+      for (final (i, k) in added.indexed) {
+        final point = samples[i];
+        preserved[point.source] =
+            _sourceKey(k, point.source, point.speedIn, point.speedOut);
+      }
     }
     for (final (visit, k, previous, now) in changes) {
       preserved[k.time] = _sourceKey(now, k.time, visit.before, visit.after,
           old: preserved[k.time] ?? k, projected: previous);
     }
-    if (preserved.isEmpty && scalar is BridgeScalar_Static) return scalar;
-    return _replace(scalar, keysInTimeOrder(preserved.values.toList()));
+    return keysInTimeOrder(preserved.values.toList());
   }
+}
+
+BridgeRational _normalTime(BridgeRational time) {
+  final gcd = time.num.gcd(time.den);
+  if (gcd == 1) return time;
+  return BridgeRational(num: time.num ~/ gcd, den: time.den ~/ gcd);
 }

@@ -391,8 +391,8 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     final ui = _ui;
     if (ui == null) return;
     _sourceWaves.motion(context, playing: ui.playing.value);
-    final frames = ui.model.durationFrames;
-    final fps = ui.model.fps;
+    final frames = ui.model.heldDurationFrames;
+    final fps = ui.model.heldFps;
     final width = _laneViewport * _zoom;
     if (frames <= 0 || fps <= 0 || width <= 0 || _laneViewport <= 0) return;
     final maxOffset = max(0.0, width - _laneViewport);
@@ -594,8 +594,6 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
 
   Map<String, Map<String, DrivenParam>> _driven = {};
 
-  ({int start, int end, bool whole})? _workArea;
-
   /// The ruler's staged span while a work-area edge is mid-drag: substituted
   /// for the document's below, so the lane and graph highlights move with the
   /// hand while the write still lands once, on release.
@@ -614,8 +612,6 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// region's band in the lanes and the graph follows its flag by listening,
   /// not by this panel rebuilding on every pointer move.
   final ValueNotifier<MarkerPreview?> _markerPreview = ValueNotifier(null);
-  int? _workRevision;
-  CompositionReference? _workComp;
 
   BarBounds _boundsOf(BridgeLayerEntry entry, int fpsNum, int fpsDen) {
     final info = entry.info;
@@ -3077,7 +3073,6 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         channels: () => _selectionChannels(ui),
         picked: _actionKeySelection,
         count: _selectedKeyCount,
-        onChanged: ui.model.refresh,
         project: _project,
         fps: ui.model.fps,
         fpsNum: fpsNum,
@@ -3341,14 +3336,12 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// the channel looked up afresh because the claim is a snapshot.
   void _applyKeyEase(String channelId, int index, KeyEase edit) {
     if (!mounted) return;
-    final ui = Provider.of<LumitUiState>(context, listen: false);
     for (final channel in _channelsNow()) {
       if (channel.id != channelId || index >= channel.keys.length) continue;
       commitChannelEdits({
         channel:
             BridgeScalar.keyframed(keysWithEase(channel.keys, index, edit)),
       });
-      ui.model.refresh();
       return;
     }
   }
@@ -4783,20 +4776,6 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     );
   }
 
-  /// The work area, in frames, read once for the whole panel, and
-  /// once per document *revision*, not per rebuild: `workAreaFrames` is two
-  /// to four bridge calls, and only an edit can change its answer.
-  ({int start, int end, bool whole}) _workOf(
-      LumitUiState ui, CompositionReference comp) {
-    final revision = ui.model.revision;
-    if (_workArea == null || revision != _workRevision || comp != _workComp) {
-      _workRevision = revision;
-      _workComp = comp;
-      _workArea = workAreaFrames(comp);
-    }
-    return _workPreview.value ?? _workArea!;
-  }
-
   Widget _body(
       BuildContext context, LumitUiState ui, CompositionReference comp) {
     _pruneBindings(comp);
@@ -4814,7 +4793,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     if (ui.model.isNodeGraph) {
       final t = ThemeScope.of(context).theme;
       final frames = ui.model.durationFrames;
-      final work = _workOf(ui, comp);
+      final work = _workPreview.value ?? ui.model.heldWorkArea;
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -5003,7 +4982,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     };
     final channels = _channelsFor(ui, _selectedProperties);
     _publishKeyEase(ui, channels);
-    final work = _workOf(ui, comp);
+    final work = _workPreview.value ?? ui.model.heldWorkArea;
     // The block heights, as a plain list. Still needed even though the rows
     // now carry their own height: a drag measures its travel against the
     // *stack* ([layerDragTarget]), a drop reads a slot out of it
@@ -5893,7 +5872,6 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                                       _shareKeys();
                                       setState(() {});
                                     },
-                                    onChanged: ui.model.refresh,
                                     onWheelTime: (e, x) => _wheel(e, x, axis),
                                     onPanTime: (dx) => _scrollBy(_hLane, dx),
                                     onZoomTime: (f, x) =>

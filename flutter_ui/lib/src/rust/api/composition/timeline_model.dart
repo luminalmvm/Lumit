@@ -129,19 +129,31 @@ class BridgeTimelineControls {
 class BridgeTimelineRead {
   final List<BridgeSourceRate> rates;
   final int revision;
+  final (int, int)? workArea;
+  final bool isTemplate;
+  final int modelReads;
   final BridgeCompModel model;
   final List<BridgeClipChange>? changes;
 
   const BridgeTimelineRead({
     required this.rates,
     required this.revision,
+    this.workArea,
+    required this.isTemplate,
+    required this.modelReads,
     required this.model,
     this.changes,
   });
 
   @override
   int get hashCode =>
-      rates.hashCode ^ revision.hashCode ^ model.hashCode ^ changes.hashCode;
+      rates.hashCode ^
+      revision.hashCode ^
+      workArea.hashCode ^
+      isTemplate.hashCode ^
+      modelReads.hashCode ^
+      model.hashCode ^
+      changes.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -150,6 +162,9 @@ class BridgeTimelineRead {
           runtimeType == other.runtimeType &&
           rates == other.rates &&
           revision == other.revision &&
+          workArea == other.workArea &&
+          isTemplate == other.isTemplate &&
+          modelReads == other.modelReads &&
           model == other.model &&
           changes == other.changes;
 }

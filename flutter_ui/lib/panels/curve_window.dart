@@ -5,6 +5,13 @@ import '../src/rust/api/effect.dart';
 
 const _flicksPerSecond = 705600000;
 
+BridgeRational curveTime(double seconds) {
+  final ticks = (seconds * _flicksPerSecond).round();
+  final divisor = ticks.gcd(_flicksPerSecond);
+  return BridgeRational(
+      num: ticks ~/ divisor, den: _flicksPerSecond ~/ divisor);
+}
+
 typedef CurveRange = ({double start, double end, int intervals});
 
 class CurveSamples {
@@ -75,8 +82,6 @@ class CurveWindow {
   }
 
   Future<void> _load() async {
-    BridgeRational at(double t) => BridgeRational(
-        num: (t * _flicksPerSecond).round(), den: _flicksPerSecond);
     try {
       while (_next != null) {
         final job = _next!;
@@ -84,8 +89,8 @@ class CurveWindow {
         List<double> data;
         try {
           data = await job.read(
-              start: at(range.start),
-              end: at(range.end),
+              start: curveTime(range.start),
+              end: curveTime(range.end),
               intervals: range.intervals);
         } catch (_) {
           if (_next?.range == range && job.source == _source) _next = null;

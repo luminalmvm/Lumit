@@ -303,11 +303,11 @@ class GraphChannel {
     if (isStatic) return (_) => lens == GraphLens.value ? staticValue : 0;
     final clock = artwork?.target.clock;
     final display = clock?.display;
-    if (clock != null &&
-        display != null &&
-        followsRetime &&
-        listEquals(shown, keys)) {
-      final original = artwork!.source.keys;
+    if (clock != null && display != null && followsRetime) {
+      final before = artwork!.source.keys;
+      final original = listEquals(shown, keys)
+          ? before
+          : clock.restoredKeys(shown, before, preview: display);
       return (t) {
         final along = (t - clock.first).clamp(0.0, clock.duration);
         final source = display.time(along);

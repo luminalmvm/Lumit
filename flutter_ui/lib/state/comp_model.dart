@@ -34,6 +34,19 @@ class CompModel extends ChangeNotifier {
   /// rebuilds for any reason sees the current document, exactly as when every
   /// widget re-read the engine itself — for one call instead of dozens.
   int? _revision;
+  (int, int)? _workArea;
+  bool _isTemplate = false;
+
+  int get heldDurationFrames => _model?.durationFrames.toInt() ?? 0;
+  bool get heldIsTemplate => _model != null && _isTemplate;
+  ({int start, int end, bool whole}) get heldWorkArea {
+    final duration = heldDurationFrames;
+    if (_model != null && _workArea != null) {
+      final (start, end) = _workArea!;
+      return (start: start, end: end, whole: start <= 0 && end >= duration);
+    }
+    return (start: 0, end: duration < 1 ? 1 : duration, whole: true);
+  }
 
   /// The revision listeners were last told about. A getter re-reads without
   /// telling anyone, so after an undo the new revision may already be read
@@ -75,7 +88,7 @@ class CompModel extends ChangeNotifier {
 
   int get durationFrames {
     _freshen();
-    return _model?.durationFrames.toInt() ?? 0;
+    return heldDurationFrames;
   }
 
   /// The comp's rate as a plain number — what maps seconds onto the time
@@ -303,7 +316,6 @@ class CompModel extends ChangeNotifier {
         return;
       }
       // Asked before the model is, so a read landing between the two is seen.
-      final reads = modelReads();
       final update = comp.readTimeline(
           since: _revision,
           controls: BridgeTimelineControls(
@@ -332,11 +344,13 @@ class CompModel extends ChangeNotifier {
                 previous.layers[i].cutInfo != null ||
                 next.layers[i].cutInfo != null);
       }
+      _workArea = update.workArea;
+      _isTemplate = update.isTemplate;
       _revision = update.revision;
       media.readRates(update);
       media.read(comp, next.layers, notifyListeners,
           sourcesChanged: sourcesChanged);
-      _whileReading(reads);
+      _whileReading(update.modelReads);
     } catch (_) {
       // The comp has gone (deleted, or the project closed): an empty model,
       // not a crash — the panels show their placeholders. The revision goes

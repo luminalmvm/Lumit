@@ -1935,7 +1935,7 @@ void watchAnimatorOrder(LumitUiState ui) {
     if (busy) return;
     busy = true;
     try {
-      for (final entry in ui.model.layers) {
+      for (final entry in ui.model.heldLayers) {
         final now = entry.info.textAnimators;
         final id = entry.layer.internallayerId.toString();
         final was = _knownAnimators[id];

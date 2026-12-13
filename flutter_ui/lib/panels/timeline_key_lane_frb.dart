@@ -1014,7 +1014,6 @@ List<Widget> channelKeyMenuRows(
   required List<GraphChannel> Function() channels,
   required Set<String> Function(List<GraphChannel>) picked,
   required int count,
-  required VoidCallback onChanged,
   required ProjectReference? project,
   required double fps,
   required int fpsNum,
@@ -1030,7 +1029,6 @@ List<Widget> channelKeyMenuRows(
       void Function(List<GraphChannel> channels, Set<String> keys) write) {
     final now = channels();
     write(now, picked(now));
-    onChanged();
   }
 
   void interp(BridgeSideInterp side, {bool inSide = true, bool outSide = true}) =>
@@ -1084,10 +1082,8 @@ List<Widget> channelKeyMenuRows(
     },
     onPasteEase: () {
       final c = channels();
-      if (pasteEaseOnSelection(
-          project: project, channels: c, selectedKeys: picked(c))) {
-        onChanged();
-      }
+      pasteEaseOnSelection(
+          project: project, channels: c, selectedKeys: picked(c));
     },
     onDelete: onDelete,
   );

@@ -53222,6 +53222,9 @@ impl SseDecode for crate::api::composition::timeline_model::BridgeTimelineRead {
                 deserializer,
             );
         let mut var_revision = <u64>::sse_decode(deserializer);
+        let mut var_workArea = <Option<(i64, i64)>>::sse_decode(deserializer);
+        let mut var_isTemplate = <bool>::sse_decode(deserializer);
+        let mut var_modelReads = <u64>::sse_decode(deserializer);
         let mut var_model = <crate::api::composition::BridgeCompModel>::sse_decode(deserializer);
         let mut var_changes = <Option<
             Vec<crate::api::composition::timeline_model::BridgeClipChange>,
@@ -53229,6 +53232,9 @@ impl SseDecode for crate::api::composition::timeline_model::BridgeTimelineRead {
         return crate::api::composition::timeline_model::BridgeTimelineRead {
             rates: var_rates,
             revision: var_revision,
+            work_area: var_workArea,
+            is_template: var_isTemplate,
+            model_reads: var_modelReads,
             model: var_model,
             changes: var_changes,
         };
@@ -58355,6 +58361,17 @@ impl SseDecode for Option<crate::api::layer::property_edit::PropertyEdit> {
     }
 }
 
+impl SseDecode for Option<(i64, i64)> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<(i64, i64)>::sse_decode(deserializer));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<(f64, u32)> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -58753,6 +58770,15 @@ impl SseDecode for (crate::api::layer::BridgeTransformProp, String) {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         let mut var_field0 = <crate::api::layer::BridgeTransformProp>::sse_decode(deserializer);
         let mut var_field1 = <String>::sse_decode(deserializer);
+        return (var_field0, var_field1);
+    }
+}
+
+impl SseDecode for (i64, i64) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_field0 = <i64>::sse_decode(deserializer);
+        let mut var_field1 = <i64>::sse_decode(deserializer);
         return (var_field0, var_field1);
     }
 }
@@ -73922,6 +73948,9 @@ impl flutter_rust_bridge::IntoDart for crate::api::composition::timeline_model::
         [
             self.rates.into_into_dart().into_dart(),
             self.revision.into_into_dart().into_dart(),
+            self.work_area.into_into_dart().into_dart(),
+            self.is_template.into_into_dart().into_dart(),
+            self.model_reads.into_into_dart().into_dart(),
             self.model.into_into_dart().into_dart(),
             self.changes.into_into_dart().into_dart(),
         ]
@@ -83469,6 +83498,9 @@ impl SseEncode for crate::api::composition::timeline_model::BridgeTimelineRead {
             self.rates, serializer,
         );
         <u64>::sse_encode(self.revision, serializer);
+        <Option<(i64, i64)>>::sse_encode(self.work_area, serializer);
+        <bool>::sse_encode(self.is_template, serializer);
+        <u64>::sse_encode(self.model_reads, serializer);
         <crate::api::composition::BridgeCompModel>::sse_encode(self.model, serializer);
         <Option<Vec<crate::api::composition::timeline_model::BridgeClipChange>>>::sse_encode(
             self.changes,
@@ -87449,6 +87481,16 @@ impl SseEncode for Option<crate::api::layer::property_edit::PropertyEdit> {
     }
 }
 
+impl SseEncode for Option<(i64, i64)> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <(i64, i64)>::sse_encode(value, serializer);
+        }
+    }
+}
+
 impl SseEncode for Option<(f64, u32)> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -87789,6 +87831,14 @@ impl SseEncode for (crate::api::layer::BridgeTransformProp, String) {
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <crate::api::layer::BridgeTransformProp>::sse_encode(self.0, serializer);
         <String>::sse_encode(self.1, serializer);
+    }
+}
+
+impl SseEncode for (i64, i64) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <i64>::sse_encode(self.0, serializer);
+        <i64>::sse_encode(self.1, serializer);
     }
 }
 
