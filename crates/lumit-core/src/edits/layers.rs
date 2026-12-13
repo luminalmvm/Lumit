@@ -263,16 +263,23 @@ pub fn track_name<'a>(names: impl IntoIterator<Item = &'a str>, audio_only: bool
 pub fn split_precomp_sound(picture: &mut Layer, audio_name: String) -> Result<Layer, OpError> {
     use crate::model::LayerKind;
     use crate::sequence::placement;
-    let mut sound_clip = placement::from_layer(picture)
+    let mut picture_clip = placement::from_layer(picture)
         .map_err(|_| OpError::InvalidSpan)?
         .ok_or(OpError::InvalidSpan)?;
-    let link = Uuid::now_v7();
-    let mut picture_clip = sound_clip.clone();
-    picture_clip.link = Some(link);
-    picture_clip.audible = false;
-    sound_clip.renew();
-    sound_clip.link = Some(link);
-    sound_clip.audible = true;
+    let sound_clip = picture_clip.detach_audio();
+    let mut sound = take_audio(picture, audio_name);
+    for (layer, clip) in [(picture, picture_clip), (&mut sound, sound_clip)] {
+        layer.kind = LayerKind::Sequence {
+            clips: vec![clip].into(),
+        };
+        layer.graph_inputs = None;
+        layer.retime = None;
+    }
+    Ok(sound)
+}
+
+fn take_audio(picture: &mut Layer, audio_name: String) -> Layer {
+    use crate::model::LayerKind;
     let mut sound = crate::edits::base_layer(
         audio_name,
         LayerKind::Sequence {
@@ -284,10 +291,14 @@ pub fn split_precomp_sound(picture: &mut Layer, audio_name: String) -> Result<La
     sound.in_point = picture.in_point;
     sound.start_offset = picture.start_offset;
     sound.switches.solo = picture.switches.solo;
+    sound.switches.solo_safe = picture.switches.solo_safe;
+    sound.switches.exclude_from_ripple = picture.switches.exclude_from_ripple;
     sound.switches.locked = picture.switches.locked;
     sound.switches.audible = picture.switches.audible;
     sound.audio_only = true;
     sound.label = 1;
+    sound.automation = picture.automation;
+    sound.switches.fx = picture.switches.fx;
     sound.volume_db = std::mem::replace(&mut picture.volume_db, Property::zero());
     sound.pan = std::mem::replace(&mut picture.pan, Property::zero());
     sound.audio_routes = std::mem::take(&mut picture.audio_routes);
@@ -304,12 +315,12 @@ pub fn split_precomp_sound(picture: &mut Layer, audio_name: String) -> Result<La
     }
     sound.audio_gain_db = std::mem::take(&mut picture.audio_gain_db);
     sound.pitch_follows_speed = std::mem::take(&mut picture.pitch_follows_speed);
-    for (layer, clip) in [(picture, picture_clip), (&mut sound, sound_clip)] {
-        layer.kind = LayerKind::Sequence {
-            clips: vec![clip].into(),
-        };
-        layer.graph_inputs = None;
-        layer.retime = None;
-    }
-    Ok(sound)
+    sound
+}
+
+pub fn copy_audio(source: &Layer, name: String) -> Layer {
+    let mut sound = take_audio(&mut source.clone(), name);
+    sound.id = source.id;
+    crate::edits::identity::renew_layer(&mut sound);
+    sound
 }

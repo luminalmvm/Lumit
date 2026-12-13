@@ -138,15 +138,17 @@ The commands appear when the file has more than one stream.
 **Split audio streams** and **Merge audio streams** are also in **Layer ▸ Audio**, on any
 layer. Where there is nothing to split or merge, the status line says so.
 
-- A split Footage layer keeps its picture and its first stream. Each other stream becomes
-  an Audio layer directly below, with the same span, Volume and effects.
-- A split clip keeps its first stream. Each other stream becomes a
-  [linked clip](/use/cutting/#linked-clips) on an audio-only Sequence layer.
-- A split row is named after its stream where the file names it, and after its number
-  otherwise.
-- Merging removes the Audio layers of the same file that start at the same time, along
-  with their own Volume keyframes and effects. Locked layers stay.
-- Merging a layer that was never split sets it to every stream of its file.
+- Splitting keeps the first stream on its row and puts each remaining stream on a
+  [linked audio clip](/use/cutting/#linked-clips) with the same timing and mix settings.
+  A new row uses the stream name, or its number if the file has no name for it.
+- Select the picture or one of its audio clips to merge streams that still line up.
+  A separate recording stays separate, even when it uses the same file at the same
+  time. Grouping clips or linking them by hand does not join their streams.
+- If you change the timing, gain, effects or routing of one stream, keep the streams
+  separate or match those settings before merging. Unlock and unmute both rows first.
+  A stream used as a sidechain or an animation source must stay available.
+- On a recording with no linked audio streams, **Merge audio streams** selects all
+  streams of the file. **Undo** reverses the entire edit.
 
 **Edit ▸ Settings ▸ Timeline ▸ Several audio streams arrive as** sets what such a file
 becomes when it is placed in a composition. **One layer, mixed** is the default.

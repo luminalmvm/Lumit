@@ -53,6 +53,16 @@ impl Clip {
         self.link.filter(|_| !self.linked_by_user)
     }
 
+    pub fn same_stretch(&self, other: &Self) -> bool {
+        self.id != other.id
+            && self.shares_placement(other)
+            && self.place_start == other.place_start
+            && self.place_duration == other.place_duration
+            && self.source_in == other.source_in
+            && self.source_out == other.source_out
+            && self.retime == other.retime
+    }
+
     pub fn shares_placement(&self, other: &Self) -> bool {
         self.id == other.id
             || (self.component_link().is_some()

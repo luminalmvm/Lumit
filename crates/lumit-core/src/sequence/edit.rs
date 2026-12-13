@@ -4,6 +4,8 @@ use crate::ops::Op;
 use crate::time::{CompTime, Duration, Rational, TimeError};
 use uuid::Uuid;
 
+pub mod streams;
+
 pub struct Row {
     pub id: Uuid,
     pub audio_only: bool,
@@ -128,6 +130,17 @@ pub fn row_ops(
     Ok(ops)
 }
 
+pub fn project(comp: &mut Composition) -> Result<Vec<Row>, EditError> {
+    let mut rows = Vec::new();
+    for layer in &mut comp.layers {
+        if let Some(projected) = super::placement::as_sequence(layer)? {
+            *layer = projected;
+        }
+        rows.extend(Row::of(layer)?);
+    }
+    Ok(rows)
+}
+
 pub struct Plan {
     pub comp: Composition,
     pub rows: Vec<Row>,
@@ -226,9 +239,10 @@ impl Plan {
                 }
             }
             if let Some(mut layer) = row.fresh {
+                layer.start_offset = CompTime(offset);
                 if let Some((start, end)) = super::clips_span(&clips) {
-                    layer.in_point = CompTime(start);
-                    layer.out_point = CompTime(end);
+                    layer.in_point = CompTime(offset.checked_add(start)?);
+                    layer.out_point = CompTime(offset.checked_add(end)?);
                 }
                 layer.kind = LayerKind::Sequence { clips };
                 added.push((row.at, layer));

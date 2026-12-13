@@ -466,7 +466,6 @@ impl CompositionReference {
         let streams = source.streams();
         let sounds = arrival.sounds(streams.len());
         let separate = !audio_only && !streams.is_empty();
-        let sequenced = separate || as_sequence && !audio_only && runs;
         let (first, rest) = match (separate, sounds.split_first()) {
             (true, _) => (Default::default(), sounds.as_slice()),
             (false, Some((first, rest))) => (first.clone(), rest),
@@ -474,7 +473,8 @@ impl CompositionReference {
         };
         // A stream on a row of its own is the same stretch of the file
         // as the picture, so the two are linked as a cut's are.
-        let link = (sequenced && !rest.is_empty()).then(Uuid::now_v7);
+        let link = (!rest.is_empty()).then(Uuid::now_v7);
+        let sequenced = link.is_some() || as_sequence && !audio_only && runs;
         let clip_of = |plays: &lumit_core::model::AudioStreams| {
             let mut clip = Clip::new(ClipSource::Footage(item), source_in, source_out, zero, out);
             clip.audio_streams = plays.clone();
@@ -484,7 +484,7 @@ impl CompositionReference {
 
         let kind = if sequenced {
             let mut first = clip_of(&first);
-            first.audible = false;
+            first.audible = audio_only;
             lumit_core::model::LayerKind::Sequence {
                 clips: vec![first].into(),
             }
@@ -517,16 +517,10 @@ impl CompositionReference {
                 if let [place] = plays.places() {
                     sound.name = crate::streams::split_name(&f.name, *place, &streams);
                 }
-                if sequenced {
-                    sound.kind = lumit_core::model::LayerKind::Sequence {
-                        clips: vec![clip_of(plays)].into(),
-                    };
-                    // The label an Audio layer starts on, as a sound row
-                    // made by a cut wears.
-                    sound.label = 1;
-                } else {
-                    sound.audio_streams = plays.clone();
-                }
+                sound.kind = lumit_core::model::LayerKind::Sequence {
+                    clips: vec![clip_of(plays)].into(),
+                };
+                sound.label = 1;
                 // Asked again, as an Audio layer: it counts every solo in
                 // the comp, where a layer with a picture counts the ones
                 // that draw.

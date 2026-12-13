@@ -4342,18 +4342,6 @@ class LayerReference {
 
   /// **Merge audio streams**, the way back from a split: this row sounds
   /// the streams mixed and the rows split off beside it go.
-  ///
-  /// The rows folded are the Audio layers of the same file that start it at
-  /// the same moment, so no sound moves in time. What each carried of its
-  /// own, a Volume ride or an effect, goes with it: the row kept is heard
-  /// through its own. Asked of a split-off row while the layer with the
-  /// picture is sounding beside it, that layer is the one kept. A layer with
-  /// nothing split off beside it is set to every stream its file has.
-  ///
-  /// A Sequence layer is merged clip by clip
-  /// ([`CompositionReference::cut_merge_audio_streams`]).
-  ///
-  /// One undo step. `false` when it changes nothing.
   bool mergeAudioStreams() =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceMergeAudioStreams(
         that: this,
@@ -5436,20 +5424,6 @@ class LayerReference {
 
   /// **Split audio streams**: give every audio stream this layer sounds a
   /// row of its own.
-  ///
-  /// **In plain terms.** A recording with the game on one stream and the
-  /// microphone on another arrives as one row that sounds the first. Split,
-  /// it is a row to a stream: this layer keeps the picture and the first
-  /// stream, and each of the others is an Audio layer directly below with
-  /// the same span, Volume and effects, named for what the file calls the
-  /// stream. Each can then be turned down, cut or muted by itself.
-  ///
-  /// A layer that sounds several streams mixed is split into those. A
-  /// Sequence layer is split clip by clip, each stream a linked clip on a
-  /// sound row ([`CompositionReference::cut_split_audio_streams`]).
-  ///
-  /// One undo step. `false` when the layer sounds one stream and there is
-  /// nothing to split.
   bool splitAudioStreams() =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceSplitAudioStreams(
         that: this,

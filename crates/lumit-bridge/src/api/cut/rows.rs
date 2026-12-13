@@ -24,13 +24,7 @@ impl<'a> Edit<'a> {
     }
 
     pub(super) fn from_comp(of: &'a CompositionReference, mut comp: Composition) -> Cut<Self> {
-        let mut rows = Vec::new();
-        for layer in &mut comp.layers {
-            if let Some(projected) = crate::editorial_placement::layer(layer)? {
-                *layer = projected;
-            }
-            rows.extend(Row::of(layer)?);
-        }
+        let rows = sequence::edit::project(&mut comp)?;
         Ok(Edit {
             of,
             base: None,

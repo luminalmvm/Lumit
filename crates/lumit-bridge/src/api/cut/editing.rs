@@ -208,36 +208,15 @@ impl<'a> Edit<'a> {
             if row.locked {
                 return Err(BridgeCutResult::Locked.into());
             }
-            let link = clip.link.unwrap_or_else(Uuid::now_v7);
-            let (heard, seen): (Vec<_>, Vec<_>) = clip
-                .effects
+            let source = self
+                .comp
+                .layers
                 .iter()
-                .cloned()
-                .partition(|e| lumit_core::fx::builtins::is_audio_effect(&e.effect.match_name));
-            let picture = &mut self.rows[r].clips[c];
-            picture.link = Some(link);
-            picture.audible = false;
-            picture.effects = seen;
-
-            let (start, end) = (clip.place_start, clip.place_end());
-            let room = (0..self.rows.len()).find(|i| {
-                let row = &self.rows[*i];
-                row.audio_only && !row.locked && !row.clips.iter().any(|c| covers(c, start, end))
-            });
-            let landing = match room {
-                Some(i) => i,
-                None => {
-                    let (w, h) = (f64::from(self.comp.width), f64::from(self.comp.height));
-                    self.add_row(None, true, w, h)
-                }
-            };
-
-            let mut sound = clip;
-            sound.id = Uuid::now_v7();
-            sound.link = Some(link);
-            sound.effects = heard;
-            sound.blend = None;
-            self.rows[landing].clips.push(sound);
+                .find(|l| l.id == row.id)
+                .ok_or(BridgeError::InvalidLayer)?;
+            let name = self.row_name(true);
+            let sound = self.rows[r].clips[c].detach_audio();
+            sequence::edit::streams::land(&self.comp, &mut self.rows, source, sound, &name)?;
             detached = true;
         }
         if !detached {
@@ -248,19 +227,23 @@ impl<'a> Edit<'a> {
 
     pub(super) fn attach(mut self, clips: &[Uuid]) -> Cut {
         let mut attached = false;
+        let protected = sequence::edit::streams::referenced(&self.comp);
         for id in clips {
             let (r, c) = self.find(*id)?;
             let picture = self.rows[r].clips[c].clone();
             if self.rows[r].audio_only || (self.rows[r].audible && picture.audible) {
                 continue;
             }
-            let beside = |other: &&Clip| same_stretch(&picture, other);
+            let beside = |other: &&Clip| picture.same_stretch(other);
             let mut places: Vec<u32> = Vec::new();
             let mut effects = Vec::new();
             let mut gain: Option<f64> = None;
             let mut gone: Vec<Uuid> = Vec::new();
             for row in self.rows.iter().filter(|row| row.audio_only && !row.locked) {
                 for other in row.clips.iter().filter(beside) {
+                    if protected.contains(&row.id) || protected.contains(&other.id) {
+                        return Err(BridgeCutResult::Nothing.into());
+                    }
                     places.extend_from_slice(other.audio_streams.places());
                     effects.extend(other.effects.iter().cloned());
                     gain.get_or_insert(other.gain_db);

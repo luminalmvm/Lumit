@@ -69,51 +69,55 @@ impl LayerReference {
 
     #[frb(ignore)]
     pub(super) fn detach_layer_audio(&self) -> Result<LayerReference, BridgeError> {
-        let mut sound = self.item()?;
-        if sound.audio_only {
-            return Err(BridgeError::NoAudio);
-        }
-        let comp = self.composition()?;
-        let index = comp
+        use lumit_core::model::LayerKind;
+        use lumit_core::ops::Op;
+
+        let doc = self.document()?;
+        let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidComp)?;
+        let (index, source) = comp
             .layers
             .iter()
-            .position(|l| l.id == self.layer_id)
+            .enumerate()
+            .find(|(_, layer)| layer.id == self.layer_id)
             .ok_or(BridgeError::InvalidLayer)?;
-
-        let snapshot = {
-            let proj = self.project()?;
-            let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-            proj.store.snapshot()
-        };
-        if !lumit_render::headless::AudioJobsBuilder::new().layer_has_audio(&snapshot, &sound) {
+        if source.audio_only
+            || !lumit_render::headless::AudioJobsBuilder::new().layer_has_audio(&doc, source)
+        {
             return Err(BridgeError::NoAudio);
         }
 
-        lumit_core::edits::identity::renew_layer(&mut sound);
-        sound.audio_only = true;
-        if let lumit_core::model::LayerKind::Sequence { clips } = &mut sound.kind {
-            for clip in clips {
-                clip.link = None;
-                clip.linked_by_user = false;
-                clip.group = None;
-            }
-        }
+        let projected = crate::editorial_placement::layer(source)?;
+        let picture = projected.as_ref().unwrap_or(source);
+        let LayerKind::Sequence { clips } = &picture.kind else {
+            return Err(BridgeError::NoAudio);
+        };
+        let mut clips = clips.clone();
+        let sounds = clips
+            .iter_mut()
+            .filter(|clip| clip.audible)
+            .map(lumit_core::sequence::Clip::detach_audio)
+            .collect::<Vec<_>>();
+        let name = lumit_core::edits::layers::track_name(
+            comp.layers.iter().map(|l| l.name.as_str()),
+            true,
+        );
+        let mut sound = lumit_core::edits::layers::copy_audio(picture, name);
+        sound.kind = LayerKind::Sequence {
+            clips: sounds.into(),
+        };
         let new_id = sound.id;
-
-        self.commit(lumit_core::ops::Op::Batch {
-            ops: vec![
-                lumit_core::ops::Op::AddLayer {
-                    comp: self.comp_id,
-                    index: index + 1,
-                    layer: Box::new(sound),
-                },
-                lumit_core::ops::Op::SetLayerAudible {
-                    comp: self.comp_id,
-                    layer: self.layer_id,
-                    audible: false,
-                },
-            ],
-        })?;
+        let mut ops = self.clip_ops_in(&doc, clips.into_vec(), picture.start_offset)?;
+        ops.push(Op::AddLayer {
+            comp: self.comp_id,
+            index: index + 1,
+            layer: Box::new(sound),
+        });
+        ops.push(Op::SetLayerAudible {
+            comp: self.comp_id,
+            layer: self.layer_id,
+            audible: false,
+        });
+        self.commit(Op::Batch { ops })?;
         Ok(LayerReference::new(self.project_id, self.comp_id, new_id))
     }
 }

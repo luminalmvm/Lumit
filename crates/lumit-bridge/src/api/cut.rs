@@ -213,21 +213,6 @@ fn cut<'a>(
     selection::outcome(Edit::open(of).and_then(edit)).map(|o| o.result)
 }
 
-/// Whether two clips are the same stretch of the same thing at the same
-/// moment: what a split of audio streams leaves on rows of their own, and
-/// what a merge folds back together.
-#[frb(ignore)]
-fn same_stretch(clip: &Clip, other: &Clip) -> bool {
-    other.id != clip.id
-        && other.source == clip.source
-        && other.link == clip.link
-        && other.place_start == clip.place_start
-        && other.place_duration == clip.place_duration
-        && other.source_in == clip.source_in
-        && other.retime == clip.retime
-}
-
-/// Whether `clip` shares any of the row with the span `start..end`.
 #[frb(ignore)]
 fn covers(clip: &Clip, start: Rational, end: Rational) -> bool {
     clip.place_start < end && start < clip.place_end()
@@ -370,7 +355,9 @@ impl CompositionReference {
         &self,
         clips: Vec<Uuid>,
     ) -> Result<BridgeCutResult, BridgeError> {
-        cut(self, |edit| edit.split_streams(&clips))
+        cut(self, |edit| {
+            edit.streams(&clips, sequence::edit::streams::Change::Split)
+        })
     }
 
     /// **Detach audio**: each heard picture clip named goes silent, and its
@@ -398,7 +385,9 @@ impl CompositionReference {
         &self,
         clips: Vec<Uuid>,
     ) -> Result<BridgeCutResult, BridgeError> {
-        cut(self, |edit| edit.merge_streams(&clips))
+        cut(self, |edit| {
+            edit.streams(&clips, sequence::edit::streams::Change::Merge)
+        })
     }
 
     /// Delete clips, on any Sequence layers of this composition. With

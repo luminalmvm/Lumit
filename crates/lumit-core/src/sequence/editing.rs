@@ -332,6 +332,38 @@ impl Clip {
         Rational::from_f64_on_grid(left.to_f64() / speed.abs(), Rational::FLICK_DEN).ok()
     }
 
+    fn audio_part(&self, link: Uuid) -> Clip {
+        let mut sound = self.clone();
+        sound
+            .effects
+            .retain(|fx| crate::fx::builtins::is_audio_effect(&fx.effect.match_name));
+        sound.inputs = None;
+        sound.grade_versions = None;
+        sound.transition = None;
+        sound.blend = None;
+        sound.link = Some(link);
+        sound.audible = true;
+        sound
+    }
+
+    pub(super) fn sound_copy(&self, link: Uuid) -> Clip {
+        let mut sound = self.audio_part(link);
+        sound.linked_by_user = false;
+        sound.renew();
+        sound
+    }
+
+    pub fn detach_audio(&mut self) -> Clip {
+        let link = self.link.unwrap_or_else(Uuid::now_v7);
+        let mut sound = self.audio_part(link);
+        sound.id = Uuid::now_v7();
+        self.link = Some(link);
+        self.audible = false;
+        self.effects
+            .retain(|fx| !crate::fx::builtins::is_audio_effect(&fx.effect.match_name));
+        sound
+    }
+
     pub fn duplicate(&self) -> Clip {
         let mut copy = self.clone();
         copy.renew();
