@@ -67,6 +67,7 @@ import '../widgets/controls.dart';
 import '../widgets/curve_editor.dart';
 import 'cut_kinds.dart';
 import 'clip_curve_clock.dart';
+import 'clip_artwork_controls.dart';
 import 'effect_param_row_frb.dart';
 import 'viewer_effect_points.dart' show pickForPoint;
 import 'graph_panel.dart' show DrivenParam, drivenParamsIn, graphCompById;
@@ -1074,10 +1075,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       listenable: ui.model,
       builder: (context, _) {
         final entry = ui.model.byId(layer.internallayerId, placement: true);
-        BridgeClip? clip;
-        for (final c in entry?.info.clips ?? const <BridgeClip>[]) {
-          if (c.id == clipId) clip = c;
-        }
+        final clip = entry?.info.clips.where((c) => c.id == clipId).firstOrNull;
         if (entry == null || clip == null) return const SizedBox.shrink();
         final stack = _clipInfos((entry: entry, clip: clip));
         final first = clip.startFrame.toInt();
@@ -1154,6 +1152,14 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       children: [
                         if (copyCard != null) copyCard,
+                        if (clip.sourceIsComp && copy == null)
+                          ClipArtworkControls(
+                            key: ValueKey(('clip-artwork', clipId)),
+                            comp: comp,
+                            row: entry,
+                            clip: clip,
+                            onChanged: changed,
+                          ),
                         if (stack.isEmpty) _EmptyStack(onAdd: addToClip),
                         for (var i = 0; i < stack.length; i++)
                           _clipEffectCard(

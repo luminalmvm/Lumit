@@ -67,6 +67,7 @@ import 'text_animator_rows_frb.dart'
         animatorsMoved,
         showAnimatorMoreMenu;
 import 'timeline_shape_rows_frb.dart';
+import 'clip_artwork_binding.dart';
 import 'shape_entries.dart';
 import 'template_place.dart' show openTemplate;
 import 'package:lumit_flutter/src/rust/api/shape.dart';
@@ -137,6 +138,7 @@ final ValueNotifier<String?> foldEffectRenaming = ValueNotifier(null);
 /// Effect controls panel does, at exactly one lane's height so the two halves of
 /// the table stay in step.
 class FoldRow extends StatelessWidget {
+  final ClipArtworkBinding? artwork;
   final CompositionReference comp;
   final LayerReference layer;
   final LayerFoldRow row;
@@ -233,6 +235,7 @@ class FoldRow extends StatelessWidget {
     this.onAddEffect,
     this.onFoldPaths,
     this.keysPickedOn,
+    this.artwork,
   });
 
   @override
@@ -452,7 +455,7 @@ class FoldRow extends StatelessWidget {
       child: GestureDetector(
         key: ValueKey<String>('tl-shape-eye-$path'),
         behavior: HitTestBehavior.opaque,
-        onTap: () => writeShapeEntries(layer, onChanged, flip),
+        onTap: () => writeShapeEntries(layer, onChanged, flip, artwork: artwork),
         child: Center(
           child: glyph.LumitIcon(
               shown ? LumitIcons.visible : LumitIcons.hidden,
@@ -474,6 +477,7 @@ class FoldRow extends StatelessWidget {
       return (context, at) => _effectMenu(context, at, effectId);
     }
     if (path == transformPath(id)) {
+      if (artwork != null) return null;
       return (context, at) =>
           showTransformMenu(context, at, layer, onChanged: onChanged);
     }
@@ -1184,7 +1188,8 @@ class FoldRow extends StatelessWidget {
                       position: at,
                       width: 150,
                       rows: (close) =>
-                          globalAddRows(() => close(null), layer, onChanged),
+                          globalAddRows(() => close(null), layer, onChanged,
+                              artwork: artwork),
                     ),
                   ),
                   const SizedBox(width: 6),
@@ -1220,6 +1225,7 @@ class FoldRow extends StatelessWidget {
       FoldTransformRow(:final group, :final transform) => TransformRowFrb(
           comp: comp,
           layer: layer,
+          artwork: artwork,
           transform: transform,
           group: group,
           playheadFrame: playheadFrame,
@@ -1351,8 +1357,10 @@ class FoldRow extends StatelessWidget {
         ),
       ),
       FoldTextRow(:final source) => ValueListenableBuilder<int>(
-          valueListenable: context.read<LumitUiState>().playheadFrame,
+          valueListenable:
+              artwork?.playhead ?? context.read<LumitUiState>().playheadFrame,
           builder: (_, frame, __) => TimelineTextRow(
+            artwork: artwork,
             comp: comp,
             layer: layer,
             source: source,
@@ -1405,6 +1413,7 @@ class FoldRow extends StatelessWidget {
           },
         ),
       FoldShapeRow(:final item, :final open) => ShapeItemRow(
+          artwork: artwork,
           comp: comp,
           layer: layer,
           item: item,
@@ -1415,6 +1424,7 @@ class FoldRow extends StatelessWidget {
           onLabelTap: () => onSelectProperty(path),
         ),
       FoldShapeModifierRow(:final modifier, :final open) => ShapeModifierRow(
+          artwork: artwork,
           layer: layer,
           modifier: modifier,
           valueColumn: valueColumn,
@@ -1424,6 +1434,7 @@ class FoldRow extends StatelessWidget {
           onLabelTap: () => onSelectProperty(path),
         ),
       FoldShapeGroupRow(:final group, :final open) => ShapeGroupRow(
+          artwork: artwork,
           layer: layer,
           group: group,
           valueColumn: valueColumn,
@@ -1434,6 +1445,7 @@ class FoldRow extends StatelessWidget {
         ),
       FoldShapePaintRow(:final item, :final modifier, :final which) =>
         ShapePaintRow(
+          artwork: artwork,
           layer: layer,
           item: item,
           modifier: modifier,
@@ -1443,6 +1455,7 @@ class FoldRow extends StatelessWidget {
         ),
       FoldShapeValueRow(:final item, :final modifier, :final value, :final stop) =>
         ShapeValueRow(
+          artwork: artwork,
           comp: comp,
           layer: layer,
           item: item,

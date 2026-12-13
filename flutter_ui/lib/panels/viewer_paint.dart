@@ -224,6 +224,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
 
   /// The layer being painted on: the primary selection, as the shape tools use.
   LayerBox? get _target =>
+      widget.boxes.where((box) => box.placement != null).firstOrNull ??
       primarySelectedBox(widget.boxes, widget.uiState.selectedLayerIds);
 
   /// Backspace takes back the last stroke committed — the reason a bad stroke
@@ -235,7 +236,8 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
       final box = _target;
       if (box == null) return false;
       try {
-        box.layer.deleteLastStroke();
+        if (box.placement != null && box.layer.getPaint().isEmpty) return false;
+        box.edit(widget.uiState, (layer) => layer.deleteLastStroke());
         widget.onChanged();
         return true;
       } catch (_) {
@@ -406,7 +408,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
       // Numbered by what the layer already carries, so the Timeline reads
       // "Brush 1, Brush 2" rather than a column of identical names.
       final number = box.layer.getPaint().length + 1;
-      box.layer.addStroke(
+      box.edit(widget.uiState, (layer) => layer.addStroke(
         stroke: BridgeStroke(
           id: UuidValue.fromString(const Uuid().v4()),
           name: '${widget.tool.label} $number',
@@ -427,7 +429,7 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
           cloneOffsetX: offsetX,
           cloneOffsetY: offsetY,
         ),
-      );
+      ));
       widget.onChanged();
     } catch (_) {
       // The layer went away mid-stroke, or the stroke had nothing in it after

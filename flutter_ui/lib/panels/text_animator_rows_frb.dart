@@ -27,7 +27,9 @@ import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
 import '../state/comp_time.dart';
+import '../state/text_documents.dart';
 import '../widgets/controls.dart';
+import 'clip_artwork_binding.dart';
 import 'fx_key_strip.dart';
 import 'fx_section.dart';
 import 'keyframe_controls_frb.dart';
@@ -53,6 +55,7 @@ class TextAnimatorRowsFrb extends StatefulWidget {
   final CompositionReference comp;
   final int playheadFrame;
   final ValueChanged<int> onSeek;
+  final ClipArtworkBinding? artwork;
 
   /// Whether the section is twirled open, and how to toggle it — held by the
   /// panel so the open set survives a rebuild.
@@ -72,6 +75,7 @@ class TextAnimatorRowsFrb extends StatefulWidget {
     required this.comp,
     required this.playheadFrame,
     required this.onSeek,
+    this.artwork,
     required this.open,
     required this.onToggle,
     this.solid = false,
@@ -106,7 +110,9 @@ class _TextAnimatorRowsFrbState extends State<TextAnimatorRowsFrb> {
     final entry = Provider.of<LumitUiState>(context, listen: false)
         .model
         .byId(widget.layer.internallayerId);
-    if (entry != null) {
+    if (widget.artwork case final artwork?) {
+      _held = artwork.text?.animators;
+    } else if (entry != null) {
       _held = entry.info.kind == BridgeLayerKind.text
           ? entry.info.textAnimators
           : null;
@@ -116,7 +122,7 @@ class _TextAnimatorRowsFrbState extends State<TextAnimatorRowsFrb> {
     if (!identical(animators, _styleFor) &&
         animators.any((a) => a.axes.isNotEmpty)) {
       _styleFor = animators;
-      _style = widget.layer.getText()?.style;
+      _style = widget.artwork?.text?.style ?? widget.layer.getText()?.style;
     }
     return ValueListenableBuilder<int>(
       // The font's axes come in from the engine a moment after the first
@@ -144,6 +150,17 @@ class _AnimatorSection extends StatelessWidget {
   bool get open => of.open;
   VoidCallback get onToggle => of.onToggle;
   bool get solid => of.solid;
+  ClipArtworkBinding? get artwork => of.artwork;
+
+  void _edit(void Function(LayerReference) write) {
+    final target = artwork;
+    if (target == null) {
+      write(layer);
+    } else {
+      target.edit(write);
+    }
+    onChanged();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -152,29 +169,14 @@ class _AnimatorSection extends StatelessWidget {
     // crosses empty ↔ not-empty it moves the layer's anchor by the margin the
     // animated raster adds, in the same op, so the words do not jump. Read
     // when the edit is made, never while drawing.
-    void write(List<BridgeTextAnimator> animators) {
-      final document = layer.getText();
+    void write(List<BridgeTextAnimator> animators) => _edit((content) {
+      final document = content.getText();
       if (document == null) return;
       // What the panels show about each animator moves with it.
-      followAnimators(Provider.of<LumitUiState>(context, listen: false), layer,
+      followAnimators(Provider.of<LumitUiState>(context, listen: false), content,
           document.animators, animators);
-      layer.setText(
-        document: BridgeTextDocument(
-          text: document.text,
-          expression: document.expression,
-          keys: document.keys,
-      number: document.number,
-          size: document.size,
-          fill: document.fill,
-          path: document.path,
-          pathOffset: document.pathOffset,
-          style: document.style,
-          paragraph: document.paragraph,
-          animators: animators,
-        ),
-      );
-      onChanged();
-    }
+      content.setText(document: document.copyWith(animators: animators));
+    });
 
     // Every row of every animator is a row of the section, so each keeps the
     // section's own spacing and hairline; a folded animator or a shut
@@ -225,9 +227,12 @@ class _AnimatorSection extends StatelessWidget {
                 solid: solid,
                 onChanged: onChanged,
                 comp: comp,
-                frame: Provider.of<LumitUiState>(context, listen: false)
+                frame: artwork?.playhead.value ??
+                    Provider.of<LumitUiState>(context, listen: false)
                     .playheadFrame
                     .value,
+                onAdd: artwork == null ? null : (animators) => _edit(
+                    (content) => addTextAnimator(content, adding: animators)),
               ),
             );
           },
@@ -650,7 +655,7 @@ class _AnimatorSection extends StatelessWidget {
     // The playhead is listened to here, per row, rather than by the panel above
     // — and only where a channel can actually move under it. A card that
     // redrew whole on every frame of a scrub is what made the playhead lag.
-    final playhead =
+    final playhead = artwork?.playhead ??
         Provider.of<LumitUiState>(context, listen: false).playheadFrame;
     if (scalars.every((s) => s is BridgeScalar_Static)) {
       return _numberRowAt(context, label, keyName, scalars, min, max, resetTo,
@@ -704,7 +709,9 @@ class _AnimatorSection extends StatelessWidget {
       onWrite: write,
       comp: comp,
       onSeek: onSeek,
-      rowKey: keyName,
+      playheadOverride: artwork?.playhead,
+      steps: artwork?.canSeek ?? true,
+      rowKey: artwork?.keyOf(keyName) ?? keyName,
       // These rows only ever draw in the Effect controls panel, on its fixed
       // columns.
       fixedColumns: true,
@@ -715,7 +722,9 @@ class _AnimatorSection extends StatelessWidget {
       child: fxTwoColumnRow(
         context: context,
         keyframeControls: keys,
-        lane: FxKeyLane(rowKey: keyName, scalars: scalars, onWrite: write),
+        lane: artwork == null
+            ? FxKeyLane(rowKey: keyName, scalars: scalars, onWrite: write)
+            : artwork!.lane(keyName, scalars, write),
         name: Padding(
           padding: EdgeInsetsDirectional.only(start: indent),
           child: Text(t.propertyCase(label),
@@ -1721,6 +1730,7 @@ List<Widget> animateMenuRows({
   required VoidCallback onChanged,
   CompositionReference? comp,
   int frame = 0,
+  ValueChanged<List<BridgeTextAnimator>>? onAdd,
 }) {
   final document = layer.getText();
   if (document == null) return const [];
@@ -1738,7 +1748,11 @@ List<Widget> animateMenuRows({
       animatorNameFor(document.animators, what));
   void add(List<BridgeTextAnimator> animators) {
     close();
-    if (addTextAnimator(layer, adding: animators)) onChanged();
+    if (onAdd != null) {
+      onAdd(animators);
+    } else if (addTextAnimator(layer, adding: animators)) {
+      onChanged();
+    }
   }
 
   return [

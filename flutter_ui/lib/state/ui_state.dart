@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/scheduler.dart' show Ticker;
 import 'package:flutter/services.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
+import '../panels/artwork_edit_target.dart';
 import 'package:lumit_flutter/panels/easing_curve.dart'
     show ApplyEasing, EasingCurve;
 import 'package:lumit_flutter/panels/effect_param_row_frb.dart'
@@ -2198,6 +2199,14 @@ class LumitUiState extends ChangeNotifier {
   /// The fronted comp as the panels draw it — refreshed by one bridge
   /// call when the engine reports a change, read by everything else for free.
   final CompModel model = CompModel();
+  final artworkTargets = ArtworkEditTargets();
+
+  ArtworkEditTarget? heldArtwork(String clipId) {
+    final pick = cutClip.value;
+    return pick == null || pick.clip.toString() != clipId
+        ? null
+        : artworkTargets.held(selectedComp, model, pick);
+  }
 
   final TemplateControls templateControls = TemplateControls();
 

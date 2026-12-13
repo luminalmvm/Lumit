@@ -23,6 +23,7 @@ import 'api/cut.dart';
 import 'api/cut/fold.dart';
 import 'api/cut/multicam.dart';
 import 'api/cut/place/graphics.dart';
+import 'api/cut/place/graphics/native.dart';
 import 'api/cut/transcript.dart';
 import 'api/denoise.dart';
 import 'api/drive.dart';
@@ -297,6 +298,12 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeAngleTime dco_decode_box_autoadd_bridge_angle_time(dynamic raw);
+
+  @protected
+  BridgeArtwork dco_decode_box_autoadd_bridge_artwork(dynamic raw);
+
+  @protected
+  BridgeArtworkSpan dco_decode_box_autoadd_bridge_artwork_span(dynamic raw);
 
   @protected
   BridgeAutoSide dco_decode_box_autoadd_bridge_auto_side(dynamic raw);
@@ -810,6 +817,15 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeAnimatorAxis dco_decode_bridge_animator_axis(dynamic raw);
+
+  @protected
+  BridgeArtwork dco_decode_bridge_artwork(dynamic raw);
+
+  @protected
+  BridgeArtworkPlacement dco_decode_bridge_artwork_placement(dynamic raw);
+
+  @protected
+  BridgeArtworkSpan dco_decode_bridge_artwork_span(dynamic raw);
 
   @protected
   BridgeAssembled dco_decode_bridge_assembled(dynamic raw);
@@ -2956,6 +2972,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeAngleTime? dco_decode_opt_box_autoadd_bridge_angle_time(dynamic raw);
 
   @protected
+  BridgeArtworkSpan? dco_decode_opt_box_autoadd_bridge_artwork_span(
+      dynamic raw);
+
+  @protected
   BridgeBeatGrid? dco_decode_opt_box_autoadd_bridge_beat_grid(dynamic raw);
 
   @protected
@@ -3534,6 +3554,14 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeAngleTime sse_decode_box_autoadd_bridge_angle_time(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeArtwork sse_decode_box_autoadd_bridge_artwork(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeArtworkSpan sse_decode_box_autoadd_bridge_artwork_span(
       SseDeserializer deserializer);
 
   @protected
@@ -4160,6 +4188,17 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeAnimatorAxis sse_decode_bridge_animator_axis(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeArtwork sse_decode_bridge_artwork(SseDeserializer deserializer);
+
+  @protected
+  BridgeArtworkPlacement sse_decode_bridge_artwork_placement(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeArtworkSpan sse_decode_bridge_artwork_span(
       SseDeserializer deserializer);
 
   @protected
@@ -6695,6 +6734,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeArtworkSpan? sse_decode_opt_box_autoadd_bridge_artwork_span(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeBeatGrid? sse_decode_opt_box_autoadd_bridge_beat_grid(
       SseDeserializer deserializer);
 
@@ -7333,6 +7376,14 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeAngleTime self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_bridge_artwork(
+      BridgeArtwork self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_artwork_span(
+      BridgeArtworkSpan self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_bridge_auto_side(
       BridgeAutoSide self, SseSerializer serializer);
 
@@ -7969,6 +8020,17 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_animator_axis(
       BridgeAnimatorAxis self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_artwork(BridgeArtwork self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_artwork_placement(
+      BridgeArtworkPlacement self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_artwork_span(
+      BridgeArtworkSpan self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_assembled(
@@ -10709,6 +10771,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_angle_time(
       BridgeAngleTime? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_artwork_span(
+      BridgeArtworkSpan? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_beat_grid(

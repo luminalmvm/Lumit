@@ -13,7 +13,6 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeLayerKind;
 
-import 'package:uuid/uuid.dart' show UuidValue;
 import '../state/layer_bounds.dart' show measuredText;
 import 'graph_maths.dart' show evaluateScalar, rationalSeconds;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
@@ -65,7 +64,7 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
     if (selected.length != 1) return null;
     final id = selected.first.internallayerId;
     for (final b in widget.boxes) {
-      if (b.id == id) return b;
+      if (b.id == id || b.placement?.isText == true) return b;
     }
     return null;
   }
@@ -79,23 +78,14 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
     );
   }
 
-  /// Whether each layer looked at is a Text layer. A layer's kind never
-  /// changes, so it is asked once: a drag on any other layer then costs no
-  /// read of the document (the stage rebuilds on every move).
-  final Map<UuidValue, bool> _isText = {};
-
   Widget _build(BuildContext context, int frame) {
     final box = _box;
     if (box == null) return const SizedBox.shrink();
-    if (!(_isText[box.id] ??= widget.uiState.model.byId(box.id)?.info.kind ==
-        BridgeLayerKind.text)) {
+    final info = box.placement?.info ?? widget.uiState.model.byId(box.id)?.info;
+    if (info == null || info.kind != BridgeLayerKind.text) {
       return const SizedBox.shrink();
     }
-    final entry = widget.uiState.model.byId(box.id);
-    if (entry == null || entry.info.kind != BridgeLayerKind.text) {
-      return const SizedBox.shrink();
-    }
-    final animators = entry.info.textAnimators;
+    final animators = info.textAnimators;
     final bars = [
       for (var i = 0; i < animators.length; i++)
         for (var k = 0; k < selectorCount(animators[i]); k++)
@@ -118,7 +108,9 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
     }
     if (!left.isFinite || right <= left) return const SizedBox.shrink();
     final below = block.lines.last.baseline + block.descent;
-    final seconds = rationalSeconds(widget.comp.timeOfFrame(frame: frame));
+    final comp = box.compositionIn(widget.comp);
+    final contentFrame = box.placement?.shownFrame() ?? frame;
+    final seconds = rationalSeconds(comp.timeOfFrame(frame: contentFrame));
     final text = document.text;
 
     // Per cent (or units) of the run ↔ layer x.
@@ -171,15 +163,15 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
         _Grip.offset => TextAnimatorValue.rangeOffset,
       };
       final scalar = selectorScalarOf(bar.s, value);
-      writeTextAnimatorScalar(
-        layer: box.layer,
+      box.edit(widget.uiState, (layer) => writeTextAnimatorScalar(
+        layer: layer,
         index: bar.animator,
         value: value,
         to: scalar is BridgeScalar_Static
             ? BridgeScalar.static_(v)
-            : scalarWithValueAt(scalar, v, widget.comp, frame),
+            : scalarWithValueAt(scalar, v, comp, contentFrame),
         selector: bar.selector,
-      );
+      ));
       widget.onChanged();
     }
 

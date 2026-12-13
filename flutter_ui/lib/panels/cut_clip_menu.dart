@@ -348,6 +348,11 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
       LumitUiState ui, CompositionReference comp, LayerReference layer, BridgeClip clip) {
     CompositionReference? made;
     try {
+      final content = openArtworkContents(ui, comp, (layer: layer, clip: clip.id));
+      if (content != null) {
+        context.read<LumitState>().notifyDocumentChanged();
+        return;
+      }
       made = comp.cutClipToComposition(clip: clip.id);
     } catch (_) {
       made = null;

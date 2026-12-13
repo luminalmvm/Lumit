@@ -21,12 +21,11 @@ import 'fx_key_strip.dart';
 import 'fx_section.dart';
 import 'layer_fold_frb.dart';
 import 'model_fold_rows.dart';
-import 'paragraph_panel_frb.dart';
 import 'placeholder.dart';
 import 'shape_entries.dart';
 import 'source_rows_frb.dart';
 import 'text_animator_rows_frb.dart';
-import 'text_panel_frb.dart';
+import 'text_property_sections.dart';
 import 'text_target.dart' show textTargetHeading;
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'timeline_layer_rows_frb.dart';
@@ -201,26 +200,12 @@ class _PropertiesPanelFrbState extends State<PropertiesPanelFrb> {
                   sizeAndFill: false,
                 ),
                 ...cards(const ['contents']),
-                if (info.kind == BridgeLayerKind.text) ...[
-                  TextPanelFrb(
-                    section: (rows) => FxSection(
-                      title: l10n.panelText,
-                      scope: '$id/text',
-                      open: _isOpen('text'),
-                      onToggle: () => _toggle('text'),
-                      rows: rows,
-                    ),
+                if (info.kind == BridgeLayerKind.text)
+                  ...textPropertySections(
+                    isOpen: _isOpen,
+                    toggle: _toggle,
+                    scope: id.toString(),
                   ),
-                  ParagraphPanelFrb(
-                    section: (rows) => FxSection(
-                      title: l10n.panelParagraph,
-                      scope: '$id/paragraph',
-                      open: _isOpen('paragraph'),
-                      onToggle: () => _toggle('paragraph'),
-                      rows: rows,
-                    ),
-                  ),
-                ],
                 ...cards(const ['retime']),
                 AtPlayhead(
                   builder: (context, at) => FlowRowsFrb(

@@ -4,6 +4,8 @@ use lumit_core::model::{Document, LinearColour, TransformGroup};
 use lumit_core::shape::{modifier::ShapeEntry, primitive::ShapePrimitive, ShapeItem};
 use lumit_core::template::{author, ShapeRow, Target, Template};
 
+pub(crate) mod native;
+
 #[frb(non_opaque)]
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum BridgeGraphic {

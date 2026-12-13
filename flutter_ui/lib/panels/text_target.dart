@@ -11,6 +11,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:provider/provider.dart';
@@ -22,9 +23,11 @@ import '../state/text_documents.dart';
 import '../state/tools.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
-import 'fx_section.dart'
-    show fxKeyColumnWidth, fxRowHeight, fxTwoColumnRow;
-import 'text_animation_presets.dart' show textPresetRows;
+import 'artwork_target.dart';
+import 'clip_artwork_binding.dart';
+import 'fx_section.dart' show fxKeyColumnWidth, fxRowHeight, fxTwoColumnRow;
+import 'text_animation_presets.dart'
+    show TextAnimationPreset, textPresetAnimators, textPresetRows;
 import 'timeline_extras_frb.dart' show showMenuAt;
 
 typedef TextChange = BridgeTextDocument Function(BridgeTextDocument document);
@@ -42,17 +45,22 @@ class TextTarget {
   final BridgeTextDocument document;
 
   final BridgeTextDocument held;
+  final ViewerClipTarget? artwork;
+  final ClipArtworkBinding? binding;
 
   const TextTarget({
     required this.layers,
     required this.name,
     required this.document,
     required this.held,
+    this.artwork,
+    this.binding,
   });
 }
 
 mixin TextTargetState<T extends StatefulWidget> on State<T> {
   final PreviewThrottle _throttle = PreviewThrottle();
+  ClipArtworkBinding? get clipArtwork;
 
   static BridgeTextStyle? _copiedStyle;
   static BridgeParagraphStyle? _copiedParagraph;
@@ -60,8 +68,12 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
   Widget styleMenu(LumitUiState ui, TextTarget target, Widget child) =>
       textPanelMenu(
         context,
-        animate: textPresetRows(
-            Provider.of<LumitState>(context, listen: false), ui),
+        animate: target.artwork == null
+            ? textPresetRows(context.read<LumitState>(), ui)
+            : [
+                for (final preset in TextAnimationPreset.values)
+                  MenuEntry(preset.title, () => _animateArtwork(ui, target, preset)),
+              ],
         onCopy: () => _copiedStyle = target.document.style,
         onPaste: _copiedStyle == null
             ? null
@@ -85,14 +97,110 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
       );
 
   BridgeTextDocument? _staged;
+  LumitUiState? _ui;
+  ({ViewerClipTarget clip, LayerReference layer, BridgeTextDocument text, String name,
+    bool canPreview})?
+      _artwork;
+  bool _queued = false;
+
+  void _animateArtwork(
+      LumitUiState ui, TextTarget target, TextAnimationPreset preset) {
+    final clip = target.artwork;
+    final host = ui.selectedComp;
+    if (clip == null ||
+        host == null ||
+        (target.binding == null && clip != selectedViewerClip(ui))) {
+      return;
+    }
+    try {
+      final layer = target.layers.single;
+      final source = CompositionReference(internalproject: layer.internalprojectId,
+          internalid: layer.internalcompId);
+      final frame = host.cutNestedFrame(layer: clip.layer.internallayerId,
+          clip: clip.clip, frame: ui.playheadFrame.value);
+      final animators = textPresetAnimators(preset, source, frame);
+      commitText(ui, target, (current) =>
+          current.copyWith(animators: [...current.animators, ...animators]));
+    } catch (_) {
+      context.read<LumitState>().postNotice(l10n.cutCouldNotEditClipContents, error: true);
+    }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final ui = context.read<LumitUiState>();
+    if (_ui == ui) return;
+    _listen(false);
+    _ui = ui;
+    _listen(true);
+    _queueArtwork();
+  }
+
+  void _listen(bool add) {
+    final ui = _ui;
+    if (ui == null) return;
+    for (final source in [ui.model, ui.cutClip, ui.timelineClipIds]) {
+      if (add) {
+        source.addListener(_queueArtwork);
+      } else {
+        source.removeListener(_queueArtwork);
+      }
+    }
+  }
+
+  void _queueArtwork() {
+    if (_queued || clipArtwork != null) return;
+    _queued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _queued = false;
+      final ui = _ui;
+      if (!mounted || ui == null) return;
+      final clip = selectedViewerClip(ui);
+      final comp = ui.selectedComp;
+      var next = _artwork;
+      next = null;
+      if (clip != null && comp != null) {
+        try {
+          final layer = comp.artworkLayer(
+              layer: clip.layer.internallayerId, clip: clip.clip);
+          final text = layer?.getText();
+          if (layer != null && text != null) {
+            final source = CompositionReference(internalproject: layer.internalprojectId,
+                internalid: layer.internalcompId);
+            next = (clip: clip, layer: layer, text: text, name: layer.getName(),
+                canPreview: source.compositionUseCount() <= 1);
+          }
+        } catch (_) {}
+      }
+      if (_artwork != next) setState(() => _artwork = next);
+    });
+  }
 
   @override
   void dispose() {
     _throttle.cancel();
+    _listen(false);
     super.dispose();
   }
 
   TextTarget targetOf(LumitUiState ui) {
+    final binding = clipArtwork;
+    if (binding?.text case final text?) {
+      return TextTarget(
+          layers: [binding!.layer],
+          name: binding.info.name,
+          held: text,
+          document: _staged ?? text,
+          artwork: binding.target,
+          binding: binding);
+    }
+    final artwork = _artwork;
+    if (artwork != null && artwork.clip == selectedViewerClip(ui)) {
+      return TextTarget(layers: [artwork.layer], name: artwork.name,
+          held: artwork.text, document: _staged ?? artwork.text,
+          artwork: artwork.clip);
+    }
     final selected = ui.selectedLayerIds;
     final layers = <LayerReference>[];
     String? name;
@@ -140,6 +248,10 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
     setState(() => _staged = document);
     final comp = ui.selectedComp;
     if (target.layers.isEmpty || comp == null) return;
+    if (target.artwork != null &&
+        (target.binding?.shared ?? _artwork?.canPreview != true)) {
+      return;
+    }
     final layer = target.layers.first;
     _throttle.request(() {
       try {
@@ -189,20 +301,42 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
         ..paragraphStyle = next.paragraph;
       return;
     }
-    final project = Provider.of<LumitState>(context, listen: false).project;
-    final group = target.layers.length > 1 && project != null;
+    final app = context.read<LumitState>();
+    if (target.binding case final binding?) {
+      binding.edit((layer) {
+        final current = layer.getText();
+        if (current != null) layer.setText(document: change(current));
+      });
+      app.notifyDocumentChanged();
+      ui.model.refresh();
+      return;
+    }
+    final project = app.project;
+    final placement = target.artwork;
+    final group = (target.layers.length > 1 || placement != null) && project != null;
     if (group) project.beginUndoGroup();
     try {
-      for (final layer in target.layers) {
+      var layers = target.layers;
+      if (placement != null) {
+        if (placement != selectedViewerClip(ui)) return;
+        final content = ui.selectedComp?.editArtworkLayer(
+            layer: placement.layer.internallayerId, clip: placement.clip);
+        if (content == null) return;
+        layers = [content];
+      }
+      for (final layer in layers) {
         try {
           final current = layer.getText();
           if (current != null) layer.setText(document: change(current));
         } catch (_) {
         }
       }
+    } catch (_) {
+      app.postNotice(l10n.couldNotAddTextLayer, error: true);
     } finally {
       if (group) project.endUndoGroup();
     }
+    if (placement != null) app.notifyDocumentChanged();
     ui.model.refresh();
   }
 }

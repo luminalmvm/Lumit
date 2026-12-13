@@ -80,6 +80,8 @@ mouse button and drag over an effect name or its lane to pan the timeline in bot
 Select a property name and switch to **Graph** or press `Shift+F3` to shape its curve
 in the [graph editor](/use/graph-editor/). Ctrl-click more names to see their curves
 together. Switch to **Layers** to return to the same expanded track.
+Press `U` to reveal keyed placement properties, words and shape properties
+on the selected clips. Press `U` twice quickly to reveal changed properties.
 
 With **Settings ▸ Timeline ▸ Cut tracks in any order** on, the tracks stand in the
 composition's layer order and there is no line. Drag a track's name up or down to move it.
@@ -119,8 +121,32 @@ Right-click the empty ground or a gap and choose **Insert title** (`Ctrl`+`T`) o
 lasts five seconds, starting at the playhead or the gap you clicked. A graphic goes on
 a free picture layer above the shot. You can trim it, fade it and move it across cuts.
 
-Type the title in **Effect controls**. Each placement keeps its own words, even when two
-titles share a design. A rectangle has controls for its fill, width, height and roundness.
+Open a title's chevron to reach **Source** for the words, and the text, paragraph
+and animator controls. A shape clip has the same **Contents** rows as a shape layer,
+including its shapes, groups and modifiers. Use **Transform** under the clip's chevron
+to animate its artwork. The Viewer handles edit that same Transform. Select an animated
+property to work on its curve in the graph editor. If the clip is retimed, open its
+source to edit the curve on its original clock. **Effect controls** also shows artwork
+controls for the selected clip.
+Double-click a title or a rectangle to open its source for detailed path
+and layer editing. Each plain title or rectangle has its own artwork. Titles inserted
+using a favourite template show the template's published controls.
+
+To draw artwork directly, use the **Type**, **Shape** or **Pen** tool in the Viewer.
+On Cut, new artwork is placed as a clip. In the compositing layouts, the tools work
+with layers. Select a Shape clip on Cut to
+add shapes to it in the Viewer, or hold `Alt` to draw a mask. With a title selected,
+click its words with the Type tool to edit them in the programme. Holding `Alt` on a
+Video track header lets you draw a mask for the whole track.
+
+Selected titles and shapes show the standard Viewer handles. Rotate, Anchor point
+and Paint act on their artwork. Other clips offer **Clip pan/crop** with Rotate and
+Anchor point. For a roto matte or puppet pins, **Edit clip contents** opens the selected
+composition clip for the current tool. For footage, **New composition from clip** opens a
+composition containing that footage and keeps its trim and speed on the timeline.
+Click the previous timeline's name in the timeline header to return to the programme.
+3D shapes and cameras are placed in the composition's shared scene.
+
 The ground menu also offers **Insert video track**, **Insert audio track**, **Insert solid**
 and **Insert adjustment clip**. An empty track is available for clips. Footage, stills,
 titles, rectangles, solids, compositions and adjustments can share a Video track at
@@ -263,7 +289,7 @@ tool before on release.
 | **Ripple** | `B` | An edge trims, or with `Ctrl` stretches, and everything after the clip follows. |
 | **Roll** | `N` | An edit point moves: one clip trims as the next extends. |
 | **Slip** | `Y` | The clip shows earlier or later source, keeping its place and length. |
-| **Slide** | `U` | The clip moves between its neighbours, which trim and extend to meet it. |
+| **Slide** | `Shift`+`Y` | The clip moves between its neighbours, which trim and extend to meet it. |
 
 Pressing `B` during an edge drag with **Select** turns the ripple on for that drag, and
 releasing it turns it off.
@@ -461,11 +487,10 @@ Clicking it selects the clip and shows its stack, as **Effect controls** on the 
 does. **Bypass effects** on the clip's menu turns the stack off, and **Use effects** turns it
 back on.
 
-A picture clip also has a **Pan/Crop** button, and **Pan/Crop…** on its menu. It puts a
-[Crop](/effects/utility/crop/) and a **Transform** on the clip, where it has none, and opens
-the **Clip pan/crop** window. It shows the source frame, including the frame of a nested
-composition. The box works in the source dimensions shown in the window. To scale the
-result in the programme, use the layer's Transform.
+A picture clip also has a **Pan/Crop** button, and **Pan/Crop…** on its menu. The
+**Clip pan/crop** window shows the source frame, including the frame of a nested
+composition. The box works in the source dimensions shown in the window. Changes go to
+the clip's **Transform**. The layer's Transform still moves the whole track.
 
 - Drag inside the box to pan, a corner or an edge to zoom, and the knob above it to turn it.
 - **X**, **Y**, **Width**, **Height** and **Rotation** type the box exactly.
@@ -616,6 +641,11 @@ sound clip is left as it was. On a clip that already plays a composition the row
 occurrence shows. Returning to the programme tab restores its playhead and the selected
 occurrence. **Make independent** gives this placement its own copy of the source
 composition. Its trim, words, effects and timing stay on the clip.
+
+While the source is open, switch between the NLE and Compositing timelines to edit it.
+On the NLE timeline, drag the middle of an authored layer's bar to move it, or drag an
+edge to trim it. This edits that layer in the source. Its animation and parenting
+remain attached, and the enclosing clip keeps its timing on the programme.
 
 To start an edit around a composition you already made, right-click it in the Project
 panel and choose **Create timeline from composition**. The NLE timeline opens in your

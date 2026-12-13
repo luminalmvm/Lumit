@@ -1,19 +1,36 @@
+import 'dart:io';
+
 import 'package:flutter/widgets.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/audio_timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/cut_timeline_lane.dart';
 import 'package:lumit_flutter/panels/graph_panel.dart';
+import 'package:lumit_flutter/panels/graph_editor_frb.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/panels/cut_insert.dart';
+import 'package:lumit_flutter/panels/viewer_gizmo.dart' show GizmoHandle, ViewerGizmoLayer;
+import 'package:lumit_flutter/panels/viewer_menus.dart' show ViewerMenuHost;
+import 'package:lumit_flutter/panels/viewer_stage.dart';
+import 'package:lumit_flutter/panels/viewer_type.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics.dart';
+import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeSpan;
+import 'package:lumit_flutter/src/rust/api/project.dart' show compsInFile;
+import 'package:lumit_flutter/src/rust/api/shape.dart' show BridgeShapeEntryKind_Item;
+import 'package:lumit_flutter/src/rust/api/state.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/layer_fold_frb.dart' show clipFoldPrefix;
 import 'package:lumit_flutter/state/dock.dart';
+import 'package:lumit_flutter/state/text_documents.dart';
+import 'package:lumit_flutter/state/tools.dart';
+import 'package:lumit_flutter/state/workspace.dart' show noViewerOverlays;
+import 'package:lumit_flutter/widgets/controls.dart' show DragValueField;
 
 import 'frb_test_support.dart';
 
@@ -272,8 +289,348 @@ void main() {
         ui.setSelection([pick.layer]);
         expect(ui.selectedCutPlacements, isEmpty);
       }
-      expect(sources, hasLength(1));
+      expect(sources, hasLength(3));
     }
   });
 
+  testWidgets('the Cut viewer edits the existing title when clicking its words',
+      (tester) async {
+    final session = freshProject();
+    final ui = session.uiState;
+    final project = session.state.project!;
+    final comp = project.newComposition(name: 'Programme');
+    ui.setSelectedComp(comp);
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+    ui.tools.select(ToolMode.typeHorizontal);
+    ui.cutTimeSelection.value = (comp: comp.internalid, start: 5, end: 29);
+    ui.playheadFrame.value = 6;
+    final size = comp.getSize();
+    final canvas = Size(size.width.toDouble(), size.height.toDouble());
+    final scale = 480 / canvas.width;
+    await tester.pumpWidget(hostPanel(
+      state: session.state,
+      uiState: ui,
+      child: ListenableBuilder(
+        listenable: Listenable.merge([ui.tools, ui.workspace]),
+        builder: (_, __) => ViewerStage(
+            comp: comp,
+            viewId: ui.views.active?.engineId ?? 0,
+            uiState: ui,
+            fitted: Offset.zero & canvas * scale,
+            showPicture: false,
+            grid: false,
+            overlays: noViewerOverlays,
+            pictureKey: GlobalKey(),
+            snapshot: null,
+            snapshotArea: null,
+            wireframes: true,
+            channel: ViewerChannel.rgb,
+            compSize: size,
+            footage: const [],
+            onPan: (_) {},
+            onChanged: ui.model.refresh,
+            onZoomAt: (_, {required out}) {},
+            onZoomBox: (_, {required out}) {},
+            menus: ViewerMenuHost()),
+      ),
+    ));
+    final view = find.byType(ViewerTypeLayer);
+    final before = project.historyEntries().length;
+    await tester.tapAt(tester.getTopLeft(view) + const Offset(80, 80));
+    await tester.pump();
+    await tester.enterText(find.byType(EditableText), 'Native words');
+    expect(comp.getLayers(), isEmpty);
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    final picked = ui.cutClip.value!;
+    final clip = picked.layer.getClips().single;
+    expect((clip.startFrame, clip.endFrame), (5, 29));
+    expect(comp.artworkLayer(layer: picked.layer.internallayerId, clip: clip.id)!
+        .getText()!.text, 'Native words');
+    expect(project.historyEntries().length, before + 1);
+    await tester.pump();
+    expect(tester.widget<ViewerTypeLayer>(view).artwork, isNotNull);
+    ui.tools.select(ToolMode.select);
+    await tester.pump();
+    final gizmo = tester.widget<ViewerGizmoLayer>(find.byType(ViewerGizmoLayer));
+    final box = gizmo.boxes.singleWhere((box) => box.placement != null);
+    expect(box.layer, comp.artworkLayer(layer: picked.layer.internallayerId, clip: clip.id));
+    expect(box.scalable, isTrue);
+    final oldLayer = box.layer.getTransform();
+    final oldTrack = picked.layer.getTransform();
+    await tester.dragFrom(
+        tester.getTopLeft(find.byType(ViewerGizmoLayer)) +
+            box.handleAt(GizmoHandle.bottomRight),
+        const Offset(45, 28));
+    await tester.pumpAndSettle();
+    expect(box.layer.getTransform().scaleX, isNot(oldLayer.scaleX));
+    expect(picked.layer.getTransform(), oldTrack);
+    expect(ui.cutClip.value, picked);
+    project.undo();
+    ui.model.refresh();
+    ui.tools.select(ToolMode.brush);
+    await tester.pumpAndSettle();
+    await tester.tapAt(tester.getTopLeft(view) + const Offset(85, 75));
+    await tester.pumpAndSettle();
+    expect(box.layer.getPaint(), hasLength(1));
+    expect(picked.layer.getPaint(), isEmpty);
+    project.undo();
+    ui.model.refresh();
+    ui.tools.select(ToolMode.typeHorizontal);
+    await tester.pump();
+    await tester.tapAt(tester.getTopLeft(view) + const Offset(85, 75));
+    await tester.pump();
+    expect(tester.widget<EditableText>(find.byType(EditableText)).controller.text,
+        'Native words');
+    await tester.enterText(find.byType(EditableText), 'Edited in place');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(comp.getLayers(), [picked.layer]);
+    expect(picked.layer.getClips().single.id, clip.id);
+    expect(comp.artworkLayer(layer: picked.layer.internallayerId, clip: clip.id)!
+        .getText()!.text, 'Edited in place');
+    project.undo();
+    expect(comp.artworkLayer(layer: picked.layer.internallayerId, clip: clip.id)!
+        .getText()!.text, 'Native words');
+    project.undo();
+    expect(comp.getLayers(), isEmpty);
+    ui.model.refresh();
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+    final existing = comp.addSequenceLayer();
+    ui.model.refresh();
+    ui.setSelection([existing]);
+    await tester.pump();
+    await tester.tapAt(tester.getTopLeft(view) + const Offset(80, 80));
+    await tester.pump();
+    await tester.enterText(find.byType(EditableText), 'Compositing words');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    expect(existing.getClips(), isEmpty);
+    expect(comp.getLayers().where((layer) => layer != existing).single.getText()!.text,
+        'Compositing words');
+  });
+
+  test('a split title keeps its other half through edits and reopening', () async {
+    final project = LumitBridgeState.newProject();
+    final directory = await Directory.systemTemp.createTemp('lumit-artwork');
+    var closed = false;
+    try {
+      final comp = project.newComposition(name: 'Programme');
+      final made = comp.createArtwork(artwork: const BridgeArtwork.title(name: 'Before'),
+          span: const BridgeArtworkSpan(startFrame: 5, endFrame: 40));
+      final row = made.row.internallayerId;
+      expect(comp.cutRazor(layers: [made.row], atFrame: 25, linked: false), BridgeCutResult.done);
+      final halves = made.row.getClips();
+      final first = halves.first.id;
+      final latter = halves.last;
+      expect(latter.startFrame, 25);
+      expect(comp.artworkLayer(layer: row, clip: latter.id), made.content);
+      project.beginUndoGroup();
+      try {
+        final content = comp.editArtworkLayer(layer: row, clip: latter.id)!;
+        expect(content, isNot(made.content));
+        content.setText(document: content.getText()!.copyWith(text: 'After'));
+      } finally {
+        project.endUndoGroup();
+      }
+      expect(comp.artworkLayer(layer: row, clip: first)!.getText()!.text, 'Before');
+      expect(comp.artworkLayer(layer: row, clip: latter.id)!.getText()!.text, 'After');
+      project.undo();
+      expect(comp.artworkLayer(layer: row, clip: latter.id), made.content);
+      expect(made.content.getText()!.text, 'Before');
+      expect(made.row.getClips().map((clip) => (clip.startFrame, clip.endFrame)),
+          [(5, 25), (25, 40)]);
+      project.redo();
+      final path = '${directory.path}/Artwork.lum';
+      await project.save(path: path);
+      expect((await compsInFile(path: path))!.map((comp) => comp.name), ['Programme']);
+      project.close();
+      closed = true;
+      final opened = (await LumitBridgeState.openProject(path: path) as BridgeOpened_Opened).project;
+      try {
+        final host = CompositionReference(internalproject: opened.internalid,
+            internalid: comp.internalid);
+        expect(host.artworkLayer(layer: row, clip: first)!.getText()!.text, 'Before');
+        expect(host.artworkLayer(layer: row, clip: latter.id)!.getText()!.text, 'After');
+      } finally {
+        opened.close();
+      }
+    } finally {
+      if (!closed) project.close();
+      await directory.delete(recursive: true);
+    }
+  });
+
+  testWidgets('Cut reuses the native title controls with clip-local keys',
+      (tester) async {
+    final session = freshProject();
+    final ui = session.uiState;
+    final project = session.state.project!;
+    final comp = project.newComposition(name: 'Programme');
+    ui.setSelectedComp(comp);
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+    final title = comp.createArtwork(artwork: const BridgeArtwork.title(name: 'Before'),
+        span: const BridgeArtworkSpan(startFrame: 12, endFrame: 80));
+    comp.cutRazor(layers: [title.row], atFrame: 40, linked: false);
+    final halves = title.row.getClips();
+    final left = halves.first.id;
+    final right = halves.last.id;
+    final row = title.row.internallayerId;
+    ui.model.refresh();
+    ui.playheadFrame.value = 48;
+    ui.selectTimelineClip(title.row, right);
+    await tester.pumpWidget(hostPanel(
+        state: session.state, uiState: ui, child: const EffectControlsPanelFrb()));
+    await tester.pump();
+    final words = find.descendant(
+        of: find.byKey(const ValueKey('src-text')), matching: find.byType(EditableText));
+    await tester.enterText(words, 'After');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump();
+    await tester.pump();
+    expect(comp.artworkLayer(layer: row, clip: left)!.getText()!.text, 'Before');
+    final edited = comp.artworkLayer(layer: row, clip: right)!;
+    expect(edited.getText()!.text, 'After');
+    expect(ui.selectedComp, comp);
+    expect(find.byKey(const ValueKey('text-size')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('kf-stopwatch-artwork-src-text')));
+    await tester.pump();
+    final clock = CompositionReference(internalproject: edited.internalprojectId,
+        internalid: edited.internalcompId);
+    final keys = edited.getText()!.keys!.index as BridgeScalar_Keyframed;
+    expect(keys.field0.single.time, clock.timeOfFrame(frame: 36));
+    expect(title.content.getText()!.keys, isNull);
+    final prefix = clipFoldPrefix(left);
+    ui.folds.timelineOpen.add(prefix);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(hostPanel(
+        state: session.state, uiState: ui, child: const CutTimelinePanelFrb()));
+    await tester.pumpAndSettle();
+    final inline = find.descendant(
+        of: find.byKey(ValueKey(('cut-artwork', left))),
+        matching: find.byKey(const ValueKey('text-size')));
+    expect(inline, findsOneWidget);
+    final inlineSource = find.descendant(
+        of: find.byKey(ValueKey(('cut-artwork', left))),
+        matching: find.text('Source'));
+    await tester.ensureVisible(inlineSource);
+    await tester.tap(inlineSource);
+    await tester.pumpAndSettle();
+    final inlineWords = find.descendant(
+        of: find.byKey(const ValueKey('tl-text-words')), matching: find.byType(EditableText));
+    await tester.ensureVisible(inlineWords);
+    await tester.enterText(inlineWords, 'First half');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pumpAndSettle();
+    expect(ui.cutClip.value?.clip, left);
+    expect(comp.artworkLayer(layer: row, clip: left)!.getText()!.text, 'First half');
+    expect(comp.artworkLayer(layer: row, clip: right)!.getText()!.text, 'After');
+    final leftLayer = comp.artworkLayer(layer: row, clip: left)!;
+    final scalePath = '${leftLayer.internallayerId}/transform';
+    await tester.tap(find.byKey(ValueKey('tl-twirl-$scalePath')));
+    await tester.pumpAndSettle();
+    ui.scrubTo(20);
+    final scaleKey = find.byKey(const ValueKey('kf-stopwatch-tl-tf-scaleX'));
+    await tester.ensureVisible(scaleKey);
+    await tester.tap(scaleKey);
+    await tester.pumpAndSettle();
+    final property = '$prefix/artwork/transform/scaleX';
+    expect(ui.selectedProperties.value, [property]);
+    final original = leftLayer.getTransform().scaleX as BridgeScalar_Keyframed;
+    expect(original.field0.single.time, clock.timeOfFrame(frame: 8));
+
+    ui.requestRevealInGraph(property);
+    await tester.pumpAndSettle();
+    final channel = tester
+        .widget<GraphEditorFrb>(find.byType(GraphEditorFrb))
+        .channels
+        .singleWhere((curve) => curve.path == property);
+    expect(channel.keys.single.time, comp.timeOfFrame(frame: 20));
+    final otherHalf = edited.getTransform();
+    commitChannelEdits({
+      channel: BridgeScalar.keyframed([
+        BridgeKeyframe(
+          time: comp.timeOfFrame(frame: 22),
+          value: 130,
+          interpIn: const BridgeSideInterp.linear(),
+          interpOut: const BridgeSideInterp.linear(),
+        ),
+      ]),
+    });
+    final key = (leftLayer.getTransform().scaleX as BridgeScalar_Keyframed)
+        .field0.single;
+    expect(key.time, clock.timeOfFrame(frame: 10));
+    expect(key.value, 130);
+    expect(edited.getTransform(), otherHalf);
+    project.undo();
+    expect(leftLayer.getTransform().scaleX, original);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+    await tester.pumpWidget(hostPanel(
+        state: session.state, uiState: ui, child: const TimelinePanelFrb()));
+    ui.requestRevealInGraph(property);
+    await tester.pumpAndSettle();
+    final editChannel = tester
+        .widget<GraphEditorFrb>(find.byType(GraphEditorFrb))
+        .channels
+        .singleWhere((curve) => curve.path == property);
+    expect(editChannel.keys.single.time, comp.timeOfFrame(frame: 20));
+    expect(ui.cutClip.value?.clip, left);
+  });
+
+  testWidgets('a shape control on Cut edits only the chosen half after a split',
+      (tester) async {
+    final session = freshProject();
+    final ui = session.uiState;
+    final comp = session.state.project!.newComposition(name: 'Programme');
+    ui.setSelectedComp(comp);
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+    final artwork = comp.createArtwork(
+        artwork: const BridgeArtwork.rectangle(name: 'Backdrop'),
+        span: const BridgeArtworkSpan(startFrame: 0, endFrame: 80));
+    comp.cutRazor(layers: [artwork.row], atFrame: 40, linked: false);
+    final clips = artwork.row.getClips();
+    final right = clips.last.id;
+    ui.model.refresh();
+    ui.selectTimelineClip(artwork.row, right);
+    ui.playheadFrame.value = 45;
+    ui.folds.timelineOpen.add(clipFoldPrefix(right));
+    await tester.pumpWidget(hostPanel(
+        state: session.state, uiState: ui, child: const CutTimelinePanelFrb()));
+    await tester.pumpAndSettle();
+    final content = find.text('Contents');
+    expect(content, findsOneWidget);
+    await tester.ensureVisible(content);
+    await tester.tap(content);
+    await tester.pumpAndSettle();
+    final source = artwork.content;
+    final item = (source.getInfo().shapeContents.single.kind as BridgeShapeEntryKind_Item).field0;
+    final heading = find.byKey(ValueKey('tl-shape-twirl-${item.id}'));
+    await tester.ensureVisible(heading);
+    await tester.tap(heading);
+    await tester.pumpAndSettle();
+    final property = find.byWidgetPredicate((w) =>
+        w is DragValueField && w.key.toString().contains('tl-shape-shapeWidth-'));
+    expect(property, findsOneWidget);
+    final field = tester.widget<DragValueField>(property);
+    field.onChanged(field.value + 30);
+    await tester.pumpAndSettle();
+    expect((source.getInfo().shapeContents.single.kind as BridgeShapeEntryKind_Item)
+        .field0.primitive!.width, item.primitive!.width);
+    final edited = comp.artworkLayer(layer: artwork.row.internallayerId, clip: right)!;
+    final after = (edited.getInfo().shapeContents.single.kind as BridgeShapeEntryKind_Item).field0;
+    expect(after.primitive!.width, BridgeScalar.static_(field.value.toDouble() + 30));
+    final key = find.byKey(ValueKey('kf-stopwatch-artwork-tl-shape-shapeWidth-${after.id}'));
+    await tester.ensureVisible(key);
+    await tester.tap(key);
+    await tester.pumpAndSettle();
+    ui.activePane.value = Panel.cutTimeline.pane();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.keyU);
+    await tester.pumpAndSettle();
+    expect(key, findsOneWidget);
+    expect(find.byKey(ValueKey('kf-stopwatch-artwork-tl-shape-shapeHeight-${after.id}')),
+        findsNothing);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyU);
+  });
 }

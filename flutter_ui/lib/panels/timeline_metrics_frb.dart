@@ -506,6 +506,9 @@ List<LayerRow> layerRows({
   Map<String, double> sequenceExtra = const {},
   ({LayerReference layer, UuidValue clip})? selectedClip,
   Map<String, List<BridgeClip>>? cutClips,
+  Map<String, RevealFilter> cutClipReveal = const {},
+  Set<String> cutArtworkReveal = const {},
+  bool Function(BridgeClip)? hasNativeArtwork,
   bool cutLayout = false,
   BridgeEffectInstanceInfo? Function(BridgeLayerEntry, BridgeClip)? defaultClipTransform,
   Map<String, UuidValue> revealedClips = const {},
@@ -540,11 +543,18 @@ List<LayerRow> layerRows({
                 !(cutClips[id]?.any((c) => c.id == clip.id) ?? false)) clip,
           ];
     final built = [
-      for (final placement in clips)
-        ...clipFoldRows(
+      for (final placement in clips) ...[
+        if (cutClipReveal[clipFoldPrefix(placement.id)] case final clipFilter?)
+          ...revealedClipRows(entry, placement, clipFilter,
+              shut: revealShut, width: compWidth, height: compHeight,
+              keepHeader: cutArtworkReveal.contains(clipFoldPrefix(placement.id)))
+        else
+          ...clipFoldRows(
             clip: placement, open: paths, programmeLayer: entry,
+            nativeArtwork: hasNativeArtwork?.call(placement) ?? false,
             defaultTransform: filter == null ? defaultClipTransform : null)
             .where((row) => filter == null || placement.retimed || row is! FoldRetimeRow),
+      ],
       if (cutClips == null || layerOpen)
         ...layerFoldRows(
         entry: entry,
@@ -565,7 +575,7 @@ List<LayerRow> layerRows({
                 layerId: id,
                 picked: revealPicked),
             revealShut);
-    final isOpen = filter != null ? fold.isNotEmpty : layerOpen || clips.isNotEmpty;
+    final isOpen = filter != null ? fold.isNotEmpty : layerOpen || built.isNotEmpty;
     out.add(LayerRow(
       entry: entry,
       id: id,

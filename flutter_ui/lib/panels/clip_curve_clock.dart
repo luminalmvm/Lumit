@@ -53,7 +53,7 @@ BridgeEffectInstanceInfo clipEffectOnProgrammeClock(
       nodeGraphComp: fx.nodeGraphComp);
 }
 
-BridgeRational _sum(BridgeRational a, BridgeRational b,
+BridgeRational addCurveTime(BridgeRational a, BridgeRational b,
     {bool subtract = false}) {
   final ad = BigInt.from(a.den), bd = BigInt.from(b.den);
   final n =
@@ -64,17 +64,21 @@ BridgeRational _sum(BridgeRational a, BridgeRational b,
 
 BridgeScalar clipCurveClock(
     BridgeScalar scalar, BridgeLayerEntry entry, BridgeClip clip,
-    {bool local = false}) {
+    {bool local = false}) => shiftCurveClock(
+      scalar, addCurveTime(entry.info.span.startOffset, clip.placeStart),
+      subtract: local);
+
+BridgeScalar shiftCurveClock(BridgeScalar scalar, BridgeRational origin,
+    {bool subtract = false}) {
   if (scalar is! BridgeScalar_Keyframed &&
       (scalar is! BridgeScalar_Expression || scalar.field2 == null)) {
     return scalar;
   }
-  final origin = _sum(entry.info.span.startOffset, clip.placeStart);
   if (origin.num == 0) return scalar;
   List<BridgeKeyframe> shift(List<BridgeKeyframe> keys) => [
         for (final k in keys)
           BridgeKeyframe(
-              time: _sum(k.time, origin, subtract: local),
+              time: addCurveTime(k.time, origin, subtract: subtract),
               value: k.value,
               interpIn: k.interpIn,
               interpOut: k.interpOut),

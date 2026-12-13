@@ -5,6 +5,9 @@ class TimelineCutRows {
 
   final _TimelinePanelFrbState _panel;
   final _rows = <String, LayerRow>{};
+  final _artworkAfter = <String, BridgeClip>{};
+  final _artworkHeights = <UuidValue, double>{};
+  final _propertyTops = <String, List<double>>{};
   bool _onProperty = false;
   bool get ownsKeys => _panel._graph || _onProperty;
   bool get expanded => _rows.isNotEmpty;
@@ -78,10 +81,64 @@ class TimelineCutRows {
   List<BridgeLayerEntry>? _clipLayers;
   Set<String> _clipPaths = {};
   Map<String, List<BridgeClip>> _openedClips = {};
+  final clipReveal = <String, RevealFilter>{};
+  final _artworkReveal = <String>{};
+
+  bool get hasPickedClips => _ui.timelineClipIds.value.isNotEmpty;
+
+  bool get pickedClipsRevealed => _ui.timelineClipIds.value.every(
+      (id) => clipReveal.containsKey('c:$id'));
+
+  void revealPickedClips(RevealFilter? filter) {
+    final ids = _ui.timelineClipIds.value;
+    final comp = _ui.selectedComp;
+    if (filter == RevealFilter.modified && comp != null) {
+      final size = comp.getSize();
+      _panel._revealCompWidth = size.width.toDouble();
+      _panel._revealCompHeight = size.height.toDouble();
+    }
+    for (final id in ids) {
+      final path = 'c:$id';
+      clipReveal.remove(path);
+      _artworkReveal.remove(path);
+      _panel._revealShut.removeWhere((p) => p == path || isUnderPath(path, p));
+      _panel._open.remove(path);
+      _panel._dropSelectionUnder(path);
+      if (filter != null) clipReveal[path] = filter;
+    }
+    if (filter != null && comp != null) {
+      for (final entry in _ui.model.heldCutLayers) {
+        for (final clip in entry.info.clips) {
+          if (!clip.sourceIsComp || !ids.contains(clip.id.toString())) continue;
+          try {
+            final artwork = _ui.artworkTargets.read(
+                comp, _ui.model, (layer: entry.layer, clip: clip.id));
+            if (artwork != null &&
+                artworkTimelineRows(artwork.entry,
+                    open: const {}, reveal: filter).isNotEmpty) {
+              _artworkReveal.add(clipFoldPrefix(clip.id));
+            }
+          } catch (_) {}
+        }
+      }
+    }
+  }
 
   Map<String, List<BridgeClip>> get openedClips {
     final layers = _ui.model.heldLayers;
-    final paths = _panel._open.where((p) => p.startsWith('c:') && !p.contains('/')).toSet();
+    if (!identical(layers, _clipLayers) && clipReveal.isNotEmpty) {
+      final live = {
+        for (final entry in layers)
+          for (final clip in entry.cutInfo?.clips ?? entry.info.clips)
+            clipFoldPrefix(clip.id),
+      };
+      clipReveal.removeWhere((path, _) => !live.contains(path));
+      _artworkReveal.retainAll(live);
+    }
+    final paths = {
+      ..._panel._open.where((p) => p.startsWith('c:') && !p.contains('/')),
+      ...clipReveal.keys,
+    };
     if (identical(layers, _clipLayers) && setEquals(paths, _clipPaths)) return _openedClips;
     _clipLayers = layers;
     _clipPaths = paths;
@@ -128,13 +185,21 @@ class TimelineCutRows {
     }
   }
 
-  int indexOfProperty(String id, String path) =>
-      properties(id).indexWhere((row) => foldRowPath(id, row) == path);
+  double? propertyTop(String id, String path) {
+    final index = properties(id).indexWhere((row) => foldRowPath(id, row) == path);
+    return index < 0 ? null : _propertyTops[id]![index];
+  }
+
+  double propertyHeight(String id) => _propertyTops[id]?.last ?? 0;
 
   void toggleClip(String layer, UuidValue id) {
     final path = clipFoldPrefix(id);
     holdHeader?.call(layer, null);
-    _panel._setCutClipOpen(layer, path, !clipOpen(id));
+    final opening = !clipOpen(id);
+    clipReveal.remove(path);
+    _artworkReveal.remove(path);
+    _panel._revealShut.removeWhere((p) => p == path || isUnderPath(path, p));
+    _panel._setCutClipOpen(layer, path, opening);
   }
 
   final _defaultTransforms = <UuidValue, BridgeEffectInstanceInfo?>{};
@@ -219,6 +284,7 @@ class TimelineCutRows {
     ];
     final revision = (_ui.selectedComp, _ui.model.heldRevision);
     if (_revision != revision) {
+      if (_revision?.$1 != revision.$1) _artworkHeights.clear();
       _revision = revision;
       _flow.clear();
       _driven.clear();
@@ -260,6 +326,9 @@ class TimelineCutRows {
         },
         selectedClip: _ui.cutClip.value,
         cutClips: clips,
+        cutClipReveal: clipReveal,
+        cutArtworkReveal: _artworkReveal,
+        hasNativeArtwork: _ui.artworkTargets.hasNativeSource,
         cutLayout: true,
         defaultClipTransform: defaultTransform,
         revealedClips: revealedClips,
@@ -279,6 +348,7 @@ class TimelineCutRows {
     _rows
       ..clear()
       ..addEntries(rows.where((r) => r.open).map((r) => MapEntry(r.id, r)));
+    _layoutProperties(clips);
     final shown = {
       for (final layer in _rows.values)
         for (final row in layer.drawnRows)
@@ -294,6 +364,66 @@ class TimelineCutRows {
     _panel
         ._publishRowSelection(_panel._colourOfChannels(_panel._channelsNow()));
     _panel._publishLaneKeys();
+  }
+
+  void _layoutProperties(Map<String, List<BridgeClip>> opened) {
+    _artworkAfter.clear();
+    _propertyTops.clear();
+    _artworkHeights.removeWhere((id, _) =>
+        !_clipPaths.contains(clipFoldPrefix(id)));
+    for (final layer in _rows.values) {
+      final paths = [
+        for (final row in layer.drawnRows) foldRowPath(layer.id, row)
+      ];
+      final byPrefix = {
+        for (final clip in opened[layer.id] ?? const <BridgeClip>[])
+          if (clip.sourceIsComp &&
+              (!clipReveal.containsKey(clipFoldPrefix(clip.id)) ||
+                  _artworkReveal.contains(clipFoldPrefix(clip.id))))
+            clipFoldPrefix(clip.id): clip,
+      };
+      final tops = <double>[0];
+      for (final (index, path) in paths.indexed) {
+        final root = path.split('/').first;
+        var height = layer.rowHeight;
+        if (byPrefix[root] case final clip?) {
+          if (index + 1 == paths.length ||
+              !paths[index + 1].startsWith('$root/')) {
+            _artworkAfter[path] = clip;
+            height += _artworkHeights[clip.id] ?? 0;
+          }
+        }
+        tops.add(tops.last + height);
+      }
+      _propertyTops[layer.id] = tops;
+    }
+  }
+
+  Widget? artworkBelow(String id, LayerFoldRow row) {
+    final path = foldRowPath(id, row);
+    final clip = _artworkAfter[path];
+    final comp = _ui.selectedComp;
+    if (clip == null || comp == null) return null;
+    return ClipArtworkControls(
+      key: ValueKey(('cut-artwork', clip.id)),
+      comp: comp,
+      row: _rows[id]!.entry,
+      clip: clip,
+      reveal: clipReveal[clipFoldPrefix(clip.id)],
+      onChanged: () {
+        _panel.context.read<LumitState>().notifyDocumentChanged();
+        _ui.model.refresh();
+      },
+      onHeight: (height) {
+        if (!_panel.mounted || _ui.selectedComp != comp ||
+            (_artworkHeights[clip.id] ?? 0) == height) {
+          return;
+        }
+        holdHeader?.call(id, clipFoldPrefix(clip.id));
+        _artworkHeights[clip.id] = height;
+        _panel._foldExtrasReady();
+      },
+    );
   }
 
   List<SnapTarget> keyTargets(List<SnapTarget> timeline) {
@@ -365,7 +495,7 @@ class TimelineCutRows {
       {Set<String>? selected, Rect? box, TimelineAxis? axis}) sync* {
     if (layer.entry.info.switches.locked) return;
     for (final (index, row) in layer.drawnRows.indexed) {
-      final top = index * layer.rowHeight;
+      final top = _propertyTops[layer.id]![index];
       if (box != null &&
           (top > box.bottom || top + layer.rowHeight < box.top)) {
         continue;
@@ -398,9 +528,10 @@ class TimelineCutRows {
       String id, TimelineAxis axis, bool magnet, List<SnapTarget> targets) {
     final layer = _rows[id]!;
     final rows = layer.drawnRows;
+    final tops = _propertyTops[id]!;
     final (n, d) = _ui.model.fpsExact;
     return SizedBox(
-        height: rows.length * layer.rowHeight,
+        height: tops.last,
         width: axis.width,
         child: Listener(
             onPointerDown: _touchProperty,
@@ -427,9 +558,9 @@ class TimelineCutRows {
                                 !keyboard.isMetaPressed) {
                               return;
                             }
-                            final row = rows[(at.dy / layer.rowHeight)
-                                .floor()
-                                .clamp(0, rows.length - 1)];
+                            final index = tops.indexWhere((top) => top > at.dy) - 1;
+                            if (index < 0 || at.dy >= tops[index] + layer.rowHeight) return;
+                            final row = rows[index];
                             if (laneKeysOf(row).isEmpty) return;
                             final channels = graphChannels(
                                 layers: [layer.entry],
@@ -464,12 +595,20 @@ class TimelineCutRows {
                         Column(
                             key: const ValueKey('tl-property-lanes'),
                             children: [
-                              for (final row in rows)
+                              for (final (i, row) in rows.indexed)
                                 SizedBox(
-                                    height: layer.rowHeight,
-                                    width: axis.width,
-                                    child: _lane(layer, row, axis, magnet,
-                                        targets, selected))
+                                  height: tops[i + 1] - tops[i],
+                                  width: axis.width,
+                                  child: Align(
+                                    alignment: Alignment.topLeft,
+                                    child: SizedBox(
+                                      width: axis.width,
+                                      height: layer.rowHeight,
+                                      child: _lane(layer, row, axis, magnet,
+                                          targets, selected),
+                                    ),
+                                  ),
+                                ),
                             ]),
                         if (places.length > 1)
                           Positioned.fill(

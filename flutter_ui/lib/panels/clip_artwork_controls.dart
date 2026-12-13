@@ -1,0 +1,345 @@
+import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
+import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:provider/provider.dart';
+
+import '../state/timeline_columns.dart';
+import '../widgets/controls.dart' show ThemeScope;
+import 'clip_artwork_binding.dart';
+import 'layer_fold_frb.dart'
+    show contentsPath, everyFoldPath, foldRowPath, isUnderPath,
+        FoldTransformRow, LayerFoldRow, layerFoldRows, RevealFilter, revealFoldRows,
+        textSourcePath, transformPath,
+        withHeadingsShut;
+import 'shape_entries.dart';
+import 'source_rows_frb.dart';
+import 'text_animator_rows_frb.dart';
+import 'text_property_sections.dart';
+import 'timeline_layer_rows_frb.dart' show FoldRow;
+
+class ClipArtworkControls extends StatefulWidget {
+  final CompositionReference comp;
+  final BridgeLayerEntry row;
+  final BridgeClip clip;
+  final VoidCallback onChanged;
+  final ValueChanged<double>? onHeight;
+  final RevealFilter? reveal;
+
+  const ClipArtworkControls({
+    super.key,
+    required this.comp,
+    required this.row,
+    required this.clip,
+    required this.onChanged,
+    this.onHeight,
+    this.reveal,
+  });
+
+  @override
+  State<ClipArtworkControls> createState() => _ClipArtworkControlsState();
+}
+
+List<LayerFoldRow> artworkTimelineRows(BridgeLayerEntry entry,
+    {required Set<String> open, RevealFilter? reveal}) {
+  final id = entry.layer.internallayerId.toString();
+  final root = entry.info.kind == BridgeLayerKind.text
+      ? textSourcePath(id)
+      : contentsPath(id);
+  final rows = layerFoldRows(
+    entry: entry,
+    open: reveal == null ? open : everyFoldPath,
+    hasAudio: false,
+  ).where((row) {
+    final path = foldRowPath(id, row);
+    return path == root || isUnderPath(root, path) ||
+        path == transformPath(id) || row is FoldTransformRow;
+  }).toList();
+  return reveal == null
+      ? rows
+      : withHeadingsShut(revealFoldRows(rows, reveal, layerId: id), open);
+}
+
+class _ClipArtworkControlsState extends State<ClipArtworkControls> {
+  ClipArtworkBinding? _held;
+  bool _queued = false;
+  bool _measureQueued = false;
+  LumitUiState? _ui;
+  final _changedFolds = <String>{};
+  final _shapeFolds = <String>{};
+  final _revealShut = <String>{};
+
+  bool _isOpen(String section) {
+    final startsOpen = section == 'source' ||
+        section == 'text';
+    return startsOpen != _changedFolds.contains(section);
+  }
+
+  void _toggle(String section) => setState(() {
+        if (!_changedFolds.remove(section)) _changedFolds.add(section);
+      });
+
+  @override
+  void initState() {
+    super.initState();
+    _schedule();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final ui = context.watch<LumitUiState>();
+    if (_ui == ui) return;
+    _ui?.model.removeListener(_schedule);
+    _ui = ui;
+    ui.model.addListener(_schedule);
+  }
+
+  @override
+  void dispose() {
+    _ui?.model.removeListener(_schedule);
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(ClipArtworkControls oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.row != widget.row || oldWidget.clip != widget.clip) {
+      _schedule();
+    }
+    if (oldWidget.comp != widget.comp || oldWidget.clip.id != widget.clip.id) {
+      _held = null;
+      _changedFolds.clear();
+      _shapeFolds.clear();
+      _schedule();
+    }
+    if (oldWidget.reveal != widget.reveal) _revealShut.clear();
+  }
+
+  void _schedule() {
+    if (_queued) return;
+    _queued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _queued = false;
+      if (!mounted) return;
+      ClipArtworkBinding? next;
+      try {
+        next = _read();
+      } catch (_) {}
+      if (next != null || _held != null) {
+        Map<String, String> remap = const {};
+        setState(() {
+          final previous = _held;
+          if (previous != null && next != null && previous.layer != next.layer) {
+            final ids = {
+              previous.layer.internallayerId: next.layer.internallayerId,
+              ...shapeIdsBetween(previous.info.shapeContents, next.info.shapeContents),
+            }.map((from, to) => MapEntry(from.toString(), to.toString()));
+            remap = ids;
+            final paths = [
+              for (final path in _shapeFolds)
+                path.split('/').map((part) => ids[part] ?? part).join('/'),
+            ];
+            _shapeFolds
+              ..clear()
+              ..addAll(paths);
+          }
+          _held = next;
+        });
+        if (next != null && remap.isNotEmpty &&
+            next.ui.cutClip.value == next.target) {
+          final selected = next.ui.selectedProperties;
+          selected.value = [
+            for (final path in selected.value)
+              if (path.startsWith('${next.placement.propertyRoot}/'))
+                path.split('/').map((part) => remap[part] ?? part).join('/')
+              else
+                path,
+          ];
+        }
+      }
+    });
+  }
+
+  ClipArtworkBinding? _read() {
+    final ui = context.read<LumitUiState>();
+    final comp = widget.comp;
+    final row = widget.row;
+    final clip = widget.clip;
+    final target = (layer: row.layer, clip: clip.id);
+    if (ui.selectedComp != comp) return null;
+    final placement = ui.artworkTargets.read(comp, ui.model, target);
+    if (placement == null) return null;
+    return ClipArtworkBinding(
+      placement: placement,
+      ui: ui,
+      text: placement.info.kind == BridgeLayerKind.text ? placement.layer.getText() : null,
+      playhead: _ArtworkPlayhead(ui.playheadFrame, placement.sourceFrame),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final child = _body();
+    if (widget.onHeight == null) return child;
+    _measure();
+    return NotificationListener<SizeChangedLayoutNotification>(
+      onNotification: (_) {
+        _measure();
+        return true;
+      },
+      child: SizeChangedLayoutNotifier(child: child),
+    );
+  }
+
+  void _measure() {
+    if (_measureQueued) return;
+    _measureQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _measureQueued = false;
+      if (!mounted) return;
+      final height = context.size?.height;
+      if (height != null) widget.onHeight?.call(height);
+    });
+  }
+
+  Widget _body() {
+    final artwork = _held;
+    if (artwork == null) return const SizedBox.shrink();
+    void changed() {
+      widget.onChanged();
+      _schedule();
+    }
+
+    return IgnorePointer(
+      ignoring: widget.row.info.switches.locked,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (widget.reveal != null)
+            ..._sourceRows(artwork, changed)
+          else if (artwork.text != null) ...[
+            if (widget.onHeight != null)
+              ..._sourceRows(artwork, changed)
+            else
+              SourceRowsFrb(
+              key: ValueKey(artwork.layer),
+              layer: artwork.layer,
+              comp: artwork.source,
+              artwork: artwork,
+              onChanged: changed,
+              open: _isOpen('source'),
+              onToggle: () => _toggle('source'),
+              sizeAndFill: false,
+            ),
+            if (widget.onHeight == null)
+              ..._sourceRows(artwork, changed, onlyTransform: true),
+            ...textPropertySections(
+                isOpen: _isOpen, toggle: _toggle, artwork: artwork),
+            TextAnimatorRowsFrb(
+              key: ValueKey(('animators', artwork.layer)),
+              layer: artwork.layer,
+              comp: artwork.source,
+              artwork: artwork,
+              onChanged: changed,
+              playheadFrame: 0,
+              onSeek: artwork.seek,
+              open: _isOpen('animators'),
+              onToggle: () => _toggle('animators'),
+            ),
+          ] else
+            ..._sourceRows(artwork, changed),
+        ],
+      ),
+    );
+  }
+
+  Iterable<Widget> _sourceRows(ClipArtworkBinding artwork, VoidCallback changed,
+      {bool onlyTransform = false}) sync* {
+    final id = artwork.layer.internallayerId.toString();
+    final rowHeight = ThemeScope.of(context).theme.density.laneRow;
+    final entries = artworkTimelineRows(
+      BridgeLayerEntry(layer: artwork.layer, info: artwork.info),
+      open: widget.reveal == null ? _shapeFolds : _revealShut,
+      reveal: widget.reveal,
+    );
+    final ui = artwork.ui;
+    void select(String path) {
+      if (ui.cutClip.value != artwork.target) {
+        ui.selectTimelineClip(artwork.target.layer, artwork.target.clip);
+      }
+      ui.selectedProperties.value = [artwork.placement.propertyPath(path)];
+    }
+
+    for (final row in entries) {
+      final path = foldRowPath(id, row);
+      if (onlyTransform && path != transformPath(id) && row is! FoldTransformRow) {
+        continue;
+      }
+      yield SizedBox(
+        key: ValueKey(path),
+        height: rowHeight,
+        child: ValueListenableBuilder<List<String>>(
+          valueListenable: ui.selectedProperties,
+          builder: (_, selected, __) => FoldRow(
+            comp: artwork.source,
+            layer: artwork.layer,
+            row: row,
+            artwork: artwork,
+            path: path,
+            valueColumn: const ValueColumn(renderGroupWidth, 2),
+            timingsColumn: const ValueColumn(0, 0),
+            eyeX: 5,
+            baseIndent: 6,
+            selectedProperties: [
+              for (final path in selected)
+                if (path.startsWith('${artwork.placement.propertyRoot}/'))
+                  artwork.placement.layerPath(path),
+            ],
+            graphColours: const {},
+            onSelectProperty: select,
+            onEditProperty: select,
+            playheadFrame: 0,
+            onSeek: artwork.seek,
+            onToggle: (path) => setState(() {
+              final open = widget.reveal == null ? _shapeFolds : _revealShut;
+              if (!open.remove(path)) open.add(path);
+            }),
+            onChanged: changed,
+            locked: artwork.info.switches.locked ||
+                artwork.placement.owner.info.switches.locked,
+          ),
+        ),
+      );
+    }
+  }
+}
+
+class _ArtworkPlayhead implements ValueListenable<int> {
+  final ValueListenable<int> programme;
+  final int Function(int) map;
+  int? _programmeFrame;
+  int _sourceFrame = 0;
+
+  _ArtworkPlayhead(this.programme, this.map);
+
+  @override
+  int get value {
+    final frame = programme.value;
+    if (_programmeFrame != frame) {
+      _programmeFrame = frame;
+      try {
+        _sourceFrame = map(frame);
+      } catch (_) {}
+    }
+    return _sourceFrame;
+  }
+
+  @override
+  void addListener(VoidCallback listener) => programme.addListener(listener);
+
+  @override
+  void removeListener(VoidCallback listener) =>
+      programme.removeListener(listener);
+}

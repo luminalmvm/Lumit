@@ -207,7 +207,10 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
 
   List<LayerBox> get _selected {
     final ids = widget.uiState.selectedLayerIds;
-    return [for (final box in widget.boxes) if (ids.contains(box.id)) box];
+    return [
+      for (final box in widget.boxes)
+        if (ids.contains(box.id) || box.placement != null) box,
+    ];
   }
 
   /// The box the pointer's shape leans round: the layer being turned, or — with
@@ -340,6 +343,7 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
       widget.uiState.clearSelection();
       return;
     }
+    if (hit.placement != null) return;
     if (HardwareKeyboard.instance.isShiftPressed) {
       widget.uiState.toggleSelected(hit.layer);
     } else {
@@ -406,6 +410,7 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
     // layer's transform into its clone of the document, so a set being turned
     // shows on release. The boxes turn either way.
     final (box, degrees) = turned.single;
+    if (box.placement?.shared == true) return;
     _throttle.request(() {
       try {
         widget.comp.renderFrameWithTransformPreview(
@@ -435,14 +440,14 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
       () {
         for (final (box, degrees) in turned) {
           try {
-            box.layer.setTransform(
+            final value = scalarWithValueAt(
+                box.transform?.rotation ?? BridgeScalar.static_(degrees),
+                degrees, box.compositionIn(widget.comp), box.frameIn(frame));
+            box.edit(widget.uiState,
+                (layer) => layer.setTransform(
               prop: BridgeTransformProp.rotation,
-              value: scalarWithValueAt(
-                  box.transform?.rotation ?? BridgeScalar.static_(degrees),
-                  degrees,
-                  widget.comp,
-                  frame),
-            );
+              value: value,
+            ));
           } catch (_) {
             // A layer deleted mid-drag. The rest still turn.
           }

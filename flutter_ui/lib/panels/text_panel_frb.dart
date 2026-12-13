@@ -22,12 +22,16 @@ import '../widgets/colour_picker.dart';
 import '../widgets/controls.dart';
 import 'control_rows.dart' show ControlMark, layerControlRow;
 import 'param_row_menu.dart';
+import 'clip_artwork_binding.dart';
 import 'text_target.dart';
 
 class TextPanelFrb extends StatefulWidget {
-  const TextPanelFrb({super.key, this.section});
+  const TextPanelFrb(
+      {super.key, this.section, this.showClipWords = true, this.artwork});
 
   final Widget Function(List<Widget> rows)? section;
+  final bool showClipWords;
+  final ClipArtworkBinding? artwork;
 
   @override
   State<TextPanelFrb> createState() => _TextPanelFrbState();
@@ -35,6 +39,9 @@ class TextPanelFrb extends StatefulWidget {
 
 class _TextPanelFrbState extends State<TextPanelFrb>
     with TextTargetState<TextPanelFrb> {
+  @override
+  ClipArtworkBinding? get clipArtwork => widget.artwork;
+
   List<String>? _families;
 
   final Map<String, List<String>> _faces = {};
@@ -43,6 +50,9 @@ class _TextPanelFrbState extends State<TextPanelFrb>
 
   bool _variableOnly = false;
   List<String>? _variableFamilies;
+  final _artworkWords = TextEditingController();
+  final _wordsFocus = FocusNode();
+  Object? _wordsClip;
 
   @override
   void initState() {
@@ -54,6 +64,8 @@ class _TextPanelFrbState extends State<TextPanelFrb>
   @override
   void dispose() {
     LibraryState.fontsChanged.removeListener(_readFamilies);
+    _artworkWords.dispose();
+    _wordsFocus.dispose();
     super.dispose();
   }
 
@@ -85,7 +97,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
     final ui = Provider.of<LumitUiState>(context, listen: false);
     return ListenableBuilder(
       listenable: Listenable.merge(
-          [ui.model, ui.selectedLayers, ui.tools, fontAxesArrived]),
+          [ui.model, ui.selectedLayers, ui.tools, ui.cutClip, fontAxesArrived]),
       builder: (context, _) {
         final t = ThemeScope.of(context).theme;
         final target = targetOf(ui);
@@ -96,7 +108,7 @@ class _TextPanelFrbState extends State<TextPanelFrb>
         // edits what new text is set in, which is no layer's row.
         ControlRow? named(BridgeRowKind kind, String label) {
           final comp = ui.selectedComp;
-          if (comp == null || target.layers.isEmpty) return null;
+          if (comp == null || target.layers.isEmpty || target.artwork != null) return null;
           final rows = [
             for (final layer in target.layers)
               layerControlRow(kind, layer.internallayerId, label),
@@ -106,9 +118,31 @@ class _TextPanelFrbState extends State<TextPanelFrb>
 
         final font = named(BridgeRowKind.font, l10n.textFont);
         final flat = widget.section != null;
+        final wordsClip = target.artwork?.clip;
+        if (_wordsClip != wordsClip || !_wordsFocus.hasFocus) {
+          _wordsClip = wordsClip;
+          if (_artworkWords.text != target.held.text) {
+            _artworkWords.text = target.held.text;
+          }
+        }
         return styleMenu(ui, target, textBody(t, widget.section,
             heading: target.name,
             children: [
+              if (widget.showClipWords && wordsClip != null &&
+                  document.keys == null && document.number == null)
+                ...textRows(flat, [textCell(t, l10n.sourceText,
+                  HouseTextField(
+                    key: ValueKey(wordsClip),
+                    controller: _artworkWords,
+                    focusNode: _wordsFocus,
+                    submitOnLostFocus: true,
+                    onSubmitted: (value) {
+                      if (value != target.held.text) {
+                        commitText(ui, target, (doc) => doc.copyWith(text: value));
+                      }
+                    },
+                  ),
+                )]),
               ...textRows(flat, [
                 // The family and the face are the one font to a control.
                 textCell(t, l10n.textFont,

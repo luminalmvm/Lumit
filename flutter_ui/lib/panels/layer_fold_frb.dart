@@ -1988,6 +1988,7 @@ BridgeScalar shapeScalarOf(BridgeShapeItem item, ShapeValue value,
 /// setting that quietly reset itself when you dragged something else.
 BridgeShapeItem shapeItemWith(
   BridgeShapeItem item, {
+  UuidValue? id,
   String? name,
   List<BridgeVertex>? vertices,
   bool? closed,
@@ -2024,7 +2025,7 @@ BridgeShapeItem shapeItemWith(
   final tapered = item.taper;
   final made = item.primitive;
   return BridgeShapeItem(
-    id: item.id,
+    id: id ?? item.id,
     name: name ?? item.name,
     vertices: vertices ?? item.vertices,
     closed: closed ?? item.closed,
@@ -2996,6 +2997,7 @@ List<LayerFoldRow> clipFoldRows({
   required BridgeClip clip,
   required Set<String> open,
   BridgeLayerEntry? programmeLayer,
+  bool nativeArtwork = false,
   BridgeEffectInstanceInfo? Function(BridgeLayerEntry, BridgeClip)? defaultTransform,
 }) {
   final cid = clipFoldPrefix(clip.id);
@@ -3014,13 +3016,13 @@ List<LayerFoldRow> clipFoldRows({
   ];
   if (!expanded) return rows;
   final placement = programmeLayer == null ? null : (entry: programmeLayer, clip: clip);
-  void appendEffect(BridgeEffectInstanceInfo effect, int depth) {
+  void appendEffect(BridgeEffectInstanceInfo effect, int depth, {String? label}) {
     final fx = placement == null ? effect : clipEffectOnProgrammeClock(effect, placement);
     final path = effectPath(cid, fx.id.toString());
     final fxOpen = open.contains(path);
     rows.add(FoldGroupRow(
       path: path,
-      label: fx.customName ?? effectLabelOf(fx.name),
+      label: fx.customName ?? label ?? effectLabelOf(fx.name),
       open: fxOpen,
       depth: depth,
       enabled: fx.enabled,
@@ -3039,13 +3041,14 @@ List<LayerFoldRow> clipFoldRows({
   }
 
   if (placement != null && !clip.sourceIsAdjustment
+      && (!nativeArtwork || clip.transformEffect != null)
       && (placement.entry.cutInfo ?? placement.entry.info).kind != BridgeLayerKind.audio) {
     final transformPath = effectPath(cid, (clip.transformEffect ?? clip.id).toString());
     final openTransform = open.contains(transformPath);
     final transform = clip.effects.where((effect) => effect.id == clip.transformEffect).firstOrNull
         ?? (openTransform ? defaultTransform?.call(placement.entry, clip) : null);
     if (transform != null) {
-      appendEffect(transform, 2);
+      appendEffect(transform, 2, label: nativeArtwork ? l10n.cutPanCropTitle : null);
     } else {
       rows.add(FoldGroupRow(path: transformPath, label: l10n.transformSection, open: openTransform, depth: 2));
     }
@@ -3065,6 +3068,23 @@ List<LayerFoldRow> clipFoldRows({
     }
   }
   return rows;
+}
+
+List<LayerFoldRow> revealedClipRows(
+    BridgeLayerEntry entry, BridgeClip clip, RevealFilter filter,
+    {required Set<String> shut, required double width, required double height,
+    bool keepHeader = false}) {
+  final rows = clipFoldRows(
+      clip: clip, open: everyFoldPath, programmeLayer: entry);
+  final revealed = revealFoldRows(
+      rows.where((row) => clip.retimed || row is! FoldRetimeRow).toList(),
+      filter,
+      layerId: entry.layer.internallayerId.toString(),
+      compWidth: width,
+      compHeight: height,
+  );
+  return withHeadingsShut(
+      keepHeader && revealed.isEmpty ? [rows.first] : revealed, shut);
 }
 
 /// The path of a placed graph's **Inputs** group, and with a parameter's id

@@ -155,6 +155,18 @@ controls. Inserting a solid from Cut creates its Project asset and adds a clip i
 targeted Video track can hold a solid, title, shape or adjustment just as it holds
 footage or a composition.
 
+An inline graphics property is addressed by the selected placement and the authored
+property inside it. The Viewer, the inline rows and the graph editor resolve that
+address to the same layer. Graph keys displayed on the programme clock map back to
+authored time on commit. A shared private graphics source receives its own copy on
+the first committed edit to a placement, in the same undo step. A retimed placement
+can be opened to edit its curves on the source clock.
+
+Opening a layer composition from its programme takes you to the editorial frame that
+placement shows. Switch to Edit to add layers or animate them, then use Cut to move and
+trim those same layers. Each edit keeps the enclosing placement's source and span.
+Returning to the programme restores the playhead and the selected placement.
+
 An adjustment clip is a timed item on a Video track. During its span it processes
 the composited picture below that track. A title above it stays outside the
 adjustment. Drag the adjustment above the title and the preview shows the new

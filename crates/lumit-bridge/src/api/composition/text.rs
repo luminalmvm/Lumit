@@ -1,5 +1,36 @@
 use lumit_core::model::{Composition, Layer};
 
+pub(crate) fn at(
+    comp: &Composition,
+    document: crate::api::assets::BridgeTextDocument,
+    x: f64,
+    y: f64,
+) -> Result<Layer, crate::api::BridgeError> {
+    use lumit_core::anim::Property;
+    use lumit_core::model::{LayerKind, TransformGroup};
+
+    let document =
+        crate::api::assets::text_document_of(document, lumit_core::time::Rational::ZERO)?;
+    let empty = lumit_text::layout(&lumit_text::TextBlock::of(&document, ""), false);
+    let start = empty.lines.first();
+    let baseline = start.map_or(0.0, |line| f64::from(line.baseline));
+    let left = start
+        .and_then(|line| line.carets.first())
+        .map_or(0.0, |x| f64::from(*x));
+    Ok(crate::edits::base_layer(
+        "Text".into(),
+        LayerKind::Text { document },
+        comp.duration.0,
+        TransformGroup {
+            anchor_x: Property::fixed(left),
+            anchor_y: Property::fixed(baseline),
+            position_x: Property::fixed(x),
+            position_y: Property::fixed(y),
+            ..TransformGroup::default()
+        },
+    ))
+}
+
 pub(crate) fn starter(comp: &Composition, words: String) -> Layer {
     use lumit_core::anim::Property;
     use lumit_core::model::{LinearColour, TextDocument, TransformGroup};

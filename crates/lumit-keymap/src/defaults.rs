@@ -349,7 +349,7 @@ pub fn default_keymap() -> Keymap {
         row(Cut, "B", "cut.tool.ripple"),
         row(Cut, "N", "cut.tool.roll"),
         row(Cut, "Y", "cut.tool.slip"),
-        row(Cut, "U", "cut.tool.slide"),
+        row(Cut, "Shift+Y", "cut.tool.slide"),
         row(Cut, "Q", "cut.trim.start.ripple"),
         row(Cut, "W", "cut.trim.end.ripple"),
         row(Cut, "Alt+Q", "cut.trim.start"),
@@ -579,6 +579,20 @@ pub fn with_new_defaults(stored: Keymap) -> Keymap {
         out.bindings.retain(|b| {
             !(b.context == KeyContext::Cut && b.chord == chord && b.action.0 == "marker.add.region")
         });
+    }
+    if let (Ok(reveal), Ok(slide)) = ("U".parse::<Chord>(), "Shift+Y".parse::<Chord>()) {
+        if out.lookup(KeyContext::Timeline, &reveal) == Some(&"reveal.animated".into())
+            && out.lookup(KeyContext::Cut, &slide).is_none()
+        {
+            for binding in &mut out.bindings {
+                if binding.context == KeyContext::Cut
+                    && binding.chord == reveal
+                    && binding.action.0 == "cut.tool.slide"
+                {
+                    binding.chord = slide.clone();
+                }
+            }
+        }
     }
     let knows_cursor = out
         .bindings

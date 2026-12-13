@@ -246,9 +246,12 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
   LayerBox? _targetAt(Offset at) {
     final ids = widget.uiState.selectedLayerIds;
     final under = layerAtPoint(widget.boxes, at);
-    if (under != null && (ids.isEmpty || ids.contains(under.id))) return under;
+    if (under != null &&
+        (ids.isEmpty || ids.contains(under.id) || under.placement != null)) {
+      return under;
+    }
     for (final box in widget.boxes) {
-      if (ids.contains(box.id)) return box;
+      if (ids.contains(box.id) || box.placement != null) return box;
     }
     return under;
   }
@@ -309,10 +312,10 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
       return;
     }
     if (HardwareKeyboard.instance.isShiftPressed) {
-      widget.uiState.toggleSelected(hit.layer);
+      if (hit.placement == null) widget.uiState.toggleSelected(hit.layer);
       return;
     }
-    widget.uiState.setSelection([hit.layer]);
+    if (hit.placement == null) widget.uiState.setSelection([hit.layer]);
     if (_refusedFor(hit)) return;
     _place(hit, at);
   }
@@ -322,8 +325,10 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
   void _place(LayerBox box, Offset at) {
     final anchor = _wantedAnchor(box, at);
     try {
-      setPannedBehind(box, anchor,
-          comp: widget.comp, frame: widget.uiState.playheadFrame.value);
+      final comp = box.compositionIn(widget.comp);
+      final frame = box.frameIn(widget.uiState.playheadFrame.value);
+      box.edit(widget.uiState, (layer) =>
+          setPannedBehind(box.copyWith(layer: layer), anchor, comp: comp, frame: frame));
       widget.onChanged();
     } catch (_) {
     }
@@ -341,7 +346,7 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
     final target = _targetAt(at);
     // Dragging a layer's pivot is working on that layer, so it becomes the
     // selection — the same rule the Selection tool's body drag follows.
-    if (target != null &&
+    if (target != null && target.placement == null &&
         !widget.uiState.selectedLayerIds.contains(target.id)) {
       widget.uiState.setSelection([target.layer]);
     }
@@ -371,7 +376,7 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
     setState(() => _pointer = details.localPosition);
     final box = _acting;
     final at = _pointer;
-    if (box == null || at == null) return;
+    if (box == null || at == null || box.placement?.shared == true) return;
     final anchor = _wantedAnchor(box, at);
     _throttle.request(() {
       try {

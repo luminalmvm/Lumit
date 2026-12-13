@@ -39,6 +39,7 @@
 // the edit.
 
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -46,19 +47,23 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/state/tools.dart';
 
 import '../l10n/strings.dart';
 import '../state/layer_bounds.dart' show measuredText;
+import '../state/dock.dart' show Panel, setPanelVisible;
 import '../state/text_documents.dart';
 import '../state/preview_throttle.dart';
 import '../widgets/controls.dart';
+import 'artwork_target.dart';
 import 'layer_fold_frb.dart' show asOneUndoStep;
 import 'timeline_captions_frb.dart' show typeCaptionAtPlayhead;
 import 'transform_rows_frb.dart' show writeScalar;
 import 'viewer_gizmo.dart';
+import 'viewer_artwork.dart';
 import 'viewer_shape_layer.dart' show ShapeSpace;
 import 'viewer_tool_cursor.dart';
 import '../widgets/escape_ladder.dart';
@@ -231,6 +236,7 @@ class ViewerTypeLayer extends StatefulWidget {
   final LumitUiState uiState;
 
   final List<LayerBox> boxes;
+  final ViewerArtworkBox? artwork;
 
   final Rect fitted;
 
@@ -248,6 +254,7 @@ class ViewerTypeLayer extends StatefulWidget {
     required this.state,
     required this.uiState,
     required this.boxes,
+    this.artwork,
     required this.fitted,
     required this.compSize,
     required this.accent,
@@ -261,6 +268,15 @@ class ViewerTypeLayer extends StatefulWidget {
 
 class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
   LayerReference? _editing;
+  ViewerArtwork? _editingArtwork;
+  ({
+    CompositionReference host,
+    BridgeArtworkSpan span,
+    BridgeTextDocument document,
+    double x,
+    double y,
+    double? width,
+  })? _pending;
 
   bool _created = false;
 
@@ -437,7 +453,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
   /// Up, Down, Home and End, taken before the hidden field sees them. The
   /// field is one pixel wide, so its own idea of a line is one character.
   KeyEventResult _onLineKey(FocusNode node, KeyEvent event) {
-    if (!_editingNow || event is KeyUpEvent) return KeyEventResult.ignored;
+    if (_editing == null || event is KeyUpEvent) return KeyEventResult.ignored;
     return _moveByLine(event) ? KeyEventResult.handled : KeyEventResult.ignored;
   }
 
@@ -455,7 +471,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     // either way; it now ends as the frame commits rather than during it.
     // Repeat calls are harmless: the first clears `_editing` and the rest
     // return at the top.
-    if (!widget.active || widget.tool != old.tool) {
+    if (!widget.active || widget.tool != old.tool || widget.comp != old.comp) {
       // A double-click with the Selection tool arms this tool and asks for a
       // layer to be opened with it. Read now and opened after the frame, once
       // whatever was being typed has been written.
@@ -469,6 +485,11 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
           return;
         }
         final id = asked.layer.internallayerId;
+        if (widget.artwork case final artwork? when artwork.box.id == id) {
+          _begin(asked.layer, created: false, box: artwork.box,
+              at: asked.at, artwork: artwork.scope);
+          return;
+        }
         for (final box in widget.boxes) {
           if (box.id != id) continue;
           _begin(asked.layer, created: false, box: box, at: asked.at);
@@ -495,7 +516,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     super.dispose();
   }
 
-  bool get _editingNow => _editing != null;
+  bool get _editingNow => _editing != null || _pending != null;
 
   /// The box of the layer being typed into, as the Viewer has it this frame.
   /// Null for the frame between a new layer being made and the boxes being
@@ -503,6 +524,8 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
   LayerBox? get _editingBox {
     final id = _editing?.internallayerId;
     if (id == null) return null;
+    final artwork = widget.artwork;
+    if (artwork?.box.id == id) return artwork!.box;
     for (final box in widget.boxes) {
       if (box.id == id) return box;
     }
@@ -519,6 +542,21 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     } catch (_) {
       return _held;
     }
+  }
+
+  Rect? get _draftBox {
+    final pending = _pending;
+    if (pending == null) return null;
+    final space = ShapeSpace.ofComp(
+        fitted: widget.fitted, compSize: widget.compSize);
+    final baseline = space.toScreen(pending.x, pending.y);
+    final width = pending.width == null
+        ? math.max(80.0, widget.fitted.right - baseline.dx)
+        : pending.width! * space.screenScale;
+    final size = pending.document.size * space.screenScale;
+    final lines = '\n'.allMatches(_controller.text).length + 1;
+    return Rect.fromLTWH(baseline.dx, baseline.dy - size, width,
+        math.max(28.0, size * 1.4 * lines));
   }
 
   BridgeTextBlock? get _block {
@@ -563,6 +601,8 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     // drawn for it, because no platform ships a sideways beam.
     final vertical = widget.tool == ToolMode.typeVertical;
     final t = ThemeScope.of(context).theme;
+    final pending = _pending;
+    final draft = _draftBox;
     final box = _editingNow ? _editingBox : null;
     final document = _document;
     final block = document == null
@@ -637,10 +677,10 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
                       outline: t.surface0,
                     ),
                   Positioned(
-                    left: caretAt?.dx ?? 0,
-                    top: caretAt?.dy ?? 0,
-                    width: 1,
-                    height: 1,
+                    left: draft?.left ?? caretAt?.dx ?? 0,
+                    top: draft?.top ?? caretAt?.dy ?? 0,
+                    width: draft?.width ?? 1,
+                    height: draft == null ? 1 : null,
                     // The field itself never shows: the text a user should see
                     // is the engine's rendering of the layer, and a second copy
                     // of it in a different font on top of that would only
@@ -651,7 +691,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
                     // keystrokes. Placed on the caret so an IME's candidate
                     // window opens beside the words.
                     child: Opacity(
-                      opacity: 0,
+                      opacity: draft == null ? 0 : 1,
                       child: Focus(
                         canRequestFocus: false,
                         skipTraversal: true,
@@ -660,7 +700,8 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
                           controller: _controller,
                           focusNode: _focus,
                           style: TextStyle(
-                              fontSize: (document?.size ?? 72) * viewScale),
+                              color: t.textPrimary,
+                              fontSize: (pending?.document.size ?? document?.size ?? 72) * viewScale),
                           cursorColor: widget.accent,
                           backgroundCursorColor: widget.accent,
                           // Several lines, so a pasted break is kept. Enter
@@ -740,6 +781,10 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
       return;
     }
 
+    if (_draftBox?.contains(at) == true) {
+      _pressOnText = true;
+      return;
+    }
     _finish();
     final existing = _textLayerAt(at);
     if (existing == null) return;
@@ -750,7 +795,8 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
         ask: clicks == 2)) {
       return;
     }
-    _begin(existing.layer, created: false, box: existing.box, at: at);
+    _begin(existing.layer, created: false, box: existing.box, at: at,
+        artwork: existing.artwork);
     _dragUnit = null;
     _dragBase = _controller.selection.baseOffset;
   }
@@ -826,7 +872,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
   /// Only a layer on screen at the playhead counts. One before its in point or
   /// past its out has no words in the picture to click, and opening it took
   /// the click a new layer should have had.
-  ({LayerBox box, LayerReference layer})? _textLayerAt(Offset at) {
+  ({LayerBox box, LayerReference layer, ViewerArtwork? artwork})? _textLayerAt(Offset at) {
     final frame = widget.uiState.playheadFrame.value;
     final textIds = {
       for (final entry in widget.uiState.model.heldLayers)
@@ -835,8 +881,10 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
             frame < entry.info.outFrame)
           entry.layer.internallayerId,
     };
-    for (final box in widget.boxes) {
-      if (!textIds.contains(box.id) || !box.contains(at)) continue;
+    final artwork = widget.artwork;
+    for (final box in [if (artwork?.scope.isText == true) artwork!.box, ...widget.boxes]) {
+      final scope = box.id == artwork?.box.id ? artwork!.scope : null;
+      if ((scope == null && !textIds.contains(box.id)) || !box.contains(at)) continue;
       try {
         final document = box.layer.getText();
         if (document == null) continue;
@@ -845,7 +893,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
             document.number == null) {
           final text = document.keys == null && document.expression == null
               ? document.text
-              : box.layer.textAt(frame: frame);
+              : box.layer.textAt(frame: scope?.sourceFrame(frame) ?? frame);
           final block = measuredText(document, text: text);
           final point = box.map.layerOf(at);
           if (!block.lines.any((line) =>
@@ -857,7 +905,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
             continue;
           }
         }
-        return (box: box, layer: box.layer);
+        return (box: box, layer: box.layer, artwork: scope);
       } catch (_) {}
     }
     return null;
@@ -869,6 +917,22 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
   /// [at]. The text then wraps to it, and starts inside its top left corner
   /// rather than standing on the point.
   void _create(Offset at, {double? boxScreenWidth}) {
+    final ui = widget.uiState;
+    final selected = viewerEditsClips(ui) && widget.artwork == null
+        ? selectedViewerClip(ui)
+        : null;
+    if (selected != null) {
+      try {
+        final content = widget.comp.artworkLayer(
+            layer: selected.layer.internallayerId, clip: selected.clip);
+        if (content?.getText() != null) {
+          setPanelVisible(ui.split, Panel.text, true);
+          ui.frontPanel(Panel.text);
+          ui.workspace.touch();
+          return;
+        }
+      } catch (_) {}
+    }
     final options = widget.uiState.tools;
     final space =
         ShapeSpace.ofComp(fitted: widget.fitted, compSize: widget.compSize);
@@ -893,6 +957,25 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
       cx += block.lines.first.carets.first - block.left;
       cy += block.ascent;
     }
+    final document = BridgeTextDocument(
+      text: '',
+      size: options.textSize,
+      fill: options.fillRgba,
+      pathOffset: const BridgeScalar.static_(0),
+      animators: const [],
+      style: options.textStyle,
+      paragraph: paragraph,
+    );
+    final span = viewerArtworkSpan(widget.uiState);
+    if (span != null && widget.tool == ToolMode.typeHorizontal) {
+      setState(() {
+        _pending = (host: widget.comp, span: span, document: document, x: cx, y: cy,
+            width: boxScreenWidth == null ? null : paragraph.boxWidth);
+        _controller.clear();
+      });
+      _takeKeyboard();
+      return;
+    }
     try {
       // One op, so one undo step, and undoing it takes the layer away.
       // This used to be three — a layer saying "Text" in the middle of the
@@ -905,19 +988,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
       // than straddling it; it is recentred on the finished line when the edit
       // ends.
       final layer = widget.comp.addTextLayerAt(
-        document: BridgeTextDocument(
-          text: '',
-          size: options.textSize,
-          fill: options.fillRgba,
-          // A layer being made has no mask to run along yet, so it lays
-          // straight, and has no letters to animate separately.
-          pathOffset: const BridgeScalar.static_(0),
-          animators: const [],
-          // What the Text and Paragraph panels were last set to with no text
-          // layer selected.
-          style: options.textStyle,
-          paragraph: paragraph,
-        ),
+        document: document,
         x: cx,
         y: cy,
       );
@@ -934,6 +1005,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     required bool created,
     LayerBox? box,
     Offset? at,
+    ViewerArtwork? artwork,
   }) {
     final document = () {
       try {
@@ -950,8 +1022,9 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     // Keyed words are typed at the playhead: the edit opens on the word shown
     // there, and the preview and the write treat it as the layer's own words.
     final keyed = document.keys != null;
+    final frame = widget.uiState.playheadFrame.value;
     final text = keyed
-        ? layer.textAt(frame: widget.uiState.playheadFrame.value)
+        ? layer.textAt(frame: artwork?.sourceFrame(frame) ?? frame)
         : document.text;
     final caret = box != null && at != null
         ? utf16OffsetOf(
@@ -965,6 +1038,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
         : text.length;
     setState(() {
       _editing = layer;
+      _editingArtwork = artwork;
       _created = created;
       _held = keyed ? document.copyWith(text: text, clearKeys: true) : document;
       _typed = text;
@@ -1027,6 +1101,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
   void _onTyped() {
     if (!_editingNow) return;
     setState(() {});
+    if (_pending != null) return;
     // The controller speaks for a moved caret or a dragged selection as well
     // as for a letter typed; only a change to the words re-renders them.
     if (_controller.text == _typed) return;
@@ -1037,6 +1112,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     // written once, when the edit ends — so a box measured from the document
     // does not grow as the words do.
     _publishLive(layer);
+    if (_editingArtwork?.shared == true) return;
     _throttle.request(() {
       try {
         final document = _typedDocument(_controller.text);
@@ -1054,8 +1130,31 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
   }
 
   void _finish() {
+    if (_pending case final pending?) {
+      final text = _controller.text;
+      setState(() => _pending = null);
+      _controller.clear();
+      _focus.unfocus();
+      _focus.canRequestFocus = false;
+      if (text.isEmpty) return;
+      try {
+        final made = pending.host.createArtwork(
+          artwork: BridgeArtwork.text(document: pending.document.copyWith(text: text),
+              x: pending.x, y: pending.y),
+          span: pending.span,
+        );
+        widget.onChanged();
+        if (widget.uiState.selectedComp == pending.host) {
+          selectArtwork(widget.uiState, made);
+        }
+      } catch (_) {
+        widget.state.postNotice(l10n.couldNotAddTextLayer, error: true);
+      }
+      return;
+    }
     final layer = _editing;
     if (layer == null) return;
+    final artwork = _editingArtwork;
     final text = _controller.text;
     // Read before the edit is closed, since it is the open edit's document.
     final document = _typedDocument(text);
@@ -1064,6 +1163,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     _clearLive();
     setState(() {
       _editing = null;
+      _editingArtwork = null;
       _held = null;
       _typed = '';
       _controller.clear();
@@ -1074,7 +1174,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
     _focus.canRequestFocus = false;
 
     try {
-      if (text.isEmpty) {
+      if (text.isEmpty && artwork == null) {
         // An empty line renders nothing, so a layer left empty by a stray click
         // would be an invisible row in the Timeline. One this tool made goes
         // away again; one the user already had keeps whatever it had.
@@ -1084,7 +1184,7 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
         }
         return;
       }
-      if (document != null && !unchanged) _write(layer, document);
+      if (document != null && !unchanged) _write(layer, document, artwork);
       widget.onChanged();
     } catch (_) {
     }
@@ -1100,13 +1200,15 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
   ///
   /// A layer still wearing the name it was made with takes the first line as
   /// its name in the same step, so a comp of titles doesn't read Text, Text.
-  void _write(LayerReference layer, BridgeTextDocument document) {
+  void _write(LayerReference original, BridgeTextDocument document,
+      ViewerArtwork? artwork) {
     final words = document.text.trim().split(RegExp(r'[\r\n]')).first.trim();
-    asOneUndoStep(widget.state.project, () {
+    void write(LayerReference layer) {
       if (!_created && layer.getText()?.keys != null) {
         // A key at the playhead, so the other keys keep their words.
-        layer.setTextKeyAt(
-            frame: widget.uiState.playheadFrame.value, text: document.text);
+        final frame = widget.uiState.playheadFrame.value;
+        layer.setTextKeyAt(frame: artwork?.sourceFrame(frame) ?? frame,
+            text: document.text);
       } else if (!_created) {
         layer.setText(document: document);
       } else {
@@ -1122,7 +1224,13 @@ class _ViewerTypeLayerState extends State<ViewerTypeLayer> {
       if (words.isNotEmpty && layer.getName() == 'Text') {
         layer.rename(name: words);
       }
-    });
+    }
+    if (artwork == null) {
+      asOneUndoStep(widget.state.project, () => write(original));
+    } else if (widget.uiState.selectedComp == artwork.host &&
+        selectedViewerClip(widget.uiState) == artwork.target) {
+      artwork.editTarget.edit(write, group: true);
+    }
   }
 
   /// The open edit's document saying [text]. Everything else is carried

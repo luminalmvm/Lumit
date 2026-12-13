@@ -12,6 +12,7 @@ import '../state/copies.dart' show shownClipName;
 import 'effect_param_row_frb.dart';
 import 'graph_maths.dart';
 import 'clip_curve_clock.dart';
+import 'artwork_edit_target.dart';
 import 'layer_fold_frb.dart';
 import 'model_fold_rows.dart';
 import 'shape_entries.dart';
@@ -98,6 +99,7 @@ class GraphChannel {
   final BridgeScalar scalar;
   final BridgeLayerEntry entry;
   final BridgeClip? clip;
+  final ({ArtworkEditTarget target, GraphChannel source})? artwork;
 
   final BridgeTransformProp? prop;
 
@@ -196,6 +198,7 @@ class GraphChannel {
     required this.scalar,
     required this.entry,
     this.clip,
+    this.artwork,
     this.prop,
     this.linkedPartner,
     this.rowKeys,
@@ -218,6 +221,44 @@ class GraphChannel {
     this.shapeStop = 0,
     this.component = -1,
   });
+
+  factory GraphChannel.forArtwork(
+      ArtworkEditTarget target, GraphChannel source, int index) {
+    final path = target.propertyPath(source.path);
+    final row = source.rowKeys;
+    return GraphChannel(
+      path: path,
+      id: path + source.id.substring(source.path.length),
+      label: source.label,
+      colourIndex: index,
+      scalar: target.onProgrammeClock(source.scalar),
+      entry: source.entry,
+      artwork: (target: target, source: source),
+      prop: source.prop,
+      linkedPartner: source.linkedPartner,
+      rowKeys: row == null
+          ? null
+          : keysOfScalar(target.onProgrammeClock(BridgeScalar.keyframed(row))),
+      effect: source.effect,
+      param: source.param,
+      linkedParam: source.linkedParam,
+      retime: source.retime,
+      volume: source.volume,
+      text: source.text,
+      mask: source.mask,
+      maskValue: source.maskValue,
+      maskVertex: source.maskVertex,
+      animator: source.animator,
+      animatorValue: source.animatorValue,
+      animatorSelector: source.animatorSelector,
+      staggerCopies: source.staggerCopies,
+      shape: source.shape,
+      shapeModifier: source.shapeModifier,
+      shapeValue: source.shapeValue,
+      shapeStop: source.shapeStop,
+      component: source.component,
+    );
+  }
 
   /// The hard bounds the engine will clamp a written value to, where this
   /// channel has any (docs/08 §1.2) — either side open on its own.
@@ -279,9 +320,22 @@ class GraphChannel {
 List<GraphChannel> graphChannels({
   required List<BridgeLayerEntry> layers,
   required List<String> selected,
+  ArtworkEditTarget? Function(String clipId)? artworkOf,
 }) {
   final out = <GraphChannel>[];
   for (final path in selected) {
+    if (artworkClipIdOf(path) case final id?) {
+      final target = artworkOf?.call(id);
+      if (target == null || target.programmeOffset == null ||
+          target.owner.info.switches.locked || target.info.switches.locked) {
+        continue;
+      }
+      final native = graphChannels(layers: [target.entry], selected: [target.layerPath(path)]);
+      for (final channel in native) {
+        out.add(GraphChannel.forArtwork(target, channel, out.length));
+      }
+      continue;
+    }
     final cut = path.indexOf('/');
     if (cut <= 0) continue;
     final layerId = path.substring(0, cut);

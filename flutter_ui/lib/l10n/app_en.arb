@@ -15035,6 +15035,14 @@
   "@cutOpenComposition": {
     "description": "Cut timeline and Audio timeline, clip menu of a clip that already plays a composition: bring that composition to the front."
   },
+  "cutEditClipContents": "Edit clip contents",
+  "@cutEditClipContents": {
+    "description": "Viewer action that opens the selected clip's contents for the active drawing or compositing tool."
+  },
+  "cutCouldNotEditClipContents": "Could not open the clip contents",
+  "@cutCouldNotEditClipContents": {
+    "description": "Status when the viewer could not open a selected clip for the active tool."
+  },
   "blendColourBurn": "Colour burn",
   "@blendColourBurn": {
     "description": "A blend mode — the Timeline's Blend dropdown, and anywhere layers composite."

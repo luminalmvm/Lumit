@@ -14,6 +14,7 @@ import 'cut.dart';
 import 'cut/fold.dart';
 import 'cut/multicam.dart';
 import 'cut/place/graphics.dart';
+import 'cut/place/graphics/native.dart';
 import 'cut/transcript.dart';
 import 'effect.dart';
 import 'effect/dynamic_side.dart';
@@ -900,6 +901,12 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceAnimatedMaskPathsAt(
               that: this, frame: frame);
 
+  LayerReference? artworkLayer(
+          {required UuidValue layer, required UuidValue clip}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceArtworkLayer(
+              that: this, layer: layer, clip: clip);
+
   /// Hear the mix toward `frame` (fractional) at the speed of the drag,
   /// the pitch following: call it on every move of a dragged playhead. The
   /// transport stays stopped and the clock does not move. Before the mix
@@ -1110,6 +1117,12 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceCompositionUseCount(
         that: this,
       );
+
+  BridgeArtworkPlacement createArtwork(
+          {required BridgeArtwork artwork, BridgeArtworkSpan? span}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCreateArtwork(
+              that: this, artwork: artwork, span: span);
 
   /// A caption layer showing what `source` says, at the top of the stack,
   /// styled as `look`. The source's footage must be transcribed first. One
@@ -2103,6 +2116,12 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceDurationFrames(
         that: this,
       );
+
+  LayerReference? editArtworkLayer(
+          {required UuidValue layer, required UuidValue clip}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceEditArtworkLayer(
+              that: this, layer: layer, clip: clip);
 
   /// Write effect `node` of shot `layer`/`clip`, its rows read at comp
   /// `frame`, to `path` as a CDL: a decision list when `path` ends `.cdl`,

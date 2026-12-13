@@ -325,6 +325,8 @@ class CompTabsFrb extends StatelessWidget {
             ),
     ];
     return [
+        if (selected != null && !comps.any((entry) => entry.$1.internalid == selected))
+          ...path,
         for (var i = 0; i < comps.length; i++)
           if (!ancestors.contains(comps[i].$1)) ...[
           if (selected == comps[i].$1.internalid) ...path,

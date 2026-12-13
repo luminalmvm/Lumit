@@ -8,7 +8,7 @@
 // writes anchor c, position (W/2, H/2), scale sx and sy in per cent and
 // rotation -a, which fills the frame with what the box holds. The box drawn
 // is always the true outline of what fills the frame, so with unequal scales
-// and a turn it leans. The Crop it adds is left to Effect controls.
+// and a turn it leans.
 //
 // A keyed value is written at the playhead, as Effect controls writes it. A
 // value an expression drives is shown and not edited.
@@ -33,11 +33,8 @@ import '../state/ui_state.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
-import 'layer_fold_frb.dart' show asOneUndoStep;
 import 'timeline_extras_frb.dart' show showMenuAt;
 
-/// Give [clip] a Crop and a Transform where it has none, as one undo step,
-/// then open the window on it.
 Future<void> showCutPanCrop(
   BuildContext context, {
   required CompositionReference comp,
@@ -48,20 +45,6 @@ Future<void> showCutPanCrop(
   final project = Provider.of<LumitState>(context, listen: false).project;
   final frame =
       Provider.of<LumitUiState>(context, listen: false).playheadFrame.value;
-  final missing = [
-    for (final name in const ['crop', 'transform'])
-      if (!clip.effects.any((e) => e.name == name)) name,
-  ];
-  if (missing.isNotEmpty) {
-    asOneUndoStep(project, () {
-      for (final name in missing) {
-        try {
-          layer.addClipEffect(clip: clip.id, name: name);
-        } catch (_) {}
-      }
-    });
-    onChanged();
-  }
   final source = _pictureSource(project, clip);
   final size = await _pictureSize(comp, source);
   final still = await _still(layer, comp, clip, source, frame);
@@ -89,6 +72,10 @@ Future<void> showCutPanCrop(
 /// nothing answers.
 ItemReference? _pictureSource(ProjectReference? project, BridgeClip clip) {
   if (project == null) return null;
+  if (clip.sourceIsComp) {
+    return ItemReference.composition(CompositionReference(
+        internalproject: project.internalid, internalid: clip.source));
+  }
   Iterable<ItemReference> walk(List<ItemReference> items) sync* {
     for (final item in items) {
       yield item;
@@ -248,8 +235,8 @@ class _PanCropState extends State<_PanCrop> {
     super.initState();
     _fit = (cx: _w / 2, cy: _h / 2, sx: 1.0, sy: 1.0, rot: 0.0);
     try {
-      final fx = _transform(
-          widget.layer.getClipEffects(clip: widget.clip, onCompClock: true));
+      final fx = _transform(widget.layer.getClipEffects(
+          clip: widget.clip, onCompClock: true, includeTransform: true));
       if (fx == null) return;
       final s = {for (final id in _rows) id: _scalar(fx, id)};
       if (s.values.any((v) => v == null || v is BridgeScalar_Expression)) {
@@ -315,8 +302,8 @@ class _PanCropState extends State<_PanCrop> {
       'rotation': f.rot,
     };
     try {
-      final stack =
-          widget.layer.getClipEffects(clip: widget.clip, onCompClock: true);
+      final stack = widget.layer.getClipEffects(
+          clip: widget.clip, onCompClock: true, includeTransform: true);
       final fx = _transform(stack);
       if (fx == null) return;
       var moved = false;

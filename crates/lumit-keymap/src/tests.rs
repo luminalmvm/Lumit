@@ -255,6 +255,7 @@ fn a_stored_keymap_keeps_the_defaults_for_actions_it_never_heard_of() {
 #[test]
 fn cut_cursor_migration_keeps_custom_chords_and_recognizes_the_old_vegas_preset() {
     let mut old = vegas_preset();
+    old.rebind_action(KeyContext::Cut, &"cut.tool.slide".into(), chord("U"));
     old.bindings.retain(|b| {
         !matches!(
             b.action.0.as_str(),
@@ -277,6 +278,11 @@ fn cut_cursor_migration_keeps_custom_chords_and_recognizes_the_old_vegas_preset(
         Some(&"cut.paste.ripple".into())
     );
     assert!(migrated.conflicts().is_empty());
+    assert_eq!(
+        migrated.lookup(KeyContext::Cut, &chord("Shift+Y")),
+        Some(&"cut.tool.slide".into())
+    );
+    assert_eq!(migrated.lookup(KeyContext::Cut, &chord("U")), None);
 
     old.bind(KeyContext::Cut, chord("C"), "cut.group".into());
     old.bind(KeyContext::Cut, chord("Alt+J"), "cut.tool.razor".into());

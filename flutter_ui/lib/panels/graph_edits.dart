@@ -5,6 +5,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:uuid/uuid.dart';
 
 import '../state/text_documents.dart' show writeTextSourceScalar;
+import 'artwork_edit_target.dart';
 import 'easing_curve.dart';
 import 'effect_param_row_frb.dart' show graphInputsOf;
 import 'graph_channels.dart';
@@ -155,6 +156,31 @@ BridgeScalar keptUnderExpression(BridgeScalar was, BridgeScalar next) =>
 /// expression off.
 void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     {bool replace = false}) {
+  final ordinary = <GraphChannel, BridgeScalar>{};
+  final artwork = <ArtworkEditTarget, Map<GraphChannel, BridgeScalar>>{};
+  for (final MapEntry(key: channel, value: scalar) in edits.entries) {
+    if (channel.artwork case (target: final target, source: final source)) {
+      (artwork[target] ??= {})[source] = target.onSourceClock(scalar);
+    } else {
+      ordinary[channel] = scalar;
+    }
+  }
+  _commitChannelEdits(ordinary, replace: replace);
+  for (final MapEntry(key: target, value: channels) in artwork.entries) {
+    target.edit((layer) {
+      final ids = layer == target.layer
+          ? const <UuidValue, UuidValue>{}
+          : shapeIdsBetween(target.info.shapeContents, layer.getShapeContents());
+      _commitChannelEdits(channels,
+          replace: replace, artworkLayer: layer, shapeIds: ids);
+    }, group: channels.length > 1);
+  }
+}
+
+void _commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
+    {required bool replace,
+    LayerReference? artworkLayer,
+    Map<UuidValue, UuidValue> shapeIds = const {}}) {
   final transforms = <String,
       (LayerReference, List<BridgeTransformProp>, List<BridgeScalar>)>{};
   final effects =
@@ -167,28 +193,29 @@ void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
   (replace ? edits : withLinkedPartners(edits)).forEach((channel, edited) {
     final next =
         replace ? edited : keptUnderExpression(channel.scalar, edited);
-    final layerId = channel.entry.layer.internallayerId.toString();
+    final writer = artworkLayer ?? channel.entry.layer;
+    final layerId = writer.internallayerId.toString();
     if (channel.prop != null) {
-      final slot = transforms[layerId] ??= (channel.entry.layer, [], []);
+      final slot = transforms[layerId] ??= (writer, [], []);
       slot.$2.add(channel.prop!);
       slot.$3.add(next);
     } else if (channel.retime) {
       // One Retime per layer, so there is nothing to batch: the write is
       // already one op and therefore one undo step.
       if (channel.clip case final clip?) {
-        channel.entry.layer.setClipRetime(clip: clip.id, value: clipCurveClock(next, channel.entry, clip, local: true));
+        writer.setClipRetime(clip: clip.id, value: clipCurveClock(next, channel.entry, clip, local: true));
       } else {
-        channel.entry.layer.setRetimeProperty(value: next);
+        writer.setRetimeProperty(value: next);
       }
     } else if (channel.volume) {
-      channel.entry.layer.setVolumeDb(value: next);
+      writer.setVolumeDb(value: next);
     } else if (channel.text case final source?) {
-      writeTextSourceScalar(channel.entry.layer, source.counts, next);
+      writeTextSourceScalar(writer, source.counts, next);
     } else if (channel.effect != null && channel.param != null) {
       final clip = channel.clip;
       final byEffect = clip != null
-          ? (clipEffects[(channel.entry.layer, clip.id)] ??= {})
-          : (effects[layerId] ??= (channel.entry.layer, {})).$2;
+          ? (clipEffects[(writer, clip.id)] ??= {})
+          : (effects[layerId] ??= (writer, {})).$2;
       (byEffect[channel.effect!.id.toString()] ??= {})[channel.component < 0
           ? channel.param!.id
           : '${channel.param!.id}#${channel.component}'] = next;
@@ -197,20 +224,22 @@ void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
       // which is the op, so two curves on one animator are two writes
       // and two undo steps, exactly as two on one mask are.
       writeTextAnimatorScalar(
-        layer: channel.entry.layer,
+        layer: writer,
         index: channel.animator,
         selector: channel.animatorSelector,
         value: value,
         to: next,
       );
     } else if (channel.isShapePath) {
-      channel.entry.layer.setShapePathKeys(
-        id: channel.shape!.id,
+      final id = channel.shape!.id;
+      writer.setShapePathKeys(
+        id: shapeIds[id] ?? id,
         keys: keysOf(next),
       );
     } else if (channel.shapeValue case final value?) {
-      (shapes[layerId] ??= (channel.entry.layer, [])).$2.add((
-        (channel.shapeModifier?.id ?? channel.shape!.id).toString(),
+      final id = channel.shapeModifier?.id ?? channel.shape!.id;
+      (shapes[layerId] ??= (writer, [])).$2.add((
+        (shapeIds[id] ?? id).toString(),
         value,
         channel.shapeStop,
         next
@@ -218,12 +247,12 @@ void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     } else if (channel.isMaskPath && channel.mask != null) {
       // A shape key holds a path, not a number, so only its time and its eases
       // can be written — which is exactly what a graph edit changes.
-      channel.entry.layer.setMaskPathKeys(
+      writer.setMaskPathKeys(
         id: channel.mask!.id,
         keys: keysOf(next),
       );
     } else if (channel.mask case final mask?) {
-      channel.entry.layer.setMask(
+      writer.setMask(
         mask:
             maskWithScalar(mask, channel.maskValue!, next, channel.maskVertex),
         at: null,
@@ -299,6 +328,21 @@ void previewChannelEdits({
   required double scale,
 }) {
   if (edits.isEmpty) return;
+  if (edits.keys.first.artwork case (target: final target, source: _)) {
+    if (target.shared) return;
+    previewChannelEdits(
+      comp: comp,
+      edits: {
+        for (final MapEntry(key: channel, value: scalar) in edits.entries)
+          if (channel.artwork case (target: final owner, source: final native)
+              when owner == target)
+            native: target.onSourceClock(scalar),
+      },
+      frame: frame,
+      scale: scale,
+    );
+    return;
+  }
   final all = withLinkedPartners(edits);
   final lead = all.keys.first;
   final layer = lead.entry.layer;

@@ -58,6 +58,7 @@ import 'timeline_captions_frb.dart' show typeCaptionAtPlayhead;
 import 'timeline_extras_frb.dart' show DoubleTap, showMenuAt;
 import 'timeline_snap.dart' show snapSuspended;
 import 'viewer_anchor.dart';
+import 'viewer_artwork.dart' show ViewerArtwork;
 import 'viewer_gizmo_3d.dart';
 import 'viewer_layer_map.dart';
 import 'viewer_menus.dart';
@@ -156,6 +157,7 @@ class LayerBox {
   final LayerReference layer;
   final UuidValue id;
   final ViewerLayerMap map;
+  final ViewerArtwork? placement;
 
   /// The content's size in layer pixels (see state/layer_bounds.dart).
   final Size bounds;
@@ -248,6 +250,7 @@ class LayerBox {
     required this.draggable,
     required this.scalable,
     required this.rotationDegrees,
+    this.placement,
     this.orientDegrees = 0,
     this.masks = const [],
     this.shapeContents = const [],
@@ -261,6 +264,23 @@ class LayerBox {
     this.cube,
     this.cubeFrame = 0,
   });
+
+  CompositionReference compositionIn(CompositionReference comp) =>
+      placement?.source ?? comp;
+
+  int frameIn(int frame) => placement?.sourceFrame(frame) ?? frame;
+
+  void edit(LumitUiState ui, void Function(LayerReference) write) {
+    final artwork = placement;
+    if (artwork == null) {
+      write(layer);
+      return;
+    }
+    if (ui.selectedComp != artwork.host || ui.cutClip.value != artwork.target) {
+      return;
+    }
+    artwork.editTarget.edit(write);
+  }
 
   /// A point of the layer's **art** on screen.
   ///
@@ -277,11 +297,14 @@ class LayerBox {
   /// shape layer's art vanished from the overlay during every scale, turn and
   /// pivot, because [shapeContents] and [artOrigin] were never copied.
   LayerBox copyWith(
-          {ViewerLayerMap? map,
+          {LayerReference? layer,
+          ViewerArtwork? placement,
+          ViewerLayerMap? map,
           double? rotationDegrees,
           BridgeMotionPath? motionPath}) =>
       LayerBox(
-        layer: layer,
+        layer: layer ?? this.layer,
+        placement: placement ?? this.placement,
         id: id,
         map: map ?? this.map,
         bounds: bounds,
@@ -2181,6 +2204,14 @@ class ViewerGizmoLayer extends StatefulWidget {
 }
 
 class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
+  CompositionReference _compositionOf(LayerBox box) =>
+      box.compositionIn(widget.comp);
+
+  int _frameOf(LayerBox box) => box.frameIn(widget.uiState.playheadFrame.value);
+
+  void _editLayer(LayerBox box, void Function(LayerReference) write) =>
+      box.edit(widget.uiState, write);
+
   /// The pointer's own gesture, decided when a drag starts and held until it
   /// ends — so a drag that began on a handle keeps scaling even once the
   /// pointer has left the handle's slop.
@@ -2454,7 +2485,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final ids = widget.uiState.selectedLayerIds;
     return [
       for (final box in widget.boxes)
-        if (ids.contains(box.id)) box
+        if (ids.contains(box.id) || box.placement != null) box
     ];
   }
 
@@ -2475,7 +2506,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final ids = widget.uiState.outlinedLayerIds;
     return [
       for (final box in widget.boxes)
-        if (ids.contains(box.id.toString())) box
+        if (ids.contains(box.id.toString()) || box.placement != null) box
     ];
   }
 
@@ -2485,18 +2516,23 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   /// without having to click the layer first.
   List<LayerBox> get _editablePointBoxes {
     final owner = _pathBeingEdited?.$1;
-    if (owner == null) return _selected;
-    final out = [..._selected];
+    final editable = _selected.where((box) => box.placement?.shared != true);
+    if (owner == null) return editable.toList();
+    final out = [...editable];
     if (!out.any((b) => b.id == owner)) {
       for (final box in widget.boxes) {
-        if (box.id == owner) out.add(box);
+        if (box.id == owner && box.placement?.shared != true) out.add(box);
       }
     }
     return out;
   }
 
-  (UuidValue, UuidValue)? get _pathBeingEdited =>
-      pathBeingEdited(widget.uiState.selectedProperties.value);
+  (UuidValue, UuidValue)? get _pathBeingEdited {
+    final paths = widget.uiState.selectedProperties.value;
+    final artwork = widget.boxes
+        .where((box) => box.placement != null).firstOrNull?.placement;
+    return pathBeingEdited(artwork?.editTarget.toLayerPaths(paths) ?? paths);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -2874,6 +2910,12 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       }
       return;
     }
+    if (hit.placement != null) {
+      if (_taps.tap(at: details.localPosition, slop: kDoubleTapSlop)) {
+        _open(hit, details.localPosition);
+      }
+      return;
+    }
     if (shift) {
       widget.uiState.toggleSelected(hit.layer);
     } else {
@@ -2925,7 +2967,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         return;
       }
     }
-    if (kind == BridgeLayerKind.text) {
+    if (kind == BridgeLayerKind.text || hit.placement?.isText == true) {
       // A caption layer shows its captions, not its own words: the one under
       // the playhead opens for typing in the Captions panel.
       if (typeCaptionAtPlayhead(ui, hit.layer)) return;
@@ -2974,7 +3016,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     // The layer on top is the one the click is about, and the menu acts on the
     // selection, so it joins it unless it's in it already.
     final top = layerAtPoint(widget.boxes, at, exact: true);
-    if (top != null && !ui.selectedLayerIds.contains(top.id)) {
+    if (top != null && top.placement == null && !ui.selectedLayerIds.contains(top.id)) {
       ui.setSelection([top.layer]);
     }
     final names = {
@@ -2990,7 +3032,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       layerRows: (close) {
         final picked = ui.selectedLayerIds;
         return [
-          if (top != null || picked.isNotEmpty)
+          if (top?.placement == null && (top != null || picked.isNotEmpty))
             SubmenuRow(
               key: const ValueKey('viewer-menu-layer'),
               closeParent: close,
@@ -3005,7 +3047,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
               l10n.viewerMenuSelect,
               close,
               (dismiss) => [
-                for (final box in under)
+                for (final box in under.where((box) => box.placement == null))
                   viewerRow(names[box.id] ?? '',
                       () => ui.setSelection([box.layer]), dismiss,
                       id: 'viewer-select-${box.id}',
@@ -3319,7 +3361,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
 
     try {
       final tf = box.layer.getTransform();
-      box.layer.setTransforms(
+      _editLayer(box, (layer) => layer.setTransforms(
         props: [
           if (key.xIndex != null) BridgeTransformProp.positionX,
           if (key.yIndex != null) BridgeTransformProp.positionY,
@@ -3328,7 +3370,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           if (key.xIndex != null) without(tf.positionX, key.xIndex, key.x),
           if (key.yIndex != null) without(tf.positionY, key.yIndex, key.y),
         ],
-      );
+      ));
       widget.onChanged();
     } catch (_) {
     }
@@ -3671,11 +3713,12 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     asOneUndoStep(ready.length > 1 ? app.project : null, () {
       for (final box in ready) {
         try {
-          setPannedBehind(
-              box,
+          final comp = _compositionOf(box);
+          final frame = _frameOf(box);
+          _editLayer(box, (layer) => setPannedBehind(
+              box.copyWith(layer: layer),
               Offset(at.dx * box.bounds.width, at.dy * box.bounds.height),
-              comp: widget.comp,
-              frame: widget.uiState.playheadFrame.value);
+              comp: comp, frame: frame));
         } catch (_) {
         }
       }
@@ -3704,11 +3747,11 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           try {
             BridgeScalar keyed(BridgeScalar? was, double v) =>
                 scalarWithValueAt(was ?? BridgeScalar.static_(v), v,
-                    widget.comp, widget.uiState.playheadFrame.value);
+                    _compositionOf(box), _frameOf(box));
             final tf = box.transform;
             final deep =
                 z != null && tf?.positionZ is! BridgeScalar_Expression;
-            box.layer.setTransforms(
+            _editLayer(box, (layer) => layer.setTransforms(
               props: [
                 BridgeTransformProp.positionX,
                 BridgeTransformProp.positionY,
@@ -3719,7 +3762,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
                 keyed(tf?.positionY, y),
                 if (deep) keyed(tf?.positionZ, z),
               ],
-            );
+            ));
             landed = true;
           } catch (_) {
           }
@@ -3938,8 +3981,11 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       return;
     }
 
-    final hit =
-        layerToDragAt(widget.boxes, at, widget.uiState.selectedLayerIds);
+    final hit = layerToDragAt(widget.boxes, at, {
+      ...widget.uiState.selectedLayerIds,
+      for (final box in widget.boxes)
+        if (box.placement != null) box.id,
+    });
     if (hit == null || hit.id == _pathBeingEdited?.$1) {
       // The layer whose path is being edited sweeps its points rather than
       // moving.
@@ -3958,7 +4004,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     // Dragging a layer that is not selected selects it first — otherwise the
     // gesture would move something the user had not chosen. A layer already in
     // the selection leaves the selection alone, so a set can be dragged as one.
-    if (!widget.uiState.selectedLayerIds.contains(hit.id)) {
+    if (hit.placement == null && !widget.uiState.selectedLayerIds.contains(hit.id)) {
       widget.uiState.setSelection([hit.layer]);
     }
     // A keyed position has no one value for the drag to add to: the press
@@ -4099,6 +4145,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   /// an error both arrive as a Dart throw), so the catch is deliberately broad.
   void _sendPreview(
       LayerBox box, BridgeTransform Function(BridgeTransform) patch) {
+    if (box.placement?.shared == true) return;
     try {
       widget.comp.renderFrameWithTransformPreview(
         frame: widget.uiState.playheadFrame.value,
@@ -4379,9 +4426,9 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     if (box == null || scale == null || _delta == Offset.zero) return;
     // One op for both axes, and a keyed one takes a key, as a move does.
     BridgeScalar keyed(BridgeScalar? was, double v) =>
-        scalarWithValueAt(was ?? BridgeScalar.static_(v), v, widget.comp,
-            widget.uiState.playheadFrame.value);
-    box.layer.setTransforms(
+        scalarWithValueAt(was ?? BridgeScalar.static_(v), v, _compositionOf(box),
+            _frameOf(box));
+    _editLayer(box, (layer) => layer.setTransforms(
       props: const [
         BridgeTransformProp.scaleX,
         BridgeTransformProp.scaleY,
@@ -4390,7 +4437,12 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         keyed(box.transform?.scaleX, scale.$1),
         keyed(box.transform?.scaleY, scale.$2),
       ],
-    );
+    ));
+    if (box.placement?.editTarget case final target?) {
+      widget.uiState.selectedProperties.value = [
+        target.propertyPath('${transformPath('${box.id}')}/scaleX'),
+      ];
+    }
     widget.onChanged();
   }
 
@@ -4427,13 +4479,13 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final box = _acting;
     final rotation = _rotationNow();
     if (box == null || rotation == null || _delta == Offset.zero) return;
-    box.layer.setTransform(
+    _editLayer(box, (layer) => layer.setTransform(
         prop: BridgeTransformProp.rotation,
         value: scalarWithValueAt(
             box.transform?.rotation ?? BridgeScalar.static_(rotation),
             rotation,
-            widget.comp,
-            widget.uiState.playheadFrame.value));
+            _compositionOf(box),
+            _frameOf(box))));
     widget.onChanged();
   }
 
@@ -4466,8 +4518,10 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     try {
       // One op for all of it: half of this edit moves the picture, which is
       // the one thing panning behind promises not to do.
-      setPannedBehind(box, anchor,
-          comp: widget.comp, frame: widget.uiState.playheadFrame.value);
+      final comp = _compositionOf(box);
+      final frame = _frameOf(box);
+      _editLayer(box, (layer) =>
+          setPannedBehind(box.copyWith(layer: layer), anchor, comp: comp, frame: frame));
       widget.onChanged();
     } catch (_) {
     }
@@ -4511,11 +4565,10 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           // The playhead goes with it: on a mask whose shape is keyed, the
           // drag belongs to the key sitting there rather than to the static
           // path, which `path_at` would ignore.
-          box.layer.setMask(
+          _editLayer(box, (layer) => layer.setMask(
             mask: moved,
-            at: widget.comp
-                .timeOfFrame(frame: widget.uiState.playheadFrame.value),
-          );
+            at: _compositionOf(box).timeOfFrame(frame: _frameOf(box)),
+          ));
           landed = true;
           // **A keyed shape edit shows itself in the Timeline**. The
           // drag has just written a keyframe; the row that keyframe belongs to
@@ -4542,11 +4595,10 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           // The playhead goes with it, for the mask's reason above: on an item
           // whose shape is keyed, the drag belongs to the key sitting there
           // rather than to the still path.
-          box.layer.setShapeContents(
+          _editLayer(box, (layer) => layer.setShapeContents(
             contents: contents,
-            at: widget.comp
-                .timeOfFrame(frame: widget.uiState.playheadFrame.value),
-          );
+            at: _compositionOf(box).timeOfFrame(frame: _frameOf(box)),
+          ));
           landed = true;
           // A keyed shape edit shows itself in the Timeline: the row
           // the new key belongs to is the one the author now wants to see.
@@ -4671,8 +4723,6 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
 
   /// The selected path points go. True when any did.
   bool _deletePoints() {
-    final ui = widget.uiState;
-    final at = widget.comp.timeOfFrame(frame: ui.playheadFrame.value);
     var landed = false;
     List<BridgeVertex> kept(
             List<BridgeVertex> vertices, String Function(int) keyOf) =>
@@ -4681,6 +4731,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
             if (!_points.contains(keyOf(i))) vertices[i],
         ];
     for (final box in _editablePointBoxes) {
+      final at = _compositionOf(box).timeOfFrame(frame: _frameOf(box));
       for (final mask in box.masks) {
         final left =
             kept(mask.vertices, (i) => maskPointKey(box.id, mask.id, i));
@@ -4901,7 +4952,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final (key, change) = edit;
     try {
       final tf = change(box.layer.getTransform());
-      box.layer.setTransforms(
+      _editLayer(box, (layer) => layer.setTransforms(
         props: [
           if (key.xIndex != null) BridgeTransformProp.positionX,
           if (key.yIndex != null) BridgeTransformProp.positionY,
@@ -4910,7 +4961,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           if (key.xIndex != null) tf.positionX,
           if (key.yIndex != null) tf.positionY,
         ],
-      );
+      ));
       widget.onChanged();
     } catch (_) {
     }
@@ -4943,11 +4994,16 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final caught = layersInsideRect(widget.boxes, rect);
     final layers = <LayerReference>[
       if (_additive)
-        for (final box in _selected) box.layer,
+        for (final box in _selected)
+          if (box.placement == null) box.layer,
       for (final box in caught)
-        if (!_additive || !widget.uiState.selectedLayerIds.contains(box.id))
+        if (box.placement == null &&
+            (!_additive || !widget.uiState.selectedLayerIds.contains(box.id)))
           box.layer,
     ];
+    if (layers.isEmpty && (_additive || caught.any((box) => box.placement != null))) {
+      return;
+    }
     widget.uiState.setSelection(layers);
   }
 }

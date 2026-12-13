@@ -11,6 +11,7 @@ import '../state/timeline_columns.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'fx_section.dart' show fxKeyframeGutter;
+import 'clip_artwork_binding.dart';
 import 'keyframe_controls_frb.dart';
 import 'param_row_menu.dart';
 
@@ -23,6 +24,7 @@ class TimelineTextRow extends StatefulWidget {
   final ValueChanged<int> onSeek;
   final VoidCallback onChanged;
   final VoidCallback? onLabelTap;
+  final ClipArtworkBinding? artwork;
 
   const TimelineTextRow({
     super.key,
@@ -34,6 +36,7 @@ class TimelineTextRow extends StatefulWidget {
     required this.onSeek,
     required this.onChanged,
     this.onLabelTap,
+    this.artwork,
   });
 
   @override
@@ -52,20 +55,30 @@ class _TimelineTextRowState extends State<TimelineTextRow> {
   }
 
   bool get _keyed => widget.source.scalar is BridgeScalar_Keyframed;
+  int get _frame => widget.artwork?.playhead.value ?? widget.playheadFrame;
 
-  void _words(String value) {
-    if (value == widget.layer.textAt(frame: widget.playheadFrame)) return;
-    widget.layer.setTextKeyAt(frame: widget.playheadFrame, text: value);
+  void _edit(void Function(LayerReference) write) {
+    final artwork = widget.artwork;
+    if (artwork == null) {
+      write(widget.layer);
+    } else {
+      artwork.edit(write);
+    }
     widget.onChanged();
   }
 
+  void _words(String value) {
+    final frame = _frame;
+    if (value == widget.layer.textAt(frame: frame)) return;
+    _edit((layer) => layer.setTextKeyAt(frame: frame, text: value));
+  }
+
   void _writeKeys(List<BridgeScalar> next) {
-    final frame = widget.playheadFrame;
+    final frame = _frame;
     final document = widget.layer.getText();
     if (document == null) return;
     if (widget.source.counts) {
-      writeTextSourceScalar(widget.layer, true, next.first);
-      widget.onChanged();
+      _edit((layer) => writeTextSourceScalar(layer, true, next.first));
       return;
     }
     final keys = document.keys;
@@ -86,14 +99,11 @@ class _TimelineTextRowState extends State<TimelineTextRow> {
               k,
         ]);
       }
-      writeTextSourceScalar(widget.layer, false, index);
-      widget.onChanged();
+      _edit((layer) => writeTextSourceScalar(layer, false, index));
     } else if (keys == null && keyed) {
-      widget.layer.startTextKeys(frame: frame);
-      widget.onChanged();
+      _edit((layer) => layer.startTextKeys(frame: frame));
     } else if (keys != null) {
-      widget.layer.stopTextKeys(frame: frame);
-      widget.onChanged();
+      _edit((layer) => layer.stopTextKeys(frame: frame));
     }
   }
 
@@ -104,7 +114,7 @@ class _TimelineTextRowState extends State<TimelineTextRow> {
     }
     final width = widget.valueColumn.width;
     if (source.counts) {
-      final frame = widget.playheadFrame;
+      final frame = _frame;
       return SizedBox(
         width: width,
         child: DragValueField(
@@ -121,8 +131,7 @@ class _TimelineTextRowState extends State<TimelineTextRow> {
         ),
       );
     }
-    final shown =
-        _keyed ? widget.layer.textAt(frame: widget.playheadFrame) : source.text;
+    final shown = _keyed ? widget.layer.textAt(frame: _frame) : source.text;
     if (_text == null || (_text!.text != shown && !_focus.hasFocus)) {
       _text?.dispose();
       _text = TextEditingController(text: shown);
@@ -148,6 +157,8 @@ class _TimelineTextRowState extends State<TimelineTextRow> {
             comp: widget.comp,
             onSeek: widget.onSeek,
             rowKey: 'tl-text',
+            playheadOverride: widget.artwork?.playhead,
+            steps: widget.artwork?.canSeek ?? true,
             navigatorApart: true,
             onWrite: _writeKeys,
           );

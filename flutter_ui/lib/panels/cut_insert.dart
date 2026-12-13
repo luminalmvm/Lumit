@@ -4,6 +4,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics.dart';
+import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
@@ -14,6 +15,7 @@ import '../state/dock.dart';
 import '../state/copies.dart';
 import '../state/tools.dart';
 import '../widgets/controls.dart';
+import 'artwork_target.dart';
 import 'template_place.dart' show bringTemplate;
 import 'viewer_type.dart' show viewerTypeEditRequest;
 
@@ -36,28 +38,37 @@ Future<void> insertCutGraphic(LumitState app, LumitUiState ui,
     if (template == null || ui.selectedComp != comp) return;
   }
   try {
+    if (template == null) {
+      final made = comp.createArtwork(
+        artwork: title
+            ? BridgeArtwork.title(name: l10n.menuText)
+            : BridgeArtwork.rectangle(name: l10n.toolShapeRectangle),
+        span: artworkSpan(ui, frame, target),
+      );
+      app.notifyDocumentChanged();
+      selectArtwork(ui, made);
+      final panel = title ? Panel.text : Panel.effectControls;
+      setPanelVisible(ui.split, panel, true);
+      ui.frontPanel(panel);
+      ui.workspace.touch();
+      return;
+    }
     final made = comp.cutInsertGraphic(
       graphic: kind,
       name: title ? l10n.menuText : l10n.toolShapeRectangle,
       target: target,
       startFrame: region?.start ?? frame,
       endFrame: region?.end,
-      template: template?.internalid,
+      template: template.internalid,
     );
     app.notifyDocumentChanged();
     ui.model.refresh();
     ui.selectTimelineClip(made.layer, made.clip);
-    if (title) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (ui.cutClip.value?.clip == made.clip) {
-          focusCopyWords(ui, made.layer, clip: made.clip);
-        }
-      });
-    } else {
-      setPanelVisible(ui.split, Panel.effectControls, true);
-      ui.frontPanel(Panel.effectControls);
-      ui.workspace.touch();
-    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (ui.cutClip.value?.clip == made.clip) {
+        focusCopyWords(ui, made.layer, clip: made.clip);
+      }
+    });
   } catch (_) {
     app.postNotice(title ? l10n.couldNotAddTextLayer : l10n.couldNotAddShapeLayer,
         error: true);

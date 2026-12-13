@@ -131,7 +131,8 @@ pub struct BridgeFileComp {
 pub fn comps_in_file(path: String) -> Option<Vec<BridgeFileComp>> {
     let (doc, _) = lumit_project::open(std::path::Path::new(&path)).ok()?;
     let comps = doc.items.iter().filter_map(|item| match item {
-        lumit_core::model::ProjectItem::Composition(comp) => Some(BridgeFileComp {
+        lumit_core::model::ProjectItem::Composition(comp)
+            if !super::cut::place::graphics::native::is_artwork(comp) => Some(BridgeFileComp {
             id: comp.id,
             name: comp.name.clone(),
             width: comp.width,
@@ -277,7 +278,7 @@ impl ProjectReference {
         Ok(snapshot
             .items
             .iter()
-            .filter(|i| !filed.contains(&i.id()))
+            .filter(|i| !filed.contains(&i.id()) && !matches!(i, lumit_core::model::ProjectItem::Composition(comp) if super::cut::place::graphics::native::is_artwork(comp)))
             .map(|i| item_reference(self.id, i))
             .collect())
     }

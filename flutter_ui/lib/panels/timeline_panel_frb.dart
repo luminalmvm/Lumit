@@ -111,6 +111,8 @@ import 'stagger.dart';
 import 'timeline_razor.dart';
 import 'timeline_snap.dart' show SnapTarget, snappedDelta, snapSuspended, withKeyTargets;
 import 'layer_fold_frb.dart';
+import 'clip_artwork_controls.dart';
+import 'artwork_edit_target.dart';
 import 'model_fold_rows.dart' show modelPartPath, modelPartReveal;
 import 'shape_entries.dart';
 import 'template_place.dart' show placeTemplateInTimeline;
@@ -196,6 +198,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   bool _underReveal(String path) {
     if (_revealed.isEmpty) return false;
     if (widget.cutLanes != null && path.startsWith('c:')) {
+      if (_cutRows.clipReveal.containsKey(path.split('/').first)) return true;
       final owner = _cutRows.ownerOf(path);
       if (owner != null) return _revealed.containsKey(owner);
     }
@@ -1540,6 +1543,38 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         List<String>.unmodifiable(_selectedProperties);
   }
 
+  void _followArtworkProperty() {
+    final ui = _ui!;
+    final paths = ui.selectedProperties.value;
+    if ((!paths.any((path) => artworkClipIdOf(path) != null) &&
+            !_selectedProperties.any((path) => artworkClipIdOf(path) != null)) ||
+        listEquals(_selectedProperties, paths)) {
+      return;
+    }
+    _selectedProperties
+      ..clear()
+      ..addAll(paths);
+    _graphKeySelection.clear();
+    _publishRowSelection();
+    _publishLaneKeys();
+    if (_graph) setState(() {});
+  }
+
+  void _followArtworkClip() {
+    final picked = _ui?.cutClip.value?.clip.toString();
+    final count = _selectedProperties.length;
+    _selectedProperties.removeWhere((path) {
+      final id = artworkClipIdOf(path);
+      return id != null && id != picked;
+    });
+    if (_selectedProperties.length == count) return;
+    _graphKeySelection.clear();
+    _publishPropertySelection();
+    _publishRowSelection();
+    _publishLaneKeys();
+    if (_graph) setState(() {});
+  }
+
   /// The Viewer asking for a row to be picked — a mask path it has just
   /// dragged, whose keyframe moved and whose row should therefore be the one
   /// showing.
@@ -1714,9 +1749,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   }
 
   Set<int> _keysPickedOn(String path) {
-    final channels = graphChannels(
-        layers: Provider.of<LumitUiState>(context, listen: false).model.layers,
-        selected: [path]);
+    final channels = _channelsFor(context.read<LumitUiState>(), [path]);
     // An index means the same key on each axis only while they are keyed
     // together. Apart, a value edit is the ordinary edit at the playhead.
     if (channels.any((c) =>
@@ -2407,6 +2440,11 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     _ui!.revealFilterRequest.addListener(_onRevealFilterRequested);
     _ui!.foldAllRequest.addListener(_onFoldAllRequested);
     _ui!.selectPropertyRequest.addListener(_onSelectPropertyRequested);
+    _ui!.selectedProperties.addListener(_followArtworkProperty);
+    _ui!.cutClip.addListener(_followArtworkClip);
+    if (_ui!.selectedProperties.value.any((path) => artworkClipIdOf(path) != null)) {
+      _selectedProperties.addAll(_ui!.selectedProperties.value);
+    }
     if (widget.cutLanes != null) {
       _ui!.cutCurveRequest.addListener(_onSelectPropertyRequested);
     }
@@ -2641,8 +2679,36 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
 
   List<GraphChannel> _channelsNow() {
     final ui = Provider.of<LumitUiState>(context, listen: false);
+    return _channelsFor(ui, _selectedProperties);
+  }
+
+  (CompositionReference, int?, ClipSelection)? _artworkRead;
+
+  List<GraphChannel> _channelsFor(LumitUiState ui, List<String> paths) {
     return graphChannels(
-        layers: ui.model.layers, selected: _selectedProperties);
+      layers: ui.model.layers,
+      selected: paths,
+      artworkOf: (id) {
+        final comp = ui.selectedComp;
+        final pick = ui.cutClip.value;
+        if (comp == null || pick == null || pick.clip.toString() != id) return null;
+        if (ui.artworkTargets.hasRead(comp, ui.model, pick)) {
+          return ui.artworkTargets.held(comp, ui.model, pick);
+        }
+        final key = (comp, ui.model.heldRevision, pick);
+        if (_artworkRead != key) {
+          _artworkRead = key;
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (!mounted || _artworkRead != key) return;
+            _artworkRead = null;
+            if (ui.selectedComp != comp || ui.cutClip.value != pick) return;
+            ui.artworkTargets.read(comp, ui.model, pick);
+            setState(() {});
+          });
+        }
+        return null;
+      },
+    );
   }
 
   /// The key selection the current view acts on: the graph's own, or the lane
@@ -2685,7 +2751,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// Re-resolved rather than remembered: an edit replaces a property's whole
   /// animation, so a channel held across one carries the curve as it was.
   List<GraphChannel> _selectionChannels(LumitUiState ui) =>
-      graphChannels(layers: ui.model.layers, selected: _selectionPaths());
+      _channelsFor(ui, _selectionPaths());
 
   /// The channels a **key command** acts on: the rows the key selection sits
   /// on where there is one, and the picked properties otherwise.
@@ -2708,7 +2774,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   List<GraphChannel> _commandChannels(LumitUiState ui) {
     final paths = _selectionPaths();
     if (paths.isEmpty) return _channelsNow();
-    return graphChannels(layers: ui.model.layers, selected: paths);
+    return _channelsFor(ui, paths);
   }
 
   /// The project the block tools group their writes into one undo step against.
@@ -3413,6 +3479,11 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         !(action?.startsWith('timeline.collapse.') ?? false)) {
       return false;
     }
+    if (widget.cutLanes != null &&
+        (action?.startsWith('reveal.') ?? false) &&
+        ui.keymap.actionFor(BridgeKeyContext.cut, event) != null) {
+      return false;
+    }
     if (action == 'reveal.animated') {
       return _revealTap();
     }
@@ -3765,6 +3836,21 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         ? _revealTaps + 1
         : 1;
     _lastReveal = now;
+    if (widget.cutLanes != null && _cutRows.hasPickedClips) {
+      if (_revealTaps == 1 && _cutRows.pickedClipsRevealed) _revealTaps = 3;
+      setState(() {
+        _cutRows.revealPickedClips(switch (_revealTaps) {
+          1 => RevealFilter.keyframed,
+          2 => RevealFilter.modified,
+          _ => null,
+        });
+        if (_revealTaps >= 3) {
+          _revealTaps = 0;
+          _lastReveal = null;
+        }
+      });
+      return true;
+    }
     // A fresh `U` on layers the cycle has open, with nothing else open beside
     // them and nothing folded inside them, shuts them: the key toggles, as `P`
     // and the other reveal keys do.
@@ -3903,6 +3989,10 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
               if (ids.contains(entry.layer.internallayerId.toString())) entry
           ];
     if (entries.isEmpty) return;
+    if (widget.cutLanes != null && !picked && _cutRows.hasPickedClips) {
+      setState(() => _cutRows.revealPickedClips(filter));
+      return;
+    }
     // Where an unmoved layer sits, for the one filter that asks. Read here
     // rather than in the build that follows, which may ask the engine nothing.
     if (filter == RevealFilter.modified) {
@@ -4040,6 +4130,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     _ui?.revealFilterRequest.removeListener(_onRevealFilterRequested);
     _ui?.foldAllRequest.removeListener(_onFoldAllRequested);
     _ui?.selectPropertyRequest.removeListener(_onSelectPropertyRequested);
+    _ui?.selectedProperties.removeListener(_followArtworkProperty);
+    _ui?.cutClip.removeListener(_followArtworkClip);
     _ui?.cutCurveRequest.removeListener(_onSelectPropertyRequested);
     _ui?.cutClip.removeListener(_cutRows.followClip);
     if (_ui?.deleteClaim == _claimDelete) _ui!.deleteClaim = _priorDeleteClaim;
@@ -4331,7 +4423,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         }
       }
     }
-    return graphChannels(layers: ui.model.layers, selected: paths.toList());
+    return _channelsFor(ui, paths.toList());
   }
 
   void _pickGraphProperty(String path) {
@@ -4926,6 +5018,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         layers: layers,
         selectedClip: ui.cutClip.value,
         cutClips: _cutRows.openedClips,
+        cutClipReveal: _cutRows.clipReveal,
         cutLayout: widget.cutLanes != null,
         revealedClips: _cutRows.revealedClips,
         open: _open,
@@ -4985,8 +5078,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           if (row is! FoldWaveformRow)
             foldRowPath(layer.id, row): laneKeysOf(row).length,
     };
-    final channels =
-        graphChannels(layers: ui.model.layers, selected: _selectedProperties);
+    final channels = _channelsFor(ui, _selectedProperties);
     _publishKeyEase(ui, channels);
     final work = _workOf(ui, comp);
     // The block heights, as a plain list. Still needed even though the rows

@@ -645,10 +645,12 @@ void main() {
       expect(visibleWindow().end, closeTo(cutWindow.end, 1));
       ui.selectTimelineClip(layer, right.id);
       await tester.pump();
-      await tester.sendKeyEvent(LogicalKeyboardKey.keyU);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.keyU);
       await tester.pump();
+      expect(painter().handles, isTrue);
       expect(control('tl-keys-$retime'), findsOneWidget);
       expect(diamonds, findsOneWidget);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.keyU);
       expect(project.historyEntries().length, afterKey);
       await tester.pumpWidget(const SizedBox.shrink());
       ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
@@ -673,8 +675,12 @@ void main() {
     });
   }
   testWidgets(
-      'the Cut handles on authored text and shapes trim their original layers',
+      'a layer composition keeps its work when its layers move and trim on Cut',
       (tester) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(1600, 900);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
     final session = freshProject();
     final ui = session.uiState;
     final project = session.state.project!;
@@ -682,10 +688,11 @@ void main() {
     final picture = host.cutInsertGraphic(
         graphic: BridgeGraphic.rectangle, name: 'Rectangle', startFrame: 0);
     final comp = host.cutClipToComposition(clip: picture.clip)!;
+    ui.setSelectedComp(host, atFrame: 18);
+    ui.openTimelineSource(host, picture.layer, picture.clip, comp);
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
     final shape = comp.getLayers().single;
     final text = comp.addTextLayer();
-    ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
-    ui.setSelectedComp(comp);
     for (final layer in [text, shape]) {
       final zero = comp.timeOfFrame(frame: 0);
       layer.setSpan(
@@ -694,10 +701,48 @@ void main() {
               outPoint: comp.timeOfFrame(frame: 40),
               startOffset: zero));
     }
+    text.setParent(parent: shape.internallayerId, frame: 0);
+    final key = BridgeKeyframe(
+        time: comp.timeOfFrame(frame: 10),
+        value: 110,
+        interpIn: const BridgeSideInterp.linear(),
+        interpOut: const BridgeSideInterp.linear(),
+    );
+    BridgeKeyframe scaleKey(LayerReference layer) =>
+        (layer.getTransform().scaleX as BridgeScalar_Keyframed).field0.single;
+    text.setTransform(prop: BridgeTransformProp.scaleX, value: BridgeScalar.keyframed([key]));
+    (int, double, BridgeSideInterp, BridgeSideInterp) layerKey(LayerReference layer) {
+      final key = scaleKey(layer);
+      return (
+        comp.frameAtTime(time: key.time) -
+            comp.frameAtTime(time: layer.getSpan().startOffset),
+        key.value,
+        key.interpIn,
+        key.interpOut,
+      );
+    }
+    final authoredKey = layerKey(text);
+    final placement = picture.layer.getClips().single;
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+    ui.scrubTo(100);
     ui.model.refresh();
     await tester.pumpWidget(hostPanel(
         child: const CutTimelinePanelFrb(), state: session.state, uiState: ui));
     await tester.pumpAndSettle();
+    final bar = find.byKey(ValueKey('tl-bar-body-${text.internallayerId}'));
+    final beforeMove = text.getSpan();
+    final move = await tester.startGesture(tester.getCenter(bar),
+        kind: PointerDeviceKind.mouse);
+    await move.moveBy(const Offset(24, 0));
+    await tester.pump();
+    await move.moveBy(const Offset(48, 0));
+    await tester.pump();
+    await move.up();
+    await tester.pumpAndSettle();
+    final moved = text.getSpan();
+    expect(comp.frameAtTime(time: moved.startOffset), greaterThan(0));
+    expect(layerKey(text), authoredKey);
+    expect(text.getParent(), shape.internallayerId);
     for (final layer in [text, shape]) {
       final before = layer.getSpan();
       final bar = find.byKey(ValueKey('tl-bar-body-${layer.internallayerId}'));
@@ -710,7 +755,8 @@ void main() {
       await drag.moveBy(Offset(-bounds.width / 4, 0));
       await drag.up();
       await tester.pump();
-      expect(comp.frameAtTime(time: layer.getSpan().outPoint), lessThan(40));
+      expect(comp.frameAtTime(time: layer.getSpan().outPoint),
+          lessThan(comp.frameAtTime(time: before.outPoint)));
       expect(layer.getSpan().startOffset, before.startOffset);
       expect(ui.selectedLayer.value, layer);
       expect(ui.selectedCutPlacements, isEmpty);
@@ -719,8 +765,56 @@ void main() {
       await tester.pump();
       expect(layer.getSpan(), before);
     }
-    expect(text.getText(), isNotNull);
+    project.undo();
+    ui.model.refresh();
+    await tester.pump();
+    expect(text.getSpan(), beforeMove);
+    project.redo();
+    ui.model.refresh();
+    await tester.pump();
+    expect(text.getSpan(), moved);
+
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
+    expect(ui.selectedComp, comp);
     expect(comp.getLayers(), containsAll([text, shape]));
+    expect(layerKey(text), authoredKey);
+    expect(text.getParent(), shape.internallayerId);
+    expect(text.getText(), isNotNull);
+    ui.returnToTimeline(host);
+    expect(ui.playheadFrame.value, 18);
+    expect(ui.cutClip.value?.clip, picture.clip);
+    final programmeClip = picture.layer.getClips().single;
+    expect(
+      (programmeClip.id, programmeClip.source, programmeClip.startFrame,
+       programmeClip.endFrame, programmeClip.sourceIn, programmeClip.sourceOut),
+      (placement.id, placement.source, placement.startFrame,
+       placement.endFrame, placement.sourceIn, placement.sourceOut),
+    );
+
+    final savedKey = scaleKey(text);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.runAsync(() async {
+      final directory = await Directory.systemTemp.createTemp('lumit-revise');
+      try {
+        final path = '${directory.path}/Revise.lum';
+        await project.save(path: path);
+        await session.state.openProject(path, recover: false, ask: false);
+        final opened = session.state.project!;
+        expect(opened.internalid, isNot(project.internalid));
+        final reopened = CompositionReference(
+            internalproject: opened.internalid, internalid: comp.internalid);
+        final layer = reopened.getLayers().singleWhere(
+            (layer) => layer.internallayerId == text.internallayerId);
+        expect(layer.getSpan(), moved);
+        expect(scaleKey(layer), savedKey);
+        expect(layer.getParent(), shape.internallayerId);
+      } finally {
+        await session.state.newProject(ask: false, blank: true);
+        await directory.delete(recursive: true);
+      }
+    });
+    await tester.pump(const Duration(milliseconds: 200));
+    ui.previewProgress.stop();
   });
 
   testWidgets('Cut trims and stretches only the grabbed precomp placement',

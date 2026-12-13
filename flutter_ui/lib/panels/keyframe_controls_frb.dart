@@ -309,6 +309,7 @@ class PlayheadKeyedField extends StatelessWidget {
   final double? resetTo;
 
   final ValueChanged<BridgeScalar> onWrite;
+  final ValueListenable<int>? playheadOverride;
 
   const PlayheadKeyedField({
     super.key,
@@ -318,6 +319,7 @@ class PlayheadKeyedField extends StatelessWidget {
     required this.min,
     required this.max,
     required this.onWrite,
+    this.playheadOverride,
     this.decimals = 1,
     this.suffix,
     this.resetTo,
@@ -325,7 +327,7 @@ class PlayheadKeyedField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<int>(
-        valueListenable:
+        valueListenable: playheadOverride ??
             Provider.of<LumitUiState>(context, listen: false).playheadFrame,
         builder: (context, frame, _) => KeyedValueField(
           fieldKey: fieldKey,
@@ -371,6 +373,7 @@ class KeyframeControlsFrb extends StatelessWidget implements RowKeys {
   final CompositionReference comp;
 
   final ValueChanged<int> onSeek;
+  final ValueListenable<int>? playheadOverride;
 
   final String rowKey;
 
@@ -411,6 +414,7 @@ class KeyframeControlsFrb extends StatelessWidget implements RowKeys {
     required this.onWrite,
     required this.comp,
     required this.onSeek,
+    this.playheadOverride,
     required this.rowKey,
     this.fixedColumns = false,
     this.navigatorOnly = false,
@@ -427,6 +431,7 @@ class KeyframeControlsFrb extends StatelessWidget implements RowKeys {
         onWrite: onWrite,
         comp: comp,
         onSeek: onSeek,
+        playheadOverride: playheadOverride,
         rowKey: rowKey,
         fixedColumns: !fold,
         navigatorOnly: true,
@@ -512,7 +517,7 @@ class KeyframeControlsFrb extends StatelessWidget implements RowKeys {
     // The live playhead, not the one captured when the panel last drew: the
     // diamond fills exactly while the playhead sits on a key, and hollows the
     // moment it scrubs away (docs/07 §4.3).
-    final playhead =
+    final playhead = playheadOverride ??
         Provider.of<LumitUiState>(context, listen: false).playheadFrame;
     // **A still row does not listen.** With no keys there is no diamond to
     // fill, no neighbour to step to and no curve to sample, so every frame
@@ -747,6 +752,7 @@ class PathKeyframesFrb extends StatelessWidget implements RowKeys {
 
   final bool navigatorApart;
   final bool navigatorOnly;
+  final ValueListenable<int>? playheadOverride;
 
   const PathKeyframesFrb({
     super.key,
@@ -759,6 +765,7 @@ class PathKeyframesFrb extends StatelessWidget implements RowKeys {
     required this.onChanged,
     this.navigatorApart = false,
     this.navigatorOnly = false,
+    this.playheadOverride,
   });
 
   @override
@@ -772,6 +779,7 @@ class PathKeyframesFrb extends StatelessWidget implements RowKeys {
           comp: comp,
           onSeek: onSeek,
           onChanged: onChanged,
+          playheadOverride: playheadOverride,
           navigatorOnly: true,
         );
 
@@ -833,7 +841,7 @@ class PathKeyframesFrb extends StatelessWidget implements RowKeys {
 
   @override
   Widget build(BuildContext context) {
-    final playhead =
+    final playhead = playheadOverride ??
         Provider.of<LumitUiState>(context, listen: false).playheadFrame;
     if (!_animated) return _build(context, playhead.value, playhead);
     return ValueListenableBuilder<int>(

@@ -24,6 +24,7 @@ pub(crate) mod duplicate;
 mod graph_preview;
 mod groups;
 pub(crate) mod text;
+pub(crate) mod shape_artwork;
 pub(crate) mod switches;
 
 /// One timeline marker (docs/03 §11): a cue on the comp's timebase, and — when
@@ -1323,39 +1324,8 @@ impl CompositionReference {
         name: String,
         contents: Vec<crate::api::layer::BridgeShapeItem>,
     ) -> Result<LayerReference, BridgeError> {
-        use lumit_core::anim::Property;
-        use lumit_core::model::TransformGroup;
-
-        if contents.is_empty() || contents.iter().any(|i| i.vertices.len() < 2) {
-            return Err(BridgeError::EmptyPath);
-        }
         let comp = self.composition()?;
-        // A fresh layer starts at the head of the comp, so its own clock is
-        // the composition's: no offset to carry.
-        let items: Vec<lumit_core::shape::modifier::ShapeEntry> = contents
-            .iter()
-            .map(|i| {
-                i.write_item(lumit_core::time::Rational::ZERO)
-                    .map(lumit_core::shape::modifier::ShapeEntry::Item)
-            })
-            .collect::<Result<_, _>>()?;
-        // The art's own box: the layer's natural size, and where it sits.
-        let (x0, y0, _x1, _y1) =
-            lumit_core::shape::contents_bounds(&items, 0.0).ok_or(BridgeError::EmptyPath)?;
-
-        let layer = crate::edits::base_layer(
-            name,
-            lumit_core::model::LayerKind::Shape { contents: items },
-            comp.duration.0,
-            TransformGroup {
-                anchor_x: Property::fixed(0.0),
-                anchor_y: Property::fixed(0.0),
-                position_x: Property::fixed(x0),
-                position_y: Property::fixed(y0),
-                ..TransformGroup::default()
-            },
-        );
-        self.add_at(layer, None)
+        self.add_at(shape_artwork::layer(&comp, name, &contents)?, None)
     }
 
     /// Add a text layer **where the Type tool clicked**, already holding the
@@ -1379,36 +1349,8 @@ impl CompositionReference {
         x: f64,
         y: f64,
     ) -> Result<LayerReference, BridgeError> {
-        use lumit_core::anim::Property;
-        use lumit_core::model::TransformGroup;
-
         let comp = self.composition()?;
-        // A brand-new layer starts its source at zero, so any keys on the
-        // offset dial arrive on the comp's clock unshifted.
-        let document =
-            crate::api::assets::text_document_of(document, lumit_core::time::Rational::ZERO)?;
-        // The point clicked is where the baseline starts, which for an empty
-        // line is where a capital letter would stand. A styled block keeps
-        // some room round its words, so the line starts a little way in.
-        let empty = lumit_text::layout(&lumit_text::TextBlock::of(&document, ""), false);
-        let start = empty.lines.first();
-        let baseline = start.map_or(0.0, |l| f64::from(l.baseline));
-        let left = start
-            .and_then(|l| l.carets.first())
-            .map_or(0.0, |x| f64::from(*x));
-        let layer = crate::edits::base_layer(
-            "Text".into(),
-            lumit_core::model::LayerKind::Text { document },
-            comp.duration.0,
-            TransformGroup {
-                anchor_x: Property::fixed(left),
-                anchor_y: Property::fixed(baseline),
-                position_x: Property::fixed(x),
-                position_y: Property::fixed(y),
-                ..TransformGroup::default()
-            },
-        );
-        self.add_at(layer, None)
+        self.add_at(text::at(&comp, document, x, y)?, None)
     }
 
     /// Add a Camera layer looking at the comp centre from the After Effects

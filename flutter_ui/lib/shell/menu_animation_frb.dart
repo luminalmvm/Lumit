@@ -52,6 +52,7 @@ import 'menu_layer_frb.dart' show onSelection;
 List<GraphChannel> selectedChannels(LumitUiState ui) => graphChannels(
       layers: ui.model.layers,
       selected: ui.selectedProperties.value,
+      artworkOf: ui.heldArtwork,
     );
 
 /// The first key sitting on the playhead across the picked rows, or null.

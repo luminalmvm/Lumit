@@ -52,6 +52,7 @@ import '../shell/menu_bar_frb.dart'
     show cutSelectionFrb, exportFrb, insertEmptyLayer, newLayerRow;
 import 'cut_buses.dart';
 import 'cut_insert.dart';
+import 'artwork_target.dart';
 import 'cut_kinds.dart';
 import 'template_place.dart' show placeTemplateInCut;
 import 'retime_commands.dart' show askToFreezeClips;
@@ -102,7 +103,7 @@ import 'waveform_reveal.dart';
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'graph_maths.dart'
     show envelopeStretchedOnto, evaluateScalar, keysOf, rationalSeconds;
-import 'layer_fold_frb.dart' show asOneUndoStep, timeOfSubframe;
+import 'layer_fold_frb.dart' show asOneUndoStep, foldRowPath, timeOfSubframe;
 import 'normalise_commands.dart';
 import 'placeholder.dart';
 import 'speed_envelope.dart';
@@ -4156,7 +4157,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     rows.update(_tracks.where((r) => r.kind != CutTrackKind.layerSound).map((r) => r.entry),
         t.density.laneRow, {for (final track in _tracks) if (track.below) track.entry.layer.internallayerId.toString(): true});
     final heights = [for (final track in _tracks)
-      _heightOf(track) + rows.properties(track.id).length * t.density.laneRow];
+      _heightOf(track) + rows.propertyHeight(track.id)];
     _tops = cutTrackTops(heights);
     _restoreFoldHeader();
 
@@ -4673,8 +4674,21 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                           head,
                           SingleChildScrollView(scrollDirection: Axis.horizontal, child: SizedBox(
                             width: max(_propertyOutlineWidth, _outlineWidth),
-                            child: Column(children: [for (final row in properties)
-                              SizedBox(height: t.density.laneRow, child: _propertyRows!.outline(track.id, row))]),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                for (final row in properties) ...[
+                                  SizedBox(
+                                    key: ValueKey(foldRowPath(track.id, row)),
+                                    height: t.density.laneRow,
+                                    child: _propertyRows!.outline(track.id, row),
+                                  ),
+                                  if (_propertyRows!.artworkBelow(track.id, row)
+                                      case final artwork?)
+                                    artwork,
+                                ],
+                              ],
+                            ),
                           )),
                         ]);
                       },
@@ -4738,9 +4752,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
 
   double _foldHeaderTop(int index, String? path) {
     final track = _tracks[index];
-    final row = path == null ? -1 : _propertyRows!.indexOfProperty(track.id, path);
-    if (row < 0) return _tops[index];
-    return _tops[index] + _heightOf(track) + row * (_trackHeight / 2);
+    final top = path == null ? null : _propertyRows!.propertyTop(track.id, path);
+    if (top == null) return _tops[index];
+    return _tops[index] + _heightOf(track) + top;
   }
 
   void _holdFoldHeader(String id, String? path) {
