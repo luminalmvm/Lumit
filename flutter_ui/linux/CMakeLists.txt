@@ -149,23 +149,26 @@ else()
   set(LUMIT_CARGO_DIR "release")
   set(LUMIT_CARGO_RELEASE "--release")
 endif()
-add_custom_target(lumit_brokers ALL
-  COMMAND cargo build -p lumit-ofx-broker -p lumit-aplug-broker -p lumit-media-broker -p lumit-cli ${LUMIT_CARGO_RELEASE}
-  WORKING_DIRECTORY "${LUMIT_WORKSPACE_DIR}"
-  VERBATIM
-  COMMENT "Building the plugin brokers")
-add_dependencies(${BINARY_NAME} lumit_brokers)
-install(PROGRAMS "${LUMIT_WORKSPACE_DIR}/target/${LUMIT_CARGO_DIR}/lumit-ofx-broker"
-  DESTINATION "${CMAKE_INSTALL_PREFIX}"
-  COMPONENT Runtime)
-install(PROGRAMS "${LUMIT_WORKSPACE_DIR}/target/${LUMIT_CARGO_DIR}/lumit-aplug-broker"
-  DESTINATION "${CMAKE_INSTALL_PREFIX}"
-  COMPONENT Runtime)
-install(PROGRAMS "${LUMIT_WORKSPACE_DIR}/target/${LUMIT_CARGO_DIR}/lumit-media-broker"
-  DESTINATION "${CMAKE_INSTALL_PREFIX}"
-  COMPONENT Runtime)
+set(LUMIT_CARGO_TARGET_DIR "${LUMIT_WORKSPACE_DIR}/target")
+if(DEFINED ENV{CARGO_TARGET_DIR})
+  get_filename_component(LUMIT_CARGO_TARGET_DIR "$ENV{CARGO_TARGET_DIR}" ABSOLUTE
+    BASE_DIR "${LUMIT_WORKSPACE_DIR}")
+endif()
+if(NOT DEFINED ENV{LUMIT_PREBUILT_BRIDGE})
+  add_custom_target(lumit_brokers ALL
+    COMMAND cargo build -p lumit-ofx-broker -p lumit-aplug-broker -p lumit-media-broker -p lumit-cli ${LUMIT_CARGO_RELEASE}
+    WORKING_DIRECTORY "${LUMIT_WORKSPACE_DIR}"
+    VERBATIM
+    COMMENT "Building the plugin brokers")
+  add_dependencies(${BINARY_NAME} lumit_brokers)
+endif()
+foreach(broker lumit-ofx-broker lumit-aplug-broker lumit-media-broker)
+  install(PROGRAMS "${LUMIT_CARGO_TARGET_DIR}/${LUMIT_CARGO_DIR}/${broker}"
+    DESTINATION "${CMAKE_INSTALL_PREFIX}"
+    COMPONENT Runtime)
+endforeach()
 # The command line goes with them. It runs from liblumit_bridge.so in lib/,
 # which finds FFmpeg there through its own rpath.
-install(PROGRAMS "${LUMIT_WORKSPACE_DIR}/target/${LUMIT_CARGO_DIR}/lumit-cli"
+install(PROGRAMS "${LUMIT_CARGO_TARGET_DIR}/${LUMIT_CARGO_DIR}/lumit-cli"
   DESTINATION "${CMAKE_INSTALL_PREFIX}"
   COMPONENT Runtime)

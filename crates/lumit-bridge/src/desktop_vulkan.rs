@@ -51,3 +51,8 @@ pub unsafe extern "C" fn lumit_vulkan_release_frame(frame: *mut DesktopImageLeas
 pub extern "C" fn lumit_vulkan_frame_reads(token: u64) -> u64 {
     lumit_render::vulkan_viewer::frame_reads(token)
 }
+
+#[no_mangle]
+pub extern "C" fn lumit_vulkan_frame_event(token: u64, ready: u64, kind: u32, micros: u64) {
+    lumit_render::vulkan_viewer::frame_event(token, ready, kind, micros);
+}

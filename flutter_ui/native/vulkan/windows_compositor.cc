@@ -51,6 +51,7 @@ struct CompositorVulkan::Store {
   std::shared_ptr<View> view;
   FlutterVulkanImage image{};
   bool presented = false;
+  lumit::FrameBatch batch{};
 };
 
 std::unique_ptr<CompositorVulkan> CompositorVulkan::Create(
@@ -82,7 +83,10 @@ std::unique_ptr<CompositorVulkan> CompositorVulkan::Create(
       GetProcAddress(host->bridge_, "lumit_vulkan_acquire_frame"));
   host->release_ = reinterpret_cast<LumitReleaseFrame>(
       GetProcAddress(host->bridge_, "lumit_vulkan_release_frame"));
-  if (!open || !host->close_ || !host->acquire_ || !host->release_)
+  host->presentation_.report = reinterpret_cast<LumitReportFrame>(
+      GetProcAddress(host->bridge_, "lumit_vulkan_frame_event"));
+  if (!open || !host->close_ || !host->acquire_ || !host->release_ ||
+      !host->presentation_.report)
     return nullptr;
   host->lease_ = open(&host->info_);
   if (!host->lease_ || !host->info_) return nullptr;
@@ -159,14 +163,8 @@ FlutterRendererConfig CompositorVulkan::Config() const {
 
 bool CompositorVulkan::AcquireTexture(int64_t token,
                                       FlutterVulkanExternalImage* out) {
-  if (!lumit::AcquireViewerImage(vk_, device_, queue_, acquire_, release_,
-                                 token, out))
-    return false;
-  out->draw_context = this;
-  out->did_draw = [](void* host) {
-    static_cast<CompositorVulkan*>(host)->sampled_viewer_ = true;
-  };
-  return true;
+  return lumit::AcquireViewerImage(vk_, device_, queue_, acquire_, release_,
+                                    presentation_, token, out);
 }
 
 bool CompositorVulkan::CreateBackingStore(
@@ -201,6 +199,7 @@ bool CompositorVulkan::CreateBackingStore(
   VkFormat format{};
   VkExtent2D extent{static_cast<uint32_t>(config.size.width),
                     static_cast<uint32_t>(config.size.height)};
+  const auto acquiring = lumit::FrameClock::now();
   if (entry->swap->Acquire(extent, &image, &format) != VK_SUCCESS) return false;
   if (entry->swap->extent().width != extent.width ||
       entry->swap->extent().height != extent.height) {
@@ -210,6 +209,7 @@ bool CompositorVulkan::CreateBackingStore(
   auto* store = new Store{entry};
   store->image = {sizeof(FlutterVulkanImage), reinterpret_cast<uint64_t>(image),
                   static_cast<uint32_t>(format)};
+  presentation_.Begin(store->batch, acquiring);
   out->type = kFlutterBackingStoreTypeVulkan;
   out->user_data = store;
   out->vulkan.struct_size = sizeof(FlutterVulkanBackingStore);
@@ -220,6 +220,7 @@ bool CompositorVulkan::CreateBackingStore(
 
 bool CompositorVulkan::CollectBackingStore(const FlutterBackingStore* out) {
   std::unique_ptr<Store> store(static_cast<Store*>(out->user_data));
+  presentation_.End(store->batch);
   if (!store->presented) store->view->swap->Discard();
   return true;
 }
@@ -235,14 +236,17 @@ bool CompositorVulkan::Present(FlutterWindowsView* view,
   auto* store = static_cast<Store*>(layers[0]->backing_store->user_data);
   if (!store || !store->view || store->view->window != view->GetWindowHandle())
     return false;
+  const auto presenting = lumit::FrameClock::now();
   const auto status =
       store->view->swap->Present(reinterpret_cast<VkImage>(store->image.image));
   store->presented = status == VK_SUCCESS || status == VK_SUBOPTIMAL_KHR;
+  const bool showed_viewer = presentation_.End(
+      store->batch, store->presented, lumit::ElapsedMicros(presenting));
   if (store->presented && first_window_) {
     TraceFirst("windowPresent");
     first_window_ = false;
   }
-  if (store->presented && sampled_viewer_ && first_viewer_) {
+  if (showed_viewer && first_viewer_) {
     TraceFirst("viewerPresent");
     first_viewer_ = false;
   }

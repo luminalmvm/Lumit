@@ -44,7 +44,9 @@ Future<void> main() async {
     }
     if (body['method'] == 'probe.echo' &&
         body['params']['value'] == 'roundtrip' &&
-        !echoed.isCompleted) echoed.complete();
+        !echoed.isCompleted) {
+        echoed.complete();
+      }
   });
   try {
     await File('${scratch.path}/index.html').writeAsString('''<!doctype html>
@@ -66,8 +68,9 @@ Future<void> main() async {
     await place(true, Float64List(0));
     await ask<void>('load', {'url': '$origin/index.html'});
     final adapter = await renderer.future.timeout(const Duration(seconds: 25));
-    if (!adapter.contains('Vulkan'))
+    if (!adapter.contains('Vulkan')) {
       throw StateError('WebGL renderer: $adapter');
+    }
     await echoed.future.timeout(const Duration(seconds: 10));
     bool green = false;
     for (var attempt = 0; attempt < 30 && !green; attempt++) {

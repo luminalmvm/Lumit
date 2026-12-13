@@ -1,0 +1,15 @@
+diff --git a/engine/src/flutter/shell/platform/embedder/embedder_external_view_embedder.cc b/engine/src/flutter/shell/platform/embedder/embedder_external_view_embedder.cc
+--- a/engine/src/flutter/shell/platform/embedder/embedder_external_view_embedder.cc
++++ b/engine/src/flutter/shell/platform/embedder/embedder_external_view_embedder.cc
+@@ -10,4 +10,5 @@
+ #include "flutter/common/constants.h"
+ #include "flutter/shell/platform/embedder/embedder_layers.h"
+ #include "flutter/shell/platform/embedder/embedder_render_target.h"
++#include "flutter/shell/platform/embedder/viewer_draws.h"
+ #include "third_party/skia/include/gpu/ganesh/GrDirectContext.h"
+@@ -53,4 +54,5 @@
+ void EmbedderExternalViewEmbedder::Reset() {
++  lumit::viewer_draws.clear();
+   pending_views_.clear();
+   composition_order_.clear();
+ }

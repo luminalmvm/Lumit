@@ -42,7 +42,10 @@ std::unique_ptr<GtkCompositor> GtkCompositor::Open() {
       dlsym(h->bridge_, "lumit_vulkan_release_frame"));
   h->reads_ = reinterpret_cast<decltype(h->reads_)>(
       dlsym(h->bridge_, "lumit_vulkan_frame_reads"));
-  if (!open || !h->close_ || !h->acquire_ || !h->release_ || !h->reads_)
+  h->presentation_.report = reinterpret_cast<LumitReportFrame>(
+      dlsym(h->bridge_, "lumit_vulkan_frame_event"));
+  if (!open || !h->close_ || !h->acquire_ || !h->release_ || !h->reads_ ||
+      !h->presentation_.report)
     return nullptr;
   h->lease_ = open(&h->info_);
   if (!h->lease_ || !h->info_) return nullptr;
@@ -99,14 +102,8 @@ FlutterRendererConfig GtkCompositor::Config() const {
 }
 
 bool GtkCompositor::Sample(int64_t token, FlutterVulkanExternalImage* out) {
-  if (!AcquireViewerImage(vk_, device_, queue_, acquire_, release_, token, out))
-    return false;
-  out->draw_context = this;
-  out->did_draw = [](void* host) {
-    static_cast<GtkCompositor*>(host)->sampled_viewer_.store(
-        true, std::memory_order_relaxed);
-  };
-  return true;
+  return lumit::AcquireViewerImage(vk_, device_, queue_, acquire_, release_,
+                                    presentation_, token, out);
 }
 std::shared_ptr<GtkCompositor::View> GtkCompositor::Find(FlutterViewId id) {
   std::lock_guard<std::mutex> guard(lock_);
@@ -144,6 +141,7 @@ bool GtkCompositor::Create(const FlutterBackingStoreConfig& config,
                   static_cast<uint32_t>(config.size.height)};
   VkImage image{};
   VkFormat format{};
+  const auto acquiring = lumit::FrameClock::now();
   if (view->swap->Acquire(size, &image, &format) != VK_SUCCESS) return false;
   if (view->swap->extent().width != size.width ||
       view->swap->extent().height != size.height) {
@@ -154,6 +152,7 @@ bool GtkCompositor::Create(const FlutterBackingStoreConfig& config,
       new Store{std::move(view),
                 {sizeof(FlutterVulkanImage), reinterpret_cast<uint64_t>(image),
                  static_cast<uint32_t>(format)}};
+  presentation_.Begin(store->batch, acquiring);
   out->type = kFlutterBackingStoreTypeVulkan;
   out->user_data = store;
   out->vulkan.struct_size = sizeof(out->vulkan);
@@ -163,6 +162,7 @@ bool GtkCompositor::Create(const FlutterBackingStoreConfig& config,
 }
 bool GtkCompositor::Collect(const FlutterBackingStore* out) {
   std::unique_ptr<Store> store(static_cast<Store*>(out->user_data));
+  presentation_.End(store->batch);
   if (!store->presented) store->view->swap->Discard();
   return true;
 }
@@ -173,15 +173,17 @@ bool GtkCompositor::Present(const FlutterPresentViewInfo& info) {
     return false;
   auto* store = static_cast<Store*>(info.layers[0]->backing_store->user_data);
   if (!store || store->view != Find(info.view_id)) return false;
-  auto status =
+  const auto presenting = lumit::FrameClock::now();
+  const auto status =
       store->view->swap->Present(reinterpret_cast<VkImage>(store->image.image));
   store->presented = status == VK_SUCCESS || status == VK_SUBOPTIMAL_KHR;
+  const bool showed_viewer = presentation_.End(
+      store->batch, store->presented, lumit::ElapsedMicros(presenting));
   if (store->presented && first_window_) {
     TraceFirst("windowPresent");
     first_window_ = false;
   }
-  if (store->presented && first_viewer_ &&
-      sampled_viewer_.load(std::memory_order_relaxed)) {
+  if (showed_viewer && first_viewer_) {
     TraceFirst("viewerPresent");
     first_viewer_ = false;
   }

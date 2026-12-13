@@ -41,6 +41,7 @@ class GtkCompositor {
     std::shared_ptr<View> view;
     FlutterVulkanImage image;
     bool presented{};
+    FrameBatch batch{};
   };
   std::shared_ptr<View> Find(FlutterViewId);
   void* bridge_{};
@@ -58,7 +59,7 @@ class GtkCompositor {
   uint32_t family_{};
   VulkanDispatch vk_;
   UiQueue::Lease queue_access_;
-  std::atomic<bool> sampled_viewer_{false};
+  Presentation presentation_;
   bool first_window_{true};
   bool first_viewer_{true};
   std::mutex lock_;

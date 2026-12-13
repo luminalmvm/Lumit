@@ -35,12 +35,13 @@ void EmbedderExternalTextureVK::Paint(PaintContext& context,
         kPremul_SkAlphaType, nullptr, acquired.release, acquired.user_data);
     if (!image) return;
     last_ = DlImageSkia::Make(std::move(image));
+    draw_context_ = acquired.draw_context;
+    did_draw_ = acquired.did_draw;
   }
   if (last_) {
     context.canvas->DrawImageRect(last_, DlRect::Make(last_->GetBounds()),
                                   bounds, sampling, context.paint);
-    if (acquired.did_draw)
-      acquired.did_draw(acquired.draw_context);
+    if (did_draw_) did_draw_(draw_context_);
   }
 }
 }  // namespace flutter

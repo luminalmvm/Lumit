@@ -20,5 +20,7 @@ class EmbedderExternalTextureVK final : public Texture {
  private:
   Callback callback_;
   sk_sp<DlImage> last_;
+  void* draw_context_{};
+  void (*did_draw_)(void*){};
 };
 }  // namespace flutter

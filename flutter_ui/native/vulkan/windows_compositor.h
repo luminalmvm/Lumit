@@ -49,7 +49,7 @@ class CompositorVulkan final : public Compositor {
   lumit::UiQueue::Lease queue_access_;
   bool first_window_{true};
   bool first_viewer_{true};
-  bool sampled_viewer_{false};
+  lumit::Presentation presentation_;
   VkInstance instance_{};
   VkPhysicalDevice physical_{};
   VkDevice device_{};

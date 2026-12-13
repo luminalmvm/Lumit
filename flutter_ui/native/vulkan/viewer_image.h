@@ -9,7 +9,8 @@ namespace lumit {
 // through the last draw and releases it even when the image is discarded.
 inline bool AcquireViewerImage(const VulkanDispatch& vk, VkDevice device,
                                VkQueue queue, LumitAcquireFrame acquire,
-                               LumitReleaseFrame release, int64_t token,
+                               LumitReleaseFrame release, Presentation& presentation,
+                               int64_t token,
                                FlutterVulkanExternalImage* out) {
   const LumitVulkanImage* image{};
   void* owned = acquire(static_cast<uint64_t>(token), &image);
@@ -21,7 +22,12 @@ inline bool AcquireViewerImage(const VulkanDispatch& vk, VkDevice device,
     VkFence fence;
     LumitReleaseFrame release;
     void* frame;
+    Presentation* host;
+    LumitReportFrame report;
+    uint64_t token;
+    uint64_t serial;
   };
+  const auto start = FrameClock::now();
   VkSemaphore ready = reinterpret_cast<VkSemaphore>(image->timeline);
   VkTimelineSemaphoreSubmitInfo timeline{
       VK_STRUCTURE_TYPE_TIMELINE_SEMAPHORE_SUBMIT_INFO};
@@ -41,17 +47,29 @@ inline bool AcquireViewerImage(const VulkanDispatch& vk, VkDevice device,
     release(owned);
     return false;
   }
+  const auto id = static_cast<uint64_t>(token);
+  presentation.report(id, image->ready, LumitFrameEvent::kWaitForImage,
+                      ElapsedMicros(start));
   out->image = image->image;
   out->width = image->width;
   out->height = image->height;
   out->format = image->format;
   out->user_data = new RasterLease{
-      device, vk.vkWaitForFences, vk.vkDestroyFence, fence, release, owned};
+      device, vk.vkWaitForFences, vk.vkDestroyFence, fence, release, owned,
+      &presentation, presentation.report, id, image->ready};
+  out->draw_context = out->user_data;
+  out->did_draw = [](void* p) {
+    auto* sample = static_cast<RasterLease*>(p);
+    sample->host->Draw(sample->token, sample->serial);
+  };
   out->release = [](void* p) {
     std::unique_ptr<RasterLease> lease(static_cast<RasterLease*>(p));
     // Normally Skia has already completed the draw. A discarded image can
     // release earlier, while its queue wait still references the semaphore.
+    const auto waiting = FrameClock::now();
     lease->wait(lease->device, 1, &lease->fence, VK_TRUE, UINT64_MAX);
+    lease->report(lease->token, lease->serial, LumitFrameEvent::kReleaseWait,
+                  ElapsedMicros(waiting));
     lease->destroy(lease->device, lease->fence, nullptr);
     lease->release(lease->frame);
   };

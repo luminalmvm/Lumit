@@ -7,21 +7,21 @@ import shutil
 import subprocess
 import sys
 
-from prepare_engine import REVISION, prepare
+from prepare_engine import PINS, REVISION, prepare
 
 WINDOWS = sys.platform == "win32"
 LIBRARY = "flutter_windows.dll" if WINDOWS else "libflutter_linux_gtk.so"
 TARGET = "flutter_windows" if WINDOWS else "flutter_linux_gtk"
 EXPORT = b"FlutterDesktopVulkanViewerRegister" if WINDOWS else b"fl_desktop_vulkan_viewer"
 ROOT = Path(__file__).resolve().parents[3]
-DEPOT_REVISION = "5e62d28ce5da547b656f808783a17a1741be4e8d"
+DEPOT_REVISION = PINS["depot"]
 
 
 def checked(path):
     if not path.is_file():
         raise SystemExit(f"Missing Vulkan Flutter shell at {path}. Run desktop_shell.py build for this configuration.")
     with path.open("rb") as file, mmap.mmap(file.fileno(), 0, access=mmap.ACCESS_READ) as image:
-        if image.find(EXPORT + b"\0") == -1:
+        if image.find(EXPORT + b"\0") == -1 or image.find(b"lumit_vulkan_frame_event\0") == -1:
             raise SystemExit(f"{path} lacks the native Vulkan viewer API")
     return path
 
