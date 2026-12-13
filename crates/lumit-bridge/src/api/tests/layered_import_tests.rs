@@ -859,3 +859,61 @@ fn an_illustrator_document_comes_in_as_shape_layers() {
         "no footage to read"
     );
 }
+
+#[cfg(feature = "media")]
+#[test]
+fn a_cancelled_import_leaves_the_project_as_it_was() {
+    use lumit_media::psd::fixture::{document, Layer};
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let layers = [
+        Layer::solid("Background", [0, 0, 32, 32], [255, 0, 0, 255]),
+        Layer::solid("Hat", [8, 8, 16, 16], [0, 0, 255, 255]),
+    ];
+    let paths: Vec<String> = ["one.psd", "two.psd"]
+        .into_iter()
+        .map(|name| {
+            let path = dir.path().join(name);
+            std::fs::write(&path, document(32, 32, 8, &layers)).expect("the fixture writes");
+            path.to_string_lossy().into_owned()
+        })
+        .collect();
+
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    let snapshot = || {
+        let state = project.state().expect("state");
+        let state = state.read().expect("read");
+        state.store.snapshot()
+    };
+    let before = snapshot();
+
+    for stop_at in [1, 2] {
+        let ended = project
+            .import_while(
+                paths.clone(),
+                Vec::new(),
+                crate::api::project::BridgeAiImport::Layers,
+                &mut |read, _| read < stop_at,
+            )
+            .expect("a cancel is not an error");
+        assert!(ended.cancelled);
+        assert!(
+            std::sync::Arc::ptr_eq(&before, &snapshot()),
+            "nothing was committed"
+        );
+        assert!(!project.history().expect("history").can_undo);
+    }
+
+    let ended = project
+        .import_while(
+            paths,
+            Vec::new(),
+            crate::api::project::BridgeAiImport::Layers,
+            &mut |_, _| true,
+        )
+        .expect("the files import");
+    assert!(!ended.cancelled);
+    project.undo().expect("one import, one step");
+    assert_eq!(snapshot().items.len(), before.items.len());
+    assert!(!project.history().expect("history").can_undo);
+}
