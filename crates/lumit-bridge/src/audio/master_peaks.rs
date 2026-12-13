@@ -1,0 +1,136 @@
+use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, LazyLock, Mutex};
+
+use lumit_render::mix::master_peaks::MasterPeaks;
+
+use super::Loaded;
+
+struct Analysis {
+    stamp: String,
+    index: MasterPeaks,
+    failed: AtomicBool,
+}
+
+#[derive(Default)]
+struct Demand {
+    analysis: Option<Arc<Analysis>>,
+    plan: Option<Loaded>,
+    through: usize,
+    running: bool,
+    expected: Option<String>,
+}
+
+static WORK: LazyLock<(Mutex<Demand>, Condvar)> = LazyLock::new(Default::default);
+
+pub(crate) fn retain(expected: Option<String>) {
+    let (state, wake) = &*WORK;
+    if let Ok(mut state) = state.lock() {
+        if state
+            .analysis
+            .as_ref()
+            .is_some_and(|active| expected.as_ref() != Some(&active.stamp))
+        {
+            state.analysis = None;
+            state.plan = None;
+            state.through = 0;
+        }
+        state.expected = expected;
+    }
+    wake.notify_one();
+}
+
+pub(crate) fn peaks(
+    stamp: String,
+    loaded: Loaded,
+    start: f64,
+    end: f64,
+    buckets: usize,
+) -> io::Result<Vec<f32>> {
+    if buckets == 0 || !start.is_finite() || !end.is_finite() || end <= start {
+        return Ok(Vec::new());
+    }
+    if loaded.plan.clips.is_empty() && loaded.plan.racks.is_empty() {
+        return Ok(vec![0.0; buckets * 3]);
+    }
+    let rate = loaded.rate;
+    let total = loaded.plan.total_frames;
+    let through = ((end * f64::from(rate)).ceil() as usize).min(total);
+    let (state, wake) = &*WORK;
+    let mut state = state
+        .lock()
+        .map_err(|_| io::Error::other("master peak worker"))?;
+    if state.expected.as_ref() != Some(&stamp) {
+        return Ok(Vec::new());
+    }
+    let analysis = if let Some(analysis) = state.analysis.as_ref().filter(|a| a.stamp == stamp) {
+        Arc::clone(analysis)
+    } else {
+        let analysis = Arc::new(Analysis {
+            stamp,
+            index: MasterPeaks::new()?,
+            failed: AtomicBool::new(false),
+        });
+        state.analysis = Some(Arc::clone(&analysis));
+        state.plan = Some(loaded);
+        state.through = 0;
+        analysis
+    };
+    state.through = state.through.max(through);
+    if !state.running {
+        std::thread::Builder::new()
+            .name("lumit-master-peaks".into())
+            .spawn(run)?;
+        state.running = true;
+    }
+    drop(state);
+    wake.notify_one();
+    if analysis.failed.load(Ordering::Acquire) {
+        return Err(io::Error::other("master peak cache unavailable"));
+    }
+    analysis.index.read(start, end, buckets, rate, total)
+}
+
+fn run() {
+    let (state, wake) = &*WORK;
+    loop {
+        let Ok(state) = state.lock() else { return };
+        let Ok(mut demand) = wake.wait_while(state, |demand| demand.plan.is_none()) else {
+            return;
+        };
+        let Some(plan) = demand.plan.take() else {
+            continue;
+        };
+        let Some(analysis) = demand.analysis.clone() else {
+            continue;
+        };
+        drop(demand);
+        if write(&analysis, plan).is_err() {
+            analysis.failed.store(true, Ordering::Release);
+        }
+    }
+}
+
+fn write(analysis: &Arc<Analysis>, plan: Loaded) -> io::Result<()> {
+    let mut writer = analysis.index.writer(plan.plan, plan.rate);
+    let (state, wake) = &*WORK;
+    let current = |d: &Demand| {
+        d.analysis
+            .as_ref()
+            .is_some_and(|a| Arc::ptr_eq(a, analysis))
+    };
+    loop {
+        let held = state
+            .lock()
+            .map_err(|_| io::Error::other("master peak worker"))?;
+        let held = wake
+            .wait_while(held, |d| current(d) && writer.frames >= d.through)
+            .map_err(|_| io::Error::other("master peak worker"))?;
+        if !current(&held) {
+            return Ok(());
+        }
+        let through = held.through;
+        drop(held);
+        writer.step(&analysis.index, through)?;
+    }
+}

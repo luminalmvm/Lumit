@@ -36,6 +36,17 @@ class TimelineCutRows {
     List<_ArtworkLane> lanes,
   })>{};
   final _propertyTops = <String, List<double>>{};
+  AutomationPassFeed? _sendPass;
+
+  void dispose() => _sendPass?.dispose();
+
+  double rowHeight(String id, LayerFoldRow row) =>
+      _rows[id]!.rowHeight * (row is FoldSendRow ? automationLaneMinRows : 1);
+
+  void showSends(String id) {
+    holdHeader?.call(id, null);
+    _panel._foldPaths([id, audioPath(id), sendsPath(id)], true);
+  }
   bool _onProperty = false;
   bool get ownsKeys => _panel._graph || _onProperty;
   bool get expanded => _rows.isNotEmpty;
@@ -501,9 +512,7 @@ class TimelineCutRows {
         !_clipPaths.contains(clipFoldPrefix(id)));
     _artworkLanes.removeWhere((id, _) => !_clipPaths.contains('c:$id'));
     for (final layer in _rows.values) {
-      final paths = [
-        for (final row in layer.drawnRows) foldRowPath(layer.id, row)
-      ];
+
       final byPrefix = {
         for (final clip in opened[layer.id] ?? const <BridgeClip>[])
           if ((clip.sourceIsSolid || clip.artworkLabel != null) &&
@@ -512,8 +521,9 @@ class TimelineCutRows {
             clipFoldPrefix(clip.id): clip,
       };
       final tops = <double>[0];
-      for (final path in paths) {
-        var height = layer.rowHeight;
+      for (final row in layer.drawnRows) {
+        final path = foldRowPath(layer.id, row);
+        var height = rowHeight(layer.id, row);
         if (byPrefix[path] case final clip?) {
           _artworkAfter[path] = clip;
           height += _artworkHeights[clip.id] ?? 0;
@@ -718,8 +728,9 @@ class TimelineCutRows {
       }
     }
     for (final (row, path, top, keys, artwork) in lanes) {
+      final height = artwork == null ? rowHeight(layer.id, row) : layer.rowHeight;
       if (box != null &&
-          (top > box.bottom || top + layer.rowHeight < box.top)) {
+          (top > box.bottom || top + height < box.top)) {
         continue;
       }
       for (final (i, key) in keys.indexed) {
@@ -737,7 +748,7 @@ class TimelineCutRows {
             index: i,
             frame: frame,
             top: top,
-            height: layer.rowHeight);
+            height: height);
       }
     }
   }
@@ -785,12 +796,13 @@ class TimelineCutRows {
                             final row = rows[index];
                             final path = foldRowPath(id, row);
                             final relative = at.dy - tops[index];
-                            final artwork = relative < layer.rowHeight
+                            final height = rowHeight(id, row);
+                            final artwork = relative < height
                                 ? null
                                 : _artworkLanesAfter(path).where((lane) =>
                                     relative >= lane.offset &&
                                     relative < lane.offset + layer.rowHeight).firstOrNull;
-                            if (relative < layer.rowHeight
+                            if (relative < height
                                 ? laneKeysOf(row).isEmpty
                                 : artwork == null) return;
                             final channels = graphChannels(
@@ -835,7 +847,7 @@ class TimelineCutRows {
                                     alignment: Alignment.topLeft,
                                     child: SizedBox(
                                       width: axis.width,
-                                      height: layer.rowHeight,
+                                      height: rowHeight(id, row),
                                       child: _lane(layer, row, axis, magnet,
                                           targets, selected),
                                     ),
@@ -878,6 +890,46 @@ class TimelineCutRows {
       List<SnapTarget> targets, Set<String> selected, {_ArtworkLane? artwork}) {
     final path = artwork?.path ?? foldRowPath(layer.id, row);
     final (n, d) = _ui.model.fpsExact;
+    if (row is FoldSendRow && artwork == null) {
+      final comp = _ui.selectedComp;
+      final lane = AutomationLane(
+        kind: LaneKind.send,
+        scalar: row.send.level,
+        id: path,
+        rows: automationLaneMinRows,
+        rowHeight: layer.rowHeight,
+        send: row.send,
+        bus: row.bus,
+      );
+      return AutomationLaneArea(
+        key: ValueKey('ctl-send-lane-$path'),
+        lane: lane,
+        target: lane.target(layer.entry, comp: comp, playing: _ui.playing),
+        axis: axis,
+        fps: _ui.model.fps,
+        fpsNum: n,
+        fpsDen: d,
+        height: lane.height,
+        peaks: null,
+        originSeconds: 0,
+        secondsPerPixel: 0,
+        left: axis.xOf(max(0, layer.entry.info.inFrame.toInt())),
+        right: axis.xOf(layer.entry.info.outFrame.toInt()),
+        style: _panel._waveformStyle,
+        selected: {
+          for (final key in selected)
+            if (key.startsWith('$path#'))
+              if (int.tryParse(key.substring(path.length + 1)) case final index?) index,
+        },
+        onSelectKey: (index, additive) => _pickKey('$path#$index', additive),
+        onChanged: () {
+          _ui.model.refresh();
+          comp?.audioPrepare();
+        },
+        pass: _sendPass ??= AutomationPassFeed(_ui.playing, _ui.playheadFrame),
+        comp: comp,
+      );
+    }
     return KeyLane(
         key: ValueKey('tl-keys-$path'),
         entry: artwork?.target.entry ?? layer.entry,

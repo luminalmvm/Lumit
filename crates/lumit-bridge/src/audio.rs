@@ -56,6 +56,7 @@ pub(crate) mod automation;
 mod engine;
 pub(crate) mod loudness;
 pub(crate) mod measure;
+mod master_peaks;
 pub(crate) mod mix_peaks;
 pub(crate) mod positions;
 pub(crate) mod preview;
@@ -457,6 +458,7 @@ fn forget(st: &mut AudioState) {
     st.loaded_comp = None;
     st.loaded_sig = None;
     st.loaded_plan = None;
+    master_peaks::retain(None);
     st.sidechain_monitor = None;
     send(st, Cmd::ListenSidechain(None));
 }
@@ -714,6 +716,7 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64) {
             automation::start_pass(&mut st, start.unwrap_or(0.0), None);
         }
     }
+    master_peaks::retain(Some(mix_peaks::stamp(comp, sig, rate)));
     queue_analysis(&mut st, analysis);
 }
 

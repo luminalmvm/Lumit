@@ -99,6 +99,7 @@ class SpectralLane extends StatefulWidget {
 
 class _SpectralLaneState extends State<SpectralLane> {
   ui.Image? _image;
+  BridgeSpectrogram? _readyGrid;
 
   /// What [_image] was made from, so an unchanged answer is not re-decoded.
   BridgeSpectrogram? _imageOf;
@@ -150,13 +151,14 @@ class _SpectralLaneState extends State<SpectralLane> {
     }
     ui.decodeImageFromPixels(rgba, cols, bins, ui.PixelFormat.rgba8888,
         (image) {
-      if (!mounted || !identical(_imageOf, grid)) {
+      if (!mounted || !identical(_imageOf, grid) || ramp != _rampOf) {
         image.dispose();
         return;
       }
       setState(() {
         _image?.dispose();
         _image = image;
+        _readyGrid = grid;
       });
     });
   }
@@ -168,7 +170,7 @@ class _SpectralLaneState extends State<SpectralLane> {
     return CustomPaint(
       painter: _SpectralPainter(
         image: _image,
-        grid: widget.grid,
+        grid: widget.grid == null ? null : _readyGrid,
         originSeconds: widget.originSeconds,
         secondsPerPixel: widget.secondsPerPixel,
         left: widget.left,

@@ -93,7 +93,7 @@ import 'audio_routes_frb.dart'
         soundHeadRows;
 import 'audio_streams_menu_frb.dart';
 import 'microphone_status.dart';
-import 'audio_timeline_clips_frb.dart' show audioClipGainY, clipGainTopDb;
+import 'audio_timeline_clips_frb.dart' show audioClipGainY, audioClipHeader, clipGainTopDb;
 import 'clip_fade_popover.dart' show clipFadeShapeName;
 import 'clip_fades.dart';
 import 'cut_timeline_lane.dart';
@@ -107,8 +107,9 @@ import 'automation_lane.dart';
 import 'audio_meters_feed.dart';
 import 'automation_pass_line.dart' show AutomationPassFeed;
 import 'mix_waveform.dart';
+import 'spectral_lane_frb.dart' show SpectralLane;
 import 'sound_mix_row_frb.dart' show MasterWaveformLane, masterWaveformRows;
-import 'waveform_frb.dart' show WaveformStyle, waveMixRetry;
+import 'waveform_frb.dart' show WaveformReads, WaveformRequest, WaveformStyle, waveMixRetry;
 import 'source_waveform.dart';
 import 'timeline_source_wave.dart';
 import 'cut_color_strip.dart';
@@ -140,6 +141,7 @@ import 'volume_band_frb.dart'
 part 'cut_clip_menu.dart';
 part 'cut_microphone.dart';
 part 'audio_nle_master.dart';
+part 'audio_nle_spectrum.dart';
 part 'cut_multicam.dart';
 
 const double cutTimelineOutlineWidth = 180;
@@ -298,6 +300,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   final ValueNotifier<int?> _reorderTo = ValueNotifier(null);
 
   final Map<String, bool> _hasAudio = {};
+  final _spectralTracks = <String>{};
+  final _spectralReads = WaveformReads();
   final Map<String, int> _soundAskedAt = {};
 
   /// The clips that share a link, by clip id: a picture clip and the clip
@@ -515,6 +519,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _settle.dispose();
     _strips.dispose();
     if (widget.audio) _master.dispose();
+    _spectralReads.clear();
     _sourceWaves.dispose();
     _rename?.dispose();
     _edge.dispose();
@@ -3405,6 +3410,16 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
               minimise: _minimiseTracks,
               resetHeight: tall ? () => _resetTrack(track) : null,
             ),
+            if (info.sends.isNotEmpty)
+              _row(close, 'ctl-head-send-automation', l10n.audioSends,
+                  () => _propertyRows!.showSends(track.id)),
+            if (track.sound)
+              _row(close, 'ctl-head-spectrogram', l10n.laneModeSpectral,
+                  () => setState(() {
+                    if (!_spectralTracks.add(track.id)) {
+                      _spectralTracks.remove(track.id);
+                    }
+                  }), ticked: _spectralTracks.contains(track.id)),
             ..._syncAngleRows(close, ui, comp, track),
           ],
         ),
@@ -4729,7 +4744,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                 for (final row in properties) ...[
                                   SizedBox(
                                     key: ValueKey(foldRowPath(track.id, row)),
-                                    height: t.density.laneRow,
+                                    height: _propertyRows!.rowHeight(track.id, row),
                                     child: _propertyRows!.outline(track.id, row),
                                   ),
                                   if (_propertyRows!.artworkBelow(track.id, row)
@@ -5488,13 +5503,17 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                   if (layerBars && _tracks[i].kind == CutTrackKind.plain) {
                                     return SizedBox(height: heights[i]);
                                   }
+                                  final track = _tracks[i];
+                                  final spectral = _spectralTracks.contains(track.id) &&
+                                      _heightOf(track) >= audioClipHeader * 2 + cutClipInset * 2;
                                   return SizedBox(height: heights[i], child: Align(alignment: Alignment.topLeft, child: RepaintBoundary(
                                   child: CustomPaint(
                                     key: ValueKey<String>(
                                         'ctl-lane-${_tracks[i].id}'),
                                     size: Size(axis.width, _heightOf(_tracks[i])),
                                     painter: CutTrackPainter(
-                                      track: _tracks[i],
+                                      track: track,
+                                      spectral: spectral,
                                       openClips: _propertyRows!.openClipPaths,
                                       layerKeyFrames: _propertyRows!.isOpen(_tracks[i].id) ||
                                           _tracks[i].kind == CutTrackKind.layerSound
@@ -5546,6 +5565,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                         _sourceWaves.animationFor(_tracks[i].id),
                                       ]),
                                     ),
+                                    child: spectral
+                                        ? _spectrum(track, axis, fps, _heightOf(track))
+                                        : null,
                                   ),
                                 )));
                                 },

@@ -1,4 +1,3 @@
-
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -8,6 +7,10 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/panels_frb.dart';
 import 'package:lumit_flutter/panels/timeline_source_wave.dart';
+import 'package:lumit_flutter/panels/volume_band_frb.dart';
+import 'package:lumit_flutter/panels/spectral_lane_frb.dart';
+import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/routes.dart';
 import 'package:lumit_flutter/state/dock.dart';
 
 import 'frb_test_support.dart';
@@ -15,7 +18,8 @@ import 'frb_test_support.dart';
 void main() {
   setUpAll(initEngineForTests);
 
-  testWidgets('Audio uses the NLE timeline and updates the Master after a gain edit',
+  testWidgets(
+      'Audio uses the NLE timeline and updates the Master after a gain edit',
       (tester) async {
     final p = freshProject();
     final comp = p.state.project!.newComposition(name: 'Mix');
@@ -26,6 +30,13 @@ void main() {
     layer.convertToSequenced();
     final clip = layer.getClips().single;
     final picture = comp.addSolidLayer();
+    final bus = comp.addBusLayer();
+    layer.setAudioRoutes(sends: [
+      BridgeSend(
+          bus: bus.internallayerId,
+          level: const BridgeScalar.static_(-12),
+          pre: false),
+    ]);
     p.uiState.model.refresh();
     p.uiState.workspace.applyWorkspacePreset(WorkspacePreset.audio);
     p.uiState.activePane.value = Panel.audioTimeline.pane();
@@ -35,7 +46,8 @@ void main() {
     addTearDown(tester.view.reset);
     await tester.pumpWidget(hostPanel(
       child: Builder(
-        builder: (context) => buildPanelBodyFrb(context, Panel.audioTimeline.pane()),
+        builder: (context) =>
+            buildPanelBodyFrb(context, Panel.audioTimeline.pane()),
       ),
       state: p.state,
       uiState: p.uiState,
@@ -43,7 +55,8 @@ void main() {
     ));
     final master = find.byKey(const ValueKey('atl-master-waveform'));
     SourceWavePainter? painter() => tester
-        .widgetList<CustomPaint>(find.descendant(of: master, matching: find.byType(CustomPaint)))
+        .widgetList<CustomPaint>(
+            find.descendant(of: master, matching: find.byType(CustomPaint)))
         .map((paint) => paint.painter)
         .whereType<SourceWavePainter>()
         .firstOrNull;
@@ -51,7 +64,8 @@ void main() {
     double energy() => painter()?.columns?.value?.call(samples).last ?? 0;
     Future<void> waitForWave(bool Function() ready) async {
       for (var turn = 0; turn < 100 && !ready(); turn++) {
-        await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 25)));
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 25)));
         await tester.pump(const Duration(milliseconds: 25));
       }
     }
@@ -61,11 +75,13 @@ void main() {
     expect(before, greaterThan(0));
     final soundLane = find.byKey(ValueKey('ctl-lane-${layer.internallayerId}'));
     expect(soundLane, findsOneWidget);
-    expect(find.byKey(ValueKey('ctl-lane-${picture.internallayerId}')), findsNothing);
+    expect(find.byKey(ValueKey('ctl-lane-${picture.internallayerId}')),
+        findsNothing);
     final height = tester.getSize(soundLane).height;
     await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
     await tester.sendEventToBinding(PointerScrollEvent(
-      position: tester.getCenter(soundLane), scrollDelta: const Offset(0, -180),
+      position: tester.getCenter(soundLane),
+      scrollDelta: const Offset(0, -180),
     ));
     await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
     await tester.pump();
@@ -79,6 +95,46 @@ void main() {
     expect(energy(), allOf(greaterThan(0), lessThan(before * 0.5)));
     expect(painter()?.reveal?.value, 1);
     expect(comp.soundMix(), isFalse);
+
+    Future<void> trackMenu(String key) async {
+      final at = tester.getTopLeft(soundLane);
+      await tester.tapAt(Offset(114, at.dy + 10),
+          kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+      final item = find.byKey(ValueKey(key));
+      await tester.ensureVisible(item);
+      await tester.tap(item);
+      await tester.pump();
+      await settleFrb(tester);
+    }
+
+    await trackMenu('ctl-head-spectrogram');
+    await waitForWave(() => tester
+        .widgetList<SpectralLane>(find.byType(SpectralLane))
+        .any((lane) => (lane.grid?.values.any((bin) => bin > 0) ?? false)));
+    expect(
+        tester
+            .widgetList<SpectralLane>(find.byType(SpectralLane))
+            .any((lane) => lane.grid?.values.any((bin) => bin > 0) ?? false),
+        isTrue);
+    await trackMenu('ctl-head-send-automation');
+    final sendLane = find.byKey(ValueKey(
+        'ctl-send-lane-${layer.internallayerId}/sends/${bus.internallayerId}'));
+    expect(sendLane, findsOneWidget);
+    final curve = find.descendant(
+      of: sendLane,
+      matching: find.byWidgetPredicate((widget) =>
+          widget is CustomPaint && widget.painter is VolumeBandPainter),
+    ).first;
+    final band = tester.widget<CustomPaint>(curve).painter! as VolumeBandPainter;
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.tapAt(
+      tester.getTopLeft(curve) + Offset((band.from + band.to) / 2, band.curve.first.dy),
+      kind: PointerDeviceKind.mouse,
+    );
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pump();
+    expect(layer.getInfo().sends.single.level, isA<BridgeScalar_Keyframed>());
 
     await settleFrb(tester);
     await tester.pumpWidget(const SizedBox.shrink());

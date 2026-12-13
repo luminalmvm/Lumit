@@ -111,6 +111,8 @@ import 'spectral_lane_frb.dart';
 import 'stagger.dart';
 import 'timeline_razor.dart';
 import 'cut_timeline_tracks.dart' show CutTrack;
+import 'automation_lane.dart' show AutomationLane, AutomationLaneArea, LaneKind, automationLaneMinRows;
+import 'automation_pass_line.dart' show AutomationPassFeed;
 import 'timeline_snap.dart' show SnapKind, SnapTarget, TimelineDragSnap, snappedDelta, snapSuspended, withKeyTargets;
 import 'layer_fold_frb.dart';
 import 'clip_artwork_controls.dart';
@@ -4144,6 +4146,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     _renameRequest.dispose();
     _liveResize.dispose();
     _rowSelection.dispose();
+    _cutRows.dispose();
     _laneKeys.dispose();
     _laneMarquee.dispose();
     _markerPreview.dispose();

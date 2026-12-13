@@ -180,11 +180,12 @@ impl CompositionReference {
                 end_seconds,
                 buckets as usize,
                 expected_stamp.as_deref(),
-            );
+            ).map_err(|_| BridgeError::ReadFailed)?;
             if expected_stamp.is_none() {
                 crate::audio::prepare(self.id, document);
             }
-            if let Some((values, duration_seconds)) = peaks {
+            if let Some((values, duration_seconds, end_seconds)) = peaks {
+                let buckets = (values.len() / 3) as u32;
                 return Ok(BridgeAudioPeaks {
                     duration_seconds,
                     start_seconds,

@@ -10,6 +10,7 @@ pub mod jobs;
 pub mod live;
 pub mod mixdown;
 mod order;
+pub mod master_peaks;
 pub mod peaks;
 pub mod rack_stream;
 pub mod render;

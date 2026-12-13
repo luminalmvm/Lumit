@@ -3,7 +3,7 @@ use lumit_core::model::Document;
 use std::sync::Arc;
 use uuid::Uuid;
 
-fn stamp(comp: Uuid, signature: u64, rate: u32) -> String {
+pub(super) fn stamp(comp: Uuid, signature: u64, rate: u32) -> String {
     format!("{comp}:{signature:x}:{rate}")
 }
 
@@ -11,7 +11,10 @@ pub(crate) fn mix_stamp(comp: Uuid, doc: &Arc<Document>) -> Option<String> {
     let st = lock();
     let loaded = st.loaded_plan.as_ref()?;
     if st.loaded_comp != Some(comp)
-        || !loaded.doc.as_ref().is_some_and(|held| Arc::ptr_eq(held, doc))
+        || !loaded
+            .doc
+            .as_ref()
+            .is_some_and(|held| Arc::ptr_eq(held, doc))
     {
         return None;
     }
@@ -35,8 +38,8 @@ pub(crate) fn mix_peaks(
     end_s: f64,
     buckets: usize,
     expected_stamp: Option<&str>,
-) -> Option<(Vec<f32>, f64)> {
-    let loaded = {
+) -> Result<Option<(Vec<f32>, f64, f64)>, std::io::Error> {
+    let (loaded, current_stamp) = {
         let st = lock();
         // Not `worker_busy`: a prepare marks the worker busy the moment it is
         // kicked, and the row asks for one on every poll, so refusing while
@@ -44,27 +47,38 @@ pub(crate) fn mix_peaks(
         // by a prepare that finished, so the worst this answers is the mix as
         // it stood one poll ago.
         if st.loaded_comp != Some(comp) {
-            return None;
+            return Ok(None);
         }
-        let loaded = st.loaded_plan.as_ref()?;
-        if expected_stamp.is_some_and(|expected| {
-            st.loaded_sig.is_none_or(|sig| stamp(comp, sig, loaded.rate) != expected)
-        }) {
-            return None;
+        let Some(loaded) = st.loaded_plan.as_ref() else {
+            return Ok(None);
+        };
+        let Some(signature) = st.loaded_sig else {
+            return Ok(None);
+        };
+        let current_stamp = stamp(comp, signature, loaded.rate);
+        if expected_stamp.is_some_and(|expected| current_stamp != expected) {
+            return Ok(None);
         }
-        loaded.clone()
-    };
-    let node = match bus {
-        Some(bus) => Some(
-            loaded
-                .info
-                .node_of(bus)
-                .filter(|&n| loaded.info.nodes.get(usize::from(n)).is_some_and(|n| n.bus))?,
-        ),
-        None => None,
+        (loaded.clone(), current_stamp)
     };
     let duration = loaded.plan.total_frames as f64 / f64::from(loaded.rate);
-    let peaks = lumit_render::mix::peaks::node_peaks(
+    let Some(bus) = bus else {
+        let values = super::master_peaks::peaks(current_stamp, loaded, start_s, end_s, buckets)?;
+        let covered_end = if values.len() == buckets * 3 {
+            end_s
+        } else {
+            start_s + (end_s - start_s) * (values.len() / 3) as f64 / buckets.max(1) as f64
+        };
+        return Ok(Some((values, duration, covered_end)));
+    };
+    let Some(node) = loaded
+        .info
+        .node_of(bus)
+        .filter(|&n| loaded.info.nodes.get(usize::from(n)).is_some_and(|n| n.bus))
+    else {
+        return Ok(None);
+    };
+    let peaks = lumit_render::mix::peaks::bus_peaks(
         &loaded.plan,
         loaded.rate,
         node,
@@ -73,5 +87,5 @@ pub(crate) fn mix_peaks(
         buckets,
         &mut |sound| crate::peaks::pyramid_for(sound),
     );
-    Some((peaks, duration))
+    Ok(Some((peaks, duration, end_s)))
 }

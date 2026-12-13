@@ -34,6 +34,7 @@ class MixWaveform {
     required bool animate,
     required Future<BridgeAudioPeaks> Function(WaveformRequest) read,
     required VoidCallback onUnavailable,
+    VoidCallback? onPending,
   }) {
     if (_stamp != stamp) {
       hide();
@@ -74,7 +75,7 @@ class MixWaveform {
       if (peaks.buckets == 0) {
         if (_requested == request) {
           _requested = null;
-          onUnavailable();
+          (onPending ?? onUnavailable)();
         }
         return;
       }
@@ -101,8 +102,15 @@ class MixWaveform {
       }
       _shown = true;
       columns.value = (samples) => _resolve(byDetail, samples);
+      if (peaks.endSeconds + step * 0.001 < request.endSeconds) {
+        _requested = null;
+        onPending?.call();
+      }
     }, onError: () {
-      if (_stamp == stamp && _requested == request) _requested = null;
+      if (_stamp == stamp && _requested == request) {
+        _requested = null;
+        onUnavailable();
+      }
     });
   }
 

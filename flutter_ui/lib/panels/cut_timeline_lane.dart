@@ -78,6 +78,7 @@ typedef CutHover = ({Set<String> clips, BarGrab grab, bool? fade});
 
 class CutTrackPainter extends CustomPainter {
   final CutTrack track;
+  final bool spectral;
   final Set<String> openClips;
   final List<double> layerKeyFrames;
   final SummaryInk keyInk;
@@ -138,6 +139,7 @@ class CutTrackPainter extends CustomPainter {
 
   CutTrackPainter({
     required this.track,
+    this.spectral = false,
     this.openClips = const {},
     required this.layerKeyFrames,
     required this.keyInk,
@@ -586,7 +588,7 @@ class CutTrackPainter extends CustomPainter {
     // layer's clock, which starts where its source does. A bus's mix is on
     // the comp's.
     final own = track.layerWave;
-    if (own || bus) {
+    if ((own || bus) && !spectral) {
       _drawWave(canvas, track.id, box, label, gainDb: bus ? 0 : info.audioGainDb);
     }
     final header = own || bus ? _soundHeader(box) : 0.0;
@@ -741,7 +743,7 @@ class CutTrackPainter extends CustomPainter {
       final picked = currentSelection().contains(id);
       canvas.drawRect(box, Paint()..color = picked ? colours.picked : label);
       if (sound) {
-        _wave(canvas, clip, box, null, label, header: false);
+        if (!spectral) _wave(canvas, clip, box, null, label, header: false);
       } else if (_bandOf(clip, box) case final band when band > 0) {
         _wave(canvas, clip,
             Rect.fromLTRB(box.left, box.bottom - band, box.right, box.bottom),
@@ -778,7 +780,7 @@ class CutTrackPainter extends CustomPainter {
         : const <(CutBadge, Rect)>[];
     if (sound) {
       final header = _soundHeader(box);
-      _wave(canvas, clip, box, held, label);
+      if (!spectral || held != null) _wave(canvas, clip, box, held, label);
       _gainLine(canvas, clip, box);
       final chips = _chips(canvas, clip, box,
           band: header > 0 ? header : null, badges: badges);

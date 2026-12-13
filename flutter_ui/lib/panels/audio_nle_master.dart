@@ -99,6 +99,11 @@ class _AudioNleMaster {
       onUnavailable: () {
         if (panel.mounted && _request == request) _retryStamp(request);
       },
+      onPending: () {
+        if (!panel.mounted || _request != request) return;
+        _retry?.cancel();
+        _retry = Timer(const Duration(milliseconds: 100), refresh);
+      },
     );
   }
 
