@@ -2915,7 +2915,12 @@ Future<void> newLayerFrb(BuildContext context, LumitUiState ui,
     final selected = ui.selectedGroupHeader.value;
     final before = ui.model.groups.any((group) => group.id == selected)
         ? selected : ui.selectedLayer.value?.internallayerId;
-    final id = comp.createLayerGroup(name: l10n.groupDefaultName, before: before);
+    final UuidValue id;
+    try {
+      id = comp.createLayerGroup(name: l10n.groupDefaultName, before: before);
+    } catch (_) {
+      return;
+    }
     ui.model.refresh();
     ui.clearSelection();
     ui.selectedGroupHeader.value = id;
