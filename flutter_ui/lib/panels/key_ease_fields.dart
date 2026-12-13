@@ -16,6 +16,7 @@ import 'package:lumit_flutter/src/rust/api/effect/dynamic_side.dart';
 
 import '../l10n/strings.dart';
 import '../widgets/controls.dart';
+import 'dynamic_ease.dart' show backStrength;
 import 'graph_key_fields.dart';
 import 'graph_maths.dart';
 
@@ -295,8 +296,10 @@ class _DynamicSideWellsState extends State<DynamicSideWells> {
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     final elastic = _shown.kind == BridgeDynamicKind.elastic;
+    final bounce = _shown.kind == BridgeDynamicKind.bounce;
     Widget well(String label, String name, double value, num min, num max,
-            bool on, BridgeDynamicSide Function(double v) next) =>
+            bool on, BridgeDynamicSide Function(double v) next,
+            {double scale = 1, int decimals = 2}) =>
         !on && widget.hideIdle
             ? const SizedBox.shrink()
             : IgnorePointer(
@@ -307,34 +310,42 @@ class _DynamicSideWellsState extends State<DynamicSideWells> {
                     t,
                     label,
                     '${widget.keyPrefix}-$name',
-                    value * 100,
+                    (value * scale).clamp(min, max).toDouble(),
                     min: min,
                     max: max,
-                    decimals: 0,
-                    suffix: l10n.unitSymbolPercent,
+                    decimals: decimals,
                     labelWidth: _labelWidth,
-                    live: (v) => setState(() => _shown = next(v / 100)),
+                    live: (v) => setState(() => _shown = next(v / scale)),
                     set: (v) {
-                      setState(() => _shown = next(v / 100));
+                      setState(() => _shown = next(v / scale));
                       widget.onChanged(_shown);
                     },
                   ),
                 ),
               );
+    final (label, scale, min, max) = switch (_shown.kind) {
+      BridgeDynamicKind.bounce => (l10n.easingRebound, 0.5, 0.05, 0.95),
+      BridgeDynamicKind.elastic => (l10n.easingAmplitude, 1.0, 1.0, 10.0),
+      BridgeDynamicKind.back => (
+          l10n.easingOvershoot,
+          backStrength,
+          0.0,
+          10 * backStrength
+        ),
+    };
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        well(
-            l10n.easingAmplitude,
-            'amplitude',
-            _shown.amplitude,
-            elastic ? 100 : 0,
-            1000,
-            _shown.kind != BridgeDynamicKind.bounce,
-            (v) => _with(amplitude: v)),
-        well(l10n.easingPeriod, 'period', _shown.period, 2, 200, elastic,
-            (v) => _with(period: v)),
+        well(label, 'amplitude', _shown.amplitude, min, max, true,
+            (v) => _with(amplitude: v),
+            scale: scale),
+        if (bounce)
+          well(l10n.easingBounces, 'period', _shown.period, 1, 12, true,
+              (v) => _with(period: v), scale: 10, decimals: 0)
+        else
+          well(l10n.easingPeriod, 'period', _shown.period, 0.02, 2, elastic,
+              (v) => _with(period: v)),
       ],
     );
   }
