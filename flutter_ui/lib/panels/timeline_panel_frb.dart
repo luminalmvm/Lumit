@@ -190,11 +190,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// graph's own outline — both views that opened every layer by default, and
   /// neither of which exists now. Both remaining views are the Layers outline,
   /// where shut-by-default is the right answer.
-  String? _editClipFold;
-  Set<String> get _viewFolds => _editClipFold == null ? _open : {..._open, _editClipFold!};
-
   bool _isOpen(String id) =>
-      _underReveal(id) ? !_revealShut.contains(id) : _open.contains(id) || id == _editClipFold;
+      _underReveal(id) ? !_revealShut.contains(id) : _open.contains(id);
 
   bool _underReveal(String path) {
     if (_revealed.isEmpty) return false;
@@ -215,7 +212,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// Exactly this path: shutting a group leaves what was open *inside* it
   /// remembered, so twirling it back down finds it as it was.
   void _setOpen(String path, bool open) {
-    if (_editClipFold == path) _editClipFold = null;
     // A heading inside a revealed layer folds without ending the reveal:
     // shutting the one keyed effect must not bring back Transform and every
     // other effect. The filter lasts until the layer's own twirl turns.
@@ -704,7 +700,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       });
 
   void _setCutClipOpen(String layer, String path, bool opening) => setState(() {
-        if (path == _editClipFold) _editClipFold = null;
         opening ? _open.add(path) : _open.remove(path);
         if (_animatedOnly || _revealed.containsKey(layer)) {
           opening ? _revealShut.remove(path) : _revealShut.add(path);
@@ -1322,17 +1317,17 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         if (e.info.kind == BridgeLayerKind.sequence)
           e.layer.internallayerId.toString(),
     };
-    final captions = captionRowHeight(ThemeScope.of(context).theme);
+    final theme = ThemeScope.of(context).theme;
+    final captions = captionRowHeight(theme);
     return {
       for (final id in _sequenceOpen)
         if (_captions.has(id))
           id: captions
-        // The clips' top row *is* the layer's own bar row, so opening adds
-        // only the two under it, which is what keeps the layer's row
-        // looking exactly as it did when the view is shut.
         else if (sequences.contains(id))
-          id: sequenceClipExtra +
-              (_sequenceGraph[id] ?? sequenceEnvelopeStrip),
+          id: sequenceClipHeight(theme) +
+              (_ui!.sequenceRetimeOpen.contains(id)
+                  ? _sequenceGraph[id] ?? sequenceEnvelopeStrip
+                  : 0),
     };
   }
 
@@ -1361,16 +1356,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     for (final row in rows) {
       final extra = row.sequenceExtra;
       if (extra != null) {
-        // **From the top of the layer's own row.** The view takes that row as
-        // the first of its three clip rows, so a seam ruled under it would cut
-        // the clip region in two — which is the one place the region must read
-        // as a single block. The seams that *bound* the whole view are left
-        // alone: the range is exclusive at both ends, so the layer still has a
-        // line above it and the fold-out below still has one over it.
-        // A caption layer's row of captions sits under its bar, so the seam
-        // under the bar stays.
-        out.add((row.captions ? y + row.rowHeight : y,
-            y + row.rowHeight + extra));
+        out.add((y + row.rowHeight, y + row.rowHeight + extra));
       }
       y += row.height;
     }
@@ -1962,6 +1948,10 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     final request = _ui?.revealRowRequest.value;
     if (request == null || !mounted) return;
     _ui!.revealRowRequest.value = null;
+    if (request.row == null && widget.cutLanes != null) {
+      _cutRows.showCutLayer?.call(request.layer);
+      return;
+    }
     final id = request.layer.toString();
     final row = request.row;
     setState(() {
@@ -2357,6 +2347,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     // is kept, not looked up again: `dispose` runs after the element is
     // deactivated, where an ancestor lookup is no longer safe.
     _ui = Provider.of<LumitUiState>(context, listen: false);
+    _revealHeldSequence();
     // Folds and picks follow the animators through undo and redo too.
     watchAnimatorOrder(_ui!);
     final columns = columnsFromJson(_ui!.workspace.timelineColumns);
@@ -2496,6 +2487,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   void _onPresetApplied() {
     final ui = _ui;
     if (ui == null || !mounted) return;
+    _revealHeldSequence();
     if (_retiming) {
       _enterRetiming();
       return;
@@ -2525,6 +2517,18 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           _open.add(waveformPath(id));
         });
       });
+    }
+  }
+
+  void _revealHeldSequence() {
+    if (widget.cutLanes != null || _ui?.cutClip.value == null) return;
+    final pick = _ui!.cutClip.value!;
+    final id = pick.layer.internallayerId;
+    if (_ui!.model.heldLayers.any((entry) =>
+        entry.layer.internallayerId == id &&
+        entry.info.kind == BridgeLayerKind.sequence &&
+        entry.info.clips.any((clip) => clip.id == pick.clip))) {
+      _sequenceOpen.add(id.toString());
     }
   }
 
@@ -2814,15 +2818,22 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// The clip picked in an open sequence view goes, and leaves a gap: what
   /// follows keeps the beat it was cut to. Its layer stays.
   bool _deleteSequenceClip() {
-    final pick = sequenceClipPick.value;
-    if (pick == null) return false;
+    final ui = _ui;
+    final pick = ui?.cutClip.value;
+    if (ui == null || pick == null) return false;
+    final id = pick.layer.internallayerId;
+    if (!ui.model.heldLayers.any((entry) =>
+        entry.layer.internallayerId == id &&
+        entry.info.kind == BridgeLayerKind.sequence &&
+        entry.info.clips.any((clip) => clip.id == pick.clip))) {
+      return false;
+    }
     try {
       pick.layer.deleteClip(clip: pick.clip);
     } catch (_) {
       // Gone between the click and the key.
     }
-    sequenceClipPick.value = null;
-    _ui?.cutClip.value = null;
+    ui.clearTimelineClips();
     Provider.of<LumitState>(context, listen: false).notifyDocumentChanged();
     _ui?.model.refresh();
     return true;
@@ -4917,7 +4928,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         cutClips: _cutRows.openedClips,
         cutLayout: widget.cutLanes != null,
         revealedClips: _cutRows.revealedClips,
-        open: _viewFolds,
+        open: _open,
         defaultClipTransform: _cutRows.defaultTransform,
         rowHeight: t.density.laneRow,
         hasAudio: _hasAudio,
@@ -5508,6 +5519,10 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                                             viewport: box.maxHeight,
                                             liftWhole: _graph,
                                             onOpenSequence: _openLayerView,
+                                            onToggleSequenceRetime: (id) => setState(() {
+                                              final open = ui.sequenceRetimeOpen;
+                                              if (!open.remove(id)) open.add(id);
+                                            }),
                                             layerDrag: _layerDrag,
                                             renameRequest: _renameRequest,
                                             blockHeights: blockHeights,

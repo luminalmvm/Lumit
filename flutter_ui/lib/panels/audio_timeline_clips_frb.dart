@@ -346,6 +346,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
   @override
   void initState() {
     super.initState();
+    _peaks.addAll(widget.waves?.value ?? const {});
     widget.hScroll?.addListener(_queueWaves);
   }
 
@@ -357,7 +358,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
     _waveFrame = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _waveFrame = false;
-      if (!mounted) return;
+      if (!mounted || _drag != null) return;
       for (final clip in _clips) {
         final (left, width) = _place(clip);
         _wantPicture(clip, left, width);

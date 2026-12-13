@@ -7,21 +7,12 @@
 // you do it. The spec originally put this in a tab of its own; that clause no
 // longer stands.
 //
-// **Six rows, three and three.** The clips get three rows' worth of height —
-// enough to take hold of, cut, drag along the row and trim by the edges — and
-// the speed envelope gets three below them. Everything under the layer moves
-// down by the same six rows, which is what makes the view part of the table
-// rather than a thing floating over it.
-//
 // The envelope is its own widget, in speed_envelope.dart.
 //
 // Zero bridge calls to draw: every clip and its map ride in on the comp read
 // model. The bridge is crossed only when a gesture commits.
 
-import 'dart:async';
 import 'dart:math' as math;
-import 'timeline_outline_row_frb.dart' show timelineLayerTwirl;
-import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
@@ -33,14 +24,17 @@ import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart' show UuidValue;
 
 import '../l10n/strings.dart';
+import '../state/copies.dart' show shownClipStripName;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/escape_ladder.dart';
+import 'audio_timeline_zoom.dart' show waveBandsResolve, waveBuckets;
 import 'cut_timeline_panel_frb.dart' show CutClipMenu;
 import 'cut_timeline_tracks.dart'
     show CutTrack, cutClipsHeld, cutTimelineTracks;
 import 'graph_maths.dart';
 import 'speed_envelope.dart';
+import 'timeline_disclosure.dart';
 import 'timeline_extras_frb.dart';
 import 'waveform_frb.dart';
 import 'waveform_view.dart';
@@ -54,14 +48,7 @@ import 'waveform_view.dart';
 /// for it under Regular, and the halves went out of step below an open view.
 const double sequenceRow = 22;
 
-/// What opening actually adds to the layer's row: the two clip rows under the
-/// bar, plus the graph.
-///
-/// The clips get three rows in all — **including the layer's own bar row**,
-/// which is the top of them. Collapsed, that row is exactly the bar it always
-/// was; opening adds the two below it and the clips spread across all three,
-/// so nothing about the layer's own row changes shape as it opens.
-const double sequenceClipExtra = sequenceRow * 2;
+double sequenceClipHeight(LumitTheme theme) => theme.density.laneRow + 14;
 const double sequenceEnvelopeStrip = sequenceRow * 3;
 
 /// How short and how tall the graph half may be dragged. The floor is one row
@@ -151,7 +138,7 @@ class SequenceViewFrb extends StatefulWidget {
     this.onClose,
     this.propertiesOpen,
     this.onClipProperties,
-    this.graphHeight = sequenceEnvelopeStrip,
+    this.graphHeight = 0,
     this.onGraphHeight,
     this.onPreview,
     required this.onChanged,
@@ -163,38 +150,25 @@ class SequenceViewFrb extends StatefulWidget {
 
 /// The clip picked in an open sequence view, which Delete takes before the
 /// layer it sits on. One at a time, across every open view.
-final ValueNotifier<({LayerReference layer, UuidValue clip})?>
-    sequenceClipPick = ValueNotifier(null);
-
 class _SequenceViewFrbState extends State<SequenceViewFrb>
     with CutClipMenu<SequenceViewFrb> {
   LumitUiState? _ui;
   VoidCallback? _escapeRelease;
 
-  /// Set while this view picks a clip's layer, so the change it makes is not
-  /// read as the pick being let go.
-  bool _picking = false;
-
   bool get _pickIsOurs =>
-      sequenceClipPick.value?.layer.internallayerId ==
-      widget.entry.layer.internallayerId;
+      _ui?.cutClip.value?.layer == widget.entry.layer;
 
   @override
   void initState() {
     super.initState();
     _ui = Provider.of<LumitUiState>(context, listen: false);
-    _ui!.selectedLayers.addListener(_onLayersPicked);
-    sequenceClipPick.addListener(_onPick);
+    _ui!.cutClip.addListener(_onPick);
     widget.hScroll?.addListener(_queueWaves);
     _escapeRelease = EscapeLadder.register(EscapeRung.selection, () {
       if (!_pickIsOurs) return false;
-      sequenceClipPick.value = null;
+      _ui!.clearTimelineClips();
       return true;
     });
-  }
-
-  void _onLayersPicked() {
-    if (!_picking && _pickIsOurs) sequenceClipPick.value = null;
   }
 
   void _onPick() {
@@ -204,10 +178,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   /// A click on a clip: its layer is picked, as before, and the clip itself,
   /// so Delete takes the clip and Effect controls shows its own stack.
   void _pickClip(BridgeClip clip) {
-    _picking = true;
     widget.onSelect?.call();
-    _picking = false;
-    sequenceClipPick.value = (layer: widget.entry.layer, clip: clip.id);
     _ui?.selectTimelineClip(widget.entry.layer, clip.id);
     // Delete is about the clip now, not an effect row picked before it.
     _ui?.clearEffectSelection();
@@ -215,11 +186,6 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   /// The clip being dragged, what the gesture is doing to it, and how far it
   /// has travelled — so the drag previews and commits once, on release.
   ({BridgeClip clip, _Grab grab, double dx})? _drag;
-
-  /// The first frame each clip shows, by clip id, decoded off the build.
-  /// A null entry is one already asked for — claimed before the decode starts
-  /// so a rebuild mid-flight does not ask twice.
-  final Map<String, ui.Image?> _thumbs = {};
 
   /// Each clip's waveform peaks, by clip id — the sound *inside* the
   /// cut, which is what a beat-checked edit is actually aimed at (docs/09 §4).
@@ -242,7 +208,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     _waveFrame = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _waveFrame = false;
-      if (!mounted) return;
+      if (!mounted || _drag != null) return;
       for (final clip in _clips) {
         final (left, width) = _place(clip);
         _wantPeaks(clip, left, width);
@@ -264,53 +230,25 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   void dispose() {
     widget.hScroll?.removeListener(_queueWaves);
     _waveReads.clear();
-    _ui?.selectedLayers.removeListener(_onLayersPicked);
-    sequenceClipPick.removeListener(_onPick);
+    _ui?.cutClip.removeListener(_onPick);
     _escapeRelease?.call();
-    // After the frame: a view of the same layer mounting as this one goes,
-    // on a change of look, listens and may not be told mid-build.
-    if (_pickIsOurs) scheduleMicrotask(() => sequenceClipPick.value = null);
-    for (final image in _thumbs.values) {
-      image?.dispose();
-    }
     super.dispose();
-  }
-
-  /// Decode a clip's opening frame into the cache. Off the build, because it
-  /// opens the media — and once per clip, keyed by the moment it opens on, so
-  /// cutting or re-speeding a clip fetches the frame it now starts on.
-  void _wantThumb(BridgeClip clip) {
-    final key = '${clip.id}@${clip.startFrame}@${clip.retimed}';
-    if (_thumbs.containsKey(key)) return;
-    _thumbs[key] = null;
-    widget.entry.layer
-        .clipThumbnail(clip: clip.id, maxEdge: 96, along: null)
-        .then((frame) {
-      if (!mounted || frame == null || frame.width == 0) return;
-      ui.decodeImageFromPixels(
-        frame.rgba,
-        frame.width,
-        frame.height,
-        ui.PixelFormat.rgba8888,
-        (image) {
-          if (!mounted) {
-            image.dispose();
-            return;
-          }
-          setState(() => _thumbs[key] = image);
-        },
-      );
-    });
   }
 
   /// Ask for the waveform of the part of `clip` that is on screen, at one
   /// bucket per pixel column of it — so a clip's wave gains detail as the
   /// Timeline zooms in, rather than stretching the summary it was given first.
   ///
-  /// Off the build, and claimed before the fetch starts, exactly as the
-  /// thumbnails are: the first ask for a file decodes it.
+  /// Off the build and claimed before the fetch starts.
   void _wantPeaks(BridgeClip clip, double left, double width) {
     final id = clip.id.toString();
+    if (clip.sourceIsSolid || clip.sourceIsAdjustment ||
+        (clip.sourceIsComp && clip.angle == null)) {
+      _waveReads.forget(id);
+      _peakKeys.remove(id);
+      _peaks.remove(id);
+      return;
+    }
     final axis = widget.axis;
     if (axis.perFrame <= 0 || widget.fps <= 0 || width <= 0) return;
     final secondsPerPixel = 1 / (axis.perFrame * widget.fps);
@@ -340,16 +278,20 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     if (request == null) return;
     // The trim and the map are part of the key: both change which source
     // moments the buckets stand for, and neither moves the clip's box.
+    final bands = widget.style.needsBands && waveBandsResolve(secondsPerPixel);
     final key = '${request.key}|${clip.startFrame}|${clip.endFrame}'
         '|${clip.source}|${rationalSeconds(clip.sourceIn)}|${rationalSeconds(clip.sourceOut)}'
-        '|${clip.retime.hashCode}|${clip.angle}|${clip.waveformStreams?.join(',')}|${widget.style.needsBands}';
-    _wantThumb(clip);
+        '|${clip.retime.hashCode}|${clip.angle}|${clip.waveformStreams?.join(',')}|$bands';
     if (_peakKeys[id] == key) return;
     _peakKeys[id] = key;
     _waveReads.request(id, () => widget.entry.layer.clipAudioPeaks(
       clip: clip.id, startSeconds: request.startSeconds, endSeconds: request.endSeconds,
-      buckets: request.buckets, multiwave: widget.style.needsBands, stereo: false,
-    ), (peaks) {
+      buckets: waveBuckets(request), multiwave: bands, stereo: false,
+    ).then((peaks) => withSamples(peaks, secondsPerPixel, request,
+      (a, b) => widget.entry.layer.clipAudioSamples(
+        clip: clip.id, startSeconds: a, endSeconds: b, stereo: false,
+      ),
+    )), (peaks) {
       if (mounted && _peakKeys[id] == key) setState(() => _peaks[id] = peaks);
     }, onError: () {
       if (_peakKeys[id] == key) _peakKeys.remove(id);
@@ -379,12 +321,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SizedBox(
-          // All three rows, the layer's own bar row included: the view stands
-          // in for the bar while it is open, so the clips are one region
-          // rather than a strip under a bar with a seam between them. The top
-          // one is the table's row and takes the density's height; the two
-          // below are the view's own.
-          height: t.density.laneRow + sequenceClipExtra,
+          height: sequenceClipHeight(t),
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onSecondaryTapDown: (d) =>
@@ -422,11 +359,6 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                 // a handle at either end — dragging one adjusts the fade by
                 // trimming the clip whose ramp it is.
                 ..._crossfades(t),
-                // Where the clips end and the graph begins. Drawn *inside*
-                // the clip region rather than as a row of its own: a
-                // separator with a height of its own makes the view one pixel
-                // taller than the outline reserved for it, and the two halves
-                // of the Timeline go out of step over a hairline.
                 Positioned(
                   left: 0,
                   right: 0,
@@ -439,9 +371,9 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
             ),
           ),
         ),
+        if (widget.graphHeight > 0) ...[
         SizedBox(
-          height: (widget.graphHeight - _dividerHeight)
-              .clamp(sequenceGraphMin, sequenceGraphMax),
+          height: widget.graphHeight - _dividerHeight,
           // A right-click here is the envelope's over a clip, and this row's
           // own room past one, never the Timeline's ground behind it.
           child: GestureDetector(
@@ -473,6 +405,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
           height: widget.graphHeight,
           onHeight: (h) => widget.onGraphHeight?.call(h),
         ),
+        ],
       ],
     );
   }
@@ -678,7 +611,11 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     final originSeconds = rationalSeconds(clip.placeStart) +
         (moving && drag.grab == _Grab.start ? shift / widget.fps : 0);
     final picked = _ui?.cutClip.value?.clip == clip.id;
-    final edge = picked ? t.accent : t.surface0;
+    final label = t.labelColour(widget.entry.info.label);
+    final edge = picked ? t.accent : label.withValues(alpha: 0.6);
+    final name = shownClipStripName(clip);
+    final header = t.density.laneRow * 0.75;
+    final withProperties = width >= 46 && !widget.razor && widget.onClipProperties != null;
 
     return Positioned(
       key: ValueKey<String>('seq-clip-${clip.id}'),
@@ -687,7 +624,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
       top: 2,
       bottom: 2,
       child: MouseRegion(
-        cursor: SystemMouseCursors.resizeLeftRight,
+        cursor: SystemMouseCursors.grab,
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
           onSecondaryTapDown: (d) =>
@@ -720,9 +657,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
           onHorizontalDragCancel: () => setState(() => _drag = null),
           child: Container(
             decoration: BoxDecoration(
-              color: t
-                  .labelColour(widget.entry.info.label)
-                  .withValues(alpha: clipFillAlpha),
+              color: Color.alphaBlend(label.withValues(alpha: 0.26), t.surface1),
               border: Border.all(color: edge, width: picked ? 2 : 1),
               // Stadium ends under Round (§12.1), clamped to half the
               // clip's own height by the control radius sentinel. **The hit
@@ -751,11 +686,8 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                   child:
                       ColoredBox(color: t.labelColour(widget.entry.info.label)),
                 ),
-                // The clip's own sound, under its label and thumbnail: a cut
-                // is aimed at what you can see, and on a Sequence layer what
-                // you are cutting is the clip (docs/09 §4). Drawn behind
-                // everything so the speed readout stays legible over it.
                 Positioned.fill(
+                  top: width >= 25 ? header : 0,
                   child: WaveformView(
                     paintKey: ValueKey<String>('seq-wave-${clip.id}'),
                     peaks: _peaks[clip.id.toString()],
@@ -780,29 +712,24 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                     ),
                   ),
                 ),
-                // The frame this clip opens on, so a row of cuts can be told
-                // apart at a glance rather than by their timings.
-                //
-                // **And nothing beside it** (§6.27). The thumbnail used to
-                // share its row with the clip's speed, printed as a percentage
-                // or as the word "ramp" — a second reading of the very thing
-                // the envelope draws directly underneath, in the space a
-                // picture of the shot was meant to fill. The envelope is
-                // untouched: it is where a clip's speed is read.
-                if (clip.sourceIsAdjustment)
-                  Center(child: Text(l10n.adjustmentClip,
-                      style: t.small, overflow: TextOverflow.ellipsis))
-                else if (_thumbs['${clip.id}@${clip.startFrame}@${clip.retimed}']
-                    case final image?)
-                  Padding(
-                    padding: const EdgeInsets.all(1),
-                    child: RawImage(image: image, fit: BoxFit.contain),
+                if (width >= 25)
+                  Positioned(
+                    left: clipEdgeWidth, right: 0, top: 0, height: header,
+                    child: ColoredBox(
+                      color: Color.alphaBlend(label.withValues(alpha: 0.46), t.surface2),
+                      child: Padding(
+                        padding: EdgeInsets.only(left: withProperties ? 19 : 4, right: 4),
+                        child: Align(alignment: Alignment.centerLeft,
+                          child: Text(name, style: t.small.copyWith(color: t.textPrimary),
+                            maxLines: 1, overflow: TextOverflow.ellipsis)),
+                      ),
+                    ),
                   ),
-                if (width >= 42 && !widget.razor && widget.onClipProperties != null)
-                  Positioned(left: 7, top: 0,
+                if (withProperties)
+                  Positioned(left: clipEdgeWidth + 1, top: 0,
                       child: timelineLayerTwirl(t, 'seq-${clip.id}',
                           widget.propertiesOpen?.call(clip.id) ?? false,
-                          () => widget.onClipProperties!(clip.id))),
+                          () => widget.onClipProperties!(clip.id), height: header)),
               ],
             ),
           ),
@@ -869,7 +796,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
 
   @override
   Set<String> get cutPicked {
-    final pick = _pickIsOurs ? sequenceClipPick.value?.clip.toString() : null;
+    final pick = _pickIsOurs ? _ui?.cutClip.value?.clip.toString() : null;
     if (pick == null) return const {};
     return {pick, if (_linked) ...?_cutMates[pick]};
   }
@@ -882,7 +809,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
         return;
       }
     }
-    if (_pickIsOurs) sequenceClipPick.value = null;
+    if (_pickIsOurs) _ui?.clearTimelineClips();
   }
 
   void _readTracks(LumitUiState ui) {

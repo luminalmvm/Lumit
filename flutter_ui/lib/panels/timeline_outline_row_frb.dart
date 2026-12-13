@@ -26,6 +26,7 @@ import 'layer_fold_frb.dart' show asOneUndoStep, hasFlow;
 import 'light_rows_frb.dart' show feedsEnvironment;
 import 'property_link.dart' show LinkDrop;
 import 'timeline_extras_frb.dart';
+import 'timeline_disclosure.dart';
 import 'timeline_layer_menu_frb.dart';
 import 'timeline_timings.dart';
 import 'timeline_metrics_frb.dart';
@@ -76,7 +77,6 @@ class RowRenameField extends StatelessWidget {
         onCancelled: onCancel,
       );
 }
-
 class OutlineRow extends StatefulWidget {
   final CompositionReference comp;
   final BridgeLayerEntry entry;
@@ -84,6 +84,7 @@ class OutlineRow extends StatefulWidget {
   /// Open or close this layer's view in place: a Sequence layer's clips, or
   /// a caption layer's captions. Null on a layer with no such view.
   final VoidCallback? onOpenSequence;
+  final bool clipsOpen;
 
   final List<BridgeLayerEntry> layers;
 
@@ -143,6 +144,7 @@ class OutlineRow extends StatefulWidget {
     required this.comp,
     required this.entry,
     this.onOpenSequence,
+    this.clipsOpen = false,
     required this.layers,
     required this.stack,
     required this.number,
@@ -913,40 +915,47 @@ class _OutlineRowState extends State<OutlineRow> {
         onCancel: _cancelRename,
       );
     }
+    final sequence = info.kind == BridgeLayerKind.sequence;
     // A property link dropped on the name writes the layer alone.
     return LinkDrop(
       ref: (link) => PropertyRef.layer(info.name,
           sameLayer: link.layer == layer.internallayerId),
       child: GestureDetector(
-      key: ValueKey<String>('tl-name-$id'),
-      behavior: HitTestBehavior.opaque,
-      onDoubleTap: _openLayer,
-      child: SizedBox(
-        height: t.density.laneRow,
-        child: Align(
-          alignment: Alignment.centerLeft,
-          // The chosen layer's name is the one thing on its row read at full
-          // strength — the mockup brightens the name, and only the name, on
-          // the selected row; every other row keeps `body`.
-          child: Row(children: [
-            Flexible(
-              // A copy of a graphics template goes by its first text
-              // control until the layer is renamed.
-              child: Text(shownLayerName(info),
-                  style: widget.selected ? t.bodyPrimary : t.body,
-                  textDirection: nameDirection(shownLayerName(info)),
-                  textAlign: TextAlign.left,
-                  overflow: TextOverflow.ellipsis),
-            ),
-            ControlMark.layer(layer.internallayerId),
-            // Its eye does nothing, as a light reads it whether it's on or off.
-            if (feedsEnvironment(widget.stack, layer.internallayerId)) ...[
-              const SizedBox(width: identityGap),
-              Text(l10n.layerRowEnvironmentSource, style: t.caption),
-            ],
-          ]),
+        key: ValueKey<String>('tl-name-$id'),
+        behavior: HitTestBehavior.opaque,
+        onDoubleTap: sequence ? null : _openLayer,
+        child: SizedBox(
+          height: t.density.laneRow,
+          child: Align(
+            alignment: Alignment.centerLeft,
+            child: Row(children: [
+              Flexible(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onDoubleTap: sequence ? _openLayer : null,
+                  child: Text(shownLayerName(info),
+                    style: widget.selected ? t.bodyPrimary : t.body,
+                    textDirection: nameDirection(shownLayerName(info)),
+                    textAlign: TextAlign.left,
+                    overflow: TextOverflow.ellipsis),
+                ),
+              ),
+              ControlMark.layer(layer.internallayerId),
+              if (widget.onOpenSequence case final open? when sequence)
+                _ownClick(timelineLayerTwirl(
+                  t, 'clips-$id', widget.clipsOpen, open,
+                  tooltip: widget.clipsOpen
+                      ? l10n.sequenceViewClose : l10n.sequenceViewOpen,
+                  label: l10n.sequenceClips,
+                )),
+              // Its eye does nothing, as a light reads it whether it's on or off.
+              if (feedsEnvironment(widget.stack, layer.internallayerId)) ...[
+                const SizedBox(width: identityGap),
+                Text(l10n.layerRowEnvironmentSource, style: t.caption),
+              ],
+            ]),
+          ),
         ),
-      ),
       ),
     );
   }
@@ -1241,31 +1250,3 @@ class _OutlineRowState extends State<OutlineRow> {
         },
       );
 }
-
-Widget timelineLayerTwirl(LumitTheme t, String id, bool open, VoidCallback onToggle) =>
-    LumitTooltip(
-          message: open ? l10n.tipHideProperties : l10n.tipProperties,
-          child: GestureDetector(
-            key: ValueKey<String>('tl-twirl-$id'),
-            behavior: HitTestBehavior.opaque,
-            onTap: onToggle,
-            child: HoverMark(
-              builder: (context, lit) => SizedBox(
-                width: 16,
-                height: t.density.laneRow,
-                child: Center(
-                  child: TwirlTurn(
-                    open: open,
-                    child: glyph.LumitIcon(
-                      open ? LumitIcons.collapse : LumitIcons.expand,
-                      size: iconSize,
-                      colour: open
-                          ? t.textPrimary
-                          : Color.lerp(t.textMuted, t.textPrimary, lit),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );

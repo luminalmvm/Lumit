@@ -15,6 +15,9 @@ NLE timeline in any workspace.
 
 <Shot file="cut-workspace.png" caption="The Cut workspace: the Transcript panel, the source view beside the composition, and the NLE timeline with the Mixer at its right." eager/>
 
+After importing footage into a project without a composition, choose **New timeline**
+in the Viewer. The duration readout updates as you enter the length and frame rate.
+
 The NLE timeline shows the open composition. Each track is a layer of that composition, and
 the same composition opens in the [Compositing timeline](/panels/timeline/) and the
 [Audio timeline](/panels/audio/#audio-timeline).
@@ -38,9 +41,8 @@ how many times the project uses it.
   can trim or split, including when you placed the source in another workspace.
 - Text or shapes drawn directly in the composition have layer bars. Drag the middle to move
   one, drag its ends to trim it or use Razor to split it. Its paths, effects and keyframes
-  stay on the layer. Use **Composition layers** in the Cut toolbar or its overflow menu
-  to reveal timing bars for authored text, shapes, cameras, lights, nulls and adjustment
-  layers. These layers still contribute to the Viewer when their rows are hidden.
+  stay on the layer. The picture stack includes compact timing rows for authored text,
+  shapes, cameras, lights, nulls and adjustment layers in composition order.
 - Split or trim a shot with a speed ramp from Layers at any point, including inside a
   freeze or a reverse section. Each piece keeps the curve. Extending an edge reveals the
   timing you trimmed away. The sound follows the same source time as the picture.
@@ -51,6 +53,8 @@ A track's header carries the layer's name and switches: audible, solo, visible a
 a picture track, audible, solo and lock on a sound track, and visible and lock on a plain
 bar. A footage layer's own sound track has no solo. Click the name to select the layer.
 Double-click it, or press `Enter`, to rename the layer.
+
+Media excerpts with a trimmed start show the source offset before the filename.
 
 Right-click a selected clip and choose **Mark selected clips** to set a region from the
 earliest selected start to the latest selected end, including any gaps. **Zoom to selected
@@ -139,6 +143,7 @@ Double-click a composition clip to open its source at the frame shown in the pro
 Double-click footage in the [Project panel](/panels/project/) to load it into the source
 view, which opens beside the composition. Its close button lets the footage go, and the
 composition has the Viewer back. Drag along the strip under the picture to move through it.
+Click the Source timecode and type a time to jump to an exact frame.
 
 <Shot file="use-cutting-source-view.webp" caption="The source view, with In and Out marked on the strip under the picture." />
 
@@ -163,7 +168,8 @@ end of the placed clip. Replace lands on the picked clip's own track, and is **r
 where the footage ends before the clip does. Each is one undo step. In a narrow source view
 **Replace** and **Fit to fill** are on its menu only, and narrower still the steps go.
 
-In and Out are kept on the footage item and saved with the project. Setting them is one
+The duration beside the Source timecode shows how much footage is marked. In and Out
+are kept on the footage item and saved with the project. Setting them is one
 undo step, **Mark In and Out**. An Out that is not after the In is **refused**.
 
 A video with marks brings only its marked stretch wherever it is placed. Dropped in the
@@ -350,6 +356,8 @@ the Audio timeline and Audio layers in the Timeline follow it.
   every clip after it, and **Select layer** every clip on its track.
 - **Trim to playhead ▸** on a clip's menu has **Trim start**, **Trim end**, **Ripple trim
   start** and **Ripple trim end**, the same edits as `Alt`+`Q`, `Alt`+`W`, `Q` and `W`.
+- While dragging a trim, a highlighted grip marks the exact edit point the edge has
+  snapped to.
 - A cut that changed nothing, where the clip after carries straight on from the clip
   before, is drawn dotted. **Join** on either clip's menu takes it away.
 - Right-click a gap for **Paste**, **Close gap**, **Insert title**, **Insert rectangle**, **Insert solid**,
@@ -455,7 +463,9 @@ back on.
 
 A picture clip also has a **Pan/Crop** button, and **Pan/Crop…** on its menu. It puts a
 [Crop](/effects/utility/crop/) and a **Transform** on the clip, where it has none, and opens
-the **Pan/Crop** window: the clip's frame with a box over the part that fills the picture.
+the **Clip pan/crop** window. It shows the source frame, including the frame of a nested
+composition. The box works in the source dimensions shown in the window. To scale the
+result in the programme, use the layer's Transform.
 
 - Drag inside the box to pan, a corner or an edge to zoom, and the knob above it to turn it.
 - **X**, **Y**, **Width**, **Height** and **Rotation** type the box exactly.

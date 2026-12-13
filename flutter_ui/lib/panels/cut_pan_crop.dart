@@ -62,8 +62,9 @@ Future<void> showCutPanCrop(
     });
     onChanged();
   }
-  final size = await _pictureSize(project, comp, clip);
-  final still = await _still(layer, comp, clip, frame);
+  final source = _pictureSource(project, clip);
+  final size = await _pictureSize(comp, source);
+  final still = await _still(layer, comp, clip, source, frame);
   if (!context.mounted) {
     still?.dispose();
     return;
@@ -86,11 +87,8 @@ Future<void> showCutPanCrop(
 /// How big the clip's picture is in its own pixels, which is the raster its
 /// effects run on. Found by the clip's source item, and the comp's size when
 /// nothing answers.
-Future<Size> _pictureSize(ProjectReference? project, CompositionReference comp,
-    BridgeClip clip) async {
-  final own = comp.getSize();
-  final fallback = Size(own.width.toDouble(), own.height.toDouble());
-  if (project == null) return fallback;
+ItemReference? _pictureSource(ProjectReference? project, BridgeClip clip) {
+  if (project == null) return null;
   Iterable<ItemReference> walk(List<ItemReference> items) sync* {
     for (final item in items) {
       yield item;
@@ -99,33 +97,41 @@ Future<Size> _pictureSize(ProjectReference? project, CompositionReference comp,
   }
 
   try {
-    for (final item in walk(project.getItems())) {
-      switch (item) {
-        case ItemReference_Footage(:final field0)
-            when field0.internalid == clip.source:
-          final info = await field0.mediaInfo();
-          if (info != null && info.width > 0 && info.height > 0) {
-            return Size(info.width.toDouble(), info.height.toDouble());
-          }
-        case ItemReference_Composition(:final field0)
-            when field0.internalid == clip.source:
-          final s = field0.getSize();
-          return Size(s.width.toDouble(), s.height.toDouble());
-        case ItemReference_Solid(:final field0)
-            when field0.internalid == clip.source:
-          final s = field0.getDefinition();
-          return Size(s.width.toDouble(), s.height.toDouble());
-        default:
-      }
+    return walk(project.getItems()).where((item) => switch (item) {
+          ItemReference_Footage(:final field0) => field0.internalid == clip.source,
+          ItemReference_Composition(:final field0) => field0.internalid == clip.source,
+          ItemReference_Solid(:final field0) => field0.internalid == clip.source,
+          ItemReference_Folder() => false,
+        }).firstOrNull;
+  } catch (_) {}
+  return null;
+}
+
+Future<Size> _pictureSize(CompositionReference comp, ItemReference? source) async {
+  try {
+    switch (source) {
+      case ItemReference_Footage(:final field0):
+        final info = await field0.mediaInfo();
+        if (info != null && info.width > 0 && info.height > 0) {
+          return Size(info.width.toDouble(), info.height.toDouble());
+        }
+      case ItemReference_Composition(:final field0):
+        final s = field0.getSize();
+        return Size(s.width.toDouble(), s.height.toDouble());
+      case ItemReference_Solid(:final field0):
+        final s = field0.getDefinition();
+        return Size(s.width.toDouble(), s.height.toDouble());
+      default:
     }
   } catch (_) {}
-  return fallback;
+  final own = comp.getSize();
+  return Size(own.width.toDouble(), own.height.toDouble());
 }
 
 /// The clip's picture at the playhead, or at its first frame when the
-/// playhead is elsewhere. Null for a comp clip, which has nothing to decode.
+/// playhead is elsewhere.
 Future<ui.Image?> _still(LayerReference layer, CompositionReference comp,
-    BridgeClip clip, int frame) async {
+    BridgeClip clip, ItemReference? source, int frame) async {
   final start = clip.startFrame.toInt();
   double? along;
   if (frame > start && frame < clip.endFrame.toInt()) {
@@ -135,8 +141,18 @@ Future<ui.Image?> _still(LayerReference layer, CompositionReference comp,
         at.num.toInt() / at.den.toInt() - from.num.toInt() / from.den.toInt();
   }
   try {
-    final still =
-        await layer.clipThumbnail(clip: clip.id, maxEdge: 960, along: along);
+    final still = switch (source) {
+      ItemReference_Composition(:final field0) when clip.angle == null =>
+        await field0.thumbnail(
+          frame: comp.cutNestedFrame(
+            layer: layer.internallayerId,
+            clip: clip.id,
+            frame: along == null ? start : frame,
+          ),
+          maxEdge: 960,
+        ),
+      _ => await layer.clipThumbnail(clip: clip.id, maxEdge: 960, along: along),
+    };
     if (still == null || still.width == 0) return null;
     final done = Completer<ui.Image>();
     ui.decodeImageFromPixels(still.rgba, still.width, still.height,
@@ -619,7 +635,13 @@ class _PanCropState extends State<_PanCrop> {
         children: [
           Padding(
             padding: const EdgeInsets.only(bottom: 10),
-            child: Text(l10n.cutPanCropTitle, style: t.bodyPrimary),
+            child: Row(
+              children: [
+                Expanded(child: Text(l10n.cutPanCropTitle, style: t.bodyPrimary)),
+                Text(l10n.cutPanCropSourceSize('${_w.toInt()}', '${_h.toInt()}'),
+                    style: t.small.copyWith(color: t.textMuted)),
+              ],
+            ),
           ),
           IgnorePointer(
             ignoring: !_live,

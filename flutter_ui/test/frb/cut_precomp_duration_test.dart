@@ -697,15 +697,6 @@ void main() {
     ui.model.refresh();
     await tester.pumpWidget(hostPanel(
         child: const CutTimelinePanelFrb(), state: session.state, uiState: ui));
-    await tester.pump();
-    final display = find.byKey(const ValueKey('ctl-composition-layers'));
-    if (display.hitTestable().evaluate().isEmpty) {
-      await tester.tap(find.byKey(const ValueKey('ctl-strip-more')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Composition layers'));
-    } else {
-      await tester.tap(display);
-    }
     await tester.pumpAndSettle();
     for (final layer in [text, shape]) {
       final before = layer.getSpan();

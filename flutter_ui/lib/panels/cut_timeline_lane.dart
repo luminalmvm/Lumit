@@ -18,12 +18,13 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 
 import '../icons/icons.dart' show iconSize;
-import '../state/copies.dart' show shownClipName;
+import '../state/copies.dart' show shownClipStripName;
 import 'audio_timeline_fades_frb.dart' show ClipFadePainter;
 import 'clip_fades.dart' show ClipFadeRamp, clipFadeGain;
 import 'copy_ends.dart';
 import 'cut_timeline_tracks.dart';
 import 'timeline_bar_frb.dart' show BarGrab, SummaryInk, paintSummaryFrames;
+import 'timeline_disclosure.dart' show paintTimelineChevron;
 import 'timeline_extras_frb.dart'
     show
         TimelineAxis,
@@ -744,7 +745,7 @@ class CutTrackPainter extends CustomPainter {
     }
     // A copy of a graphics template goes by what its first text control
     // says, so twenty lower thirds read as twenty names.
-    final name = shownClipName(clip);
+    final name = shownClipStripName(clip);
     if (held != null) _reach(canvas, clip, box, held);
     _fill(canvas, box, label,
         picked: currentSelection().contains(id),
@@ -870,12 +871,7 @@ class CutTrackPainter extends CustomPainter {
         case CutBadge.properties:
           final c = at.center;
           final open = openClips.contains('c:${clip.id}');
-          final triangle = Path()
-            ..moveTo(c.dx - (open ? 4 : 2), c.dy - (open ? 2 : 4))
-            ..relativeLineTo(open ? 8 : 5, open ? 0 : 4)
-            ..relativeLineTo(open ? -4 : -5, open ? 5 : 4)
-            ..close();
-          canvas.drawPath(triangle, Paint()..color = colours.handle);
+          paintTimelineChevron(canvas, c, open, open ? colours.picked : colours.handle);
         case CutBadge.fx:
           final text = nameOf('fx');
           final lit = clip.effects.isNotEmpty && clip.fx;

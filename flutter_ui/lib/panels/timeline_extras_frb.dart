@@ -5123,7 +5123,7 @@ class SequenceGapsPainter extends CustomPainter {
         ),
     ]..sort((a, b) => a.$1.compareTo(b.$1));
 
-    final paint = Paint()..color = ink.withValues(alpha: 0.55);
+    final paint = Paint()..color = ink;
     var x = 0.0;
     for (final (start, end) in spans) {
       if (start > x) {
@@ -5138,11 +5138,16 @@ class SequenceGapsPainter extends CustomPainter {
           Rect.fromLTRB(x.clamp(0.0, size.width), 0, size.width, size.height),
           paint);
     }
+    for (final (start, _) in spans) {
+      if (start > 0 && start < size.width) {
+        canvas.drawLine(Offset(start, 0), Offset(start, size.height), paint);
+      }
+    }
   }
 
   @override
   bool shouldRepaint(SequenceGapsPainter old) =>
-      old.clips != clips || old.left != left || old.ink != ink;
+      old.clips != clips || old.axis != axis || old.left != left || old.ink != ink;
 
   @override
   bool? hitTest(Offset position) => false;

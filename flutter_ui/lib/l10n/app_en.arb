@@ -544,6 +544,14 @@
   "@sequenceViewClose": {
     "description": "Menu row on the room of a Sequence layer's open row: closes the row of clips back to the layer's bar, as a double-click on the layer does. It closes a view and edits nothing, unlike Close gap above it."
   },
+  "sequenceViewOpen": "Show clips in this layer",
+  "@sequenceViewOpen": {
+    "description": "Tooltip for the Sequence layer control that expands its inline clips in the Compositing timeline."
+  },
+  "sequenceClips": "Clips",
+  "@sequenceClips": {
+    "description": "Label for the Sequence layer control that opens or closes its inline clip row."
+  },
   "clipResetSpeed": "Reset speed",
   "@clipResetSpeed": {
     "description": "Context-menu item: put a clip back to playing at its normal speed."
@@ -9745,6 +9753,14 @@
   "@panelEffectsAndPresets": {
     "description": "The name of the panel listing every effect and saved preset."
   },
+  "tabEffectControls": "Controls",
+  "@tabEffectControls": {
+    "description": "The compact dock tab name for Effect controls."
+  },
+  "tabEffectsAndPresets": "Effects",
+  "@tabEffectsAndPresets": {
+    "description": "The compact dock tab name for Effects and presets."
+  },
   "panelGrade": "Grade",
   "@panelGrade": {
     "description": "The name of the panel that grades the selected layer: colour wheels, primaries, curves and a look."
@@ -10042,6 +10058,10 @@
   "sourceMarkIn": "In",
   "@sourceMarkIn": {
     "description": "Button under the source picture that marks the current frame as the start of the stretch to place. Kept to one short word."
+  },
+  "tipSourceTime": "Source time",
+  "@tipSourceTime": {
+    "description": "Tooltip for the Source viewer's editable timecode. It jumps to a frame in the source footage."
   },
   "sourceMarkInTip": "Mark In at this frame",
   "@sourceMarkInTip": {
@@ -14401,10 +14421,6 @@
       }
     }
   },
-  "cutCompositionLayers": "Composition layers",
-  "@cutCompositionLayers": {
-    "description": "Toggle for showing authored composition layers alongside the Video and Audio tracks in Cut."
-  },
   "cutInsertAudioTrack": "Insert audio track",
   "@cutInsertAudioTrack": {
     "description": "Cut timeline menu command for creating an empty audio track."
@@ -14555,7 +14571,15 @@
   "@cutResetLevel": {
     "description": "Cut timeline, menu on a picture track's Level slider and on its header: put the track's opacity back to 100%."
   },
-  "cutPanCropTitle": "Pan/Crop",
+  "cutPanCropTitle": "Clip pan/crop",
+  "cutPanCropSourceSize": "Source {width} × {height}",
+  "@cutPanCropSourceSize": {
+    "description": "Source raster dimensions in the clip pan and crop window.",
+    "placeholders": {
+      "width": {"type": "String"},
+      "height": {"type": "String"}
+    }
+  },
   "@cutPanCropTitle": {
     "description": "Cut timeline: title of the window that sets which part of a clip's picture fills the frame, as Vegas's Pan/Crop window."
   },

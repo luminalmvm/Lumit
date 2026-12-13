@@ -817,44 +817,10 @@ class LayerArea extends StatelessWidget {
                                 heights: blockHeights,
                                 index: i,
                                 side: LiftSide.trailing,
-                                child: Container(
-                                  // One outline around the layer's own
-                                  // bar row and everything its open
-                                  // view added, so it reads as one
-                                  // region belonging to one layer
-                                  // rather than as loose strips that
-                                  // happen to sit under it.
-                                  // A *foreground* decoration: a
-                                  // border in the ordinary one insets
-                                  // its child, which made the lane's
-                                  // block two pixels taller than the
-                                  // outline reserved and put the two
-                                  // halves back out of step. This
-                                  // paints over the content and
-                                  // occupies no layout at all.
-                                  foregroundDecoration: rows[i].sequenceExtra !=
-                                          null
-                                      ? BoxDecoration(
-                                          border: Border.all(
-                                            color:
-                                                t.accent.withValues(alpha: 0.5),
-                                          ),
-                                          borderRadius:
-                                              BorderRadius.circular(3),
-                                        )
-                                      : null,
-                                  child: Column(
+                                child: Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.stretch,
                                     children: [
-                                      // An open sequence view takes the
-                                      // layer's own bar row as the top
-                                      // of its clip area, so the bar
-                                      // itself stands down: three rows
-                                      // of clips is one region, and a
-                                      // bar drawn across the first of
-                                      // them would put a seam through
-                                      // the middle of it.
                                       // **The layer selection is listened to
                                       // here**, the same way the outline row
                                       // listens to it: a bar draws itself lit
@@ -905,9 +871,7 @@ class LayerArea extends StatelessWidget {
                                             ],
                                           ),
                                         ),
-                                      if (rows[i].bodyDrawn &&
-                                          (rows[i].sequenceExtra == null ||
-                                              rows[i].captions))
+                                      if (rows[i].bodyDrawn)
                                         LayerBlock(
                                           selection: selection,
                                           layerId: rows[i].id,
@@ -1041,7 +1005,7 @@ class LayerArea extends StatelessWidget {
                                           // the view fills exactly the
                                           // room the outline left.
                                           graphHeight: rows[i].sequenceExtra! -
-                                              sequenceClipExtra,
+                                              sequenceClipHeight(t),
                                           onGraphHeight: (h) => onGraphHeight
                                               ?.call(rows[i].entry, h),
                                           onPreview: (clip, keys) =>
@@ -1077,7 +1041,6 @@ class LayerArea extends StatelessWidget {
                                           ),
                                         ),
                                     ],
-                                  ),
                                 ),
                               ),
                             ),

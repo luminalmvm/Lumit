@@ -174,10 +174,7 @@ void main() {
       }
     });
 
-    /// 3. **A Sequence layer's open view keeps the stack level.** Its outline
-    /// side is a blank spacer (`sequenceExtra`) while its lane side draws real
-    /// clips: two different widgets that must agree on one height, which is
-    /// exactly the sort of pairing a merge is liable to drop.
+    /// 3. **A Sequence layer's open view keeps the stack level.**
     testWidgets('an open Sequence view keeps the layers below it level',
         (tester) async {
       final p = withComp();
@@ -189,33 +186,22 @@ void main() {
 
       final beforeRow = outlineRow(tester, below).top;
 
-      // Double-clicking a Sequence layer's bar opens its view. Retried,
-      // because the first tap selects and can rebuild the row under the
-      // second tap - on a loaded runner the rebuild lands between the two
-      // and the gesture reads as two singles. The retry re-issues the
-      // GESTURE; every assertion about what the open view looks like below
-      // is as strict as it ever was.
-      final bar = find.byKey(ValueKey<String>('tl-bar-body-${idOf(seq)}'));
+      final clips = find.byKey(ValueKey<String>('tl-twirl-clips-${idOf(seq)}'));
       final room = find.byKey(ValueKey<String>('tl-seq-room-${idOf(seq)}'));
-      for (var attempt = 0; attempt < 3; attempt++) {
-        await tester.tap(bar);
-        await tester.pump(const Duration(milliseconds: 30));
-        await tester.tap(bar);
-        await tester.pumpAndSettle();
-        await settleFrb(tester, until: () => room.evaluate().isNotEmpty);
-        if (room.evaluate().isNotEmpty) break;
-        await tester.pump(const Duration(milliseconds: 400));
-      }
+      await tester.tap(clips);
+      await tester.pumpAndSettle();
       final view = find.byKey(ValueKey<String>('tl-seq-${idOf(seq)}'));
       expect(room, findsOneWidget,
           reason: 'the outline leaves the view its room');
       expect(view, findsOneWidget, reason: 'the lanes draw the view');
+      expect(tester.getRect(room).top, closeTo(tester.getRect(view).top, 0.5));
       expect(tester.getRect(room).height,
-          closeTo(tester.getRect(view).height - _seqOwnRow, 0.5),
-          reason:
-              'the spacer holds everything the view added below the bar row');
+          closeTo(tester.getRect(view).height, 0.5));
+      expect(tester.getRect(view).top,
+          closeTo(outlineRow(tester, seq).bottom, 0.5));
 
       expect(outlineRow(tester, below).top, greaterThan(beforeRow));
+      expectLevel(tester, seq, why: 'the open Sequence keeps its own layer row');
       expectLevel(tester, below, why: 'below an open Sequence view');
       expectLevel(tester, above, why: 'above an open Sequence view');
     });
@@ -1531,9 +1517,3 @@ void main() {
     }
   });
 }
-
-/// The Sequence view takes the layer's own bar row as the top of its clip
-/// strip, so the outline's spacer holds everything *below* that row — one row
-/// less than the view is tall. That row is the table's, and so the
-/// density's, not one of the view's own.
-final double _seqOwnRow = DensityTokens.regular.laneRow;

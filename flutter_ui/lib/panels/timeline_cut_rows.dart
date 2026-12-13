@@ -31,6 +31,7 @@ class TimelineCutRows {
 
   ScrollController? cutScroll;
   void Function(double, double)? showCutWindow;
+  ValueChanged<UuidValue>? showCutLayer;
 
   void transferWindow(TimelineMode next) {
     final graph = next == TimelineMode.graph;
@@ -71,8 +72,6 @@ class TimelineCutRows {
     }
     _panel._laneKeySelection.removeWhere(stale);
     _panel._graphKeySelection.removeWhere(stale);
-    _panel._editClipFold = pick != null && _panel._isOpen(pick.layer.internallayerId.toString())
-        ? prefix : null;
   }
 
   void Function(String layer, String? path)? holdHeader;

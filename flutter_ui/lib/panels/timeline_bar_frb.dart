@@ -1,6 +1,5 @@
 
 import 'dart:math';
-import 'package:collection/collection.dart' show lowerBound;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -406,6 +405,23 @@ class Bar extends StatefulWidget {
 
   @override
   State<Bar> createState() => _BarState();
+}
+
+class TimelineTrimSnapMark extends StatelessWidget {
+  final LumitTheme theme;
+
+  const TimelineTrimSnapMark({super.key, required this.theme});
+
+  @override
+  Widget build(BuildContext context) => IgnorePointer(
+        child: DecoratedBox(
+          decoration: BoxDecoration(
+            color: theme.accent,
+            border: Border.all(color: theme.surface0),
+            borderRadius: BorderRadius.circular(2),
+          ),
+        ),
+      );
 }
 
 class _BarState extends State<Bar> {
@@ -884,9 +900,10 @@ class _BarState extends State<Bar> {
                             // itself, so a trim can neither run past the media
                             // nor turn the bar inside out — and dragging back
                             // picks the edge up again from where it stuck.
+                            final snapped = _snappedDelta(inFrame, outFrame);
                             _delta = clampBarDelta(
                               grab: _grab ?? BarGrab.move,
-                              delta: _snappedDelta(inFrame, outFrame),
+                              delta: snapped,
                               inFrame: inFrame,
                               outFrame: outFrame,
                               bounds: _stretch ? BarBounds.free : widget.bounds,
@@ -904,6 +921,7 @@ class _BarState extends State<Bar> {
                             } else if (moving != null) {
                               _delta = max(_delta, -moving.minIn);
                             }
+                            if (_delta != snapped) _caught = null;
                             _publishPreview();
                           });
                         },
@@ -1165,6 +1183,14 @@ class _BarState extends State<Bar> {
                   ),
                 ),
               ),
+            ),
+          if (_caught case final target? when _grab != null && _grab != BarGrab.move)
+            Positioned(
+              left: widget.axis.xOf(target.frame) - 2.5,
+              top: clipBarInsetOf(t),
+              height: clipBarHeightOf(t),
+              width: 5,
+              child: TimelineTrimSnapMark(theme: t),
             ),
           if (_grab != null) _dragHint(inFrame, drawIn, drawOut),
         ],
@@ -1431,7 +1457,17 @@ void paintSummaryFrames(Canvas canvas, Rect band, TimelineAxis axis,
     ..style = ink.outlined ? PaintingStyle.stroke : PaintingStyle.fill
     ..strokeWidth = 1;
   double previous = double.negativeInfinity;
-  for (var i = lowerBound(frames, first); i < frames.length; i++) {
+  var lo = 0;
+  var hi = frames.length;
+  while (lo < hi) {
+    final middle = (lo + hi) ~/ 2;
+    if (frames[middle] < first) {
+      lo = middle + 1;
+    } else {
+      hi = middle;
+    }
+  }
+  for (var i = lo; i < frames.length; i++) {
     final frame = frames[i];
     if (frame > last) break;
     final x = axis.xOf(frame + shift);
