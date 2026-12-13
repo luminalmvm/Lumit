@@ -16,5 +16,5 @@ install(CODE "
   if(NOT status EQUAL 0)
     message(FATAL_ERROR \"Build the Vulkan Flutter shell with flutter_ui/native/vulkan/desktop_shell.py build --mode \${CMAKE_INSTALL_CONFIG_NAME}\")
   endif()
-  file(INSTALL DESTINATION \"\${CMAKE_INSTALL_PREFIX}/lib\" TYPE FILE FILES \"\${shell}\")
+  file(INSTALL DESTINATION \"${INSTALL_BUNDLE_LIB_DIR}\" TYPE FILE FILES \"\${shell}\")
 " COMPONENT Runtime)
