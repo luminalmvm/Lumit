@@ -5,6 +5,7 @@
 //! `lumit_core::fx::effects` wrote, so the CPU twin and the GPU cannot read
 //! the rows differently.
 
+use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::OnceLock;
 
 use crate::GpuContext;
@@ -19,7 +20,7 @@ pub(super) struct GradeFx {
 }
 
 impl GradeFx {
-    fn new(ctx: &GpuContext, layout: &wgpu::BindGroupLayout) -> Self {
+    pub(super) fn new(ctx: &GpuContext, layout: &wgpu::BindGroupLayout) -> Self {
         let device = &ctx.device;
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-grade"),
@@ -33,7 +34,7 @@ impl GradeFx {
             push_constant_ranges: &[],
         });
         let pipe = |entry: &str| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pl),
                 module: &module,

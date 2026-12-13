@@ -50,6 +50,8 @@ mod budget;
 mod copies;
 mod crop;
 mod faults;
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+mod prepare_pipelines;
 mod routes;
 #[cfg(target_arch = "wasm32")]
 mod web;
@@ -74,7 +76,7 @@ struct Parts {
     /// The cost is one build per depth a session actually uses: a pause the
     /// first time somebody switches, then nothing. A project that never
     /// changes depth builds exactly what it always did.
-    fx: std::collections::HashMap<wgpu::TextureFormat, lumit_gpu::fx::FxEngine>,
+    fx: Arc<lumit_gpu::engines::EffectEngines>,
     lut_cache: std::cell::RefCell<crate::fxops::LutCache>,
     /// The per-effect intermediate cache, VRAM only. Lives here
     /// rather than beside `frame_textures` because its entries are textures
@@ -88,18 +90,7 @@ struct Parts {
 }
 
 impl Parts {
-    /// Build the effect engine for the context's current working format if
-    /// this is the first frame to want it (see [`Self::fx`]).
-    ///
-    /// Separate from reading it back so the mutable borrow ends here: the
-    /// realiser takes shared references to several of these fields at once.
-    fn ensure_fx(&mut self, ctx: &lumit_gpu::GpuContext) {
-        self.fx
-            .entry(ctx.working())
-            .or_insert_with(|| lumit_gpu::fx::FxEngine::new(ctx));
-    }
-
-    /// Every engine built so far.
+    /// Every effect engine built so far.
     ///
     /// The flare's bake settings and counters are a fact about the *session*,
     /// not about one depth: a project switched from sixteen bits to
@@ -107,7 +98,7 @@ impl Parts {
     /// counters the tests read must add up across whatever was built. So the
     /// settings go to all of them and the counters sum.
     fn fx_all(&self) -> impl Iterator<Item = &lumit_gpu::fx::FxEngine> {
-        self.fx.values()
+        self.fx.initialised()
     }
 }
 
@@ -145,6 +136,8 @@ pub struct HeadlessRenderer {
     /// and further calls answer a calm error rather than crashing.
     parts: Option<Parts>,
     exact_playback_render: bool,
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    pipeline_preparation: Option<prepare_pipelines::Preparation>,
     /// The GPU scope pass, v1. Held directly rather than in [`Parts`]
     /// because a scope trace runs *from a finished frame*, not during a
     /// composite, so it is never lent to the `Renderer` — it borrows `&self.gpu`
@@ -657,7 +650,7 @@ impl HeadlessRenderer {
         let gpu = lumit_gpu::GpuContext::headless().map_err(|e| e.to_string())?;
         let colour = lumit_gpu::ColourEngine::new(&gpu);
         let compositor = lumit_gpu::composite::Compositor::new(&gpu);
-        let fx = lumit_gpu::fx::FxEngine::new(&gpu);
+        let fx = Arc::new(lumit_gpu::engines::EffectEngines::default());
         let scope = lumit_gpu::scope::ScopeEngine::new(&gpu);
         Ok(Self::from_engines(gpu, colour, Arc::new(compositor), fx, scope))
     }
@@ -666,9 +659,9 @@ impl HeadlessRenderer {
     /// with ([`Self::into_engines`]). Its caches, probes and decoders are new,
     /// so nothing of the last project comes with them.
     #[must_use]
-    pub fn reusing(shared: lumit_gpu::SharedGpu) -> Self {
+    pub fn reusing(shared: lumit_gpu::engines::SharedGpu) -> Self {
         shared.reset();
-        let lumit_gpu::SharedGpu {
+        let lumit_gpu::engines::SharedGpu {
             ctx,
             colour,
             compositor,
@@ -682,18 +675,17 @@ impl HeadlessRenderer {
     /// `None` when a render unwound and left the engines behind (see
     /// `parts`), and the next renderer then builds its own.
     #[must_use]
-    pub fn into_engines(self) -> Option<lumit_gpu::SharedGpu> {
+    pub fn into_engines(self) -> Option<lumit_gpu::engines::SharedGpu> {
         let Self {
             gpu, parts, scope, ..
         } = self;
-        let mut parts = parts?;
-        let fx = parts.fx.remove(&lumit_gpu::WORKING_FORMAT)?;
+        let parts = parts?;
         parts.compositor.drop_attachment();
-        Some(lumit_gpu::SharedGpu {
+        Some(lumit_gpu::engines::SharedGpu {
             ctx: gpu,
             colour: parts.colour,
             compositor: parts.compositor,
-            fx,
+            fx: parts.fx,
             scope,
         })
     }
@@ -702,7 +694,7 @@ impl HeadlessRenderer {
         gpu: lumit_gpu::GpuContext,
         colour: lumit_gpu::ColourEngine,
         compositor: Arc<lumit_gpu::composite::Compositor>,
-        fx: lumit_gpu::fx::FxEngine,
+        fx: Arc<lumit_gpu::engines::EffectEngines>,
         scope: lumit_gpu::scope::ScopeEngine,
     ) -> Self {
         lumit_core::largest_picture::set_card(gpu.device.limits().max_texture_dimension_2d);
@@ -715,7 +707,7 @@ impl HeadlessRenderer {
         let parts = Parts {
             colour,
             compositor,
-            fx: std::collections::HashMap::from([(gpu.working(), fx)]),
+            fx,
             lut_cache: std::cell::RefCell::new(crate::fxops::LutCache::default()),
             fx_cache: std::cell::RefCell::new(fx_cache),
             flow: std::cell::RefCell::new(crate::realise::CompositeFlow::default()),
@@ -735,6 +727,8 @@ impl HeadlessRenderer {
             gpu,
             parts: Some(parts),
             exact_playback_render: false,
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            pipeline_preparation: None,
             scope,
             probes: RefCell::default(),
             probe_ahead: None,

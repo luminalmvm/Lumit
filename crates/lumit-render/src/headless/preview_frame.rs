@@ -55,9 +55,7 @@ impl HeadlessRenderer {
     pub fn set_deferred_flare_bakes(&self, deferred: bool) {
         crate::model::read_aside(deferred);
         if let Some(parts) = self.parts.as_ref() {
-            for fx in parts.fx_all() {
-                fx.set_deferred_flare_bakes(deferred);
-            }
+            parts.fx.set_deferred(deferred);
         }
     }
 
@@ -77,6 +75,7 @@ impl HeadlessRenderer {
         if crate::cancel::requested() {
             return Err(crate::cancel::CANCELLED.into());
         }
+        let _foreground = lumit_gpu::pipeline_cache::foreground(&self.gpu.device);
         let _trace = self.gpu.trace_session();
         let planning = lumit_gpu::GpuContext::trace_cpu_phase("plan");
         // The config the document names, before anything is drawn. Cheap when
@@ -240,7 +239,7 @@ impl HeadlessRenderer {
         drop(decoding);
         let building = lumit_gpu::GpuContext::trace_cpu_phase("build");
 
-        let Some(mut parts) = self.parts.take() else {
+        let Some(parts) = self.parts.take() else {
             return Err("headless preview: renderer is unavailable after an earlier fault".into());
         };
         // The project's colour depth, set on the context before anything is
@@ -249,11 +248,7 @@ impl HeadlessRenderer {
         // engine for this depth is built here if this is the first frame to
         // want it.
         self.gpu.set_working_bits(doc.colour_depth.bits());
-        parts.ensure_fx(&self.gpu);
-        let Some(fx) = parts.fx.get(&self.gpu.working()) else {
-            self.parts = Some(parts);
-            return Err("headless preview: no effect engine for the project's colour depth".into());
-        };
+        let fx = parts.fx.for_gpu(&self.gpu);
         // The footage input transforms this comp asks for (docs/impl/ocio.md
         // §5.2). `None` — the usual case — is the built-in interpretation and
         // uploads nothing at all.

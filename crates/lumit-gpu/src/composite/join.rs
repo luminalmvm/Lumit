@@ -1,3 +1,4 @@
+use crate::pipeline_cache::DevicePipelines as _;
 use super::{Compositor, CUT_DEPTH, OVER};
 use crate::mesh::ModelPicture;
 use crate::GpuContext;
@@ -109,7 +110,7 @@ impl Compositor {
                         write_mask: wgpu::ColorWrites,
                         depth: Option<(bool, wgpu::CompareFunction)>| {
                 ctx.device
-                    .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                    .cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                         label: Some("composite-join"),
                         layout: Some(layout),
                         vertex: wgpu::VertexState {

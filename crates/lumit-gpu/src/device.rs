@@ -4,6 +4,8 @@ use crate::GpuError;
 pub(crate) fn descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'static> {
     let features = wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
         | wgpu::Features::FLOAT32_FILTERABLE;
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    let features = features | wgpu::Features::PIPELINE_CACHE;
     #[cfg(all(feature = "gpu-trace", not(target_arch = "wasm32")))]
     let features = features | crate::gpu_trace::native::features();
     wgpu::DeviceDescriptor {

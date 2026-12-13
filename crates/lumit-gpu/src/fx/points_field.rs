@@ -1,3 +1,4 @@
+use crate::pipeline_cache::DevicePipelines as _;
 use std::collections::HashMap;
 
 use crate::GpuContext;
@@ -305,7 +306,7 @@ impl PointsFieldPipelines {
             push_constant_ranges: &[],
         });
         let compute = |entry: &str| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pl),
                 module: &module,

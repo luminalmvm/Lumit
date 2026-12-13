@@ -3,6 +3,7 @@
 //! over clip w beside the picture for the compositor to join it with the 3D
 //! layers by (`fx_particulate_scene.wgsl`).
 
+use crate::pipeline_cache::DevicePipelines as _;
 use super::particulate::{scan_len, ParticulateOp, EVAL_WORKGROUP, SCAN_BLOCK, SCAN_HEAD};
 use super::{work_texture, FxEngine};
 use crate::GpuContext;
@@ -64,7 +65,7 @@ const INV_W: wgpu::TextureFormat = wgpu::TextureFormat::R32Float;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
 impl ScenePipelines {
-    fn new(fx: &FxEngine, ctx: &GpuContext) -> Self {
+    pub(super) fn new(fx: &FxEngine, ctx: &GpuContext) -> Self {
         let module = ctx
             .device
             .create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -138,7 +139,7 @@ impl ScenePipelines {
             });
         let render = |fs: &str, format, blend, depth: bool| {
             ctx.device
-                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                .cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some("fx-particulate-scene"),
                     layout: Some(&draw_pl),
                     vertex: wgpu::VertexState {
@@ -180,7 +181,7 @@ impl ScenePipelines {
         Self {
             keys: ctx
                 .device
-                .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                .cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some("fx-particulate-scene-keys"),
                     layout: Some(&keys_pl),
                     module: &module,

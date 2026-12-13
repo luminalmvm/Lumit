@@ -3,10 +3,12 @@
 #[macro_use]
 mod note;
 mod gpu_trace;
+pub mod engines;
 mod image_views;
 mod scratch;
 mod uniforms;
 
+use crate::pipeline_cache::DevicePipelines as _;
 use thiserror::Error;
 
 #[derive(Debug, Error)]
@@ -46,6 +48,7 @@ pub struct GpuContext {
     /// which only [`Self::headless`] holds — every other handle in the engine
     /// is a cheap clone of a device and a queue.
     pub sample_flags: wgpu::TextureFormatFeatureFlags,
+    other_sample_flags: [wgpu::TextureFormatFeatureFlags; 2],
     /// The same for the depth that 3D layers too tangled to cut into pieces
     /// are cut by, which has to take the frame's count (see
     /// [`Self::cut_sample_count`]).
@@ -692,6 +695,7 @@ impl GpuContext {
             // are inside this process when they may not be.
             unified_memory: false,
             sample_flags: wgpu::TextureFormatFeatureFlags::empty(),
+            other_sample_flags: [wgpu::TextureFormatFeatureFlags::empty(); 2],
             depth_sample_flags: wgpu::TextureFormatFeatureFlags::empty(),
             frame: std::cell::RefCell::new(None),
             frame_uniforms: Default::default(),
@@ -751,14 +755,25 @@ impl GpuContext {
     /// offers: a machine that will not multisample simply gets 1.
     #[must_use]
     pub fn sample_count(&self, requested: u32) -> u32 {
-        sample_count_from(self.sample_flags, requested)
+        sample_count_from(self.working_sample_flags(), requested)
     }
 
     /// The count a frame that cuts 3D layers by depth draws at: `requested`
     /// when the depth takes it too, or the most both formats give.
     #[must_use]
     pub fn cut_sample_count(&self, requested: u32) -> u32 {
-        sample_count_from(self.sample_flags & self.depth_sample_flags, requested)
+        sample_count_from(
+            self.working_sample_flags() & self.sample_flags & self.depth_sample_flags,
+            requested,
+        )
+    }
+
+    fn working_sample_flags(&self) -> wgpu::TextureFormatFeatureFlags {
+        match self.working() {
+            wgpu::TextureFormat::Rgba8Unorm => self.other_sample_flags[0],
+            wgpu::TextureFormat::Rgba32Float => self.other_sample_flags[1],
+            _ => self.sample_flags,
+        }
     }
 
     #[must_use]
@@ -807,6 +822,7 @@ impl GpuContext {
             working: std::cell::Cell::new(self.working.get()),
             unified_memory: self.unified_memory,
             sample_flags: self.sample_flags,
+            other_sample_flags: self.other_sample_flags,
             depth_sample_flags: self.depth_sample_flags,
             frame: std::cell::RefCell::new(None),
             frame_uniforms: Default::default(),
@@ -1419,10 +1435,12 @@ impl GpuContext {
         // downstream holds one, and the answer never changes for a given device.
         // Held to what *this device* will accept, not to what the card can do:
         // the two differ whenever the adapter-specific feature is unavailable.
-        let sample_flags = usable_sample_flags(
-            adapter.get_texture_format_features(WORKING_FORMAT).flags,
-            device.features(),
-        );
+        let samples_for = |format| {
+            usable_sample_flags(adapter.get_texture_format_features(format).flags, device.features())
+        };
+        let sample_flags = samples_for(WORKING_FORMAT);
+        let other_sample_flags =
+            [wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureFormat::Rgba32Float].map(samples_for);
         let depth_sample_flags = usable_sample_flags(
             adapter
                 .get_texture_format_features(wgpu::TextureFormat::Depth32Float)
@@ -1469,6 +1487,7 @@ impl GpuContext {
             working: std::cell::Cell::new(WORKING_FORMAT),
             unified_memory,
             sample_flags,
+            other_sample_flags,
             depth_sample_flags,
             frame: std::cell::RefCell::new(None),
             frame_uniforms: Default::default(),
@@ -1512,7 +1531,7 @@ fn fullscreen_pipeline(
 ) -> DeferredRenderPipeline {
     let (device, layout, shader) = (device.clone(), layout.clone(), shader.clone());
     std::sync::LazyLock::new(Box::new(move || {
-        device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some(label),
             layout: Some(&layout),
             vertex: wgpu::VertexState {
@@ -3316,64 +3335,6 @@ impl ColourEngine {
     }
 }
 
-/// The device and every engine compiled on it, which is the slow part of a
-/// renderer and has nothing to do with the project being drawn.
-///
-/// A renderer that is finished with hands its set to the next one rather than
-/// dropping it. The render worker does that when one project replaces another,
-/// and the tests share one set between them (`test_support`).
-pub struct SharedGpu {
-    pub ctx: GpuContext,
-    pub colour: ColourEngine,
-    pub compositor: std::sync::Arc<Compositor>,
-    pub fx: fx::FxEngine,
-    pub scope: scope::ScopeEngine,
-}
-
-impl SharedGpu {
-    pub fn build() -> Result<Self, GpuError> {
-        let ctx = GpuContext::headless()?;
-        Ok(Self {
-            colour: ColourEngine::new(&ctx),
-            compositor: std::sync::Arc::new(Compositor::new(&ctx)),
-            fx: fx::FxEngine::new(&ctx),
-            scope: scope::ScopeEngine::new(&ctx),
-            ctx,
-        })
-    }
-
-    pub fn reset(&self) {
-        // A test that panicked mid-frame leaves the encoder open; the next
-        // test starts on a closed one.
-        self.ctx.frame.replace(None);
-        self.ctx.frame_depth.set(0);
-        // The pool belongs to the frame that was open, and that frame is gone —
-        // and so does the ledger charge that accounts for it. A test that ended
-        // between `begin_frame` and `end_frame` would otherwise hand the next
-        // one a card the ledger believes is already half full, which is a
-        // failure that moves about as tests are added.
-        self.ctx.release_frame_memory();
-        self.ctx.scratch.clear();
-        self.compositor.drop_attachment();
-        // `release_frame_memory` latches the abandoned frame's overdraft as
-        // "the last frame's"; the next test did not draw that frame.
-        self.ctx.last_overdrawn.set(0);
-        // The budgets too: a test that lowered one to reach a ceiling must not
-        // leave every test after it renting a smaller card.
-        self.ctx
-            .ledger()
-            .set_budget(lumit_budget::Tier::Vram, lumit_budget::DEFAULT_VRAM_BUDGET);
-        self.ctx
-            .ledger()
-            .set_budget(lumit_budget::Tier::Ram, lumit_budget::DEFAULT_RAM_BUDGET);
-        self.ctx.ledger().reset_statistics();
-        // The last project's colour depth, which the effect engine in this
-        // set was not built for.
-        self.ctx.working.set(WORKING_FORMAT);
-        self.fx.reset();
-    }
-}
-
 #[cfg(test)]
 mod counter_tests {
     use super::*;
@@ -3608,6 +3569,7 @@ pub mod frame_budget;
 pub mod fx;
 pub mod mesh;
 mod pacing;
+pub mod pipeline_cache;
 pub mod scope;
 #[cfg(all(target_os = "linux", feature = "shared-texture-linux"))]
 pub mod shared_linux;
@@ -3615,4 +3577,3 @@ pub mod shared_linux;
 pub mod shared_metal;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod test_support;
-use composite::Compositor;

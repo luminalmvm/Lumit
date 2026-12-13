@@ -2,6 +2,7 @@
 //! far its own depth is off the focus, with the blur a 3D layer takes, and the
 //! depth spread to the fringe so it still meets the scene.
 
+use crate::pipeline_cache::DevicePipelines as _;
 use super::{ModelPicture, COLOUR, INV_W};
 use crate::fx::blur::BlurOp;
 use crate::fx::FxEngine;
@@ -68,7 +69,7 @@ impl LensPasses {
             push_constant_ranges: &[],
         });
         let make = |entry: &str, format: wgpu::TextureFormat| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("mesh-lens"),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {

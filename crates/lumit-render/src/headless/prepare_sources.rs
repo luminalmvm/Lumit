@@ -171,7 +171,7 @@ impl HeadlessRenderer {
                 {
                     let items = match layer.kind {
                         LayerKind::Footage { item } => vec![item],
-                        LayerKind::Precomp { comp } => self.upcoming_comp(doc, comp, quality, None),
+                        LayerKind::Precomp { comp } => Self::upcoming_comp(doc, comp, None),
                         _ => Vec::new(),
                     };
                     coming.extend(items.into_iter().filter_map(|id| match doc.item(id) {
@@ -221,10 +221,9 @@ impl HeadlessRenderer {
                     let items = match clip.source {
                         lumit_core::sequence::ClipSource::Footage(item) => vec![item],
                         lumit_core::sequence::ClipSource::Comp(nested) => {
-                            let items = self.upcoming_comp(
+                            let items = Self::upcoming_comp(
                                 doc,
                                 nested,
-                                quality,
                                 lumit_core::multicam::angle_items(doc, clip),
                             );
                             #[cfg(not(target_arch = "wasm32"))]
@@ -285,20 +284,10 @@ impl HeadlessRenderer {
         wants
     }
 
-    fn upcoming_comp(
-        &self,
-        doc: &Document,
-        id: Uuid,
-        quality: Quality,
-        angles: Option<Vec<Uuid>>,
-    ) -> Vec<Uuid> {
+    fn upcoming_comp(doc: &Document, id: Uuid, angles: Option<Vec<Uuid>>) -> Vec<Uuid> {
         let Some(comp) = doc.comp(id) else {
             return angles.unwrap_or_default();
         };
-        #[cfg(not(target_arch = "wasm32"))]
-        self.warm_nested(doc, comp, quality);
-        #[cfg(target_arch = "wasm32")]
-        let _ = quality;
         angles.unwrap_or_else(|| lumit_core::model::comp_footage_items(doc, comp))
     }
 
@@ -324,7 +313,7 @@ impl HeadlessRenderer {
             let format = lumit_gpu::working_format_for(doc.colour_depth.bits());
             self.parts
                 .as_ref()
-                .and_then(|parts| parts.fx.get(&format))
+                .and_then(|parts| parts.fx.get(format))
                 .map(|fx| super::prepare_graphics::ModelPreparation {
                     gpu: self.gpu.clone_handle(),
                     preparation: fx.mesh_preparation(),
@@ -342,34 +331,6 @@ impl HeadlessRenderer {
         }
         if let Some(ahead) = &mut self.graphics_ahead {
             ahead.prepare(doc, id, time, models);
-        }
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    fn warm_nested(&self, doc: &Document, comp: &Composition, quality: Quality) {
-        let models = comp.layers.iter().any(|layer| {
-            layer.switches.visible
-                && matches!(layer.kind, LayerKind::Mesh { .. } | LayerKind::Model { .. })
-        });
-        let blur = comp.motion_blur.enabled
-            && comp
-                .layers
-                .iter()
-                .any(|layer| layer.switches.visible && layer.switches.motion_blur);
-        let Some(parts) = &self.parts else { return };
-        let format = lumit_gpu::working_format_for(doc.colour_depth.bits());
-        if self.gpu.working() != format {
-            return;
-        }
-        let samples = doc.anti_aliasing.samples_for(comp.width, comp.height);
-        if models {
-            if let Some(fx) = parts.fx.get(&format) {
-                parts.compositor.warm_models(&self.gpu, fx, samples);
-            }
-        }
-        if blur {
-            let size = scaled_size(comp.width, comp.height, composite_scale(quality));
-            parts.compositor.warm_motion_blur(&self.gpu, size, samples);
         }
     }
 }

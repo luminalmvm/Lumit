@@ -7,6 +7,7 @@
 //! it. Only the passes a node needs run: no qualifier, no window and no matte
 //! means no key at all, and a blur at nought is never drawn.
 
+use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::OnceLock;
 
 use crate::GpuContext;
@@ -49,7 +50,7 @@ pub(super) struct CorrectionFx {
 }
 
 impl CorrectionFx {
-    fn new(ctx: &GpuContext) -> Self {
+    pub(super) fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-correction"),
@@ -76,7 +77,7 @@ impl CorrectionFx {
             push_constant_ranges: &[],
         });
         let pipe = |entry: &str| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pl),
                 module: &module,

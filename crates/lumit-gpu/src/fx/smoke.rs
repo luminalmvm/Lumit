@@ -5,6 +5,7 @@
 //! it. For drawing, density and heat are copied into a 3D texture the marcher
 //! reads.
 
+use crate::pipeline_cache::DevicePipelines as _;
 use wgpu::util::DeviceExt;
 
 use super::FxEngine;
@@ -194,7 +195,7 @@ impl SmokePipelines {
                 bind_group_layouts: &[&layout, &step_layout],
                 push_constant_ranges: &[],
             });
-            let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            let pipeline = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pipeline_layout),
                 module: &module,
@@ -241,7 +242,7 @@ impl SmokePipelines {
             sharpen: pass("smoke_sharpen", &[0, 1, 10], &[2]),
             drawn: pass("smoke_drawn", &[0], &[9]),
             solids: pass("smoke_solids", &[7, 12], &[11]),
-            splat: device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            splat: device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some("smoke_splat"),
                 layout: Some(&splat_pipeline_layout),
                 module: &splat_module,
@@ -310,7 +311,7 @@ pub fn solve_rounds(longest: u32) -> u32 {
 }
 
 impl FxEngine {
-    fn smoke_pipes(&self, ctx: &GpuContext) -> &SmokePipelines {
+    pub(super) fn smoke_pipes(&self, ctx: &GpuContext) -> &SmokePipelines {
         self.smoke.get_or_init(|| SmokePipelines::new(ctx))
     }
 

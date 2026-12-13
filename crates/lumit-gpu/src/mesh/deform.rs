@@ -4,6 +4,7 @@
 //! rest. A model with neither has nothing here, and one with no pose this frame
 //! draws at rest.
 
+use crate::pipeline_cache::DevicePipelines as _;
 use super::{GpuModel, MeshFx, Part, Vertex};
 use crate::GpuContext;
 use glam::Mat4;
@@ -298,7 +299,7 @@ impl MeshFx {
                 label: Some("mesh-deform"),
                 source: wgpu::ShaderSource::Wgsl(include_str!("../mesh_deform.wgsl").into()),
             });
-            let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            let pipeline = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some("mesh-deform"),
                 layout: Some(
                     &device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {

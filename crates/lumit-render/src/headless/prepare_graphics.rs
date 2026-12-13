@@ -119,8 +119,7 @@ fn prepare_models(draws: &[CompLayerDraw], gpu: &GpuContext, preparation: &MeshP
         }
         match &draw.source {
             DrawSource::Model(model) => {
-                let shadows = draw.lights.iter().any(|light| light.shadow_darkness > 0.0);
-                preparation.prepare(gpu, &model.scene, shadows);
+                preparation.upload(gpu, &model.scene);
             }
             DrawSource::Nested { draws, .. } => prepare_models(draws, gpu, preparation),
             _ => {}

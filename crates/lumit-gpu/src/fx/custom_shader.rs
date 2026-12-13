@@ -24,6 +24,7 @@
 //!   [`FxEngine::allow_stale_shaders`] is off unless the interactive realiser
 //!   turns it on, and a frame drawn from a stale pipeline is never cached.
 
+use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -184,7 +185,7 @@ impl CustomShaderPipelines {
     }
 
     /// Forget every compiled shader and count, so an engine handed on
-    /// ([`crate::SharedGpu`]) starts the way a new one would.
+    /// ([`crate::engines::SharedGpu`]) starts the way a new one would.
     pub(super) fn reset(&self) {
         if let Ok(mut cache) = self.cache.lock() {
             cache.clear();
@@ -348,6 +349,18 @@ impl FxEngine {
         )
     }
 
+    pub fn prepare_shader(&self, ctx: &GpuContext, key: u64, text: &str) -> Result<(), String> {
+        if self
+            .custom_shader
+            .cache
+            .lock()
+            .is_ok_and(|cache| cache.iter().any(|(stored, _)| *stored == key))
+        {
+            return Ok(());
+        }
+        self.compile_shader(ctx, key, text).map(drop)
+    }
+
     fn compile_into(
         &self,
         ctx: &GpuContext,
@@ -367,7 +380,7 @@ impl FxEngine {
                 label: Some("fx-custom-shader"),
                 source: wgpu::ShaderSource::Wgsl(super::at_depth(ctx.working(), assembled).into()),
             });
-        let pipeline = Arc::new(ctx.device.create_compute_pipeline(
+        let pipeline = Arc::new(ctx.device.cached_compute_pipeline(
             &wgpu::ComputePipelineDescriptor {
                 label: Some("fx-custom-shader"),
                 layout: Some(layout),

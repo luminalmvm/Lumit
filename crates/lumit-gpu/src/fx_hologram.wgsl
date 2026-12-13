@@ -773,7 +773,8 @@ fn hologram(@builtin(global_invocation_id) gid: vec3<u32>) {
     let back = dot(sh.n, px.v) <= 0.0;
     var acc: Acc;
     if (!back) {
-        acc = lit(px, sh.wear > 0.0, &sh.hair);
+        var hair = sh.hair;
+        acc = lit(px, sh.wear > 0.0, &hair);
     }
     var c = acc.lc + p.b[R_H_REPLAY].y * acc.lz + acc.lo;
 

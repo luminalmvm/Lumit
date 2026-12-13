@@ -2,6 +2,7 @@
 //! runs them: expose, the spreading passes on Glow's blurs, the couplers, the
 //! grain's draw, development, then the gate and the Mix.
 
+use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::OnceLock;
 
 use crate::GpuContext;
@@ -158,7 +159,7 @@ pub(super) struct FilmFx {
 }
 
 impl FilmFx {
-    fn new(ctx: &GpuContext) -> Self {
+    pub(super) fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-film"),
@@ -193,7 +194,7 @@ impl FilmFx {
             push_constant_ranges: &[],
         });
         let pipe = |entry: &str| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pl),
                 module: &module,

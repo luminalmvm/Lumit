@@ -1,6 +1,6 @@
 use super::HeadlessRenderer;
 use lumit_gpu::test_support::{lease, Lease};
-use lumit_gpu::SharedGpu;
+use lumit_gpu::engines::SharedGpu;
 use std::ops::{Deref, DerefMut};
 
 pub struct TestRenderer {

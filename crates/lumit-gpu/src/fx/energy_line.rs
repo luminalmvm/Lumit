@@ -1,3 +1,4 @@
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 
 use super::blur::GlowOctaveOp;
@@ -91,7 +92,7 @@ pub(super) struct EnergyLineFx {
 const CORE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 impl EnergyLineFx {
-    fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
+    pub(super) fn new(device: &wgpu::Device, working: wgpu::TextureFormat) -> Self {
         let source = format!(
             "{}{}",
             include_str!("../fx_noise_core.wgsl"),
@@ -108,7 +109,7 @@ impl EnergyLineFx {
                 bind_group_layouts: &[&bgl],
                 push_constant_ranges: &[],
             });
-            let pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            let pipe = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pl),
                 module: &module,

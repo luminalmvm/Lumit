@@ -9,6 +9,7 @@
 //! their own, one after another, so changing Material or turning on wear
 //! later seldom waits.
 
+use crate::pipeline_cache::DevicePipelines as _;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, Weak};
 
@@ -146,7 +147,7 @@ impl HolographicFoilFx {
                 ("FULL".to_owned(), (at % 2) as f64),
             ]);
             self.device
-                .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                .cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some("fx-holographic-foil"),
                     layout: Some(&self.pl),
                     module: &self.module,
@@ -210,6 +211,20 @@ fn build_the_rest(fx: &Arc<HolographicFoilFx>, first: usize) {
 fn build_the_rest(_fx: &Arc<HolographicFoilFx>, _first: usize) {}
 
 impl FxEngine {
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    pub(super) fn prepare_foil(&self, ctx: &GpuContext, checkpoint: &impl Fn() -> bool) -> bool {
+        let fx = self
+            .holographic_foil
+            .get_or_init(|| Arc::new(HolographicFoilFx::new(ctx)));
+        for variant in 0..fx.pipelines.len() {
+            if !checkpoint() {
+                return false;
+            }
+            fx.pipeline(variant);
+        }
+        true
+    }
+
     /// Holographic foil over a linear working texture (premultiplied),
     /// returning a new one of the same size.
     pub fn holographic_foil(

@@ -1,3 +1,4 @@
+use crate::pipeline_cache::DevicePipelines as _;
 use super::{MeshFx, COLOUR};
 use crate::GpuContext;
 
@@ -12,7 +13,7 @@ pub(super) fn add_pipeline(
         dst_factor: wgpu::BlendFactor::One,
         operation: wgpu::BlendOperation::Add,
     };
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("mesh-add"),
         layout: Some(layout),
         vertex: wgpu::VertexState {

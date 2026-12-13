@@ -1,3 +1,4 @@
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 
 use super::{at_depth, EffectPipeline, FxEngine};
@@ -285,6 +286,8 @@ impl FxEngine {
                 })
             })))
         };
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        let builtins = std::cell::RefCell::new(Vec::new());
         let pipeline_zeroed = |layout: &wgpu::PipelineLayout,
                                shader: &DeferredModule,
                                name: &'static str,
@@ -292,8 +295,8 @@ impl FxEngine {
                                zeroed: bool|
          -> EffectPipeline {
             let (device, layout, shader) = (ctx.device.clone(), layout.clone(), shader.clone());
-            std::sync::LazyLock::new(Box::new(move || {
-                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            let pipeline: EffectPipeline = std::sync::Arc::new(std::sync::LazyLock::new(Box::new(move || {
+                device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some(name),
                     layout: Some(&layout),
                     module: &shader,
@@ -304,7 +307,10 @@ impl FxEngine {
                     },
                     cache: None,
                 })
-            }))
+            })));
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            builtins.borrow_mut().push(pipeline.clone());
+            pipeline
         };
         let pipeline_on = |layout: &wgpu::PipelineLayout,
                            shader: &DeferredModule,
@@ -471,6 +477,7 @@ impl FxEngine {
         let glow_mod = module(include_str!("../fx_glow.wgsl"), "fx-glow");
         let glow_exp_mod = module(include_str!("../fx_glow_exp.wgsl"), "fx-glow-exp");
         let block_glitch_mod = module(include_str!("../fx_block_glitch.wgsl"), "fx-block-glitch");
+        let shatter_burst_mod = module(include_str!("../fx_shatter_burst.wgsl"), "fx-shatter-burst");
         let scanlines_mod = module(include_str!("../fx_scanlines.wgsl"), "fx-scanlines");
         let echo_mod = module(include_str!("../fx_echo.wgsl"), "fx-echo");
         let motion_blur_mod = module(include_str!("../fx_motionblur.wgsl"), "fx-motion-blur");
@@ -624,6 +631,7 @@ impl FxEngine {
         let glow_exp_conv = pipeline(&glow_exp_mod, "fx-glow-exp-conv", "glow_exp_conv");
         let glow_exp_up = pipeline(&glow_exp_mod, "fx-glow-exp-up", "glow_exp_up");
         let block_glitch = pipeline(&block_glitch_mod, "fx-block-glitch", "block_glitch");
+        let shatter_burst = pipeline(&shatter_burst_mod, "fx-shatter-burst", "shatter_burst");
         let scanlines = pipeline(&scanlines_mod, "fx-scanlines", "scanlines");
         let echo_accumulate = pipeline(&echo_mod, "fx-echo-accumulate", "echo_accumulate");
         let accum_shutter = pipeline(&accum_shutter_mod, "fx-accum-shutter", "accum_shutter");
@@ -783,7 +791,7 @@ impl FxEngine {
             lens_blur: Default::default(),
             lens_dirt: Default::default(),
             holographic_foil: Default::default(),
-            shatter_burst: Default::default(),
+            shatter_burst,
             light_rays: Default::default(),
             minimax: Default::default(),
             hologram: Default::default(),
@@ -806,6 +814,8 @@ impl FxEngine {
             mb_tile_layout,
             lut_layout,
             ocio_layout,
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            builtins: builtins.into_inner(),
         }
     }
 }

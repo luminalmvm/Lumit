@@ -12,6 +12,7 @@
 //! Failure is always an `Err`, never a fault: callers (`FlowEngine`) degrade
 //! to the CPU path.
 
+use lumit_gpu::pipeline_cache::DevicePipelines as _;
 use crate::{patch_count, FlowField, Gray, PATCH};
 use lumit_gpu::GpuContext;
 use thiserror::Error;
@@ -215,7 +216,7 @@ impl GpuFlow {
             });
         let make = |entry: &str| {
             ctx.device
-                .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                .cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some(entry),
                     layout: Some(&pipeline_layout),
                     module: &shader,
@@ -284,7 +285,7 @@ impl GpuFlow {
             });
         let luma =
             ctx.device
-                .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                .cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some("dis-luma"),
                     layout: Some(&ctx.device.create_pipeline_layout(
                         &wgpu::PipelineLayoutDescriptor {

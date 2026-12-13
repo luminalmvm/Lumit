@@ -76,7 +76,10 @@ mod minimax_tests;
 mod tests;
 
 use crate::OnFirstUse;
-type EffectPipeline = OnFirstUse<wgpu::ComputePipeline>;
+type EffectPipeline = std::sync::Arc<OnFirstUse<wgpu::ComputePipeline>>;
+
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+mod prepare;
 
 pub struct FxEngine {
     /// The Custom shader (docs/08 §3.95): its own seven-entry bind group
@@ -84,6 +87,8 @@ pub struct FxEngine {
     /// rather than the shared fx five, exactly as the LUT's is — the two extra
     /// pictures and the user's own uniform have nowhere to go on that one.
     custom_shader: custom_shader::CustomShaderPipelines,
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    builtins: Vec<EffectPipeline>,
     blur: EffectPipeline,
     dir_blur: EffectPipeline,
     vector_blur: EffectPipeline,
@@ -373,7 +378,7 @@ pub struct FxEngine {
     lens_dirt: lens_dirt::LazyLensDirt,
     /// Holographic foil, built the first time one is drawn.
     holographic_foil: holographic_foil::LazyHolographicFoil,
-    shatter_burst: shatter_burst::LazyShatterBurst,
+    shatter_burst: EffectPipeline,
     light_rays: light_rays::LazyLightRays,
     minimax: minimax::LazyMinimax,
     /// Hologram, built the first time one is drawn.
@@ -430,7 +435,7 @@ impl FxEngine {
 
     /// Forget everything this engine remembers between frames — flare bakes,
     /// compiled custom shaders, their counts — so an engine handed on
-    /// ([`crate::SharedGpu`]) gives the next renderer what a new engine would.
+    /// ([`crate::engines::SharedGpu`]) gives the next renderer what a new engine would.
     pub fn reset(&self) {
         self.lens_flare.reset();
         self.custom_shader.reset();

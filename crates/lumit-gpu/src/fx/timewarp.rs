@@ -5,6 +5,7 @@
 //! synthesis reads two pictures, two fields and a mask at once, a shape no
 //! other kernel shares. Built once a device by whoever runs them.
 
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 
 use super::work_texture;
@@ -91,7 +92,7 @@ impl TimewarpKernels {
             push_constant_ranges: &[],
         });
         let pipeline = |entry: &str| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pipeline_layout),
                 module: &module,

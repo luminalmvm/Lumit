@@ -19,6 +19,7 @@
 //! frame's pool, so no other pass can be drawing in one when the next run
 //! takes it.
 
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 
 use super::work_texture;
@@ -158,7 +159,7 @@ impl Module {
             .map(|entry| {
                 (
                     *entry,
-                    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                         label: Some(entry),
                         layout: Some(&pipeline_layout),
                         module: &module,

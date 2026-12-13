@@ -7,11 +7,13 @@
 //! stacking maths happens in linear light where "add two lights" is physically
 //! correct — the same working format the colour golden test locks.
 
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::{ColourEngine, GpuContext};
 use glam::Mat4;
 
 mod attachments;
 #[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 mod warm;
 mod cut;
 mod display;
@@ -556,10 +558,6 @@ pub struct Compositor {
     kept: attachments::Attachments,
     mb_kept: std::sync::Mutex<Option<([wgpu::Texture; 3], lumit_budget::Reservation)>>,
     joins: join::Joins,
-    #[cfg(not(target_arch = "wasm32"))]
-    warming_models: std::sync::atomic::AtomicBool,
-    #[cfg(not(target_arch = "wasm32"))]
-    motion_warm_requested: std::sync::atomic::AtomicBool,
 }
 
 impl Compositor {
@@ -782,10 +780,6 @@ impl Compositor {
             kept: Default::default(),
             mb_kept: std::sync::Mutex::new(None),
             joins: Default::default(),
-            #[cfg(not(target_arch = "wasm32"))]
-            warming_models: Default::default(),
-            #[cfg(not(target_arch = "wasm32"))]
-            motion_warm_requested: Default::default(),
         }
     }
 
@@ -880,7 +874,7 @@ impl Compositor {
          -> crate::DeferredRenderPipeline {
             let (device, layout, shader) = (device.clone(), layout.clone(), shader.clone());
             std::sync::LazyLock::new(Box::new(move || {
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some(label),
                     layout: Some(&layout),
                     vertex: wgpu::VertexState {

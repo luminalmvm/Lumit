@@ -1,3 +1,4 @@
+use lumit_gpu::pipeline_cache::DevicePipelines as _;
 use lumit_gpu::GpuContext;
 use wgpu::util::DeviceExt;
 
@@ -24,7 +25,7 @@ impl Mix {
             });
         Self(
             ctx.device
-                .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                .cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some("video frame mix"),
                     layout: None,
                     vertex: wgpu::VertexState {

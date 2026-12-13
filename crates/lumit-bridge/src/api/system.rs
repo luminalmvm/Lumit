@@ -642,7 +642,7 @@ pub async fn prepare_graphics() -> bool {
     #[cfg(target_arch = "wasm32")]
     return lumit_gpu::device::prepare_web().await.is_ok();
     #[cfg(not(target_arch = "wasm32"))]
-    flutter_rust_bridge::spawn_blocking_with(super::worker_thread::prepare_viewer_engines, ())
+    flutter_rust_bridge::spawn_blocking_with(super::worker_thread::viewer_engines::prepare_viewer_engines, ())
         .await
         .unwrap_or(false)
 }

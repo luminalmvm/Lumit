@@ -9,7 +9,8 @@ pub unsafe extern "C" fn lumit_vulkan_open_desktop(
     if out.is_null() {
         return std::ptr::null_mut();
     }
-    let Ok(device) = DesktopDevice::open() else {
+    let cache = lumit_project::cache_dir().map(|directory| directory.join("pipelines"));
+    let Ok(device) = DesktopDevice::open(cache) else {
         return std::ptr::null_mut();
     };
     let owned = Box::new(device);

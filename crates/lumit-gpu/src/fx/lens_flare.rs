@@ -16,6 +16,7 @@
 //! The slow maths — the Fourier transforms — never runs here; it arrives as
 //! textures baked on the CPU and cached by parameter hash.
 
+use crate::pipeline_cache::DevicePipelines as _;
 use std::collections::{HashMap, HashSet};
 use std::sync::{
     atomic::{AtomicBool, AtomicU64, Ordering},
@@ -720,7 +721,7 @@ impl LazyFlare {
     }
 
     /// Forget every bake, count and policy the last renderer left here, so
-    /// an engine handed on ([`crate::SharedGpu`]) starts the way a new one
+    /// an engine handed on ([`crate::engines::SharedGpu`]) starts the way a new one
     /// would. An engine still building has nothing to forget.
     pub(super) fn reset(&self) {
         self.deferred.store(false, Ordering::Relaxed);
@@ -893,7 +894,7 @@ impl LensFlareFx {
                        pl: &wgpu::PipelineLayout| {
             let (device, module, pl) = (device.clone(), module.clone(), pl.clone());
             crate::compiling::Compiling::start(move || {
-                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some(label),
                     layout: Some(&pl),
                     module: &module,
@@ -1607,6 +1608,14 @@ fn upload_bake(ctx: &GpuContext, data: &FlareBakeData) -> GpuBaked {
 }
 
 impl FxEngine {
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    pub(super) fn prepare_lens_flare(&self, ctx: &GpuContext) {
+        self.lens_flare
+            .get()
+            .depth_pass
+            .get_or_init(|| depth_pass(&ctx.device));
+    }
+
     /// Apply one Lens flare (docs/08 §3.27) to a linear working texture,
     /// returning a new texture of the same size. `bake` is called only when
     /// the op's bake key misses the cache (the caller wraps
@@ -2652,7 +2661,7 @@ fn depth_pass(device: &wgpu::Device) -> (wgpu::BindGroupLayout, wgpu::ComputePip
         bind_group_layouts: &[&bgl],
         push_constant_ranges: &[],
     });
-    let pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+    let pipe = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: Some("fx-lens-flare-depth"),
         layout: Some(&pl),
         module: &module,

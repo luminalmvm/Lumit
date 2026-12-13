@@ -1,3 +1,4 @@
+use lumit_gpu::pipeline_cache::DevicePipelines as _;
 use super::{FlowError, GpuFlow};
 use lumit_gpu::GpuContext;
 use wgpu::util::DeviceExt;
@@ -14,7 +15,7 @@ impl FieldPass {
             .create_shader_module(wgpu::include_wgsl!("field.wgsl"));
         let pipe = |entry| {
             ctx.device
-                .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                .cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some(entry),
                     layout: None,
                     module: &shader,

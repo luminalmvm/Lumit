@@ -1,6 +1,7 @@
 use crate::{GpuContext, GpuError};
 use ash::vk::Handle;
 use std::ffi::{c_char, c_void};
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex, Weak};
 
 // The native shell holds the strong reference. A headless export or test
@@ -31,13 +32,14 @@ pub struct DesktopDeviceInfo {
 
 pub struct DesktopDevice {
     _owner: Arc<Mutex<GpuContext>>,
+    _pipeline_cache: Option<Arc<crate::pipeline_cache::desktop::Session>>,
     _instance_extensions: Vec<*const c_char>,
     _device_extensions: Vec<*const c_char>,
     pub info: DesktopDeviceInfo,
 }
 
 impl DesktopDevice {
-    pub fn open() -> Result<Self, GpuError> {
+    pub fn open(cache_directory: Option<PathBuf>) -> Result<Self, GpuError> {
         let mut entry = DESKTOP
             .lock()
             .map_err(|_| GpuError::Device("desktop device registry unavailable".into()))?;
@@ -56,12 +58,24 @@ impl DesktopDevice {
         // A dedicated queue runs independently. On a single-queue adapter
         // the Vulkan renderer and UI submit under the same per-device lock.
         #[allow(unsafe_code)]
-        let (info, iext, dext) = unsafe {
+        let (info, iext, dext, cache_key) = unsafe {
             ctx.device
                 .as_hal::<wgpu::hal::api::Vulkan, _, _>(|device| {
                     let device =
                         device.ok_or_else(|| GpuError::Device("Vulkan device lost".into()))?;
                     let instance = device.shared_instance();
+                    let properties = instance
+                        .raw_instance()
+                        .get_physical_device_properties(device.raw_physical_device());
+                    let cache_uuid: String = properties
+                        .pipeline_cache_uuid
+                        .iter()
+                        .map(|byte| format!("{byte:02x}"))
+                        .collect();
+                    let cache_key = format!(
+                        "{:04x}-{:04x}-{:08x}-{cache_uuid}",
+                        properties.vendor_id, properties.device_id, properties.driver_version,
+                    );
                     let iext: Vec<_> = instance
                         .extensions()
                         .iter()
@@ -99,13 +113,19 @@ impl DesktopDevice {
                         device_extension_count: dext.len() as u32,
                         device_extensions: dext.as_ptr(),
                     };
-                    Ok::<_, GpuError>((info, iext, dext))
+                    Ok::<_, GpuError>((info, iext, dext, cache_key))
                 })?
         };
+        let device = ctx.device.clone();
         drop(ctx);
         *entry = Arc::downgrade(&owner);
+        drop(entry);
+        let pipeline_cache = cache_directory.and_then(|directory| {
+            crate::pipeline_cache::desktop::Session::attach(&device, directory, &cache_key)
+        });
         Ok(Self {
             _owner: owner,
+            _pipeline_cache: pipeline_cache,
             _instance_extensions: iext,
             _device_extensions: dext,
             info,

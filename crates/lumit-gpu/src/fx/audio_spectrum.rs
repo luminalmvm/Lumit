@@ -1,3 +1,4 @@
+use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::OnceLock;
 
 use crate::GpuContext;
@@ -41,7 +42,7 @@ struct Params {
 pub(super) struct LazyAudioSpectrum(OnceLock<(wgpu::BindGroupLayout, wgpu::ComputePipeline)>);
 
 impl LazyAudioSpectrum {
-    fn get(&self, ctx: &GpuContext) -> &(wgpu::BindGroupLayout, wgpu::ComputePipeline) {
+    pub(super) fn get(&self, ctx: &GpuContext) -> &(wgpu::BindGroupLayout, wgpu::ComputePipeline) {
         self.0.get_or_init(|| {
             let device = &ctx.device;
             let working = ctx.working();
@@ -68,7 +69,7 @@ impl LazyAudioSpectrum {
                 bind_group_layouts: &[&bgl],
                 push_constant_ranges: &[],
             });
-            let pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            let pipe = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some("fx-audio-spectrum"),
                 layout: Some(&layout),
                 module: &module,

@@ -7,6 +7,7 @@
 //! built until the first model is drawn, so a comp with none never pays for
 //! it.
 
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::composite::scaled_size;
 use crate::fx::environment::{self, EnvironmentLight};
 use crate::fx::lighting::{
@@ -257,7 +258,6 @@ impl Scratch {
 #[cfg(not(target_arch = "wasm32"))]
 pub struct MeshPreparation {
     mesh: Arc<OnceLock<MeshFx>>,
-    lighting: Arc<crate::OnFirstUse<LightingFx>>,
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -266,7 +266,7 @@ impl MeshPreparation {
         if ctx.device_lost() || ctx.vram_pressure().should_trim() {
             return;
         }
-        let fx = self.mesh.get_or_init(|| MeshFx::new(ctx));
+        let Some(fx) = self.mesh.get() else { return };
         if !fx.scratch.lock().is_ok_and(|scratch| scratch.is_none()) {
             return;
         }
@@ -285,16 +285,13 @@ impl MeshPreparation {
         }
     }
 
-    pub fn prepare(&self, ctx: &GpuContext, scene: &Arc<ModelScene>, shadows: bool) {
+    pub fn upload(&self, ctx: &GpuContext, scene: &Arc<ModelScene>) {
         if ctx.device_lost() || ctx.vram_pressure().should_trim() {
             return;
         }
-        std::sync::LazyLock::force(&self.lighting);
-        let fx = self.mesh.get_or_init(|| MeshFx::new(ctx));
-        if shadows {
-            fx.shadow_pipeline(&ctx.device, false);
+        if let Some(fx) = self.mesh.get() {
+            let _ = fx.model_for(ctx, scene);
         }
-        let _ = fx.model_for(ctx, scene);
     }
 }
 
@@ -303,16 +300,28 @@ impl FxEngine {
     pub fn mesh_preparation(&self) -> MeshPreparation {
         MeshPreparation {
             mesh: Arc::clone(&self.mesh),
-            lighting: Arc::clone(&self.lighting),
         }
     }
 }
 
 impl MeshFx {
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(crate) fn prepare(ctx: &GpuContext, mesh: &OnceLock<MeshFx>, samples: u32) {
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    pub(crate) fn prepare_pipelines(
+        ctx: &GpuContext,
+        mesh: &OnceLock<MeshFx>,
+        samples: u32,
+        checkpoint: &impl Fn() -> bool,
+    ) -> bool {
         let fx = mesh.get_or_init(|| Self::new(ctx));
-        fx.pipeline(&ctx.device, samples, 0);
+        for set in 0..=WIRE {
+            if !checkpoint() {
+                return false;
+            }
+            fx.pipeline(&ctx.device, samples, set);
+        }
+        fx.shadow_pipeline(&ctx.device, false);
+        fx.shadow_pipeline(&ctx.device, true);
+        true
     }
 
     fn pipeline(
@@ -335,7 +344,7 @@ impl MeshFx {
                 3 => Float32x2, 4 => Float32x2, 5 => Float32x4,
             ];
             let make = |blend: bool, cull: Option<wgpu::Face>, writes: wgpu::ColorWrites| {
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some("mesh"),
                     layout: Some(&self.layout),
                     vertex: wgpu::VertexState {

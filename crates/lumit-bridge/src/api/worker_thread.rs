@@ -30,6 +30,7 @@ mod item;
 mod over_budget;
 mod panics;
 mod playback_picture;
+pub(super) mod viewer_engines;
 #[cfg(any(windows, target_os = "macos"))]
 mod resolve;
 mod scope;
@@ -443,28 +444,9 @@ static ENGINES: std::sync::Mutex<Engines> = std::sync::Mutex::new(Engines {
 /// Woken when a worker lets go of its set.
 static ENGINES_BACK: std::sync::Condvar = std::sync::Condvar::new();
 
-/// Prepare the first Viewer's device while the desktop reads its workspace and
-/// plug-in catalogue. A worker that gets here first already owns this job.
-#[cfg(not(target_arch = "wasm32"))]
-#[frb(ignore)]
-pub(super) fn prepare_viewer_engines() -> bool {
-    let mut pool = ENGINES.lock().unwrap_or_else(|e| e.into_inner());
-    if pool.parked.is_some() || !pool.out.is_empty() {
-        return true;
-    }
-    let began = std::time::Instant::now();
-    let Ok(engines) = lumit_gpu::SharedGpu::build() else {
-        return false;
-    };
-    pool.built_in = began.elapsed();
-    pool.parked = Some(engines);
-    ENGINES_BACK.notify_all();
-    true
-}
-
 #[frb(ignore)]
 struct Engines {
-    parked: Option<lumit_gpu::SharedGpu>,
+    parked: Option<lumit_gpu::engines::SharedGpu>,
     out: Vec<Uuid>,
     /// How long the last set took to build, which is how long a new worker
     /// waits for one to come back before it builds its own.
@@ -3117,10 +3099,11 @@ fn build_viewer_renderer(
         Some(set) => HeadlessRenderer::reusing(set),
         None => {
             let began = web_time::Instant::now();
-            match HeadlessRenderer::new() {
-                Ok(renderer) => {
+            match lumit_gpu::engines::SharedGpu::build() {
+                Ok(engines) => {
                     pool.built_in = began.elapsed();
-                    renderer
+                    engines.prepare_builtins();
+                    HeadlessRenderer::reusing(engines)
                 }
                 Err(err) => {
                     note!("Could not create the renderer, stopping the worker: {err}");
@@ -3167,6 +3150,8 @@ fn build_viewer_renderer(
     // own renderer and never asks for this, so an export still bakes exactly
     // and is bit-for-bit what it was.
     renderer.set_deferred_flare_bakes(true);
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    viewer_engines::prepare_project_pipelines(project, &mut renderer);
     // A frame that can never fit the memory budget is not drawn here but
     // said ([`over_budget::tell`]). An export draws it anyway.
     // Windows gives a card that shares the machine's memory a token figure of
@@ -3831,6 +3816,8 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
         // still heard while the last frames of a leg drain.
         if revision != playback.revision {
             playback.revision = revision;
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            state.renderer.prepare_project_pipelines(&document);
             if let Some(stale) = playback.ring.get(1).map(|(frame, _)| *frame) {
                 playback.ring.truncate(1);
                 playback.next = stale;
@@ -4718,6 +4705,8 @@ fn render_comp(
         let (snapshot, revision) = document.store.snapshot_and_revision();
         (snapshot, revision, document.store.undo_takes_back(revision))
     };
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    state.renderer.prepare_project_pipelines(&document);
 
     // Whose picture this is, from here until a request says otherwise
     // (docs/impl/multi-viewer.md §2.1), and looking the way that view looks.

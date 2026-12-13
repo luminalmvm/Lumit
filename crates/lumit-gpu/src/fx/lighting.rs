@@ -12,6 +12,7 @@
 //! back along the way the light came and reads every caster it passes
 //! through, so the same squares serve every light and every layer.
 
+use crate::pipeline_cache::DevicePipelines as _;
 use super::{work_texture, FxEngine};
 use crate::fx::environment::{self, EnvironmentLight};
 use crate::mesh::shadow::ShadowMaps;
@@ -635,7 +636,7 @@ impl LightingFx {
                 bind_group_layouts: &[layout],
                 push_constant_ranges: &[],
             });
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pl),
                 module: &module,

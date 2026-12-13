@@ -489,26 +489,6 @@ impl Compositor {
         ]
     }
 
-    #[cfg(not(target_arch = "wasm32"))]
-    pub(super) fn prepare_mb_scratch(&self, ctx: &GpuContext, (w, h): (u32, u32)) {
-        if ctx.vram_pressure().should_trim()
-            || !self.mb_kept.lock().is_ok_and(|slot| slot.is_none())
-        {
-            return;
-        }
-        let weight = crate::texture_bytes(wgpu::TextureFormat::Rgba32Float, w, h) * 2
-            + crate::texture_bytes(ctx.working(), w, h);
-        let Some(held) = ctx.ledger().try_reserve(lumit_budget::Tier::Vram, weight) else {
-            return;
-        };
-        let scratch = self.make_mb_scratch(ctx, w, h);
-        if let Ok(mut slot) = self.mb_kept.lock() {
-            if slot.is_none() {
-                *slot = Some((scratch, held));
-            }
-        }
-    }
-
     /// Hold the scratch for the next blurring layer, if the ledger has room
     /// for it. Otherwise it goes. Made new for every layer, a frame of a
     /// hundred fast layers held a hundred sets until the card was done with

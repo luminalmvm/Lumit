@@ -3,6 +3,7 @@
 //! layers are drawn once more on their own road, so a normal model draw is
 //! untouched and only a frame that reads a pass pays for one.
 
+use crate::pipeline_cache::DevicePipelines as _;
 use super::look::Look;
 use super::setup::{texture_entry, uniform_entry};
 use super::{DrawUniform, GpuModel, Vertex, DEPTH};
@@ -169,7 +170,7 @@ impl PassFx {
                 attributes: &attributes,
             }];
             Arc::new(
-                device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+                device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                     label: Some("mesh-pass"),
                     layout: Some(&layout),
                     vertex: wgpu::VertexState {

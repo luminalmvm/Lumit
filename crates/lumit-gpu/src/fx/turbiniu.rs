@@ -1,3 +1,4 @@
+use crate::pipeline_cache::DevicePipelines as _;
 use super::lens_blur::{bind_layout, scratch, Slot};
 use super::{at_depth, work_texture, FxEngine};
 use crate::GpuContext;
@@ -16,7 +17,7 @@ pub(super) struct TurbiniuPipelines {
 }
 
 impl TurbiniuPipelines {
-    fn new(ctx: &GpuContext) -> Self {
+    pub(super) fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("turbiniu"),
@@ -38,7 +39,7 @@ impl TurbiniuPipelines {
             wgpu::ShaderStages::VERTEX,
         );
         let draw = |blend| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("turbiniu-draw"),
                 layout: Some(&layout(&draw_layout)),
                 vertex: wgpu::VertexState {
@@ -88,7 +89,7 @@ impl TurbiniuPipelines {
             ],
             wgpu::ShaderStages::COMPUTE,
         );
-        let resolve = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let resolve = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("turbiniu-resolve"),
             layout: Some(&layout(&resolve_layout)),
             module: &module,

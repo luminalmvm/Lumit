@@ -15,6 +15,7 @@
 //! and bought nothing, since a bilinear read of a bilinearly-upsampled field is
 //! a bilinear read of the field.
 
+use lumit_gpu::pipeline_cache::DevicePipelines as _;
 use crate::{FlowField, FlowSettings};
 use lumit_gpu::GpuContext;
 
@@ -119,7 +120,7 @@ impl GpuSynth {
             });
         let make = |entry: &str| {
             ctx.device
-                .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                .cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some(entry),
                     layout: Some(&pipeline_layout),
                     module: &shader,

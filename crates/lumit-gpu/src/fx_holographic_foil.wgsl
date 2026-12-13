@@ -1523,14 +1523,15 @@ fn holographic_foil(@builtin(global_invocation_id) gid: vec3<u32>) {
 
     px.cspx = px.spx;
     var acc: Acc;
+    var hair = sh.hair;
     if (material == 1u) {
-        acc = holo_shatter(p_mm, smm, px, wk, wear > 0.0, &sh.hair);
+        acc = holo_shatter(p_mm, smm, px, wk, wear > 0.0, &hair);
     } else if (material == 2u) {
-        acc = holo_glitter(p_mm, smm, px, wear > 0.0, &sh.hair);
+        acc = holo_glitter(p_mm, smm, px, wear > 0.0, &hair);
     } else if (material == 3u) {
-        acc = holo_sparkle(p_mm, smm, px, wear > 0.0, &sh.hair);
+        acc = holo_sparkle(p_mm, smm, px, wear > 0.0, &hair);
     } else {
-        acc = lit(px, wear > 0.0, &sh.hair);
+        acc = lit(px, wear > 0.0, &hair);
     }
 
     // The print over the foil: white underprint W, ink T2 over bare foil, and

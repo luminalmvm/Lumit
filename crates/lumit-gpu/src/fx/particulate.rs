@@ -16,6 +16,7 @@
 //! artefact and two renders of one frame able to disagree. So: count, scan,
 //! place. Deterministic by construction (particulate.md §5).
 
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 
 use super::particulate_params::ParticulateParams;
@@ -930,7 +931,7 @@ impl ParticulatePipelines {
         let compute = |entry: &'static str, label: &'static str| {
             let (device, layout, module) = (device.clone(), compute_pl.clone(), module.clone());
             crate::compiling::Compiling::start(move || {
-                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some(label),
                     layout: Some(&layout),
                     module: &module,
@@ -944,7 +945,7 @@ impl ParticulatePipelines {
         let scan = compute("pt_scan", "fx-particulate-scan");
         let blocks = compute("pt_blocks", "fx-particulate-blocks");
         let scatter = compute("pt_scatter", "fx-particulate-scatter");
-        let draw = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let draw = device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("fx-particulate-draw"),
             layout: Some(&draw_pl),
             vertex: wgpu::VertexState {
@@ -1085,7 +1086,7 @@ impl ParticulateBlendPipelines {
                       vs: &'static str,
                       fs: &'static str,
                       blend: wgpu::BlendState| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(layout),
                 vertex: wgpu::VertexState {
@@ -1173,7 +1174,7 @@ impl TilePipelines {
             let compute = |entry: &'static str| {
                 let (device, layout, module) = (device.clone(), layout.clone(), module.clone());
                 crate::compiling::Compiling::start(move || {
-                    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                    device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                         label: Some(entry),
                         layout: Some(&layout),
                         module: &module,

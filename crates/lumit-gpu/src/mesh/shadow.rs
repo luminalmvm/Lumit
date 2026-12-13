@@ -6,6 +6,7 @@
 //! Made once a frame from the models that cast, each light's views fitted
 //! round them. A comp with no model that casts never makes any.
 
+use crate::pipeline_cache::DevicePipelines as _;
 use super::setup::uniform_entry;
 use super::{DrawUniform, FrameUniform, MeshFx, DEPTH};
 use crate::fx::environment;
@@ -317,7 +318,7 @@ impl MeshFx {
                 0 => Float32x3, 1 => Float32x3, 2 => Float32x4,
                 3 => Float32x2, 4 => Float32x2, 5 => Float32x4,
             ];
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("mesh-shadow"),
                 layout: Some(&layout),
                 vertex: wgpu::VertexState {

@@ -2,6 +2,7 @@
 //! their own, as lines, or by which way they face. Only the Viewer ever asks
 //! for anything but the look they export with.
 
+use crate::pipeline_cache::DevicePipelines as _;
 use super::{upload::triangles, Vertex, COLOUR, DEPTH};
 use crate::GpuContext;
 use lumit_scene::ModelScene;
@@ -83,7 +84,7 @@ pub(super) fn wire_pipeline(
         0 => Float32x3, 1 => Float32x3, 2 => Float32x4,
         3 => Float32x2, 4 => Float32x2, 5 => Float32x4,
     ];
-    device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+    device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("mesh-wire"),
         layout: Some(layout),
         vertex: wgpu::VertexState {

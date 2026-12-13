@@ -1,3 +1,4 @@
+use lumit_gpu::pipeline_cache::DevicePipelines as _;
 use ash::vk::{self, Handle};
 use lumit_gpu::GpuContext;
 use std::collections::{HashMap, VecDeque};
@@ -223,7 +224,7 @@ impl Viewer {
         });
         let sample = ctx
             .device
-            .create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            .cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some("release sampled viewer image"),
                 layout: None,
                 module: &shader,

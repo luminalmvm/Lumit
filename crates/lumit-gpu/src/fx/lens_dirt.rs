@@ -1,6 +1,7 @@
 //! Lens dirt's passes (`fx_lens_dirt.wgsl`): the highlights at a quarter of the
 //! size, spread wide, then the dirt drawn and lit at full size.
 
+use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::OnceLock;
 
 use crate::GpuContext;
@@ -94,7 +95,7 @@ pub(super) struct LensDirtFx {
 }
 
 impl LensDirtFx {
-    fn new(ctx: &GpuContext) -> Self {
+    pub(super) fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-lens-dirt"),
@@ -116,7 +117,7 @@ impl LensDirtFx {
                 bind_group_layouts: &[&bgl],
                 push_constant_ranges: &[],
             });
-            let pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            let pipe = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pl),
                 module: &module,

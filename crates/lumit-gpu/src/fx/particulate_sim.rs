@@ -6,6 +6,7 @@
 //! there first. Drawing reads them through the closed forms' stream, so every
 //! draw mode and the 3D scene take them as they come.
 
+use crate::pipeline_cache::DevicePipelines as _;
 use wgpu::util::DeviceExt;
 
 use super::particulate::{ParticulateOp, EVAL_WORKGROUP, SCAN_BLOCK};
@@ -227,7 +228,7 @@ pub(super) struct SimPipelines {
 }
 
 impl SimPipelines {
-    fn new(fx: &FxEngine, ctx: &GpuContext) -> Self {
+    pub(super) fn new(fx: &FxEngine, ctx: &GpuContext) -> Self {
         let module = ctx
             .device
             .create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -314,7 +315,7 @@ impl SimPipelines {
         let compute = |entry: &'static str, layout: &wgpu::PipelineLayout| {
             let (device, layout, module) = (ctx.device.clone(), layout.clone(), module.clone());
             crate::compiling::Compiling::start(move || {
-                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some(entry),
                     layout: Some(&layout),
                     module: &module,

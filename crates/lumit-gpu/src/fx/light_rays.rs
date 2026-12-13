@@ -1,3 +1,4 @@
+use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::OnceLock;
 
 use crate::GpuContext;
@@ -60,7 +61,7 @@ pub(super) struct LightRaysFx {
 pub(super) type LazyLightRays = OnceLock<LightRaysFx>;
 
 impl LightRaysFx {
-    fn new(ctx: &GpuContext, layout: &wgpu::BindGroupLayout) -> Self {
+    pub(super) fn new(ctx: &GpuContext, layout: &wgpu::BindGroupLayout) -> Self {
         let device = &ctx.device;
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-light-rays"),
@@ -81,7 +82,7 @@ impl LightRaysFx {
             push_constant_ranges: &[],
         });
         let pipeline = |entry: &str| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&pl),
                 module: &module,

@@ -3,6 +3,7 @@
 //! light drawn as one instanced quad, added into a half-float picture, then
 //! that picture added to the layer.
 
+use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::OnceLock;
 
 use crate::GpuContext;
@@ -129,7 +130,7 @@ pub(super) struct SpriteFlareFx {
 const LIGHT_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
 
 impl SpriteFlareFx {
-    fn new(ctx: &GpuContext) -> Self {
+    pub(super) fn new(ctx: &GpuContext) -> Self {
         let device = &ctx.device;
         let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("fx-sprite-flare"),
@@ -161,7 +162,7 @@ impl SpriteFlareFx {
             dst_factor: wgpu::BlendFactor::One,
             operation: wgpu::BlendOperation::Add,
         };
-        let draw = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let draw = device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("fx-sprite-flare-draw"),
             layout: Some(&layout(&draw_bgl)),
             vertex: wgpu::VertexState {
@@ -192,7 +193,7 @@ impl SpriteFlareFx {
             cache: None,
         });
         let compute = |bgl: &wgpu::BindGroupLayout, module: &wgpu::ShaderModule, entry: &str| {
-            device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(entry),
                 layout: Some(&layout(bgl)),
                 module,
@@ -238,7 +239,7 @@ impl SpriteFlareFx {
             ],
             c,
         );
-        let soft_pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        let soft_pipe = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
             label: Some("blur_pass"),
             layout: Some(&layout(&soft_bgl)),
             module: &soft_module,

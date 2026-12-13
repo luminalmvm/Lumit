@@ -1,3 +1,4 @@
+use crate::pipeline_cache::DevicePipelines as _;
 use std::sync::Mutex;
 
 use super::lens_blur::{bind_layout, LensBlurFx, Slot, SCENE_LAYERS_MAX};
@@ -22,7 +23,7 @@ impl LensBlurFx {
                 bind_group_layouts: &[&bgl],
                 push_constant_ranges: &[],
             });
-            let pipe = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+            let pipe = device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                 label: Some(label),
                 layout: Some(&pl),
                 module: &module,
@@ -207,7 +208,7 @@ impl LensBlurFx {
             dst_factor: wgpu::BlendFactor::One,
             operation: wgpu::BlendOperation::Add,
         };
-        let sprite = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+        let sprite = device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
             label: Some("fx-lens-blur-sprite"),
             layout: Some(&sprite_pl),
             vertex: wgpu::VertexState {

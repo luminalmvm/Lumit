@@ -1,3 +1,4 @@
+use crate::pipeline_cache::DevicePipelines as _;
 use super::{work_texture, FxEngine};
 use crate::GpuContext;
 
@@ -54,7 +55,7 @@ pub(super) struct Pipeline {
 }
 
 impl Pipeline {
-    fn new(ctx: &GpuContext) -> Self {
+    pub(super) fn new(ctx: &GpuContext) -> Self {
         let module = ctx
             .device
             .create_shader_module(wgpu::ShaderModuleDescriptor {
@@ -106,7 +107,7 @@ impl Pipeline {
         };
         let draw = ctx
             .device
-            .create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            .cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("fx-depth-points"),
                 layout: Some(&pipeline_layout),
                 vertex: wgpu::VertexState {

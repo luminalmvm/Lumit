@@ -42,6 +42,7 @@
 //! nothing while costing a second registered texture and its VRAM. See
 //! `docs/archive/flutter-port/06-REMAINING-WORK.md` for the recorded reasoning.
 
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::{GpuContext, GpuError};
 
 /// The trace-texture resolution (columns × value levels for waveforms, the
@@ -277,7 +278,7 @@ impl ScopeEngine {
          -> crate::OnFirstUse<wgpu::ComputePipeline> {
             let (device, layout, shader) = (ctx.device.clone(), layout.clone(), shader.clone());
             std::sync::LazyLock::new(Box::new(move || {
-                device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
                     label: Some(label),
                     layout: Some(&layout),
                     module: &shader,

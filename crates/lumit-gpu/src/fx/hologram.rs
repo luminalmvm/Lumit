@@ -5,6 +5,7 @@
 //! compiles faster, or full; once one is drawn, the other is built on a
 //! thread of its own.
 
+use crate::pipeline_cache::DevicePipelines as _;
 use std::collections::HashMap;
 use std::sync::{Arc, OnceLock, Weak};
 
@@ -75,7 +76,7 @@ fn compute(
     entry: &str,
     constants: &HashMap<String, f64>,
 ) -> wgpu::ComputePipeline {
-    device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+    device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
         label: Some(label),
         layout: Some(pl),
         module,
@@ -289,6 +290,18 @@ fn build_the_other(fx: &Arc<HologramFx>, first: usize) {
 fn build_the_other(_fx: &Arc<HologramFx>, _first: usize) {}
 
 impl FxEngine {
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    pub(super) fn prepare_hologram(&self, ctx: &GpuContext, checkpoint: &impl Fn() -> bool) -> bool {
+        let fx = self.hologram.get_or_init(|| Arc::new(HologramFx::new(ctx)));
+        for variant in 0..fx.pipelines.len() {
+            if !checkpoint() {
+                return false;
+            }
+            fx.pipeline(variant);
+        }
+        true
+    }
+
     /// Hologram over a linear working texture (premultiplied), returning a
     /// new one of the same size.
     pub fn hologram(

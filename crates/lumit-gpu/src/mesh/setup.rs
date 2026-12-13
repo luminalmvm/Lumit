@@ -1,3 +1,4 @@
+use crate::pipeline_cache::DevicePipelines as _;
 use super::{blur, look, samplers, shadow, MeshFx, COLOUR, INV_W};
 use crate::fx::environment;
 use crate::GpuContext;
@@ -103,7 +104,7 @@ impl MeshFx {
                     multisampled,
                 )],
             );
-            let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            let pipeline = device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("mesh-depth"),
                 layout: Some(&pipeline_layout("mesh-depth", &[&bgl])),
                 vertex: wgpu::VertexState {
@@ -130,7 +131,7 @@ impl MeshFx {
         let depth_many = resolve(3, true, "fs_depth_many");
         let down_layout = layout("mesh-down", &[texture_entry(4, float, false), sampler(5)]);
         let down_pipeline = |format: wgpu::TextureFormat| {
-            device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
+            device.cached_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some("mesh-down"),
                 layout: Some(&pipeline_layout("mesh-down", &[&down_layout])),
                 vertex: wgpu::VertexState {
