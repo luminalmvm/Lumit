@@ -40,20 +40,30 @@ pub struct StagedFrame {
 }
 
 impl StagedFrame {
-    pub fn wait_for_viewer(&self) {
+    pub fn wait_for_viewer(&self, timeout: Duration, cancelled: impl Fn() -> bool) -> bool {
         let Some(mailbox) = self.mailbox.upgrade() else {
-            return;
+            return true;
         };
-        let Ok(state) = mailbox.state.lock() else {
-            return;
-        };
-        if matches!(state.delivery, Delivery::Pending) {
-            let start = Instant::now();
-            let limit = Duration::from_millis(25);
-            let waiting = mailbox
-                .acquired
-                .wait_timeout_while(state, limit, |s| matches!(s.delivery, Delivery::Pending));
-            drop(waiting);
+        let mut started = None;
+        while let Ok(state) = mailbox.state.lock() {
+            if !matches!(state.delivery, Delivery::Pending) {
+                break;
+            }
+            let start = started.get_or_insert_with(Instant::now);
+            let remaining = timeout.saturating_sub(start.elapsed());
+            if remaining.is_zero() {
+                break;
+            }
+            drop(
+                mailbox
+                    .acquired
+                    .wait_timeout(state, remaining.min(Duration::from_millis(5))),
+            );
+            if cancelled() {
+                return false;
+            }
+        }
+        if let Some(start) = started {
             mark(
                 "viewer_wait",
                 self.token,
@@ -61,6 +71,7 @@ impl StagedFrame {
                 start.elapsed().as_micros() as u64,
             );
         }
+        true
     }
 
     pub fn publish(self) -> Result<u64, String> {

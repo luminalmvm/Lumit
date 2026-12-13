@@ -151,10 +151,7 @@ impl Playback {
                 return Some(shown);
             }
             let pending = self.pending_pictures();
-            if let Some(due) = self
-                .next_present_due
-                .filter(|due| pending > 0 || *due > web_time::Instant::now())
-            {
+            if let Some(due) = self.next_present_due {
                 for (frame, picture) in self.ring.iter_mut().skip(pending) {
                     if !picture
                         .staged
@@ -179,18 +176,14 @@ impl Playback {
                         break;
                     }
                 }
-                return None;
+                if self.pending_pictures() > 0 {
+                    return None;
+                }
             }
         }
         let queued: Vec<_> = self.ready_frames().collect();
         let chosen = self.present_choice(&queued)?;
         let (frame, picture) = self.ring.drain(..=chosen).next_back()?;
-        #[cfg(all(any(windows, target_os = "linux"), feature = "desktop-vulkan"))]
-        if matches!(self.mode, BridgePlaybackMode::EveryFrame) && self.last_presented.is_some() {
-            if let Some(staged) = picture.staged.as_ref() {
-                staged.wait_for_viewer();
-            }
-        }
         let at = web_time::Instant::now();
         let audio = if matches!(self.mode, BridgePlaybackMode::EveryFrame) && !self.reverse {
             clock_seconds()

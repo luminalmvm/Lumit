@@ -1,6 +1,7 @@
 //! How a committed op reaches the journal and the interface.
 
 use lumit_core::store::DocumentChange;
+use lumit_render::profile::viewer as frame_trace;
 use uuid::Uuid;
 
 use super::{LumitBridgeState, ScopedChange, SharedJournal, STREAMS};
@@ -24,12 +25,22 @@ impl LumitBridgeState {
         // Journal first, then tell the interface. A crash between the two loses
         // the redraw, which the next one fixes; a crash the other way round
         // loses the edit, which nothing does.
+        let started = frame_trace::enabled().then(std::time::Instant::now);
         if let Ok(journal) = journal.lock() {
             if let Some(journal) = journal.as_ref() {
                 // A journal that cannot be written is not worth taking the
                 // editor down for — the work is still in the document, and the
                 // next save writes it properly.
-                let _ = journal.append(&document_change.op);
+                let locked = started.map(|at| at.elapsed());
+                let failed = journal.append(&document_change.op).is_err();
+                if let (Some(at), Some(wait)) = (started, locked) {
+                    frame_trace::mark(
+                        "journal_write",
+                        u64::from(failed),
+                        wait.as_micros() as u64,
+                        at.elapsed().as_micros() as u64,
+                    );
+                }
             }
         }
 
@@ -72,12 +83,14 @@ impl LumitBridgeState {
             local: document_change.local,
         };
 
-        let Ok(streams) = STREAMS.read() else {
-            note!("Stream registry poisoned; dropping change for {project_id}");
-            return;
+        let stream = match STREAMS.read() {
+            Ok(streams) => streams.get(&project_id).cloned(),
+            Err(_) => {
+                note!("Stream registry poisoned; dropping change for {project_id}");
+                return;
+            }
         };
-
-        if let Some(stream) = streams.get(&project_id) {
+        if let Some(stream) = stream {
             _ = stream.add(change);
         }
     }

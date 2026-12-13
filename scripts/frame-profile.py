@@ -117,6 +117,11 @@ def report(path, fps):
                 swap.add(key)
             elif name in ("image_wait_submit", "release_wait", "viewer_wait"):
                 measures[name].append(c)
+            elif name == "journal_write":
+                measures["journal lock"].append(b)
+                measures["journal append"].append(c - b)
+                if a:
+                    counts["failed journal writes"] += 1
             elif name == "reader_warm" and b:
                 counts["reader_reused"] += 1
             elif name == "reader_ready":

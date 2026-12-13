@@ -43,12 +43,18 @@ pub fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn append(path: &Path, bytes: &[u8]) -> io::Result<()> {
     use std::io::Write;
-    let mut file = std::fs::OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(path)?;
+    let mut options = std::fs::OpenOptions::new();
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_FLAG_WRITE_THROUGH: u32 = 0x8000_0000;
+        options.custom_flags(FILE_FLAG_WRITE_THROUGH);
+    }
+    let mut file = options.create(true).append(true).open(path)?;
     file.write_all(bytes)?;
-    file.sync_data()
+    #[cfg(not(windows))]
+    file.sync_data()?;
+    Ok(())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
