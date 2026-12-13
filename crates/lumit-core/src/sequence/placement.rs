@@ -131,6 +131,10 @@ pub fn mapped_time(map: &Property, time: f64) -> f64 {
     map.value_at(time)
 }
 
+pub(crate) fn layer_clip_id(layer: Uuid) -> Uuid {
+    Uuid::from_u128(layer.as_u128() ^ (0xfu128 << 76))
+}
+
 pub fn from_layer(layer: &Layer) -> Result<Option<Clip>, crate::time::TimeError> {
     if layer.is_adjustment() {
         return Ok(None);
@@ -147,7 +151,7 @@ pub fn from_layer(layer: &Layer) -> Result<Option<Clip>, crate::time::TimeError>
     }
     let start = layer.in_point.delta(layer.start_offset)?.0;
     let end = start.checked_add(duration)?;
-    let id = Uuid::from_u128(layer.id.as_u128() ^ (0xfu128 << 76));
+    let id = layer_clip_id(layer.id);
     let mut clip = Clip::with_id(id, source, start, end, start, duration);
     clip.interpolation = layer.interpolation.clone();
     clip.audio_streams = layer.audio_streams.clone();

@@ -345,17 +345,7 @@ impl Clip {
     }
 
     pub fn renew(&mut self) {
-        self.id = Uuid::now_v7();
-        let data = &mut **self;
-        for effect in data
-            .effects
-            .iter_mut()
-            .chain(&mut data.inputs)
-            .chain(&mut data.transition)
-        {
-            effect.id = Uuid::now_v7();
-        }
-        crate::grade::versions::respawn(&mut self.grade_versions);
+        crate::edits::identity::renew_clip(self);
     }
 
     pub fn shift_keys(&mut self, delta: Rational) {
@@ -413,6 +403,13 @@ impl Clip {
     }
 
     pub fn cut(&self, at: Rational) -> Option<(Clip, Clip)> {
+        let (mut left, mut right) = self.halves(at)?;
+        left.renew();
+        right.renew();
+        Some((left, right))
+    }
+
+    pub(super) fn halves(&self, at: Rational) -> Option<(Clip, Clip)> {
         let tau_clip = at.checked_sub(self.place_start).ok()?;
         if tau_clip <= Rational::ZERO || tau_clip >= self.place_duration {
             return None;
@@ -420,13 +417,11 @@ impl Clip {
         let (left_retime, right_retime, s_cut) = self.map_split(tau_clip)?;
         let right_duration = self.place_duration.checked_sub(tau_clip).ok()?;
         let mut left = self.clone();
-        left.renew();
         left.source_out = s_cut;
         left.place_duration = tau_clip;
         left.retime = left_retime;
         left.fade_out = Fade::default();
         let mut right = self.clone();
-        right.renew();
         right.source_in = s_cut;
         right.place_start = at;
         right.place_duration = right_duration;

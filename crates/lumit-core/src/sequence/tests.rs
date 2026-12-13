@@ -371,6 +371,29 @@ fn a_duplicate_has_ids_of_its_own() {
     assert_ne!(copy.id, c.id);
     assert_ne!(copy.effects[0].id, c.effects[0].id);
     assert_eq!(copy.place_start, c.place_start);
+
+    let mut cue = clip(Uuid::now_v7(), 0, 4);
+    let voice = cue.id;
+    let link = Some(Uuid::now_v7());
+    cue.link = link;
+    c.link = link;
+    c.effects[0].params.push(crate::model::EffectParam {
+        id: "clip".into(),
+        value: crate::model::EffectValue::Clip(Some(voice)),
+        seed_keys: None,
+        extra: Default::default(),
+    });
+    let single = c.duplicate();
+    assert_eq!(single.effects[0].clip_ref("clip"), Some(voice));
+    let mut copies = [c, cue];
+    let mut division = ownership::Divisions::default();
+    division.duplicate(copies.iter_mut());
+    assert_ne!(copies[1].id, voice);
+    assert_eq!(copies[0].effects[0].clip_ref("clip"), Some(copies[1].id));
+    assert_ne!(copies[0].link, link);
+    assert_eq!(copies[0].link, copies[1].link);
+    assert_eq!(division.copies[1].source, voice);
+    assert_eq!(division.copies[1].copy, copies[1].id);
 }
 
 #[test]

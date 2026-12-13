@@ -20,6 +20,20 @@ pub struct WireTie {
 }
 
 impl WireTie {
+    pub(crate) fn retarget(&mut self, connect: impl Fn(&mut uuid::Uuid)) {
+        for wire in &mut self.wires {
+            let Some((old, socket)) = input_end(wire) else {
+                continue;
+            };
+            let mut id = old;
+            connect(&mut id);
+            if id != old {
+                let end = wire.len() - socket.len() - 1;
+                wire.replace_range(end - 36..end, &id.to_string());
+            }
+        }
+    }
+
     /// The ties a saved set of boxes carries, measured from `origin`. A tie
     /// keeps the wires that are in `saved`, each named by the box its input end
     /// is on and that socket, and goes when none are left.

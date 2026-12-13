@@ -531,6 +531,11 @@ fn nested_comps_are_found_everywhere_and_can_be_repointed() -> Result<(), Box<dy
 
 #[test]
 fn fresh_ids_follow_links_inside_and_keep_those_outside() {
+    use crate::graph::{Edge, InputRef, NodeRef, OutputRef};
+    use crate::model::{EffectParam, EffectValue};
+    use crate::routes::AudioSidechain;
+    use crate::wire_tie::WireTie;
+
     let mut doc = Document::new();
     let elsewhere = add_comp(&mut doc, CompSettings::default());
     let c = add_comp(&mut doc, CompSettings::default());
@@ -538,17 +543,73 @@ fn fresh_ids_follow_links_inside_and_keep_those_outside() {
     let parent = named("parent");
     let mut child = layer("child", LayerKind::Precomp { comp: elsewhere });
     child.parent = Some(parent.id);
+    let mut marker = crate::markers::Marker::user(Uuid::now_v7(), Rational::ZERO);
+    marker.label = parent.id.to_string();
+    nest.markers.push(marker.clone());
+    let mut fx = crate::fx::builtins::instantiate(crate::comp_graph::NODE_GRAPH).unwrap();
+    let knob = Uuid::now_v7();
+    let old = fx.id;
+    let literal = format!("driver:{old}/amount");
+    for (id, value) in [
+        (knob.to_string(), EffectValue::Text(literal.clone())),
+        ("target".to_owned(), EffectValue::Layer(Some(parent.id))),
+    ] {
+        fx.params.push(EffectParam {
+            id,
+            value,
+            seed_keys: None,
+            extra: Default::default(),
+        });
+    }
+    child.effects.push(fx);
+    child.audio_routes.sidechains.push(AudioSidechain {
+        source: parent.id,
+        effect: old,
+    });
+    child.graph.edges.push(Edge {
+        from: OutputRef::SourceMatte,
+        to: InputRef::Param {
+            node: NodeRef::Effect(old),
+            port: knob.to_string(),
+        },
+    });
+    child.graph.ties.push(WireTie {
+        at: [1.0, 2.0],
+        wires: vec![format!("effect:{old}/{knob}")],
+        point: false,
+    });
     nest.layers = vec![parent.clone(), child.clone()];
 
     let mut comps = [nest];
-    fresh_ids(&mut comps).unwrap();
+    let ids = fresh_ids(&mut comps);
     let [nest] = comps;
     assert_eq!(nest.id, c);
+    assert_ne!(nest.markers[0].id, marker.id);
+    assert_eq!(nest.markers[0].label, marker.label);
     let (p, ch) = (&nest.layers[0], &nest.layers[1]);
     assert_ne!(p.id, parent.id);
     assert_ne!(ch.id, child.id);
     assert_eq!(ch.parent, Some(p.id));
     assert!(matches!(ch.kind, LayerKind::Precomp { comp } if comp == elsewhere));
+    let copied = &ch.effects[0];
+    assert_ne!(old, copied.id);
+    assert_eq!(ids[&old], copied.id);
+    assert!(!ids.contains_key(&knob));
+    assert_eq!(copied.text(&knob.to_string()), Some(literal.as_str()));
+    assert_eq!(copied.layer_ref("target"), Some(p.id));
+    assert_eq!(ch.audio_routes.sidechains[0].source, p.id);
+    assert_eq!(ch.audio_routes.sidechains[0].effect, copied.id);
+    assert_eq!(
+        ch.graph.edges[0].to,
+        InputRef::Param {
+            node: NodeRef::Effect(copied.id),
+            port: knob.to_string(),
+        }
+    );
+    assert_eq!(
+        ch.graph.ties[0].wires,
+        [format!("effect:{}/{knob}", copied.id)]
+    );
 }
 
 fn spanned(name: &str, from: i64, to: i64) -> Layer {

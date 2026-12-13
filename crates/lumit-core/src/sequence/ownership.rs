@@ -121,39 +121,25 @@ pub struct CopyMap {
 }
 
 impl CopyMap {
-    fn placement(before: &Clip, after: &Clip) -> Self {
-        fn effects(clip: &Clip) -> impl Iterator<Item = Uuid> + '_ {
-            clip.effects
-                .iter()
-                .chain(&clip.inputs)
-                .chain(
-                    clip.grade_versions
-                        .iter()
-                        .flat_map(|v| &v.versions)
-                        .flat_map(|v| &v.effects),
-                )
-                .map(|e| e.id)
-        }
-        let mut ids: Vec<_> = effects(before)
-            .zip(effects(after))
-            .chain(
-                before
-                    .transition
-                    .as_ref()
-                    .zip(after.transition.as_ref())
-                    .map(|(a, b)| (a.id, b.id)),
-            )
-            .chain(before.link.zip(after.link))
-            .chain(before.group.zip(after.group))
-            .filter(|(a, b)| a != b)
+    fn renew(clip: &mut Clip) -> Self {
+        let source = clip.id;
+        let ids = crate::edits::identity::renew_clip(clip)
+            .into_iter()
             .collect();
-        ids.sort_unstable();
-        ids.dedup();
         Self {
-            source: before.id,
-            copy: after.id,
+            source,
+            copy: clip.id,
             ids,
         }
+    }
+
+    fn coupled(mut self, previous: (Option<Uuid>, Option<Uuid>), clip: &Clip) -> Self {
+        self.ids
+            .extend(previous.0.zip(clip.link).filter(|(a, b)| a != b));
+        self.ids
+            .extend(previous.1.zip(clip.group).filter(|(a, b)| a != b));
+        self.ids.sort_unstable();
+        self
     }
 }
 
@@ -175,29 +161,35 @@ impl Divisions {
     }
 
     pub fn split(&mut self, clip: &Clip, at: crate::time::Rational) -> Option<(Clip, Clip)> {
-        let (left, mut right) = clip.cut(at)?;
+        let (mut left, mut right) = clip.halves(at)?;
+        let prior = (clip.link, clip.group);
+        self.copies
+            .push(CopyMap::renew(&mut left).coupled(prior, &left));
+        let copy = CopyMap::renew(&mut right);
         self.separate(&mut right, at);
         if let Some(group) = right.group {
             right.group = Some(*self.groups.entry((group, at)).or_insert_with(Uuid::now_v7));
         }
-        self.copies.push(CopyMap::placement(clip, &left));
-        self.copies.push(CopyMap::placement(clip, &right));
+        self.copies.push(copy.coupled(prior, &right));
         Some((left, right))
     }
 
     pub fn duplicate<'a>(&mut self, clips: impl Iterator<Item = &'a mut Clip>) {
-        let mut links = HashMap::new();
-        let mut groups = HashMap::new();
+        let mut ids = HashMap::new();
+        let mut assigned = Vec::with_capacity(clips.size_hint().0);
         for clip in clips {
-            let before = clip.clone();
-            clip.renew();
-            clip.link = clip
-                .link
-                .map(|id| *links.entry(id).or_insert_with(Uuid::now_v7));
-            clip.group = clip
-                .group
-                .map(|id| *groups.entry(id).or_insert_with(Uuid::now_v7));
-            self.copies.push(CopyMap::placement(&before, clip));
+            let prior = (clip.link, clip.group);
+            let copy = CopyMap::renew(clip);
+            ids.insert(copy.source, copy.copy);
+            let data = &mut **clip;
+            for id in data.link.iter_mut().chain(&mut data.group) {
+                *id = *ids.entry(*id).or_insert_with(Uuid::now_v7);
+            }
+            self.copies.push(copy.coupled(prior, clip));
+            assigned.push(clip);
+        }
+        for clip in assigned {
+            crate::edits::identity::connect_clip(clip, &ids);
         }
     }
 
@@ -225,11 +217,11 @@ impl Divisions {
                     out.push(left);
                 }
                 if let Some(mut right) = c.trim_start(end) {
-                    right.renew();
-                    self.separate(&mut right, end);
                     right.fade_in = super::Fade::default();
                     right.transition = None;
-                    self.copies.push(CopyMap::placement(c, &right));
+                    let copy = CopyMap::renew(&mut right);
+                    self.separate(&mut right, end);
+                    self.copies.push(copy.coupled((c.link, c.group), &right));
                     out.push(right);
                 }
                 continue;

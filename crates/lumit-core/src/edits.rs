@@ -625,7 +625,7 @@ pub fn nested_comps(
 /// names one of them inside `comps` (a parent, a matte, a layer parameter, a
 /// wire, a box's place) follows it to the new id. What they name outside
 /// keeps pointing where it did. The comps' own ids are left alone.
-pub fn fresh_ids(comps: &mut [lumit_core::model::Composition]) -> Option<identity::Remap> {
+pub fn fresh_ids(comps: &mut [lumit_core::model::Composition]) -> identity::Remap {
     identity::compositions(comps)
 }
 

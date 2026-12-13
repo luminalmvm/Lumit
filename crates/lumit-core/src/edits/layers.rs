@@ -96,7 +96,7 @@ pub fn copies(
     same_comp: bool,
     at: Option<CompTime>,
 ) -> Result<Vec<Layer>, OpError> {
-    let mut copies = super::identity::layers(originals).ok_or(OpError::UnknownLayer)?;
+    let mut copies = super::identity::layers(originals);
     let mut local: BTreeSet<_> = copies.iter().map(|l| l.id).collect();
     if local.len() != originals.len() {
         return Err(OpError::UnknownLayer);

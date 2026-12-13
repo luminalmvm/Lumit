@@ -135,7 +135,7 @@ pub fn fresh_ids_keeping_parts(
             _ => None,
         })
         .collect();
-    let mut remap = lumit_core::edits::fresh_ids(comps)?;
+    let mut remap = lumit_core::edits::fresh_ids(comps);
     for (item, owner) in models {
         let copy = *remap.get(&owner)?;
         crate::model_material::copied_addresses(doc, item, owner, copy, &mut remap);
