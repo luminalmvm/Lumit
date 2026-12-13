@@ -6,9 +6,9 @@
     "depot": "5e62d28ce5da547b656f808783a17a1741be4e8d"
   },
   "vulkan": {
-    "version": "1.4.357.0",
-    "windows": "81f474711e9042f4cd22b31b2f7a8870db2e428b21586fb43dd80150be97310d",
-    "linux": "0f09bf6a0625e346bf004be70b92907e934a4c76606b323441b2baf3a5a0e66d"
+    "version": "1.4.363.1",
+    "windows": "c02932bd9a968b22d404536108adaacac908c081cd6b0113f5bfefc523dd0a6a",
+    "linux": "b7867d8ca658563813af666f34b93db87f1b1c7d9d69d97e924c210c7ba33eb8"
   },
   "media": {
     "ffmpeg": "n9.1-7-gb19b76de55",
