@@ -237,7 +237,9 @@ fn probe_once(src: &MediaSource, stamp: Stamp, off_thread: bool) -> Probed {
 #[cfg(feature = "media")]
 fn probe_now(src: &MediaSource) -> Probed {
     #[cfg(test)]
-    tests::PROBES.fetch_add(1, Ordering::Relaxed);
+    if let Ok(mut probed) = tests::PROBED.lock() {
+        probed.push(src.path.clone());
+    }
     match lumit_media::probe::probe(src) {
         Ok(info) => Probed::Ready(Arc::new(info)),
         Err(_) => Probed::Unreadable,
@@ -459,7 +461,7 @@ pub(crate) fn probed_off_thread(path: &std::path::Path) -> Option<bool> {
 mod tests {
     use super::*;
 
-    pub(super) static PROBES: AtomicU64 = AtomicU64::new(0);
+    pub(super) static PROBED: Mutex<Vec<std::path::PathBuf>> = Mutex::new(Vec::new());
 
     /// One at a time. The cache is process-wide, and [`clear`] empties it, so
     /// two of these tests overlapping could have one wipe the answer the other
@@ -520,7 +522,6 @@ mod tests {
         let Some(clip) = lumit_media::index::tests_support::fixture(dir.path()) else {
             return;
         };
-        let before = PROBES.load(Ordering::Relaxed);
         let asks: Vec<_> = (0..8)
             .map(|_| {
                 let clip = clip.clone();
@@ -530,11 +531,13 @@ mod tests {
         for ask in asks {
             assert!(ask.join().expect("the ask ends"), "every ask is answered");
         }
-        assert_eq!(
-            PROBES.load(Ordering::Relaxed) - before,
-            1,
-            "one probe answered them all"
-        );
+        let probes = PROBED
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|p| **p == clip)
+            .count();
+        assert_eq!(probes, 1, "one probe answered them all");
     }
 
     #[test]
