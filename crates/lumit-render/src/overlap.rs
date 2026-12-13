@@ -108,7 +108,7 @@ pub(crate) fn neighbours(
             || lumit_core::sequence::active_clip(clips, now)
                 .is_some_and(|clip| cut_inside(doc, clip, now, then))
     };
-    crate::plan::rebuild_offsets(layer, lt(0), dt, crosses)
+    crate::plan::moments::rebuild_offsets(layer, lt(0), dt, crosses)
 }
 
 fn cut_inside(doc: &Document, clip: &Clip, a: f64, b: f64) -> bool {
@@ -129,7 +129,7 @@ pub(crate) fn own_neighbours(
     (own.effects, own.switches.fx) = (transition::stack_of(doc, layer, clip), true);
     let lt = |o: i32| lumit_core::time::layer_time(t + f64::from(o) * dt, layer.start_offset.0);
     let crosses = |o| !clip.contains(lt(o)) || cut_inside(doc, clip, lt(0), lt(o));
-    let mut offsets = crate::plan::rebuild_offsets(&own, lt(0), dt, crosses);
+    let mut offsets = crate::plan::moments::rebuild_offsets(&own, lt(0), dt, crosses);
     offsets.retain(|(o, _)| clip.contains(lt(*o)));
     offsets
 }

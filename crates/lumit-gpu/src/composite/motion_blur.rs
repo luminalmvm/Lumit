@@ -80,7 +80,7 @@ impl Compositor {
         aa_samples: u32,
     ) -> wgpu::Texture {
         let (tw, th) = scaled_size(width, height, render_scale);
-        let target = ctx.device.create_texture(&wgpu::TextureDescriptor {
+        let target = ctx.make_texture(&wgpu::TextureDescriptor {
             label: Some("mb-average"),
             size: wgpu::Extent3d {
                 width: tw,
@@ -466,7 +466,7 @@ impl Compositor {
 
     fn make_mb_scratch(&self, ctx: &GpuContext, tw: u32, th: u32) -> [wgpu::Texture; 3] {
         let make = |label: &str, format: wgpu::TextureFormat| {
-            ctx.device.create_texture(&wgpu::TextureDescriptor {
+            ctx.make_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
                 size: wgpu::Extent3d {
                     width: tw,

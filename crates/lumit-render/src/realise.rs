@@ -22,6 +22,7 @@ use order::{draw_order, runs_of};
 use shadows::{casts_shadows, shadow_only};
 
 mod bounds;
+mod auxiliary_cache;
 mod layer_inputs;
 mod frame;
 mod grow;
@@ -76,9 +77,7 @@ pub struct ViewGround {
 /// the identical compositor, so a comp realises the same in the viewport and
 /// the file.
 pub struct Realiser<'a> {
-    /// Owned handle (a cheap Arc-backed clone via [`lumit_gpu::GpuContext::
-    /// from_parts`]) so the realise code can keep passing `&self.ctx`; the
-    /// engines below cannot be cloned, so they stay borrowed.
+    /// The GPU work and scratch textures owned by this render.
     pub ctx: lumit_gpu::GpuContext,
     pub engine: &'a lumit_gpu::ColourEngine,
     pub compositor: &'a lumit_gpu::composite::Compositor,
@@ -182,6 +181,7 @@ pub type LateCloneMaker<'a> = dyn Fn(&crate::draw::LateClones, usize) -> Vec<Lay
 pub struct CompositeFlow {
     engine: Option<lumit_flow::FlowEngine>,
     neighbours: neighbour_textures::NeighbourTextures,
+    auxiliary_textures: auxiliary_cache::AuxiliaryTextures,
     /// The synthesis model a Precomp on Flow with RIFE paints with, opened
     /// as the decode pool opens its own.
     synthesis: Option<(
@@ -540,7 +540,7 @@ impl Realiser<'_> {
 
     fn magnified(&self, k: f32) -> Realiser<'_> {
         Realiser {
-            ctx: self.ctx.clone_handle(),
+            ctx: self.ctx.child_composite(),
             render_scale: self.render_scale * k,
             ..*self
         }
@@ -1122,6 +1122,7 @@ impl Realiser<'_> {
         // (docs/13 §3): a texture cannot be denied half way through a pass, so
         // the whole frame is reserved for before a single one of them records.
         let (tw, th) = lumit_gpu::composite::scaled_size(width, height, self.render_scale);
+        let _trace = self.ctx.trace_frame();
         // A frame that can never fit is not drawn: the caller hears of it
         // from the context and shows nothing of this.
         let out = if self.open_frame(tw, th, layers) {
@@ -1749,18 +1750,11 @@ impl Realiser<'_> {
                 })
             })
             .collect();
-        let matte_textures: Vec<Option<wgpu::Texture>> = layers
-            .iter()
-            .map(|l| {
-                l.matte
-                    .as_ref()
-                    .map(|m| self.matte_texture(width, height, cam_mat, m, region))
-            })
-            .collect();
+        let matte_textures = self.render_mattes(layers, width, height, cam_mat, region);
         let comp_layers: Vec<lumit_gpu::composite::CompositeLayer> = linear_textures
             .iter()
             .zip(layers)
-            .zip(&matte_textures)
+            .zip(&matte_textures.textures)
             .zip(&mask_textures)
             .zip(&mb_textures)
             .zip(&grown)
@@ -1868,6 +1862,7 @@ impl Realiser<'_> {
             .collect();
         // The depth of everything so far, for an adjustment layer above that
         // reads it, laid over what the segments below left.
+        let _trace = self.ctx.trace_span("layer composite");
         if let (Some((metres_per_w, depth)), Some(cam)) = (below, cam_mat) {
             *depth = Some(self.compositor.composite_depth_joined(
                 &self.ctx,

@@ -576,14 +576,7 @@ impl FxEngine {
         groups: [u32; 2],
         params: &[u8],
     ) {
-        use wgpu::util::DeviceExt;
-        let ubuf = ctx
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("fx-params"),
-                contents: params,
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
+        let ubuf = ctx.uniform_bytes("fx-params", params);
         let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-bind"),
             layout: &self.layout,
@@ -591,29 +584,29 @@ impl FxEngine {
                 wgpu::BindGroupEntry {
                     binding: 0,
                     resource: wgpu::BindingResource::TextureView(
-                        &src.create_view(&Default::default()),
+                        &ctx.image_view(src),
                     ),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
                     resource: wgpu::BindingResource::TextureView(
-                        &orig.create_view(&Default::default()),
+                        &ctx.image_view(orig),
                     ),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
                     resource: wgpu::BindingResource::TextureView(
-                        &dst.create_view(&Default::default()),
+                        &ctx.image_view(dst),
                     ),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,
-                    resource: ubuf.as_entire_binding(),
+                    resource: ubuf.binding(),
                 },
                 wgpu::BindGroupEntry {
                     binding: 4,
                     resource: wgpu::BindingResource::TextureView(
-                        &matte.unwrap_or(src).create_view(&Default::default()),
+                        &ctx.image_view(matte.unwrap_or(src)),
                     ),
                 },
             ],
@@ -769,7 +762,7 @@ fn work_texture(ctx: &GpuContext, w: u32, h: u32, label: &str) -> wgpu::Texture 
         .unwrap_or_else(|| new_work_texture(ctx, w, h, label))
 }
 
-fn overwrite_texture(ctx: &GpuContext, w: u32, h: u32, label: &str) -> wgpu::Texture {
+pub(crate) fn overwrite_texture(ctx: &GpuContext, w: u32, h: u32, label: &str) -> wgpu::Texture {
     ctx.recycled_texture(w, h)
         .unwrap_or_else(|| new_work_texture(ctx, w, h, label))
 }
@@ -802,7 +795,7 @@ fn new_work_texture(ctx: &GpuContext, w: u32, h: u32, label: &str) -> wgpu::Text
     // again — it is the same memory, handed round, which is the pool's whole
     // purpose.
     ctx.charge_vram(crate::texture_bytes(ctx.working(), w, h));
-    ctx.device.create_texture(&wgpu::TextureDescriptor {
+    ctx.make_texture(&wgpu::TextureDescriptor {
         label: Some(label),
         size: wgpu::Extent3d {
             width: w,

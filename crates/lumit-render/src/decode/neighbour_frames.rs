@@ -51,7 +51,7 @@ pub(super) fn shared(
     cache: &mut lumit_cache::ByteLru<FrameCacheKey, CachedFrame>,
     req: &Request,
 ) -> Option<Arc<Vec<u8>>> {
-    let key = (req.item, req.frame, req.target_width, req.channels.clone());
+    let key = FrameCacheKey::from(req);
     let stamp = req.source.frame_stamp(req.frame);
     let filed = |cache: &mut lumit_cache::ByteLru<FrameCacheKey, CachedFrame>| {
         cache

@@ -1,8 +1,103 @@
-use super::{GraphClosure, Realiser};
-use crate::draw::LayerInputDraw;
+use super::{auxiliary_cache, GraphClosure, Realiser};
+use crate::draw::{LayerInputDraw, MatteDraw};
 use crate::fxops::LayerInput;
 
+pub(super) struct MatteTextures<'a> {
+    ctx: &'a lumit_gpu::GpuContext,
+    pub(super) textures: Vec<Option<wgpu::Texture>>,
+    owned: Vec<usize>,
+}
+
+impl Drop for MatteTextures<'_> {
+    fn drop(&mut self) {
+        for index in self.owned.drain(..) {
+            if let Some(texture) = self.textures[index].take() {
+                self.ctx.recycle(texture);
+            }
+        }
+    }
+}
+
+fn reusable_matte(matte: &MatteDraw) -> Option<u128> {
+    auxiliary_cache::key(
+        &matte.fx,
+        (matte.tex_w, matte.tex_h),
+        false,
+        matte.nested.is_none()
+            && matte.resident.is_none()
+            && matte.colour_tables.iter().all(Option::is_none)
+            && matte.flare_lens_files.iter().all(Option::is_none)
+            && matte.roto_mattes.is_empty()
+            && matte.planes.is_empty()
+            && matte.graph_fx.is_empty()
+            && matte.mask_paths.is_empty()
+            && matte.points_schedules.is_empty(),
+    )
+}
+
+fn same_matte_raster(a: &MatteDraw, b: &MatteDraw) -> bool {
+    (std::sync::Arc::ptr_eq(&a.rgba, &b.rgba) || (a.rgba.len() <= 16 && a.rgba == b.rgba))
+        && (a.tex_w, a.tex_h, a.format) == (b.tex_w, b.tex_h, b.format)
+        && a.colour_space == b.colour_space
+        && a.natural_size == b.natural_size
+        && a.position == b.position
+        && a.anchor == b.anchor
+        && a.scale == b.scale
+        && a.rotation_deg == b.rotation_deg
+        && a.opacity == b.opacity
+        && a.z == b.z
+        && a.rotation_x_deg == b.rotation_x_deg
+        && a.rotation_y_deg == b.rotation_y_deg
+        && a.three_d == b.three_d
+        && a.pre == b.pre
+}
+
 impl Realiser<'_> {
+    pub(super) fn render_mattes(
+        &self,
+        layers: &[crate::draw::CompLayerDraw],
+        width: u32,
+        height: u32,
+        cam_mat: Option<glam::Mat4>,
+        region: Option<lumit_gpu::composite::Region>,
+    ) -> MatteTextures<'_> {
+        let mut output = MatteTextures {
+            ctx: &self.ctx,
+            textures: Vec::with_capacity(layers.len()),
+            owned: Vec::new(),
+        };
+        let mut made = std::collections::HashMap::<_, (usize, &MatteDraw)>::new();
+        for layer in layers {
+            let Some(matte) = &layer.matte else {
+                output.textures.push(None);
+                continue;
+            };
+            let key = self
+                .profiler
+                .is_none()
+                .then(|| reusable_matte(matte))
+                .flatten()
+                .map(|name| (name, matte.position.0.to_bits(), matte.position.1.to_bits()));
+            if let Some((index, _)) = key
+                .and_then(|key| made.get(&key))
+                .filter(|(_, other)| same_matte_raster(matte, other))
+            {
+                output.textures.push(output.textures[*index].clone());
+                continue;
+            }
+            let _trace = self.ctx.trace_span("layer matte");
+            let index = output.textures.len();
+            output
+                .textures
+                .push(Some(self.matte_texture(width, height, cam_mat, matte, region)));
+            output.owned.push(index);
+            if let Some(key) = key {
+                made.entry(key).or_insert((index, matte));
+            }
+        }
+        output
+    }
+
     pub(crate) fn render_layer_inputs(
         &self,
         inputs: &[LayerInputDraw],
@@ -11,6 +106,7 @@ impl Realiser<'_> {
         of: (f32, f32),
         below: Option<&wgpu::Texture>,
     ) -> Vec<crate::fxops::LayerInput> {
+        let _trace = (!inputs.is_empty()).then(|| self.ctx.trace_span("effect inputs"));
         let mut rendered: Vec<LayerInput> = Vec::with_capacity(inputs.len());
         for slot in inputs {
             let input = match slot {
@@ -110,68 +206,83 @@ impl Realiser<'_> {
         let linear = if d.fx.is_empty() {
             linear
         } else {
-            let linear = if premultiplied {
-                linear
-            } else {
-                self.fx.premultiply(&self.ctx, &linear)
-            };
-            let tables = self.load_tables(&d.colour_tables);
-            let roto: Vec<Option<wgpu::Texture>> = d
-                .roto_mattes
-                .iter()
-                .map(|s| s.as_ref().map(|m| self.roto_texture(m, lw, lh)))
-                .collect();
-            let planes: Vec<Option<wgpu::Texture>> = d
-                .planes
-                .iter()
-                .map(|slot| {
-                    slot.as_ref()
-                        .map(|p| self.plane_texture(p, d.tex_w, d.tex_h))
-                })
-                .collect();
-            let side = crate::fxops::Side {
-                roto: &roto,
-                planes: &planes,
-                late: None,
-            };
-            let px = if d.natural[0] > 0.0 {
-                d.tex_w as f32 / d.natural[0]
-            } else {
-                1.0
-            };
-            let plans: Vec<GraphClosure<'_>> = d
-                .graph_fx
-                .iter()
-                .map(|plan| {
-                    Box::new(move |tex: wgpu::Texture, gw: u32, gh: u32| {
-                        self.realise_graph(plan, Some(&tex), gw, gh, px)
-                    }) as GraphClosure<'_>
-                })
-                .collect();
-            let graphs: Vec<&dyn Fn(wgpu::Texture, u32, u32) -> wgpu::Texture> =
-                plans.iter().map(|f| &**f).collect();
             let mut fx = d.fx.clone();
             fx.rescale_spatial(lw as f32 / d.tex_w.max(1) as f32);
-            crate::fxops::run_ops(
-                self.fx,
-                &self.ctx,
-                linear,
-                lw,
-                lh,
+            let key = auxiliary_cache::key(
                 &fx,
-                &[],
-                &[],
-                &tables,
-                &[],
-                &self.load_flare_lens(&d.flare_lens_files),
-                &[],
-                &d.mask_paths,
-                &d.points_schedules,
-                &side,
-                &graphs,
-                None,
-                None,
-            )
+                (lw, lh),
+                premultiplied,
+                d.nested.is_none()
+                    && d.colour_tables.iter().all(Option::is_none)
+                    && d.flare_lens_files.iter().all(Option::is_none)
+                    && d.roto_mattes.is_empty()
+                    && d.planes.is_empty()
+                    && d.graph_fx.is_empty()
+                    && d.mask_paths.is_empty()
+                    && d.points_schedules.is_empty(),
+            );
+            self.fold_auxiliary(key, linear, |linear| {
+                let linear = if premultiplied {
+                    linear
+                } else {
+                    self.fx.premultiply(&self.ctx, &linear)
+                };
+                let tables = self.load_tables(&d.colour_tables);
+                let roto: Vec<Option<wgpu::Texture>> = d
+                    .roto_mattes
+                    .iter()
+                    .map(|s| s.as_ref().map(|m| self.roto_texture(m, lw, lh)))
+                    .collect();
+                let planes: Vec<Option<wgpu::Texture>> = d
+                    .planes
+                    .iter()
+                    .map(|slot| {
+                        slot.as_ref()
+                            .map(|p| self.plane_texture(p, d.tex_w, d.tex_h))
+                    })
+                    .collect();
+                let side = crate::fxops::Side {
+                    roto: &roto,
+                    planes: &planes,
+                    late: None,
+                };
+                let px = if d.natural[0] > 0.0 {
+                    d.tex_w as f32 / d.natural[0]
+                } else {
+                    1.0
+                };
+                let plans: Vec<GraphClosure<'_>> = d
+                    .graph_fx
+                    .iter()
+                    .map(|plan| {
+                        Box::new(move |tex: wgpu::Texture, gw: u32, gh: u32| {
+                            self.realise_graph(plan, Some(&tex), gw, gh, px)
+                        }) as GraphClosure<'_>
+                    })
+                    .collect();
+                let graphs: Vec<&dyn Fn(wgpu::Texture, u32, u32) -> wgpu::Texture> =
+                    plans.iter().map(|f| &**f).collect();
+                crate::fxops::run_ops(
+                    self.fx,
+                    &self.ctx,
+                    linear,
+                    lw,
+                    lh,
+                    &fx,
+                    &[],
+                    &[],
+                    &tables,
+                    &[],
+                    &self.load_flare_lens(&d.flare_lens_files),
+                    &[],
+                    &d.mask_paths,
+                    &d.points_schedules,
+                    &side,
+                    &graphs,
+                    None,
+                    None,
+                )
+            })
         };
         let linear = lumit_gpu::fx::fit_centred(&self.ctx, linear, lw, lh);
         LayerInput::Texture(set_down(&linear))
@@ -210,66 +321,81 @@ impl Realiser<'_> {
         let linear = if m.fx.is_empty() {
             linear
         } else {
-            let linear = if premultiplied {
-                linear
-            } else {
-                self.fx.premultiply(&self.ctx, &linear)
-            };
-            let tables = self.load_tables(&m.colour_tables);
-            let roto: Vec<Option<wgpu::Texture>> = m
-                .roto_mattes
-                .iter()
-                .map(|s| s.as_ref().map(|r| self.roto_texture(r, m.tex_w, m.tex_h)))
-                .collect();
-            let planes: Vec<Option<wgpu::Texture>> = m
-                .planes
-                .iter()
-                .map(|slot| {
-                    slot.as_ref()
-                        .map(|p| self.plane_texture(p, m.tex_w, m.tex_h))
-                })
-                .collect();
-            let side = crate::fxops::Side {
-                roto: &roto,
-                planes: &planes,
-                late: None,
-            };
-            let px = if m.natural_size.0 > 0.0 {
-                m.tex_w as f32 / m.natural_size.0
-            } else {
-                1.0
-            };
-            let plans: Vec<GraphClosure<'_>> = m
-                .graph_fx
-                .iter()
-                .map(|plan| {
-                    Box::new(move |tex: wgpu::Texture, gw: u32, gh: u32| {
-                        self.realise_graph(plan, Some(&tex), gw, gh, px)
-                    }) as GraphClosure<'_>
-                })
-                .collect();
-            let graphs: Vec<&dyn Fn(wgpu::Texture, u32, u32) -> wgpu::Texture> =
-                plans.iter().map(|f| &**f).collect();
-            crate::fxops::run_ops(
-                self.fx,
-                &self.ctx,
-                linear,
-                m.tex_w,
-                m.tex_h,
+            let key = auxiliary_cache::key(
                 &m.fx,
-                &[],
-                &[],
-                &tables,
-                &[],
-                &self.load_flare_lens(&m.flare_lens_files),
-                &[],
-                &m.mask_paths,
-                &m.points_schedules,
-                &side,
-                &graphs,
-                None,
-                None,
-            )
+                (m.tex_w, m.tex_h),
+                premultiplied,
+                m.nested.is_none()
+                    && m.colour_tables.iter().all(Option::is_none)
+                    && m.flare_lens_files.iter().all(Option::is_none)
+                    && m.roto_mattes.is_empty()
+                    && m.planes.is_empty()
+                    && m.graph_fx.is_empty()
+                    && m.mask_paths.is_empty()
+                    && m.points_schedules.is_empty(),
+            );
+            self.fold_auxiliary(key, linear, |linear| {
+                let linear = if premultiplied {
+                    linear
+                } else {
+                    self.fx.premultiply(&self.ctx, &linear)
+                };
+                let tables = self.load_tables(&m.colour_tables);
+                let roto: Vec<Option<wgpu::Texture>> = m
+                    .roto_mattes
+                    .iter()
+                    .map(|s| s.as_ref().map(|r| self.roto_texture(r, m.tex_w, m.tex_h)))
+                    .collect();
+                let planes: Vec<Option<wgpu::Texture>> = m
+                    .planes
+                    .iter()
+                    .map(|slot| {
+                        slot.as_ref()
+                            .map(|p| self.plane_texture(p, m.tex_w, m.tex_h))
+                    })
+                    .collect();
+                let side = crate::fxops::Side {
+                    roto: &roto,
+                    planes: &planes,
+                    late: None,
+                };
+                let px = if m.natural_size.0 > 0.0 {
+                    m.tex_w as f32 / m.natural_size.0
+                } else {
+                    1.0
+                };
+                let plans: Vec<GraphClosure<'_>> = m
+                    .graph_fx
+                    .iter()
+                    .map(|plan| {
+                        Box::new(move |tex: wgpu::Texture, gw: u32, gh: u32| {
+                            self.realise_graph(plan, Some(&tex), gw, gh, px)
+                        }) as GraphClosure<'_>
+                    })
+                    .collect();
+                let graphs: Vec<&dyn Fn(wgpu::Texture, u32, u32) -> wgpu::Texture> =
+                    plans.iter().map(|f| &**f).collect();
+                crate::fxops::run_ops(
+                    self.fx,
+                    &self.ctx,
+                    linear,
+                    m.tex_w,
+                    m.tex_h,
+                    &m.fx,
+                    &[],
+                    &[],
+                    &tables,
+                    &[],
+                    &self.load_flare_lens(&m.flare_lens_files),
+                    &[],
+                    &m.mask_paths,
+                    &m.points_schedules,
+                    &side,
+                    &graphs,
+                    None,
+                    None,
+                )
+            })
         };
         let linear = lumit_gpu::fx::fit_centred(&self.ctx, linear, lw, lh);
         self.compositor.composite_seeded(

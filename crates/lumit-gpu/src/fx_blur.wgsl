@@ -98,6 +98,8 @@ const CHUNK: i32 = 192;
 var<workgroup> line: array<vec4<f32>, 768>; // LINES · CHUNK
 // The offsets one chunk can hand the tile's pixels: CHUNK + TILE − 1.
 var<workgroup> weight: array<f32, 319>;
+var<workgroup> largest_radius: atomic<i32>;
+var<workgroup> tile_radius: i32;
 
 // One pixel's blur, blended against the unprocessed input. A radius under
 // zero is a pixel past the frame's edge.
@@ -163,9 +165,32 @@ fn blur_pass(
     let r_most = max(max(r.x, r.y), max(r.z, r.w));
 
     // The same for the whole workgroup, so every thread meets every barrier.
-    let reach = i32(ceil(p.radius));
-    let span = TILE + 2 * reach;
     let fixed = p.matte_on == 0.0;
+    var reach = i32(ceil(p.radius));
+    if (!fixed) {
+        if (lid == 0u) {
+            atomicStore(&largest_radius, 0);
+        }
+        workgroupBarrier();
+        if (r_most > 0) {
+            atomicMax(&largest_radius, r_most);
+        }
+        workgroupBarrier();
+        if (lid == 0u) {
+            tile_radius = atomicLoad(&largest_radius);
+        }
+        reach = workgroupUniformLoad(&tile_radius);
+        if (reach == 0) {
+            for (var l = 0; l < LINES; l++) {
+                if (r[l] == 0) {
+                    let xy = xy0 + next * l;
+                    textureStore(dst, xy, mix(textureLoad(orig, xy, 0), textureLoad(src, xy, 0), p.mix_amt));
+                }
+            }
+            return;
+        }
+    }
+    let span = TILE + 2 * reach;
     var acc0 = vec4<f32>(0.0);
     var acc1 = vec4<f32>(0.0);
     var acc2 = vec4<f32>(0.0);
@@ -212,7 +237,7 @@ fn blur_pass(
                 acc2 += line[2 * CHUNK + j] * wt;
                 acc3 += line[3 * CHUNK + j] * wt;
             }
-        } else {
+        } else if (r_most > 0) {
             let lo = max(0, t + reach - c - r_most);
             let hi = min(CHUNK - 1, t + reach - c + r_most);
             let inv_sig = 1.0 / max(sig, vec4<f32>(1e-3));

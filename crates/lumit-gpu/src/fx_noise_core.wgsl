@@ -111,10 +111,9 @@ fn nc_value3(seed: u32, channel: u32, x: f32, y: f32, z: f32, cycle: i32) -> f32
 
 // == lumit_core::fx::noise::perlin3. The normalisation is the literal the CPU
 // reference multiplies by, not a computed reciprocal.
-fn nc_perlin_corner(seed: u32, channel: u32, ix: i32, iy: i32, zz: i32,
-                    dx: i32, dy: i32, dz: i32, fx: f32, fy: f32, fz: f32) -> f32 {
-    let idx = nc_lattice_hash(seed, channel, ix + dx, iy + dy, zz) % 12u;
-    return nc_grad_dot(idx, fx - f32(dx), fy - f32(dy), fz - f32(dz));
+fn nc_perlin_corner(hxy: u32, z: i32, dx: f32, dy: f32, dz: f32) -> f32 {
+    let idx = nc_fold(hxy, z) % 12u;
+    return nc_grad_dot(idx, dx, dy, dz);
 }
 
 fn nc_perlin3(seed: u32, channel: u32, x: f32, y: f32, z: f32, cycle: i32) -> f32 {
@@ -132,14 +131,21 @@ fn nc_perlin3(seed: u32, channel: u32, x: f32, y: f32, z: f32, cycle: i32) -> f3
     let w = nc_fade5(fz);
     let z0 = nc_wrap_z(iz, cycle);
     let z1 = nc_wrap_z(iz + 1, cycle);
-    let x00 = nc_lerp1(nc_perlin_corner(seed, channel, ix, iy, z0, 0, 0, 0, fx, fy, fz),
-                       nc_perlin_corner(seed, channel, ix, iy, z0, 1, 0, 0, fx, fy, fz), u);
-    let x10 = nc_lerp1(nc_perlin_corner(seed, channel, ix, iy, z0, 0, 1, 0, fx, fy, fz),
-                       nc_perlin_corner(seed, channel, ix, iy, z0, 1, 1, 0, fx, fy, fz), u);
-    let x01 = nc_lerp1(nc_perlin_corner(seed, channel, ix, iy, z1, 0, 0, 1, fx, fy, fz),
-                       nc_perlin_corner(seed, channel, ix, iy, z1, 1, 0, 1, fx, fy, fz), u);
-    let x11 = nc_lerp1(nc_perlin_corner(seed, channel, ix, iy, z1, 0, 1, 1, fx, fy, fz),
-                       nc_perlin_corner(seed, channel, ix, iy, z1, 1, 1, 1, fx, fy, fz), u);
+    let h = nc_splitmix32(seed ^ channel);
+    let hx0 = nc_fold(h, ix);
+    let hx1 = nc_fold(h, ix + 1);
+    let h00 = nc_fold(hx0, iy);
+    let h10 = nc_fold(hx1, iy);
+    let h01 = nc_fold(hx0, iy + 1);
+    let h11 = nc_fold(hx1, iy + 1);
+    let x00 = nc_lerp1(nc_perlin_corner(h00, z0, fx, fy, fz),
+                       nc_perlin_corner(h10, z0, fx - 1.0, fy, fz), u);
+    let x10 = nc_lerp1(nc_perlin_corner(h01, z0, fx, fy - 1.0, fz),
+                       nc_perlin_corner(h11, z0, fx - 1.0, fy - 1.0, fz), u);
+    let x01 = nc_lerp1(nc_perlin_corner(h00, z1, fx, fy, fz - 1.0),
+                       nc_perlin_corner(h10, z1, fx - 1.0, fy, fz - 1.0), u);
+    let x11 = nc_lerp1(nc_perlin_corner(h01, z1, fx, fy - 1.0, fz - 1.0),
+                       nc_perlin_corner(h11, z1, fx - 1.0, fy - 1.0, fz - 1.0), u);
     let y0 = nc_lerp1(x00, x10, v);
     let y1 = nc_lerp1(x01, x11, v);
     return nc_lerp1(y0, y1, w) * 1.1547005;

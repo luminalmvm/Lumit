@@ -105,7 +105,7 @@ impl Compositor {
         models: &[ModelPicture],
     ) -> wgpu::Texture {
         let (tw, th) = scaled_size(width, height, render_scale);
-        let target = ctx.device.create_texture(&wgpu::TextureDescriptor {
+        let target = ctx.make_texture(&wgpu::TextureDescriptor {
             label: Some("comp-depth"),
             size: wgpu::Extent3d {
                 width: tw,
@@ -372,24 +372,8 @@ impl Compositor {
             Some(r) => r.target_size(render_scale),
             None => scaled_size(width, height, render_scale),
         };
-        let target = ctx.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("comp-frame"),
-            size: wgpu::Extent3d {
-                width: tw,
-                height: th,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: ctx.working(),
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
-                | wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_SRC
-                | wgpu::TextureUsages::COPY_DST,
-            view_formats: &[],
-        });
-        let view = target.create_view(&Default::default());
+        let target = crate::fx::overwrite_texture(ctx, tw, th, "comp-frame");
+        let view = ctx.image_view(&target);
         // The multisample colour attachment, when anti-aliasing is on: one
         // texture for the whole composite, whose contents persist between the
         // pass segments below (docs/impl/anti-aliasing.md §3). It is never read
@@ -466,22 +450,7 @@ impl Compositor {
         let needs_snapshot = layers.iter().any(|l| l.blend.uses_snapshot());
         let holdouts = models.iter().any(|m| m.holdout);
         let [snapshot, plate] = [needs_snapshot, holdouts].map(|needed| {
-            needed.then(|| {
-                ctx.device.create_texture(&wgpu::TextureDescriptor {
-                    label: Some("comp-dst-snapshot"),
-                    size: wgpu::Extent3d {
-                        width: tw,
-                        height: th,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: 1,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: ctx.working(),
-                    usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-                    view_formats: &[],
-                })
-            })
+            needed.then(|| crate::fx::overwrite_texture(ctx, tw, th, "comp-dst-snapshot"))
         });
 
         let size = std::mem::size_of::<LayerUniform>() as u64;
@@ -526,14 +495,7 @@ impl Compositor {
             bytes[i * stride as usize..][..size as usize]
                 .copy_from_slice(bytemuck::bytes_of(&uniform));
         }
-        let uniforms = wgpu::util::DeviceExt::create_buffer_init(
-            &ctx.device,
-            &wgpu::util::BufferInitDescriptor {
-                label: Some("layer-uniforms"),
-                contents: &bytes,
-                usage: wgpu::BufferUsages::UNIFORM,
-            },
-        );
+        let uniforms = ctx.uniform_bytes("layer-uniforms", &bytes);
         type Picture = (
             wgpu::Texture,
             Option<wgpu::Texture>,
@@ -563,7 +525,7 @@ impl Compositor {
                                 wgpu::BindGroupEntry {
                                     binding: 0,
                                     resource: wgpu::BindingResource::TextureView(
-                                        &layer.texture.create_view(&Default::default()),
+                                        &ctx.image_view(layer.texture),
                                     ),
                                 },
                                 wgpu::BindGroupEntry {
@@ -573,41 +535,38 @@ impl Compositor {
                                 wgpu::BindGroupEntry {
                                     binding: 2,
                                     resource: wgpu::BindingResource::Buffer(wgpu::BufferBinding {
-                                        buffer: &uniforms,
-                                        offset: 0,
+                                        buffer: &uniforms.buffer,
+                                        offset: uniforms.offset,
                                         size: wgpu::BufferSize::new(size),
                                     }),
                                 },
                                 wgpu::BindGroupEntry {
                                     binding: 3,
                                     resource: wgpu::BindingResource::TextureView(
-                                        &layer
-                                            .matte
-                                            .as_ref()
-                                            .map(|m| m.texture)
-                                            .unwrap_or(&self.white)
-                                            .create_view(&Default::default()),
+                                        &ctx.image_view(
+                                            layer
+                                                .matte
+                                                .as_ref()
+                                                .map(|m| m.texture)
+                                                .unwrap_or(&self.white),
+                                        ),
                                     ),
                                 },
                                 wgpu::BindGroupEntry {
                                     binding: 5,
                                     resource: wgpu::BindingResource::TextureView(
-                                        &layer
-                                            .layer_mask
-                                            .unwrap_or(&self.white)
-                                            .create_view(&Default::default()),
+                                        &ctx.image_view(layer.layer_mask.unwrap_or(&self.white)),
                                     ),
                                 },
                                 wgpu::BindGroupEntry {
                                     binding: 4,
-                                    resource: wgpu::BindingResource::TextureView(
-                                        &if layer.blend.uses_snapshot() {
+                                    resource: wgpu::BindingResource::TextureView(&ctx.image_view(
+                                        if layer.blend.uses_snapshot() {
                                             snapshot.as_ref().unwrap_or(&self.black)
                                         } else {
                                             &self.black
-                                        }
-                                        .create_view(&Default::default()),
-                                    ),
+                                        },
+                                    )),
                                 },
                             ],
                         }),
@@ -886,6 +845,7 @@ impl Compositor {
         // A target of display values goes back to linear before anyone reads it.
         let (target, linear_keep) = if display {
             let (linear, keep) = self.to_linear(ctx, &mut encoder, &target, (width, height));
+            ctx.recycle(target);
             (linear, Some(keep))
         } else {
             (target, None)
@@ -898,6 +858,9 @@ impl Compositor {
         drop(encoder);
         drop(seed_keep);
         drop(linear_keep);
+        for texture in [snapshot, plate].into_iter().flatten() {
+            ctx.recycle(texture);
+        }
         if let Some(msaa) = msaa {
             self.give_back(ctx, msaa);
         }

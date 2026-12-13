@@ -1,4 +1,5 @@
 use source::DecodedSource;
+use frame_cache::FrameCacheKey;
 use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -283,7 +284,7 @@ fn weigh(layers: &[CompLayerPixels]) -> u64 {
 /// What names one decoded source frame: the item, the source frame, the decode
 /// width, and which of the file's channels were read (docs/08 §3.97). The last
 /// is `None` for every ordinary decode.
-type FrameCacheKey = (Uuid, usize, Option<u32>, Option<[Option<String>; 4]>);
+mod frame_cache;
 
 struct CachedFrame {
     width: u32,
@@ -640,7 +641,7 @@ impl DecodePool {
     pub fn keep(&mut self, item: Uuid, frame: usize, target_width: Option<u32>) {
         if let Some(held) = self
             .frame_cache
-            .peek_mut(&(item, frame, target_width, None))
+            .peek_mut(&FrameCacheKey::Footage(item, frame, target_width, None))
         {
             held.once = false;
         }
@@ -665,7 +666,7 @@ impl DecodePool {
     #[must_use]
     pub fn holds(&self, item: Uuid, frame: usize, target_width: Option<u32>) -> bool {
         self.frame_cache
-            .contains_key(&(item, frame, target_width, None))
+            .contains_key(&FrameCacheKey::Footage(item, frame, target_width, None))
     }
 
     pub fn set_budget(&mut self, bytes: usize) {
@@ -741,7 +742,7 @@ impl DecodePool {
             }
         }
         self.frame_cache.insert(
-            (item, frame, target_width, None),
+            FrameCacheKey::Footage(item, frame, target_width, None),
             CachedFrame {
                 width: decoded.width,
                 height: decoded.height,
@@ -813,20 +814,12 @@ fn decode(
     take: bool,
 ) -> Result<FramePixels, String> {
     if let Some((w, h)) = req.slate {
-        let (w, h) = (w.max(1), h.max(1));
-        return Ok(FramePixels {
-            width: w,
-            height: h,
-            rgba: Arc::new(lumit_media::slate::colour_bars(w, h)),
-            format: lumit_media::decode::PixelFormat::Srgb8,
-            frame: req.frame,
-            item: req.item,
-        });
+        return Ok(frame_cache::slate(cache, req, w, h));
     }
     // The extracted channels name the pixels as surely as the frame number
     // does — the same file read as `Z` is not the picture it opens as — so they
     // are part of the key rather than something the cache could get wrong.
-    let cache_key = (req.item, req.frame, req.target_width, req.channels.clone());
+    let cache_key = FrameCacheKey::from(req);
     let stamp = req.source.frame_stamp(req.frame);
     // A frame of a run saved over since it was read: the decoder may still
     // hold the old picture as the last one it handed out.
@@ -1435,25 +1428,15 @@ fn decode_comp(
             source: job.source.clone(),
             frame: job.source_frame,
             target_width: job.target_width,
-            slate: None, // the comp path builds its slate below, from natural size
+            slate: job.slate.then_some((job.natural_w, job.natural_h)),
             channels: job.channels.clone(),
         };
         // Missing media renders the slate; nothing else about the layer
         // changes, so transforms, effects and blending all still apply.
-        let px = if job.slate {
-            let (w, h) = (job.natural_w.max(1), job.natural_h.max(1));
-            FramePixels {
-                width: w,
-                height: h,
-                rgba: Arc::new(lumit_media::slate::colour_bars(w, h)),
-                format: lumit_media::decode::PixelFormat::Srgb8,
-                frame: job.source_frame,
-                item: job.item,
-            }
-        } else {
-            // The last layer this frame that reads these pixels may take
-            // them, and any before it copies.
-            let last = !jobs.get(i + 1..).unwrap_or_default().iter().any(|j| {
+        // The last layer this frame that reads these pixels may take
+        // them, and any before it copies.
+        let last = !job.slate
+            && !jobs.get(i + 1..).unwrap_or_default().iter().any(|j| {
                 let j = j.borrow();
                 !j.slate
                     && j.item == job.item
@@ -1461,8 +1444,7 @@ fn decode_comp(
                     && j.target_width == job.target_width
                     && j.channels == job.channels
             });
-            decode(decoders, cache, &req, last)?
-        };
+        let px = decode(decoders, cache, &req, last)?;
         // Neighbour frames for a temporal effect, and the motion fields the
         // stack's flow readers want, measured from the raw current frame
         // before it is consumed into `rgba` below.

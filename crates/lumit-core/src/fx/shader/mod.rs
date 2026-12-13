@@ -265,6 +265,7 @@ fn n_u32(text: &str) -> Option<u32> {
 /// than a parse.
 #[derive(Debug)]
 pub struct ShaderProgram {
+    pub reads_time: bool,
     /// The 64-bit hash of the user's text **as the document holds it** — the
     /// pipeline cache's key, and the term the frame key folds (§2.4, §3.1).
     pub source_hash: u64,
@@ -622,6 +623,9 @@ fn build_with(source: &str, passes: &[&str]) -> Result<ShaderProgram, ShaderRefu
     }
 
     Ok(ShaderProgram {
+        reads_time: code
+            .split(|c: char| !c.is_ascii_alphanumeric() && c != '_')
+            .any(|token| token == "time"),
         source_hash: hash64(source.as_bytes()),
         assembled,
         params: Box::leak(rows.into_boxed_slice()),

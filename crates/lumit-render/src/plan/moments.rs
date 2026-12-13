@@ -1,7 +1,6 @@
+use lumit_core::fx::temporal::{flow_fields_on, FlowWant};
 use lumit_core::model::{Composition, Document};
 use uuid::Uuid;
-
-use super::moment_offset;
 
 pub(super) fn clone_moments_of(
     e: &lumit_core::model::EffectInstance,
@@ -64,4 +63,50 @@ pub(crate) fn push_moments(
             blend: None,
         });
     }
+}
+
+/// The neighbour frames a Precomp or adjustment layer's stack reads at layer
+/// time `lt`, each with whether a flow consumer wants motion measured against
+/// it. These layers have no decoded frames, so their picture is built again at
+/// each offset. The planner and the builder both ask here, so the footage one
+/// fetches is the footage the other draws. Empty for a stack that reads only
+/// its own frame.
+///
+/// The second half of each entry is the key each field measured against that
+/// picture is filed under and how it is wanted, empty when nothing measures
+/// it. On the frame before a cut (`crosses`, asked per offset) Motion blur is
+/// measured a frame back and filed as its own `1` turned round, so the next
+/// shot is never read as motion.
+pub(crate) fn rebuild_offsets(
+    layer: &lumit_core::model::Layer,
+    lt: f64,
+    comp_dt: f64,
+    crosses: impl Fn(i32) -> bool,
+) -> Vec<(i32, Vec<(i32, FlowWant)>)> {
+    let fx_on = layer.switches.fx;
+    let flow = lumit_core::fx::temporal::stack_flow_sides_wanted(&layer.effects, fx_on, crosses);
+    let mut offsets: Vec<i32> = flow.iter().map(|&(_, side, _)| side).collect();
+    if lumit_core::fx::temporal::stack_is_temporal(&layer.effects, fx_on) {
+        // Asked at the layer's frame, as a footage layer's window is.
+        offsets.extend(lumit_core::fx::temporal::stack_temporal_window(
+            &layer.effects,
+            fx_on,
+            lt / comp_dt,
+            1.0 / comp_dt,
+        ));
+    }
+    offsets.retain(|&o| o != 0);
+    offsets.sort_unstable();
+    offsets.dedup();
+    offsets
+        .into_iter()
+        .map(|o| (o, flow_fields_on(&flow, o)))
+        .collect()
+}
+
+/// How far comp time `tau` is from the frame time `t`, in comp frames: the
+/// key a clip's picture at another moment is filed under and found by
+/// ([`CompLayerPixels::shutter`](crate::decode::CompLayerPixels::shutter)).
+pub(crate) fn moment_offset(tau: f64, t: f64, comp_dt: f64) -> f64 {
+    (tau - t) / comp_dt
 }

@@ -29,6 +29,7 @@ mod frame_watch;
 mod item;
 mod over_budget;
 mod panics;
+mod playback_picture;
 #[cfg(any(windows, target_os = "macos"))]
 mod resolve;
 mod scope;
@@ -179,7 +180,7 @@ pub struct WorkerState {
     /// The VRAM budget last applied and the clear-request count last honoured
     /// (both arrive as atomics from the settings ops — see
     /// [`crate::framecache::vram`]).
-    applied_vram_budget: usize,
+    applied_vram_budget: Option<usize>,
     seen_vram_clears: u64,
     /// Frames too big for the memory budget, said once ([`over_budget::tell`]).
     refusals: over_budget::Refusals,
@@ -565,8 +566,8 @@ fn sync_caches(state: &mut WorkerState) {
     } else {
         0
     };
-    if budget != state.applied_vram_budget {
-        state.applied_vram_budget = budget;
+    if Some(budget) != state.applied_vram_budget {
+        state.applied_vram_budget = Some(budget);
         // One VRAM budget, shared: a quarter holds the per-effect and nested
         // intermediates, the rest holds finished frames. Without
         // the split the intermediates sat outside the number the user set.
@@ -2175,7 +2176,7 @@ struct Playback {
     /// first present of a run; adaptive mode paces on the clock instead.
     next_present_due: Option<web_time::Instant>,
     /// Frames rendered ahead of the clock, oldest first, waiting to be shown.
-    ring: std::collections::VecDeque<(u64, lumit_render::headless::PreparedFrame)>,
+    ring: std::collections::VecDeque<(u64, playback_picture::PlaybackPicture)>,
     /// The document revision the ring and the sound were made from. An edit
     /// moves the store's past it, which is how the run hears about one.
     revision: u64,
@@ -2233,6 +2234,13 @@ struct Playback {
 }
 
 impl Playback {
+    fn ready_frames(&self) -> impl Iterator<Item = u64> + '_ {
+        self.ring
+            .iter()
+            .take_while(|(_, picture)| picture.is_ready())
+            .map(|(frame, _)| *frame)
+    }
+
     /// The sound has just been moved: leave its clock alone for a moment.
     fn settle_audio(&mut self) {
         const SETTLE: std::time::Duration = std::time::Duration::from_millis(100);
@@ -3272,7 +3280,7 @@ fn rebuild_renderer(state: &mut WorkerState, stream: &mut WorkerResponseStream) 
     // renderer's stores are empty — but the budget must be applied again (it
     // lives on the renderer) and the published figures must stop describing
     // frames that no longer exist.
-    state.applied_vram_budget = 0;
+    state.applied_vram_budget = None;
     state.published_vram = (0, 0);
     crate::framecache::vram::publish(0, 0);
     // Everything the idle work had concluded was concluded about a different
@@ -3425,15 +3433,7 @@ fn worker_loop(
         disk_room_asked: crate::turns::long_ago(DISK_ROOM_EVERY),
         seen_disk_clears: crate::framecache::disk::clears(),
         seen_disk_location: (u64::MAX, None),
-        // NOT the wish's current value. A fresh renderer's cache holds the
-        // built-in default, and the settings' value is usually already in that
-        // atomic by the time a worker starts — restored at launch, or left there
-        // by the previous project. Seeding this from it therefore claimed the
-        // budget was applied when it never had been, and the cache stayed at
-        // its 512 MiB default for the whole session while Settings read 8 GB.
-        // Zero means "nothing applied yet", so the first sync applies whatever
-        // the wish is.
-        applied_vram_budget: 0,
+        applied_vram_budget: None,
         seen_vram_clears: crate::framecache::vram::clears(),
         refusals: Default::default(),
         published_vram: (0, 0),
@@ -3716,7 +3716,7 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
     // The pre-roll: the sound starts once the picture has something banked to
     // start alongside it (or the budget is spent), not at the press of play.
     if let Some(playback) = &mut state.playback {
-        if !playback.pre_rolled && playback.pre_roll_done(playback.ring.len()) {
+        if !playback.pre_rolled && playback.pre_roll_done(playback.ready_frames().count()) {
             playback.pre_rolled = true;
             let document = playback.pending_audio.take();
             let start = playback.sound_at(playback.from as f64 / playback.fps);
@@ -3735,7 +3735,7 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
     // next render is started, so an expensive render never delays a present
     // that was already payable.
     if let Some(playback) = &mut state.playback {
-        let queued: Vec<u64> = playback.ring.iter().map(|(frame, _)| *frame).collect();
+        let queued: Vec<u64> = playback.ready_frames().collect();
         if let Some(chosen) = playback.present_choice(&queued) {
             // Everything before the chosen entry arrived too late — adaptive's
             // clock has passed it (every-frame always chooses the front, so
@@ -3781,7 +3781,7 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
                 .then(|| period * 1.5 - late.map_or(0.0, |l| l.as_secs_f64()))
                 .filter(|room| *room > period);
             let program = playback.comp.id;
-            present_ring_frame(&mut state.renderer, frame, &prepared, stream, playback.view);
+            prepared.present(&mut state.renderer, frame, stream, playback.view);
             // What the hand-off cost, and the sparse pace line it feeds — the
             // number that says whether the present's full-queue wait is worth
             // rebuilding (docs/TODO.md, "measure first").
@@ -4128,7 +4128,7 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
                     return;
                 }
                 if exact {
-                    state.renderer.set_deferred_flare_bakes(false);
+                    state.renderer.set_exact_playback_render(true);
                 }
                 let started = web_time::Instant::now();
                 let before = over_budget::mark(state);
@@ -4139,9 +4139,8 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
                     true,
                 );
                 if exact {
-                    state.renderer.set_deferred_flare_bakes(true);
+                    state.renderer.set_exact_playback_render(false);
                 }
-                let cost = started.elapsed().as_secs_f64();
                 // `prepare_frame` borrowed the whole worker, so the playback state
                 // has to be picked up again to file the result.
                 let Some(playback) = &mut state.playback else {
@@ -4149,7 +4148,13 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
                 };
                 match rendered {
                     Ok(prepared) => {
-                        playback.ring.push_back((frame, prepared));
+                        let picture = playback_picture::PlaybackPicture::new(
+                            &mut state.renderer,
+                            prepared,
+                            playback.view,
+                        );
+                        let cost = started.elapsed().as_secs_f64();
+                        playback.ring.push_back((frame, picture));
                         playback.costs.push(cost);
                         // Tell the realtime controller what that frame cost, so
                         // playback can drop to a coarser preview when this machine
@@ -4202,7 +4207,7 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
     // Ring full (or everything is rendered) and nothing due: wait, in slices
     // capped well below a frame so a stop or a seek arriving mid-wait is still
     // acted on promptly — the loop simply comes back round.
-    let queued: Vec<u64> = playback.ring.iter().map(|(frame, _)| *frame).collect();
+    let queued: Vec<u64> = playback.ready_frames().collect();
     if let Some(wait) = playback.wait_until_present(&queued) {
         // The last stretch before the due time is spun, not slept: an OS sleep
         // is only as fine as the system timer, and oversleeping the due time by
@@ -4214,85 +4219,8 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
         } else {
             crate::turns::spin(wait);
         }
-    }
-}
-
-/// Show one already-rendered ring frame — the present half of the pipeline,
-/// one GPU copy plus the handle relay to Dart. A failed present drops the
-/// frame and says so; it never takes playback down.
-#[frb(ignore)]
-fn present_ring_frame(
-    renderer: &mut HeadlessRenderer,
-    frame: u64,
-    prepared: &lumit_render::headless::PreparedFrame,
-    stream: &mut WorkerResponseStream,
-    view: u32,
-) {
-    #[cfg(any(
-        all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
-        all(target_os = "macos", feature = "shared-texture-macos"),
-        target_arch = "wasm32"
-    ))]
-    match renderer.present_prepared(prepared, view) {
-        Ok(shared) => {
-            _ = stream.add(WorkerResponse::RenderedSharedTexture(
-                BridgeSharedFrameInfo {
-                    handle: shared.handle,
-                    frame,
-                    width: shared.width,
-                    height: shared.height,
-                    tier: crate::realtime::tier(),
-                    view,
-                    reach: prepared.reach().map(|r| r.rect.map(f64::from)),
-                    reach_at_limit: prepared.reach().is_some_and(|r| r.at_limit),
-                    cut: prepared.cut(),
-                },
-            ));
-        }
-        Err(err) => note!("Shared-texture present failed, dropping frame: {err}"),
-    }
-
-    #[cfg(all(
-        target_os = "linux",
-        feature = "shared-texture-linux",
-        not(feature = "desktop-vulkan")
-    ))]
-    match renderer.present_prepared_dmabuf(prepared, view) {
-        Ok(shared) => {
-            _ = stream.add(WorkerResponse::RenderedDMABuf(BridgeSharedFrameInfoLinux {
-                fd: shared.fd,
-                frame,
-                width: shared.width,
-                height: shared.height,
-                stride: shared.stride,
-                offset: shared.offset,
-                drm_fourcc: shared.drm_fourcc,
-                modifier: shared.modifier,
-                render_node: shared
-                    .render_node
-                    .map(|(major, minor)| BridgeDrmNode { major, minor }),
-                primary_node: shared
-                    .primary_node
-                    .map(|(major, minor)| BridgeDrmNode { major, minor }),
-                tier: crate::realtime::tier(),
-                view,
-                reach: prepared.reach().map(|r| r.rect.map(f64::from)),
-                reach_at_limit: prepared.reach().is_some_and(|r| r.at_limit),
-                cut: prepared.cut(),
-            }));
-        }
-        Err(err) => note!("Shared DMA-BUF present failed, dropping frame: {err}"),
-    }
-
-    #[cfg(not(any(
-        all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
-        all(target_os = "linux", feature = "shared-texture-linux"),
-        all(target_os = "macos", feature = "shared-texture-macos"),
-        target_arch = "wasm32"
-    )))]
-    {
-        let _ = (renderer, frame, prepared, stream, view);
-        note!("No zero-copy transport in this build; dropping the frame");
+    } else if queued.is_empty() && !playback.ring.is_empty() {
+        crate::turns::pause(std::time::Duration::from_micros(450));
     }
 }
 
@@ -6038,7 +5966,7 @@ mod tests {
             "the turn must leave a healthy renderer behind"
         );
         assert_eq!(
-            state.applied_vram_budget, 0,
+            state.applied_vram_budget, None,
             "the card's budget is applied again to the new device"
         );
 
@@ -6162,7 +6090,7 @@ mod tests {
             disk_room_asked: std::time::Instant::now() - super::DISK_ROOM_EVERY,
             seen_disk_clears: crate::framecache::disk::clears(),
             seen_disk_location: (u64::MAX, None),
-            applied_vram_budget: 0,
+            applied_vram_budget: None,
             seen_vram_clears: crate::framecache::vram::clears(),
             refusals: Default::default(),
             published_vram: (0, 0),

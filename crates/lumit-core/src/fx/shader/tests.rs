@@ -49,6 +49,18 @@ fn row<'a>(p: &'a ShaderProgram, id: &str) -> &'a ParamSchema {
 }
 
 #[test]
+fn a_shader_reading_host_time_cannot_reuse_an_earlier_picture() {
+    let animated = r"
+        fn shade(uv: vec2<f32>) -> vec4<f32> {
+            let host = lumit;
+            return lumit_sample(uv) * host.time;
+        }
+    ";
+    assert!(program(animated).reads_time);
+    assert!(!program(NINE).reads_time);
+}
+
+#[test]
 fn the_annotation_reader_derives_every_kind() {
     let p = program(NINE);
     assert_eq!(

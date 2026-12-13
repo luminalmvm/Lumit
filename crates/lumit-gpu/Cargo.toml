@@ -48,6 +48,7 @@ desktop-vulkan = ["dep:ash"]
 # The shared test device and engines (src/test_support.rs), for downstream
 # crates' tests. Test-only by construction: no shipped path enables it.
 test-fixtures = []
+gpu-trace = []
 shared-texture-linux = ["dep:ash"]
 shared-texture-macos = ["dep:metal", "dep:objc", "dep:core-foundation"]
 

@@ -47,7 +47,7 @@ impl Attachments {
                 ctx.charge_vram(bytes);
             }
             Attachment {
-                texture: ctx.device.create_texture(desc),
+                texture: ctx.make_texture(desc),
                 held,
             }
         })

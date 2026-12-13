@@ -143,7 +143,7 @@ fn wgsl_matted_blur_matches_the_cpu_oracle_and_varies_in_width() {
         return;
     };
     let fx = ctx.fx();
-    let (w, h) = (48u32, 16u32);
+    let (w, h) = (277u32, 33u32);
 
     // A left-to-right ramp of matte over an opaque picture with an HDR spike, so
     // the parity corpus covers every matte level at once.
@@ -156,14 +156,14 @@ fn wgsl_matted_blur_matches_the_cpu_oracle_and_varies_in_width() {
             img[i + 1] = 0.3;
             img[i + 2] = 0.4;
             img[i + 3] = 1.0;
-            let k = x as f32 / (w - 1) as f32;
+            let k = x.saturating_sub(135) as f32 / (w - 136) as f32;
             matte[i] = k;
             matte[i + 1] = k;
             matte[i + 2] = k;
             matte[i + 3] = 1.0;
         }
     }
-    let spike = ((8 * w + 24) * 4) as usize;
+    let spike = ((16 * w + 205) * 4) as usize;
     img[spike..spike + 4].copy_from_slice(&[6.0, 3.0, 1.5, 1.0]);
 
     // Invert is the seam's business now: the matte is prepared once
@@ -193,7 +193,9 @@ fn wgsl_matted_blur_matches_the_cpu_oracle_and_varies_in_width() {
                 edge: 1,
                 mix,
             };
+            ctx.begin_frame();
             let out = fx.blur(&ctx, &tex, w, h, Some(&matte_tex), &op);
+            ctx.flush();
             let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
             let worst = worst_diff(&cpu, &gpu);
             assert!(
@@ -202,6 +204,7 @@ fn wgsl_matted_blur_matches_the_cpu_oracle_and_varies_in_width() {
             );
 
             let out2 = fx.blur(&ctx, &tex, w, h, Some(&matte_tex), &op);
+            ctx.end_frame();
             assert_eq!(
                 gpu,
                 readback_linear_f32(&ctx, &out2, w, h).unwrap(),

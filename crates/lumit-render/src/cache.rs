@@ -370,6 +370,10 @@ pub fn frame_key_at(
 /// a graphics template the document its values make. The name is made from
 /// it, so two copies with two values are two names.
 pub trait NestedKeyer {
+    fn stores_pictures(&self) -> bool {
+        true
+    }
+
     fn nested_key(
         &self,
         doc: &std::sync::Arc<Document>,
@@ -402,11 +406,35 @@ pub trait NestedKeyer {
 /// The renderer's [`NestedKeyer`]: the probes a render already gathered, and
 /// the quality it renders at.
 pub struct NestedKeys<'a> {
-    pub probes: &'a dyn SourceProbes,
-    pub quality: Quality,
+    document: &'a std::sync::Arc<Document>,
+    probes: &'a dyn SourceProbes,
+    quality: Quality,
+    stores_pictures: bool,
+    names: std::cell::RefCell<std::collections::HashMap<(Uuid, u64), Option<u128>>>,
+}
+
+impl<'a> NestedKeys<'a> {
+    pub(crate) fn new(
+        document: &'a std::sync::Arc<Document>,
+        probes: &'a dyn SourceProbes,
+        quality: Quality,
+        stores_pictures: bool,
+    ) -> Self {
+        Self {
+            document,
+            probes,
+            quality,
+            stores_pictures,
+            names: Default::default(),
+        }
+    }
 }
 
 impl NestedKeyer for NestedKeys<'_> {
+    fn stores_pictures(&self) -> bool {
+        self.stores_pictures
+    }
+
     fn nested_key(
         &self,
         doc: &std::sync::Arc<Document>,
@@ -417,7 +445,21 @@ impl NestedKeyer for NestedKeys<'_> {
             return None;
         }
         // Named the way this thread shows models, as the frame around it is.
-        frame_key_at(doc, nested, lt, self.quality, self.probes).map(crate::model::named_as_shown)
+        let compute = || {
+            frame_key_at(doc, nested, lt, self.quality, self.probes).map(crate::model::named_as_shown)
+        };
+        if !std::sync::Arc::ptr_eq(doc, self.document)
+            || !doc.comp(nested.id).is_some_and(|own| std::ptr::eq(own, nested))
+        {
+            return compute();
+        }
+        let address = (nested.id, lt.to_bits());
+        if let Some(&known) = self.names.borrow().get(&address) {
+            return known;
+        }
+        let name = compute();
+        self.names.borrow_mut().insert(address, name);
+        name
     }
 
     fn nested_key_with(

@@ -171,6 +171,7 @@ impl super::Realiser<'_> {
     pub(super) fn let_go_of_kept(&self) {
         if let Some(Ok(mut flow)) = self.flow.map(|f| f.try_borrow_mut()) {
             flow.neighbours = NeighbourTextures::default();
+            flow.auxiliary_textures.clear();
         }
         lumit_gpu::fx::denoise::DenoiseKernels::let_go(self.fx);
     }
@@ -219,6 +220,7 @@ pub struct NeighbourTextures {
 impl super::CompositeFlow {
     pub fn next_frame(&mut self) {
         self.neighbours.next_frame();
+        self.auxiliary_textures.next_frame();
     }
 
     /// Fail a frame whose model will not paint rather than draw it with the

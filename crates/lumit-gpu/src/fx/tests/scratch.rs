@@ -69,6 +69,11 @@ fn a_frame_that_will_not_fit_is_refused_before_it_starts() {
 
     ctx.try_begin_frame(1024).expect("a small frame fits");
     assert!(ctx.ledger().used(Tier::Vram) >= 1024);
+    let reserved = ctx.ledger().used(Tier::Vram);
+    ctx.charge_vram(512);
+    assert_eq!(ctx.ledger().used(Tier::Vram), reserved);
+    ctx.charge_vram(768);
+    assert_eq!(ctx.ledger().used(Tier::Vram), reserved + 256);
     ctx.end_frame();
 
     let held = ctx.ledger().used(Tier::Vram);

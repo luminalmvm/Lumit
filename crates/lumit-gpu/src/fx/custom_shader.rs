@@ -518,33 +518,20 @@ impl FxEngine {
         header: &[u8],
         params: &[u8],
     ) -> wgpu::Texture {
-        use wgpu::util::DeviceExt;
         let [src, orig, matte, input2] = inputs;
         let out = if passes.is_empty() {
             source_bounded_output(ctx, src, w, h, "fx-custom-shader-out")
         } else {
             overwrite_texture(ctx, w, h, "fx-custom-shader-out")
         };
-        let head = ctx
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("fx-custom-shader-header"),
-                contents: header,
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
-        let user = ctx
-            .device
-            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("fx-custom-shader-params"),
-                contents: params,
-                usage: wgpu::BufferUsages::UNIFORM,
-            });
+        let head = ctx.uniform_bytes("fx-custom-shader-header", header);
+        let user = ctx.uniform_bytes("fx-custom-shader-params", params);
         // The pictures at 0, 1, 2, 4 and 5, then one per pass from 7.
         let views: Vec<(u32, wgpu::TextureView)> = [0, 1, 2, 4, 5]
             .into_iter()
             .zip([src, orig, &out, matte, input2])
             .chain((7..).zip(passes.iter().copied()))
-            .map(|(binding, t)| (binding, t.create_view(&Default::default())))
+            .map(|(binding, t)| (binding, ctx.image_view(t)))
             .collect();
         let mut entries: Vec<wgpu::BindGroupEntry> = views
             .iter()
@@ -555,11 +542,11 @@ impl FxEngine {
             .collect();
         entries.push(wgpu::BindGroupEntry {
             binding: 3,
-            resource: head.as_entire_binding(),
+            resource: head.binding(),
         });
         entries.push(wgpu::BindGroupEntry {
             binding: 6,
-            resource: user.as_entire_binding(),
+            resource: user.binding(),
         });
         let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
             label: Some("fx-custom-shader-bind"),

@@ -262,10 +262,21 @@ pub fn all() -> Vec<Arc<Installed>> {
 /// then it draws nothing.
 #[must_use]
 pub fn render_term(match_name: &str) -> u64 {
+    render_state(match_name).0
+}
+
+#[must_use]
+pub fn render_state(match_name: &str) -> (u64, bool) {
     match installed(match_name) {
-        None => 0,
-        Some(e) if e.built.is_off() => 1,
-        Some(e) => e.key_hash,
+        None => (0, false),
+        Some(e) if e.built.is_off() => (1, false),
+        Some(e) => (
+            e.key_hash,
+            e.built
+                .program
+                .as_ref()
+                .map_or(true, |program| program.reads_time),
+        ),
     }
 }
 

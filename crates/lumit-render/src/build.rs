@@ -2075,7 +2075,7 @@ fn comp_walk(
                 background: [0.0, 0.0, 0.0, 0.0],
                 draws,
                 camera: Some(crate::track::camera_pose(doc, nested, slt)),
-                key: keys.filter(|_| !driven_inputs(src)).and_then(|k| {
+                key: keys.filter(|k| k.stores_pictures() && !driven_inputs(src)).and_then(|k| {
                     // A template's copy is named by its document alone.
                     let inputs = src
                         .graph_inputs
@@ -3944,7 +3944,7 @@ fn comp_walk(
                             background: [0.0, 0.0, 0.0, 0.0],
                             draws: nested_draws,
                             camera: Some(crate::track::camera_pose(doc, nested, st)),
-                            key: keys.and_then(|k| k.nested_key_with(doc, nested, st, None)),
+                            key: keys.filter(|k| k.stores_pictures()).and_then(|k| k.nested_key_with(doc, nested, st, None)),
                             paint: Vec::new(),
                             paint_time: lt,
                             flow: None,
@@ -4284,7 +4284,7 @@ fn comp_walk(
                 };
                 let crosses =
                     |o| lumit_core::fx::temporal::cut_between(&nested.layers, st, nested_at(o));
-                let mut offsets = crate::plan::rebuild_offsets(layer, lt, dt, crosses);
+                let mut offsets = crate::plan::moments::rebuild_offsets(layer, lt, dt, crosses);
                 let names = keys.filter(|_| !driven_inputs(layer));
                 repeats::in_nested(doc, &mut offsets, names, layer, nested, |o| {
                     Some(nested_at(o))
@@ -4399,7 +4399,7 @@ fn comp_walk(
                         // layer moved by whole frames keeps its names, and a
                         // placed graph's own Input values are folded in so
                         // two hosts of one graph name two pictures (§5.3).
-                        key: named.filter(|_| !driven_inputs(layer)).and_then(|k| {
+                        key: named.filter(|k| k.stores_pictures() && !driven_inputs(layer)).and_then(|k| {
                             // A template's copy is named by its document alone.
                             let inputs = layer.graph_inputs.as_ref().filter(|i| {
                                 lumit_core::fx::effects::template::comp_of(i).is_none()
@@ -4782,7 +4782,7 @@ fn comp_walk(
         // picture made from bytes, or a nested comp's frame, whose texture is
         // exactly what the stack runs on (`op_keys` folds in the raster size,
         // so the render scale is covered).
-        let fx_input_key = match &source {
+        let fx_input_key = keys.is_none_or(|k| k.stores_pictures()).then(|| match &source {
             DrawSource::Pixels { tex_w, tex_h, .. } => fx_key::fx_input_key(
                 doc,
                 layer,
@@ -4801,7 +4801,7 @@ fn comp_walk(
             | DrawSource::Haze(_)
             | DrawSource::Environment(_)
             | DrawSource::Model(_) => None,
-        };
+        }).flatten();
         // Decoded neighbour frames for a temporal effect (echo), carried from
         // the layer's decode job; empty for a plain stack, and where a
         // composition clip's picture is the source and not the decode.
@@ -5912,6 +5912,7 @@ impl GraphLower<'_> {
                         // of it is.
                         key: self
                             .keys
+                            .filter(|k| k.stores_pictures())
                             .and_then(|k| k.nested_key(self.doc, nested, self.t)),
                         paint: Vec::new(),
                         paint_time: self.t,
@@ -6686,7 +6687,7 @@ fn adjustment_flow_below(
             lumit_core::time::frames_on(t_comp, o, dt),
         )
     };
-    let mut offsets = crate::plan::rebuild_offsets(layer, lt, dt, crosses);
+    let mut offsets = crate::plan::moments::rebuild_offsets(layer, lt, dt, crosses);
     let at = |o| lumit_core::time::frames_on(t_comp, o, dt);
     repeats::below(doc, &mut offsets, keys, comp, idx, at);
     offsets
@@ -6735,7 +6736,7 @@ fn pixels_at_moment<'a>(
     let mut boxes = Vec::new();
     graph_boxes::comp_boxes(doc, comp, &mut Vec::new(), &mut boxes);
     for (id, dt) in comp.layers.iter().map(|l| (l.id, dt)).chain(boxes) {
-        let offset = crate::plan::moment_offset(t_comp, frame_t, dt);
+        let offset = crate::plan::moments::moment_offset(t_comp, frame_t, dt);
         let Some(lp) = pixels_by_layer.get(&id).copied() else {
             continue;
         };
@@ -6759,7 +6760,7 @@ fn pixels_at_moment<'a>(
         let mut boxes = Vec::new();
         graph_boxes::applied_boxes(doc, &layer.effects, &mut Vec::new(), &mut boxes);
         for (id, graph_dt) in boxes {
-            let offset = crate::plan::moment_offset(
+            let offset = crate::plan::moments::moment_offset(
                 lumit_core::time::layer_time(t_comp, layer.start_offset.0),
                 lumit_core::time::layer_time(frame_t, layer.start_offset.0),
                 graph_dt,
@@ -6834,7 +6835,7 @@ fn rebuilt_as_itself(
         return false;
     }
     let dt = 1.0 / comp.frame_rate.fps().max(1.0);
-    let offset = crate::plan::moment_offset(t, frame_t, dt);
+    let offset = crate::plan::moments::moment_offset(t, frame_t, dt);
     let any_solo = comp.layers.iter().any(|l| l.switches.solo);
     let occluder = lumit_core::occlusion::occluder_index(doc, comp, t);
     comp.layers.iter().enumerate().all(|(idx, layer)| {

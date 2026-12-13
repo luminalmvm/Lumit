@@ -439,6 +439,10 @@ impl FxCache {
         self.lru.set_budget(bytes);
     }
 
+    pub(crate) fn enabled(&self) -> bool {
+        self.lru.budget_bytes() > 0
+    }
+
     pub fn clear(&mut self) {
         self.lru.clear();
         self.pins.clear();
@@ -836,8 +840,9 @@ pub fn run_ops(
     // frames, the flow field) onwards: an output that depends on a picture
     // nobody named must not be filed under a name that omits it.
     let subs_before = fx.flare_substitutions();
-    let keys: Vec<Option<u128>> = cache.map_or_else(
-        || vec![None; ops.len()],
+    let active_cache = cache.filter(|(store, _)| store.borrow().enabled());
+    let keys: Vec<Option<u128>> = active_cache.map_or_else(
+        Vec::new,
         |(_, input_key)| {
             op_keys(
                 input_key,
@@ -893,7 +898,7 @@ pub fn run_ops(
         .collect();
     let held_limit = outer_style::held_limit(ops, mattes, &kept_for, held_limit);
     let mut late_streams: Vec<(u32, lumit_core::fx::points::PointsStream)> = Vec::new();
-    if let Some((store, _)) = cache {
+    if let Some((store, _)) = active_cache {
         let mut store = store.borrow_mut();
         for i in (0..held_limit).rev() {
             let Some(key) = keys.get(i).copied().flatten() else {
@@ -1308,6 +1313,7 @@ pub fn run_ops(
         // or not it draws, so the timings stay 1:1 with the resolve's own id
         // list (`resolve_stack_temporal_named`).
         let started = timings.as_ref().map(|_| web_time::Instant::now());
+        let gpu_span = ctx.trace_span(schema.match_name);
         // The parameters come out of the stack's arena and the kernel out of
         // the GPU table, looked up by the effect's own name. An op with no
         // table entry (an orchestration-only effect) passes the texture through
@@ -1670,6 +1676,7 @@ pub fn run_ops(
             }
         }
 
+        drop(gpu_span);
         if let (Some(started), Some(into)) = (started, timings.as_mut()) {
             // Same reason as the per-layer fence in `realise`: a frame's
             // commands are batched, and timing a queue that has not been

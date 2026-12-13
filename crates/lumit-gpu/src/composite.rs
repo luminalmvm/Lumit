@@ -724,7 +724,7 @@ impl Compositor {
             min_filter: wgpu::FilterMode::Linear,
             ..Default::default()
         });
-        let white = ctx.device.create_texture(&wgpu::TextureDescriptor {
+        let white = ctx.make_texture(&wgpu::TextureDescriptor {
             label: Some("matte-none"),
             size: wgpu::Extent3d {
                 width: 1,
@@ -753,7 +753,7 @@ impl Compositor {
                 depth_or_array_layers: 1,
             },
         );
-        let black = ctx.device.create_texture(&wgpu::TextureDescriptor {
+        let black = ctx.make_texture(&wgpu::TextureDescriptor {
             label: Some("dst-none"),
             size: wgpu::Extent3d {
                 width: 1,
@@ -1166,7 +1166,7 @@ impl Compositor {
     #[must_use]
     pub fn accumulator(&self, ctx: &GpuContext, width: u32, height: u32) -> Accumulator {
         let make_f32 = |label: &str| {
-            ctx.device.create_texture(&wgpu::TextureDescriptor {
+            ctx.make_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
                 size: wgpu::Extent3d {
                     width,
@@ -1284,7 +1284,7 @@ impl Compositor {
     #[must_use]
     pub fn resolve(&self, ctx: &GpuContext, running: &Accumulator) -> wgpu::Texture {
         let (width, height) = (running.width, running.height);
-        let target = ctx.device.create_texture(&wgpu::TextureDescriptor {
+        let target = ctx.make_texture(&wgpu::TextureDescriptor {
             label: Some("accumulate"),
             size: wgpu::Extent3d {
                 width,
@@ -1421,7 +1421,7 @@ impl Compositor {
         // pass reads one and writes the other, so the sum stays exact in fp32
         // and only the final resolve to the working format rounds.
         let make_f32 = |label: &str| {
-            ctx.device.create_texture(&wgpu::TextureDescriptor {
+            ctx.make_texture(&wgpu::TextureDescriptor {
                 label: Some(label),
                 size: wgpu::Extent3d {
                     width,
@@ -1442,7 +1442,7 @@ impl Compositor {
         let a_view = accum_a.create_view(&Default::default());
         let b_view = accum_b.create_view(&Default::default());
 
-        let target = ctx.device.create_texture(&wgpu::TextureDescriptor {
+        let target = ctx.make_texture(&wgpu::TextureDescriptor {
             label: Some("accumulate"),
             size: wgpu::Extent3d {
                 width,

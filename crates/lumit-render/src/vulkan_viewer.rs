@@ -1,7 +1,7 @@
 use ash::vk::{self, Handle};
 use lumit_gpu::GpuContext;
 use std::collections::{HashMap, VecDeque};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, Weak};
 use std::time::{Duration, Instant};
 
@@ -30,6 +30,18 @@ struct Published {
     format: u32,
     timeline: Arc<Timeline>,
     ready: u64,
+}
+
+pub struct StagedFrame {
+    token: u64,
+    frame: Arc<Published>,
+    complete: Arc<AtomicBool>,
+}
+
+impl StagedFrame {
+    pub fn is_ready(&self) -> bool {
+        self.complete.load(Ordering::Acquire)
+    }
 }
 struct Mailbox {
     reads: AtomicU64,
@@ -240,12 +252,12 @@ impl Viewer {
         })
     }
 
-    pub(crate) fn publish(
+    pub(crate) fn stage(
         &mut self,
         ctx: &GpuContext,
         source: &Arc<wgpu::Texture>,
         readers: &mut Readers,
-    ) -> Result<u64, String> {
+    ) -> Result<StagedFrame, String> {
         // Skia consumes encoded display bytes. The Vulkan view stays UNORM
         // even when the compositor wrote through an sRGB attachment.
         let output_format = source.format().remove_srgb_suffix();
@@ -303,10 +315,15 @@ impl Viewer {
             })
         }
         .ok_or("lost Vulkan queue")?;
-        ctx.submit([cmd.finish()]);
+        ctx.submit_viewer_release(cmd.finish());
         self.value = ready;
         let submitted = Arc::clone(&self.timeline);
-        ctx.queue.on_submitted_work_done(move || drop(submitted));
+        let complete = Arc::new(AtomicBool::new(false));
+        let signalled = Arc::clone(&complete);
+        ctx.queue.on_submitted_work_done(move || {
+            signalled.store(true, Ordering::Release);
+            drop(submitted);
+        });
         let frame = Arc::new(Published {
             texture: Arc::clone(source),
             image,
@@ -314,13 +331,32 @@ impl Viewer {
             timeline: Arc::clone(&self.timeline),
             ready,
         });
-        self.mailbox
-            .state
-            .lock()
-            .map_err(|_| "viewer mailbox unavailable")?
-            .latest = Some(Arc::clone(&frame));
         readers.0.retain(|p| p.strong_count() != 0);
         readers.0.push(Arc::downgrade(&frame));
+        Ok(StagedFrame {
+            token: self.token,
+            frame,
+            complete,
+        })
+    }
+
+    pub(crate) fn show(&self, staged: StagedFrame) -> Result<u64, String> {
+        if staged.token != self.token {
+            return Err("staged picture belongs to an earlier viewer".into());
+        }
+        let mut state = self
+            .mailbox
+            .state
+            .lock()
+            .map_err(|_| "viewer mailbox unavailable")?;
+        if state
+            .latest
+            .as_ref()
+            .is_some_and(|latest| latest.ready >= staged.frame.ready)
+        {
+            return Err("a newer picture is already published".into());
+        }
+        state.latest = Some(staged.frame);
         Ok(self.token)
     }
 }
@@ -385,7 +421,12 @@ mod tests {
             };
             let reference = colours.readback8(&ctx, &prepared).unwrap();
             let prepared = Arc::new(prepared);
-            let token = viewer.publish(&ctx, &prepared, &mut readers).unwrap();
+            let staged = viewer.stage(&ctx, &prepared, &mut readers).unwrap();
+            let shown = viewer.mailbox.state.lock().unwrap().latest.clone();
+            assert_ne!(shown.map(|frame| frame.image), Some(staged.frame.image));
+            ctx.settle();
+            assert!(staged.is_ready());
+            let token = viewer.show(staged).unwrap();
             let lease = acquire(token).unwrap();
             assert!(held
                 .iter()

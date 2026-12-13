@@ -424,166 +424,192 @@ impl Realiser<'_> {
         let tex = if l.fx.is_empty() {
             tex
         } else {
-            let tex = if l.premultiplied() {
-                tex
-            } else {
-                self.fx.premultiply(&self.ctx, &tex)
-            };
-            let (w, h) = (tex.width(), tex.height());
-            // Neighbour source frames a temporal effect (echo) reads;
-            // empty for a plain stack, so this uploads nothing then.
-            // **A Precomp measures its own motion** (docs/08 §3.2).
-            // A comp has no decoded frames either, so a Motion blur or
-            // Datamosh on a Precomp layer bound nothing and passed through;
-            // the nested picture was built again at each neighbour time, and
-            // the pair is compared here. Every other kind takes the decoded
-            // route below, unchanged.
-            let (neighbours, flow) = match &l.source {
-                DrawSource::Resident {
-                    texture,
-                    neighbours,
-                    motion,
-                    colour_space,
-                    ..
-                } => self.resident_neighbours(l, texture, neighbours, motion, colour_space),
-                DrawSource::Nested {
-                    width,
-                    height,
-                    background,
-                    scale,
-                    ..
-                } if !l.flow_below.is_empty() => {
-                    self.magnified(*scale)
-                        .measure_below_flow(l, &tex, *width, *height, *background)
-                }
-                _ => {
-                    // A neighbour is the same footage at another moment, so it
-                    // is read the way the frame it sits beside was: a float
-                    // plate stays float and a tagged one goes through its
-                    // input transform, or the trail is another colour.
-                    let (format, colour_space) = match &l.source {
-                        DrawSource::Pixels {
-                            format,
-                            colour_space,
-                            ..
-                        } => (*format, colour_space.clone()),
-                        _ => (lumit_media::decode::PixelFormat::Srgb8, None),
-                    };
-                    let upload = |rgba: &[u8], nw, nh| {
-                        self.upload_source(rgba, nw, nh, format, &colour_space)
-                    };
-                    let neighbours: Vec<(i32, wgpu::Texture)> = match self.flow {
-                        Some(kept) if !l.neighbours.is_empty() => {
-                            kept.borrow_mut().neighbours.pictures(
-                                &self.ctx,
-                                self.colour_config,
-                                &l.neighbours,
+            let key = super::auxiliary_cache::key(
+                &l.fx,
+                (source_w, source_h),
+                l.premultiplied(),
+                matches!(l.source, DrawSource::Pixels { .. })
+                    && l.fx_ref_width.is_none()
+                    && l.flow_fields.is_empty()
+                    && l.neighbours.is_empty()
+                    && l.colour_tables.iter().all(Option::is_none)
+                    && l.flare_lens_files.iter().all(Option::is_none)
+                    && l.roto_mattes.is_empty()
+                    && l.planes.is_empty()
+                    && l.graph_fx.is_empty()
+                    && l.mask_paths.is_empty()
+                    && l.points_schedules.is_empty()
+                    && l.mattes
+                        .iter()
+                        .chain(&l.dof_inputs)
+                        .all(|slot| matches!(slot, crate::draw::LayerInputDraw::Absent)),
+            );
+            self.fold_auxiliary(key, tex, |tex| {
+                let tex = if l.premultiplied() {
+                    tex
+                } else {
+                    self.fx.premultiply(&self.ctx, &tex)
+                };
+                let (w, h) = (tex.width(), tex.height());
+                // Neighbour source frames a temporal effect (echo) reads;
+                // empty for a plain stack, so this uploads nothing then.
+                // **A Precomp measures its own motion** (docs/08 §3.2).
+                // A comp has no decoded frames either, so a Motion blur or
+                // Datamosh on a Precomp layer bound nothing and passed through;
+                // the nested picture was built again at each neighbour time, and
+                // the pair is compared here. Every other kind takes the decoded
+                // route below, unchanged.
+                let (neighbours, flow) = match &l.source {
+                    DrawSource::Resident {
+                        texture,
+                        neighbours,
+                        motion,
+                        colour_space,
+                        ..
+                    } => self.resident_neighbours(l, texture, neighbours, motion, colour_space),
+                    DrawSource::Nested {
+                        width,
+                        height,
+                        background,
+                        scale,
+                        ..
+                    } if !l.flow_below.is_empty() => self.magnified(*scale).measure_below_flow(
+                        l,
+                        &tex,
+                        *width,
+                        *height,
+                        *background,
+                    ),
+                    _ => {
+                        // A neighbour is the same footage at another moment, so it
+                        // is read the way the frame it sits beside was: a float
+                        // plate stays float and a tagged one goes through its
+                        // input transform, or the trail is another colour.
+                        let (format, colour_space) = match &l.source {
+                            DrawSource::Pixels {
                                 format,
-                                &colour_space,
-                                upload,
-                            )
-                        }
-                        _ => l
-                            .neighbours
-                            .iter()
-                            .map(|(offset, rgba, nw, nh)| (*offset, upload(rgba, *nw, *nh)))
-                            .collect(),
-                    };
-                    let neighbours = match l.premultiplied() {
-                        true => neighbours,
-                        false => neighbours
-                            .into_iter()
-                            .map(|(offset, t)| (offset, self.fx.premultiply(&self.ctx, &t)))
-                            .collect(),
-                    };
-                    // The dense motion fields, one per offset a
-                    // flow-consuming effect asked for, each uploaded
-                    // as its own texture at the size it was filed at: the
-                    // layer's raster for Motion blur and Datamosh, which
-                    // only bind one that matches it, the measured size for
-                    // Denoise. The confidence rides in the .z channel
-                    // (FX-19).
-                    (neighbours, self.decoded_fields(l))
-                }
-            };
-            // The parsed-and-uploaded `.cube` LUTs, 1:1 with the stack's
-            // `lut` ops (§3.11); the same load export uses.
-            let tables = self.load_tables(&l.colour_tables);
-            // The layer inputs — a depth pass, a Light wrap background —
-            // resampled to this layer's working raster (w, h), 1:1 with the
-            // stack's consuming ops (§3.22, §3.28); the same render export
-            // runs.
-            let layer_inputs = self.render_layer_inputs(&l.dof_inputs, w, h, l.natural_size, None);
-            let mattes = self.render_layer_inputs(&l.mattes, w, h, l.natural_size, None);
-            let flare_lens = self.load_flare_lens(&l.flare_lens_files);
-            // A stack resolved against a raster wider than the one it is
-            // about to run on (a Precomp layer's, under reduced-resolution
-            // preview) has its px@comp parameters rescaled to this raster,
-            // the same correction the adjustment path applies. `None` —
-            // every other kind — resolved at its own decode scale already,
-            // so nothing moves.
-            let fx_ops = match l.fx_ref_width {
-                Some(ref_w) if ref_w > 0.0 => {
-                    let mut ops = l.fx.clone();
-                    ops.rescale_spatial(w as f32 / ref_w);
-                    ops
-                }
-                _ => l.fx.clone(),
-            };
-            // The baked pictures a background analysis filed, each resampled
-            // to the working raster: a roto matte by `roto_texture`, since a
-            // preview tier decodes below the file's size, and a plane by
-            // `plane_texture`, because it is at the model's own
-            // few-hundred-pixel raster. Empty on every layer with no such
-            // effect, which costs nothing at all.
-            let roto_mattes: Vec<Option<wgpu::Texture>> = l
-                .roto_mattes
-                .iter()
-                .map(|slot| slot.as_ref().map(|m| self.roto_texture(m, w, h)))
-                .collect();
-            // The graphs this layer's Node graph effects apply
-            // (docs/impl/node-graph-comp.md §2.4): `run_ops` cannot reach
-            // the realiser, so it is handed one closure per enabled
-            // instance and calls the k-th where the k-th such op would
-            // have dispatched a kernel.
-            let plans = self.graph_closures(l, w);
-            let graphs: Vec<&dyn Fn(wgpu::Texture, u32, u32) -> wgpu::Texture> =
-                plans.iter().map(|f| &**f).collect();
-            let planes: Vec<Option<wgpu::Texture>> = l
-                .planes
-                .iter()
-                .map(|slot| slot.as_ref().map(|p| self.plane_texture(p, w, h)))
-                .collect();
-            let late = |slot: usize, points: usize| {
-                self.late_clones(l.dof_inputs.get(slot), points, w, h, l.natural_size)
-            };
-            let side = crate::fxops::Side {
-                roto: &roto_mattes,
-                planes: &planes,
-                late: Some(&late),
-            };
-            crate::fxops::run_ops(
-                self.fx,
-                &self.ctx,
-                tex,
-                w,
-                h,
-                &fx_ops,
-                &neighbours,
-                &flow,
-                &tables,
-                &layer_inputs,
-                &flare_lens,
-                &mattes,
-                &l.mask_paths,
-                &l.points_schedules,
-                &side,
-                &graphs,
-                fx_ms.as_mut(),
-                // The per-effect cache, for a source the builder
-                // could name; one it could not runs as before.
-                l.fx_input_key.map(|key| (self.fx_cache, key)),
-            )
+                                colour_space,
+                                ..
+                            } => (*format, colour_space.clone()),
+                            _ => (lumit_media::decode::PixelFormat::Srgb8, None),
+                        };
+                        let upload = |rgba: &[u8], nw, nh| {
+                            self.upload_source(rgba, nw, nh, format, &colour_space)
+                        };
+                        let neighbours: Vec<(i32, wgpu::Texture)> = match self.flow {
+                            Some(kept) if !l.neighbours.is_empty() => {
+                                kept.borrow_mut().neighbours.pictures(
+                                    &self.ctx,
+                                    self.colour_config,
+                                    &l.neighbours,
+                                    format,
+                                    &colour_space,
+                                    upload,
+                                )
+                            }
+                            _ => l
+                                .neighbours
+                                .iter()
+                                .map(|(offset, rgba, nw, nh)| (*offset, upload(rgba, *nw, *nh)))
+                                .collect(),
+                        };
+                        let neighbours = match l.premultiplied() {
+                            true => neighbours,
+                            false => neighbours
+                                .into_iter()
+                                .map(|(offset, t)| (offset, self.fx.premultiply(&self.ctx, &t)))
+                                .collect(),
+                        };
+                        // The dense motion fields, one per offset a
+                        // flow-consuming effect asked for, each uploaded
+                        // as its own texture at the size it was filed at: the
+                        // layer's raster for Motion blur and Datamosh, which
+                        // only bind one that matches it, the measured size for
+                        // Denoise. The confidence rides in the .z channel
+                        // (FX-19).
+                        (neighbours, self.decoded_fields(l))
+                    }
+                };
+                // The parsed-and-uploaded `.cube` LUTs, 1:1 with the stack's
+                // `lut` ops (§3.11); the same load export uses.
+                let tables = self.load_tables(&l.colour_tables);
+                // The layer inputs — a depth pass, a Light wrap background —
+                // resampled to this layer's working raster (w, h), 1:1 with the
+                // stack's consuming ops (§3.22, §3.28); the same render export
+                // runs.
+                let layer_inputs =
+                    self.render_layer_inputs(&l.dof_inputs, w, h, l.natural_size, None);
+                let mattes = self.render_layer_inputs(&l.mattes, w, h, l.natural_size, None);
+                let flare_lens = self.load_flare_lens(&l.flare_lens_files);
+                // A stack resolved against a raster wider than the one it is
+                // about to run on (a Precomp layer's, under reduced-resolution
+                // preview) has its px@comp parameters rescaled to this raster,
+                // the same correction the adjustment path applies. `None` —
+                // every other kind — resolved at its own decode scale already,
+                // so nothing moves.
+                let fx_ops = match l.fx_ref_width {
+                    Some(ref_w) if ref_w > 0.0 => {
+                        let mut ops = l.fx.clone();
+                        ops.rescale_spatial(w as f32 / ref_w);
+                        ops
+                    }
+                    _ => l.fx.clone(),
+                };
+                // The baked pictures a background analysis filed, each resampled
+                // to the working raster: a roto matte by `roto_texture`, since a
+                // preview tier decodes below the file's size, and a plane by
+                // `plane_texture`, because it is at the model's own
+                // few-hundred-pixel raster. Empty on every layer with no such
+                // effect, which costs nothing at all.
+                let roto_mattes: Vec<Option<wgpu::Texture>> = l
+                    .roto_mattes
+                    .iter()
+                    .map(|slot| slot.as_ref().map(|m| self.roto_texture(m, w, h)))
+                    .collect();
+                // The graphs this layer's Node graph effects apply
+                // (docs/impl/node-graph-comp.md §2.4): `run_ops` cannot reach
+                // the realiser, so it is handed one closure per enabled
+                // instance and calls the k-th where the k-th such op would
+                // have dispatched a kernel.
+                let plans = self.graph_closures(l, w);
+                let graphs: Vec<&dyn Fn(wgpu::Texture, u32, u32) -> wgpu::Texture> =
+                    plans.iter().map(|f| &**f).collect();
+                let planes: Vec<Option<wgpu::Texture>> = l
+                    .planes
+                    .iter()
+                    .map(|slot| slot.as_ref().map(|p| self.plane_texture(p, w, h)))
+                    .collect();
+                let late = |slot: usize, points: usize| {
+                    self.late_clones(l.dof_inputs.get(slot), points, w, h, l.natural_size)
+                };
+                let side = crate::fxops::Side {
+                    roto: &roto_mattes,
+                    planes: &planes,
+                    late: Some(&late),
+                };
+                crate::fxops::run_ops(
+                    self.fx,
+                    &self.ctx,
+                    tex,
+                    w,
+                    h,
+                    &fx_ops,
+                    &neighbours,
+                    &flow,
+                    &tables,
+                    &layer_inputs,
+                    &flare_lens,
+                    &mattes,
+                    &l.mask_paths,
+                    &l.points_schedules,
+                    &side,
+                    &graphs,
+                    fx_ms.as_mut(),
+                    // The per-effect cache, for a source the builder
+                    // could name; one it could not runs as before.
+                    l.fx_input_key.map(|key| (self.fx_cache, key)),
+                )
+            })
         };
         // How much its effects grew the picture, which the depth of field
         // reads to place each pixel.

@@ -21,7 +21,7 @@ pub(super) fn footage_at<'a>(
     }
     let frame = planned.get(&layer.id).copied()?;
     let tau = crate::plan::puppet_reference::moment(layer)?;
-    let offset = crate::plan::moment_offset(tau, frame.at, 1.0 / fps.max(1.0));
+    let offset = crate::plan::moments::moment_offset(tau, frame.at, 1.0 / fps.max(1.0));
     let mut moments = frame.shutter.iter();
     moments
         .find(|(o, _)| o.to_bits() == offset.to_bits())

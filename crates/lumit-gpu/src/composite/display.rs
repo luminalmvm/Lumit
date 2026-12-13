@@ -126,7 +126,7 @@ impl Compositor {
         frame: &wgpu::Texture,
         (width, height): (u32, u32),
     ) -> (wgpu::Texture, (wgpu::Buffer, wgpu::BindGroup)) {
-        let out = ctx.device.create_texture(&wgpu::TextureDescriptor {
+        let out = ctx.make_texture(&wgpu::TextureDescriptor {
             label: Some("comp-frame"),
             size: frame.size(),
             mip_level_count: 1,

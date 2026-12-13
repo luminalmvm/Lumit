@@ -1,8 +1,7 @@
 diff --git a/src/vulkan/adapter.rs b/src/vulkan/adapter.rs
-index fd190fc34..bb796601c 100644
 --- a/src/vulkan/adapter.rs
 +++ b/src/vulkan/adapter.rs
-@@ -1950,6 +1950,7 @@ impl super::Adapter {
+@@ -1950,6 +1950,7 @@
              family_index,
              queue_index,
              raw_queue,
@@ -10,6 +9,23 @@ index fd190fc34..bb796601c 100644
              drop_guard,
              instance: Arc::clone(&self.instance),
              physical_device: self.raw,
+@@ -1963,6 +1964,7 @@
+             pipeline_cache_validation_key,
+             vendor_id: self.phd_capabilities.properties.vendor_id,
+             timestamp_period: self.phd_capabilities.properties.limits.timestamp_period,
++            buffer_image_granularity: self.phd_capabilities.properties.limits.buffer_image_granularity,
+             private_caps: self.private_caps.clone(),
+             features,
+             workarounds: self.workarounds,
+@@ -1972,6 +1974,8 @@
+                 self.private_caps.maximum_samplers,
+             )),
+             memory_allocations_counter: Default::default(),
++            memory_objects_created: Default::default(),
++            memory_objects_freed: Default::default(),
+         });
+ 
+         let relay_semaphores = super::RelaySemaphores::new(&shared)?;
 diff --git a/src/vulkan/command.rs b/src/vulkan/command.rs
 index 8c6c5281f..3562f0eaa 100644
 --- a/src/vulkan/command.rs
@@ -49,10 +65,25 @@ index 8c6c5281f..3562f0eaa 100644
              let (dst_stage, dst_access) = conv::map_texture_usage_to_barrier(bar.usage.to);
              let dst_layout = conv::derive_image_layout(bar.usage.to, bar.texture.format);
 diff --git a/src/vulkan/device.rs b/src/vulkan/device.rs
-index fdf1f3e3e..4c4473459 100644
 --- a/src/vulkan/device.rs
 +++ b/src/vulkan/device.rs
-@@ -678,6 +678,7 @@ impl super::Device {
+@@ -314,6 +314,7 @@
+         match unsafe { self.raw.allocate_memory(&info, None) } {
+             Ok(memory) => {
+                 self.memory_allocations_counter.add(1);
++                self.memory_objects_created.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                 Ok(memory)
+             }
+             Err(vk::Result::ERROR_OUT_OF_DEVICE_MEMORY) => {
+@@ -332,6 +333,7 @@
+ 
+     unsafe fn deallocate_memory(&self, memory: vk::DeviceMemory) {
+         self.memory_allocations_counter.sub(1);
++        self.memory_objects_freed.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+ 
+         unsafe { self.raw.free_memory(memory, None) };
+     }
+@@ -678,6 +680,7 @@
  
          super::Texture {
              raw: vk_image,
@@ -60,7 +91,7 @@ index fdf1f3e3e..4c4473459 100644
              drop_guard,
              external_memory: None,
              block: None,
-@@ -842,6 +843,7 @@ impl super::Device {
+@@ -842,6 +845,7 @@
          self.counters.textures.add(1);
  
          Ok(super::Texture {
@@ -68,7 +99,7 @@ index fdf1f3e3e..4c4473459 100644
              raw: image.raw,
              drop_guard: None,
              external_memory: Some(memory),
-@@ -1004,6 +1006,10 @@ impl super::Device {
+@@ -1004,8 +1008,17 @@
          self.shared.physical_device
      }
  
@@ -78,8 +109,83 @@ index fdf1f3e3e..4c4473459 100644
 +
      pub fn raw_queue(&self) -> vk::Queue {
          self.shared.raw_queue
++    }
++
++    pub fn memory_object_activity(&self) -> (u64, u64) {
++        use std::sync::atomic::Ordering::Relaxed;
++        (self.shared.memory_objects_created.load(Relaxed), self.shared.memory_objects_freed.load(Relaxed))
      }
-@@ -1198,6 +1204,7 @@ impl crate::Device for super::Device {
+ 
+     pub fn enabled_device_extensions(&self) -> &[&'static CStr] {
+@@ -1169,17 +1182,56 @@
+         desc: &crate::TextureDescriptor,
+     ) -> Result<super::Texture, crate::DeviceError> {
+         let image = self.create_image_without_memory(desc, None)?;
+-
+-        let block = unsafe {
+-            self.mem_allocator.lock().alloc(
+-                &*self.shared,
+-                gpu_alloc::Request {
+-                    size: image.requirements.size,
+-                    align_mask: image.requirements.alignment - 1,
+-                    usage: gpu_alloc::UsageFlags::FAST_DEVICE_ACCESS,
+-                    memory_types: image.requirements.memory_type_bits & self.valid_ash_memory_types,
+-                },
+-            )?
++        static LEGACY_TEXTURE_ALLOCATOR: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++        let legacy = *LEGACY_TEXTURE_ALLOCATOR
++            .get_or_init(|| std::env::var_os("LUMIT_VULKAN_ALLOCATOR_LEGACY").is_some());
++        let target = desc.usage.contains(crate::TextureUses::COLOR_TARGET)
++            && desc.usage.intersects(
++                crate::TextureUses::STORAGE_WRITE_ONLY | crate::TextureUses::STORAGE_READ_WRITE,
++            );
++        let mut usage = gpu_alloc::UsageFlags::FAST_DEVICE_ACCESS;
++        if !legacy
++            && target
++            && desc.dimension == wgt::TextureDimension::D2
++            && desc.mip_level_count == 1
++            && desc.sample_count == 1
++            && desc.size.depth_or_array_layers == 1
++        {
++            usage |= gpu_alloc::UsageFlags::TRANSIENT;
++        }
++
++        let req = gpu_alloc::Request {
++            size: image.requirements.size,
++            align_mask: image.requirements.alignment - 1,
++            usage: gpu_alloc::UsageFlags::FAST_DEVICE_ACCESS,
++            memory_types: image.requirements.memory_type_bits & self.valid_ash_memory_types,
++        };
++        let alloc = |req| unsafe { self.mem_allocator.lock().alloc(&*self.shared, req) };
++        let granularity = self.shared.buffer_image_granularity.max(1);
++        let block = if usage.contains(gpu_alloc::UsageFlags::TRANSIENT) {
++            if let Some(size) = req.size.checked_add(granularity - 1).map(|size| size & !(granularity - 1)) {
++                alloc(gpu_alloc::Request {
++                    size,
++                    align_mask: req.align_mask.max(granularity - 1),
++                    usage,
++                    ..req
++                })
++                .or_else(|err| match err {
++                    gpu_alloc::AllocationError::OutOfDeviceMemory => alloc(req),
++                    other => Err(other),
++                })
++            } else {
++                alloc(req)
++            }
++        } else {
++            alloc(req)
++        };
++        let block = match block {
++            Ok(block) => block,
++            Err(err) => {
++                unsafe { self.shared.raw.destroy_image(image.raw, None) };
++                return Err(err.into());
++            }
+         };
+ 
+         self.counters.texture_memory.add(block.size() as isize);
+@@ -1198,6 +1250,7 @@
          self.counters.textures.add(1);
  
          Ok(super::Texture {
@@ -87,7 +193,7 @@ index fdf1f3e3e..4c4473459 100644
              raw: image.raw,
              drop_guard: None,
              external_memory: None,
-@@ -1378,6 +1385,8 @@ impl crate::Device for super::Device {
+@@ -1378,6 +1431,8 @@
          self.counters.command_encoders.add(1);
  
          Ok(super::CommandEncoder {
@@ -109,10 +215,9 @@ index 2c88013b5..28a0678bb 100644
                  drop_guard: None,
                  block: None,
 diff --git a/src/vulkan/mod.rs b/src/vulkan/mod.rs
-index 1f75bba21..90a6979b5 100644
 --- a/src/vulkan/mod.rs
 +++ b/src/vulkan/mod.rs
-@@ -625,11 +625,29 @@ struct FramebufferKey {
+@@ -625,11 +625,29 @@
      sample_count: u32,
  }
  
@@ -142,7 +247,24 @@ index 1f75bba21..90a6979b5 100644
      drop_guard: Option<crate::DropGuard>,
      instance: Arc<InstanceShared>,
      physical_device: vk::PhysicalDevice,
-@@ -789,6 +807,7 @@ impl crate::DynAccelerationStructure for AccelerationStructure {}
+@@ -638,6 +656,7 @@
+     vendor_id: u32,
+     pipeline_cache_validation_key: [u8; 16],
+     timestamp_period: f32,
++    buffer_image_granularity: u64,
+     private_caps: PrivateCapabilities,
+     workarounds: Workarounds,
+     features: wgt::Features,
+@@ -645,6 +664,8 @@
+     framebuffers: Mutex<rustc_hash::FxHashMap<FramebufferKey, vk::Framebuffer>>,
+     sampler_cache: Mutex<sampler::SamplerCache>,
+     memory_allocations_counter: InternalCounter,
++    memory_objects_created: std::sync::atomic::AtomicU64,
++    memory_objects_freed: std::sync::atomic::AtomicU64,
+ }
+ 
+ impl Drop for DeviceShared {
+@@ -789,6 +810,7 @@
  #[derive(Debug)]
  pub struct Texture {
      raw: vk::Image,
@@ -150,7 +272,7 @@ index 1f75bba21..90a6979b5 100644
      drop_guard: Option<crate::DropGuard>,
      external_memory: Option<vk::DeviceMemory>,
      block: Option<gpu_alloc::MemoryBlock<vk::DeviceMemory>>,
-@@ -801,7 +820,27 @@ pub struct Texture {
+@@ -801,7 +823,27 @@
  
  impl crate::DynTexture for Texture {}
  
@@ -178,7 +300,7 @@ index 1f75bba21..90a6979b5 100644
      /// # Safety
      ///
      /// - The image handle must not be manually destroyed
-@@ -887,6 +926,8 @@ impl Temp {
+@@ -887,6 +929,8 @@
  
  pub struct CommandEncoder {
      raw: vk::CommandPool,
@@ -187,7 +309,7 @@ index 1f75bba21..90a6979b5 100644
      device: Arc<DeviceShared>,
  
      /// The current command buffer, if `self` is in the ["recording"]
-@@ -947,6 +988,16 @@ impl Drop for CommandEncoder {
+@@ -947,6 +991,16 @@
  }
  
  impl CommandEncoder {
@@ -204,7 +326,7 @@ index 1f75bba21..90a6979b5 100644
      /// # Safety
      ///
      /// - The command buffer handle must not be manually destroyed
-@@ -966,6 +1017,8 @@ impl fmt::Debug for CommandEncoder {
+@@ -966,6 +1020,8 @@
  #[derive(Debug)]
  pub struct CommandBuffer {
      raw: vk::CommandBuffer,
@@ -213,7 +335,7 @@ index 1f75bba21..90a6979b5 100644
  }
  
  impl crate::DynCommandBuffer for CommandBuffer {}
-@@ -1254,6 +1307,29 @@ impl crate::Queue for Queue {
+@@ -1254,6 +1310,29 @@
              .map(|cmd| cmd.raw)
              .collect::<Vec<_>>();
  
@@ -243,7 +365,7 @@ index 1f75bba21..90a6979b5 100644
          let mut vk_info = vk::SubmitInfo::default().command_buffers(&vk_cmd_buffers);
  
          vk_info = vk_info
-@@ -1266,10 +1342,14 @@ impl crate::Queue for Queue {
+@@ -1266,10 +1345,14 @@
          if self.device.private_caps.timeline_semaphores {
              vk_timeline_info =
                  vk::TimelineSemaphoreSubmitInfo::default().signal_semaphore_values(&signal_values);
@@ -258,7 +380,7 @@ index 1f75bba21..90a6979b5 100644
          unsafe {
              self.device
                  .raw
-@@ -1314,6 +1394,7 @@ impl crate::Queue for Queue {
+@@ -1314,6 +1397,7 @@
  
          let suboptimal = {
              profiling::scope!("vkQueuePresentKHR");

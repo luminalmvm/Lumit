@@ -2,7 +2,10 @@
 // crate — see [`note`] for why nothing here may `eprintln!`.
 #[macro_use]
 mod note;
+mod gpu_trace;
+mod image_views;
 mod scratch;
+mod uniforms;
 
 use thiserror::Error;
 
@@ -77,6 +80,9 @@ pub struct GpuContext {
     /// one rebuild and then nothing.
     working: std::cell::Cell<wgpu::TextureFormat>,
     frame: std::cell::RefCell<Option<wgpu::CommandEncoder>>,
+    frame_uniforms: uniforms::Frame,
+    uniform_pool: std::sync::Arc<uniforms::Pool>,
+    image_views: image_views::Views,
     /// How many [`Self::begin_frame`] calls are open. The realise walk recurses
     /// — nested comps, adjustment layers, one whole render per motion-blur
     /// sample — so the batch is closed by the *outermost* caller, not the first
@@ -102,6 +108,7 @@ pub struct GpuContext {
     /// the one moment they all end is both simpler and harder to get wrong than
     /// a reservation travelling beside each texture.
     frame_charge: std::cell::RefCell<Option<lumit_budget::Reservation>>,
+    frame_credit: std::cell::Cell<u64>,
     /// Bytes this frame asked for and the ledger would not grant.
     ///
     /// A frame cannot be stopped half way through by a texture that will not
@@ -195,10 +202,10 @@ pub struct GpuContext {
     /// The frames submitted to this device and not yet waited for, oldest
     /// first, each by its last submission. Never longer than
     /// [`FRAMES_IN_FLIGHT`]: see [`Self::end_frame`]. Shared with every
-    /// handle, as `in_flight` is: a nested comp and the frame after this one
-    /// are each drawn through a handle of their own, and it is the one card
-    /// that falls behind.
+    /// handle, as `in_flight` is. Children already pace through the submission
+    /// queue and join this limit under video memory pressure.
     frames_in_flight: pacing::Behind,
+    subcomposite: bool,
     /// Every submission to this device not yet waited for, shared with every
     /// handle: see [`pacing::SUBMITS_IN_FLIGHT`].
     submitted: pacing::Behind,
@@ -687,12 +694,16 @@ impl GpuContext {
             sample_flags: wgpu::TextureFormatFeatureFlags::empty(),
             depth_sample_flags: wgpu::TextureFormatFeatureFlags::empty(),
             frame: std::cell::RefCell::new(None),
+            frame_uniforms: Default::default(),
+            uniform_pool: Default::default(),
+            image_views: Default::default(),
             frame_depth: std::cell::Cell::new(0),
             pool: std::cell::RefCell::new(Vec::new()),
             scratch: Default::default(),
             work_made: std::cell::Cell::new(0),
             ledger: lumit_budget::Ledger::new(),
             frame_charge: std::cell::RefCell::new(None),
+            frame_credit: std::cell::Cell::new(0),
             overdrawn: std::cell::Cell::new(0),
             last_overdrawn: std::cell::Cell::new(0),
             submits: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
@@ -705,6 +716,7 @@ impl GpuContext {
             noted: std::cell::RefCell::new(Vec::new()),
             last_submission: std::cell::RefCell::new(None),
             frames_in_flight: Default::default(),
+            subcomposite: false,
             submitted: Default::default(),
             over_budget: Default::default(),
         }
@@ -797,6 +809,9 @@ impl GpuContext {
             sample_flags: self.sample_flags,
             depth_sample_flags: self.depth_sample_flags,
             frame: std::cell::RefCell::new(None),
+            frame_uniforms: Default::default(),
+            uniform_pool: self.uniform_pool.clone(),
+            image_views: Default::default(),
             frame_depth: std::cell::Cell::new(0),
             pool: std::cell::RefCell::new(Vec::new()),
             scratch: std::sync::Arc::clone(&self.scratch),
@@ -805,6 +820,7 @@ impl GpuContext {
             // are spending one card's memory.
             ledger: std::sync::Arc::clone(&self.ledger),
             frame_charge: std::cell::RefCell::new(None),
+            frame_credit: std::cell::Cell::new(0),
             overdrawn: std::cell::Cell::new(0),
             last_overdrawn: std::cell::Cell::new(0),
             submits: std::sync::Arc::clone(&self.submits),
@@ -814,6 +830,7 @@ impl GpuContext {
             noted: std::cell::RefCell::new(Vec::new()),
             last_submission: std::cell::RefCell::new(None),
             frames_in_flight: std::sync::Arc::clone(&self.frames_in_flight),
+            subcomposite: self.subcomposite,
             submitted: std::sync::Arc::clone(&self.submitted),
             over_budget: std::sync::Arc::clone(&self.over_budget),
         }
@@ -847,40 +864,6 @@ impl GpuContext {
     pub fn simulate_device_loss(&self) {
         self.device.destroy();
         self.device.poll(wgpu::Maintain::Wait);
-    }
-
-    /// Hand one command buffer to the driver, counting it (see
-    /// [`Self::submits_so_far`]). Every submission in the engine comes through
-    /// here.
-    pub fn submit(
-        &self,
-        buffers: impl IntoIterator<Item = wgpu::CommandBuffer>,
-    ) -> wgpu::SubmissionIndex {
-        let mut n = 0u64;
-        let index = self.queue.submit(buffers.into_iter().inspect(|_| n += 1));
-        *self.last_submission.borrow_mut() = Some(index.clone());
-        self.keep_within(&self.submitted, index.clone(), pacing::SUBMITS_IN_FLIGHT);
-        self.submits
-            .fetch_add(n, std::sync::atomic::Ordering::Relaxed);
-        let noted = std::mem::take(&mut *self.noted.borrow_mut());
-        if !noted.is_empty() {
-            if let Ok(mut flight) = self.in_flight.lock() {
-                for tag in noted {
-                    if !flight.contains(&tag) {
-                        flight.push(tag);
-                    }
-                }
-            }
-        }
-        index
-    }
-
-    /// How many command buffers this context has submitted so far. Take it
-    /// either side of a render and the difference is that render's submissions
-    /// — nobody else's (see [`Self::submits`]).
-    #[must_use]
-    pub fn submits_so_far(&self) -> u64 {
-        self.submits.load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// What the graphics driver is holding for this device: bytes live in
@@ -943,6 +926,8 @@ impl GpuContext {
     pub fn reclaim(&self) {
         let done = self.device.poll(wgpu::Maintain::Poll);
         self.forget_finished(done);
+        #[cfg(all(feature = "gpu-trace", not(target_arch = "wasm32")))]
+        gpu_trace::native::drain();
         if self.vram_pressure().should_trim() {
             self.scratch.clear();
         }
@@ -1015,6 +1000,7 @@ impl GpuContext {
         // Dropping the reservation is the whole release: nothing to remember to
         // call, and no way to call it twice.
         self.frame_charge.borrow_mut().take();
+        self.frame_credit.set(0);
         // Latched before it is cleared: the live figure belongs to the next
         // frame's grant, the latched one to whoever asks after this one.
         self.last_overdrawn.set(self.overdrawn.get());
@@ -1076,6 +1062,7 @@ impl GpuContext {
             // bytes back to a ledger that would then lend them to somebody
             // else.
             self.hold_vram(held);
+            self.frame_credit.set(estimate);
             self.overdrawn.set(0);
         }
         self.begin_frame();
@@ -1113,6 +1100,13 @@ impl GpuContext {
     /// readout. The place that can say no is [`Self::try_begin_frame`], and the
     /// place that acts on the pressure before it gets here is the effect walk.
     pub fn charge_vram(&self, bytes: u64) {
+        let credit = self.frame_credit.get();
+        let covered = credit.min(bytes);
+        self.frame_credit.set(credit - covered);
+        let bytes = bytes - covered;
+        if bytes == 0 {
+            return;
+        }
         match self.ledger.reserve(lumit_budget::Tier::Vram, bytes) {
             Ok(more) => self.hold_vram(more),
             Err(_) => self
@@ -1145,7 +1139,7 @@ impl GpuContext {
             return;
         };
         if let Some(held) = self.frame_charge.borrow_mut().as_mut() {
-            let keeping = held.bytes().saturating_sub(rest);
+            let keeping = held.bytes().saturating_sub(rest).max(self.frame_credit.get());
             held.shrink_to(keeping);
         }
     }
@@ -1190,28 +1184,23 @@ impl GpuContext {
         self.frame_depth.set(depth);
         if depth == 0 {
             self.flush();
+            let frame_boundary =
+                !self.subcomposite || self.vram_pressure() != lumit_budget::Pressure::Easy;
+            #[cfg(all(feature = "gpu-trace", not(target_arch = "wasm32")))]
+            let frame_boundary = frame_boundary || gpu_trace::native::pace_children_as_frames();
+            self.release_uniforms();
             self.keep_work_textures();
             self.release_frame_memory();
             // The frame's last submission comes after every batch it paced.
             if let Ok(mut batches) = self.batches_in_flight.lock() {
                 batches.clear();
             }
-            self.wait_for_frames_behind();
+            if frame_boundary {
+                self.wait_for_frames_behind();
+            } else {
+                self.last_submission.borrow_mut().take();
+            }
         }
-    }
-
-    fn wait_for_frames_behind(&self) {
-        let closed = self.last_submission.borrow_mut().take();
-        if let Some(closed) = closed {
-            self.keep_within(&self.frames_in_flight, closed, FRAMES_IN_FLIGHT);
-        }
-    }
-
-    #[must_use]
-    pub fn frames_in_flight(&self) -> usize {
-        self.frames_in_flight
-            .lock()
-            .map_or(0, |frames| frames.len())
     }
 
     #[must_use]
@@ -1231,26 +1220,6 @@ impl GpuContext {
         if let Some(enc) = held {
             self.submit([enc.finish()]);
         }
-    }
-
-    /// Submit whatever the batch holds, as [`Self::flush`] does, and keep the
-    /// card no more than [`BATCHES_IN_FLIGHT`] batches behind.
-    ///
-    /// **Why the wait.** A texture dropped while a frame is recorded is freed
-    /// only once the card has run the commands that use it. Handing a batch
-    /// over is not running it: a frame of heavy Precomps recorded each
-    /// Precomp, handed it over and went on to the next while the card was
-    /// still on the first, so every one of their working pictures was alive at
-    /// once. One frame of a test project reached 10 GB on a 12 GB card, and
-    /// the card ran out. Waiting for the oldest batch here holds at most a few
-    /// Precomps' worth; a card that keeps up never waits.
-    pub fn flush_paced(&self) {
-        let held = self.frame.borrow_mut().take();
-        let Some(enc) = held else {
-            return;
-        };
-        let index = self.submit([enc.finish()]);
-        self.keep_within(&self.batches_in_flight, index, BATCHES_IN_FLIGHT);
     }
 
     /// An encoder to record into.
@@ -1502,12 +1471,16 @@ impl GpuContext {
             sample_flags,
             depth_sample_flags,
             frame: std::cell::RefCell::new(None),
+            frame_uniforms: Default::default(),
+            uniform_pool: Default::default(),
+            image_views: Default::default(),
             frame_depth: std::cell::Cell::new(0),
             pool: std::cell::RefCell::new(Vec::new()),
             scratch: Default::default(),
             work_made: std::cell::Cell::new(0),
             ledger,
             frame_charge: std::cell::RefCell::new(None),
+            frame_credit: std::cell::Cell::new(0),
             overdrawn: std::cell::Cell::new(0),
             last_overdrawn: std::cell::Cell::new(0),
             submits: std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0)),
@@ -1517,6 +1490,7 @@ impl GpuContext {
             noted: std::cell::RefCell::new(Vec::new()),
             last_submission: std::cell::RefCell::new(None),
             frames_in_flight: Default::default(),
+            subcomposite: false,
             submitted: Default::default(),
             over_budget: Default::default(),
         })
@@ -1691,7 +1665,7 @@ fn upload_rgb_f32(
     size: wgpu::Extent3d,
     data: &[[f32; 3]],
 ) -> wgpu::Texture {
-    let tex = ctx.device.create_texture(&wgpu::TextureDescriptor {
+    let tex = ctx.make_texture(&wgpu::TextureDescriptor {
         label: Some(label),
         size,
         mip_level_count: 1,
@@ -2480,7 +2454,7 @@ impl ColourEngine {
                 .collect::<Vec<u8>>();
             (narrowed.as_slice(), width * 8)
         };
-        let texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
+        let texture = ctx.make_texture(&wgpu::TextureDescriptor {
             label: Some("frame-linear-float"),
             size: wgpu::Extent3d {
                 width,
@@ -2521,7 +2495,7 @@ impl ColourEngine {
         width: u32,
         height: u32,
     ) -> wgpu::Texture {
-        let texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
+        let texture = ctx.make_texture(&wgpu::TextureDescriptor {
             label: Some("frame-srgb8"),
             size: wgpu::Extent3d {
                 width,
@@ -2625,7 +2599,7 @@ impl ColourEngine {
             } else {
                 (view_formats, extra_usage)
             };
-        let dst = ctx.device.create_texture(&wgpu::TextureDescriptor {
+        let dst = ctx.make_texture(&wgpu::TextureDescriptor {
             label: Some(label),
             size,
             mip_level_count: 1,
@@ -3115,7 +3089,7 @@ impl ColourEngine {
         if want == 0 || bytes.len() != want {
             return None;
         }
-        let texture = ctx.device.create_texture(&wgpu::TextureDescriptor {
+        let texture = ctx.make_texture(&wgpu::TextureDescriptor {
             label: Some("frame-display8-upload"),
             size: wgpu::Extent3d {
                 width,
