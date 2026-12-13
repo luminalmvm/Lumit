@@ -13,6 +13,8 @@ struct Row {
     items: Vec<Clip>,
     #[serde(skip)]
     order: OnceLock<PictureIndex>,
+    #[serde(skip)]
+    listeners: OnceLock<Arc<[usize]>>,
 }
 
 #[derive(Clone, Default)]
@@ -23,6 +25,27 @@ impl Clips {
         self.0
             .order
             .get_or_init(|| PictureIndex::new(&self.0.items))
+    }
+
+    pub(super) fn listeners(&self) -> Arc<[usize]> {
+        self.0
+            .listeners
+            .get_or_init(|| {
+                self.0
+                    .items
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, clip)| {
+                        let listens = clip.stored_effects().any(|fx| {
+                            fx.params.iter().any(|param| {
+                                matches!(param.value, crate::model::EffectValue::Clip(Some(_)))
+                            })
+                        });
+                        listens.then_some(i)
+                    })
+                    .collect()
+            })
+            .clone()
     }
 
     pub fn starting_in(
@@ -47,6 +70,7 @@ impl Clips {
         {
             row.order.take();
         }
+        row.listeners.take();
         Some(row.items.splice(range, insert.iter().cloned()).collect())
     }
 
@@ -108,6 +132,7 @@ impl From<Vec<Clip>> for Clips {
         Self(Arc::new(Row {
             items: clips,
             order: OnceLock::new(),
+            listeners: OnceLock::new(),
         }))
     }
 }
@@ -129,6 +154,7 @@ impl std::ops::DerefMut for Clips {
     fn deref_mut(&mut self) -> &mut Vec<Clip> {
         let row = Arc::make_mut(&mut self.0);
         row.order.take();
+        row.listeners.take();
         &mut row.items
     }
 }

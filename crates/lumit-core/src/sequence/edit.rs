@@ -4,6 +4,7 @@ use crate::ops::Op;
 use crate::time::{CompTime, Duration, Rational, TimeError};
 use uuid::Uuid;
 
+pub mod cues;
 pub mod streams;
 
 pub struct Row {

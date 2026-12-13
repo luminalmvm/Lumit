@@ -204,6 +204,7 @@ impl Edit<'_> {
             self.razor(&open, at, false)?;
             self.ripple(at, length)?;
         }
+        sequence::edit::cues::Destinations::place(&self.rows, &mut lifted);
         self.land(lifted, false)?;
         *end_frame = self.frame_up(last)?;
         self.commit()

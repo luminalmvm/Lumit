@@ -389,6 +389,12 @@ impl<'a> Edit<'a> {
         if let (true, false, Some(at)) = (how.ripple, copy, from_time) {
             self.ripple(at, delta)?;
         }
+        if sound && from != to {
+            let targets = sequence::edit::cues::Destinations::place(&self.rows, &mut lifted);
+            if !copy {
+                targets.follow_existing(&self.comp, &mut self.rows, &mut self.first)?;
+            }
+        }
         self.land(lifted, how.overlap)?;
         Ok(())
     }

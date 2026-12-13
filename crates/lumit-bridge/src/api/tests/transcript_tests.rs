@@ -475,3 +475,82 @@ Nobody says this."
     project.undo().expect("undo");
     assert_eq!(clips(&row).len(), before);
 }
+
+#[test]
+fn moving_a_spoken_clip_keeps_the_spectrum_connected_through_undo(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::api::cut::BridgeCutMove;
+    use lumit_core::model::EffectValue;
+
+    let (project, comp, audio, _) = spoken_pair()?;
+    let picture = comp
+        .get_layers()?
+        .into_iter()
+        .find(|row| row.id() != audio.id())
+        .ok_or(BridgeError::InvalidLayer)?;
+    let next = comp.add_empty_audio_layer(None)?;
+    let cue = clips(&audio)[0].id;
+    let mut spectrum = lumit_core::fx::builtins::instantiate("audio_spectrum").ok_or("spectrum")?;
+    for (name, value) in [
+        (
+            "source",
+            EffectValue::Choice(lumit_core::fx::drivers::audio_level::SOURCE_CLIP),
+        ),
+        ("audio", EffectValue::Layer(Some(audio.id()))),
+        ("clip", EffectValue::Clip(Some(cue))),
+    ] {
+        spectrum
+            .params
+            .iter_mut()
+            .find(|p| p.id == name)
+            .ok_or("spectrum input")?
+            .value = value;
+    }
+    let mut parts = clips(&picture);
+    parts[0].effects.push(spectrum.clone());
+    picture.commit_clips(parts)?;
+    spectrum.id = Uuid::now_v7();
+    let diagnostic = comp.add_solid_layer(None)?;
+    let mut whole = spectrum.clone();
+    whole.id = Uuid::now_v7();
+    whole
+        .params
+        .iter_mut()
+        .find(|p| p.id == "source")
+        .ok_or("source")?
+        .value = EffectValue::Choice(lumit_core::fx::drivers::audio_level::SOURCE_LAYER);
+    comp.commit(Op::SetLayerEffects {
+        comp: comp.id(),
+        layer: diagnostic.id(),
+        effects: vec![whole, spectrum],
+    })?;
+    let verify = |row: &LayerReference| -> Result<(), BridgeError> {
+        let shots = clips(&picture);
+        let layer = diagnostic.item()?;
+        assert_eq!(layer.effects[0].layer_ref("audio"), Some(audio.id()));
+        for effect in [shots[0].effects.last(), layer.effects.last()] {
+            let effect = effect.ok_or(BridgeError::InvalidLayer)?;
+            assert_eq!(effect.clip_ref("clip"), Some(cue));
+            assert_eq!(effect.layer_ref("audio"), Some(row.id()));
+        }
+        assert_eq!(clips(row)[0].id, cue);
+        Ok(())
+    };
+    verify(&audio)?;
+    let how = BridgeCutMove {
+        overlap: false,
+        ripple: false,
+        nudge_ticks: 0,
+        transition: None,
+    };
+    assert_eq!(
+        comp.cut_move(vec![cue], cue, 0, Some(next.clone()), false, how)?,
+        BridgeCutResult::Done
+    );
+    verify(&next)?;
+    project.undo()?;
+    verify(&audio)?;
+    project.redo()?;
+    verify(&next)?;
+    Ok(())
+}

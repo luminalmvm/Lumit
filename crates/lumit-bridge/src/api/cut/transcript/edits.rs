@@ -2,8 +2,6 @@
 //! copying and inserting them, putting removed words back and laying a
 //! source's words down.
 
-use std::collections::BTreeMap;
-
 use super::*;
 
 /// The fade a sound clip's new edge gets so a cut through a word's tail does
@@ -244,7 +242,6 @@ impl Edit<'_> {
         // much further in. Its picture, a second microphone and the music
         // under it all get their stretch back, so the rows stay in step.
         let mut pieces: Vec<(usize, Clip)> = Vec::new();
-        let mut links: BTreeMap<Uuid, Uuid> = BTreeMap::new();
         for (mr, row) in self.rows.iter().enumerate() {
             for mate in &row.clips {
                 if mate.place_end() != edit || mate.retime.is_some() {
@@ -277,7 +274,7 @@ impl Edit<'_> {
                         continue;
                     }
                 }
-                let mut piece = mate.duplicate();
+                let mut piece = mate.clone();
                 piece.source_in = mate.source_out.checked_add(from_out)?;
                 piece.source_out = mate.source_out.checked_add(to_out)?;
                 piece.place_start = place;
@@ -285,9 +282,7 @@ impl Edit<'_> {
                 piece.fade_in = Default::default();
                 piece.fade_out = Default::default();
                 piece.transition = None;
-                piece.link = mate
-                    .link
-                    .map(|old| *links.entry(old).or_insert_with(Uuid::now_v7));
+                piece.group = None;
                 pieces.push((mr, piece));
             }
         }
@@ -309,6 +304,8 @@ impl Edit<'_> {
             self.razor(&open, place, false)?;
             self.ripple(place, length)?;
         }
+        self.divisions
+            .duplicate(pieces.iter_mut().map(|(_, clip)| clip));
         self.land(pieces, false)
     }
 

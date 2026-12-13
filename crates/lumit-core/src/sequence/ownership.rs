@@ -249,18 +249,8 @@ impl Divisions {
             .collect();
         let mut path = Vec::new();
         for row in rows {
-            for i in 0..row.clips.len() {
-                let clip = &row.clips[i];
-                let mut id = clip.id;
-                if !origins.contains_key(&id)
-                    || !clip.stored_effects().any(|fx| {
-                        fx.params.iter().any(|param| {
-                            matches!(param.value, crate::model::EffectValue::Clip(Some(_)))
-                        })
-                    })
-                {
-                    continue;
-                }
+            for &i in row.clips.listeners().iter() {
+                let mut id = row.clips[i].id;
                 while let Some(&(parent, parts)) = origins.get(&id) {
                     path.push(parts);
                     id = parent;
