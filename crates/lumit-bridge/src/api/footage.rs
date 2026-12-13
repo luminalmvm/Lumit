@@ -23,8 +23,6 @@ pub struct FootageReference {
     pub id: Uuid,
 }
 
-/// Source-clock peaks shared by all viewport scales. Opening reads the disk
-/// index on a worker; subsequent column queries only touch resident memory.
 #[frb(opaque)]
 pub struct WaveformSource {
     #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
@@ -179,7 +177,6 @@ impl FootageReference {
         })
     }
 
-    /// Identity, interpreted frame rate and frame count of the source color strip.
     pub fn color_strip_info(&self) -> Result<Option<(String, f64, u32)>, BridgeError> {
         #[cfg(feature = "media")]
         if let Some(src) = self.strip_source()? {
@@ -188,10 +185,6 @@ impl FootageReference {
         Ok(None)
     }
 
-    /// Return consecutive frame colors from disk or the active source readers.
-    /// A negative page count ends the run at the requested page. Colors are
-    /// always chronological. Zero reads up to 256 cached pages without decoding.
-    /// The flag identifies newly decoded pictures.
     pub fn color_strip_run(
         &self,
         key: String,
@@ -208,7 +201,6 @@ impl FootageReference {
         Ok((Vec::new(), false))
     }
 
-    /// Open a contiguous indexed part of the source for arbitrary zoom and pan.
     pub fn open_waveform_source(
         &self,
         first: u32,
@@ -225,7 +217,6 @@ impl FootageReference {
         Ok(None)
     }
 
-    /// Exact columns of a wide timeline window, when its source peaks are on disk.
     pub fn cached_waveform_view(
         &self,
         samples: Vec<f64>,
@@ -244,8 +235,6 @@ impl FootageReference {
         Ok(Vec::new())
     }
 
-    /// Restore consecutive existing waveform pages without opening an audio decoder.
-    /// Background indexing can skip those pages without transferring their samples.
     pub fn cached_waveform_run(
         &self,
         page: u32,
@@ -264,8 +253,6 @@ impl FootageReference {
         Ok((0, Vec::new()))
     }
 
-    /// A fixed source-clock waveform page. The disk index has one cell per
-    /// 64 samples. Close inspection can address individual PCM samples.
     pub fn waveform_page(
         &self,
         page: u32,

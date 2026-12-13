@@ -928,11 +928,6 @@ class CompositionReference {
         that: this,
       );
 
-  /// This comp's **mix** summarised over `[start_seconds, end_seconds)` of
-  /// comp time, in `buckets` buckets - what the Timeline's Sound mix row
-  /// draws: every layer through its fader, the master and the limiter, the
-  /// sound that actually leaves the machine.
-  ///
   /// Reads the prepared mix for this document snapshot. A silent mix has
   /// zero peaks. A mix still being prepared returns an empty response so
   /// the waveform can retry without keeping peaks from the previous edit.
@@ -1572,17 +1567,6 @@ class CompositionReference {
   /// later to make room, a clip on the target that the point falls inside
   /// is cut there first, and layers of other kinds that start at or after
   /// the point move too. Without it the clip overwrites what it lands on.
-  ///
-  /// **Picture and sound are two linked clips.** With `linked`, a file
-  /// holding both also puts its sound down as a clip on an audio-only
-  /// Sequence layer: the one this picture layer's clips are already linked
-  /// to, else the first with room, else a new one at the bottom of the
-  /// stack. The picture clip is then silent, so the sound is heard from the
-  /// linked clip alone. With `with_picture` the picture clip keeps its sound
-  /// and no sound clip is made. A picture layer whose audible switch is off
-  /// keeps its sound on linked clips whichever is asked. A file with no
-  /// picture, or any file placed on an audio-only target, puts down its
-  /// sound alone.
   ///
   /// **A file with several audio streams** arrives as `arrival` says: its
   /// first stream as a file with one does, which is also what leaving it
@@ -3087,14 +3071,6 @@ class CompositionReference {
   /// the parent's other sound before the pack and has to go on silencing it
   /// after. Audio-only is also what keeps it out of the picture's own solo
   /// count, which a soloed layer that draws nothing would else blank.
-  ///
-  /// One undo group around the two commits, because one Ctrl-Z has to put
-  /// the layers *and* the Sound mix row back: the pack and the clearing are
-  /// halves of the same act, and either alone leaves a comp that reads wrong.
-  /// The set is every layer that reads as `BridgeLayerKind::Audio` or `Bus`, which is
-  /// exactly what the Timeline's fold takes, so what is packed is what the
-  /// user sees folded under the row. The new comps start unmixed, and there
-  /// is no road back from a precomp to a mix.
   LayerReference precomposeSoundMix({required String name}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferencePrecomposeSoundMix(
@@ -3853,9 +3829,6 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceSetSettings(
           that: this, settings: settings);
 
-  /// Set or clear the mix mark, as one undoable step. The Audio timeline
-  /// writes it on the first edit made in the panel, and skips a comp that
-  /// is already marked, so looking at a mix writes nothing.
   void setSoundMix({required bool mixed}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceSetSoundMix(
           that: this, mixed: mixed);
@@ -4093,10 +4066,6 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceSlideLayers(
           that: this, layerIds: layerIds, delta: delta, nudgeTicks: nudgeTicks);
 
-  /// Whether this comp has been **mixed** (docs/impl/audio-timeline.md §2):
-  /// false until the first edit is made in the Audio timeline, and false
-  /// again once the mix is converted to a precomp. The layer Timeline stands
-  /// its Sound mix row on this and folds the Audio layers under it.
   bool soundMix() =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceSoundMix(
         that: this,

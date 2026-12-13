@@ -429,17 +429,6 @@ pub struct Composition {
     /// What the comp's layers mix in. Linear light unless set.
     #[serde(default, skip_serializing_if = "blending::CompBlending::is_default")]
     pub blending: blending::CompBlending,
-    /// **The mix mark** (docs/impl/audio-timeline.md §2): set by the first
-    /// edit made in the Audio timeline, and never by looking at the comp.
-    ///
-    /// The layer Timeline reads it to know whether to stand its Sound mix row
-    /// and fold the Audio layers away under it; a comp that has never been
-    /// mixed shows neither, so nothing appears until the sound has actually
-    /// been worked on. Converting the mix to a precomp clears it, and there is
-    /// no road back from a precomp to a mix.
-    ///
-    /// Project data rather than panel state, for the reason the beat grid is:
-    /// reopening the project has to show the same rows it was left with.
     // Skipped while false so a project saved before the field existed re-saves
     // byte-identical (the round-trip test pins it).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

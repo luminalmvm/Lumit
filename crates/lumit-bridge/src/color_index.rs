@@ -1,5 +1,3 @@
-//! One color per interpreted source frame. Timeline placement and zoom never
-//! enter the cache key. Pages may be filled out of order after a seek.
 use lumit_media::sequence::MediaSource;
 
 const FRAMES: usize = 64;
@@ -15,7 +13,6 @@ pub(super) fn identity(src: &MediaSource) -> String {
 
 #[cfg(not(target_arch = "wasm32"))]
 fn canonical_source(src: &MediaSource) -> Option<MediaSource> {
-    // The name of a numbered file determines which files form its sequence.
     if src.sequence_fps.is_some() {
         return None;
     }
@@ -30,8 +27,6 @@ fn canonical_source(src: &MediaSource) -> Option<MediaSource> {
 }
 
 fn source_key(src: &MediaSource) -> String {
-    // Includes the resolved path, file stamp, image run, render pass, layer
-    // and interpretation. A change of encoding can safely start a new cache.
     blake3::hash(format!("{src:?}").as_bytes())
         .to_hex()
         .to_string()
@@ -59,8 +54,6 @@ pub(super) fn info(src: &MediaSource) -> Option<(String, f64, u32)> {
     };
     #[cfg(not(target_arch = "wasm32"))]
     if !lumit_media::reads_own(src) {
-        // Audio can outlast the last picture. The decoder addresses the
-        // interpreted frame table, including field separation and VFR conform.
         let frames = native::frame_count(src, &key)?;
         if let Some(path) = descriptor {
             native::save_descriptor(&path, rate, frames);
@@ -127,9 +120,6 @@ mod native {
     use std::sync::{mpsc, OnceLock};
     use std::time::{Duration, Instant};
 
-    // A warm strip needs only these two values to map seconds to colors.
-    // Opening the container and unpacking its full timestamp table is for
-    // the first import (or for a missing/damaged descriptor).
     pub(super) fn read_descriptor(path: &Path) -> Option<(f64, u32)> {
         let mut bytes = [0; 44];
         File::open(path).ok()?.read_exact(&mut bytes).ok()?;
@@ -152,8 +142,6 @@ mod native {
         }
     }
 
-    // Splits and page switches can ask for the same descriptor repeatedly.
-    // Keep only small counts here, so idle clips release their frame tables.
     pub(super) fn frame_count(src: &MediaSource, key: &str) -> Option<u32> {
         static COUNTS: std::sync::Mutex<VecDeque<(String, u32)>> =
             std::sync::Mutex::new(VecDeque::new());
@@ -170,8 +158,6 @@ mod native {
         Some(count)
     }
 
-    // Fixed slots also permit independent processes to fill different pages.
-    // A partial or interleaved write fails the digest and is rebuilt.
     const BODY: usize = 1 + 4 * FRAMES;
     const SLOT: usize = BODY + 32;
     const MEAN_COLOUR: u8 = 0x80;
@@ -264,9 +250,6 @@ mod native {
                 #[cfg(not(windows))]
                 let _ = resolved;
             }
-            // On a volume that supports links, an existing partial or complete
-            // strip is instantly available under its common name. Keep other
-            // old indexes readable too, including on volumes without links.
             if let (Some(file), Some(first)) = (&primary, older.first()) {
                 if !file.exists() && std::fs::hard_link(first, file).is_ok() {
                     older.remove(0);
@@ -283,8 +266,6 @@ mod native {
         }
 
         fn ending_at(&self, page: u32, pages: u32) -> Option<Vec<u32>> {
-            // Validate the leading edge before touching a potentially long
-            // prefix. At a hole in the middle, return a contiguous suffix.
             let edge = self.read(page, 1)?;
             let mut count = pages.min(page.saturating_add(1));
             while count > 1 {
@@ -395,7 +376,6 @@ mod native {
                 continue;
             }
             if pages == 0 {
-                // A viewport lookup must never start a second analysis frontier.
                 let _ = reply.send(Some((files.read(page, 256).unwrap_or_default(), false)));
                 continue;
             }
@@ -405,7 +385,6 @@ mod native {
                     continue;
                 }
             }
-            // On a miss build only the requested edge of a reverse span.
             let pages = pages.max(1) as u32;
             let colors = files
                 .read(page, pages)
@@ -415,9 +394,6 @@ mod native {
                         Some(i) => readers.remove(i)?,
                         None => Reader::open(src)?,
                     };
-                    // The small analysis surface lets one sequential decoder
-                    // feed the strip. Leave room between batches for other
-                    // video clients. A cache hit never waits on the decoder.
                     if reader.accelerated() {
                         std::thread::sleep(next_decode.saturating_duration_since(Instant::now()));
                     }

@@ -297,8 +297,6 @@ class FootageReference {
         that: this,
       );
 
-  /// Restore consecutive existing waveform pages without opening an audio decoder.
-  /// Background indexing can skip those pages without transferring their samples.
   Future<(int, Uint8List)> cachedWaveformRun(
           {required int page,
           required int pages,
@@ -311,7 +309,6 @@ class FootageReference {
           streams: streams,
           background: background);
 
-  /// Exact columns of a wide timeline window, when its source peaks are on disk.
   Future<Float32List> cachedWaveformView(
           {required List<double> samples, required List<int> streams}) =>
       BridgeLib.instance.api.crateApiFootageFootageReferenceCachedWaveformView(
@@ -331,16 +328,11 @@ class FootageReference {
         that: this,
       );
 
-  /// Identity, interpreted frame rate and frame count of the source color strip.
   Future<(String, double, int)?> colorStripInfo() =>
       BridgeLib.instance.api.crateApiFootageFootageReferenceColorStripInfo(
         that: this,
       );
 
-  /// Return consecutive frame colors from disk or the active source readers.
-  /// A negative page count ends the run at the requested page. Colors are
-  /// always chronological. Zero reads up to 256 cached pages without decoding.
-  /// The flag identifies newly decoded pictures.
   Future<(Uint32List, bool)> colorStripRun(
           {required String key, required int page, required int pages}) =>
       BridgeLib.instance.api.crateApiFootageFootageReferenceColorStripRun(
@@ -495,7 +487,6 @@ class FootageReference {
       BridgeLib.instance.api.crateApiFootageFootageReferenceOnlineRoom(
           that: this, original: original);
 
-  /// Open a contiguous indexed part of the source for arbitrary zoom and pan.
   Future<WaveformSource?> openWaveformSource(
           {required int first,
           required int last,
@@ -776,8 +767,6 @@ class FootageReference {
         that: this,
       );
 
-  /// A fixed source-clock waveform page. The disk index has one cell per
-  /// 64 samples. Close inspection can address individual PCM samples.
   Future<BridgeAudioPeaks> waveformPage(
           {required int page,
           required bool samples,

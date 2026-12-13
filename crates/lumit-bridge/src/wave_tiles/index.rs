@@ -1,7 +1,3 @@
-//! Sparse, source-clock peak files. Each bounded shard holds 64 independently
-//! checked pages, so a seek can fill a distant window without decoding gaps.
-//! An interrupted or concurrent write fails its checksum and is rebuilt.
-
 use super::{Envelope, SoundSource, Summary, BLOCK, PAGE, PEAK_RATE};
 use bincode::Options;
 use std::cell::OnceCell;
@@ -13,8 +9,6 @@ use std::sync::{Mutex, OnceLock};
 
 const SHARD_PAGES: u64 = 64;
 
-// The content fingerprint is shared with the media index. Include the precise
-// modification time and stream selection, as the in-memory audio key does.
 fn source_key(sound: &SoundSource) -> Option<String> {
     static KEYS: OnceLock<Mutex<VecDeque<(SoundSource, String)>>> = OnceLock::new();
     let keys = KEYS.get_or_init(Mutex::default);
@@ -64,7 +58,6 @@ impl<'a> PeakFile<'a> {
         }
     }
 
-    // Fixed slots bound both the allocation and the largest sparse write.
     fn slot_size(&self) -> usize {
         128 + PAGE / BLOCK * self.bands * 18
     }
@@ -107,8 +100,6 @@ impl<'a> PeakFile<'a> {
         Some(file)
     }
 
-    // A background walk only needs to know which slots were written. A
-    // foreground restore always verifies the digest before displaying a page.
     fn payload_size(&mut self, index: u64) -> Option<usize> {
         let limit = self.slot_size() - 36;
         let file = self.seek(index, false)?;
@@ -163,10 +154,6 @@ impl<'a> PeakFile<'a> {
     }
 }
 
-// One permanent resolution, shared by all timeline scales. A page-wide
-// scale keeps peaks above full scale and quiet recordings representable.
-// Squared energy is stored as an amplitude, giving quiet signals the same
-// absolute precision as the extrema. Frame counts come from the page extent.
 #[derive(serde::Serialize, serde::Deserialize)]
 struct PackedPage {
     channels: u8,
@@ -261,11 +248,6 @@ fn append_range(bytes: &mut Vec<u8>, (lo, hi, squares): (i16, i16, i64), scale: 
     }
 }
 
-/// Transfer existing quantized cells directly to the timeline. Each record
-/// starts with channel count and amplitude scale (u32, f32), followed by
-/// channel-major min/max/RMS i16 triples, padded to the full page at EOF.
-/// The following f64 triples hold extrema and squared energy for each
-/// 32-cell group and then each channel, in the same units as the UI queries.
 pub(crate) fn cached_run(
     sound: &SoundSource,
     page: u32,
@@ -348,8 +330,6 @@ mod tests {
         let mut file = open(3);
         assert!(file.read(64).is_none());
         assert!(open(1).read(65).is_none());
-        // The source has no backing audio file. Both zoom resolutions must
-        // be served by exactly the same on-disk record.
         let generation = crate::wave_tiles::pages().lock().unwrap().generation;
         let mut reader = None;
         for width in [crate::wave_tiles::COARSE, BLOCK] {

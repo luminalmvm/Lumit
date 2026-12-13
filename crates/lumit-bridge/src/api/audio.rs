@@ -163,11 +163,6 @@ impl CompositionReference {
         crate::audio::scrub::jog_end();
     }
 
-    /// This comp's **mix** summarised over `[start_seconds, end_seconds)` of
-    /// comp time, in `buckets` buckets - what the Timeline's Sound mix row
-    /// draws: every layer through its fader, the master and the limiter, the
-    /// sound that actually leaves the machine.
-    ///
     /// Reads the prepared mix for this document snapshot. A silent mix has
     /// zero peaks. A mix still being prepared returns an empty response so
     /// the waveform can retry without keeping peaks from the previous edit.

@@ -1,7 +1,3 @@
-//! Source-clock audio pages for timeline waveforms. Trimmed copies share pages.
-//! The hot pages retain PCM for close zoom. Smaller peak blocks survive eviction
-//! of the PCM and serve wider views without decoding the source again.
-
 mod index;
 pub(crate) use index::{cached_run, SourceRange};
 
@@ -143,7 +139,6 @@ struct Page {
     pcm: Option<Arc<Vec<f32>>>,
 }
 
-/// Keep paired channels adjacent within each frequency band of a frame.
 fn page_samples(reader: &mut SoundReader, start: u64, bands: usize) -> Option<Vec<f32>> {
     if bands == 1 {
         return reader.read(start, PAGE, false).ok().map(|(pcm, _)| pcm);
@@ -208,8 +203,6 @@ fn load(
     if let Some(page) = cached() {
         return Some(page);
     }
-    // Adjacent tiles and linked clips often meet on one source page. Recheck
-    // after a concurrent builder finishes, without holding the cache over I/O.
     static BUILDERS: [Mutex<()>; 64] = [const { Mutex::new(()) }; 64];
     let _building = BUILDERS[index as usize % BUILDERS.len()].lock().ok()?;
     if let Some(page) = cached() {
@@ -368,9 +361,6 @@ pub(crate) fn read(
             let from = (first % PAGE as u64) as usize;
             let len = (last - first).min((PAGE - from) as u64) as usize;
             let to = from + len;
-            // Only merge coarse blocks when they cover exactly the same
-            // samples as the original 64-sample summaries. Trimmed, retimed
-            // and partial edge buckets keep their original precision.
             let block = if fine {
                 1
             } else if (from / BLOCK * BLOCK) % COARSE == 0

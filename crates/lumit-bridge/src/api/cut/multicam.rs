@@ -490,11 +490,6 @@ impl Edit<'_> {
         self.commit()
     }
 
-    /// Put `comp`'s stretch from `source_in` to `source_out` down at
-    /// `at_frame`, a multicam comp as a linked pair: its picture on `target`
-    /// or a new picture row, showing `picture`, and its sound on a sound row,
-    /// playing `sound`. With `with_picture` the picture clip plays its own
-    /// sound instead. An unset angle is the one the comp starts its clips on.
     #[allow(clippy::too_many_arguments)]
     pub(super) fn place_multicam(
         mut self,

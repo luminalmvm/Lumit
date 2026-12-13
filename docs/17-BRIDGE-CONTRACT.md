@@ -56,17 +56,38 @@ halves means a mismatched library refuses to start.
 
 ## Frames
 
-- The Viewer's frames cross as zero-copy shared textures only: D3D12 on Windows,
-  IOSurface on macOS, DMA-BUF on Linux. No pixels are copied.
-- A Linux frame also names the graphics card it is on, by the device numbers of its
-  nodes under `/dev/dri`. The runner compares them with the card Flutter draws with, and
-  refuses a frame NVIDIA's driver made on a different card, because the other card's
-  driver crashes on it. The Viewer then shows a message. A card that can't be named is never
-  refused.
+- On Windows and Linux the desktop shell, Viewer and renderer share a Vulkan device.
+  The Viewer receives an image handle. On macOS the runner uses an IOSurface.
+- With the optional Linux DMA-BUF transport, the runner checks the graphics device
+  before importing an NVIDIA frame. Importing it on another card can crash the driver.
 - Small, bounded stills still cross as pixels: thumbnails, scope traces, the dropper's
   window. The engine caps their size.
 - Scope traces, dropper reads, progress and frame timings ride the frame response stream.
   Timings only while the frontend asks for them.
+
+## Timeline media
+
+Placements share the source index across workspaces. A trim, slip or Retime edit
+changes the mapping from a screen column to source time. A relink or a change of
+interpretation can change the index itself. Keep drawing coordinates local to the
+visible range so adjacent columns stay distinct near the end of a long edit.
+
+- `color_strip_info` gives the source key, interpreted rate and picture count.
+  `color_strip_run` returns colours in time order and a flag for newly decoded
+  pictures. A page holds 64 frames. A negative count asks for pages ending at
+  the requested page. Zero reads up to 256 cached pages without starting a decoder.
+  Only the forward analysis pass fills gaps. A wide column uses each covered
+  frame in proportion to its overlap with the column.
+- `waveform_page` addresses 131,072 samples at 48 kHz. Each cell summarises
+  64 samples. Close views can read individual samples. A group of 32 cells
+  supplies extrema and squared energy only when the query includes the whole group.
+- `cached_waveform_run` can skip existing pages during background indexing.
+  For display, each page starts with a channel count (`u32`) and scale (`f32`),
+  then channel-major min, max and RMS triples (`i16`), padded to a full page.
+  Group and channel totals follow as min, max and squared energy triples (`f64`).
+  Values are little-endian. Verify the page digest before using cached totals.
+- `audio_mix_peaks` reads the prepared mix for the current edit. Zero peaks
+  mean silence. An empty result means the mix is pending or the bus has gone.
 
 ## Display text
 
@@ -77,9 +98,9 @@ Send the pieces. Layer names, file paths and the like are the user's and pass th
 
 ## Features
 
-`media`, `render` and the three `shared-texture` features are on by default. A feature
-changes what a function does, never whether it exists, so the Dart side is one shape on
-every platform.
+Rendering is always built. The bridge enables `media`, `desktop-vulkan` and
+`shared-texture-macos` by default. A feature changes what a function does and
+keeps the Dart API the same on every platform.
 
 ## Threads
 

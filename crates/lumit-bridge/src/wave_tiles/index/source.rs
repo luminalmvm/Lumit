@@ -1,6 +1,3 @@
-//! Read arbitrary sample intervals directly from the canonical 64-sample cells.
-//! The optional sidecar contains only exact aggregate statistics. The source
-//! cells stay in the original shard and every zoom uses the same range query.
 use super::{source_key, PeakFile, SoundSource, BLOCK, PAGE, SHARD_PAGES};
 use bincode::Options;
 use rayon::prelude::*;
@@ -29,8 +26,6 @@ impl Storage {
         #[cfg(windows)]
         if _complete_before {
             use std::os::windows::fs::OpenOptionsExt;
-            // Windows denies both existing and future write handles while this
-            // guard is open. An actively written shard uses an owned copy.
             if let Ok(guard) = std::fs::OpenOptions::new()
                 .read(true)
                 .share_mode(1 | 4)
@@ -91,7 +86,6 @@ impl Stats {
         self.squares += other.squares * weight;
     }
 }
-// Same fixed-int bincode header as PackedPage, up to the Vec's element count.
 #[derive(Deserialize)]
 struct Header {
     channels: u8,
@@ -262,8 +256,6 @@ impl Shard {
             }
             groups
         };
-        // Release the deny-write handle on incomplete shards so background
-        // analysis can continue adding pages while this window is displayed.
         #[cfg(windows)]
         let storage = if !complete && matches!(storage, Storage::Mapped { .. }) {
             Storage::Owned(storage.bytes().to_vec())
@@ -308,8 +300,6 @@ impl SourceRange {
         if last < first || last - first > 65536 {
             return None;
         }
-        // A new import usually has a prefix on disk. Let its page scheduler
-        // continue immediately instead of opening that entire prefix again.
         let mut peaks = PeakFile::new(sound, 1);
         peaks.payload_size(u64::from(last))?;
         peaks.payload_size(u64::from(first))?;
@@ -317,7 +307,6 @@ impl SourceRange {
             .join(crate::timeline_cache::WAVEFORMS)
             .join(source_key(sound)?);
         let begin = first / SHARD_PAGES as u32;
-        // Clips, panels and trims can share the same source shard.
         static LIVE: OnceLock<Mutex<HashMap<PathBuf, Weak<Shard>>>> = OnceLock::new();
         let live = LIVE.get_or_init(Default::default);
         let end = last / SHARD_PAGES as u32;
@@ -353,7 +342,6 @@ impl SourceRange {
             };
             Some(shard)
         };
-        // Bound simultaneous disk reads across panels and overlapping clips.
         static POOL: OnceLock<Option<rayon::ThreadPool>> = OnceLock::new();
         let pool = POOL.get_or_init(|| {
             rayon::ThreadPoolBuilder::new()
@@ -533,8 +521,6 @@ mod tests {
         assert!(reference.chunks(6).eq(backwards.chunks(6).rev()));
         assert!(reopened.columns(&[0., f64::NAN]).is_none());
         drop(reopened);
-        // Damaged helpers are derived again. A damaged canonical page is
-        // never drawn, even if an old aggregate for its position exists.
         std::fs::write(path.with_extension("ranges1"), b"partial").unwrap();
         assert_eq!(source().columns(&points).unwrap(), reference);
         bytes[100] ^= 1;

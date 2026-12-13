@@ -294,7 +294,6 @@ impl Slope {
     }
 }
 
-/// Streaming crossover shared by the persistent pyramid and on-demand waveform pages.
 pub struct WaveformBands {
     low: Slope,
     mid_high: Slope,

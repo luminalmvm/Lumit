@@ -87,9 +87,6 @@ impl LayerReference {
                 };
                 let bands = BridgeAudioPeaks::bands_of(multiwave);
                 let mut values = Vec::with_capacity(summaries.len() * bands.len() * buckets * 3);
-                // Ordinary trims are a continuous source window. Read its columns
-                // in one pass so decoding sample blocks or warming band filters
-                // does not restart for every displayed column.
                 let edges = clip.retime.as_ref().map(|_| {
                     let step = (end - start) / buckets as f64;
                     (0..=buckets)

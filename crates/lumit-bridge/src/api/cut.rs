@@ -1311,17 +1311,6 @@ impl CompositionReference {
     /// is cut there first, and layers of other kinds that start at or after
     /// the point move too. Without it the clip overwrites what it lands on.
     ///
-    /// **Picture and sound are two linked clips.** With `linked`, a file
-    /// holding both also puts its sound down as a clip on an audio-only
-    /// Sequence layer: the one this picture layer's clips are already linked
-    /// to, else the first with room, else a new one at the bottom of the
-    /// stack. The picture clip is then silent, so the sound is heard from the
-    /// linked clip alone. With `with_picture` the picture clip keeps its sound
-    /// and no sound clip is made. A picture layer whose audible switch is off
-    /// keeps its sound on linked clips whichever is asked. A file with no
-    /// picture, or any file placed on an audio-only target, puts down its
-    /// sound alone.
-    ///
     /// **A file with several audio streams** arrives as `arrival` says: its
     /// first stream as a file with one does, which is also what leaving it
     /// out means, every stream mixed in the one sound clip, or a linked sound

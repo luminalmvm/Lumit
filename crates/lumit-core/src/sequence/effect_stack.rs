@@ -56,7 +56,6 @@ pub(crate) fn worn_for_picture(
             gain,
             ..
         } => (
-            // An overlap drawn apart draws each clip on its own, each with its own stack.
             if transition::drawn_apart(doc, layer, outgoing, incoming) {
                 Vec::new()
             } else {

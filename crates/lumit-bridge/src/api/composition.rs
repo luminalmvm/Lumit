@@ -740,18 +740,11 @@ impl CompositionReference {
         Ok(())
     }
 
-    /// Whether this comp has been **mixed** (docs/impl/audio-timeline.md §2):
-    /// false until the first edit is made in the Audio timeline, and false
-    /// again once the mix is converted to a precomp. The layer Timeline stands
-    /// its Sound mix row on this and folds the Audio layers under it.
     #[frb(sync)]
     pub fn sound_mix(&self) -> Result<bool, BridgeError> {
         Ok(self.composition()?.sound_mix)
     }
 
-    /// Set or clear the mix mark, as one undoable step. The Audio timeline
-    /// writes it on the first edit made in the panel, and skips a comp that
-    /// is already marked, so looking at a mix writes nothing.
     #[frb(sync)]
     pub fn set_sound_mix(&self, mixed: bool) -> Result<(), BridgeError> {
         self.commit(lumit_core::ops::Op::SetSoundMix {
@@ -792,14 +785,6 @@ impl CompositionReference {
     /// the parent's other sound before the pack and has to go on silencing it
     /// after. Audio-only is also what keeps it out of the picture's own solo
     /// count, which a soloed layer that draws nothing would else blank.
-    ///
-    /// One undo group around the two commits, because one Ctrl-Z has to put
-    /// the layers *and* the Sound mix row back: the pack and the clearing are
-    /// halves of the same act, and either alone leaves a comp that reads wrong.
-    /// The set is every layer that reads as `BridgeLayerKind::Audio` or `Bus`, which is
-    /// exactly what the Timeline's fold takes, so what is packed is what the
-    /// user sees folded under the row. The new comps start unmixed, and there
-    /// is no road back from a precomp to a mix.
     #[frb(sync)]
     pub fn precompose_sound_mix(&self, name: String) -> Result<LayerReference, BridgeError> {
         use crate::api::layer::{bridge_kind, BridgeLayerKind};
