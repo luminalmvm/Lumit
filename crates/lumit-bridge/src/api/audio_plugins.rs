@@ -1,0 +1,243 @@
+use super::BridgeError;
+use crate::frb_generated::StreamSink;
+use flutter_rust_bridge::frb;
+use lumit_project::plugins::PluginPrefs;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+
+#[cfg(not(target_arch = "wasm32"))]
+use lumit_aplug::discover::ScanCache;
+
+static SCANNING: AtomicBool = AtomicBool::new(false);
+static CATALOGUE_VERSION: AtomicU64 = AtomicU64::new(0);
+
+#[frb(ignore)]
+pub(crate) fn catalogue_version() -> u64 {
+    CATALOGUE_VERSION.load(Ordering::Acquire)
+}
+
+struct ScanSlot;
+
+impl Drop for ScanSlot {
+    fn drop(&mut self) {
+        SCANNING.store(false, Ordering::Release);
+    }
+}
+
+#[frb(opaque)]
+pub struct AudioPluginScan {
+    cancelled: AtomicBool,
+}
+
+impl AudioPluginScan {
+    #[frb(sync)]
+    pub fn new() -> Self {
+        Self { cancelled: AtomicBool::new(false) }
+    }
+
+    #[frb(sync)]
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::Release);
+    }
+
+    pub fn run(
+        &self,
+        module: Option<String>,
+        progress: Option<StreamSink<super::effect::BridgeScanProgress>>,
+    ) -> Result<BridgeAudioPlugins, BridgeError> {
+        scan(module.as_deref().map(Path::new), &|| self.cancelled.load(Ordering::Acquire), &mut |path, done, total| {
+            if let Some(progress) = &progress {
+                let _ = progress.add(super::effect::BridgeScanProgress {
+                    stage: super::effect::BridgeScanStage::Audio,
+                    bundle: label_of(path),
+                    effect: String::new(),
+                    done: u32::try_from(done).unwrap_or(u32::MAX),
+                    total: u32::try_from(total).unwrap_or(u32::MAX),
+                });
+            }
+        })?;
+        Ok(audio_plugin_preferences())
+    }
+}
+
+impl Default for AudioPluginScan {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+#[frb(non_opaque)]
+pub struct BridgeAudioPluginRow {
+    pub effect: Option<String>,
+    pub name: String,
+    pub vendor: String,
+    pub format: String,
+    pub module: String,
+    pub enabled: bool,
+    pub issue: Option<String>,
+}
+
+#[frb(non_opaque)]
+pub struct BridgeAudioPlugins {
+    pub standard_folders: Vec<String>,
+    pub custom_folders: Vec<String>,
+    pub plugins: Vec<BridgeAudioPluginRow>,
+}
+
+pub fn audio_plugin_preferences() -> BridgeAudioPlugins {
+    snapshot(PluginPrefs::load_default())
+}
+
+pub fn set_audio_plugin_folder(path: String, add: bool) -> Result<BridgeAudioPlugins, BridgeError> {
+    let path = PathBuf::from(path);
+    if add && (!path.is_absolute() || !path.is_dir()) {
+        return Err(BridgeError::MediaPathUnresolved);
+    }
+    let prefs = PluginPrefs::update_default(|prefs| {
+        if add && !prefs.audio_folders.contains(&path) {
+            prefs.audio_folders.push(path);
+        } else if !add {
+            prefs.audio_folders.retain(|folder| folder != &path);
+        }
+    }).map_err(|_| BridgeError::WriteFailed)?;
+    Ok(snapshot(prefs))
+}
+
+pub fn set_audio_plugin_enabled(effect: String, enabled: bool) -> Result<BridgeAudioPlugins, BridgeError> {
+    super::effect::set_plugin_enabled(effect, enabled)?;
+    Ok(audio_plugin_preferences())
+}
+
+fn paths_as_strings(paths: Vec<PathBuf>) -> Vec<String> {
+    paths.into_iter().map(|path| path.to_string_lossy().into_owned()).collect()
+}
+
+fn label_of(path: &Path) -> String {
+    path.file_stem().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
+}
+
+fn snapshot(prefs: PluginPrefs) -> BridgeAudioPlugins {
+    #[cfg(not(target_arch = "wasm32"))]
+    let plugins = {
+        use lumit_aplug::schema::match_name;
+        let cache: ScanCache = serde_json::from_value(prefs.audio_cache).unwrap_or_default();
+        let mut plugins = Vec::new();
+        let mut seen = std::collections::BTreeSet::new();
+        for (path, cached) in cache {
+            for descriptor in cached.described {
+                let effect = match_name(&descriptor);
+                if seen.insert(effect.clone()) {
+                    let format = if effect.starts_with("clap:") { "CLAP" } else { "VST3" };
+                    plugins.push(BridgeAudioPluginRow {
+                        effect: Some(effect),
+                        name: descriptor.label,
+                        vendor: descriptor.vendor,
+                        format: format.to_owned(),
+                        module: path.to_string_lossy().into_owned(),
+                        enabled: !prefs.disabled.contains(&descriptor.id),
+                        issue: None,
+                    });
+                }
+            }
+        }
+        for entry in prefs.audio_rejections {
+            if let Some((module, reason)) = entry.split_once(": ") {
+                let path = Path::new(module);
+                let format = if path.extension().is_some_and(|ext| ext == "vst3") { "VST3" } else { "CLAP" };
+                plugins.push(BridgeAudioPluginRow {
+                    effect: None,
+                    name: label_of(path),
+                    vendor: String::new(),
+                    format: format.to_owned(),
+                    module: module.to_owned(),
+                    enabled: false,
+                    issue: Some(reason.to_owned()),
+                });
+            }
+        }
+        plugins.sort_by_cached_key(|row| row.name.to_lowercase());
+        plugins
+    };
+    #[cfg(target_arch = "wasm32")]
+    let plugins = Vec::new();
+    BridgeAudioPlugins {
+        standard_folders: paths_as_strings(lumit_aplug::discover::search_paths()),
+        custom_folders: paths_as_strings(prefs.audio_folders),
+        plugins,
+    }
+}
+
+#[frb(ignore)]
+pub(super) fn scan(
+    retry: Option<&Path>,
+    cancelled: &dyn Fn() -> bool,
+    progress: &mut dyn FnMut(&Path, usize, usize),
+) -> Result<super::effect::BridgePluginScan, BridgeError> {
+    SCANNING.compare_exchange(false, true, Ordering::AcqRel, Ordering::Relaxed)
+        .map_err(|_| BridgeError::AnalysisBusy)?;
+    let _slot = ScanSlot;
+    scan_inner(retry, cancelled, progress)
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn scan_inner(
+    retry: Option<&Path>,
+    cancelled: &dyn Fn() -> bool,
+    progress: &mut dyn FnMut(&Path, usize, usize),
+) -> Result<super::effect::BridgePluginScan, BridgeError> {
+    use lumit_aplug::{discover, ipc::broker, schema::match_name};
+    use lumit_core::fx::{builtins::audio_plugin_id, catalogue::BUILTIN_DEFS};
+    use std::collections::BTreeSet;
+
+    let prefs = PluginPrefs::load_default();
+    let mut paths = discover::search_paths();
+    paths.extend(prefs.audio_folders);
+    broker::set_disabled(&prefs.disabled);
+    let mut cache: ScanCache = serde_json::from_value(prefs.audio_cache).unwrap_or_default();
+    if let Some(module) = retry {
+        cache.remove(module);
+    }
+    let outcome = discover::scan_brokered_controlled(
+        &paths, &broker::session_disabled(), None, &mut cache, progress, cancelled,
+    );
+    if cancelled() {
+        return Ok(super::effect::BridgePluginScan::default());
+    }
+    let present: BTreeSet<String> = cache.values().flat_map(|module| module.described.iter().map(match_name))
+        .chain(outcome.found.iter().map(|plugin| plugin.match_name.clone()))
+        .collect();
+    let encoded = serde_json::to_value(&cache).map_err(|_| BridgeError::WriteFailed)?;
+    PluginPrefs::update_default(|latest| {
+        latest.audio_cache = encoded;
+        latest.audio_rejections = outcome.skipped.clone();
+    }).map_err(|_| BridgeError::WriteFailed)?;
+    let mut removed = false;
+    for schema in BUILTIN_DEFS.iter().map(|def| def.schema()) {
+        let name = schema.match_name;
+        if audio_plugin_id(name).is_some() && !present.contains(name) {
+            BUILTIN_DEFS.remove_registered(name);
+            removed = true;
+        }
+    }
+    let mut registered = Vec::new();
+    for plugin in outcome.found {
+        if BUILTIN_DEFS.get(&plugin.match_name).is_none()
+            && BUILTIN_DEFS.register(plugin.def.leak())
+        {
+            registered.push(plugin.label);
+        }
+    }
+    if removed || !registered.is_empty() {
+        CATALOGUE_VERSION.fetch_add(1, Ordering::Release);
+    }
+    Ok(super::effect::BridgePluginScan { registered, skipped: outcome.skipped })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn scan_inner(
+    _retry: Option<&Path>,
+    _cancelled: &dyn Fn() -> bool,
+    _progress: &mut dyn FnMut(&Path, usize, usize),
+) -> Result<super::effect::BridgePluginScan, BridgeError> {
+    Ok(super::effect::BridgePluginScan::default())
+}

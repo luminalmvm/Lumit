@@ -537,6 +537,20 @@ impl Broker {
         steady: i64,
         margin: Duration,
     ) -> Result<(), String> {
+        self.process_routed(instance, input, None, output, events, steady, margin)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub fn process_routed(
+        &mut self,
+        instance: InstanceId,
+        input: &[f32],
+        sidechain: Option<&[f32]>,
+        output: &mut [f32],
+        events: &[ParamEvent],
+        steady: i64,
+        margin: Duration,
+    ) -> Result<(), String> {
         if self.disabled {
             return Err("the plugin is disabled for this session".to_owned());
         }
@@ -549,10 +563,18 @@ impl Broker {
         if let Err(error) = self.ring.write_block(in_slot, input) {
             return Err(error.to_string());
         }
+        let sidechain = if let Some(samples) = sidechain {
+            let slot = self.take_slot();
+            self.ring.write_block(slot, samples).map_err(|error| error.to_string())?;
+            Some(slot)
+        } else {
+            None
+        };
 
         let message = HostMessage::Process {
             instance,
             input: in_slot,
+            sidechain,
             output: out_slot,
             events: events.to_vec(),
             steady,
@@ -581,6 +603,26 @@ impl Broker {
                 Ok(bytes)
             }
             Ok(_) => Err(BrokerError::Unexpected("something other than a state blob")),
+            Err(fault) => Err(self.fault_error(&fault)),
+        }
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn show_editor(&mut self, instance: InstanceId, title: String) -> Result<(), BrokerError> {
+        let control = self.config.quirks.control_timeout;
+        match self.action(&HostMessage::ShowEditor { instance, title }, HANDSHAKE_TIMEOUT.max(control)) {
+            Ok(BrokerMessage::EditorOpen) => Ok(()),
+            Ok(_) => Err(BrokerError::Unexpected("something other than an editor")),
+            Err(fault) => Err(self.fault_error(&fault)),
+        }
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn read_editor(&mut self, instance: InstanceId, close: bool) -> Result<BrokerMessage, BrokerError> {
+        let control = self.config.quirks.control_timeout;
+        match self.action(&HostMessage::ReadEditor { instance, close }, control) {
+            Ok(status @ (BrokerMessage::EditorOpen | BrokerMessage::EditorClosed { .. })) => Ok(status),
+            Ok(_) => Err(BrokerError::Unexpected("something other than an editor status")),
             Err(fault) => Err(self.fault_error(&fault)),
         }
     }

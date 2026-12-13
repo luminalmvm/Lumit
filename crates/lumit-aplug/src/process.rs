@@ -69,6 +69,7 @@ pub struct Block {
     /// Planar input: channel 0's frames, then channel 1's.
     input: Vec<f32>,
     output: Vec<f32>,
+    sidechain: Vec<f32>,
     /// The events for this block, time-sorted. CLAP calls an unsorted list
     /// undefined, and real plugins crash on one (§9).
     events: Vec<clap_event_param_value>,
@@ -86,6 +87,7 @@ impl Block {
         Self {
             input: vec![0.0; BLOCK_FRAMES * CHANNELS],
             output: vec![0.0; BLOCK_FRAMES * CHANNELS],
+            sidechain: vec![0.0; BLOCK_FRAMES * CHANNELS],
             // A block's events are one per automated parameter at this control
             // rate; sixteen covers every plugin worth automating and the Vec
             // grows once if one ever exceeds it.
@@ -106,6 +108,30 @@ impl Block {
                 }
             }
         }
+    }
+
+    pub fn load_sidechain(&mut self, src: &[f32]) {
+        self.sidechain.fill(0.0);
+        for (frame, pair) in src.chunks_exact(2).take(BLOCK_FRAMES).enumerate() {
+            self.sidechain[frame] = pair[0];
+            self.sidechain[BLOCK_FRAMES + frame] = pair[1];
+        }
+    }
+
+    pub(crate) fn fold_sidechain(&mut self) {
+        let (left, right) = self.sidechain.split_at_mut(BLOCK_FRAMES);
+        for (left, right) in left.iter_mut().zip(right) {
+            *left = *left * 0.5 + *right * 0.5;
+        }
+    }
+
+    pub(crate) fn repeat_mono_output(&mut self) {
+        let (left, right) = self.output.split_at_mut(BLOCK_FRAMES);
+        right.copy_from_slice(left);
+    }
+
+    pub(crate) fn routed_planes(&mut self) -> (&mut [f32], &mut [f32], &mut [f32]) {
+        (&mut self.input, &mut self.output, &mut self.sidechain)
     }
 
     pub fn store(&self, dst: &mut [f32]) {
@@ -149,15 +175,10 @@ impl Block {
     /// sorted events. One method rather than three because the buffers are
     /// handed over as `*mut` and the events as `*const` **in the same call**,
     /// and three borrows of one block cannot be taken separately.
-    pub(crate) fn parts(&mut self) -> (&mut [f32], &mut [f32], &[clap_event_param_value]) {
-        (&mut self.input, &mut self.output, &self.events)
+    pub(crate) fn parts(&mut self) -> (&mut [f32], &mut [f32], &mut [f32], &[clap_event_param_value]) {
+        (&mut self.input, &mut self.output, &mut self.sidechain, &self.events)
     }
 
-    /// The two planar buffers, for a boundary that carries its events some other
-    /// way — VST3's ride in a queue object rather than in the call.
-    pub(crate) fn planes(&mut self) -> (&mut [f32], &mut [f32]) {
-        (&mut self.input, &mut self.output)
-    }
 }
 
 pub(crate) fn to_clap(event: &ParamEvent) -> clap_event_param_value {

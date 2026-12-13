@@ -29,16 +29,19 @@ import 'package:flutter/foundation.dart'
     show TargetPlatform, defaultTargetPlatform, kDebugMode, kIsWeb;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
+import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart'
+    show RustStreamSink;
 import 'package:lumit_flutter/state/platform.dart'
     if (dart.library.js_interop) 'package:lumit_flutter/state/platform_web.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/audio.dart';
+import 'package:lumit_flutter/src/rust/api/audio_plugins.dart';
 import 'package:lumit_flutter/src/rust/api/blender.dart';
 import 'package:lumit_flutter/src/rust/api/cache.dart';
 import 'package:lumit_flutter/l10n/engine_labels.dart';
 import 'package:lumit_flutter/panels/cut_kinds.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart'
-    show BridgeExpressionLanguage, BridgeFfxImport, importFfxPresets;
+    show BridgeExpressionLanguage, BridgeFfxImport, BridgeScanProgress, importFfxPresets;
 import 'package:lumit_flutter/src/rust/api/export.dart';
 import 'package:lumit_flutter/src/rust/api/extensions.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
@@ -53,6 +56,7 @@ import 'package:provider/provider.dart';
 import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
+import '../panels/effect_param_row_frb.dart' show effectSchema;
 import '../state/addons.dart';
 import '../state/app_icon.dart';
 import '../state/background.dart';
@@ -100,6 +104,8 @@ import 'theme_editor_frb.dart';
 import 'theme_name_dialog.dart';
 import 'update_dialog_frb.dart';
 import 'window_frame.dart';
+
+part 'settings_audio_plugins.dart';
 
 /// The smallest budget worth setting, in MiB. Below this the cache holds a
 /// frame or two and costs more in bookkeeping than it saves.
@@ -154,6 +160,7 @@ enum SettingsPage {
   timeline,
   viewer,
   audio,
+  audioPlugins,
   autosave,
   export,
   previewAndCache,
@@ -175,6 +182,7 @@ enum SettingsPage {
         SettingsPage.timeline => l10n.panelTimeline,
         SettingsPage.viewer => l10n.panelViewer,
         SettingsPage.audio => l10n.settingsPageAudio,
+        SettingsPage.audioPlugins => l10n.settingsPageAudioPlugins,
         SettingsPage.autosave => l10n.settingsPageAutosave,
         SettingsPage.export => l10n.settingsPageExport,
         SettingsPage.addons => l10n.settingsPageAddons,
@@ -185,7 +193,7 @@ enum SettingsPage {
   /// The pages in the sidebar. A page has no account, addons or extensions.
   static List<SettingsPage> get shown => [
         for (final page in values)
-          if (!kIsWeb || (page != account && page != addons)) page,
+          if (!kIsWeb || (page != account && page != addons && page != audioPlugins)) page,
       ];
 }
 
@@ -249,6 +257,11 @@ class _SettingsWindow extends StatefulWidget {
 enum CacheScope { everywhere, thisProject }
 
 class _SettingsWindowState extends State<_SettingsWindow> {
+  BridgeAudioPlugins? _audioPlugins;
+  AudioPluginScan? _pluginScan;
+  BridgeScanProgress? _pluginProgress;
+  bool _updatingPlugins = false;
+  void _updatePluginSettings(VoidCallback change) => setState(change);
   late SettingsPage _page = SettingsPage.shown.contains(widget.initialPage)
       ? widget.initialPage
       : SettingsPage.general;
@@ -425,6 +438,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
     } else {
       _unwatchAddons();
     }
+    if (page == SettingsPage.audioPlugins) unawaited(_readAudioPlugins());
     if (page == SettingsPage.previewAndCache) {
       _perfTimer ??= Timer.periodic(
           const Duration(seconds: 1), (_) => setState(_pollPerf));
@@ -517,10 +531,11 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   }
 
   Widget? _row(LumitTheme t, String title, Widget control,
-      {String description = ''}) {
-    if (!_matches(title)) return null;
+      {String description = '', String searchTerms = ''}) {
+    final searchable = searchTerms.isEmpty ? title : '$title $searchTerms';
+    if (!_matches(searchable)) return null;
     final row = _keyed(title, settingsRow(t, title, description, control));
-    if (_keepEveryRow && _saysQuery(title)) _matched.add(row);
+    if (_keepEveryRow && _saysQuery(searchable)) _matched.add(row);
     return row;
   }
 
@@ -574,7 +589,8 @@ class _SettingsWindowState extends State<_SettingsWindow> {
   /// Whether [page] holds anything Reset page puts back. The Shortcuts page
   /// goes back to the stock keymap; Account and Addons hold no settings.
   static bool _resettable(SettingsPage page) =>
-      page != SettingsPage.account && page != SettingsPage.addons;
+      page != SettingsPage.account && page != SettingsPage.addons &&
+      page != SettingsPage.audioPlugins;
 
   /// Whether Reset page would change anything on [page], from what its rows
   /// said as it was last built. The keymap is asked whole, as a search may
@@ -1020,6 +1036,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
         SettingsPage.timeline => _timeline(t, ui),
         SettingsPage.viewer => _viewer(t, ui),
         SettingsPage.audio => _audioPage(t, ui),
+        SettingsPage.audioPlugins => _audioPluginPage(t),
         SettingsPage.autosave => _autosavePage(t, ui),
         SettingsPage.export => _exportPage(t, ui),
         SettingsPage.addons => _addonsPage(t, ui),
@@ -3935,6 +3952,7 @@ class _SettingsWindowState extends State<_SettingsWindow> {
 
   @override
   void dispose() {
+    _pluginScan?.cancel();
     // A window shut with the pointer still on a swatch gets no exit, so the
     // previewed accent is put back here, once the tree has settled.
     if (_endAccentPreview case final end?) scheduleMicrotask(end);

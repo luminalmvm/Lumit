@@ -31,7 +31,6 @@ use std::ffi::{c_void, CStr, CString};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
-use clap_sys::audio_buffer::clap_audio_buffer;
 use clap_sys::ext::audio_ports::{
     clap_audio_port_info, clap_plugin_audio_ports, CLAP_AUDIO_PORT_IS_MAIN, CLAP_EXT_AUDIO_PORTS,
 };
@@ -51,8 +50,11 @@ use thiserror::Error;
 use crate::describe::{ParamDescription, PortInfo, Ports};
 use crate::module::{text, Module, ModuleError};
 use crate::process::ParamEvent;
-use crate::process::{input_events, output_events, to_clap, Block, BLOCK_FRAMES, CHANNELS};
+use crate::process::{input_events, output_events, to_clap, Block, BLOCK_FRAMES};
 use lumit_core::fx::audio_chain::Denormals;
+
+#[cfg(windows)]
+mod editor;
 
 /// Everything a plugin can refuse to do, as a value.
 ///
@@ -61,6 +63,8 @@ use lumit_core::fx::audio_chain::Denormals;
 /// calm badge on the layer.
 #[derive(Debug, Error)]
 pub enum HostError {
+    #[error("the plugin's editor is not available")]
+    EditorUnavailable,
     #[error(transparent)]
     Module(#[from] ModuleError),
     #[error("the module has no plugin called {0:?}")]
@@ -213,6 +217,9 @@ pub struct Instance {
     plugin: *const clap_plugin,
     activated: bool,
     processing: bool,
+    routing: Option<crate::clap_routing::ClapRouting>,
+    #[cfg(windows)]
+    editor: Option<editor::Editor>,
 }
 
 // SAFETY: an instance owns everything it points at — the module keeps the
@@ -244,6 +251,9 @@ impl Instance {
             plugin,
             activated: false,
             processing: false,
+            routing: None,
+            #[cfg(windows)]
+            editor: None,
         };
         let Some(init) = instance.vtable().init else {
             return Err(HostError::InitRefused);
@@ -526,9 +536,14 @@ impl Instance {
     ///
     /// [`HostError::ActivateRefused`].
     pub fn activate(&mut self, rate: f64) -> Result<(), HostError> {
+        self.activate_routed(rate, Default::default())
+    }
+
+    pub(crate) fn activate_routed(&mut self, rate: f64, ports: crate::ipc::proto::PortSetup) -> Result<(), HostError> {
         if self.activated {
             return Ok(());
         }
+        let routing = crate::clap_routing::ClapRouting::new(self.ports(), ports)?;
         let frames = u32::try_from(BLOCK_FRAMES).unwrap_or(u32::MAX);
         let Some(activate) = self.vtable().activate else {
             return Err(HostError::ActivateRefused);
@@ -537,6 +552,7 @@ impl Instance {
         if !unsafe { activate(self.plugin, rate, frames, frames) } {
             return Err(HostError::ActivateRefused);
         }
+        self.routing = Some(routing);
         self.activated = true;
         Ok(())
     }
@@ -577,40 +593,26 @@ impl Instance {
             return Err(HostError::NotProcessing);
         };
 
-        let (input, output, events) = block.parts();
+        let routing = self.routing.as_mut().ok_or(HostError::BusRefused)?;
+        let mono = routing.mono();
+        if routing.mono_key() {
+            block.fold_sidechain();
+        }
+        let (input, output, sidechain, events) = block.parts();
         let mut slot: &[_] = events;
         let incoming = input_events(&mut slot);
         let outgoing = output_events();
 
-        // Separate in and out, always: in-place is where plugin bugs live (§9).
-        let (in_left, in_right) = input.split_at_mut(BLOCK_FRAMES);
-        let (out_left, out_right) = output.split_at_mut(BLOCK_FRAMES);
-        let mut in_planes: [*mut f32; CHANNELS] = [in_left.as_mut_ptr(), in_right.as_mut_ptr()];
-        let mut out_planes: [*mut f32; CHANNELS] = [out_left.as_mut_ptr(), out_right.as_mut_ptr()];
-
-        let incoming_audio = clap_audio_buffer {
-            data32: in_planes.as_mut_ptr(),
-            data64: std::ptr::null_mut(),
-            channel_count: u32::try_from(CHANNELS).unwrap_or(2),
-            latency: 0,
-            constant_mask: 0,
-        };
-        let mut outgoing_audio = clap_audio_buffer {
-            data32: out_planes.as_mut_ptr(),
-            data64: std::ptr::null_mut(),
-            channel_count: u32::try_from(CHANNELS).unwrap_or(2),
-            latency: 0,
-            constant_mask: 0,
-        };
+        let (incoming_audio, outgoing_audio) = routing.buffers(input, output, sidechain);
 
         let call = clap_process {
             steady_time: steady,
             frames_count: u32::try_from(BLOCK_FRAMES).unwrap_or(u32::MAX),
             transport: std::ptr::null(),
-            audio_inputs: &incoming_audio,
-            audio_outputs: &mut outgoing_audio,
-            audio_inputs_count: 1,
-            audio_outputs_count: 1,
+            audio_inputs: incoming_audio.as_ptr(),
+            audio_outputs: outgoing_audio.as_mut_ptr(),
+            audio_inputs_count: incoming_audio.len() as u32,
+            audio_outputs_count: outgoing_audio.len() as u32,
             in_events: &incoming,
             out_events: &outgoing,
         };
@@ -625,6 +627,9 @@ impl Instance {
         let status = unsafe { process(self.plugin, &call) };
         if status == CLAP_PROCESS_ERROR {
             return Err(HostError::ProcessFailed);
+        }
+        if mono {
+            block.repeat_mono_output();
         }
         Ok(())
     }
@@ -659,6 +664,8 @@ impl Instance {
 
 impl Drop for Instance {
     fn drop(&mut self) {
+        #[cfg(windows)]
+        self.close_editor();
         self.deactivate();
         if let Some(destroy) = self.vtable().destroy {
             // SAFETY: the plugin's own function, called once, after it has been

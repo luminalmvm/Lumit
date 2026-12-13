@@ -76,8 +76,14 @@ use vst3::{uid, Class, ComPtr, ComWrapper};
 
 use crate::describe::{ParamDescription, PortInfo, Ports};
 use crate::instance::HostError;
+use crate::ipc::proto::PortSetup;
 use crate::module::{ModuleEntry, ModuleError};
 use crate::process::{Block, ParamEvent, BLOCK_FRAMES, CHANNELS};
+use crate::port_routing::PortRouting;
+use vst3::Steinberg::Vst::AudioBusBuffers;
+mod messages;
+#[cfg(windows)]
+mod editor;
 
 /// The class category a plugin that makes sound declares. VST3 spells the
 /// category as prose in a fixed-width field; a module also holds controller
@@ -390,6 +396,12 @@ pub struct Vst3Instance {
     offline: bool,
     activated: bool,
     processing: bool,
+    routing: Option<PortRouting>,
+    inputs: Vec<AudioBusBuffers>,
+    outputs: Vec<AudioBusBuffers>,
+    connections: Option<messages::Connections>,
+    #[cfg(windows)]
+    editor: Option<editor::Editor>,
 }
 
 // SAFETY: an instance owns everything it points at — the module keeps the
@@ -447,6 +459,8 @@ impl Vst3Instance {
         };
 
         let handler = ComWrapper::new(Handler::default());
+        let connections = controller.as_ref()
+            .filter(|_| split).and_then(|controller| messages::Connections::open(&component, controller));
         if let Some(controller) = controller.as_ref() {
             if let Some(pointer) = handler.to_com_ptr::<IComponentHandler>() {
                 // SAFETY: the controller's own function, with a handler that
@@ -468,6 +482,12 @@ impl Vst3Instance {
             offline: false,
             activated: false,
             processing: false,
+            routing: None,
+            inputs: Vec::new(),
+            outputs: Vec::new(),
+            connections,
+            #[cfg(windows)]
+            editor: None,
         })
     }
 
@@ -587,6 +607,11 @@ impl Vst3Instance {
     #[must_use]
     pub const fn reports_latency(&self) -> bool {
         true
+    }
+
+    pub(crate) fn param_value(&self, id: u32) -> Option<f64> {
+        let controller = self.controller.as_ref()?;
+        Some(unsafe { controller.normalizedParamToPlain(id, controller.getParamNormalized(id)) })
     }
 
     /// The latency the plugin reports, in samples.
@@ -723,18 +748,39 @@ impl Vst3Instance {
     /// [`HostError::BusRefused`] when the plugin will not take a stereo pair,
     /// and [`HostError::ActivateRefused`].
     pub fn activate(&mut self, rate: f64) -> Result<(), HostError> {
+        self.activate_routed(rate, PortSetup::default())
+    }
+
+    pub(crate) fn activate_routed(&mut self, rate: f64, setup_ports: PortSetup) -> Result<(), HostError> {
         if self.activated {
             return Ok(());
         }
-        let mut stereo = SpeakerArr::kStereo;
-        // SAFETY: the plugin's own function, with one arrangement each way,
+        let ports = self.ports();
+        let route = PortRouting::from_ports(&ports, setup_ports)?;
+        let main = if setup_ports.mono { SpeakerArr::kMono } else { SpeakerArr::kStereo };
+        let reported = |input: bool, index: usize| {
+            let mut arrangement = 0;
+            let direction = if input { BusDirections_::kInput } else { BusDirections_::kOutput };
+            unsafe {
+                self.processor.getBusArrangement(direction as i32, index as i32, &mut arrangement);
+            }
+            arrangement
+        };
+        let mut inputs: Vec<_> = (0..ports.inputs.len()).map(|i| reported(true, i)).collect();
+        let mut outputs: Vec<_> = (0..ports.outputs.len()).map(|i| reported(false, i)).collect();
+        inputs[route.main_in] = main;
+        outputs[route.main_out] = main;
+        if let Some((index, channels)) = route.key {
+            inputs[index] = if channels == 1 { SpeakerArr::kMono } else { SpeakerArr::kStereo };
+        }
+        // SAFETY: the plugin's own function, with the arrangements for its buses,
         // while the plugin is inactive.
         let arranged = unsafe {
             self.processor.setBusArrangements(
-                std::ptr::addr_of_mut!(stereo),
-                1,
-                std::ptr::addr_of_mut!(stereo),
-                1,
+                inputs.as_mut_ptr(),
+                inputs.len() as i32,
+                outputs.as_mut_ptr(),
+                outputs.len() as i32,
             )
         };
         if arranged != kResultOk && arranged != kResultTrue {
@@ -749,7 +795,12 @@ impl Vst3Instance {
         ] {
             let count = self.bus_count(is_input);
             for index in 0..count {
-                let on = u8::from(index == 0);
+                let i = index as usize;
+                let on = u8::from(if is_input {
+                    i == route.main_in || route.key.is_some_and(|(key, _)| i == key)
+                } else {
+                    i == route.main_out
+                });
                 // SAFETY: `index` is below the count the plugin reported.
                 unsafe {
                     self.component.activateBus(
@@ -780,6 +831,9 @@ impl Vst3Instance {
         if unsafe { self.component.setActive(1) } != kResultOk {
             return Err(HostError::ActivateRefused);
         }
+        self.inputs.resize_with(inputs.len(), empty_bus);
+        self.outputs.resize_with(outputs.len(), empty_bus);
+        self.routing = Some(route);
         self.activated = true;
         Ok(())
     }
@@ -792,8 +846,9 @@ impl Vst3Instance {
             return Err(HostError::StartRefused);
         }
         // SAFETY: the plugin's own function, after a successful `setActive`.
-        if unsafe { self.processor.setProcessing(1) } != kResultOk {
-            return Err(HostError::StartRefused);
+        let result = unsafe { self.processor.setProcessing(1) };
+        if result != kResultOk && result != kNotImplemented {
+            return Err(HostError::Failed(format!("setProcessing returned {result}")));
         }
         self.processing = true;
         Ok(())
@@ -805,15 +860,24 @@ impl Vst3Instance {
         }
         self.load_changes(events);
 
-        let (input, output) = block.planes();
+        let route = self.routing.as_ref().ok_or(HostError::BusRefused)?;
+        if route.key.is_some_and(|(_, channels)| channels == 1) {
+            block.fold_sidechain();
+        }
+        let (input, output, sidechain) = block.routed_planes();
         // Separate in and out, always: in-place is where plugin bugs live (§9).
         let (in_left, in_right) = input.split_at_mut(BLOCK_FRAMES);
         let (out_left, out_right) = output.split_at_mut(BLOCK_FRAMES);
         let mut in_planes: [*mut f32; CHANNELS] = [in_left.as_mut_ptr(), in_right.as_mut_ptr()];
         let mut out_planes: [*mut f32; CHANNELS] = [out_left.as_mut_ptr(), out_right.as_mut_ptr()];
 
-        let mut incoming = bus_buffers(&mut in_planes);
-        let mut outgoing = bus_buffers(&mut out_planes);
+        let (key_left, key_right) = sidechain.split_at_mut(BLOCK_FRAMES);
+        let mut key_planes = [key_left.as_mut_ptr(), key_right.as_mut_ptr()];
+        self.inputs[route.main_in] = bus_buffers(&mut in_planes, route.channels);
+        self.outputs[route.main_out] = bus_buffers(&mut out_planes, route.channels);
+        if let Some((i, channels)) = route.key {
+            self.inputs[i] = bus_buffers(&mut key_planes, channels);
+        }
         let changes = self
             .changes
             .to_com_ptr::<IParameterChanges>()
@@ -827,10 +891,10 @@ impl Vst3Instance {
             },
             symbolicSampleSize: SymbolicSampleSizes_::kSample32 as i32,
             numSamples: i32::try_from(BLOCK_FRAMES).unwrap_or(i32::MAX),
-            numInputs: 1,
-            numOutputs: 1,
-            inputs: std::ptr::addr_of_mut!(incoming),
-            outputs: std::ptr::addr_of_mut!(outgoing),
+            numInputs: self.inputs.len() as i32,
+            numOutputs: self.outputs.len() as i32,
+            inputs: self.inputs.as_mut_ptr(),
+            outputs: self.outputs.as_mut_ptr(),
             inputParameterChanges: changes.as_ptr(),
             outputParameterChanges: std::ptr::null_mut(),
             inputEvents: std::ptr::null_mut(),
@@ -846,6 +910,9 @@ impl Vst3Instance {
         // processing state VST3 requires.
         if unsafe { self.processor.process(std::ptr::addr_of_mut!(data)) } != kResultOk {
             return Err(HostError::ProcessFailed);
+        }
+        if route.channels == 1 {
+            block.repeat_mono_output();
         }
         Ok(())
     }
@@ -907,7 +974,10 @@ impl Vst3Instance {
 
 impl Drop for Vst3Instance {
     fn drop(&mut self) {
+        #[cfg(windows)]
+        self.close_editor();
         self.deactivate();
+        self.connections.take();
         if let Some(controller) = self.controller.as_ref() {
             // SAFETY: the controller's own functions — the handler is dropped
             // after this, so it is still alive while the controller lets go of
@@ -929,9 +999,19 @@ impl Drop for Vst3Instance {
     }
 }
 
-fn bus_buffers(planes: &mut [*mut f32; CHANNELS]) -> vst3::Steinberg::Vst::AudioBusBuffers {
+fn empty_bus() -> AudioBusBuffers {
+    AudioBusBuffers {
+        numChannels: 0,
+        silenceFlags: 0,
+        __field0: vst3::Steinberg::Vst::AudioBusBuffers__type0 {
+            channelBuffers32: std::ptr::null_mut(),
+        },
+    }
+}
+
+fn bus_buffers(planes: &mut [*mut f32; CHANNELS], channels: u32) -> AudioBusBuffers {
     vst3::Steinberg::Vst::AudioBusBuffers {
-        numChannels: i32::try_from(CHANNELS).unwrap_or(2),
+        numChannels: channels as i32,
         silenceFlags: 0,
         __field0: vst3::Steinberg::Vst::AudioBusBuffers__type0 {
             channelBuffers32: planes.as_mut_ptr(),
@@ -963,11 +1043,14 @@ impl IHostApplicationTrait for HostContext {
 
     unsafe fn createInstance(
         &self,
-        _cid: *mut TUID,
-        _iid: *mut TUID,
-        _obj: *mut *mut c_void,
+        cid: *mut TUID,
+        iid: *mut TUID,
+        obj: *mut *mut c_void,
     ) -> tresult {
-        kNotImplemented
+        let (Some(cid), Some(iid), Some(obj)) =
+            (unsafe { cid.as_ref() }, unsafe { iid.as_ref() }, unsafe { obj.as_mut() })
+        else { return kInvalidArgument; };
+        messages::create(cid, iid, obj)
     }
 }
 

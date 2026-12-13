@@ -47,7 +47,7 @@ use crate::abi::{AnyInstance, AnyModule};
 use crate::describe::PluginDescriptor;
 use crate::instance::HostError;
 use crate::ipc::broker::{Broker, BrokerError};
-use crate::ipc::proto::{Bring, InstanceId};
+use crate::ipc::proto::{Bring, InstanceId, PortSetup};
 use crate::process::{Block, ParamEvent, INTERLEAVED_LEN};
 use crate::schema::{value_routes, ValueRoute};
 
@@ -80,6 +80,7 @@ impl InstanceSetup {
             params: self.params.clone(),
             rate: self.rate,
             offline: self.offline,
+            ports: PortSetup::default(),
         }
     }
 }
@@ -89,6 +90,17 @@ impl InstanceSetup {
 /// **Never called with any lock held**, and never from a rebuild path: a block
 /// may block on somebody else's code.
 pub trait AudioHost: Send + Sync {
+    fn process_routed(
+        &self,
+        input: &[f32],
+        _sidechain: Option<&[f32]>,
+        output: &mut [f32],
+        events: &[ParamEvent],
+        steady: i64,
+    ) -> Result<(), HostError> {
+        self.process(input, output, events, steady)
+    }
+
     /// One block. `input` and `output` are Lumit's **interleaved** stereo,
     /// [`INTERLEAVED_LEN`] samples each; the de-interleaving happens inside.
     ///
@@ -137,6 +149,43 @@ struct Running {
 }
 
 impl LocalHost {
+    pub fn show_editor(&self, title: &str) -> Result<(), HostError> {
+        #[cfg(windows)]
+        return self.with(|running| running.instance.show_editor(title));
+        #[cfg(not(windows))]
+        {
+            let _ = title;
+            Err(HostError::EditorUnavailable)
+        }
+    }
+
+    pub fn editor_tick(&self) {
+        #[cfg(windows)]
+        self.with(|running| running.instance.editor_tick());
+    }
+
+    #[allow(clippy::type_complexity)]
+    pub fn read_editor(&self, close: bool) -> Result<Option<(Vec<(u32, f64)>, Option<Vec<u8>>)>, HostError> {
+        #[cfg(windows)]
+        {
+            let params = self.with(|running| {
+                if running.instance.editor_visible() && !close {
+                    return None;
+                }
+                running.instance.close_editor();
+                Some(running.instance.params().iter().filter_map(|row| {
+                    Some((row.id, running.instance.param_value(row.id)?))
+                }).collect())
+            });
+            Ok(params.map(|params| (params, self.save().ok())))
+        }
+        #[cfg(not(windows))]
+        {
+            let _ = close;
+            Err(HostError::EditorUnavailable)
+        }
+    }
+
     /// Bring one plugin up, in the order [`crate::HOST_ACTIONS`] pins.
     ///
     /// # Errors
@@ -147,6 +196,10 @@ impl LocalHost {
     /// [`LocalHost::warning`] and the plugin still plays, which is CLAP's whole
     /// design and docs/12 §1's rule about losing nothing.
     pub fn open(module: &AnyModule, setup: &InstanceSetup) -> Result<Self, HostError> {
+        Self::open_routed(module, setup, PortSetup::default())
+    }
+
+    pub fn open_routed(module: &AnyModule, setup: &InstanceSetup, ports: PortSetup) -> Result<Self, HostError> {
         let mut instance = module.create(&setup.plugin_id)?;
         let mut warning = None;
 
@@ -175,7 +228,7 @@ impl LocalHost {
             instance.set_offline(true);
         }
 
-        instance.activate(f64::from(setup.rate))?;
+        instance.activate_routed(f64::from(setup.rate), ports)?;
         instance.start_processing()?;
         let latency = instance.latency();
 
@@ -221,8 +274,20 @@ impl AudioHost for LocalHost {
         events: &[ParamEvent],
         steady: i64,
     ) -> Result<(), HostError> {
+        self.process_routed(input, None, output, events, steady)
+    }
+
+    fn process_routed(
+        &self,
+        input: &[f32],
+        sidechain: Option<&[f32]>,
+        output: &mut [f32],
+        events: &[ParamEvent],
+        steady: i64,
+    ) -> Result<(), HostError> {
         self.with(|running| {
             running.block.load(input);
+            running.block.load_sidechain(sidechain.unwrap_or_default());
             running
                 .instance
                 .process(&mut running.block, events, steady)?;
@@ -307,9 +372,15 @@ pub struct BrokerHost {
 
 impl BrokerHost {
     pub fn open(broker: Arc<Mutex<Broker>>, setup: &InstanceSetup) -> Result<Self, BrokerError> {
+        Self::open_routed(broker, setup, PortSetup::default())
+    }
+
+    pub fn open_routed(broker: Arc<Mutex<Broker>>, setup: &InstanceSetup, ports: PortSetup) -> Result<Self, BrokerError> {
+        let mut bring = setup.to_bring();
+        bring.ports = ports;
         let created = {
             let mut held = broker.lock().unwrap_or_else(PoisonError::into_inner);
-            held.create_instance(setup.to_bring())?
+            held.create_instance(bring)?
         };
         Ok(Self {
             broker,
@@ -380,11 +451,23 @@ impl AudioHost for BrokerHost {
         events: &[ParamEvent],
         steady: i64,
     ) -> Result<(), HostError> {
+        self.process_routed(input, None, output, events, steady)
+    }
+
+    fn process_routed(
+        &self,
+        input: &[f32],
+        sidechain: Option<&[f32]>,
+        output: &mut [f32],
+        events: &[ParamEvent],
+        steady: i64,
+    ) -> Result<(), HostError> {
         let mut broker = self.broker.lock().unwrap_or_else(PoisonError::into_inner);
         broker
-            .process(
+            .process_routed(
                 self.instance,
                 input,
+                sidechain,
                 output,
                 events,
                 steady,
@@ -418,6 +501,7 @@ pub struct AudioEffectDef {
     defaults: Vec<(u32, f64)>,
     module: PathBuf,
     plugin_id: String,
+    sidechain: Option<String>,
 }
 
 impl AudioEffectDef {
@@ -439,6 +523,7 @@ impl AudioEffectDef {
             defaults: descriptor.defaults(),
             module: module.to_path_buf(),
             plugin_id: descriptor.id.clone(),
+            sidechain: descriptor.ports.sidechain().map(|port| port.name.clone()),
         }
     }
 
@@ -541,6 +626,22 @@ impl EffectDef for AudioEffectDef {
         rate: u32,
         offline: bool,
     ) -> Option<Arc<dyn AudioProcessor>> {
+        self.open_audio_routed(state, values, rate, offline, Default::default(), false)
+    }
+
+    fn audio_sidechain_name(&self) -> Option<&str> {
+        self.sidechain.as_deref()
+    }
+
+    fn open_audio_routed(
+        &self,
+        state: Option<Vec<u8>>,
+        values: &[(ParamId, f64)],
+        rate: u32,
+        offline: bool,
+        layout: lumit_core::mixer::AudioChannelLayout,
+        sidechain: bool,
+    ) -> Option<Arc<dyn AudioProcessor>> {
         // A switched-off plugin is refused before any of its code runs (the
         // switched-off rule, kept for audio): the chain heals around the
         // missing link, the sound goes through dry, and the badge comes from
@@ -555,7 +656,10 @@ impl EffectDef for AudioEffectDef {
         let broker = crate::ipc::broker::module_broker(&self.module).ok()?;
         let mut setup = self.setup(state, values, rate);
         setup.offline = offline;
-        let host = BrokerHost::open(broker, &setup).ok()?;
+        let host = BrokerHost::open_routed(broker, &setup, PortSetup {
+            mono: !layout.is_stereo(),
+            sidechain: sidechain && self.sidechain.is_some(),
+        }).ok()?;
         Some(Arc::new(HostedAudio::new(
             Box::new(host),
             self.routes.clone(),
@@ -598,6 +702,17 @@ impl AudioProcessor for HostedAudio {
         values: &[(ParamId, f64)],
         steady: i64,
     ) -> bool {
+        self.process_with_sidechain(input, None, output, values, steady)
+    }
+
+    fn process_with_sidechain(
+        &self,
+        input: &[f32],
+        sidechain: Option<&[f32]>,
+        output: &mut [f32],
+        values: &[(ParamId, f64)],
+        steady: i64,
+    ) -> bool {
         // One event per row this block carries a number for, at the block's
         // first frame — the ~10 ms control rate the Volume envelope already
         // uses. A row the plugin does not know is simply not routed.
@@ -612,7 +727,7 @@ impl AudioProcessor for HostedAudio {
                 })
             })
             .collect();
-        match self.host.process(input, output, &events, steady) {
+        match self.host.process_routed(input, sidechain, output, &events, steady) {
             Ok(()) => true,
             Err(error) => {
                 // Kept, not shown: the bake that ships the block dry reads it

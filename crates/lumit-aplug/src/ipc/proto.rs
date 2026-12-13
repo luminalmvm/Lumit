@@ -25,7 +25,13 @@ use crate::process::ParamEvent;
 /// shape: an old broker beside a new host is a mismatch, not a crash.
 ///
 /// Two, since a descriptor carries the standard the plugin speaks.
-pub const PROTOCOL_VERSION: u32 = 3;
+pub const PROTOCOL_VERSION: u32 = 5;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
+pub struct PortSetup {
+    pub mono: bool,
+    pub sidechain: bool,
+}
 
 /// Which instance a message is about — the bits of a
 /// [`Handle`](crate::ipc::handles::Handle), which the host mints and the broker
@@ -59,6 +65,7 @@ pub struct Bring {
     /// filter an octave wrong.
     pub rate: u32,
     pub offline: bool,
+    pub ports: PortSetup,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -91,6 +98,7 @@ pub enum HostMessage {
     Process {
         instance: InstanceId,
         input: Slot,
+        sidechain: Option<Slot>,
         output: Slot,
         /// The parameter values for this block. Need not be sorted — the
         /// boundary sorts, because CLAP calls an unsorted list undefined.
@@ -104,6 +112,14 @@ pub enum HostMessage {
         instance: InstanceId,
     },
     Shutdown,
+    ShowEditor {
+        instance: InstanceId,
+        title: String,
+    },
+    ReadEditor {
+        instance: InstanceId,
+        close: bool,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
@@ -151,5 +167,10 @@ pub enum BrokerMessage {
     Failed {
         action: String,
         message: String,
+    },
+    EditorOpen,
+    EditorClosed {
+        params: Vec<(u32, f64)>,
+        state: Option<Vec<u8>>,
     },
 }

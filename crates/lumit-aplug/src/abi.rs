@@ -127,6 +127,44 @@ pub enum AnyInstance {
 }
 
 impl AnyInstance {
+    #[cfg(windows)]
+    pub(crate) fn show_editor(&mut self, title: &str) -> Result<(), HostError> {
+        match self {
+            Self::Clap(plugin) => plugin.show_editor(title),
+            Self::Vst3(plugin) => plugin.show_editor(title),
+        }
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn editor_visible(&self) -> bool {
+        match self {
+            Self::Clap(plugin) => plugin.editor_visible(),
+            Self::Vst3(plugin) => plugin.editor_visible(),
+        }
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn close_editor(&mut self) {
+        match self {
+            Self::Clap(plugin) => plugin.close_editor(),
+            Self::Vst3(plugin) => plugin.close_editor(),
+        }
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn editor_tick(&self) {
+        if let Self::Clap(plugin) = self {
+            plugin.editor_tick();
+        }
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn param_value(&self, id: u32) -> Option<f64> {
+        match self {
+            Self::Clap(plugin) => plugin.param_value(id),
+            Self::Vst3(plugin) => plugin.param_value(id),
+        }
+    }
     #[must_use]
     pub fn ports(&self) -> Ports {
         match self {
@@ -226,9 +264,13 @@ impl AnyInstance {
     ///
     /// The plugin refused the rate, the block size or the stereo pair.
     pub fn activate(&mut self, rate: f64) -> Result<(), HostError> {
+        self.activate_routed(rate, Default::default())
+    }
+
+    pub(crate) fn activate_routed(&mut self, rate: f64, ports: crate::ipc::proto::PortSetup) -> Result<(), HostError> {
         match self {
-            Self::Clap(instance) => instance.activate(rate),
-            Self::Vst3(instance) => instance.activate(rate),
+            Self::Clap(instance) => instance.activate_routed(rate, ports),
+            Self::Vst3(instance) => instance.activate_routed(rate, ports),
         }
     }
 

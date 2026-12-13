@@ -80,6 +80,14 @@ pub mod quirks;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod schema;
 #[cfg(not(target_arch = "wasm32"))]
+mod port_routing;
+#[cfg(not(target_arch = "wasm32"))]
+mod clap_routing;
+#[cfg(windows)]
+pub mod win_editor;
+#[cfg(windows)]
+pub mod editor;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod vst3;
 
 #[cfg(test)]

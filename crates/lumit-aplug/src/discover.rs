@@ -177,35 +177,55 @@ pub fn search_paths() -> Vec<PathBuf> {
 /// an effect list stable between sessions.
 #[must_use]
 pub fn scan_dir(dir: &Path) -> Vec<PathBuf> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
+    modules(&[dir.to_path_buf()], &|| false)
+}
+
+fn modules(roots: &[PathBuf], cancelled: &dyn Fn() -> bool) -> Vec<PathBuf> {
+    let mut pending: Vec<_> = roots.iter().rev().cloned().collect();
+    let mut visited = BTreeSet::new();
+    let mut seen = BTreeSet::new();
     let mut found = Vec::new();
-    for entry in entries.flatten() {
-        let path = entry.path();
-        match path.extension().and_then(|ext| ext.to_str()) {
-            Some(crate::vst3::BUNDLE_EXTENSION) => found.push(path),
-            Some("clap") => {
-                if path.is_file() {
-                    found.push(path);
-                    continue;
-                }
-                let inside = path.join("Contents").join("MacOS");
-                let Ok(binaries) = std::fs::read_dir(&inside) else {
-                    continue;
-                };
-                for binary in binaries.flatten() {
-                    let binary = binary.path();
-                    if binary.is_file() {
-                        found.push(binary);
+    while let Some(directory) = pending.pop() {
+        if cancelled() {
+            break;
+        }
+        if !std::fs::canonicalize(&directory).is_ok_and(|path| visited.insert(path)) {
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(directory) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if cancelled() {
+                return found;
+            }
+            let path = entry.path();
+            match path.extension().and_then(|ext| ext.to_str()) {
+                Some(crate::vst3::BUNDLE_EXTENSION) => add_module(path, &mut seen, &mut found),
+                Some("clap") if path.is_file() => add_module(path, &mut seen, &mut found),
+                Some("clap") => {
+                    let inside = path.join("Contents").join("MacOS");
+                    if let Ok(binaries) = std::fs::read_dir(inside) {
+                        for binary in binaries.flatten().map(|entry| entry.path()) {
+                            if binary.is_file() {
+                                add_module(binary, &mut seen, &mut found);
+                            }
+                        }
                     }
                 }
+                _ if entry.file_type().is_ok_and(|kind| kind.is_dir()) => pending.push(path),
+                _ => {}
             }
-            _ => continue,
         }
     }
     found.sort();
     found
+}
+
+fn add_module(path: PathBuf, seen: &mut BTreeSet<PathBuf>, found: &mut Vec<PathBuf>) {
+    if std::fs::canonicalize(&path).is_ok_and(|key| seen.insert(key)) {
+        found.push(path);
+    }
 }
 
 #[derive(Debug, Default)]
@@ -255,12 +275,18 @@ pub struct CachedModule {
     /// switched back on since sends the module to the broker again.
     pub disabled: BTreeSet<String>,
     pub described: Vec<PluginDescriptor>,
+    #[serde(default)]
+    pub rejected: Vec<Refusal>,
 }
 
 /// A file's size and when it was last written, in nanoseconds. `None` when
 /// either cannot be read, which is never cached.
 fn stamp_of(binary: &Path) -> Option<(u64, u64)> {
-    let meta = std::fs::metadata(binary).ok()?;
+    let payload = (binary.extension().and_then(|ext| ext.to_str())
+        == Some(crate::vst3::BUNDLE_EXTENSION))
+        .then(|| crate::vst3::payload(binary))
+        .flatten();
+    let meta = std::fs::metadata(payload.as_deref().unwrap_or(binary)).ok()?;
     let written = meta
         .modified()
         .ok()?
@@ -334,15 +360,32 @@ pub fn scan_brokered_reporting(
     cache: &mut ScanCache,
     file: &mut dyn FnMut(&Path, usize, usize),
 ) -> ScanOutcome {
+    scan_brokered_controlled(paths, disabled, exe, cache, file, &|| false)
+}
+
+pub fn scan_brokered_controlled(
+    paths: &[PathBuf],
+    disabled: &DisableList,
+    exe: Option<&Path>,
+    cache: &mut ScanCache,
+    file: &mut dyn FnMut(&Path, usize, usize),
+    cancelled: &dyn Fn() -> bool,
+) -> ScanOutcome {
     let mut outcome = ScanOutcome::default();
-    let binaries: Vec<PathBuf> = paths.iter().flat_map(|dir| scan_dir(dir)).collect();
+    let binaries = modules(paths, cancelled);
+    if cancelled() {
+        return outcome;
+    }
     let total = binaries.len();
-    cache.retain(|path, _| binaries.contains(path));
+    cache.retain(|path, _| binaries.binary_search(path).is_ok());
     let switched_off = disabled
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .clone();
     for (index, binary) in binaries.into_iter().enumerate() {
+        if cancelled() {
+            break;
+        }
         file(&binary, index, total);
         let stamp = stamp_of(&binary);
         if let Some(cached) = cache.get(&binary).filter(|cached| {
@@ -354,10 +397,10 @@ pub fn scan_brokered_reporting(
                 .filter(|plugin| !switched_off.contains(&plugin.id))
                 .cloned()
                 .collect();
-            offer(&binary, &described, &[], &mut outcome);
+            offer(&binary, &described, &cached.rejected, &mut outcome);
             continue;
         }
-        cache.remove(&binary);
+        let previous = cache.remove(&binary);
         let mut config = BrokerConfig::new(&binary);
         config.disabled = Arc::clone(disabled);
         config.exe = exe.map(Path::to_path_buf);
@@ -380,12 +423,19 @@ pub fn scan_brokered_reporting(
         drop(broker);
         offer(&binary, &described, &rejected, &mut outcome);
         if let Some(stamp) = stamp {
+            let mut remembered = described;
+            if let Some(previous) = previous {
+                remembered.extend(
+                    previous.described.into_iter().filter(|plugin| switched_off.contains(&plugin.id)),
+                );
+            }
             cache.insert(
                 binary,
                 CachedModule {
                     stamp,
                     disabled: switched_off.clone(),
-                    described,
+                    described: remembered,
+                    rejected,
                 },
             );
         }

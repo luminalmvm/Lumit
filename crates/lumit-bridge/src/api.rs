@@ -5,6 +5,8 @@ use lumit_core::ops::OpError;
 pub mod addons;
 pub mod assets;
 pub mod audio;
+pub mod audio_editor;
+pub mod audio_plugins;
 // Always compiled, feature or no feature: the generated Dart is one shape
 // whatever the build (docs/17 §Feature gates), so an API function that
 // disappears with a feature breaks `--no-default-features` at the generated

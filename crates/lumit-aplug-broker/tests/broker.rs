@@ -188,7 +188,9 @@ fn a_brokered_scan_offers_the_effects_without_opening_a_module_here() {
     let Ok(root) = tempfile::tempdir() else {
         return;
     };
-    if a_module_in(root.path()).is_none() {
+    let vendor = root.path().join("vendor").join("suite");
+    std::fs::create_dir_all(&vendor).expect("vendor directory");
+    if a_module_in(&vendor).is_none() {
         return skipped("a_brokered_scan_offers_the_effects_without_opening_a_module_here");
     }
     let exe = PathBuf::from(env!("CARGO_BIN_EXE_lumit-aplug-broker"));
@@ -219,6 +221,34 @@ fn a_brokered_scan_offers_the_effects_without_opening_a_module_here() {
         "and its refusal is one calm line: {:?}",
         outcome.skipped
     );
+}
+
+#[test]
+fn a_sidechain_crosses_the_broker_without_becoming_the_main_input() {
+    let root = tempfile::tempdir().expect("test directory");
+    let Some(broker) = a_broker(root.path(), &[], &nothing_disabled()) else {
+        return skipped("a_sidechain_crosses_the_broker_without_becoming_the_main_input");
+    };
+    let setup = InstanceSetup {
+        plugin_id: plugin_id(Kind::Gain),
+        params: vec![(PARAM_GAIN, 1.0)],
+        rate: 48_000,
+        ..InstanceSetup::default()
+    };
+    let host = BrokerHost::open_routed(
+        Arc::new(Mutex::new(broker)),
+        &setup,
+        lumit_aplug::ipc::proto::PortSetup { mono: false, sidechain: true },
+    ).expect("separate input port");
+    let mut main = a_flat_block(0.5);
+    let mut sidechain = a_flat_block(0.25);
+    sidechain[1] = 0.75;
+    let mut out = a_flat_block(0.0);
+    host.process_routed(&main, Some(&sidechain), &mut out, &[], 0).expect("routed block");
+    assert_eq!(&out[..4], &[0.25, 0.25, 0.375, 0.375]);
+    main.fill(0.0);
+    host.process_routed(&main, Some(&sidechain), &mut out, &[], 512).expect("silence");
+    assert!(out.iter().all(|sample| *sample == 0.0));
 }
 
 #[test]

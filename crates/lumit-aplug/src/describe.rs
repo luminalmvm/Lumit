@@ -64,6 +64,11 @@ pub struct Ports {
 }
 
 impl Ports {
+    pub fn sidechain(&self) -> Option<&PortInfo> {
+        let main = self.main_input()?;
+        self.inputs.iter().find(|port| port.id != main.id && !port.main && matches!(port.channels, 1 | 2))
+    }
+
     /// The main input, or the first input where none says it is main.
     #[must_use]
     pub fn main_input(&self) -> Option<&PortInfo> {
@@ -186,7 +191,7 @@ pub enum Rejection {
     Instrument,
     #[error("it declares no audio ports")]
     NoAudioPorts,
-    #[error("its main ports are {inputs} in and {outputs} out, and this host is stereo")]
+    #[error("its main ports are {inputs} in and {outputs} out, and this host supports mono or stereo")]
     NotStereo { inputs: u32, outputs: u32 },
     /// Two rows would land on the same schema id — the silent collision
     /// docs/impl/effect-registry.md §5 warns about, made loud because a
@@ -258,7 +263,7 @@ pub fn describe(module: &AnyModule, plugin_id: &str) -> Result<PluginDescriptor,
         return Err(Rejection::Instrument);
     };
     let outputs = ports.main_output().map_or(0, |port| port.channels);
-    if input.channels != STEREO || outputs != STEREO {
+    if input.channels != outputs || !matches!(outputs, 1 | STEREO) {
         return Err(Rejection::NotStereo {
             inputs: input.channels,
             outputs,
