@@ -50,20 +50,25 @@ ANGLE's Vulkan backend. WebView2 owns presentation of the browser window.
    It syncs the pinned Flutter checkout, applies Lumit's changes and caches the
    shell for the selected build mode. Use `--checkout PATH` for an already synced
    engine. Debug and profile builds need their own matching shell.
-3. Use FFmpeg 9.1 headers and shared libraries. Apply
-   `crates/lumit-media/src/decode/vulkan/ffmpeg-9.1-video-formats.patch`
-   in the FFmpeg source tree before building. Keep the FFmpeg build configuration
-   and C runtime consistent across libraries. When linking shared Linux
-   libraries with an explicit `FFMPEG_LIBS_DIR`, set `FFMPEG_LINK_MODE=dynamic`.
-   The patch checks the device's supported image usages and creation flags for
-   the actual decode or encode profile.
+3. Follow the [desktop media setup](../../../README.md#building-from-source).
+   `scripts/desktop-media.py` applies the video format patch to the matching
+   FFmpeg sources and builds libavutil in the pinned FFmpeg-Builds toolchain.
+   Use Linux or WSL with Docker, or extract CI's `desktop-video-windows` or `desktop-video-linux` artifact into
+   `.lumit-deps/video` for the same revision. Run `install` on the target system.
+   It verifies the SDK archive, library version, patch and hardware contexts.
+   `--offline` uses previously downloaded archives and a local build image.
+   The patch restricts image usages to what the device supports for each
+   decode or encode profile.
 4. Build the bridge with `cargo build --release --locked -p lumit_bridge --features desktop-vulkan`
    using the Vulkan SDK, `glslc`, and the matching FFmpeg headers and libraries.
    Run `flutter build windows --release` or `flutter build linux --release` in
    `flutter_ui`. CMake installs the cached Vulkan shell and checks its viewer API.
    Set `LUMIT_VULKAN_FLUTTER_ENGINE` to select an explicit matching shell and
    `LUMIT_PREBUILT_BRIDGE` to reuse an already built bridge. Bundle the same
-   FFmpeg runtime used to build the bridge.
+   FFmpeg runtime used to build the bridge. Run
+   `python scripts/desktop-media.py verify --bundle <directory>` on the result.
+   Use the directory containing the executable. On Linux unset `LD_LIBRARY_PATH`
+   for this check.
 
 ## Verify the handoffs
 

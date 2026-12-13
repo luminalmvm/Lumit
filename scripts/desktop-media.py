@@ -16,7 +16,17 @@ ROOT = Path(__file__).resolve().parents[1]
 DEPS = ROOT / ".lumit-deps"
 PIN = json.loads((ROOT / "scripts/desktop-runtime.json").read_text())["media"]
 PATCH = (ROOT / PIN["patch"]).read_bytes().replace(b"\r\n", b"\n")
-KEY = hashlib.sha256(PATCH + json.dumps(PIN, sort_keys=True).encode()).hexdigest()[:16]
+RECIPE = r"""
+cd /ffbuild/source
+./configure --prefix=/ffbuild/prefix --pkg-config-flags=--static \
+    $FFBUILD_TARGET_FLAGS $FF_CONFIGURE --extra-version="$STAMP" \
+    --extra-libs="$FF_LIBS" --extra-ldflags="$FF_LDFLAGS" \
+    --extra-cflags="$FF_CFLAGS" --extra-cxxflags="$FF_CXXFLAGS" \
+    --extra-ldexeflags="$FF_LDEXEFLAGS" --cc="$CC" --cxx="$CXX" \
+    --ar="$AR" --ranlib="$RANLIB" --nm="$NM"
+make -s -j"$JOBS" "libavutil/$GOAL"
+"""
+KEY = hashlib.sha256(PATCH + RECIPE.encode() + json.dumps(PIN, sort_keys=True).encode()).hexdigest()[:16]
 VERSION = "lumit-" + KEY
 MAJOR = PIN["avutil"].split(".")[0]
 LIB = {"windows": f"avutil-{MAJOR}.dll", "linux": f"libavutil.so.{MAJOR}"}
@@ -53,43 +63,23 @@ def unpack(args, key, folder, components=1, *members):
 def build(args):
     if sys.platform != "linux":
         raise SystemExit("Build on Linux or in WSL. Use install on the target OS.")
-    with tempfile.TemporaryDirectory(prefix="lumit-media-") as tmp:
-        base = Path(tmp)
-        source = base / "source"
-        unpack(args, "source", source)
-        subprocess.run(["git", "apply", "-"], cwd=source, input=PATCH, check=True)
-        unpack(args, "headers", base / "vk")
-        headers = base / "vk/include"
-        unpack(args, "amf", headers / "AMF", 4, "--wildcards", "*/amf/public/include/*")
-        flags = [
-            "--enable-shared", "--disable-static", "--disable-autodetect",
-            "--enable-gpl", "--enable-version3", "--enable-pthreads", "--disable-programs",
-            "--disable-doc", "--disable-debug", "--disable-avformat", "--disable-avcodec",
-            "--disable-avdevice", "--disable-avfilter", "--disable-swresample", "--disable-swscale",
-            "--enable-vulkan", "--enable-amf", f"--extra-version={VERSION}",
-            "--extra-cflags=-I../vk/include",
-        ]
-        for target in args.target or [sys.platform]:
-            dest = base / target
-            dest.mkdir()
-            env = os.environ.copy()
-            options = []
-            if target == "windows":
-                unpack(args, "mingw", base / "mingw")
-                env["PATH"] = str(base / "mingw/bin") + os.pathsep + env["PATH"]
-                options = [
-                    "--arch=x86_64", "--target-os=mingw32", "--enable-cross-compile",
-                    "--cross-prefix=x86_64-w64-mingw32-", "--cc=x86_64-w64-mingw32-clang",
-                    "--disable-w32threads", "--enable-dxva2", "--enable-d3d11va",
-                    "--enable-d3d12va", "--extra-ldflags=-static",
-                ]
-            name = LIB[target]
-            subprocess.run(["../source/configure", *flags, *options], env=env, cwd=dest, check=True)
+    for target in args.target or [TARGET]:
+        name = LIB[target]
+        with tempfile.TemporaryDirectory(prefix="lumit-media-") as tmp:
+            source = Path(tmp) / "source"
+            unpack(args, "source", source)
+            subprocess.run(["git", "apply", "-"], cwd=source, input=PATCH, check=True)
             goal = name if target == "windows" else "libavutil.so"
-            subprocess.run(["make", "-s", f"-j{args.jobs}", f"libavutil/{goal}"],
-                           env=env, cwd=dest, check=True)
+            cmd = ["docker", "run", "--rm", "--network=none", "--platform=linux/amd64",
+                   "--volume", f"{tmp}:/ffbuild", "--env", f"STAMP={VERSION}",
+                   "--env", f"JOBS={args.jobs}", "--env", f"GOAL={goal}", "--env", "HOME=/tmp"]
+            if args.offline:
+                cmd.append("--pull=never")
+            if os.name == "posix":
+                cmd.extend(["--user", f"{os.getuid()}:{os.getgid()}"])
+            subprocess.run([*cmd, PIN["builders"][target], "bash", "-ec", RECIPE], check=True)
             args.patch_dir.mkdir(parents=True, exist_ok=True)
-            binary = dest / "libavutil" / name
+            binary = source / "libavutil" / name
             check_patch(binary)
             shutil.copyfile(binary, args.patch_dir / name)
 
@@ -108,6 +98,12 @@ def environment(folder):
             extra = os.environ.get(key)
             values[key] = str(directory) + (os.pathsep + extra if extra else "")
     return {key: str(value) for key, value in values.items()}
+
+
+def capabilities(folder):
+    env = {**os.environ, **environment(folder)}
+    output = subprocess.check_output([folder / "bin/ffmpeg", "-hide_banner", "-hwaccels"], env=env, text=True)
+    return set(output.splitlines()[1:]) - {""}
 
 
 def install(args):
@@ -130,7 +126,11 @@ def install(args):
             shared = (folder / runtime).resolve(strict=True)
             if not shared.is_relative_to(folder):
                 raise SystemExit(f"Unexpected library path: {shared}")
+            expected = capabilities(folder)
             shutil.copyfile(patch, shared)
+            missing = expected - capabilities(folder)
+            if missing:
+                raise SystemExit(f"Missing hardware contexts: {sorted(missing)}")
             folder.rename(dest)
     check_patch(dest / runtime)
     env = environment(dest)
@@ -153,6 +153,15 @@ def verify(args):
     windows = TARGET == "windows"
     if windows:
         os.add_dll_directory(str(folder))
+    for component, abi in {**PIN["abi"], "avutil": int(MAJOR)}.items():
+        name = f"{component}-{abi}.dll" if windows else f"lib{component}.so.{abi}"
+        path = folder / name
+        pattern = f"{component}-*.dll" if windows else f"lib{component}.so.*"
+        if not path.is_file() or any(not item.samefile(path) for item in folder.glob(pattern)):
+            raise SystemExit(f"Missing or mixed FFmpeg libraries for {component} in {folder}")
+        handle = ctypes.CDLL(str(path))
+        if getattr(handle, component + "_version")() >> 16 != abi:
+            raise SystemExit(f"Wrong ABI for {component} in {folder}")
     library = folder / LIB[TARGET]
     check_patch(library)
     actual = ctypes.CDLL(str(library))
@@ -160,7 +169,7 @@ def verify(args):
     if [version >> 16, (version >> 8) & 255, version & 255] != list(map(int, PIN["avutil"].split("."))):
         raise SystemExit("Packaged libavutil has the wrong ABI")
     bridge = ctypes.CDLL(str(folder / ("lumit_bridge.dll" if windows else "liblumit_bridge.so")))
-    for name in ("lumit_vulkan_acquire_frame", "lumit_vulkan_frame_event"):
+    for name in ("lumit_vulkan_acquire_frame", "lumit_vulkan_frame_event_v1"):
         if not hasattr(bridge, name):
             raise SystemExit(f"Missing Vulkan bridge function {name}")
     shell = folder / ("flutter_windows.dll" if windows else "libflutter_linux_gtk.so")

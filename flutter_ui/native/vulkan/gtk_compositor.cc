@@ -43,7 +43,7 @@ std::unique_ptr<GtkCompositor> GtkCompositor::Open() {
   h->reads_ = reinterpret_cast<decltype(h->reads_)>(
       dlsym(h->bridge_, "lumit_vulkan_frame_reads"));
   h->presentation_.report = reinterpret_cast<LumitReportFrame>(
-      dlsym(h->bridge_, "lumit_vulkan_frame_event"));
+      dlsym(h->bridge_, "lumit_vulkan_frame_event_v1"));
   if (!open || !h->close_ || !h->acquire_ || !h->release_ || !h->reads_ ||
       !h->presentation_.report)
     return nullptr;

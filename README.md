@@ -144,17 +144,23 @@ Before the first Cargo build, run `python3 scripts/prepare-crates.py` from the r
 
 The engine is Rust and wgpu, in `crates/`. The interface is Flutter, in `flutter_ui/`, and the two meet at `crates/lumit-bridge`.
 
-You need Rust stable (pinned by `rust-toolchain.toml`), **FFmpeg 8.x or 9.x** for media, and **LLVM 18** for the binding generator. Use headers, import libraries and runtime libraries from the same build. Newer LLVM silently generates broken bindings, so 18 is pinned on Windows and Linux.
+Rust is pinned by `rust-toolchain.toml`. Windows and Linux x64 use LLVM 18 and
+the Vulkan-enabled FFmpeg 9.1 SDK in [desktop-runtime.json](scripts/desktop-runtime.json).
+The [Vulkan desktop instructions](flutter_ui/native/vulkan/README.md) cover the
+matching Flutter shell. Use the same SDK for headers, linking and packaging.
 
 <details>
 <summary><b>Windows</b></summary>
 
-Unzip a [BtbN FFmpeg shared/GPL build](https://github.com/BtbN/FFmpeg-Builds/releases)
-under `%USERPROFILE%\ffmpeg\`, then:
+Build the paired video library with Docker from the repository root in WSL,
+or extract CI's `desktop-video-windows` artifact for the same revision into `.lumit-deps/video`.
+Then run the remaining commands in PowerShell.
 
 ```powershell
+wsl python3 scripts/desktop-media.py build --target windows
+python scripts/desktop-media.py install
 winget install LLVM.LLVM --version 18.1.8
-. .\scripts\win-dev-env.ps1 -Persist
+. .\scripts\win-dev-env.ps1
 cargo test --workspace
 ```
 </details>
@@ -177,40 +183,20 @@ Xcode's own libclang works here, so there's no LLVM to install.
 <details>
 <summary><b>Linux</b></summary>
 
-Ubuntu 26.04 ships FFmpeg 8, so there it's only packages:
+For Debian and Ubuntu, install the development packages below. The build step
+uses Docker and can be skipped with the same revision's `desktop-video-linux` artifact
+extracted into `.lumit-deps/video`. Use the exports in each new shell.
 
 ```sh
 sudo apt install pkg-config libclang-18-dev libasound2-dev libgl-dev libegl-dev \
   libxkbcommon-dev libxkbcommon-x11-dev libx11-dev libxcursor-dev libxi-dev \
-  libxrandr-dev libxcb1-dev libwayland-dev \
-  libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev \
-  libavfilter-dev libavdevice-dev
-```
-
-On distributions with an older FFmpeg, such as Debian 13, unpack a
-[BtbN FFmpeg shared/GPL build](https://github.com/BtbN/FFmpeg-Builds/releases)
-instead:
-
-```sh
-# Arch / Artix: sudo pacman -S pkgconf clang18 llvm18
-mkdir -p ~/ffmpeg8
-# The same dated build CI uses, checked against the same hash
-f=ffmpeg-n8.1.2-50-g1a748fe2cd-linux64-gpl-shared-8.1.tar.xz
-curl -fsSLO https://github.com/BtbN/FFmpeg-Builds/releases/download/autobuild-2026-08-31-13-27/$f
-echo "35dc428bf78d3f8a4447a68707338ecf9560ebcc7459967974f9ff5b1f84be24  $f" | sha256sum -c -
-tar -xJf $f -C ~/ffmpeg8 --strip-components=1
-# The .pc files carry the prefix of the machine that built them
-sed -i "s|^prefix=.*|prefix=$HOME/ffmpeg8|" ~/ffmpeg8/lib/pkgconfig/*.pc
-export PKG_CONFIG_PATH="$HOME/ffmpeg8/lib/pkgconfig:$PKG_CONFIG_PATH"
-export LD_LIBRARY_PATH="$HOME/ffmpeg8/lib:$LD_LIBRARY_PATH"
-export PATH="$HOME/ffmpeg8/bin:$PATH"
-```
-
-Then point the build at LLVM 18 in the shell you build from, since the default
-`clang` is newer on all of them:
-
-```sh
-export LIBCLANG_PATH=/usr/lib/llvm-18/lib          # Arch: /usr/lib/llvm18/lib
+  libxrandr-dev libxcb1-dev libwayland-dev curl git
+python3 scripts/desktop-media.py build --target linux
+python3 scripts/desktop-media.py install
+export FFMPEG_ROOT="$(python3 scripts/desktop-media.py locate)"
+export FFMPEG_LINK_MODE=dynamic FFMPEG_LIBS_DIR="$FFMPEG_ROOT/lib" FFMPEG_INCLUDE_DIR="$FFMPEG_ROOT/include"
+export LD_LIBRARY_PATH="$FFMPEG_ROOT/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+export PATH="$FFMPEG_ROOT/bin:$PATH" LIBCLANG_PATH=/usr/lib/llvm-18/lib
 cargo test --workspace
 ```
 </details>

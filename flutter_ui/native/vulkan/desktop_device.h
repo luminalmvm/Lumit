@@ -34,10 +34,9 @@ enum class LumitFrameEvent : uint32_t {
   kDiscard,
   kWaitForImage,
   kReleaseWait,
-  kSwapAcquire,
 };
 
-using LumitReportFrame = void (*)(uint64_t, uint64_t, LumitFrameEvent, uint64_t);
+using LumitReportFrame = void (*)(uint64_t, uint64_t, LumitFrameEvent, uint64_t, uint64_t);
 
 namespace lumit {
 using FrameClock = std::chrono::steady_clock;
@@ -59,16 +58,12 @@ struct Presentation {
     batch.acquire_us = ElapsedMicros(start);
   }
 
-  void Draw(uint64_t token, uint64_t serial) {
-    viewer_draws.emplace_back(token, serial);
-  }
-
   bool End(FrameBatch& batch, bool presented = false, uint64_t cost = 0) {
     if (batch.images.empty()) return false;
     for (const auto& frame : batch.images) {
       report(frame.first, frame.second,
-             presented ? LumitFrameEvent::kPresent : LumitFrameEvent::kDiscard, cost);
-      report(frame.first, frame.second, LumitFrameEvent::kSwapAcquire, batch.acquire_us);
+             presented ? LumitFrameEvent::kPresent : LumitFrameEvent::kDiscard,
+             cost, batch.acquire_us);
     }
     batch.images.clear();
     if (viewer_draws.empty()) viewer_draws.swap(batch.images);

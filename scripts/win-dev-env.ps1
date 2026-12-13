@@ -8,19 +8,10 @@
     and generates its FFI with bindgen, which needs libclang (LIBCLANG_PATH). At run
     time the FFmpeg DLLs (and the ffmpeg CLI used by the test fixtures) must be on PATH.
 
-    This script finds a BtbN FFmpeg 8.x or 9.x "shared, GPL" build and an LLVM install, then
-    exports those variables for the current shell. Pass -Persist to also write them to
-    your user environment so every new terminal has them.
-
-    Nothing here hard-codes a machine-specific path: the FFmpeg build is discovered by
-    convention (see -FfmpegDir) and LLVM at its standard install location.
+    Follow docs/GUIDE.md to prepare the desktop SDK.
 
 .PARAMETER FfmpegDir
-    The extracted FFmpeg build directory (the folder containing bin\, lib\, include\).
-    If omitted, the script searches, in order:
-      $env:LUMIT_FFMPEG_DIR
-      %USERPROFILE%\ffmpeg\ffmpeg-n[89].*-win64-gpl-shared-*
-      C:\ffmpeg\ffmpeg-n[89].*-win64-gpl-shared-*
+    The FFmpeg SDK containing bin\, lib\ and include\.
 
 .PARAMETER Persist
     Also store the variables at User scope (like setx) so future shells inherit them.
@@ -53,17 +44,8 @@ function Find-FfmpegDir {
 
     $candidates = @()
     if ($Explicit)               { $candidates += $Explicit }
-    if ($env:LUMIT_FFMPEG_DIR)   { $candidates += $env:LUMIT_FFMPEG_DIR }
     $candidates += (& python (Join-Path $PSScriptRoot 'desktop-media.py') locate)
-
-    foreach ($base in @("$env:USERPROFILE\ffmpeg", 'C:\ffmpeg')) {
-        if (Test-Path $base) {
-            $match = Get-ChildItem -Path $base -Directory -ErrorAction SilentlyContinue |
-                Where-Object { $_.Name -like 'ffmpeg-n[89].*win64-gpl-shared*' } |
-                Sort-Object Name -Descending | Select-Object -First 1
-            if ($match) { $candidates += $match.FullName }
-        }
-    }
+    if ($env:LUMIT_FFMPEG_DIR)   { $candidates += $env:LUMIT_FFMPEG_DIR }
 
     foreach ($c in $candidates) {
         if ($c -and (Test-Path "$c\lib") -and (Test-Path "$c\include") -and (Test-Path "$c\bin")) {
@@ -111,9 +93,7 @@ $env:LUMIT_FFMPEG_DIR   = $ff
 $env:FFMPEG_LIBS_DIR    = $libs
 $env:FFMPEG_INCLUDE_DIR = $include
 $env:LIBCLANG_PATH      = $clang
-if (($env:Path -split ';') -notcontains $bin) {
-    $env:Path = "$bin;$env:Path"
-}
+$env:PATH = (@($bin) + @($env:PATH -split ';' | Where-Object { $_ -and $_ -ne $bin })) -join ';'
 
 Write-Host "Lumit Windows dev environment set for this shell:" -ForegroundColor Green
 Write-Host "  FFMPEG_LIBS_DIR    = $libs"
@@ -122,6 +102,7 @@ Write-Host "  LIBCLANG_PATH      = $clang"
 Write-Host "  PATH              += $bin"
 
 if ($Persist) {
+    [Environment]::SetEnvironmentVariable('LUMIT_FFMPEG_DIR',   $ff,      'User')
     [Environment]::SetEnvironmentVariable('FFMPEG_LIBS_DIR',    $libs,    'User')
     [Environment]::SetEnvironmentVariable('FFMPEG_INCLUDE_DIR', $include, 'User')
     [Environment]::SetEnvironmentVariable('LIBCLANG_PATH',      $clang,   'User')

@@ -22,7 +22,6 @@ inline bool AcquireViewerImage(const VulkanDispatch& vk, VkDevice device,
     VkFence fence;
     LumitReleaseFrame release;
     void* frame;
-    Presentation* host;
     LumitReportFrame report;
     uint64_t token;
     uint64_t serial;
@@ -49,18 +48,18 @@ inline bool AcquireViewerImage(const VulkanDispatch& vk, VkDevice device,
   }
   const auto id = static_cast<uint64_t>(token);
   presentation.report(id, image->ready, LumitFrameEvent::kWaitForImage,
-                      ElapsedMicros(start));
+                      ElapsedMicros(start), 0);
   out->image = image->image;
   out->width = image->width;
   out->height = image->height;
   out->format = image->format;
   out->user_data = new RasterLease{
       device, vk.vkWaitForFences, vk.vkDestroyFence, fence, release, owned,
-      &presentation, presentation.report, id, image->ready};
+      presentation.report, id, image->ready};
   out->draw_context = out->user_data;
   out->did_draw = [](void* p) {
     auto* sample = static_cast<RasterLease*>(p);
-    sample->host->Draw(sample->token, sample->serial);
+    viewer_draws.emplace_back(sample->token, sample->serial);
   };
   out->release = [](void* p) {
     std::unique_ptr<RasterLease> lease(static_cast<RasterLease*>(p));
@@ -69,7 +68,7 @@ inline bool AcquireViewerImage(const VulkanDispatch& vk, VkDevice device,
     const auto waiting = FrameClock::now();
     lease->wait(lease->device, 1, &lease->fence, VK_TRUE, UINT64_MAX);
     lease->report(lease->token, lease->serial, LumitFrameEvent::kReleaseWait,
-                  ElapsedMicros(waiting));
+                  ElapsedMicros(waiting), 0);
     lease->destroy(lease->device, lease->fence, nullptr);
     lease->release(lease->frame);
   };

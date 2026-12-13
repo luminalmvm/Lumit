@@ -84,7 +84,7 @@ std::unique_ptr<CompositorVulkan> CompositorVulkan::Create(
   host->release_ = reinterpret_cast<LumitReleaseFrame>(
       GetProcAddress(host->bridge_, "lumit_vulkan_release_frame"));
   host->presentation_.report = reinterpret_cast<LumitReportFrame>(
-      GetProcAddress(host->bridge_, "lumit_vulkan_frame_event"));
+      GetProcAddress(host->bridge_, "lumit_vulkan_frame_event_v1"));
   if (!open || !host->close_ || !host->acquire_ || !host->release_ ||
       !host->presentation_.report)
     return nullptr;

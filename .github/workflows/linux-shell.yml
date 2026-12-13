@@ -29,4 +29,5 @@ jobs:
           name: linux-shell-${{ inputs.mode }}
           path: .lumit-deps/flutter-shell/linux/${{ inputs.mode }}/libflutter_linux_gtk.so
           if-no-files-found: error
+          include-hidden-files: true
           retention-days: 2

@@ -23,20 +23,15 @@ Before the first Cargo build, run `python3 scripts/prepare-crates.py` from the r
 | Tool | Version | Why |
 |---|---|---|
 | Rust | pinned by `rust-toolchain.toml` | rustup reads the file, you don't pick one |
-| FFmpeg | 8.x or 9.x, shared build | the Rust bindings are generated from the headers of the linked SDK |
+| FFmpeg | 9.1 on Windows and Linux, 8 on macOS | the Rust bindings are generated from the headers of the linked SDK |
 | LLVM | 18 | The binding generator reads FFmpeg's headers through libclang. Newer ones emit blank structures |
-| Flutter | stable (CI pins the version) | On Windows you also need Visual Studio's C++ desktop workload |
+| Flutter | see `scripts/desktop-runtime.json` | On Windows you also need Visual Studio's C++ desktop workload |
 
 ### Windows
 
-1. Unzip `ffmpeg-n8.1-latest-win64-gpl-shared-8.1.zip` from the BtbN FFmpeg builds under
-   `%USERPROFILE%\ffmpeg\`. Unzipped anywhere else it needs `-FfmpegDir <folder>`.
-2. `winget install LLVM.LLVM --version 18.1.8` and `winget install Rustlang.Rustup`.
-3. From the repo root: `. .\scripts\win-dev-env.ps1 -Persist`. The leading dot matters.
-4. `cargo test --workspace`, then `cd flutter_ui; flutter run -d windows`.
-
-If the window opens and closes straight away, FFmpeg's `bin` isn't on `PATH` in that
-terminal.
+1. Follow [Windows build setup](../README.md#building-from-source) for the paired media SDK and LLVM 18. Install Rust with `winget install Rustlang.Rustup`.
+2. From the repository root, run `. .\scripts\win-dev-env.ps1`. The leading dot sets the environment for this shell. Use `-Persist` to keep it in new shells.
+3. Build the [debug Vulkan shell](../flutter_ui/native/vulkan/README.md#build-the-desktop-package) once. Run `cargo test --workspace`, then `cd flutter_ui` and `flutter run -d windows`.
 
 ### macOS
 
@@ -53,11 +48,10 @@ builds both architectures and Homebrew only has FFmpeg for yours.
 
 ### Linux
 
-Ubuntu 26.04 is the only release here whose own FFmpeg is 8, so there it's the FFmpeg
-dev packages, `pkg-config`, `libclang-18-dev` and the desktop libraries. Debian 13 and
-older Ubuntu are on 7 and Arch is on 9, so they unpack the BtbN 8.1 tarball instead. The
-commands for both are in the README's Linux section. Set
-`LIBCLANG_PATH` to LLVM 18's `lib` either way (on Arch, install `clang18 llvm18`).
+Follow the [Linux setup](../README.md#building-from-source) for the paired media SDK,
+development libraries and environment. Use LLVM 18 (`clang18 llvm18` on Arch).
+Build a [Vulkan shell](../flutter_ui/native/vulkan/README.md#build-the-desktop-package)
+for each Flutter mode you use. `flutter run` uses debug by default.
 
 ### Commands
 
