@@ -201,7 +201,13 @@ pub(super) fn path_shapes(
     }
     let stroke_first = p.paint_order() == usvg::PaintOrder::StrokeAndFill;
 
-    let groups = clusters(&pieces, fill.as_ref().is_some_and(|(_, eo)| *eo));
+    let even_odd = fill.as_ref().is_some_and(|(_, eo)| *eo);
+    let vertices: usize = pieces.iter().map(|piece| piece.vertices.len()).sum();
+    let pairs = (pieces.len() as u64).saturating_mul(vertices as u64);
+    let groups = match cx.budget.take_work(pairs) {
+        Ok(()) => clusters(&pieces, even_odd),
+        Err(_) => vec![(0..pieces.len()).collect()],
+    };
     let count = groups.len();
     let mut shapes = Vec::with_capacity(count);
     for (n, group) in groups.into_iter().enumerate() {
