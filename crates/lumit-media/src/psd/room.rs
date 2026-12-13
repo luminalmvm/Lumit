@@ -4,7 +4,17 @@ use super::{Channel, PsdDocument, PsdLayer};
 
 const READ_ROOM: u64 = 2 << 30;
 
-static ROOM_TAKEN: Mutex<u64> = Mutex::new(0);
+struct Queue {
+    taken: u64,
+    tickets: u64,
+    served: u64,
+}
+
+static QUEUE: Mutex<Queue> = Mutex::new(Queue {
+    taken: 0,
+    tickets: 0,
+    served: 0,
+});
 static ROOM_FREED: Condvar = Condvar::new();
 
 pub(super) struct Room(u64);
@@ -26,13 +36,19 @@ impl Room {
     }
 
     fn take(bytes: u64) -> Self {
-        let mut taken = ROOM_TAKEN.lock().unwrap_or_else(PoisonError::into_inner);
-        while *taken > 0 && *taken + bytes > READ_ROOM {
-            taken = ROOM_FREED
-                .wait(taken)
+        let mut queue = QUEUE.lock().unwrap_or_else(PoisonError::into_inner);
+        let ticket = queue.tickets;
+        queue.tickets += 1;
+        while queue.served != ticket
+            || (queue.taken > 0 && queue.taken.saturating_add(bytes) > READ_ROOM)
+        {
+            queue = ROOM_FREED
+                .wait(queue)
                 .unwrap_or_else(PoisonError::into_inner);
         }
-        *taken += bytes;
+        queue.served += 1;
+        queue.taken = queue.taken.saturating_add(bytes);
+        ROOM_FREED.notify_all();
         Self(bytes)
     }
 }
@@ -48,8 +64,8 @@ fn plane_bytes(layer: &PsdLayer, channel: &Channel, sample: u64) -> u64 {
 
 impl Drop for Room {
     fn drop(&mut self) {
-        let mut taken = ROOM_TAKEN.lock().unwrap_or_else(PoisonError::into_inner);
-        *taken = taken.saturating_sub(self.0);
+        let mut queue = QUEUE.lock().unwrap_or_else(PoisonError::into_inner);
+        queue.taken = queue.taken.saturating_sub(self.0);
         ROOM_FREED.notify_all();
     }
 }
