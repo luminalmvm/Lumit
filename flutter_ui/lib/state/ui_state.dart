@@ -3488,7 +3488,7 @@ class LumitUiState extends ChangeNotifier {
     // refreshed already, and a second wave for the same document is a rebuild
     // of every panel that finds nothing new to draw.
     _changes = state.onChange.listen((event) {
-      clearCompTimeCache(rate: event.items);
+      clearCompTimeCache(rate: event.items, keepRuler: selectedComp);
       model.refreshIfMoved(sourcesChanged: event.items);
       final changed = event.item;
       if (_timelinePath.isNotEmpty && (event.items ||
@@ -4251,6 +4251,7 @@ class LumitUiState extends ChangeNotifier {
   bool get canOpenInSource => hasSourceView || currentViewerPane != null;
 
   void _onPresetApplied() {
+    model.refreshIfMoved();
     if (workspace.activePreset == WorkspacePreset.nodes && clipGraph.value == null) {
       final pick = cutClip.value;
       if (pick != null && (pick == focusedPicture || timelineClipIds.value.length == 1)) {
@@ -4401,7 +4402,7 @@ class LumitUiState extends ChangeNotifier {
   }
 
   void _onHistory() {
-    clearCompTimeCache(rate: true);
+    clearCompTimeCache(rate: true, keepRuler: selectedComp);
     model.refreshIfMoved();
     _restoreHistoryPlayhead();
   }

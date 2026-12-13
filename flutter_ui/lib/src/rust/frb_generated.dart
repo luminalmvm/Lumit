@@ -48473,18 +48473,21 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeTimelineRead dco_decode_bridge_timeline_read(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 7)
-      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    if (arr.length != 9)
+      throw Exception('unexpected arr length: expect 9 but see ${arr.length}');
     return BridgeTimelineRead(
       rates: dco_decode_list_bridge_source_rate(arr[0]),
       revision: dco_decode_CastedPrimitive_u_64(arr[1]),
       workArea:
           dco_decode_opt_box_autoadd_record_casted_primitive_i_64_casted_primitive_i_64(
               arr[2]),
-      isTemplate: dco_decode_bool(arr[3]),
-      modelReads: dco_decode_CastedPrimitive_u_64(arr[4]),
-      model: dco_decode_bridge_comp_model(arr[5]),
-      changes: dco_decode_opt_list_bridge_clip_change(arr[6]),
+      markers: dco_decode_opt_list_record_bridge_marker_casted_primitive_i_64(
+          arr[3]),
+      beatGrid: dco_decode_opt_box_autoadd_bridge_beat_grid(arr[4]),
+      isTemplate: dco_decode_bool(arr[5]),
+      modelReads: dco_decode_CastedPrimitive_u_64(arr[6]),
+      model: dco_decode_bridge_comp_model(arr[7]),
+      changes: dco_decode_opt_list_bridge_clip_change(arr[8]),
     );
   }
 
@@ -50390,6 +50393,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  List<(BridgeMarker, int)>
+      dco_decode_list_record_bridge_marker_casted_primitive_i_64(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return (raw as List<dynamic>)
+        .map(dco_decode_record_bridge_marker_casted_primitive_i_64)
+        .toList();
+  }
+
+  @protected
   List<(BridgeTransformProp, String)>
       dco_decode_list_record_bridge_transform_prop_string(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -51477,6 +51489,16 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  List<(BridgeMarker, int)>?
+      dco_decode_opt_list_record_bridge_marker_casted_primitive_i_64(
+          dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null
+        ? null
+        : dco_decode_list_record_bridge_marker_casted_primitive_i_64(raw);
+  }
+
+  @protected
   ProjectReference dco_decode_project_reference(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
@@ -51601,6 +51623,20 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       dco_decode_bridge_analysis_status(arr[0]),
       dco_decode_u_32(arr[1]),
       dco_decode_list_prim_u_8_strict(arr[2]),
+    );
+  }
+
+  @protected
+  (BridgeMarker, int) dco_decode_record_bridge_marker_casted_primitive_i_64(
+      dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 2) {
+      throw Exception('Expected 2 elements, got ${arr.length}');
+    }
+    return (
+      dco_decode_bridge_marker(arr[0]),
+      dco_decode_CastedPrimitive_i_64(arr[1]),
     );
   }
 
@@ -61597,6 +61633,11 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_workArea =
         sse_decode_opt_box_autoadd_record_casted_primitive_i_64_casted_primitive_i_64(
             deserializer);
+    var var_markers =
+        sse_decode_opt_list_record_bridge_marker_casted_primitive_i_64(
+            deserializer);
+    var var_beatGrid =
+        sse_decode_opt_box_autoadd_bridge_beat_grid(deserializer);
     var var_isTemplate = sse_decode_bool(deserializer);
     var var_modelReads = sse_decode_CastedPrimitive_u_64(deserializer);
     var var_model = sse_decode_bridge_comp_model(deserializer);
@@ -61605,6 +61646,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         rates: var_rates,
         revision: var_revision,
         workArea: var_workArea,
+        markers: var_markers,
+        beatGrid: var_beatGrid,
         isTemplate: var_isTemplate,
         modelReads: var_modelReads,
         model: var_model,
@@ -64693,6 +64736,21 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  List<(BridgeMarker, int)>
+      sse_decode_list_record_bridge_marker_casted_primitive_i_64(
+          SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    var len_ = sse_decode_i_32(deserializer);
+    var ans_ = <(BridgeMarker, int)>[];
+    for (var idx_ = 0; idx_ < len_; ++idx_) {
+      ans_.add(
+          sse_decode_record_bridge_marker_casted_primitive_i_64(deserializer));
+    }
+    return ans_;
+  }
+
+  @protected
   List<(BridgeTransformProp, String)>
       sse_decode_list_record_bridge_transform_prop_string(
           SseDeserializer deserializer) {
@@ -66482,6 +66540,20 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  List<(BridgeMarker, int)>?
+      sse_decode_opt_list_record_bridge_marker_casted_primitive_i_64(
+          SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_list_record_bridge_marker_casted_primitive_i_64(
+          deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   ProjectReference sse_decode_project_reference(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     var var_internalid = sse_decode_Uuid(deserializer);
@@ -66572,6 +66644,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_field1 = sse_decode_u_32(deserializer);
     var var_field2 = sse_decode_list_prim_u_8_strict(deserializer);
     return (var_field0, var_field1, var_field2);
+  }
+
+  @protected
+  (BridgeMarker, int) sse_decode_record_bridge_marker_casted_primitive_i_64(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_field0 = sse_decode_bridge_marker(deserializer);
+    var var_field1 = sse_decode_CastedPrimitive_i_64(deserializer);
+    return (var_field0, var_field1);
   }
 
   @protected
@@ -74718,6 +74799,9 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_CastedPrimitive_u_64(self.revision, serializer);
     sse_encode_opt_box_autoadd_record_casted_primitive_i_64_casted_primitive_i_64(
         self.workArea, serializer);
+    sse_encode_opt_list_record_bridge_marker_casted_primitive_i_64(
+        self.markers, serializer);
+    sse_encode_opt_box_autoadd_bridge_beat_grid(self.beatGrid, serializer);
     sse_encode_bool(self.isTemplate, serializer);
     sse_encode_CastedPrimitive_u_64(self.modelReads, serializer);
     sse_encode_bridge_comp_model(self.model, serializer);
@@ -77116,6 +77200,16 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  void sse_encode_list_record_bridge_marker_casted_primitive_i_64(
+      List<(BridgeMarker, int)> self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_i_32(self.length, serializer);
+    for (final item in self) {
+      sse_encode_record_bridge_marker_casted_primitive_i_64(item, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_list_record_bridge_transform_prop_string(
       List<(BridgeTransformProp, String)> self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -78738,6 +78832,18 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  void sse_encode_opt_list_record_bridge_marker_casted_primitive_i_64(
+      List<(BridgeMarker, int)>? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_list_record_bridge_marker_casted_primitive_i_64(
+          self, serializer);
+    }
+  }
+
+  @protected
   void sse_encode_project_reference(
       ProjectReference self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -78811,6 +78917,14 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_bridge_analysis_status(self.$1, serializer);
     sse_encode_u_32(self.$2, serializer);
     sse_encode_list_prim_u_8_strict(self.$3, serializer);
+  }
+
+  @protected
+  void sse_encode_record_bridge_marker_casted_primitive_i_64(
+      (BridgeMarker, int) self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_marker(self.$1, serializer);
+    sse_encode_CastedPrimitive_i_64(self.$2, serializer);
   }
 
   @protected

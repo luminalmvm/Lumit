@@ -217,7 +217,7 @@ pub(super) fn trace_scope(
     let (document, revision) = snapshot(state)?;
     let document = viewed_kept(
         &mut state.viewed,
-        state.prefix,
+        state.prefix.clone(),
         state.camera_views.get(&req.view).copied(),
         revision,
         document,

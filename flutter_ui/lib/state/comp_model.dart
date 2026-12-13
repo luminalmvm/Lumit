@@ -18,6 +18,7 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/composition/timeline_model.dart';
 import 'timeline_update.dart';
 import 'timeline_media.dart';
+import 'comp_time.dart' show rememberRuler;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/model.dart' show modelReads;
 import 'package:lumit_flutter/src/rust/lib.dart';
@@ -344,6 +345,7 @@ class CompModel extends ChangeNotifier {
                 previous.layers[i].cutInfo != null ||
                 next.layers[i].cutInfo != null);
       }
+      rememberRuler(comp, update.markers, update.beatGrid);
       _workArea = update.workArea;
       _isTemplate = update.isTemplate;
       _revision = update.revision;

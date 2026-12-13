@@ -3270,6 +3270,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   Uint8List dco_decode_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  List<(BridgeMarker, int)>
+      dco_decode_list_record_bridge_marker_casted_primitive_i_64(dynamic raw);
+
+  @protected
   List<(BridgeTransformProp, String)>
       dco_decode_list_record_bridge_transform_prop_string(dynamic raw);
 
@@ -3790,6 +3794,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
 
   @protected
+  List<(BridgeMarker, int)>?
+      dco_decode_opt_list_record_bridge_marker_casted_primitive_i_64(
+          dynamic raw);
+
+  @protected
   ProjectReference dco_decode_project_reference(dynamic raw);
 
   @protected
@@ -3832,6 +3841,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   (BridgeAnalysisStatus, int, Uint8List)
       dco_decode_record_bridge_analysis_status_u_32_list_prim_u_8_strict(
           dynamic raw);
+
+  @protected
+  (BridgeMarker, int) dco_decode_record_bridge_marker_casted_primitive_i_64(
+      dynamic raw);
 
   @protected
   (BridgeTransformProp, String) dco_decode_record_bridge_transform_prop_string(
@@ -7523,6 +7536,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   Uint8List sse_decode_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
+  List<(BridgeMarker, int)>
+      sse_decode_list_record_bridge_marker_casted_primitive_i_64(
+          SseDeserializer deserializer);
+
+  @protected
   List<(BridgeTransformProp, String)>
       sse_decode_list_record_bridge_transform_prop_string(
           SseDeserializer deserializer);
@@ -8121,6 +8139,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   Uint8List? sse_decode_opt_list_prim_u_8_strict(SseDeserializer deserializer);
 
   @protected
+  List<(BridgeMarker, int)>?
+      sse_decode_opt_list_record_bridge_marker_casted_primitive_i_64(
+          SseDeserializer deserializer);
+
+  @protected
   ProjectReference sse_decode_project_reference(SseDeserializer deserializer);
 
   @protected
@@ -8163,6 +8186,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   (BridgeAnalysisStatus, int, Uint8List)
       sse_decode_record_bridge_analysis_status_u_32_list_prim_u_8_strict(
           SseDeserializer deserializer);
+
+  @protected
+  (BridgeMarker, int) sse_decode_record_bridge_marker_casted_primitive_i_64(
+      SseDeserializer deserializer);
 
   @protected
   (BridgeTransformProp, String) sse_decode_record_bridge_transform_prop_string(
@@ -12085,6 +12112,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       Uint8List self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_record_bridge_marker_casted_primitive_i_64(
+      List<(BridgeMarker, int)> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_record_bridge_transform_prop_string(
       List<(BridgeTransformProp, String)> self, SseSerializer serializer);
 
@@ -12671,6 +12702,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       Uint8List? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_list_record_bridge_marker_casted_primitive_i_64(
+      List<(BridgeMarker, int)>? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_project_reference(
       ProjectReference self, SseSerializer serializer);
 
@@ -12708,6 +12743,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_record_bridge_analysis_status_u_32_list_prim_u_8_strict(
       (BridgeAnalysisStatus, int, Uint8List) self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_record_bridge_marker_casted_primitive_i_64(
+      (BridgeMarker, int) self, SseSerializer serializer);
 
   @protected
   void sse_encode_record_bridge_transform_prop_string(

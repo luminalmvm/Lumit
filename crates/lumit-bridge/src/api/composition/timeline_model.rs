@@ -54,6 +54,8 @@ pub struct BridgeTimelineRead {
     pub rates: Vec<BridgeSourceRate>,
     pub revision: u64,
     pub work_area: Option<(i64, i64)>,
+    pub markers: Option<Vec<(BridgeMarker, i64)>>,
+    pub beat_grid: Option<crate::api::beats::BridgeBeatGrid>,
     pub is_template: bool,
     pub model_reads: u64,
     pub model: BridgeCompModel,
@@ -218,6 +220,18 @@ impl CompositionReference {
             work_area: comp
                 .work_area
                 .map(|(a, b)| (comp.frame_rate.frame_at(a), comp.frame_rate.frame_at(b))),
+            markers: read.changes.is_none().then(|| {
+                comp.markers
+                    .iter()
+                    .map(|marker| {
+                        (
+                            bridge_marker(marker, comp.frame_rate),
+                            comp.frame_rate.frame_at(marker.time),
+                        )
+                    })
+                    .collect()
+            }),
+            beat_grid: comp.beat_grid.map(crate::api::beats::read_grid),
             is_template: comp.is_template(),
             model_reads,
             rates: sources

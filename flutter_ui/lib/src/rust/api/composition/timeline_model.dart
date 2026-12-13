@@ -6,6 +6,7 @@
 import '../../frb_generated.dart';
 import '../../lib.dart';
 import '../assets.dart';
+import '../beats.dart';
 import '../composition.dart';
 import '../effect.dart';
 import '../effect/dynamic_side.dart';
@@ -130,6 +131,8 @@ class BridgeTimelineRead {
   final List<BridgeSourceRate> rates;
   final int revision;
   final (int, int)? workArea;
+  final List<(BridgeMarker, int)>? markers;
+  final BridgeBeatGrid? beatGrid;
   final bool isTemplate;
   final int modelReads;
   final BridgeCompModel model;
@@ -139,6 +142,8 @@ class BridgeTimelineRead {
     required this.rates,
     required this.revision,
     this.workArea,
+    this.markers,
+    this.beatGrid,
     required this.isTemplate,
     required this.modelReads,
     required this.model,
@@ -150,6 +155,8 @@ class BridgeTimelineRead {
       rates.hashCode ^
       revision.hashCode ^
       workArea.hashCode ^
+      markers.hashCode ^
+      beatGrid.hashCode ^
       isTemplate.hashCode ^
       modelReads.hashCode ^
       model.hashCode ^
@@ -163,6 +170,8 @@ class BridgeTimelineRead {
           rates == other.rates &&
           revision == other.revision &&
           workArea == other.workArea &&
+          markers == other.markers &&
+          beatGrid == other.beatGrid &&
           isTemplate == other.isTemplate &&
           modelReads == other.modelReads &&
           model == other.model &&
