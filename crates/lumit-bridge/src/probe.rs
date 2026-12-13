@@ -236,10 +236,6 @@ fn probe_once(src: &MediaSource, stamp: Stamp, off_thread: bool) -> Probed {
 /// `lumit_media::probe::probe`.
 #[cfg(feature = "media")]
 fn probe_now(src: &MediaSource) -> Probed {
-    #[cfg(test)]
-    if let Ok(mut probed) = tests::PROBED.lock() {
-        probed.push(src.path.clone());
-    }
     match lumit_media::probe::probe(src) {
         Ok(info) => Probed::Ready(Arc::new(info)),
         Err(_) => Probed::Unreadable,
@@ -461,8 +457,6 @@ pub(crate) fn probed_off_thread(path: &std::path::Path) -> Option<bool> {
 mod tests {
     use super::*;
 
-    pub(super) static PROBED: Mutex<Vec<std::path::PathBuf>> = Mutex::new(Vec::new());
-
     /// One at a time. The cache is process-wide, and [`clear`] empties it, so
     /// two of these tests overlapping could have one wipe the answer the other
     /// had just watched arrive. Nothing outside this module clears it.
@@ -522,22 +516,28 @@ mod tests {
         let Some(clip) = lumit_media::index::tests_support::fixture(dir.path()) else {
             return;
         };
+        let start = Arc::new(std::sync::Barrier::new(8));
         let asks: Vec<_> = (0..8)
             .map(|_| {
-                let clip = clip.clone();
-                std::thread::spawn(move || ensure_probed(&clip).is_some())
+                let (clip, start) = (clip.clone(), start.clone());
+                std::thread::spawn(move || {
+                    start.wait();
+                    ensure_probed(&clip)
+                })
             })
             .collect();
-        for ask in asks {
-            assert!(ask.join().expect("the ask ends"), "every ask is answered");
-        }
-        let probes = PROBED
-            .lock()
-            .unwrap()
-            .iter()
-            .filter(|p| **p == clip)
-            .count();
-        assert_eq!(probes, 1, "one probe answered them all");
+        let answers: Vec<_> = asks
+            .into_iter()
+            .map(|ask| {
+                ask.join()
+                    .expect("the ask ends")
+                    .expect("every ask is answered")
+            })
+            .collect();
+        assert!(
+            answers.iter().all(|a| Arc::ptr_eq(a, &answers[0])),
+            "one probe answered them all"
+        );
     }
 
     #[test]
