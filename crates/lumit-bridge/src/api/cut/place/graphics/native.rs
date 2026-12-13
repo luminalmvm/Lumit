@@ -1,6 +1,10 @@
 use super::*;
 use crate::api::assets::BridgeTextDocument;
+use crate::api::composition::BridgeLayerEntry;
+use crate::api::layer::property_edit::PropertyEdit;
 use crate::api::layer::BridgeShapeItem;
+use lumit_core::model::Document;
+use lumit_core::sequence::ownership::count_uses;
 
 use lumit_core::sequence::ownership::{is_artwork, ARTWORK};
 
@@ -143,17 +147,64 @@ impl CompositionReference {
         clip: Uuid,
     ) -> Result<Option<LayerReference>, BridgeError> {
         let doc = self.document()?;
+        Ok(self
+            .artwork_in(&doc, layer, clip)?
+            .map(|(comp, content)| LayerReference::new(self.project_id(), comp.id, content.id)))
+    }
+
+    #[frb(ignore)]
+    fn artwork_in<'a>(
+        &self,
+        doc: &'a Document,
+        layer: Uuid,
+        clip: Uuid,
+    ) -> Result<Option<(&'a Composition, &'a Layer)>, BridgeError> {
         let row = doc
             .comp(self.id())
             .and_then(|c| c.layers.iter().find(|l| l.id == layer))
             .ok_or(BridgeError::InvalidLayer)?;
         let placement = crate::editorial_placement::find(row, clip)?;
-        let Some(source) = placement.artwork_source() else {
+        Ok(placement
+            .artwork_source()
+            .and_then(|source| doc.comp(source))
+            .and_then(|c| Some((c, artwork_content(c)?))))
+    }
+
+    #[frb(sync)]
+    pub fn read_artwork(
+        &self,
+        layer: Uuid,
+        clip: Uuid,
+        revision: Option<u64>,
+    ) -> Result<Option<BridgeArtworkRead>, BridgeError> {
+        let state = self.project()?;
+        let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
+        let (doc, at) = state.store.snapshot_and_revision();
+        let mut sources = crate::editorial_placement::sources::Sources::new(state.path.clone());
+        drop(state);
+        if revision.is_some_and(|r| r != at) {
+            return Ok(None);
+        }
+        let Some((comp, content)) = self.artwork_in(&doc, layer, clip)? else {
             return Ok(None);
         };
-        Ok(doc.comp(source).and_then(|comp| {
-            let layer = artwork_content(comp)?;
-            Some(LayerReference::new(self.project_id(), comp.id, layer.id))
+        let info = crate::api::layer::read::info(
+            self.project_id(),
+            &mut sources,
+            &doc,
+            comp,
+            content,
+            None,
+        );
+        Ok(Some(BridgeArtworkRead {
+            entry: BridgeLayerEntry {
+                layer: LayerReference::new(self.project_id(), comp.id, content.id),
+                info,
+                cut_info: None,
+            },
+            source: BridgeCompSettings::read(comp),
+            shared: count_uses(&doc, comp.id, true, 2) > 1,
+            revision: at,
         }))
     }
 
@@ -163,46 +214,99 @@ impl CompositionReference {
         layer: Uuid,
         clip: Uuid,
     ) -> Result<Option<LayerReference>, BridgeError> {
-        Ok(self.prepare_artwork_edit(layer, clip)?.map(|e| e.content))
+        let change = ProjectReference::new(self.project_id()).begin_property_edit(None)?;
+        let result = change.artwork(self, layer, clip, None, true)?;
+        change.finish()?;
+        Ok(result.map(|e| e.content))
     }
+}
 
+#[frb(non_opaque)]
+pub struct BridgeArtworkRead {
+    pub entry: BridgeLayerEntry,
+    pub source: BridgeCompSettings,
+    pub shared: bool,
+    pub revision: u64,
+}
+
+impl PropertyEdit {
     #[frb(sync)]
-    pub fn prepare_artwork_edit(
+    pub fn stage_artwork(
         &self,
+        host: &CompositionReference,
         layer: Uuid,
         clip: Uuid,
+        expected: &LayerReference,
+    ) -> Result<BridgeArtworkEdit, BridgeError> {
+        self.artwork(host, layer, clip, Some(expected), false)
+            .and_then(|result| result.ok_or(BridgeError::StaleEdit))
+            .inspect_err(|_| self.cancel())
+    }
+
+    #[frb(ignore)]
+    fn artwork(
+        &self,
+        host: &CompositionReference,
+        layer: Uuid,
+        clip: Uuid,
+        expected: Option<&LayerReference>,
+        explicit: bool,
     ) -> Result<Option<BridgeArtworkEdit>, BridgeError> {
-        let doc = self.document()?;
+        let project = host.project_id();
+        let doc = self.snapshot(project)?;
         let row = doc
-            .comp(self.id())
+            .comp(host.id())
             .and_then(|c| c.layers.iter().find(|l| l.id == layer))
             .ok_or(BridgeError::InvalidLayer)?;
         if row.switches.locked {
-            return Err(BridgeError::InvalidLayer);
+            return Err(BridgeError::OpError(lumit_core::ops::OpError::LayerLocked));
         }
-        let placement = crate::editorial_placement::find(row, clip)?;
-        let mut ids = Default::default();
-        if let Some(source) = placement.artwork_source() {
-            let Some(content) = doc.comp(source).and_then(artwork_content) else {
-                return Ok(None);
-            };
+        let selected = host.artwork_in(&doc, layer, clip)?;
+        if let Some((comp, content)) = selected {
+            if expected.is_some_and(|old| {
+                old.project_id() != project || old.comp_id() != comp.id || old.id() != content.id
+            }) {
+                return Err(BridgeError::StaleEdit);
+            }
             if content.switches.locked {
-                return Err(BridgeError::InvalidLayer);
+                return Err(BridgeError::OpError(lumit_core::ops::OpError::LayerLocked));
             }
-            if lumit_core::sequence::ownership::count_uses(&doc, source, true, 2) > 1 {
-                if self.copy_placement(clip, Some(&doc), &mut ids)? != BridgeCutResult::Done {
-                    return Err(BridgeError::InvalidLayer);
-                }
+            if count_uses(&doc, comp.id, true, 2) <= 1 {
+                return Ok(Some(BridgeArtworkEdit {
+                    content: LayerReference::new(project, comp.id, content.id),
+                    ids: Vec::new(),
+                }));
             }
-        } else if !super::super::adjustment::add_coverage(self, layer, clip)? {
-            return Ok(None);
+        } else if expected.is_some() {
+            return Err(BridgeError::StaleEdit);
         }
-        Ok(self
-            .artwork_layer(layer, clip)?
-            .map(|content| BridgeArtworkEdit {
-                content,
-                ids: ids.into_iter().collect(),
-            }))
+        let plan = Edit::over(host, doc.clone(), 0).and_then(|mut edit| {
+            let ids = if selected.is_some() {
+                edit.copy_placement(clip)?
+            } else {
+                edit.add_coverage(layer, clip)?;
+                Default::default()
+            };
+            Ok((ids, edit.batch(&doc)?))
+        });
+        let (ids, op) = match plan {
+            Ok((ids, Some(op))) => (ids, op),
+            Ok((_, None)) | Err(Stop::Refused(BridgeCutResult::Nothing)) => return Ok(None),
+            Err(Stop::Refused(BridgeCutResult::Locked) | Stop::Locked(_)) => {
+                return Err(BridgeError::OpError(lumit_core::ops::OpError::LayerLocked))
+            }
+            Err(Stop::Refused(_)) => return Err(BridgeError::InvalidLayer),
+            Err(Stop::Failed(error)) => return Err(error),
+        };
+        self.stage(project, Some(&doc), op, explicit)?;
+        let after = self.snapshot(project)?;
+        let (source, content) = host
+            .artwork_in(&after, layer, clip)?
+            .ok_or(BridgeError::InvalidLayer)?;
+        Ok(Some(BridgeArtworkEdit {
+            content: LayerReference::new(project, source.id, content.id),
+            ids: ids.into_iter().collect(),
+        }))
     }
 }
 

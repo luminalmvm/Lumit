@@ -157,30 +157,7 @@ pub(crate) fn forget_copied(project: Uuid) {
     }
 }
 
-/// Why an edit stopped: a refusal for the panel to show, or a fault.
-#[frb(ignore)]
-enum Stop {
-    Refused(BridgeCutResult),
-    Failed(BridgeError),
-}
-
-impl From<BridgeCutResult> for Stop {
-    fn from(why: BridgeCutResult) -> Self {
-        Stop::Refused(why)
-    }
-}
-
-impl From<BridgeError> for Stop {
-    fn from(error: BridgeError) -> Self {
-        Stop::Failed(error)
-    }
-}
-
-impl From<TimeError> for Stop {
-    fn from(_: TimeError) -> Self {
-        Stop::Failed(BridgeError::InvalidTime)
-    }
-}
+use commit::Stop;
 
 type Cut<T = ()> = Result<T, Stop>;
 
@@ -246,11 +223,7 @@ fn cut<'a>(
     of: &'a CompositionReference,
     edit: impl FnOnce(Edit<'a>) -> Cut,
 ) -> Result<BridgeCutResult, BridgeError> {
-    match Edit::open(of).and_then(edit) {
-        Ok(()) => Ok(BridgeCutResult::Done),
-        Err(Stop::Refused(why)) => Ok(why),
-        Err(Stop::Failed(error)) => Err(error),
-    }
+    selection::outcome(Edit::open(of).and_then(edit)).map(|o| o.result)
 }
 
 /// Whether two clips are the same stretch of the same thing at the same
@@ -563,26 +536,6 @@ impl CompositionReference {
                 overlap,
                 transition,
             )
-        })
-    }
-
-    /// Stretch a clip so its edges land on `start_frame` and `end_frame`: it
-    /// plays the same stretch of source at whatever speed that takes. With
-    /// `ripple` everything after it follows its change of length, and with
-    /// `linked` the clips linked to it stretch with it. On a picture layer it
-    /// is refused where it would cover a neighbour.
-    #[frb(sync)]
-    pub fn cut_stretch(
-        &self,
-        clip: Uuid,
-        start_frame: i64,
-        end_frame: i64,
-        ripple: bool,
-        linked: bool,
-    ) -> Result<BridgeCutResult, BridgeError> {
-        cut(self, |mut edit| {
-            edit.stretch_in_place(clip, start_frame, end_frame, ripple, linked)?;
-            edit.commit()
         })
     }
 

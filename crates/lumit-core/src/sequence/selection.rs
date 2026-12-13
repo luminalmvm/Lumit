@@ -16,13 +16,19 @@ pub fn resolve<'a>(
     let mut remaining = seen.len();
     let mut members = HashMap::<_, Vec<_>>::new();
     let mut connections = HashMap::new();
+    let ties = |pair: [Option<Uuid>; 2]| {
+        pair.into_iter()
+            .enumerate()
+            .filter_map(|(kind, value)| value.map(|id| (kind, id)))
+    };
     for c in clips {
         if seen.contains(&c.id) {
             remaining = remaining.checked_sub(1)?;
         }
         if linked && (c.link.is_some() || c.group.is_some()) {
-            connections.insert(c.id, (c.link, c.group));
-            for tie in c.link.into_iter().chain(c.group) {
+            let pair = [c.link, c.group];
+            connections.insert(c.id, pair);
+            for tie in ties(pair) {
                 members.entry(tie).or_default().push(c.id);
             }
         }
@@ -35,9 +41,9 @@ pub fn resolve<'a>(
     }
     let mut i = 0;
     while i < ids.len() {
-        if let Some((link, group)) = connections.get(&ids[i]) {
-            for tie in link.iter().chain(group) {
-                if let Some(group) = members.remove(tie) {
+        if let Some(&pair) = connections.get(&ids[i]) {
+            for tie in ties(pair) {
+                if let Some(group) = members.remove(&tie) {
                     ids.extend(group.into_iter().filter(|id| seen.insert(*id)));
                 }
             }

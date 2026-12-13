@@ -112,7 +112,7 @@ impl Editor {
             .map_err(|_| BridgeError::InvalidEffect)?;
         Ok(Self {
             session: Mutex::new(Some(editor)),
-            layer: *layer,
+            layer: layer.clone(),
             id,
             home,
             installed,
@@ -153,7 +153,7 @@ impl Editor {
         let active = binding(find_effect(row, self.home, self.id)?)?;
         Arc::ptr_eq(&active, &self.installed).then_some(LayerReference {
             layer_id: row.id,
-            ..self.layer
+            ..self.layer.clone()
         })
     }
 

@@ -15,18 +15,18 @@ impl CutMovePreview {
                     &self.clips,
                     self.grabbed,
                     self.by_frames,
-                    self.target,
+                    self.target.clone(),
                     self.linked,
                     self.copy,
                     self.how.clone(),
                 )
             })
-            .and_then(Edit::batch);
+            .and_then(|edit| edit.batch(document));
         match op {
             Ok(Some(op)) => {
                 lumit_core::ops::apply(document, &op).map_err(BridgeError::OpError)?;
             }
-            Ok(None) | Err(Stop::Refused(_)) => {}
+            Ok(None) | Err(Stop::Refused(_) | Stop::Locked(_)) => {}
             Err(Stop::Failed(error)) => return Err(error),
         }
         Ok(())

@@ -73,6 +73,9 @@ impl LayerReference {
 
     #[frb(ignore)]
     pub(crate) fn commit_stack(&self, doc: &Arc<Document>, op: Op) -> Result<(), BridgeError> {
+        if let Some(edit) = &self.edit {
+            return edit.stage(self.project_id, Some(doc), op, true);
+        }
         let project = self.project()?;
         let state = project.write().map_err(|_| BridgeError::WriteFailed)?;
         if !state

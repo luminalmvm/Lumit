@@ -9,7 +9,15 @@ pub struct BridgeClipChange {
 }
 
 #[frb(non_opaque)]
+pub struct BridgeSourceRate {
+    pub source: Uuid,
+    pub num: u32,
+    pub den: u32,
+}
+
+#[frb(non_opaque)]
 pub struct BridgeTimelineRead {
+    pub rates: Vec<BridgeSourceRate>,
     pub revision: u64,
     pub model: BridgeCompModel,
     pub changes: Option<Vec<BridgeClipChange>>,
@@ -26,7 +34,7 @@ impl CompositionReference {
         let proj = self.project()?;
         let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
         let read = state.store.timeline(self.id, since);
-        let mut sources=crate::editorial_placement::sources::Sources::new(state.path.clone());
+        let mut sources = crate::editorial_placement::sources::Sources::new(state.path.clone());
         drop(state);
         let doc = read.snapshot;
         let Some(lumit_core::model::ProjectItem::Composition(comp)) = doc.item(self.id) else {
@@ -118,6 +126,14 @@ impl CompositionReference {
         Ok(BridgeTimelineRead {
             model,
             revision: read.revision,
+            rates: sources
+                .rates()
+                .map(|(source, rate)| BridgeSourceRate {
+                    source,
+                    num: rate.num(),
+                    den: rate.den(),
+                })
+                .collect(),
             changes,
         })
     }

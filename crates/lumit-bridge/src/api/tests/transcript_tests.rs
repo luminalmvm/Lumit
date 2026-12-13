@@ -444,7 +444,7 @@ Nobody says this."
     ];
     let before = clips(&row).len();
     let placed = comp
-        .cut_place_words(Some(row), &footage, spans, 0, true, true, None)
+        .cut_place_words(Some(row.clone()), &footage, spans, 0, true, true, None)
         .expect("placed");
     assert_eq!(placed.result, BridgeCutResult::Done);
     let laid = clips(&row);

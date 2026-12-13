@@ -4,6 +4,7 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../../frb_generated.dart';
+import '../cut.dart';
 import '../effect.dart';
 import '../effect/dynamic_side.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
@@ -11,7 +12,8 @@ import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
 part 'selection.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `apply_selection`, `retime_selected`, `stretch_in_place`
+// These functions are ignored because they are not marked as `pub`: `apply_selection`, `outcome`, `place_stretch`, `retime_selected`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `eq`, `fmt`
 
 class BridgeClipCurve {
   final UuidValue clip;
@@ -38,6 +40,9 @@ class BridgeClipCurve {
 sealed class BridgeSelectionEdit with _$BridgeSelectionEdit {
   const BridgeSelectionEdit._();
 
+  const factory BridgeSelectionEdit.makeIndependent({
+    required UuidValue clip,
+  }) = BridgeSelectionEdit_MakeIndependent;
   const factory BridgeSelectionEdit.group({
     required List<UuidValue> clips,
     required bool join,
@@ -59,7 +64,29 @@ sealed class BridgeSelectionEdit with _$BridgeSelectionEdit {
   const factory BridgeSelectionEdit.stretch({
     required List<UuidValue> clips,
     required int frames,
+    required bool fromStart,
     required bool ripple,
     required bool linked,
   }) = BridgeSelectionEdit_Stretch;
+}
+
+class BridgeSelectionOutcome {
+  final BridgeCutResult result;
+  final UuidValue? lockedLayer;
+
+  const BridgeSelectionOutcome({
+    required this.result,
+    this.lockedLayer,
+  });
+
+  @override
+  int get hashCode => result.hashCode ^ lockedLayer.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeSelectionOutcome &&
+          runtimeType == other.runtimeType &&
+          result == other.result &&
+          lockedLayer == other.lockedLayer;
 }

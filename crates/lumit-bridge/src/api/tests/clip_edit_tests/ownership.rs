@@ -13,7 +13,7 @@ fn independent_nested_sound_follows_only_its_picture_through_a_split(
     let source = project.new_composition("Bumper".into(), None)?;
     let dialogue = project.import_footage(path.to_string_lossy().into_owned())?;
     source.add_audio_layer(&dialogue, None)?;
-    let voice = source.get_layers()?[0];
+    let voice = source.get_layers()?[0].clone();
     let cue = voice.get_clips()?[0].id;
     source.create_artwork(
         BridgeArtwork::Title {
@@ -29,7 +29,7 @@ fn independent_nested_sound_follows_only_its_picture_through_a_split(
     assert_eq!(source.composition_use_count()?, 1);
     let rows = edit.get_layers()?;
     assert_eq!(rows.len(), 2);
-    let (picture, sound) = (rows[0], rows[1]);
+    let (picture, sound) = (rows[0].clone(), rows[1].clone());
     let first = row_clips(&picture)[0].id;
     let title = edit
         .create_artwork(
@@ -72,13 +72,20 @@ fn independent_nested_sound_follows_only_its_picture_through_a_split(
     project.undo()?;
     assert_eq!(voice.get_clips()?[0].id, cue);
     assert_eq!(
-        edit.cut_razor(vec![picture], 20, true)?,
+        edit.cut_razor(vec![picture.clone()], 20, true)?,
         BridgeCutResult::Done
     );
     assert_eq!(source.composition_use_count()?, 2);
     let before = (row_clips(&picture), row_clips(&sound));
     let right = before.0[1].id;
     use crate::api::cut::selection::BridgeSelectionEdit;
+    let stretch = |frames, from_start| BridgeSelectionEdit::Stretch {
+        clips: vec![right],
+        frames,
+        from_start,
+        ripple: false,
+        linked: true,
+    };
     let speed = || BridgeSelectionEdit::Speed {
         clips: vec![right],
         linked: true,
@@ -88,10 +95,17 @@ fn independent_nested_sound_follows_only_its_picture_through_a_split(
     let revision = edit.document_revision()?;
     sound.set_switch(BridgeLayerSwitch::Locked, true)?;
     assert_eq!(
-        edit.edit_selection(speed(), Some(revision))?,
+        edit.edit_selection(speed(), Some(revision))?.result,
         BridgeCutResult::Stale
     );
-    assert_eq!(edit.edit_selection(speed(), None)?, BridgeCutResult::Locked);
+    assert_eq!(
+        edit.edit_selection(speed(), None)?.result,
+        BridgeCutResult::Locked
+    );
+    assert_eq!(
+        edit.edit_selection(stretch(100, false), None)?.result,
+        BridgeCutResult::Locked
+    );
     assert_eq!(
         edit.edit_selection(
             BridgeSelectionEdit::Group {
@@ -99,10 +113,15 @@ fn independent_nested_sound_follows_only_its_picture_through_a_split(
                 join: true
             },
             None
-        )?,
+        )?
+        .result,
         BridgeCutResult::Locked
     );
-    assert_eq!(edit.cut_make_independent(right)?, BridgeCutResult::Locked);
+    let separate =
+        || edit.edit_selection(BridgeSelectionEdit::MakeIndependent { clip: right }, None);
+    let denied = separate()?;
+    assert_eq!(denied.result, BridgeCutResult::Locked);
+    assert_eq!(denied.locked_layer, Some(sound.id()));
     assert_eq!(before, (row_clips(&picture), row_clips(&sound)));
     let locked_at = edit.document_revision()?;
     let old_model = edit.get_model()?;
@@ -123,7 +142,7 @@ fn independent_nested_sound_follows_only_its_picture_through_a_split(
     assert_eq!(entry.info, edit.get_model()?.layers[row].info);
     let revision = edit.document_revision()?;
     assert_eq!(
-        edit.edit_selection(speed(), Some(revision))?,
+        edit.edit_selection(speed(), Some(revision))?.result,
         BridgeCutResult::Done
     );
     let delta = edit.read_timeline(Some(revision))?;
@@ -153,7 +172,10 @@ fn independent_nested_sound_follows_only_its_picture_through_a_split(
         edit.cut_trim(right, 27, end, false, false, false, None)?,
         BridgeCutResult::Done
     );
-    assert_eq!(edit.edit_selection(speed(), None)?, BridgeCutResult::Done);
+    assert_eq!(
+        edit.edit_selection(speed(), None)?.result,
+        BridgeCutResult::Done
+    );
     let common = |frame| -> Result<(), Box<dyn std::error::Error>> {
         let t = edit.time_of_frame(frame)?;
         let at = lumit_core::time::Rational::new(t.num, t.den)?;
@@ -169,6 +191,26 @@ fn independent_nested_sound_follows_only_its_picture_through_a_split(
     common(30)?;
     common(44)?;
     project.undo()?;
+    let trimmed = (row_clips(&picture), row_clips(&sound));
+    let length = end - 27;
+    for (frames, from_start) in [(length * 2, false), (length - 3, true)] {
+        assert_eq!(
+            edit.edit_selection(stretch(frames, from_start), None)?
+                .result,
+            BridgeCutResult::Done
+        );
+        let anchor = if from_start { end - frames } else { 27 };
+        let shot = &picture.get_clips()?[1];
+        let lead = &sound.get_clips()?[1];
+        assert_eq!(shot.start_frame, anchor);
+        assert_eq!(lead.start_frame, anchor - 7);
+        assert_eq!(shot.end_frame, anchor + frames);
+        assert_eq!(lead.end_frame, anchor + frames);
+        common(33)?;
+        common(44)?;
+        project.undo()?;
+        assert_eq!(trimmed, (row_clips(&picture), row_clips(&sound)));
+    }
     use crate::api::effect::{BridgeKeyframe, BridgeScalar, BridgeSideInterp};
     let mut keys = Vec::new();
     for (frame, from) in [(0, 27), (10, 37), (16, 37), (30, 27)] {
@@ -188,13 +230,13 @@ fn independent_nested_sound_follows_only_its_picture_through_a_split(
         linked,
     };
     assert_eq!(
-        edit.edit_selection(curves(false), None)?,
+        edit.edit_selection(curves(false), None)?.result,
         BridgeCutResult::Done
     );
     assert_eq!(row_clips(&sound), before.1);
     project.undo()?;
     assert_eq!(
-        edit.edit_selection(curves(true), None)?,
+        edit.edit_selection(curves(true), None)?.result,
         BridgeCutResult::Done
     );
     for f in [27, 33, 38, 43, 51, 57] {
@@ -203,7 +245,7 @@ fn independent_nested_sound_follows_only_its_picture_through_a_split(
     project.undo()?;
     project.undo()?;
     assert_eq!(before, (row_clips(&picture), row_clips(&sound)));
-    assert_eq!(edit.cut_make_independent(right)?, BridgeCutResult::Done);
+    assert_eq!(separate()?.result, BridgeCutResult::Done);
     let after = (row_clips(&picture), row_clips(&sound));
     assert_eq!(after.0[0], before.0[0]);
     assert_eq!(after.1[0], before.1[0]);
@@ -236,12 +278,19 @@ fn independent_nested_sound_follows_only_its_picture_through_a_split(
     );
     let narration = row_clips(&sound);
     assert_eq!(
-        edit.edit_selection(curves(true), None)?,
+        edit.edit_selection(curves(true), None)?.result,
         BridgeCutResult::Done
     );
     assert_eq!(row_clips(&sound), narration);
     project.undo()?;
-    assert_eq!(edit.cut_make_independent(right)?, BridgeCutResult::Done);
+    assert_eq!(
+        edit.edit_selection(stretch((end - 20) * 2, false), None)?
+            .result,
+        BridgeCutResult::Done
+    );
+    assert_eq!(row_clips(&sound), narration);
+    project.undo()?;
+    assert_eq!(separate()?.result, BridgeCutResult::Done);
     assert_eq!(row_clips(&sound)[1].source, after.1[1].source);
     project.close()?;
     Ok(())
@@ -266,7 +315,7 @@ fn deleted_artwork_leaves_the_saved_file_but_undo_and_recovery_keep_it(
     )?;
     let id = row_clips(&title.row)[0].source.id();
     let path = dir.path().join("private.lum");
-    edit.cut_razor(vec![title.row], 20, true)?;
+    edit.cut_razor(vec![title.row.clone()], 20, true)?;
     for (n, remaining) in [true, false].into_iter().enumerate() {
         let clip = row_clips(&title.row)[0].id;
         assert_eq!(
@@ -436,7 +485,7 @@ fn copying_a_layer_keeps_the_routing_on_its_own_effect() -> Result<(), Box<dyn s
     let tail = original.split_at(length)?;
     let mut effects = std::collections::BTreeSet::new();
     let mut pieces = std::collections::BTreeSet::new();
-    for row in [original, copied, duplicate, tail] {
+    for row in [original.clone(), copied, duplicate, tail] {
         let l = row.item()?;
         let fx = l.effects.first().ok_or("effect missing")?;
         assert!(effects.insert(fx.id));
@@ -498,7 +547,7 @@ fn native_timing_edits_keep_their_layer_owners_and_undo_together(
     )?;
     assert_ne!(a.get_retime_property()?, Some(ra.clone()));
     assert_ne!(b.get_retime_property()?, Some(rb.clone()));
-    for layer in [a, b] {
+    for layer in [a.clone(), b.clone()] {
         assert!(
             matches!(layer.item()?.kind,lumit_core::model::LayerKind::Precomp{comp} if comp==source.id())
         );
@@ -510,5 +559,86 @@ fn native_timing_edits_keep_their_layer_owners_and_undo_together(
     assert_eq!(a.get_retime_property()?, Some(ra));
     assert_eq!(b.get_retime_property()?, Some(rb));
     project.close()?;
+    Ok(())
+}
+
+#[test]
+fn a_split_title_and_another_row_publish_once_or_leave_no_copy(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use crate::api::effect::BridgeScalar;
+    use crate::api::layer::BridgeLayerSwitch;
+
+    let project = LumitBridgeState::new_project(None)?;
+    let edit = project.new_composition("Edit".into(), None)?;
+    let other = edit.add_solid_layer(None)?;
+    let title = edit.create_artwork(
+        BridgeArtwork::Title { name: "One".into() },
+        Some(BridgeArtworkSpan {
+            target: None,
+            start_frame: 2,
+            end_frame: Some(42),
+        }),
+    )?;
+    edit.cut_razor(vec![title.row.clone()], 20, true)?;
+    let clips = row_clips(&title.row);
+    let id = title.row.id();
+    let clip = clips[0].id;
+    let read = edit.read_artwork(id, clip, None)?.ok_or("no title")?;
+    assert!(read.shared);
+    let initial = read.entry.layer;
+    let text = initial.get_text()?.ok_or("not text")?.text;
+    let before = title.row.document()?.items.len();
+    let stage = || -> Result<_, Box<dyn std::error::Error>> {
+        let rev = edit.document_revision()?;
+        let change = project.begin_property_edit(Some(rev))?;
+        let copy = change.stage_artwork(&edit, id, clip, &initial)?;
+        assert_ne!(copy.content, initial);
+        let mut layer = copy.content.clone();
+        layer.edit = Some(change.clone());
+        let mut document = layer.get_text()?.ok_or("no copy")?;
+        document.text = "Two".into();
+        layer.set_text(document)?;
+        assert_eq!(layer.get_text()?.ok_or("edited")?.text, "Two");
+        assert_eq!(initial.get_text()?.ok_or("original")?.text, text);
+        assert_eq!(edit.document_revision()?, rev);
+        assert_eq!(title.row.document()?.items.len(), before);
+        let mut second = other.clone();
+        second.edit = Some(change.clone());
+        Ok((change, second, copy.content))
+    };
+    let no_change = project.begin_property_edit(None)?;
+    no_change.stage_artwork(&edit, id, clip, &initial)?;
+    assert!(!no_change.finish()?);
+    other.set_switch(BridgeLayerSwitch::Locked, true)?;
+    let locked_at = edit.document_revision()?;
+    let (change, second, _) = stage()?;
+    assert!(second.set_volume_db(BridgeScalar::Static(-6.0)).is_err());
+    assert!(change.finish().is_err());
+    assert_eq!(edit.document_revision()?, locked_at);
+    assert_eq!(title.row.document()?.items.len(), before);
+    other.set_switch(BridgeLayerSwitch::Locked, false)?;
+    let (stale, _, _) = stage()?;
+    other.rename("Newer".into())?;
+    assert!(stale.finish().is_err());
+    assert_eq!(title.row.document()?.items.len(), before);
+    assert!(project.begin_property_edit(Some(locked_at)).is_err());
+
+    let rev = edit.document_revision()?;
+    let (change, second, copy) = stage()?;
+    second.rename("Together".into())?;
+    assert!(change.finish()?);
+    assert!(second.get_name().is_err());
+    assert_eq!(edit.document_revision()?, rev + 1);
+    assert_eq!(edit.artwork_layer(id, clip)?, Some(copy.clone()));
+    assert_eq!(edit.artwork_layer(id, clips[1].id)?, Some(initial.clone()));
+    assert_eq!(other.get_name()?, "Together");
+    assert_eq!(copy.get_text()?.ok_or("text")?.text, "Two");
+    project.undo()?;
+    assert_eq!(edit.artwork_layer(id, clip)?, Some(initial));
+    assert_eq!(title.row.document()?.items.len(), before);
+    assert_eq!(other.get_name()?, "Newer");
+    project.redo()?;
+    assert_eq!(edit.artwork_layer(id, clip)?, Some(copy));
+    assert_eq!(other.get_name()?, "Together");
     Ok(())
 }

@@ -35,7 +35,7 @@ pub(in crate::api::cut) fn validate(rows: &[Row]) -> Cut {
 }
 
 fn coverage_ops(
-    host: &CompositionReference,
+    doc: &lumit_core::model::Document,
     comp: &Composition,
     mut settings: BridgeCompSettings,
     length: Rational,
@@ -47,34 +47,30 @@ fn coverage_ops(
     };
     settings.background = [0.0; 4];
     artwork_source_ops(
-        host.document()?.as_ref(),
+        doc,
         settings,
         crate::edits::adjustment_layer(comp),
         duration,
     )
 }
 
-pub(in crate::api::cut) fn add_coverage(
-    host: &CompositionReference,
-    owner: Uuid,
-    clip: Uuid,
-) -> Result<bool, BridgeError> {
-    let settings = host.get_settings()?;
-    let result = cut(host, |mut edit| {
-        let (r, c) = edit.find(clip)?;
-        if edit.rows[r].id != owner || edit.rows[r].locked {
+impl Edit<'_> {
+    pub(in crate::api::cut) fn add_coverage(&mut self, owner: Uuid, clip: Uuid) -> Cut {
+        let settings = BridgeCompSettings::read(&self.comp);
+        let (r, c) = self.find(clip)?;
+        if self.rows[r].id != owner || self.rows[r].locked {
             return Err(BridgeCutResult::Locked.into());
         }
-        let placement = &mut edit.rows[r].clips[c];
+        let placement = &mut self.rows[r].clips[c];
         if placement.source != ClipSource::Adjustment || placement.adjustment_coverage.is_some() {
             return Err(BridgeCutResult::Nothing.into());
         }
-        let (source, ops) = coverage_ops(host, &edit.comp, settings, placement.source_out)?;
+        let doc = self.base.as_deref().ok_or(BridgeError::InvalidComp)?;
+        let (source, ops) = coverage_ops(doc, &self.comp, settings, placement.source_out)?;
         placement.adjustment_coverage = Some(source);
-        edit.first = ops;
-        edit.commit()
-    })?;
-    Ok(result == BridgeCutResult::Done)
+        self.first = ops;
+        Ok(())
+    }
 }
 
 impl CompositionReference {
@@ -85,7 +81,6 @@ impl CompositionReference {
         start_frame: i64,
         end_frame: Option<i64>,
     ) -> Result<BridgeGraphicPlacement, BridgeError> {
-        let settings = self.get_settings()?;
         let mut made = None;
         let result = cut(self, |mut edit| {
             if edit.comp.graph.is_some() {
@@ -107,7 +102,9 @@ impl CompositionReference {
             let row = edit.overlay_row(target, at, end)?;
             let mut clip = Clip::new(ClipSource::Adjustment, Rational::ZERO, length, at, length);
             clip.audible = false;
-            let (source, ops) = coverage_ops(self, &edit.comp, settings, length)?;
+            let doc = edit.base.as_deref().ok_or(BridgeError::InvalidComp)?;
+            let settings = BridgeCompSettings::read(&edit.comp);
+            let (source, ops) = coverage_ops(doc, &edit.comp, settings, length)?;
             clip.adjustment_coverage = Some(source);
             edit.first = ops;
             made = Some(BridgeGraphicPlacement {

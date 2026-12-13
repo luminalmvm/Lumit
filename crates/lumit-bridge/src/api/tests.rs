@@ -4411,7 +4411,7 @@ fn a_clip_moves_between_rows_in_one_step() {
     let rows = comp.get_layers().expect("layers").len();
 
     layer
-        .move_clip(clip.id, Some(other), clip.start_frame + 10, false)
+        .move_clip(clip.id, Some(other.clone()), clip.start_frame + 10, false)
         .expect("moved");
     assert_eq!(
         comp.get_layers().expect("layers").len(),
@@ -4473,14 +4473,14 @@ fn a_linked_ripple_delete_closes_both_layers_in_one_step() {
         "a picture row made here is heard, and its clips say whether they are"
     );
     let below = comp.add_sequence_layer(Some(1)).expect("a second row");
-    place(Some(below), 0);
+    place(Some(below.clone()), 0);
     let join = top.get_clips().expect("clips")[0].end_frame;
-    place(Some(top), join);
-    place(Some(below), join);
+    place(Some(top.clone()), join);
+    place(Some(below.clone()), join);
 
     // Link the first clip on each row, as a picture clip and its sound are.
     let link = Uuid::now_v7();
-    for row in [top, below] {
+    for row in [top.clone(), below.clone()] {
         let lumit_core::model::LayerKind::Sequence { mut clips } = row.item().expect("row").kind
         else {
             panic!("a Sequence layer");
@@ -4497,14 +4497,14 @@ fn a_linked_ripple_delete_closes_both_layers_in_one_step() {
     let first = top.get_clips().expect("clips").remove(0);
     let done = comp.cut_delete(vec![first.id], true, true);
     assert_eq!(done.expect("deleted"), BridgeCutResult::Done);
-    for row in [top, below] {
+    for row in [top.clone(), below.clone()] {
         let left = row.get_clips().expect("clips");
         assert_eq!(left.len(), 1, "the linked clip went with it");
         assert_eq!(left[0].start_frame, 0, "and the row closed behind it");
     }
 
     project.undo().expect("undo");
-    for row in [top, below] {
+    for row in [top.clone(), below] {
         assert_eq!(row.get_clips().expect("clips").len(), 2, "one step back");
     }
 
@@ -4554,7 +4554,7 @@ pub(super) fn cut_row(clips: i64) -> (ProjectReference, CompositionReference, La
     let top = comp.get_layers().expect("layers").remove(0);
     let length = row_frames(&top)[0].1;
     for n in 1..clips {
-        place(Some(top), n * length);
+        place(Some(top.clone()), n * length);
     }
     (project, comp, top, length)
 }
@@ -4660,7 +4660,7 @@ fn extracting_a_span_cuts_both_ends_and_closes_it_in_one_step() {
     project.undo().expect("undo");
     assert_eq!(row_frames(&top), [(0, join), (join, 2 * join)]);
 
-    let done = comp.cut_remove_span(from, to, vec![top], false);
+    let done = comp.cut_remove_span(from, to, vec![top.clone()], false);
     assert_eq!(done.expect("lifted"), BridgeCutResult::Done);
     assert_eq!(row_frames(&top), [(0, from), (to, 2 * join)]);
 }
@@ -4688,7 +4688,7 @@ fn region_clipboard_preserves_trailing_space_and_restores_the_playhead() {
         project.take_history_playhead().unwrap(),
         Some((comp.id, start))
     );
-    let pasted = comp.cut_ripple_paste(start / 2, Some(row)).unwrap();
+    let pasted = comp.cut_ripple_paste(start / 2, Some(row.clone())).unwrap();
     assert_eq!(pasted.result, BridgeCutResult::Done);
     assert_eq!(pasted.end_frame, start / 2 + end - start);
     assert_eq!(row_frames(&row).last().unwrap().0, pasted.end_frame);
@@ -4815,13 +4815,13 @@ fn a_cut_through_a_group_leaves_two_groups() {
     let done = comp.cut_trim(sound, 0, length, false, false, false, None);
     assert_eq!(done.expect("trimmed"), BridgeCutResult::Done);
     let group = Uuid::now_v7();
-    for row in [top, below] {
-        let clip = row_clips(&row)[0].id;
+    for row in [&top, &below] {
+        let clip = row_clips(row)[0].id;
         row.set_clip_group(clip, Some(group)).expect("grouped");
     }
-    let done = comp.cut_razor(vec![top], length / 2, true);
+    let done = comp.cut_razor(vec![top.clone()], length / 2, true);
     assert_eq!(done.expect("cut"), BridgeCutResult::Done);
-    let groups = |at: usize| [top, below].map(|row| row_clips(&row)[at].group);
+    let groups = |at: usize| [&top, &below].map(|row| row_clips(row)[at].group);
     assert_eq!(groups(0), [Some(group); 2], "the earlier pieces keep it");
     let [a, b] = groups(1);
     assert!(
@@ -4852,7 +4852,7 @@ fn a_paste_links_the_copies_to_each_other_and_answers_where_they_end() {
     let done = comp.cut_trim(sound, 0, length, false, false, false, None);
     assert_eq!(done.expect("trimmed"), BridgeCutResult::Done);
     let link = Uuid::now_v7();
-    for row in [top, below] {
+    for row in [top.clone(), below.clone()] {
         let mut clips = row_clips(&row);
         clips[0].link = Some(link);
         row.commit(Op::SetSequenceClips {
@@ -4866,7 +4866,9 @@ fn a_paste_links_the_copies_to_each_other_and_answers_where_they_end() {
 
     let done = comp.cut_copy(vec![picture], true);
     assert_eq!(done.expect("copied"), BridgeCutResult::Done);
-    let pasted = comp.cut_paste(3 * length, Some(top)).expect("pasted");
+    let pasted = comp
+        .cut_paste(3 * length, Some(top.clone()))
+        .expect("pasted");
     assert_eq!(pasted.result, BridgeCutResult::Done);
     assert_eq!(pasted.end_frame, 4 * length, "where the playhead goes");
     let (seen, heard) = (row_clips(&top), row_clips(&below));
@@ -6740,9 +6742,9 @@ fn a_null_lands_at_the_mean_of_the_points_it_was_made_from() {
     let (project, comp, layer, _media) = a_tracked_layer();
     // A camera to face: without one the layer is made square to the comp,
     // which is the honest fallback but not the claim being made here.
-    add_solved_camera(layer).expect("a linked camera");
+    add_solved_camera(layer.clone()).expect("a linked camera");
 
-    let made = add_layer_at_points(layer, vec![7, 9], 0, false).expect("a null");
+    let made = add_layer_at_points(layer.clone(), vec![7, 9], 0, false).expect("a null");
     let transform = made.get_transform().expect("transform");
     let still = |s: &BridgeScalar| match s {
         BridgeScalar::Static(v) => *v,
@@ -6781,18 +6783,21 @@ fn a_linked_camera_reads_derived_and_converts_to_keyframes() {
     };
 
     let (_project, _comp, layer, _media) = a_tracked_layer();
-    let camera = add_solved_camera(layer).expect("a linked camera");
+    let camera = add_solved_camera(layer.clone()).expect("a linked camera");
 
-    let link = camera_link(camera, 0);
+    let link = camera_link(camera.clone(), 0);
     assert_eq!(link.state, BridgeLinkState::Derived);
     assert_eq!(link.tracked, Some(layer.layer_id));
 
     // Inside the solved range the pose is derived; the comp is fifty frames
     // long and the solve is fifty frames, so nothing is held here.
-    assert_eq!(camera_link(camera, 49).state, BridgeLinkState::Derived);
+    assert_eq!(
+        camera_link(camera.clone(), 49).state,
+        BridgeLinkState::Derived
+    );
 
-    convert_camera_to_keyframes(camera).expect("baked");
-    let after = camera_link(camera, 0);
+    convert_camera_to_keyframes(camera.clone()).expect("baked");
+    let after = camera_link(camera.clone(), 0);
     assert_eq!(after.state, BridgeLinkState::Unlinked);
     assert_eq!(after.tracked, None);
     let transform = camera.get_transform().expect("transform");
@@ -6815,13 +6820,16 @@ fn a_correction_shows_on_both_rows_and_clears() {
     };
 
     let (_project, comp, layer, _media) = a_tracked_layer();
-    let camera = add_solved_camera(layer).expect("a linked camera");
+    let camera = add_solved_camera(layer.clone()).expect("a linked camera");
 
     // The rows the dot is drawn on: the camera's own, and the tracked layer's
     // Camera track card. Neither says anything yet.
     let corrected = |of: LayerReference| of.get_info().expect("info").track_corrected;
-    assert!(!corrected(camera), "nobody has nudged it");
-    assert!(!corrected(layer), "and so the effect's row says nothing");
+    assert!(!corrected(camera.clone()), "nobody has nudged it");
+    assert!(
+        !corrected(layer.clone()),
+        "and so the effect's row says nothing"
+    );
 
     // Frame five is five units along; the nudge is thirty more.
     let before = camera
@@ -6839,17 +6847,20 @@ fn a_correction_shows_on_both_rows_and_clears() {
         )
         .expect("a linked camera takes a transform edit");
 
-    assert!(corrected(camera), "the camera's own row");
-    assert!(corrected(layer), "and the Camera track's row beside it");
+    assert!(corrected(camera.clone()), "the camera's own row");
+    assert!(
+        corrected(layer.clone()),
+        "and the Camera track's row beside it"
+    );
     assert_eq!(
-        camera_link(camera, 5).state,
+        camera_link(camera.clone(), 5).state,
         BridgeLinkState::Derived,
         "correcting a camera does not stop it following the shot"
     );
 
     // What the pose actually came to: the solve, plus the nudge. Read through
     // the bake, which is the one crossing that hands the derived numbers back.
-    crate::api::track::convert_camera_to_keyframes(camera).expect("baked");
+    crate::api::track::convert_camera_to_keyframes(camera.clone()).expect("baked");
     let BridgeScalar::Keyframed(keys) = &camera.get_transform().expect("transform").position_x
     else {
         panic!("the bake writes a key per frame");
@@ -6861,10 +6872,10 @@ fn a_correction_shows_on_both_rows_and_clears() {
     );
 
     // A second camera, to clear rather than bake.
-    let camera = add_solved_camera(layer).expect("another linked camera");
+    let camera = add_solved_camera(layer.clone()).expect("another linked camera");
     assert!(
         matches!(
-            clear_camera_corrections(camera),
+            clear_camera_corrections(camera.clone()),
             Err(BridgeError::NotLinked)
         ),
         "an untouched camera has nothing to clear"
@@ -6872,9 +6883,12 @@ fn a_correction_shows_on_both_rows_and_clears() {
     camera
         .set_transform(BridgeTransformProp::RotationY, BridgeScalar::Static(4.0))
         .expect("nudged");
-    assert!(corrected(camera));
-    clear_camera_corrections(camera).expect("cleared");
-    assert!(!corrected(camera), "the dot goes out with the correction");
+    assert!(corrected(camera.clone()));
+    clear_camera_corrections(camera.clone()).expect("cleared");
+    assert!(
+        !corrected(camera.clone()),
+        "the dot goes out with the correction"
+    );
     assert_eq!(
         camera_link(camera, 5).tracked,
         Some(layer.layer_id),
@@ -6904,7 +6918,7 @@ fn a_prompt_lands_in_the_document_and_the_status_counts_it() {
     let stack = layer.get_effects().expect("stack");
     let effect = stack.last().expect("the Roto brush").id();
 
-    let before = roto_status(layer, effect).expect("a status");
+    let before = roto_status(layer.clone(), effect).expect("a status");
     assert_eq!((before.strokes, before.prompts), (0, 0));
     assert_eq!(before.base_frame, None, "nothing has been asked of it yet");
     assert!(
@@ -6928,7 +6942,7 @@ fn a_prompt_lands_in_the_document_and_the_status_counts_it() {
     ));
     layer.set_effects(stack, None, None).expect("committed");
 
-    let after = roto_status(layer, effect).expect("a status");
+    let after = roto_status(layer.clone(), effect).expect("a status");
     assert_eq!(after.prompts, 2, "both taps are in the document");
     assert_eq!(after.strokes, 0, "and neither of them is a stroke");
     assert_eq!(
@@ -6952,7 +6966,7 @@ fn a_prompt_lands_in_the_document_and_the_status_counts_it() {
     // this same staged edit, so one undo brings both back.
     brush.roto_set_base_frame(Some(40)).expect("the base moves");
     layer.set_effects(stack, None, None).expect("committed");
-    let moved = roto_status(layer, effect).expect("a status");
+    let moved = roto_status(layer.clone(), effect).expect("a status");
     assert_eq!(moved.base_frame, Some(40));
     assert_eq!(
         moved.prompts, 0,
@@ -7901,7 +7915,7 @@ fn a_planar_tracked_layer() -> (
     comp.add_solid_layer(None).expect("a layer to pin");
     let layers = comp.get_layers().expect("layers");
     // Newest first: the solid was added last, so it is index 0.
-    let (target, shot) = (layers[0], layers[1]);
+    let (target, shot) = (layers[0].clone(), layers[1].clone());
     shot.add_effect(lumit_core::track::PLANAR_TRACK.to_owned())
         .expect("the Planar track is a builtin");
     let effect = shot.get_effects().expect("the stack")[0].id();
@@ -7954,7 +7968,7 @@ fn a_planar_track_reports_its_span_and_writes_a_corner_pin() {
 
     let (_project, _comp, shot, target, effect, _solves) = a_planar_tracked_layer();
 
-    let status = planar_status(shot, effect);
+    let status = planar_status(shot.clone(), effect);
     assert_eq!(status.stage, BridgeTrackStage::Done);
     assert_eq!((status.frames, status.clip_frames), (50, 50));
     assert_eq!(status.reanchors, 0, "nothing was re-anchored");
@@ -7963,11 +7977,11 @@ fn a_planar_track_reports_its_span_and_writes_a_corner_pin() {
     // An instance nobody tracked reads Idle rather than borrowing this one's
     // answer — which is the failure a media-keyed store would have made.
     assert_eq!(
-        planar_status(shot, Uuid::now_v7()).stage,
+        planar_status(shot.clone(), Uuid::now_v7()).stage,
         BridgeTrackStage::Idle
     );
 
-    create_corner_pin(shot, effect).expect("a track and a pin layer");
+    create_corner_pin(shot.clone(), effect).expect("a track and a pin layer");
     let pinned = target.get_effects().expect("the target's stack");
     assert_eq!(pinned.len(), 1, "one Corner pin was appended");
     let keys = match pinned[0].get_value("upper_left_x".into()).unwrap() {
@@ -8009,7 +8023,7 @@ fn transform_keys_move_the_target_layer_and_obey_the_transform_row() {
 
     let (_project, _comp, shot, target, effect, _solves) = a_planar_tracked_layer();
 
-    fire_effect_action(shot, effect, "transform_keys".into(), None)
+    fire_effect_action(shot.clone(), effect, "transform_keys".into(), None)
         .expect("a track and a target layer");
     let transform = target.get_transform().expect("the target's transform");
 
@@ -9877,7 +9891,7 @@ fn a_transform_expression_keeps_its_language_through_undo() {
     let row = || Some(BridgeExpressionRow::Transform(rotation));
     let read = || layer.get_transform().expect("transform").rotation;
     let at = || BridgeRational { num: 0, den: 1 };
-    let shown = || sample_scalar_with_context(read(), at(), layer, None, row());
+    let shown = || sample_scalar_with_context(read(), at(), layer.clone(), None, row());
     layer
         .set_transform(rotation, BridgeScalar::Static(30.0))
         .expect("a number");
@@ -9897,12 +9911,12 @@ fn a_transform_expression_keeps_its_language_through_undo() {
     let js = BridgeExpressionLanguage::JavaScript;
     let draft = "wiggle(0, 0) + 1".to_owned();
     assert_eq!(
-        expression_fault(draft.clone(), js, at(), layer, Some(read()), row()),
+        expression_fault(draft.clone(), js, at(), layer.clone(), Some(read()), row()),
         None
     );
     let typing = BridgeScalar::Expression(draft, js, None);
     assert_eq!(
-        sample_scalar_with_context(typing, at(), layer, Some(read()), row()),
+        sample_scalar_with_context(typing, at(), layer.clone(), Some(read()), row()),
         31.0
     );
 

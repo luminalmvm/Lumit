@@ -14,6 +14,7 @@ use uuid::Uuid;
 pub(crate) struct Source<'a> {
     pub name: &'a str,
     pub duration: Option<Rational>,
+    rate: Option<FrameRate>,
     #[cfg(feature = "media")]
     probe: Option<std::sync::Arc<lumit_media::probe::MediaProbe>>,
 }
@@ -27,6 +28,13 @@ impl<'a> Source<'a> {
             return Self {
                 duration: Rational::from_f64_on_grid(media.duration_seconds, 1000).ok(),
                 name: &item.name,
+                rate: media.video.as_ref().and_then(|video| {
+                    FrameRate::new(
+                        video.fps_num.try_into().ok()?,
+                        video.fps_den.try_into().ok()?,
+                    )
+                    .ok()
+                }),
                 probe: Some(media),
             };
         }
@@ -44,6 +52,7 @@ impl<'a> Source<'a> {
             Some(ProjectItem::Composition(c)) => Self {
                 name: &c.name,
                 duration: Some(c.duration.0),
+                rate: Some(c.frame_rate),
                 ..Self::default()
             },
             Some(item) => Self {
@@ -126,23 +135,9 @@ impl<'a> Source<'a> {
     }
 
     pub fn every_frame_speed(&self, composition: FrameRate) -> Option<f64> {
-        #[cfg(feature = "media")]
-        {
-            let video = self.probe.as_ref()?.video.as_ref()?;
-            let fps = composition.fps();
-            let source = FrameRate::new(
-                video.fps_num.try_into().ok()?,
-                video.fps_den.try_into().ok()?,
-            )
-            .ok()?
-            .fps();
-            (source > fps * 1.005).then_some(100. * fps / source)
-        }
-        #[cfg(not(feature = "media"))]
-        {
-            let _ = composition;
-            None
-        }
+        let source = self.rate?.fps();
+        let fps = composition.fps();
+        (source > fps * 1.005).then_some(100. * fps / source)
     }
 }
 
@@ -157,6 +152,12 @@ impl<'a> Sources<'a> {
             file,
             seen: BTreeMap::new(),
         }
+    }
+
+    pub fn rates(&self) -> impl Iterator<Item = (Uuid, FrameRate)> + '_ {
+        self.seen
+            .iter()
+            .filter_map(|(&id, item)| Some((id, item.rate?)))
     }
 
     pub fn get(&mut self, doc: &'a Document, source: ClipSource) -> &Source<'a> {

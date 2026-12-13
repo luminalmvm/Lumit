@@ -280,16 +280,11 @@ impl LayerReference {
         if routes == self.item()?.audio_routes {
             return Ok(());
         }
-        let proj = self.project()?;
-        let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
-        proj.store
-            .commit(lumit_core::ops::Op::SetLayerRoutes {
-                comp: self.comp_id,
-                layer: self.layer_id,
-                routes,
-            })
-            .map_err(BridgeError::OpError)?;
-        Ok(())
+        self.commit(lumit_core::ops::Op::SetLayerRoutes {
+            comp: self.comp_id,
+            layer: self.layer_id,
+            routes,
+        })
     }
 }
 

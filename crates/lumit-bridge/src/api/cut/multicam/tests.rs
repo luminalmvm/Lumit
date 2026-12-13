@@ -85,7 +85,7 @@ fn placed() -> (
     assert_eq!(done, BridgeCutResult::Done);
     let layers = edit.get_layers().expect("layers");
     assert_eq!(layers.len(), 2, "a picture row and a sound row");
-    let (picture, sound) = (layers[0], layers[1]);
+    let (picture, sound) = (layers[0].clone(), layers[1].clone());
     (project, edit, picture, sound, mc, ids)
 }
 
@@ -196,7 +196,7 @@ fn a_multicam_clip_cuts_and_switches_its_halves() {
             610,
             next_angle,
             BridgeAngleSwitch::Sound,
-            Some(rows[0]),
+            Some(rows[0].clone()),
             true
         )
         .expect("answered"),

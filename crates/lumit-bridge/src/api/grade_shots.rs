@@ -72,7 +72,7 @@ impl CompositionReference {
                     .iter()
                     .filter(|e| lumit_render::grade_lut::in_grade(e));
                 shots.push(BridgeShot {
-                    layer: reference,
+                    layer: reference.clone(),
                     clip: clip.map(|c| c.id),
                     name: name.to_owned(),
                     start_frame,

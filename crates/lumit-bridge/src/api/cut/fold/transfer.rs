@@ -491,6 +491,7 @@ impl CompositionReference {
         outcome.result = match result {
             Ok(()) => BridgeCutResult::Done,
             Err(Stop::Refused(result)) => result,
+            Err(Stop::Locked(_)) => BridgeCutResult::Locked,
             Err(Stop::Failed(error)) => return Err(error),
         };
         Ok(outcome)

@@ -22,6 +22,7 @@ use crate::api::{
 pub mod clip_peaks;
 pub mod clip_transform;
 pub mod editorial_clips;
+pub mod property_edit;
 mod puppet;
 pub(crate) mod read;
 pub mod timing;
@@ -2436,8 +2437,8 @@ impl BridgeTransform {
 
 // Three ids and nothing else, so a copy is as good as the original — which is
 // what lets a caller pass the same reference to a list and keep using it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[frb]
+#[derive(Debug, Clone, PartialEq, Eq)]
+#[frb(non_opaque)]
 pub struct LayerReference {
     #[frb(name = "internalprojectId")]
     pub project_id: Uuid,
@@ -2447,6 +2448,7 @@ pub struct LayerReference {
 
     #[frb(name = "internallayerId")]
     pub layer_id: Uuid,
+    pub edit: Option<property_edit::PropertyEdit>,
 }
 
 impl LayerReference {
@@ -2456,6 +2458,7 @@ impl LayerReference {
             project_id,
             comp_id,
             layer_id,
+            edit: None,
         }
     }
 
@@ -2476,6 +2479,9 @@ impl LayerReference {
 
     #[frb(ignore)]
     pub(crate) fn project(&self) -> Result<Arc<std::sync::RwLock<LumitBridgeState>>, BridgeError> {
+        if self.edit.is_some() {
+            return Err(BridgeError::StaleEdit);
+        }
         let projects = PROJECTS.read().map_err(|_| BridgeError::ReadFailed)?;
         let project = projects.get(&self.project_id);
 
@@ -2488,10 +2494,7 @@ impl LayerReference {
     /// take the write lock next.
     #[frb(ignore)]
     pub(crate) fn composition(&self) -> Result<lumit_core::model::Composition, BridgeError> {
-        let proj = self.project()?;
-        let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-        let snapshot = proj.store.snapshot();
-
+        let snapshot = self.document()?;
         match snapshot
             .item(self.comp_id)
             .ok_or(BridgeError::InvalidItem)?
@@ -2507,6 +2510,9 @@ impl LayerReference {
     pub(crate) fn document(
         &self,
     ) -> Result<std::sync::Arc<lumit_core::model::Document>, BridgeError> {
+        if let Some(edit) = &self.edit {
+            return edit.snapshot(self.project_id);
+        }
         let proj = self.project()?;
         let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
         Ok(proj.store.snapshot())
@@ -2585,9 +2591,12 @@ impl LayerReference {
     /// each per field.
     #[frb(sync)]
     pub fn get_info(&self) -> Result<BridgeLayerInfo, BridgeError> {
-        let proj = self.project()?;
+        let proj = crate::api::project::ProjectReference::new(self.project_id).state()?;
         let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-        let doc = state.store.snapshot();
+        let doc = match &self.edit {
+            Some(edit) => edit.snapshot(self.project_id)?,
+            None => state.store.snapshot(),
+        };
         let Some(lumit_core::model::ProjectItem::Composition(comp)) = doc.item(self.comp_id) else {
             return Err(BridgeError::InvalidItem);
         };
@@ -2610,18 +2619,11 @@ impl LayerReference {
 
     #[frb(sync)]
     pub fn rename(&self, name: String) -> Result<(), BridgeError> {
-        let proj = self.project()?;
-        let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
-
-        proj.store
-            .commit(lumit_core::ops::Op::RenameLayer {
-                comp: self.comp_id,
-                layer: self.layer_id,
-                name,
-            })
-            .map_err(BridgeError::OpError)?;
-
-        Ok(())
+        self.commit(lumit_core::ops::Op::RenameLayer {
+            comp: self.comp_id,
+            layer: self.layer_id,
+            name,
+        })
     }
 
     /// This layer as text, for [`crate::api::composition::CompositionReference::
@@ -3932,7 +3934,7 @@ impl LayerReference {
         to_frame: i64,
         overlap: bool,
     ) -> Result<(), BridgeError> {
-        if target.is_some_and(|t| t.layer_id == self.layer_id) {
+        if target.as_ref().is_some_and(|t| t.layer_id == self.layer_id) {
             return self.slide_clip(clip, to_frame, overlap, 0);
         }
         let layer = self.item()?;
@@ -4146,27 +4148,6 @@ impl LayerReference {
         let start = self.layer_time_of_frame(&comp, &layer, start_frame)?;
         let end = self.layer_time_of_frame(&comp, &layer, end_frame)?;
         clips[index] = trimmed(&clips[index], start, end).ok_or(BridgeError::InvalidTime)?;
-        self.commit_clips(clips)
-    }
-
-    /// Stretch one clip so its edges land on `start_frame` and `end_frame`: it
-    /// plays the same stretch of source at whatever speed that takes, the way
-    /// dragging a clip's edge with Shift held does.
-    #[frb(sync)]
-    pub fn stretch_clip(
-        &self,
-        clip: Uuid,
-        start_frame: i64,
-        end_frame: i64,
-    ) -> Result<(), BridgeError> {
-        let (mut clips, index) = self.clips_and_index(clip)?;
-        let comp = self.composition()?;
-        let layer = self.item()?;
-        let start = self.layer_time_of_frame(&comp, &layer, start_frame)?;
-        let end = self.layer_time_of_frame(&comp, &layer, end_frame)?;
-        clips[index] = clips[index]
-            .stretched(start, end)
-            .ok_or(BridgeError::InvalidTime)?;
         self.commit_clips(clips)
     }
 
@@ -4417,7 +4398,7 @@ impl LayerReference {
     pub fn cut_clip_at(&self, frame: i64) -> Result<(), BridgeError> {
         let comp =
             crate::api::composition::CompositionReference::new(self.project_id, self.comp_id);
-        comp.cut_one_clip(*self, frame)
+        comp.cut_one_clip(self.clone(), frame)
     }
 
     #[frb(sync)]
@@ -5029,6 +5010,9 @@ impl LayerReference {
     /// Commit `op` against this layer's project.
     #[frb(ignore)]
     pub(crate) fn commit(&self, op: lumit_core::ops::Op) -> Result<(), BridgeError> {
+        if let Some(edit) = &self.edit {
+            return edit.stage(self.project_id, None, op, true);
+        }
         let proj = self.project()?;
         let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
         proj.store.commit(op).map_err(BridgeError::OpError)?;
@@ -5503,16 +5487,11 @@ impl LayerReference {
     pub fn set_volume_db(&self, value: BridgeScalar) -> Result<(), BridgeError> {
         let animation = value.animation_at(self.item()?.start_offset.0)?;
 
-        let proj = self.project()?;
-        let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
-        proj.store
-            .commit(lumit_core::ops::Op::SetLayerVolume {
-                comp: self.comp_id,
-                layer: self.layer_id,
-                animation,
-            })
-            .map_err(BridgeError::OpError)?;
-        Ok(())
+        self.commit(lumit_core::ops::Op::SetLayerVolume {
+            comp: self.comp_id,
+            layer: self.layer_id,
+            animation,
+        })
     }
 
     /// **Fade the layer's sound up from silence** over `seconds` from its in
@@ -5577,16 +5556,11 @@ impl LayerReference {
             )
             .ok_or(BridgeError::InvalidTime)?;
 
-        let proj = self.project()?;
-        let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
-        proj.store
-            .commit(lumit_core::ops::Op::SetLayerVolume {
-                comp: self.comp_id,
-                layer: self.layer_id,
-                animation: faded.animation,
-            })
-            .map_err(BridgeError::OpError)?;
-        Ok(())
+        self.commit(lumit_core::ops::Op::SetLayerVolume {
+            comp: self.comp_id,
+            layer: self.layer_id,
+            animation: faded.animation,
+        })
     }
 
     /// This layer's **Pan** (docs/09 §6): −100 is full left, 0 centre,
@@ -5603,16 +5577,11 @@ impl LayerReference {
     pub fn set_pan(&self, value: BridgeScalar) -> Result<(), BridgeError> {
         let animation = value.animation_at(self.item()?.start_offset.0)?;
 
-        let proj = self.project()?;
-        let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
-        proj.store
-            .commit(lumit_core::ops::Op::SetLayerPan {
-                comp: self.comp_id,
-                layer: self.layer_id,
-                animation,
-            })
-            .map_err(BridgeError::OpError)?;
-        Ok(())
+        self.commit(lumit_core::ops::Op::SetLayerPan {
+            comp: self.comp_id,
+            layer: self.layer_id,
+            animation,
+        })
     }
 
     /// Replace one transform property's whole animation, as one

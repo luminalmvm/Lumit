@@ -424,7 +424,7 @@ fn press_sound(
     if param != LEARN {
         return Err(BridgeError::InvalidParam);
     }
-    let (layer, effect, frame) = (*layer, fx.id, frame.unwrap_or(0));
+    let (layer, effect, frame) = (layer.clone(), fx.id, frame.unwrap_or(0));
     let key = key(&layer, effect);
     if !begin(key, Asked::Learn) {
         return Err(BridgeError::AnalysisBusy);
@@ -518,7 +518,7 @@ fn press(
         return Err(BridgeError::InvalidParam);
     }
     let frame = frame.unwrap_or(0);
-    let (layer, effect) = (*layer, fx.id);
+    let (layer, effect) = (layer.clone(), fx.id);
     let key = key(&layer, effect);
     if !begin(key, Asked::Learn) {
         return Err(BridgeError::AnalysisBusy);

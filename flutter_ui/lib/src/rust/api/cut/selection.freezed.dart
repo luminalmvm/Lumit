@@ -51,6 +51,8 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
 
   @optionalTypeArgs
   TResult maybeMap<TResult extends Object?>({
+    TResult Function(BridgeSelectionEdit_MakeIndependent value)?
+        makeIndependent,
     TResult Function(BridgeSelectionEdit_Group value)? group,
     TResult Function(BridgeSelectionEdit_Blend value)? blend,
     TResult Function(BridgeSelectionEdit_Speed value)? speed,
@@ -60,6 +62,8 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
   }) {
     final _that = this;
     switch (_that) {
+      case BridgeSelectionEdit_MakeIndependent() when makeIndependent != null:
+        return makeIndependent(_that);
       case BridgeSelectionEdit_Group() when group != null:
         return group(_that);
       case BridgeSelectionEdit_Blend() when blend != null:
@@ -90,6 +94,8 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
 
   @optionalTypeArgs
   TResult map<TResult extends Object?>({
+    required TResult Function(BridgeSelectionEdit_MakeIndependent value)
+        makeIndependent,
     required TResult Function(BridgeSelectionEdit_Group value) group,
     required TResult Function(BridgeSelectionEdit_Blend value) blend,
     required TResult Function(BridgeSelectionEdit_Speed value) speed,
@@ -98,6 +104,8 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
   }) {
     final _that = this;
     switch (_that) {
+      case BridgeSelectionEdit_MakeIndependent():
+        return makeIndependent(_that);
       case BridgeSelectionEdit_Group():
         return group(_that);
       case BridgeSelectionEdit_Blend():
@@ -125,6 +133,8 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
 
   @optionalTypeArgs
   TResult? mapOrNull<TResult extends Object?>({
+    TResult? Function(BridgeSelectionEdit_MakeIndependent value)?
+        makeIndependent,
     TResult? Function(BridgeSelectionEdit_Group value)? group,
     TResult? Function(BridgeSelectionEdit_Blend value)? blend,
     TResult? Function(BridgeSelectionEdit_Speed value)? speed,
@@ -133,6 +143,8 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
   }) {
     final _that = this;
     switch (_that) {
+      case BridgeSelectionEdit_MakeIndependent() when makeIndependent != null:
+        return makeIndependent(_that);
       case BridgeSelectionEdit_Group() when group != null:
         return group(_that);
       case BridgeSelectionEdit_Blend() when blend != null:
@@ -162,19 +174,22 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
 
   @optionalTypeArgs
   TResult maybeWhen<TResult extends Object?>({
+    TResult Function(UuidValue clip)? makeIndependent,
     TResult Function(List<UuidValue> clips, bool join)? group,
     TResult Function(List<UuidValue> clips, int? index)? blend,
     TResult Function(List<UuidValue> clips, double percent, bool keepDirection,
             bool linked)?
         speed,
     TResult Function(List<BridgeClipCurve> curves, bool linked)? curves,
-    TResult Function(
-            List<UuidValue> clips, int frames, bool ripple, bool linked)?
+    TResult Function(List<UuidValue> clips, int frames, bool fromStart,
+            bool ripple, bool linked)?
         stretch,
     required TResult orElse(),
   }) {
     final _that = this;
     switch (_that) {
+      case BridgeSelectionEdit_MakeIndependent() when makeIndependent != null:
+        return makeIndependent(_that.clip);
       case BridgeSelectionEdit_Group() when group != null:
         return group(_that.clips, _that.join);
       case BridgeSelectionEdit_Blend() when blend != null:
@@ -185,7 +200,8 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
       case BridgeSelectionEdit_Curves() when curves != null:
         return curves(_that.curves, _that.linked);
       case BridgeSelectionEdit_Stretch() when stretch != null:
-        return stretch(_that.clips, _that.frames, _that.ripple, _that.linked);
+        return stretch(_that.clips, _that.frames, _that.fromStart, _that.ripple,
+            _that.linked);
       case _:
         return orElse();
     }
@@ -206,18 +222,21 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
 
   @optionalTypeArgs
   TResult when<TResult extends Object?>({
+    required TResult Function(UuidValue clip) makeIndependent,
     required TResult Function(List<UuidValue> clips, bool join) group,
     required TResult Function(List<UuidValue> clips, int? index) blend,
     required TResult Function(List<UuidValue> clips, double percent,
             bool keepDirection, bool linked)
         speed,
     required TResult Function(List<BridgeClipCurve> curves, bool linked) curves,
-    required TResult Function(
-            List<UuidValue> clips, int frames, bool ripple, bool linked)
+    required TResult Function(List<UuidValue> clips, int frames, bool fromStart,
+            bool ripple, bool linked)
         stretch,
   }) {
     final _that = this;
     switch (_that) {
+      case BridgeSelectionEdit_MakeIndependent():
+        return makeIndependent(_that.clip);
       case BridgeSelectionEdit_Group():
         return group(_that.clips, _that.join);
       case BridgeSelectionEdit_Blend():
@@ -228,7 +247,8 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
       case BridgeSelectionEdit_Curves():
         return curves(_that.curves, _that.linked);
       case BridgeSelectionEdit_Stretch():
-        return stretch(_that.clips, _that.frames, _that.ripple, _that.linked);
+        return stretch(_that.clips, _that.frames, _that.fromStart, _that.ripple,
+            _that.linked);
     }
   }
 
@@ -246,18 +266,21 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
 
   @optionalTypeArgs
   TResult? whenOrNull<TResult extends Object?>({
+    TResult? Function(UuidValue clip)? makeIndependent,
     TResult? Function(List<UuidValue> clips, bool join)? group,
     TResult? Function(List<UuidValue> clips, int? index)? blend,
     TResult? Function(List<UuidValue> clips, double percent, bool keepDirection,
             bool linked)?
         speed,
     TResult? Function(List<BridgeClipCurve> curves, bool linked)? curves,
-    TResult? Function(
-            List<UuidValue> clips, int frames, bool ripple, bool linked)?
+    TResult? Function(List<UuidValue> clips, int frames, bool fromStart,
+            bool ripple, bool linked)?
         stretch,
   }) {
     final _that = this;
     switch (_that) {
+      case BridgeSelectionEdit_MakeIndependent() when makeIndependent != null:
+        return makeIndependent(_that.clip);
       case BridgeSelectionEdit_Group() when group != null:
         return group(_that.clips, _that.join);
       case BridgeSelectionEdit_Blend() when blend != null:
@@ -268,10 +291,78 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
       case BridgeSelectionEdit_Curves() when curves != null:
         return curves(_that.curves, _that.linked);
       case BridgeSelectionEdit_Stretch() when stretch != null:
-        return stretch(_that.clips, _that.frames, _that.ripple, _that.linked);
+        return stretch(_that.clips, _that.frames, _that.fromStart, _that.ripple,
+            _that.linked);
       case _:
         return null;
     }
+  }
+}
+
+/// @nodoc
+
+class BridgeSelectionEdit_MakeIndependent extends BridgeSelectionEdit {
+  const BridgeSelectionEdit_MakeIndependent({required this.clip}) : super._();
+
+  final UuidValue clip;
+
+  /// Create a copy of BridgeSelectionEdit
+  /// with the given fields replaced by the non-null parameter values.
+  @JsonKey(includeFromJson: false, includeToJson: false)
+  @pragma('vm:prefer-inline')
+  $BridgeSelectionEdit_MakeIndependentCopyWith<
+          BridgeSelectionEdit_MakeIndependent>
+      get copyWith => _$BridgeSelectionEdit_MakeIndependentCopyWithImpl<
+          BridgeSelectionEdit_MakeIndependent>(this, _$identity);
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other.runtimeType == runtimeType &&
+            other is BridgeSelectionEdit_MakeIndependent &&
+            (identical(other.clip, clip) || other.clip == clip));
+  }
+
+  @override
+  int get hashCode => Object.hash(runtimeType, clip);
+
+  @override
+  String toString() {
+    return 'BridgeSelectionEdit.makeIndependent(clip: $clip)';
+  }
+}
+
+/// @nodoc
+abstract mixin class $BridgeSelectionEdit_MakeIndependentCopyWith<$Res>
+    implements $BridgeSelectionEditCopyWith<$Res> {
+  factory $BridgeSelectionEdit_MakeIndependentCopyWith(
+          BridgeSelectionEdit_MakeIndependent value,
+          $Res Function(BridgeSelectionEdit_MakeIndependent) _then) =
+      _$BridgeSelectionEdit_MakeIndependentCopyWithImpl;
+  @useResult
+  $Res call({UuidValue clip});
+}
+
+/// @nodoc
+class _$BridgeSelectionEdit_MakeIndependentCopyWithImpl<$Res>
+    implements $BridgeSelectionEdit_MakeIndependentCopyWith<$Res> {
+  _$BridgeSelectionEdit_MakeIndependentCopyWithImpl(this._self, this._then);
+
+  final BridgeSelectionEdit_MakeIndependent _self;
+  final $Res Function(BridgeSelectionEdit_MakeIndependent) _then;
+
+  /// Create a copy of BridgeSelectionEdit
+  /// with the given fields replaced by the non-null parameter values.
+  @pragma('vm:prefer-inline')
+  $Res call({
+    Object? clip = null,
+  }) {
+    return _then(BridgeSelectionEdit_MakeIndependent(
+      clip: null == clip
+          ? _self.clip
+          : clip // ignore: cast_nullable_to_non_nullable
+              as UuidValue,
+    ));
   }
 }
 
@@ -633,6 +724,7 @@ class BridgeSelectionEdit_Stretch extends BridgeSelectionEdit {
   const BridgeSelectionEdit_Stretch(
       {required final List<UuidValue> clips,
       required this.frames,
+      required this.fromStart,
       required this.ripple,
       required this.linked})
       : _clips = clips,
@@ -646,6 +738,7 @@ class BridgeSelectionEdit_Stretch extends BridgeSelectionEdit {
   }
 
   final int frames;
+  final bool fromStart;
   final bool ripple;
   final bool linked;
 
@@ -664,17 +757,24 @@ class BridgeSelectionEdit_Stretch extends BridgeSelectionEdit {
             other is BridgeSelectionEdit_Stretch &&
             const DeepCollectionEquality().equals(other._clips, _clips) &&
             (identical(other.frames, frames) || other.frames == frames) &&
+            (identical(other.fromStart, fromStart) ||
+                other.fromStart == fromStart) &&
             (identical(other.ripple, ripple) || other.ripple == ripple) &&
             (identical(other.linked, linked) || other.linked == linked));
   }
 
   @override
-  int get hashCode => Object.hash(runtimeType,
-      const DeepCollectionEquality().hash(_clips), frames, ripple, linked);
+  int get hashCode => Object.hash(
+      runtimeType,
+      const DeepCollectionEquality().hash(_clips),
+      frames,
+      fromStart,
+      ripple,
+      linked);
 
   @override
   String toString() {
-    return 'BridgeSelectionEdit.stretch(clips: $clips, frames: $frames, ripple: $ripple, linked: $linked)';
+    return 'BridgeSelectionEdit.stretch(clips: $clips, frames: $frames, fromStart: $fromStart, ripple: $ripple, linked: $linked)';
   }
 }
 
@@ -686,7 +786,12 @@ abstract mixin class $BridgeSelectionEdit_StretchCopyWith<$Res>
           $Res Function(BridgeSelectionEdit_Stretch) _then) =
       _$BridgeSelectionEdit_StretchCopyWithImpl;
   @useResult
-  $Res call({List<UuidValue> clips, int frames, bool ripple, bool linked});
+  $Res call(
+      {List<UuidValue> clips,
+      int frames,
+      bool fromStart,
+      bool ripple,
+      bool linked});
 }
 
 /// @nodoc
@@ -703,6 +808,7 @@ class _$BridgeSelectionEdit_StretchCopyWithImpl<$Res>
   $Res call({
     Object? clips = null,
     Object? frames = null,
+    Object? fromStart = null,
     Object? ripple = null,
     Object? linked = null,
   }) {
@@ -715,6 +821,10 @@ class _$BridgeSelectionEdit_StretchCopyWithImpl<$Res>
           ? _self.frames
           : frames // ignore: cast_nullable_to_non_nullable
               as int,
+      fromStart: null == fromStart
+          ? _self.fromStart
+          : fromStart // ignore: cast_nullable_to_non_nullable
+              as bool,
       ripple: null == ripple
           ? _self.ripple
           : ripple // ignore: cast_nullable_to_non_nullable

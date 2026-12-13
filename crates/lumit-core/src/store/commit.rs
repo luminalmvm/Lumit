@@ -22,7 +22,7 @@ impl DocumentStore {
         &self,
         op: Op,
         was: Option<&Op>,
-        mut journal: parking_lot::MutexGuard<'_, Journal>,
+        journal: parking_lot::MutexGuard<'_, Journal>,
     ) -> Result<Arc<Document>, OpError> {
         let mut doc = Document::clone(&self.snapshot());
         let (op, inverse) = match was {
@@ -33,6 +33,16 @@ impl DocumentStore {
             }
         };
 
+        Ok(self.publish(Arc::new(doc), op, inverse, journal))
+    }
+
+    fn publish(
+        &self,
+        arc: Arc<Document>,
+        op: Op,
+        inverse: Op,
+        mut journal: parking_lot::MutexGuard<'_, Journal>,
+    ) -> Arc<Document> {
         let observed = op.clone();
         let name = op.name().into();
         journal.moved_locally(&op, &inverse);
@@ -53,12 +63,64 @@ impl DocumentStore {
             journal.group_redo = Some(std::mem::take(&mut journal.redo));
         }
         journal.redo.clear();
-        let arc = Arc::new(doc);
         self.current.store(arc.clone());
         self.bump_revision();
         drop(journal);
         self.notify(observed, true);
 
-        Ok(arc)
+        arc
+    }
+
+    pub fn commit_edit(&self, mut edit: PendingEdit) -> Option<Arc<Document>> {
+        let journal = self.journal.lock();
+        if !Arc::ptr_eq(&edit.base, &self.snapshot()) || edit.revision != self.revision() {
+            return None;
+        }
+        if edit.changes.is_empty() {
+            return Some(edit.base);
+        }
+        if edit.changes.len() == 1 {
+            let (op, inverse) = edit.changes.pop()?;
+            return Some(self.publish(edit.view, op, inverse, journal));
+        }
+        let (ops, mut inverses): (Vec<_>, Vec<_>) = edit.changes.into_iter().unzip();
+        inverses.reverse();
+        Some(self.publish(
+            edit.view,
+            Op::Batch { ops },
+            Op::Batch { ops: inverses },
+            journal,
+        ))
+    }
+
+    pub fn begin_edit(&self) -> PendingEdit {
+        let (base, revision) = self.snapshot_and_revision();
+        PendingEdit {
+            view: base.clone(),
+            base,
+            revision,
+            changes: Vec::new(),
+        }
+    }
+}
+
+pub struct PendingEdit {
+    base: Arc<Document>,
+    revision: u64,
+    view: Arc<Document>,
+    changes: Vec<(Op, Op)>,
+}
+
+impl PendingEdit {
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+    pub fn snapshot(&self) -> Arc<Document> {
+        self.view.clone()
+    }
+    pub fn stage(mut self, op: Op) -> Result<Self, OpError> {
+        let inverse = apply(Arc::make_mut(&mut self.view), &op)?;
+        self.changes.push((op, inverse));
+        Ok(self)
     }
 }

@@ -58,10 +58,10 @@ fn folding_keeps_a_shared_post_fader_send_on_a_dedicated_parent_layer() {
                 .expect("placed"),
             BridgeCutResult::Done
         );
-        target = comp.get_layers().expect("layers").first().copied();
+        target = comp.get_layers().expect("layers").first().cloned();
     }
     let rows = comp.get_layers().expect("layers");
-    let (row, sound) = (rows[0], rows[1]);
+    let (row, sound) = (rows[0].clone(), rows[1].clone());
     let clips = row_clips(&row);
     let bus = comp.add_bus_layer(None).expect("bus");
     let send = |pre| BridgeSend {
@@ -229,7 +229,7 @@ fn a_linked_sound_fades_across_the_pictures_overlap() {
     let done = comp.cut_trim(sound, 0, length, false, false, false, None);
     assert_eq!(done.expect("trimmed"), BridgeCutResult::Done);
     let link = Uuid::now_v7();
-    for row in [top, below] {
+    for row in [top.clone(), below.clone()] {
         let mut clips = row_clips(&row);
         clips[0].link = Some(link);
         row.commit(Op::SetSequenceClips {
@@ -353,7 +353,11 @@ fn template_placements_keep_words_timing_and_effects_through_independence_and_un
     assert_eq!(words(next.clip).as_deref(), Some("Second"));
     let before = row_clips(row);
     assert_eq!(
-        edit.cut_make_independent(next.clip).expect("independent"),
+        edit.edit_selection(
+            crate::api::cut::selection::BridgeSelectionEdit::MakeIndependent { clip: next.clip },
+            None
+        )?
+        .result,
         BridgeCutResult::Done
     );
     assert_ne!(row_clips(row)[0].source, row_clips(row)[1].source);
@@ -455,7 +459,7 @@ fn folding_keeps_internal_mattes_and_parents_and_refuses_to_sever_external_ones(
             .layer,
         lower.layer.id()
     );
-    let inner = external.get_layers().expect("inner")[0];
+    let inner = external.get_layers().expect("inner")[0].clone();
     assert_eq!(inner.get_parent().expect("applied in parent"), None);
     assert_eq!(inner.get_matte().expect("applied in parent"), None);
     project.undo().expect("undo");
@@ -665,7 +669,8 @@ pub(super) fn speed(comp: &CompositionReference, clip: Uuid, percent: f64) {
         linked: false,
     };
     assert!(matches!(
-        comp.edit_selection(edit, None),
+        comp.edit_selection(edit, None)
+            .map(|outcome| outcome.result),
         Ok(BridgeCutResult::Done)
     ));
 }

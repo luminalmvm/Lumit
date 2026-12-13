@@ -14,7 +14,7 @@ fn ripple_preserves_excluded_cues_and_their_mix() -> Result<(), Box<dyn std::err
     assert_eq!(comp.cut_ripple_region(from, to)?, BridgeCutResult::Done);
     assert_eq!(cues.item()?, before);
     assert_eq!(
-        comp.cut_ripple_paste(from, Some(picture))?.result,
+        comp.cut_ripple_paste(from, Some(picture.clone()))?.result,
         BridgeCutResult::Done
     );
     assert_eq!(cues.item()?, before);
@@ -23,12 +23,12 @@ fn ripple_preserves_excluded_cues_and_their_mix() -> Result<(), Box<dyn std::err
     project.undo()?;
     let original = picture.get_clips()?;
     assert_eq!(
-        comp.cut_remove_span(from, to, vec![cues], true)?,
+        comp.cut_remove_span(from, to, vec![cues.clone()], true)?,
         BridgeCutResult::Overlap
     );
     picture.set_switch(BridgeLayerSwitch::ExcludeFromRipple, true)?;
     assert_eq!(
-        comp.cut_remove_span(from, to, vec![cues], true)?,
+        comp.cut_remove_span(from, to, vec![cues.clone()], true)?,
         BridgeCutResult::Done
     );
     let clips = cues.get_clips()?;

@@ -14,6 +14,7 @@ import '../footage.dart';
 import '../layer.dart';
 import '../layer/clip_transform.dart';
 import '../layer/editorial_clips.dart';
+import '../layer/property_edit.dart';
 import '../mixer.dart';
 import '../model_rows.dart';
 import '../multicam.dart';
@@ -57,6 +58,30 @@ class BridgeClipChange {
           total == other.total;
 }
 
+class BridgeSourceRate {
+  final UuidValue source;
+  final int num;
+  final int den;
+
+  const BridgeSourceRate({
+    required this.source,
+    required this.num,
+    required this.den,
+  });
+
+  @override
+  int get hashCode => source.hashCode ^ num.hashCode ^ den.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeSourceRate &&
+          runtimeType == other.runtimeType &&
+          source == other.source &&
+          num == other.num &&
+          den == other.den;
+}
+
 class BridgeSourceSound {
   final List<UuidValue> sounding;
   final List<UuidValue> audioOnly;
@@ -79,24 +104,28 @@ class BridgeSourceSound {
 }
 
 class BridgeTimelineRead {
+  final List<BridgeSourceRate> rates;
   final int revision;
   final BridgeCompModel model;
   final List<BridgeClipChange>? changes;
 
   const BridgeTimelineRead({
+    required this.rates,
     required this.revision,
     required this.model,
     this.changes,
   });
 
   @override
-  int get hashCode => revision.hashCode ^ model.hashCode ^ changes.hashCode;
+  int get hashCode =>
+      rates.hashCode ^ revision.hashCode ^ model.hashCode ^ changes.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BridgeTimelineRead &&
           runtimeType == other.runtimeType &&
+          rates == other.rates &&
           revision == other.revision &&
           model == other.model &&
           changes == other.changes;

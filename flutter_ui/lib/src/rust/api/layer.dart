@@ -23,6 +23,7 @@ import 'graph_looks.dart';
 import 'layer/clip_peaks.dart';
 import 'layer/clip_transform.dart';
 import 'layer/editorial_clips.dart';
+import 'layer/property_edit.dart';
 import 'mixer.dart';
 import 'model.dart';
 import 'model_rows.dart';
@@ -2953,11 +2954,13 @@ class LayerReference {
   final UuidValue internalprojectId;
   final UuidValue internalcompId;
   final UuidValue internallayerId;
+  final PropertyEdit? edit;
 
   const LayerReference({
     required this.internalprojectId,
     required this.internalcompId,
     required this.internallayerId,
+    this.edit,
   });
 
   /// Put a footage item down on this Sequence layer as a clip starting at
@@ -5513,16 +5516,6 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceStretch(
           that: this, speedPercent: speedPercent);
 
-  /// Stretch one clip so its edges land on `start_frame` and `end_frame`: it
-  /// plays the same stretch of source at whatever speed that takes, the way
-  /// dragging a clip's edge with Shift held does.
-  void stretchClip(
-          {required UuidValue clip,
-          required int startFrame,
-          required int endFrame}) =>
-      BridgeLib.instance.api.crateApiLayerLayerReferenceStretchClip(
-          that: this, clip: clip, startFrame: startFrame, endFrame: endFrame);
-
   void stretchTo(
           {required BridgeRational inPoint,
           required BridgeRational outPoint}) =>
@@ -5609,7 +5602,8 @@ class LayerReference {
   int get hashCode =>
       internalprojectId.hashCode ^
       internalcompId.hashCode ^
-      internallayerId.hashCode;
+      internallayerId.hashCode ^
+      edit.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -5618,5 +5612,6 @@ class LayerReference {
           runtimeType == other.runtimeType &&
           internalprojectId == other.internalprojectId &&
           internalcompId == other.internalcompId &&
-          internallayerId == other.internallayerId;
+          internallayerId == other.internallayerId &&
+          edit == other.edit;
 }

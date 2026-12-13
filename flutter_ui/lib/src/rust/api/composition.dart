@@ -35,6 +35,7 @@ import 'import.dart';
 import 'layer.dart';
 import 'layer/clip_transform.dart';
 import 'layer/editorial_clips.dart';
+import 'layer/property_edit.dart';
 import 'mixer.dart';
 import 'model.dart';
 import 'model_rows.dart';
@@ -1399,11 +1400,6 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceCutJoin(
           that: this, clips: clips, linked: linked);
 
-  BridgeCutResult cutMakeIndependent({required UuidValue clip}) =>
-      BridgeLib.instance.api
-          .crateApiCompositionCompositionReferenceCutMakeIndependent(
-              that: this, clip: clip);
-
   /// Match frame: the footage item and the moment of it that the clip
   /// under `frame` is showing, read through the clip's Retime.
   ///
@@ -1879,25 +1875,6 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceCutStepAngle(
               that: this, atFrame: atFrame, forward: forward, switch_: switch_);
 
-  /// Stretch a clip so its edges land on `start_frame` and `end_frame`: it
-  /// plays the same stretch of source at whatever speed that takes. With
-  /// `ripple` everything after it follows its change of length, and with
-  /// `linked` the clips linked to it stretch with it. On a picture layer it
-  /// is refused where it would cover a neighbour.
-  BridgeCutResult cutStretch(
-          {required UuidValue clip,
-          required int startFrame,
-          required int endFrame,
-          required bool ripple,
-          required bool linked}) =>
-      BridgeLib.instance.api.crateApiCompositionCompositionReferenceCutStretch(
-          that: this,
-          clip: clip,
-          startFrame: startFrame,
-          endFrame: endFrame,
-          ripple: ripple,
-          linked: linked);
-
   /// **Switch angle**: the named multicam clips switch to `angle` whole, or
   /// with none named the one under `at_frame`. No cut.
   BridgeCutResult cutSwitchAngle(
@@ -2147,7 +2124,7 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceEditLayers(
           that: this, layers: layers, action: action, revision: revision);
 
-  BridgeCutResult editSelection(
+  BridgeSelectionOutcome editSelection(
           {required BridgeSelectionEdit action, int? revision}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceEditSelection(
@@ -3092,12 +3069,6 @@ class CompositionReference {
           .crateApiCompositionCompositionReferencePrecomposeSplitsLinks(
               that: this, layerIds: layerIds, leaveAttributes: leaveAttributes);
 
-  BridgeArtworkEdit? prepareArtworkEdit(
-          {required UuidValue layer, required UuidValue clip}) =>
-      BridgeLib.instance.api
-          .crateApiCompositionCompositionReferencePrepareArtworkEdit(
-              that: this, layer: layer, clip: clip);
-
   /// **Export rows**: queue one export for each of `rows`, written into
   /// `folder` under `pattern`, folded under one heading in the queue. With
   /// `host` the composition that copy sits in is exported with the copy
@@ -3143,6 +3114,11 @@ class CompositionReference {
           required bool start}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceQueueExport(
           that: this, spec: spec, path: path, start: start);
+
+  BridgeArtworkRead? readArtwork(
+          {required UuidValue layer, required UuidValue clip, int? revision}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceReadArtwork(
+          that: this, layer: layer, clip: clip, revision: revision);
 
   BridgeTimelineRead readTimeline({int? since}) => BridgeLib.instance.api
       .crateApiCompositionCompositionReferenceReadTimeline(

@@ -5,12 +5,14 @@
 
 import '../api.dart';
 import '../frb_generated.dart';
+import '../lib.dart';
 import 'blender.dart';
 import 'cut/transcript.dart';
 import 'effect.dart';
 import 'footage/analysis.dart';
 import 'interpret.dart';
 import 'layer.dart';
+import 'layer/property_edit.dart';
 import 'multicam.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;

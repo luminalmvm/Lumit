@@ -20,6 +20,7 @@ import 'grade_memories.dart';
 import 'grade_shared.dart';
 import 'import.dart';
 import 'layer.dart';
+import 'layer/property_edit.dart';
 import 'multicam/make.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
@@ -380,6 +381,10 @@ class ProjectReference {
   String autosave({required String projectPath, required int keep}) =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceAutosave(
           that: this, projectPath: projectPath, keep: keep);
+
+  PropertyEdit beginPropertyEdit({int? revision}) =>
+      BridgeLib.instance.api.crateApiProjectProjectReferenceBeginPropertyEdit(
+          that: this, revision: revision);
 
   /// Begin an undo group: everything committed until [`Self::end_undo_group`]
   /// becomes **one** undo step (docs/07 §4.7).

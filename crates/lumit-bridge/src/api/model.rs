@@ -352,9 +352,7 @@ impl LayerReference {
     pub(crate) fn snapshot(
         &self,
     ) -> Result<std::sync::Arc<lumit_core::model::Document>, BridgeError> {
-        let proj = self.project()?;
-        let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-        Ok(proj.store.snapshot())
+        self.document()
     }
 
     /// Replace a Model layer's settings, as one undo step. Refused on any
@@ -588,18 +586,16 @@ impl LayerReference {
                 }
             }
         };
-        let proj = self.project()?;
-        let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
-        proj.store.commit(op).map_err(BridgeError::OpError)?;
-        drop(proj);
-        Ok(())
+        self.commit(op)
     }
 
     #[frb(ignore)]
     fn refresh_edited_audio(&self, changed: bool) {
         #[cfg(feature = "media")]
         if changed {
-            if let Ok(doc) = self.document() {
+            if let Some(edit) = &self.edit {
+                edit.audio_changed();
+            } else if let Ok(doc) = self.document() {
                 crate::audio::refresh_effect_mix(doc);
             }
         }

@@ -1033,7 +1033,7 @@ impl DocumentStore {
     }
 }
 
-mod commit;
+pub mod commit;
 mod history;
 mod journal;
 pub mod timeline;

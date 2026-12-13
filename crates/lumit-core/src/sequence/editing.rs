@@ -113,16 +113,21 @@ impl Clip {
     }
 
     pub fn follow_timing(&mut self, before: &Clip, after: &Clip) -> Option<()> {
-        let own = self.place_start;
-        let end = self.place_end();
+        let head = after.place_start.checked_sub(before.place_start).ok()?;
+        let tail = after.place_end().checked_sub(before.place_end()).ok()?;
+        let own = self.place_start.checked_add(head).ok()?;
+        let end = self.place_end().checked_add(tail).ok()?;
+        if own.is_negative() || own >= end {
+            return None;
+        }
         let same_take = self.source_in == before.source_in
             && self.source_out == before.source_out
             && self.place_duration == before.place_duration
             && self.retime == before.retime;
         let mut next = after.clone();
         if !same_take {
-            let at = own.max(before.place_start);
-            if at >= end.min(before.place_end()) {
+            let at = self.place_start.max(before.place_start);
+            if at >= self.place_end().min(before.place_end()) {
                 return None;
             }
             let shift = self
@@ -145,6 +150,8 @@ impl Clip {
                 next = next.slip(shift)?;
             }
         }
+        self.place_start = own;
+        self.place_duration = end.checked_sub(own).ok()?;
         self.source_in = next.source_in;
         self.source_out = next.source_out;
         self.retime.clone_from(&next.retime);

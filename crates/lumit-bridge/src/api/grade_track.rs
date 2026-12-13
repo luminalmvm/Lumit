@@ -119,7 +119,7 @@ impl LayerReference {
                 failure: None,
             });
         };
-        let layer = *self;
+        let layer = self.clone();
         let finished = move |outcome: Result<WindowRun, lumit_render::track::AnalysisError>| {
             let total = count(frames.len());
             let report = match outcome {

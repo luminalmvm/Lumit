@@ -34,6 +34,14 @@ impl<'a> Edit<'a> {
             .map_err(|_| BridgeError::ReadFailed)?
             .store
             .snapshot_and_revision();
+        Self::over(of, base, revision)
+    }
+
+    pub(super) fn over(
+        of: &'a CompositionReference,
+        base: std::sync::Arc<lumit_core::model::Document>,
+        revision: u64,
+    ) -> Cut<Self> {
         let comp = base.comp(of.id()).ok_or(BridgeError::InvalidComp)?.clone();
         let mut edit = Self::from_comp(of, comp)?;
         edit.base = Some(base);

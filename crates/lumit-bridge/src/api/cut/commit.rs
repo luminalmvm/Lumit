@@ -1,10 +1,35 @@
 use super::*;
 
+#[frb(ignore)]
+pub(super) enum Stop {
+    Locked(Uuid),
+    Refused(BridgeCutResult),
+    Failed(BridgeError),
+}
+
+impl From<BridgeCutResult> for Stop {
+    fn from(why: BridgeCutResult) -> Self {
+        Stop::Refused(why)
+    }
+}
+
+impl From<BridgeError> for Stop {
+    fn from(error: BridgeError) -> Self {
+        Stop::Failed(error)
+    }
+}
+
+impl From<TimeError> for Stop {
+    fn from(_: TimeError) -> Self {
+        Stop::Failed(BridgeError::InvalidTime)
+    }
+}
+
 impl Edit<'_> {
     pub(super) fn commit(self) -> Cut {
         let of = self.of;
         let base = self.base.clone().ok_or(BridgeError::WriteFailed)?;
-        if let Some(op) = self.batch()? {
+        if let Some(op) = self.batch(&base)? {
             let proj = of.project()?;
             let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
             if !proj
@@ -18,7 +43,7 @@ impl Edit<'_> {
         Ok(())
     }
 
-    pub(super) fn batch(mut self) -> Cut<Option<Op>> {
+    pub(super) fn batch(mut self, doc: &lumit_core::model::Document) -> Cut<Option<Op>> {
         place::adjustment::validate(&self.rows)?;
         self.settle_transitions()?;
         let (project, comp) = (self.of.project_id(), self.comp.id);
@@ -28,6 +53,7 @@ impl Edit<'_> {
             Some(last) => Some(self.time(self.frame_up(last)?)?),
             None => None,
         };
+        let original = doc.comp(comp).ok_or(BridgeError::InvalidComp)?;
         let mut ops = self.first;
         let mut added: Vec<(usize, Layer)> = Vec::new();
         for row in self.rows {
@@ -52,6 +78,37 @@ impl Edit<'_> {
                     continue;
                 }
             }
+            if let [clip] = &clips[..] {
+                if let Some(native) = original
+                    .layers
+                    .iter()
+                    .find(|l| l.id == row.id && !matches!(l.kind, LayerKind::Sequence { .. }))
+                {
+                    if let Some(next) =
+                        sequence::placement::native_timing(native, clip, row.offset)?
+                    {
+                        if next.retime != native.retime {
+                            ops.push(Op::SetRetimeProperty {
+                                comp,
+                                layer: row.id,
+                                retime: next.retime,
+                            });
+                        }
+                        if (native.in_point, native.out_point, native.start_offset)
+                            != (next.in_point, next.out_point, next.start_offset)
+                        {
+                            ops.push(Op::SetLayerSpan {
+                                comp,
+                                layer: row.id,
+                                in_point: next.in_point,
+                                out_point: next.out_point,
+                                start_offset: next.start_offset,
+                            });
+                        }
+                        continue;
+                    }
+                }
+            }
             let mut offset = row.offset;
             if let Some(first) = clips
                 .iter()
@@ -74,7 +131,8 @@ impl Edit<'_> {
                 continue;
             }
             let layer = LayerReference::new(project, comp, row.id);
-            ops.extend(layer.clip_ops(clips.into_vec(), CompTime(offset))?);
+            let clips = clips.into_vec();
+            ops.extend(layer.clip_ops_in(doc, clips, CompTime(offset))?);
         }
         for layer in &self.comp.layers {
             if self.carried.contains(&layer.id) {

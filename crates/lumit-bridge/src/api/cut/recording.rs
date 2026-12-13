@@ -238,10 +238,10 @@ impl CompositionReference {
         let layer = LayerReference::new(self.project_id(), self.id(), edit.rows[row].id);
         edit.commit().map_err(|error| match error {
             Stop::Failed(error) => error,
-            Stop::Refused(_) => BridgeError::InvalidTime,
+            Stop::Refused(_) | Stop::Locked(_) => BridgeError::InvalidTime,
         })?;
         Ok(BridgeRecordingPlacement {
-            layer,
+            layer: layer.clone(),
             different_layer: layer.id() != target.id(),
             interrupted: take.interrupted,
             end_frame,
@@ -326,7 +326,7 @@ mod tests {
         };
         let at = comp.composition()?.frame_rate.time_of_frame(4)?.0;
         let first = recording(48_001, at.checked_sub(Rational::new(17, 48000)?).ok())?;
-        let action = comp.cut_place_recording(&first, target, 4, "Recording".into())?;
+        let action = comp.cut_place_recording(&first, target.clone(), 4, "Recording".into())?;
         assert_eq!(action.layer.id(), target.id());
         let clip = match target.item()?.kind {
             LayerKind::Sequence { clips } => clips[0].clone(),
@@ -339,7 +339,7 @@ mod tests {
             comp.composition()?.frame_rate.time_of_frame(4)?.0
         );
         let second = recording(36_000, None)?;
-        let placed = comp.cut_place_recording(&second, target, 5, "Recording".into())?;
+        let placed = comp.cut_place_recording(&second, target.clone(), 5, "Recording".into())?;
         assert!(placed.different_layer);
         assert_eq!(target.get_clips()?.len(), 1);
         assert!(comp.document()?.item(second.item.id).is_some());

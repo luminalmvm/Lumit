@@ -44,7 +44,15 @@ impl LayerReference {
         clips: Vec<lumit_core::sequence::Clip>,
         start_offset: lumit_core::time::CompTime,
     ) -> Result<Vec<lumit_core::ops::Op>, BridgeError> {
-        let doc = self.document()?;
+        self.clip_ops_in(self.document()?.as_ref(), clips, start_offset)
+    }
+    #[frb(ignore)]
+    pub(crate) fn clip_ops_in(
+        &self,
+        doc: &lumit_core::model::Document,
+        clips: Vec<lumit_core::sequence::Clip>,
+        start_offset: lumit_core::time::CompTime,
+    ) -> Result<Vec<lumit_core::ops::Op>, BridgeError> {
         let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidItem)?;
         let layer = comp
             .layers

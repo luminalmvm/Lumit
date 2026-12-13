@@ -4,18 +4,35 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../../../../frb_generated.dart';
+import '../../../../lib.dart';
 import '../../../assets.dart';
+import '../../../composition.dart';
 import '../../../effect.dart';
 import '../../../effect/dynamic_side.dart';
+import '../../../folder.dart';
+import '../../../footage.dart';
 import '../../../layer.dart';
+import '../../../layer/clip_transform.dart';
+import '../../../layer/editorial_clips.dart';
+import '../../../layer/property_edit.dart';
+import '../../../mixer.dart';
+import '../../../model_rows.dart';
+import '../../../multicam.dart';
+import '../../../orient.dart';
+import '../../../project_item.dart';
+import '../../../retime.dart';
+import '../../../routes.dart';
 import '../../../shape.dart';
+import '../../../solid.dart';
+import '../../../template.dart';
+import '../../../template/copy.dart';
 import '../../../text_keys.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
 part 'native.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `artwork_content`, `artwork_source_ops`, `into_layer`
+// These functions are ignored because they are not marked as `pub`: `artwork_content`, `artwork_in`, `artwork_source_ops`, `artwork`, `into_layer`
 
 @freezed
 sealed class BridgeArtwork with _$BridgeArtwork {
@@ -81,6 +98,34 @@ class BridgeArtworkPlacement {
           row == other.row &&
           clip == other.clip &&
           content == other.content;
+}
+
+class BridgeArtworkRead {
+  final BridgeLayerEntry entry;
+  final BridgeCompSettings source;
+  final bool shared;
+  final int revision;
+
+  const BridgeArtworkRead({
+    required this.entry,
+    required this.source,
+    required this.shared,
+    required this.revision,
+  });
+
+  @override
+  int get hashCode =>
+      entry.hashCode ^ source.hashCode ^ shared.hashCode ^ revision.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeArtworkRead &&
+          runtimeType == other.runtimeType &&
+          entry == other.entry &&
+          source == other.source &&
+          shared == other.shared &&
+          revision == other.revision;
 }
 
 class BridgeArtworkSpan {

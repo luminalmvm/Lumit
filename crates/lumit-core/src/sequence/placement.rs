@@ -174,6 +174,49 @@ pub fn from_layer(layer: &Layer) -> Result<Option<Clip>, crate::time::TimeError>
     Ok(Some(clip))
 }
 
+pub fn native_timing(
+    layer: &Layer,
+    clip: &Clip,
+    offset: Rational,
+) -> Result<Option<Layer>, crate::time::TimeError> {
+    use crate::time::CompTime;
+    let start = offset.checked_add(clip.place_start)?;
+    let end = start.checked_add(clip.place_duration)?;
+    let local = clip
+        .retime
+        .as_ref()
+        .and_then(source_clock)
+        .map_or(clip.source_in, |(local, _)| local);
+    let mut next = layer.clone();
+    next.in_point = CompTime(start);
+    next.out_point = CompTime(end);
+    next.start_offset = CompTime(start.checked_sub(local)?);
+    next.retime = clip
+        .retime
+        .clone()
+        .map(|map| layer_map(map, local))
+        .transpose()?;
+    let Some(mut check) = from_layer(&next)? else {
+        return Ok(None);
+    };
+    check.place_start = clip.place_start;
+    if let (Some(proposed), Some(projected)) = (&clip.retime, &mut check.retime) {
+        if !matches!(proposed.animation, Animation::Expression(_)) {
+            match proposed.extra.get(COMPOSITION_CLOCK) {
+                Some(clock) => {
+                    projected
+                        .extra
+                        .insert(COMPOSITION_CLOCK.into(), clock.clone());
+                }
+                None => {
+                    projected.extra.remove(COMPOSITION_CLOCK);
+                }
+            }
+        }
+    }
+    Ok((check == *clip).then_some(next))
+}
+
 pub fn as_sequence(native: &Layer) -> Result<Option<Layer>, crate::time::TimeError> {
     let Some(clip) = from_layer(native)? else {
         return Ok(None);
