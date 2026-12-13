@@ -23,7 +23,8 @@ def report(path, fps):
     lost, previous_time = 0, 0
     transfers = {"flow_read", "flow_upload", "model_read", "model_upload",
                  "export_gpu", "export_recovery", "export_u8", "export_u16",
-                 "export_float", "resolve_shared_buffer"}
+                 "export_float", "resolve_shared_buffer", "upload_ram",
+                 "cache_backup", "cache_evict", "disk_read", "disk_store"}
     with path.open(encoding="utf-8") as source:
         for index, row in enumerate(source, 1):
             values = row.split()
@@ -114,7 +115,7 @@ def report(path, fps):
             elif name == "swap_acquire" and key not in swap:
                 measures[name].append(c)
                 swap.add(key)
-            elif name in ("image_wait_submit", "release_wait"):
+            elif name in ("image_wait_submit", "release_wait", "viewer_wait"):
                 measures[name].append(c)
             elif name == "reader_warm" and b:
                 counts["reader_reused"] += 1
@@ -130,8 +131,10 @@ def report(path, fps):
             elif name in transfers:
                 moved[name] += a
                 measures[name].append(b)
-            elif name == "upload_ram":
-                moved[name] += a
+            elif name == "disk_arrival":
+                measures["disk request to collection"].append(b)
+            elif name == "cache_copy":
+                measures["cache copy to RAM"].append(b)
             previous_time = at
     print(f"{counts['request']} scrub requests, {counts['scrub']} started, {len(exact)} requested pictures presented")
     print(f"{len(started)} of {len(runs)} playback starts reached presentation")

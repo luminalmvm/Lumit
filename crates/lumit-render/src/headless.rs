@@ -50,6 +50,7 @@ use std::sync::Arc;
 use uuid::Uuid;
 
 mod budget;
+mod cache_transfers;
 mod copies;
 mod crop;
 mod faults;
@@ -506,6 +507,7 @@ const MAX_DEMOTIONS_IN_FLIGHT: usize = 4;
 const MAX_POOLED_TEXTURES: usize = 4;
 
 struct Demotion {
+    transfer: crate::profile::viewer::Transfer,
     key: u128,
     bgra: bool,
     cost_ms: u32,
@@ -1720,223 +1722,6 @@ impl HeadlessRenderer {
         })
     }
 
-    /// Start reading back whatever that insert pushed out of VRAM, so it can
-    /// fall to the tiers below instead of being lost (docs/06 §5.3's demotion).
-    ///
-    /// Nothing here waits: each read-back is *encoded* and left running on the
-    /// graphics card, which is what keeps an eviction off the preview's critical
-    /// path. A frame too cheap to be worth moving is dropped, as is any beyond
-    /// the in-flight ceiling.
-    fn start_demotions(&mut self) {
-        for ((key, bgra), evicted, cost_ms) in self.frame_textures.take_evicted() {
-            // Already downstairs, or no room in flight: both mean this frame is
-            // not read back, and neither loses anything but a possible re-render.
-            let read_back = !evicted.from_lower_tier
-                && self.demotions.len() < MAX_DEMOTIONS_IN_FLIGHT
-                && self.parts.is_some();
-            if read_back {
-                // No engines means an earlier render faulted; there is nothing to
-                // encode with, and a lost demotion only costs a re-render.
-                if let Some(parts) = self.parts.as_ref() {
-                    self.demotions.push(Demotion {
-                        key,
-                        bgra,
-                        cost_ms,
-                        provenance: evicted.provenance,
-                        pending: parts
-                            .colour
-                            .start_readback8(&self.gpu, &self.transfer_source(&evicted.texture)),
-                        backup: false,
-                    });
-                }
-            } else {
-                // Held below already, the ceiling reached, or no engines: the
-                // frame is let go here and nowhere else, so it is counted here.
-                self.demotions_dropped += 1;
-            }
-            // The texture itself can serve the next promoted frame, whether or
-            // not its pixels went downstairs, if it permits uploads. The pool
-            // waits until every native viewer lease has released the texture.
-            if self.upload_pool.len() < MAX_POOLED_TEXTURES
-                && evicted
-                    .texture
-                    .usage()
-                    .contains(wgpu::TextureUsages::COPY_DST)
-            {
-                self.upload_pool.push(evicted.texture);
-            }
-        }
-    }
-
-    /// Copy one held frame down to the tiers below **without evicting it** —
-    /// the idle backup (docs/06 §5.5).
-    ///
-    /// # Why this has to exist
-    ///
-    /// Until now a frame reached the disk tier by exactly one route: it was
-    /// pushed out of the card's cache, read back, and parked on the way down.
-    /// That route needs the cache to be *full*. Give the card's cache a budget
-    /// larger than a session ever fills — 10 GB, say — and it is never full,
-    /// nothing is ever pushed out, and thus nothing is ever written to disk. The
-    /// tier that exists to make tomorrow's session start warm stayed empty, and
-    /// the bigger the budget the user gave it, the more certainly it stayed
-    /// empty. That is the wrong way round.
-    ///
-    /// So the ladder gets a second way down, for when there is time to spare:
-    /// pick a held frame that is not on disk yet, and start a read-back of it.
-    /// The frame stays on the card and keeps serving the Viewer; what goes down
-    /// is a copy.
-    ///
-    /// `parked` answers "is this frame already on disk?" — the owner's mirror of
-    /// the disk tier, asked here so this crate needs no knowledge of where the
-    /// frames go.
-    ///
-    /// Returns whether a copy was started. `false` means there is nothing left
-    /// to back up, or no room in flight, which is the caller's signal to stop
-    /// asking until something changes.
-    pub fn start_backup(&mut self, parked: &dyn Fn(u128) -> bool) -> bool {
-        if self.demotions.len() >= MAX_DEMOTIONS_IN_FLIGHT {
-            return false;
-        }
-        let Some(parts) = self.parts.as_ref() else {
-            return false;
-        };
-        // The first held frame that is not downstairs and is not already on its
-        // way there. Order does not matter: every held frame is wanted on disk
-        // eventually, and the caller comes back for the next one.
-        let Some(&(key, bgra)) = self
-            .frame_textures
-            .keys()
-            .find(|(key, _)| !parked(*key) && !self.demotions.iter().any(|d| d.key == *key))
-        else {
-            return false;
-        };
-        let Some(held) = self.frame_textures.peek(&(key, bgra)) else {
-            return false;
-        };
-        if held.from_lower_tier {
-            return false;
-        }
-        self.demotions.push(Demotion {
-            key,
-            bgra,
-            cost_ms: held.cost_ms,
-            provenance: held.provenance,
-            pending: parts
-                .colour
-                .start_readback8(&self.gpu, &self.transfer_source(&held.texture)),
-            backup: true,
-        });
-        true
-    }
-
-    /// Take a texture from the pool that the next promoted frame can use, if
-    /// there is one.
-    ///
-    /// A texture is only free when this pool holds the last share of it. A
-    /// present holds a share for as long as it can show the frame, and a write
-    /// into a texture that is still on screen would show the wrong picture. The
-    /// share count is thus the test, and it needs no bookkeeping of its own.
-    fn take_pooled(
-        &mut self,
-        width: u32,
-        height: u32,
-        format: wgpu::TextureFormat,
-    ) -> Option<std::sync::Arc<wgpu::Texture>> {
-        let at = self.upload_pool.iter().position(|t| {
-            std::sync::Arc::strong_count(t) == 1
-                && t.width() == width
-                && t.height() == height
-                && t.format() == format
-                && t.usage().contains(wgpu::TextureUsages::COPY_DST)
-        })?;
-        Some(self.upload_pool.swap_remove(at))
-    }
-
-    /// Collect any demotion read-backs the graphics card has finished — the
-    /// frames that just left VRAM, ready for the RAM and disk tiers.
-    ///
-    /// Called once per worker loop turn. Cheap when nothing is in flight (an
-    /// empty vector), and it never waits: a read-back still running is simply
-    /// asked again next turn. A failed one is dropped without a word beyond the
-    /// count — the frame is re-rendered if it is wanted, which is what a cache
-    /// miss always costs.
-    pub fn poll_demotions(&mut self) -> Vec<DemotedFrame> {
-        let mut done = Vec::new();
-        let mut still_running = Vec::with_capacity(self.demotions.len());
-        for mut demotion in std::mem::take(&mut self.demotions) {
-            let (width, height) = demotion.pending.size();
-            match demotion.pending.poll(&self.gpu) {
-                None => still_running.push(demotion),
-                Some(Ok(rgba)) => {
-                    // A backup's frame is still on the card. Mark it as held
-                    // below now the copy is made, so the day it *is* pushed out
-                    // it goes quietly instead of being read a second time.
-                    if demotion.backup {
-                        if let Some(held) =
-                            self.frame_textures.peek_mut(&(demotion.key, demotion.bgra))
-                        {
-                            held.from_lower_tier = true;
-                        }
-                    }
-                    done.push(DemotedFrame {
-                        key: demotion.key,
-                        width,
-                        height,
-                        rgba,
-                        bgra: demotion.bgra,
-                        cost_ms: demotion.cost_ms,
-                        provenance: demotion.provenance,
-                    });
-                }
-                Some(Err(_)) => self.demotions_failed += 1,
-            }
-        }
-        self.demotions = still_running;
-        done
-    }
-
-    #[must_use]
-    pub fn demotions_in_flight(&self) -> usize {
-        self.demotions.len()
-    }
-
-    /// Whether every read-back slot is taken, so the next eviction would be
-    /// dropped rather than read back. The fill waits on this rather than
-    /// rendering a frame the card would then let go.
-    #[must_use]
-    pub fn demotions_saturated(&self) -> bool {
-        self.demotions.len() >= MAX_DEMOTIONS_IN_FLIGHT
-    }
-
-    /// How many demotion read-backs the card has refused so far. Each is a
-    /// frame that left VRAM and reached no lower tier, by design (a miss costs
-    /// a render); a test counting held frames subtracts these.
-    #[must_use]
-    pub fn demotions_failed(&self) -> u64 {
-        self.demotions_failed
-    }
-
-    /// How many evictions never started a read-back — see the field. A test
-    /// counting held frames subtracts these as well as the refusals.
-    #[must_use]
-    pub fn demotions_dropped(&self) -> u64 {
-        self.demotions_dropped
-    }
-
-    /// Put a frame held as bytes back on the graphics card — the way UP the
-    /// ladder (docs/06 §5.1: "promotes RAM→VRAM, and disk→RAM→VRAM ahead of the
-    /// playhead").
-    ///
-    /// **This is the piece that makes the lower tiers worth having.** Until it
-    /// existed nothing could turn held bytes into a texture the Viewer shows, so
-    /// a frame demoted out of VRAM — or read back off disk — would have been
-    /// composited again anyway, and the tiers below were bookkeeping with no
-    /// payoff. Now a promoted frame is presented exactly like a freshly rendered
-    /// one, and lands in the VRAM cache so the next visit is free too.
-    ///
-    /// `None` when the payload is not exactly one frame of the stated size — a
-    /// corrupt or truncated entry is refused rather than shown as garbage.
     /// A frame with nothing in it, for the Viewer to show while a comp it
     /// has no picture of yet is made. Any size does, as the Viewer stretches
     /// it over the comp.
@@ -1950,57 +1735,6 @@ impl HeadlessRenderer {
             texture: std::sync::Arc::new(texture),
             reach: None,
             cut: false,
-        })
-    }
-
-    pub fn upload_frame_texture(&mut self, frame: Promotion<'_>) -> Option<PreparedFrame> {
-        // A texture that the cache has finished with, and that nothing shows any
-        // more, holds the next frame as well as a new one does. Playback goes
-        // past a promoted frame each time it comes round, so a new texture for
-        // each of them is an allocation on the card for each frame.
-        let format = lumit_gpu::ColourEngine::display8_format(frame.bgra);
-        let pooled = self.take_pooled(frame.width, frame.height, format);
-        let parts = self.parts.as_ref()?;
-        let texture = match pooled {
-            Some(free)
-                if parts.colour.write_display8(
-                    &self.gpu,
-                    &free,
-                    frame.bytes,
-                    frame.width,
-                    frame.height,
-                ) =>
-            {
-                free
-            }
-            // Nothing free of the correct size, or a payload the write refused:
-            // make one, which also refuses a payload that is not one frame.
-            _ => std::sync::Arc::new(parts.colour.upload_display8(
-                &self.gpu,
-                frame.bytes,
-                frame.width,
-                frame.height,
-                frame.bgra,
-            )?),
-        };
-        self.frame_textures.insert_with_cost(
-            (frame.key, frame.bgra),
-            FrameTexture {
-                texture: texture.clone(),
-                provenance: frame.provenance,
-                from_lower_tier: true,
-                cost_ms: frame.cost_ms.max(1),
-            },
-            frame.cost_ms.max(1),
-        );
-        self.frame_texture_version += 1;
-        // An upload can displace something, exactly as a render can; the frame it
-        // displaces has the same right to fall downstairs.
-        self.start_demotions();
-        Some(PreparedFrame {
-            texture,
-            reach: self.reach_by_frame.get(&frame.key).copied(),
-            cut: self.cut_frames.contains(&frame.key),
         })
     }
 

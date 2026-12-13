@@ -80,6 +80,7 @@ impl Presenter {
             .spawn(move || {
                 let mut earliest = None;
                 while let Some((post, due)) = queue.next(earliest) {
+                    post.image.wait_for_viewer();
                     let at = Instant::now();
                     earliest = Some(crate::playback::next_present_due(Some(due), at, period));
                     #[cfg(feature = "media")]

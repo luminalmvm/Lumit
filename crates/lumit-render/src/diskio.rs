@@ -16,34 +16,22 @@
 //! draws from, and what the fill checks before deciding to render), and
 //! [`DiskIo::used_bytes`], for the meter.
 //!
-//! **Channel order.** Frames are composited in BGRA on the Windows and macOS
-//! zero-copy paths and RGBA everywhere else, but a `.kfr` file is always RGBA —
-//! one canonical order on disk, so a cache is not silently unreadable on the
-//! next platform. The swizzle that costs is therefore paid *here*, on this
-//! thread, in both directions: a store converts before compressing, and a load
-//! converts back to whatever order the caller asked for.
+mod reads;
 
+use lumit_cache::disk::codec::{Miss, Pixels};
 use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::mpsc::SyncSender;
+use std::sync::OnceLock;
 use std::sync::{Arc, Mutex};
 
 pub const DEFAULT_CAP_BYTES: u64 = 50 * 1024 * 1024 * 1024;
 
-pub enum Cmd {
+enum Cmd {
     /// Point the cache at a folder (None disables the tier — no folder, no
     /// parking). Any previously open cache is closed; the cap survives.
     SetRoot(Option<PathBuf>),
-    /// Park a rendered frame (write-behind). `bgra` describes the bytes given,
-    /// not the file: the file is always RGBA. `cost_ms` and `scale_q` are what
-    /// the index ranks the frame by when the cap has to take something
-    /// (docs/06 §5.3) — a frame that was dear to render is worth keeping over a
-    /// cheap one of the same size.
-    ///
-    /// The bytes come in a shared handle, because the memory tier keeps the same
-    /// frame. A frame is 8 MB at 1080p. Thus the two tiers point at one
-    /// allocation, and the demotion does not copy it.
     Store {
         hash: u128,
         width: u32,
@@ -53,12 +41,7 @@ pub enum Cmd {
         cost_ms: u32,
         scale_q: u16,
     },
-    /// Bring a frame back for the tiers above, in the channel order the caller
-    /// will upload it in.
-    Load {
-        hash: u128,
-        bgra: bool,
-    },
+    Read(u128, Option<Miss>),
     /// Set the byte cap (Settings → Performance). Remembered so it also
     /// applies to the cache opened on the next `SetRoot`.
     SetCap(u64),
@@ -72,34 +55,19 @@ fn own_cap(cap: u64, others: u64, room: u64) -> u64 {
     cap.saturating_sub(others).max(cap / 4).min(room)
 }
 
-pub struct LoadedFrame {
-    pub hash: u128,
-    pub width: u32,
-    pub height: u32,
-    pub bytes: Vec<u8>,
-    pub bgra: bool,
-}
-
-/// How many frames may be waiting to be written at once.
-///
-/// **A queue with a hard limit, because the alternative was measured in tens of
-/// gigabytes.** Parking is write-behind: the frame's bytes are handed
-/// over and forgotten, and the bytes sit in the channel until this thread has
-/// swizzled, compressed and written them. Compressing is slower than reading a
-/// frame back off the card, so a producer that never checks can hand over
-/// frames faster than they leave — and every one of them is a full frame in
-/// memory (8 MB at 1080p). Eight is a comfortable working depth and 64 MB of
-/// ceiling; past it a park is *refused*, which costs a frame its place on disk
-/// and nothing else (it is still on the card and in memory, and it will be
-/// offered again).
+pub const MAX_PENDING_READS: usize = 8;
 pub const MAX_PENDING_PARKS: usize = 8;
 
 pub struct DiskIo {
-    pub tx: Sender<Cmd>,
-    pub loaded: Receiver<LoadedFrame>,
+    tx: SyncSender<Cmd>,
+    ledger: Arc<lumit_budget::Ledger>,
+    readers: OnceLock<reads::Readers>,
+    root: Option<Arc<PathBuf>>,
+    epoch: u64,
+    active: Arc<AtomicU64>,
     /// Hashes present on disk, mirrored by the worker so the owner can ask
     /// "is this frame parked?" without touching the filesystem.
-    pub known: Arc<Mutex<HashSet<u128>>>,
+    known: Arc<Mutex<HashSet<u128>>>,
     /// Bytes stored, as the IO thread last accounted them — the meter's number.
     pub used_bytes: Arc<AtomicU64>,
     /// Hashes handed over for parking and not yet dealt with — see
@@ -144,15 +112,71 @@ impl ParkQueue {
 }
 
 impl DiskIo {
+    fn active(&self) -> bool {
+        self.active.load(Ordering::Acquire) == self.epoch
+    }
+
+    pub fn set_root(&mut self, root: Option<PathBuf>) -> bool {
+        if self.tx.try_send(Cmd::SetRoot(root.clone())).is_err() {
+            return false;
+        }
+        self.root = root.map(Arc::new);
+        self.epoch = self.epoch.wrapping_add(1);
+        self.readers.take();
+        true
+    }
+
+    pub fn clear(&mut self) -> bool {
+        if self.tx.try_send(Cmd::Clear).is_err() {
+            return false;
+        }
+        self.epoch = self.epoch.wrapping_add(1);
+        self.readers.take();
+        true
+    }
+
+    pub fn set_cap(&self, bytes: u64) -> bool {
+        self.tx.try_send(Cmd::SetCap(bytes)).is_ok()
+    }
+
+    pub fn set_room(&self, bytes: u64) -> bool {
+        self.tx.try_send(Cmd::SetRoom(bytes)).is_ok()
+    }
+
+    pub fn cancel_reads(&self) {
+        if let Some(readers) = self.readers.get() {
+            readers.cancel();
+        }
+    }
+
+    pub fn request(&self, hash: u128, bgra: bool) -> bool {
+        let Some(root) = self.root.as_ref().filter(|_| self.contains(hash)) else {
+            return false;
+        };
+        self.readers
+            .get_or_init(|| reads::Readers::start(&self.ledger))
+            .request(root, hash, bgra)
+    }
+
+    pub fn poll(&self) -> Option<(u128, Option<Pixels>)> {
+        let (hash, result) = self.readers.get()?.poll()?;
+        let _ = self
+            .tx
+            .try_send(Cmd::Read(hash, result.as_ref().err().copied()));
+        Some((hash, result.ok()))
+    }
+
     /// Whether `hash` is parked on disk. Answers false rather than blocking if
     /// the mirror is momentarily contended: a missed disk hit costs a render,
     /// and the render path must never wait on the IO thread's bookkeeping.
     #[must_use]
     pub fn contains(&self, hash: u128) -> bool {
-        self.known
-            .try_lock()
-            .map(|k| k.contains(&hash))
-            .unwrap_or(false)
+        self.active()
+            && self
+                .known
+                .try_lock()
+                .map(|k| k.contains(&hash))
+                .unwrap_or(false)
     }
 
     /// Whether `hash` has been handed over for parking and not yet written.
@@ -188,19 +212,18 @@ impl DiskIo {
         cost_ms: u32,
         scale_q: u16,
     ) -> bool {
-        {
-            // A contended queue means "cannot tell", and the safe answer to
-            // "cannot tell" is to not hand over another copy.
-            let Ok(mut pending) = self.pending.try_lock() else {
-                return false;
-            };
-            if !pending.take(hash) {
-                return false;
-            }
+        if self.root.is_none() || self.contains(hash) {
+            return true;
+        }
+        let Ok(mut pending) = self.pending.try_lock() else {
+            return false;
+        };
+        if !pending.take(hash) {
+            return false;
         }
         if self
             .tx
-            .send(Cmd::Store {
+            .try_send(Cmd::Store {
                 hash,
                 width,
                 height,
@@ -211,10 +234,7 @@ impl DiskIo {
             })
             .is_err()
         {
-            // The thread is gone; nothing will ever clear this entry.
-            if let Ok(mut pending) = self.pending.try_lock() {
-                pending.done(hash);
-            }
+            pending.done(hash);
             return false;
         }
         true
@@ -227,21 +247,28 @@ impl DiskIo {
 
     #[must_use]
     pub fn stats(&self) -> (u64, u64) {
+        if !self.active() {
+            return (0, 0);
+        }
         let entries = self.known.try_lock().map(|k| k.len() as u64).unwrap_or(0);
         (self.used_bytes.load(Ordering::Relaxed), entries)
     }
 }
 
-fn swizzle_rb(bytes: &mut [u8]) {
-    for px in bytes.chunks_exact_mut(4) {
-        px.swap(0, 2);
+fn update_mirror(known: &Mutex<HashSet<u128>>, cache: Option<&lumit_cache::disk::DiskCache>) {
+    let fresh = cache
+        .map(|c| c.known_hashes().into_iter().collect())
+        .unwrap_or_default();
+    if let Ok(mut keys) = known.lock() {
+        *keys = fresh;
     }
 }
 
-/// Spawn the worker. It exits when the sender side drops.
-pub fn spawn() -> DiskIo {
-    let (tx, rx) = std::sync::mpsc::channel::<Cmd>();
-    let (loaded_tx, loaded) = std::sync::mpsc::channel();
+pub(crate) fn spawn(ledger: Arc<lumit_budget::Ledger>) -> DiskIo {
+    let (tx, rx) = std::sync::mpsc::sync_channel::<Cmd>(MAX_PENDING_PARKS + 32);
+    let active = Arc::new(AtomicU64::new(0));
+    let published = Arc::clone(&active);
+    let memory = Arc::clone(&ledger);
     let known: Arc<Mutex<HashSet<u128>>> = Arc::default();
     let used_bytes: Arc<AtomicU64> = Arc::default();
     let pending: Arc<Mutex<ParkQueue>> = Arc::default();
@@ -249,7 +276,7 @@ pub fn spawn() -> DiskIo {
     let used_worker = used_bytes.clone();
     let pending_worker = pending.clone();
     std::thread::Builder::new()
-        .name("nebula-disk".into())
+        .name("lumit-cache-write".into())
         .spawn(move || {
             let mut cache: Option<lumit_cache::disk::DiskCache> = None;
             // The desired cap, so it survives project switches (a fresh
@@ -260,36 +287,7 @@ pub fn spawn() -> DiskIo {
             // the cap is shared with, and the folder they are measured from.
             let mut others = 0u64;
             let mut open_root: Option<PathBuf> = None;
-            let mut waiting: std::collections::VecDeque<Cmd> = Default::default();
-            loop {
-                if waiting.is_empty() {
-                    match rx.recv() {
-                        Ok(cmd) => waiting.push_back(cmd),
-                        Err(_) => break,
-                    }
-                }
-                waiting.extend(rx.try_iter());
-                // A read is a picture somebody is about to be shown and a
-                // write is nobody waiting, so a read goes ahead of the writes
-                // queued before it. Taken in turn, a run of writes held the
-                // reads of a playing span up until their frames had been
-                // composited again. Never ahead of anything else, as a read
-                // asked for after a change of folder is of the new folder,
-                // and never ahead of the write of the frame it asks for.
-                let first_other = waiting
-                    .iter()
-                    .position(|cmd| !matches!(cmd, Cmd::Store { .. }));
-                let next = first_other
-                    .filter(|&at| match &waiting[at] {
-                        Cmd::Load { hash, .. } => !waiting.iter().take(at).any(
-                            |cmd| matches!(cmd, Cmd::Store { hash: stored, .. } if stored == hash),
-                        ),
-                        _ => false,
-                    })
-                    .unwrap_or(0);
-                let Some(cmd) = waiting.remove(next) else {
-                    continue;
-                };
+            while let Ok(cmd) = rx.recv() {
                 match cmd {
                     Cmd::SetRoot(root) => {
                         // Snapshot the index of the cache being closed: its log
@@ -300,16 +298,17 @@ pub fn spawn() -> DiskIo {
                         }
                         open_root.clone_from(&root);
                         cache = root.map(|r| {
-                            let mut c = lumit_cache::disk::DiskCache::open(r.clone(), cap);
+                            let mut c = lumit_cache::disk::DiskCache::with_ledger(
+                                r.clone(),
+                                cap,
+                                memory.clone(),
+                            );
                             others = lumit_cache::disk::make_room_beside(&r, c.used_bytes(), cap);
                             c.set_cap(own_cap(cap, others, room));
                             c
                         });
-                        let hashes = cache.as_ref().map(|c| c.known_hashes()).unwrap_or_default();
-                        if let Ok(mut k) = known_worker.lock() {
-                            k.clear();
-                            k.extend(hashes);
-                        }
+                        update_mirror(&known_worker, cache.as_ref());
+                        published.fetch_add(1, Ordering::Release);
                     }
                     Cmd::SetCap(_) | Cmd::SetRoom(_) => {
                         let new_cap = matches!(cmd, Cmd::SetCap(_));
@@ -325,12 +324,7 @@ pub fn spawn() -> DiskIo {
                                     lumit_cache::disk::make_room_beside(r, c.used_bytes(), cap);
                             }
                             c.set_cap(own_cap(cap, others, room));
-                            // Lowering the cap evicts, so the mirror has to
-                            // follow or the bar promises what was just deleted.
-                            if let Ok(mut k) = known_worker.lock() {
-                                k.clear();
-                                k.extend(c.known_hashes());
-                            }
+                            update_mirror(&known_worker, Some(c));
                         }
                     }
                     Cmd::Clear => {
@@ -338,9 +332,8 @@ pub fn spawn() -> DiskIo {
                             c.clear();
                             c.flush_index();
                         }
-                        if let Ok(mut k) = known_worker.lock() {
-                            k.clear();
-                        }
+                        update_mirror(&known_worker, None);
+                        published.fetch_add(1, Ordering::Release);
                     }
                     Cmd::Store {
                         hash,
@@ -351,73 +344,38 @@ pub fn spawn() -> DiskIo {
                         cost_ms,
                         scale_q,
                     } => {
-                        // Whatever happens below — written, dropped for want of
-                        // a folder, or the cap taking it straight back out —
-                        // this frame is no longer on its way, and the producer
-                        // is free to offer it again. Cleared before the work so
-                        // an early return cannot leak the entry (a leaked one
-                        // would stop that frame ever being parked again).
-                        let done = |hash: u128| {
-                            if let Ok(mut p) = pending_worker.lock() {
-                                p.done(hash);
-                            }
-                        };
-                        let Some(c) = &mut cache else {
-                            done(hash);
-                            continue;
-                        };
-                        // One order on disk (see the module note); the swizzle is
-                        // this thread's to pay, never the renderer's. The bytes
-                        // are shared with the memory tier, thus a swizzle needs
-                        // its own copy. Only the two zero-copy platforms pay for
-                        // that copy, and they pay for it on this thread.
-                        let swizzled = bgra.then(|| {
-                            let mut owned = bytes.as_ref().clone();
-                            swizzle_rb(&mut owned);
-                            owned
-                        });
-                        c.store(lumit_cache::disk::Parked {
-                            hash,
-                            width,
-                            height,
-                            rgba: swizzled.as_deref().unwrap_or(bytes.as_ref()),
-                            cost_ms,
-                            scale_q,
-                        });
-                        // The store may have evicted to stay under the cap, so
-                        // the mirror is refreshed from the index rather than just
-                        // gaining this hash — otherwise the cache bar would go on
-                        // promising frames the cap has taken.
-                        if let Ok(mut k) = known_worker.lock() {
-                            k.clear();
-                            k.extend(c.known_hashes());
-                        }
-                        // After the mirror, so a producer that sees the frame
-                        // leave the queue also sees it on disk — never a moment
-                        // where it is in neither and gets offered again.
-                        done(hash);
-                    }
-                    Cmd::Load { hash, bgra } => {
-                        let frame = cache.as_mut().and_then(|c| c.load(hash));
-                        match frame {
-                            Some(f) => {
-                                let mut bytes = f.rgba;
-                                if bgra {
-                                    swizzle_rb(&mut bytes);
+                        if let Some(c) = &mut cache {
+                            let write = crate::profile::viewer::Transfer::start();
+                            let before = c.len();
+                            let present = c.contains(hash);
+                            c.store(lumit_cache::disk::Parked {
+                                hash,
+                                width,
+                                height,
+                                bgra,
+                                bytes: &bytes,
+                                cost_ms,
+                                scale_q,
+                            });
+                            if c.len() > before {
+                                if let Ok(mut mirror) = known_worker.lock() {
+                                    mirror.insert(hash);
                                 }
-                                let _ = loaded_tx.send(LoadedFrame {
-                                    hash,
-                                    width: f.width,
-                                    height: f.height,
-                                    bytes,
-                                    bgra,
-                                });
+                            } else if c.len() < before || (!present && c.contains(hash)) {
+                                update_mirror(&known_worker, Some(c));
                             }
-                            None => {
-                                // Missing or corrupt-discarded: unmirror it
-                                // so the fill falls back to rendering.
-                                if let Ok(mut k) = known_worker.lock() {
-                                    k.remove(&hash);
+                            write.record("disk_store", bytes.len() as u64, 0);
+                        }
+                        if let Ok(mut writes) = pending_worker.lock() {
+                            writes.done(hash);
+                        }
+                    }
+                    Cmd::Read(hash, miss) => {
+                        if let Some(c) = &mut cache {
+                            c.finish_read(hash, miss);
+                            if miss == Some(Miss::Invalid) {
+                                if let Ok(mut mirror) = known_worker.lock() {
+                                    mirror.remove(&hash);
                                 }
                             }
                         }
@@ -432,7 +390,11 @@ pub fn spawn() -> DiskIo {
         .ok();
     DiskIo {
         tx,
-        loaded,
+        ledger,
+        readers: OnceLock::new(),
+        root: None,
+        epoch: 0,
+        active,
         known,
         used_bytes,
         pending,
@@ -491,61 +453,42 @@ mod tests {
     #[test]
     fn a_parked_frame_comes_back_byte_for_byte() {
         let dir = tempfile::tempdir().unwrap();
-        let io = spawn();
-        io.tx
-            .send(Cmd::SetRoot(Some(dir.path().to_path_buf())))
-            .unwrap();
+        let mut io = spawn(lumit_budget::Ledger::new());
+        assert!(io.set_root(Some(dir.path().to_path_buf())));
         let bytes = frame(8, 4);
-        io.tx
-            .send(Cmd::Store {
-                hash: 42,
-                width: 8,
-                height: 4,
-                bgra: false,
-                bytes: Arc::new(bytes.clone()),
-                cost_ms: 8,
-                scale_q: 1000,
-            })
-            .unwrap();
-        io.tx
-            .send(Cmd::Load {
-                hash: 42,
-                bgra: false,
-            })
-            .unwrap();
-
-        let got = io
-            .loaded
-            .recv_timeout(std::time::Duration::from_secs(5))
-            .expect("the parked frame comes back");
-        assert_eq!(got.hash, 42);
+        assert!(io.park(42, 8, 4, true, Arc::new(bytes.clone()), 8, 1000));
+        let start = std::time::Instant::now();
+        while !io.contains(42) {
+            assert!(start.elapsed() < std::time::Duration::from_secs(10));
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert!(io.request(42, false));
+        io.cancel_reads();
+        assert!(io.request(42, true));
+        let (hash, got) = loop {
+            if let Some(frame) = io.poll() {
+                break frame;
+            }
+            assert!(start.elapsed() < std::time::Duration::from_secs(15));
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        };
+        assert_eq!(hash, 42);
+        let got = got.unwrap();
+        assert!(got.bgra);
         assert_eq!((got.width, got.height), (8, 4));
         assert_eq!(got.bytes, bytes);
         assert!(io.contains(42), "and the mirror knows it is parked");
         let (used, entries) = io.stats();
         assert!(used > 0 && entries == 1);
 
-        io.tx
-            .send(Cmd::Load {
-                hash: 7,
-                bgra: false,
-            })
-            .unwrap();
-        assert!(io
-            .loaded
-            .recv_timeout(std::time::Duration::from_millis(300))
-            .is_err());
-
-        // A missing frame sends nothing back, so nothing says the clear is done.
-        // Its own time on a busy machine, then, which is what the wait is for.
-        io.tx.send(Cmd::Clear).unwrap();
-        let began = std::time::Instant::now();
-        while io.contains(42) {
-            assert!(
-                began.elapsed() < std::time::Duration::from_secs(30),
-                "Clear cache empties the tier"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(10));
+        assert!(!io.request(7, false));
+        assert!(io.request(42, false));
+        assert!(io.clear());
+        while !io.active() {
+            assert!(start.elapsed() < std::time::Duration::from_secs(20));
+            std::thread::sleep(std::time::Duration::from_millis(5));
         }
+        assert!(!io.contains(42));
+        assert!(io.poll().is_none());
     }
 }

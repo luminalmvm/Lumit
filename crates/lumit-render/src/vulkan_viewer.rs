@@ -4,7 +4,7 @@ use lumit_gpu::pipeline_cache::DevicePipelines as _;
 use lumit_gpu::GpuContext;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock, Mutex, Weak};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, Weak};
 use std::time::{Duration, Instant};
 
 static NEXT_TOKEN: AtomicU64 = AtomicU64::new(1);
@@ -40,6 +40,29 @@ pub struct StagedFrame {
 }
 
 impl StagedFrame {
+    pub fn wait_for_viewer(&self) {
+        let Some(mailbox) = self.mailbox.upgrade() else {
+            return;
+        };
+        let Ok(state) = mailbox.state.lock() else {
+            return;
+        };
+        if matches!(state.delivery, Delivery::Pending) {
+            let start = Instant::now();
+            let limit = Duration::from_millis(25);
+            let waiting = mailbox
+                .acquired
+                .wait_timeout_while(state, limit, |s| matches!(s.delivery, Delivery::Pending));
+            drop(waiting);
+            mark(
+                "viewer_wait",
+                self.token,
+                self.frame.ready,
+                start.elapsed().as_micros() as u64,
+            );
+        }
+    }
+
     pub fn publish(self) -> Result<u64, String> {
         let mailbox = self.mailbox.upgrade().ok_or("viewer no longer exists")?;
         let mut state = mailbox
@@ -54,6 +77,10 @@ impl StagedFrame {
             return Err("a newer picture is already published".into());
         }
         let ready = self.frame.ready;
+        state.delivery = match state.delivery {
+            Delivery::Acquired => Delivery::Pending,
+            _ => Delivery::Idle,
+        };
         let previous = state.latest.replace(self.frame);
         drop(state);
         mark("publish", self.token, ready, 0);
@@ -67,10 +94,18 @@ impl StagedFrame {
 }
 struct Mailbox {
     reads: AtomicU64,
+    acquired: Condvar,
     state: Mutex<MailboxState>,
 }
 
+enum Delivery {
+    Idle,
+    Pending,
+    Acquired,
+}
+
 struct MailboxState {
+    delivery: Delivery,
     latest: Option<Arc<Published>>,
     samples: VecDeque<(u64, Instant)>,
 }
@@ -158,12 +193,19 @@ pub fn acquire(token: u64) -> Option<DesktopImageLease> {
 pub fn acquire_after(token: u64, after: u64) -> Option<DesktopImageLease> {
     let mailbox = MAILBOXES.lock().ok()?.get(&token)?.upgrade()?;
     let frame = {
-        let state = mailbox.state.lock().ok()?;
+        let mut state = mailbox.state.lock().ok()?;
         let latest = state.latest.as_ref()?;
         if latest.ready <= after {
             return None;
         }
-        Arc::clone(latest)
+        let frame = Arc::clone(latest);
+        let waiting = matches!(state.delivery, Delivery::Pending);
+        state.delivery = Delivery::Acquired;
+        drop(state);
+        if waiting {
+            mailbox.acquired.notify_one();
+        }
+        frame
     };
     mark("acquire", token, frame.ready, 0);
     let info = DesktopImageInfo {
@@ -292,7 +334,9 @@ impl Viewer {
             });
         let mailbox = Arc::new(Mailbox {
             reads: AtomicU64::default(),
+            acquired: Condvar::new(),
             state: Mutex::new(MailboxState {
+                delivery: Delivery::Idle,
                 latest: None,
                 samples: VecDeque::with_capacity(PACING_SAMPLES),
             }),
@@ -412,6 +456,7 @@ mod tests {
     #[test]
     fn viewer_pacing_keeps_short_hitches_after_good_frames_resume() {
         let mut state = MailboxState {
+            delivery: Delivery::Idle,
             latest: None,
             samples: VecDeque::new(),
         };

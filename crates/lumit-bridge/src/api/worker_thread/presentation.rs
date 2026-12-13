@@ -18,6 +18,10 @@ pub(super) fn publish_frame(
         target_arch = "wasm32"
     ))]
     {
+        if state.playback.is_none() {
+            state.disk.cancel_reads();
+            state.disk_wanted.clear();
+        }
         state.renderer.keep_effect_outputs(revision.is_some());
         publish_zero_copy(state, comp, frame, scale, document, stream, mode, revision);
         state.renderer.keep_effect_outputs(false);
@@ -303,55 +307,35 @@ pub(super) fn prepare_frame(
             scale_q: lumit_render::headless::preview_scale_q(quality),
             quality,
         };
-        match crate::framecache::held(key) {
-            Some(held) if held.bgra == bgra => {
-                if let Some(prepared) =
-                    state
-                        .renderer
-                        .upload_frame_texture(lumit_render::headless::Promotion {
-                            key,
-                            bgra,
-                            width: held.width,
-                            height: held.height,
-                            bytes: &held.bytes,
-                            cost_ms: held.cost_ms,
-                            provenance,
-                        })
-                {
-                    mark_banked(
-                        state.published_bar,
-                        &mut state.bar_strip,
-                        &mut state.bar_dirty,
-                        comp,
-                        frame,
-                        provenance.scale_q,
-                    );
-                    if measuring {
-                        state.pending_measure = Some((comp, frame, quality));
-                    }
-                    frame_trace::mark("upload_ram", held.bytes.len() as u64, 0, 0);
-                    return Ok(prepared);
-                }
-            }
-            Some(_) => {}
-            None => {
-                if state.disk.contains(key) && !state.disk_wanted.contains_key(&key) {
-                    state.disk_wanted.insert(
+        if let Some(held) = crate::framecache::held(key).filter(|h| h.bgra == bgra) {
+            if let Some(prepared) =
+                state
+                    .renderer
+                    .upload_frame_texture(lumit_render::headless::Promotion {
                         key,
-                        DiskWant {
-                            provenance,
-                            asked: web_time::Instant::now(),
-                        },
-                    );
-                    _ = state
-                        .disk
-                        .tx
-                        .send(lumit_render::diskio::Cmd::Load { hash: key, bgra });
+                        bgra,
+                        width: held.width,
+                        height: held.height,
+                        bytes: &held.bytes,
+                        cost_ms: held.cost_ms,
+                        provenance,
+                    })
+            {
+                mark_banked(
+                    state.published_bar,
+                    &mut state.bar_strip,
+                    &mut state.bar_dirty,
+                    comp,
+                    frame,
+                    provenance.scale_q,
+                );
+                if measuring {
+                    state.pending_measure = Some((comp, frame, quality));
                 }
+                return Ok(prepared);
             }
         }
     }
-
     let hits_before = state.renderer.frame_texture_hits();
     let prepared = state
         .renderer

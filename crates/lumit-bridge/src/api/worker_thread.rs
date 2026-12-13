@@ -23,6 +23,10 @@ use views::{close_view, ground_of, set_view, viewed_kept, viewed_through, Viewed
 #[cfg(target_arch = "wasm32")]
 use web::{sample_pixels, trace_scope};
 
+mod cache_transfers;
+use cache_transfers::{
+    card_backed_up, collect_disk_loads, drain_demotions, line_up_frame, Unparked,
+};
 mod cut;
 mod dropper;
 mod frame_watch;
@@ -591,15 +595,13 @@ fn sync_disk(state: &mut WorkerState) {
     } else {
         None
     };
-    if (epoch, root.clone()) != state.seen_disk_location {
+    if (epoch, root.clone()) != state.seen_disk_location && state.disk.set_root(root.clone()) {
         state.seen_disk_location = (epoch, root.clone());
         crate::framecache::disk::publish_root(
             root.as_ref().map(|r| r.to_string_lossy().into_owned()),
         );
-        _ = state
-            .disk
-            .tx
-            .send(lumit_render::diskio::Cmd::SetRoot(root.clone()));
+        state.disk_wanted.clear();
+        state.unparked.clear();
         // A different folder holds different frames, so there may be something
         // to promote again — and everything held is unparked as far as the new
         // folder is concerned, thus there is a backup to make.
@@ -607,12 +609,8 @@ fn sync_disk(state: &mut WorkerState) {
         state.backup_exhausted = false;
     }
     let budget = crate::framecache::disk::budget();
-    if budget != state.applied_disk_budget {
+    if budget != state.applied_disk_budget && state.disk.set_cap(budget) {
         state.applied_disk_budget = budget;
-        _ = state
-            .disk
-            .tx
-            .send(lumit_render::diskio::Cmd::SetCap(budget));
     }
     // The drive is asked now and then rather than every turn, and the answer
     // only sent on when it has moved by more than a frame or two.
@@ -627,15 +625,15 @@ fn sync_disk(state: &mut WorkerState) {
                     .load(std::sync::atomic::Ordering::Relaxed),
             )
         });
-        if room.abs_diff(state.applied_disk_room) > 256 << 20 {
+        if room.abs_diff(state.applied_disk_room) > 256 << 20 && state.disk.set_room(room) {
             state.applied_disk_room = room;
-            _ = state.disk.tx.send(lumit_render::diskio::Cmd::SetRoom(room));
         }
     }
     let clears = crate::framecache::disk::clears();
-    if clears != state.seen_disk_clears {
+    if clears != state.seen_disk_clears && state.disk.clear() {
         state.seen_disk_clears = clears;
-        _ = state.disk.tx.send(lumit_render::diskio::Cmd::Clear);
+        state.disk_wanted.clear();
+        state.unparked.clear();
     }
     let (disk_used, disk_entries) = state.disk.stats();
     crate::framecache::disk::publish(disk_used, disk_entries);
@@ -658,170 +656,7 @@ fn disk_root(
     crate::project_cache::root(&project, location)
 }
 
-/// Collect the frames the graphics card has finished handing back, and put them
-/// where they belong: in memory, and parked on disk (docs/06 §5.3's ladder).
-///
-/// Both are handed over rather than chained — a frame goes to disk on the way
-/// down, not when memory later forgets it, so an editor that crashes has still
-/// banked what it rendered.
-#[frb(ignore)]
-fn drain_demotions(state: &mut WorkerState) {
-    // The copies the disk had no room in its queue for last time, oldest
-    // first. One refused was never offered again: it lived in memory until
-    // memory let it go, and was then composited from the beginning.
-    while let Some(waiting) = state.unparked.front() {
-        let key = waiting.key;
-        let settled = state.disk.contains(key) || state.disk.is_pending(key) || {
-            state.disk.park(
-                key,
-                waiting.width,
-                waiting.height,
-                waiting.bgra,
-                waiting.bytes.clone(),
-                waiting.cost_ms,
-                waiting.scale_q,
-            )
-        };
-        if !settled {
-            break;
-        }
-        state.unparked.pop_front();
-    }
-    for mut demoted in state.renderer.poll_demotions() {
-        // One allocation for both tiers. The frame goes to memory and to disk at
-        // the same time, and it is 8 MB at 1080p, thus a copy for each tier was
-        // the most costly part of a demotion.
-        let bytes = std::sync::Arc::new(std::mem::take(&mut demoted.rgba));
-        // `park` rather than a bare send: it refuses a frame already on its way
-        // down and refuses everything once the queue is full, which is what
-        // keeps a write-behind queue from becoming a memory leak. One it
-        // refuses waits here and is offered again next turn.
-        //
-        // What it cost and what size it was made at go with it, so the disk
-        // tier's cap can weigh it against its neighbours rather than taking
-        // whatever was written first (docs/06 §5.3).
-        let waiting = Unparked {
-            key: demoted.key,
-            width: demoted.width,
-            height: demoted.height,
-            bgra: demoted.bgra,
-            bytes: bytes.clone(),
-            cost_ms: demoted.cost_ms,
-            scale_q: demoted.provenance.scale_q,
-        };
-        let parked = state.disk.park(
-            waiting.key,
-            waiting.width,
-            waiting.height,
-            waiting.bgra,
-            bytes.clone(),
-            waiting.cost_ms,
-            waiting.scale_q,
-        );
-        if !parked && !state.disk.contains(waiting.key) && !state.disk.is_pending(waiting.key) {
-            // Bounded, as the queue it stands behind is: past this the oldest
-            // goes without, which costs a composite if it is wanted again.
-            if state.unparked.len() >= MAX_UNPARKED {
-                state.unparked.pop_front();
-            }
-            state.unparked.push_back(waiting);
-        }
-        crate::framecache::put_demoted(demoted.key, &demoted, bytes);
-    }
-}
-
-/// A frame waiting for room in the disk tier's queue.
-#[frb(ignore)]
-struct Unparked {
-    key: u128,
-    width: u32,
-    height: u32,
-    bgra: bool,
-    bytes: std::sync::Arc<Vec<u8>>,
-    cost_ms: u32,
-    scale_q: u16,
-}
-
-/// The most frames kept waiting for the disk. Each holds its pixels, 8 MB at
-/// 1080p, so this is a quarter of a gigabyte at worst.
-const MAX_UNPARKED: usize = 32;
-
-/// Put frames that have come back off disk onto the graphics card, so a promoted
-/// frame is shown without compositing anything (docs/06 §5.1: "promotes
-/// disk→RAM→VRAM ahead of the playhead").
-#[frb(ignore)]
-fn collect_disk_loads(state: &mut WorkerState) {
-    // While playing, one a turn. A queue of them taken in one go was tens of
-    // milliseconds of uploads between two pictures, and the rest are collected
-    // a turn later all the same.
-    let most = if card_backed_up(&state.renderer) {
-        // Left in the queue until the card can take them without losing
-        // what they push off it.
-        0
-    } else if state.playback.is_some() {
-        1
-    } else {
-        usize::MAX
-    };
-    let loaded: Vec<_> = state.disk.loaded.try_iter().take(most).collect();
-    for frame in loaded {
-        let Some(want) = state.disk_wanted.remove(&frame.hash) else {
-            // Nobody is waiting for it any more (a comp switch, a clear); the
-            // frame is still on disk and will be asked for again if wanted.
-            continue;
-        };
-        // A share stays in memory as well as going up to the card: when the
-        // comp is bigger than the VRAM budget, the next pass over this frame
-        // otherwise read the same file again — every pass, for ever — and the
-        // IO thread's rate became the playback rate.
-        let bytes = std::sync::Arc::new(frame.bytes);
-        crate::framecache::put_loaded(
-            frame.hash,
-            frame.width,
-            frame.height,
-            frame.bgra,
-            DISK_PROMOTION_COST_MS,
-            want.provenance,
-            bytes.clone(),
-        );
-        let promoted = state
-            .renderer
-            .upload_frame_texture(lumit_render::headless::Promotion {
-                key: frame.hash,
-                bgra: frame.bgra,
-                width: frame.width,
-                height: frame.height,
-                bytes: &bytes,
-                // Dear enough to hold on to: a frame that reached disk was worth
-                // reading back, and re-rendering it is what this saved.
-                cost_ms: DISK_PROMOTION_COST_MS,
-                provenance: want.provenance,
-            });
-        if promoted.is_some() {
-            state.fill_exhausted = false;
-            mark_banked(
-                state.published_bar,
-                &mut state.bar_strip,
-                &mut state.bar_dirty,
-                want.provenance.comp,
-                want.provenance.frame,
-                want.provenance.scale_q,
-            );
-        }
-    }
-}
-
-/// The recompute cost a promoted frame is credited with. It is not measured —
-/// the render that made it happened in another session, possibly on another day
-/// — so it is stated: a frame that earned its way to disk is dear enough that
-/// the store should not throw it out ahead of a trivial one.
-const DISK_PROMOTION_COST_MS: u32 = 16;
-
-/// How many coming frames' disk copies are asked for before the first render
-/// turn of a run (`start_playback`). Sized past the deepest ring (16) with
-/// room over for the IO thread to be mid-queue; each ask is one message, so
-/// over-asking costs a few reads at worst, never a stall.
-const DISK_PRE_ASK: u64 = 32;
+const DISK_PRE_ASK: u64 = lumit_render::diskio::MAX_PENDING_READS as u64;
 
 /// Paint one just-banked frame straight into the worker's strip, when the
 /// strip being shown is of that composition at that scale.
@@ -1192,111 +1027,6 @@ fn zero_copy_wants_bgra() -> bool {
     ))
 }
 
-/// Put a frame playback will want soon onto the graphics card **before** it is
-/// due — the "ahead of the playhead" half of docs/06 §5.1.
-///
-/// # Why each rung needs its own lead time
-///
-/// The ring renders ahead of the clock, thus a frame is composited before it is
-/// shown. What was *not* ahead of anything was the trip up the ladder. Both
-/// lower rungs were climbed at the moment the frame was wanted, inside the
-/// render turn:
-///
-/// * **From memory** the climb is an upload, and an upload is quick — but it
-///   happened on the worker thread in the middle of the turn that had to
-///   produce the frame, so it was paid out of that frame's budget rather than
-///   out of the slack the ring exists to bank.
-/// * **From disk** the climb is a message to another thread, and the bytes come
-///   back one or two turns of the loop later. Asked for at the moment the frame
-///   was due, they always arrived too late for it, and playback composited the
-///   frame from the beginning instead — so a span sitting in a file was worth
-///   nothing to the pass that went over it.
-///
-/// This does both in advance, over the same look-ahead window whose source
-/// decodes are already posted. By the time the ring reaches the frame it is a
-/// hit on the card and no composite happens at all.
-///
-/// Nothing here waits. A copy that has not arrived is simply not there yet,
-/// and the ordinary path composites as it always did. The caller names the
-/// frame (through the memo, [`frame_name`]) — a frame that cannot be named yet
-/// is not held anywhere under any name, so there is nothing to line up.
-///
-/// Returns whether it did work the caller should count: an upload happened.
-/// Asking the disk for a copy is a message to another thread and costs this one
-/// nothing, thus it does not count.
-#[frb(ignore)]
-fn line_up_frame(
-    renderer: &mut lumit_render::headless::HeadlessRenderer,
-    disk: &lumit_render::diskio::DiskIo,
-    disk_wanted: &mut std::collections::HashMap<u128, DiskWant>,
-    key: u128,
-    provenance: lumit_render::headless::FrameProvenance,
-) -> bool {
-    let bgra = zero_copy_wants_bgra();
-    if renderer.has_frame_texture(key, bgra) {
-        // Already where it needs to be.
-        return false;
-    }
-    // Memory first: it is one upload away, which is cheaper than a file and far
-    // cheaper than a composite. Doing it now means the render turn finds a hit.
-    if let Some(held) = crate::framecache::held(key) {
-        // Only the order it came down in can go back up: the other order would
-        // show with red and blue swapped.
-        if held.bgra == bgra {
-            // Early, so it can wait: the render turn promotes it if this
-            // does not.
-            if card_backed_up(renderer) {
-                return false;
-            }
-            return renderer
-                .upload_frame_texture(lumit_render::headless::Promotion {
-                    key,
-                    bgra,
-                    width: held.width,
-                    height: held.height,
-                    bytes: &held.bytes,
-                    cost_ms: held.cost_ms,
-                    provenance,
-                })
-                .is_some();
-        }
-    }
-    if !wants_disk_lead(
-        false,
-        crate::framecache::contains(key),
-        disk.contains(key),
-        disk_wanted.contains_key(&key),
-    ) {
-        return false;
-    }
-    disk_wanted.insert(
-        key,
-        DiskWant {
-            provenance,
-            asked: web_time::Instant::now(),
-        },
-    );
-    _ = disk
-        .tx
-        .send(lumit_render::diskio::Cmd::Load { hash: key, bgra });
-    false
-}
-
-/// Whether another frame on the card now would push one off it that cannot
-/// be saved: the card's cache is full and every read-back slot is taken.
-///
-/// A frame pushed off the card is read back so memory and disk can keep it,
-/// a few at a time, and one pushed off with no slot free is simply lost. The
-/// ring fills by promoting eight frames in a couple of milliseconds, which
-/// lost half of what they displaced, and those were composited again the next
-/// time round. Work that is ahead of the picture waits a turn instead.
-#[frb(ignore)]
-fn card_backed_up(renderer: &lumit_render::headless::HeadlessRenderer) -> bool {
-    let (used, budget, entries) = renderer.frame_texture_stats();
-    let one = used.checked_div(entries).unwrap_or(0);
-    used + one > budget && renderer.demotions_saturated()
-}
-
 /// Whether any tier holds the frame named `key`: the card, memory or disk.
 #[frb(ignore)]
 fn held_in_a_tier(
@@ -1306,17 +1036,6 @@ fn held_in_a_tier(
     bgra: bool,
 ) -> bool {
     renderer.has_frame_texture(key, bgra) || crate::framecache::contains(key) || disk.contains(key)
-}
-
-/// Whether a coming frame is worth a read off disk.
-///
-/// Only one of the four answers leads to a read: the frame is on disk, and no
-/// tier above holds it, and nobody has asked for it yet. A read in any other
-/// case is IO for a frame that is already there, or a second copy of a read that
-/// is already running.
-#[frb(ignore)]
-fn wants_disk_lead(on_card: bool, in_memory: bool, on_disk: bool, already_asked: bool) -> bool {
-    on_disk && !on_card && !in_memory && !already_asked
 }
 
 /// The quality one **still** frame is made and named under — a scrub, a drag
@@ -1473,6 +1192,12 @@ fn idle_backup(state: &mut WorkerState) {
     // whole frame of memory behind a thread already behind. That is how the
     // application reached tens of gigabytes while sitting idle.
     let disk = &state.disk;
+    if state.renderer.demotions_saturated()
+        || !state.unparked.is_empty()
+        || disk.pending_parks() >= lumit_render::diskio::MAX_PENDING_PARKS
+    {
+        return;
+    }
     if !state
         .renderer
         .start_backup(&|hash| disk.contains(hash) || disk.is_pending(hash))
@@ -1739,6 +1464,11 @@ fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
                 // or a scrub asks for them.
                 if !fits {
                     continue;
+                }
+                if !in_memory && state.disk_wanted.len() >= lumit_render::diskio::MAX_PENDING_READS
+                {
+                    state.fill_exhausted = true;
+                    return;
                 }
                 let provenance = lumit_render::headless::FrameProvenance {
                     comp: comp_ref.id,
@@ -3154,6 +2884,7 @@ fn worker_loop(
 
     let state = WorkerState {
         project,
+        disk: renderer.disk_io(),
         renderer,
         playback: None,
         present_due: None,
@@ -3177,7 +2908,6 @@ fn worker_loop(
         prefix: None,
         camera_views: std::collections::HashMap::new(),
         grounds: std::collections::HashMap::new(),
-        disk: lumit_render::diskio::spawn(),
         disk_wanted: std::collections::HashMap::new(),
         names: crate::names::NameCache::default(),
         // Zero and "never opened", so the first sync applies whatever the
@@ -3371,7 +3101,7 @@ fn one_turn(
     } else {
         // Idle work of any kind means come back soon; with none left, wait
         // long enough that an idle editor costs nothing.
-        let wait = if state.fill_exhausted && state.backup_exhausted {
+        let wait = if state.caches_idle() {
             std::time::Duration::from_millis(200)
         } else {
             std::time::Duration::from_millis(2)
@@ -3402,7 +3132,7 @@ fn one_turn(
                     if !state.backup_exhausted {
                         idle_backup(state);
                     }
-                    let idle = state.fill_exhausted && state.backup_exhausted;
+                    let idle = state.caches_idle();
                     if idle && crate::turns::in_background() {
                         state.renderer.drop_attachments();
                     }
@@ -4806,6 +4536,7 @@ mod tests {
         };
         Some(super::WorkerState {
             project,
+            disk: renderer.disk_io(),
             renderer,
             playback: None,
             present_due: None,
@@ -4826,7 +4557,6 @@ mod tests {
             prefix: None,
             camera_views: std::collections::HashMap::new(),
             grounds: std::collections::HashMap::new(),
-            disk: lumit_render::diskio::spawn(),
             disk_wanted: std::collections::HashMap::new(),
             names: crate::names::NameCache::default(),
             applied_disk_budget: 0,
@@ -5096,13 +4826,7 @@ mod tests {
             .collect();
         // The disk tier parks nothing until it has a folder.
         let dir = tempfile::tempdir().expect("a folder for the disk tier");
-        state
-            .disk
-            .tx
-            .send(lumit_render::diskio::Cmd::SetRoot(Some(
-                dir.path().to_path_buf(),
-            )))
-            .expect("the disk thread");
+        assert!(state.disk.set_root(Some(dir.path().to_path_buf())));
         for &key in &below {
             let (w, h, bytes) = crate::framecache::get(key).expect("its bytes");
             let bytes = std::sync::Arc::new(bytes);

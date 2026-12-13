@@ -140,6 +140,13 @@ the first accepted picture prepared from that point. Repeated edits can
 supersede each other. The measurement starts when the worker notices the
 edit, so it excludes input latency. Discard any run reporting lost events.
 
+Cache transfers report the size of the uncompressed image. Disk work covers
+reading and decompression or preparing and storing the frame. Request to
+collection includes queueing and the wait until the worker collects the
+result. Upload time measures CPU submission. Eviction and backup run from
+the start of the GPU read to the end of the host copy. These intervals can
+overlap. A frame can cross several boundaries.
+
 For GPU timings, build with the additional `lumit-gpu/gpu-trace` feature
 and set `LUMIT_GPU_TRACE` to the number of initial frames to inspect, up to 16.
 The trace includes model and shadow passes, CPU preparation and allocations.

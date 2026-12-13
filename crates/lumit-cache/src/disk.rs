@@ -18,34 +18,29 @@
 //! carries a format field at all.
 
 use std::fs;
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::{Path, PathBuf};
 
-const MAGIC: [u8; 4] = *b"KFR1";
-/// Pixel format tag: 8-bit RGBA, display-referred sRGB.
-const FORMAT_RGBA8: u32 = 1;
-const COLOURSPACE_SRGB: u32 = 1;
-/// Header: magic + format + colourspace + width + height (5 × 4 bytes).
-const HEADER_LEN: usize = 20;
+pub mod codec;
+
+fn path_for(root: &Path, hash: u128) -> PathBuf {
+    let hex = format!("{hash:032x}");
+    root.join("frames")
+        .join(&hex[..2])
+        .join(format!("{hex}.kfr"))
+}
 
 pub struct Parked<'a> {
     pub hash: u128,
     pub width: u32,
     pub height: u32,
-    /// Tightly-packed RGBA8, exactly `width * height * 4` bytes.
-    pub rgba: &'a [u8],
+    pub bytes: &'a [u8],
+    pub bgra: bool,
     /// What the frame cost to render, in milliseconds. Feeds the
     /// cheap-to-remake half of the eviction score.
     pub cost_ms: u32,
     /// The preview scale it was made at, in thousandths.
     pub scale_q: u16,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DiskFrame {
-    pub width: u32,
-    pub height: u32,
-    pub rgba: Vec<u8>,
 }
 
 /// The sidecar cache folder for a project file: `<project>.lum-cache/`
@@ -101,6 +96,7 @@ pub struct DiskCache {
     /// presence, the byte total and the eviction order are all answered without
     /// walking the folder (docs/06 §5.4).
     index: crate::index::FrameIndex,
+    blocks: codec::Blocks,
 }
 
 impl DiskCache {
@@ -113,6 +109,14 @@ impl DiskCache {
     /// index counts as needing a rebuild, so an index that loses everything can
     /// never quietly orphan the files it forgot.
     pub fn open(root: PathBuf, cap_bytes: u64) -> Self {
+        Self::with_ledger(root, cap_bytes, lumit_budget::Ledger::new())
+    }
+
+    pub fn with_ledger(
+        root: PathBuf,
+        cap_bytes: u64,
+        ledger: std::sync::Arc<lumit_budget::Ledger>,
+    ) -> Self {
         let mut index = crate::index::FrameIndex::open(root.clone());
         let frames = root.join("frames");
         if index.is_empty() && frames.is_dir() {
@@ -122,6 +126,7 @@ impl DiskCache {
             root,
             cap_bytes,
             index,
+            blocks: codec::Blocks::new(ledger),
         }
     }
 
@@ -148,17 +153,6 @@ impl DiskCache {
         self.index.write_snapshot();
     }
 
-    fn path_for(&self, hash: u128) -> PathBuf {
-        let hex = format!("{hash:032x}");
-        self.root
-            .join("frames")
-            .join(&hex[..2])
-            .join(format!("{hex}.kfr"))
-    }
-
-    /// Whether a frame is parked, from the index rather than the filesystem.
-    /// Contents unverified — corruption is discovered and discarded at load, and
-    /// a file deleted behind the cache's back is dropped from the index then too.
     pub fn contains(&self, hash: u128) -> bool {
         self.index.contains(hash)
     }
@@ -170,13 +164,11 @@ impl DiskCache {
             hash,
             width,
             height,
-            rgba,
+            bgra,
+            bytes,
             cost_ms,
             scale_q,
         } = frame;
-        if rgba.len() != (width as usize) * (height as usize) * 4 {
-            return;
-        }
         if self.index.contains(hash) {
             // Content-addressed: already present means identical. Count the ask
             // as use, so a frame kept alive by being wanted is not evicted as
@@ -184,23 +176,17 @@ impl DiskCache {
             self.index.touch(hash, crate::index::now_secs());
             return;
         }
-        let path = self.path_for(hash);
+        let path = path_for(&self.root, hash);
         let Some(dir) = path.parent() else { return };
         if fs::create_dir_all(dir).is_err() {
             return;
         }
-        let mut buf = Vec::with_capacity(HEADER_LEN + rgba.len() / 2);
-        buf.extend_from_slice(&MAGIC);
-        buf.extend_from_slice(&FORMAT_RGBA8.to_le_bytes());
-        buf.extend_from_slice(&COLOURSPACE_SRGB.to_le_bytes());
-        buf.extend_from_slice(&width.to_le_bytes());
-        buf.extend_from_slice(&height.to_le_bytes());
-        buf.extend_from_slice(&lz4_flex::compress_prepend_size(rgba));
-        // Write to a sibling temp name then rename, so a torn write can never
-        // look like a valid entry.
+        let Some(buf) = self.blocks.encode(width, height, bgra, bytes) else {
+            return;
+        };
         let tmp = path.with_extension("kfr.tmp");
         let write = fs::File::create(&tmp)
-            .and_then(|mut f| f.write_all(&buf))
+            .and_then(|mut f| f.write_all(buf))
             .and_then(|()| fs::rename(&tmp, &path));
         match write {
             Ok(()) => {
@@ -221,38 +207,25 @@ impl DiskCache {
         }
     }
 
-    /// Load a frame back, or None. Anything unreadable — bad magic, unknown
-    /// format, truncation, failed decompression, wrong pixel count — deletes
-    /// the entry and returns None (the spec's silent discard).
-    pub fn load(&mut self, hash: u128) -> Option<DiskFrame> {
-        let path = self.path_for(hash);
-        let mut bytes = Vec::new();
-        if fs::File::open(&path)
-            .and_then(|mut f| f.read_to_end(&mut bytes))
-            .is_err()
-        {
-            // Not there, or unreadable. Either way the index must stop claiming
-            // it: a folder emptied by hand, or reclaimed by the operating
-            // system, would otherwise leave every entry promising a frame that
-            // cannot be served.
-            self.remove(hash);
-            return None;
+    pub fn load(&mut self, hash: u128) -> Option<codec::Pixels> {
+        let result = self.blocks.read(&self.root, hash, false);
+        self.finish_read(hash, result.as_ref().err().copied());
+        result.ok()
+    }
+
+    pub fn finish_read(&mut self, hash: u128, miss: Option<codec::Miss>) {
+        match miss {
+            None => self.index.touch(hash, crate::index::now_secs()),
+            Some(codec::Miss::Invalid) => self.remove(hash),
+            Some(codec::Miss::Unavailable) => {}
         }
-        let parsed = parse_kfr(&bytes);
-        match parsed {
-            // Wanted, so no longer stale: this is what keeps a frame the user
-            // keeps returning to from being evicted ahead of one nobody asks for.
-            Some(_) => self.index.touch(hash, crate::index::now_secs()),
-            None => self.remove(hash),
-        }
-        parsed
     }
 
     /// Drop one entry (corruption discard, or external invalidation). The index
     /// forgets it whether or not the file was there to delete — a file removed
     /// behind the cache's back must not stay in the index promising a frame.
     pub fn remove(&mut self, hash: u128) {
-        let _ = fs::remove_file(self.path_for(hash));
+        let _ = fs::remove_file(path_for(&self.root, hash));
         self.index.remove(hash);
     }
 
@@ -260,6 +233,7 @@ impl DiskCache {
     /// the tier keeps working; only the frames go. Best-effort like everything
     /// here: a file that will not delete is left, and the next scan counts it.
     pub fn clear(&mut self) {
+        self.blocks.clear();
         let frames = self.root.join("frames");
         if let Ok(shards) = fs::read_dir(&frames) {
             for shard in shards.flatten() {
@@ -338,34 +312,6 @@ pub fn make_room_beside(root: &Path, own_bytes: u64, cap_bytes: u64) -> u64 {
     held
 }
 
-fn parse_kfr(bytes: &[u8]) -> Option<DiskFrame> {
-    if bytes.len() < HEADER_LEN || bytes[..4] != MAGIC {
-        return None;
-    }
-    let word = |i: usize| -> u32 {
-        let mut b = [0u8; 4];
-        b.copy_from_slice(&bytes[i..i + 4]);
-        u32::from_le_bytes(b)
-    };
-    if word(4) != FORMAT_RGBA8 || word(8) != COLOURSPACE_SRGB {
-        return None; // a future format: not ours to read, silently ignore
-    }
-    let (width, height) = (word(12), word(16));
-    let rgba = lz4_flex::decompress_size_prepended(&bytes[HEADER_LEN..]).ok()?;
-    if rgba.len()
-        != (width as usize)
-            .checked_mul(height as usize)?
-            .checked_mul(4)?
-    {
-        return None;
-    }
-    Some(DiskFrame {
-        width,
-        height,
-        rgba,
-    })
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {
@@ -382,7 +328,8 @@ mod tests {
             hash,
             width: w,
             height: h,
-            rgba,
+            bytes: rgba,
+            bgra: false,
             cost_ms,
             scale_q: 1000,
         }
@@ -399,8 +346,25 @@ mod tests {
         assert!(c.used_bytes() > 0);
         let f = c.load(42).unwrap();
         assert_eq!((f.width, f.height), (8, 4));
-        assert_eq!(f.rgba, rgba);
+        assert_eq!(f.bytes, rgba);
         assert!(c.known_hashes().contains(&42));
+        let mut native = rgba.clone();
+        for pixel in native.chunks_exact_mut(4) {
+            pixel.swap(0, 2);
+        }
+        let mut second = parked(43, 8, 4, &native, 8);
+        second.bgra = true;
+        c.store(second);
+        for hash in [42, 43] {
+            let decoded = c.blocks.read(dir.path(), hash, true).unwrap();
+            assert_eq!(decoded.bytes, native);
+            assert_eq!(c.load(hash).unwrap().bytes, rgba);
+        }
+        let tight = lumit_budget::Ledger::with_budgets(32, 32);
+        let miss = codec::Blocks::new(tight).read(dir.path(), 43, true).err();
+        assert_eq!(miss, Some(codec::Miss::Unavailable));
+        c.finish_read(43, miss);
+        assert_eq!(c.load(43).unwrap().bytes, rgba);
     }
 
     #[test]
@@ -414,6 +378,11 @@ mod tests {
             .join("frames")
             .join(&hex[..2])
             .join(format!("{hex}.kfr"));
+        let mut bad_size = fs::read(&path).unwrap();
+        bad_size[20..24].copy_from_slice(&u32::MAX.to_le_bytes());
+        fs::write(&path, bad_size).unwrap();
+        assert!(c.load(7).is_none());
+        assert!(!path.exists());
         fs::write(&path, b"KFR1 garbage").unwrap();
         assert!(c.load(7).is_none());
         assert!(!path.exists(), "corrupt entry must be deleted");

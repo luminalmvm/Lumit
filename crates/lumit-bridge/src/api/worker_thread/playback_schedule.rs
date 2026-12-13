@@ -91,6 +91,8 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
             state.renderer.prepare_project_pipelines(&document);
             playback.revise_pictures();
+            state.disk.cancel_reads();
+            state.disk_wanted.clear();
             refresh_audio(playback, &document);
         }
         if playback.has_more() {
@@ -462,6 +464,8 @@ pub(super) fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Resul
     let leg = (comp_id, from, last);
     let loops_to = (state.last_leg == Some(leg) && !req.reverse && speed == 1).then_some(from);
     state.last_leg = Some(leg);
+    state.disk.cancel_reads();
+    state.disk_wanted.clear();
     if crate::framecache::preview_enabled() && state.disk.stats().1 > 0 {
         let quality = quality_for(req.scale);
         let bgra = zero_copy_wants_bgra();
@@ -489,28 +493,20 @@ pub(super) fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Resul
                             .frame_key_presynced(&document, comp_id, frame, quality)
                     });
             let Some(key) = name else { continue };
-            if wants_disk_lead(
-                state.renderer.has_frame_texture(key, bgra),
-                crate::framecache::contains(key),
-                state.disk.contains(key),
-                state.disk_wanted.contains_key(&key),
-            ) {
-                state.disk_wanted.insert(
+            if !state.renderer.has_frame_texture(key, bgra) {
+                let provenance = lumit_render::headless::FrameProvenance {
+                    comp: comp_id,
+                    frame,
+                    scale_q: lumit_render::headless::preview_scale_q(quality),
+                    quality,
+                };
+                cache_transfers::request_disk(
+                    &state.disk,
+                    &mut state.disk_wanted,
                     key,
-                    DiskWant {
-                        provenance: lumit_render::headless::FrameProvenance {
-                            comp: comp_id,
-                            frame,
-                            scale_q: lumit_render::headless::preview_scale_q(quality),
-                            quality,
-                        },
-                        asked: web_time::Instant::now(),
-                    },
+                    provenance,
+                    bgra,
                 );
-                _ = state
-                    .disk
-                    .tx
-                    .send(lumit_render::diskio::Cmd::Load { hash: key, bgra });
             }
         }
     }
