@@ -157,6 +157,7 @@ type Boundary = std::collections::BTreeMap<(Uuid, crate::time::Rational), Uuid>;
 
 #[derive(Default)]
 pub struct Divisions {
+    sound_parents: HashMap<Uuid, HashMap<Uuid, Uuid>>,
     links: Boundary,
     groups: Boundary,
     overwritten: std::collections::BTreeMap<crate::time::Rational, crate::edits::identity::Remap>,
@@ -203,6 +204,11 @@ impl Divisions {
                 let (left, right) = self.split(clip, at)?;
                 heads.insert(clip.id, left.id);
                 tails.insert(clip.id, right.id);
+                if row.audio_only {
+                    let parents = self.sound_parents.entry(row.id).or_default();
+                    parents.insert(left.id, clip.id);
+                    parents.insert(right.id, clip.id);
+                }
                 changes.push((clip.id, right.id));
                 pieces.push((r, i, left, right));
             }
@@ -238,7 +244,21 @@ impl Divisions {
         }
     }
 
-    pub fn connect_overwrites(&self, rows: &mut [super::edit::Row]) {
+    pub fn connect(
+        &self,
+        comp: &Composition,
+        rows: &mut [super::edit::Row],
+        ops: &mut Vec<crate::ops::Op>,
+    ) -> Result<(), super::edit::EditError> {
+        self.connect_overwrites(rows);
+        if !self.sound_parents.is_empty() {
+            super::edit::cues::Destinations::divided(rows, &self.sound_parents)
+                .follow_existing(comp, rows, ops)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn connect_overwrites(&self, rows: &mut [super::edit::Row]) {
         if self.overwritten.values().all(|parts| parts.len() < 2) {
             return;
         }

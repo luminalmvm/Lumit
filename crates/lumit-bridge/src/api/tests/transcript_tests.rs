@@ -552,5 +552,56 @@ fn moving_a_spoken_clip_keeps_the_spectrum_connected_through_undo(
     verify(&audio)?;
     project.redo()?;
     verify(&next)?;
+
+    assert_eq!(
+        comp.cut_razor(vec![picture.clone()], 12, false)?,
+        BridgeCutResult::Done
+    );
+    let check_pieces = || -> Result<(), BridgeError> {
+        let shots = clips(&picture);
+        let voice = clips(&next);
+        assert_eq!((shots.len(), voice.len()), (2, 2));
+        for (shot, piece) in shots.iter().zip(&voice) {
+            let fx = shot.effects.last().ok_or(BridgeError::InvalidLayer)?;
+            assert_eq!(fx.clip_ref("clip"), Some(piece.id));
+            assert_eq!(fx.layer_ref("audio"), Some(next.id()));
+        }
+        let layer = diagnostic.item()?;
+        assert_eq!(layer.effects[0].layer_ref("audio"), Some(audio.id()));
+        assert_eq!(layer.effects[1].clip_ref("clip"), Some(voice[0].id));
+        Ok(())
+    };
+    assert_eq!(
+        comp.cut_razor(vec![next.clone()], 12, false)?,
+        BridgeCutResult::Done
+    );
+    check_pieces()?;
+    project.undo()?;
+    verify(&next)?;
+    project.redo()?;
+    check_pieces()?;
+    project.undo()?;
+
+    assert_eq!(
+        comp.cut_remove_span(0, 12, vec![next.clone()], false)?,
+        BridgeCutResult::Done
+    );
+    let remaining = clips(&next);
+    assert_eq!(remaining.len(), 1);
+    assert_eq!(
+        diagnostic.item()?.effects[1].clip_ref("clip"),
+        Some(remaining[0].id)
+    );
+    project.undo()?;
+
+    let tails = comp.split_timeline_layers(vec![next.clone(), diagnostic.clone()], 12)?;
+    check_pieces()?;
+    assert_eq!(tails.len(), 1);
+    assert_eq!(
+        tails[0].item()?.effects[1].clip_ref("clip"),
+        Some(clips(&next)[1].id)
+    );
+    project.undo()?;
+    verify(&next)?;
     Ok(())
 }

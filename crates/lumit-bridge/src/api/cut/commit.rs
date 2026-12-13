@@ -67,7 +67,8 @@ impl Edit<'_> {
         mut self,
         doc: &lumit_core::model::Document,
     ) -> Cut<(Option<Op>, sequence::ownership::Divisions)> {
-        self.divisions.connect_overwrites(&mut self.rows);
+        self.divisions
+            .connect(&self.comp, &mut self.rows, &mut self.first)?;
         place::adjustment::validate(&self.rows)?;
         self.settle_transitions()?;
         let original = doc.comp(self.comp.id).ok_or(BridgeError::InvalidComp)?;
