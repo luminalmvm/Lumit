@@ -146,7 +146,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
     }
     for (final clip in _clips) {
       final id = clip.id.toString();
-      if (clip.sourceIsComp || clip.sourceIsSolid) continue;
+      if (clip.sourceIsComp || clip.sourceIsSolid || clip.sourceIsAdjustment) continue;
       if (_everyFrame.containsKey(id)) continue;
       _everyFrame[id] = null;
       final FootageReference? footage;

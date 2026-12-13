@@ -6,6 +6,7 @@ import 'package:lumit_flutter/src/rust/api/template.dart';
 import 'package:lumit_flutter/src/rust/api/template/copy.dart';
 import 'package:uuid/uuid.dart';
 
+import '../l10n/strings.dart';
 import 'dock.dart';
 
 /// What a layer is called where its name is shown. A copy whose name is still
@@ -18,7 +19,7 @@ String shownLayerName(BridgeLayerInfo info) {
 }
 
 String shownClipName(BridgeClip clip) =>
-    clip.angle?.name ?? clip.copy?.title ?? clip.sourceName;
+    clip.sourceIsAdjustment ? l10n.adjustmentClip : clip.angle?.name ?? clip.copy?.title ?? clip.sourceName;
 
 /// The ids of a copy's rows that show nothing in a Timeline lane: words, a
 /// font, a picture and how it is fitted.

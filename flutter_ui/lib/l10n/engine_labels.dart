@@ -435,6 +435,7 @@ Map<String, String> get _built => {
       "Ghost": l10n.fxGhost,
       "Orbs": l10n.fxOrbs,
       "Picture": l10n.fxPicture,
+      "Picture below": l10n.adjustmentPictureBelow,
       "Solid": l10n.fxSolid,
       "Mixed": l10n.fxMixed,
       "Rainbow": l10n.fxRainbow,

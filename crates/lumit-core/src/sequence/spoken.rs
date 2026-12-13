@@ -333,7 +333,7 @@ fn clip_words(doc: &Document, clip: &Clip, depth: u8, nested: &mut Nested) -> Ve
                 .copied()
                 .collect()
         }
-        ClipSource::Solid(_) => return Vec::new(),
+        ClipSource::Solid(_) | ClipSource::Adjustment => return Vec::new(),
     };
     let (start, end) = (clip.place_start, clip.place_end());
     let mut out = Vec::with_capacity(words.len());
@@ -645,7 +645,7 @@ fn transcribed(doc: &Document, source: ClipSource, streams: &[u32]) -> bool {
                 .iter()
                 .any(|i| doc.transcripts.contains_key(i))
         }),
-        ClipSource::Solid(_) => false,
+        ClipSource::Solid(_) | ClipSource::Adjustment => false,
     }
 }
 

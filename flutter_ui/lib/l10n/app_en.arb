@@ -9581,6 +9581,10 @@
     "description": "The Effect controls heading when several independent clips are selected together.",
     "placeholders": { "count": { "type": "int" } }
   },
+  "clipEffectsHeading": "Clip effects",
+  "@clipEffectsHeading": {
+    "description": "Timeline group for effects added to a single clip."
+  },
   "effectsClipOwner": "Clip · {name}",
   "@effectsClipOwner": {
     "description": "Identifies the clip that owns these properties or a curve in the timeline.",
@@ -14360,6 +14364,22 @@
       }
     }
   },
+  "cutCompositionLayers": "Composition layers",
+  "@cutCompositionLayers": {
+    "description": "Toggle for showing authored composition layers alongside the Video and Audio tracks in Cut."
+  },
+  "cutInsertAudioTrack": "Insert audio track",
+  "@cutInsertAudioTrack": {
+    "description": "Cut timeline menu command for creating an empty audio track."
+  },
+  "cutInsertVideoTrack": "Insert video track",
+  "@cutInsertVideoTrack": {
+    "description": "Cut timeline menu command for creating an empty video track."
+  },
+  "couldNotInsertSolidClip": "Could not insert the solid clip",
+  "@couldNotInsertSolidClip": {
+    "description": "Status message when a solid clip cannot be inserted into the timeline."
+  },
   "insertAudioLayer": "Insert audio layer",
   "@insertAudioLayer": {
     "description": "Cut and Audio timelines, right-click on the empty ground below the rows: adds an empty layer for sound clips."
@@ -14453,6 +14473,22 @@
   "insertSolid": "Insert solid",
   "@insertSolid": {
     "description": "Cut timeline, right-click on the ground or a gap: opens the Solid dialogue, then adds the solid at that frame."
+  },
+  "adjustmentClip": "Adjustment clip",
+  "@adjustmentClip": {
+    "description": "Name on a clip that processes the picture beneath its layer."
+  },
+  "insertAdjustmentClip": "Insert adjustment clip",
+  "@insertAdjustmentClip": {
+    "description": "Menu command that inserts a timed adjustment clip into the timeline."
+  },
+  "couldNotInsertAdjustmentClip": "Could not insert the adjustment clip",
+  "@couldNotInsertAdjustmentClip": {
+    "description": "Status message when an adjustment clip cannot be inserted."
+  },
+  "adjustmentPictureBelow": "Picture below",
+  "@adjustmentPictureBelow": {
+    "description": "Picture input of an adjustment clip's node graph, fed by the layers below it."
   },
   "insertAdjustmentLayer": "Insert adjustment layer",
   "@insertAdjustmentLayer": {

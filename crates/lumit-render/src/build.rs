@@ -3963,6 +3963,7 @@ fn comp_walk_sources(
                             ));
                         }
                         ClipSource::Comp(id) => id,
+                        ClipSource::Adjustment => return None,
                         // A tile stretched to the solid's size, as a plain
                         // Solid layer draws, unless something on the layer
                         // or the clip works on its pixels.
@@ -4621,7 +4622,8 @@ fn comp_walk_sources(
                 // the picture that effect takes, and it is the effect, not
                 // the coverage, that leaves the rest of the comp as it was.
                 let native = layer.is_adjustment();
-                let placed = if native {
+                let clip_gain = lumit_core::sequence::effect_stack::adjustment_gain(layer, lt);
+                let placed = if native && clip_gain.is_none() {
                     drawn(layer, lt, &context)
                 } else {
                     lumit_gpu::composite::MbSample {
@@ -4643,7 +4645,8 @@ fn comp_walk_sources(
                     anchor: placed.anchor,
                     scale: placed.scale,
                     rotation_deg: placed.rotation_deg,
-                    opacity: tr.opacity.value_at_with_context(lt, context.clone()) as f32,
+                    opacity: tr.opacity.value_at_with_context(lt, context.clone()) as f32
+                        * clip_gain.unwrap_or(1.0),
                     z: placed.z,
                     rotation_x_deg: placed.rotation_x_deg,
                     rotation_y_deg: placed.rotation_y_deg,

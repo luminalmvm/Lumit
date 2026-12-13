@@ -117,7 +117,7 @@ void main() {
     comp.addFootageLayer(footage: project.importFootage(path: file.path), asSequence: true);
     final otherLayer = comp.getLayers().firstWhere((l) => l != layer);
     final otherClip = otherLayer.getClips().single;
-    comp.addBusLayer();
+    comp.addEmptyAudioLayer();
     ui.setSelectedComp(comp);
     ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
     await tester.pumpWidget(hostPanel(size: size, state: session.state, uiState: ui,
@@ -698,6 +698,15 @@ void main() {
     await tester.pumpWidget(hostPanel(
         child: const CutTimelinePanelFrb(), state: session.state, uiState: ui));
     await tester.pump();
+    final display = find.byKey(const ValueKey('ctl-composition-layers'));
+    if (display.hitTestable().evaluate().isEmpty) {
+      await tester.tap(find.byKey(const ValueKey('ctl-strip-more')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Composition layers'));
+    } else {
+      await tester.tap(display);
+    }
+    await tester.pumpAndSettle();
     for (final layer in [text, shape]) {
       final before = layer.getSpan();
       final bar = find.byKey(ValueKey('tl-bar-body-${layer.internallayerId}'));

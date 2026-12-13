@@ -2186,7 +2186,8 @@ pub fn collapse_state(doc: &Document, comp: &Composition, layer: &Layer, lt: f64
         nested.graph.is_some()
             || nested.layers.iter().any(|l| {
                 l.switches.visible
-                    && (l.matte.is_some() || crate::fx::effects::smoke::keeps_own_comp(l))
+                    && (l.matte.is_some() || crate::fx::effects::smoke::keeps_own_comp(l)
+                        || matches!(&l.kind, LayerKind::Sequence { clips } if clips.iter().any(|clip| clip.source == crate::sequence::ClipSource::Adjustment)))
             })
     });
     let forced = !layer.masks.is_empty()
@@ -3686,7 +3687,7 @@ fn collect_comp_footage(
                         crate::sequence::ClipSource::Comp(nested) => {
                             descend_into_comp(doc, nested, found, walked);
                         }
-                        crate::sequence::ClipSource::Solid(_) => {}
+                        crate::sequence::ClipSource::Solid(_) | crate::sequence::ClipSource::Adjustment => {}
                     }
                 }
             }
@@ -3806,6 +3807,7 @@ pub(crate) fn layer_names_item(layer: &Layer, id: Uuid) -> bool {
             crate::sequence::ClipSource::Footage(item) => item == id,
             crate::sequence::ClipSource::Comp(comp) => comp == id,
             crate::sequence::ClipSource::Solid(def) => def == id,
+            crate::sequence::ClipSource::Adjustment => false,
         }),
         LayerKind::Text { .. }
         | LayerKind::Shape { .. }

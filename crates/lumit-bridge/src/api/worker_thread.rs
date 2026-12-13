@@ -4932,13 +4932,14 @@ fn staged_clip<'a>(
     layer: &'a mut lumit_core::model::Layer,
     staged: &[lumit_core::model::EffectInstance],
 ) -> Option<&'a mut lumit_core::sequence::Clip> {
-    let first = staged.first()?.id;
+    let first = staged.first()?;
     let lumit_core::model::LayerKind::Sequence { clips } = &mut layer.kind else {
         return None;
     };
-    clips
-        .iter_mut()
-        .find(|c| c.effects.iter().any(|e| e.id == first))
+    clips.iter_mut().find(|c| {
+        c.effects.iter().any(|e| e.id == first.id)
+            || (c.id == first.id && super::layer::clip_transform::is_intrinsic(first))
+    })
 }
 
 fn render_cut_move_preview(

@@ -1,6 +1,7 @@
 //! Putting things down in the Cut workspace: a stretch of footage, with its
 //! sound on rows of its own, and a whole composition as one clip.
 
+pub mod adjustment;
 pub mod graphics;
 pub mod nodes;
 pub mod timeline;

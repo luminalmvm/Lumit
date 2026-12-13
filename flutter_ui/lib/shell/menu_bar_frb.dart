@@ -1596,7 +1596,7 @@ List<MenuSection> lumitMenus(
                 MenuEntry(
                     l10n.insertSolid,
                     () => insertSolid(context, comp, ui.playheadFrame.value,
-                        row(comp), onDone: app.notifyDocumentChanged)),
+                        row(comp))),
               ],
             ]),
             MenuEntry(l10n.menuLayerSettings,
@@ -2686,12 +2686,9 @@ Future<void> showInsertLayerMenu(BuildContext context, LumitUiState ui,
     {required bool picture, required VoidCallback onDone}) {
   final t = ThemeScope.of(context).theme;
   final rows = [
-    ('layer.new.audio', l10n.insertAudioLayer),
+    ('layer.new.audio', picture ? l10n.cutInsertAudioTrack : l10n.insertAudioLayer),
     if (!picture) ('layer.new.bus', l10n.insertBus),
-    if (picture) ...[
-      ('layer.new.sequence', l10n.insertVideoLayer),
-      ('layer.new.adjustment', l10n.insertAdjustmentLayer),
-    ],
+    if (picture) ('layer.new.sequence', l10n.cutInsertVideoTrack),
   ];
   return showMenuAt<void>(
     context: context,
@@ -2702,8 +2699,7 @@ Future<void> showInsertLayerMenu(BuildContext context, LumitUiState ui,
         ...cutInsertRows(context, ui, comp,
             close: () => close(null),
             frame: ui.playheadFrame.value,
-            row: newLayerRow(ui, comp),
-            onDone: onDone),
+            row: newLayerRow(ui, comp)),
         const MenuDivider(),
       ],
       for (final (action, label) in rows)

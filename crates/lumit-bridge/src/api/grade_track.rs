@@ -238,7 +238,7 @@ impl LayerReference {
                 let source = match c.source {
                     ClipSource::Footage(item) => Source::Footage(item),
                     ClipSource::Comp(nested) => Source::Comp(nested),
-                    ClipSource::Solid(_) => return Err(BridgeError::NotFootage),
+                    ClipSource::Solid(_) | ClipSource::Adjustment => return Err(BridgeError::NotFootage),
                 };
                 (&c.effects, zero, source, InstanceHome::Clip(c.id))
             }

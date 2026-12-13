@@ -19,7 +19,7 @@ The Cut timeline shows the open composition. Each track is a layer of that compo
 the same composition opens in the [Timeline](/panels/timeline/) and the
 [Audio timeline](/panels/audio/#audio-timeline).
 
-Choose **Composition ▸ New timeline…** to begin with a picture track and a sound
+Choose **Composition ▸ New timeline…** to begin with a Video track and an Audio
 track. Open a nested composition through a clip to work at the frame shown by that
 placement. The timeline header shows how you got there. Click a parent name to
 return to its original playhead position and selection. A shared source shows
@@ -29,22 +29,23 @@ how many times the project uses it.
 
 <Shot file="cut-timeline.png" caption="Picture tracks above the line and sound tracks below, with two dissolves and a fade out." />
 
-- A picture track is a [Sequence layer](/use/sequence-layers/). Picture tracks stand above
+- A Video track is a [Sequence layer](/use/sequence-layers/). Video tracks stand above
   the dividing line, and the top one wins the picture.
 - The colour strip shows the average visible colour of each source frame. Zoom out to
   see scene changes, or zoom in to see a change that lasts a single frame.
-- A sound track is an audio-only Sequence layer. Sound tracks stand below the line.
+- An Audio track is an audio-only Sequence layer. Audio tracks stand below the line.
 - Footage, a solid and a nested composition each have a clip you
   can trim or split, including when you placed the source in another workspace.
 - Text or shapes drawn directly in the composition have layer bars. Drag the middle to move
   one, drag its ends to trim it or use Razor to split it. Its paths, effects and keyframes
-  stay on the layer. Cameras, lights, nulls and adjustment layers also have timing bars.
+  stay on the layer. Use **Composition layers** in the Cut toolbar or its overflow menu
+  to reveal timing bars for authored text, shapes, cameras, lights, nulls and adjustment
+  layers. These layers still contribute to the Viewer when their rows are hidden.
 - Split or trim a shot with a speed ramp from Layers at any point, including inside a
   freeze or a reverse section. Each piece keeps the curve. Extending an edge reveals the
   timing you trimmed away. The sound follows the same source time as the picture.
-- A [Bus layer](/use/mixing/#buses) is a bus track, below the sound tracks, with the bus
-  glyph before its name. Its bar draws the mix routed into it. A clip let go on a bus track
-  is **refused**, and the status line says *Clips don't go on a bus track.*
+- Use the [Mixer](/panels/audio/#mixer) to control [buses](/use/mixing/#buses) and
+  their levels and routing.
 
 A track's header carries the layer's name and switches: audible, solo, visible and lock on
 a picture track, audible, solo and lock on a sound track, and visible and lock on a plain
@@ -63,7 +64,8 @@ position on the timeline.
 
 Open the chevron beside a layer name to see its properties. Under **Layer effects**,
 **Transform** moves, scales or rotates the whole layer. Open the chevron on a clip to
-see that shot’s Retime and effects under **Clip · name**. For a narrow clip, use
+see that shot’s **Transform** and **Retime** under **Clip · name**. Effects you add to
+that clip appear under **Clip effects**. For a narrow clip, use
 **Properties** in its context menu. Several clips can stay open while you select
 others. Opening properties keeps the header you clicked in place.
 Each heading has its own **Add effect** button. Use the stopwatch to
@@ -77,16 +79,15 @@ together. Switch to **Layers** to return to the same expanded track.
 
 With **Settings ▸ Timeline ▸ Cut tracks in any order** on, the tracks stand in the
 composition's layer order and there is no line. Drag a track's name up or down to move it.
-With the setting off, a track moves only among the tracks on its side of the line, and a bus
-track only among the bus tracks.
+With the setting off, a track moves among the tracks on its side of the line.
 
 Drag the lower edge of a track's header to make the track taller or shorter. Double-click
 the edge to put it back. Heights are saved with the project. Drag the headers' right edge to
 make them wider or narrower, from 120 to 480 pixels. Double-click that edge, or right-click
 it for **Reset width**, to put them back.
 
-A track's header has a **Vol** and a **Pan** slider on a sound track or a bus track and a
-**Level** slider on a picture track, where the track is tall enough. Drag across one to
+A track's header has a **Vol** and a **Pan** slider on an Audio track and a **Level**
+slider on a Video track, where the track is tall enough. Use the Mixer for bus controls. Drag across one to
 change it, with `Ctrl` for finer steps. Double-click puts it back. On a keyed property the
 slider sets a key at the playhead.
 
@@ -116,8 +117,18 @@ a free picture layer above the shot. You can trim it, fade it and move it across
 
 Type the title in **Effect controls**. Each placement keeps its own words, even when two
 titles share a design. A rectangle has controls for its fill, width, height and roundness.
-The ground menu also offers **Insert solid**, **Insert audio layer**, **Insert bus**,
-**Insert Sequence layer** and **Insert adjustment layer**.
+The ground menu also offers **Insert video track**, **Insert audio track**, **Insert solid**
+and **Insert adjustment clip**. An empty track is available for clips. Footage, stills,
+titles, rectangles, solids, compositions and adjustments can share a Video track at
+different times and move to other Video tracks. Insert a solid in a gap to put it on
+that Video track. If the span is occupied, the solid goes on a free track above it.
+
+An adjustment clip applies its effects to the picture below its track during its
+span. Insert one over a region or at the playhead, then trim, split or move it like
+other clips. It can share a Video track with other clips at different times. Use its
+own fade handles to ease the adjustment in or out. In Edit, open the Sequence layer
+and the same clip to edit its properties. A node graph added to the adjustment
+receives the live composite through **Picture below**.
 
 <Shot file="use-cutting-ground-menu.webp" caption="The menu on the empty ground under the tracks." />
 

@@ -506,6 +506,8 @@ List<LayerRow> layerRows({
   Map<String, double> sequenceExtra = const {},
   ({LayerReference layer, UuidValue clip})? selectedClip,
   Map<String, List<BridgeClip>>? cutClips,
+  bool cutLayout = false,
+  BridgeEffectInstanceInfo? Function(BridgeLayerEntry, BridgeClip)? defaultClipTransform,
   Map<String, UuidValue> revealedClips = const {},
   Set<String> captionLayers = const {},
   Map<String, BridgeFlowParams> flowParams = const {},
@@ -523,9 +525,9 @@ List<LayerRow> layerRows({
   for (final entry in layers) {
     final id = entry.layer.internallayerId.toString();
     final filter = reveal[id];
-    final clipId = cutClips == null
-        ? (selectedClip?.layer == entry.layer ? selectedClip?.clip : null)
-        : (filter == null ? null : revealedClips[id]);
+    final clipId = cutLayout
+        ? (filter == null ? null : revealedClips[id])
+        : (selectedClip?.layer == entry.layer ? selectedClip?.clip : null);
     final clip = clipId == null ? null
         : (entry.cutInfo?.clips ?? entry.info.clips).where((c) => c.id == clipId).firstOrNull;
     final paths = filter != null ? everyFoldPath : open;
@@ -534,18 +536,20 @@ List<LayerRow> layerRows({
         ? [if (clip != null && layerOpen) clip]
         : [
             ...?cutClips[id],
-            if (filter != null && clip != null &&
+            if ((filter != null || !cutLayout && layerOpen) && clip != null &&
                 !(cutClips[id]?.any((c) => c.id == clip.id) ?? false)) clip,
           ];
     final built = [
       for (final placement in clips)
-        ...clipFoldRows(clip: placement, open: paths, programmeLayer: entry)
+        ...clipFoldRows(
+            clip: placement, open: paths, programmeLayer: entry,
+            defaultTransform: filter == null ? defaultClipTransform : null)
             .where((row) => filter == null || placement.retimed || row is! FoldRetimeRow),
       if (cutClips == null || layerOpen)
         ...layerFoldRows(
         entry: entry,
         open: paths,
-        layerEffectsTransform: cutClips != null,
+        layerEffectsTransform: cutLayout,
         hasAudio: hasAudio[id] ?? false,
         flowParams: flowParams[id],
         volumeDb: volumeDb[id],

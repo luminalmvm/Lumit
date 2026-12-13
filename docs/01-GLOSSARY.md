@@ -78,6 +78,8 @@ composites over it.
   runs to transparent, or to silence. A cut between clips is an **edit point**.
 - **Linked clips**: a picture clip and its sound clip, on two Sequence layers, that move,
   trim and cut together while Linked is on.
+- **Adjustment clip**: a timed clip that processes **Picture below**, the composited
+  picture beneath its layer. Its effects and keyframes belong to the clip.
 - **Multicam clip**: a clip that plays one angle of a multicam comp, its picture on a picture
   layer and its sound on an audio-only one. To **cut to** an angle cuts the clip at the
   playhead and switches the piece after it. To **switch** changes a clip's angle without a

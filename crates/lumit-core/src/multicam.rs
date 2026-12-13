@@ -238,7 +238,7 @@ pub fn footage_at(doc: &Document, clip: &Clip, lt: Rational) -> Option<Shown> {
                 streams: inner.audio_streams.clone(),
             })
         }
-        ClipSource::Solid(_) => None,
+        ClipSource::Solid(_) | ClipSource::Adjustment => None,
     }
 }
 

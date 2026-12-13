@@ -179,6 +179,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   LumitUiState? get cutUi => _ui;
   @override
   List<CutTrack> get cutTracks => _tracks;
+  bool _showCompositionLayers = false;
+  bool _hasCompositionLayers = false;
   @override
   Map<String, int> get cutTrackOf => _trackOfClip;
   @override
@@ -1541,11 +1543,16 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _anyOrder = anyOrder;
     _focusRows = focus;
     final all = cutTimelineTracks(model.cutLayers, hasAudio: _hasAudio, anyOrder: anyOrder);
-    _tracks = focus.isEmpty ? all : [
+    _hasCompositionLayers = all.any((track) => !track.takesClips && !track.bus);
+    _tracks = [
       for (final track in all)
-        if (focus.contains(track.entry.layer.internallayerId)) track,
+        if (!track.bus &&
+            (track.takesClips || _showCompositionLayers ||
+                focus.contains(track.entry.layer.internallayerId)) &&
+            (focus.isEmpty || focus.contains(track.entry.layer.internallayerId)))
+          track,
     ];
-    _moveRows = CutMoveRows(_tracks, allTracks: focus.isEmpty ? null : all);
+    _moveRows = CutMoveRows(_tracks, allTracks: _tracks.length == all.length ? null : all);
     final of = <String, int>{};
     final byLink = <String, Set<String>>{};
     for (var i = 0; i < _tracks.length; i++) {
@@ -1570,7 +1577,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     for (final track in _tracks) {
       if (track.kind != CutTrackKind.picture) continue;
       for (final clip in track.clips) {
-        if (clip.sourceIsComp || clip.sourceIsSolid) continue;
+        if (clip.sourceIsComp || clip.sourceIsSolid || clip.sourceIsAdjustment) continue;
         final source = clip.source;
         switch (pictured[source]) {
           case false:
@@ -1861,7 +1868,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       final rippleHeld = track.holdsRipple(_drag.value);
       for (var k = lo; k < hi; k++) {
         final clip = track.clips[k];
-        if (!track.sound && clip.sourceIsSolid) continue;
+        if (clip.sourceIsAdjustment || !track.sound && clip.sourceIsSolid) continue;
         final id = clip.id.toString();
         final sound = track.sound || _soundOnPicture.contains(id);
         final drag = _drag.value;
@@ -2429,7 +2436,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final picture =
         !(track.sound || _soundOnPicture.contains(clip.id.toString()));
     for (final (kind, rect)
-        in cutBadgesOf(track, clip, box, _laneAxis, picture: picture)) {
+        in cutBadgesOf(track, clip, box, _laneAxis, picture: picture && !clip.sourceIsAdjustment)) {
       if (rect.inflate(1).contains(at)) return kind;
     }
     return null;
@@ -3264,13 +3271,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         ...cutInsertRows(context, ui, comp,
             close: () => close(null),
             frame: frame ?? ui.playheadFrame.value,
-            row: newLayerRow(ui, comp),
-            onDone: _afterWrite),
+            row: newLayerRow(ui, comp)),
         for (final (action, label) in [
-          ('layer.new.audio', l10n.insertAudioLayer),
-          ('layer.new.bus', l10n.insertBus),
-          ('layer.new.sequence', l10n.insertVideoLayer),
-          ('layer.new.adjustment', l10n.insertAdjustmentLayer),
+          ('layer.new.sequence', l10n.cutInsertVideoTrack),
+          ('layer.new.audio', l10n.cutInsertAudioTrack),
         ])
           _row(close, 'insert-$action', label, () {
             insertEmptyLayer(ui, comp, action);
@@ -3623,8 +3627,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             close: () => close(null),
             frame: frame,
             row: ui.model.layers.indexWhere((l) =>
-                l.layer.internallayerId == track.entry.layer.internallayerId),
-            onDone: _afterWrite),
+                l.layer.internallayerId == track.entry.layer.internallayerId)),
         const MenuDivider(),
         _row(close, 'ctl-menu-select-track', l10n.cutSelectTrack,
             () => _selectTrack(track),
@@ -4398,6 +4401,19 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           on: _speedLines,
           press: () => _toggle((s) => s.cutSpeedLines = !s.cutSpeedLines),
         ),
+        if (_hasCompositionLayers)
+          (
+            key: 'ctl-composition-layers',
+            mark: LumitIcons.layers,
+            label: l10n.cutCompositionLayers,
+            action: '',
+            on: _showCompositionLayers,
+            press: () => setState(() {
+              _showCompositionLayers = !_showCompositionLayers;
+              _tracksRevision = null;
+              _paneSpace.clear();
+            }),
+          ),
       ];
 
   void _stripMenu(LumitUiState ui, Offset global) {
@@ -4409,7 +4425,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                 close(null);
                 row.press();
               },
-              child: MenuLabel(row.label, action: row.action, ticked: row.on),
+              child: MenuLabel(row.label, action: row.action.isEmpty ? null : row.action, ticked: row.on),
             ),
         ];
     showMenuAt<void>(
@@ -4440,7 +4456,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
               : t.textPrimary;
       final pressable = LumitTooltip(
         message: row.label,
-        action: row.action,
+        action: row.action.isEmpty ? null : row.action,
         child: SizedBox(
           width: _stripCell,
           height: cell,

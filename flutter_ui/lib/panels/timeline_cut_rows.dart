@@ -114,7 +114,8 @@ class TimelineCutRows {
   final revealedClips = <String, UuidValue>{};
   Set<String> _shownClips = const {};
   Set<String> get openClipPaths => _shownClips;
-  bool clipOpen(UuidValue id) => _shownClips.contains(clipFoldPrefix(id));
+  bool clipOpen(UuidValue id) => _shownClips.contains(clipFoldPrefix(id)) ||
+      _panel.widget.cutLanes == null && _panel._isOpen(clipFoldPrefix(id));
 
   void captureReveal(Iterable<BridgeLayerEntry> layers) {
     final pick = _ui.cutClip.value;
@@ -135,6 +136,33 @@ class TimelineCutRows {
     final path = clipFoldPrefix(id);
     holdHeader?.call(layer, null);
     _panel._setCutClipOpen(layer, path, !clipOpen(id));
+  }
+
+  final _defaultTransforms = <UuidValue, BridgeEffectInstanceInfo?>{};
+  (CompositionReference?, int?)? _defaultTransformRevision;
+
+  BridgeEffectInstanceInfo? defaultTransform(BridgeLayerEntry entry, BridgeClip clip) {
+    final revision = (_ui.selectedComp, _ui.model.heldRevision);
+    if (_defaultTransformRevision != revision) {
+      _defaultTransformRevision = revision;
+      _defaultTransforms.clear();
+    }
+    if (!_defaultTransforms.containsKey(clip.id)) {
+      _defaultTransforms[clip.id] = null;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!_panel.mounted || revision != _defaultTransformRevision) return;
+        try {
+          final effect = entry.layer.getClipEffects(
+              clip: clip.id, onCompClock: false, includeTransform: true)
+              .map((effect) => effect.getInfo())
+              .where((effect) => effect.id == clip.id).firstOrNull;
+          if (effect == null) return;
+          _defaultTransforms[clip.id] = effect;
+          _panel._foldExtrasReady();
+        } catch (_) {}
+      });
+    }
+    return _defaultTransforms[clip.id];
   }
 
   final _flow = <String, BridgeFlowParams>{};
@@ -233,6 +261,8 @@ class TimelineCutRows {
         },
         selectedClip: _ui.cutClip.value,
         cutClips: clips,
+        cutLayout: true,
+        defaultClipTransform: defaultTransform,
         revealedClips: revealedClips,
         flowParams: _flow,
         driven: _driven,

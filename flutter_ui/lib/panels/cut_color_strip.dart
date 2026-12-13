@@ -686,7 +686,7 @@ class CutColorStrips {
 
   void want(LayerReference layer, BridgeClip clip, int mediaRevision,
       int editRevision, double from, double to, double width) {
-    if (clip.sourceIsSolid || to <= from || width <= 0) return;
+    if (clip.sourceIsSolid || clip.sourceIsAdjustment || to <= from || width <= 0) return;
     final id = clip.id.toString();
     CutFrameColors? direct;
     _Angle? angle;
@@ -703,7 +703,7 @@ class CutColorStrips {
         final info = row.getInfo();
         final parts = [
           for (final c in info.clips)
-            if (!c.sourceIsSolid && !c.sourceIsComp)
+            if (!c.sourceIsSolid && !c.sourceIsComp && !c.sourceIsAdjustment)
               (
                 clip: c,
                 start: rationalSeconds(c.placeStart),
@@ -871,7 +871,7 @@ class CutColorStrips {
   bool paint(
       Canvas canvas, LayerReference layer, BridgeClip clip, Rect box, Rect view, double pxPerSecond,
       {double slip = 0}) {
-    if (clip.sourceIsSolid || pxPerSecond <= 0 || view.isEmpty) return false;
+    if (clip.sourceIsSolid || clip.sourceIsAdjustment || pxPerSecond <= 0 || view.isEmpty) return false;
     final id = clip.id.toString();
     // An edit paints before the post-frame scheduler sees the new placement.
     // Look up resident colors by footage and map them using this paint's clip.

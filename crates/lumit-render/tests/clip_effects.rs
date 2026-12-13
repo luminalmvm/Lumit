@@ -152,6 +152,76 @@ fn two_clips(dress: impl Fn(&mut Clip)) -> (Arc<Document>, Uuid) {
 }
 
 #[test]
+fn an_adjustment_clip_processes_the_tracks_below_only_during_its_span() {
+    use lumit_core::comp_graph::{CompGraph, GraphEdge, GraphInput, GraphNode, InputKind};
+
+    let Ok(mut renderer) = lumit_render::headless::HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let mut doc = Document::new();
+    let (red, green) = (Uuid::now_v7(), Uuid::now_v7());
+    doc.items.push(solid(red, "Red", [1.0, 0.0, 0.0, 1.0], COMP, COMP));
+    doc.items.push(solid(green, "Green", [0.0, 1.0, 0.0, 1.0], COMP, COMP));
+    let sec = Rational::new(1, 1).unwrap();
+    let mut adjustment = Clip::new(ClipSource::Adjustment, Rational::ZERO, sec, sec, sec);
+    adjustment.effects.push(lumit_core::fx::builtins::instantiate("invert").unwrap());
+    let mut graph = CompGraph::new_with_output();
+    let out = graph.nodes[0].id();
+    let input = Uuid::now_v7();
+    let invert = lumit_core::fx::builtins::instantiate("invert").unwrap();
+    let invert_id = invert.id;
+    graph.nodes.extend([
+        GraphNode::Input {
+            id: input,
+            input: GraphInput {
+                id: "picture".into(),
+                label: "Picture below".into(),
+                kind: InputKind::Picture,
+                default: [0.0; 4],
+                min: 0.0,
+                max: 1.0,
+                unit: lumit_core::fx::params::Unit::Raw,
+                preview: None,
+            },
+        },
+        GraphNode::Fx(invert),
+    ]);
+    for (from, to) in [(input, invert_id), (invert_id, out)] {
+        graph.edges.push(GraphEdge { from, from_port: "output".into(), to, to_port: "input".into() });
+    }
+    let mut node_comp = comp_of("Node adjustment", vec![]);
+    let mut node_effect = lumit_core::fx::builtins::instantiate("node_graph").unwrap();
+    lumit_core::fx::effects::node_graph::bind(&mut node_effect, node_comp.id, &graph);
+    node_comp.graph = Some(graph);
+    doc.items.push(ProjectItem::Composition(node_comp));
+    let mut node_adjustment = Clip::new(
+        ClipSource::Adjustment, Rational::ZERO, sec, Rational::new(3, 1).unwrap(), sec);
+    node_adjustment.effects.push(node_effect);
+    let picture = layer("Picture", LayerKind::Solid { def: red });
+    let title = layer("Title", LayerKind::Solid { def: green });
+    let row = layer("Adjustment", LayerKind::Sequence { clips: vec![adjustment, node_adjustment] });
+    let lower = comp_of("Below", vec![title.clone(), row.clone(), picture.clone()]);
+    let higher = comp_of("Above", vec![row, title, picture]);
+    let lower_id = lower.id;
+    let higher_id = higher.id;
+    doc.items.push(ProjectItem::Composition(lower));
+    doc.items.push(ProjectItem::Composition(higher));
+    let doc = Arc::new(doc);
+    let mut sample = |id, frame| {
+        let (px, width, _) = renderer.render_rgba(&doc, id, frame, 1.0).unwrap();
+        rgb(&px, width, COMP / 2, COMP / 2)
+    };
+    let original = sample(higher_id, 30);
+    assert!(original[0] < 30 && original[1] > 200 && original[2] < 30);
+    assert_eq!(sample(lower_id, 90), original);
+    let adjusted = sample(higher_id, 90);
+    assert!(adjusted[0] > 200 && adjusted[1] < 30 && adjusted[2] > 200, "{adjusted:?}");
+    assert_eq!(sample(higher_id, 150), original);
+    assert_eq!(sample(higher_id, 210), adjusted);
+}
+
+#[test]
 fn a_clips_effects_and_blend_reach_that_clip_alone() {
     let Ok(mut r) = lumit_render::headless::HeadlessRenderer::shared() else {
         lumit_gpu::no_adapter();
@@ -223,7 +293,7 @@ fn a_clips_effects_run_on_its_own_picture_through_a_dissolve() {
         },
     );
     let mix = |lt: f64| {
-        lumit_core::sequence::worn_at(&Document::new(), &row, lt)
+        lumit_core::sequence::effect_stack::worn_at(&Document::new(), &row, lt)
             .and_then(|worn| worn.effects.first()?.float_at("mix", lt))
     };
     assert_eq!(mix(0.5), Some(100.0), "whole before the dissolve");

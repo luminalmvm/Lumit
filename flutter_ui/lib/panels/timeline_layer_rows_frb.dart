@@ -1205,7 +1205,10 @@ class FoldRow extends StatelessWidget {
                     showAddEffectMenu(button, (name) {
                       if (ui.addEffect(target.layer, name, clip: target.clip)) {
                         app.notifyDocumentChanged();
-                        onFoldPaths?.call([path], true);
+                        onFoldPaths?.call([
+                          path,
+                          if (target.clip != null) effectsPath(path),
+                        ], true);
                         onChanged();
                       }
                     });
@@ -1618,7 +1621,8 @@ class _TimelineParamRowState extends State<_TimelineParamRow> {
     _editor.drivers = row.driver;
     _editor.clipStack = switch (row.clip) {
       final c? => () =>
-          widget.layer.getClipEffects(clip: c, onCompClock: row.onCompClock),
+          widget.layer.getClipEffects(clip: c, onCompClock: row.onCompClock,
+              includeTransform: row.info.id == c),
       null => null,
     };
     final owner = widget.layer.internallayerId;

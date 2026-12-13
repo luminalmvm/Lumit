@@ -531,6 +531,8 @@ class BridgeClip {
 
   /// Whether the clip plays a solid: a colour, with no file behind it.
   final bool sourceIsSolid;
+  final bool sourceIsAdjustment;
+  final UuidValue? transformEffect;
 
   /// The footage item or composition the clip plays: its take's, when T
   /// has stepped to another.
@@ -588,6 +590,8 @@ class BridgeClip {
     required this.sourceOut,
     required this.sourceIsComp,
     required this.sourceIsSolid,
+    this.sourceIsAdjustment = false,
+    this.transformEffect,
     required this.source,
     this.blend,
     this.label,
@@ -626,6 +630,8 @@ class BridgeClip {
       sourceOut.hashCode ^
       sourceIsComp.hashCode ^
       sourceIsSolid.hashCode ^
+      sourceIsAdjustment.hashCode ^
+      transformEffect.hashCode ^
       source.hashCode ^
       blend.hashCode ^
       label.hashCode ^
@@ -666,6 +672,8 @@ class BridgeClip {
           sourceOut == other.sourceOut &&
           sourceIsComp == other.sourceIsComp &&
           sourceIsSolid == other.sourceIsSolid &&
+          sourceIsAdjustment == other.sourceIsAdjustment &&
+          transformEffect == other.transformEffect &&
           source == other.source &&
           blend == other.blend &&
           label == other.label &&
@@ -3804,9 +3812,14 @@ class LayerReference {
   /// copy carries its offset back with it, so either kind commits to the
   /// same keys.
   List<BridgeEffectInstance> getClipEffects(
-          {required UuidValue clip, required bool onCompClock}) =>
+          {required UuidValue clip,
+          required bool onCompClock,
+          bool? includeTransform}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceGetClipEffects(
-          that: this, clip: clip, onCompClock: onCompClock);
+          that: this,
+          clip: clip,
+          onCompClock: onCompClock,
+          includeTransform: includeTransform);
 
   /// The rows of the template this clip places, as a staged copy to drag,
   /// key and commit through [`Self::set_effects`], as

@@ -2996,6 +2996,7 @@ List<LayerFoldRow> clipFoldRows({
   required BridgeClip clip,
   required Set<String> open,
   BridgeLayerEntry? programmeLayer,
+  BridgeEffectInstanceInfo? Function(BridgeLayerEntry, BridgeClip)? defaultTransform,
 }) {
   final cid = clipFoldPrefix(clip.id);
   final expanded = open.contains(cid);
@@ -3013,10 +3014,7 @@ List<LayerFoldRow> clipFoldRows({
   ];
   if (!expanded) return rows;
   final placement = programmeLayer == null ? null : (entry: programmeLayer, clip: clip);
-  if (placement != null) {
-    rows.add(FoldRetimeRow(clipCurveClock(clip.retime, placement.entry, clip), depth: 2, placement: placement));
-  }
-  for (final effect in clip.effects) {
+  void appendEffect(BridgeEffectInstanceInfo effect, int depth) {
     final fx = placement == null ? effect : clipEffectOnProgrammeClock(effect, placement);
     final path = effectPath(cid, fx.id.toString());
     final fxOpen = open.contains(path);
@@ -3024,7 +3022,7 @@ List<LayerFoldRow> clipFoldRows({
       path: path,
       label: fx.customName ?? effectLabelOf(fx.name),
       open: fxOpen,
-      depth: 2,
+      depth: depth,
       enabled: fx.enabled,
       named: fx.customName != null,
     ));
@@ -3032,11 +3030,38 @@ List<LayerFoldRow> clipFoldRows({
       final values = {for (final v in fx.values) v.id: v.value};
       rows.addAll(effectFoldRows(fx, values,
           path: path,
-          depth: 3,
+          depth: depth + 1,
           open: open,
           row: (param, depth) => FoldEffectParamRow(
               fx, param, values[param.id],
               depth: depth, clip: clip.id, onCompClock: placement != null)));
+    }
+  }
+
+  if (placement != null && !clip.sourceIsAdjustment
+      && (placement.entry.cutInfo ?? placement.entry.info).kind != BridgeLayerKind.audio) {
+    final transformPath = effectPath(cid, (clip.transformEffect ?? clip.id).toString());
+    final openTransform = open.contains(transformPath);
+    final transform = clip.effects.where((effect) => effect.id == clip.transformEffect).firstOrNull
+        ?? (openTransform ? defaultTransform?.call(placement.entry, clip) : null);
+    if (transform != null) {
+      appendEffect(transform, 2);
+    } else {
+      rows.add(FoldGroupRow(path: transformPath, label: l10n.transformSection, open: openTransform, depth: 2));
+    }
+  }
+  if (placement != null && !clip.sourceIsAdjustment) {
+    rows.add(FoldRetimeRow(clipCurveClock(clip.retime, placement.entry, clip), depth: 2, placement: placement));
+  }
+  final effects = clip.effects.where((effect) => effect.id != clip.transformEffect);
+  if (effects.isNotEmpty) {
+    final path = effectsPath(cid);
+    final effectsOpen = open.contains(path);
+    rows.add(FoldGroupRow(path: path, label: l10n.clipEffectsHeading, open: effectsOpen, depth: 2));
+    if (effectsOpen) {
+      for (final effect in effects) {
+        appendEffect(effect, 3);
+      }
     }
   }
   return rows;

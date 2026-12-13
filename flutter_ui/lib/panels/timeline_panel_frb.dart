@@ -704,6 +704,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       });
 
   void _setCutClipOpen(String layer, String path, bool opening) => setState(() {
+        if (path == _editClipFold) _editClipFold = null;
         opening ? _open.add(path) : _open.remove(path);
         if (_animatedOnly || _revealed.containsKey(layer)) {
           opening ? _revealShut.remove(path) : _revealShut.add(path);
@@ -3796,7 +3797,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         final rows = layerRows(
           layers: entries,
           selectedClip: ui.cutClip.value,
-          cutClips: widget.cutLanes == null ? null : _cutRows.openedClips,
+          cutClips: _cutRows.openedClips,
+          cutLayout: widget.cutLanes != null,
           revealedClips: _cutRows.revealedClips,
           open: _open,
           rowHeight: 1,
@@ -3913,7 +3915,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       final rows = layerRows(
         layers: entries,
         selectedClip: ui.cutClip.value,
-        cutClips: widget.cutLanes == null ? null : _cutRows.openedClips,
+        cutClips: _cutRows.openedClips,
+        cutLayout: widget.cutLanes != null,
         revealedClips: _cutRows.revealedClips,
         open: _open,
         rowHeight: 1,
@@ -4911,9 +4914,11 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     final rows = layerRows(
         layers: layers,
         selectedClip: ui.cutClip.value,
-        cutClips: widget.cutLanes == null ? null : _cutRows.openedClips,
+        cutClips: _cutRows.openedClips,
+        cutLayout: widget.cutLanes != null,
         revealedClips: _cutRows.revealedClips,
         open: _viewFolds,
+        defaultClipTransform: _cutRows.defaultTransform,
         rowHeight: t.density.laneRow,
         hasAudio: _hasAudio,
         hasPicture: _hasPicture,
@@ -6091,6 +6096,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                       blockHeights: blockHeights,
                       groupActions: _groupActions(ui, comp),
                       onOpenSequence: _openLayerView,
+                      clipPropertiesOpen: _cutRows.clipOpen,
+                      onClipProperties: _cutRows.toggleClip,
                       captions: _captions,
                       onGraphHeight: (entry, h) => setState(() =>
                           _sequenceGraph[

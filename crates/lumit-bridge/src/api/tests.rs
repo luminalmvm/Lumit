@@ -4937,7 +4937,7 @@ fn a_clips_effects_round_trip_through_the_instance_lookup() {
         .add_clip_effect(clip.id, "blur".into())
         .expect("added");
     let stack = layer
-        .get_clip_effects(clip.id, false)
+        .get_clip_effects(clip.id, false, None)
         .expect("the clip's stack");
     assert_eq!(stack.len(), 1);
     assert!(
@@ -4955,7 +4955,7 @@ fn a_clips_effects_round_trip_through_the_instance_lookup() {
 
     layer.remove_effect(&stack[0]).expect("removed");
     assert!(layer
-        .get_clip_effects(clip.id, false)
+        .get_clip_effects(clip.id, false, None)
         .expect("stack")
         .is_empty());
 

@@ -1988,7 +1988,7 @@ fn feed_layer(
                         ClipSource::Footage(item) => {
                             stamper.stamp(item, clip.held_source_time(at), native)
                         }
-                        ClipSource::Comp(_) => None,
+                        ClipSource::Comp(_) | ClipSource::Adjustment => None,
                         ClipSource::Solid(def) => {
                             feed_solid(h, doc, def);
                             return;
@@ -2518,6 +2518,9 @@ fn feed_source(
                         }
                     }
                     ClipSource::Solid(def) => feed_solid(h, doc, def),
+                    ClipSource::Adjustment => {
+                        h.update(b"adjustment-clip");
+                    }
                     ClipSource::Comp(comp) => {
                         if visited.contains(&comp) {
                             h.update(b"cycle");

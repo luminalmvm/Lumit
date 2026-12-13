@@ -18,6 +18,7 @@ use crate::api::{
     BridgeError,
 };
 
+pub(crate) mod clip_transform;
 mod editorial_clips;
 pub mod clip_peaks;
 mod duplicate;
@@ -1172,6 +1173,9 @@ pub struct BridgeClip {
     pub source_is_comp: bool,
     /// Whether the clip plays a solid: a colour, with no file behind it.
     pub source_is_solid: bool,
+    #[frb(default = false)]
+    pub source_is_adjustment: bool,
+    pub transform_effect: Option<Uuid>,
     /// The footage item or composition the clip plays: its take's, when T
     /// has stepped to another.
     pub source: Uuid,
@@ -1212,7 +1216,7 @@ pub(crate) fn clip_source_duration(
     match source {
         lumit_core::sequence::ClipSource::Comp(id) => Some(doc.comp(id)?.duration.0),
         // A colour is the same for ever, so it can be stretched as far as asked.
-        lumit_core::sequence::ClipSource::Solid(_) => None,
+        lumit_core::sequence::ClipSource::Solid(_) | lumit_core::sequence::ClipSource::Adjustment => None,
         lumit_core::sequence::ClipSource::Footage(id) => {
             let lumit_core::model::ProjectItem::Footage(footage) = doc.item(id)? else {
                 return None;
@@ -1321,6 +1325,8 @@ fn bridge_clip(
         source_out: rational_of(clip.source_out),
         source_is_comp: matches!(clip.source, lumit_core::sequence::ClipSource::Comp(_)),
         source_is_solid: matches!(clip.source, lumit_core::sequence::ClipSource::Solid(_)),
+        source_is_adjustment: clip.source == lumit_core::sequence::ClipSource::Adjustment,
+        transform_effect: clip.effects.iter().find(|e| clip_transform::is_intrinsic(e)).map(|e| e.id),
         source: clip.source.id(),
         blend: clip.blend.map(|blend| {
             lumit_core::model::BlendMode::ALL
@@ -6795,6 +6801,9 @@ impl LayerReference {
             if let Some(clip) = clips.iter().find(overlap) {
                 return Ok(InstanceHome::ClipTransition(clip.id));
             }
+            if let Some(clip) = clips.iter().find(|c| c.id == id && clip_transform::is_intrinsic(instance)) {
+                return Ok(InstanceHome::Clip(clip.id));
+            }
             if let Some(clip) = crate::api::template::copy::clip_of_inputs(&layer, instance) {
                 return Ok(InstanceHome::ClipInputs(clip));
             }
@@ -7119,7 +7128,7 @@ impl LayerReference {
         clip: Option<Uuid>,
         light_names: Option<Vec<String>>,
     ) -> Result<(), BridgeError> {
-        let staged: Vec<EffectInstance> = effects
+        let mut staged: Vec<EffectInstance> = effects
             .iter()
             .map(BridgeEffectInstance::get_effects)
             .collect();
@@ -7133,6 +7142,12 @@ impl LayerReference {
             (None, Some(clip)) => InstanceHome::Clip(clip),
             (None, None) => InstanceHome::Effects,
         };
+        let default_transform = match home {
+            InstanceHome::Clip(id) if staged.first().is_some_and(|fx| fx.id == id && clip_transform::is_intrinsic(fx)) => {
+                self.default_clip_transform(id)?
+            }
+            _ => None,
+        };
         let names = light_names.as_deref();
         self.with_instances_naming(
             home,
@@ -7145,11 +7160,17 @@ impl LayerReference {
                     home,
                     InstanceHome::GraphInputs | InstanceHome::ClipInputs(_)
                 ) && current.is_empty();
+                let offering_transform = default_transform.is_some()
+                    && !current.iter().any(clip_transform::is_intrinsic);
+                let named = &staged[usize::from(offering_transform)..];
                 let same_stack = adopting
-                    || (current.len() == staged.len()
-                        && current.iter().zip(&staged).all(|(a, b)| a.id == b.id));
+                    || (current.len() == named.len()
+                        && current.iter().zip(named).all(|(a, b)| a.id == b.id));
                 if !same_stack {
                     return Err(BridgeError::StaleEffectStack);
+                }
+                if offering_transform && staged.first() == default_transform.as_ref() {
+                    staged.remove(0);
                 }
                 *current = staged;
                 Ok(())
@@ -7175,6 +7196,7 @@ impl LayerReference {
         &self,
         clip: Uuid,
         on_comp_clock: bool,
+        include_transform: Option<bool>,
     ) -> Result<Vec<BridgeEffectInstance>, BridgeError> {
         let (clips, index) = self.clips_and_index(clip)?;
         let offset = if on_comp_clock {
@@ -7186,11 +7208,16 @@ impl LayerReference {
         } else {
             lumit_core::time::Rational::ZERO
         };
-        Ok(clips[index]
-            .effects
-            .iter()
-            .map(|e| BridgeEffectInstance::new(e.clone(), offset))
-            .collect())
+        let mut read = Vec::new();
+        if include_transform == Some(true)
+            && !clips[index].effects.iter().any(clip_transform::is_intrinsic)
+        {
+            if let Some(fx) = self.default_clip_transform(clip)? {
+                read.push(BridgeEffectInstance::new(fx, offset));
+            }
+        }
+        read.extend(clips[index].effects.iter().map(|e| BridgeEffectInstance::new(e.clone(), offset)));
+        Ok(read)
     }
 
     /// Append the effect named `name` to one clip's own stack - the clip arm
@@ -7250,7 +7277,7 @@ impl LayerReference {
             Some(ClipSource::Solid(id)) => doc
                 .solid(id)
                 .map_or(own, |s| (f64::from(s.width), f64::from(s.height))),
-            None => own,
+            Some(ClipSource::Adjustment) | None => own,
         })
     }
 

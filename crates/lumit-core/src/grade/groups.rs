@@ -54,14 +54,14 @@ impl GradeGroup {
 }
 
 /// `layer` as it draws at layer time `lt`: wearing the clip it shows
-/// ([`crate::sequence::worn_at`]), and with each group reference in its stack
+/// ([`crate::sequence::effect_stack::worn_at`]), and with each group reference in its stack
 /// replaced by that group's effects. `None` where it draws as it is stored.
 ///
 /// The render and the frame key both read a layer through this, so a change
 /// to a group's effects changes the picture and the frame's name together.
 #[must_use]
 pub fn worn_at(doc: &Document, layer: &Layer, lt: f64) -> Option<Layer> {
-    let worn = crate::sequence::worn_at(doc, layer, lt);
+    let worn = crate::sequence::effect_stack::worn_at(doc, layer, lt);
     let drawn = worn.as_ref().unwrap_or(layer);
     if !drawn.effects.iter().any(is_reference) {
         return worn;

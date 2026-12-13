@@ -5,7 +5,7 @@ use lumit_core::routes::AudioRoutes;
 fn may_sound(doc: &Document, source: &ClipSource, seen: &mut HashSet<Uuid>) -> bool {
     match source {
         ClipSource::Footage(_) => true,
-        ClipSource::Solid(_) => false,
+        ClipSource::Solid(_) | ClipSource::Adjustment => false,
         ClipSource::Comp(id) => {
             if !seen.insert(*id) {
                 return false;

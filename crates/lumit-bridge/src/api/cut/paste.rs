@@ -104,6 +104,7 @@ impl Edit<'_> {
                                 CompositionReference::footage_span_and_size(&state, f, &self.comp);
                             (w, h)
                         }
+                        ClipSource::Adjustment => (f64::from(self.comp.width), f64::from(self.comp.height)),
                         ClipSource::Solid(id) => {
                             let sd = doc.solid(id).ok_or(BridgeCutResult::Nothing)?;
                             (f64::from(sd.width), f64::from(sd.height))

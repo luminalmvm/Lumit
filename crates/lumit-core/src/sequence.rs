@@ -19,7 +19,7 @@
 //! elsewhere; cutting (§8) and the graph lenses (§9) build on top.
 
 use crate::anim::{Animation, CubicSpan, Keyframe, Property, SideInterp};
-use crate::model::{default_true, is_true, is_zero, Composition, EffectInstance, Layer, LayerKind};
+use crate::model::{default_true, is_true, is_zero, Composition, EffectInstance};
 use crate::retime::Interpolation;
 use crate::time::Rational;
 use serde::{Deserialize, Serialize};
@@ -32,6 +32,7 @@ pub mod placement;
 mod speed;
 pub mod spoken;
 pub mod takes;
+pub mod effect_stack;
 pub mod transition;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,6 +40,7 @@ pub enum ClipSource {
     Footage(Uuid),
     Comp(Uuid),
     Solid(Uuid),
+    Adjustment,
 }
 
 impl ClipSource {
@@ -46,6 +48,7 @@ impl ClipSource {
     pub fn id(self) -> Uuid {
         match self {
             Self::Footage(id) | Self::Comp(id) | Self::Solid(id) => id,
+            Self::Adjustment => Uuid::nil(),
         }
     }
 }
@@ -1410,72 +1413,6 @@ pub fn shown_at(clips: &[Clip], lt: f64) -> Shown<'_> {
         incoming,
         gain,
         opacity,
-    }
-}
-
-#[must_use]
-pub fn worn_at(doc: &crate::model::Document, layer: &Layer, lt: f64) -> Option<Layer> {
-    let LayerKind::Sequence { clips } = &layer.kind else {
-        return None;
-    };
-    if layer.audio_only {
-        return None;
-    }
-    let (shares, lead): (Vec<(&Clip, f64)>, &Clip) = match shown_at(clips, lt) {
-        Shown::Nothing => return None,
-        Shown::One { clip, .. } => (vec![(clip, 1.0)], clip),
-        Shown::Two {
-            outgoing,
-            incoming,
-            gain,
-            ..
-        } => (
-            // An overlap drawn apart draws each clip on its own, each with its own stack.
-            if transition::drawn_apart(doc, layer, outgoing, incoming) {
-                Vec::new()
-            } else {
-                vec![(outgoing, 1.0 - gain), (incoming, gain)]
-            },
-            if gain >= 0.5 { incoming } else { outgoing },
-        ),
-    };
-    let stacked = |clip: &Clip| clip.fx && !clip.effects.is_empty();
-    if !shares.iter().any(|(clip, _)| stacked(clip)) && lead.blend.is_none() {
-        return None;
-    }
-    let mut worn = layer.clone();
-    let mut effects = Vec::new();
-    for (clip, share) in shares {
-        if !stacked(clip) {
-            continue;
-        }
-        let mut stack = clip.effects.clone();
-        crate::preset::shift_keys(&mut stack, clip.place_start);
-        if share < 1.0 {
-            scale_mix(&mut stack, share);
-        }
-        effects.extend(stack);
-    }
-    effects.extend(worn.effects);
-    worn.effects = effects;
-    if let Some(blend) = lead.blend {
-        worn.blend = blend;
-    }
-    Some(worn)
-}
-
-fn scale_mix(effects: &mut [EffectInstance], share: f64) {
-    for effect in effects {
-        for param in &mut effect.params {
-            if param.id != crate::fx::schema::MIX_PARAM {
-                continue;
-            }
-            if let crate::model::EffectValue::Float(mix) = &mut param.value {
-                if let Some(scaled) = crate::anim::remapped(&mix.animation, share, 0.0) {
-                    mix.animation = scaled;
-                }
-            }
-        }
     }
 }
 

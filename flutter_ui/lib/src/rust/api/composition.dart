@@ -1320,6 +1320,15 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceCutHearAngle(
               that: this, clip: clip, angle: angle, on_: on_);
 
+  BridgeGraphicPlacement cutInsertAdjustment(
+          {UuidValue? target, required int startFrame, int? endFrame}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCutInsertAdjustment(
+              that: this,
+              target: target,
+              startFrame: startFrame,
+              endFrame: endFrame);
+
   BridgeGraphicPlacement cutInsertGraphic(
           {required BridgeGraphic graphic,
           required String name,
@@ -1336,6 +1345,19 @@ class CompositionReference {
               startFrame: startFrame,
               endFrame: endFrame,
               template: template);
+
+  BridgeGraphicPlacement cutInsertSolid(
+          {required BridgeSolidDef definition,
+          UuidValue? target,
+          required int startFrame,
+          int? endFrame}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCutInsertSolid(
+              that: this,
+              definition: definition,
+              target: target,
+              startFrame: startFrame,
+              endFrame: endFrame);
 
   /// **Join**: wherever two named clips meet and the later carries
   /// straight on from the earlier, they become one clip, as before a cut

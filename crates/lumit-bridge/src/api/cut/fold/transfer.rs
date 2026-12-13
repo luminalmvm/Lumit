@@ -23,6 +23,7 @@ fn silent_source(doc: &Document, clip: &Clip) -> bool {
     }
     match clip.source {
         ClipSource::Solid(_) => true,
+        ClipSource::Adjustment => false,
         ClipSource::Footage(_) => !clip.audible,
         ClipSource::Comp(id) => doc.comp(id).is_some_and(|c| {
             c.graph.is_none()

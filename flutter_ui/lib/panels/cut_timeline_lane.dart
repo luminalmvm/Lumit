@@ -18,6 +18,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 
 import '../icons/icons.dart' show iconSize;
+import '../state/copies.dart' show shownClipName;
 import 'audio_timeline_fades_frb.dart' show ClipFadePainter;
 import 'clip_fades.dart' show ClipFadeRamp, clipFadeGain;
 import 'copy_ends.dart';
@@ -211,7 +212,7 @@ class CutTrackPainter extends CustomPainter {
         ? (crossing ? moveRows.moved(target, origin, index) : null)
         : (index == target ? origin : null);
     final mark = hover.value;
-    if (track.clips.isEmpty) {
+    if (track.clips.isEmpty && (!track.takesClips || track.layerWave)) {
       _plainBar(canvas, size, held, rippleHeld);
     } else {
       final (lo, hi) = track.window(from, to);
@@ -743,7 +744,7 @@ class CutTrackPainter extends CustomPainter {
     }
     // A copy of a graphics template goes by what its first text control
     // says, so twenty lower thirds read as twenty names.
-    final name = clip.angle?.name ?? clip.copy?.title ?? clip.sourceName;
+    final name = shownClipName(clip);
     if (held != null) _reach(canvas, clip, box, held);
     _fill(canvas, box, label,
         picked: currentSelection().contains(id),
@@ -766,7 +767,7 @@ class CutTrackPainter extends CustomPainter {
     // The buttons on the clip in hand or under the pointer only. A clip with
     // effects keeps its lit fx in the chips at rest.
     final badges = overClip.value == id || currentSelection().contains(id)
-        ? cutBadgesOf(track, clip, box, axis, picture: !sound)
+        ? cutBadgesOf(track, clip, box, axis, picture: !sound && !clip.sourceIsAdjustment)
         : const <(CutBadge, Rect)>[];
     if (sound) {
       // The wave has the whole box, as Vegas draws it, and the name stands

@@ -20,6 +20,7 @@
 
 import 'dart:async';
 import 'dart:math' as math;
+import 'timeline_outline_row_frb.dart' show timelineLayerTwirl;
 import 'dart:ui' as ui;
 
 import 'package:flutter/widgets.dart';
@@ -118,6 +119,8 @@ class SequenceViewFrb extends StatefulWidget {
   /// the view takes on while it is standing in for it.
   final VoidCallback? onSelect;
   final VoidCallback? onClose;
+  final bool Function(UuidValue)? propertiesOpen;
+  final ValueChanged<UuidValue>? onClipProperties;
 
   /// How tall the graph half is right now, and where to report a drag of its
   /// divider. Only the graph resizes: the clip strip is sized for cutting,
@@ -146,6 +149,8 @@ class SequenceViewFrb extends StatefulWidget {
     this.razorFrameAt,
     this.onSelect,
     this.onClose,
+    this.propertiesOpen,
+    this.onClipProperties,
     this.graphHeight = sequenceEnvelopeStrip,
     this.onGraphHeight,
     this.onPreview,
@@ -672,7 +677,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     // the trim commits and the peaks are asked for again.
     final originSeconds = rationalSeconds(clip.placeStart) +
         (moving && drag.grab == _Grab.start ? shift / widget.fps : 0);
-    final picked = _pickIsOurs && sequenceClipPick.value?.clip == clip.id;
+    final picked = _ui?.cutClip.value?.clip == clip.id;
     final edge = picked ? t.accent : t.surface0;
 
     return Positioned(
@@ -784,12 +789,20 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                 // the envelope draws directly underneath, in the space a
                 // picture of the shot was meant to fill. The envelope is
                 // untouched: it is where a clip's speed is read.
-                if (_thumbs['${clip.id}@${clip.startFrame}@${clip.retimed}']
+                if (clip.sourceIsAdjustment)
+                  Center(child: Text(l10n.adjustmentClip,
+                      style: t.small, overflow: TextOverflow.ellipsis))
+                else if (_thumbs['${clip.id}@${clip.startFrame}@${clip.retimed}']
                     case final image?)
                   Padding(
                     padding: const EdgeInsets.all(1),
                     child: RawImage(image: image, fit: BoxFit.contain),
                   ),
+                if (width >= 42 && !widget.razor && widget.onClipProperties != null)
+                  Positioned(left: 7, top: 0,
+                      child: timelineLayerTwirl(t, 'seq-${clip.id}',
+                          widget.propertiesOpen?.call(clip.id) ?? false,
+                          () => widget.onClipProperties!(clip.id))),
               ],
             ),
           ),

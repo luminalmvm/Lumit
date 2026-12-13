@@ -266,7 +266,7 @@ fn heard_in(
                             speed(clip.retime.as_ref(), lt - clip.place_start.to_f64()),
                         )
                     }
-                    ClipSource::Solid(_) => None,
+                    ClipSource::Solid(_) | ClipSource::Adjustment => None,
                 })
         }
         LayerKind::Precomp { comp } => {

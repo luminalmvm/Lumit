@@ -169,6 +169,8 @@ class LayerArea extends StatelessWidget {
   final ValueListenable<TimelineSelection> selection;
 
   final void Function(BridgeLayerEntry entry)? onOpenSequence;
+  final bool Function(UuidValue)? clipPropertiesOpen;
+  final void Function(String layer, UuidValue clip)? onClipProperties;
 
   final CaptionTracks? captions;
 
@@ -335,6 +337,8 @@ class LayerArea extends StatelessWidget {
     required this.staggerOrdered,
     required this.selection,
     this.onOpenSequence,
+    this.clipPropertiesOpen,
+    this.onClipProperties,
     this.captions,
     this.onGraphHeight,
     this.sequenceBlanks = const [],
@@ -1028,6 +1032,9 @@ class LayerArea extends StatelessWidget {
                                               onSelect(rows[i].entry.layer),
                                           onClose: () => onOpenSequence
                                               ?.call(rows[i].entry),
+                                          propertiesOpen: clipPropertiesOpen,
+                                          onClipProperties: onClipProperties == null
+                                              ? null : (clip) => onClipProperties!(rows[i].id, clip),
                                           // Whatever the row grew, less
                                           // the two clip rows: the
                                           // rest is the graph's, so

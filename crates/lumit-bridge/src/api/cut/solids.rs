@@ -1,6 +1,8 @@
 //! A solid from the Project panel put down in the Cut workspace.
 
+use super::place::graphics::BridgeGraphicPlacement;
 use super::*;
+use crate::api::assets::{BridgeSolidDef, linear_of};
 
 /// How long a solid is when it is put down, in seconds, as long as a still.
 const SOLID_SECONDS: i64 = 5;
@@ -37,5 +39,65 @@ impl Edit<'_> {
         row.clips.push(clip);
         row.clips = placed(std::mem::take(&mut row.clips), dropped, false);
         self.commit()
+    }
+}
+
+impl CompositionReference {
+    #[frb(sync)]
+    pub fn cut_insert_solid(
+        &self,
+        definition: BridgeSolidDef,
+        target: Option<Uuid>,
+        start_frame: i64,
+        end_frame: Option<i64>,
+    ) -> Result<BridgeGraphicPlacement, BridgeError> {
+        let mut placement = None;
+        let result = cut(self, |mut edit| {
+            if edit.comp.graph.is_some() {
+                return Err(BridgeError::InvalidComp.into());
+            }
+            let at = edit.time(start_frame.max(0))?;
+            let end = match end_frame {
+                Some(frame) => edit.time(frame)?,
+                None => edit.time(edit.comp.frame_rate.nearest_frame_at(CompTime(
+                    at.checked_add(Rational::new(SOLID_SECONDS, 1)?)?,
+                )))?,
+            };
+            let length = end.checked_sub(at)?;
+            if length <= Rational::ZERO {
+                return Err(BridgeError::InvalidTime.into());
+            }
+            let (width, height) = (definition.width.max(1), definition.height.max(1));
+            let doc = self.document()?;
+            let (source, _, mut ops) = crate::edits::white_solid_ops(&doc, width, height);
+            for op in &mut ops {
+                if let Op::AddItem { item, .. } = op {
+                    if let ProjectItem::Solid(solid) = item.as_mut() {
+                        solid.colour = linear_of(definition.colour);
+                        if !definition.name.trim().is_empty() {
+                            solid.name = definition.name.clone();
+                        }
+                    }
+                }
+            }
+            let row = edit.overlay_row_for_size(target, at, end, width, height)?;
+            let clip = Clip::new(
+                ClipSource::Solid(source),
+                Rational::ZERO,
+                length,
+                at,
+                length,
+            );
+            placement = Some(BridgeGraphicPlacement {
+                layer: LayerReference::new(self.project_id(), self.id(), edit.rows[row].id),
+                clip: clip.id,
+            });
+            edit.rows[row].clips.push(clip);
+            edit.first = ops;
+            edit.commit()
+        })?;
+        placement
+            .filter(|_| result == BridgeCutResult::Done)
+            .ok_or(BridgeError::InvalidLayer)
     }
 }

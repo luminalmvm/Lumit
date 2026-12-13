@@ -67,6 +67,7 @@ pub(crate) fn natural(
             lumit_core::multicam::nested_for(doc, clip).map(|n| (n.width, n.height))
         }
         ClipSource::Solid(def) => doc.solid(def).map(|s| (s.width, s.height)),
+        ClipSource::Adjustment => None,
     }
 }
 

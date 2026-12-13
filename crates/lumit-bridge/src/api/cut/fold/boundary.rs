@@ -134,6 +134,9 @@ pub(super) fn issue(
         }
         if let LayerKind::Sequence { clips: row } = &layer.kind {
             for c in row {
+                if c.source == ClipSource::Adjustment && clips.contains(&c.id) {
+                    return Some(BridgeFoldIssue::LayerOrder);
+                }
                 if c.effects
                     .iter()
                     .chain(&c.inputs)

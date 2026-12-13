@@ -1951,7 +1951,7 @@ impl HeadlessRenderer {
                                 })
                             })
                         }
-                        lumit_core::sequence::ClipSource::Solid(_) => Vec::new(),
+                        lumit_core::sequence::ClipSource::Solid(_) | lumit_core::sequence::ClipSource::Adjustment => Vec::new(),
                     };
                     for item in items {
                         if let Some(ProjectItem::Footage(f)) = doc.item(item) {
@@ -3434,7 +3434,7 @@ impl AudioJobsBuilder {
                     Some((item, sound))
                 }
                 lumit_core::sequence::ClipSource::Comp(_) => None,
-                lumit_core::sequence::ClipSource::Solid(_) => continue,
+                lumit_core::sequence::ClipSource::Solid(_) | lumit_core::sequence::ClipSource::Adjustment => continue,
             };
             let (start_s, end_s) = spans[i];
             let (clip_in, clip_out) = (start_s.max(in_s), end_s.min(out_s));
@@ -3722,7 +3722,7 @@ impl AudioJobsBuilder {
                         lumit_core::sequence::ClipSource::Comp(comp) => {
                             self.kind_has_audio(doc, &LayerKind::Precomp { comp }, visited)
                         }
-                        lumit_core::sequence::ClipSource::Solid(_) => false,
+                        lumit_core::sequence::ClipSource::Solid(_) | lumit_core::sequence::ClipSource::Adjustment => false,
                     };
                     if sounds {
                         has = true;

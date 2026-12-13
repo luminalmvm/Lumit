@@ -149,6 +149,13 @@ effects and curves in either view. Its effects and keys travel with it when move
 to another track. The layer's own effects, automation and routing stay with the
 layer. A track with zero clips shows an empty lane and remains a drop target.
 
+Cut shows Video and Audio tracks by default. **Composition layers** reveals the timing
+rows of authored layers in the same workspace. Their contribution to the composition
+continues while their timing rows are hidden. The Mixer owns bus controls. Inserting a
+solid from Cut creates its Project asset and adds a clip in one undo step. A free,
+targeted Video track can hold a solid, title, shape or adjustment just as it holds
+footage or a composition.
+
 An adjustment clip is a timed item on a Video track. During its span it processes
 the composited picture below that track. A title above it stays outside the
 adjustment. Drag the adjustment above the title and the preview shows the new

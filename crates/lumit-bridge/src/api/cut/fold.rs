@@ -277,7 +277,7 @@ impl Edit<'_> {
             }
             ClipSource::Footage(item) => item,
             // A colour has nothing inside it to open.
-            ClipSource::Solid(_) => return Err(BridgeCutResult::Nothing.into()),
+            ClipSource::Solid(_) | ClipSource::Adjustment => return Err(BridgeCutResult::Nothing.into()),
         };
         if self.rows[r].locked {
             return Err(BridgeCutResult::Locked.into());

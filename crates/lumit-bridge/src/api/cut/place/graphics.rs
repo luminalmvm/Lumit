@@ -147,11 +147,22 @@ fn graphic_source(
 }
 
 impl Edit<'_> {
-    fn overlay_row(
+    pub(super) fn overlay_row(
         &mut self,
         target: Option<Uuid>,
         at: Rational,
         end: Rational,
+    ) -> Result<usize, BridgeError> {
+        self.overlay_row_for_size(target, at, end, self.comp.width, self.comp.height)
+    }
+
+    pub(in crate::api::cut) fn overlay_row_for_size(
+        &mut self,
+        target: Option<Uuid>,
+        at: Rational,
+        end: Rational,
+        width: u32,
+        height: u32,
     ) -> Result<usize, BridgeError> {
         let target_index = match target {
             Some(id) => self
@@ -176,6 +187,13 @@ impl Edit<'_> {
         } else {
             target_index
         };
+        let vacant = |r: usize| {
+            let row = &self.rows[r];
+            !row.audio_only && !row.locked && !row.clips.iter().any(|c| covers(c, at, end))
+        };
+        if let Some(row) = target.and_then(|id| self.row_of(id)).filter(|&r| vacant(r)) {
+            return Ok(row);
+        }
         let available = self
             .comp
             .layers
@@ -186,19 +204,11 @@ impl Edit<'_> {
                 layer.switches.visible && !layer.is_adjustment() && layer.matte.is_none()
             })
             .filter_map(|l| self.row_of(l.id))
-            .find(|&r| {
-                let row = &self.rows[r];
-                !row.audio_only && !row.locked && !row.clips.iter().any(|c| covers(c, at, end))
-            });
+            .find(|&r| vacant(r));
         if let Some(r) = available {
             return Ok(r);
         }
-        let r = self.add_row(
-            None,
-            false,
-            f64::from(self.comp.width),
-            f64::from(self.comp.height),
-        );
+        let r = self.add_row(None, false, f64::from(width), f64::from(height));
         self.rows[r].at = target_index;
         Ok(r)
     }

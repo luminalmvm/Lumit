@@ -452,6 +452,9 @@ impl<'a> Edit<'a> {
         let proj = self.of.project()?;
         let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
         let doc = state.store.snapshot();
+        if clip.source == ClipSource::Adjustment {
+            return Ok(None);
+        }
         if let ClipSource::Footage(item) = clip.source {
             if let Some(ProjectItem::Footage(f)) = doc.item(item) {
                 if is_still(&state, f) {
@@ -580,7 +583,10 @@ impl<'a> Edit<'a> {
                         .any(|b| covers(a, b.place_start, b.place_end()))
                 });
                 // Anything else is overwritten, as Vegas does.
-                if met.iter().all(crossing) && met.len() <= 2 && !crowded {
+                if (met.is_empty() || (clip.source != ClipSource::Adjustment
+                        && met.iter().all(|other| other.source != ClipSource::Adjustment)))
+                    && met.iter().all(crossing) && met.len() <= 2 && !crowded
+                {
                     continue;
                 }
             }
@@ -647,6 +653,7 @@ impl<'a> Edit<'a> {
     }
 
     fn batch(mut self) -> Cut<Option<Op>> {
+        place::adjustment::validate(&self.rows)?;
         self.settle_transitions()?;
         relink::relink(&mut self.rows);
         let (project, comp) = (self.of.project_id(), self.comp.id);
@@ -761,7 +768,7 @@ impl<'a> Edit<'a> {
         }
         Ok(match clip.source {
             ClipSource::Footage(item) => !self.kinds_of(item)?.0,
-            ClipSource::Comp(_) | ClipSource::Solid(_) => false,
+            ClipSource::Comp(_) | ClipSource::Solid(_) | ClipSource::Adjustment => false,
         })
     }
 
