@@ -14,7 +14,8 @@ Chorus is an **Audio** effect.
 ## What it does
 
 Copies of the sound are read from a delay line whose length an oscillator moves, and mixed
-back in. Mode sets how far the sweep travels: far for a chorus, short for a flanger.
+back in. Mode sets how far the sweep travels: far for a chorus, short for a flanger. The
+right channel's sweep sits a quarter of a cycle from the left's.
 
 ## Parameters
 
@@ -35,8 +36,8 @@ back in. Mode sets how far the sweep travels: far for a chorus, short for a flan
 
 ## What each control does
 
-- **Mode**: 0 chorus, 1 flanger. The chorus sweeps up to 10 milliseconds and the flanger up
-  to 2.25.
+- **Mode**: 0 chorus, 1 flanger. The chorus sweeps up to 10 milliseconds either side of
+  Delay and the flanger up to 2.25.
 - **Rate**: cycles a second.
 - **Depth**: how much of the mode's travel the sweep uses.
 - **Delay**: the middle of the sweep, in milliseconds.
@@ -44,7 +45,7 @@ back in. Mode sets how far the sweep travels: far for a chorus, short for a flan
   other way up.
 - **Voices**: how many copies each channel reads.
 - **Spread**: how far apart in the cycle the copies sit.
-- **Wet**: how much of the copies is heard. At 0 the sound comes through untouched.
+- **Wet**: how much of the output is the copies. At 0 the sound comes through untouched.
 
 ## Related
 

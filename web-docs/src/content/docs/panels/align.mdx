@@ -7,7 +7,9 @@ sidebar:
 
 import Shot from "../../../components/Shot.astro";
 
-The **Align** panel holds three grids. **Window ▸ Panels ▸ Align** opens it.
+The **Align** panel holds three grids. It sits shut in the stack on the right of the
+**Edit** workspace. Click its header to twirl it open, or tick **Window ▸ Panels ▸ Align**
+in another workspace.
 
 <Shot file="align.png" caption="The Align panel, with a layer selected." eager/>
 
@@ -34,9 +36,10 @@ The three buttons under **Composition** are **Fit to comp**, **Fit to comp width
 - A layer whose Anchor point or Position is keyed keeps its anchor point, and a notice says so.
 - A keyed Position takes a key at the playhead under **Composition** and **Selection**.
 - A Position driven by an expression stays put.
-- The grids are greyed with nothing selected, or only cameras, lights and audio layers. The
-  fit buttons are greyed on Null layers too.
-- Nothing moves unless a Viewer showing the composition is open.
+- The grids are greyed with nothing selected, or only cameras, lights, audio and bus
+  layers. The fit buttons are greyed on Null layers too, and on a layer whose Scale or
+  Position is driven by an expression.
+- The grids move nothing unless a Viewer showing the composition is open.
 
 ## Related
 

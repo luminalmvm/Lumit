@@ -2266,10 +2266,8 @@ mod tests {
 
         let grid = |s: &DocumentStore| s.snapshot().comp(comp_id).unwrap().beat_grid;
         assert_eq!(grid(&store), None, "a comp opens with no beat grid");
-        let confirmed = crate::model::BeatGrid {
-            bpm: 128.0,
-            phase: crate::time::Rational::new(1, 100).unwrap(),
-        };
+        let confirmed =
+            crate::markers::BeatGrid::new(128.0, crate::time::Rational::new(1, 100).unwrap());
         store
             .commit(Op::SetBeatGrid {
                 comp: comp_id,
@@ -2283,10 +2281,10 @@ mod tests {
             store
                 .commit(Op::SetBeatGrid {
                     comp: comp_id,
-                    grid: Some(crate::model::BeatGrid {
-                        bpm: 0.0,
-                        phase: crate::time::Rational::ZERO,
-                    }),
+                    grid: Some(crate::markers::BeatGrid::new(
+                        0.0,
+                        crate::time::Rational::ZERO
+                    )),
                 })
                 .is_err(),
             "a grid with no tempo is no grid"

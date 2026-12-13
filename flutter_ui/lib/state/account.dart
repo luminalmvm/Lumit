@@ -18,11 +18,11 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io' hide Platform;
-import 'dart:isolate';
 import 'dart:math';
 
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:lumit_flutter/src/rust/api/account.dart' show stretchPassword;
 
 import 'external_links.dart';
 import 'secret_store.dart';
@@ -239,29 +239,11 @@ class Friends {
 
 enum SignInWith { google, discord, apple }
 
-/// How many times a password is stretched, and the shortest one taken. The
-/// count is the one OWASP gives for PBKDF2 with SHA-256.
-const int _stretch = 600000;
+/// The shortest password taken.
 const int shortestPassword = 10;
 
-Future<String> passwordKey(String email, String password) => Isolate.run(() {
-      final salt = sha256
-          .convert(utf8.encode('lumit-cloud/v1/${email.trim().toLowerCase()}'))
-          .bytes;
-      final hmac = Hmac(sha256, utf8.encode(password));
-      var block = hmac.convert([...salt, 0, 0, 0, 1]).bytes;
-      final key = Uint8List.fromList(block);
-      for (var round = 1; round < _stretch; round++) {
-        block = hmac.convert(block).bytes;
-        for (var i = 0; i < key.length; i++) {
-          key[i] ^= block[i];
-        }
-      }
-      return _hex(key);
-    });
-
-String _hex(List<int> bytes) =>
-    [for (final b in bytes) b.toRadixString(16).padLeft(2, '0')].join();
+Future<String> passwordKey(String email, String password) =>
+    stretchPassword(email: email.trim().toLowerCase(), password: password);
 
 Uint8List _random(int count) {
   final random = Random.secure();

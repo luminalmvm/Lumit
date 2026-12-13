@@ -13,7 +13,7 @@ sets out. Each of Lumit's commands is a tool, named with `_` for `.`: `comp.list
 
 ## A first program
 
-`drive.mjs` renders a half-size frame of every composition in a project, with Node.js:
+`drive.mjs` exports a half-size frame of every composition in a project, with Node.js:
 
 ```js
 import { spawn } from "node:child_process";
@@ -80,11 +80,18 @@ Each frame is written beside the project. Closing standard input ends **lumit-cl
 - A command that fails answers `isError: true`, and the text is the reason.
 - Nothing is saved until `project_save` is called. A `--project` file that is not there yet
   starts a new, empty project, which saves there.
+- With `--project` there is no Viewer: `comp_open` does nothing, and `comp_active` answers
+  the project's composition when it has only one.
+- With `--project`, a key given no `interp` is linear. In the project open in Lumit it takes
+  **New keyframes** from [**Settings ▸ Timeline**](/use/settings/#timeline) on each side it
+  gives no `in` or `out`: **Hold**, or **Bezier** as an easy ease, and linear otherwise.
 
 The limits on files, saves and exports are in
 [Command line](/use/command-line/#let-another-program-edit-a-project). Without `--project`,
 **lumit-cli mcp** edits the project open in Lumit instead, once **Settings ▸ General ▸ Let
-other programs drive Lumit** is on.
+other programs drive Lumit** is on. Lumit shows the `clientInfo.name` given in `initialize`
+while the program is connected. See
+[Command line](/use/command-line/#let-another-program-edit-the-project-open-in-lumit).
 
 ## The tools
 
@@ -113,9 +120,9 @@ printed.
 | Method | Answers |
 | --- | --- |
 | `initialize` | `protocolVersion`, `capabilities` and `serverInfo`. The version is the one the program asked for when it is `2025-11-25`, `2025-06-18`, `2025-03-26` or `2024-11-05`, and `2025-11-25` otherwise. |
-| `server/discover` | `supportedVersions`, `capabilities`, `ttlMs` and `cacheScope`. |
+| `server/discover` | `supportedVersions`, `capabilities`, `ttlMs`, `cacheScope`, and `serverInfo` under `_meta`. |
 | `ping` | `{}`. |
-| `tools/list` | `tools`, each with `name`, `description` and `inputSchema`, and `ttlMs` of an hour. |
+| `tools/list` | `tools`, each with `name`, `description` and `inputSchema`, `ttlMs` of an hour, and `cacheScope`. |
 | `tools/call` | `content` and `isError`. Takes `name` and `arguments`. |
 
 `serverInfo` is `{ "name": "lumit", "version": "..." }`, and `capabilities` is

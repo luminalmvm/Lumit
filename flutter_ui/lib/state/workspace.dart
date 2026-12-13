@@ -2072,8 +2072,7 @@ class Workspace extends ChangeNotifier {
   /// on "the user asked for this arrangement" must not fire on those; and
   /// because re-applying the preset already in force notifies nobody else.
   ///
-  /// The Timeline is the listener: the Audio arrangement's board draws the
-  /// sound lanes open, which a dock tree cannot say.
+  /// The Timeline is the listener, for the Retiming arrangement's speed graph.
   final ValueNotifier<int> presetApplied = ValueNotifier<int>(0);
 
   /// Which shipped preset the arrangement was last set to, for the toolbar's

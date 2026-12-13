@@ -12,6 +12,9 @@ Every one can be changed there. See [Settings](/use/settings/#shortcuts).
 
 <Shot file="customise-keyboard.png" caption="The keyboard on the Shortcuts page. Filled keys work anywhere, outlined ones in one panel." eager/>
 
+A command with more than one shortcut shows its first in the table in Settings.
+**Keyboard** there shows every one.
+
 `Ctrl` is written for Windows and Linux. On macOS it is `⌘`, `Alt` is `⌥` and `Shift` is
 `⇧`. `Numpad` keys are on the number pad. The number pad's `+`, `-` and `.` count as the
 main keys of the same name.
@@ -27,11 +30,15 @@ tooltips and **Settings ▸ Shortcuts** show each key as the layout prints it.
 - **Anywhere** works in every panel.
 - A panel's own group works while that panel is the active one, and takes a key from
   **Anywhere** there. As shipped, `L` in the Timeline and `I`, `O`, `,`, `.`, `B`, `N`,
-  `Ctrl+K` and `Ctrl+Shift+K` in the Cut timeline are taken this way.
+  `Ctrl+K` and `Ctrl+Shift+K` in the Cut timeline are taken this way. So are `1` to `9` in
+  the Cut timeline and the Viewer, `Home`, `End` and `Alt+L` in the Colour panels, `Home`
+  in the Mixer, and `Delete`, `Backspace`, `,`, `.`, `Shift+F3` and `Ctrl+Shift+F` in the
+  Transcript panel.
 - **Tools** and **Panels** work in every panel, on keys the active panel and **Anywhere**
   have not taken.
 - The **Timeline** group also works in the Audio timeline. The **Cut timeline** group also
   works in a Viewer showing a source view.
+- The **Colour panels** group works in the Grade, Grade nodes, Shots and Gallery panels.
 
 No shortcut runs while a text field has the keyboard or a dialogue is open.
 
@@ -59,6 +66,8 @@ No shortcut runs while a text field has the keyboard or a dialogue is open.
 | Next edit point | `Ctrl+.` |
 | Previous marker | `Ctrl+Alt+←` |
 | Next marker | `Ctrl+Alt+→` |
+| Go to the previous caption | `Ctrl+Alt+↑` |
+| Go to the next caption | `Ctrl+Alt+↓` |
 | Add or remove a keyframe at the playhead | `Alt+K` |
 | Add or remove a Position keyframe | `Alt+Shift+P` |
 | Add or remove a Scale keyframe | `Alt+Shift+S` |
@@ -94,6 +103,7 @@ No shortcut runs while a text field has the keyboard or a dialogue is open.
 | Import footage | `Ctrl+I` |
 | Export the composition | `Ctrl+Alt+M` |
 | Save the frame at the playhead | `Ctrl+Alt+Shift+M` |
+| Export as Lottie or SVG | `Ctrl+Shift+M` |
 | Export on another computer | `Alt+M` |
 | New composition | `Ctrl+N` |
 | Select every layer | `Ctrl+A` |
@@ -114,6 +124,7 @@ No shortcut runs while a text field has the keyboard or a dialogue is open.
 | New Null layer | `Ctrl+Alt+Shift+Y` |
 | New Sequence layer | `Ctrl+Alt+Shift+S` |
 | New Audio layer | `Ctrl+Alt+Shift+A` |
+| New bus | `Ctrl+Alt+Shift+B` |
 | Layer settings | `Ctrl+Shift+Y` |
 | Next blend mode | `Shift+=` |
 | Previous blend mode | `Shift+-` |
@@ -146,11 +157,17 @@ No shortcut runs while a text field has the keyboard or a dialogue is open.
 | Look at all layers | `Ctrl+Shift+\` |
 | Apply the last effect again | `Ctrl+Alt+Shift+E` |
 | Remove every effect from the selected layers | `Ctrl+Shift+E` |
-| Copy the layer's grade | `Alt+Shift+C` |
-| Paste the grade onto the selected layers | `Alt+Shift+V` |
+| Learn the noise | `Alt+L` |
+| Show only what the effect removes | `Alt+N` |
+| Copy the shot's grade | `Alt+Shift+C` |
+| Paste the grade onto the picked shots | `Alt+Shift+V` |
+| Show or hide the video monitor | `Ctrl+F11` |
+| Change the matte view | `Shift+H` |
 | Switch to workspace 1 to 9 | `Alt+Shift+1` to `Alt+Shift+9` |
 | Add marker 0 to 9 at the playhead | `Shift+0` to `Shift+9` |
 | Go to marker 0 to 9 | `0` to `9` |
+| Stabilise the selected layers | Not set |
+| Open the Portfolio window | Not set |
 
 ## Tools
 
@@ -224,6 +241,7 @@ The last three work in the Viewer, ahead of what the keys mean elsewhere. `F` an
 | Collapse all layers | `` Ctrl+Alt+` `` |
 | Expand all layers | `` Ctrl+Alt+Shift+` `` |
 | Rename the layer | `Enter` |
+| Add to controls | `Ctrl+Alt+A` |
 | Show or hide the layer | `X` |
 
 ## Viewer
@@ -261,6 +279,9 @@ The last three work in the Viewer, ahead of what the keys mean elsewhere. `F` an
 | Switch to the Bottom view | `Ctrl+Numpad 7` |
 | Reset the 3D view | `Numpad 5` |
 | Switch wireframe on or off | `Shift+Z` |
+| Switch to the next angle | `Ctrl+Shift+→` |
+| Switch to the previous angle | `Ctrl+Shift+←` |
+| Cut to angle 1 to 9 | `1` to `9` |
 | Show models as they export | Not set |
 | Show models shaded | Not set |
 | Show models as wireframes | Not set |
@@ -268,7 +289,8 @@ The last three work in the Viewer, ahead of what the keys mean elsewhere. `F` an
 | Show models' normals | Not set |
 | Show or hide face orientation | Not set |
 
-`Esc` goes back to the last 3D view when nothing else on screen takes it.
+`Esc` goes back to the last 3D view when nothing else on screen takes it. `1` to `9` go to
+their markers when no multicam clip is under the playhead.
 
 ## Graph editor
 
@@ -302,6 +324,8 @@ The last three work in the Viewer, ahead of what the keys mean elsewhere. `F` an
 | Show or hide the Audio panel | `Ctrl+4` |
 | Show or hide the Text panel | `Ctrl+6` |
 | Show or hide the Paragraph panel | `Ctrl+7` |
+| Move the panel to a new window | Not set |
+| Move the panel to the main window | Not set |
 
 ## Effect controls
 
@@ -309,6 +333,7 @@ The last three work in the Viewer, ahead of what the keys mean elsewhere. `F` an
 | --- | --- |
 | Rename the selected effect | `Enter` |
 | Duplicate the selected effects | `Ctrl+D` |
+| Add to controls | `Ctrl+Alt+A` |
 
 ## Cut timeline
 
@@ -369,6 +394,81 @@ The last three work in the Viewer, ahead of what the keys mean elsewhere. `F` an
 | Zoom to fit | `\` |
 | Previous edit point | `↑` |
 | Next edit point | `↓` |
+| Switch to the next angle | `Ctrl+Shift+→` |
+| Switch to the previous angle | `Ctrl+Shift+←` |
+| Switch picture and sound together | `Ctrl+Alt+1` |
+| Switch the picture only | `Ctrl+Alt+2` |
+| Switch the sound only | `Ctrl+Alt+3` |
+| Show the next page of angles | `Ctrl+Shift+↓` |
+| Show the previous page of angles | `Ctrl+Shift+↑` |
+| Cut to angle 1 to 9 | `1` to `9` |
+| Switch to angle 1 to 9 | `Alt+1` to `Alt+9` |
+
+`1` to `9` go to their markers when no multicam clip is under the playhead.
+
+## Captions panel
+
+| Action | Shortcut |
+| --- | --- |
+| Split the caption at the playhead | `Ctrl+Shift+D` |
+| Join the selected captions | `Ctrl+J` |
+| Add a caption at the playhead | `Ctrl+Alt+C` |
+
+## Transcript panel
+
+| Action | Shortcut |
+| --- | --- |
+| Delete the selected words and close the gap | `Delete`, `Backspace`, `'` |
+| Delete the selected words and leave a gap | `;` |
+| Put back the selected removed words | `R` |
+| Correct the selected words | `Enter`, `F2` |
+| Insert the selected words at the playhead | `,` |
+| Overwrite with the selected words at the playhead | `.` |
+| Next result | `F3` |
+| Previous result | `Shift+F3` |
+| Mark the selected words as the work area | `X` |
+| Review filler words | `Ctrl+Shift+F` |
+| Review pauses | `Ctrl+Alt+P` |
+
+The arrow keys, `Home` and `End` move the caret in the Transcript panel, and `Ctrl+=` and
+`Ctrl+-` change its text size. They have no row in Settings. See
+[Editing by transcript](/use/editing-by-transcript/).
+
+## Colour panels
+
+| Action | Shortcut |
+| --- | --- |
+| Add a serial node | `Alt+S` |
+| Add a parallel node | `Alt+P` |
+| Add a layer node | `Alt+L` |
+| Add an outside node | `Alt+O` |
+| Grab a still | `Ctrl+Alt+G` |
+| Previous shot | `↑` |
+| Next shot | `↓` |
+| First shot | `Home` |
+| Last shot | `End` |
+| Apply the previous shot's grade | `=` |
+| Apply the grade from two shots back | `-` |
+| Show or hide the Lightbox | `Ctrl+Alt+L` |
+| Show or hide the reference | `Ctrl+Alt+C` |
+| Apply memory 1 to 8 | `Alt+1` to `Alt+8` |
+| Keep the grade in memory 1 to 8 | `Ctrl+Alt+1` to `Ctrl+Alt+8` |
+
+## Mixer
+
+| Action | Shortcut |
+| --- | --- |
+| Previous strip | `←` |
+| Next strip | `→` |
+| Raise the fader by 0.5 dB | `↑` |
+| Lower the fader by 0.5 dB | `↓` |
+| Raise the fader by 0.1 dB | `Shift+↑` |
+| Lower the fader by 0.1 dB | `Shift+↓` |
+| Return the fader to 0 dB | `Home` |
+| Mute or unmute the strip | `M` |
+| Solo or unsolo the strip | `S` |
+| Solo the strip alone | `Alt+S` |
+| Next automation mode | `A` |
 
 ## Commands with no row
 
@@ -379,6 +479,7 @@ an imported keymap file.
 | --- |
 | Turn looping on or off |
 | Minimise every track, or restore them |
+| Open the library |
 | Reveal Volume |
 | New Card layer |
 | Project from camera |

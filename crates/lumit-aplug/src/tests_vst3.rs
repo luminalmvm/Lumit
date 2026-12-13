@@ -31,6 +31,7 @@ use crate::discover::{scan, ScanOptions};
 use crate::process::{ParamEvent, INTERLEAVED_LEN};
 use crate::schema::schema_of;
 use crate::tests::{a_ramp, action_log_of, built_cdylib, fixture_lock, reset_log_of, skipped};
+use crate::transport::Transport;
 use crate::vst3::{join_state, split_state};
 use crate::VST3_HOST_ACTIONS;
 
@@ -200,8 +201,13 @@ fn the_vst3_order_of_actions_is_the_one_written_down() {
     };
     let host = LocalHost::open(&module, &setup).expect("the reporter opens");
     let mut output = vec![0.0f32; INTERLEAVED_LEN];
-    host.process(&a_ramp(), &mut output, &[], 0)
-        .expect("one block");
+    host.process(
+        &a_ramp(),
+        &mut output,
+        &[],
+        Transport::new(0, 0, 48_000, None),
+    )
+    .expect("one block");
     drop(host);
 
     assert_eq!(action_log_of(&binary), VST3_HOST_ACTIONS.to_vec());
@@ -225,7 +231,7 @@ fn a_vst3_gain_plugin_multiplies_every_sample_exactly() {
 
     let input = a_ramp();
     let mut output = vec![0.0f32; INTERLEAVED_LEN];
-    host.process(&input, &mut output, &[], 0)
+    host.process(&input, &mut output, &[], Transport::new(0, 0, 48_000, None))
         .expect("one block");
 
     // A half of a nought-to-four range is an eighth normalised, and both are
@@ -318,7 +324,8 @@ fn a_vst3_param_sweep_arrives_as_sorted_per_block_points() {
                 value: f64::from(block) * 0.1 + 0.02,
             },
         ];
-        host.process(&input, &mut output, &events, i64::from(block) * 512)
+        let at = Transport::new(i64::from(block) * 512, 0, 48_000, None);
+        host.process(&input, &mut output, &events, at)
             .expect("one block");
     }
 

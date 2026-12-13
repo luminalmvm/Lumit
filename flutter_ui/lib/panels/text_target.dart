@@ -78,9 +78,15 @@ mixin TextTargetState<T extends StatefulWidget> on State<T> {
         onPaste: _copiedParagraph == null
             ? null
             : () => commitText(
-                ui, target, reflow((_) => _copiedParagraph!)),
-        onReset: () =>
-            commitText(ui, target, reflow((_) => plainParagraphStyle)),
+                ui,
+                target,
+                reflow((p) =>
+                    _copiedParagraph!.copyWith(orientation: p.orientation))),
+        onReset: () => commitText(
+            ui,
+            target,
+            reflow((p) =>
+                plainParagraphStyle.copyWith(orientation: p.orientation))),
         child: child,
       );
 

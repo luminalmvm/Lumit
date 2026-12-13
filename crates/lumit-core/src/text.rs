@@ -33,6 +33,7 @@ use crate::anim::Property;
 
 pub mod keys;
 pub mod number;
+pub mod orientation;
 pub mod ports;
 pub mod selector;
 mod spoken;
@@ -1014,14 +1015,6 @@ pub enum TextAlign {
     Right,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub enum VerticalAlign {
-    #[default]
-    Top,
-    Middle,
-    Bottom,
-}
-
 /// How a Text layer's letters are set: the font, the spacing, the scale and
 /// the outline.
 ///
@@ -1202,7 +1195,9 @@ pub struct ParagraphStyle {
     #[serde(default, skip_serializing_if = "is_nought")]
     pub box_height: f32,
     #[serde(default, skip_serializing_if = "is_default")]
-    pub vertical: VerticalAlign,
+    pub vertical: orientation::VerticalAlign,
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub orientation: orientation::TextOrientation,
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }

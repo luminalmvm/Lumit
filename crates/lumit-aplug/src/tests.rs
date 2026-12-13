@@ -19,6 +19,7 @@ use crate::describe::{describe, describe_module};
 use crate::discover::{clap_search_paths, search_paths};
 use crate::process::{ParamEvent, INTERLEAVED_LEN};
 use crate::schema::schema_of;
+use crate::transport::Transport;
 use crate::HOST_ACTIONS;
 
 pub(crate) fn fixture_lock() -> MutexGuard<'static, ()> {
@@ -245,8 +246,13 @@ fn the_order_of_actions_is_the_one_written_down() {
     };
     let host = LocalHost::open(&module, &setup).expect("the reporter opens");
     let mut output = vec![0.0f32; INTERLEAVED_LEN];
-    host.process(&a_ramp(), &mut output, &[], 0)
-        .expect("one block");
+    host.process(
+        &a_ramp(),
+        &mut output,
+        &[],
+        Transport::new(0, 0, 48_000, None),
+    )
+    .expect("one block");
     drop(host);
 
     assert_eq!(action_log(), HOST_ACTIONS.to_vec());
@@ -267,7 +273,7 @@ fn a_gain_plugin_multiplies_every_sample_exactly() {
 
     let input = a_ramp();
     let mut output = vec![0.0f32; INTERLEAVED_LEN];
-    host.process(&input, &mut output, &[], 0)
+    host.process(&input, &mut output, &[], Transport::new(0, 0, 48_000, None))
         .expect("one block");
 
     // Halving is exact in binary, so this is sample-for-sample and not
@@ -339,7 +345,7 @@ fn properties_win_over_a_stale_state() {
 
     let input = vec![1.0f32; INTERLEAVED_LEN];
     let mut output = vec![0.0f32; INTERLEAVED_LEN];
-    host.process(&input, &mut output, &[], 0)
+    host.process(&input, &mut output, &[], Transport::new(0, 0, 48_000, None))
         .expect("one block");
     assert!(
         output.iter().all(|sample| *sample == 2.0),
@@ -381,7 +387,8 @@ fn a_param_sweep_arrives_as_sorted_per_block_events() {
                 value: f64::from(block) * 0.1 + 0.02,
             },
         ];
-        host.process(&input, &mut output, &events, i64::from(block) * 512)
+        let at = Transport::new(i64::from(block) * 512, 0, 48_000, None);
+        host.process(&input, &mut output, &events, at)
             .expect("one block");
     }
 

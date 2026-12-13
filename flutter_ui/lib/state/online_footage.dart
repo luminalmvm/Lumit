@@ -14,8 +14,10 @@
 // kept online and in step with the server. Nothing here is on a rebuild path.
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io' hide Platform;
 import 'dart:math';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
@@ -76,6 +78,14 @@ const Duration _roomBeat = Duration(minutes: 5);
 
 const Duration _beat = Duration(seconds: 30);
 
+const int _small = 4 << 20;
+
+const int _bunchBytes = 16 << 20;
+
+const int _bunchFiles = 64;
+
+const Duration _gather = Duration(seconds: 2);
+
 class OnlineFootage extends ChangeNotifier {
   final LumitState app;
   final AccountState account;
@@ -126,6 +136,8 @@ class OnlineFootage extends ChangeNotifier {
   /// The server would store nothing more because the host's Lumit Pro has
   /// ended, as far as the last file sent could tell.
   bool _unpaid = false;
+
+  bool _noBatch = false;
 
   /// Every seal and open in flight is stopped together, so each remembers
   /// how many stops there had been when it began.
@@ -179,6 +191,7 @@ class OnlineFootage extends ChangeNotifier {
     _notBefore.clear();
     originalsBytes = 0;
     finished = 0;
+    _noBatch = false;
     full = false;
     _next = null;
     _roomAsked = DateTime(0);
@@ -427,30 +440,155 @@ class OnlineFootage extends ChangeNotifier {
   Future<void> _lane(bool sending) async {
     while (true) {
       final project = _project;
-      final move = moves
-          .where((move) =>
-              move.sending == sending &&
-              move.stage == MoveStage.waiting &&
-              !move._tried)
-          .firstOrNull;
+      final move = _waiting(sending);
       if (project == null || move == null || app.share.away) return;
-      move
-        ..stage = MoveStage.working
-        .._tried = true;
-      _tell();
-      Object? failed;
-      try {
-        await (sending ? _give(project, move) : _get(project, move));
-      } catch (e) {
-        failed = e;
+      final ended =
+          await (sending ? _giveSome(project, move) : _getSome(project, move));
+      for (final move in ended.keys) {
+        move._http?.close(force: true);
+        move._http = null;
       }
-      move._http?.close(force: true);
-      move._http = null;
       // The project closed under it, and took the list with it.
       if (project != _project) return;
-      _settle(move, failed);
+      ended.forEach(_settle);
       _tell();
     }
+  }
+
+  OnlineMove? _waiting(bool sending) => moves
+      .where((move) =>
+          move.sending == sending &&
+          move.stage == MoveStage.waiting &&
+          !move._tried)
+      .firstOrNull;
+
+  void _begin(OnlineMove move) {
+    move
+      ..stage = MoveStage.working
+      .._tried = true;
+    _tell();
+  }
+
+  Future<Object?> _caught(Future<void> Function() run) async {
+    try {
+      await run();
+      return null;
+    } catch (e) {
+      return e;
+    }
+  }
+
+  void _spread(List<OnlineMove> bunch, int done) {
+    for (final move in bunch) {
+      move.done = min(max(done, 0), move.total);
+      done -= move.total;
+    }
+  }
+
+  Map<OnlineMove, Object?> _failedTogether(
+          List<OnlineMove> bunch, Object? failed) =>
+      {
+        for (final move in bunch)
+          move: move._cancelled || !bunch.any((other) => other._cancelled)
+              ? failed
+              : const _Stopped('stopped'),
+      };
+
+  Map<OnlineMove, Object?> _failedBatch(
+      List<OnlineMove> bunch, Object failed) {
+    if (failed is! CloudError || failed.status != HttpStatus.notFound) {
+      return _failedTogether(bunch, failed);
+    }
+    _noBatch = true;
+    return {for (final move in bunch) move: const _Stopped('stopped')};
+  }
+
+  Future<Map<OnlineMove, Object?>> _giveSome(
+      ProjectReference project, OnlineMove first) async {
+    _begin(first);
+    final Directory folder;
+    try {
+      folder = await Directory.systemTemp.createTemp('lumit-online-');
+    } catch (e) {
+      return {first: e};
+    }
+    final ended = <OnlineMove, Object?>{};
+    final bunch = <OnlineMove, File>{};
+    try {
+      final gathering = Stopwatch()..start();
+      var bytes = 0, count = 0;
+      for (OnlineMove? move = first; move != null;) {
+        final next = move;
+        final sealed =
+            File('${folder.path}${Platform.pathSeparator}${count++}');
+        final failed = await _caught(() => _seal(project, next, sealed));
+        if (failed != null) {
+          ended[next] = failed;
+        } else if (next.total <= _small && !_noBatch) {
+          bunch[next] = sealed;
+          bytes += next.total;
+        } else {
+          ended[next] = await _caught(() => _give(next, sealed));
+          break;
+        }
+        move = project == _project &&
+                !app.share.away &&
+                bunch.length < _bunchFiles &&
+                bytes + _small <= _bunchBytes &&
+                gathering.elapsed < _gather
+            ? _waiting(true)
+            : null;
+        if (move != null) _begin(move);
+      }
+      for (final move in bunch.keys.where((move) => move._cancelled).toList()) {
+        bunch.remove(move);
+        ended[move] = const _Stopped('cancelled');
+      }
+      final moving = bunch.keys.toList();
+      if (moving.length == 1) {
+        ended[moving.single] =
+            await _caught(() => _give(moving.single, bunch[moving.single]!));
+      } else if (moving.isNotEmpty) {
+        final failed = await _caught(() => _giveBunch(bunch, folder));
+        ended.addAll(failed == null
+            ? {for (final move in moving) move: null}
+            : _failedBatch(moving, failed));
+      }
+    } finally {
+      try {
+        await folder.delete(recursive: true);
+      } catch (_) {
+        // Still held for a moment by whatever was reading it.
+      }
+    }
+    return ended;
+  }
+
+  Future<Map<OnlineMove, Object?>> _getSome(
+      ProjectReference project, OnlineMove first) async {
+    _begin(first);
+    final bunch = [first];
+    var bytes = first.total;
+    for (final move in moves) {
+      if (_noBatch || first.total > _small || bunch.length == _bunchFiles) {
+        break;
+      }
+      if (move.sending ||
+          move.stage != MoveStage.waiting ||
+          move._tried ||
+          move.total > _small ||
+          bytes + move.total > _bunchBytes) {
+        continue;
+      }
+      bunch.add(move);
+      bytes += move.total;
+    }
+    bunch.skip(1).forEach(_begin);
+    final failed = await _caught(() => _fetch(bunch));
+    if (failed != null) return _failedBatch(bunch, failed);
+    return {
+      for (final move in bunch) move: await _caught(() => _get(project, move)),
+    };
   }
 
   void _settle(OnlineMove move, Object? failed) {
@@ -542,54 +680,162 @@ class OnlineFootage extends ChangeNotifier {
   Never _refused(int stops, String code) =>
       throw _Stopped(stops == _stops ? code : 'stopped');
 
-  Future<void> _give(ProjectReference project, OnlineMove move) async {
+  Future<void> _seal(
+      ProjectReference project, OnlineMove move, File sealed) async {
     final source = await move.item.onlineGive(original: move.original);
     _check(move);
     if (source == null) throw const _Stopped('nothing');
-    final folder = await Directory.systemTemp.createTemp('lumit-online-');
-    try {
-      final sealed = File('${folder.path}${Platform.pathSeparator}sealed');
-      final stops = _stops;
-      if (!await project.onlineSeal(source: source, sealed: sealed.path)) {
-        _check(move);
-        _refused(stops, 'nothing');
-      }
+    final stops = _stops;
+    if (!await project.onlineSeal(source: source, sealed: sealed.path)) {
       _check(move);
-      final size = await sealed.length();
-      final begun = await _ask('POST', move, '', {'size': size});
-      // Someone else got it there first.
-      if (begun['have'] == true) return;
-      move.total = size;
-      final http = move._http = HttpClient()
-        ..connectionTimeout = const Duration(seconds: 10)
-        ..userAgent = 'Lumit';
-      final parts = await sendParts(
-        http,
-        sealed,
-        size: size,
-        partSize: begun['part_size'] is int ? begun['part_size'] as int : 0,
-        count: begun['parts'] is int ? begun['parts'] as int : 0,
-        at: (part) {
-          final online = _online;
-          if (online == null) throw const _Stopped('stopped');
-          return Uri.parse('$cloudUrl/v1/online/${online.id}/footage/'
-              '${move.key}/${move._kind}/parts/$part');
-        },
-        headers: () async => {'X-Lumit-Online': _online?.access ?? ''},
-        onProgress: (done) {
-          move.done = done;
+      _refused(stops, 'nothing');
+    }
+    _check(move);
+    move.total = await sealed.length();
+  }
+
+  Future<void> _give(OnlineMove move, File sealed) async {
+    final size = move.total;
+    final begun = await _ask('POST', move, '', {'size': size});
+    // Someone else got it there first.
+    if (begun['have'] == true) return;
+    final http = move._http = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 10)
+      ..userAgent = 'Lumit';
+    final parts = await sendParts(
+      http,
+      sealed,
+      size: size,
+      partSize: begun['part_size'] is int ? begun['part_size'] as int : 0,
+      count: begun['parts'] is int ? begun['parts'] as int : 0,
+      at: (part) {
+        final online = _online;
+        if (online == null) throw const _Stopped('stopped');
+        return Uri.parse('$cloudUrl/v1/online/${online.id}/footage/'
+            '${move.key}/${move._kind}/parts/$part');
+      },
+      headers: () async => {'X-Lumit-Online': _online?.access ?? ''},
+      onProgress: (done) {
+        move.done = done;
+        _tell();
+      },
+      check: () => _check(move),
+      limit: () => prefs.shareUpLimit * 1024,
+    );
+    await _ask('POST', move, '/finish', {'parts': parts});
+  }
+
+  Future<void> _giveBunch(Map<OnlineMove, File> bunch, Directory folder) async {
+    final list = utf8.encode(jsonEncode({
+      'files': [
+        for (final move in bunch.keys)
+          {'key': move.key, 'kind': move._kind, 'size': move.total},
+      ],
+    }));
+    final bytes = BytesBuilder(copy: false)
+      ..add(Uint8List(4)
+        ..buffer.asByteData().setUint32(0, list.length, Endian.little))
+      ..add(list);
+    for (final sealed in bunch.values) {
+      bytes.add(await sealed.readAsBytes());
+    }
+    final body = await File('${folder.path}${Platform.pathSeparator}bunch')
+        .writeAsBytes(bytes.takeBytes());
+    final size = await body.length();
+    final moving = bunch.keys.toList();
+    final http = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 10)
+      ..userAgent = 'Lumit';
+    for (final move in moving) {
+      move._http = http;
+    }
+    await sendParts(
+      http,
+      body,
+      size: size,
+      partSize: size,
+      count: 1,
+      at: (_) {
+        final online = _online;
+        if (online == null) throw const _Stopped('stopped');
+        return Uri.parse('$cloudUrl/v1/online/${online.id}/footage/batch');
+      },
+      headers: () async => {'X-Lumit-Online': _online?.access ?? ''},
+      onProgress: (done) {
+        _spread(moving, done - 4 - list.length);
+        _tell();
+      },
+      check: () {
+        if (moving.any((move) => move._cancelled)) {
+          throw const _Stopped('cancelled');
+        }
+      },
+      limit: () => prefs.shareUpLimit * 1024,
+    );
+  }
+
+  Future<void> _fetch(List<OnlineMove> bunch) async {
+    final online = _online;
+    final sealed = <OnlineMove, File>{
+      for (final move in bunch)
+        if (move.item.onlineRoom(original: move.original) case final room?)
+          if (!File('$room.sealed').existsSync()) move: File('$room.sealed'),
+    };
+    if (online == null || sealed.length < 2) return;
+    final moving = sealed.keys.toList();
+    final http = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 10)
+      ..userAgent = 'Lumit';
+    for (final move in moving) {
+      move._http = http;
+    }
+    const patience = Duration(seconds: 30);
+    final HttpClientResponse answer;
+    try {
+      final request = await http.getUrl(
+          Uri.parse('$cloudUrl/v1/online/${online.id}/footage/batch')
+              .replace(queryParameters: {
+        'files':
+            [for (final move in moving) '${move.key}/${move._kind}'].join(','),
+      }));
+      request.headers.set('X-Lumit-Online', online.access);
+      answer = await request.close().timeout(patience);
+    } catch (_) {
+      throw const CloudError('offline');
+    }
+    if (answer.statusCode != HttpStatus.ok) {
+      answer.listen(null).cancel().ignore();
+      throw CloudError(answer.statusCode == 404 ? 'not_found' : 'unknown',
+          answer.statusCode);
+    }
+    final got = BytesBuilder(copy: false);
+    var told = DateTime.now();
+    try {
+      await for (final chunk in paced(
+          answer.timeout(patience), () => prefs.shareDownLimit * 1024)) {
+        got.add(chunk);
+        _spread(moving, got.length);
+        final now = DateTime.now();
+        if (now.difference(told).inMilliseconds >= 100) {
+          told = now;
           _tell();
-        },
-        check: () => _check(move),
-        limit: () => prefs.shareUpLimit * 1024,
-      );
-      await _ask('POST', move, '/finish', {'parts': parts});
-    } finally {
-      try {
-        await folder.delete(recursive: true);
-      } catch (_) {
-        // Still held for a moment by whatever was reading it.
+        }
       }
+    } catch (_) {
+      throw const CloudError('offline');
+    }
+    final bytes = got.takeBytes();
+    if (bytes.length != moving.fold(0, (sum, move) => sum + move.total)) {
+      throw const CloudError('offline');
+    }
+    var at = 0;
+    for (final MapEntry(key: move, value: file) in sealed.entries) {
+      await file.parent.create(recursive: true);
+      await writeChecked(
+          Stream.value(Uint8List.sublistView(bytes, at, at + move.total)),
+          null,
+          file.path);
+      at += move.total;
     }
   }
 

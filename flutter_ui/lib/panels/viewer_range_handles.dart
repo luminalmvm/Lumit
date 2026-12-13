@@ -16,7 +16,8 @@ import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeLayerKind;
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart' show UuidValue;
 import '../state/staged_edit.dart';
-import '../state/layer_bounds.dart' show measuredText;
+import '../state/layer_bounds.dart'
+    show fromLying, isVerticalText, lyingText, measuredText, toLying;
 import 'graph_maths.dart' show evaluateScalar, rationalSeconds;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'text_animator_rows_frb.dart';
@@ -124,8 +125,14 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
     if (bars.isEmpty) return const SizedBox.shrink();
     final document = box.layer.getText();
     if (document == null) return const SizedBox.shrink();
-    final block = measuredText(document);
+    final vertical = isVerticalText(document);
+    final block = lyingText(measuredText(document), vertical);
     if (block.lines.isEmpty) return const SizedBox.shrink();
+    Offset screen(double x, double y) {
+      final p = fromLying(Offset(x, y), vertical);
+      return box.map.toScreen(p.dx, p.dy);
+    }
+
     var left = double.infinity, right = double.negativeInfinity;
     for (final line in block.lines) {
       if (line.carets.isEmpty) continue;
@@ -177,7 +184,7 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
             (valueOf(bar, _Grip.start) + valueOf(bar, _Grip.end)) / 2 +
                 offset),
       };
-      return box.map.toScreen(x, yOf(row));
+      return screen(x, yOf(row));
     }
 
     TextAnimatorValue valueOfGrip(_Grip g) => switch (g) {
@@ -212,21 +219,27 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
           width: 12,
           height: 12,
           child: MouseRegion(
-            cursor: SystemMouseCursors.resizeLeftRight,
-            child: GestureDetector(
+            cursor: vertical
+                ? SystemMouseCursors.resizeUpDown
+                : SystemMouseCursors.resizeLeftRight,
+            child: _AlongDrag(
               key: ValueKey<String>(
                   'viewer-range-${bar.animator}-${bar.selector}-${g.name}'),
-              behavior: HitTestBehavior.opaque,
-              dragStartBehavior: DragStartBehavior.down,
-              onHorizontalDragStart: (_) => setState(() {
+              vertical: vertical,
+              onStart: (_) => setState(() {
                 _held = (bar, g);
                 _from = valueOf(bar, g);
                 _dragged = _from;
               }),
-              onHorizontalDragUpdate: (d) {
+              onUpdate: (d) {
                 // Screen px to layer px along the bar, then to per cent.
-                final a = box.map.layerOf(p);
-                final b = box.map.layerOf(p + Offset(d.delta.dx, 0));
+                final a = toLying(box.map.layerOf(p), vertical);
+                final b = toLying(
+                    box.map.layerOf(p +
+                        (vertical
+                            ? Offset(0, d.delta.dy)
+                            : Offset(d.delta.dx, 0))),
+                    vertical);
                 final v = (_dragged ?? _from) + vOf(bar.s, b.dx - a.dx);
                 setState(() => _dragged = v);
                 showLiveSelector(
@@ -239,7 +252,7 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
                     Provider.of<LumitState>(context, listen: false).project,
                     () => write(bar, g, v));
               },
-              onHorizontalDragEnd: (_) {
+              onEnd: (_) {
                 final v = _dragged;
                 setState(() {
                   _held = null;
@@ -255,7 +268,7 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
                   _tick.cancel();
                 }
               },
-              onHorizontalDragCancel: () {
+              onCancel: () {
                 setState(() {
                   _held = null;
                   _dragged = null;
@@ -280,8 +293,8 @@ class _ViewerRangeHandlesState extends State<ViewerRangeHandles> {
                 lines: [
                   for (var row = 0; row < bars.length; row++)
                     (
-                      box.map.toScreen(left, yOf(row)),
-                      box.map.toScreen(right, yOf(row)),
+                      screen(left, yOf(row)),
+                      screen(right, yOf(row)),
                       at(row, bars[row], _Grip.start),
                       at(row, bars[row], _Grip.end),
                     ),
@@ -355,4 +368,38 @@ class _HandlePainter extends CustomPainter {
   @override
   bool shouldRepaint(_HandlePainter old) =>
       old.grip != grip || old.colour != colour;
+}
+
+class _AlongDrag extends StatelessWidget {
+  const _AlongDrag({
+    super.key,
+    required this.vertical,
+    required this.onStart,
+    required this.onUpdate,
+    required this.onEnd,
+    required this.onCancel,
+    required this.child,
+  });
+
+  final bool vertical;
+  final GestureDragStartCallback onStart;
+  final GestureDragUpdateCallback onUpdate;
+  final GestureDragEndCallback onEnd;
+  final GestureDragCancelCallback onCancel;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        dragStartBehavior: DragStartBehavior.down,
+        onHorizontalDragStart: vertical ? null : onStart,
+        onHorizontalDragUpdate: vertical ? null : onUpdate,
+        onHorizontalDragEnd: vertical ? null : onEnd,
+        onHorizontalDragCancel: vertical ? null : onCancel,
+        onVerticalDragStart: vertical ? onStart : null,
+        onVerticalDragUpdate: vertical ? onUpdate : null,
+        onVerticalDragEnd: vertical ? onEnd : null,
+        onVerticalDragCancel: vertical ? onCancel : null,
+        child: child,
+      );
 }

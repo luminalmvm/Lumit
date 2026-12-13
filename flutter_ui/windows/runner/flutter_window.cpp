@@ -423,6 +423,8 @@ bool FlutterWindow::OnCreate() {
             floating::Adopt(
                 floating_window, GetHandle(), BoolArgument(*args, "title"),
                 BoolArgument(*args, "onTop"), BoolArgument(*args, "quiet"),
+                static_cast<int>(IntArgument(*args, "minWidth")),
+                static_cast<int>(IntArgument(*args, "minHeight")),
                 [this](const char* told, HWND window) {
                   TellWindow(told, window);
                 });

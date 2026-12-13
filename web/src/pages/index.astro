@@ -145,6 +145,13 @@ import Closing from "../components/home/Closing.astro";
   html.lens body > main {
     background-color: var(--color-ink);
   }
+  /* Drawn without the graphics card the lens holds a frame for a second, so
+     the page goes out of focus through a plain blur instead. */
+  html.software.lens body > header,
+  html.software.lens body > main,
+  html.software.lens body > footer {
+    filter: blur(5px);
+  }
 </style>
 
 <script>

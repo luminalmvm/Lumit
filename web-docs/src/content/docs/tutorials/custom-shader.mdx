@@ -54,8 +54,9 @@ The composition needs a second layer to fade to.
 **2. Open its graph.** Press **Open graph** on the effect. The Node graph panel shows one
 box, **Result**.
 
-**3. Add the boxes.** Press `Ctrl+Space` over the canvas and pick **Picture**. Do the same
-for **Second picture**, **Mix** and **Parameter**.
+**3. Add the boxes.** Press `Ctrl+Space` over the canvas and pick **Picture**. It lands at
+the top left of the canvas. Drag it aside, then do the same for **Second picture**, **Mix**
+and **Parameter**.
 
 **4. Wire the two pictures in.** Drag from Picture's **colour** socket to Mix's **a**, and
 from Second picture's **colour** to Mix's **b**.
@@ -64,13 +65,18 @@ from Second picture's **colour** to Mix's **b**.
 
 **6. Wire the result.** Drag from Mix's **value** to Result's **colour**.
 
-**7. Leave the graph.** Press `Escape`.
+**7. Name the row.** Right-click the Parameter box, choose **Rename**, type *Amount* and
+press `Enter`.
 
-**8. Choose the second layer.** In Effect controls, set the shader's **Second input** to
+<Shot file="custom-shader-boxes.webp" caption="The graph after step 7." />
+
+**8. Leave the graph.** Press `Escape`.
+
+**9. Choose the second layer.** In Effect controls, set the shader's **Second input** to
 the other layer.
 
-**9. Fade.** Drag the row the Parameter box added from 0 to 1. The first layer gives way
-to the second.
+**10. Fade.** Drag the **Amount** row from 0 to 1. The first layer gives way to the
+second.
 
 ## Related
 

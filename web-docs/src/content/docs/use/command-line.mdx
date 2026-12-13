@@ -5,6 +5,8 @@ sidebar:
   order: 19.8
 ---
 
+import Shot from "../../../components/Shot.astro";
+
 **lumit-cli** is Lumit without its window. It exports a composition of a project, runs a
 JavaScript or After Effects (`.jsx`) script on a project, and lets another program edit a
 project over MCP.
@@ -58,8 +60,11 @@ lumit-cli export <project.lum or template.lumt> [--comp <name>]... [--all-comps]
 - **--data**: a CSV, TSV or JSON file of rows for a
   [graphics template](/use/graphics-templates/#data): one export for each row, its controls set
   from the columns of their names. **--comp** names the template, and **--out** is the files'
-  name, which takes `{Column}`, `{row}`, `{comp}` and `{date}`.
-- **--rows**: with **--data**, the first and last row to export, counting from 1.
+  name, which takes `{Column}`, `{row}`, `{comp}` and `{date}`. Without **--out**, or with a
+  folder for it, each file is named `{comp} {row}`. Not with **--all-comps**.
+- **--rows**: with **--data**, the first and last row to export, counting from 1, such as
+  `1-20`, or one row, such as `5`. A row below 1, or a last row before the first, is refused.
+  A first row past the file's last fails.
 
 Without **--preset**, the file is an H.264 mp4 with sound, at the composition's own size and
 rate. Without **--range**, it covers the work area where one is set and the whole
@@ -70,11 +75,12 @@ uses are looked for first.
 
 A Lottie, dotLottie or SVG lists what won't come across on standard error, a line each.
 
-Each composition is exported in turn, to its own file. One that fails is named on standard
-error, the rest still export, and the exit status is 1.
+Each composition, or each row of **--data**, is exported in turn, to its own file. One that
+fails is named on standard error, the rest still export, and the exit status is 1.
 
 Footage that is missing, and frames of an image sequence that could not be read, are named
-on standard error.
+on standard error. So is a row with a cell that could not be read, which keeps the
+template's own value there.
 
 ## Run a script
 
@@ -91,7 +97,8 @@ lumit-cli run <script.js> [--project <project.lum>] [--save | --save-as <file>] 
 
 A script that fails or is stopped saves nothing. A file asked for with
 `lumit.chooseFile` comes back empty, and `alert` prints to standard error. A script's
-window is cancelled as soon as it is shown.
+window is cancelled as soon as it is shown. A key the script gives no interpolation is
+linear, whatever [**New keyframes**](/make/scripts/#what-commands-refuse) is set to.
 
 A script's saves, footage and exports go where it says. A relative path is read from the
 folder the command runs in. The script reads and writes text files as in Lumit, in
@@ -117,7 +124,7 @@ JavaScript as one undo step. Standard output carries only the protocol's message
 - Footage is imported only from the project's folder and the folders inside it.
 - Exports and frames go only into the project's folder, never over a file already there.
   One export runs at a time, and it stops when the program closes its end.
-- `comp_frame` renders a frame of a composition to a PNG, and sends the picture back with
+- `comp_frame` exports a frame of a composition as a PNG, and sends the picture back with
   its path when it is 2 MB or smaller.
 - A relative path is read from the project's folder. A network path or a device is refused.
 - `script_run` reads no files, and stops after a minute.
@@ -154,12 +161,15 @@ lumit-cli mcp
 
 Without `--project`, **mcp** edits the project open in Lumit, with the same tools. It needs
 **Settings ▸ General ▸ Let other programs drive Lumit**, which is off until turned on. With
-the setting off, or Lumit closed, **mcp** stops with exit status 1.
+the setting off, or Lumit closed, **mcp** stops with exit status 1. When Lumit cannot start
+listening, a notice reads **Other programs could not be let in**.
 
 - Every edit is a step in **History**. `script_run` is one step, and covers the window with
   **Stop** until it ends. It has no time limit.
-- While a program is connected, the top line names it. **Disconnect** lets it go, and
-  so does turning the setting off. **mcp** then stops with exit status 1.
+- While a program is connected, the top line reads its name and **is driving Lumit**, or
+  **A program is driving Lumit** when it gives none. **Disconnect** lets it go, and
+  so does turning the setting off, which also stops a `script_run` that is running. **mcp**
+  then stops with exit status 1.
 - One program at a time. A second is refused.
 - Footage, saves and exports keep to the project's folder, as with `--project`. A project
   that has not been saved yet is not saved, imported into or exported from.
@@ -167,6 +177,8 @@ the setting off, or Lumit closed, **mcp** stops with exit status 1.
   two seconds.
 - A tool called while a script runs in Lumit, or with no project open, is refused.
 - A message longer than 32 MB ends the connection.
+
+<Shot file="command-line-live-program.webp" caption="The top line while a program named Edit assistant is connected." eager/>
 
 Lumit listens on a named pipe on Windows and a socket file on macOS and Linux, never on a
 network port. The name is random, and it is kept with a secret in a file only the signed-in

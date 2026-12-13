@@ -24,15 +24,16 @@ canvas. The console opens. Type `glow` and pick **[Glow](/effects/stylise/glow/)
 arrives wired to the Read.
 
 **4. Add a Merge.** Press `Ctrl+Space` over the canvas and pick
-**[Merge](/effects/compositing/merge/)**.
+**[Merge](/effects/compositing/merge/)**. With Glow still picked, it arrives with Glow's
+**Output** wired to its **A**.
 
-**5. Wire the glow over the footage.** Drag from Glow's **Output** to Merge's **A**, and
-from the Read's output to Merge's **B**.
+**5. Wire the glow over the footage.** Drag from the Read's output to Merge's **B**. If
+nothing is on **A**, drag from Glow's **Output** to it.
 
 **6. Wire the Output.** Drag from Merge's **Output** to the Output box. The Viewer shows
 the result.
 
-**7. Set the blend.** On the Merge box, set **Mode** to **Screen**.
+**7. Set the blend.** Click the twirl on the Merge box and set **Mode** to **Screen**.
 
 ## Give it a row
 
@@ -40,7 +41,8 @@ the result.
 
 **2. Name it.** With the Input picked, set **Label** in the Node panel to `Strength`.
 
-**3. Wire it.** Drag from the Input's socket to Glow's **Intensity** socket.
+**3. Wire it.** Click the twirl on Glow's box, then drag from the Input's socket to Glow's
+**Intensity** socket.
 
 <Shot file="node-graph-composition-graph.webp" caption="The graph so far, with a Strength Input wired into Glow's Intensity." eager/>
 
@@ -61,8 +63,9 @@ Input reads nothing while the graph is viewed on its own.
 
 **5. Apply the graph.** Press `Ctrl+Space` and pick the graph under **Node graphs**.
 
-The layer's effect is headed by the graph's name and carries the **Strength** row, **Mix**
-and **Matte**. **Open graph** on it goes back to the graph.
+The layer's effect is headed by the graph's name and carries the **Strength** row, with
+**Mix** and **Matte** in its **Compositing** fold. **Open graph** on it goes back to the
+graph.
 
 ## Related
 

@@ -497,12 +497,21 @@ class _DragValueFieldState extends State<DragValueField>
     _focus.addListener(() {
       if (!_focus.hasFocus && _editing) _commitText();
     });
+    _held = Provider.of<LumitState?>(context, listen: false)?.heldTyping;
+    _held?.add(_flushOpen);
+  }
+
+  Set<VoidCallback>? _held;
+
+  void _flushOpen() {
+    if (_editing && mounted) _commitText();
   }
 
   @override
   void dispose() {
     // The chip lives in the Overlay rather than under this field, so a field
     // disposed mid-drag would leave it on screen over whatever came next.
+    _held?.remove(_flushOpen);
     _hideLadder();
     _staged.cancel();
     _closeGroup();

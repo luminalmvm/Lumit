@@ -8,7 +8,8 @@ sidebar:
 import Shot from "../../../components/Shot.astro";
 
 The Shots panel lists every [shot](/use/grading/#shots) of the composition in time order,
-each as a tile with its graded picture.
+each as a tile with its graded picture. It is in the **Colour** workspace, and **Window ▸
+Panels ▸ Shots** opens it.
 
 <Shot file="shots.png" caption="The Shots panel, with the current shot outlined." eager/>
 
@@ -16,21 +17,32 @@ each as a tile with its graded picture.
 
 - The picture is the shot alone, with its grade, at its middle frame. It is made again after
   the shot's stack changes.
-- The number sits top left, outlined brightly while the shot has a grade switched on.
+- The number sits top left, outlined brightly while the shot counts as
+  [graded](#the-header).
 - The shot's name sits under the picture, and its version's name when it has more than one.
 - A dot, top right, marks a shot in a [grade group](/use/grading/#groups), in the group's
   colour.
 - The current shot has a bright border, and the other picked shots a stronger hairline.
 
-The tiles run across the panel, or down it when the panel is taller than wide.
+The tiles run across the panel, or down it when the panel is taller than wide. The panel
+scrolls to keep the current shot in view.
 
 ## The header
 
 How many shots there are, **All**, **Graded** and **Ungraded**, which filter the tiles,
 **Clip colour** and **Lightbox**.
 
+**Graded** shows the shots with a Colour effect switched on. A shot whose whole grade is
+bypassed is under **Ungraded**.
+
+A shot's [Group grade](/effects/colour/group-grade/) effects count. A shot in a grade group,
+or one using a [shared node](/use/grading/#shared-nodes), is under **Graded** with no grade
+of its own, and stays there while **Bypass grade** is on.
+
 **Clip colour** shows only the shots of one label colour: the clip's own, else its layer's.
 Its menu offers **Every colour** and the Timeline's label chips.
+
+<Shot file="shots-clip-colour.webp" caption="The Clip colour menu, with Every colour ticked." />
 
 ## The Lightbox
 
@@ -47,8 +59,8 @@ panel's do. Press it again, or `Escape`, to put the panel back.
   [Cut timeline](/use/cutting/) picks it, and the playhead moves to the shot's first frame if
   it was outside.
 - `Ctrl`+click adds a shot to the pick, or takes it out. The current shot stays current.
-- `Shift`+click picks every shot between the last one clicked and this one, and makes this
-  one current.
+- `Shift`+click picks every shot between the last one clicked on its own and this one, and
+  makes this one current.
 - Double-click a clip's tile to bring up the Cut timeline, where it is in the workspace.
   Any other double-click brings up the Timeline.
 
@@ -70,9 +82,9 @@ picked shot. The other rows act on the tile's shot alone.
 | --- | --- |
 | **Copy grade** | Puts the shot's grade on the clipboard. |
 | **Paste grade** | Puts the clipboard's grade in place of the shot's. |
-| **Apply grade from previous shot** | Puts the grade of the shot before it in time in place of its own. |
+| **Apply grade from previous shot** | Puts the grade of the shot before it in time in place of its own. Where that shot has no grade, this one loses its own. |
 | **Apply grade from two shots back** | The same, from the shot two before it. |
-| **Reset grade** | Puts every node of the grade back to its defaults, keys dropped. |
+| **Reset grade** | Puts every node of the grade back to its defaults, keys dropped. **Space** and **Combine** stay. |
 | **Versions ▸** | The shot's versions, ticked on the live one, then **New version**, **Duplicate version**, **Rename…** and **Delete version**. See [Versions](/use/grading/#versions). |
 | **Group ▸** | **New group from selection**, then each group, ticked on the one the shots share, to join. **Rename group…** and **Delete group** while the shots share one group, and **Leave group**. See [Groups](/use/grading/#groups). |
 | **Match to current shot** | Matches the shot, read at its middle frame, to the current one, read at the playhead when the playhead is in it, else at its middle frame. |

@@ -227,6 +227,7 @@ List<TransformGroup> transformGroups({
         ]),
       ];
 
+  if (kind == BridgeLayerKind.audio || kind == BridgeLayerKind.bus) return [];
   if (kind == BridgeLayerKind.camera) {
     return [
       // Inert on a one-node camera, so it is not shown there: the rows a

@@ -16,7 +16,8 @@ const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData;
 // A phone keeps the clip: its graphics chip would not keep up.
 const wide = () => matchMedia("(min-width: 761px)").matches;
-const canDraw = () => !still && !saveData && wide() && "WebGL2RenderingContext" in window;
+// Nor would a browser drawing without one (html.software, Base.astro).
+const canDraw = () => !still && !saveData && wide() && !root.classList.contains("software") && "WebGL2RenderingContext" in window;
 // Set once the live film has failed on this visit. The clip stands in.
 let broken = false;
 // How the page now showing was reached. Back and forward put the scroll
