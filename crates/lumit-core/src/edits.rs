@@ -531,19 +531,17 @@ pub fn visit_comp_refs(comp: &mut lumit_core::model::Composition, f: &mut dyn Fn
     use lumit_core::comp_graph::GraphNode;
     use lumit_core::fx::effects::node_graph;
 
-    fn effects(list: &mut [lumit_core::model::EffectInstance], f: &mut dyn FnMut(&mut Uuid)) {
-        for inst in list {
-            let Some((was, _)) = crate::model::dependencies::applied(inst) else {
-                continue;
-            };
-            let mut id = was;
-            f(&mut id);
-            if id != was {
-                if let Some(serde_json::Value::Object(bound)) =
-                    inst.extra.get_mut(node_graph::EXTRA_KEY)
-                {
-                    bound.insert("comp".into(), id.to_string().into());
-                }
+    fn effect(inst: &mut lumit_core::model::EffectInstance, f: &mut dyn FnMut(&mut Uuid)) {
+        let Some((was, _)) = crate::model::dependencies::applied(inst) else {
+            return;
+        };
+        let mut id = was;
+        f(&mut id);
+        if id != was {
+            if let Some(serde_json::Value::Object(bound)) =
+                inst.extra.get_mut(node_graph::EXTRA_KEY)
+            {
+                bound.insert("comp".into(), id.to_string().into());
             }
         }
     }
@@ -570,9 +568,9 @@ pub fn visit_comp_refs(comp: &mut lumit_core::model::Composition, f: &mut dyn Fn
                             lumit_core::fx::effects::template::rebind(inputs, *id);
                         }
                     }
-                    effects(&mut clip.effects, f);
-                    effects(clip.transition.as_mut_slice(), f);
-                    effects(clip.inputs.as_mut_slice(), f);
+                    for fx in clip.stored_effects_mut() {
+                        effect(fx, f);
+                    }
                     for take in &mut clip.takes {
                         if let lumit_core::sequence::ClipSource::Comp(id) = &mut take.source {
                             f(id);
@@ -582,13 +580,14 @@ pub fn visit_comp_refs(comp: &mut lumit_core::model::Composition, f: &mut dyn Fn
             }
             _ => {}
         }
-        effects(&mut layer.effects, f);
-        effects(&mut layer.styles, f);
-        effects(&mut layer.graph.nodes, f);
-        effects(layer.graph_inputs.as_mut_slice(), f);
+        for fx in layer.stored_effects_mut() {
+            effect(fx, f);
+        }
     }
     for group in &mut comp.groups {
-        effects(&mut group.effects, f);
+        for fx in &mut group.effects {
+            effect(fx, f);
+        }
     }
     if let Some(graph) = &mut comp.graph {
         for node in &mut graph.nodes {
@@ -599,7 +598,7 @@ pub fn visit_comp_refs(comp: &mut lumit_core::model::Composition, f: &mut dyn Fn
                         f(id);
                     }
                 }
-                GraphNode::Fx(inst) => effects(std::slice::from_mut(inst), f),
+                GraphNode::Fx(inst) => effect(inst, f),
                 _ => {}
             }
         }

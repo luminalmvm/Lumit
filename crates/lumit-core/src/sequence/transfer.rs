@@ -1,6 +1,6 @@
 use super::Clip;
 use crate::anim::{Animation, Property};
-use crate::model::{EffectInstance, Layer, LayerKind};
+use crate::model::{EffectInstance, Layer, LayerKind, TransformProp};
 use crate::time::{CompTime, Rational};
 
 mod artwork;
@@ -26,8 +26,11 @@ impl Clock {
         {
             return None;
         }
+        let tick = Rational::new(1, Rational::FLICK_DEN).ok()?;
         let agrees = |a: Rational, b: Rational| {
-            (a.to_f64() - b.to_f64()).abs() <= 1.0 / Rational::FLICK_DEN as f64
+            a.max(b)
+                .checked_sub(a.min(b))
+                .is_ok_and(|delta| delta <= tick)
         };
         if !agrees(clip.source_at(clip.place_start)?, start)
             || !agrees(clip.source_at(clip.place_end())?, clip.source_out)
@@ -89,23 +92,10 @@ impl Clock {
         let mut next = clip.stretched(start, end)?;
         next.fade_in.seconds = self.duration(clip.fade_in.seconds)?;
         next.fade_out.seconds = self.duration(clip.fade_out.seconds)?;
-        for effect in next.instances_mut() {
+        for effect in next.stored_effects_mut() {
             self.effect(effect)?;
         }
-        if let Some(transition) = &mut next.transition {
-            self.effect(transition)?;
-        }
-        self.grades(&mut next.grade_versions)?;
         *clip = next;
-        Some(())
-    }
-
-    fn grades(self, grades: &mut Option<crate::grade::versions::GradeVersions>) -> Option<()> {
-        for version in grades.iter_mut().flat_map(|g| &mut g.versions) {
-            for effect in &mut version.effects {
-                self.effect(effect)?;
-            }
-        }
         Some(())
     }
 
@@ -150,7 +140,15 @@ impl Clock {
         if let Some(retime) = &mut layer.retime {
             self.property(retime)?;
         }
-        for prop in crate::preset_parts::ROWS {
+        for prop in crate::preset_parts::ROWS.into_iter().chain([
+            TransformProp::Ambient,
+            TransformProp::Diffuse,
+            TransformProp::Specular,
+            TransformProp::Shininess,
+            TransformProp::Metal,
+            TransformProp::LightTransmission,
+            TransformProp::Reflection,
+        ]) {
             self.property(layer.transform.get_mut(prop)?)?;
         }
         self.property(&mut layer.volume_db)?;
@@ -158,16 +156,9 @@ impl Clock {
         for send in &mut layer.audio_routes.sends {
             self.property(&mut send.level_db)?;
         }
-        for effect in layer
-            .effects
-            .iter_mut()
-            .chain(&mut layer.styles)
-            .chain(&mut layer.graph.nodes)
-            .chain(&mut layer.graph_inputs)
-        {
+        for effect in layer.stored_effects_mut() {
             self.effect(effect)?;
         }
-        self.grades(&mut layer.grade_versions)?;
         for mask in &mut layer.masks {
             self.paths(&mut mask.path_keys)?;
             self.property(&mut mask.opacity)?;

@@ -62,13 +62,7 @@ pub(crate) fn clip(c: &Clip) -> impl Iterator<Item = Edge> + '_ {
             ClipSource::Solid(id) => Some((id, Reference::Asset)),
             ClipSource::Adjustment => None,
         });
-    sources.chain(
-        c.effects
-            .iter()
-            .chain(&c.transition)
-            .chain(&c.inputs)
-            .filter_map(applied),
-    )
+    sources.chain(c.stored_effects().filter_map(applied))
 }
 
 pub(crate) fn kind(kind: &LayerKind) -> impl Iterator<Item = Edge> + '_ {
@@ -91,15 +85,7 @@ pub(crate) fn kind(kind: &LayerKind) -> impl Iterator<Item = Edge> + '_ {
 }
 
 fn layer(layer: &Layer) -> impl Iterator<Item = Edge> + '_ {
-    kind(&layer.kind).chain(
-        layer
-            .effects
-            .iter()
-            .chain(&layer.styles)
-            .chain(&layer.graph.nodes)
-            .chain(&layer.graph_inputs)
-            .filter_map(applied),
-    )
+    kind(&layer.kind).chain(layer.stored_effects().filter_map(applied))
 }
 
 pub(crate) fn references(comp: &Composition) -> impl Iterator<Item = Edge> + '_ {

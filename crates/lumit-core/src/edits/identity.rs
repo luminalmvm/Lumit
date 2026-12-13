@@ -76,9 +76,6 @@ impl Pass<'_> {
             self.link(&mut grades.live);
             for version in &mut grades.versions {
                 self.own(&mut version.id);
-                for fx in &mut version.effects {
-                    self.effect(fx);
-                }
             }
         }
     }
@@ -100,12 +97,7 @@ impl Pass<'_> {
             }
         }
         self.reference(&mut clip.angle);
-        for fx in clip
-            .effects
-            .iter_mut()
-            .chain(&mut clip.inputs)
-            .chain(&mut clip.transition)
-        {
+        for fx in clip.stored_effects_mut() {
             self.effect(fx);
         }
         self.grades(&mut clip.grade_versions);
@@ -153,17 +145,6 @@ impl Pass<'_> {
                     self.placement(clip);
                 }
             }
-            LayerKind::Model { settings, .. } => {
-                for fx in settings
-                    .materials
-                    .iter_mut()
-                    .flatten()
-                    .chain(&mut settings.playback)
-                    .chain(&mut settings.parts)
-                {
-                    self.effect(fx);
-                }
-            }
             LayerKind::Text { document } => {
                 self.reference(&mut document.path);
                 for a in &mut document.animators {
@@ -190,16 +171,10 @@ impl Pass<'_> {
             | LayerKind::Adjustment
             | LayerKind::Null
             | LayerKind::Light { .. }
-            | LayerKind::Mesh { .. } => {}
+            | LayerKind::Mesh { .. }
+            | LayerKind::Model { .. } => {}
         }
-        for fx in layer
-            .effects
-            .iter_mut()
-            .chain(&mut layer.styles)
-            .chain(&mut layer.graph.nodes)
-            .chain(&mut layer.graph_inputs)
-            .chain(layer.transform.material.geometry.iter_mut().flatten())
-        {
+        for fx in layer.stored_effects_mut() {
             self.effect(fx);
         }
         self.grades(&mut layer.grade_versions);

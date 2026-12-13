@@ -1,5 +1,6 @@
-use super::{EffectInstance, EffectParam, EffectValue};
+use super::{EffectInstance, EffectParam, EffectValue, Layer, LayerKind};
 use crate::anim::Property;
+use crate::sequence::ClipData;
 
 impl EffectInstance {
     pub fn param(&self, id: &str) -> Option<&EffectValue> {
@@ -48,3 +49,41 @@ impl EffectParam {
         visit!(self, f, mut);
     }
 }
+
+macro_rules! stored_effects {
+    ($name:ident, $iter:ident $(, $m:tt)?) => {
+        impl ClipData {
+            pub fn $name(&$($m)? self) -> impl Iterator<Item = &$($m)? EffectInstance> {
+                self.effects.$iter()
+                    .chain(&$($m)? self.transition)
+                    .chain(&$($m)? self.inputs)
+                    .chain(self.grade_versions.$iter().flat_map(|g| &$($m)? g.versions)
+                        .flat_map(|v| &$($m)? v.effects))
+            }
+        }
+
+        impl Layer {
+            pub fn $name(&$($m)? self) -> impl Iterator<Item = &$($m)? EffectInstance> {
+                let model = match &$($m)? self.kind {
+                    LayerKind::Model { settings, .. } => Some(&$($m)? **settings),
+                    _ => None,
+                };
+                self.effects.$iter()
+                    .chain(&$($m)? self.styles)
+                    .chain(&$($m)? self.graph.nodes)
+                    .chain(&$($m)? self.graph_inputs)
+                    .chain(self.grade_versions.$iter().flat_map(|g| &$($m)? g.versions)
+                        .flat_map(|v| &$($m)? v.effects))
+                    .chain(self.transform.material.geometry.$iter().flatten())
+                    .chain(model.into_iter().flat_map(|settings| {
+                        settings.materials.$iter().flatten()
+                            .chain(&$($m)? settings.playback)
+                            .chain(&$($m)? settings.parts)
+                    }))
+            }
+        }
+    };
+}
+
+stored_effects!(stored_effects, iter);
+stored_effects!(stored_effects_mut, iter_mut, mut);
