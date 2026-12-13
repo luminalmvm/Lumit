@@ -1049,20 +1049,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
   /// A clip's effects as the cards draw them, read once per document
   /// revision and kept: on the comp's clock, so a card keys at the playhead
   /// as a layer's does.
-  (CurvePlacement, List<BridgeEffectInstanceInfo>)? _clipRead;
-
-  List<BridgeEffectInstanceInfo> _clipInfos(CurvePlacement placement) {
-    final held = _clipRead;
-    if (held != null && identical(held.$1.entry, placement.entry) &&
-        identical(held.$1.clip, placement.clip)) {
-      return held.$2;
-    }
-    final stack = [
-      for (final fx in placement.clip.effects) clipEffectOnProgrammeClock(fx, placement),
-    ];
-    _clipRead = (placement, stack);
-    return stack;
-  }
+  final _clipRead = ProgrammeClipEffects();
 
   Widget _clipBody(
     BuildContext context,
@@ -1077,7 +1064,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         final entry = ui.model.byId(layer.internallayerId, placement: true);
         final clip = entry?.info.clips.where((c) => c.id == clipId).firstOrNull;
         if (entry == null || clip == null) return const SizedBox.shrink();
-        final stack = _clipInfos((entry: entry, clip: clip));
+        final stack = _clipRead.read((entry: entry, clip: clip));
         final first = clip.startFrame.toInt();
         final length = clip.endFrame.toInt() - first;
         final span = (first, length < 1 ? 1 : length);
@@ -1346,17 +1333,20 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       stagedValue: _effects.stagedValue,
       onStackChanged: changed,
       onWrite: (id, param, value) {
-        _effects.write(layer, id, param, value);
+        _effects.write(layer, id, param, value, clip: clip);
+        pickForPoint(ui, layer, fx, param, clip: clip);
         changed();
       },
       onWritePair: (id, values) {
-        _effects.writeAll(layer, id, values);
+        _effects.writeAll(layer, id, values, clip: clip);
+        pickForPoint(ui, layer, fx, values.keys.first, clip: clip);
         changed();
       },
-      onLive: (id, param, value) => setState(() {
-        _effects.live(comp, layer, id, param, value,
-            frame: ui.playheadFrame.value, scale: ui.viewerScale);
-      }),
+      onLive: (id, param, value) {
+        pickForPoint(ui, layer, fx, param, clip: clip);
+        setState(() => _effects.live(comp, layer, id, param, value,
+            frame: ui.playheadFrame.value, scale: ui.viewerScale, clip: clip));
+      },
       pick: hideRows.isEmpty && ui.cutOverlap.value == null
           ? FxPick(selection: ui.pickedEffects, layer: clipFoldPrefix(clip), effect: fx.id)
           : null,

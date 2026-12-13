@@ -13,6 +13,8 @@ import 'package:lumit_flutter/panels/cut_insert.dart';
 import 'package:lumit_flutter/panels/text_animation_presets.dart';
 import 'package:lumit_flutter/panels/viewer_gizmo.dart' show GizmoHandle, ViewerGizmoLayer;
 import 'package:lumit_flutter/panels/viewer_menus.dart' show ViewerMenuHost;
+import 'package:lumit_flutter/panels/viewer_panel_frb.dart';
+import 'package:lumit_flutter/panels/viewer_puppet.dart';
 import 'package:lumit_flutter/panels/viewer_stage.dart';
 import 'package:lumit_flutter/panels/viewer_type.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart';
@@ -21,7 +23,8 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics.dart';
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
-import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeSpan;
+import 'package:lumit_flutter/src/rust/api/layer.dart'
+    show BridgePuppet, BridgePuppetPin, BridgePuppetPinKind, BridgeSpan;
 import 'package:lumit_flutter/src/rust/api/project.dart' show compsInFile;
 import 'package:lumit_flutter/src/rust/api/shape.dart' show BridgeShapeEntryKind_Item;
 import 'package:lumit_flutter/src/rust/api/state.dart';
@@ -32,6 +35,7 @@ import 'package:lumit_flutter/state/text_documents.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:lumit_flutter/state/workspace.dart' show noViewerOverlays;
 import 'package:lumit_flutter/widgets/controls.dart' show DragValueField;
+import 'package:uuid/uuid.dart';
 
 import 'frb_test_support.dart';
 
@@ -642,5 +646,107 @@ void main() {
     expect(find.byKey(ValueKey('kf-stopwatch-artwork-tl-shape-shapeHeight-${after.id}')),
         findsNothing);
     await tester.sendKeyUpEvent(LogicalKeyboardKey.keyU);
+  });
+
+  testWidgets('a Viewer point drag changes the clip effect on its own clock',
+      (tester) async {
+    final session = freshProject();
+    final ui = session.uiState;
+    final comp = session.state.project!.newComposition(name: 'Programme');
+    ui.setSelectedComp(comp);
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+    final artwork = comp.createArtwork(artwork: const BridgeArtwork.title(name: 'Title'),
+        span: const BridgeArtworkSpan(startFrame: 60, endFrame: 180));
+    final row = artwork.row;
+    final clip = artwork.clip!;
+    expect(ui.addEffect(row, 'radial_blur', clip: clip), isTrue);
+    row.addEffect(name: 'radial_blur');
+    BridgeEffectInstance clipEffect() => row.getClipEffects(clip: clip, onCompClock: false).single;
+    BridgeScalar centre(BridgeEffectInstance fx) =>
+        (fx.getValue(id: 'centre_x') as BridgeEffectValue_Float).field0;
+    final fx = clipEffect();
+    final id = fx.id();
+    final initial = centre(fx) as BridgeScalar_Static;
+    final expected = BridgeScalar.keyframed([
+      BridgeKeyframe(time: comp.timeOfFrame(frame: 0), value: initial.field0,
+          interpIn: const BridgeSideInterp.linear(), interpOut: const BridgeSideInterp.linear()),
+    ]);
+    fx.setValue(id: 'centre_x', value: BridgeEffectValue.float(expected));
+    row.setEffects(effects: [fx]);
+    final layerValue = centre(row.getEffects().single);
+    ui.model.refresh();
+    ui.selectTimelineClip(row, clip);
+    ui.setEffectSelection(row, [id], clip: clip);
+    ui.scrubTo(80);
+    await tester.pumpWidget(hostPanel(
+        state: session.state, uiState: ui, child: const ViewerPanelFrb()));
+    await tester.pumpAndSettle();
+    final mark = find.byKey(ValueKey('viewer-fx-point-${row.internallayerId}/$id/centre_x'));
+    final drag = await tester.startGesture(tester.getCenter(mark));
+    for (var tick = 0; tick < 8; tick++) {
+      await drag.moveBy(const Offset(6, 4));
+      await tester.pump();
+    }
+    await drag.up();
+    await tester.pumpAndSettle();
+    final keys = centre(clipEffect()) as BridgeScalar_Keyframed;
+    expect(keys.field0.map((k) => comp.frameAtTime(time: k.time)), [0, 20]);
+    expect(centre(row.getEffects().single), layerValue);
+    session.state.project!.undo();
+    expect(centre(clipEffect()), expected);
+  });
+
+  testWidgets('a Puppet drag edits the selected split at its source time', (tester) async {
+    final session = freshProject();
+    final ui = session.uiState;
+    final comp = session.state.project!.newComposition(name: 'Programme');
+    ui.setSelectedComp(comp);
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+    final artwork = comp.createArtwork(artwork: const BridgeArtwork.title(name: 'Title'),
+        span: const BridgeArtworkSpan(startFrame: 60, endFrame: 180));
+    final pin = BridgePuppetPin(
+        id: UuidValue.fromString(const Uuid().v4()),
+        name: 'Pin',
+        kind: BridgePuppetPinKind.position,
+        x: BridgeScalar.keyframed([
+          BridgeKeyframe(time: comp.timeOfFrame(frame: 0), value: 10,
+              interpIn: const BridgeSideInterp.linear(), interpOut: const BridgeSideInterp.linear()),
+        ]),
+        y: const BridgeScalar.static_(20),
+        rotation: const BridgeScalar.static_(0),
+        scale: const BridgeScalar.static_(100),
+        amount: const BridgeScalar.static_(0),
+        extent: 50);
+    artwork.content.setPuppet(puppet: BridgePuppet(
+        referenceTime: comp.timeOfFrame(frame: 0), density: 24, expansion: 3, pins: [pin]));
+    comp.cutRazor(layers: [artwork.row], atFrame: 100, linked: false);
+    final right = artwork.row.getClips().last.id;
+    ui.model.refresh();
+    ui.selectTimelineClip(artwork.row, right);
+    ui.scrubTo(130);
+    ui.tools.select(ToolMode.puppetPosition);
+    await tester.pumpWidget(hostPanel(
+        state: session.state, uiState: ui, child: const ViewerPanelFrb()));
+    await tester.pumpAndSettle();
+    final overlay = find.byWidgetPredicate(
+        (w) => w is CustomPaint && w.painter is PuppetOverlayPainter);
+    final painter = tester.widget<CustomPaint>(overlay).painter! as PuppetOverlayPainter;
+    final start = tester.getTopLeft(overlay) + painter.map!.toScreen(10, 20);
+    final drag = await tester.startGesture(start);
+    for (var tick = 0; tick < 8; tick++) {
+      await drag.moveBy(const Offset(5, 4));
+      await tester.pump();
+    }
+    await drag.up();
+    await tester.pumpAndSettle();
+    final row = artwork.row.internallayerId;
+    final edited = comp.artworkLayer(layer: row, clip: right)!;
+    expect(artwork.content.getPuppet()!.pins.single.x, pin.x);
+    final source = CompositionReference(internalproject: edited.internalprojectId,
+        internalid: edited.internalcompId);
+    final x = edited.getPuppet()!.pins.single.x as BridgeScalar_Keyframed;
+    expect(x.field0.map((k) => source.frameAtTime(time: k.time)), [0, 70]);
+    session.state.project!.undo();
+    expect(comp.artworkLayer(layer: row, clip: right), artwork.content);
   });
 }

@@ -28,8 +28,11 @@ import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
 import '../state/comp_time.dart' show sampledExpression, timeOfFrame;
 import '../state/dock.dart' show Panel;
+import '../state/effect_target.dart';
 import '../state/grade_target.dart' show correctionName;
 import '../widgets/controls.dart' show MenuDivider, ThemeScope;
+import 'clip_curve_clock.dart';
+import 'clip_picture.dart';
 import 'effect_param_row_frb.dart'
     show
         EffectStackEditor,
@@ -51,19 +54,20 @@ import 'viewer_tool_cursor.dart' show paintAnchorMark;
 /// as After Effects does, so the point is on the picture to drag. A pick that
 /// already holds it is left alone.
 void pickForPoint(LumitUiState ui, LayerReference layer,
-    BridgeEffectInstanceInfo fx, String param) {
-  if (ui.selectedEffectsLayer?.internallayerId == layer.internallayerId &&
+    BridgeEffectInstanceInfo fx, String param, {UuidValue? clip}) {
+  if (ui.selectedEffectTarget == (layer: layer, clip: clip) &&
       ui.selectedEffects.value.contains(fx.id)) {
     return;
   }
   if (cachedListPairs(fx.name).any((p) => p.x == param || p.y == param)) {
-    ui.setEffectSelection(layer, [fx.id]);
+    ui.setEffectSelection(layer, [fx.id], clip: clip);
   }
 }
 
 class _Mark {
-  final LayerReference layer;
+  final EffectTarget target;
   final UuidValue effect;
+  final String matchName;
   final String x, y;
 
   /// The two halves as the document holds them, so a keyed half takes a key.
@@ -81,9 +85,11 @@ class _Mark {
 
   final bool driven;
 
-  const _Mark(this.layer, this.effect, this.x, this.y, this.xWas, this.yWas,
+  const _Mark(this.target, this.effect, this.matchName, this.x, this.y, this.xWas, this.yWas,
       this.span, this.size, this.map, this.at, this.driven);
 
+  LayerReference get layer => target.layer;
+  UuidValue? get clip => target.clip;
   String get key => '${layer.internallayerId}/$effect/$x';
 }
 
@@ -116,6 +122,7 @@ class ViewerEffectPoints extends StatefulWidget {
 
 class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
   final EffectStackEditor _editor = EffectStackEditor();
+  final _clipRead = ProgrammeClipEffects();
 
   String? _hover;
 
@@ -126,6 +133,8 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
   Offset _down = Offset.zero;
   Offset _from = Offset.zero;
   Offset? _to;
+  (CompositionReference, UuidValue, int?)? _sizeKey;
+  Size? _clipSize;
 
   @override
   void dispose() {
@@ -141,6 +150,7 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
           listenable: Listenable.merge([
             _ui.selectedEffects,
             _ui.selectedProperties,
+            _ui.cutClip,
             _ui.model,
             _ui.playheadFrame,
             EffectStackEditor.staging,
@@ -213,11 +223,11 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
       _editor.writeAll(m.layer, m.effect, {
         m.x: _value(m.xWas, to.dx, frame),
         m.y: _value(m.yWas, to.dy, frame),
-      });
+      }, clip: m.clip);
       widget.onChanged();
     }
 
-    double? def(String id) => switch (cachedListParameters(_fxName(m))
+    double? def(String id) => switch (cachedListParameters(m.matchName)
             .where((p) => p.id == id)
             .firstOrNull
             ?.kind) {
@@ -247,7 +257,7 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
               id: 'viewer-fx-point-reset'),
           const MenuDivider(),
           viewerRow(l10n.viewerMenuPointReveal, () {
-            _ui.setEffectSelection(m.layer, [m.effect]);
+            _ui.setEffectSelection(m.layer, [m.effect], clip: m.clip);
             _ui.frontPanel(Panel.effectControls);
           }, close, id: 'viewer-fx-point-reveal'),
         ];
@@ -255,19 +265,10 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
     );
   }
 
-  String _fxName(_Mark m) {
-    for (final entry in _ui.model.layers) {
-      if (entry.layer.internallayerId != m.layer.internallayerId) continue;
-      for (final fx in entry.info.effects) {
-        if (fx.id == m.effect) return fx.name;
-      }
-    }
-    return '';
-  }
-
   /// Whether a wire drives either half. The graph is read here, on a hover or
   /// a press, never in a build.
   bool _wired(_Mark m) {
+    if (m.clip != null) return false;
     final driven = drivenParamsOf(m.layer);
     return driven.containsKey('${m.effect}/${m.x}') ||
         driven.containsKey('${m.effect}/${m.y}');
@@ -275,7 +276,7 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
 
   void _start(_Mark m, Offset at) {
     _cancel();
-    if (_wired(m)) return;
+    if (m.driven || _wired(m)) return;
     final frame = _ui.playheadFrame.value;
     final x = scalarValueAt(m.xWas, widget.comp, frame);
     final y = scalarValueAt(m.yWas, widget.comp, frame);
@@ -304,7 +305,7 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
     final frame = _ui.playheadFrame.value;
     for (final (id, was, v) in [(m.x, m.xWas, to.dx), (m.y, m.yWas, to.dy)]) {
       _editor.live(widget.comp, m.layer, m.effect, id, _value(was, v, frame),
-          frame: frame, scale: _ui.viewerScale);
+          frame: frame, scale: _ui.viewerScale, clip: m.clip);
     }
   }
 
@@ -323,7 +324,7 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
       _editor.writeAll(m.layer, m.effect, {
         m.x: _value(m.xWas, to.dx, frame),
         m.y: _value(m.yWas, to.dy, frame),
-      });
+      }, clip: m.clip);
       widget.onChanged();
     }
     setState(() {
@@ -341,20 +342,42 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
     });
   }
 
+  Size? _rasterOf(BridgeClip clip) {
+    final ref = widget.comp;
+    final key = (ref, clip.source, _ui.model.heldRevision);
+    if (_sizeKey == key) return _clipSize;
+    if (_sizeKey?.$1 != ref || _sizeKey?.$2 != clip.source) _clipSize = null;
+    _sizeKey = key;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted || _sizeKey != key) return;
+      try {
+        final size = await clipPictureSize(ref, clipPictureSource(ref, clip));
+        if (mounted && _sizeKey == key && size != _clipSize) {
+          setState(() => _clipSize = size);
+        }
+      } catch (_) {}
+    });
+    return _clipSize;
+  }
+
   List<_Mark> _marks() {
     final picked = _ui.selectedEffects.value;
     final rows = _ui.selectedProperties.value;
     if (picked.isEmpty && rows.isEmpty) return const [];
-    final owner = _ui.selectedEffectsLayer?.internallayerId;
+    final owner = _ui.selectedEffectTarget;
     final staged = EffectStackEditor.staging.value;
     final frame = _ui.playheadFrame.value;
     late final boxes = {for (final b in widget.boxes()) b.id: b};
     final out = <_Mark>[];
-    for (final entry in _ui.model.layers) {
-      final layerId = entry.layer.internallayerId;
-      for (final fx in entry.info.effects) {
-        final path = effectPath('$layerId', '${fx.id}');
-        final whole = (layerId == owner && picked.contains(fx.id)) ||
+    void append(BridgeLayerEntry entry, EffectTarget target,
+        List<BridgeEffectInstanceInfo> effects, {Size? raster}) {
+      final box = boxes[entry.layer.internallayerId];
+      if (box == null) return;
+      final size = raster ?? box.bounds;
+      if (size.isEmpty) return;
+      for (final fx in effects) {
+        final path = effectPath(target.path, '${fx.id}');
+        final whole = (target == owner && picked.contains(fx.id)) ||
             rows.contains(path);
         final params = cachedListParameters(fx.name);
         for (final pair in cachedListPairs(fx.name)) {
@@ -367,13 +390,11 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
               !rows.contains('$path/${pair.y}')) {
             continue;
           }
-          final box = boxes[layerId];
-          if (box == null || box.bounds.isEmpty) continue;
           // px is the layer's own pixels, per cent is of its own frame, and
           // nothing else is a position.
           final unit = params.where((p) => p.id == pair.x).firstOrNull?.unit;
           final span = switch (unit) {
-            BridgeUnit.px => box.bounds,
+            BridgeUnit.px => size,
             BridgeUnit.percent => const Size(100, 100),
             _ => Size.zero,
           };
@@ -396,23 +417,43 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
 
           final x = at(pair.x), y = at(pair.y);
           if (x == null || y == null) continue;
-          final lx = x / span.width * box.bounds.width;
-          final ly = y / span.height * box.bounds.height;
+          final lx = x / span.width * size.width;
+          final ly = y / span.height * size.height;
           if (!box.map.inFront(lx, ly)) continue;
           out.add(_Mark(
-            entry.layer,
+            target,
             fx.id,
+            fx.name,
             pair.x,
             pair.y,
             held(pair.x),
             held(pair.y),
             span,
-            box.bounds,
+            size,
             box.map,
             box.map.toScreen(lx, ly),
-            held(pair.x) is BridgeScalar_Expression ||
+            entry.info.switches.locked || held(pair.x) is BridgeScalar_Expression ||
                 held(pair.y) is BridgeScalar_Expression,
           ));
+        }
+      }
+    }
+    for (final entry in _ui.model.heldLayers) {
+      final EffectTarget target = (layer: entry.layer, clip: null);
+      if (target == owner || rows.any((p) => p.startsWith('${target.path}/effects/'))) {
+        append(entry, target, entry.info.effects);
+      }
+    }
+    final EffectTarget? target = owner?.clip == null ? _ui.cutClip.value : owner;
+    if (target != null && target.clip != null &&
+        (target == owner || rows.any((p) => p.startsWith('${target.path}/effects/')))) {
+      final entry = _ui.model.byId(target.layer.internallayerId, placement: true);
+      final clip = entry?.info.clips.where((c) => c.id == target.clip).firstOrNull;
+      if (entry != null && clip != null && frame >= clip.startFrame && frame < clip.endFrame &&
+          clip.effects.isNotEmpty) {
+        if (_rasterOf(clip) case final raster?) {
+          append(entry, target, _clipRead.read((entry: entry, clip: clip)),
+              raster: raster);
         }
       }
     }

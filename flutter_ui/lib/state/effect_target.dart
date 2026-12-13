@@ -41,9 +41,11 @@ extension EffectTargetStack on EffectTarget {
     }
   }
 
-  List<BridgeEffectInstance> instances() => clip == null
+  List<BridgeEffectInstance> instances({bool onCompClock = true,
+          bool includeTransform = false}) => clip == null
       ? layer.getEffects()
-      : layer.getClipEffects(clip: clip!, onCompClock: true);
+      : layer.getClipEffects(clip: clip!, onCompClock: onCompClock,
+          includeTransform: includeTransform);
 
   List<UuidValue> duplicate(List<UuidValue> picked) {
     if (clip == null) return layer.duplicateEffects(effects: picked);

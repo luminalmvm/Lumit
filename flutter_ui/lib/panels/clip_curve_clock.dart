@@ -5,6 +5,24 @@ import '../src/rust/api/shape.dart';
 
 typedef CurvePlacement = ({BridgeLayerEntry entry, BridgeClip clip});
 
+class ProgrammeClipEffects {
+  (CurvePlacement, List<BridgeEffectInstanceInfo>)? _held;
+
+  List<BridgeEffectInstanceInfo> read(CurvePlacement placement) {
+    final held = _held;
+    if (held != null && identical(held.$1.entry, placement.entry) &&
+        identical(held.$1.clip, placement.clip)) {
+      return held.$2;
+    }
+    final effects = [
+      for (final effect in placement.clip.effects)
+        clipEffectOnProgrammeClock(effect, placement),
+    ];
+    _held = (placement, effects);
+    return effects;
+  }
+}
+
 BridgeEffectInstanceInfo clipEffectOnProgrammeClock(
     BridgeEffectInstanceInfo fx, CurvePlacement placement) {
   BridgeScalar shift(BridgeScalar s) =>

@@ -198,7 +198,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   bool _underReveal(String path) {
     if (_revealed.isEmpty) return false;
     if (widget.cutLanes != null && path.startsWith('c:')) {
-      if (_cutRows.clipReveal.containsKey(path.split('/').first)) return true;
+      if (_cutRows.hasReveal(path.split('/').first)) return true;
       final owner = _cutRows.ownerOf(path);
       if (owner != null) return _revealed.containsKey(owner);
     }
@@ -1927,6 +1927,12 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// ([_revealTap]); these know their row up front. `R` on a 3D layer reveals
   /// all three rotation rows, because the engine lists them as three groups.
   bool _reveal(LumitUiState ui, String action) {
+    if (widget.cutLanes != null && _cutRows.hasPickedClips) {
+      if (revealTransformAxis(action) != null || action == 'reveal.effects') {
+        setState(() => _cutRows.revealNamedClips(action));
+      }
+      return true;
+    }
     final selected = ui.selectedLayerIds;
     if (selected.isEmpty) return false;
     setState(() {
@@ -2085,18 +2091,12 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// Which fold paths a reveal key opens under [id]. Empty means the layer's
   /// own row and nothing beneath it — what the Retime chord leaves behind, and
   /// what `E` or `M` come to on a layer with no effects or masks to show.
-  List<String> _revealPaths(String id, BridgeLayerEntry entry, String action) {
-    final axis = switch (action) {
-      'reveal.position' => 'position',
-      'reveal.scale' => 'scale',
-      'reveal.rotation' => 'rotation',
-      'reveal.opacity' => 'opacity',
-      'reveal.anchor' => 'anchor',
-      _ => null,
-    };
+  List<String> _revealPaths(String id, BridgeLayerEntry entry, String action,
+      {bool layerEffects = true}) {
+    final axis = revealTransformAxis(action);
     if (axis != null) {
       return [
-        if (widget.cutLanes != null) effectsPath(id),
+        if (layerEffects && widget.cutLanes != null) effectsPath(id),
         for (final group in transformGroups(
           threeD: entry.info.switches.threeD,
           modes: entry.info.axisModes,
@@ -3990,7 +3990,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
               if (ids.contains(entry.layer.internallayerId.toString())) entry
           ];
     if (entries.isEmpty) return;
-    if (widget.cutLanes != null && !picked && _cutRows.hasPickedClips) {
+    if (widget.cutLanes != null && _cutRows.hasPickedClips &&
+        (!picked || _revealPicked.any((p) => p.startsWith('c:')))) {
       setState(() => _cutRows.revealPickedClips(filter));
       return;
     }

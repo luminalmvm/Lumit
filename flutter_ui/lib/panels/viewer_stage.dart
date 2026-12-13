@@ -1169,7 +1169,7 @@ class ViewerStage extends StatelessWidget {
                         state: state,
                         uiState: uiState,
                         comp: comp,
-                        boxes: boxes,
+                        boxes: editingBoxes,
                         onChanged: onChanged,
                         menus: menus,
                       ),

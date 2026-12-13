@@ -21,17 +21,16 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
-import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart' show UuidValue;
 
 import '../l10n/strings.dart';
-import '../state/app_state.dart';
 import '../state/comp_time.dart';
 import '../state/ui_state.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import 'clip_picture.dart';
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'timeline_extras_frb.dart' show showMenuAt;
 
@@ -42,11 +41,10 @@ Future<void> showCutPanCrop(
   required BridgeClip clip,
   required VoidCallback onChanged,
 }) async {
-  final project = Provider.of<LumitState>(context, listen: false).project;
   final frame =
       Provider.of<LumitUiState>(context, listen: false).playheadFrame.value;
-  final source = _pictureSource(project, clip);
-  final size = await _pictureSize(comp, source);
+  final source = clipPictureSource(comp, clip);
+  final size = await clipPictureSize(comp, source);
   final still = await _still(layer, comp, clip, source, frame);
   if (!context.mounted) {
     still?.dispose();
@@ -65,54 +63,6 @@ Future<void> showCutPanCrop(
       onClose: () => close(null),
     ),
   );
-}
-
-/// How big the clip's picture is in its own pixels, which is the raster its
-/// effects run on. Found by the clip's source item, and the comp's size when
-/// nothing answers.
-ItemReference? _pictureSource(ProjectReference? project, BridgeClip clip) {
-  if (project == null) return null;
-  if (clip.sourceIsComp) {
-    return ItemReference.composition(CompositionReference(
-        internalproject: project.internalid, internalid: clip.source));
-  }
-  Iterable<ItemReference> walk(List<ItemReference> items) sync* {
-    for (final item in items) {
-      yield item;
-      if (item is ItemReference_Folder) yield* walk(item.field0.getChildren());
-    }
-  }
-
-  try {
-    return walk(project.getItems()).where((item) => switch (item) {
-          ItemReference_Footage(:final field0) => field0.internalid == clip.source,
-          ItemReference_Composition(:final field0) => field0.internalid == clip.source,
-          ItemReference_Solid(:final field0) => field0.internalid == clip.source,
-          ItemReference_Folder() => false,
-        }).firstOrNull;
-  } catch (_) {}
-  return null;
-}
-
-Future<Size> _pictureSize(CompositionReference comp, ItemReference? source) async {
-  try {
-    switch (source) {
-      case ItemReference_Footage(:final field0):
-        final info = await field0.mediaInfo();
-        if (info != null && info.width > 0 && info.height > 0) {
-          return Size(info.width.toDouble(), info.height.toDouble());
-        }
-      case ItemReference_Composition(:final field0):
-        final s = field0.getSize();
-        return Size(s.width.toDouble(), s.height.toDouble());
-      case ItemReference_Solid(:final field0):
-        final s = field0.getDefinition();
-        return Size(s.width.toDouble(), s.height.toDouble());
-      default:
-    }
-  } catch (_) {}
-  final own = comp.getSize();
-  return Size(own.width.toDouble(), own.height.toDouble());
 }
 
 /// The clip's picture at the playhead, or at its first frame when the

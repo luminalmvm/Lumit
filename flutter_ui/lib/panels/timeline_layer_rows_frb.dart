@@ -1695,12 +1695,14 @@ class _TimelineParamRowState extends State<_TimelineParamRow> {
             widget.layer,
             effect,
             withChained(
-                row.info, param, value, widget.comp, ui.playheadFrame.value));
+                row.info, param, value, widget.comp, ui.playheadFrame.value),
+            clip: row.clip, onCompClock: row.onCompClock);
         setState(() {});
         widget.onChanged();
       },
       onWritePair: (effect, values) {
-        _editor.writeAll(widget.layer, effect, values);
+        _editor.writeAll(widget.layer, effect, values,
+            clip: row.clip, onCompClock: row.onCompClock);
         setState(() {});
         widget.onChanged();
       },
@@ -1711,18 +1713,19 @@ class _TimelineParamRowState extends State<_TimelineParamRow> {
           withChained(row.info, param, value, widget.comp, frame)
               .forEach((id, v) => _editor.live(
                   widget.comp, widget.layer, effect, id, v,
-                  frame: frame, scale: ui.viewerScale));
+                  frame: frame, scale: ui.viewerScale,
+                  clip: row.clip, onCompClock: row.onCompClock));
         });
       },
     );
   }
 
-  /// A style's, an Input's, a group header's or a clip's row is not on the
+  /// A style's, an Input's or a group header's row is not on the
   /// layer's own stack, so it has no point on the picture to pick.
   void _pick(LumitUiState ui, String param) {
     final row = widget.row;
-    if (!row.style && !row.inputs && !row.driver && row.group == null && row.clip == null) {
-      pickForPoint(ui, widget.layer, row.info, param);
+    if (!row.style && !row.inputs && !row.driver && row.group == null) {
+      pickForPoint(ui, widget.layer, row.info, param, clip: row.clip);
     }
   }
 }

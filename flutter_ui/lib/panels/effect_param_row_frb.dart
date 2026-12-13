@@ -49,6 +49,7 @@ import '../state/comp_model.dart';
 import '../state/comp_time.dart';
 import '../state/dropper.dart';
 import '../state/expression_language.dart';
+import '../state/effect_target.dart';
 import '../state/file_dialogs.dart';
 import '../state/preview_throttle.dart';
 import '../state/timeline_columns.dart';
@@ -4058,6 +4059,10 @@ class EffectStackEditor {
               _modelRows(layer) ??
               graphInputsOf(layer));
     }
+    return _applyStaged(stack);
+  }
+
+  List<BridgeEffectInstance> _applyStaged(List<BridgeEffectInstance> stack) {
     for (final instance in stack) {
       final id = instance.id();
       for (final entry in _staged.entries) {
@@ -4067,6 +4072,21 @@ class EffectStackEditor {
       }
     }
     return stack;
+  }
+
+  List<BridgeEffectInstance>? _stackAt(
+      LayerReference layer, UuidValue? clip, bool onCompClock) {
+    if (clip == null) return stackWith(layer);
+    try {
+      final EffectTarget target = (layer: layer, clip: clip);
+      final stack = target.instances(onCompClock: onCompClock,
+          includeTransform: _staged.keys.any((key) => key.$1 == clip));
+      final ids = {for (final instance in stack) instance.id()};
+      if (!_staged.keys.every((key) => ids.contains(key.$1))) return null;
+      return _applyStaged(stack);
+    } catch (_) {
+      return null;
+    }
   }
 
   List<BridgeEffectInstance>? _clipInputs() {
@@ -4107,6 +4127,8 @@ class EffectStackEditor {
     BridgeEffectValue value, {
     required int frame,
     required double scale,
+    UuidValue? clip,
+    bool onCompClock = true,
   }) {
     _staged[(effect, param)] = value;
     staging.value = Map.of(_staged);
@@ -4122,12 +4144,12 @@ class EffectStackEditor {
     }
     // The stack is read *inside* the closure: a held tick must send the newest
     // staged value, not the one that was current when it was held.
-    _throttle.request(() => comp.renderFrameWithPreview(
-          frame: frame,
-          scale: scale,
-          layer: layer,
-          effects: stackWith(layer),
-        ));
+    _throttle.request(() {
+      if (_stackAt(layer, clip, onCompClock) case final stack?) {
+        comp.renderFrameWithPreview(
+            frame: frame, scale: scale, layer: layer, effects: stack);
+      }
+    });
   }
 
   /// A release, or a typed value: the whole stack as one op.
@@ -4139,9 +4161,10 @@ class EffectStackEditor {
     LayerReference layer,
     UuidValue effect,
     String param,
-    BridgeEffectValue value,
-  ) =>
-      writeAll(layer, effect, {param: value});
+    BridgeEffectValue value, {
+    UuidValue? clip,
+  }) =>
+      writeAll(layer, effect, {param: value}, clip: clip);
 
   /// Several parameters of one effect as **one** op, and so one undo step —
   /// what a chained pair's proportional write is, where two [write]
@@ -4149,8 +4172,10 @@ class EffectStackEditor {
   void writeAll(
     LayerReference layer,
     UuidValue effect,
-    Map<String, BridgeEffectValue> values,
-  ) {
+    Map<String, BridgeEffectValue> values, {
+    UuidValue? clip,
+    bool onCompClock = true,
+  }) {
     // A release ends the drag: a held preview tick would render provisional
     // values *after* the commit, putting the pre-commit picture back on screen.
     _throttle.cancel();
@@ -4162,7 +4187,9 @@ class EffectStackEditor {
       _staged[(effect, entry.key)] = entry.value;
     }
     try {
-      layer.setEffects(effects: stackWith(layer), lightNames: modelLightNames());
+      if (_stackAt(layer, clip, onCompClock) case final stack?) {
+        layer.setEffects(effects: stack, lightNames: modelLightNames());
+      }
     } catch (_) {
       // Someone else edited the stack mid-drag. Drop ours and re-read.
     }

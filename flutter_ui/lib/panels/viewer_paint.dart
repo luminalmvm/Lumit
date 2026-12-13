@@ -224,7 +224,6 @@ class _ViewerPaintLayerState extends State<ViewerPaintLayer> {
 
   /// The layer being painted on: the primary selection, as the shape tools use.
   LayerBox? get _target =>
-      widget.boxes.where((box) => box.placement != null).firstOrNull ??
       primarySelectedBox(widget.boxes, widget.uiState.selectedLayerIds);
 
   /// Backspace takes back the last stroke committed — the reason a bad stroke

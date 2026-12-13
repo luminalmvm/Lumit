@@ -162,6 +162,13 @@ authored time on commit. A shared private graphics source receives its own copy 
 the first committed edit to a placement, in the same undo step. A retimed placement
 can be opened to edit its curves on the source clock.
 
+Timeline reveal commands resolve the selection first, then use the same property
+rows and reveal rules for layers and authored clip content. An open reveal updates
+with the document. Effect point handles retain the selected effect's layer or clip
+address through preview and commit. Puppet and other Viewer tools use the selected
+artwork's frame and write through its placement, including when a split shares the
+source with another clip.
+
 Opening a layer composition from its programme takes you to the editorial frame that
 placement shows. Switch to Edit to add layers or animate them, then use Cut to move and
 trim those same layers. Each edit keeps the enclosing placement's source and span.

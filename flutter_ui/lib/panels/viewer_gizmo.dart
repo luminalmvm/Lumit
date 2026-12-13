@@ -270,16 +270,16 @@ class LayerBox {
 
   int frameIn(int frame) => placement?.sourceFrame(frame) ?? frame;
 
-  void edit(LumitUiState ui, void Function(LayerReference) write) {
+  bool edit(LumitUiState ui, void Function(LayerReference) write) {
     final artwork = placement;
     if (artwork == null) {
       write(layer);
-      return;
+      return true;
     }
     if (ui.selectedComp != artwork.host || ui.cutClip.value != artwork.target) {
-      return;
+      return false;
     }
-    artwork.editTarget.edit(write);
+    return artwork.editTarget.edit(write);
   }
 
   /// A point of the layer's **art** on screen.
@@ -596,7 +596,7 @@ List<Offset> convexHull(List<Offset> points) {
 /// to iterate first.
 LayerBox? primarySelectedBox(List<LayerBox> boxes, Set<UuidValue> selectedIds) {
   for (final box in boxes) {
-    if (selectedIds.contains(box.id)) return box;
+    if (box.placement != null || selectedIds.contains(box.id)) return box;
   }
   return null;
 }

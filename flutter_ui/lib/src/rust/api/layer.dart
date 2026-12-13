@@ -4529,6 +4529,15 @@ class LayerReference {
         that: this,
       );
 
+  BridgePuppet puppetWithPinAt(
+          {required int frame,
+          required BridgePuppetPinKind kind,
+          required String name,
+          required double x,
+          required double y}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferencePuppetWithPinAt(
+          that: this, frame: frame, kind: kind, name: name, x: x, y: y);
+
   /// Raise `cues` to the top of the picture, or put them back down. One
   /// undo step.
   void raiseCues({required List<int> cues, required bool raised}) =>

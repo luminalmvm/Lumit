@@ -33,7 +33,8 @@ class ViewerClipTools extends StatelessWidget {
           final group = ui.tools.tool.group;
           final transform =
               group == ToolGroup.rotate || group == ToolGroup.anchor;
-          if (nativeTransform && (transform || group == ToolGroup.paint)) {
+          if (nativeTransform &&
+              (transform || group == ToolGroup.paint || group == ToolGroup.puppet)) {
             return const SizedBox.shrink();
           }
           if (!transform &&

@@ -2,6 +2,74 @@
 
 use super::*;
 
+impl LayerReference {
+    #[frb(ignore)]
+    pub(super) fn prepare_puppet_pin(
+        &self,
+        frame: i64,
+        kind: BridgePuppetPinKind,
+        name: String,
+        at: [f64; 2],
+    ) -> Result<(lumit_core::puppet::PuppetBlock, Rational, Uuid), BridgeError> {
+        let layer = self.item()?;
+        let ghost = lumit_render::puppet::ghost(self.layer_id).ok_or(BridgeError::PuppetNoMesh)?;
+        let (triangle, weights) =
+            lumit_core::puppet::locate_in(&ghost.deformed, &ghost.mesh.triangles, at)
+                .ok_or(BridgeError::PuppetOutsideMesh)?;
+        let corners = ghost
+            .mesh
+            .triangles
+            .get(triangle)
+            .ok_or(BridgeError::PuppetOutsideMesh)?;
+        let mut rest = [0.0; 2];
+        for (weight, corner) in weights.iter().zip(corners) {
+            let vertex = ghost
+                .mesh
+                .vertices
+                .get(*corner as usize)
+                .ok_or(BridgeError::PuppetOutsideMesh)?;
+            rest[0] += weight * vertex[0];
+            rest[1] += weight * vertex[1];
+        }
+
+        let offset = layer.start_offset.0;
+        let local = self
+            .composition()?
+            .frame_rate
+            .time_of_frame(frame)
+            .map_err(|_| BridgeError::InvalidTime)?
+            .0
+            .checked_sub(offset)
+            .map_err(|_| BridgeError::InvalidTime)?;
+        let mut block = layer
+            .puppet
+            .unwrap_or_else(|| lumit_core::puppet::PuppetBlock::new(local));
+        let mut pin = lumit_core::puppet::PuppetPin::new(kind.write(), name, rest[0], rest[1]);
+        let deformed = (at[0] - rest[0]).abs() > 1e-6 || (at[1] - rest[1]).abs() > 1e-6;
+        let reference = block.reference_time;
+        if deformed && local != reference {
+            let key = |time, value| Keyframe {
+                time,
+                value,
+                interp_in: crate::api::new_keys::side(),
+                interp_out: crate::api::new_keys::side(),
+            };
+            for (axis, at_rest, held) in
+                [(&mut pin.x, rest[0], at[0]), (&mut pin.y, rest[1], at[1])]
+            {
+                let mut keys = vec![key(reference, at_rest), key(local, held)];
+                if local < reference {
+                    keys.reverse();
+                }
+                axis.set_animation(Animation::Keyframed(keys));
+            }
+        }
+        let id = pin.id;
+        block.pins.push(pin);
+        Ok((block, offset, id))
+    }
+}
+
 impl BridgePuppetPinKind {
     #[frb(ignore)]
     fn read(kind: lumit_core::puppet::PuppetPinKind) -> Self {

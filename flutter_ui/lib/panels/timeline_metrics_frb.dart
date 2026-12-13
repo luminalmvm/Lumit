@@ -506,8 +506,7 @@ List<LayerRow> layerRows({
   Map<String, double> sequenceExtra = const {},
   ({LayerReference layer, UuidValue clip})? selectedClip,
   Map<String, List<BridgeClip>>? cutClips,
-  Map<String, RevealFilter> cutClipReveal = const {},
-  Set<String> cutArtworkReveal = const {},
+  Map<String, ClipRevealRows> cutClipReveal = const {},
   bool Function(BridgeClip)? hasNativeArtwork,
   bool cutLayout = false,
   BridgeEffectInstanceInfo? Function(BridgeLayerEntry, BridgeClip)? defaultClipTransform,
@@ -544,10 +543,13 @@ List<LayerRow> layerRows({
           ];
     final built = [
       for (final placement in clips) ...[
-        if (cutClipReveal[clipFoldPrefix(placement.id)] case final clipFilter?)
-          ...revealedClipRows(entry, placement, clipFilter,
+        if (cutClipReveal[clipFoldPrefix(placement.id)] case final clipReveal?)
+          ...revealedClipRows(entry, placement, clipReveal.filter,
               shut: revealShut, width: compWidth, height: compHeight,
-              keepHeader: cutArtworkReveal.contains(clipFoldPrefix(placement.id)))
+              picked: clipReveal.picked,
+              nativeArtwork: hasNativeArtwork?.call(placement) ?? false,
+              defaultTransform: defaultClipTransform,
+              keepHeader: clipReveal.keepHeader)
         else
           ...clipFoldRows(
             clip: placement, open: paths, programmeLayer: entry,

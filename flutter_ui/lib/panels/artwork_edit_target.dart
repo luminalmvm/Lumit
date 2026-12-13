@@ -26,6 +26,7 @@ class ArtworkEditTarget {
   final BridgeLayerEntry owner;
   final BridgeClip clip;
   final BridgeLayerEntry entry;
+  final BridgeCompSettings sourceSettings;
   final bool shared;
   final BridgeRational programmeStart;
   final BridgeRational? programmeOffset;
@@ -37,6 +38,7 @@ class ArtworkEditTarget {
     required this.owner,
     required this.clip,
     required this.entry,
+    required this.sourceSettings,
     required this.shared,
     required this.programmeStart,
     required this.programmeOffset,
@@ -170,6 +172,7 @@ class ArtworkEditTargets {
       owner: row,
       clip: clip,
       entry: BridgeLayerEntry(layer: layer, info: info),
+      sourceSettings: source.getSettings(),
       shared: source.compositionUseCount() > 1,
       programmeStart: start,
       programmeOffset: clip.retimed

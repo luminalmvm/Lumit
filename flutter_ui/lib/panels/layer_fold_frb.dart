@@ -879,6 +879,7 @@ BridgeScalar puppetScalarOf(BridgePuppetPin pin, PuppetValue value) =>
 /// every write here is "the pin, with this changed".
 BridgePuppetPin puppetPinCopy(
   BridgePuppetPin pin, {
+  UuidValue? id,
   String? name,
   double? extent,
   BridgeScalar? x,
@@ -888,7 +889,7 @@ BridgePuppetPin puppetPinCopy(
   BridgeScalar? amount,
 }) =>
     BridgePuppetPin(
-      id: pin.id,
+      id: id ?? pin.id,
       name: name ?? pin.name,
       kind: pin.kind,
       x: x ?? pin.x,
@@ -1195,9 +1196,10 @@ List<LayerFoldRow> revealFoldRows(
   for (var i = rows.length - 1; i >= 0; i--) {
     final row = rows[i];
     final container = need != null && row.depth < need;
+    final path = filter == RevealFilter.picked ? foldRowPath(layerId, row) : null;
     if (!container &&
         !(filter == RevealFilter.picked
-            ? picked.contains(foldRowPath(layerId, row))
+            ? picked.any((root) => root == path || isUnderPath(root, path!))
             : foldRowRevealed(row, filter,
                 compWidth: compWidth, compHeight: compHeight))) {
       continue;
@@ -3070,22 +3072,42 @@ List<LayerFoldRow> clipFoldRows({
   return rows;
 }
 
+typedef ClipRevealRows = ({RevealFilter filter, Set<String> picked, bool keepHeader});
+
 List<LayerFoldRow> revealedClipRows(
     BridgeLayerEntry entry, BridgeClip clip, RevealFilter filter,
     {required Set<String> shut, required double width, required double height,
+    Set<String> picked = const {},
+    bool nativeArtwork = false,
+    BridgeEffectInstanceInfo? Function(BridgeLayerEntry, BridgeClip)? defaultTransform,
     bool keepHeader = false}) {
+  final intrinsic = effectPath(clipFoldPrefix(clip.id), '${clip.id}');
+  final needsDefault = filter == RevealFilter.picked &&
+      picked.any((path) => path == intrinsic || isUnderPath(intrinsic, path));
   final rows = clipFoldRows(
-      clip: clip, open: everyFoldPath, programmeLayer: entry);
+      clip: clip, open: everyFoldPath, programmeLayer: entry,
+      nativeArtwork: nativeArtwork,
+      defaultTransform: needsDefault ? defaultTransform : null);
   final revealed = revealFoldRows(
       rows.where((row) => clip.retimed || row is! FoldRetimeRow).toList(),
       filter,
       layerId: entry.layer.internallayerId.toString(),
       compWidth: width,
       compHeight: height,
+    picked: picked,
   );
   return withHeadingsShut(
       keepHeader && revealed.isEmpty ? [rows.first] : revealed, shut);
 }
+
+String? revealTransformAxis(String action) => switch (action) {
+      'reveal.position' => 'position',
+      'reveal.scale' => 'scale',
+      'reveal.rotation' => 'rotation',
+      'reveal.opacity' => 'opacity',
+      'reveal.anchor' => 'anchor',
+      _ => null,
+    };
 
 /// The path of a placed graph's **Inputs** group, and with a parameter's id
 /// after it, of each of its rows: there is only ever one instance.

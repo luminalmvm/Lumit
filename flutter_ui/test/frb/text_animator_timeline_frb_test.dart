@@ -68,10 +68,6 @@ void main() {
         internalproject: artwork.content.internalprojectId,
         internalid: artwork.content.internalcompId,
       );
-      expect(
-          addTextPreset(artwork.content, TextAnimationPreset.fadeByLetter,
-              source, 8),
-          isTrue);
       final ui = p.uiState;
       ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
       ui.model.refresh();
@@ -93,6 +89,11 @@ void main() {
       await tester.pumpAndSettle();
       final diamonds = find.byKey(ValueKey(
           'tl-keys-c:${artwork.clip}/artwork/animators/0/rangeOffset'));
+      expect(diamonds, findsNothing);
+      expect(addTextPreset(artwork.content, TextAnimationPreset.fadeByLetter,
+          source, 8), isTrue);
+      ui.model.refresh();
+      await tester.pumpAndSettle();
       final lane = tester.widget<KeyLane>(diamonds);
       expect(lane.keys.map((key) => p.comp.frameAtTime(time: key.time)),
           [68, 68 + p.comp.fps().round()]);
@@ -121,6 +122,21 @@ void main() {
       final keys = tester.widget<KeyLane>(diamonds).keys;
       expect(keys.map((key) => p.comp.frameAtTime(time: key.time)),
           [78, 68 + p.comp.fps().round()]);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
+      await tester.pumpAndSettle();
+      final position = find.byKey(const ValueKey('tl-tf-positionX'));
+      final artworkRows = find.byKey(ValueKey(('cut-artwork', artwork.clip!)));
+      expect(find.descendant(of: artworkRows, matching: position), findsOneWidget);
+      expect(find.byKey(ValueKey(
+          'tl-keys-prop-${artwork.row.internallayerId}/transform/positionX')),
+          findsNothing);
+      artwork.content.setTransform(prop: BridgeTransformProp.positionX,
+          value: const BridgeScalar.static_(123));
+      ui.model.refresh();
+      ui.requestRevealFilter(RevealFilter.modified);
+      await tester.pumpAndSettle();
+      expect(find.descendant(of: artworkRows, matching: position), findsOneWidget);
     });
 
     testWidgets('Add animator on the Animators heading adds one by property',

@@ -8,6 +8,20 @@ typedef _ArtworkLane = ({
   ArtworkEditTarget target,
 });
 
+class _ClipReveal {
+  final RevealFilter filter;
+  final String? action;
+  final Set<String> selected;
+  Set<String> placementPaths = const {};
+  List<LayerFoldRow>? artwork;
+
+  _ClipReveal(this.filter, {this.action, this.selected = const {}});
+
+  ClipRevealRows get rows => (filter: filter,
+      picked: action == null ? selected : placementPaths,
+      keepHeader: artwork != null);
+}
+
 class TimelineCutRows {
   TimelineCutRows._(this._panel);
 
@@ -95,15 +109,29 @@ class TimelineCutRows {
   List<BridgeLayerEntry>? _clipLayers;
   Set<String> _clipPaths = {};
   Map<String, List<BridgeClip>> _openedClips = {};
-  final clipReveal = <String, RevealFilter>{};
-  final _artworkReveal = <String>{};
+  final _clipReveals = <String, _ClipReveal>{};
+
+  Map<String, ClipRevealRows> get clipReveal => {
+        for (final item in _clipReveals.entries) item.key: item.value.rows,
+      };
+
+  bool hasReveal(String path) => _clipReveals.containsKey(path);
 
   bool get hasPickedClips => _ui.timelineClipIds.value.isNotEmpty;
 
-  bool get pickedClipsRevealed => _ui.timelineClipIds.value.every(
-      (id) => clipReveal.containsKey('c:$id'));
+  bool get pickedClipsRevealed => _ui.timelineClipIds.value.every((id) =>
+      switch (_clipReveals['c:$id']?.filter) {
+        RevealFilter.keyframed || RevealFilter.modified => true,
+        _ => false,
+      });
 
-  void revealPickedClips(RevealFilter? filter) {
+  void revealNamedClips(String action) {
+    final closing = _ui.timelineClipIds.value.every((id) =>
+        _clipReveals['c:$id']?.action == action);
+    revealPickedClips(closing ? null : RevealFilter.picked, action: action);
+  }
+
+  void revealPickedClips(RevealFilter? filter, {String? action}) {
     final ids = _ui.timelineClipIds.value;
     final comp = _ui.selectedComp;
     if (filter == RevealFilter.modified && comp != null) {
@@ -113,46 +141,84 @@ class TimelineCutRows {
     }
     for (final id in ids) {
       final path = 'c:$id';
-      clipReveal.remove(path);
-      _artworkReveal.remove(path);
+      _clipReveals.remove(path);
       _artworkLanes.remove(id);
       _panel._revealShut.removeWhere((p) => p == path || isUnderPath(path, p));
       _panel._open.remove(path);
-      _panel._dropSelectionUnder(path);
-      if (filter != null) clipReveal[path] = filter;
+      if (filter != RevealFilter.picked || action != null) {
+        _panel._dropSelectionUnder(path);
+      }
+      if (filter == null) continue;
+      _clipReveals[path] = _ClipReveal(filter, action: action,
+          selected: filter == RevealFilter.picked && action == null
+              ? _panel._revealPicked.where((p) => isUnderPath(path, p)).toSet()
+              : const {});
     }
-    if (filter != null && comp != null) {
-      for (final entry in _ui.model.heldCutLayers) {
-        for (final clip in entry.info.clips) {
-          if (!clip.sourceIsComp || !ids.contains(clip.id.toString())) continue;
-          try {
-            final artwork = _ui.artworkTargets.read(
-                comp, _ui.model, (layer: entry.layer, clip: clip.id));
-            if (artwork != null &&
-                artworkTimelineRows(artwork.entry,
-                    open: const {}, reveal: filter).isNotEmpty) {
-              _artworkReveal.add(clipFoldPrefix(clip.id));
-            }
-          } catch (_) {}
-        }
+    if (filter != null && comp != null) _readArtworkReveals(comp);
+  }
+
+  void _readArtworkReveals(CompositionReference comp) {
+    final opened = openedClips;
+    for (final layer in _ui.model.heldCutLayers) {
+      for (final clip in opened['${layer.layer.internallayerId}'] ?? const <BridgeClip>[]) {
+        final path = clipFoldPrefix(clip.id);
+        final reveal = _clipReveals[path];
+        if (reveal == null) continue;
+        final action = reveal.action;
+        reveal.artwork = null;
+        try {
+          final artwork = clip.sourceIsComp ? _ui.artworkTargets.read(comp,
+              _ui.model, (layer: layer.layer, clip: clip.id)) : null;
+          if (action != null) {
+            reveal.placementPaths = _namedPlacementPaths(clip, action,
+                native: artwork != null);
+          }
+          if (artwork == null) continue;
+          final source = artwork.layer.internallayerId.toString();
+          final picked = action == null
+              ? artwork.toLayerPaths(reveal.selected.toList()).toSet()
+              : _panel._revealPaths(source, artwork.entry, action,
+                    layerEffects: false).toSet();
+          final rows = artworkTimelineRows(artwork, open: const {},
+              reveal: reveal.filter, picked: picked);
+          if (rows.isNotEmpty) reveal.artwork = rows;
+        } catch (_) {}
       }
     }
   }
 
+  Set<String> _namedPlacementPaths(BridgeClip clip, String action,
+      {required bool native}) {
+    final path = clipFoldPrefix(clip.id);
+    if (action == 'reveal.effects') {
+      return {
+        for (final effect in clip.effects)
+          if (effect.id != clip.transformEffect) effectPath(path, '${effect.id}'),
+      };
+    }
+    if (native) return const {};
+    final axis = revealTransformAxis(action);
+    final effect = effectPath(path, '${clip.transformEffect ?? clip.id}');
+    return switch (axis) {
+      'position' || 'scale' || 'anchor' => {'$effect/${axis}_x', '$effect/${axis}_y'},
+      'rotation' || 'opacity' => {'$effect/$axis'},
+      _ => const {},
+    };
+  }
+
   Map<String, List<BridgeClip>> get openedClips {
     final layers = _ui.model.heldLayers;
-    if (!identical(layers, _clipLayers) && clipReveal.isNotEmpty) {
+    if (!identical(layers, _clipLayers) && _clipReveals.isNotEmpty) {
       final live = {
         for (final entry in layers)
           for (final clip in entry.cutInfo?.clips ?? entry.info.clips)
             clipFoldPrefix(clip.id),
       };
-      clipReveal.removeWhere((path, _) => !live.contains(path));
-      _artworkReveal.retainAll(live);
+      _clipReveals.removeWhere((path, _) => !live.contains(path));
     }
     final paths = {
       ..._panel._open.where((p) => p.startsWith('c:') && !p.contains('/')),
-      ...clipReveal.keys,
+      ..._clipReveals.keys,
     };
     if (identical(layers, _clipLayers) && setEquals(paths, _clipPaths)) return _openedClips;
     _clipLayers = layers;
@@ -211,8 +277,7 @@ class TimelineCutRows {
     final path = clipFoldPrefix(id);
     holdHeader?.call(layer, null);
     final opening = !clipOpen(id);
-    clipReveal.remove(path);
-    _artworkReveal.remove(path);
+    _clipReveals.remove(path);
     _panel._revealShut.removeWhere((p) => p == path || isUnderPath(path, p));
     _panel._setCutClipOpen(layer, path, opening);
   }
@@ -309,6 +374,13 @@ class TimelineCutRows {
       _loaded.clear();
       _summaries.clear();
       _pendingSummaries.clear();
+      if (revision.$1 case final comp? when _clipReveals.isNotEmpty) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (!_panel.mounted || _revision != revision || _clipReveals.isEmpty) return;
+          _readArtworkReveals(comp);
+          _panel._foldExtrasReady();
+        });
+      }
       _projectedInputs
         ..clear()
         ..addEntries([
@@ -345,7 +417,6 @@ class TimelineCutRows {
         selectedClip: _ui.cutClip.value,
         cutClips: clips,
         cutClipReveal: clipReveal,
-        cutArtworkReveal: _artworkReveal,
         hasNativeArtwork: _ui.artworkTargets.hasNativeSource,
         cutLayout: true,
         defaultClipTransform: defaultTransform,
@@ -393,7 +464,7 @@ class TimelineCutRows {
     _artworkHeights.removeWhere((id, _) =>
         !_clipPaths.contains(clipFoldPrefix(id)));
     _artworkLanes.removeWhere((id, _) =>
-        !clipReveal.containsKey('c:$id'));
+        !_clipReveals.containsKey('c:$id'));
     for (final layer in _rows.values) {
       final paths = [
         for (final row in layer.drawnRows) foldRowPath(layer.id, row)
@@ -401,8 +472,8 @@ class TimelineCutRows {
       final byPrefix = {
         for (final clip in opened[layer.id] ?? const <BridgeClip>[])
           if (clip.sourceIsComp &&
-              (!clipReveal.containsKey(clipFoldPrefix(clip.id)) ||
-                  _artworkReveal.contains(clipFoldPrefix(clip.id))))
+              (!hasReveal(clipFoldPrefix(clip.id)) ||
+                  _clipReveals[clipFoldPrefix(clip.id)]?.artwork != null))
             clipFoldPrefix(clip.id): clip,
       };
       final tops = <double>[0];
@@ -483,7 +554,7 @@ class TimelineCutRows {
       comp: comp,
       row: _rows[id]!.entry,
       clip: clip,
-      reveal: clipReveal[clipFoldPrefix(clip.id)],
+      revealed: _clipReveals[clipFoldPrefix(clip.id)]?.artwork,
       onChanged: () {
         _panel.context.read<LumitState>().notifyDocumentChanged();
         _ui.model.refresh();

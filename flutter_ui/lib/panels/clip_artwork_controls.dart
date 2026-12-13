@@ -26,7 +26,7 @@ class ClipArtworkControls extends StatefulWidget {
   final BridgeClip clip;
   final VoidCallback onChanged;
   final void Function(double, ArtworkEditTarget?, List<LayerFoldRow>)? onLayout;
-  final RevealFilter? reveal;
+  final List<LayerFoldRow>? revealed;
 
   const ClipArtworkControls({
     super.key,
@@ -35,15 +35,16 @@ class ClipArtworkControls extends StatefulWidget {
     required this.clip,
     required this.onChanged,
     this.onLayout,
-    this.reveal,
+    this.revealed,
   });
 
   @override
   State<ClipArtworkControls> createState() => _ClipArtworkControlsState();
 }
 
-List<LayerFoldRow> artworkTimelineRows(BridgeLayerEntry entry,
-    {required Set<String> open, RevealFilter? reveal}) {
+List<LayerFoldRow> artworkTimelineRows(ArtworkEditTarget target,
+    {required Set<String> open, RevealFilter? reveal, Set<String> picked = const {}}) {
+  final entry = target.entry;
   final id = entry.layer.internallayerId.toString();
   final rows = layerFoldRows(
     entry: entry,
@@ -52,7 +53,10 @@ List<LayerFoldRow> artworkTimelineRows(BridgeLayerEntry entry,
     hasAudio: false,
   );
   if (reveal != null) {
-    return withHeadingsShut(revealFoldRows(rows, reveal, layerId: id), open);
+    return withHeadingsShut(revealFoldRows(rows, reveal,
+        layerId: id, picked: picked,
+        compWidth: target.sourceSettings.width.toDouble(),
+        compHeight: target.sourceSettings.height.toDouble()), open);
   }
   final root = entry.info.kind == BridgeLayerKind.text
       ? textSourcePath(id)
@@ -69,7 +73,7 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
   bool _queued = false;
   bool _measureQueued = false;
   List<LayerFoldRow> _visibleReveal = const [];
-  (ClipArtworkBinding, RevealFilter)? _revealSnapshot;
+  List<LayerFoldRow>? _revealSnapshot;
   LumitUiState? _ui;
   final _changedFolds = <String>{};
   final _shapeFolds = <String>{};
@@ -119,7 +123,9 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
       _shapeFolds.clear();
       _schedule();
     }
-    if (oldWidget.reveal != widget.reveal) _revealShut.clear();
+    if (oldWidget.revealed == null || widget.revealed == null) {
+      _revealShut.clear();
+    }
   }
 
   void _schedule() {
@@ -187,14 +193,10 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
   @override
   Widget build(BuildContext context) {
     final artwork = _held;
-    final reveal = widget.reveal;
-    if (artwork == null || reveal == null) {
-      _revealSnapshot = null;
-      _visibleReveal = const [];
-    } else if (_revealSnapshot != (artwork, reveal)) {
-      _revealSnapshot = (artwork, reveal);
-      _visibleReveal = artworkTimelineRows(artwork.placement.entry,
-          open: _revealShut, reveal: reveal);
+    final reveal = widget.revealed;
+    if (_revealSnapshot != reveal) {
+      _revealSnapshot = reveal;
+      _visibleReveal = withHeadingsShut(reveal ?? const [], _revealShut);
     }
     final child = _body(artwork);
     if (widget.onLayout == null) return child;
@@ -233,7 +235,7 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (widget.reveal != null)
+          if (widget.revealed != null)
             ..._sourceRows(artwork, changed)
           else if (artwork.text != null) ...[
             if (widget.onLayout != null)
@@ -275,8 +277,8 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
       {bool onlyTransform = false}) sync* {
     final id = artwork.layer.internallayerId.toString();
     final rowHeight = ThemeScope.of(context).theme.density.laneRow;
-    final entries = widget.reveal == null
-        ? artworkTimelineRows(artwork.placement.entry, open: _shapeFolds)
+    final entries = widget.revealed == null
+        ? artworkTimelineRows(artwork.placement, open: _shapeFolds)
         : _visibleReveal;
     final ui = artwork.ui;
     void select(String path) {
@@ -317,7 +319,7 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
             playheadFrame: 0,
             onSeek: artwork.seek,
             onToggle: (path) => setState(() {
-              final open = widget.reveal == null ? _shapeFolds : _revealShut;
+              final open = widget.revealed == null ? _shapeFolds : _revealShut;
               if (!open.remove(path)) open.add(path);
               _revealSnapshot = null;
             }),

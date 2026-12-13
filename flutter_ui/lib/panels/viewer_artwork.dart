@@ -147,6 +147,7 @@ class _ViewerArtworkReaderState extends State<ViewerArtworkReader> {
   ViewerArtwork? _held;
   bool _queued = false;
   int _shownFrame = 0;
+  bool _onScreen = false;
   ViewerLayerMap? _shownPlacement;
   final _animatedMaskPaths = AnimatedMaskPaths();
   (ViewerClipTarget?, int?, CompositionReference)? _readKey;
@@ -212,6 +213,7 @@ class _ViewerArtworkReaderState extends State<ViewerArtworkReader> {
         }
       }
       var shown = _shownFrame;
+      var onScreen = false;
       ViewerLayerMap? placement;
       if (next != null) {
         try {
@@ -219,6 +221,7 @@ class _ViewerArtworkReaderState extends State<ViewerArtworkReader> {
           final frame = ui.playheadFrame.value;
           if (frame >= artwork.clip.startFrame && frame < artwork.clip.endFrame) {
             shown = artwork.sourceFrame(frame);
+            onScreen = true;
             if (artwork.clipTransform case final transform?) {
               late final seconds = rationalSeconds(addCurveTime(
                   artwork.host.timeOfFrame(frame: frame), artwork.programmeStart,
@@ -228,11 +231,13 @@ class _ViewerArtworkReaderState extends State<ViewerArtworkReader> {
           }
         } catch (_) {}
       }
-      if (_held != next || _shownFrame != shown || _shownPlacement != placement) {
+      if (_held != next || _shownFrame != shown || _shownPlacement != placement ||
+          _onScreen != onScreen) {
         setState(() {
           _held = next;
           _shownFrame = shown;
           _shownPlacement = placement;
+          _onScreen = onScreen;
         });
       }
     });
@@ -253,7 +258,7 @@ class _ViewerArtworkReaderState extends State<ViewerArtworkReader> {
         info.switches.locked) {
       return null;
     }
-    final settings = placement.source.getSettings();
+    final settings = placement.sourceSettings;
     if (settings.width != widget.size.width || settings.height != widget.size.height) {
       return null;
     }
