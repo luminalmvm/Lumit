@@ -43,7 +43,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.12.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -567278886;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1189087295;
 
 // Section: executor
 
@@ -39653,6 +39653,42 @@ fn wire__crate__api__system__video_memory_bytes_impl(
         },
     )
 }
+fn wire__crate__api__viewer_pacing__viewer_frame_pacing_impl(
+    port_: flutter_rust_bridge::for_generated::MessagePort,
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_normal::<flutter_rust_bridge::for_generated::SseCodec, _, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "viewer_frame_pacing",
+            port: Some(port_),
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Normal,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_token = <u64>::sse_decode(&mut deserializer);
+            let api_after = <Option<u64>>::sse_decode(&mut deserializer);
+            deserializer.end();
+            move |context| {
+                transform_result_sse::<_, ()>((move || {
+                    let output_ok = Result::<_, ()>::Ok(
+                        crate::api::viewer_pacing::viewer_frame_pacing(api_token, api_after),
+                    )?;
+                    Ok(output_ok)
+                })())
+            }
+        },
+    )
+}
 fn wire__crate__api__cache__viewer_transport_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -50107,6 +50143,20 @@ impl SseDecode for crate::api::assets::BridgeVerticalAlign {
     }
 }
 
+impl SseDecode for crate::api::viewer_pacing::BridgeViewerPacing {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_latest = <u64>::sse_decode(deserializer);
+        let mut var_intervalMicros = <Option<u64>>::sse_decode(deserializer);
+        let mut var_peakMicros = <u64>::sse_decode(deserializer);
+        return crate::api::viewer_pacing::BridgeViewerPacing {
+            latest: var_latest,
+            interval_micros: var_intervalMicros,
+            peak_micros: var_peakMicros,
+        };
+    }
+}
+
 impl SseDecode for crate::api::cache::BridgeViewerTransport {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -54215,6 +54265,19 @@ impl SseDecode for Option<crate::api::layer::BridgeTransform> {
     }
 }
 
+impl SseDecode for Option<crate::api::viewer_pacing::BridgeViewerPacing> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::viewer_pacing::BridgeViewerPacing>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
 impl SseDecode for Option<crate::api::composition::CompositionReference> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
@@ -55533,6 +55596,12 @@ fn pde_ffi_dispatcher_primary_impl(
         1129 => {
             wire__crate__api__cache__timeline_cache_bytes_impl(port, ptr, rust_vec_len, data_len)
         }
+        1137 => wire__crate__api__viewer_pacing__viewer_frame_pacing_impl(
+            port,
+            ptr,
+            rust_vec_len,
+            data_len,
+        ),
         _ => unreachable!(),
     }
 }
@@ -56506,15 +56575,15 @@ fn pde_ffi_dispatcher_sync_impl(
 1134 => wire__crate__api__vector__vector_extension_impl(ptr, rust_vec_len, data_len),
 1135 => wire__crate__api__vector__vector_settings_default_impl(ptr, rust_vec_len, data_len),
 1136 => wire__crate__api__system__video_memory_bytes_impl(ptr, rust_vec_len, data_len),
-1137 => wire__crate__api__cache__viewer_transport_impl(ptr, rust_vec_len, data_len),
-1138 => wire__crate__api__cache__vram_cache_stats_impl(ptr, rust_vec_len, data_len),
-1139 => wire__crate__api__web_files__web_file_list_impl(ptr, rust_vec_len, data_len),
-1140 => wire__crate__api__web_files__web_file_make_folder_impl(ptr, rust_vec_len, data_len),
-1141 => wire__crate__api__web_files__web_file_read_impl(ptr, rust_vec_len, data_len),
-1142 => wire__crate__api__web_files__web_file_remove_impl(ptr, rust_vec_len, data_len),
-1143 => wire__crate__api__web_files__web_file_stat_impl(ptr, rust_vec_len, data_len),
-1144 => wire__crate__api__web_files__web_file_write_impl(ptr, rust_vec_len, data_len),
-1145 => wire__crate__api__colour__white_balance_for_impl(ptr, rust_vec_len, data_len),
+1138 => wire__crate__api__cache__viewer_transport_impl(ptr, rust_vec_len, data_len),
+1139 => wire__crate__api__cache__vram_cache_stats_impl(ptr, rust_vec_len, data_len),
+1140 => wire__crate__api__web_files__web_file_list_impl(ptr, rust_vec_len, data_len),
+1141 => wire__crate__api__web_files__web_file_make_folder_impl(ptr, rust_vec_len, data_len),
+1142 => wire__crate__api__web_files__web_file_read_impl(ptr, rust_vec_len, data_len),
+1143 => wire__crate__api__web_files__web_file_remove_impl(ptr, rust_vec_len, data_len),
+1144 => wire__crate__api__web_files__web_file_stat_impl(ptr, rust_vec_len, data_len),
+1145 => wire__crate__api__web_files__web_file_write_impl(ptr, rust_vec_len, data_len),
+1146 => wire__crate__api__colour__white_balance_for_impl(ptr, rust_vec_len, data_len),
                         _ => unreachable!(),
                     }
 }
@@ -68981,6 +69050,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::assets::BridgeVerticalAlign>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::viewer_pacing::BridgeViewerPacing {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.latest.into_into_dart().into_dart(),
+            self.interval_micros.into_into_dart().into_dart(),
+            self.peak_micros.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::viewer_pacing::BridgeViewerPacing
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::viewer_pacing::BridgeViewerPacing>
+    for crate::api::viewer_pacing::BridgeViewerPacing
+{
+    fn into_into_dart(self) -> crate::api::viewer_pacing::BridgeViewerPacing {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
 impl flutter_rust_bridge::IntoDart for crate::api::cache::BridgeViewerTransport {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         match self {
@@ -77319,6 +77410,15 @@ impl SseEncode for crate::api::assets::BridgeVerticalAlign {
     }
 }
 
+impl SseEncode for crate::api::viewer_pacing::BridgeViewerPacing {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u64>::sse_encode(self.latest, serializer);
+        <Option<u64>>::sse_encode(self.interval_micros, serializer);
+        <u64>::sse_encode(self.peak_micros, serializer);
+    }
+}
+
 impl SseEncode for crate::api::cache::BridgeViewerTransport {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
@@ -80479,6 +80579,16 @@ impl SseEncode for Option<crate::api::layer::BridgeTransform> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::layer::BridgeTransform>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::viewer_pacing::BridgeViewerPacing> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::viewer_pacing::BridgeViewerPacing>::sse_encode(value, serializer);
         }
     }
 }

@@ -94,6 +94,7 @@ pub mod track;
 pub mod transcript;
 pub mod transitions;
 pub mod vector;
+pub mod viewer_pacing;
 pub mod web_files;
 pub mod wire_tie;
 pub mod wireframes;

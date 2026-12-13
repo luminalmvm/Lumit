@@ -133,6 +133,7 @@ Not interchangeable.
 |---|---|
 | **Render** | The engine making pixels, for anything |
 | **Preview** | Playback inside Lumit. Never writes user files |
+| **Playback FPS** | The rate at which the Viewer draws new preview frames |
 | **Export** | Writing a media file. May **bake**, which never changes the project |
 | **Stem** | One bus exported as a file of its own |
 | **Evaluation graph** | What the layer stack compiles into. Users never see the term |

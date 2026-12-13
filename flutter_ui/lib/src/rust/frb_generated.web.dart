@@ -96,6 +96,7 @@ import 'api/timeline_preset.dart';
 import 'api/track.dart';
 import 'api/transcript.dart';
 import 'api/vector.dart';
+import 'api/viewer_pacing.dart';
 import 'api/web_files.dart';
 import 'api/wire_tie.dart';
 import 'api/wireframes.dart';
@@ -719,6 +720,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   BridgeVectorSettings dco_decode_box_autoadd_bridge_vector_settings(
       dynamic raw);
+
+  @protected
+  BridgeViewerPacing dco_decode_box_autoadd_bridge_viewer_pacing(dynamic raw);
 
   @protected
   CompositionReference dco_decode_box_autoadd_composition_reference(
@@ -2221,6 +2225,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeVerticalAlign dco_decode_bridge_vertical_align(dynamic raw);
 
   @protected
+  BridgeViewerPacing dco_decode_bridge_viewer_pacing(dynamic raw);
+
+  @protected
   BridgeViewerTransport dco_decode_bridge_viewer_transport(dynamic raw);
 
   @protected
@@ -3217,6 +3224,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeTransform? dco_decode_opt_box_autoadd_bridge_transform(dynamic raw);
 
   @protected
+  BridgeViewerPacing? dco_decode_opt_box_autoadd_bridge_viewer_pacing(
+      dynamic raw);
+
+  @protected
   CompositionReference? dco_decode_opt_box_autoadd_composition_reference(
       dynamic raw);
 
@@ -4044,6 +4055,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeVectorSettings sse_decode_box_autoadd_bridge_vector_settings(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeViewerPacing sse_decode_box_autoadd_bridge_viewer_pacing(
       SseDeserializer deserializer);
 
   @protected
@@ -5792,6 +5807,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeViewerPacing sse_decode_bridge_viewer_pacing(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeViewerTransport sse_decode_bridge_viewer_transport(
       SseDeserializer deserializer);
 
@@ -6986,6 +7005,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeViewerPacing? sse_decode_opt_box_autoadd_bridge_viewer_pacing(
+      SseDeserializer deserializer);
+
+  @protected
   CompositionReference? sse_decode_opt_box_autoadd_composition_reference(
       SseDeserializer deserializer);
 
@@ -7836,6 +7859,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_vector_settings(
       BridgeVectorSettings self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_viewer_pacing(
+      BridgeViewerPacing self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_composition_reference(
@@ -9774,6 +9801,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeVerticalAlign self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_viewer_pacing(
+      BridgeViewerPacing self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_viewer_transport(
       BridgeViewerTransport self, SseSerializer serializer);
 
@@ -10986,6 +11017,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_transform(
       BridgeTransform? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_viewer_pacing(
+      BridgeViewerPacing? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_composition_reference(

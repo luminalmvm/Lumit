@@ -1,8 +1,9 @@
 use ash::vk::{self, Handle};
 use lumit_gpu::GpuContext;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, Mutex, Weak};
+use std::time::{Duration, Instant};
 
 static NEXT_TOKEN: AtomicU64 = AtomicU64::new(1);
 // Flutter holds the token. Closing a viewer makes it unresolvable immediately,
@@ -32,7 +33,74 @@ struct Published {
 }
 struct Mailbox {
     reads: AtomicU64,
-    latest: Mutex<Option<Arc<Published>>>,
+    state: Mutex<MailboxState>,
+}
+
+struct MailboxState {
+    latest: Option<Arc<Published>>,
+    samples: VecDeque<(u64, Instant)>,
+}
+
+const PACING_SAMPLES: usize = 512;
+
+impl MailboxState {
+    fn sampled(&mut self, ready: u64, now: Instant) {
+        if self
+            .samples
+            .back()
+            .is_some_and(|(previous, _)| ready <= *previous)
+        {
+            return;
+        }
+        if self.samples.len() == PACING_SAMPLES {
+            self.samples.pop_front();
+        }
+        self.samples.push_back((ready, now));
+    }
+
+    fn pacing(&self, after: u64, now: Instant) -> ViewerFramePacing {
+        let latest = self.samples.back().map_or(0, |(ready, _)| *ready);
+        let mut frames = self
+            .samples
+            .iter()
+            .rev()
+            .take_while(|(ready, _)| *ready > after)
+            .map(|&(_, at)| at);
+        let Some(last) = frames.next() else {
+            return ViewerFramePacing {
+                latest,
+                interval_micros: None,
+                peak_micros: 0,
+            };
+        };
+        let idle = now.saturating_duration_since(last);
+        let interval_micros = frames.clone().next().map(|previous| {
+            last.saturating_duration_since(previous)
+                .max(idle)
+                .as_micros() as u64
+        });
+
+        let mut peak = idle;
+        let mut newer = last;
+        for older in frames {
+            if now.saturating_duration_since(newer) > Duration::from_secs(2) {
+                break;
+            }
+            peak = peak.max(newer.saturating_duration_since(older));
+            newer = older;
+        }
+        ViewerFramePacing {
+            latest,
+            interval_micros,
+            peak_micros: peak.as_micros() as u64,
+        }
+    }
+}
+
+pub struct ViewerFramePacing {
+    pub latest: u64,
+    pub interval_micros: Option<u64>,
+    pub peak_micros: u64,
 }
 
 #[repr(C)]
@@ -51,7 +119,12 @@ pub struct DesktopImageLease {
 }
 pub fn acquire(token: u64) -> Option<DesktopImageLease> {
     let mailbox = MAILBOXES.lock().ok()?.get(&token)?.upgrade()?;
-    let frame = mailbox.latest.lock().ok()?.clone()?;
+    let frame = {
+        let mut state = mailbox.state.lock().ok()?;
+        let frame = state.latest.clone()?;
+        state.sampled(frame.ready, Instant::now());
+        frame
+    };
     let info = DesktopImageInfo {
         image: frame.image,
         format: frame.format,
@@ -73,6 +146,13 @@ pub fn frame_reads(token: u64) -> u64 {
         .ok()
         .and_then(|map| map.get(&token).and_then(Weak::upgrade))
         .map_or(0, |mailbox| mailbox.reads.load(Ordering::Relaxed))
+}
+
+pub fn frame_pacing(token: u64, after: Option<u64>) -> Option<ViewerFramePacing> {
+    let mailbox = MAILBOXES.lock().ok()?.get(&token)?.upgrade()?;
+    let state = mailbox.state.lock().ok()?;
+    let latest = state.samples.back().map_or(0, |(ready, _)| *ready);
+    Some(state.pacing(after.unwrap_or(latest), Instant::now()))
 }
 
 /// The native raster queue can keep sampling after a view is closed. While
@@ -141,7 +221,10 @@ impl Viewer {
             });
         let mailbox = Arc::new(Mailbox {
             reads: AtomicU64::default(),
-            latest: Mutex::new(None),
+            state: Mutex::new(MailboxState {
+                latest: None,
+                samples: VecDeque::with_capacity(PACING_SAMPLES),
+            }),
         });
         let token = NEXT_TOKEN.fetch_add(1, Ordering::Relaxed);
         MAILBOXES
@@ -231,11 +314,11 @@ impl Viewer {
             timeline: Arc::clone(&self.timeline),
             ready,
         });
-        *self
-            .mailbox
-            .latest
+        self.mailbox
+            .state
             .lock()
-            .map_err(|_| "viewer mailbox unavailable")? = Some(Arc::clone(&frame));
+            .map_err(|_| "viewer mailbox unavailable")?
+            .latest = Some(Arc::clone(&frame));
         readers.0.retain(|p| p.strong_count() != 0);
         readers.0.push(Arc::downgrade(&frame));
         Ok(self.token)
@@ -245,6 +328,37 @@ impl Viewer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn viewer_pacing_keeps_short_hitches_after_good_frames_resume() {
+        let mut state = MailboxState {
+            latest: None,
+            samples: VecDeque::new(),
+        };
+        let start = Instant::now();
+        for (frame, millis) in [(1, 0), (2, 20), (2, 30), (3, 80)] {
+            state.sampled(frame, start + Duration::from_millis(millis));
+        }
+        let hitch = state.pacing(1, start + Duration::from_millis(80));
+        assert_eq!(hitch.interval_micros, Some(60_000));
+        assert_eq!(
+            state
+                .pacing(2, start + Duration::from_millis(80))
+                .interval_micros,
+            None
+        );
+        for (frame, millis) in [(4, 100), (5, 120)] {
+            state.sampled(frame, start + Duration::from_millis(millis));
+        }
+        let pacing = state.pacing(1, start + Duration::from_millis(130));
+        assert_eq!(pacing.latest, 5);
+        assert_eq!(pacing.interval_micros, Some(20_000));
+        assert_eq!(pacing.peak_micros, 60_000);
+        let stalled = state.pacing(1, start + Duration::from_millis(1_200));
+        assert_eq!(stalled.interval_micros, Some(1_080_000));
+        assert_eq!(stalled.peak_micros, 1_080_000);
+    }
+
     #[test]
     #[ignore = "requires a Vulkan device with timeline semaphores"]
     fn native_viewer_leases_the_original_display_images() {

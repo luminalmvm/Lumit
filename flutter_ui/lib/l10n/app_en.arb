@@ -17457,6 +17457,33 @@
       }
     }
   },
+  "viewerPlaybackFps": "{fps} fps",
+  "@viewerPlaybackFps": {
+    "description": "Viewer badge showing how many new preview frames per second were drawn during composition playback.",
+    "placeholders": {
+      "fps": {
+        "type": "double",
+        "format": "decimalPatternDigits",
+        "optionalParameters": {"decimalDigits": 1}
+      }
+    }
+  },
+  "viewerPlaybackFpsAndGap": "{fps} fps · {gap} ms peak",
+  "@viewerPlaybackFpsAndGap": {
+    "description": "Viewer playback badge showing the measured rate and the longest gap between recent frames in milliseconds.",
+    "placeholders": {
+      "fps": {
+        "type": "double",
+        "format": "decimalPatternDigits",
+        "optionalParameters": {"decimalDigits": 1}
+      },
+      "gap": {
+        "type": "double",
+        "format": "decimalPatternDigits",
+        "optionalParameters": {"decimalDigits": 1}
+      }
+    }
+  },
   "viewerReadoutDegraded": "{source} → {preview}",
   "@viewerReadoutDegraded": {
     "description": "The size part of the Viewer bar's reading while the preview was made at fewer pixels than the composition has, set in mono and drawn in the warning colour: the composition's own pixel size, an arrow, and the pixel size the preview was actually made at. Both parts are numbers, so only the arrow is translatable.",

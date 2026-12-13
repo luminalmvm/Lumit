@@ -93,6 +93,7 @@ import 'api/timeline_preset.dart';
 import 'api/track.dart';
 import 'api/transcript.dart';
 import 'api/vector.dart';
+import 'api/viewer_pacing.dart';
 import 'api/web_files.dart';
 import 'api/wire_tie.dart';
 import 'api/wireframes.dart';
@@ -163,7 +164,7 @@ class BridgeLib
   String get codegenVersion => '2.12.0';
 
   @override
-  int get rustContentHash => -567278886;
+  int get rustContentHash => 1189087295;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -4485,6 +4486,9 @@ abstract class BridgeLibApi extends BaseApi {
   BridgeVectorSettings crateApiVectorVectorSettingsDefault();
 
   int crateApiSystemVideoMemoryBytes();
+
+  Future<BridgeViewerPacing?> crateApiViewerPacingViewerFramePacing(
+      {required int token, int? after});
 
   BridgeViewerTransport crateApiCacheViewerTransport();
 
@@ -37132,11 +37136,38 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       );
 
   @override
+  Future<BridgeViewerPacing?> crateApiViewerPacingViewerFramePacing(
+      {required int token, int? after}) {
+    return handler.executeNormal(NormalTask(
+      callFfi: (port_) {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        sse_encode_CastedPrimitive_u_64(token, serializer);
+        sse_encode_opt_CastedPrimitive_u_64(after, serializer);
+        pdeCallFfi(generalizedFrbRustBinding, serializer,
+            funcId: 1137, port: port_);
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_opt_box_autoadd_bridge_viewer_pacing,
+        decodeErrorData: null,
+      ),
+      constMeta: kCrateApiViewerPacingViewerFramePacingConstMeta,
+      argValues: [token, after],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta get kCrateApiViewerPacingViewerFramePacingConstMeta =>
+      const TaskConstMeta(
+        debugName: "viewer_frame_pacing",
+        argNames: ["token", "after"],
+      );
+
+  @override
   BridgeViewerTransport crateApiCacheViewerTransport() {
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1137)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1138)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_bridge_viewer_transport,
@@ -37159,7 +37190,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     return handler.executeSync(SyncTask(
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1138)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1139)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_bridge_vram_cache_stats,
@@ -37183,7 +37214,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(path, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1139)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1140)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_list_String,
@@ -37207,7 +37238,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(path, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1140)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1141)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_bool,
@@ -37231,7 +37262,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(path, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1141)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1142)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_opt_list_prim_u_8_strict,
@@ -37255,7 +37286,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(path, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1142)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1143)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_unit,
@@ -37279,7 +37310,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       callFfi: () {
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(path, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1143)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1144)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_opt_box_autoadd_web_file_stat,
@@ -37305,7 +37336,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         final serializer = SseSerializer(generalizedFrbRustBinding);
         sse_encode_String(path, serializer);
         sse_encode_list_prim_u_8_loose(bytes, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1144)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1145)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_bool,
@@ -37338,7 +37369,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_encode_f_32(b, serializer);
         sse_encode_f_32(temperature, serializer);
         sse_encode_f_32(tint, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1145)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 1146)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_bridge_white_balance,
@@ -38515,6 +38546,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return dco_decode_bridge_vector_settings(raw);
+  }
+
+  @protected
+  BridgeViewerPacing dco_decode_box_autoadd_bridge_viewer_pacing(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_bridge_viewer_pacing(raw);
   }
 
   @protected
@@ -45711,6 +45748,19 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeViewerPacing dco_decode_bridge_viewer_pacing(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return BridgeViewerPacing(
+      latest: dco_decode_CastedPrimitive_u_64(arr[0]),
+      intervalMicros: dco_decode_opt_CastedPrimitive_u_64(arr[1]),
+      peakMicros: dco_decode_CastedPrimitive_u_64(arr[2]),
+    );
+  }
+
+  @protected
   BridgeViewerTransport dco_decode_bridge_viewer_transport(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     return BridgeViewerTransport.values[raw as int];
@@ -47951,6 +48001,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeViewerPacing? dco_decode_opt_box_autoadd_bridge_viewer_pacing(
+      dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null
+        ? null
+        : dco_decode_box_autoadd_bridge_viewer_pacing(raw);
+  }
+
+  @protected
   CompositionReference? dco_decode_opt_box_autoadd_composition_reference(
       dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -49575,6 +49634,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_bridge_vector_settings(deserializer));
+  }
+
+  @protected
+  BridgeViewerPacing sse_decode_box_autoadd_bridge_viewer_pacing(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bridge_viewer_pacing(deserializer));
   }
 
   @protected
@@ -57369,6 +57435,19 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeViewerPacing sse_decode_bridge_viewer_pacing(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_latest = sse_decode_CastedPrimitive_u_64(deserializer);
+    var var_intervalMicros = sse_decode_opt_CastedPrimitive_u_64(deserializer);
+    var var_peakMicros = sse_decode_CastedPrimitive_u_64(deserializer);
+    return BridgeViewerPacing(
+        latest: var_latest,
+        intervalMicros: var_intervalMicros,
+        peakMicros: var_peakMicros);
+  }
+
+  @protected
   BridgeViewerTransport sse_decode_bridge_viewer_transport(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -61130,6 +61209,18 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeViewerPacing? sse_decode_opt_box_autoadd_bridge_viewer_pacing(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_bridge_viewer_pacing(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   CompositionReference? sse_decode_opt_box_autoadd_composition_reference(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -62938,6 +63029,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       BridgeVectorSettings self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_bridge_vector_settings(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_bridge_viewer_pacing(
+      BridgeViewerPacing self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_viewer_pacing(self, serializer);
   }
 
   @protected
@@ -68770,6 +68868,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  void sse_encode_bridge_viewer_pacing(
+      BridgeViewerPacing self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_CastedPrimitive_u_64(self.latest, serializer);
+    sse_encode_opt_CastedPrimitive_u_64(self.intervalMicros, serializer);
+    sse_encode_CastedPrimitive_u_64(self.peakMicros, serializer);
+  }
+
+  @protected
   void sse_encode_bridge_viewer_transport(
       BridgeViewerTransport self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -71877,6 +71984,17 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_bridge_transform(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_viewer_pacing(
+      BridgeViewerPacing? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_bridge_viewer_pacing(self, serializer);
     }
   }
 

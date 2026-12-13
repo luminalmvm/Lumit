@@ -9,6 +9,13 @@ import Shot from "../../../components/Shot.astro";
 
 **Preview** is playback inside Lumit.
 
+During composition playback, the Viewer's upper-right FPS badge on Windows and
+Linux shows the rate from the latest gap between new pictures. If the next
+picture is late, the rate falls as the wait grows. The peak shows the longest
+gap in the last two seconds, in milliseconds, so a brief hitch stays visible
+after playback recovers. On macOS, the badge shows the rate over the last
+second. The badge disappears when playback stops.
+
 <Shot file="cache-bar.png" caption="The cache bar filling above the Timeline." eager/>
 
 ## Play

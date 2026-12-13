@@ -54,6 +54,7 @@ void main() {
     expect(controller.debugAnnounced, 20,
         reason: 'the path keeps announcing; there is nothing else to move to');
     expect(controller.debugDrawn, 0);
+    expect(controller.presentedFrames, 0);
     expect(controller.neverDrawn, isTrue);
     expect(controller.available, isTrue,
         reason: 'the only transport is not switched off for being '

@@ -67,6 +67,7 @@ import 'viewer_layer_map.dart';
 import 'viewer_menus.dart';
 import 'viewer_overlays.dart';
 import 'viewer_paint.dart';
+import 'viewer_playback_fps.dart';
 import 'viewer_prefix_chip.dart';
 import 'viewer_puppet.dart';
 import 'viewer_range_handles.dart';
@@ -1471,6 +1472,12 @@ class ViewerStage extends StatelessWidget {
             // anything this panel knows.
             ViewerPrefixChip(
                 uiState: uiState, top: overlays.rulers ? viewerRulerBand : 0),
+            if (showPicture)
+              ViewerPlaybackFps(
+                ui: uiState,
+                viewId: viewId,
+                top: viewerTagTop + 26 + (overlays.rulers ? viewerRulerBand : 0),
+              ),
             if (comp.internalid == uiState.selectedComp?.internalid)
               ViewerFollow(uiState: uiState),
           ],

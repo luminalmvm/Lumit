@@ -2210,6 +2210,9 @@ class LumitUiState extends ChangeNotifier {
   ViewerTextureController controllerFor(int engineId) =>
       _controllers.putIfAbsent(engineId, () => ViewerTextureController());
 
+  int presentedFramesFor(int engineId) =>
+      _controllers[engineId]?.presentedFrames ?? 0;
+
   /// The active view's controller, which is what the one-Viewer code paths
   /// and the tests mean by "the" controller.
   ViewerTextureController get controller =>

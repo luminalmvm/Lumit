@@ -183,8 +183,10 @@ class ViewerTextureController {
             };
       final id = await _channel.invokeMethod<int>('register', args);
       _textureId = id;
-      _announced = 0;
-      _drawn = 0;
+      if (previous != id) {
+        _announced = 0;
+        _drawn = 0;
+      }
       _handle = handle;
       _fd = fd;
       _width = width;
@@ -266,6 +268,9 @@ class ViewerTextureController {
   /// guarantee a dead Viewer where a recovering one was still possible.
   int _announced = 0;
   int _drawn = 0;
+  int _presentedFrames = 0;
+
+  int get presentedFrames => _presentedFrames;
 
   /// Whether this path has already written its record — either the never-drawn
   /// one below or a refused registration above. Once a session: the never-drawn
@@ -290,8 +295,12 @@ class ViewerTextureController {
     try {
       final drawn =
           await _channel.invokeMethod<int>('frameReady', {'textureId': id});
+      if (id != _textureId) return;
       _announced++;
-      _drawn = drawn ?? _drawn;
+      if (drawn != null && drawn > _drawn) {
+        _presentedFrames += drawn - _drawn;
+        _drawn = drawn;
+      }
       if (neverDrawn && !_reported) {
         _reported = true;
         recordFault(
