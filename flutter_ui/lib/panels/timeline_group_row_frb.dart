@@ -18,6 +18,9 @@ import 'timeline_outline_frb.dart';
 
 const groupIndent = 12.0;
 
+/// The member count's own cell at the end of a group header's name column.
+const groupCountCellWidth = 24.0;
+
 typedef GroupEntryDrag = ({UuidValue id, bool group});
 
 String groupModeLabel(bool passThrough) =>
@@ -209,13 +212,7 @@ class GroupHeader {
   final BridgeLayerGroup group;
   final bool folded;
 
-  /// Whether the header's **effect lanes** are twirled open: the
-  /// header twirls like a layer, showing its stack's rows and keyframes
-  /// beneath it. Session state beside [folded], and independent of it — the
-  /// wardrobe's lanes belong to the band, not to the members it may have
-  /// folded away.
-  final bool fxOpen;
-  const GroupHeader(this.group, this.folded, {this.fxOpen = false});
+  const GroupHeader(this.group, this.folded);
 
   String get id => group.id.toString();
 
@@ -223,11 +220,10 @@ class GroupHeader {
   bool operator ==(Object other) =>
       other is GroupHeader &&
       other.group == group &&
-      other.folded == folded &&
-      other.fxOpen == fxOpen;
+      other.folded == folded;
 
   @override
-  int get hashCode => Object.hash(group, folded, fxOpen);
+  int get hashCode => Object.hash(group, folded);
 }
 
 /// What the group header row can be asked to do. One object rather than eight
@@ -253,8 +249,6 @@ class GroupActions {
   /// The combined bar was dragged by this many frames — every member moves.
   final void Function(BridgeLayerGroup group, int deltaFrames) onShift;
 
-  final ValueChanged<String> onToggleFxFold;
-
   const GroupActions({
     required this.onToggleFold,
     required this.onSelect,
@@ -264,7 +258,6 @@ class GroupActions {
     required this.onUngroup,
     required this.onPrecompose,
     required this.onShift,
-    required this.onToggleFxFold,
   });
 }
 
@@ -447,42 +440,16 @@ class _GroupOutlineRowState extends State<GroupOutlineRow> {
         ),
         Expanded(child: _name(t)),
         // How many layers the fold holds — the one number worth showing on a
-        // shut group, because it is the thing the fold hid.
-        Padding(
-          padding: const EdgeInsets.only(left: 6),
+        // shut group, because it is the thing the fold hid. In a cell of its
+        // own at the column's end, so the counts of every header stand in one
+        // column whatever the names' lengths.
+        SizedBox(
+          key: ValueKey<String>('tl-group-count-${widget.header.id}'),
+          width: groupCountCellWidth,
           child: Text('${_group.members.length}',
+              textAlign: TextAlign.center,
               style: t.mono.copyWith(fontSize: 10, color: t.textMuted)),
         ),
-        // **The fx tick**: an effected group is visible in the
-        // outline, and the tick doubles as the header's own twirl — pressing
-        // it opens the wardrobe's lanes beneath the header, the way a layer's
-        // caret opens its property lanes. Absent entirely while the header
-        // carries nothing, which is most groups.
-        if (_group.effects.isNotEmpty)
-          LumitTooltip(
-            message: l10n.tipGroupEffects,
-            child: HoverMark(
-              builder: (context, lit) => GestureDetector(
-                key: ValueKey<String>('tl-group-fx-${widget.header.id}'),
-                behavior: HitTestBehavior.opaque,
-                onTap: () => widget.actions.onToggleFxFold(widget.header.id),
-                child: SizedBox(
-                  width: 16,
-                  height: t.density.laneRow,
-                  child: Center(
-                    child: lumitToggle(
-                      LumitIcon.fx,
-                      on: widget.header.fxOpen,
-                      size: iconSize,
-                      color: widget.header.fxOpen
-                          ? t.textPrimary
-                          : Color.lerp(t.textMuted, t.textPrimary, lit)!,
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
       ],
     );
   }

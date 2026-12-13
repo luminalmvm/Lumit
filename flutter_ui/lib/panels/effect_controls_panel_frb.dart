@@ -98,7 +98,6 @@ import 'layer_fold_frb.dart'
         transformPath;
 import '../widgets/share_marks.dart';
 import 'timeline_extras_frb.dart' show DoubleTap, showMenuAt;
-import 'timeline_group_row_frb.dart' show groupModeLabel, setGroupMode;
 import 'group_retime_controls_frb.dart';
 import 'timeline_metrics_frb.dart' show dimmedIf;
 import 'transform_rows_frb.dart';
@@ -1432,31 +1431,6 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
               onMenu: (at) => _showStackMenu(context, at,
                   effects: g.effects, onAdd: addToGroup, effectFilter: filter),
             ),
-            Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: Builder(builder: (button) => HouseButton(
-                small: true,
-                frameless: true,
-                onPressed: () async {
-                  final box = button.findRenderObject();
-                  if (box is! RenderBox) return;
-                  final picked = await showMenuAt<bool>(
-                    context: button,
-                    position: box.localToGlobal(box.size.bottomLeft(Offset.zero)),
-                    rows: (close) => [
-                      for (final mode in [true, false])
-                        MenuRow(
-                          enabled: !mode || g.canPassThrough,
-                          onPressed: () => close(mode),
-                          child: MenuLabel(groupModeLabel(mode), ticked: g.passThrough == mode),
-                        ),
-                    ],
-                  );
-                  if (button.mounted && picked != null) setGroupMode(button, comp, g, picked);
-                },
-                child: Text(groupModeLabel(g.passThrough)),
-              )),
-            ),
             Expanded(
               child: DragTarget<EffectDragData>(
                 onWillAcceptWithDetails: (details) => filter?.call(details.data.name) ?? true,
@@ -1475,7 +1449,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                     child: ListView(
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       children: [
-                        GroupRetimeControls(comp: comp, group: g),
+                        GroupHeaderControls(comp: comp, group: g),
                         if (effects.isEmpty) _EmptyStack(onAdd: addToGroup, effectFilter: filter),
                         for (var i = 0; i < g.effects.length; i++)
                           if (!worn.contains(g.effects[i].name)) card(i),
@@ -1876,7 +1850,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
           behavior: HitTestBehavior.opaque,
           onTap: () => _toggle(storageKey),
           child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(4, 8, 10, 2),
+            padding: EdgeInsetsDirectional.fromSTEB(
+                10 + (fxStopwatchColumn - iconSize) / 2, 8, 10, 2),
             child: Row(
               children: [
                 TwirlTurn(

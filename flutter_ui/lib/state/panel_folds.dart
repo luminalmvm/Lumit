@@ -14,7 +14,6 @@ class PanelFolds {
   final Set<String> foldedGroups = {};
 
   /// Timeline group headers with their effect lanes open, by group id.
-  final Set<String> groupFxOpen = {};
 
   /// Timeline layers the last `U` opened, so a later `U` still shuts them once
   /// the panel has been built again. Not saved.
@@ -30,7 +29,6 @@ class PanelFolds {
   Map<String, dynamic> toJson() => {
         'timeline_open': timelineOpen.toList(),
         'folded_groups': foldedGroups.toList(),
-        'group_fx_open': groupFxOpen.toList(),
         'effects_shut': effectsShut.toList(),
         'param_groups_open': Map.of(paramGroupsOpen),
       };
@@ -38,7 +36,6 @@ class PanelFolds {
   void clear() {
     timelineOpen.clear();
     foldedGroups.clear();
-    groupFxOpen.clear();
     revealCycle.clear();
     effectsShut.clear();
     paramGroupsOpen.clear();
@@ -55,7 +52,6 @@ class PanelFolds {
 
     fill(timelineOpen, raw['timeline_open']);
     fill(foldedGroups, raw['folded_groups']);
-    fill(groupFxOpen, raw['group_fx_open']);
     fill(effectsShut, raw['effects_shut']);
     final groups = raw['param_groups_open'];
     if (groups is Map) {

@@ -295,7 +295,7 @@ class LayerRow {
   final List<LayerFoldRow> groupFoldRows;
 
   List<LayerFoldRow> get drawnGroupRows =>
-      (groupHeader?.fxOpen ?? false) ? groupFoldRows : const [];
+      (groupHeader?.folded ?? true) ? const [] : groupFoldRows;
 
   const LayerRow({
     required BridgeLayerEntry entry,
@@ -344,7 +344,6 @@ class LayerRow {
 ({Map<int, List<GroupHeader>> headers, Set<String> hidden, Map<int, int> depthChanges}) groupFolds({
   required List<BridgeLayerGroup> groups,
   required Set<String> folded,
-  Set<String> fxOpen = const {},
 }) {
   final headers = <int, List<GroupHeader>>{};
   final hidden = <String>{};
@@ -357,7 +356,7 @@ class LayerRow {
     }
     final shut = folded.contains(g.id.toString());
     headers.putIfAbsent(g.stackIndex, () => []).add(
-        GroupHeader(g, shut, fxOpen: fxOpen.contains(g.id.toString())));
+        GroupHeader(g, shut));
     if (shut) {
       closed.add(g.id);
       for (final m in g.members) {

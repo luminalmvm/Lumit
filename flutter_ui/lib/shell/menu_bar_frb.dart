@@ -1757,8 +1757,6 @@ List<MenuSection> lumitMenus(
             // A new layer lands directly above the selected one, and at the
             // top of the stack when nothing is selected ([newLayerFrb]).
             MenuEntry.submenu(l10n.menuNew, [
-              MenuEntry(l10n.groupDefaultName, ui.model.heldIsNodeGraph
-                  ? null : onComp((c) => newLayerFrb(context, ui, c, 'layer.new.group'))),
               newRow(l10n.menuSolidEllipsis, 'layer.new.solid'),
               newRow(l10n.menuText, 'layer.new.text'),
               newRow(l10n.menuCamera, 'layer.new.camera'),
@@ -1772,6 +1770,9 @@ List<MenuSection> lumitMenus(
               ]),
               newRow(l10n.menuAdjustment, 'layer.new.adjustment'),
               newRow(l10n.menuNull, 'layer.new.null'),
+              MenuEntry(l10n.groupDefaultName, ui.model.heldIsNodeGraph
+                  ? null : onComp((c) => newLayerFrb(context, ui, c, 'layer.new.group')),
+                  action: 'layer.group'),
               newRow(l10n.menuCard, 'layer.new.card'),
               newRow(l10n.menuSequence, 'layer.new.sequence'),
               newRow(l10n.menuAudio, 'layer.new.audio'),
@@ -2827,6 +2828,18 @@ Future<void> newLayerFrb(BuildContext context, LumitUiState ui,
     CompositionReference comp, String action) async {
   final app = context.read<LumitState>();
   if (action == 'layer.new.group') {
+    if (ui.model.heldIsNodeGraph) return;
+    final layers = ui.selectedLayers.value;
+    if (layers.isNotEmpty) {
+      if (groupSelectedLayers(
+        comp: comp,
+        layerIds: [for (final l in layers) l.internallayerId],
+        name: l10n.groupDefaultName,
+      )) {
+        app.notifyDocumentChanged();
+      }
+      return;
+    }
     final selected = ui.selectedGroupHeader.value;
     final before = ui.model.groups.any((group) => group.id == selected)
         ? selected : ui.selectedLayer.value?.internallayerId;

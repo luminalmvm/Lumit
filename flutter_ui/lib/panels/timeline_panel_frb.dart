@@ -158,12 +158,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// open is no more part of the composition than whether a layer is.
   late final Set<String> _foldedGroups = _folds.foldedGroups;
 
-  /// Which group headers have their **effect lanes** twirled open, by
-  /// group id — the fx tick's own fold, session state like the two above.
-  /// The per-effect twirls under it live in [_open] under the header's
-  /// group-prefixed paths, so the ordinary toggle road serves them unchanged.
-  late final Set<String> _openGroupFx = _folds.groupFxOpen;
-
   /// The project's folds, which the three sets above are part of, so they
   /// outlive the panel and are saved with the project's view.
   PanelFolds get _folds =>
@@ -874,9 +868,6 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           comp.shiftGroup(group: g.id, delta: delta);
           ui.model.refresh();
         },
-        onToggleFxFold: (id) => setState(() {
-          if (!_openGroupFx.remove(id)) _openGroupFx.add(id);
-        }),
       );
 
   void _selectLayer(LumitUiState ui, LayerReference? layer,
@@ -4832,7 +4823,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     // both from one walk, so the two halves cannot disagree about how many
     // rows there are.
     final folds = groupFolds(
-        groups: ui.model.groups, folded: _foldedGroups, fxOpen: _openGroupFx);
+        groups: ui.model.groups, folded: _foldedGroups);
     final mixRow = !_graph && _soundMix;
     _mixRowShown = mixRow;
     // The Audio layers fold under the Sound mix row unless its twirl is open
@@ -4924,7 +4915,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
               header: header,
               layerEntry: header.group.members.isEmpty ? null : stackLayers[i],
               rowHeight: t.density.laneRow,
-              groupFoldRows: header.fxOpen && header.group.members.isNotEmpty
+              groupFoldRows: !header.folded && header.group.members.isNotEmpty
                   ? groupHeaderFoldRows(group: header.group, open: _open)
                   : const [],
             ),

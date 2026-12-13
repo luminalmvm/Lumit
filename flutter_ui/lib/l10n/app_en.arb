@@ -21311,6 +21311,14 @@
   "@groupPassThrough": {
     "description": "Group compositing mode that applies effects to each layer"
   },
+  "groupParameters": "Group Parameters",
+  "@groupParameters": {
+    "description": "Timeline: the heading under a layer group that holds its own settings (mode, Retime), its effects and its styles."
+  },
+  "groupMode": "Mode",
+  "@groupMode": {
+    "description": "Effect controls: the label of a group's Pass Through or Composite choice"
+  },
   "groupComposite": "Composite",
   "@groupComposite": {
     "description": "Group compositing mode that applies effects to the combined picture"
@@ -21353,6 +21361,10 @@
   "histUngroupLayers": "Ungroup layers",
   "@histUngroupLayers": {
     "description": "A row of the Edit > History window: the name of one edit that was made (taking a layer group away; the layers themselves stay). Sent by the engine as English and looked up here."
+  },
+  "histChangeGroupCompositing": "Change group compositing",
+  "@histChangeGroupCompositing": {
+    "description": "A row of the Edit > History window: the name of one edit that was made (switching a layer group between Pass Through and Composite). Sent by the engine as English and looked up here."
   },
   "histRenameGroup": "Rename group",
   "@histRenameGroup": {

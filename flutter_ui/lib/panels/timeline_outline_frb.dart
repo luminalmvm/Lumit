@@ -1055,7 +1055,9 @@ class Outline extends StatelessWidget {
                     row: row,
                     valueColumn: valueColumn,
                     timingsColumn: timingsColumn,
-                    baseIndent: baseIndent,
+                    baseIndent: baseIndent +
+                        (rows[i].depth.clamp(0, 5) + 1) * groupIndent -
+                        8,
                     eyeX: eyeX,
                     path: foldRowPath(rows[i].id, row),
                     others: mine.otherProperties[

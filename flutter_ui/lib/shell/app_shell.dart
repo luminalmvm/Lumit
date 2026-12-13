@@ -1239,6 +1239,8 @@ class _LumitAppViewState extends State<LumitAppView> {
       case 'layer.group':
         if (comp == null) {
           handled = false;
+        } else if (ui.selectedLayers.value.isEmpty) {
+          newLayerFrb(context, ui, comp, 'layer.new.group');
         } else if (groupSelectedLayers(
           comp: comp,
           layerIds: [

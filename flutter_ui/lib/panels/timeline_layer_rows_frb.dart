@@ -35,6 +35,7 @@ import 'timeline_metrics_frb.dart' show dimmedRowOpacity;
 import 'layer_fold_frb.dart';
 import 'mixer_panel_frb.dart' show panLabel;
 import 'model_fold_rows.dart' show setModelPartShown;
+import 'group_retime_controls_frb.dart' show GroupSettingRowFrb;
 import 'light_rows_frb.dart';
 import 'spectral_lane_frb.dart';
 import 'package:lumit_flutter/src/rust/api/retime.dart';
@@ -1211,6 +1212,13 @@ class FoldRow extends StatelessWidget {
           valueColumn: valueColumn,
           onLabelTap: () => onSelectProperty(path),
           graphColours: graphColours[path],
+        ),
+      FoldGroupSettingRow(:final group, :final setting) => GroupSettingRowFrb(
+          comp: comp,
+          group: group,
+          setting: setting,
+          valueColumn: valueColumn,
+          onSeek: onSeek,
         ),
       FoldSettingRow(:final setting, :final info) => LayerSettingRowFrb(
           layer: layer,
