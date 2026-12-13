@@ -77,6 +77,7 @@ import 'api/multicam/make.dart';
 import 'api/new_keys.dart';
 import 'api/orient.dart';
 import 'api/otio.dart';
+import 'api/place.dart';
 import 'api/planes.dart';
 import 'api/presets.dart';
 import 'api/project.dart';
@@ -672,6 +673,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeLayerEdit dco_decode_box_autoadd_bridge_layer_edit(dynamic raw);
 
   @protected
+  BridgeLayerPlacement dco_decode_box_autoadd_bridge_layer_placement(
+      dynamic raw);
+
+  @protected
   BridgeLens dco_decode_box_autoadd_bridge_lens(dynamic raw);
 
   @protected
@@ -1010,6 +1015,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   (int, int)
       dco_decode_box_autoadd_record_casted_primitive_i_64_casted_primitive_i_64(
           dynamic raw);
+
+  @protected
+  (double, double) dco_decode_box_autoadd_record_f_64_f_64(dynamic raw);
 
   @protected
   (double, int) dco_decode_box_autoadd_record_f_64_u_32(dynamic raw);
@@ -1724,6 +1732,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeLayerMarker dco_decode_bridge_layer_marker(dynamic raw);
+
+  @protected
+  BridgeLayerPlacement dco_decode_bridge_layer_placement(dynamic raw);
 
   @protected
   BridgeLayerSwitch dco_decode_bridge_layer_switch(dynamic raw);
@@ -3723,6 +3734,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dynamic raw);
 
   @protected
+  (double, double)? dco_decode_opt_box_autoadd_record_f_64_f_64(dynamic raw);
+
+  @protected
   (double, int)? dco_decode_opt_box_autoadd_record_f_64_u_32(dynamic raw);
 
   @protected
@@ -4443,6 +4457,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeLayerPlacement sse_decode_box_autoadd_bridge_layer_placement(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeLens sse_decode_box_autoadd_bridge_lens(SseDeserializer deserializer);
 
   @protected
@@ -4857,6 +4875,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   (int, int)
       sse_decode_box_autoadd_record_casted_primitive_i_64_casted_primitive_i_64(
           SseDeserializer deserializer);
+
+  @protected
+  (double, double) sse_decode_box_autoadd_record_f_64_f_64(
+      SseDeserializer deserializer);
 
   @protected
   (double, int) sse_decode_box_autoadd_record_f_64_u_32(
@@ -5688,6 +5710,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeLayerMarker sse_decode_bridge_layer_marker(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeLayerPlacement sse_decode_bridge_layer_placement(
       SseDeserializer deserializer);
 
   @protected
@@ -8054,6 +8080,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  (double, double)? sse_decode_opt_box_autoadd_record_f_64_f_64(
+      SseDeserializer deserializer);
+
+  @protected
   (double, int)? sse_decode_opt_box_autoadd_record_f_64_u_32(
       SseDeserializer deserializer);
 
@@ -8790,6 +8820,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeLayerEdit self, SseSerializer serializer);
 
   @protected
+  void sse_encode_box_autoadd_bridge_layer_placement(
+      BridgeLayerPlacement self, SseSerializer serializer);
+
+  @protected
   void sse_encode_box_autoadd_bridge_lens(
       BridgeLens self, SseSerializer serializer);
 
@@ -9208,6 +9242,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   void
       sse_encode_box_autoadd_record_casted_primitive_i_64_casted_primitive_i_64(
           (int, int) self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_record_f_64_f_64(
+      (double, double) self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_record_f_64_u_32(
@@ -10130,6 +10168,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_layer_marker(
       BridgeLayerMarker self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_layer_placement(
+      BridgeLayerPlacement self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_layer_switch(
@@ -12616,6 +12658,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   void
       sse_encode_opt_box_autoadd_record_casted_primitive_i_64_casted_primitive_i_64(
           (int, int)? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_record_f_64_f_64(
+      (double, double)? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_record_f_64_u_32(

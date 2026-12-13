@@ -22,6 +22,35 @@ fn independent_nested_sound_follows_only_its_picture_through_a_split(
         None,
     )?;
     let edit = project.new_composition("Programme".into(), None)?;
+    let at = edit.document_revision()?;
+    let placed = edit.place_items(
+        vec![
+            ItemReference::Composition(source.clone()),
+            ItemReference::Footage(dialogue.clone()),
+        ],
+        crate::api::place::BridgeLayerPlacement {
+            start_frame: Some(12),
+            position: Some((41.0, 65.0)),
+            ..Default::default()
+        },
+    )?;
+    assert_eq!(edit.document_revision()?, at + 1);
+    assert_eq!(placed.len(), 3);
+    for layer in &placed {
+        assert_eq!(layer.get_info()?.in_frame, 12);
+    }
+    let picture = placed[0].item()?;
+    let sound = placed[1].item()?;
+    assert_eq!(picture.transform.position_x.value_at(0.0), 41.0);
+    assert_ne!(picture.transform.position_x, sound.transform.position_x);
+    assert_eq!(row_frames(&placed[0]), row_frames(&placed[1]));
+    assert_eq!(placed[0].get_clips()?[0].start_frame, 12);
+    assert_eq!(placed[1].get_clips()?[0].start_frame, 12);
+    project.undo()?;
+    assert!(edit.get_layers()?.is_empty());
+    project.redo()?;
+    assert_eq!(edit.get_layers()?, placed);
+    project.undo()?;
     assert_eq!(
         edit.cut_place_comp(None, &source, 0)?,
         BridgeCutResult::Done
@@ -874,7 +903,7 @@ fn a_composition_cannot_contain_itself_through_clips_or_layers() -> Result<(), B
     ));
     assert!(matches!(
         outer.add_precomp_layer(&outer, None, None),
-        Err(BridgeError::InvalidComp)
+        Err(BridgeError::OpError(OpError::NestingLoop))
     ));
     assert_eq!(outer.get_layers()?.len(), 1);
 
@@ -885,13 +914,25 @@ fn a_composition_cannot_contain_itself_through_clips_or_layers() -> Result<(), B
     assert!(!shape.can_take_source(&ItemReference::Composition(edit.clone()))?);
     assert!(matches!(
         inner.add_precomp_layer(&edit, None, None),
-        Err(BridgeError::InvalidComp)
+        Err(BridgeError::OpError(OpError::NestingLoop))
     ));
     assert_eq!(
         inner.cut_place_comp(None, &edit, 0)?,
         BridgeCutResult::NestingLoop
     );
 
+    let repeated = inner.place_items(
+        vec![
+            shape.get_source_item()?.ok_or(BridgeError::InvalidItem)?,
+            ItemReference::Composition(edit.clone()),
+        ],
+        Default::default(),
+    );
+    assert!(matches!(
+        repeated,
+        Err(BridgeError::OpError(OpError::NestingLoop))
+    ));
+    assert_eq!(inner.get_layers()?.len(), 1);
     let kind = LayerKind::Precomp { comp: edit.id() };
     assert!(matches!(
         shape.commit(Op::SetLayerKind {

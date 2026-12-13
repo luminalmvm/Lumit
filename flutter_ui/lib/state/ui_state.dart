@@ -4798,7 +4798,12 @@ class LumitUiState extends ChangeNotifier {
       selectTimelineClip(placed.first.entry.layer, placed.first.clip.id);
       return;
     }
-    _timelineSelection.replace(placed, null, scope: ClipSelectionScope.allTracks);
+    final first = placed.first;
+    final link = first.clip.link;
+    final together = link != null && placed.every((p) => p.clip.link == link);
+    _timelineSelection.replace(placed,
+        together ? (layer: first.entry.layer, clip: first.clip.id) : null,
+        scope: ClipSelectionScope.allTracks);
   }
 
   void selectTimelineClip(LayerReference layer, UuidValue clip) {

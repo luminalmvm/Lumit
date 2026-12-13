@@ -44,6 +44,7 @@ import 'multicam.dart';
 import 'orient.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
+import 'place.dart';
 import 'planes.dart';
 import 'project_item.dart';
 import 'remote.dart';
@@ -706,41 +707,6 @@ class CompositionReference {
               row: row,
               arrival: arrival);
 
-  /// Place `footage` in this composition as new layers, the first given on
-  /// top, as one undo step.
-  ///
-  /// They start at frame `start_frame`, the drop's time or the playhead, held
-  /// inside the comp; `None` is frame 0. `end_to_end` lays them one after
-  /// another from there, each starting where the one before it ends, as
-  /// Premiere and Vegas lay a multi-item drop. The composition grows to the
-  /// last one's end if it runs past it, as a cut does. Without it they all
-  /// start together, as After Effects stacks them. A still outside such a
-  /// run ends with the comp.
-  ///
-  /// Each layer is what [`Self::add_footage_layer`] makes of its item, with
-  /// `as_sequence` and `arrival` as there. The first 3D model in a comp with
-  /// no lights brings an Ambient light and a Key light with it, in the same
-  /// undo step, named by `light_names` (ambient, then key) when given.
-  /// Answers the layers made from the items.
-  List<LayerReference> addFootageLayers(
-          {required List<FootageReference> footage,
-          required bool asSequence,
-          int? row,
-          BridgeStreamsArrival? arrival,
-          required bool endToEnd,
-          List<String>? lightNames,
-          int? startFrame}) =>
-      BridgeLib.instance.api
-          .crateApiCompositionCompositionReferenceAddFootageLayers(
-              that: this,
-              footage: footage,
-              asSequence: asSequence,
-              row: row,
-              arrival: arrival,
-              endToEnd: endToEnd,
-              lightNames: lightNames,
-              startFrame: startFrame);
-
   /// Append the built-in effect named `name` to a group header's stack — the
   /// group arm of `LayerReference::add_effect`, and the same road every
   /// Add-effect surface drives.
@@ -834,13 +800,6 @@ class CompositionReference {
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceAddShapeLayer(
               that: this, name: name, contents: contents);
-
-  /// Place a solid from the Project panel as a Solid layer at `row`,
-  /// centred and as long as this composition, as a dropped composition is.
-  LayerReference addSolidItemLayer({required SolidReference solid, int? row}) =>
-      BridgeLib.instance.api
-          .crateApiCompositionCompositionReferenceAddSolidItemLayer(
-              that: this, solid: solid, row: row);
 
   /// Add a Solid layer backed by a fresh SolidDef filed in the Solids
   /// auto-folder — one batch, one undo step, matching the egui frontend. The
@@ -2867,6 +2826,12 @@ class CompositionReference {
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferencePlaceDataRows(
               that: this, template: template, rows: rows, atFrame: atFrame);
+
+  List<LayerReference> placeItems(
+          {required List<ItemReference> items,
+          required BridgeLayerPlacement placement}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferencePlaceItems(
+          that: this, items: items, placement: placement);
 
   /// Play from `from` at this comp's own rate, with sound.
   ///

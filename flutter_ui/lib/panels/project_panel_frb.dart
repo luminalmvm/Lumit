@@ -72,7 +72,7 @@ import '../shell/interpret_footage_frb.dart';
 import '../shell/lottie_import_frb.dart';
 import '../shell/menu_bar_frb.dart' show importFootageFrb;
 import '../shell/run_script_frb.dart' show isScriptFile, runDroppedScripts;
-import '../state/drag_payloads.dart' show TemplateDragData;
+import '../state/drag_payloads.dart' show TemplateDragData, droppedProjectItems;
 import '../state/file_dialogs.dart';
 import '../state/template_library.dart';
 import '../state/timecode.dart';

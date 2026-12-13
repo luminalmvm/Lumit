@@ -1143,31 +1143,6 @@ impl CompositionReference {
         Ok(LayerReference::new(self.project, self.id, id))
     }
 
-    /// Place a solid from the Project panel as a Solid layer at `row`,
-    /// centred and as long as this composition, as a dropped composition is.
-    #[frb(sync)]
-    pub fn add_solid_item_layer(
-        &self,
-        solid: &crate::api::solid::SolidReference,
-        row: Option<u32>,
-    ) -> Result<LayerReference, BridgeError> {
-        let comp = self.composition()?;
-        let doc = self.document()?;
-        let sd = doc.solid(solid.id).ok_or(BridgeError::InvalidItem)?;
-        let layer = crate::edits::base_layer(
-            sd.name.clone(),
-            lumit_core::model::LayerKind::Solid { def: sd.id },
-            comp.duration.0,
-            crate::edits::centred_transform(
-                f64::from(sd.width),
-                f64::from(sd.height),
-                comp.width,
-                comp.height,
-            ),
-        );
-        self.add_at(layer, row)
-    }
-
     /// Place another composition into this one as a Precomp layer.
     ///
     /// Refuses to nest a comp inside itself, or inside any comp it holds
@@ -1182,39 +1157,19 @@ impl CompositionReference {
         row: Option<u32>,
         start_frame: Option<i64>,
     ) -> Result<LayerReference, BridgeError> {
-        let inner = comp.composition()?;
-        let outer = self.composition()?;
-        let doc = self.document()?;
-        if self.project_id() != comp.project_id() || doc.would_nest_itself(self.id, inner.id) {
-            return Err(BridgeError::InvalidComp);
-        }
-        let mut layer = crate::edits::precomp_layer(&doc, &outer, &inner);
-        if let Some(frame) = start_frame {
-            let start = outer
-                .frame_rate
-                .time_of_frame(frame)
-                .map_err(|_| BridgeError::InvalidTime)?;
-            super::place::shift(&mut layer, lumit_core::time::Duration(start.0))?;
-        }
-        let (picture, sound) = crate::editorial_placement::separate_precomp_sound(
-            &doc,
-            layer,
-            super::cut::place::track_name(outer.layers.iter().map(|l| l.name.as_str()), true),
-        )?;
-        let index = insert_row(row, outer.layers.len());
-        let id = picture.id;
-        self.commit(lumit_core::ops::Op::Batch {
-            ops: std::iter::once(picture)
-                .chain(sound)
-                .enumerate()
-                .map(|(offset, layer)| lumit_core::ops::Op::AddLayer {
-                    comp: self.id,
-                    index: index + offset,
-                    layer: Box::new(layer),
-                })
-                .collect(),
-        })?;
-        Ok(LayerReference::new(self.project, self.id, id))
+        self.place_items(
+            vec![crate::api::project_item::ItemReference::Composition(
+                comp.clone(),
+            )],
+            crate::api::place::BridgeLayerPlacement {
+                row,
+                start_frame,
+                ..Default::default()
+            },
+        )?
+        .into_iter()
+        .next()
+        .ok_or(BridgeError::InvalidLayer)
     }
 
     /// Pack `layer_ids` into a new composition and put that comp back in their
@@ -1733,49 +1688,18 @@ impl CompositionReference {
         row: Option<u32>,
         arrival: Option<crate::api::streams::BridgeStreamsArrival>,
     ) -> Result<(), BridgeError> {
-        let arrival = arrival.unwrap_or(crate::api::streams::BridgeStreamsArrival::First);
-        let proj = self.project()?;
-        let p = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-        let doc = p.store.snapshot();
-        let mut sources = crate::editorial_placement::sources::Sources::new(p.path.clone());
-        drop(p);
-        let comp = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
-        let (layer, beside) = Self::footage_layers(
-            &mut sources,
-            &doc,
-            comp,
-            footage.id(),
-            as_sequence,
-            audio_only,
-            arrival,
+        self.place_items(
+            vec![crate::api::project_item::ItemReference::Footage(
+                footage.clone(),
+            )],
+            crate::api::place::BridgeLayerPlacement {
+                as_sequence,
+                audio_only,
+                row,
+                arrival,
+                ..Default::default()
+            },
         )?;
-
-        // The layer, and directly below it each row split off beside it.
-        let index = insert_row(row, comp.layers.len());
-        let mut ops = vec![lumit_core::ops::Op::AddLayer {
-            comp: self.id,
-            index,
-            layer: Box::new(layer),
-        }];
-        for (n, sound) in beside.into_iter().enumerate() {
-            ops.push(lumit_core::ops::Op::AddLayer {
-                comp: self.id,
-                index: index + 1 + n,
-                layer: Box::new(sound),
-            });
-        }
-        let op = match ops.len() {
-            1 => ops.remove(0),
-            _ => lumit_core::ops::Op::Batch { ops },
-        };
-        let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
-        if !proj
-            .store
-            .commit_if_current(&doc, op)
-            .map_err(BridgeError::OpError)?
-        {
-            return Err(BridgeError::StaleEdit);
-        }
         Ok(())
     }
 

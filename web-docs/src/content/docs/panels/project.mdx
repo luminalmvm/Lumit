@@ -137,8 +137,10 @@ Timeline, the layer under the pointer takes the item as its source, see
 [Layers](/use/layers/#replace-a-layers-source).
 
 **Add to composition** on the row's menu puts the selected items at the top of the open
-composition, starting at the playhead, footage end to end. Lumit refuses to place a
-composition inside itself.
+composition, starting at the playhead, footage end to end. A composition with sound
+places the picture and its linked audio at the same frame, including when you drop
+it on the Viewer. Undo removes the whole placement. If an item would put a
+composition inside itself, Lumit leaves the entire selection unplaced.
 
 **Reveal in composition**, or a click on the card's uses line, opens the composition that
 uses the item with those layers selected. An item used in several lists them to pick from.

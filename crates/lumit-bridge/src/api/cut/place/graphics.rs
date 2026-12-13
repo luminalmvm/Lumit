@@ -176,7 +176,12 @@ impl CompositionReference {
             edit.place_components(template, Some(r), vec![clip])?;
             edit.commit()
         })?;
-        made.filter(|_| result == BridgeCutResult::Done)
-            .ok_or(BridgeError::InvalidLayer)
+        match result {
+            BridgeCutResult::Done => made.ok_or(BridgeError::InvalidLayer),
+            BridgeCutResult::NestingLoop => {
+                Err(BridgeError::OpError(lumit_core::ops::OpError::NestingLoop))
+            }
+            _ => Err(BridgeError::InvalidLayer),
+        }
     }
 }

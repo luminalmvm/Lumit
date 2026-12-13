@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
+import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -11,6 +12,7 @@ import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
 import '../shell/layer_settings_frb.dart' show chooseSolidFrb;
 import '../state/dock.dart';
+import '../state/layer_edits.dart' show reportEditFailure;
 import '../state/copies.dart';
 import '../state/tools.dart';
 import '../widgets/controls.dart';
@@ -69,7 +71,11 @@ Future<void> insertCutGraphic(LumitState app, LumitUiState ui,
         focusCopyWords(ui, made.layer, clip: made.clip);
       }
     });
-  } catch (_) {
+  } on BridgeError catch (error) {
+    if (template != null) {
+      reportEditFailure(app, error);
+      return;
+    }
     app.postNotice(title ? l10n.couldNotAddTextLayer : l10n.couldNotAddShapeLayer,
         error: true);
   }

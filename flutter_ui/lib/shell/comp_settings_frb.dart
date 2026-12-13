@@ -43,7 +43,9 @@ import 'package:lumit_flutter/src/rust/lib.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/place.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
+import 'package:lumit_flutter/src/rust/api/project_item.dart';
 
 import '../icons/icons.dart';
 import '../l10n/strings.dart';
@@ -330,12 +332,15 @@ Future<CompositionReference?> showNewCompositionFrb({
           if (start case final s? when s.num != 0) {
             comp.setStartTimecode(start: s);
           }
-          placed = comp.addFootageLayers(
-              footage: footage,
+          placed = comp.placeItems(
+            items: [for (final item in footage) ItemReference.footage(item)],
+            placement: BridgeLayerPlacement(
               asSequence: asSequence,
               arrival: arrival,
               endToEnd: endToEnd,
-              lightNames: modelLightNames());
+              lightNames: modelLightNames(),
+            ),
+          );
         });
         close(comp);
       },

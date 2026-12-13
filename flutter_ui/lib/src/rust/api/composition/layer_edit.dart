@@ -22,6 +22,7 @@ enum BridgeEditFailure {
   locked,
   route,
   invalid,
+  nestingLoop,
   ;
 }
 

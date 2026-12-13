@@ -28,15 +28,14 @@ import '../shell/interpret_footage_frb.dart';
 import '../shell/create_captions_dialog_frb.dart'
     show rememberedTranscribeOptions;
 import '../shell/speech_install_dialog_frb.dart' show transcribeWithPrompt;
-import '../shell/model_settings_dialog.dart'
-    show modelLightNames, showDroppedModelSettingsFrb;
+import '../shell/model_settings_dialog.dart' show showDroppedModelSettingsFrb;
 import '../shell/multicam_dialog_frb.dart' show showMulticamDialogFrb;
 import '../shell/status_line_frb.dart';
 import '../state/dock.dart';
 import '../state/file_dialogs.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
-import 'layer_fold_frb.dart' show startLayersAt;
+import 'place_items.dart';
 import 'project_columns_frb.dart';
 
 enum _ProjectMenuAction {
@@ -203,40 +202,11 @@ void addItemsToOpenComp(BuildContext context, List<ItemReference> items) {
   final ui = Provider.of<LumitUiState>(context, listen: false);
   final comp = ui.selectedComp;
   if (comp == null) return;
-  final project = Provider.of<LumitState>(context, listen: false).project;
-  final at = ui.playheadFrame.value;
-  project?.beginUndoGroup();
-  try {
-    final footage = [
-      for (final item in items)
-        if (item case ItemReference_Footage(:final field0)) field0,
-    ];
-    if (footage.isNotEmpty) {
-      final placed = comp.addFootageLayers(
-          footage: footage,
-          asSequence: ui.workspace.interface.videoAsSequenceLayer,
-          row: 0,
-          arrival: ui.streamsArrival,
-          endToEnd: true,
-          lightNames: modelLightNames(),
-          startFrame: at);
-      showDroppedModelSettingsFrb(context, placed);
-    }
-    for (final item in items) {
-      try {
-        final layer = switch (item) {
-          ItemReference_Composition(:final field0) =>
-            comp.addPrecompLayer(comp: field0, row: 0),
-          ItemReference_Solid(:final field0) =>
-            comp.addSolidItemLayer(solid: field0, row: 0),
-          _ => null,
-        };
-        if (layer != null) startLayersAt(comp, [layer], at);
-      } catch (_) {}
-    }
-  } finally {
-    project?.endUndoGroup();
-  }
+  final placed = placeItems(context.read<LumitState>(), ui, comp,
+      items.where((item) => item is! ItemReference_Folder).toList(),
+      row: 0, endToEnd: true);
+  if (placed.isEmpty) return;
+  showDroppedModelSettingsFrb(context, placed);
   ui.model.refresh();
 }
 
@@ -859,13 +829,13 @@ Future<void> showProjectMenuFrb({
       }, name: 'Delete transcript');
       onLocalEdit();
     case _ProjectMenuAction.addAudioOnly:
-      eachInOneUndo(Provider.of<LumitState>(context, listen: false), acts,
-          (target) {
-        if (target case ItemReference_Footage(:final field0)) {
-          openComp?.addAudioLayer(footage: field0, arrival: ui.streamsArrival);
-        }
-      });
-      onLocalEdit();
+      if (openComp == null) return;
+      final added = placeItems(context.read<LumitState>(), ui, openComp,
+          acts.whereType<ItemReference_Footage>().toList(), audioOnly: true);
+      if (added.isNotEmpty) {
+        ui.model.refresh();
+        onLocalEdit();
+      }
     case _ProjectMenuAction.setProxy:
       if (item case ItemReference_Footage(:final field0)) {
         final path = proxyPicker != null

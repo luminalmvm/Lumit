@@ -57,8 +57,7 @@ import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../shell/menu_bar_frb.dart'
     show copySelectionFrb, exportFrb, pasteSelectionFrb;
-import '../shell/model_settings_dialog.dart'
-    show modelLightNames, showDroppedModelSettingsFrb;
+import '../shell/model_settings_dialog.dart' show showDroppedModelSettingsFrb;
 import '../shell/precompose_dialog_frb.dart' show showPrecomposeDialogFrb;
 import '../state/comp_model.dart';
 import '../state/dock.dart';
@@ -115,6 +114,7 @@ import 'automation_lane.dart' show AutomationLane, AutomationLaneArea, LaneKind,
 import 'automation_pass_line.dart' show AutomationPassFeed;
 import 'timeline_snap.dart' show SnapKind, SnapTarget, TimelineDragSnap, snappedDelta, snapSuspended, withKeyTargets;
 import 'layer_fold_frb.dart';
+import 'place_items.dart';
 import 'artwork_edit_target.dart';
 import 'clip_artwork_binding.dart';
 import 'model_fold_rows.dart' show modelPartPath, modelPartReveal;
@@ -1582,15 +1582,6 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     _graphLens = GraphLens.speed;
     _publishEasingClaim();
   }
-
-  /// Settings ▸ Interface ▸ Editing ▸ *Video arrives as a Sequence layer*.
-  /// Forwarded to the engine, which decides whether this particular media is
-  /// something to cut.
-  bool _videoAsSequence(BuildContext context) =>
-      Provider.of<LumitUiState>(context, listen: false)
-          .workspace
-          .interface
-          .videoAsSequenceLayer;
 
   /// Settings ▸ Interface ▸ Editing ▸ *Retime opens to Speed*, which the
   /// Retiming workspace has on whatever the setting says.
@@ -4701,19 +4692,6 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     );
   }
 
-  LayerReference? _addAt(CompositionReference comp, int frame,
-      LayerReference Function() make) {
-    LayerReference? placed;
-    try {
-      asOneUndoStep(context.read<LumitState>().project, () {
-        final layer = make();
-        startLayersAt(comp, [layer], frame);
-        placed = layer;
-      });
-    } catch (_) {}
-    return placed;
-  }
-
   BridgeLayerEntry? _layerUnder(List<BridgeLayerEntry> layers,
       List<double> heights, Offset global, DensityTokens density) {
     final box = _dropArea.currentContext?.findRenderObject();
@@ -5071,14 +5049,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
               if (HardwareKeyboard.instance.isAltPressed) {
                 final over = _layerUnder(
                     layers, blockHeights, details.offset, t.density);
-                final item = switch (details.data) {
-                  FootageDragData(:final footage) =>
-                    ItemReference.footage(footage.first),
-                  CompDragData(comp: final dropped) =>
-                    ItemReference.composition(dropped),
-                  SolidDragData(:final solid) => ItemReference.solid(solid),
-                  _ => null,
-                };
+                final item = droppedProjectItems(details.data)?.firstOrNull;
                 if (over != null && item != null) {
                   final picked = ui.selectedLayerIds
                       .contains(over.layer.internallayerId);
@@ -5097,34 +5068,17 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
               // has to be re-sorted by hand after every drop.
               final at = _dropIndex(
                   ui, layers, blockHeights, details.offset, t.density);
-              final inserted = <LayerReference>[];
-              switch (details.data) {
-                case FootageDragData(:final footage):
-                  final placed = comp.addFootageLayers(
-                      footage: footage,
-                      asSequence: _videoAsSequence(context),
-                      row: at,
-                      arrival: ui.streamsArrival,
-                      endToEnd: !HardwareKeyboard.instance.isShiftPressed,
-                      lightNames: modelLightNames(),
-                      startFrame: frame);
-                  inserted.addAll(placed);
-                  showDroppedModelSettingsFrb(context, placed);
-                case CompDragData(comp: final dropped):
-                  final layer = comp.addPrecompLayer(comp: dropped, row: at, startFrame: frame);
-                  inserted.add(layer);
-                case SolidDragData(:final solid):
-                  final layer = _addAt(comp, frame, () => comp.addSolidItemLayer(solid: solid, row: at));
-                  if (layer != null) inserted.add(layer);
-                case TemplateDragData(:final path):
-                  placeTemplateInTimeline(
-                      Provider.of<LumitState>(context, listen: false),
-                      ui,
-                      comp,
-                      path,
-                      row: at,
-                      atFrame: frame);
+              final app = context.read<LumitState>();
+              if (details.data case TemplateDragData(:final path)) {
+                placeTemplateInTimeline(app, ui, comp, path, row: at, atFrame: frame);
+                return;
               }
+              final items = droppedProjectItems(details.data);
+              if (items == null) return;
+              final inserted = placeItems(app, ui, comp, items, row: at,
+                  frame: frame, endToEnd: !HardwareKeyboard.instance.isShiftPressed);
+              if (inserted.isEmpty) return;
+              showDroppedModelSettingsFrb(context, inserted);
               ui.model.refresh();
               ui.selectPlacedLayers(inserted);
             },

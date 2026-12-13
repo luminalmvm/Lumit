@@ -6,12 +6,13 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart' show BridgeCutResult;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/template/library.dart';
 import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
 import '../shell/settings_account.dart' show askBefore;
-import 'layer_fold_frb.dart' show startLayersAt;
+import 'place_items.dart';
 
 /// Bring the library template at [path] into the open project, filed in the
 /// Graphics templates folder, and answer its composition. A project that has
@@ -47,23 +48,19 @@ Future<void> placeTemplateInTimeline(LumitState app, LumitUiState ui,
     {int? row, int? atFrame}) async {
   final project = app.project;
   if (project == null) return;
-  LayerReference? made;
+  List<LayerReference> made = const [];
   project.beginUndoGroup();
   try {
     final template = await bringTemplate(app, path);
     if (template == null || app.project != project || ui.selectedComp != comp) return;
-    final layer = comp.addPrecompLayer(comp: template, row: row);
-    made = layer;
-    if (atFrame != null) startLayersAt(comp, [layer], atFrame);
-  } catch (_) {
-    // A composition cannot place itself. The engine refuses and nothing is
-    // placed.
+    made = placeItems(app, ui, comp, [ItemReference.composition(template)],
+        row: row, frame: atFrame);
   } finally {
     project.endUndoGroup();
   }
   app.notifyDocumentChanged();
   ui.model.refresh();
-  if (made case final layer?) ui.selectPlacedLayers([layer]);
+  ui.selectPlacedLayers(made);
 }
 
 /// The template at [path] as one clip in [comp] at [frame], on [target] or a

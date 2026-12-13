@@ -212,16 +212,6 @@ Future<bool> relinkFootage(FootageReference footage,
   return true;
 }
 
-List<ItemReference>? droppedProjectItems(Object? data) => switch (data) {
-      FootageDragData(:final footage) => [
-          for (final f in footage) ItemReference.footage(f),
-        ],
-      CompDragData(:final comp) => [ItemReference.composition(comp)],
-      SolidDragData(:final solid) => [ItemReference.solid(solid)],
-      ProjectItemsDragData(:final items) => items,
-      _ => null,
-    };
-
 class ProjectRowFrb extends StatefulWidget {
   final ItemReference item;
 

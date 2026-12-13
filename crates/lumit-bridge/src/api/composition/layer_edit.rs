@@ -85,6 +85,7 @@ pub enum BridgeEditFailure {
     Locked,
     Route,
     Invalid,
+    NestingLoop,
 }
 
 impl BridgeError {
@@ -94,6 +95,7 @@ impl BridgeError {
             Self::StaleEdit | Self::StaleEffectStack | Self::OpError(OpError::UnknownLayer) => {
                 BridgeEditFailure::Stale
             }
+            Self::OpError(OpError::NestingLoop) => BridgeEditFailure::NestingLoop,
             Self::OpError(OpError::LayerLocked) => BridgeEditFailure::Locked,
             Self::OpError(OpError::InvalidRoute(_)) => BridgeEditFailure::Route,
             _ => BridgeEditFailure::Invalid,
@@ -135,9 +137,7 @@ impl Plan<'_> {
             .map(|text| serde_json::from_str(text).map_err(|_| BridgeError::InvalidItem))
             .collect::<Result<_, _>>()?;
         let source = copied.first().ok_or(BridgeError::InvalidItem)?.comp;
-        if copied.iter().any(|item| {
-            item.comp != source || self.doc.would_cycle_layer(self.comp.id, &item.layer)
-        }) {
+        if copied.iter().any(|item| item.comp != source) {
             return Err(BridgeError::InvalidItem);
         }
         let originals: Vec<_> = copied.iter().map(|c| &c.layer).collect();
