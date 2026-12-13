@@ -188,7 +188,7 @@ pub struct DriverCx<'a> {
     pub point: Option<[f32; 2]>,
     /// Where all the points of that stream are, for Ring wave to
     /// start its rings away from them. `None` everywhere else.
-    pub cloud: Option<&'a super::points::Cloud>,
+    pub cloud: Option<&'a super::points::schedule::Cloud>,
 }
 
 /// Where Audio level gets its samples.
@@ -448,6 +448,11 @@ pub trait EffectDef: Sync + Send + 'static {
     fn row_state_on(&self, inst: &EffectInstance, picture: bool) -> RowState {
         let _ = picture;
         self.row_state(inst)
+    }
+
+    fn hides_disabled_rows(&self, inst: &EffectInstance) -> bool {
+        let _ = inst;
+        false
     }
 
     /// Let the effect react to an edit of its values, and hand back what it

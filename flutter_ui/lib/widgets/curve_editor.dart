@@ -635,8 +635,20 @@ const double channelColumnGap = 4;
 bool _letters(List<String> labels) =>
     labels.every((l) => !l.trim().contains(' '));
 
-double channelColumnWidth(List<String> labels) =>
-    _letters(labels) ? _channelButton : _channelPhrase;
+double channelColumnWidth(List<String> labels, [TextStyle? style]) {
+  if (_letters(labels)) return _channelButton;
+  var widest = _channelPhrase;
+  for (final label in labels) {
+    final text = TextPainter(
+      text: TextSpan(text: label, style: style),
+      textDirection: TextDirection.ltr,
+      maxLines: 1,
+    )..layout();
+    widest = math.max(widest, text.width.ceilToDouble() + 8);
+    text.dispose();
+  }
+  return widest;
+}
 
 /// The column of channel buttons that sits against a graph's edge — Curves'
 /// five, and Levels' four.
@@ -702,7 +714,7 @@ class ChannelButtons extends StatelessWidget {
             child: LumitTooltip(
               message: labels[i],
               child: SizedBox(
-                width: channelColumnWidth(labels),
+                width: channelColumnWidth(labels, t.kicker),
                 height: _channelButton,
                 child: HouseButton(
                   key: ValueKey<String>('$keyPrefix-tab-$i'),
@@ -848,7 +860,7 @@ class _CurveChannelEditorState extends State<CurveChannelEditor> {
     final rest = rests != null && channel < rests.length
         ? rests[channel]
         : curveIdentity;
-    final columnWidth = channelColumnWidth(widget.labels);
+    final columnWidth = channelColumnWidth(widget.labels, t.kicker);
     final channels = Column(
       mainAxisSize: MainAxisSize.min,
       children: [

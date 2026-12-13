@@ -836,6 +836,7 @@ impl ProjectReference {
         let Ok((mut from, _)) = lumit_project::open(&file) else {
             return Ok(None);
         };
+        crate::api::state::change_callback::note_converted(&mut from);
         let state = self.state()?;
         let beside = |path: &Path| path.parent().map(Path::to_path_buf);
         let own = {

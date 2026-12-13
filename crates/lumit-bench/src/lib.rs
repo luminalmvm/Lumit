@@ -60,6 +60,7 @@ pub mod long_sound;
 pub mod media;
 pub mod models;
 pub mod ofx;
+pub mod phys_walk;
 pub mod scenarios;
 pub mod scene_points;
 pub mod sim_step;

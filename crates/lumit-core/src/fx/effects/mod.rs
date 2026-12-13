@@ -53,6 +53,7 @@ pub mod find_edges;
 pub mod flash;
 pub mod flicker;
 pub mod flow_points;
+pub mod force;
 pub mod fractal_noise;
 pub mod gamma;
 pub mod glow;

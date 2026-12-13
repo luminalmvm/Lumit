@@ -36,6 +36,7 @@ pub mod ground;
 pub mod hologram;
 pub mod holographic_foil;
 pub mod jolt;
+pub mod kept;
 pub mod lens_blur;
 mod lens_blur_pipes;
 mod lens_blur_warm;
@@ -47,9 +48,22 @@ pub mod lighting;
 pub mod minimax;
 pub mod particulate;
 pub mod particulate_params;
+mod particulate_pipes;
 pub mod particulate_scene;
 pub mod particulate_sim;
 pub mod patch_warp;
+pub mod phys_draw;
+pub mod phys_flake;
+pub mod phys_floor;
+pub mod phys_grid;
+pub mod phys_lit;
+pub mod phys_map;
+pub mod phys_mirror;
+pub mod phys_pipes;
+pub mod phys_points;
+pub mod phys_ribbon;
+pub mod phys_sim;
+pub mod phys_trace;
 pub mod points_draw;
 pub mod points_field;
 pub mod shatter_burst;
@@ -397,7 +411,7 @@ pub struct FxEngine {
     particulate_blocks: wgpu::ComputePipeline,
     particulate_scatter: wgpu::ComputePipeline,
     particulate_draw: wgpu::RenderPipeline,
-    particulate_blend: particulate::ParticulateBlendPipelines,
+    particulate_blend: particulate_pipes::ParticulateBlendPipelines,
     particulate_scene: std::sync::OnceLock<particulate_scene::ScenePipelines>,
     particulate_sim: std::sync::OnceLock<particulate_sim::SimPipelines>,
     smoke: std::sync::OnceLock<smoke::SmokePipelines>,

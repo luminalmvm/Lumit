@@ -143,7 +143,7 @@ extension BridgeOpenedPatterns on BridgeOpened {
 
   @optionalTypeArgs
   TResult maybeWhen<TResult extends Object?>({
-    TResult Function(ProjectReference project)? opened,
+    TResult Function(ProjectReference project, Uint32List converted)? opened,
     TResult Function()? notOpened,
     TResult Function(bool focused)? openElsewhere,
     required TResult orElse(),
@@ -151,7 +151,7 @@ extension BridgeOpenedPatterns on BridgeOpened {
     final _that = this;
     switch (_that) {
       case BridgeOpened_Opened() when opened != null:
-        return opened(_that.project);
+        return opened(_that.project, _that.converted);
       case BridgeOpened_NotOpened() when notOpened != null:
         return notOpened();
       case BridgeOpened_OpenElsewhere() when openElsewhere != null:
@@ -176,14 +176,15 @@ extension BridgeOpenedPatterns on BridgeOpened {
 
   @optionalTypeArgs
   TResult when<TResult extends Object?>({
-    required TResult Function(ProjectReference project) opened,
+    required TResult Function(ProjectReference project, Uint32List converted)
+        opened,
     required TResult Function() notOpened,
     required TResult Function(bool focused) openElsewhere,
   }) {
     final _that = this;
     switch (_that) {
       case BridgeOpened_Opened():
-        return opened(_that.project);
+        return opened(_that.project, _that.converted);
       case BridgeOpened_NotOpened():
         return notOpened();
       case BridgeOpened_OpenElsewhere():
@@ -205,14 +206,14 @@ extension BridgeOpenedPatterns on BridgeOpened {
 
   @optionalTypeArgs
   TResult? whenOrNull<TResult extends Object?>({
-    TResult? Function(ProjectReference project)? opened,
+    TResult? Function(ProjectReference project, Uint32List converted)? opened,
     TResult? Function()? notOpened,
     TResult? Function(bool focused)? openElsewhere,
   }) {
     final _that = this;
     switch (_that) {
       case BridgeOpened_Opened() when opened != null:
-        return opened(_that.project);
+        return opened(_that.project, _that.converted);
       case BridgeOpened_NotOpened() when notOpened != null:
         return notOpened();
       case BridgeOpened_OpenElsewhere() when openElsewhere != null:
@@ -226,9 +227,11 @@ extension BridgeOpenedPatterns on BridgeOpened {
 /// @nodoc
 
 class BridgeOpened_Opened extends BridgeOpened {
-  const BridgeOpened_Opened({required this.project}) : super._();
+  const BridgeOpened_Opened({required this.project, required this.converted})
+      : super._();
 
   final ProjectReference project;
+  final Uint32List converted;
 
   /// Create a copy of BridgeOpened
   /// with the given fields replaced by the non-null parameter values.
@@ -242,15 +245,17 @@ class BridgeOpened_Opened extends BridgeOpened {
     return identical(this, other) ||
         (other.runtimeType == runtimeType &&
             other is BridgeOpened_Opened &&
-            (identical(other.project, project) || other.project == project));
+            (identical(other.project, project) || other.project == project) &&
+            const DeepCollectionEquality().equals(other.converted, converted));
   }
 
   @override
-  int get hashCode => Object.hash(runtimeType, project);
+  int get hashCode => Object.hash(
+      runtimeType, project, const DeepCollectionEquality().hash(converted));
 
   @override
   String toString() {
-    return 'BridgeOpened.opened(project: $project)';
+    return 'BridgeOpened.opened(project: $project, converted: $converted)';
   }
 }
 
@@ -261,7 +266,7 @@ abstract mixin class $BridgeOpened_OpenedCopyWith<$Res>
           BridgeOpened_Opened value, $Res Function(BridgeOpened_Opened) _then) =
       _$BridgeOpened_OpenedCopyWithImpl;
   @useResult
-  $Res call({ProjectReference project});
+  $Res call({ProjectReference project, Uint32List converted});
 }
 
 /// @nodoc
@@ -277,12 +282,17 @@ class _$BridgeOpened_OpenedCopyWithImpl<$Res>
   @pragma('vm:prefer-inline')
   $Res call({
     Object? project = null,
+    Object? converted = null,
   }) {
     return _then(BridgeOpened_Opened(
       project: null == project
           ? _self.project
           : project // ignore: cast_nullable_to_non_nullable
               as ProjectReference,
+      converted: null == converted
+          ? _self.converted
+          : converted // ignore: cast_nullable_to_non_nullable
+              as Uint32List,
     ));
   }
 }

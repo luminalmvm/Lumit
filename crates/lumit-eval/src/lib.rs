@@ -31,7 +31,7 @@ use uuid::Uuid;
 
 use algo::ALGO_VERSION;
 
-mod algo;
+pub mod algo;
 mod blend_tag;
 mod edge_key;
 pub mod epoch;

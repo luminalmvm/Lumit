@@ -281,6 +281,7 @@ Widget dialogTabs<T>(
   required ValueChanged<T> onPick,
   required String keyPrefix,
   Widget? trailing,
+  Widget? Function(T page)? tabMark,
   bool focusable = false,
 }) =>
     Container(
@@ -322,14 +323,17 @@ Widget dialogTabs<T>(
                               ),
                             ),
                           ),
-                          child: Text(
-                            t.kickerCase(label),
-                            style: page == current
-                                ? t.kickerOn
-                                : t.kicker.copyWith(
-                                    color: Color.lerp(t.kicker.color,
-                                        t.kickerOn.color, lit)),
-                          ),
+                          child: Row(mainAxisSize: MainAxisSize.min, children: [
+                            Text(
+                              t.kickerCase(label),
+                              style: page == current
+                                  ? t.kickerOn
+                                  : t.kicker.copyWith(
+                                      color: Color.lerp(t.kicker.color,
+                                          t.kickerOn.color, lit)),
+                            ),
+                            if (tabMark?.call(page) case final mark?) mark
+                          ]),
                         ),
                         Positioned(
                           left: 0,
@@ -337,8 +341,8 @@ Widget dialogTabs<T>(
                           bottom: 0,
                           height: 1,
                           child: SlideTarget(
-                              key: ValueKey<String>(
-                                  '$keyPrefix-tab-line-$page'),
+                              key:
+                                  ValueKey<String>('$keyPrefix-tab-line-$page'),
                               active: page == current),
                         ),
                       ],
@@ -419,8 +423,8 @@ Widget dialogSection(LumitTheme t, String title, List<Widget> rows) => Column(
       children: [
         Container(height: 1, color: t.hairline),
         Padding(
-          padding: const EdgeInsets.fromLTRB(
-              dialogPadding, 4, dialogPadding, 10),
+          padding:
+              const EdgeInsets.fromLTRB(dialogPadding, 4, dialogPadding, 10),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             mainAxisSize: MainAxisSize.min,
@@ -451,6 +455,7 @@ Widget dialogFold(
   LumitTheme t, {
   required String title,
   required bool open,
+
   /// Null while the fold is held open, so the twirl does not pretend.
   required VoidCallback? onToggle,
   required List<Widget> rows,
@@ -523,8 +528,8 @@ Widget dialogFold(
         OpenReveal(
           open: open,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(
-                dialogPadding, 0, dialogPadding, 8),
+            padding:
+                const EdgeInsets.fromLTRB(dialogPadding, 0, dialogPadding, 8),
             child: IgnorePointer(
               ignoring: dimmed,
               child: Column(
@@ -563,11 +568,8 @@ Widget dialogRow(
           // broke mid-letter onto a second line the row had no room for.
           SizedBox(
               width: labelColumn,
-              child: FittedText(
-                  label,
-                  dimmed
-                      ? t.body.copyWith(color: t.textDisabled)
-                      : t.body)),
+              child: FittedText(label,
+                  dimmed ? t.body.copyWith(color: t.textDisabled) : t.body)),
           SizedBox(width: gap),
           Expanded(child: control),
         ],
@@ -639,13 +641,13 @@ Widget dialogFooter(
                               height: dialogFooterButton, child: leading),
                         )
                       : summary.isEmpty
-                      ? const SizedBox.shrink()
-                      : Text(
-                          summary,
-                          key: ValueKey<String>('$keyPrefix-summary'),
-                          style: dialogMono(t),
-                          overflow: TextOverflow.ellipsis,
-                        ),
+                          ? const SizedBox.shrink()
+                          : Text(
+                              summary,
+                              key: ValueKey<String>('$keyPrefix-summary'),
+                              style: dialogMono(t),
+                              overflow: TextOverflow.ellipsis,
+                            ),
                 ),
                 for (final action in actions) ...[
                   const SizedBox(width: dialogFooterGap),
@@ -680,8 +682,7 @@ Widget dialogGutter(
         trackRadius: const Radius.circular(ShapeTokens.stadium),
         padding: EdgeInsetsDirectional.fromSTEB(0, top + ends, inset, ends),
         child: ScrollConfiguration(
-          behavior:
-              ScrollConfiguration.of(context).copyWith(scrollbars: false),
+          behavior: ScrollConfiguration.of(context).copyWith(scrollbars: false),
           child: child,
         ),
       ),
@@ -776,7 +777,6 @@ Widget dialogDropdown<T>(
   required String Function(T) label,
   required ValueChanged<T>? onChanged,
   double? width,
-
   String? Function(T)? group,
 
   /// Why an option cannot be chosen: disabled, never hidden.

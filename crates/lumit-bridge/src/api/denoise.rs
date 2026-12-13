@@ -756,7 +756,7 @@ fn effect_input(layer: &LayerReference, effect: Uuid, frame: u64) -> Option<(Vec
     let doc = project.read().ok()?.store.snapshot();
     let comp = layer.composition().ok()?;
     let item = layer.item().ok()?;
-    let (w, h) = raster_size(&doc, &comp, &item);
+    let (w, h) = lumit_text::seed::raster_size(&doc, &comp, &item);
     let mut solo = item.clone();
     solo.transform = TransformGroup::default();
     solo.parent = None;
@@ -822,47 +822,6 @@ fn effect_input(layer: &LayerReference, effect: Uuid, frame: u64) -> Option<(Vec
         renderer.render_preview_linear(&scratch, id, frame, crate::render::quality_for(1.0))
     })?
     .ok()
-}
-
-/// The size of the picture `layer`'s effects run on: what the document holds
-/// for a solid, a precomp or a shape, and for footage the frame the renderer
-/// read when it opened the file.
-pub(crate) fn raster_size(
-    doc: &Document,
-    comp: &lumit_core::model::Composition,
-    layer: &lumit_core::model::Layer,
-) -> (u32, u32) {
-    if let lumit_core::model::LayerKind::Footage { item } = &layer.kind {
-        if let Some(size) = lumit_core::fx::drivers::measure::footage_frame(*item) {
-            return size;
-        }
-    }
-    let (w, h) = lumit_core::fx::builtins::picture_size(doc, comp, layer);
-    (w.round().max(1.0) as u32, h.round().max(1.0) as u32)
-}
-
-// The size a new effect on `layer` is seeded at: `raster_size`, and for a Text
-// layer the box its typed words are drawn into, along its path when it has one.
-pub(crate) fn seed_size(
-    doc: &Document,
-    comp: &lumit_core::model::Composition,
-    layer: &lumit_core::model::Layer,
-) -> (u32, u32) {
-    let lumit_core::model::LayerKind::Text { document } = &layer.kind else {
-        return raster_size(doc, comp, layer);
-    };
-    let path = (document.path)
-        .map(|id| lumit_core::mask::mask_path_at(&layer.masks, Some(id), false, 0.0))
-        .filter(|p| !p.is_empty());
-    let (w, h) = match path {
-        Some(path) => lumit_text::path_box(&path, document.size as f32),
-        None => {
-            let laid =
-                lumit_text::layout(&lumit_text::TextBlock::of(document, &document.text), false);
-            (laid.width, laid.height)
-        }
-    };
-    (w.max(1), h.max(1))
 }
 
 /// The measured patch for the display: a crop of the picture round the

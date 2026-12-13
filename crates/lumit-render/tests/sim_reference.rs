@@ -10,7 +10,9 @@ use lumit_core::fx::effects::particulate::Particulate;
 use lumit_core::fx::noise::hash01;
 use lumit_core::fx::points::emitter::{birth_point, outline_polyline};
 use lumit_core::fx::points::stepped::sim::{physics, Ledger};
-use lumit_core::fx::points::{attr, draw, integrate, jitter, launch};
+use lumit_core::fx::points::{
+    closed::attr, closed::draw, closed::integrate, closed::jitter, closed::launch,
+};
 use lumit_core::fx::registry::EffectMetadata;
 use lumit_core::model::{
     Composition, Document, EffectValue, Layer, LayerKind, LinearColour, ProjectItem, SolidDef,
@@ -64,8 +66,8 @@ fn grad(seed: u32, ch: u32, q: V) -> V {
 
 /// == `sim_curl`.
 fn curl(rows: &Particulate, seed: u32, at: V, clock: f32) -> V {
-    let q = scale(at, 1.0 / rows.turbulence_scale.max(1e-3));
-    let s = clock * rows.turbulence_speed;
+    let q = scale(at, 1.0 / rows.motion.turbulence_scale.max(1e-3));
+    let s = clock * rows.motion.turbulence_speed;
     let a = grad(seed, 64, add(q, [s, 0.0, 31.7]));
     let b = grad(seed, 65, add(q, [11.3, s, 0.0]));
     let c = grad(seed, 66, add(q, [0.0, 47.1, s]));
@@ -75,7 +77,7 @@ fn curl(rows: &Particulate, seed: u32, at: V, clock: f32) -> V {
 /// == `sim_push`.
 fn push(rows: &Particulate, seed: u32, at: V, vel: V, clock: f32) -> V {
     let phys = physics(rows);
-    let force = rows.turbulence_amount * rows.drag.max(0.5) * 2.0;
+    let force = rows.motion.turbulence_amount * rows.motion.drag.max(0.5) * 2.0;
     let mut a = scale(curl(rows, seed, at, clock), force);
     let d: V = std::array::from_fn(|k| at[k] - phys.field[k]);
     let r = dot(d, d).sqrt();
@@ -118,7 +120,7 @@ fn walk(rows: &Particulate, dt: f64) -> Vec<Part> {
     let mut ledger = Ledger::default();
     let mut parts: Vec<Part> = Vec::new();
     for f in 0..FRAMES {
-        let steady = ledger.steady(rows.emit_rate, dt, p.cap);
+        let steady = ledger.steady(rows.emitter.emit_rate, dt, p.cap);
         let each = dt / f64::from(phys.steps);
         for k in 0..phys.steps {
             let end = f64::from(k + 1) * each;
@@ -165,7 +167,7 @@ fn walk(rows: &Particulate, dt: f64) -> Vec<Part> {
                 });
             }
         }
-        ledger.advance(rows.emit_rate, &steady);
+        ledger.advance(rows.emitter.emit_rate, &steady);
     }
     parts
 }

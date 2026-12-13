@@ -7247,10 +7247,10 @@ fn wgsl_noise_matches_the_cpu_oracle() {
         let mut n = noise;
         n.mix = mix * 100.0;
         n.seed = 12345;
-        let (amount, gauss, colour_noise, seed, resolved_tick, mix_amt) = n.packed(tick);
+        let (amount, normal_draw, colour_noise, seed, resolved_tick, mix_amt) = n.packed(tick);
         let op = NoiseOp {
             amount,
-            gaussian: gauss,
+            gaussian: normal_draw,
             colour_noise,
             seed,
             tick: resolved_tick,

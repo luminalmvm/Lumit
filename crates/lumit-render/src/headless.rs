@@ -153,9 +153,6 @@ pub struct HeadlessRenderer {
     /// borrows it for longer than one question.
     probes: RefCell<Probes>,
     probe_ahead: Option<ProbeAhead>,
-    /// The audio-jobs walk with its has-audio probe cache, so building the
-    /// export audio jobs probes each file at most once (export path only).
-    audio_jobs: AudioJobsBuilder,
     pool: DecodePool,
     /// The last interactive frame's decoded per-layer pixels, kept with the
     /// plan that produced them — what makes a live value drag cost no decoding
@@ -202,6 +199,7 @@ pub struct HeadlessRenderer {
     /// The named frames that were cut to the largest picture, so a frame
     /// served from a cache still says so.
     cut_frames: std::collections::HashSet<u128>,
+    warm: Option<crate::shader_cache::Warm>,
     frame_texture_version: u64,
     /// Where "this frame is such-and-such far along" reports go, when the owner
     /// has asked for them ([`Self::watch_frames`]). `None` — the default — is a
@@ -769,7 +767,6 @@ impl HeadlessRenderer {
             scope,
             probes: RefCell::default(),
             probe_ahead: None,
-            audio_jobs: AudioJobsBuilder::new(),
             pool,
             retained: None,
             frame_textures: {
@@ -791,6 +788,7 @@ impl HeadlessRenderer {
             reach_seen: None,
             reach_by_frame: HashMap::new(),
             cut_frames: std::collections::HashSet::new(),
+            warm: None,
             progress: None,
             profile: None,
             watching: false,
@@ -899,20 +897,6 @@ impl HeadlessRenderer {
                 measuring,
             )
         })
-    }
-
-    /// Build the inputs one export of `comp_id` needs (the bridge's v0.4 export
-    /// path): the comp's audio jobs. `None` when `comp_id` is unknown.
-    /// The exporter (`crate::export::start`) takes these and spawns its own
-    /// encode thread, so this call is cheap and holds no GPU work.
-    pub fn export_inputs(&mut self, doc: &Arc<Document>, comp_id: Uuid) -> Option<ExportInputs> {
-        let comp = doc.comp(comp_id)?;
-        let audio = self.collect_audio(doc, comp);
-        Some(ExportInputs { audio })
-    }
-
-    fn collect_audio(&mut self, doc: &Arc<Document>, comp: &Composition) -> Vec<AudioJob> {
-        self.audio_jobs.audio_jobs(doc, comp)
     }
 
     /// Set the Viewer's exposure and tone map for every frame this renderer
@@ -1517,7 +1501,7 @@ impl HeadlessRenderer {
             // everything downstream sees one shape.
             let roi = self.region_px(cw, ch);
             let _ = crate::cancel::drawn_short();
-            let over_before = self.gpu.frames_over_budget();
+            let over_before = (self.gpu.frames_over_budget(), self.gpu.frames_undrawable());
             let linear = realiser.realise_region(
                 Some(crate::track::camera_pose(doc, comp, t)),
                 cw,
@@ -1527,8 +1511,8 @@ impl HeadlessRenderer {
                 roi,
                 self.ground,
             );
-            if let Some(over) = self.skipped_over_budget(over_before) {
-                break 'frame Err(over.to_string());
+            if let Some(why) = self.skipped_over_budget(over_before) {
+                break 'frame Err(why);
             }
             if self.gpu.frames_yielded() != yields {
                 break 'frame Err(budget::YIELDED.into());

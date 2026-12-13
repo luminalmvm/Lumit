@@ -592,40 +592,27 @@ void main() {
               'the Invert is part of the Matte-only group, not a stray row');
     });
 
-    /// **Each render mode's own control, live only in that mode.** Three
-    /// `EnabledWhen` rules, and nothing else in the panel knows the mode
-    /// exists — which is what makes them worth pinning.
-    testWidgets('Particulate greys the rows the render mode does not use',
+    testWidgets('Particulate switches from round particles to sprites',
         (tester) async {
       final p = withLayer();
       p.layer.addEffect(name: 'particulate');
       p.uiState.model.refresh();
       await mount(tester, p, transform: false);
 
-      Set<String> greyed() => tester
+      Set<String> shown() => tester
           .widgetList<EffectParamRowFrb>(find.byType(EffectParamRowFrb))
-          .where((r) => !r.enabled)
           .map((r) => r.param.id)
           .toSet();
 
-      expect(greyed(), isNot(contains('feather')));
-      expect(greyed(), contains('sprite_layer'));
-      expect(greyed(), contains('streak_length'));
-
-      // Move to Sprite and the greying moves with it. The mode is set on the
-      // document rather than through its dropdown: what is under test is the
-      // panel's reading of `EnabledWhen`, and the dropdown is the same control
-      // every other choice row draws.
+      expect(shown(), isNot(contains('sprite_layer')));
       final staged = p.layer.getEffects();
       staged.single
-          .setValue(id: 'mode', value: const BridgeEffectValue.choice(1));
+          .setValue(id: 'particle_shape', value: const BridgeEffectValue.choice(2));
       p.layer.setEffects(effects: staged);
       p.uiState.model.refresh();
       await tester.pump();
 
-      expect(greyed(), contains('feather'));
-      expect(greyed(), isNot(contains('sprite_layer')));
-      expect(greyed(), contains('streak_length'));
+      expect(shown(), contains('sprite_layer'));
     });
 
     /// **The uniform Matte row**. Every effect can be driven by a

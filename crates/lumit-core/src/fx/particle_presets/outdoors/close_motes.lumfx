@@ -1,0 +1,38 @@
+{
+  "format": 1,
+  "name": "Close motes",
+  "effects": [
+    {"id": "f3ebeeb2-a314-5cfa-8dac-f1421cbc2d27", "effect": {"namespace": "Builtin", "match_name": "particulate", "version": 2}, "enabled": true,
+      "params": [
+        {"id": "in_scene", "value": {"Bool": true}},
+        {"id": "material", "value": {"Choice": 4}},
+        {"id": "emitter_shape", "value": {"Choice": 2}},
+        {"id": "emitter_size", "value": {"Float": {"animation": {"Static": 1900.0}}}},
+        {"id": "box_height", "value": {"Float": {"animation": {"Static": 60.0}}}},
+        {"id": "box_depth", "value": {"Float": {"animation": {"Static": 100.0}}}},
+        {"id": "emitter_depth", "value": {"Float": {"animation": {"Static": 1200.0}}}},
+        {"id": "burst_mode", "value": {"Choice": 1}},
+        {"id": "emit_burst_count", "value": {"Float": {"animation": {"Static": 250.0}}}},
+        {"id": "particle_speed", "value": {"Float": {"animation": {"Static": 10.0}}}},
+        {"id": "launch_spread", "value": {"Float": {"animation": {"Static": 180.0}}}},
+        {"id": "particle_life", "value": {"Float": {"animation": {"Static": 40.0}}}},
+        {"id": "particle_life_jitter", "value": {"Float": {"animation": {"Static": 0.0}}}},
+        {"id": "grain_diameter", "value": {"Float": {"animation": {"Static": 1.0}}}},
+        {"id": "turbulence", "value": {"Float": {"animation": {"Static": 30.0}}}},
+        {"id": "turbulence_size", "value": {"Float": {"animation": {"Static": 600.0}}}},
+        {"id": "depth_of_field", "value": {"Choice": 1}},
+        {"id": "lens_f_stop", "value": {"Float": {"animation": {"Static": 1.4}}}},
+        {"id": "lens_focus", "value": {"Float": {"animation": {"Static": 30.0}}}},
+        {"id": "forward_scatter", "value": {"Float": {"animation": {"Static": 0.6}}}},
+        {"id": "brightness", "value": {"Float": {"animation": {"Static": 4.0}}}},
+        {"id": "light_x", "value": {"Float": {"animation": {"Static": -0.5}}}},
+        {"id": "light_y", "value": {"Float": {"animation": {"Static": 0.6}}}},
+        {"id": "light_z", "value": {"Float": {"animation": {"Static": -0.4}}}},
+        {"id": "physical_edge", "value": {"Choice": 2}},
+        {"id": "fade_out_time", "value": {"Float": {"animation": {"Static": 0.0}}}},
+        {"id": "particle_size", "value": {"Float": {"animation": {"Static": 6.0}}}},
+        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 0.0}}}},
+        {"id": "seed", "value": {"Seed": 28}}
+      ]}
+  ]
+}

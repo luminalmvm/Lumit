@@ -147,6 +147,7 @@ use PresetValue::{Bool, Colour, Float};
 const PRESETS: [EffectPreset; 8] = [
     EffectPreset {
         name: "Chrome",
+        scope: None,
         values: &[
             ("textures", Bool(false)),
             ("base_colour", Colour([0.95, 0.95, 0.95, 1.0])),
@@ -156,6 +157,7 @@ const PRESETS: [EffectPreset; 8] = [
     },
     EffectPreset {
         name: "Gold",
+        scope: None,
         values: &[
             ("textures", Bool(false)),
             ("base_colour", Colour([1.0, 0.71, 0.29, 1.0])),
@@ -165,6 +167,7 @@ const PRESETS: [EffectPreset; 8] = [
     },
     EffectPreset {
         name: "Brushed metal",
+        scope: None,
         values: &[
             ("textures", Bool(false)),
             ("base_colour", Colour([0.8, 0.8, 0.82, 1.0])),
@@ -174,6 +177,7 @@ const PRESETS: [EffectPreset; 8] = [
     },
     EffectPreset {
         name: "Glass",
+        scope: None,
         values: &[
             ("textures", Bool(false)),
             ("metallic", Float(0.0)),
@@ -183,6 +187,7 @@ const PRESETS: [EffectPreset; 8] = [
     },
     EffectPreset {
         name: "Frosted glass",
+        scope: None,
         values: &[
             ("textures", Bool(false)),
             ("metallic", Float(0.0)),
@@ -192,6 +197,7 @@ const PRESETS: [EffectPreset; 8] = [
     },
     EffectPreset {
         name: "Plastic",
+        scope: None,
         values: &[
             ("textures", Bool(false)),
             ("metallic", Float(0.0)),
@@ -203,6 +209,7 @@ const PRESETS: [EffectPreset; 8] = [
     },
     EffectPreset {
         name: "Rubber",
+        scope: None,
         values: &[
             ("textures", Bool(false)),
             ("metallic", Float(0.0)),
@@ -212,6 +219,7 @@ const PRESETS: [EffectPreset; 8] = [
     },
     EffectPreset {
         name: "Emissive",
+        scope: None,
         values: &[
             ("textures", Bool(false)),
             ("metallic", Float(0.0)),

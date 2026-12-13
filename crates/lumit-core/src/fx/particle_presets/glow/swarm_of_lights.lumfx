@@ -1,0 +1,33 @@
+{
+  "format": 1,
+  "name": "Swarm of lights",
+  "effects": [
+    {"id": "e090ca7f-7987-5b5f-8962-65f5aa41e09c", "effect": {"namespace": "Builtin", "match_name": "particulate", "version": 2}, "enabled": true,
+      "params": [
+        {"id": "in_scene", "value": {"Bool": true}},
+        {"id": "material", "value": {"Choice": 0}},
+        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 320.0}}}},
+        {"id": "particle_speed", "value": {"Float": {"animation": {"Static": 220.0}}}},
+        {"id": "launch_spread", "value": {"Float": {"animation": {"Static": 60.0}}}},
+        {"id": "emitter_orbit_radius", "value": {"Float": {"animation": {"Static": 420.0}}}},
+        {"id": "emitter_orbit_speed", "value": {"Float": {"animation": {"Static": 0.5}}}},
+        {"id": "particle_life", "value": {"Float": {"animation": {"Static": 6.0}}}},
+        {"id": "particle_size", "value": {"Float": {"animation": {"Static": 1.6}}}},
+        {"id": "physical_separation", "value": {"Float": {"animation": {"Static": 30.0}}}},
+        {"id": "physical_alignment", "value": {"Float": {"animation": {"Static": 90.0}}}},
+        {"id": "physical_cohesion", "value": {"Float": {"animation": {"Static": 80.0}}}},
+        {"id": "physical_flock_radius", "value": {"Float": {"animation": {"Static": 120.0}}}},
+        {"id": "turbulence", "value": {"Float": {"animation": {"Static": 60.0}}}},
+        {"id": "turbulence_size", "value": {"Float": {"animation": {"Static": 300.0}}}},
+        {"id": "twinkle", "value": {"Float": {"animation": {"Static": 40.0}}}},
+        {"id": "twinkle_rate", "value": {"Float": {"animation": {"Static": 20.0}}}},
+        {"id": "birth_colour", "value": {"Colour": [{"animation": {"Static": 0.6}}, {"animation": {"Static": 0.85}}, {"animation": {"Static": 1.0}}, {"animation": {"Static": 1.0}}]}},
+        {"id": "second_colour", "value": {"Colour": [{"animation": {"Static": 0.5}}, {"animation": {"Static": 0.75}}, {"animation": {"Static": 1.0}}, {"animation": {"Static": 1.0}}]}},
+        {"id": "third_colour", "value": {"Colour": [{"animation": {"Static": 0.45}}, {"animation": {"Static": 0.6}}, {"animation": {"Static": 1.0}}, {"animation": {"Static": 1.0}}]}},
+        {"id": "death_colour", "value": {"Colour": [{"animation": {"Static": 0.4}}, {"animation": {"Static": 0.5}}, {"animation": {"Static": 1.0}}, {"animation": {"Static": 1.0}}]}},
+        {"id": "brightness", "value": {"Float": {"animation": {"Static": 2.2}}}},
+        {"id": "life_opacity", "value": {"Curve": [[0.0, 0.0], [0.15, 1.0], [0.7, 1.0], [1.0, 0.0]]}},
+        {"id": "seed", "value": {"Seed": 32}}
+      ]}
+  ]
+}

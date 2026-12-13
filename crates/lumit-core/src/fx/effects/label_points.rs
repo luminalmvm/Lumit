@@ -428,7 +428,7 @@ fn random_text(text: &str, seed: u32, id: u64) -> String {
         let attr = TEXT_ATTR
             .wrapping_add(token.wrapping_mul(1_000))
             .wrapping_add(k);
-        crate::fx::points::draw(seed, id, attr)
+        crate::fx::points::closed::draw(seed, id, attr)
     };
     let pick = |n: usize, u: f32| {
         #[allow(
@@ -711,7 +711,7 @@ impl LabelPoints {
             1
         };
         let seed = rest ^ step.wrapping_mul(0x9e37_79b9);
-        let roll = crate::fx::points::draw(seed, id, TINT_ATTR);
+        let roll = crate::fx::points::closed::draw(seed, id, TINT_ATTR);
         let tint = match self.flash_colour {
             1 => Some(Tint::Replace(hsv(roll * 360.0, 1.0, 1.0))),
             2 => Some(Tint::Replace(if roll < 0.5 {

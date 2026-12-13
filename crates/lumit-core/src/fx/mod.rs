@@ -1,4 +1,5 @@
 pub mod audio_chain;
+pub mod bolt;
 pub mod builtins;
 pub mod catalogue;
 pub mod cie;
@@ -28,6 +29,8 @@ pub mod moments;
 pub mod names;
 pub mod noise;
 pub mod params;
+pub mod particle_presets;
+pub mod phys;
 pub mod points;
 pub mod presets;
 pub mod reference;

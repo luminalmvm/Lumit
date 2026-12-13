@@ -1,0 +1,39 @@
+{
+  "format": 1,
+  "name": "Settling snow",
+  "effects": [
+    {"id": "6c4716c9-eda1-5d75-8696-57170e3c578c", "effect": {"namespace": "Builtin", "match_name": "particulate", "version": 2}, "enabled": true,
+      "params": [
+        {"id": "in_scene", "value": {"Bool": true}},
+        {"id": "material", "value": {"Choice": 4}},
+        {"id": "emitter_shape", "value": {"Choice": 2}},
+        {"id": "emitter_position_y", "value": {"Float": {"animation": {"Static": -60.0}}}},
+        {"id": "emitter_size", "value": {"Float": {"animation": {"Static": 2100.0}}}},
+        {"id": "box_height", "value": {"Float": {"animation": {"Static": 2.0}}}},
+        {"id": "box_depth", "value": {"Float": {"animation": {"Static": 100.0}}}},
+        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 900.0}}}},
+        {"id": "emitter_direction", "value": {"Float": {"animation": {"Static": 180.0}}}},
+        {"id": "particle_speed", "value": {"Float": {"animation": {"Static": 90.0}}}},
+        {"id": "launch_spread", "value": {"Float": {"animation": {"Static": 30.0}}}},
+        {"id": "particle_life", "value": {"Float": {"animation": {"Static": 14.0}}}},
+        {"id": "warm_up", "value": {"Float": {"animation": {"Static": 3.0}}}},
+        {"id": "particle_shape", "value": {"Choice": 1}},
+        {"id": "flake", "value": {"Choice": 4}},
+        {"id": "grain_diameter", "value": {"Float": {"animation": {"Static": 5.0}}}},
+        {"id": "grain_density", "value": {"Float": {"animation": {"Static": 120.0}}}},
+        {"id": "flake_flutter", "value": {"Float": {"animation": {"Static": 0.5}}}},
+        {"id": "motion_gravity", "value": {"Float": {"animation": {"Static": 25.0}}}},
+        {"id": "turbulence", "value": {"Float": {"animation": {"Static": 120.0}}}},
+        {"id": "turbulence_size", "value": {"Float": {"animation": {"Static": 400.0}}}},
+        {"id": "floor_on", "value": {"Bool": true}},
+        {"id": "floor_height", "value": {"Float": {"animation": {"Static": 940.0}}}},
+        {"id": "physical_on_contact", "value": {"Choice": 2}},
+        {"id": "birth_colour", "value": {"Colour": [{"animation": {"Static": 0.95}}, {"animation": {"Static": 0.97}}, {"animation": {"Static": 1.0}}, {"animation": {"Static": 1.0}}]}},
+        {"id": "brightness", "value": {"Float": {"animation": {"Static": 3.0}}}},
+        {"id": "fade_out_time", "value": {"Float": {"animation": {"Static": 0.0}}}},
+        {"id": "particle_size", "value": {"Float": {"animation": {"Static": 3.5}}}},
+        {"id": "flake_orientation", "value": {"Choice": 2}},
+        {"id": "seed", "value": {"Seed": 30}}
+      ]}
+  ]
+}

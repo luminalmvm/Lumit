@@ -24,8 +24,15 @@ pub fn list_preset_groups() -> Vec<String> {
         .filter_map(|folder| group_of(&library, folder))
         .filter(|group| !group.is_empty())
         .collect();
-    if shipped_dir().is_some() && !groups.iter().any(|g| g == SHIPPED_GROUP) {
-        groups.push(SHIPPED_GROUP.to_owned());
+    if let Some(root) = shipped_dir() {
+        for group in folders_under(&root)
+            .iter()
+            .filter_map(|f| group_of(&root, f))
+        {
+            if !group.is_empty() && !groups.contains(&group) {
+                groups.push(group);
+            }
+        }
     }
     groups.sort_by_key(|group| group.to_lowercase());
     groups
@@ -37,12 +44,20 @@ const SHIPPED_GROUP: &str = "Film";
 /// The presets that come with Lumit, written as files into the cache so the
 /// panel lists, drags and applies them as it does the user's own. Kept out of
 /// the library so they never mix with what the user saved, and written again
-/// whenever one is missing or out of date. The folder holds one folder per
-/// group, as the library does.
+/// once a run where one is missing or out of date, first by the render worker's
+/// own thread. The folder holds one folder per group, as the library does.
 pub(crate) fn shipped_dir() -> Option<PathBuf> {
+    static WRITTEN: std::sync::Once = std::sync::Once::new();
     let root = lumit_project::cache_dir()?.join("presets");
+    WRITTEN.call_once(|| write_shipped(&root));
+    Some(root)
+}
+
+fn write_shipped(root: &std::path::Path) {
     let folder = root.join(SHIPPED_GROUP);
-    std::fs::create_dir_all(&folder).ok()?;
+    if std::fs::create_dir_all(&folder).is_err() {
+        return;
+    }
     for (name, inst) in lumit_core::fx::film::presets::presets() {
         let Ok(text) = lumit_core::preset::to_json(name, std::slice::from_ref(&inst)) else {
             continue;
@@ -53,7 +68,19 @@ pub(crate) fn shipped_dir() -> Option<PathBuf> {
             let _ = std::fs::write(&path, text);
         }
     }
-    Some(root)
+    for (family, name, text, picture) in lumit_core::fx::particle_presets::PRESETS {
+        let folder = root.join("Particles").join(family);
+        let path = folder.join(format!("{name}.{}", lumit_core::preset::PRESET_EXTENSION));
+        let _ = std::fs::create_dir_all(&folder);
+        for (path, bytes) in [
+            (path, text.as_bytes()),
+            (folder.join(format!("{name}.jpg")), picture),
+        ] {
+            if !bytes.is_empty() && std::fs::read(&path).ok().as_deref() != Some(bytes) {
+                let _ = std::fs::write(&path, bytes);
+            }
+        }
+    }
 }
 
 /// Make a group, and any group it sits in.

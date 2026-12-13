@@ -59,11 +59,9 @@ pub(super) fn layer_switch_op(
             layer,
             solo: on,
         },
-        BridgeLayerSwitch::ThreeD => Op::SetLayerThreeD {
-            comp,
-            layer,
-            three_d: on,
-        },
+        BridgeLayerSwitch::ThreeD => {
+            lumit_core::fx::effects::particulate::rows::set_three_d(comp, l, on)
+        }
         BridgeLayerSwitch::Fx => Op::SetLayerFx {
             comp,
             layer,

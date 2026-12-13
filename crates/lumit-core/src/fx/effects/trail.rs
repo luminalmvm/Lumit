@@ -414,7 +414,7 @@ impl Trail {
 /// what it draws is a stream and a camera, neither of which is a number in the
 /// bag [`apply_cpu`](EffectDef::apply_cpu) is handed. Both ride the carriage
 /// beside the op. The §1.6 oracle is [`Trail::tail`] with
-/// [`points::draw_stream`], exercised directly from the test suite.
+/// [`points::raster::draw_stream`], exercised directly from the test suite.
 pub struct TrailDef;
 
 impl EffectDef for TrailDef {

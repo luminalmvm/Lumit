@@ -2006,15 +2006,15 @@ impl Realiser<'_> {
             if !l.premultiplied() && l.fx.is_empty() && l.picture_premultiplied(in_space) {
                 tex = self.fx.premultiply(&self.ctx, &tex);
             }
-            if let Some(depth) = model_depth {
-                let holdout = matches!(&l.source, DrawSource::Model(m) if m.holds_out());
-                model_depths.push((linear_textures.len(), depth, holdout));
-            }
             let claimed = scene::claim(l).map(|(depth, emitter)| {
                 emitters.push((linear_textures.len(), emitter));
                 model_depths.push((linear_textures.len(), depth.clone(), false));
                 depth
             });
+            if let Some(depth) = model_depth.filter(|_| claimed.is_none()) {
+                let holdout = matches!(&l.source, DrawSource::Model(m) if m.holds_out());
+                model_depths.push((linear_textures.len(), depth, holdout));
+            }
             if shadowed {
                 // Timed now and finished once it is lit, below, so its row
                 // still shows the whole of its cost.

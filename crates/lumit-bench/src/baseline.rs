@@ -43,7 +43,7 @@ pub const NOISE_FLOOR_MS: f64 = 1.0;
 ///
 /// Asserted only under [`reference_hardware`]. Anywhere else these are what the
 /// harness is aiming at, not what it is judged by.
-pub const DESKTOP_BUDGET_MS: [(&str, f64); 35] = [
+pub const DESKTOP_BUDGET_MS: [(&str, f64); 37] = [
     ("B3", 50.0),
     ("B4", 500.0),
     ("B5", 1000.0 / 60.0),
@@ -88,6 +88,8 @@ pub const DESKTOP_BUDGET_MS: [(&str, f64); 35] = [
     ("B39", 4.0),
     ("B40", 8.0),
     ("B41", 300.0),
+    ("B42", 12.0),
+    ("B44", 33.0),
 ];
 
 fn default_span_fraction() -> u64 {

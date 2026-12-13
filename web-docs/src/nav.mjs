@@ -79,7 +79,16 @@ export const subjects = [
   },
   {
     label: "Effects",
-    guides: ["effects", "fx-console", "presets", "nodes", "node-graphs", "shaders", "plugins"],
+    guides: [
+      "effects",
+      "fx-console",
+      "presets",
+      "nodes",
+      "node-graphs",
+      "shaders",
+      "particle-designer",
+      "plugins",
+    ],
     tutorials: [
       "node-graph",
       "node-graph-composition",
@@ -87,6 +96,10 @@ export const subjects = [
       "mesh-warp",
       "holographic-foil",
       "hologram-sticker",
+      "particle-designer",
+      "particle-sparks",
+      "particle-smoke",
+      "particle-camera",
     ],
   },
   {

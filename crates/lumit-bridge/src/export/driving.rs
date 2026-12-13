@@ -195,8 +195,8 @@ fn launch(
     // applies the same overrides again, a no-op the second time.
     let delivery = lumit_render::export::apply_render_overrides(doc, &spec.render_options());
     let doc = delivery.as_ref().unwrap_or(doc);
-    let inputs = crate::render::with_export_inputs(doc, comp)
-        .ok_or("export: the GPU pipeline is unavailable")?;
+    let inputs =
+        crate::render::with_export_inputs(doc, comp).ok_or("export: unknown composition")?;
     #[cfg(target_arch = "wasm32")]
     let handle = super::web::start(doc.clone(), comp, &inputs.audio, out_path, spec, &codec)?;
     #[cfg(not(target_arch = "wasm32"))]

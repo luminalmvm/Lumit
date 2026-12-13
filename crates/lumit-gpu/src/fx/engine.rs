@@ -653,7 +653,7 @@ impl FxEngine {
         // Particulate (docs/08 §3.86): four compute passes and one instanced
         // draw off one module, so the closed forms and the quad that shows them
         // are read from one file (docs/impl/particulate.md §6).
-        let particulate = super::particulate::ParticulatePipelines::new(
+        let particulate = super::particulate_pipes::ParticulatePipelines::new(
             ctx,
             &module(
                 &format!(
