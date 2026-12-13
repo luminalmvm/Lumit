@@ -919,11 +919,22 @@ fn a_nested_group_keeps_its_own_effects() {
         repeat.value = EffectValue::Bool(false);
         let mut groups = Vec::new();
         match outer_fx {
-            None => inner.position = Some(GroupPosition { parent: None, index: 1 }),
+            None => {
+                inner.position = Some(GroupPosition {
+                    parent: None,
+                    index: 1,
+                })
+            }
             Some(fx) => {
                 let mut outer = group(&[], fx);
-                outer.position = Some(GroupPosition { parent: None, index: 1 });
-                inner.position = Some(GroupPosition { parent: Some(outer.id), index: 0 });
+                outer.position = Some(GroupPosition {
+                    parent: None,
+                    index: 1,
+                });
+                inner.position = Some(GroupPosition {
+                    parent: Some(outer.id),
+                    index: 0,
+                });
                 groups.push(outer);
             }
         }
@@ -938,12 +949,21 @@ fn a_nested_group_keeps_its_own_effects() {
         return;
     };
     let mut frame = |(doc, id): (Arc<Document>, Uuid)| {
-        r.render_preview(&doc, id, 0, Quality::default(), 1.0).unwrap().0
+        r.render_preview(&doc, id, 0, Quality::default(), 1.0)
+            .unwrap()
+            .0
     };
     let alone = frame(build(None));
     let [outside, ..] = rgb(&alone, COMP, 16, 32);
-    assert!(outside > 10, "the inner blur spreads past the member: {outside}");
-    assert_eq!(frame(build(Some(Vec::new()))), alone, "an outer group with no effects");
+    assert!(
+        outside > 10,
+        "the inner blur spreads past the member: {outside}"
+    );
+    assert_eq!(
+        frame(build(Some(Vec::new()))),
+        alone,
+        "an outer group with no effects"
+    );
     assert_eq!(
         frame(build(Some(vec![effect("exposure", &[("stops", 0.0)])]))),
         alone,
