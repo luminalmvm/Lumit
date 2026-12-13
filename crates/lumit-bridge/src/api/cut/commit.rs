@@ -45,9 +45,9 @@ pub(super) fn publish(of: &CompositionReference, pending: PendingEdit) -> Cut {
 impl Edit<'_> {
     pub(super) fn prepare(mut self) -> Cut<(PendingEdit, sequence::ownership::Divisions)> {
         let base = self.base.take().ok_or(BridgeError::WriteFailed)?;
-        let divisions = std::mem::take(&mut self.divisions);
         let mut pending = PendingEdit::over(base.clone(), self.revision);
-        if let Some(op) = self.batch(&base)? {
+        let (op, divisions) = self.planned(&base)?;
+        if let Some(op) = op {
             pending = pending.stage(op).map_err(BridgeError::OpError)?;
         }
         Ok((pending, divisions))
@@ -59,7 +59,15 @@ impl Edit<'_> {
         publish(of, pending)
     }
 
-    pub(super) fn batch(mut self, doc: &lumit_core::model::Document) -> Cut<Option<Op>> {
+    pub(super) fn batch(self, doc: &lumit_core::model::Document) -> Cut<Option<Op>> {
+        Ok(self.planned(doc)?.0)
+    }
+
+    fn planned(
+        mut self,
+        doc: &lumit_core::model::Document,
+    ) -> Cut<(Option<Op>, sequence::ownership::Divisions)> {
+        self.divisions.connect_overwrites(&mut self.rows);
         place::adjustment::validate(&self.rows)?;
         self.settle_transitions()?;
         let original = doc.comp(self.comp.id).ok_or(BridgeError::InvalidComp)?;
@@ -70,7 +78,7 @@ impl Edit<'_> {
             carried: self.carried,
             gone: self.gone,
         };
-        Ok(plan.batch(original)?)
+        Ok((plan.batch(original)?, self.divisions))
     }
 }
 

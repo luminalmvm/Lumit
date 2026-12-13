@@ -46,6 +46,26 @@ fn a_duplicate_has_ids_of_its_own() {
     assert_eq!(division.copies[1].source, voice);
     assert_eq!(division.copies[1].copy, copies[1].id);
 
+    let mut overwrite = ownership::Divisions::default();
+    let mut overwritten = [row(copies[0].clone(), false), row(copies[1].clone(), true)];
+    for row in &mut overwritten {
+        for at in [1, 3] {
+            let mut drop = clip(Uuid::now_v7(), at, 1);
+            drop.place_duration = rat(1, 2);
+            let id = drop.id;
+            row.clips.push(drop);
+            row.clips = overwrite.overwrite(&row.clips, id).into();
+        }
+    }
+    overwrite.connect_overwrites(&mut overwritten);
+    assert_eq!(overwritten[0].clips.len(), 5);
+    for i in [0, 2, 4] {
+        assert_eq!(
+            overwritten[0].clips[i].effects[0].clip_ref("clip"),
+            Some(overwritten[1].clips[i].id)
+        );
+    }
+
     let [picture, audio] = copies;
     let untouched = row(clip(Uuid::now_v7(), 0, 4), false);
     let unchanged = untouched.clips.clone();

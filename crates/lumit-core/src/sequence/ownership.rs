@@ -159,6 +159,7 @@ type Boundary = std::collections::BTreeMap<(Uuid, crate::time::Rational), Uuid>;
 pub struct Divisions {
     links: Boundary,
     groups: Boundary,
+    overwritten: std::collections::BTreeMap<crate::time::Rational, crate::edits::identity::Remap>,
     pub copies: Vec<CopyMap>,
     pub artwork: Option<CopyMap>,
 }
@@ -237,6 +238,40 @@ impl Divisions {
         }
     }
 
+    pub fn connect_overwrites(&self, rows: &mut [super::edit::Row]) {
+        if self.overwritten.values().all(|parts| parts.len() < 2) {
+            return;
+        }
+        let origins: HashMap<_, _> = self
+            .overwritten
+            .values()
+            .flat_map(|parts| parts.iter().map(move |(&from, &to)| (to, (from, parts))))
+            .collect();
+        let mut path = Vec::new();
+        for row in rows {
+            for i in 0..row.clips.len() {
+                let clip = &row.clips[i];
+                let mut id = clip.id;
+                if !origins.contains_key(&id)
+                    || !clip.stored_effects().any(|fx| {
+                        fx.params.iter().any(|param| {
+                            matches!(param.value, crate::model::EffectValue::Clip(Some(_)))
+                        })
+                    })
+                {
+                    continue;
+                }
+                while let Some(&(parent, parts)) = origins.get(&id) {
+                    path.push(parts);
+                    id = parent;
+                }
+                for parts in path.drain(..).rev() {
+                    crate::edits::identity::connect_clip(&mut row.clips[i], parts);
+                }
+            }
+        }
+    }
+
     pub fn overwrite(&mut self, clips: &[Clip], dropped: Uuid) -> Vec<Clip> {
         let Some(over) = clips.iter().find(|c| c.id == dropped) else {
             return clips.to_vec();
@@ -265,6 +300,10 @@ impl Divisions {
                     right.transition = None;
                     let copy = CopyMap::renew(&mut right);
                     self.separate(&mut right, end);
+                    self.overwritten
+                        .entry(end)
+                        .or_default()
+                        .insert(c.id, right.id);
                     self.copies.push(copy.coupled((c.link, c.group), &right));
                     out.push(right);
                 }
