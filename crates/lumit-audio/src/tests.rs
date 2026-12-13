@@ -130,12 +130,13 @@ fn a_scrub_burst_sounds_while_stopped_and_leaves_the_clock_alone() {
 }
 
 #[test]
-fn swapping_the_plan_keeps_the_clock_and_changes_the_sound() {
+fn swapping_the_plan_keeps_the_clock_and_changes_the_sound(
+) -> Result<(), Box<dyn std::error::Error>> {
     let shared = Shared::new(Some(plan_of(tone(1000))));
     shared.playing.store(true, Ordering::Relaxed);
     let mut out = vec![0.0f32; 128 * 2];
     let mut scrub = Scrub::default();
-    let mut work = block::MixWork::new(48_000);
+    let mut work = block::MixWork::new(48_000).owning_live();
     fill(&shared, &mut scrub, &mut work, None, &mut out, 2);
     assert_eq!(shared.playhead.load(Ordering::Relaxed), 128);
 
@@ -155,6 +156,47 @@ fn swapping_the_plan_keeps_the_clock_and_changes_the_sound() {
         out[late * 2..].iter().all(|s| *s == 0.0),
         "the new plan is heard immediately"
     );
+
+    let mut desk = Arc::unwrap_or_clone(plan_of(Arc::new(AudioBuffer {
+        rate: 48_000,
+        samples: vec![0.25; 4096],
+    })));
+    desk.nodes.resize(259, plan::MixNode::default());
+    desk.clips[0].node = 257;
+    desk.nodes[257].out_on = false;
+    desk.nodes[257].sends = vec![plan::MixSend {
+        to: 258,
+        level: plan::Fader {
+            live: Some(1025),
+            ..Default::default()
+        },
+        pre: true,
+        on: true,
+    }];
+    desk.live = Arc::new(live::LiveBank::new(259, 1026));
+    desk.live.send(1025).ok_or("missing send")?.hold([0.5; 2]);
+    let desk = Arc::new(desk.finish()?);
+    shared.reserve(&desk);
+    *shared.plan.write() = Some(Arc::clone(&desk));
+    fill(&shared, &mut scrub, &mut work, None, &mut out, 2);
+    assert_eq!(shared.playhead.load(Ordering::Relaxed), 384);
+    assert_eq!(shared.meters.read(257).peak, [0.25; 2]);
+    assert_eq!(shared.meters.read(258).peak, [0.125; 2]);
+    assert_eq!(shared.meters.read(meter::MASTER).peak, [0.125; 2]);
+    assert!(out[late * 2..].iter().all(|&s| (s - 0.125).abs() < 1e-6));
+    desk.live.send(1025).ok_or("missing send")?.release(192);
+    for block in 0..3 {
+        fill(&shared, &mut scrub, &mut work, None, &mut out, 2);
+        for (i, frame) in out.chunks_exact(2).enumerate() {
+            let at = (block * 128 + i).saturating_sub(late);
+            let expected = 0.125 + 0.125 * (at as f32 / 192.0).min(1.0);
+            assert!(
+                frame.iter().all(|&s| (s - expected).abs() < 1e-6),
+                "frame {at} got {frame:?}"
+            );
+        }
+    }
+    Ok(())
 }
 
 #[test]

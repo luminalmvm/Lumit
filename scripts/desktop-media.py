@@ -2,6 +2,7 @@
 
 import argparse
 import ctypes
+from contextlib import nullcontext
 import hashlib
 import json
 import os
@@ -151,24 +152,25 @@ def install(args):
 def verify(args):
     folder = args.bundle.resolve() / "lib"
     windows = TARGET == "windows"
-    if windows:
-        os.add_dll_directory(str(folder))
+    paths = {}
     for component, abi in {**PIN["abi"], "avutil": int(MAJOR)}.items():
         name = f"{component}-{abi}.dll" if windows else f"lib{component}.so.{abi}"
         path = folder / name
         pattern = f"{component}-*.dll" if windows else f"lib{component}.so.*"
         if not path.is_file() or any(not item.samefile(path) for item in folder.glob(pattern)):
             raise SystemExit(f"Missing or mixed FFmpeg libraries for {component} in {folder}")
-        handle = ctypes.CDLL(str(path))
-        if getattr(handle, component + "_version")() >> 16 != abi:
-            raise SystemExit(f"Wrong ABI for {component} in {folder}")
+        paths[component] = (path, abi)
     library = folder / LIB[TARGET]
     check_patch(library)
-    actual = ctypes.CDLL(str(library))
-    version = actual.avutil_version()
-    if [version >> 16, (version >> 8) & 255, version & 255] != list(map(int, PIN["avutil"].split("."))):
-        raise SystemExit("Packaged libavutil has the wrong ABI")
-    bridge = ctypes.CDLL(str(folder / ("lumit_bridge.dll" if windows else "liblumit_bridge.so")))
+    with os.add_dll_directory(str(folder)) if windows else nullcontext():
+        bridge = ctypes.CDLL(str(folder / ("lumit_bridge.dll" if windows else "liblumit_bridge.so")))
+        for component, (path, abi) in paths.items():
+            handle = ctypes.CDLL(str(path))
+            if getattr(handle, component + "_version")() >> 16 != abi:
+                raise SystemExit(f"Wrong ABI for {component} in {folder}")
+        version = ctypes.CDLL(str(library)).avutil_version()
+        if [version >> 16, (version >> 8) & 255, version & 255] != list(map(int, PIN["avutil"].split("."))):
+            raise SystemExit("Packaged libavutil has the wrong ABI")
     for name in ("lumit_vulkan_acquire_after_v1", "lumit_vulkan_frame_event_v1"):
         if not hasattr(bridge, name):
             raise SystemExit(f"Missing Vulkan bridge function {name}")

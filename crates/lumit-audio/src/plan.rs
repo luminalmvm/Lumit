@@ -19,6 +19,7 @@
 //! on whichever thread asks and may wait for a decode; none of them is for
 //! the callback.
 
+mod window;
 use crate::duck::Duck;
 use crate::live::LiveBank;
 use crate::mix::{GainEnvelope, MASTER_CEILING};
@@ -27,14 +28,11 @@ use crate::stream::Source;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 
-/// The most nodes a plan may have. Every mix keeps a buffer per node, made
-/// before the stream opens, so this is fixed. A builder with more strips than
-/// this folds the rest into their clips and sends them straight to the master.
-pub const MAX_NODES: usize = 256;
+pub const MAX_NODES: usize = NONE as usize;
 
 /// The most sends whose release can glide back to the keys. Past this many a
 /// released send goes back at once.
-pub const MAX_SENDS: usize = 1024;
+pub const MAX_SENDS: usize = NONE as usize;
 
 /// "No index": a clip with no node (straight to the master), a node that is
 /// new in [`MixPlan::carry`].
@@ -189,6 +187,7 @@ pub struct MixPlan {
     pub carry: Vec<u16>,
     pub(crate) ancestors: Vec<Vec<u16>>,
     pub(crate) clip_racks: Vec<Option<u16>>,
+    pub(crate) breaks: Vec<usize>,
     /// Which plan this is, so a mix can tell a new one from the one it was
     /// mixing. Not the plan's address: a freed plan's address comes back.
     pub(crate) id: u64,
@@ -212,6 +211,7 @@ impl Default for MixPlan {
             carry: Vec::new(),
             ancestors: Vec::new(),
             clip_racks: Vec::new(),
+            breaks: Vec::new(),
             id: next_id(),
         }
     }
@@ -223,12 +223,14 @@ impl MixPlan {
         for clip in &mut clips {
             clip.node = 0;
         }
-        Self {
+        let mut plan = Self {
             clips,
             nodes: vec![MixNode::default()],
             total_frames,
             ..Self::default()
-        }
+        };
+        plan.index_clips();
+        plan
     }
 
     /// Check the plan and work out what the mix needs to know about it: every
@@ -306,38 +308,34 @@ impl MixPlan {
                 }
             })
             .collect();
+        self.index_clips();
         self.id = next_id();
         Ok(self)
     }
 
     fn ancestors_of(&self, n: usize) -> Vec<u16> {
-        let feeds = |from: &MixNode, to: usize| {
-            from.out.map(usize::from) == Some(to)
-                || from.sends.iter().any(|s| usize::from(s.to) == to)
-        };
-        let mut needed = vec![false; n];
-        let listens = |to: usize, source: usize| {
-            self.nodes[to]
-                .rack
-                .and_then(|r| self.racks.get(usize::from(r)))
-                .is_some_and(|rack| {
-                    rack.sidechains
-                        .iter()
-                        .any(|&(_, key)| usize::from(key) == source)
-                })
-        };
-        // Edges run upward, so walking down decides each node after every
-        // node it could feed.
-        for m in (0..n).rev() {
-            let from = &self.nodes[m];
-            needed[m] = feeds(from, n)
-                || listens(n, m)
-                || (m + 1..n).any(|k| {
-                    needed[k]
-                        && (feeds(from, k)
-                            || listens(k, m)
-                            || self.nodes[k].duck.is_some_and(|d| usize::from(d.key) == m))
-                });
+        let mut needed = vec![false; n + 1];
+        needed[n] = true;
+        for i in (0..=n).rev() {
+            let node = &self.nodes[i];
+            let feeds = |to| needed.get(usize::from(to)).copied().unwrap_or(false);
+            if !needed[i] && !node.out.is_some_and(feeds) && !node.sends.iter().any(|s| feeds(s.to))
+            {
+                continue;
+            }
+            needed[i] = true;
+            if i != n {
+                if let Some(duck) = node.duck {
+                    needed[usize::from(duck.key)] = true;
+                }
+            }
+            if let Some(rack) = node.rack.and_then(|r| self.racks.get(usize::from(r))) {
+                for &(_, key) in &rack.sidechains {
+                    if let Some(input) = needed.get_mut(usize::from(key)) {
+                        *input = true;
+                    }
+                }
+            }
         }
         (0..n).filter(|&m| needed[m]).map(|m| m as u16).collect()
     }
@@ -355,7 +353,7 @@ impl MixPlan {
         };
         let faders = self.nodes.len();
         let mut fader_carry = vec![NONE; faders];
-        let mut send_carry = vec![NONE; MAX_SENDS];
+        let mut send_carry = vec![NONE; self.live.send_count()];
         for (n, node) in self.nodes.iter().enumerate() {
             let Some((_, old_node)) = was(n) else {
                 continue;
@@ -394,8 +392,8 @@ impl MixPlan {
     /// use. Not for the callback.
     #[must_use]
     pub fn frame_at(&self, i: usize) -> (f32, f32) {
-        let count = self.nodes.len().min(MAX_NODES);
-        let mut acc = [[0.0f32; 2]; MAX_NODES];
+        let count = self.nodes.len();
+        let mut acc = vec![[0.0f32; 2]; count];
         let mut master = [0.0f32; 2];
         for clip in self.clips.iter().filter(|c| !c.silent) {
             let Ok(idx) = usize::try_from(i as i64 - clip.start_frame) else {
@@ -423,7 +421,7 @@ impl MixPlan {
         }
         for (n, node) in self.nodes.iter().enumerate().take(count) {
             let mut v = acc[n];
-            let send = |acc: &mut [[f32; 2]; MAX_NODES], v: [f32; 2], pre: bool| {
+            let send = |acc: &mut [[f32; 2]], v: [f32; 2], pre: bool| {
                 for s in node.sends.iter().filter(|s| s.pre == pre && s.on) {
                     let to = usize::from(s.to);
                     if to > n && to < count {
@@ -500,7 +498,7 @@ impl MixPlan {
     /// callback.
     pub fn fill_step(&self, from: usize, to: usize, until: u64) -> bool {
         let mut next: Option<(usize, &Arc<Source>, usize)> = None;
-        for clip in self.clips.iter().filter(|c| !c.silent) {
+        for (_, clip) in self.clips_in(from, to, false) {
             let Some((at, first, count)) = Self::sounding(clip, from, to) else {
                 continue;
             };
@@ -525,7 +523,7 @@ impl MixPlan {
     #[must_use]
     pub fn ready(&self, from: usize, frames: usize) -> bool {
         let to = from.saturating_add(frames);
-        let clips = self.clips.iter().filter(|c| !c.silent).all(|clip| {
+        let clips = self.clips_in(from, to, false).all(|(_, clip)| {
             Self::sounding(clip, from, to)
                 .is_none_or(|(_, first, count)| clip.source.ready(clip.src_start + first, count))
         });
@@ -567,10 +565,9 @@ impl MixPlan {
     ) -> bool {
         use std::sync::atomic::Ordering;
         let until = crate::stream::now().saturating_add(WARM_HOLD_MS);
-        for clip in self
-            .clips
-            .iter()
-            .filter(|c| !c.silent && c.source.is_streaming())
+        for (_, clip) in self
+            .clips_in(from, to, false)
+            .filter(|(_, c)| c.source.is_streaming())
         {
             if cancel.load(Ordering::Relaxed) {
                 return false;

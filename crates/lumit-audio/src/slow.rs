@@ -123,7 +123,9 @@ impl Stretch {
             self.tail.fill(0.0);
         }
         work.set_limiter(false);
-        let mut acc = [meter::MeterAcc::default(); meter::SLOTS];
+        let Some(mut acc) = work.start_meters(shared, plan) else {
+            return true;
+        };
         let mut rings = RingSource::default();
         let mut missed = 0usize;
         for frame in out.chunks_exact_mut(channels) {
@@ -151,7 +153,7 @@ impl Stretch {
             shared.step.store(playhead - began, Ordering::Relaxed);
             shared.stepped_at.store(nanos(), Ordering::Relaxed);
         }
-        shared.meters.publish(&acc, plan.nodes.len());
+        work.end_meters(shared, plan.nodes.len(), acc);
         missed += rings.missed;
         if missed > 0 {
             shared.starved.fetch_add(missed as u64, Ordering::Relaxed);

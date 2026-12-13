@@ -1,5 +1,5 @@
 use super::*;
-use crate::meter::{MeterAcc, Meters, SLOTS};
+use crate::meter::{self, MeterAcc, Meters};
 use crate::mix::GainEnvelope;
 use crate::plan::{MixNode, MixSend};
 use crate::stream::Source;
@@ -147,7 +147,7 @@ fn the_buffer_mix_is_the_frame_mix_over_gaps_overlaps_and_a_seek() {
     for len in [1usize, 7, 64, 3, 250, 99] {
         let len = len.min(plan.total_frames - at);
         let mut out = vec![0.0f32; len * 2];
-        let mut acc = [MeterAcc::default(); SLOTS];
+        let mut acc = vec![MeterAcc::default(); plan.nodes.len() + 1];
         mix(at, &mut out, Some(&mut acc));
         assert!(
             out.chunks_exact(2)
@@ -167,6 +167,31 @@ fn the_buffer_mix_is_the_frame_mix_over_gaps_overlaps_and_a_seek() {
         c.source = Arc::clone(&decoded);
     }
     assert!(frames_of(&over_whole) == want);
+
+    let mut long = over_whole;
+    for step in [23, 17, 12] {
+        for n in -8..=130 {
+            let mut part = clip(&a, n * step, 3, 45);
+            part.node = (n + 8) as u16 % long.nodes.len() as u16;
+            part.silent = n % 7 == 3;
+            long.clips.push(part);
+        }
+    }
+    long.total_frames = 3040;
+    long.index_clips();
+    let plain = frames_of(&long);
+    for at in [1270, 104, 2910, 1552, 0, 125, 1109] {
+        let count = (long.total_frames - at).min(1100);
+        let mut output = vec![0.0; count * 2];
+        assert_eq!(
+            long.mix_block(at, &mut output, &mut work, &mut DrySource, None, None),
+            0
+        );
+        assert!(output
+            .chunks_exact(2)
+            .map(|f| (f[0], f[1]))
+            .eq(plain[at..at + count].iter().copied()));
+    }
 }
 
 #[test]
@@ -214,7 +239,7 @@ fn a_layer_reaches_the_master_through_its_bus_and_sends() {
         let plan = plan.finish().unwrap();
         let mut work = MixWork::new(48_000);
         work.set_limiter(false);
-        let mut acc = [MeterAcc::default(); SLOTS];
+        let mut acc = vec![MeterAcc::default(); plan.nodes.len() + 1];
         let mut out = vec![0.0f32; 64 * 2];
         plan.mix_block(0, &mut out, &mut work, &mut DrySource, Some(&mut acc), None);
         let meters = Meters::default();

@@ -240,6 +240,29 @@ mod tests {
     }
 
     #[test]
+    fn the_last_layer_of_a_large_mix_still_obeys_its_bus() -> Result<(), &'static str> {
+        let (mut doc, comp, ids) = desk(256, 1);
+        let edit = |doc: &mut Document, audible| {
+            let Some(ProjectItem::Composition(c)) = doc.item_mut(comp) else {
+                return Err("missing mix");
+            };
+            for layer in &mut c.layers[..255] {
+                layer.switches.audible = false;
+            }
+            c.layers[255].audio_routes.output = Some(ids[256]);
+            c.layers[256].switches.audible = audible;
+            c.layers[256].volume_db = Property::fixed(-12.0);
+            Ok(())
+        };
+        edit(&mut doc, false)?;
+        let level = heard(&doc, comp);
+        assert!(near(level, 0.0), "muted bus leaked {level}");
+        edit(&mut doc, true)?;
+        assert!(near(heard(&doc, comp), 0.1 * db(-12.0)));
+        Ok(())
+    }
+
+    #[test]
     fn output_and_sends_reach_the_master_through_the_bus() {
         let (mut doc, comp, ids) = desk(2, 1);
         let ProjectItem::Composition(c) = doc.item_mut(comp).unwrap() else {

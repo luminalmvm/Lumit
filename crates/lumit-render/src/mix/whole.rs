@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use super::bake::routed_until;
-use super::graph::Cancelled;
+use super::graph::GraphError;
 use super::jobs::AudioChain;
 use super::live::{Baked, RackBakes, WholeKey};
 
@@ -33,17 +33,17 @@ pub(super) fn bake_all(
     offline: bool,
     bakes: &mut RackBakes,
     cancel: &AtomicBool,
-) -> Result<MixPlan, Cancelled> {
+) -> Result<MixPlan, GraphError> {
     let mut kept: Vec<(WholeKey, Baked)> = Vec::new();
     for (node, chain) in whole {
         match bake_one(&plan, node, chain, rate, offline, bakes, cancel) {
             Ok((key, baked)) => {
-                plan = replace(plan, node, &baked, key.start_frame);
+                plan = replace(plan, node, &baked, key.start_frame)?;
                 kept.push((key, baked));
             }
-            Err(Cancelled) => {
+            Err(error) => {
                 bakes.whole.extend(kept);
-                return Err(Cancelled);
+                return Err(error);
             }
         }
     }
@@ -59,7 +59,7 @@ fn bake_one(
     offline: bool,
     bakes: &mut RackBakes,
     cancel: &AtomicBool,
-) -> Result<(WholeKey, Baked), Cancelled> {
+) -> Result<(WholeKey, Baked), GraphError> {
     let stopped = || cancel.load(Ordering::Relaxed);
     let feeds = feeders(plan, node);
     let span = plan
@@ -98,11 +98,11 @@ fn bake_one(
     let mut at = lo as usize;
     for chunk in input.chunks_mut(STEP_FRAMES * 2) {
         if stopped() {
-            return Err(Cancelled);
+            return Err(GraphError::Cancelled);
         }
         let n = chunk.len() / 2;
         if !plan.prepare(at, at + n, offline, cancel) {
-            return Err(Cancelled);
+            return Err(GraphError::Cancelled);
         }
         plan.mix_rack_input(
             at,
@@ -132,14 +132,19 @@ fn bake_one(
     }
     let baked = routed_until(&key.chain, &input, &sidechains, lo, rate, offline, cancel);
     if stopped() {
-        return Err(Cancelled);
+        return Err(GraphError::Cancelled);
     }
     let (samples, latency) = baked.unwrap_or((input, 0));
     let source = Source::whole(Arc::new(lumit_media::audio::AudioBuffer { rate, samples }));
     Ok((key, Some((source, latency))))
 }
 
-fn replace(mut plan: MixPlan, node: usize, baked: &Baked, start_frame: i64) -> MixPlan {
+fn replace(
+    mut plan: MixPlan,
+    node: usize,
+    baked: &Baked,
+    start_frame: i64,
+) -> Result<MixPlan, GraphError> {
     let n = node as u16;
     for clip in plan.clips.iter_mut().filter(|clip| clip.node == n) {
         clip.silent = true;
@@ -175,10 +180,7 @@ fn replace(mut plan: MixPlan, node: usize, baked: &Baked, start_frame: i64) -> M
             silent: false,
         });
     }
-    let total = plan.total_frames;
-    let fallback = plan.clips.clone();
-    plan.finish()
-        .unwrap_or_else(|_| super::graph::unrouted(fallback, total))
+    Ok(plan.finish()?)
 }
 
 /// Which nodes' sound reaches node `n`'s input: those feeding it, those

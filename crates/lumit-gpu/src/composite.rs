@@ -17,8 +17,6 @@ mod display;
 mod join;
 mod motion_blur;
 pub mod order;
-#[cfg(not(target_arch = "wasm32"))]
-#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 mod warm;
 
 /// Premultiplied "over": the alpha component of every composite blend state,

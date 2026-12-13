@@ -344,7 +344,6 @@ pub(crate) fn meters() -> Vec<Strip> {
         .map_or(&[][..], |l| &l.info.nodes[..]);
     let mut out: Vec<Strip> = nodes
         .iter()
-        .take(lumit_audio::plan::MAX_NODES)
         .enumerate()
         .map(|(slot, node)| Strip {
             layer: Some(node.layer),

@@ -6,7 +6,7 @@ use uuid::Uuid;
 
 use super::analysis::{ClipAnalyses, ClipAnalysisWork};
 use super::bake::{job_bake, volume_bake};
-use super::graph::Cancelled;
+use super::graph::GraphError;
 use super::jobs::{AudioChain, AudioJob, Retimed};
 use super::mixdown::{buses, dry_run, place};
 use super::rack_stream::{sounds, ClipProcessing, NodeRack};
@@ -137,20 +137,20 @@ pub(super) fn place_clips(
     offline: bool,
     bakes: &mut RackBakes,
     cancel: &AtomicBool,
-) -> Result<PlacedAudio, Cancelled> {
+) -> Result<PlacedAudio, GraphError> {
     let stopped = || cancel.load(Ordering::Relaxed);
     let sourced = super::nested::sources(jobs, source_of, rate, offline, bakes, cancel)?;
     let mut kept: Vec<(BakeKey, Baked)> = Vec::new();
     let give_back = |bakes: &mut RackBakes, kept: Vec<(BakeKey, Baked)>| {
         bakes.held.extend(kept);
-        Err(Cancelled)
+        Err(GraphError::Cancelled)
     };
     let mut clips = Vec::with_capacity(sourced.len());
     let mut racks = Vec::new();
     bakes.analyses.begin();
     let staged = buses(&sourced, rate, offline, cancel);
     if stopped() {
-        return Err(Cancelled);
+        return Err(GraphError::Cancelled);
     }
     let mut staged = staged.into_iter().peekable();
     for (index, (source, job)) in sourced.iter().enumerate() {

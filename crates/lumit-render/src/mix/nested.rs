@@ -1,4 +1,4 @@
-use super::graph::{build_graph, Cancelled};
+use super::graph::{build_graph, GraphError};
 use super::jobs::AudioJob;
 use super::live::RackBakes;
 use super::render::Render;
@@ -15,13 +15,13 @@ pub(super) fn sources<'a>(
     offline: bool,
     bakes: &RackBakes,
     cancel: &AtomicBool,
-) -> Result<Vec<(Arc<Source>, &'a AudioJob)>, Cancelled> {
+) -> Result<Vec<(Arc<Source>, &'a AudioJob)>, GraphError> {
     let mut output = Vec::with_capacity(jobs.len());
     let mut placed = HashSet::new();
     let mut sources = HashMap::new();
     for job in jobs {
         if cancel.load(Ordering::Relaxed) {
-            return Err(Cancelled);
+            return Err(GraphError::Cancelled);
         }
         let Some(child) = &job.child else {
             if let Some(source) = source_of(job).filter(|s| s.rate() == rate) {

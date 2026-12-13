@@ -276,7 +276,7 @@ fn build_plan_sums_a_precomp_layers_rack_onto_one_strip() {
 /// share one, because that is the one strip the mixer draws.
 /// Past the bank's size the extras still sound and simply have no bar.
 #[test]
-fn meter_slots_follow_the_mixer_strips_and_the_bank_is_bounded() {
+fn meter_slots_follow_all_the_mixer_strips() {
     let rate = 48_000u32;
     let tone = || {
         Arc::new(lumit_media::audio::AudioBuffer {
@@ -300,24 +300,19 @@ fn meter_slots_follow_the_mixer_strips_and_the_bank_is_bounded() {
         "the shared row's two sources meter onto the one slot"
     );
 
-    let many: Vec<AudioJob> = (0..lumit_audio::plan::MAX_NODES + 3)
-        .map(|_| job("x.wav", 0.0, 1.0, 0.0))
-        .collect();
+    let many: Vec<AudioJob> = (0..259).map(|_| job("x.wav", 0.0, 1.0, 0.0)).collect();
     let mut decoded = HashMap::new();
     for j in &many {
         decoded.insert(j.item, tone());
     }
     let (plan, strips) = plan_of(&many, &decoded, rate, 1.0);
     assert_eq!(plan.clips.len(), many.len(), "every source still sounds");
-    assert_eq!(strips.len(), lumit_audio::plan::MAX_NODES);
-    assert_eq!(
-        plan.clips
-            .iter()
-            .filter(|c| c.node == lumit_audio::plan::NONE)
-            .count(),
-        3,
-        "the three past the bank have no bar"
-    );
+    assert_eq!(strips.len(), many.len());
+    assert!(plan
+        .clips
+        .iter()
+        .enumerate()
+        .all(|(i, c)| usize::from(c.node) == i));
 }
 
 /// Choosing an output closes the open stream and forgets what was loaded,

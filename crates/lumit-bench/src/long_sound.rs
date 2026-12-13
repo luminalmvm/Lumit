@@ -159,6 +159,8 @@ impl SoundHarness {
         let mut out = vec![0.0f32; BUFFER_FRAMES * 2];
         let mut work = lumit_audio::block::MixWork::new(RATE);
         let mut racks = lumit_audio::block::RingSource::default();
+        work.prepare(&plan);
+        let mut acc = vec![lumit_audio::meter::MeterAcc::default(); plan.nodes.len() + 1];
         let mut ms = Vec::with_capacity(MIX_SAMPLES);
         for i in 0..MIX_SAMPLES {
             let from = scatter(i, 0, last) as usize * second;
@@ -166,7 +168,7 @@ impl SoundHarness {
             let t = Instant::now();
             let mut missed = 0;
             for buffer in 0..second / BUFFER_FRAMES {
-                let mut acc = [lumit_audio::meter::MeterAcc::default(); lumit_audio::meter::SLOTS];
+                acc.fill(lumit_audio::meter::MeterAcc::default());
                 missed += plan.mix_block(
                     from + buffer * BUFFER_FRAMES,
                     &mut out,

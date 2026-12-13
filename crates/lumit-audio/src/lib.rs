@@ -68,6 +68,7 @@ struct Shared {
     /// miss. Swapping the plan — not re-baking a buffer — is what makes
     /// solo/mute/move audible on the next callback (docs/09 §6).
     plan: RwLock<Option<Arc<plan::MixPlan>>>,
+    buffers: parking_lot::Mutex<block::buffers::Pool>,
     /// Frames consumed since load/seek — the clock.
     playhead: AtomicUsize,
     /// How many frames the last callback moved the playhead by, and when it
@@ -118,6 +119,7 @@ impl Shared {
     fn new(plan: Option<Arc<plan::MixPlan>>) -> Self {
         Self {
             plan: RwLock::new(plan),
+            buffers: Default::default(),
             playhead: AtomicUsize::new(0),
             step: AtomicUsize::new(0),
             stepped_at: AtomicU64::new(0),
@@ -420,6 +422,7 @@ impl AudioEngine {
         } else {
             COLD_RACK_WAIT
         };
+        self.shared.reserve(&plan);
         self.pause();
         {
             let mut active = self.shared.plan.write();
@@ -438,6 +441,7 @@ impl AudioEngine {
     /// instant-edit path: solo, mute, move and trim swap the plan mid-playback
     /// and are heard on the next callback (~10 ms), no re-bake, no seek.
     pub fn swap_plan(&self, plan: Arc<plan::MixPlan>) {
+        self.shared.reserve(&plan);
         *self.shared.plan.write() = Some(plan);
         self.wake();
     }
@@ -775,7 +779,9 @@ fn fill(
     let mut playhead = began;
     // On the stack, so a buffer's worth of mixing and metering costs no
     // atomics and no allocation; published once, below.
-    let mut acc = [meter::MeterAcc::default(); meter::SLOTS];
+    let Some(mut acc) = work.start_meters(shared, plan) else {
+        return;
+    };
     let mut scratch = [0.0f32; SCRATCH_FRAMES * 2];
     let mut rings = block::RingSource::default();
     let mut missed = 0usize;
@@ -810,7 +816,7 @@ fn fill(
         shared.step.store(playhead - began, Ordering::Relaxed);
         shared.stepped_at.store(nanos(), Ordering::Relaxed);
     }
-    shared.meters.publish(&acc, plan.nodes.len());
+    work.end_meters(shared, plan.nodes.len(), acc);
     missed += rings.missed;
     if missed > 0 {
         shared.starved.fetch_add(missed as u64, Ordering::Relaxed);
@@ -856,7 +862,9 @@ fn fill_scrub(
         return;
     };
     let mut scratch = [0.0f32; SCRATCH_FRAMES * 2];
-    let mut acc = [meter::MeterAcc::default(); meter::SLOTS];
+    let Some(mut acc) = work.start_meters(shared, plan) else {
+        return;
+    };
     let mut missed = 0usize;
     for chunk in out.chunks_mut(SCRATCH_FRAMES * channels) {
         for burst in [&mut scrub.now, &mut scrub.was] {
@@ -887,7 +895,7 @@ fn fill_scrub(
         }
     }
     missed += scrub.jog.fill(plan, target, work, &mut acc, out, channels);
-    shared.meters.publish(&acc, plan.nodes.len());
+    work.end_meters(shared, plan.nodes.len(), acc);
     if missed > 0 {
         shared.starved.fetch_add(missed as u64, Ordering::Relaxed);
     }

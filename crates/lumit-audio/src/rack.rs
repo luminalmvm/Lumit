@@ -316,6 +316,7 @@ pub struct RackPuller {
     offline: bool,
     live: bool,
     racks: Vec<Pull>,
+    inputs: Vec<Box<[f32]>>,
     seen: u64,
     /// Frames of some clip that were due and not in memory while working out
     /// a rack's input. Only grows.
@@ -343,6 +344,7 @@ impl RackPuller {
             offline,
             live: false,
             racks: Vec::new(),
+            inputs: Vec::new(),
             seen: 0,
             missed: 0,
         }
@@ -491,14 +493,22 @@ impl RackPuller {
         if let Some(rest) = input.get_mut(before * 2..) {
             if !rest.is_empty() {
                 let from = (at + before as i64) as usize;
-                let missed = if let Some(clip) =
-                    rack.input_clip.and_then(|clip| plan.clips.get(clip))
-                {
-                    crate::block::read_clip(clip, from, rest, false)
-                } else {
-                    let work = work.get_or_insert_with(|| Box::new(MixWork::new(self.rate)));
-                    plan.mix_rack_input(from, rest, work, self, (node, &mut sidechains, before * 2))
-                };
+                let missed =
+                    if let Some(clip) = rack.input_clip.and_then(|clip| plan.clips.get(clip)) {
+                        crate::block::read_clip(clip, from, rest, false)
+                    } else {
+                        let work = work.get_or_insert_with(|| Box::new(MixWork::new(self.rate)));
+                        work.borrow_inputs(plan, &mut self.inputs);
+                        let missed = plan.mix_rack_input(
+                            from,
+                            rest,
+                            work,
+                            self,
+                            (node, &mut sidechains, before * 2),
+                        );
+                        work.return_inputs(&mut self.inputs);
+                        missed
+                    };
                 self.missed += missed;
             }
         }
