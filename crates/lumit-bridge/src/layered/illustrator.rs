@@ -337,27 +337,18 @@ pub(super) fn ai_ops(
         layers.extend(build.unit(0, None, name.to_owned(), BlendMode::Normal, comp_size, None));
     }
     for (index, record) in ai.layers.iter().enumerate() {
-        if how == BridgeAiImport::Shapes {
-            let Some(paths) = shapes.get(&(artboard, index)).filter(|p| !p.is_empty()) else {
-                continue;
-            };
-            let all: Vec<usize> = (0..paths.len()).collect();
-            let inner = build.objects(record, paths, None, &all, comp_size);
-            if inner.is_empty() {
-                continue;
-            }
-            let mut layer = build.comp(&record.name, inner, comp_size);
-            layer.switches.visible = record.visible;
-            layers.push(layer);
-            continue;
-        }
-        let cut = how != BridgeAiImport::Layers && !record.pieces.is_empty();
-        if cut {
+        let inner = if how == BridgeAiImport::Shapes {
+            shapes.get(&(artboard, index)).map(|paths| {
+                let all: Vec<usize> = (0..paths.len()).collect();
+                build.objects(record, paths, None, &all, comp_size)
+            })
+        } else if how != BridgeAiImport::Layers && !record.pieces.is_empty() {
             let all: Vec<usize> = (0..record.pieces.len()).collect();
-            let inner = build.pieces(index, record, None, &record.name, &all, comp_size);
-            if inner.is_empty() {
-                continue;
-            }
+            Some(build.pieces(index, record, None, &record.name, &all, comp_size))
+        } else {
+            None
+        };
+        if let Some(inner) = inner.filter(|inner| !inner.is_empty()) {
             let mut layer = build.comp(&record.name, inner, comp_size);
             layer.switches.visible = record.visible;
             layers.push(layer);
