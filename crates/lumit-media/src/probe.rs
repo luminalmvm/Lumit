@@ -361,7 +361,7 @@ fn probe_file(src: &MediaSource) -> Result<MediaProbe, MediaError> {
     if crate::ai::is_ai(src.on_disk()) {
         let layer = src.source_layer;
         let artboard = layer.map_or(0, |l| l.artboard);
-        return crate::ai::probe(src.on_disk(), artboard, layer.map(|l| (l.place, l.run)));
+        return crate::ai::probe(src.on_disk(), artboard, layer.map(|l| (l.place, l.ai)));
     }
     probe_container(src)
 }
@@ -535,7 +535,7 @@ mod tests {
     fn a_still_a_video_and_a_sound_are_told_apart() {
         let still = probe_of(0.0, Some(video(25, 1, "png")), None);
         assert!(still.has_picture(), "a still image carries a picture");
-        assert!(!still.runs_as_video(), "one frame is not something to cut");
+        assert!(!still.ais_as_video(), "one frame is not something to cut");
 
         let clip = probe_of(12.0, Some(video(30000, 1001, "h264")), Some(stereo()));
         assert!(clip.has_picture());

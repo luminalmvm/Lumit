@@ -30,7 +30,7 @@ use super::paths::AiPath;
 use super::pieces::{piece_box_held, read_layer_held};
 use super::{
     bad, open_here, open_sublayers_here, piece_box_here, read_layer_here, read_paths_here,
-    AiArtboard, AiDocument, LIMITS, MAX_SIDE, REASONS, UNREADABLE,
+    AiArtboard, AiDocument, AiPart, LIMITS, MAX_SIDE, REASONS, UNREADABLE,
 };
 use crate::decode::{DecodedFrame, PixelFormat};
 use crate::MediaError;
@@ -116,11 +116,28 @@ pub(super) fn open_sublayers(path: &Path, groups: bool) -> Result<AiDocument, Me
     ask(&exe, &args, DEADLINE, read_document)
 }
 
+fn part(text: Option<&str>) -> Result<Option<AiPart>, MediaError> {
+    let Some(text) = text.filter(|s| *s != "-") else {
+        return Ok(None);
+    };
+    let invalid = || bad("no such layer");
+    let index = text
+        .get(1..)
+        .and_then(|s| s.parse().ok())
+        .ok_or_else(invalid)?;
+    match text.as_bytes().first() {
+        Some(b'r') => Ok(Some(AiPart::BlendRun(index))),
+        Some(b'g') => Ok(Some(super::piece(index))),
+        Some(b's') => Ok(Some(super::sublayer_piece(index))),
+        _ => Err(invalid()),
+    }
+}
+
 pub(super) fn read_layer(
     path: &Path,
     artboard: u32,
     index: Option<u32>,
-    run: Option<u32>,
+    run: Option<AiPart>,
     target_width: Option<u32>,
     bounds: Option<[u32; 4]>,
     deadline: Duration,
@@ -129,7 +146,11 @@ pub(super) fn read_layer(
         return without_helper(|| read_layer_here(path, artboard, index, run, target_width));
     };
     let number = |n: Option<u32>| n.map_or_else(|| "-".to_owned(), |n| n.to_string());
-    let (index, run, target_width) = (number(index), number(run), number(target_width));
+    let (index, run, target_width) = (
+        number(index),
+        run.map_or_else(|| "-".to_owned(), |part| part.to_string()),
+        number(target_width),
+    );
     let artboard = artboard.to_string();
     let bounds = bounds.map_or_else(|| "-".to_owned(), |[x, y, w, h]| format!("{x},{y},{w},{h}"));
     let args = [
@@ -148,7 +169,7 @@ pub(super) fn piece_box(
     path: &Path,
     artboard: u32,
     index: u32,
-    run: u32,
+    run: AiPart,
 ) -> Result<[u32; 4], MediaError> {
     let Some(exe) = broker_exe() else {
         return without_helper(|| piece_box_here(path, artboard, index, run));
@@ -168,13 +189,17 @@ pub(super) fn read_paths(
     path: &Path,
     artboard: u32,
     index: Option<u32>,
-    run: Option<u32>,
+    run: Option<AiPart>,
 ) -> Result<Vec<AiPath>, MediaError> {
     let Some(exe) = broker_exe() else {
         return without_helper(|| read_paths_here(path, artboard, index, run));
     };
     let number = |n: Option<u32>| n.map_or_else(|| "-".to_owned(), |n| n.to_string());
-    let (index, run, artboard) = (number(index), number(run), artboard.to_string());
+    let (index, run, artboard) = (
+        number(index),
+        run.map_or_else(|| "-".to_owned(), |part| part.to_string()),
+        artboard.to_string(),
+    );
     let args = [
         OsStr::new("ai-paths"),
         path.as_os_str(),
@@ -202,11 +227,11 @@ pub fn serve(args: &[OsString], out: &mut dyn Write) -> Result<(), MediaError> {
         )?,
         (Some("ai-paths"), Some(path)) => {
             let artboard = number(3).unwrap_or(0);
-            let paths = read_paths_here(Path::new(path), artboard, number(2), number(4))?;
+            let paths = read_paths_here(Path::new(path), artboard, number(2), part(text(4))?)?;
             list(out, &paths)?;
         }
         (Some("ai-box"), Some(path)) => {
-            let (Some(index), Some(run)) = (number(2), number(3)) else {
+            let (Some(index), Some(run)) = (number(2), part(text(3))?) else {
                 return Err(bad("the helper was not asked for anything it does"));
             };
             let artboard = number(4).unwrap_or(0);
@@ -216,8 +241,13 @@ pub fn serve(args: &[OsString], out: &mut dyn Write) -> Result<(), MediaError> {
         }
         (Some("ai-read"), Some(path)) => {
             let artboard = number(4).unwrap_or(0);
-            let frame =
-                read_layer_here(Path::new(path), artboard, number(2), number(5), number(3))?;
+            let frame = read_layer_here(
+                Path::new(path),
+                artboard,
+                number(2),
+                part(text(5))?,
+                number(3),
+            )?;
             out.write_all(&frame.width.to_le_bytes())?;
             out.write_all(&frame.height.to_le_bytes())?;
             out.write_all(&frame.rgba)?;

@@ -231,7 +231,7 @@ pub(super) fn serve_kept(input: &mut dyn Read, out: &mut dyn Write) -> Result<()
             (Some("ai-read"), Some(path)) => read_layer_held(
                 &mut held,
                 Path::new(path),
-                (number(4).unwrap_or(0), number(2), number(5)),
+                (number(4).unwrap_or(0), number(2), part(text(5))?),
                 number(3),
                 text(6).and_then(sides),
             )
@@ -241,7 +241,7 @@ pub(super) fn serve_kept(input: &mut dyn Read, out: &mut dyn Write) -> Result<()
                 answer.extend_from_slice(&frame.height.to_le_bytes());
                 (answer, Some(frame.rgba))
             }),
-            (Some("ai-box"), Some(path)) => match (number(2), number(3)) {
+            (Some("ai-box"), Some(path)) => match (number(2), part(text(3))?) {
                 (Some(index), Some(run)) => {
                     let at = (number(4).unwrap_or(0), index, run);
                     piece_box_held(&mut held, Path::new(path), at).map(|sides| {
@@ -302,7 +302,7 @@ mod tests {
                 OsStr::new("1"),
                 OsStr::new("-"),
                 OsStr::new("0"),
-                OsStr::new("2147483649"),
+                OsStr::new("g1"),
             ],
             [
                 OsStr::new("ai-read"),
@@ -310,7 +310,7 @@ mod tests {
                 OsStr::new("1"),
                 OsStr::new("-"),
                 OsStr::new("0"),
-                OsStr::new("2147483651"),
+                OsStr::new("g3"),
             ],
             [
                 OsStr::new("ai-read"),
@@ -318,19 +318,13 @@ mod tests {
                 OsStr::new("1"),
                 OsStr::new("-"),
                 OsStr::new("0"),
-                OsStr::new("2147483650"),
+                OsStr::new("g2"),
             ],
         ] {
             input.extend(request(&args).unwrap());
         }
         input.extend(
-            request(&[
-                OsStr::new("ai-box"),
-                at,
-                OsStr::new("1"),
-                OsStr::new("2147483650"),
-            ])
-            .unwrap(),
+            request(&[OsStr::new("ai-box"), at, OsStr::new("1"), OsStr::new("g2")]).unwrap(),
         );
         input.extend(
             request(&[
@@ -352,13 +346,12 @@ mod tests {
                     OsStr::new("1"),
                     OsStr::new("-"),
                     OsStr::new("0"),
-                    OsStr::new("2147483650"),
+                    OsStr::new("g2"),
                     OsStr::new(&given),
                 ])
                 .unwrap(),
             );
         }
-        assert_eq!(piece(1), 2_147_483_649);
 
         let mut out = Vec::new();
         serve_kept(&mut Cursor::new(input), &mut out).unwrap();

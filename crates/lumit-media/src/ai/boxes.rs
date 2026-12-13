@@ -42,9 +42,15 @@ pub(super) fn remember(path: &Path, groups: bool, doc: &AiDocument) {
     }
 }
 
-pub(super) fn of(path: &Path, artboard: u32, index: u32, run: u32) -> Option<[u32; 4]> {
-    let key = (stamp(path)?, super::opens_groups(run));
-    let piece = super::piece_index(run);
+pub(super) fn of(path: &Path, artboard: u32, index: u32, run: super::AiPart) -> Option<[u32; 4]> {
+    let super::AiPart::Piece {
+        index: piece,
+        groups,
+    } = run
+    else {
+        return None;
+    };
+    let key = (stamp(path)?, groups);
     let look = |held: &[(Key, Boxes)]| {
         let (_, boxes) = held.iter().find(|(k, _)| *k == key)?;
         *boxes

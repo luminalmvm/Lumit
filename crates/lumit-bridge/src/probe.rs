@@ -260,7 +260,7 @@ fn unqueue(src: &MediaSource) {
 fn whole_file(mut src: MediaSource) -> MediaSource {
     let piece = src
         .source_layer
-        .and_then(|l| l.run)
+        .and_then(|l| l.ai)
         .is_some_and(lumit_media::ai::is_piece);
     if !(piece && lumit_media::ai::is_ai(src.on_disk())) {
         src.source_layer = src.source_layer.filter(|l| l.artboard != 0).map(|l| {

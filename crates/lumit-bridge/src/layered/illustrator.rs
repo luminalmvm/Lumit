@@ -1,4 +1,5 @@
 use super::*;
+use lumit_core::file_layer::AiPart;
 
 pub(crate) type AiShapes =
     std::collections::HashMap<(u32, usize), Vec<lumit_media::ai::paths::AiPath>>;
@@ -30,14 +31,14 @@ pub(super) struct AiBuild<'a> {
     rate: FrameRate,
     out: Rational,
     items: Vec<ProjectItem>,
-    piece: fn(u32) -> u32,
+    piece: fn(u32) -> AiPart,
 }
 
 impl AiBuild<'_> {
     fn unit(
         &mut self,
         index: usize,
-        run: Option<u32>,
+        run: Option<AiPart>,
         name: String,
         blend: BlendMode,
         within: (u32, u32),
@@ -57,7 +58,7 @@ impl AiBuild<'_> {
             at,
             &name,
             FileLayer {
-                run,
+                ai: run,
                 ..Default::default()
             },
         ));
@@ -326,7 +327,14 @@ pub(super) fn ai_ops(
             continue;
         }
         for (run, name, blend) in ai_units(record) {
-            if let Some(mut layer) = build.unit(index, run, name, blend, comp_size, None) {
+            if let Some(mut layer) = build.unit(
+                index,
+                run.map(AiPart::BlendRun),
+                name,
+                blend,
+                comp_size,
+                None,
+            ) {
                 layer.switches.visible = record.visible;
                 layers.push(layer);
             }

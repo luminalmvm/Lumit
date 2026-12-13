@@ -106,8 +106,7 @@ fn a_layer_of_sublayers_alone_cuts_the_same_either_way() {
         let b = draw(bytes.clone(), 0, Some(1), Some(sublayer_piece(p)), None).unwrap();
         assert_eq!(a.rgba, b.rgba, "piece {p}");
     }
-    assert_eq!(piece_index(sublayer_piece(2)), 2);
-    assert!(!opens_groups(sublayer_piece(2)) && opens_groups(piece(2)));
+    assert_ne!(sublayer_piece(2), piece(2));
     assert!(is_piece(sublayer_piece(0)));
 }
 
@@ -211,7 +210,7 @@ fn a_layer_of_two_blend_modes_is_drawn_a_run_at_a_time() {
         ]
     );
 
-    let normal = draw(bytes.clone(), 0, Some(1), Some(0), None).unwrap();
+    let normal = draw(bytes.clone(), 0, Some(1), Some(AiPart::BlendRun(0)), None).unwrap();
     assert_eq!(
         px(&normal, 2, 1),
         [0, 255, 0, 255],
@@ -219,7 +218,7 @@ fn a_layer_of_two_blend_modes_is_drawn_a_run_at_a_time() {
     );
     assert_eq!(px(&normal, 4, 2), [0; 4], "the Screen run is left out");
 
-    let screen = draw(bytes.clone(), 0, Some(1), Some(1), None).unwrap();
+    let screen = draw(bytes.clone(), 0, Some(1), Some(AiPart::BlendRun(1)), None).unwrap();
     assert_eq!(
         px(&screen, 4, 2),
         [0, 0, 255, 255],

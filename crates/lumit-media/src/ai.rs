@@ -49,6 +49,7 @@ use crate::decode::{DecodedFrame, PixelFormat};
 use crate::probe::{MediaProbe, VideoInfo};
 use crate::MediaError;
 use framing::{drawn, piece_box_of};
+use lumit_core::file_layer::AiPart;
 use pieces::{describe_sublayers, pick, Rewritten};
 
 mod boxes;
@@ -113,31 +114,25 @@ pub struct AiPiece {
     pub bounds: Option<[u32; 4]>,
 }
 
-const PIECE: u32 = 1 << 31;
-
-const SHALLOW: u32 = 1 << 29;
-
 #[must_use]
-pub fn piece(index: u32) -> u32 {
-    PIECE | (index & !(PIECE | SHALLOW))
-}
-
-#[must_use]
-pub fn sublayer_piece(index: u32) -> u32 {
-    piece(index) | SHALLOW
-}
-
-fn piece_index(run: u32) -> u32 {
-    run & !(PIECE | SHALLOW)
-}
-
-fn opens_groups(run: u32) -> bool {
-    run & SHALLOW == 0
+pub fn piece(index: u32) -> AiPart {
+    AiPart::Piece {
+        index,
+        groups: true,
+    }
 }
 
 #[must_use]
-pub fn is_piece(run: u32) -> bool {
-    run & PIECE != 0
+pub fn sublayer_piece(index: u32) -> AiPart {
+    AiPart::Piece {
+        index,
+        groups: false,
+    }
+}
+
+#[must_use]
+pub fn is_piece(part: AiPart) -> bool {
+    matches!(part, AiPart::Piece { .. })
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -216,10 +211,10 @@ fn open_sublayers_here(path: &Path, groups: bool) -> Result<AiDocument, MediaErr
 pub fn probe(
     path: &Path,
     artboard: u32,
-    layer: Option<(u32, Option<u32>)>,
+    layer: Option<(u32, Option<AiPart>)>,
 ) -> Result<MediaProbe, MediaError> {
     let (width, height) = match layer {
-        Some((index, Some(run))) if run & PIECE != 0 => {
+        Some((index, Some(run))) if is_piece(run) => {
             let [_, _, width, height] = piece_box(path, artboard, index, run)?;
             (width, height)
         }
@@ -246,7 +241,12 @@ pub fn probe(
     })
 }
 
-pub fn piece_box(path: &Path, artboard: u32, index: u32, run: u32) -> Result<[u32; 4], MediaError> {
+pub fn piece_box(
+    path: &Path,
+    artboard: u32,
+    index: u32,
+    run: AiPart,
+) -> Result<[u32; 4], MediaError> {
     match boxes::of(path, artboard, index, run) {
         Some(found) => Ok(found),
         None => helper::piece_box(path, artboard, index, run),
@@ -257,7 +257,7 @@ fn piece_box_here(
     path: &Path,
     artboard: u32,
     index: u32,
-    run: u32,
+    run: AiPart,
 ) -> Result<[u32; 4], MediaError> {
     let bytes = lumit_ingress::read_capped(path, MAX_FILE)?;
     guarded(move || {
@@ -276,7 +276,7 @@ pub fn read_layer(
     path: &Path,
     artboard: u32,
     index: Option<u32>,
-    run: Option<u32>,
+    run: Option<AiPart>,
     target_width: Option<u32>,
 ) -> Result<DecodedFrame, MediaError> {
     let bounds = known_box(path, artboard, index, run);
@@ -289,7 +289,7 @@ pub fn read_layer_within(
     path: &Path,
     artboard: u32,
     index: Option<u32>,
-    run: Option<u32>,
+    run: Option<AiPart>,
     target_width: Option<u32>,
     deadline: std::time::Duration,
 ) -> Result<DecodedFrame, MediaError> {
@@ -297,7 +297,12 @@ pub fn read_layer_within(
     helper::read_layer(path, artboard, index, run, target_width, bounds, deadline)
 }
 
-fn known_box(path: &Path, artboard: u32, index: Option<u32>, run: Option<u32>) -> Option<[u32; 4]> {
+fn known_box(
+    path: &Path,
+    artboard: u32,
+    index: Option<u32>,
+    run: Option<AiPart>,
+) -> Option<[u32; 4]> {
     let (index, run) = (index?, run.filter(|run| is_piece(*run))?);
     boxes::of(path, artboard, index, run)
 }
@@ -308,7 +313,7 @@ fn read_layer_here(
     path: &Path,
     artboard: u32,
     index: Option<u32>,
-    run: Option<u32>,
+    run: Option<AiPart>,
     target_width: Option<u32>,
 ) -> Result<DecodedFrame, MediaError> {
     let bytes = lumit_ingress::read_capped(path, MAX_FILE)?;
@@ -319,7 +324,7 @@ pub fn read_paths(
     path: &Path,
     artboard: u32,
     index: Option<u32>,
-    run: Option<u32>,
+    run: Option<AiPart>,
 ) -> Result<Vec<paths::AiPath>, MediaError> {
     helper::read_paths(path, artboard, index, run)
 }
@@ -330,7 +335,7 @@ fn read_paths_here(
     path: &Path,
     artboard: u32,
     index: Option<u32>,
-    run: Option<u32>,
+    run: Option<AiPart>,
 ) -> Result<Vec<paths::AiPath>, MediaError> {
     let bytes = lumit_ingress::read_capped(path, MAX_FILE)?;
     guarded(move || paths::paths(bytes, artboard, index, run))
@@ -659,7 +664,7 @@ fn picked(
     bytes: Vec<u8>,
     artboard: u32,
     index: Option<u32>,
-    run: Option<u32>,
+    run: Option<AiPart>,
 ) -> Result<(Pdf, AiArtboard), MediaError> {
     let pdf = load(bytes)?;
     let doc = describe(&pdf, page(&pdf, artboard)?)?;
@@ -671,7 +676,7 @@ fn draw(
     bytes: Vec<u8>,
     artboard: u32,
     index: Option<u32>,
-    run: Option<u32>,
+    run: Option<AiPart>,
     target_width: Option<u32>,
 ) -> Result<DecodedFrame, MediaError> {
     let (pdf, doc) = picked(bytes, artboard, index, run)?;

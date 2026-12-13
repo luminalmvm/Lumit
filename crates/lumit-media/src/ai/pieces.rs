@@ -41,7 +41,7 @@ pub(super) fn board(held: &mut Held, artboard: u32) -> Result<Board<'_>, MediaEr
 pub(super) fn read_layer_held(
     held: &mut Option<Held>,
     path: &Path,
-    (artboard, index, run): (u32, Option<u32>, Option<u32>),
+    (artboard, index, run): (u32, Option<u32>, Option<AiPart>),
     target_width: Option<u32>,
     bounds: Option<[u32; 4]>,
 ) -> Result<DecodedFrame, MediaError> {
@@ -56,7 +56,7 @@ pub(super) fn read_layer_held(
 pub(super) fn piece_box_held(
     held: &mut Option<Held>,
     path: &Path,
-    (artboard, index, run): (u32, u32, u32),
+    (artboard, index, run): (u32, u32, AiPart),
 ) -> Result<[u32; 4], MediaError> {
     let (pdf, doc, cuts) = board(hold(held, path)?, artboard)?;
     guarded(|| {
@@ -458,7 +458,7 @@ pub(super) fn pick(
     doc: &AiArtboard,
     cuts: &mut [Option<Option<Cuts>>; 2],
     index: Option<u32>,
-    run: Option<u32>,
+    run: Option<AiPart>,
 ) -> Result<Option<Pdf>, MediaError> {
     let Some(index) = index.filter(|_| !doc.layers.is_empty()) else {
         return Ok(None);
@@ -469,25 +469,22 @@ pub(super) fn pick(
         .filter(|keep| *keep < doc.layers.len())
         .ok_or_else(|| bad("no such layer"))?;
     let (content, forms) = match run {
-        Some(run) if run & PIECE != 0 => {
-            let groups = opens_groups(run);
+        Some(AiPart::Piece { index, groups }) => {
             let cuts = cuts[usize::from(!groups)]
                 .get_or_insert_with(|| cut(pdf, page, doc, groups).map(|(_, _, cuts)| cuts));
             let (content, forms) = cuts
                 .as_ref()
                 .and_then(|cuts| cuts.get(keep))
                 .and_then(Option::as_ref)
-                .and_then(|(cut, paints)| piece_of(pdf, page, cut, paints, piece_index(run)))
+                .and_then(|(cut, paints)| piece_of(pdf, page, cut, paints, index))
                 .ok_or_else(|| bad("the layers can't be told apart"))?;
             (Some(content), forms)
         }
-        run => {
-            let gone = || bad("no such layer");
-            let content = run
-                .map(|run| one_run(page, doc, keep, run).ok_or_else(gone))
-                .transpose()?;
-            (content, Vec::new())
+        Some(AiPart::BlendRun(run)) => {
+            let content = one_run(page, doc, keep, run).ok_or_else(|| bad("no such layer"))?;
+            (Some(content), Vec::new())
         }
+        None => (None, Vec::new()),
     };
     let picked = Pdf::new(only(pdf, page, doc, keep, content, forms)?)
         .map_err(|_| bad("the layers can't be told apart"))?;

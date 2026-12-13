@@ -1,6 +1,8 @@
 //! Photoshop and Illustrator documents imported as comps of their layers.
 
 use super::*;
+#[cfg(feature = "media")]
+use lumit_core::file_layer::AiPart;
 
 // A Photoshop document comes in as a comp of its layers and a folder of layer
 // items, in one undo step, and anything else is left to the footage import.
@@ -597,14 +599,14 @@ fn an_illustrator_layer_of_two_blend_modes_comes_in_as_a_layer_for_each() {
             _ => None,
         })
         .expect("a comp named for the file");
-    type Read<'a> = (&'a str, BlendMode, Option<(u32, Option<u32>)>);
+    type Read<'a> = (&'a str, BlendMode, Option<(u32, Option<AiPart>)>);
     let layers: Vec<Read> = comp
         .layers
         .iter()
         .map(|l| {
             let pick = match &l.kind {
                 LayerKind::Footage { item } => match doc.item(*item) {
-                    Some(ProjectItem::Footage(f)) => f.source_layer.map(|l| (l.place, l.run)),
+                    Some(ProjectItem::Footage(f)) => f.source_layer.map(|l| (l.place, l.ai)),
                     _ => None,
                 },
                 _ => None,
@@ -615,8 +617,16 @@ fn an_illustrator_layer_of_two_blend_modes_comes_in_as_a_layer_for_each() {
     assert_eq!(
         layers,
         [
-            ("Shine 2", BlendMode::Screen, Some((1, Some(1)))),
-            ("Shine 1", BlendMode::Normal, Some((1, Some(0)))),
+            (
+                "Shine 2",
+                BlendMode::Screen,
+                Some((1, Some(AiPart::BlendRun(1))))
+            ),
+            (
+                "Shine 1",
+                BlendMode::Normal,
+                Some((1, Some(AiPart::BlendRun(0))))
+            ),
             ("Background", BlendMode::Normal, Some((0, None))),
         ]
     );
@@ -684,7 +694,7 @@ fn comp_named<'a>(
 #[test]
 fn an_illustrator_layer_comes_in_as_a_comp_of_its_sublayers() {
     use crate::api::project::BridgeAiImport;
-    type Way = (BridgeAiImport, fn(u32) -> u32);
+    type Way = (BridgeAiImport, fn(u32) -> AiPart);
     let ways: [Way; 2] = [
         (
             BridgeAiImport::LayersAndSublayers,
@@ -703,7 +713,7 @@ fn an_illustrator_layer_comes_in_as_a_comp_of_its_sublayers() {
 #[cfg(feature = "media")]
 fn comes_in_as_a_comp_of_its_sublayers(
     how: crate::api::project::BridgeAiImport,
-    run_of: fn(u32) -> u32,
+    run_of: fn(u32) -> AiPart,
 ) {
     use lumit_core::model::LayerKind;
     let (doc, _dir) = imported_as(how);
@@ -718,14 +728,14 @@ fn comes_in_as_a_comp_of_its_sublayers(
 
     let inner = comp_named(&doc, "Figure");
     assert_eq!((inner.width, inner.height), (48, 32));
-    type Read<'a> = (&'a str, bool, Option<(u32, Option<u32>)>);
+    type Read<'a> = (&'a str, bool, Option<(u32, Option<AiPart>)>);
     let layers: Vec<Read> = inner
         .layers
         .iter()
         .map(|l| {
             let pick = match &l.kind {
                 LayerKind::Footage { item } => match doc.item(*item) {
-                    Some(ProjectItem::Footage(f)) => f.source_layer.map(|l| (l.place, l.run)),
+                    Some(ProjectItem::Footage(f)) => f.source_layer.map(|l| (l.place, l.ai)),
                     _ => None,
                 },
                 _ => None,
@@ -754,7 +764,7 @@ fn comes_in_as_a_comp_of_its_sublayers(
         let path = std::path::Path::new(&footage.media.absolute_path);
         let (index, run) = footage
             .source_layer
-            .and_then(|l| Some((l.place, l.run?)))
+            .and_then(|l| Some((l.place, l.ai?)))
             .unwrap();
         let [left, top, width, height] = lumit_media::ai::piece_box(path, 0, index, run).unwrap();
         assert!(

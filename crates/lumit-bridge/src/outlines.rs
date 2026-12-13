@@ -154,7 +154,12 @@ pub(crate) fn text_art(
 pub(crate) fn vector_source(
     source: &LayerReference,
     layer: &Layer,
-) -> Option<(std::path::PathBuf, u32, Option<u32>, Option<u32>)> {
+) -> Option<(
+    std::path::PathBuf,
+    u32,
+    Option<u32>,
+    Option<lumit_core::file_layer::AiPart>,
+)> {
     let LayerKind::Footage { item } = layer.kind else {
         return None;
     };
@@ -167,7 +172,7 @@ pub(crate) fn vector_source(
     let path = crate::api::footage::FootageReference::resolve_path(&state, footage)?;
     let layer = footage.source_layer;
     let artboard = layer.map_or(0, |l| l.artboard);
-    let (index, run) = (layer.map(|l| l.place), layer.and_then(|l| l.run));
+    let (index, run) = (layer.map(|l| l.place), layer.and_then(|l| l.ai));
     lumit_media::ai::is_ai(&path).then_some((path, artboard, index, run))
 }
 

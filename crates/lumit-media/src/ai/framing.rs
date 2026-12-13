@@ -4,7 +4,7 @@ pub(super) fn drawn(
     pdf: &Pdf,
     artboard: u32,
     doc: &AiArtboard,
-    run: Option<u32>,
+    run: Option<AiPart>,
     target_width: Option<u32>,
     bounds: Option<[u32; 4]>,
 ) -> Result<DecodedFrame, MediaError> {
@@ -14,7 +14,7 @@ pub(super) fn drawn(
     let narrower = f64::from(width) / f64::from(doc.width);
     let height = ((f64::from(doc.height) * narrower).round() as u32).max(1);
     let region = match run {
-        Some(run) if run & PIECE != 0 => {
+        Some(AiPart::Piece { .. }) => {
             let fits = |[x, y, w, h]: [u32; 4]| {
                 w >= 1
                     && h >= 1

@@ -16,7 +16,7 @@ use hayro::hayro_interpret::{
 };
 use hayro::kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape, Vec2};
 
-use super::{bad, load, page, picked, sublayers, OBJECTS};
+use super::{bad, load, page, picked, sublayers, AiPart, OBJECTS};
 use crate::MediaError;
 
 /// The most points a layer's paths may hold. A detailed logo is a few
@@ -62,7 +62,7 @@ pub(super) fn paths(
     bytes: Vec<u8>,
     artboard: u32,
     index: Option<u32>,
-    run: Option<u32>,
+    run: Option<AiPart>,
 ) -> Result<Vec<AiPath>, MediaError> {
     let whole = run == Some(OBJECTS);
     let held = match (whole, index) {
