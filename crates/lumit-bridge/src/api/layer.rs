@@ -17,12 +17,10 @@ use crate::api::{
     state::{LumitBridgeState, PROJECTS},
     BridgeError,
 };
-use map_ends::{map_end_value, map_start_value};
 
 mod editorial_clips;
 pub mod clip_peaks;
 mod duplicate;
-mod map_ends;
 mod puppet;
 
 /// The layer-styles seam's own tests. Its own file beside the module
@@ -1286,7 +1284,7 @@ fn bridge_clip(
         // Keyed in clip time, so it crosses with no offset applied — unlike a
         // layer's, which the bridge carries out by the layer's own zero.
         // A clip's zero *is* its start.
-        retime: BridgeScalar::read_at(&clip.effective_retime(), lumit_core::time::Rational::ZERO),
+        retime: crate::editorial_placement::displayed_map(clip),
         reach_start_frame: reach.map(|(start, _)| at(start)),
         reach_end_frame: reach.map(|(_, end)| at(end)),
         fade_in: clip.fade_in.into(),
@@ -4235,20 +4233,7 @@ impl LayerReference {
     #[frb(sync)]
     pub fn set_clip_retime(&self, clip: Uuid, value: BridgeScalar) -> Result<(), BridgeError> {
         let (mut clips, index) = self.clips_and_index(clip)?;
-        // Clip time, so no layer offset is applied on the way in.
-        let map = lumit_core::anim::Property {
-            animation: value.animation_at(lumit_core::time::Rational::ZERO)?,
-            extra: serde_json::Map::new(),
-        };
-        // What the clip *asks* of its source follows from the map's last key.
-        if let Some(end) = map_end_value(&map) {
-            clips[index].source_out = end;
-        }
-        // And from its first, which only a line turned round ever moves.
-        if let Some(start) = map_start_value(&map, clips[index].source_in) {
-            clips[index].source_in = start;
-        }
-        clips[index].retime = Some(map);
+        crate::editorial_placement::edit_retime(&mut clips[index], value)?;
         self.commit_clips(clips)
     }
 

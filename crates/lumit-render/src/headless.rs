@@ -3223,7 +3223,7 @@ impl AudioJobsBuilder {
         }
         let offset_s = layer.start_offset.0.to_f64() + base_s;
         let retime = layer.retime.as_ref().map(|map| crate::mix::jobs::Retimed {
-            map: map.clone(),
+            map: lumit_core::sequence::placement::layer_sound_map(map, layer.start_offset.0),
             origin_s: offset_s,
             held: None,
             pitch_follows_speed: layer.pitch_follows_speed,
@@ -3410,14 +3410,13 @@ impl AudioJobsBuilder {
 
         for (at, &i) in order.iter().enumerate() {
             let clip = &clips[i];
-            // A retimed clip's sound follows its map, held inside its trim:
-            // a footage clip's file is read through it, and a comp clip's mix.
             let retime = clip.retime.as_ref().map(|map| {
                 let (a, b) = (clip.source_in.to_f64(), clip.source_out.to_f64());
                 crate::mix::jobs::Retimed {
                     map: map.clone(),
                     origin_s: offset_s + clip.place_start.to_f64(),
-                    held: Some((a.min(b), a.max(b))),
+                    held: (!lumit_core::sequence::placement::uses_source_clock(map))
+                        .then_some((a.min(b), a.max(b))),
                     pitch_follows_speed: layer.pitch_follows_speed,
                 }
             });

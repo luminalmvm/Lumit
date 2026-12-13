@@ -991,8 +991,45 @@ class LumitUiState extends ChangeNotifier {
   void requestSelectProperty(String path) => selectPropertyRequest.value = path;
 
   bool selectPropertyShowsGraph = false;
+  final cutCurveRequest = ValueNotifier<String?>(null);
+
+  ({BridgeLayerEntry entry, BridgeClip? clip, String path})? cutCurveTarget(String path) {
+    if (!isCutEditing) return null;
+    final slash = path.indexOf('/');
+    if (slash < 1) return null;
+    final owner = path.substring(0, slash);
+    if (owner.startsWith('c:')) {
+      final id = owner.substring(2);
+      for (final entry in model.heldCutLayers) {
+        for (final clip in entry.info.clips) {
+          if (clip.id.toString() == id) {
+            return (entry: entry, clip: clip, path: '${entry.layer.internallayerId}${path.substring(slash)}');
+          }
+        }
+      }
+    } else {
+      for (final entry in model.heldLayers) {
+        if (entry.layer.internallayerId.toString() == owner) {
+          return (entry: entry, clip: null, path: path);
+        }
+      }
+    }
+    return null;
+  }
 
   void requestRevealInGraph(String path) {
+    if (cutCurveTarget(path) case final target?) {
+      final clip = target.clip;
+      if (clip != null) {
+        selectTimelineClip(target.entry.layer, clip.id);
+      } else {
+        setSelection([target.entry.layer]);
+      }
+      revealPanel(Panel.cutTimeline);
+      cutCurveRequest.value = target.path;
+      return;
+    }
+    revealPanel(Panel.timeline);
     selectPropertyShowsGraph = true;
     selectPropertyRequest.value = path;
   }
@@ -3762,6 +3799,7 @@ class LumitUiState extends ChangeNotifier {
     focusedTimelineLayers.dispose();
     timelineClipIds.dispose();
     cutPickRequest.dispose();
+    cutCurveRequest.dispose();
     cutLinked.dispose();
     _grade?.dispose();
     cutClip.dispose();

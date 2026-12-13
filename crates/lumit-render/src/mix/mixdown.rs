@@ -173,10 +173,19 @@ pub(super) fn read_retimed(
         .ok()
         .filter(|f| *f > 0)?;
     let step = lumit_audio::speed::STEP;
-    let mut table: Vec<f64> = (0..=frames / step + 1)
+    let synth_start = if retimed.pitch_follows_speed {
+        start_frame.div_euclid(step as i64) * step as i64
+    } else {
+        lumit_audio::speed::pitch_window_start(start_frame, rate)
+    };
+    let grid_start = synth_start.div_euclid(step as i64) * step as i64;
+    let grid_offset = usize::try_from(synth_start - grid_start).ok()?;
+    let prefix = usize::try_from(start_frame - synth_start).ok()?;
+    let synth_frames = prefix.checked_add(frames)?;
+    let mut table: Vec<f64> = (0..=(grid_offset + synth_frames) / step + 1)
         .map(|c| {
-            let t = (start_frame as f64 + (c * step) as f64) / r;
-            let s = retimed.map.value_at(t - retimed.origin_s);
+            let t = (grid_start as f64 + (c * step) as f64) / r;
+            let s = retimed.source_at(t);
             match retimed.held {
                 Some((lo, hi)) if s < lo || s > hi => f64::NAN,
                 _ => s * r + zero,
@@ -205,11 +214,15 @@ pub(super) fn read_retimed(
     for p in &mut table {
         *p -= first as f64;
     }
-    let samples = if retimed.pitch_follows_speed {
-        lumit_audio::speed::tape(&src, &table, frames)
+    let mut samples = if retimed.pitch_follows_speed {
+        lumit_audio::speed::tape(&src, &table, synth_frames)
     } else {
-        lumit_audio::speed::keep_pitch(&src, &table, frames, rate)
+        lumit_audio::speed::keep_pitch_from(&src, &table, synth_frames, rate, grid_offset)
     };
+    if prefix != 0 {
+        samples.copy_within(prefix * 2.., 0);
+        samples.truncate(frames * 2);
+    }
     Some((start_frame, samples))
 }
 

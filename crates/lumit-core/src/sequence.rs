@@ -439,7 +439,7 @@ impl Clip {
     /// adds a key at the same speed, and three keys in a straight line are
     /// still one constant speed however many of them there are.
     pub fn constant_speed(&self) -> Option<f64> {
-        let Some(speeds) = self.span_speeds() else {
+        let Some(speeds) = self.span_speeds(true) else {
             return self.retime.is_none().then_some(1.0);
         };
         let first = *speeds.first()?;
@@ -449,14 +449,7 @@ impl Clip {
             .then_some(first)
     }
 
-    /// Every speed the map actually reaches: both ends of every span, in
-    /// order. None when the clip is not retimed, or its map is not keyframed.
-    ///
-    /// The *tangents*, not the chords. A chord is a span's average speed, so
-    /// reading chords cannot tell a ramp from a constant — 100% into 300% and
-    /// a flat 200% have the same chord, and the first is emphatically not one
-    /// speed. These are the same numbers the envelope draws its points at.
-    fn span_speeds(&self) -> Option<Vec<f64>> {
+    fn span_speeds(&self, visible: bool) -> Option<Vec<f64>> {
         let Animation::Keyframed(keys) = &self.retime.as_ref()?.animation else {
             return None;
         };
@@ -472,12 +465,19 @@ impl Clip {
             SideInterp::Linear | SideInterp::Auto { .. } | SideInterp::Dynamic(_) => chord,
         };
         let mut out = Vec::with_capacity((keys.len() - 1) * 2);
+        if visible && (keys.first()?.time > Rational::ZERO || keys.last()?.time < self.place_duration) {
+            out.push(0.0);
+        }
         for i in 0..keys.len() - 1 {
+            if visible && (keys[i + 1].time <= Rational::ZERO || keys[i].time >= self.place_duration) {
+                continue;
+            }
             let dt = keys[i + 1].time.checked_sub(keys[i].time).ok()?.to_f64();
             if dt <= 0.0 {
                 return None;
             }
             let chord = (keys[i + 1].value - keys[i].value) / dt;
+            if visible { out.push(chord); }
             out.push(side(crate::anim::resolved_side(keys, i, true), chord));
             out.push(side(crate::anim::resolved_side(keys, i + 1, false), chord));
         }
@@ -488,7 +488,7 @@ impl Clip {
     /// [`Self::span_speeds`]. Used when a clip is extended, so the map is
     /// carried on at the speed it was already going rather than at 1×.
     fn end_speeds(&self) -> Option<(f64, f64)> {
-        let speeds = self.span_speeds()?;
+        let speeds = self.span_speeds(false)?;
         Some((*speeds.first()?, *speeds.last()?))
     }
 
@@ -570,7 +570,7 @@ impl Clip {
         if self
             .retime
             .as_ref()
-            .is_some_and(placement::composition_bounded)
+            .is_some_and(placement::uses_source_clock)
         {
             return time;
         }
@@ -602,7 +602,7 @@ impl Clip {
                     Rational::FLICK_DEN,
                 )
                 .ok()?;
-                if placement::composition_bounded(map) {
+                if placement::uses_source_clock(map) {
                     return Some(time);
                 }
                 time
@@ -680,13 +680,10 @@ impl Clip {
         let Some(map) = self.retime.as_ref() else {
             return Some((None, None, self.source_in.checked_add(tau).ok()?));
         };
-        // **An expression cannot be cut in two.** The source positions it
-        // produces are computed rather than stored, so splitting one means
-        // rewriting what the user typed — `(expr)` on the left and `(expr)`
-        // shifted on the right — which is not a cut, it is an edit of their
-        // work. Refused, exactly as [`Self::slip`] refuses one. Unreachable
-        // today: only transform and effect properties can carry an expression,
-        // and this wants deciding properly if Retime ever offers one.
+        if placement::uses_source_clock(map) {
+            let right = placement::rebase_map(map, tau)?;
+            return Some((Some(map.clone()), Some(right), placement::source_on_grid(map, tau).ok()?));
+        }
         if matches!(map.animation, Animation::Expression(_)) {
             return None;
         }
@@ -952,6 +949,10 @@ impl Clip {
 
     fn extended(&self, added: Rational, at_start: bool) -> Option<Clip> {
         let duration = self.place_duration.checked_add(added).ok()?;
+        if let Some(map) = self.retime.as_ref().filter(|m| placement::uses_source_clock(m)) {
+            let by = if at_start { Rational::ZERO.checked_sub(added).ok()? } else { Rational::ZERO };
+            return placement::extend_mapped(self, map, duration, by);
+        }
         let speed = self
             .end_speeds()
             .map_or(1.0, |(v0, v1)| if at_start { v0 } else { v1 });

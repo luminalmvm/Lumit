@@ -18,3 +18,5 @@ pub mod stage;
 mod tests;
 mod whole;
 pub(crate) mod window;
+#[cfg(test)]
+mod retime_edits;

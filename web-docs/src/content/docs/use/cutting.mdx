@@ -26,13 +26,14 @@ the same composition opens in the [Timeline](/panels/timeline/) and the
 - A picture track is a [Sequence layer](/use/sequence-layers/). Picture tracks stand above
   the dividing line, and the top one wins the picture.
 - A sound track is an audio-only Sequence layer. Sound tracks stand below the line.
-- Footage at its original speed, a solid and a nested composition each have a clip you
+- Footage, a solid and a nested composition each have a clip you
   can trim or split, including when you placed the source in another workspace.
 - Text or shapes drawn directly in the composition have layer bars. Drag the middle to move
   one, drag its ends to trim it or use Razor to split it. Its paths, effects and keyframes
   stay on the layer. Cameras, lights, nulls and adjustment layers also have timing bars.
-- Footage with an existing layer Retime keeps its layer bar. Its timing map remains available
-  in Retime.
+- Split or trim a shot with a speed ramp from Layers at any point, including inside a
+  freeze or a reverse section. Each piece keeps the curve. Extending an edge reveals the
+  timing you trimmed away. The sound follows the same source time as the picture.
 - A [Bus layer](/use/mixing/#buses) is a bus track, below the sound tracks, with the bus
   glyph before its name. Its bar draws the mix routed into it. A clip let go on a bus track
   is **refused**, and the status line says *Clips don't go on a bus track.*
@@ -41,6 +42,22 @@ A track's header carries the layer's name and switches: audible, solo, visible a
 a picture track, audible, solo and lock on a sound track, and visible and lock on a plain
 bar. A footage layer's own sound track has no solo. Click the name to select the layer.
 Double-click it, or press `Enter`, to rename the layer.
+
+Right-click a selected clip and choose **Mark selected clips** to set a region from the
+earliest selected start to the latest selected end, including any gaps. **Zoom to selected
+clips** fits that span in the timeline. Both commands keep the playhead in place.
+
+### Keyframes and curves
+
+Select a clip and press **Keyframes and curves** in the Cut toolbar or `Shift+F3`. The
+keyframe lane and [graph editor](/use/graph-editor/) open beneath the timeline. Choose
+**Retime** or a clip effect parameter from the list. To animate the layer's properties,
+select its header. For example, choose a title's layer to animate its Position.
+
+Move the playhead and press **Add keyframe**. Drag a diamond to change its timing, or
+edit the curve in the **Value**, **Speed** or **Acceleration** view. After splitting a
+shot, changing a clip key affects the selected piece. Press `Shift+F3` again to close
+the editor.
 
 With **Settings ▸ Timeline ▸ Cut tracks in any order** on, the tracks stand in the
 composition's layer order and there is no line. Drag a track's name up or down to move it.
@@ -625,7 +642,7 @@ An edit that cannot be made changes nothing, and the status line says why.
 | *Clips can't start before the composition.* | A clip would start before the composition does. |
 | *A track this edit needs is locked.* | A layer the edit has to change is locked. |
 | *No more footage in that direction.* | An edge would pass the clip's other edge, a neighbour would be left with no length, or a slip would run off the source. |
-| *Clips with a Retime expression can't be cut.* | The clip's Retime is driven by an expression. |
+| *Clips with a Retime expression can't be cut.* | The expression uses the clip's own clock. A Retime brought across from Layers keeps its original clock and supports cuts. |
 | *Nothing there to edit.* | There is no clip under the razor, no gap at that time, or no edit point at that edge. |
 | *Picture goes on picture tracks, sound on sound tracks.* | A clip is moved or dropped onto a track of the other kind. |
 

@@ -91,6 +91,7 @@ import 'audio_timeline_clips_frb.dart' show audioClipGainY, clipGainTopDb;
 import 'clip_fade_popover.dart' show clipFadeShapeName;
 import 'clip_fades.dart';
 import 'cut_timeline_lane.dart';
+import 'cut_animation.dart';
 import 'cut_timeline_tracks.dart';
 import 'cut_track_panes.dart';
 import 'cut_pan_crop.dart' show showCutPanCrop;
@@ -168,6 +169,24 @@ class CutTimelinePanelFrb extends StatefulWidget {
 
 class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     with TickerProviderStateMixin, CutClipMenu<CutTimelinePanelFrb> {
+  final _animationEditor = GlobalKey<CutAnimationState>();
+  bool _animationOpen = false;
+  CutAnimationState? get _focusedAnimation {
+    final editor = _animationEditor.currentState;
+    return editor?.ownsKeys == true ? editor : null;
+  }
+
+  void _revealCurve() {
+    final ui = _ui;
+    final path = ui?.cutCurveRequest.value;
+    if (ui == null || path == null || !mounted) return;
+    setState(() => _animationOpen = true);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || ui.cutCurveRequest.value != path) return;
+      _animationEditor.currentState?.reveal(path);
+      ui.cutCurveRequest.value = null;
+    });
+  }
   @override
   LumitUiState? get cutUi => _ui;
   @override
@@ -426,6 +445,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _ui!.selectedLayer.addListener(_onLayerPicked);
     _ui!.selectAllRequest.addListener(_onSelectAll);
     _ui!.cutPickRequest.addListener(_onPickRequest);
+    _ui!.cutCurveRequest.addListener(_revealCurve);
+    if (_ui!.cutCurveRequest.value != null) _revealCurve();
     _ui!.timelineClipIds.addListener(_followTimelineSelection);
     _selected = _ui!.timelineClipIds.value;
     _lastPressed = _ui!.cutClip.value?.clip.toString();
@@ -463,6 +484,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _ui?.selectedLayer.removeListener(_onLayerPicked);
     _ui?.selectAllRequest.removeListener(_onSelectAll);
     _ui?.cutPickRequest.removeListener(_onPickRequest);
+    _ui?.cutCurveRequest.removeListener(_revealCurve);
     _ui?.timelineClipIds.removeListener(_followTimelineSelection);
     _ui?.multicam.divided.removeListener(_onAngleCut);
     _ui?.playheadFrame.removeListener(_onPlayheadChanged);
@@ -848,6 +870,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
 
   /// Escape with clips picked lets them go, and nothing else.
   bool _escapeClaim() {
+    if (_focusedAnimation case final editor?) { editor.leave(); return true; }
     if (!mounted || _selected.isEmpty) return false;
     setState(() => _selected = {});
     return true;
@@ -870,6 +893,15 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         (focused.widget is EditableText ||
             focused.findAncestorWidgetOfExactType<EditableText>() != null)) {
       return false;
+    }
+    final graphAction = ui.keymap.actionFor(BridgeKeyContext.graph, event);
+    if (graphAction == 'graph.toggle' ||
+        ui.keymap.actionFor(BridgeKeyContext.timeline, event) == 'graph.toggle') {
+      if (event is KeyDownEvent) setState(() => _animationOpen = !_animationOpen);
+      return true;
+    }
+    if (_focusedAnimation case final graph?) {
+      return event is KeyDownEvent && graph.handleAction(graphAction);
     }
     // Enter names the track in hand, as it names a row in the layer Timeline.
     if (event is KeyDownEvent &&
@@ -1429,6 +1461,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// Delete into one that removes its whole track.
   bool _deleteClaim() {
     if (!_keysAreOurs) return _pass(_heldDelete);
+    if (_focusedAnimation case final editor?) { editor.delete(); return true; }
     final ui = _ui;
     if (!_headPicked && ui != null && ui.activeCutTimeSelection != null) {
       _removeTimeSelection(ui, ui.selectedComp, ripple: _autoRipple);
@@ -1442,6 +1475,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// by the engine for a paste. Says whether it took any.
   bool _copyClaim() {
     if (!_keysAreOurs) return _pass(_heldCopy);
+    if (_focusedAnimation case final editor?) { editor.copy(); return true; }
     final ui = _ui;
     final comp = ui?.selectedComp;
     if (!_keysAreOurs || ui == null || comp == null || _selected.isEmpty) {
@@ -1454,6 +1488,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   bool _cutClaim() {
     // Passed on before the copy, so another panel's answer deletes no clips.
     if (!_keysAreOurs) return _pass(_heldCut);
+    if (_focusedAnimation case final editor?) { if (editor.copy()) editor.delete(); return true; }
     if (!_copyClaim()) return false;
     _deleteSelected(ripple: false);
     return true;
@@ -1464,6 +1499,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// the chord to the layer clipboard.
   bool _pasteClaim() {
     if (!_keysAreOurs) return _pass(_heldPaste);
+    if (_focusedAnimation case final editor?) { unawaited(editor.paste()); return true; }
     final ui = _ui;
     final comp = ui?.selectedComp;
     if (!_keysAreOurs || ui == null || comp == null) return false;
@@ -3540,8 +3576,30 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       await _fadeMenu(ui, comp, track, clip, into, global);
       return;
     }
-    await openCutClipMenu(
-        ui, comp, track, clip, _laneAxis.frameAtExact(at.dx), global);
+    await openCutClipMenu(ui, comp, track, clip, _laneAxis.frameAtExact(at.dx), global,
+        extra: (close) => [
+          _row(close, 'ctl-menu-animation', l10n.cutAnimation, () {
+            ui.selectTimelineClip(track.entry.layer, clip.id);
+            setState(() => _animationOpen = true);
+          }),
+          _row(close, 'ctl-mark-selected', l10n.cutMarkSelectedClips, () => _selectedSpan(ui, comp, zoom: false)),
+          _row(close, 'ctl-zoom-selected', l10n.cutZoomSelectedClips, () => _selectedSpan(ui, comp, zoom: true)),
+        ]);
+  }
+
+  void _selectedSpan(LumitUiState ui, CompositionReference comp, {required bool zoom}) {
+    final selected = [for (final id in _selected)
+      if (_trackOfClip[id] case final at?) if (_tracks[at].clip(id) case final c?) c];
+    if (selected.isEmpty) return;
+    final start = selected.map((c) => c.startFrame).reduce(min).clamp(0, ui.model.durationFrames);
+    final end = selected.map((c) => c.endFrame).reduce(max).clamp(0, ui.model.durationFrames);
+    if (end <= start) return;
+    if (zoom) {
+      _navigateTo(start.toDouble(), (end-start).toDouble(), pan: false);
+      _zoomAnchorHeld = false;
+    } else {
+      ui.cutTimeSelection.value = (comp: comp.internalid, start: start, end: end);
+    }
   }
 
   Future<void> _gapMenu(LumitUiState ui, CompositionReference comp,
@@ -4114,7 +4172,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         ),
         _strip(t, ui),
         Expanded(
-          child: _filesTarget(comp, DragTarget<Object>(
+          flex: _animationOpen ? 2 : 1,
+          child: Listener(onPointerDown: (_) => _focusedAnimation?.leave(), child: _filesTarget(comp, DragTarget<Object>(
             onWillAcceptWithDetails: (details) =>
                 details.data is FootageDragData ||
                 details.data is CompDragData ||
@@ -4244,8 +4303,24 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                 },
               ),
             ),
-          )),
+          ))),
         ),
+        if (_animationOpen) Expanded(child: ListenableBuilder(
+          listenable: Listenable.merge([ui.cutClip, ui.selectedLayer, ui.timelineClipIds]),
+          builder: (_, __) {
+            final pick = ui.cutClip.value;
+            final entry = ui.model.heldLayers.where((e) => e.layer == (pick?.layer ?? ui.selectedLayer.value)).firstOrNull;
+            if (entry == null || pick == null && ui.timelineClipIds.value.isNotEmpty) {
+              return Center(child: Text(l10n.graphEditorEmpty));
+            }
+            final id = pick?.clip.toString();
+            final at = _trackOfClip[id];
+            final placement = at == null || id == null ? null : _tracks[at].clip(id);
+            if (pick != null && placement == null) return Center(child: Text(l10n.graphEditorEmpty));
+            return CutAnimation(key: _animationEditor, ui: ui, comp: comp, entry: entry,
+                placement: placement, targets: _snapTargets, magnet: _magnet);
+          },
+        )),
       ],
     );
   }
@@ -4275,6 +4350,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// The switches, the ones used most first, since a tight strip folds from
   /// its far end.
   List<_StripRow> _switchRows(LumitUiState ui) => [
+        (key: 'ctl-animation', mark: LumitIcons.animated, label: l10n.cutAnimation,
+          action: 'graph.toggle', on: _animationOpen, press: () => setState(() => _animationOpen = !_animationOpen)),
         (
           key: 'ctl-snap',
           mark: LumitIcons.snap,

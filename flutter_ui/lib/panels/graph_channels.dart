@@ -10,6 +10,7 @@ import 'package:lumit_flutter/src/rust/api/text_keys.dart' show BridgeTextSource
 import '../l10n/strings.dart';
 import 'effect_param_row_frb.dart';
 import 'graph_maths.dart';
+import 'clip_curve_clock.dart';
 import 'layer_fold_frb.dart';
 import 'model_fold_rows.dart';
 import 'shape_entries.dart';
@@ -95,6 +96,7 @@ class GraphChannel {
   final int colourIndex;
   final BridgeScalar scalar;
   final BridgeLayerEntry entry;
+  final BridgeClip? clip;
 
   final BridgeTransformProp? prop;
 
@@ -192,6 +194,7 @@ class GraphChannel {
     required this.colourIndex,
     required this.scalar,
     required this.entry,
+    this.clip,
     this.prop,
     this.linkedPartner,
     this.rowKeys,
@@ -275,6 +278,7 @@ class GraphChannel {
 List<GraphChannel> graphChannels({
   required List<BridgeLayerEntry> layers,
   required List<String> selected,
+  BridgeClip? placement,
 }) {
   final out = <GraphChannel>[];
   for (final path in selected) {
@@ -293,15 +297,17 @@ List<GraphChannel> graphChannels({
     // Retime: one channel, source time in seconds. An ordinary curve
     // here — the lens, the handles and the interp buttons all treat it as one.
     if (path == retimePath(layerId)) {
-      if (entry.info.retime case final scalar?) {
+      final scalar = placement == null ? entry.info.retime : clipCurveClock(placement.retime, entry, placement);
+      if (scalar != null) {
         out.add(GraphChannel(
           path: path,
-          id: path,
+          id: placement == null ? path : retimePath(clipFoldPrefix(placement.id)),
           label: '${entry.info.name} · Retime',
           colourIndex: out.length,
           scalar: scalar,
           entry: entry,
           retime: true,
+          clip: placement,
         ));
       }
       continue;
@@ -433,7 +439,7 @@ List<GraphChannel> graphChannels({
                   ? entry.info.drivers
               : styles
                   ? entry.info.styles
-                  : entry.info.effects) {
+                  : placement?.effects ?? entry.info.effects) {
         if (fx.id.toString() != effectId) continue;
         // The rows an instance derives are rows like any other: a Custom
         // controls slider is keyed and eased as a declared one is.
@@ -480,6 +486,10 @@ List<GraphChannel> graphChannels({
             }
           }
           if (parts != null) {
+            final displayed = placement == null ? parts : [
+              for (final part in parts) clipCurveClock(part, entry, placement),
+            ];
+            final rowKeys = rowKeysOf(displayed.map(asKeyed));
             final names = parts.length == 4
                 ? const ['R', 'G', 'B', 'A']
                 : const ['X', 'Y'];
@@ -490,9 +500,10 @@ List<GraphChannel> graphChannels({
                 label: '${entry.info.name} · ${effectLabelOf(fx.name)} · '
                     '${param.label} ${names[i]}',
                 colourIndex: out.length,
-                scalar: parts[i],
+                scalar: displayed[i],
+                clip: placement,
                 entry: entry,
-                rowKeys: rowKeysOf(parts.map(asKeyed)),
+                rowKeys: rowKeys,
                 effect: fx,
                 param: param,
                 component: i,
@@ -508,7 +519,8 @@ List<GraphChannel> graphChannels({
                 '${inputs ? (entry.info.copy == null ? l10n.foldInputs : l10n.foldControls) : effectLabelOf(fx.name)} · '
                 '${param.label}',
             colourIndex: out.length,
-            scalar: scalar,
+            scalar: placement == null ? scalar : clipCurveClock(scalar, entry, placement),
+            clip: placement,
             entry: entry,
             effect: fx,
             param: param,

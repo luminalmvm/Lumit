@@ -112,6 +112,12 @@ pub struct Retimed {
     pub pitch_follows_speed: bool,
 }
 
+impl Retimed {
+    pub fn source_at(&self, t: f64) -> f64 {
+        lumit_core::sequence::placement::mapped_time(&self.map, t - self.origin_s)
+    }
+}
+
 /// A wire onto a layer's Volume (the Audio workspace board's *Duck under*):
 /// everything [`super::bake::volume_bake`] needs to ask the driver chain for the decibels
 /// at each control-rate step, carried on the job because the bake runs long
@@ -339,7 +345,7 @@ pub fn retimed_reach(retimed: &Retimed, span: (f64, f64)) -> Option<(f64, f64)> 
     let (lo, hi) = (0..=steps)
         .map(|i| {
             let t = span.0 + (span.1 - span.0) * i as f64 / steps as f64;
-            retimed.map.value_at(t - retimed.origin_s)
+            retimed.source_at(t)
         })
         .filter(|s| s.is_finite())
         .fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), s| {

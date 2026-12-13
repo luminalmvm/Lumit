@@ -99,17 +99,28 @@ pub fn drawn_kind(layer: &Layer, lt: f64) -> Cow<'_, LayerKind> {
 
 const COMPOSITION_CLOCK: &str = "composition_source_clock";
 
-pub(super) fn composition_bounded(map: &Property) -> bool {
+pub fn layer_sound_map(property: &Property, offset: Rational) -> Property {
+    let mut map = property.clone();
+    if matches!(map.animation, Animation::Expression(_)) {
+        map.extra.insert(
+            COMPOSITION_CLOCK.into(),
+            serde_json::json!([Rational::ZERO, offset]),
+        );
+    }
+    map
+}
+
+pub fn uses_source_clock(map: &Property) -> bool {
     map.extra.contains_key(COMPOSITION_CLOCK)
 }
 
-pub(super) fn mapped_time(map: &Property, time: f64) -> f64 {
+pub fn source_clock(map: &Property) -> Option<(Rational, Rational)> {
+    serde_json::from_value(map.extra.get(COMPOSITION_CLOCK)?.clone()).ok()
+}
+
+pub fn mapped_time(map: &Property, time: f64) -> f64 {
     if matches!(map.animation, Animation::Expression(_)) {
-        if let Some((local, parent)) = map
-            .extra
-            .get(COMPOSITION_CLOCK)
-            .and_then(|v| serde_json::from_value::<(Rational, Rational)>(v.clone()).ok())
-        {
+        if let Some((local, parent)) = source_clock(map) {
             let mut context = crate::expression::ExpressionContext::detached();
             context.comp_time = time + parent.to_f64();
             return map.value_at_with_context(time + local.to_f64(), std::sync::Arc::new(context));
@@ -124,8 +135,8 @@ pub fn from_layer(layer: &Layer) -> Result<Option<Clip>, crate::time::TimeError>
     }
     let source = match layer.kind {
         LayerKind::Precomp { comp } => ClipSource::Comp(comp),
-        LayerKind::Footage { item } if layer.retime.is_none() => ClipSource::Footage(item),
-        LayerKind::Solid { def } if layer.retime.is_none() => ClipSource::Solid(def),
+        LayerKind::Footage { item } => ClipSource::Footage(item),
+        LayerKind::Solid { def } => ClipSource::Solid(def),
         _ => return Ok(None),
     };
     let duration = layer.out_point.delta(layer.in_point)?.0;
@@ -154,11 +165,8 @@ pub fn from_layer(layer: &Layer) -> Result<Option<Clip>, crate::time::TimeError>
             COMPOSITION_CLOCK.into(),
             serde_json::json!([start, layer.in_point.0]),
         );
-        let source = |t: Rational| {
-            Rational::from_f64_on_grid(mapped_time(&map, t.to_f64()), Rational::FLICK_DEN)
-        };
-        clip.source_in = source(Rational::ZERO)?;
-        clip.source_out = source(duration)?;
+        clip.source_in = source_on_grid(&map, Rational::ZERO)?;
+        clip.source_out = source_on_grid(&map, duration)?;
         clip.retime = Some(map);
     }
     Ok(Some(clip))
@@ -174,4 +182,56 @@ pub fn as_sequence(native: &Layer) -> Result<Option<Layer>, crate::time::TimeErr
     row.graph_inputs = None;
     row.retime = None;
     Ok(Some(row))
+}
+
+pub(super) fn rebase_map(map: &Property, by: Rational) -> Option<Property> {
+    let (local, parent) = source_clock(map)?;
+    let mut result = map.clone();
+    if let Animation::Keyframed(keys) = &mut result.animation {
+        for key in keys {
+            key.time = key.time.checked_sub(by).ok()?;
+        }
+    }
+    result.extra.insert(
+        COMPOSITION_CLOCK.into(),
+        serde_json::json!([local.checked_add(by).ok()?, parent.checked_add(by).ok()?]),
+    );
+    Some(result)
+}
+
+pub fn source_on_grid(map: &Property, at: Rational) -> Result<Rational, crate::time::TimeError> {
+    Rational::from_f64_on_grid(mapped_time(map, at.to_f64()), Rational::FLICK_DEN)
+}
+
+pub fn set_retime_map(clip: &mut Clip, map: Property) -> Result<(), crate::time::TimeError> {
+    if uses_source_clock(&map) {
+        clip.source_in = source_on_grid(&map, Rational::ZERO)?;
+        clip.source_out = source_on_grid(&map, clip.place_duration)?;
+    } else if let Animation::Keyframed(keys) = &map.animation {
+        if let (Some(first), Some(last)) = (keys.first(), keys.last()) {
+            if (first.value - clip.source_in.to_f64()).abs() >= 1e-9 {
+                clip.source_in = Rational::from_f64_on_grid(first.value, Rational::FLICK_DEN)?;
+            }
+            clip.source_out = Rational::from_f64_on_grid(last.value, Rational::FLICK_DEN)?;
+        }
+    }
+    clip.retime = Some(map);
+    Ok(())
+}
+
+pub(super) fn extend_mapped(
+    clip: &Clip,
+    map: &Property,
+    duration: Rational,
+    by: Rational,
+) -> Option<Clip> {
+    let retime = rebase_map(map, by)?;
+    Some(Clip {
+        place_start: clip.place_start.checked_add(by).ok()?,
+        place_duration: duration,
+        source_in: source_on_grid(&retime, Rational::ZERO).ok()?,
+        source_out: source_on_grid(&retime, duration).ok()?,
+        retime: Some(retime),
+        ..clip.clone()
+    })
 }

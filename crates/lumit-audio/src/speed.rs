@@ -61,8 +61,29 @@ pub fn tape(src: &[f32], table: &[f64], frames: usize) -> Vec<f32> {
 /// last grain would have carried on into, so the joins don't beat.
 #[must_use]
 pub fn keep_pitch(src: &[f32], table: &[f64], frames: usize, rate: u32) -> Vec<f32> {
-    let grain = ((rate as usize / 25) & !1).max(64);
-    let hop = grain / 2;
+    keep_pitch_from(src, table, frames, rate, 0)
+}
+
+fn hop_at(rate: u32) -> usize {
+    ((rate as usize / 25) & !1).max(64) / 2
+}
+
+const ANCHOR_HOPS: i64 = 8;
+
+pub fn pitch_window_start(frame: i64, rate: u32) -> i64 {
+    let hop = hop_at(rate) as i64;
+    (frame.div_euclid(hop) - 1).div_euclid(ANCHOR_HOPS) * ANCHOR_HOPS * hop
+}
+
+pub fn keep_pitch_from(
+    src: &[f32],
+    table: &[f64],
+    frames: usize,
+    rate: u32,
+    table_offset: usize,
+) -> Vec<f32> {
+    let hop = hop_at(rate);
+    let grain = hop * 2;
     let seek = (rate as i64 / 100).max(1);
     let window: Vec<f32> = (0..grain)
         .map(|j| {
@@ -82,7 +103,10 @@ pub fn keep_pitch(src: &[f32], table: &[f64], frames: usize, rate: u32) -> Vec<f
     let mut at = 0usize;
     while at < frames + hop {
         let o = at as i64 - hop as i64;
-        let want = position(table, o.max(0) as usize) + o.min(0) as f64;
+        if o.rem_euclid(ANCHOR_HOPS * hop as i64) == 0 {
+            last = None;
+        }
+        let want = position(table, table_offset + o.max(0) as usize) + o.min(0) as f64;
         if want.is_finite() {
             let want = want.round() as i64;
             let start = match last {

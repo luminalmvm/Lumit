@@ -1,13 +1,67 @@
 use std::borrow::Cow;
 
+use lumit_core::anim::Animation;
 use lumit_core::model::{Layer, LayerKind};
-use lumit_core::sequence::Clip;
+use lumit_core::sequence::{placement, Clip};
+use lumit_core::time::Rational;
 use uuid::Uuid;
 
+use crate::api::effect::BridgeScalar;
 use crate::api::BridgeError;
 
 pub(crate) fn layer(native: &Layer) -> Result<Option<Layer>, BridgeError> {
     lumit_core::sequence::placement::as_sequence(native).map_err(|_| BridgeError::InvalidTime)
+}
+
+pub(crate) fn displayed_map(clip: &Clip) -> BridgeScalar {
+    let map = clip.effective_retime();
+    let offset = if matches!(map.animation, Animation::Expression(_)) {
+        placement::source_clock(&map).and_then(|(local, _)| Rational::ZERO.checked_sub(local).ok())
+    } else {
+        None
+    };
+    BridgeScalar::read_at(&map, offset.unwrap_or(Rational::ZERO))
+}
+
+pub(crate) fn edit_retime(clip: &mut Clip, value: BridgeScalar) -> Result<(), BridgeError> {
+    let mut map = clip.effective_retime();
+    let next = value.animation_at(Rational::ZERO)?;
+    let mut offset = Rational::ZERO;
+    if matches!(next, Animation::Expression(_)) {
+        if let Some((local, _)) = placement::source_clock(&map) {
+            offset = Rational::ZERO
+                .checked_sub(local)
+                .map_err(|_| BridgeError::InvalidTime)?;
+            if let Animation::Keyframed(keys) = &mut map.animation {
+                for key in keys {
+                    key.time = key
+                        .time
+                        .checked_add(local)
+                        .map_err(|_| BridgeError::InvalidTime)?;
+                }
+            }
+        }
+    }
+    value.put(&mut map, next, offset);
+    placement::set_retime_map(clip, map).map_err(|_| BridgeError::InvalidTime)
+}
+
+pub(crate) fn preview_retime(
+    row: &mut Layer,
+    id: Uuid,
+    value: BridgeScalar,
+) -> Result<(), BridgeError> {
+    if let Some(converted) = layer(row)? {
+        *row = converted;
+    }
+    let LayerKind::Sequence { clips } = &mut row.kind else {
+        return Err(BridgeError::NotSequence);
+    };
+    let clip = clips
+        .iter_mut()
+        .find(|c| c.id == id)
+        .ok_or(BridgeError::InvalidLayer)?;
+    edit_retime(clip, value)
 }
 
 pub(crate) fn find(layer: &Layer, id: Uuid) -> Result<Cow<'_, Clip>, BridgeError> {

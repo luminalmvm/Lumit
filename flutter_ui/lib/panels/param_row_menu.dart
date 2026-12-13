@@ -587,8 +587,12 @@ List<Widget> _rows(
   // A row the graph has no curve for can't go there, and the Animation menu's
   // expression row, which works on curves, can't reach it either.
   final path = menu.graphPath;
-  final hasCurve = path != null &&
-      graphChannels(layers: ui.model.layers, selected: [path]).isNotEmpty;
+  final target = path == null ? null : ui.cutCurveTarget(path);
+  final hasCurve = path != null && graphChannels(
+    layers: target == null ? ui.model.layers : [target.entry],
+    selected: [target?.path ?? path],
+    placement: target?.clip,
+  ).isNotEmpty;
   return menuGroups([
     menu.own?.call(done) ?? const [],
     [

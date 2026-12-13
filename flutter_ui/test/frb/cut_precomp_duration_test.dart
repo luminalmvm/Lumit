@@ -6,6 +6,8 @@ import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/cut_timeline_lane.dart';
 import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
+import 'package:lumit_flutter/panels/graph_editor_frb.dart';
+import 'package:lumit_flutter/panels/timeline_key_lane_frb.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart';
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics.dart';
 import 'package:lumit_flutter/state/dock.dart';
@@ -18,14 +20,285 @@ import 'package:lumit_flutter/src/rust/api/state.dart';
 
 import 'frb_test_support.dart';
 
+Iterable<CompositionReference> compositions(List<ItemReference> items) sync* {
+  for (final item in items) {
+    if (item case ItemReference_Composition(:final field0)) yield field0;
+    if (item case ItemReference_Folder(:final field0)) {
+      yield* compositions(field0.getChildren());
+    }
+  }
+}
+
 void main() {
   setUpAll(initEngineForTests);
-  testWidgets('the Cut handles on authored text and shapes trim their original layers', (tester) async {
+  test(
+      'a cut keeps expression timing, language and underlying keys through save and reopen',
+      () async {
+    final directory = await Directory.systemTemp.createTemp('lumit-retime-');
+    final path = '${directory.path}/ramp.lum';
+    var project = LumitBridgeState.newProject();
+    try {
+      var comp = project.newComposition(name: 'Programme');
+      final file = File('../web/src/assets/projects/stack.mp4').absolute;
+      comp.addFootageLayer(
+          footage: project.importFootage(path: file.path), asSequence: false);
+      var layer = comp.getLayers().single;
+      final layerId = layer.internallayerId;
+      layer.setSpan(
+          span: BridgeSpan(
+              inPoint: comp.timeOfFrame(frame: 12),
+              outPoint: comp.timeOfFrame(frame: 96),
+              startOffset: comp.timeOfFrame(frame: 6)));
+      layer.toggleRetimeProperty();
+      BridgeKeyframe key(int frame, double value) => BridgeKeyframe(
+          time: comp.timeOfFrame(frame: frame),
+          value: value,
+          interpIn: const BridgeSideInterp.linear(),
+          interpOut: const BridgeSideInterp.linear());
+      layer.setRetimeProperty(
+          value: BridgeScalar.keyframed([key(12, 0.3), key(36, 1.1)]));
+      const language = BridgeExpressionLanguage.javaScript;
+      layer.setRetimeProperty(
+          value:
+              const BridgeScalar.expression('loopOut("pingpong")', language));
+      final before = {
+        for (var f = 12; f < 96; f++)
+          f: comp.cutMatchFrame(layer: layer, frame: f)!.sourceTime
+      };
+      expect(before[45], isNot(before[54]));
+      expect(comp.cutRazor(layers: [layer], atFrame: 48, linked: true),
+          BridgeCutResult.done);
+      final right = layer.getClips().last.id;
+      expect(
+          comp.cutTrim(
+              clip: right,
+              startFrame: 54,
+              endFrame: 88,
+              linked: false,
+              ripple: false,
+              overlap: false),
+          BridgeCutResult.done);
+      final map = layer.getClips().last.retime as BridgeScalar_Expression;
+      expect(map.field1, language);
+      expect(map.field2!.map((k) => k.time),
+          [comp.timeOfFrame(frame: -42), comp.timeOfFrame(frame: -18)]);
+      layer.setClipRetime(
+          clip: right,
+          value:
+              BridgeScalar.expression('(${map.field0})', language, map.field2));
+      await project.save(path: path);
+      project.close();
+      project = (await LumitBridgeState.openProject(path: path)
+              as BridgeOpened_Opened)
+          .project;
+      comp = compositions(project.getItems())
+          .firstWhere((c) => c.getSettings().name == 'Programme');
+      layer = comp.getLayers().firstWhere((l) => l.internallayerId == layerId);
+      final saved = layer.getClips().last.retime as BridgeScalar_Expression;
+      expect(saved.field0, '(${map.field0})');
+      expect(saved.field1, language);
+      expect(saved.field2, map.field2);
+      for (final frame in [
+        ...List.generate(36, (i) => i + 12),
+        ...List.generate(34, (i) => i + 54)
+      ]) {
+        expect(comp.cutMatchFrame(layer: layer, frame: frame)!.sourceTime,
+            before[frame]);
+      }
+    } finally {
+      project.close();
+      await directory.delete(recursive: true);
+    }
+  });
+  testWidgets(
+      'a Layers ramp stays editable on the programme clock after a Cut split and trim',
+      (tester) async {
+    final session = freshProject(),
+        ui = session.uiState,
+        project = session.state.project!;
+    final comp = project.newComposition(name: 'Programme');
+    final file = File('../web/src/assets/projects/stack.mp4').absolute;
+    comp.addFootageLayer(
+        footage: project.importFootage(path: file.path), asSequence: false);
+    final layer = comp.getLayers().single;
+    layer.setSpan(
+        span: BridgeSpan(
+            inPoint: comp.timeOfFrame(frame: 12),
+            outPoint: comp.timeOfFrame(frame: 96),
+            startOffset: comp.timeOfFrame(frame: 6)));
+    layer.toggleRetimeProperty();
+    BridgeKeyframe key(int frame, double value) => BridgeKeyframe(
+        time: comp.timeOfFrame(frame: frame),
+        value: value,
+        interpIn: const BridgeSideInterp.linear(),
+        interpOut: const BridgeSideInterp.linear());
+    layer.setRetimeProperty(
+        value: BridgeScalar.keyframed(
+            [key(12, 0.2), key(36, 1.8), key(60, 1.8), key(96, 0.2)]));
+    final before = {
+      for (var f = 12; f < 96; f++)
+        f: comp.cutMatchFrame(layer: layer, frame: f)!.sourceTime
+    };
+    ui.setSelectedComp(comp);
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+    expect(comp.cutRazor(layers: [layer], atFrame: 48, linked: true),
+        BridgeCutResult.done);
+    final pieces = layer.getClips();
+    final right = pieces.last;
+    expect(
+        comp.cutTrim(
+            clip: right.id,
+            startFrame: 54,
+            endFrame: 90,
+            linked: true,
+            ripple: false,
+            overlap: false),
+        BridgeCutResult.done);
+    for (final frame in [
+      ...List.generate(36, (i) => i + 12),
+      ...List.generate(36, (i) => i + 54)
+    ]) {
+      expect(comp.cutMatchFrame(layer: layer, frame: frame)!.sourceTime,
+          before[frame]);
+    }
+    ui.model.refresh();
+    ui.selectTimelineClip(layer, right.id);
+    ui.playheadFrame.value = 72;
+    await tester.pumpWidget(hostPanel(
+        child: const CutTimelinePanelFrb(), state: session.state, uiState: ui));
+    await tester.pump();
+    final history = project.historyEntries().length;
+    await tester.tap(find.byKey(const ValueKey('ctl-animation')));
+    await tester.pump();
+    expect(find.byType(GraphEditorFrb), findsOneWidget);
+    expect(find.byType(KeyLane), findsOneWidget);
+    expect(project.historyEntries().length, history);
+    expect(
+        tester
+            .widget<GraphEditorFrb>(find.byType(GraphEditorFrb))
+            .channels
+            .single
+            .keys
+            .first
+            .time,
+        comp.timeOfFrame(frame: 12));
+    await tester.tap(find.text('Add keyframe'));
+    await tester.pump();
+    final local =
+        (layer.getClips().last.retime as BridgeScalar_Keyframed).field0;
+    expect(local.any((k) => k.time == comp.timeOfFrame(frame: 18)), isTrue);
+    expect(layer.getClips().first.retime, pieces.first.retime);
+    expect(project.historyEntries().length, history + 1);
+    project.undo();
+    ui.model.refresh();
+    expect(comp.cutMatchFrame(layer: layer, frame: 72)!.sourceTime, before[72]);
+    layer.addClipEffect(clip: right.id, name: 'blur');
+    ui.model.refresh();
+    final effect = layer.getClips().last.effects.single;
+    final parameter =
+        effect.values.firstWhere((v) => v.value is BridgeEffectValue_Float);
+    ui.requestRevealInGraph(
+        'c:${right.id}/effects/${effect.id}/${parameter.id}');
+    await tester.pump();
+    await tester.pump();
+    expect(
+        tester
+            .widget<GraphEditorFrb>(find.byType(GraphEditorFrb))
+            .channels
+            .single
+            .param!
+            .id,
+        parameter.id);
+    await tester.tap(find.text('Add keyframe'));
+    await tester.pump();
+    final values = layer
+        .getClipEffects(clip: right.id, onCompClock: false)
+        .single
+        .getInfo()
+        .values;
+    final scalar = (values.firstWhere((v) => v.id == parameter.id).value
+            as BridgeEffectValue_Float)
+        .field0;
+    expect((scalar as BridgeScalar_Keyframed).field0.single.time,
+        comp.timeOfFrame(frame: 18));
+    expect(layer.getClips().first.effects, isEmpty);
+    expect(layer.getEffects(), isEmpty);
+    final diamonds = find.byType(KeyLane);
+    final keyAxis = tester.widget<KeyLane>(diamonds).axis;
+    final bounds = tester.getRect(diamonds);
+    final gesture = await tester.startGesture(
+        Offset(bounds.left + keyAxis.xOf(72), bounds.center.dy),
+        kind: PointerDeviceKind.mouse);
+    await gesture.moveBy(Offset(keyAxis.perFrame * 6, 0));
+    await tester.pump();
+    await gesture.up();
+    await tester.pump();
+    final moved = layer
+        .getClips()
+        .last
+        .effects
+        .single
+        .values
+        .firstWhere((v) => v.id == parameter.id);
+    expect(
+        ((moved.value as BridgeEffectValue_Float).field0
+                as BridgeScalar_Keyframed)
+            .field0
+            .single
+            .time,
+        comp.timeOfFrame(frame: 24));
+    final lane = find.byKey(ValueKey('ctl-lane-${layer.internallayerId}'));
+    CutTrackPainter painter() =>
+        tester.widget<CustomPaint>(lane).painter! as CutTrackPainter;
+    Future<void> command(String id) async {
+      final rect = tester.getRect(lane);
+      await tester.tapAt(
+          Offset(rect.left + painter().axis.xOf(70), rect.center.dy),
+          buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+      final row = find.byKey(ValueKey(id));
+      await tester.ensureVisible(row);
+      await tester.tap(row);
+      await tester.pumpAndSettle();
+    }
+
+    final afterKey = project.historyEntries().length;
+    await command('ctl-mark-selected');
+    expect(
+        ui.activeCutTimeSelection, (comp: comp.internalid, start: 54, end: 90));
+    final beforeZoom = painter().axis.perFrame;
+    await command('ctl-zoom-selected');
+    expect(painter().axis.perFrame, greaterThan(beforeZoom));
+    expect(ui.playheadFrame.value, 72);
+    expect(project.historyEntries().length, afterKey);
+    ui.requestRevealInGraph('${layer.internallayerId}/transform/opacity');
+    await tester.pump();
+    await tester.pump();
+    final opacity = tester
+        .widget<GraphEditorFrb>(find.byType(GraphEditorFrb))
+        .channels
+        .single;
+    expect(opacity.prop, BridgeTransformProp.opacity);
+    expect(opacity.clip, isNull);
+    expect(ui.cutClip.value, isNull);
+    expect(project.historyEntries().length, afterKey);
+    ui.activePane.value = Panel.cutTimeline.pane();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.f3);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pump();
+    expect(find.byType(GraphEditorFrb), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+  });
+  testWidgets(
+      'the Cut handles on authored text and shapes trim their original layers',
+      (tester) async {
     final session = freshProject();
     final ui = session.uiState;
     final project = session.state.project!;
     final host = project.newComposition(name: 'Programme');
-    final picture = host.cutInsertGraphic(graphic: BridgeGraphic.rectangle, name: 'Rectangle', startFrame: 0);
+    final picture = host.cutInsertGraphic(
+        graphic: BridgeGraphic.rectangle, name: 'Rectangle', startFrame: 0);
     final comp = host.cutClipToComposition(clip: picture.clip)!;
     final shape = comp.getLayers().single;
     final text = comp.addTextLayer();
@@ -33,18 +306,23 @@ void main() {
     ui.setSelectedComp(comp);
     for (final layer in [text, shape]) {
       final zero = comp.timeOfFrame(frame: 0);
-      layer.setSpan(span: BridgeSpan(inPoint: zero, outPoint: comp.timeOfFrame(frame: 40), startOffset: zero));
+      layer.setSpan(
+          span: BridgeSpan(
+              inPoint: zero,
+              outPoint: comp.timeOfFrame(frame: 40),
+              startOffset: zero));
     }
     ui.model.refresh();
-    await tester.pumpWidget(hostPanel(child: const CutTimelinePanelFrb(),
-        state: session.state, uiState: ui));
+    await tester.pumpWidget(hostPanel(
+        child: const CutTimelinePanelFrb(), state: session.state, uiState: ui));
     await tester.pump();
     for (final layer in [text, shape]) {
       final before = layer.getSpan();
       final bar = find.byKey(ValueKey('tl-bar-body-${layer.internallayerId}'));
       final bounds = tester.getRect(bar);
       final edge = Offset(bounds.right - 1, bounds.center.dy);
-      final drag = await tester.startGesture(edge, kind: PointerDeviceKind.mouse);
+      final drag =
+          await tester.startGesture(edge, kind: PointerDeviceKind.mouse);
       await drag.moveBy(Offset(-bounds.width / 4, 0));
       await tester.pump();
       await drag.moveBy(Offset(-bounds.width / 4, 0));
@@ -246,16 +524,6 @@ void main() {
       previous.close();
       final opened = await LumitBridgeState.openProject(path: path);
       return (opened as BridgeOpened_Opened).project;
-    }
-
-    Iterable<CompositionReference> compositions(
-        List<ItemReference> items) sync* {
-      for (final item in items) {
-        if (item case ItemReference_Composition(:final field0)) yield field0;
-        if (item case ItemReference_Folder(:final field0)) {
-          yield* compositions(field0.getChildren());
-        }
-      }
     }
 
     CompositionReference programmeOf(ProjectReference p) =>

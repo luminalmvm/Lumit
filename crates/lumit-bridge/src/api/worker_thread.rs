@@ -5107,17 +5107,7 @@ fn render_comp_with_preview(
         }
     }
     if let Some((clip, map)) = req.clip_retime {
-        // Clip time, so no layer offset is applied on the way in.
-        if let Ok(animation) = map.animation_at(lumit_core::time::Rational::ZERO) {
-            if let lumit_core::model::LayerKind::Sequence { clips } = &mut comp.layers[index].kind {
-                if let Some(c) = clips.iter_mut().find(|c| c.id == clip) {
-                    c.retime = Some(lumit_core::anim::Property {
-                        animation,
-                        extra: serde_json::Map::new(),
-                    });
-                }
-            }
-        }
+        crate::editorial_placement::preview_retime(&mut comp.layers[index], clip, map)?;
     }
     if let Some((clip, start, end)) = req.clip_span {
         // The row's own zero comes off, then the same trim the commit makes.

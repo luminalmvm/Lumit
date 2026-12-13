@@ -35726,6 +35726,18 @@
   "@fxColourAndAlpha": {
     "description": "Effect controls: a choice of Minimax's Channels. Red, green, blue and transparency are all changed."
   },
+  "cutAnimation": "Keyframes and curves",
+  "@cutAnimation": {
+    "description": "Cut timeline tool that opens keyframes and the graph for the selected clip or layer."
+  },
+  "cutMarkSelectedClips": "Mark selected clips",
+  "@cutMarkSelectedClips": {
+    "description": "Sets the time selection to the outside edges of the selected clips."
+  },
+  "cutZoomSelectedClips": "Zoom to selected clips",
+  "@cutZoomSelectedClips": {
+    "description": "Fits the selected clips into the visible Cut timeline."
+  },
   "proReminder": "If you enjoy Lumit, try Pro for extra features and to support development.",
   "@proReminder": {
     "description": "Status line notice that comes back now and then for someone without Lumit Pro, until they close it. Its button, Get Lumit Pro, opens the Lumit Pro window."

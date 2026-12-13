@@ -2347,6 +2347,9 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     _ui!.revealFilterRequest.addListener(_onRevealFilterRequested);
     _ui!.foldAllRequest.addListener(_onFoldAllRequested);
     _ui!.selectPropertyRequest.addListener(_onSelectPropertyRequested);
+    if (_ui!.selectPropertyRequest.value != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _onSelectPropertyRequested());
+    }
     // Merged **once**, not per build: a fresh `Listenable` every rebuild makes
     // every cache bar under it unsubscribe and resubscribe, which during a zoom
     // flight is sixty times a second for nothing.

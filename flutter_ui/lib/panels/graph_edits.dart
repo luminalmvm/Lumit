@@ -9,6 +9,7 @@ import 'easing_curve.dart';
 import 'effect_param_row_frb.dart' show graphInputsOf;
 import 'graph_channels.dart';
 import 'graph_maths.dart';
+import 'clip_curve_clock.dart';
 import 'key_block.dart';
 import 'keyframe_controls_frb.dart' show asKeyed, scaledScalar;
 import 'layer_fold_frb.dart';
@@ -39,6 +40,7 @@ Map<GraphChannel, BridgeScalar> withLinkedPartners(
           next is BridgeScalar_Expression) {
         return;
       }
+      if (channel.clip case final clip?) was = clipCurveClock(was, channel.entry, clip);
       out[GraphChannel(
         path: channel.path,
         id: '${channel.id}@${half.id}',
@@ -46,6 +48,7 @@ Map<GraphChannel, BridgeScalar> withLinkedPartners(
         colourIndex: channel.colourIndex,
         scalar: was,
         entry: channel.entry,
+        clip: channel.clip,
         effect: channel.effect,
         param: half,
       )] = linkedPartnerScalar(asKeyed(channel.scalar), asKeyed(was), next);
@@ -156,6 +159,7 @@ void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
       (LayerReference, List<BridgeTransformProp>, List<BridgeScalar>)>{};
   final effects =
       <String, (LayerReference, Map<String, Map<String, BridgeScalar>>)>{};
+  final clipEffects = <(LayerReference, UuidValue), Map<String, Map<String, BridgeScalar>>>{};
   // A shape layer's contents are written whole, so every item's numbers on
   // one layer go in the one write.
   final shapes = <String,
@@ -171,14 +175,21 @@ void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     } else if (channel.retime) {
       // One Retime per layer, so there is nothing to batch: the write is
       // already one op and therefore one undo step.
-      channel.entry.layer.setRetimeProperty(value: next);
+      if (channel.clip case final clip?) {
+        channel.entry.layer.setClipRetime(clip: clip.id, value: clipCurveClock(next, channel.entry, clip, local: true));
+      } else {
+        channel.entry.layer.setRetimeProperty(value: next);
+      }
     } else if (channel.volume) {
       channel.entry.layer.setVolumeDb(value: next);
     } else if (channel.text case final source?) {
       writeTextSourceScalar(channel.entry.layer, source.counts, next);
     } else if (channel.effect != null && channel.param != null) {
-      final slot = effects[layerId] ??= (channel.entry.layer, {});
-      (slot.$2[channel.effect!.id.toString()] ??= {})[channel.component < 0
+      final clip = channel.clip;
+      final byEffect = clip != null
+          ? (clipEffects[(channel.entry.layer, clip.id)] ??= {})
+          : (effects[layerId] ??= (channel.entry.layer, {})).$2;
+      (byEffect[channel.effect!.id.toString()] ??= {})[channel.component < 0
           ? channel.param!.id
           : '${channel.param!.id}#${channel.component}'] = next;
     } else if (channel.animatorValue case final value?) {
@@ -221,6 +232,14 @@ void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
   });
   for (final (layer, props, values) in transforms.values) {
     layer.setTransforms(props: props, values: values);
+  }
+  for (final slot in clipEffects.entries) {
+    final (layer, clip) = slot.key;
+    final staged = layer.getClipEffects(clip: clip, onCompClock: true);
+    for (final instance in staged) {
+      slot.value[instance.id().toString()]?.forEach((id, value) => setChannelValue(instance, id, value));
+    }
+    layer.setEffects(effects: staged);
   }
   for (final (layer, byEffect) in effects.values) {
     for (final staged in [
@@ -289,6 +308,11 @@ void previewChannelEdits({
   final bigFrame = frame;
 
   if (lead.retime) {
+    if (lead.clip case final clip?) {
+      comp.renderFrameWithClipRetime(frame: frame, scale: scale, layer: layer, clip: clip.id,
+          retime: clipCurveClock(all[lead]!, lead.entry, clip, local: true));
+      return;
+    }
     comp.renderFrameWithRetime(
       frame: bigFrame,
       scale: scale,
@@ -317,7 +341,8 @@ void previewChannelEdits({
   final drivers = layer.getGraphDrivers();
   final driver =
       drivers.any((d) => d.id().toString() == lead.effect!.id.toString());
-  final staged = driver ? drivers : layer.getEffects();
+  final clip = lead.clip;
+  final staged = clip != null ? layer.getClipEffects(clip: clip.id, onCompClock: true) : driver ? drivers : layer.getEffects();
   for (final instance in staged) {
     all.forEach((channel, next) {
       if (!sameLayer(channel) ||

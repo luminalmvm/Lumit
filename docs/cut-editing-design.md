@@ -89,9 +89,11 @@ For each new source or entry point, establish three things before adding a gestu
 | Graph | Open a clip's graph effect to edit it against the programme in the current layout. Place the same graph from Project to give its output its own trim and effects. |
 | Camera, light, null, adjustment or bus | A scene layer has a timing bar on Cut. An adjustment covers its span. A bus represents a mix destination across the programme. Its header selects the bus for routing and mix edits. |
 
-Native footage with a layer Retime keeps that map on its layer. Giving an existing
-time map per-clip edits requires matching its picture and sound throughout the map,
-including expressions and changes of direction.
+Cut can split and trim footage with a Retime authored in Layers. Each piece keeps the
+original curve and its handles. Picture and sound follow the same source time through
+freezes and reversals. Cut's keyframe lane and graph editor show the selected property's
+keys in programme time. A clip selection edits that occurrence, and a layer selection
+edits the layer.
 
 | Editor's action | Shared behaviour | What depends on the source or target |
 | --- | --- | --- |
