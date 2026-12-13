@@ -220,7 +220,7 @@ fn publish_zero_copy(
     revision: Option<u64>,
 ) {
     let _ = mode;
-    let _trace = frame_trace::begin(comp, state.view_id(), frame, false);
+    let _trace = frame_trace::begin(comp, state.view_id(), frame, None);
     if let Some(shown) = stand_in(state, comp, frame, scale, document, true) {
         send_shared(state, frame, &shown, stream);
     }

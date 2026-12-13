@@ -14,6 +14,8 @@ def report(path, fps):
     requests, kind, slot, submitted = {}, {}, {}, {}
     shown, useful, exact = set(), set(), set()
     acquired, previous, swap = {}, {}, set()
+    runs, started, published = {}, {}, {}
+    shown_plays, active_us, forward = 0, 0, 0
     counts, moved, reasons = Counter(), Counter(), Counter()
     measures = defaultdict(list)
     lost, skipped, intervals, previous_time = 0, 0, 0, 0
@@ -31,20 +33,24 @@ def report(path, fps):
             counts[name] += 1
             if name == "lost":
                 lost += a
+            elif name == "play_start":
+                runs[request] = at, c
             elif name == "request":
                 if request in requests and at < previous_time:
                     raise ValueError("This file contains multiple runs. Use a fresh trace path.")
                 requests[request] = at
             elif name in ("play", "scrub"):
                 kind[request] = name
-                slot[request] = a, b
+                slot[request] = a, b, c
                 if name == "scrub" and request in requests:
                     measures["scrub queue"].append(at - requests[request])
                 requests.setdefault(request, at)
             elif name in ("stand_in", "blank", "requested_picture"):
                 kind[request] = name
             elif name == "submit":
-                submitted[key] = request, kind.get(request)
+                submitted[key] = request, kind.get(request), at
+            elif name == "publish":
+                published[key] = at
             elif name == "acquire":
                 acquired.setdefault(key, at)
             elif name == "present" and key not in shown:
@@ -52,18 +58,29 @@ def report(path, fps):
                 measures["present call"].append(c)
                 if key in acquired:
                     measures["acquire to present"].append(at - acquired[key])
-                owner, image = submitted.get(key, (0, None))
+                owner, image, staged = submitted.get(key, (0, None, 0))
+                if key in published and staged:
+                    measures["submit to publish"].append(published[key] - staged)
+                    if key in acquired:
+                        measures["publish to first acquire"].append(acquired[key] - published[key])
                 if not owner or owner not in requests:
                     counts["unmatched"] += 1
                     continue
                 elapsed = at - requests[owner]
                 if image == "play":
                     measures["playback preparation to present"].append(elapsed)
-                    frame, view = slot[owner]
-                    last = previous.get((a, view))
-                    previous[a, view] = at, frame
-                    if last and frame > last[1]:
+                    shown_plays += 1
+                    frame, view, run = slot[owner]
+                    previous_key = run, view
+                    if run and run in runs and run not in started:
+                        measures["play command to first present"].append(at - runs[run][0])
+                        started[run] = frame
+                    last = previous.get(previous_key)
+                    previous[previous_key] = at, frame
+                    if last and frame > last[1] and runs.get(run, (0, 1))[1] == 1:
                         gap = at - last[0]
+                        forward += 1
+                        active_us += gap
                         measures["forward playback interval"].append(gap)
                         skipped += frame - last[1] - 1
                         if fps and gap > 1_500_000 / fps:
@@ -91,7 +108,10 @@ def report(path, fps):
                 moved[name] += a
             previous_time = at
     print(f"{counts['request']} scrub requests, {counts['scrub']} started, {len(exact)} requested pictures presented")
-    print(f"{counts['play']} playback frames prepared, {len(shown)} distinct images presented in all modes")
+    print(f"{len(started)} of {len(runs)} playback starts reached presentation")
+    print(f"{counts['play']} playback frames begun, {shown_plays} shown, {len(shown)} distinct images shown in all modes")
+    if active_us > 0:
+        print(f"{forward * 1_000_000 / active_us:.2f} presentations per second within forward playback runs")
     print(f"{counts['discard']} discarded, {counts['unmatched']} unmatched presentations, {lost} lost events")
     for label, series in measures.items():
         series.sort()

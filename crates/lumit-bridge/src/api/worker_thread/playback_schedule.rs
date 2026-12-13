@@ -1,0 +1,561 @@
+use super::*;
+
+#[frb(ignore)]
+pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
+    for done in state.prefetcher.drain() {
+        state.renderer.preload_decoded(done);
+    }
+
+    if let Some(playback) = &mut state.playback {
+        if !playback.pre_rolled && playback.pre_roll_done(playback.ready_frames().count()) {
+            playback.pre_rolled = true;
+            let document = playback.pending_audio.take();
+            let start = playback.sound_at(playback.from as f64 / playback.fps);
+
+            playback.started = web_time::Instant::now();
+            start_audio(playback.comp.id, start, document, playback.slow);
+            playback.settle_audio();
+        }
+        shuttle::follow(playback);
+    }
+
+    if let Some(playback) = &mut state.playback {
+        let queued: Vec<u64> = playback.ready_frames().collect();
+        if let Some(chosen) = playback.present_choice(&queued) {
+            let Some((frame, prepared)) = playback.ring.drain(..=chosen).last() else {
+                return;
+            };
+            let now = web_time::Instant::now();
+            playback.last_presented = Some(now);
+
+            let late = playback
+                .next_present_due
+                .map(|due| now.saturating_duration_since(due));
+            if matches!(playback.mode, BridgePlaybackMode::EveryFrame) {
+                let period = std::time::Duration::from_secs_f64(1.0 / playback.fps.max(1.0));
+                playback.next_present_due = Some(crate::playback::next_present_due(
+                    playback.next_present_due,
+                    now,
+                    period,
+                ));
+                state.present_due = playback.next_present_due;
+            }
+
+            state.last_shown = Some((playback.view, playback.comp.clone(), frame, playback.scale));
+            state.fill_exhausted = false;
+
+            if matches!(playback.mode, BridgePlaybackMode::EveryFrame) && !playback.reverse {
+                chase_audio(playback, frame, late);
+            }
+            let present_started = web_time::Instant::now();
+
+            let period = 1.0 / playback.fps.max(1.0);
+            let room = (playback.ring.len() * 2 >= playback.capacity())
+                .then(|| period * 1.5 - late.map_or(0.0, |l| l.as_secs_f64()))
+                .filter(|room| *room > period);
+            let program = playback.comp.id;
+            prepared.present(&mut state.renderer, frame, stream, playback.view);
+
+            playback
+                .present_costs
+                .push(present_started.elapsed().as_secs_f64());
+
+            item::follow(state, stream, program, frame, room);
+            let waiting = std::mem::take(&mut state.scope_waiting);
+            if !waiting.is_empty() {
+                for req in waiting {
+                    if let Err(err) = trace_scope(req, state, stream) {
+                        note!("Dropping the trace: {err}");
+                    }
+                }
+                return;
+            }
+            let Some(playback) = &mut state.playback else {
+                return;
+            };
+            playback.report_pace();
+            return;
+        }
+    }
+
+    let Some(playback) = &mut state.playback else {
+        return;
+    };
+
+    if playback.ring.len() < playback.capacity() {
+        let (document, revision) = {
+            let Ok(document) = state.project.state() else {
+                return;
+            };
+            let Ok(document) = document.read() else {
+                return;
+            };
+            document.store.snapshot_and_revision()
+        };
+
+        if revision != playback.revision {
+            playback.revision = revision;
+            #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+            state.renderer.prepare_project_pipelines(&document);
+            if let Some(stale) = playback.ring.get(1).map(|(frame, _)| *frame) {
+                playback.ring.truncate(1);
+                playback.next = stale;
+                playback.ended = false;
+            }
+            refresh_audio(playback, &document);
+        }
+        if playback.has_more() {
+            let document = viewed_kept(
+                &mut state.viewed,
+                state.prefix,
+                state.camera_views.get(&playback.view).copied(),
+                revision,
+                document,
+            );
+
+            let tier = crate::realtime::tier();
+            let quality = playback_quality(playback.scale, playback.mode, tier);
+            let comp_id = playback.comp.id;
+
+            let bgra = zero_copy_wants_bgra();
+
+            let preview_cache = crate::framecache::preview_enabled();
+            if preview_cache {
+                state.renderer.sync_colour(&document);
+            }
+
+            let quality = if preview_cache
+                && matches!(playback.mode, BridgePlaybackMode::Adaptive)
+                && tier > 1
+            {
+                let own = quality_for(playback.scale);
+                let (next, view) = (
+                    playback.next,
+                    state.view_id.load(std::sync::atomic::Ordering::Relaxed),
+                );
+                let name =
+                    state
+                        .names
+                        .get_or_compute(revision, view, comp_id, next, own.tag(), || {
+                            state
+                                .renderer
+                                .frame_key_presynced(&document, comp_id, next, own)
+                        });
+                if name.is_some_and(|key| held_in_a_tier(&state.renderer, &state.disk, key, bgra)) {
+                    own
+                } else {
+                    quality
+                }
+            } else {
+                quality
+            };
+
+            if preview_cache && matches!(playback.mode, BridgePlaybackMode::EveryFrame) {
+                let peek = playback.next;
+
+                let view = state.view_id.load(std::sync::atomic::Ordering::Relaxed);
+                let name = state.names.get_or_compute(
+                    revision,
+                    view,
+                    comp_id,
+                    peek,
+                    quality.tag(),
+                    || {
+                        state
+                            .renderer
+                            .frame_key_presynced(&document, comp_id, peek, quality)
+                    },
+                );
+                if let Some(key) = name {
+                    if !state.renderer.has_frame_texture(key, bgra)
+                        && !playback.ring.is_empty()
+                        && card_backed_up(&state.renderer)
+                    {
+                        crate::turns::pause(std::time::Duration::from_micros(500));
+                        return;
+                    }
+                    if !state.renderer.has_frame_texture(key, bgra)
+                        && !crate::framecache::contains(key)
+                    {
+                        let asked_ago =
+                            state.disk_wanted.get(&key).map(|want| want.asked.elapsed());
+                        let banked = !playback.ring.is_empty();
+                        if crate::playback::wait_for_disk(asked_ago, banked) {
+                            crate::turns::pause(std::time::Duration::from_micros(500));
+                            return;
+                        }
+                        if asked_ago.is_some() {
+                            state.disk_wanted.remove(&key);
+                        }
+                    }
+                }
+            }
+            if let Some(frame) = playback.advance() {
+                let speed = playback.speed;
+                let reach = crate::playback::PREFETCH_AHEAD * speed;
+                let coming: Vec<u64> = if playback.reverse {
+                    let stop = frame.saturating_sub(reach);
+                    let start = playback
+                        .prefetched_to
+                        .map_or(frame, |posted| posted.min(frame));
+                    (stop..start)
+                        .rev()
+                        .filter(|ahead| (frame - ahead).is_multiple_of(speed))
+                        .collect()
+                } else {
+                    let ahead_to = frame.saturating_add(reach).min(playback.last);
+                    let from = playback
+                        .prefetched_to
+                        .map_or(frame + 1, |posted| posted + 1)
+                        .max(frame + 1);
+                    (from..=ahead_to)
+                        .filter(|ahead| (ahead - frame).is_multiple_of(speed))
+                        .collect()
+                };
+                let mut coming_held = true;
+                for &future in &coming {
+                    let view = state.view_id.load(std::sync::atomic::Ordering::Relaxed);
+                    let name = preview_cache
+                        .then(|| {
+                            state.names.get_or_compute(
+                                revision,
+                                view,
+                                comp_id,
+                                future,
+                                quality.tag(),
+                                || {
+                                    state
+                                        .renderer
+                                        .frame_key_presynced(&document, comp_id, future, quality)
+                                },
+                            )
+                        })
+                        .flatten();
+
+                    let held = name
+                        .is_some_and(|key| held_in_a_tier(&state.renderer, &state.disk, key, bgra));
+                    coming_held &= held;
+                    if !held {
+                        let wants = state
+                            .renderer
+                            .prefetch_wants(&document, comp_id, future, quality);
+                        state.prefetcher.request(wants);
+                    }
+
+                    if let Some(key) = name {
+                        let provenance = lumit_render::headless::FrameProvenance {
+                            comp: comp_id,
+                            frame: future,
+                            scale_q: lumit_render::headless::preview_scale_q(quality),
+                            quality,
+                        };
+                        let uploaded = line_up_frame(
+                            &mut state.renderer,
+                            &state.disk,
+                            &mut state.disk_wanted,
+                            key,
+                            provenance,
+                        );
+                        if uploaded {
+                            mark_banked(
+                                state.published_bar,
+                                &mut state.bar_strip,
+                                &mut state.bar_dirty,
+                                comp_id,
+                                future,
+                                provenance.scale_q,
+                            );
+                        }
+                    }
+                }
+                if let Some(&edge) = coming.last() {
+                    playback.prefetched_to = Some(edge);
+                }
+
+                if let Some(start) = playback.loops_to.filter(|_| preview_cache) {
+                    let left = playback.last.saturating_sub(frame);
+                    let reach = start
+                        .saturating_add(DISK_PRE_ASK.saturating_sub(left))
+                        .min(frame);
+                    let from = playback.turn_lined_to.map_or(start, |done| done + 1);
+                    for early in from..reach {
+                        let view = state.view_id.load(std::sync::atomic::Ordering::Relaxed);
+                        let name = state.names.get_or_compute(
+                            revision,
+                            view,
+                            comp_id,
+                            early,
+                            quality.tag(),
+                            || {
+                                state
+                                    .renderer
+                                    .frame_key_presynced(&document, comp_id, early, quality)
+                            },
+                        );
+                        if let Some(key) = name {
+                            let provenance = lumit_render::headless::FrameProvenance {
+                                comp: comp_id,
+                                frame: early,
+                                scale_q: lumit_render::headless::preview_scale_q(quality),
+                                quality,
+                            };
+                            line_up_frame(
+                                &mut state.renderer,
+                                &state.disk,
+                                &mut state.disk_wanted,
+                                key,
+                                provenance,
+                            );
+                        }
+                        playback.turn_lined_to = Some(early);
+                    }
+                }
+
+                let cached_span = coming_held && !coming.is_empty();
+                if !playback.reverse && !cached_span {
+                    let fps = document.comp(comp_id).map_or(60.0, |c| c.frame_rate.fps());
+                    let window = crate::playback::cut_window(
+                        frame,
+                        playback.cut_ahead_to,
+                        fps,
+                        speed,
+                        playback.last,
+                    );
+                    if let Some((after, through)) = window {
+                        let wants = state
+                            .renderer
+                            .cut_wants(&document, comp_id, after, through, quality);
+
+                        let frames_ahead = (through - frame) / speed.max(1);
+                        state.prefetcher.request_ahead(wants, frames_ahead);
+                        playback.cut_ahead_to = Some(through);
+                    }
+                }
+
+                let _trace =
+                    frame_trace::begin(comp_id, playback.view, frame, Some(playback.session));
+                let exact = matches!(playback.mode, BridgePlaybackMode::EveryFrame);
+                #[cfg(target_arch = "wasm32")]
+                if web::footage_waits(state, &document, comp_id, frame, quality) {
+                    return;
+                }
+                if exact {
+                    state.renderer.set_exact_playback_render(true);
+                }
+                let started = web_time::Instant::now();
+                let before = over_budget::mark(state);
+                let rendered = prepare_frame(
+                    state,
+                    &document,
+                    comp_id,
+                    frame,
+                    quality,
+                    bgra,
+                    Some(revision),
+                );
+                if exact {
+                    state.renderer.set_exact_playback_render(false);
+                }
+
+                let Some(playback) = &mut state.playback else {
+                    return;
+                };
+                match rendered {
+                    Ok(prepared) => {
+                        let picture = playback_picture::PlaybackPicture::new(
+                            &mut state.renderer,
+                            prepared,
+                            playback.view,
+                        );
+                        let cost = started.elapsed().as_secs_f64();
+                        playback.ring.push_back((frame, picture));
+                        playback.costs.push(cost);
+
+                        if matches!(playback.mode, BridgePlaybackMode::Adaptive) {
+                            crate::realtime::observe(
+                                playback.observed_cost(cost),
+                                playback.fps,
+                                crate::realtime::tier_scale(tier),
+                            );
+                        }
+                    }
+                    Err(err) => {
+                        note!("Playback stopped: {err}");
+                        let revision = playback.revision;
+                        state.playback = None;
+                        _ = stream.add(WorkerResponse::PlaybackEnded);
+                        over_budget::tell(state, stream, before, revision, comp_id, false);
+                    }
+                }
+                return;
+            }
+        }
+
+        if playback.ring.is_empty() {
+            let period = std::time::Duration::from_secs_f64(1.0 / playback.fps.max(1.0));
+            if playback
+                .last_presented
+                .is_some_and(|at| at.elapsed() < period)
+            {
+                crate::turns::pause(std::time::Duration::from_micros(500));
+                return;
+            }
+            state.playback = None;
+            _ = stream.add(WorkerResponse::PlaybackEnded);
+            return;
+        }
+    }
+
+    let queued: Vec<u64> = playback.ready_frames().collect();
+    if let Some(wait) = playback.wait_until_present(&queued) {
+        const SPIN: std::time::Duration = std::time::Duration::from_millis(2);
+        if wait > SPIN {
+            crate::turns::pause((wait - SPIN).min(std::time::Duration::from_millis(4)));
+        } else {
+            crate::turns::spin(wait);
+        }
+    } else if queued.is_empty() && !playback.ring.is_empty() {
+        crate::turns::pause(std::time::Duration::from_micros(450));
+    }
+}
+
+#[frb(ignore)]
+pub(super) fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Result<(), BridgeError> {
+    state.set_view_id(req.view);
+
+    state.presented = None;
+    look_at(state, req.view);
+    let (document, revision) = {
+        let document = state.project.state()?;
+        let document = document.read().map_err(|_| BridgeError::ReadFailed)?;
+        document.store.snapshot_and_revision()
+    };
+
+    let document = viewed_through(state.prefix, state.camera_view(), document);
+    let comp = document.comp(req.comp.id).ok_or(BridgeError::InvalidComp)?;
+    let comp_id = req.comp.id;
+    let fps = comp.frame_rate.fps();
+
+    let frames = comp
+        .frame_rate
+        .frame_at(lumit_core::time::CompTime(comp.duration.0));
+    let last = frames.max(1).saturating_sub(1) as u64;
+
+    let (first, last) = match req.until {
+        Some(until) if req.reverse => (until.min(last), last),
+        Some(until) => (0, until.min(last)),
+        None => (0, last),
+    };
+
+    let from = if req.reverse {
+        req.from.min(last)
+    } else if req.from >= last {
+        0
+    } else {
+        req.from
+    };
+
+    let speed = req.speed.clamp(1, 8) as usize;
+    let slow = req.slow.clamp(1, 8);
+
+    let session = frame_trace::play_start(req.view, from, speed as u64);
+    let leg = (comp_id, from, last);
+    let loops_to = (state.last_leg == Some(leg) && !req.reverse && speed == 1).then_some(from);
+    state.last_leg = Some(leg);
+    if crate::framecache::preview_enabled() && state.disk.stats().1 > 0 {
+        let quality = quality_for(req.scale);
+        let bgra = zero_copy_wants_bgra();
+
+        state.renderer.sync_colour(&document);
+
+        let asks: Vec<u64> = if req.reverse {
+            (from.saturating_sub(DISK_PRE_ASK)..=from)
+                .rev()
+                .step_by(speed)
+                .collect()
+        } else {
+            (from..=from.saturating_add(DISK_PRE_ASK).min(last))
+                .step_by(speed)
+                .collect()
+        };
+        let view = state.view_id();
+        for frame in asks {
+            let name =
+                state
+                    .names
+                    .get_or_compute(revision, view, comp_id, frame, quality.tag(), || {
+                        state
+                            .renderer
+                            .frame_key_presynced(&document, comp_id, frame, quality)
+                    });
+            let Some(key) = name else { continue };
+            if wants_disk_lead(
+                state.renderer.has_frame_texture(key, bgra),
+                crate::framecache::contains(key),
+                state.disk.contains(key),
+                state.disk_wanted.contains_key(&key),
+            ) {
+                state.disk_wanted.insert(
+                    key,
+                    DiskWant {
+                        provenance: lumit_render::headless::FrameProvenance {
+                            comp: comp_id,
+                            frame,
+                            scale_q: lumit_render::headless::preview_scale_q(quality),
+                            quality,
+                        },
+                        asked: web_time::Instant::now(),
+                    },
+                );
+                _ = state
+                    .disk
+                    .tx
+                    .send(lumit_render::diskio::Cmd::Load { hash: key, bgra });
+            }
+        }
+    }
+
+    state.playback = Some(Playback {
+        session,
+        comp: req.comp,
+        view: req.view,
+        pending_audio: req.audio,
+        next: from,
+        last,
+        first,
+        reverse: req.reverse,
+        speed: speed as u64,
+        slow,
+        ended: false,
+        pre_rolled: false,
+
+        mode: if speed > 1 {
+            BridgePlaybackMode::Adaptive
+        } else {
+            req.mode
+        },
+        scale: req.scale,
+        fps: if fps > 0.0 { fps } else { 60.0 } / f64::from(slow),
+        from,
+        started: web_time::Instant::now(),
+        last_presented: None,
+
+        next_present_due: state.present_due.take(),
+        ring: std::collections::VecDeque::new(),
+        revision,
+        costs: crate::playback::CostWindow::default(),
+        prefetched_to: None,
+        cut_ahead_to: None,
+        loops_to,
+        turn_lined_to: None,
+        audio_held_for_picture: false,
+        on_time_run: 0,
+        audio_settles: None,
+        skipped: 0,
+        present_costs: crate::playback::CostWindow::default(),
+        pace_reported: web_time::Instant::now(),
+    });
+
+    crate::realtime::reset();
+    Ok(())
+}

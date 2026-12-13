@@ -128,11 +128,19 @@ impl Drop for Scope {
     }
 }
 
-pub fn begin(comp: Uuid, view: u32, frame: u64, playback: bool) -> Scope {
+pub fn play_start(view: u32, from: u64, speed: u64) -> u64 {
+    let Some(trace) = &*TRACE else { return 0 };
+    let id = trace.number();
+    trace.write(id, "play_start", [from, u64::from(view), speed]);
+    id
+}
+
+pub fn begin(comp: Uuid, view: u32, frame: u64, session: Option<u64>) -> Scope {
     let Some(trace) = &*TRACE else {
         return Scope(None);
     };
-    let same = (!playback)
+    let same = session
+        .is_none()
         .then(|| {
             let mut requests = trace.requests.lock().ok()?;
             let key = (comp, view, frame);
@@ -146,8 +154,8 @@ pub fn begin(comp: Uuid, view: u32, frame: u64, playback: bool) -> Scope {
     let previous = ACTIVE.replace(id);
     trace.write(
         id,
-        if playback { "play" } else { "scrub" },
-        [frame, u64::from(view), 0],
+        if session.is_some() { "play" } else { "scrub" },
+        [frame, u64::from(view), session.unwrap_or_default()],
     );
     Scope(Some(previous))
 }

@@ -115,3 +115,20 @@ ANGLE's Vulkan backend. WebView2 owns presentation of the browser window.
 - On Windows, build the OFX CMake project with `LUMIT_TEST_GPU_DELIVERY=ON`.
   Point `LUMIT_RESOLVE_INTEROP_TEST` at `lumit_vulkan_delivery_test.exe` and
   run `cargo test -p lumit-render --features desktop-vulkan --lib resolve_imports_vulkan_pixels_in_another_process -- --ignored`.
+
+### Measuring a desktop session
+
+Set `LUMIT_FRAME_TRACE` to a new file before starting the editor. Play a
+section, stop and scrub. Close the editor and run
+`python scripts/frame-profile.py <file> --fps 60` from the repository root.
+Use the composition frame rate for the hitch threshold. The trace is opt-in
+and contains timings, counters and transient numeric IDs. It omits paths and
+project names. Repeat with tracing off to check for measurement overhead.
+
+A presentation means the window system accepted a swap containing the
+Viewer image. This measures the application through the compositor submission
+and cannot report when the monitor displayed it. Repainting an old image
+does not count twice. The interval calculation excludes pauses between runs
+and shuttle speeds above one. The first picture after a seek can be a
+temporary image. The requested picture is timed separately. Frames prepared
+ahead of a stop may never be shown. Discard any run reporting lost events.
