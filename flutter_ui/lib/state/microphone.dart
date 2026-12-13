@@ -14,8 +14,6 @@ class MicrophoneRecording extends ChangeNotifier {
   CutRecording? _input;
   Timer? _timer;
   LumitUiState? _ui;
-  int? _syncFrame;
-  int _leadIn = 0;
   bool _withPlayback = false;
   bool _disposed = false;
   bool busy = false;
@@ -96,8 +94,7 @@ class MicrophoneRecording extends ChangeNotifier {
           final placed = comp.cutPlaceRecording(
               take: take,
               target: target,
-              atFrame: _syncFrame ?? at,
-              offset: _leadIn,
+              atFrame: at,
               name: l10n.cutMicTakeName);
           app.notifyDocumentChanged();
           if (!_disposed && ui.selectedComp == comp) {
@@ -143,26 +140,10 @@ class MicrophoneRecording extends ChangeNotifier {
     try {
       ui.scrubTo(at);
       if (at < last) {
-        ui.frameArrived.addListener(_firstFrame);
         ui.play(loopMode: LoopMode.once, range: (start: 0, end: last + 1));
         _withPlayback = true;
       }
-    } catch (_) {
-      ui.frameArrived.removeListener(_firstFrame);
-    }
-  }
-
-  void _firstFrame() {
-    final ui = _ui;
-    if (ui == null || !ui.playing.value) return;
-    ui.frameArrived.removeListener(_firstFrame);
-    scheduleMicrotask(() {
-      if (busy || _ui != ui || !ui.playing.value) return;
-      final status = _input?.meter();
-      if (status == null) return;
-      _leadIn = status.frames;
-      _syncFrame = ui.playheadFrame.value;
-    });
+    } catch (_) {}
   }
 
   Future<void> stop() {
@@ -179,7 +160,6 @@ class MicrophoneRecording extends ChangeNotifier {
     _timer = null;
     final ui = _ui;
     _ui = null;
-    ui?.frameArrived.removeListener(_firstFrame);
     if (_withPlayback && (ui?.playing.value ?? false)) {
       try {
         ui!.stopPlayback(restorePlayhead: false);
@@ -190,8 +170,6 @@ class MicrophoneRecording extends ChangeNotifier {
     await save();
     busy = false;
     _input = null;
-    _syncFrame = null;
-    _leadIn = 0;
     layer = null;
     meter = null;
     _closing = null;

@@ -131,6 +131,7 @@ struct NodeState {
 /// rack thread and an export; none may be shared, since each block carries
 /// on from the one before.
 pub struct MixWork {
+    inputs: Vec<Option<Vec<f32>>>,
     pub(crate) sidechain_monitor: Option<ListenSidechain>,
     /// A [`SCRATCH_FRAMES`] stereo buffer per node.
     scratch: Box<[f32]>,
@@ -158,12 +159,68 @@ pub struct MixWork {
     jog: Box<[f32]>,
 }
 
+pub struct MixHistory {
+    limiter: Limiter,
+    duck: Vec<Follower>,
+    pending: Vec<(usize, Vec<f32>)>,
+}
+
 impl MixWork {
+    pub fn history(&self, plan: &MixPlan) -> MixHistory {
+        MixHistory {
+            limiter: self.limiter.clone(),
+            duck: self
+                .nodes
+                .iter()
+                .take(plan.nodes.len())
+                .map(|n| n.duck)
+                .collect(),
+            pending: self
+                .inputs
+                .iter()
+                .enumerate()
+                .filter_map(|(i, input)| input.as_ref().map(|samples| (i, samples.clone())))
+                .collect(),
+        }
+    }
+
+    pub fn resume(&mut self, plan: &MixPlan, history: MixHistory) {
+        self.seen = plan.id;
+        self.limiter = history.limiter;
+        for (node, duck) in self.nodes.iter_mut().zip(history.duck) {
+            node.duck = duck;
+        }
+        for (i, samples) in history.pending {
+            if let Some(Some(input)) = self.inputs.get_mut(i) {
+                input.clear();
+                input.extend(samples);
+            }
+        }
+    }
+}
+
+impl MixWork {
+    pub fn observe_input(&mut self, node: u16, frames: usize) {
+        let i = usize::from(node);
+        if i >= MAX_NODES {
+            return;
+        }
+        if self.inputs.len() <= i {
+            self.inputs.resize_with(i + 1, || None);
+        }
+        self.inputs[i] = Some(Vec::with_capacity(frames.saturating_mul(2)));
+    }
+
+    pub fn observed_input(&mut self, node: u16) -> Option<&mut Vec<f32>> {
+        self.inputs.get_mut(usize::from(node))?.as_mut()
+    }
+
     /// A mix's buffers for sound at `rate`, made here and never again.
     #[must_use]
     pub fn new(rate: u32) -> Self {
         Self {
             sidechain_monitor: None,
+            inputs: Vec::new(),
             scratch: vec![0.0; MAX_NODES * SCRATCH_FRAMES * 2].into_boxed_slice(),
             input: vec![0.0; SCRATCH_FRAMES * 2].into_boxed_slice(),
             gains: vec![0.0; SCRATCH_FRAMES * 2].into_boxed_slice(),
@@ -341,7 +398,11 @@ pub(crate) fn read_clip(clip: &PlacedClip, start: usize, dst: &mut [f32], gain: 
                 return;
             };
             for (k, (s, o)) in run.chunks_exact(2).zip(d.chunks_exact_mut(2)).enumerate() {
-                let g = if gain { clip_gain(clip, first + into + k) } else { [1.0; 2] };
+                let g = if gain {
+                    clip_gain(clip, first + into + k)
+                } else {
+                    [1.0; 2]
+                };
                 o[0] += s[0] * g[0];
                 o[1] += s[1] * g[1];
             }
@@ -349,25 +410,43 @@ pub(crate) fn read_clip(clip: &PlacedClip, start: usize, dst: &mut [f32], gain: 
 }
 
 fn clip_gain(clip: &PlacedClip, frame: usize) -> [f32; 2] {
-    clip.envelope.as_ref().map_or(clip.gain, |envelope| envelope.gain_at(frame))
+    clip.envelope
+        .as_ref()
+        .map_or(clip.gain, |envelope| envelope.gain_at(frame))
 }
 
 #[allow(clippy::too_many_arguments)]
 fn add_racked_clip(
-    plan: &MixPlan, clip: &PlacedClip, rack: u16, start: usize, dst: &mut [f32],
-    input: &mut [f32], wet: &mut [f32], racks: &mut dyn RackSource,
+    plan: &MixPlan,
+    clip: &PlacedClip,
+    rack: u16,
+    start: usize,
+    dst: &mut [f32],
+    input: &mut [f32],
+    wet: &mut [f32],
+    racks: &mut dyn RackSource,
 ) -> usize {
     let tail = plan.racks[usize::from(rack)].ring.tail();
     let len = clip.len.saturating_add(tail);
-    let Some((at, first, count)) = MixPlan::sounding_span(clip.start_frame, len, start, start + dst.len() / 2) else {
+    let Some((at, first, count)) =
+        MixPlan::sounding_span(clip.start_frame, len, start, start + dst.len() / 2)
+    else {
         return 0;
     };
     let input = &mut input[..count * 2];
     let wet = &mut wet[..count * 2];
     input.fill(0.0);
-    let missed = if racks.needs_clip_input() { read_clip(clip, start + at, input, false) } else { 0 };
+    let missed = if racks.needs_clip_input() {
+        read_clip(clip, start + at, input, false)
+    } else {
+        0
+    };
     racks.output(plan, rack, start + at, input, wet);
-    for (n, (sum, samples)) in dst[at * 2..].chunks_exact_mut(2).zip(wet.chunks_exact(2)).enumerate() {
+    for (n, (sum, samples)) in dst[at * 2..]
+        .chunks_exact_mut(2)
+        .zip(wet.chunks_exact(2))
+        .enumerate()
+    {
         let gain = clip_gain(clip, first + n);
         sum[0] += samples[0] * gain[0];
         sum[1] += samples[1] * gain[1];
@@ -412,7 +491,14 @@ impl MixPlan {
         let mut missed = 0;
         let mut at = start;
         for chunk in out.chunks_mut(SCRATCH_FRAMES * 2) {
-            missed += self.mix_chunk(at, chunk, work, racks, acc.as_deref_mut(), (stop_at, &mut [], 0));
+            missed += self.mix_chunk(
+                at,
+                chunk,
+                work,
+                racks,
+                acc.as_deref_mut(),
+                (stop_at, &mut [], 0),
+            );
             at += chunk.len() / 2;
         }
         missed
@@ -424,12 +510,18 @@ impl MixPlan {
         out: &mut [f32],
         work: &mut MixWork,
         racks: &mut dyn RackSource,
-        node: u16,
-        sidechains: &mut [crate::rack::RackSidechain],
-        offset: usize,
+        tap: (u16, &mut [crate::rack::RackSidechain], usize),
     ) -> usize {
+        let (node, sidechains, offset) = tap;
         work.adopt(self);
-        self.mix_chunk(start, out, work, racks, None, (Some(node), sidechains, offset))
+        self.mix_chunk(
+            start,
+            out,
+            work,
+            racks,
+            None,
+            (Some(node), sidechains, offset),
+        )
     }
 
     fn mix_chunk(
@@ -488,7 +580,12 @@ impl MixPlan {
         }
 
         let mut missed = 0;
-        for (index, clip) in self.clips.iter().enumerate().filter(|(_, clip)| !clip.silent) {
+        for (index, clip) in self
+            .clips
+            .iter()
+            .enumerate()
+            .filter(|(_, clip)| !clip.silent)
+        {
             let dst = if clip.node == NONE {
                 if stop_at.is_some() {
                     continue;
@@ -517,6 +614,13 @@ impl MixPlan {
             let own = &mut own[..len];
             if node.mono {
                 fold_to_mono(own);
+            }
+            if stop_at.is_none() {
+                if let Some(Some(input)) = work.inputs.get_mut(i) {
+                    if input.capacity().saturating_sub(input.len()) >= own.len() {
+                        input.extend_from_slice(own);
+                    }
+                }
             }
             if stop_at.map(usize::from) == Some(i) {
                 out.copy_from_slice(own);
@@ -571,7 +675,10 @@ impl MixPlan {
                 *v *= g;
             }
             if stop_at.is_some() {
-                for tap in sidechains.iter_mut().filter(|tap| usize::from(tap.node) == i) {
+                for tap in sidechains
+                    .iter_mut()
+                    .filter(|tap| usize::from(tap.node) == i)
+                {
                     if let Some(samples) = tap.samples.get_mut(offset..offset + len) {
                         samples.copy_from_slice(own);
                     }
@@ -605,7 +712,10 @@ impl MixPlan {
         }
 
         if let Some(listen) = sidechain_monitor {
-            let key = self.racks.iter().flat_map(|rack| &rack.sidechains)
+            let key = self
+                .racks
+                .iter()
+                .flat_map(|rack| &rack.sidechains)
                 .find_map(|&(effect, key)| (effect == listen.effect).then_some(usize::from(key)))
                 .and_then(|key| scratch.get(key * stride..key * stride + len));
             if let Some(samples) = key {

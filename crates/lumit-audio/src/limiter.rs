@@ -19,6 +19,7 @@ const LOOKAHEAD_SECONDS: f64 = 0.0015;
 
 const RELEASE_SECONDS: f64 = 0.05;
 
+#[derive(Clone)]
 pub struct Limiter {
     lookahead: usize,
     /// The input of the last `lookahead` frames, stereo, oldest at `pos`.

@@ -38,15 +38,16 @@ pub mod mix;
 pub mod peaks;
 pub mod plan;
 pub mod rack;
+mod rack_thread;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod recording;
-mod rack_thread;
 mod slow;
 pub mod spectra;
 pub mod speed;
 pub mod stereo_peaks;
 pub mod stream;
 pub mod sync;
+pub mod transport;
 #[cfg(target_arch = "wasm32")]
 mod web;
 
@@ -74,6 +75,7 @@ struct Shared {
     /// ([`Shared::clock_frames`]).
     step: AtomicUsize,
     stepped_at: AtomicU64,
+    timeline: transport::History,
     playing: AtomicBool,
     /// The monitor mute: the device is handed silence while the mix, the
     /// clock and the meters carry on as if it were heard. Not document data,
@@ -116,6 +118,7 @@ impl Shared {
             playhead: AtomicUsize::new(0),
             step: AtomicUsize::new(0),
             stepped_at: AtomicU64::new(0),
+            timeline: transport::History::new(),
             playing: AtomicBool::new(false),
             muted: AtomicBool::new(false),
             sidechain_monitor: arc_swap::ArcSwapOption::empty(),
@@ -416,7 +419,9 @@ impl AudioEngine {
             .build_output_stream(
                 &config.config(),
                 move |out: &mut [f32], info: &cpal::OutputCallbackInfo| {
+                    let when = nanos();
                     let stamp = info.timestamp();
+                    let began = cb.playhead.load(Ordering::Relaxed);
                     if let Some(gap) = stamp.playback.duration_since(&stamp.callback) {
                         let frames = gap.as_secs_f64() * f64::from(device_rate);
                         late += (frames - late) * LATENCY_SMOOTHING;
@@ -433,7 +438,17 @@ impl AudioEngine {
                         meter,
                         out,
                         channels,
-                    )
+                    );
+                    if edge.playing {
+                        cb.timeline.push(
+                            when,
+                            began,
+                            edge.next,
+                            device_rate,
+                            &cb,
+                            out.len() / channels.max(1),
+                        );
+                    }
                 },
                 move |err| {
                     // A hiccup carries on with the next callback. A device
@@ -500,7 +515,11 @@ impl AudioEngine {
 
     pub fn load_plan_at(&self, plan: Arc<plan::MixPlan>, start: f64, play: bool) {
         let frame = (start.max(0.0) * f64::from(self.device_rate)) as usize;
-        let timeout = if plan.racks.is_empty() { START_WAIT } else { COLD_RACK_WAIT };
+        let timeout = if plan.racks.is_empty() {
+            START_WAIT
+        } else {
+            COLD_RACK_WAIT
+        };
         self.pause();
         {
             let mut active = self.shared.plan.write();
@@ -865,7 +884,10 @@ fn fill(
         let frames = wanted.min(total.saturating_sub(playhead));
         let mixed = &mut scratch[..frames * 2];
         missed += plan.mix_block(playhead, mixed, work, &mut rings, Some(&mut acc), None);
-        if let Some(loudness) = loudness.as_deref_mut().filter(|_| work.sidechain_monitor.is_none()) {
+        if let Some(loudness) = loudness
+            .as_deref_mut()
+            .filter(|_| work.sidechain_monitor.is_none())
+        {
             loudness.add(mixed);
         }
         for (frame, s) in chunk.chunks_exact_mut(channels).zip(mixed.chunks_exact(2)) {

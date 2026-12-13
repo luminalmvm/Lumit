@@ -56,15 +56,16 @@ use uuid::Uuid;
 pub(crate) mod automation;
 mod engine;
 pub(crate) mod loudness;
-pub(crate) mod measure;
 mod master_peaks;
+pub(crate) mod measure;
 pub(crate) mod mix_peaks;
 pub(crate) mod positions;
+pub(crate) mod prepare_mix;
 pub(crate) mod preview;
-mod prepare_mix;
 pub(crate) mod record;
 pub(crate) mod scrub;
 mod signature;
+pub(crate) mod transport;
 
 #[cfg(test)]
 use signature::{desk_signature, jobs_signature};
@@ -451,7 +452,8 @@ fn kick_prepare(st: &mut AudioState, comp: Uuid, doc: Arc<Document>) {
         return;
     }
     st.worker_busy = true;
-    engine::spawn(move || prepare_mix::run(comp, doc, seq));
+    let cancel = prepare_mix::starting(st, comp, &doc);
+    engine::spawn(move || prepare_mix::run(comp, doc, seq, cancel));
 }
 
 fn stop_build(st: &AudioState) {
@@ -520,7 +522,8 @@ pub(crate) fn refresh_effect_mix(doc: Arc<Document>) {
             Some((*comp, building.upgrade()?.id))
         })
         .or_else(|| Some((st.loaded_comp?, st.loaded_plan.as_ref()?.doc.as_ref()?.id)));
-    if let Some((comp, _)) = wanted.filter(|(comp, id)| *id == doc.id && doc.comp(*comp).is_some()) {
+    if let Some((comp, _)) = wanted.filter(|(comp, id)| *id == doc.id && doc.comp(*comp).is_some())
+    {
         kick_prepare(&mut st, comp, doc);
     }
 }
@@ -528,7 +531,9 @@ pub(crate) fn refresh_effect_mix(doc: Arc<Document>) {
 pub(crate) fn preview_effect(comp: Uuid, effect: Uuid, param: &str, value: f64) -> bool {
     let preview = {
         let st = lock();
-        st.loaded_plan.as_ref().filter(|_| st.loaded_comp == Some(comp))
+        st.loaded_plan
+            .as_ref()
+            .filter(|_| st.loaded_comp == Some(comp))
             .map(|loaded| Arc::clone(&loaded.effect_preview))
     };
     let Some(preview) = preview else { return false };
@@ -538,7 +543,11 @@ pub(crate) fn preview_effect(comp: Uuid, effect: Uuid, param: &str, value: f64) 
 
 pub(crate) fn finish_effect_preview(comp: Uuid, effect: Uuid, doc: Option<Arc<Document>>) {
     let mut st = lock();
-    let Some(loaded) = st.loaded_plan.as_ref().filter(|_| st.loaded_comp == Some(comp)) else {
+    let Some(loaded) = st
+        .loaded_plan
+        .as_ref()
+        .filter(|_| st.loaded_comp == Some(comp))
+    else {
         return;
     };
     let edit = doc.as_ref().map(|_| automation::next_edit());
@@ -557,13 +566,23 @@ pub(crate) fn monitored_sidechain(comp: Uuid) -> Option<Uuid> {
 pub(crate) fn sidechain_route(
     comp: &lumit_core::model::Composition,
     effect: Uuid,
-) -> Option<(&lumit_core::model::Layer, &lumit_core::model::EffectInstance, &lumit_core::model::Layer)> {
+) -> Option<(
+    &lumit_core::model::Layer,
+    &lumit_core::model::EffectInstance,
+    &lumit_core::model::Layer,
+)> {
     let (layer, instance) = comp.layers.iter().find_map(|layer| {
-        let instance = layer.effects.iter().find(|fx| fx.id == effect && fx.enabled)?;
+        let instance = layer
+            .effects
+            .iter()
+            .find(|fx| fx.id == effect && fx.enabled)?;
         Some((layer, instance))
     })?;
     let source = layer.audio_routes.sidechain_for(effect)?;
-    let source = comp.layers.iter().find(|layer| layer.id == source && layer.audio_only)?;
+    let source = comp
+        .layers
+        .iter()
+        .find(|layer| layer.id == source && layer.audio_only)?;
     Some((layer, instance, source))
 }
 
@@ -584,7 +603,10 @@ pub(crate) fn stop_sidechain(comp: Uuid, effect: Option<Uuid>) {
 
 pub(crate) fn listen_sidechain(comp: Uuid, effect: Uuid, mono: bool, doc: Arc<Document>) {
     let mut st = lock();
-    let monitor = lumit_audio::block::ListenSidechain { effect: effect.as_u128(), mono };
+    let monitor = lumit_audio::block::ListenSidechain {
+        effect: effect.as_u128(),
+        mono,
+    };
     st.sidechain_monitor = Some((comp, monitor));
     if st.loaded_comp == Some(comp) {
         send(&st, Cmd::ListenSidechain(Some(monitor)));

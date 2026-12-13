@@ -273,12 +273,24 @@ impl MixPlan {
         self.clip_racks = vec![None; self.clips.len()];
         for (r, rack) in self.racks.iter().enumerate() {
             if let Some(clip) = rack.input_clip {
-                let slot = self.clip_racks.get_mut(clip).ok_or(PlanError::Rack { rack: r })?;
+                let slot = self
+                    .clip_racks
+                    .get_mut(clip)
+                    .ok_or(PlanError::Rack { rack: r })?;
                 let index = u16::try_from(r).map_err(|_| PlanError::Rack { rack: r })?;
                 if slot.replace(index).is_some() {
                     return Err(PlanError::Rack { rack: r });
                 }
                 continue;
+            }
+            if rack
+                .sidechains
+                .iter()
+                .any(|&(_, source)| source >= rack.node)
+            {
+                return Err(PlanError::Order {
+                    node: usize::from(rack.node),
+                });
             }
             let named = self
                 .nodes
@@ -291,10 +303,12 @@ impl MixPlan {
         self.ancestors = self
             .racks
             .iter()
-            .map(|rack| if rack.input_clip.is_some() {
-                Vec::new()
-            } else {
-                self.ancestors_of(usize::from(rack.node))
+            .map(|rack| {
+                if rack.input_clip.is_some() {
+                    Vec::new()
+                } else {
+                    self.ancestors_of(usize::from(rack.node))
+                }
             })
             .collect();
         self.id = next_id();
@@ -308,17 +322,25 @@ impl MixPlan {
         };
         let mut needed = vec![false; n];
         let listens = |to: usize, source: usize| {
-            self.nodes[to].rack.and_then(|r| self.racks.get(usize::from(r)))
-                .is_some_and(|rack| rack.sidechains.iter().any(|&(_, key)| usize::from(key) == source))
+            self.nodes[to]
+                .rack
+                .and_then(|r| self.racks.get(usize::from(r)))
+                .is_some_and(|rack| {
+                    rack.sidechains
+                        .iter()
+                        .any(|&(_, key)| usize::from(key) == source)
+                })
         };
         // Edges run upward, so walking down decides each node after every
         // node it could feed.
         for m in (0..n).rev() {
             let from = &self.nodes[m];
-            needed[m] = feeds(from, n) || listens(n, m)
+            needed[m] = feeds(from, n)
+                || listens(n, m)
                 || (m + 1..n).any(|k| {
                     needed[k]
-                        && (feeds(from, k) || listens(k, m)
+                        && (feeds(from, k)
+                            || listens(k, m)
                             || self.nodes[k].duck.is_some_and(|d| usize::from(d.key) == m))
                 });
         }
@@ -649,7 +671,12 @@ impl MixPlan {
         Self::sounding_span(clip.start_frame, clip.len, from, to)
     }
 
-    pub(crate) fn sounding_span(start: i64, len: usize, from: usize, to: usize) -> Option<(usize, usize, usize)> {
+    pub(crate) fn sounding_span(
+        start: i64,
+        len: usize,
+        from: usize,
+        to: usize,
+    ) -> Option<(usize, usize, usize)> {
         let a = (from as i64).max(start);
         let b = (to as i64).min(start.saturating_add(len as i64));
         (b > a).then(|| {
@@ -703,23 +730,27 @@ impl MixPlan {
             Self::sounding(clip, from, to)
                 .is_none_or(|(_, first, count)| clip.source.ready(clip.src_start + first, count))
         });
-        clips && self.racks.iter().all(|rack| {
-            let (at, count) = match rack.input_clip.and_then(|id| self.clips.get(id)) {
-                Some(clip) => {
-                    let len = clip.len.saturating_add(rack.ring.tail());
-                    let Some((offset, _, count)) = Self::sounding_span(clip.start_frame, len, from, to) else {
-                        return true;
-                    };
-                    if clip.silent {
-                        return true;
+        clips
+            && self.racks.iter().all(|rack| {
+                let (at, count) = match rack.input_clip.and_then(|id| self.clips.get(id)) {
+                    Some(clip) => {
+                        let len = clip.len.saturating_add(rack.ring.tail());
+                        let Some((offset, _, count)) =
+                            Self::sounding_span(clip.start_frame, len, from, to)
+                        else {
+                            return true;
+                        };
+                        if clip.silent {
+                            return true;
+                        }
+                        (from + offset, count)
                     }
-                    (from + offset, count)
-                }
-                None => (from, frames),
-            };
-            count == 0 || (rack.ring.valid_from() <= at as i64
-                && rack.ring.produced_to() >= at.saturating_add(count) as i64)
-        })
+                    None => (from, frames),
+                };
+                count == 0
+                    || (rack.ring.valid_from() <= at as i64
+                        && rack.ring.produced_to() >= at.saturating_add(count) as i64)
+            })
     }
 
     /// Decode everything sounding in `[from, to)` that is not in memory, and

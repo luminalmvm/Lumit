@@ -197,7 +197,7 @@ impl Source {
         let Some(pool) = file.pool.upgrade() else {
             return 0;
         };
-        let Some(mut reader) = pool.reader(file, self.rate, 0, false) else {
+        let Some((generation, mut reader)) = pool.reader(file, self.rate, 0, false) else {
             return 0;
         };
         let total = match reader.length() {
@@ -208,7 +208,7 @@ impl Source {
             }
         };
         file.total.store(total, Ordering::Relaxed);
-        pool.put_back(file.id, reader);
+        pool.put_back(generation, file.id, reader);
         total as usize
     }
 
@@ -410,7 +410,7 @@ impl Source {
             return None;
         };
         let start = (index * file.block_frames) as u64;
-        let mut reader = pool.reader(file, self.rate, start, exact)?;
+        let (generation, mut reader) = pool.reader(file, self.rate, start, exact)?;
         let block = match reader.read(start, file.block_frames, exact) {
             Ok((samples, exact)) => Arc::new(Block { samples, exact }),
             Err(_) => {
@@ -423,7 +423,7 @@ impl Source {
         if let Some(total) = reader.total() {
             file.total.store(total, Ordering::Relaxed);
         }
-        pool.put_back(file.id, reader);
+        pool.put_back(generation, file.id, reader);
         pool.keep(self, index, Arc::clone(&block), stamp);
         Some(block)
     }
@@ -469,6 +469,7 @@ struct PoolState {
     sources: HashMap<(SoundSource, u32), Arc<Source>>,
     held: Vec<(Arc<Source>, usize)>,
     readers: Vec<OpenReader>,
+    generation: u64,
     next_id: u64,
 }
 
@@ -538,8 +539,14 @@ impl Pool {
     /// else one that reaches it by decoding on, else any when a landing will
     /// do, else a fresh one. `None` when the file will not open, which marks
     /// it failed.
-    fn reader(&self, file: &File, rate: u32, start: u64, exact: bool) -> Option<SoundReader> {
-        let taken = {
+    fn reader(
+        &self,
+        file: &File,
+        rate: u32,
+        start: u64,
+        exact: bool,
+    ) -> Option<(u64, SoundReader)> {
+        let (generation, taken) = {
             let mut state = self.state.lock();
             let of_file = |r: &OpenReader| r.source == file.id;
             let at = state
@@ -565,10 +572,13 @@ impl Pool {
                         .then(|| state.readers.iter().position(of_file))
                         .flatten()
                 });
-            at.map(|i| state.readers.swap_remove(i).reader)
+            (
+                state.generation,
+                at.map(|i| state.readers.swap_remove(i).reader),
+            )
         };
-        if taken.is_some() {
-            return taken;
+        if let Some(reader) = taken {
+            return Some((generation, reader));
         }
         // Opened with nothing held: it is a file access and an FFmpeg call.
         match SoundReader::open(&file.sound, rate) {
@@ -576,7 +586,7 @@ impl Pool {
                 if let Some(total) = file.total() {
                     reader.set_total(total as u64);
                 }
-                Some(reader)
+                Some((generation, reader))
             }
             Err(_) => {
                 file.failed.store(true, Ordering::Relaxed);
@@ -585,8 +595,20 @@ impl Pool {
         }
     }
 
-    fn put_back(&self, source: u64, reader: SoundReader) {
+    pub fn release_readers(&self) {
+        let readers = {
+            let mut state = self.state.lock();
+            state.generation = state.generation.wrapping_add(1);
+            std::mem::take(&mut state.readers)
+        };
+        drop(readers);
+    }
+
+    fn put_back(&self, generation: u64, source: u64, reader: SoundReader) {
         let mut state = self.state.lock();
+        if state.generation != generation {
+            return;
+        }
         state.readers.push(OpenReader {
             source,
             reader,
@@ -600,7 +622,9 @@ impl Pool {
                 .min_by_key(|(_, r)| r.used)
                 .map(|(i, _)| i)
             {
-                state.readers.swap_remove(stalest);
+                let removed = state.readers.swap_remove(stalest);
+                drop(state);
+                drop(removed);
             }
         }
     }

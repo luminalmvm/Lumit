@@ -90,7 +90,11 @@ impl RackThread {
             }
         }
         let max_lead = self.lead.iter().copied().max().unwrap_or(0);
-        for &r in self.order.iter().take_while(|&&r| plan.racks[r].input_clip.is_some()) {
+        for &r in self
+            .order
+            .iter()
+            .take_while(|&&r| plan.racks[r].input_clip.is_some())
+        {
             self.lead[r] = max_lead;
         }
     }
@@ -127,7 +131,11 @@ pub(crate) fn rack_step(shared: &Shared, racks: &mut RackThread) -> bool {
     racks.plan_order(&plan);
     let playhead = i64::try_from(shared.playhead.load(Ordering::Relaxed)).unwrap_or(i64::MAX);
     let playing = shared.playing.load(Ordering::Relaxed);
-    let ahead_ms = if racks.puller.has_live_controls() { LIVE_CONTROL_AHEAD_MS } else { RACK_AHEAD_MS };
+    let ahead_ms = if racks.puller.has_live_controls() {
+        LIVE_CONTROL_AHEAD_MS
+    } else {
+        RACK_AHEAD_MS
+    };
     let ahead = i64::from(racks.rate) * ahead_ms / 1000;
     let block = AUDIO_BLOCK_FRAMES as i64;
     let reach = if playing {
@@ -151,8 +159,12 @@ pub(crate) fn rack_step(shared: &Shared, racks: &mut RackThread) -> bool {
         };
         let ring = &rack.ring;
         let target = playhead + ahead + lead.get(r).copied().unwrap_or(0);
-        let (first, last) = if let Some(clip) = rack.input_clip.and_then(|clip| plan.clips.get(clip)) {
-            let last = clip.start_frame.saturating_add(clip.len.saturating_add(ring.tail()) as i64);
+        let (first, last) = if let Some(clip) =
+            rack.input_clip.and_then(|clip| plan.clips.get(clip))
+        {
+            let last = clip
+                .start_frame
+                .saturating_add(clip.len.saturating_add(ring.tail()) as i64);
             if clip.silent || target <= clip.start_frame || playhead > last.saturating_add(block) {
                 puller.retire_clip(r);
                 continue;
@@ -185,7 +197,8 @@ pub(crate) fn rack_step(shared: &Shared, racks: &mut RackThread) -> bool {
             continue;
         }
         if let Some(clip) = rack.input_clip.and_then(|clip| plan.clips.get(clip)) {
-            let to = from.saturating_add(AUDIO_BLOCK_FRAMES)
+            let to = from
+                .saturating_add(AUDIO_BLOCK_FRAMES)
                 .saturating_add(puller.latency(r) as usize);
             if let Some((_, first, count)) = MixPlan::sounding(clip, from, to) {
                 if !clip.source.ready(clip.src_start + first, count) {
@@ -265,28 +278,38 @@ mod tests {
         let rate = 8_000;
         let shared = Arc::new(Shared::new(None));
         let opens = Arc::new(AtomicUsize::new(0));
-        let plan = Arc::new(MixPlan {
-            clips: vec![PlacedClip {
-                source: Source::whole(Arc::new(AudioBuffer { rate, samples: vec![0.2; 2048] })),
-                start_frame: 4_000,
-                src_start: 0,
-                len: 1_024,
-                gain: [0.5; 2],
-                envelope: None,
-                node: 0,
-                silent: false,
-            }],
-            nodes: vec![MixNode::default()],
-            racks: vec![PlanRack {
-                node: 0,
-                input_clip: Some(0),
-                sidechains: Vec::new(),
-                opener: Arc::new(Invert { shared: Arc::clone(&shared), opens: Arc::clone(&opens) }),
-                ring: Arc::new(RackRing::lazy(rate)),
-            }],
-            total_frames: 20_000,
-            ..MixPlan::default()
-        }.finish().expect("a mix with a clip insert"));
+        let plan = Arc::new(
+            MixPlan {
+                clips: vec![PlacedClip {
+                    source: Source::whole(Arc::new(AudioBuffer {
+                        rate,
+                        samples: vec![0.2; 2048],
+                    })),
+                    start_frame: 4_000,
+                    src_start: 0,
+                    len: 1_024,
+                    gain: [0.5; 2],
+                    envelope: None,
+                    node: 0,
+                    silent: false,
+                }],
+                nodes: vec![MixNode::default()],
+                racks: vec![PlanRack {
+                    node: 0,
+                    input_clip: Some(0),
+                    sidechains: Vec::new(),
+                    opener: Arc::new(Invert {
+                        shared: Arc::clone(&shared),
+                        opens: Arc::clone(&opens),
+                    }),
+                    ring: Arc::new(RackRing::lazy(rate)),
+                }],
+                total_frames: 20_000,
+                ..MixPlan::default()
+            }
+            .finish()
+            .expect("a mix with a clip insert"),
+        );
         *shared.plan.write() = Some(Arc::clone(&plan));
         let mut racks = RackThread::new(rate);
         assert!(!rack_step(&shared, &mut racks));
@@ -306,7 +329,9 @@ mod tests {
         let mut rings = RingSource::default();
         plan.mix_block(3_900, &mut output, &mut work, &mut rings, None, None);
         assert!(output[..200].iter().all(|sample| *sample == 0.0));
-        assert!(output[200..].iter().all(|sample| (*sample + 0.1).abs() < 1e-6));
+        assert!(output[200..]
+            .iter()
+            .all(|sample| (*sample + 0.1).abs() < 1e-6));
         assert_eq!(rings.missed + rings.waiting, 0);
 
         shared.playhead.store(19_000, Ordering::Relaxed);

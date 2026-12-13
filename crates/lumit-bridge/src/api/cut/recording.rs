@@ -31,6 +31,8 @@ impl From<lumit_audio::recording::CaptureError> for BridgeRecordingError {
 pub struct CutRecording {
     #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
     capture: Mutex<Option<lumit_audio::recording::Capture>>,
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    alignment: Alignment,
     path: PathBuf,
 }
 
@@ -45,6 +47,7 @@ pub struct BridgeRecordingMeter {
 #[frb(opaque)]
 pub struct RecordedAudio {
     item: FootageItem,
+    start: Option<Rational>,
     frames: i64,
     rate: u32,
     interrupted: bool,
@@ -70,6 +73,7 @@ impl CutRecording {
         {
             let capture = self.capture.lock().ok()?;
             let capture = capture.as_ref()?;
+            self.alignment.observe(capture);
             Some(BridgeRecordingMeter {
                 frames: i64::try_from(capture.frames()).ok()?,
                 rate: capture.rate(),
@@ -90,10 +94,12 @@ impl CutRecording {
                 .map_err(|_| BridgeRecordingError::Device)?
                 .take()
                 .ok_or(BridgeRecordingError::Empty)?;
+            self.alignment.observe(&capture);
             let take = capture.finish()?;
             Ok(RecordedAudio {
                 item: ProjectReference::footage_from_disk(&self.file_path())
                     .map_err(|_| BridgeRecordingError::File)?,
+                start: self.alignment.start.get().copied(),
                 frames: i64::try_from(take.frames).map_err(|_| BridgeRecordingError::File)?,
                 rate: take.rate,
                 interrupted: take.interrupted,
@@ -149,6 +155,12 @@ impl CompositionReference {
             Ok(CutRecording {
                 path,
                 capture: Mutex::new(Some(capture)),
+                alignment: Alignment {
+                    doc: id,
+                    comp: self.id(),
+                    armed: lumit_audio::transport::now(),
+                    start: Default::default(),
+                },
             })
         }
         #[cfg(not(all(feature = "media", not(target_arch = "wasm32"))))]
@@ -164,7 +176,6 @@ impl CompositionReference {
         take: &RecordedAudio,
         target: LayerReference,
         at_frame: i64,
-        offset: i64,
         name: String,
     ) -> Result<BridgeRecordingPlacement, BridgeError> {
         if target.project_id() != self.project_id() || target.comp_id() != self.id() {
@@ -178,8 +189,7 @@ impl CompositionReference {
             .time(at_frame.max(0))
             .map_err(|_| BridgeError::InvalidTime)?;
         let rate = i64::from(take.rate);
-        let offset = if offset < take.frames { offset.max(0) } else { 0 };
-        let from = Rational::new(offset, rate).map_err(|_| BridgeError::InvalidTime)?;
+        let (at, from) = take_origin(at, take.start, rate, take.frames)?;
         let out = Rational::new(take.frames, rate).map_err(|_| BridgeError::InvalidTime)?;
         let length = out
             .checked_sub(from)
@@ -239,59 +249,104 @@ impl CompositionReference {
     }
 }
 
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+struct Alignment {
+    doc: Uuid,
+    comp: Uuid,
+    armed: u64,
+    start: std::sync::OnceLock<Rational>,
+}
+
+#[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+impl Alignment {
+    fn observe(&self, capture: &lumit_audio::recording::Capture) {
+        if self.start.get().is_some() {
+            return;
+        }
+        let Some(first) = capture.first_sample() else {
+            return;
+        };
+        if let Some(start) = crate::audio::transport::for_mix(self.doc, self.comp)
+            .and_then(|clock| clock.recording(self.armed, first))
+        {
+            let _ = self.start.set(start);
+        }
+    }
+}
+
+fn take_origin(
+    at: Rational,
+    first: Option<Rational>,
+    rate: i64,
+    frames: i64,
+) -> Result<(Rational, Rational), BridgeError> {
+    let Some(first) = first else {
+        return Ok((at, Rational::ZERO));
+    };
+    let dt = at
+        .checked_sub(first)
+        .map_err(|_| BridgeError::InvalidTime)?;
+    let num = i128::from(dt.num()) * i128::from(rate);
+    let den = i128::from(dt.den());
+    let samples = (num.abs() + den / 2) / den;
+    if samples >= i128::from(frames) && num >= 0 {
+        return Ok((at, Rational::ZERO));
+    }
+    let offset =
+        Rational::from_i128(samples, i128::from(rate)).map_err(|_| BridgeError::InvalidTime)?;
+    if num < 0 {
+        Ok((
+            at.checked_add(offset)
+                .map_err(|_| BridgeError::InvalidTime)?,
+            Rational::ZERO,
+        ))
+    } else {
+        Ok((at, offset))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn a_recorded_take_keeps_its_clock_and_never_overwrites_another_clip() {
-        let project = LumitBridgeState::new_project(None).expect("project");
-        let comp = project.new_composition("Edit".into(), None).expect("comp");
-        let target = comp.add_empty_audio_layer(None).expect("audio layer");
-        let recording = |frames| RecordedAudio {
-            item: ProjectReference::footage_from_disk("unused recording.wav").expect("footage"),
-            frames,
-            rate: 48000,
-            interrupted: false,
+    fn a_recorded_take_keeps_its_clock_and_never_overwrites_another_clip(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let project = LumitBridgeState::new_project(None)?;
+        let comp = project.new_composition("Edit".into(), None)?;
+        let target = comp.add_empty_audio_layer(None)?;
+        let recording = |frames, start| {
+            Ok::<_, BridgeError>(RecordedAudio {
+                start,
+                item: ProjectReference::footage_from_disk("unused recording.wav")?,
+                frames,
+                rate: 48000,
+                interrupted: false,
+            })
         };
-        let first = recording(48_001);
-        let action = comp
-            .cut_place_recording(&first, target, 4, 17, "Recording".into())
-            .expect("placed");
+        let at = comp.composition()?.frame_rate.time_of_frame(4)?.0;
+        let first = recording(48_001, at.checked_sub(Rational::new(17, 48000)?).ok())?;
+        let action = comp.cut_place_recording(&first, target, 4, "Recording".into())?;
         assert_eq!(action.layer.id(), target.id());
-        let clip = match target.item().expect("target").kind {
+        let clip = match target.item()?.kind {
             LayerKind::Sequence { clips } => clips[0].clone(),
-            _ => panic!("a sequence layer"),
+            _ => return Err("expected sequence".into()),
         };
-        assert_eq!(clip.source_in, Rational::new(17, 48_000).expect("offset"));
-        assert_eq!(clip.source_out, Rational::new(48_001, 48_000).expect("end"));
+        assert_eq!(clip.source_in, Rational::new(17, 48_000)?);
+        assert_eq!(clip.source_out, Rational::new(48_001, 48_000)?);
         assert_eq!(
             clip.place_start,
-            comp.composition()
-                .expect("comp")
-                .frame_rate
-                .time_of_frame(4)
-                .expect("start")
-                .0
+            comp.composition()?.frame_rate.time_of_frame(4)?.0
         );
-        let second = recording(36_000);
-        let placed = comp
-            .cut_place_recording(&second, target, 5, 0, "Recording".into())
-            .expect("placed safely");
+        let second = recording(36_000, None)?;
+        let placed = comp.cut_place_recording(&second, target, 5, "Recording".into())?;
         assert!(placed.different_layer);
-        assert_eq!(target.get_clips().expect("clips").len(), 1);
-        assert!(comp
-            .document()
-            .expect("document")
-            .item(second.item.id)
-            .is_some());
-        project.undo().expect("undo");
-        assert!(comp
-            .document()
-            .expect("document")
-            .item(second.item.id)
-            .is_none());
-        assert_eq!(comp.get_layers().expect("layers").len(), 1);
-        assert_eq!(target.get_clips().expect("clips")[0].id, clip.id);
+        assert_eq!(target.get_clips()?.len(), 1);
+        assert!(comp.document()?.item(second.item.id).is_some());
+        project.undo()?;
+        assert!(comp.document()?.item(second.item.id).is_none());
+        assert_eq!(comp.get_layers()?.len(), 1);
+        assert_eq!(target.get_clips()?[0].id, clip.id);
+        Ok(())
     }
 }

@@ -141,7 +141,9 @@ impl RackRing {
 
     fn allocate(&self) {
         if self.samples.load().is_none() {
-            self.samples.store(Some(Arc::new((0..self.capacity * 2).map(|_| AtomicU32::new(0)).collect())));
+            self.samples.store(Some(Arc::new(
+                (0..self.capacity * 2).map(|_| AtomicU32::new(0)).collect(),
+            )));
         }
     }
 
@@ -199,7 +201,9 @@ impl RackRing {
         let mask = self.capacity - 1;
         self.allocate();
         let held = self.samples.load();
-        let Some(samples_in_ring) = held.as_ref() else { return 0; };
+        let Some(samples_in_ring) = held.as_ref() else {
+            return 0;
+        };
         for (n, frame) in samples.chunks_exact(2).take(frames).enumerate() {
             let slot = ((at as usize).wrapping_add(n) & mask) * 2;
             if let Some([l, r]) = samples_in_ring.get(slot..slot + 2) {
@@ -244,7 +248,9 @@ impl RackRing {
 
     fn copy(&self, at: i64, frames: usize, out: &mut [f32]) -> bool {
         let held = self.samples.load();
-        let Some(samples) = held.as_ref() else { return false; };
+        let Some(samples) = held.as_ref() else {
+            return false;
+        };
         let mask = self.capacity - 1;
         for (n, frame) in out.chunks_exact_mut(2).take(frames).enumerate() {
             let slot = ((at as usize).wrapping_add(n) & mask) * 2;
@@ -330,7 +336,10 @@ impl RackPuller {
     }
 
     pub(crate) fn for_playback(rate: u32) -> Self {
-        Self { live: true, ..Self::new(rate, false) }
+        Self {
+            live: true,
+            ..Self::new(rate, false)
+        }
     }
 
     /// Take on `plan`, once per plan: each of its racks gets the stream
@@ -344,21 +353,34 @@ impl RackPuller {
             return;
         }
         self.seen = plan.id;
-        let mut old: HashMap<_, _> = self.racks.drain(..).filter_map(|pull| {
-            let key = Arc::as_ptr(pull.ring.as_ref()?);
-            Some((key, pull))
-        }).collect();
+        let mut old: HashMap<_, _> = self
+            .racks
+            .drain(..)
+            .filter_map(|pull| {
+                let key = Arc::as_ptr(pull.ring.as_ref()?);
+                Some((key, pull))
+            })
+            .collect();
         self.racks = plan
             .racks
             .iter()
             .map(|rack| {
                 let mut pull = old.remove(&Arc::as_ptr(&rack.ring)).unwrap_or_default();
-                if pull.sidechains.iter().map(|tap| (tap.effect, tap.node)).ne(rack.sidechains.iter().copied()) {
-                    pull.sidechains = rack.sidechains.iter().map(|&(effect, node)| RackSidechain {
-                        effect,
-                        node,
-                        samples: vec![0.0; AUDIO_BLOCK_FRAMES * 2],
-                    }).collect();
+                if pull
+                    .sidechains
+                    .iter()
+                    .map(|tap| (tap.effect, tap.node))
+                    .ne(rack.sidechains.iter().copied())
+                {
+                    pull.sidechains = rack
+                        .sidechains
+                        .iter()
+                        .map(|&(effect, node)| RackSidechain {
+                            effect,
+                            node,
+                            samples: vec![0.0; AUDIO_BLOCK_FRAMES * 2],
+                        })
+                        .collect();
                 }
                 pull.ring = Some(Arc::clone(&rack.ring));
                 if pull.opened == Some(rack.opener.identity()) {
@@ -384,7 +406,11 @@ impl RackPuller {
     }
 
     pub(crate) fn has_live_controls(&self) -> bool {
-        self.racks.iter().any(|pull| pull.stream.as_ref().is_some_and(|stream| stream.has_live_controls()))
+        self.racks.iter().any(|pull| {
+            pull.stream
+                .as_ref()
+                .is_some_and(|stream| stream.has_live_controls())
+        })
     }
 
     pub(crate) fn retire_clip(&mut self, r: usize) {
@@ -393,7 +419,11 @@ impl RackPuller {
         };
         let ring = pull.ring.take();
         let sidechains = std::mem::take(&mut pull.sidechains);
-        *pull = Pull { ring, sidechains, ..Pull::default() };
+        *pull = Pull {
+            ring,
+            sidechains,
+            ..Pull::default()
+        };
         if let Some(ring) = &pull.ring {
             ring.release();
         }
@@ -422,7 +452,9 @@ impl RackPuller {
         let preroll =
             tail.min(self.rate as usize).div_ceil(AUDIO_BLOCK_FRAMES) * AUDIO_BLOCK_FRAMES;
         pull.latency = latency;
-        rack.ring.tail.store(tail.min(u32::MAX as usize) as u32, Ordering::Release);
+        rack.ring
+            .tail
+            .store(tail.min(u32::MAX as usize) as u32, Ordering::Release);
         pull.out.clear();
         pull.out_from = start - (preroll + latency) as i64;
         // The input under the first `latency` frames was never fed: silence.
@@ -454,11 +486,13 @@ impl RackPuller {
         if let Some(rest) = input.get_mut(before * 2..) {
             if !rest.is_empty() {
                 let from = (at + before as i64) as usize;
-                let missed = if let Some(clip) = rack.input_clip.and_then(|clip| plan.clips.get(clip)) {
+                let missed = if let Some(clip) =
+                    rack.input_clip.and_then(|clip| plan.clips.get(clip))
+                {
                     crate::block::read_clip(clip, from, rest, false)
                 } else {
                     let work = work.get_or_insert_with(|| Box::new(MixWork::new(self.rate)));
-                    plan.mix_rack_input(from, rest, work, self, node, &mut sidechains, before * 2)
+                    plan.mix_rack_input(from, rest, work, self, (node, &mut sidechains, before * 2))
                 };
                 self.missed += missed;
             }
@@ -636,24 +670,40 @@ mod tests {
     struct KeyGain;
 
     impl RackStream for KeyGain {
-        fn latency(&self) -> u32 { 0 }
-        fn tail(&self) -> u32 { 0 }
+        fn latency(&self) -> u32 {
+            0
+        }
+        fn tail(&self) -> u32 {
+            0
+        }
         fn process(&mut self, input: &[f32], output: &mut [f32], _: i64) -> bool {
             output.copy_from_slice(input);
             true
         }
-        fn process_routed(&mut self, input: &[f32], sidechains: &[RackSidechain], output: &mut [f32], _: i64) -> bool {
-            let Some(key) = sidechains.iter().find(|tap| tap.effect == 6) else { return false; };
+        fn process_routed(
+            &mut self,
+            input: &[f32],
+            sidechains: &[RackSidechain],
+            output: &mut [f32],
+            _: i64,
+        ) -> bool {
+            let Some(key) = sidechains.iter().find(|tap| tap.effect == 6) else {
+                return false;
+            };
             for ((out, main), key) in output.iter_mut().zip(input).zip(&key.samples) {
                 *out = *main * (1.0 - *key);
             }
             true
         }
-        fn as_any_mut(&mut self) -> &mut dyn Any { self }
+        fn as_any_mut(&mut self) -> &mut dyn Any {
+            self
+        }
     }
 
     impl RackOpener for KeyGain {
-        fn identity(&self) -> u64 { 6 }
+        fn identity(&self) -> u64 {
+            6
+        }
         fn open(&self, _: u32, _: bool) -> Option<Box<dyn RackStream>> {
             Some(Box::new(Self))
         }
@@ -678,9 +728,19 @@ mod tests {
         let plan = MixPlan {
             clips: vec![clip(0, 0.1, 0.1), clip(2, 0.24, 0.16)],
             nodes: vec![
-                MixNode { out: Some(1), ..MixNode::default() },
-                MixNode { fader: crate::plan::Fader::constant([0.5;2]), ..MixNode::default() },
-                MixNode { mono: true, rack: Some(0), ..MixNode::default() },
+                MixNode {
+                    out: Some(1),
+                    ..MixNode::default()
+                },
+                MixNode {
+                    fader: crate::plan::Fader::constant([0.5; 2]),
+                    ..MixNode::default()
+                },
+                MixNode {
+                    mono: true,
+                    rack: Some(0),
+                    ..MixNode::default()
+                },
             ],
             racks: vec![PlanRack {
                 node: 2,
@@ -691,7 +751,9 @@ mod tests {
             }],
             total_frames: AUDIO_BLOCK_FRAMES,
             ..MixPlan::default()
-        }.finish().unwrap();
+        }
+        .finish()
+        .unwrap();
         let mut work = MixWork::new(rate);
         work.set_limiter(false);
         let mut out = vec![0.0; AUDIO_BLOCK_FRAMES * 2];
@@ -699,7 +761,10 @@ mod tests {
         plan.mix_block(0, &mut out, &mut work, &mut racks, None, None);
         assert!(out.iter().all(|sample| (*sample - 0.24).abs() < 1e-6));
 
-        work.sidechain_monitor = Some(crate::block::ListenSidechain { effect: 6, mono: true });
+        work.sidechain_monitor = Some(crate::block::ListenSidechain {
+            effect: 6,
+            mono: true,
+        });
         plan.mix_block(0, &mut out, &mut work, &mut racks, None, None);
         assert!(out.iter().all(|sample| (*sample - 0.05).abs() < 1e-6));
 
