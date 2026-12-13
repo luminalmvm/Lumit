@@ -324,9 +324,12 @@ the effect starts. The layers the layer rows name, their Placement and the Seed 
 The effect is worked out on the graphics card. The times here were measured on an RTX 5080
 on Windows.
 
-- The first frame waits about 8 seconds while the shader is built. **Wear**, a Height map
-  and an Environment layer use a larger shader, built in the background after the first
-  frame.
+- The first time the effect is drawn, its shader takes about 8 seconds to build. Until it
+  is ready the [Viewer](/panels/viewer/#notices) shows the layer without the effect and a
+  **Preparing effect** mark. An export waits for it, and so does playback under
+  **Every frame**.
+- **Wear**, a Height map and an Environment layer use a larger shader, built in the
+  background after the first. A frame that needs it sooner waits for it.
 - A 1920×1080 frame takes 1 to 6 ms and a 3840×2160 frame up to 19 ms. **Draft** is about
   a tenth faster.
 - A still film is drawn once and cached for the layer's span. **Auto tilt** above 0 draws

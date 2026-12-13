@@ -345,6 +345,7 @@ Future<void> main() async {
       minSpacingMs: 0,
       bpmOverride: 0,
       phaseMs: 0,
+      beatsPerBar: 0,
     ));
     beats = found.placed;
     // ignore: avoid_print

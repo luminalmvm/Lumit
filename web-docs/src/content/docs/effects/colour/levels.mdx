@@ -16,7 +16,8 @@ Levels is a [Colour](/effects/#colour) effect.
 ## What it does
 
 Levels lets you adjust the black/white point and gamma through a UI, or adjust values directly.
-You can adjust these values per channel, including alpha.
+You can adjust these values for red, green and blue together or for one channel. The layer
+keeps its own transparency.
 
 ## Parameters
 
@@ -66,19 +67,24 @@ The effect's card in Effect controls draws the frame's histogram. Three handles 
 set **Input black**, **Gamma** and **Input white**, and two on the bar beneath set
 **Output black** and **Output white**. The buttons beside it choose which of **Master**,
 **Red**, **Green** and **Blue** the handles set. A handle whose row is driven by an
-expression does not move.
+expression does not move. A right-click on the histogram offers the same four channels
+and **Reset**, which returns the five values of the channel showing to their defaults.
+The [Node panel](/use/nodes/#the-node-panel) draws the same histogram for a picked Levels
+box.
 
 ## What each control does
 
 - **Input black**: the input value that comes out as Output black. Raise it to
-  crush blacks.
+  crush blacks. A value darker than Input black comes out as Output black.
 - **Input white**: the input value that comes out as Output white. Lower it to
-  blow out highlights.
+  blow out highlights. A value brighter than Input white comes out brighter than Output
+  white.
 - **Gamma**: same as [Gamma](/effects/colour/gamma/).
-- **Output black** and **Output white**. Raising Output black raises the black level; 
-  lowering Output white reduces the white brightness.
-- **Master** applies to all three channels, while **Red**, **Green** and **Blue**
-  apply to individual channels.
+- **Output black** and **Output white**: what Input black and Input white come out as.
+  Raising Output black raises the black level; lowering Output white reduces the white
+  brightness.
+- **Master** applies to all three channels, after their own values, while **Red**,
+  **Green** and **Blue** apply to individual channels.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.
 - **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).

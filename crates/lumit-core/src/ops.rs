@@ -750,7 +750,7 @@ pub enum Op {
     /// marker list itself.
     SetBeatGrid {
         comp: Uuid,
-        grid: Option<crate::model::BeatGrid>,
+        grid: Option<crate::markers::BeatGrid>,
     },
     /// Replace a layer's Retime property — local time → source time, in
     /// seconds. `None` removes it, which is "not retimed" rather than
@@ -2525,7 +2525,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             // A grid with no tempo in it is no grid: refused rather than
             // stored, so every held grid can be divided by.
             if let Some(g) = grid {
-                if g.bpm.is_nan() || g.bpm <= 0.0 || !g.bpm.is_finite() {
+                if !g.holds() {
                     return Err(OpError::InvalidSpan);
                 }
             }

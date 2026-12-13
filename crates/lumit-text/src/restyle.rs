@@ -23,7 +23,8 @@ pub fn shift(
     let retyped = before.text != after.text
         && before.expression.is_none()
         && after.expression.is_none()
-        && after.paragraph.align != lumit_core::text::TextAlign::Left
+        && (after.paragraph.align != lumit_core::text::TextAlign::Left
+            || crate::vertical::is_vertical(&after.paragraph))
         && after.paragraph.box_width <= 0.0;
     let restyled = before.size != after.size
         || before.style != after.style
@@ -97,12 +98,13 @@ fn reference_point(document: &lumit_core::model::TextDocument) -> (f64, f64) {
         &crate::TextBlock::of(document, &document.text),
         !document.animators.is_empty(),
     );
-    let x = match document.paragraph.align {
+    let along = match document.paragraph.align {
         TextAlign::Left => l.left,
         TextAlign::Centre => (l.left + l.right) * 0.5,
         TextAlign::Right => l.right,
     };
-    let y = l.lines.first().map_or(0.0, |line| line.baseline);
+    let baseline = l.lines.first().map_or(0.0, |line| line.baseline);
+    let [x, y] = crate::vertical::point(&document.paragraph, baseline, along, 0.0);
     (f64::from(x), f64::from(y))
 }
 

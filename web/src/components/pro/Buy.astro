@@ -83,6 +83,12 @@ import { MONTHLY, YEARLY, SAVING } from "../../scripts/pro";
     background: rgb(8 9 11 / 0.7);
     backdrop-filter: blur(10px);
   }
+  /* Drawn without the graphics card the blur costs most of every frame, so
+     the page behind is darker instead. */
+  :global(html.software) .buy::backdrop {
+    backdrop-filter: none;
+    background: rgb(8 9 11 / 0.9);
+  }
   @media (prefers-reduced-motion: no-preference) {
     .buy[open] {
       animation: pop 350ms var(--ease-out);

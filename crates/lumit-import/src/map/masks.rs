@@ -1,4 +1,4 @@
-use lumit_core::anim::Property as LumProperty;
+use lumit_core::anim::{Animation, Keyframe, Property as LumProperty};
 use lumit_core::mask::{BezierPath, Mask, MaskMode, PathKeyframe, Vertex};
 use uuid::Uuid;
 
@@ -54,31 +54,43 @@ fn mask(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Mask> {
     }
 
     let shape = child(props, "ADBE Mask Shape");
-    let path_keys: Vec<PathKeyframe> = shape
+    let keyed: Vec<(PathKeyframe, Shape)> = shape
         .and_then(|node| node.keyframes.as_deref())
         .map(|keys| {
             keys.iter()
                 .filter_map(|key| {
                     let shape: Shape = serde_json::from_value(key.v.clone()?).ok()?;
-                    Some(PathKeyframe {
+                    let frame = PathKeyframe {
                         time: conv.layer_time(key.t?),
                         path: bezier(&shape),
                         interp_in: super::props::path_side(key.in_interp.as_deref()),
                         interp_out: super::props::path_side(key.out_interp.as_deref()),
-                    })
+                    };
+                    Some((frame, shape))
                 })
                 .collect()
         })
         .unwrap_or_default();
-    let still_path = shape
+    let still_shape = shape
         .and_then(crate::capture::Property::shape)
-        .as_ref()
-        .map(bezier)
-        .or_else(|| path_keys.first().map(|k| k.path.clone()))
-        .unwrap_or(BezierPath {
-            vertices: Vec::new(),
-            closed: true,
-        });
+        .or_else(|| keyed.first().map(|(_, shape)| shape.clone()));
+    let still_path = still_shape.as_ref().map(bezier).unwrap_or(BezierPath {
+        vertices: Vec::new(),
+        closed: true,
+    });
+    let uniform = (fx + fy) / 2.0;
+    let (feather, vertex_feather) = match feather_widths(uniform, still_shape.as_ref(), &keyed) {
+        Some(widths) => {
+            conv.report.row(
+                here.clone(),
+                Outcome::Adjusted,
+                Reason::MaskFeatherPointsApproximated,
+            );
+            widths
+        }
+        None => (LumProperty::fixed(uniform), Vec::new()),
+    };
+    let path_keys: Vec<PathKeyframe> = keyed.into_iter().map(|(frame, _)| frame).collect();
 
     conv.report.imported();
     Some(Mask {
@@ -89,8 +101,8 @@ fn mask(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Mask> {
         inverted: facts.inverted.unwrap_or(false),
         opacity: scalar(conv, &here, props, "ADBE Mask Opacity", 0, 100.0),
         mode,
-        feather: LumProperty::fixed((fx + fy) / 2.0),
-        vertex_feather: Vec::new(),
+        feather,
+        vertex_feather,
         expansion: scalar(conv, &here, props, "ADBE Mask Offset", 0, 0.0),
         extra: ae_map(vec![
             ("mode", serde_json::json!(facts.mode)),
@@ -98,6 +110,125 @@ fn mask(conv: &mut Conv<'_>, path: &ItemPath, node: &Property) -> Option<Mask> {
             ("colour", serde_json::json!(facts.colour)),
         ]),
     })
+}
+
+fn feather_widths(
+    uniform: f64,
+    still: Option<&Shape>,
+    keyed: &[(PathKeyframe, Shape)],
+) -> Option<(LumProperty, Vec<LumProperty>)> {
+    let frames: Vec<Option<Vec<f64>>> = if keyed.is_empty() {
+        vec![still.and_then(|shape| vertex_widths(shape, uniform))]
+    } else {
+        keyed
+            .iter()
+            .map(|(_, shape)| vertex_widths(shape, uniform))
+            .collect()
+    };
+    if frames.iter().all(Option::is_none) {
+        return None;
+    }
+    let count = frames.iter().flatten().map(Vec::len).max().unwrap_or(0);
+    let rows: Vec<LumProperty> = (0..count)
+        .map(|i| {
+            let values: Vec<f64> = frames
+                .iter()
+                .map(|frame| {
+                    frame
+                        .as_ref()
+                        .and_then(|widths| widths.get(i))
+                        .copied()
+                        .unwrap_or(uniform)
+                })
+                .collect();
+            let first = values.first().copied().unwrap_or(uniform);
+            if values.iter().all(|v| *v == first) {
+                return LumProperty::fixed(first);
+            }
+            let mut keys: Vec<Keyframe> = keyed
+                .iter()
+                .zip(values)
+                .map(|((frame, _), value)| Keyframe {
+                    time: frame.time,
+                    value,
+                    interp_in: frame.interp_in,
+                    interp_out: frame.interp_out,
+                })
+                .collect();
+            keys.sort_by_key(|k| k.time);
+            keys.dedup_by(|a, b| a.time == b.time);
+            LumProperty {
+                animation: Animation::Keyframed(keys),
+                extra: serde_json::Map::new(),
+            }
+        })
+        .collect();
+    match rows.first() {
+        Some(first) if rows.iter().all(|row| row == first) => Some((first.clone(), Vec::new())),
+        _ => Some((LumProperty::fixed(uniform), rows)),
+    }
+}
+
+fn vertex_widths(shape: &Shape, uniform: f64) -> Option<Vec<f64>> {
+    let path = bezier(shape);
+    let count = path.vertices.len();
+    let segments = if path.closed {
+        count
+    } else {
+        count.saturating_sub(1)
+    };
+    let next = |i: usize| path.vertices.get(i + 1).or(path.vertices.first());
+    let length = |i: usize| match (path.vertices.get(i), next(i)) {
+        (Some(a), Some(b)) => (b.pos.0 - a.pos.0).hypot(b.pos.1 - a.pos.1),
+        _ => 0.0,
+    };
+    let mut starts = Vec::with_capacity(count);
+    let mut total = 0.0;
+    for i in 0..count {
+        starts.push(total);
+        if i < segments {
+            total += length(i);
+        }
+    }
+    let points: Vec<(f64, f64)> = shape
+        .feather_points
+        .iter()
+        .filter_map(|point| {
+            let (seg, rel, radius) = (*point.first()?, *point.get(1)?, *point.get(2)?);
+            if !(seg.is_finite() && rel.is_finite() && radius.is_finite()) || seg < 0.0 {
+                return None;
+            }
+            let seg = seg as usize;
+            if seg >= segments {
+                return None;
+            }
+            Some((starts.get(seg)? + rel.clamp(0.0, 1.0) * length(seg), radius))
+        })
+        .collect();
+    if points.is_empty() {
+        return None;
+    }
+    let gap = |a: f64, b: f64| {
+        let d = (a - b).abs();
+        if path.closed {
+            d.min(total - d)
+        } else {
+            d
+        }
+    };
+    let nearest = |at: f64, inner: bool| {
+        points
+            .iter()
+            .filter(|(_, radius)| (*radius < 0.0) == inner)
+            .min_by(|a, b| gap(at, a.0).total_cmp(&gap(at, b.0)))
+            .map_or(0.0, |(_, radius)| radius.abs())
+    };
+    Some(
+        starts
+            .iter()
+            .map(|&at| uniform + nearest(at, false) + nearest(at, true))
+            .collect(),
+    )
 }
 
 pub(super) fn bezier(shape: &Shape) -> BezierPath {

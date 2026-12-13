@@ -15,7 +15,8 @@ Wave warp is a **Distortion** effect.
 
 ## What it does
 
-Creates a rippling warp across the entire layer.
+Creates a rippling warp across the entire layer. Where the slide reads past the layer's
+edge, it holds the border pixel.
 
 ## Parameters
 
@@ -45,12 +46,14 @@ In the Effect Controls panel:
 ## What each control does
 
 - **Wave type**: the shape of the wave.
-- **Wave height**: how far the picture displaces at a crest.
+- **Wave height**: how far the picture slides at a crest. Below 0 the picture slides the
+  other way.
 - **Wave width**: the distance from one crest to the next.
-- **Direction**: the direction the wave travels.
+- **Direction**: the direction the wave travels. The picture slides at a right angle to it.
 - **Phase**: where along the wave the frame is caught at the start of the layer.
-- **Wave speed**: how many waves pass a point each second.
-- **Pinning**: which edges of the frame are unaffected.
+- **Wave speed**: how many waves pass a point each second. Below 0 the wave runs back.
+- **Pinning**: which edges of the frame are held still. The slide eases to nothing across
+  the last **Wave height** of pixels before a pinned edge.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.
 - **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).

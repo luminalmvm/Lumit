@@ -17501,10 +17501,6 @@
   "@trayQuit": {
     "description": "Row on the menu of Lumit's icon in the system tray (the menu bar on macOS): ends Lumit, asking first about unsaved work as closing the window would."
   },
-  "typeVerticalNotBuilt": "Il testo verticale non è ancora disponibile",
-  "@typeVerticalNotBuilt": {
-    "description": "Notice when the vertical type tool is used."
-  },
   "unitDegrees": "gradi",
   "@unitDegrees": {
     "description": "A unit, written into the keyframe data that is copied to the clipboard. Lower case."

@@ -48,6 +48,23 @@ const canonical = new URL(Astro.url.pathname, Astro.site);
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="generator" content={Astro.generator} />
     <ClientRouter fallback="swap" />
+    <script is:inline>
+      // A browser drawing without the graphics card turns down a WebGL
+      // context that would be slow. Then html.software keeps the page to what
+      // the processor draws well: the clip in place of the live film, and a
+      // tint in place of a blur. It is carried to each page as it comes in.
+      (function () {
+        var gl = document.createElement("canvas").getContext("webgl", { failIfMajorPerformanceCaveat: true });
+        if (gl) {
+          gl.getExtension("WEBGL_lose_context")?.loseContext();
+          return;
+        }
+        document.documentElement.classList.add("software");
+        document.addEventListener("astro:before-swap", function (e) {
+          e.newDocument.documentElement.classList.add("software");
+        });
+      })();
+    </script>
     {
       gate && (
         <script is:inline>

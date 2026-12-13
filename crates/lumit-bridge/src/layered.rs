@@ -18,9 +18,9 @@
 //! and a Precomp layer, since layer groups do not nest and carry no opacity
 //! or blend mode.
 //!
-//! An Illustrator document comes in the same way, with a Footage layer for
-//! each of its top-level layers. A layer's own opacity and blend mode are
-//! already in its picture, so every layer arrives plain.
+//! An Illustrator document comes in the same way, a comp for each artboard
+//! in a folder when there are several, with a Footage layer for each top-level
+//! layer. Its opacity and blend mode are in its picture, so it arrives plain.
 //!
 //! Pure, like `edits`: it returns ops and commits nothing.
 
@@ -37,10 +37,11 @@ use lumit_core::model::{
 };
 use lumit_core::ops::Op;
 use lumit_core::time::{Duration, FrameRate, Rational};
-use lumit_media::ai::AiDocument;
+use lumit_media::ai::{AiArtboard, AiDocument};
 use lumit_media::psd::{PsdDocument, PsdLayer, Section};
 use uuid::Uuid;
 
+mod place;
 mod styles;
 
 /// Lumit's blend mode for one of Photoshop's four-letter keys. Dissolve, and
@@ -407,7 +408,7 @@ pub(crate) enum Layered {
 
 impl Layered {
     /// `None` unless `path` is a layered file of a kind that is read, holding
-    /// two or more layers with a picture.
+    /// two or more layers with a picture, or two or more artboards.
     pub(crate) fn open(path: &Path) -> Option<Self> {
         if lumit_media::psd::is_psd(path) {
             let psd = lumit_media::psd::open(path).ok()?;
@@ -416,39 +417,20 @@ impl Layered {
         }
         if lumit_media::ai::is_ai(path) {
             let ai = lumit_media::ai::open(path).ok()?;
-            return (ai.layers.len() >= 2).then_some(Self::Ai(ai));
+            let layered = match ai.artboards.as_slice() {
+                [one] => one.layers.len() >= 2,
+                many => many.len() >= 2,
+            };
+            return layered.then_some(Self::Ai(ai));
         }
         None
     }
+}
 
-    /// The document's size in pixels.
-    pub(crate) fn size(&self) -> (u32, u32) {
-        match self {
-            Self::Psd(psd) => (psd.width, psd.height),
-            Self::Ai(ai) => (ai.width, ai.height),
-        }
-    }
-
-    /// The ops that fill `comp` with the file's layers, and how many layers
-    /// were left out because they hold no picture.
-    ///
-    /// `comp` is new and empty. `comp_size`, `rate` and `out` are its size,
-    /// frame rate and length, and `first_index` is where the next project
-    /// item goes.
-    pub(crate) fn ops(
-        &self,
-        path: &Path,
-        comp: Uuid,
-        comp_size: (u32, u32),
-        rate: FrameRate,
-        out: Rational,
-        first_index: usize,
-    ) -> (Vec<Op>, u32) {
-        match self {
-            Self::Psd(psd) => psd_ops(psd, path, comp, comp_size, rate, out, first_index),
-            Self::Ai(ai) => (ai_ops(ai, path, comp, comp_size, out, first_index), 0),
-        }
-    }
+fn stem(path: &Path) -> String {
+    path.file_stem()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default()
 }
 
 pub(crate) fn remember_ids(doc: &mut Document) {
@@ -476,9 +458,10 @@ pub(crate) fn remember_ids(doc: &mut Document) {
 fn layer_item(
     path: &Path,
     id: Uuid,
-    index: usize,
+    (index, artboard): (usize, u32),
     name: &str,
     file_id: Option<u32>,
+    matted: bool,
 ) -> ProjectItem {
     let file_name = path
         .file_name()
@@ -498,26 +481,25 @@ fn layer_item(
         },
         colour_space: None,
         sequence: None,
-        source_layer: u32::try_from(index)
-            .ok()
-            .map(|place| FileLayer { place, id: file_id }),
+        source_layer: u32::try_from(index).ok().map(|place| FileLayer {
+            place,
+            id: file_id,
+            matted,
+            artboard,
+        }),
         interpretation: Default::default(),
         extra: serde_json::Map::new(),
     })
 }
 
 fn filed(
-    path: &Path,
+    name: &str,
     items: Vec<ProjectItem>,
     layers: Vec<Layer>,
     groups: Vec<LayerGroup>,
     comp: Uuid,
     first_index: usize,
 ) -> Vec<Op> {
-    let stem = path
-        .file_stem()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
     let mut ops = Vec::new();
     let folder = Uuid::now_v7();
     let children: Vec<Uuid> = items.iter().map(ProjectItem::id).collect();
@@ -531,7 +513,7 @@ fn filed(
         index: first_index + children.len(),
         item: Box::new(ProjectItem::Folder(Folder {
             id: folder,
-            name: format!("{stem} layers"),
+            name: format!("{name} layers"),
             children: Vec::new(),
             extra: serde_json::Map::new(),
         })),
@@ -555,8 +537,8 @@ fn filed(
 }
 
 fn ai_ops(
-    ai: &AiDocument,
-    path: &Path,
+    (ai, artboard): (&AiArtboard, u32),
+    (path, name): (&Path, &str),
     comp: Uuid,
     comp_size: (u32, u32),
     out: Rational,
@@ -564,21 +546,29 @@ fn ai_ops(
 ) -> Vec<Op> {
     let mut items = Vec::new();
     let mut layers = Vec::new();
+    let mut records: Vec<(&str, bool)> = ai
+        .layers
+        .iter()
+        .map(|l| (l.name.as_str(), l.visible))
+        .collect();
+    if records.is_empty() {
+        records.push((name, true));
+    }
     // The file lists its layers bottom first, and a comp lists them top first.
-    for (index, record) in ai.layers.iter().enumerate().rev() {
+    for (index, (record, visible)) in records.into_iter().enumerate().rev() {
         let id = Uuid::now_v7();
-        items.push(layer_item(path, id, index, &record.name, None));
+        items.push(layer_item(path, id, (index, artboard), record, None, false));
         let (width, height) = (f64::from(ai.width), f64::from(ai.height));
         let mut layer = crate::edits::base_layer(
-            record.name.clone(),
+            record.to_owned(),
             LayerKind::Footage { item: id },
             out,
             crate::edits::centred_transform(width, height, comp_size.0, comp_size.1),
         );
-        layer.switches.visible = record.visible;
+        layer.switches.visible = visible;
         layers.push(layer);
     }
-    filed(path, items, layers, Vec::new(), comp, first_index)
+    filed(name, items, layers, Vec::new(), comp, first_index)
 }
 
 struct Scope<'a> {
@@ -662,7 +652,10 @@ fn clips(psd: &PsdDocument) -> Vec<Option<usize>> {
         };
         let layer = record.section == Section::Layer;
         if !record.clipped {
-            (*base, *plain) = (Some(index), layer);
+            (*base, *plain) = (
+                Some(index),
+                layer && (!record.has_pixels() || record.fill_opacity != 255),
+            );
         } else if !(layer && *plain) {
             if let Some(clip) = clips.get_mut(index) {
                 *clip = *base;
@@ -688,8 +681,8 @@ fn psd_ops(
     out: Rational,
     first_index: usize,
 ) -> (Vec<Op>, u32) {
-    let footage = |id: Uuid, index: usize, record: &PsdLayer| {
-        layer_item(path, id, index, &record.name, record.id())
+    let footage = |id: Uuid, index: usize, record: &PsdLayer, matted: bool| {
+        layer_item(path, id, (index, 0), &record.name, record.id(), matted)
     };
     let centred = |width: u32, height: u32| {
         let (width, height) = (f64::from(width), f64::from(height));
@@ -705,7 +698,7 @@ fn psd_ops(
             centred(psd.width, psd.height),
         );
         matte.switches.visible = false;
-        (footage(id, index, record), matte)
+        (footage(id, index, record, false), matte)
     };
 
     let clips = clips(psd);
@@ -818,7 +811,7 @@ fn psd_ops(
                         LayerKind::Solid { def: id }
                     }
                     _ => {
-                        items.push(footage(id, index, record));
+                        items.push(footage(id, index, record, clip.is_some()));
                         LayerKind::Footage { item: id }
                     }
                 };
@@ -840,7 +833,7 @@ fn psd_ops(
         .pop()
         .map(|root| (root.layers, root.groups))
         .unwrap_or_default();
-    let ops = filed(path, items, layers, groups, comp, first_index);
+    let ops = filed(&stem(path), items, layers, groups, comp, first_index);
     (ops, left_out)
 }
 

@@ -7,8 +7,10 @@
 // ignore_for_file: argument_type_not_assignable
 
 import 'api.dart';
+import 'api/account.dart';
 import 'api/addons.dart';
 import 'api/assets.dart';
+import 'api/assets/style.dart';
 import 'api/audio.dart';
 import 'api/beats.dart';
 import 'api/blender.dart';
@@ -51,6 +53,7 @@ import 'api/interpret.dart';
 import 'api/keymap.dart';
 import 'api/layer.dart';
 import 'api/layer/clip_peaks.dart';
+import 'api/layer/puppet.dart';
 import 'api/lens.dart';
 import 'api/library.dart';
 import 'api/mixer.dart';
@@ -63,6 +66,7 @@ import 'api/multicam/make.dart';
 import 'api/new_keys.dart';
 import 'api/orient.dart';
 import 'api/planes.dart';
+import 'api/plugin_questions.dart';
 import 'api/presets.dart';
 import 'api/project.dart';
 import 'api/project_item.dart';
@@ -202,6 +206,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dynamic raw);
 
   @protected
+  RustStreamSink<BridgePluginAsk> dco_decode_StreamSink_bridge_plugin_ask_Sse(
+      dynamic raw);
+
+  @protected
   RustStreamSink<BridgeRemoteSay> dco_decode_StreamSink_bridge_remote_say_Sse(
       dynamic raw);
 
@@ -259,6 +267,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           dynamic raw);
 
   @protected
+  bool dco_decode_box_autoadd_bool(dynamic raw);
+
+  @protected
   BridgeAlphaGuess dco_decode_box_autoadd_bridge_alpha_guess(dynamic raw);
 
   @protected
@@ -314,6 +325,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeColour dco_decode_box_autoadd_bridge_colour(dynamic raw);
+
+  @protected
+  BridgeColourRgba dco_decode_box_autoadd_bridge_colour_rgba(dynamic raw);
 
   @protected
   BridgeCompSettings dco_decode_box_autoadd_bridge_comp_settings(dynamic raw);
@@ -1611,6 +1625,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgePlaybackTier dco_decode_bridge_playback_tier(dynamic raw);
 
   @protected
+  BridgePluginAsk dco_decode_bridge_plugin_ask(dynamic raw);
+
+  @protected
   BridgePluginScan dco_decode_bridge_plugin_scan(dynamic raw);
 
   @protected
@@ -1655,6 +1672,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgePuppetPinKind dco_decode_bridge_puppet_pin_kind(dynamic raw);
+
+  @protected
+  BridgePuppetPinOutcome dco_decode_bridge_puppet_pin_outcome(dynamic raw);
 
   @protected
   BridgeRangeSelector dco_decode_bridge_range_selector(dynamic raw);
@@ -2067,6 +2087,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeTextNumber dco_decode_bridge_text_number(dynamic raw);
+
+  @protected
+  BridgeTextOrientation dco_decode_bridge_text_orientation(dynamic raw);
 
   @protected
   BridgeTextSource dco_decode_bridge_text_source(dynamic raw);
@@ -2866,6 +2889,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           dynamic raw);
 
   @protected
+  bool? dco_decode_opt_box_autoadd_bool(dynamic raw);
+
+  @protected
   BridgeAlphaGuess? dco_decode_opt_box_autoadd_bridge_alpha_guess(dynamic raw);
 
   @protected
@@ -3319,6 +3345,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  RustStreamSink<BridgePluginAsk> sse_decode_StreamSink_bridge_plugin_ask_Sse(
+      SseDeserializer deserializer);
+
+  @protected
   RustStreamSink<BridgeRemoteSay> sse_decode_StreamSink_bridge_remote_say_Sse(
       SseDeserializer deserializer);
 
@@ -3380,6 +3410,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeEffectInstance
       sse_decode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeEffectInstance(
           SseDeserializer deserializer);
+
+  @protected
+  bool sse_decode_box_autoadd_bool(SseDeserializer deserializer);
 
   @protected
   BridgeAlphaGuess sse_decode_box_autoadd_bridge_alpha_guess(
@@ -3451,6 +3484,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeColour sse_decode_box_autoadd_bridge_colour(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeColourRgba sse_decode_box_autoadd_bridge_colour_rgba(
       SseDeserializer deserializer);
 
   @protected
@@ -4978,6 +5015,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgePluginAsk sse_decode_bridge_plugin_ask(SseDeserializer deserializer);
+
+  @protected
   BridgePluginScan sse_decode_bridge_plugin_scan(SseDeserializer deserializer);
 
   @protected
@@ -5025,6 +5065,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgePuppetPinKind sse_decode_bridge_puppet_pin_kind(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgePuppetPinOutcome sse_decode_bridge_puppet_pin_outcome(
       SseDeserializer deserializer);
 
   @protected
@@ -5511,6 +5555,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeTextNumber sse_decode_bridge_text_number(SseDeserializer deserializer);
+
+  @protected
+  BridgeTextOrientation sse_decode_bridge_text_orientation(
+      SseDeserializer deserializer);
 
   @protected
   BridgeTextSource sse_decode_bridge_text_source(SseDeserializer deserializer);
@@ -6481,6 +6529,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           SseDeserializer deserializer);
 
   @protected
+  bool? sse_decode_opt_box_autoadd_bool(SseDeserializer deserializer);
+
+  @protected
   BridgeAlphaGuess? sse_decode_opt_box_autoadd_bridge_alpha_guess(
       SseDeserializer deserializer);
 
@@ -6989,6 +7040,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       RustStreamSink<BridgeLiveEvent> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_StreamSink_bridge_plugin_ask_Sse(
+      RustStreamSink<BridgePluginAsk> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_StreamSink_bridge_remote_say_Sse(
       RustStreamSink<BridgeRemoteSay> self, SseSerializer serializer);
 
@@ -7045,6 +7100,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   void
       sse_encode_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeEffectInstance(
           BridgeEffectInstance self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bool(bool self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_alpha_guess(
@@ -7117,6 +7175,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_colour(
       BridgeColour self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_colour_rgba(
+      BridgeColourRgba self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_comp_settings(
@@ -8776,6 +8838,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgePlaybackTier self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_plugin_ask(
+      BridgePluginAsk self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_plugin_scan(
       BridgePluginScan self, SseSerializer serializer);
 
@@ -8830,6 +8896,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_puppet_pin_kind(
       BridgePuppetPinKind self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_puppet_pin_outcome(
+      BridgePuppetPinOutcome self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_range_selector(
@@ -9365,6 +9435,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_text_number(
       BridgeTextNumber self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_text_orientation(
+      BridgeTextOrientation self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_text_source(
@@ -10364,6 +10438,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   void
       sse_encode_opt_box_autoadd_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeEffectInstance(
           BridgeEffectInstance? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bool(bool? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_alpha_guess(

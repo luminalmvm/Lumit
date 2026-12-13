@@ -1,4 +1,7 @@
 
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
@@ -54,8 +57,13 @@ void main() {
         expect(tester.getSize(find.byType(LumitMenuBarFrb)).height,
             DensityTokens.forShape(shape, false).menuBar,
             reason: 'the line is the shape\'s own height under $shape');
-        expect(inTopLine('workspace-edit'), findsOneWidget,
-            reason: 'the workspaces ride the line under $shape');
+        final bar = tester.getRect(find.byType(LumitMenuBarFrb));
+        expect(
+            ['workspace-edit', 'workspace-strip-fold']
+                .where((k) => bar.contains(tester.getCenter(inTopLine(k)))),
+            hasLength(1),
+            reason: 'the workspaces ride the line, whole or folded, under'
+                ' $shape');
         if (shape == ThemeShape.lantern) {
           expect(inTopLine('workspace-pill'), findsOneWidget);
           expect(inTopLine('tool-options-pill'), findsNothing,
@@ -92,8 +100,10 @@ void main() {
               'cache-meter',
               'activity-mark',
               'workspace-edit',
+              'workspace-strip-fold',
             ])
-              if (inTopLine(key).evaluate().isNotEmpty)
+              if (inTopLine(key).evaluate().isNotEmpty &&
+                  tester.getRect(inTopLine(key).first).right > 0)
                 (key, tester.getRect(inTopLine(key).first)),
           ];
           expect(seen.map((e) => e.$1), contains('activity-mark'));
@@ -111,6 +121,65 @@ void main() {
           }
           expect(tester.takeException(), isNull, reason: '$shape, $position');
         }
+      }
+    });
+
+    testWidgets('a narrow window keeps a stretch to move it by, and whole marks',
+        (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+      final asked = <String>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          const MethodChannel('lumit/window'), (call) async {
+        asked.add(call.method);
+        return false;
+      });
+      try {
+        for (final position in ToolBarPosition.values) {
+          for (final width in [868.0, 764.0]) {
+            await mount(tester,
+                shape: ThemeShape.lantern,
+                position: position,
+                size: Size(width, 700));
+            final why = '$position at $width';
+            final bar = tester.getRect(find.byType(LumitMenuBarFrb));
+            final stretch = find
+                .descendant(
+                    of: find.byType(LumitMenuBarFrb),
+                    matching: find.byType(WindowDragArea))
+                .evaluate()
+                .map((e) => e.renderObject! as RenderBox)
+                .map((b) => Rect.fromPoints(b.localToGlobal(Offset.zero),
+                    b.localToGlobal(b.size.bottomRight(Offset.zero))))
+                .reduce((a, b) => a.width > b.width ? a : b);
+            expect(stretch.width, greaterThanOrEqualTo(48), reason: why);
+            asked.clear();
+            await tester.dragFrom(
+                Offset(stretch.left + 24, stretch.center.dy),
+                const Offset(40, 0));
+            await tester.pump(const Duration(milliseconds: 100));
+            expect(asked, contains('drag'), reason: why);
+            for (final key in [
+              'status-profile',
+              'status-update',
+              'cache-meter',
+              'activity-mark',
+            ]) {
+              final found = inTopLine(key);
+              for (var i = 0; i < found.evaluate().length; i++) {
+                final r = tester.getRect(found.at(i));
+                final shown = r.left >= stretch.right - 0.5 &&
+                    r.right <= bar.right - windowButtonsWidth + 0.5;
+                expect(shown || r.right <= 0 || r.left >= bar.right, isTrue,
+                    reason: '$key is cut at $r, $why');
+              }
+            }
+            expect(tester.takeException(), isNull, reason: why);
+          }
+        }
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+        tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+            const MethodChannel('lumit/window'), null);
       }
     });
   }, skip: !engineAvailable);

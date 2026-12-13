@@ -15,7 +15,20 @@ Trail is a **Points** effect.
 
 ## What it does
 
-Wire a producer's **Points** socket into this effect and every point grows a tail.
+Wire a producer's **Points** socket into this effect and every point grows a tail. With
+nothing wired in it draws nothing. It hands no points on.
+
+A tail runs back through the places its point was at earlier moments. Points that
+[Points sample](/effects/drivers/points-sample/) cannot read grow no tail: those of
+[Scatter](/effects/points/scatter/), [Emit from image](/effects/points/emit-from-image/)
+and [Text to points](/effects/points/text-to-points/) among them. A
+[Bake points](/effects/points/bake-points/) between makes them grow one.
+
+On a Shape or Text layer its tails are cut at the art's box when the layer has a layer
+style, or when [Scatter](/effects/points/scatter/),
+[Emit from image](/effects/points/emit-from-image/) or an effect that is not a points
+effect changes the picture below it. See
+[Points along path](/effects/points/points-along-path/).
 
 ## Parameters
 
@@ -48,7 +61,8 @@ In the Effect Controls panel:
 
 ## What each control does
 
-- **Samples**: how many earlier moments are looked at.
+- **Samples**: how many moments a tail is drawn through, counting the present one. At 1
+  there is no tail.
 - **Spacing**: how far apart in time those moments are.
 - **Style**: **Dots** draws one dab per sample. **Segments** joins each dab to the one
   before it into a continuous ribbon. **Smooth** rounds that ribbon's corners.
@@ -60,7 +74,8 @@ In the Effect Controls panel:
 - **Use point colour**: draws each tail in its point's own colour. Off, every tail takes
   Colour and keeps only the point's opacity.
 - **Colour**: the colour of every tail while Use point colour is off.
-- **Max trails**: the most points that may grow a tail.
+- **Max trails**: the most points that may grow a tail. A stream with more keeps the last
+  of its points.
 - **Mix**: how much of the result replaces the picture underneath.
 - **Blend**: the blend mode the result is laid over the original with.
 - **Matte** and **Invert** drive the strength of the effect from another layer's brightness.

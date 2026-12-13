@@ -69,19 +69,24 @@ pub(crate) fn start(
             answer: None,
         });
     }
-    let spawned = std::thread::Builder::new()
-        .name("script".into())
-        .spawn(move || {
-            let end = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                run_file(project, store, &path, comp, args, stop, &tell)
-            }))
-            .unwrap_or_else(|_| finished(Vec::new(), "The script stopped unexpectedly.", None));
-            // Free before saying so, so the next run can start straight away.
-            if let Ok(mut running) = RUNNING.lock() {
-                *running = None;
-            }
-            tell(end);
-        });
+    let run = move || {
+        let end = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            run_file(project, store, &path, comp, args, stop, &tell)
+        }))
+        .unwrap_or_else(|_| finished(Vec::new(), "The script stopped unexpectedly.", None));
+        // Free before saying so, so the next run can start straight away.
+        if let Ok(mut running) = RUNNING.lock() {
+            *running = None;
+        }
+        tell(end);
+    };
+    #[cfg(target_arch = "wasm32")]
+    let spawned: std::io::Result<()> = {
+        run();
+        Ok(())
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    let spawned = std::thread::Builder::new().name("script".into()).spawn(run);
     if spawned.is_err() {
         if let Ok(mut running) = RUNNING.lock() {
             *running = None;
@@ -148,7 +153,7 @@ fn run_file(
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_default();
     let mut source = String::new();
-    let read = std::fs::File::open(path)
+    let read = lumit_ingress::files::open(path)
         .and_then(|f| f.take(MAX_SOURCE_BYTES + 1).read_to_string(&mut source));
     if read.is_err() || source.len() as u64 > MAX_SOURCE_BYTES {
         return finished(Vec::new(), "The script could not be read.", None);
@@ -249,6 +254,9 @@ impl<'a> AppHost<'a> {
     /// Ask the interface `question` and wait for the answer, which Stop also
     /// gives, as `None`.
     fn wait(&self, question: BridgeScriptEvent) -> Option<String> {
+        if cfg!(target_arch = "wasm32") {
+            return None;
+        }
         let (answer, answered) = mpsc::sync_channel(1);
         {
             let mut running = RUNNING.lock().ok()?;

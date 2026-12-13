@@ -28,7 +28,8 @@ ribbons, hatching, flowing lines, dotted trails or arrows.
 3. Set **Stroke count** and **Path resolution**, and under **Mark shape** pick **Strokes** or
    **Marks** in **Draw as**.
 
-The guides follow the masks' keys, so the strokes move as the masks do.
+The guides follow the masks' keys, so the strokes move as the masks do. On a layer with no
+mask Turbiniu draws nothing.
 
 ## Parameters
 
@@ -230,9 +231,13 @@ In the Effect Controls panel:
   jitter**, **Palette jitter**, **Width jitter** and **Coverage jitter**. **Variation seed**
   picks another set.
 - **Overlap mode** is how strokes meet: **Source over** covers the ones beneath, **Additive**
-  adds their light. **Edge sampling** **Five samples** smooths the edges.
+  adds their light, to each other and to the layer. **Edge sampling** **Five samples**
+  smooths the edges.
 - **Effect amount** fades the strokes only; the layer shows unchanged where there is no
   stroke.
+- **Blend** is the blend mode the result is laid over the original with. **Matte** and
+  **Invert** drive the strength of the effect from another layer's brightness, and
+  **Channel** is the channel of the Matte layer that is read; see [Effects](/use/effects/).
 
 ### Guides
 
@@ -252,25 +257,32 @@ In the Effect Controls panel:
 - **Path warp** pushes each path across itself with noise: **Warp distance** is how far.
   **Sampling domain** reads the noise in **Image coordinates**, **Path coordinates** or
   **Sample order**. The frequency, stretch and shift shape the noise, **Pattern phase**
-  animates it and **Phase period** makes it loop. **Strength profile** sets how strong the
-  warp is along the path.
+  animates it and **Phase period** makes it loop. **Horizontal step per stroke** moves the
+  noise along for each stroke in turn, and **Pattern seed** picks another pattern.
+  **Strength profile** sets how strong the warp is along the path, and **Profile shift**,
+  **Profile span** and **Repeat profile** move, stretch and repeat that profile.
 - **Heading variation** turns marks with the same kind of noise, by up to **Heading
   deviation**.
 
 ### Marks
 
-- **Draw as** **Marks** draws polygons along the path instead of a line. **Mark sides**
-  is their shape and **Mark fill rate** how many show. Each place on the path keeps its own
-  chance, so a trim shows or hides marks without reshuffling the rest.
+- **Draw as** **Marks** draws polygons along the path instead of a line. **Path resolution**
+  is how many places along the path can hold one, **Stroke width** is how wide each is,
+  **Mark sides** is their shape and **Mark fill rate** how many show. Each place on the path
+  keeps its own chance, so a trim shows or hides marks without reshuffling the rest.
 - **Mark heading** turns them, and **Follow tangent** turns them along the path.
+- Marks take no tips and no **Edge roughness**.
 
 ### Coverage
 
 - **Coverage texture** thins the strokes with noise, by up to **Coverage variation**, and
-  **Coverage wave** with a wave along the path. **Phase step per stroke** makes each stroke a
-  little different.
-- Coverage only goes down from **Base coverage**, which starts at full: lower it, to 0.5 say,
-  to see the texture or the wave at low values.
+  **Coverage wave** with a wave along the path: **Wave depth** is how deep it cuts, **Wave
+  rate** counts whole waves along the path and **Wave phase** slides it. **Phase step per
+  stroke** makes each stroke a little different. **Coverage bias** is added to the coverage
+  everywhere.
+- The texture, the wave and the bias are added to the texture's **Base coverage**, and
+  coverage stops at full, where Base coverage starts: lower it, to 0.5 say, to see the
+  texture or the wave at low values.
 
 ### Brush texture
 
@@ -302,8 +314,8 @@ draws the stroke on, and **Variation seed** gives other ones.
   and **Wrap trim** lets it go round. A stroke covers its path once at most, and keeps the
   outline it has on the whole path as it is trimmed or moved.
 - **Leading tip** and **Trailing tip** are **Flat**, **Rounded**, **Open arrow** or **Solid
-  arrow**. An arrow's arms land on the stroke's end, its reach is how long it is and its
-  spread is in degrees.
+  arrow**. An arrow's arms land on the stroke's end, its reach is how long each arm is and
+  its spread the angle each arm makes with the path.
 
 ### Colour
 
@@ -311,7 +323,10 @@ draws the stroke on, and **Variation seed** gives other ones.
   with **Along-path colour profile**, **Along-path palette shift**, **Palette shift jitter**
   and **Repeat along-path palette**.
 - **Across-stroke colour** is a second palette across the family of strokes, which
-  **Palette combine** **Sum** adds to the first and **Product** multiplies with it.
+  **Palette combine** **Sum** adds to the first and **Product** multiplies with it. It has
+  its own **Palette size** and swatches, **Across-stroke colour profile**, **Across-stroke
+  palette shift**, **Across-stroke palette span** and **Repeat across-stroke palette**. Its
+  swatches start clear, and a clear swatch changes nothing.
 
 When a frame would need more geometry than the renderer allows, it lowers the path
 resolution and the mark sides, and keeps fewer strokes at even intervals across the family.

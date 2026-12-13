@@ -50,8 +50,8 @@ mod tests {
         let path = dir.path().join("art.psd");
         std::fs::write(&path, document(1, 1, 8, &[other, wanted])).unwrap();
 
-        assert_eq!(read_layer(&path, (0, Some(7))).unwrap().rgba, red);
-        assert_eq!(read_layer(&path, (1, Some(9))).unwrap().rgba, red);
-        assert_eq!(read_layer(&path, (1, None)).unwrap().rgba, red);
+        assert_eq!(read_layer(&path, (0, Some(7), false)).unwrap().rgba, red);
+        assert_eq!(read_layer(&path, (1, Some(9), false)).unwrap().rgba, red);
+        assert_eq!(read_layer(&path, (1, None, false)).unwrap().rgba, red);
     }
 }

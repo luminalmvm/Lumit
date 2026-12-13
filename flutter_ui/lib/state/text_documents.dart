@@ -5,6 +5,7 @@
 // the one field it is editing.
 
 import 'package:lumit_flutter/src/rust/api/assets.dart';
+import 'package:lumit_flutter/src/rust/api/assets/style.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart' show LayerReference;
 import 'package:lumit_flutter/src/rust/api/text_keys.dart';
@@ -55,6 +56,7 @@ const BridgeParagraphStyle plainParagraphStyle = BridgeParagraphStyle(
   spaceAfter: 0,
   vertical: BridgeVerticalAlign.top,
   shrink: false,
+  orientation: BridgeTextOrientation.horizontal,
 );
 
 extension TextDocumentCopy on BridgeTextDocument {
@@ -191,6 +193,7 @@ extension ParagraphStyleCopy on BridgeParagraphStyle {
     bool autoHeight = false,
     BridgeVerticalAlign? vertical,
     bool? shrink,
+    BridgeTextOrientation? orientation,
   }) =>
       BridgeParagraphStyle(
         align: align ?? this.align,
@@ -204,5 +207,6 @@ extension ParagraphStyleCopy on BridgeParagraphStyle {
         boxHeight: autoHeight ? null : (boxHeight ?? this.boxHeight),
         vertical: vertical ?? this.vertical,
         shrink: shrink ?? this.shrink,
+        orientation: orientation ?? this.orientation,
       );
 }

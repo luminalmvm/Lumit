@@ -1597,6 +1597,16 @@ class LumitUiState extends ChangeNotifier {
     );
   }
 
+  void _forgetClosedViewers() {
+    final open = panesIn(split);
+    final gone = {...views.paneViews.keys, ...views.viewportPanes}
+        .where((pane) => !open.contains(pane))
+        .toList();
+    if (gone.isEmpty) return;
+    gone.forEach(views.forgetPane);
+    if (!_restoring) requestFrame();
+  }
+
   /// The first Viewer pane in the arrangement, which is where a view that has
   /// to be invented goes. Null when no Viewer is on screen at all, in which
   /// case there is nowhere to put a picture and nothing is opened into one.
@@ -1992,6 +2002,7 @@ class LumitUiState extends ChangeNotifier {
   /// against the open project, which is what makes two projects able to be
   /// arranged differently.
   void saveLayout() {
+    _forgetClosedViewers();
     // A workspace of the user's own keeps the arrangement they drag it into
     // (docs/07 §1.4); a preset's factory layout is not theirs to overwrite.
     workspace.rememberActiveWorkspaceLayout();
@@ -4092,6 +4103,7 @@ class LumitUiState extends ChangeNotifier {
   /// which a dock tree cannot say. So choosing Cut puts one there, and choosing
   /// any other workspace, one of the user's own included, takes it away.
   void _onPresetApplied() {
+    _forgetClosedViewers();
     if (workspace.activePreset == WorkspacePreset.cut) {
       showSourceView();
       return;
@@ -5482,6 +5494,16 @@ class LumitUiState extends ChangeNotifier {
     if (views.isViewport(view) && comp != null) _cameraMoved(view, comp);
   }
 
+  bool motionPathsShown(int viewId) => _surfaceOf(viewId)?.motionPaths ?? true;
+
+  void setMotionPathsShown(int viewId, bool on) {
+    final view = _surfaceOf(viewId);
+    if (view == null || view.motionPaths == on) return;
+    view.motionPaths = on;
+    notifyListeners();
+    rememberSession();
+  }
+
   void setViewerView(ViewerView look, {required int viewId}) {
     final view = _surfaceOf(viewId);
     final comp = view == null ? null : compFor(view);
@@ -5836,6 +5858,7 @@ class LumitUiState extends ChangeNotifier {
       // project, the layout out of the workspace. Before the comps are
       // fronted, because fronting one puts it into a view.
       views.restore(session.viewerViews, session.viewerLayout);
+      _forgetClosedViewers();
       // A view bound to a composition this document no longer has shows the
       // empty state rather than a picture of something else, and its lock is
       // the user's to clear.

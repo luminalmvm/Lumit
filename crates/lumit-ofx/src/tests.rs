@@ -25,6 +25,7 @@ use crate::suites::{memory, multi_thread, property};
 
 mod hidden_rows;
 mod plugin_window;
+mod settle_later;
 
 fn a_live_property_set() -> *mut c_void {
     let mut set = PropertySet::new();

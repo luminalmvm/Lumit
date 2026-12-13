@@ -88,7 +88,7 @@ import 'transform_rows_frb.dart';
       return shape(ShapeValue.strokeWidth);
     case BridgeRowKind.shapeOpacity:
       return shape(ShapeValue.opacity);
-    case BridgeRowKind.shapeWidth:
+    case BridgeRowKind.shapeWidth || BridgeRowKind.shapeSize:
       return shape(ShapeValue.shapeWidth);
     case BridgeRowKind.shapeHeight:
       return shape(ShapeValue.shapeHeight);
