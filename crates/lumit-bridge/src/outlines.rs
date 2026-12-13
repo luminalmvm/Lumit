@@ -27,8 +27,6 @@ pub(crate) fn add_above(
         .position(|l| l.id == source.layer_id)
         .ok_or(BridgeError::InvalidLayer)?;
     let parts = if apart {
-        // A layer whose art is one group (an imported path of three waves,
-        // a drawing grouped as a whole) splits into what the group holds.
         let mut at = contents.as_slice();
         while let [ShapeEntry::Group(group)] = at {
             at = &group.entries;

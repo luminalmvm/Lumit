@@ -347,10 +347,6 @@ impl ProjectReference {
         self.add_imported(imported)
     }
 
-    /// Bring the SVG at `path` into this project as a comp of Shape layers,
-    /// one for each part the drawing is made of, or for each path when
-    /// `per_path`, as one undo step. Its pictures are written beside the
-    /// file, in a folder named after it.
     pub fn import_svg(
         &self,
         path: String,
@@ -368,7 +364,6 @@ impl ProjectReference {
         self.add_imported(imported)
     }
 
-    /// Write an import's pictures and add its items, in one step.
     #[frb(ignore)]
     fn add_imported(
         &self,
@@ -434,7 +429,6 @@ impl ProjectReference {
     }
 }
 
-/// A Lottie's or an SVG's bytes, held to the import's size.
 fn read_vector(source: &Path) -> Result<Vec<u8>, BridgeError> {
     lumit_ingress::read_capped(source, lumit_lottie::import::LIMITS.bytes).map_err(|e| match e {
         lumit_ingress::IngressError::Io { .. } => BridgeError::ReadFailed,

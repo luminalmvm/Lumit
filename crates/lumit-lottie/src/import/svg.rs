@@ -1,39 +1,3 @@
-//! SVG import: an `.svg` as a comp of Shape layers, with a report of what
-//! didn't come across as it was.
-//!
-//! # In plain terms
-//!
-//! The file is read by `usvg`, which turns everything an SVG can say into
-//! three things: groups, paths and pictures. Rectangles, circles, arcs, `use`,
-//! CSS and units are all paths and numbers by then, in the file's own pixels.
-//!
-//! - **Each top-level part is a layer.** What sits directly in the drawing
-//!   (an Illustrator or Inkscape layer, a Figma frame's children, a lone path)
-//!   becomes a Shape layer named after its label or id, the first part at the
-//!   bottom. One group wrapped round everything is looked through, so a file
-//!   saved with a single outer group still comes in as its parts.
-//! - **Inside a layer, groups stay groups.** A path is a Shape item with its
-//!   fill and outline; a path of several pieces (a letter with a hole) is a
-//!   combine run, as a Lottie's is ([`super::paints`]). Transforms are worked
-//!   into the points, so nothing moves and nothing is lost to a scale.
-//! - **Gradients** are Lumit's own: linear and radial ramps with their stops,
-//!   a radial ramp's off-centre focus as its highlight, an outline's ramp as a
-//!   gradient outline.
-//! - **A top-level part's opacity, blend mode and clip path** are its layer's
-//!   opacity, blend mode and masks. A clip deeper in is an intersect combine
-//!   on the fills under it, and a group's opacity deeper in is multiplied into
-//!   its items.
-//! - **Pictures** are written beside the file, in `<name> images`, and placed
-//!   as Footage layers above the part they sat in.
-//! - Text, filters, SVG masks and patterns are left out and named in the
-//!   report; outline the text before saving to keep it.
-//!
-//! The file is a stranger's: its size and the number of things in it are held
-//! to [`super::LIMITS`], and a picture it links to is read only from the
-//! file's own folder.
-//!
-//! Runs on the caller's thread, a bridge worker or the command line's.
-
 use std::collections::BTreeSet;
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
@@ -61,30 +25,20 @@ use super::read::Clock;
 use super::{Imported, LIMITS};
 use crate::LottieError;
 
-/// How long the comp is: a still has no length of its own, so the length a
-/// new comp has.
 const SECONDS: i64 = 10;
 const FPS: f64 = 30.0;
 
-/// What becomes a layer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum SvgLayers {
-    /// Each top-level part of the drawing, its groups kept inside.
     #[default]
     Parts,
-    /// Each path, wherever it sits, named after it.
     Paths,
 }
 
-/// The SVG in `bytes` as items to add, the comp first, a layer for each
-/// top-level part. `source` is the file it was read from: it names the comp
-/// and the folder, linked pictures are read beside it, and the pictures are
-/// written beside it, in `<stem> images`.
 pub fn import(bytes: &[u8], source: &Path) -> Result<Imported, LottieError> {
     import_as(bytes, source, SvgLayers::Parts)
 }
 
-/// [`import`], with `layers` saying what becomes a layer.
 pub fn import_as(bytes: &[u8], source: &Path, layers: SvgLayers) -> Result<Imported, LottieError> {
     let mut budget = Budget::new(LIMITS);
     budget.take_bytes(u64::try_from(bytes.len()).map_err(|_| IngressError::Overflow)?)?;
@@ -138,7 +92,6 @@ pub fn import_as(bytes: &[u8], source: &Path, layers: SvgLayers) -> Result<Impor
         );
     }
 
-    // The parts: one group round everything is looked through.
     let mut parts: &[usvg::Node] = tree.root().children();
     while let [usvg::Node::Group(only)] = parts {
         if !plain(only) {
@@ -147,12 +100,11 @@ pub fn import_as(bytes: &[u8], source: &Path, layers: SvgLayers) -> Result<Impor
         parts = only.children();
     }
 
-    // Built bottom first, as the file draws; the comp lists its top first.
-    let mut built = Vec::new();
+    let mut bottom_first = Vec::new();
     for (n, node) in parts.iter().enumerate() {
-        part(&mut cx, node, n, &mut built)?;
+        part(&mut cx, node, n, &mut bottom_first)?;
     }
-    built.reverse();
+    let built: Vec<Layer> = bottom_first.into_iter().rev().collect();
     cx.layers = u32::try_from(built.len()).unwrap_or(u32::MAX);
 
     let comp = Composition {
@@ -204,8 +156,6 @@ fn dimension(v: f32) -> u32 {
     f64::from(v).round().clamp(1.0, 16384.0) as u32
 }
 
-/// A group that only gathers: nothing it does would be lost by looking
-/// through it.
 fn plain(g: &usvg::Group) -> bool {
     g.opacity().get() >= 1.0
         && g.clip_path().is_none()
@@ -214,8 +164,6 @@ fn plain(g: &usvg::Group) -> bool {
         && g.blend_mode() == usvg::BlendMode::Normal
 }
 
-/// A linked picture, read only from the file's own folder or one inside it:
-/// no root, no drive or share, no `..`.
 fn linked_pictures(beside: PathBuf) -> usvg::ImageHrefStringResolverFn<'static> {
     Box::new(move |href: &str, _options: &usvg::Options| {
         let linked = Path::new(href);
@@ -237,14 +185,9 @@ fn linked_pictures(beside: PathBuf) -> usvg::ImageHrefStringResolverFn<'static> 
     })
 }
 
-/// What the names in the file are, read beside `usvg`, which keeps ids but
-/// not the labels drawing programs write.
 #[derive(Default, Clone)]
 struct Labels {
-    /// An element's id, and the name a person gave it: Inkscape's label,
-    /// Illustrator's `data-name`, Affinity's `serif:id`.
     by_id: std::collections::BTreeMap<String, String>,
-    /// The text elements, by label or id, which `usvg` drops.
     texts: Vec<String>,
 }
 
@@ -302,8 +245,6 @@ fn in_defs(node: roxmltree::Node<'_, '_>) -> bool {
 struct Sx {
     budget: Budget,
     report: Vec<ReportRow>,
-    /// What has been said already, so a hundred paths with a square cap say
-    /// it once.
     once: BTreeSet<(String, String)>,
     made: Vec<ProjectItem>,
     files: Vec<(PathBuf, Vec<u8>)>,
@@ -314,10 +255,7 @@ struct Sx {
     layers: u32,
     pictures: u32,
     layers_per: SvgLayers,
-    /// While a part is read a path to a layer: each path's items and name.
     apart: Option<Vec<(String, Vec<ShapeEntry>)>>,
-    /// The name of the part whose paths are being taken apart, for the paths
-    /// that have none of their own.
     part: String,
 }
 
@@ -330,7 +268,6 @@ impl Sx {
         });
     }
 
-    /// Something left out, said once for each place.
     fn left_out(&mut self, path: &ItemPath, name: &str) {
         if self.once.insert((path.to_string(), format!("-{name}"))) {
             self.row(
@@ -343,7 +280,6 @@ impl Sx {
         }
     }
 
-    /// Something drawn as the nearest Lumit has, said once for each place.
     fn approximated(&mut self, path: &ItemPath, name: &str) {
         if self.once.insert((path.to_string(), format!("~{name}"))) {
             self.row(
@@ -356,7 +292,6 @@ impl Sx {
         }
     }
 
-    /// The name a person gave `id`, or `id`, or `fallback`.
     fn name(&self, id: &str, fallback: String) -> String {
         if let Some(label) = self.labels.by_id.get(id) {
             return label.clone();
@@ -369,7 +304,6 @@ impl Sx {
     }
 }
 
-/// One top-level part as its layers, bottom first, onto `out`.
 fn part(cx: &mut Sx, node: &usvg::Node, n: usize, out: &mut Vec<Layer>) -> Result<(), LottieError> {
     cx.budget.take_items(1)?;
     match node {
@@ -391,8 +325,6 @@ fn part(cx: &mut Sx, node: &usvg::Node, n: usize, out: &mut Vec<Layer>) -> Resul
             walk(cx, &place, g, 1.0, None, &mut contents, &mut pictures)?;
             let apart = cx.apart.take();
             let masks = clip_masks(cx, &place, g)?;
-            // A layer for the part, or one for each of its paths, each with
-            // the part's opacity, blend mode and clip.
             let mut pieces = match apart {
                 Some(paths) => paths,
                 None => vec![(name, contents)],
@@ -443,8 +375,6 @@ fn part(cx: &mut Sx, node: &usvg::Node, n: usize, out: &mut Vec<Layer>) -> Resul
     Ok(())
 }
 
-/// A Shape layer of `contents`, which are in the comp's pixels: its anchor
-/// moves to where the comp's zero sits in its own space, so nothing moves.
 fn shape_layer(cx: &Sx, name: String, contents: Vec<ShapeEntry>, mut masks: Vec<Mask>) -> Layer {
     let origin = lumit_core::shape::contents_bounds(&contents, 0.0).map(|(x, y, ..)| (-x, -y));
     let mut transform = TransformGroup::default();
@@ -461,9 +391,6 @@ fn shape_layer(cx: &Sx, name: String, contents: Vec<ShapeEntry>, mut masks: Vec<
     layer
 }
 
-/// The art under `g`, its own groups kept, onto `out`. `fade` is what the
-/// groups between the layer and here multiply opacity by, and `clip` the
-/// outline a clip path deeper in than the layer cuts the fills to.
 fn walk(
     cx: &mut Sx,
     place: &ItemPath,
@@ -497,7 +424,6 @@ fn walk(
                         }
                     },
                 };
-                // Two clips, one inside the other: the inner one is kept.
                 let clip = own_clip.as_ref().or(clip);
                 let mut inner = Vec::new();
                 walk(cx, place, sub, fade * opacity, clip, &mut inner, pictures)?;
@@ -511,7 +437,6 @@ fn walk(
                 out.push(ShapeEntry::Group(ShapeGroup::new(name, inner)));
             }
             usvg::Node::Path(p) if cx.apart.is_some() => {
-                // A layer of its own for each shape it makes, under its name.
                 let shapes = path_shapes(cx, place, p, fade, clip)?;
                 let made = cx.apart.as_ref().map_or(0, Vec::len);
                 let name = cx.name(p.id(), format!("{} {}", cx.part, made + 1));
@@ -536,7 +461,6 @@ fn walk(
     Ok(())
 }
 
-/// `usvg`'s transform as Lumit's.
 fn affine(t: usvg::Transform) -> Affine {
     Affine([
         f64::from(t.sx),
@@ -548,7 +472,6 @@ fn affine(t: usvg::Transform) -> Affine {
     ])
 }
 
-/// A path's pieces, one Bezier path each, moved by `m`.
 fn contours(data: &usvg::tiny_skia_path::Path, m: &Affine) -> Vec<BezierPath> {
     let at = |p: usvg::tiny_skia_path::Point| m.apply((f64::from(p.x), f64::from(p.y)));
     let mut out = Vec::new();
@@ -556,8 +479,6 @@ fn contours(data: &usvg::tiny_skia_path::Path, m: &Affine) -> Vec<BezierPath> {
     let finish = |current: &mut Vec<Vertex>, closed: bool, out: &mut Vec<BezierPath>| {
         let mut vertices = std::mem::take(current);
         if closed && vertices.len() > 1 {
-            // The closing point is the first one again: its handle in is
-            // the first point's.
             if let (Some(first), Some(last)) = (vertices.first(), vertices.last()) {
                 if (first.pos.0 - last.pos.0).abs() < 1e-6
                     && (first.pos.1 - last.pos.1).abs() < 1e-6
@@ -618,9 +539,6 @@ fn cubic(current: &mut Vec<Vertex>, c1: (f64, f64), c2: (f64, f64), to: (f64, f6
     });
 }
 
-/// A path as Shape items, onto `out`. A path of pieces apart from each other
-/// (three waves, two eyes) is one shape for each, and pieces inside each
-/// other (a letter and its hole) stay one shape: see [`path_shapes`].
 fn path_entries(
     cx: &mut Sx,
     place: &ItemPath,
@@ -658,7 +576,6 @@ fn path_entries(
     Ok(())
 }
 
-/// The name of the `n`th of `count` shapes a path makes.
 fn shape_label(name: &str, n: usize, count: usize) -> String {
     if count > 1 {
         format!("{name} {}", n + 1)
@@ -667,10 +584,6 @@ fn shape_label(name: &str, n: usize, count: usize) -> String {
     }
 }
 
-/// A path as shapes, each the entries that draw it: one item when it is one
-/// piece with a fill under its outline, otherwise the fill as a combine run
-/// and the outline's pieces after it. Pieces whose boxes overlap are one
-/// shape, as a hole sits inside what it is cut from.
 fn path_shapes(
     cx: &mut Sx,
     place: &ItemPath,
@@ -724,7 +637,6 @@ fn path_shapes(
         }
         None => None,
     };
-    // A cap shows only at the ends of an open piece.
     if stroke.is_some()
         && p.stroke()
             .is_some_and(|s| s.linecap() != usvg::LineCap::Round)
@@ -748,7 +660,6 @@ fn path_shapes(
     Ok(shapes)
 }
 
-/// One shape of a path: its pieces filled as a combine run and outlined.
 fn shape(
     fill: &Option<(ShapeItem, bool)>,
     stroke: &Option<ShapeItem>,
@@ -764,7 +675,6 @@ fn shape(
         item.path = path.clone();
         item
     };
-    // One piece, filled and outlined alike: one item, as a person draws it.
     if let (Some((f, _)), Some(s), [piece], None, false) =
         (fill, stroke, pieces, clip, stroke_first)
     {
@@ -817,14 +727,9 @@ fn shape(
     }
 }
 
-/// The pieces in groups that draw together: a piece inside another (a hole,
-/// an island in it) joins it, and under the even-odd rule so does a piece
-/// that only crosses another, as the two cut each other. Each group is in the
-/// order the file gives its pieces, the groups in the order of their first.
 fn clusters(pieces: &[BezierPath], even_odd: bool) -> Vec<Vec<usize>> {
     let boxes: Vec<[f64; 4]> = pieces.iter().map(control_box).collect();
     let outlines: Vec<Vec<(f64, f64)>> = pieces.iter().map(flatten_path).collect();
-    // Whether piece `a` sits inside piece `b`.
     let inside = |a: usize, b: usize| -> bool {
         let (Some(p), Some(q), Some(ring)) = (boxes.get(a), boxes.get(b), outlines.get(b)) else {
             return false;
@@ -871,7 +776,6 @@ fn clusters(pieces: &[BezierPath], even_odd: bool) -> Vec<Vec<usize>> {
     out.into_iter().map(|(_, group)| group).collect()
 }
 
-/// The box round a piece's points and handles, which holds its curve.
 fn control_box(path: &BezierPath) -> [f64; 4] {
     let mut b = [f64::MAX, f64::MAX, f64::MIN, f64::MIN];
     for v in &path.vertices {
@@ -886,7 +790,6 @@ fn control_box(path: &BezierPath) -> [f64; 4] {
     b
 }
 
-/// The ramp a gradient's stops make, in display colour, 0 to 1.
 struct Ramp {
     stops: Vec<(f64, [f64; 3], f64)>,
 }
@@ -897,7 +800,6 @@ impl Ramp {
         let stops = stops
             .iter()
             .map(|s| {
-                // An offset before the one ahead of it sits on it, as SVG says.
                 last = last.max(f64::from(s.offset().get()));
                 let c = s.color();
                 (
@@ -937,7 +839,6 @@ impl Ramp {
         (last.1, last.2)
     }
 
-    /// The stops between the two ends, as Lumit's.
     fn inside(&self, cx: &mut Sx, place: &ItemPath) -> Vec<GradientStop> {
         let mut inside: Vec<GradientStop> = self
             .stops
@@ -957,7 +858,6 @@ impl Ramp {
     }
 }
 
-/// Where a gradient sits, in the comp's pixels.
 struct Aim {
     kind: u32,
     start: (f64, f64),
@@ -967,7 +867,6 @@ struct Aim {
     ramp: Ramp,
 }
 
-/// `paint` aimed in the comp's pixels, or `None` for a pattern.
 fn aim(
     cx: &mut Sx,
     place: &ItemPath,
@@ -986,10 +885,6 @@ fn aim(
             let gm = affine(g.transform()).then(m);
             let s = (f64::from(g.x1()), f64::from(g.y1()));
             let e = (f64::from(g.x2()), f64::from(g.y2()));
-            // The ramp is t = (p - s)·d / |d|² in the gradient's own space.
-            // Carried into the comp's it is still a straight ramp, along
-            // the inverse's transpose of d: so the two ends are found again
-            // there, and a squashed or slanted gradient stays exact.
             let d = (e.0 - s.0, e.1 - s.1);
             let len2 = d.0 * d.0 + d.1 * d.1;
             let start = gm.apply(s);
@@ -1020,11 +915,7 @@ fn aim(
         usvg::Paint::RadialGradient(g) => {
             spread(cx, g);
             let gm = affine(g.transform()).then(m);
-            let [a, b, c, d, ..] = gm.0;
-            // A circle stays a circle only under a turn and an even scale.
-            if (a - d).abs() > 1e-4 * (a.abs() + d.abs())
-                || (b + c).abs() > 1e-4 * (b.abs() + c.abs()).max(1.0)
-            {
+            if !keeps_circles(&gm) {
                 cx.approximated(place, "Radial gradient");
             }
             if g.fr().get() > 0.0 {
@@ -1057,7 +948,12 @@ fn aim(
     }
 }
 
-/// `paint` as `item`'s fill. False when there is nothing to draw it with.
+fn keeps_circles(m: &Affine) -> bool {
+    let [a, b, c, d, ..] = m.0;
+    (a - d).abs() <= 1e-4 * (a.abs() + d.abs())
+        && (b + c).abs() <= 1e-4 * (b.abs() + c.abs()).max(1.0)
+}
+
 fn paint_fill(
     cx: &mut Sx,
     place: &ItemPath,
@@ -1091,7 +987,6 @@ fn paint_fill(
     }
 }
 
-/// `s` as `item`'s outline. False when there is nothing to draw it with.
 fn paint_stroke(
     cx: &mut Sx,
     place: &ItemPath,
@@ -1138,7 +1033,6 @@ fn paint_stroke(
     true
 }
 
-/// A top-level part's clip path as its layer's masks, in the comp's pixels.
 fn clip_masks(cx: &mut Sx, place: &ItemPath, g: &usvg::Group) -> Result<Vec<Mask>, LottieError> {
     let Some(clip) = g.clip_path() else {
         return Ok(Vec::new());
@@ -1175,8 +1069,6 @@ fn clip_masks(cx: &mut Sx, place: &ItemPath, g: &usvg::Group) -> Result<Vec<Mask
         .collect())
 }
 
-/// The outlines of a clip path's art, moved by `m`, and whether each is
-/// filled even-odd.
 fn clip_pieces(
     cx: &mut Sx,
     g: &usvg::Group,
@@ -1202,8 +1094,6 @@ fn clip_pieces(
     Ok(())
 }
 
-/// A clip path deeper in than the layer as one outline to cut fills to, or
-/// `None` when it is more than one piece.
 fn inner_clip(
     cx: &mut Sx,
     _place: &ItemPath,
@@ -1224,7 +1114,6 @@ fn inner_clip(
     })
 }
 
-/// A picture as a Footage layer, its file written beside the SVG.
 fn picture_layer(
     cx: &mut Sx,
     image: &usvg::Image,
@@ -1278,8 +1167,6 @@ fn picture_layer(
         extra: serde_json::Map::new(),
     }));
 
-    // The picture's pixels to the comp's: its own size, then the file's
-    // transform, taken apart into a move, a turn and a scale.
     let fit = Affine([
         f64::from(size.width()) / pw,
         0.0,
@@ -1317,8 +1204,6 @@ fn picture_layer(
     )))
 }
 
-/// A file name made safe to write: letters, digits, dots, dashes and
-/// underscores, with an extension.
 fn safe_name(name: &str, ext: &str) -> String {
     let mut safe: String = name
         .chars()
@@ -1378,7 +1263,6 @@ fn blend(mode: usvg::BlendMode) -> BlendMode {
 #[cfg(test)]
 mod tests;
 
-/// Whether `point` is inside the closed outline `ring`, by the even-odd rule.
 fn within(point: (f64, f64), ring: &[(f64, f64)]) -> bool {
     let (x, y) = point;
     let mut inside = false;
