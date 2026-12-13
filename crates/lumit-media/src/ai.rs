@@ -70,10 +70,6 @@ pub struct AiLayer {
     pub visible: bool,
     /// The object in the PDF that switches this layer on and off.
     switch: (i32, i32),
-    /// The blend mode of each run of the layer's objects, bottom first, as
-    /// the PDF names it: `Normal`, `Screen`, `Multiply` and so on. Two or
-    /// more runs are drawn one at a time by [`read_layer`]. Empty for a layer
-    /// that paints nothing, or whose drawing couldn't be read.
     #[serde(default)]
     pub blends: Vec<String>,
 }
@@ -161,9 +157,7 @@ pub fn probe(path: &Path, artboard: u32) -> Result<MediaProbe, MediaError> {
 ///
 /// `index` counts through [`AiArtboard::layers`]. The layer is drawn whether
 /// or not it is switched on in the file. `target_width` draws the frame that
-/// much narrower, keeping its shape. It never draws it wider. `run` draws
-/// only that run of the layer's objects, counted through
-/// [`AiLayer::blends`], and is passed over for a layer of one run.
+/// much narrower, never wider. `run` draws one run of [`AiLayer::blends`].
 pub fn read_layer(
     path: &Path,
     artboard: u32,
@@ -338,7 +332,6 @@ fn describe(pdf: &Pdf, page: &Page<'_>) -> Result<AiArtboard, MediaError> {
             _ => {}
         }
     }
-    // Each layer's runs of one blend mode.
     if let Some(data) = page.page_stream() {
         if let Some(ops) = runs::ops(data) {
             let runs: Vec<Vec<String>> = doc
@@ -394,8 +387,7 @@ fn startxref(data: &[u8]) -> Option<usize> {
 
 /// The file's bytes with every layer but `keep` switched off: the same file,
 /// and after it a new catalog and the table that names it, the way a PDF
-/// editor saves a change without rewriting what was there. `content`, when
-/// given, takes the place of the page's drawing instructions.
+/// editor saves a change without rewriting what was there.
 fn only(
     pdf: &Pdf,
     page: &Page<'_>,
@@ -440,8 +432,6 @@ fn only(
         .into_bytes(),
     )];
     if let Some(content) = content {
-        // The first of the page's streams holds all of it, and the rest are
-        // left empty.
         for (at, (n, g)) in contents(page).into_iter().enumerate() {
             let body: &[u8] = if at == 0 { &content } else { &[] };
             let mut object = format!("<</Length {}>>\nstream\n", body.len()).into_bytes();
@@ -479,7 +469,6 @@ fn only(
     Ok(out)
 }
 
-/// The objects that hold the page's drawing instructions.
 fn contents(page: &Page<'_>) -> Vec<(i32, i32)> {
     let raw = page.raw();
     if let Some(one) = raw.get_ref("Contents") {
@@ -495,9 +484,6 @@ fn contents(page: &Page<'_>) -> Vec<(i32, i32)> {
         .unwrap_or_default()
 }
 
-/// The page's instructions with the painting of every run of layer `keep`
-/// but `run` taken out, or `None` for a layer of one run, or one whose
-/// drawing can't be read.
 fn one_run(page: &Page<'_>, doc: &AiArtboard, keep: usize, run: u32) -> Option<Vec<u8>> {
     let layer = doc.layers.get(keep)?;
     if layer.blends.len() < 2 {
@@ -517,7 +503,6 @@ fn one_run(page: &Page<'_>, doc: &AiArtboard, keep: usize, run: u32) -> Option<V
     Some(runs::without(data, &ops, &drop))
 }
 
-/// The painting instructions of the layer that `switch` switches, in order.
 fn layer_paints(
     page: &Page<'_>,
     data: &[u8],
@@ -646,8 +631,6 @@ pub mod fixture {
         /// Red, green and blue from 0 to 255.
         pub colour: [u8; 3],
         pub visible: bool,
-        /// A small green square at its top left corner, and then the layer's
-        /// own colour over it in Screen: a layer of two runs.
         pub screen: bool,
     }
 

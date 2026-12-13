@@ -1,45 +1,15 @@
-//! A layer's artwork in runs of one blend mode, and the page with only one
-//! run of a layer drawn.
-//!
-//! # In plain terms
-//!
-//! Illustrator gives a blend mode to an object, not to a layer. Drawn on its
-//! own, a layer has nothing under its objects to blend with, so an object set
-//! to Screen comes out as its plain colours: a gradient to black stays black
-//! where Illustrator lightens what is below. A layer is therefore split into
-//! runs, each a stretch of objects one after another with the same blend
-//! mode, and each run becomes a layer of its own carrying that mode.
-//!
-//! The page's drawing instructions are read here with a small reader of their
-//! own, which keeps where each instruction sits in the bytes. A run is drawn
-//! by writing the page's instructions again with the painting of the layer's
-//! other runs taken out: a fill or an outline becomes the instruction that
-//! ends a path without painting it, so a clipping path it carries still
-//! clips, and a placed group, picture or shading is left out. The new
-//! instructions go on the end of the file as a change, as the layer switches
-//! do.
-
 use hayro::hayro_syntax::object::Dict;
 
-/// The most instructions a page may hold for its layers to be split. A
-/// detailed drawing holds a few hundred thousand.
 const MAX_OPS: usize = 1 << 22;
 
-/// One instruction: its operator and where it and its operands sit.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Op {
-    /// Where the operator's name sits.
     name: (usize, usize),
-    /// Where its first operand starts, or its name when it has none.
     from: usize,
-    /// Just past its name, or past the picture of an inline picture.
     to: usize,
-    /// Its last operand, when that is a name, without the slash.
     last_name: Option<(usize, usize)>,
 }
 
-/// The instructions in `data`, or `None` when they can't be read with
-/// certainty.
 pub(super) fn ops(data: &[u8]) -> Option<Vec<Op>> {
     let mut out = Vec::new();
     let mut at = 0;
@@ -122,7 +92,6 @@ pub(super) fn ops(data: &[u8]) -> Option<Vec<Op>> {
     Some(out)
 }
 
-/// Just past a word of regular characters starting at `at`.
 fn word_end(data: &[u8], mut at: usize) -> usize {
     while let Some(b) = data.get(at) {
         if matches!(
@@ -151,7 +120,6 @@ fn word_end(data: &[u8], mut at: usize) -> usize {
     at
 }
 
-/// Just past the string that opens at `at`.
 fn string_end(data: &[u8], mut at: usize) -> Option<usize> {
     let mut depth = 0usize;
     loop {
@@ -170,7 +138,6 @@ fn string_end(data: &[u8], mut at: usize) -> Option<usize> {
     }
 }
 
-/// Just past the `EI` that ends an inline picture whose `BI` ends at `at`.
 fn picture_end(data: &[u8], at: usize) -> Option<usize> {
     let white = |b: Option<&u8>| {
         matches!(
@@ -192,7 +159,6 @@ fn picture_end(data: &[u8], at: usize) -> Option<usize> {
     None
 }
 
-/// Whether `name` is an operator that puts something on the page.
 fn paints(name: &[u8]) -> bool {
     matches!(
         name,
@@ -214,17 +180,12 @@ fn paints(name: &[u8]) -> bool {
     )
 }
 
-/// A painting instruction of a top-level marked section, and the blend mode
-/// it is painted with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Paint {
-    /// Which instruction, counted through [`ops`].
     pub op: usize,
     pub blend: String,
 }
 
-/// Each top-level marked section of the page, as the name its properties
-/// are listed under, with the painting instructions inside it.
 pub(super) fn sections(data: &[u8], ops: &[Op], states: &Dict<'_>) -> Vec<(String, Vec<Paint>)> {
     let text = |(from, to): (usize, usize)| {
         String::from_utf8_lossy(data.get(from..to).unwrap_or_default()).into_owned()
@@ -281,7 +242,6 @@ pub(super) fn sections(data: &[u8], ops: &[Op], states: &Dict<'_>) -> Vec<(Strin
     out
 }
 
-/// An graphics state's blend mode, the first of a list naming several.
 fn mode_of(state: &Dict<'_>) -> Option<String> {
     use hayro::hayro_syntax::object::{Array, Name};
     let name = state
@@ -291,8 +251,6 @@ fn mode_of(state: &Dict<'_>) -> Option<String> {
     Some(if mode == "Compatible" { "Normal" } else { mode }.to_owned())
 }
 
-/// The runs of `paints`: the blend mode of each, in order, and which run each
-/// painting instruction is in.
 pub(super) fn runs(paints: &[&Paint]) -> (Vec<String>, Vec<usize>) {
     let mut modes: Vec<String> = Vec::new();
     let mut of = Vec::with_capacity(paints.len());
@@ -305,7 +263,6 @@ pub(super) fn runs(paints: &[&Paint]) -> (Vec<String>, Vec<usize>) {
     (modes, of)
 }
 
-/// `data` with the instructions `drop` names left unpainted.
 pub(super) fn without(data: &[u8], ops: &[Op], drop: &[usize]) -> Vec<u8> {
     let mut out = Vec::with_capacity(data.len());
     let mut at = 0;
@@ -314,8 +271,6 @@ pub(super) fn without(data: &[u8], ops: &[Op], drop: &[usize]) -> Vec<u8> {
             continue;
         };
         let name = data.get(op.name.0..op.name.1).unwrap_or_default();
-        // A path is ended without being painted. Anything else goes with its
-        // operands, and a line of text still moves to the next line.
         let (from, put): (usize, &[u8]) = match name {
             b"f" | b"F" | b"f*" | b"S" | b"s" | b"B" | b"B*" | b"b" | b"b*" => (op.name.0, b"n"),
             b"'" | b"\"" => (op.from, b" T* "),

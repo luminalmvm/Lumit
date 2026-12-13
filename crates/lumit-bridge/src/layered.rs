@@ -20,8 +20,7 @@
 //!
 //! An Illustrator document comes in the same way, a comp for each artboard
 //! in a folder when there are several, with a Footage layer for each top-level
-//! layer. A layer of objects in several blend modes comes in as a layer for
-//! each run of one mode. Opacity is already in the pictures.
+//! layer, or for each run of its objects in one blend mode.
 //!
 //! Pure, like `edits`: it returns ops and commits nothing.
 
@@ -558,9 +557,6 @@ fn ai_ops(
     }
     // The file lists its layers bottom first, and a comp lists them top first.
     for (index, (record, visible, blends)) in records.into_iter().enumerate().rev() {
-        // A layer of objects in more than one blend mode comes in as a layer
-        // for each run of one mode, numbered from the bottom, so each blends
-        // with what is under it as it does in Illustrator.
         let pieces: Vec<(Option<u32>, String, BlendMode)> = if blends.len() < 2 {
             let blend = blends.first().map_or(BlendMode::Normal, |b| ai_blend(b));
             vec![(None, record.to_owned(), blend)]
@@ -592,8 +588,6 @@ fn ai_ops(
     filed(name, items, layers, Vec::new(), comp, first_index)
 }
 
-/// Lumit's blend mode for the one a PDF names. A mode Lumit doesn't have comes
-/// in as Normal.
 fn ai_blend(name: &str) -> BlendMode {
     match name {
         "Multiply" => BlendMode::Multiply,

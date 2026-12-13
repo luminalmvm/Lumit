@@ -562,8 +562,6 @@ fn an_illustrator_document_imports_as_a_comp_of_its_layers() {
     assert_eq!((video.width, video.height), (16, 24));
 }
 
-// Illustrator gives blend modes to objects. A layer of objects in two modes
-// comes in as a layer for each run, each blending with what is under it.
 #[cfg(feature = "media")]
 #[test]
 fn an_illustrator_layer_of_two_blend_modes_comes_in_as_a_layer_for_each() {
@@ -592,7 +590,6 @@ fn an_illustrator_layer_of_two_blend_modes_comes_in_as_a_layer_for_each() {
             _ => None,
         })
         .expect("a comp named for the file");
-    // Name, blend, and the place and run each reads.
     type Read<'a> = (&'a str, BlendMode, Option<(u32, Option<u32>)>);
     let layers: Vec<Read> = comp
         .layers
