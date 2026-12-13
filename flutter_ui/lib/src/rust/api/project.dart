@@ -734,10 +734,6 @@ class ProjectReference {
       BridgeLib.instance.api
           .crateApiProjectProjectReferenceImportLottie(that: this, path: path);
 
-  /// Bring the SVG at `path` into this project as a comp of Shape layers,
-  /// one for each part the drawing is made of, or for each path when
-  /// `per_path`, as one undo step. Its pictures are written beside the
-  /// file, in a folder named after it.
   Future<BridgeLottieImport> importSvg(
           {required String path, required bool perPath}) =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceImportSvg(
