@@ -1,4 +1,38 @@
 use super::*;
+use std::collections::BTreeSet;
+
+#[frb(non_opaque)]
+pub struct BridgeTimelineControls {
+    pub visible: Vec<Uuid>,
+    pub reveal: Vec<Uuid>,
+}
+
+impl BridgeTimelineControls {
+    fn apply(
+        &self,
+        comp: &lumit_core::model::Composition,
+        changes: &mut lumit_core::store::timeline::Changes,
+    ) -> Result<(), BridgeError> {
+        if self.reveal.is_empty() {
+            return Ok(());
+        }
+        let wanted = self.reveal.iter().copied().collect::<BTreeSet<_>>();
+        for layer in &comp.layers {
+            if let lumit_core::model::LayerKind::Sequence { clips } = &layer.kind {
+                for (i, clip) in clips.iter().enumerate() {
+                    if wanted.contains(&clip.id) {
+                        changes
+                            .entry(layer.id)
+                            .or_default()
+                            .include_clip(i)
+                            .ok_or(BridgeError::ReadFailed)?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+}
 
 #[frb(non_opaque)]
 pub struct BridgeClipChange {
@@ -25,21 +59,71 @@ pub struct BridgeTimelineRead {
 
 impl CompositionReference {
     #[frb(sync)]
-    pub fn get_model(&self) -> Result<BridgeCompModel, BridgeError> {
-        Ok(self.read_timeline(None)?.model)
+    pub fn is_node_graph(&self) -> Result<bool, BridgeError> {
+        let doc = self.document()?;
+        Ok(doc
+            .comp(self.id)
+            .ok_or(BridgeError::InvalidComp)?
+            .graph
+            .is_some())
     }
 
     #[frb(sync)]
-    pub fn read_timeline(&self, since: Option<u64>) -> Result<BridgeTimelineRead, BridgeError> {
+    pub fn layer_overview(&self) -> Result<Vec<BridgeLayerEntry>, BridgeError> {
         let proj = self.project()?;
         let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-        let read = state.store.timeline(self.id, since);
+        let doc = state.store.snapshot();
+        let mut sources = crate::editorial_placement::sources::Sources::new(state.path.clone());
+        drop(state);
+        let comp = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
+        Ok(comp
+            .layers
+            .iter()
+            .map(|layer| BridgeLayerEntry {
+                layer: LayerReference::new(self.project, self.id, layer.id),
+                info: crate::api::layer::read::info(
+                    self.project,
+                    &mut sources,
+                    &doc,
+                    comp,
+                    layer,
+                    Some(0..0),
+                    None,
+                ),
+                cut_info: None,
+            })
+            .collect())
+    }
+
+    #[frb(sync)]
+    pub fn get_model(&self) -> Result<BridgeCompModel, BridgeError> {
+        Ok(self.read_timeline(None, None)?.model)
+    }
+
+    #[frb(sync)]
+    pub fn read_timeline(
+        &self,
+        since: Option<u64>,
+        controls: Option<BridgeTimelineControls>,
+    ) -> Result<BridgeTimelineRead, BridgeError> {
+        let proj = self.project()?;
+        let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
+        let mut read = state.store.timeline(self.id, since);
         let mut sources = crate::editorial_placement::sources::Sources::new(state.path.clone());
         drop(state);
         let doc = read.snapshot;
         let Some(lumit_core::model::ProjectItem::Composition(comp)) = doc.item(self.id) else {
             return Err(BridgeError::InvalidComp);
         };
+        if let Some(input) = &controls {
+            if since == Some(read.revision) {
+                read.changes = Some(Default::default());
+            }
+            if let Some(changes) = &mut read.changes {
+                input.apply(comp, changes)?;
+            }
+        }
+        let visible = controls.map(|i| i.visible.into_iter().collect::<BTreeSet<_>>());
         let mut changes = read.changes.as_ref().map(|_| Vec::new());
         let model = BridgeCompModel {
             duration_frames: comp
@@ -101,7 +185,7 @@ impl CompositionReference {
                         }
                         None => None,
                     };
-                    let mut read = |layer: &lumit_core::model::Layer| {
+                    let mut read = |layer: &lumit_core::model::Layer, controls| {
                         crate::api::layer::read::info(
                             self.project,
                             &mut sources,
@@ -109,14 +193,15 @@ impl CompositionReference {
                             comp,
                             layer,
                             range.clone(),
+                            controls,
                         )
                     };
                     let cut_info = crate::editorial_placement::layer(layer)?
                         .as_ref()
-                        .map(|row| Box::new(read(row)));
+                        .map(|row| Box::new(read(row, None)));
                     Ok(BridgeLayerEntry {
                         layer: LayerReference::new(self.project, self.id, layer.id),
-                        info: read(layer),
+                        info: read(layer, visible.as_ref()),
                         cut_info,
                     })
                 })

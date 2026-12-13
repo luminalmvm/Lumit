@@ -1135,9 +1135,8 @@ pub struct BridgeClip {
     /// is the length and only the shape here is heard.
     pub fade_in: BridgeClipFade,
     pub fade_out: BridgeClipFade,
-    /// The clip's own effect stack, with every parameter's value - the same
-    /// plain drawing data a layer's stack rides in as. An edit reads fresh
-    /// instance handles at commit time.
+    #[frb(default = true)]
+    pub controls_loaded: bool,
     pub effects: Vec<crate::api::effect::BridgeEffectInstanceInfo>,
     /// The clip's whole-stack bypass, its twin of the layer's fx switch.
     pub fx: bool,
@@ -2614,6 +2613,7 @@ impl LayerReference {
             comp,
             layer,
             None,
+            None,
         ))
     }
 
@@ -3767,7 +3767,7 @@ impl LayerReference {
         drop(state);
         Ok(clips
             .iter()
-            .map(|c| bridge_clip(&mut sources, &doc, comp, &layer, c))
+            .map(|c| bridge_clip(&mut sources, &doc, comp, &layer, c, true))
             .collect())
     }
 

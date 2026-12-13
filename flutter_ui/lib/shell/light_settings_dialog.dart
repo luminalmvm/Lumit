@@ -170,7 +170,7 @@ Future<LayerReference?> newLightFrb({
         shadowDiffusion: 0,
       );
   final ui = Provider.of<LumitUiState>(context, listen: false);
-  final layers = ui.selectedComp == comp ? ui.model.layers : comp.getModel().layers;
+  final layers = ui.model.layersFor(comp);
   // An environment starts from the selected layer, when that's footage or a
   // precomp. Anything else selected is more likely to be there to be lit.
   final selected = ui.selectedLayer.value?.internallayerId;

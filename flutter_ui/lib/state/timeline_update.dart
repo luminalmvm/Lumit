@@ -2,8 +2,9 @@ import 'package:uuid/uuid.dart';
 
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
-import 'timeline_selection.dart';
 import 'package:lumit_flutter/src/rust/api/composition/timeline_model.dart';
+
+typedef TimelinePlacement = ({BridgeLayerEntry entry, BridgeClip clip});
 
 BridgeLayerEntry timelineLayer(BridgeLayerEntry layer) => layer.cutInfo == null
     ? layer

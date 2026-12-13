@@ -1,11 +1,10 @@
 import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
-import '../src/rust/api/composition.dart';
 import '../src/rust/api/layer.dart';
+import 'timeline_update.dart' show TimelinePlacement;
 
 typedef ClipSelection = ({LayerReference layer, UuidValue clip});
-typedef TimelinePlacement = ({BridgeLayerEntry entry, BridgeClip clip});
 
 class _Field<T> extends ChangeNotifier implements ValueListenable<T> {
   _Field(this.read);
@@ -36,7 +35,8 @@ class TimelineSelection {
 
   void replace(List<TimelinePlacement> live, ClipSelection? primary,
       {ClipSelectionScope? scope}) {
-    _scope = live.isEmpty ? null : scope ?? _scope ?? ClipSelectionScope.allTracks;
+    _scope =
+        live.isEmpty ? null : scope ?? _scope ?? ClipSelectionScope.allTracks;
     final ordered = [
       for (final p in live)
         if (p.entry.info.kind == BridgeLayerKind.sequence)

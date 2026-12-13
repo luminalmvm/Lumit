@@ -1840,13 +1840,18 @@ Matrix4? parentMatrix(
 /// It reads the composition from the engine and samples what is keyed, so it
 /// is for a handler and never for a build.
 BridgeLayerEntry? layerAtCompPoint(
-    LumitUiState uiState, CompositionReference comp, int frame, Offset at) {
-  final model = comp.getModel();
-  final settings = comp.getSettings();
+    LumitUiState uiState,
+    CompositionReference comp,
+    List<BridgeLayerEntry> layers,
+    BridgeCompSettings settings,
+    int frame,
+    Offset at) {
   final size = BridgeCompSize(width: settings.width, height: settings.height);
   final revision = comp.documentRevision();
   final time = timeOfFrame(comp, frame);
-  final seconds = frame / (model.fps > 0 ? model.fps : 60.0);
+  final seconds = frame / (settings.fpsNum > 0 && settings.fpsDen > 0
+        ? settings.fpsNum / settings.fpsDen
+        : 60.0);
   double read(BridgeScalar s, LayerReference layer, BridgeTransformProp prop) =>
       switch (s) {
         BridgeScalar_Static(:final field0) => field0,
@@ -1863,7 +1868,7 @@ BridgeLayerEntry? layerAtCompPoint(
     BridgeLayerKind.bus,
   };
   final byId = {
-    for (final entry in model.layers) entry.layer.internallayerId: entry
+    for (final entry in layers) entry.layer.internallayerId: entry
   };
   // What a pin points at was seen through the comp's own camera.
   late final List<double> rows = () {
@@ -1875,7 +1880,7 @@ BridgeLayerEntry? layerAtCompPoint(
   }();
   final boxes = <LayerBox>[];
   final entries = <UuidValue, BridgeLayerEntry>{};
-  for (final entry in model.layers) {
+  for (final entry in layers) {
     final info = entry.info;
     if (pictureless.contains(info.kind) || !info.switches.visible) continue;
     if (frame < info.inFrame || frame >= info.outFrame) continue;

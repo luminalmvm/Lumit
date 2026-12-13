@@ -8,6 +8,7 @@ pub(crate) fn info<'a>(
     comp: &lumit_core::model::Composition,
     layer: &Layer,
     range: Option<std::ops::Range<usize>>,
+    controls: Option<&std::collections::BTreeSet<Uuid>>,
 ) -> BridgeLayerInfo {
     use lumit_core::model::LayerKind as K;
 
@@ -22,7 +23,16 @@ pub(crate) fn info<'a>(
             .and_then(|r| clips.get(r))
             .unwrap_or(clips)
             .iter()
-            .map(|c| bridge_clip(sources, doc, comp, layer, c))
+            .map(|c| {
+                bridge_clip(
+                    sources,
+                    doc,
+                    comp,
+                    layer,
+                    c,
+                    controls.is_none_or(|ids| ids.contains(&c.id)),
+                )
+            })
             .collect(),
         _ => Vec::new(),
     };

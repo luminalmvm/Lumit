@@ -947,6 +947,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeTextStyle dco_decode_box_autoadd_bridge_text_style(dynamic raw);
 
   @protected
+  BridgeTimelineControls dco_decode_box_autoadd_bridge_timeline_controls(
+      dynamic raw);
+
+  @protected
   BridgeTrackFailure dco_decode_box_autoadd_bridge_track_failure(dynamic raw);
 
   @protected
@@ -2492,6 +2496,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeTierBudget dco_decode_bridge_tier_budget(dynamic raw);
 
   @protected
+  BridgeTimelineControls dco_decode_bridge_timeline_controls(dynamic raw);
+
+  @protected
   BridgeTimelineRead dco_decode_bridge_timeline_read(dynamic raw);
 
   @protected
@@ -3652,6 +3659,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeTextNumber? dco_decode_opt_box_autoadd_bridge_text_number(dynamic raw);
 
   @protected
+  BridgeTimelineControls? dco_decode_opt_box_autoadd_bridge_timeline_controls(
+      dynamic raw);
+
+  @protected
   BridgeTrackFailure? dco_decode_opt_box_autoadd_bridge_track_failure(
       dynamic raw);
 
@@ -4729,6 +4740,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeTextStyle sse_decode_box_autoadd_bridge_text_style(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeTimelineControls sse_decode_box_autoadd_bridge_timeline_controls(
       SseDeserializer deserializer);
 
   @protected
@@ -6534,6 +6549,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeTierBudget sse_decode_bridge_tier_budget(SseDeserializer deserializer);
 
   @protected
+  BridgeTimelineControls sse_decode_bridge_timeline_controls(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeTimelineRead sse_decode_bridge_timeline_read(
       SseDeserializer deserializer);
 
@@ -7922,6 +7941,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeTimelineControls? sse_decode_opt_box_autoadd_bridge_timeline_controls(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeTrackFailure? sse_decode_opt_box_autoadd_bridge_track_failure(
       SseDeserializer deserializer);
 
@@ -9025,6 +9048,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_text_style(
       BridgeTextStyle self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_timeline_controls(
+      BridgeTimelineControls self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_track_failure(
@@ -11022,6 +11049,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeTierBudget self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_timeline_controls(
+      BridgeTimelineControls self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_timeline_read(
       BridgeTimelineRead self, SseSerializer serializer);
 
@@ -12432,6 +12463,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_text_number(
       BridgeTextNumber? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_timeline_controls(
+      BridgeTimelineControls? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_track_failure(

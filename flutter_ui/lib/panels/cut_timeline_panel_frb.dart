@@ -263,7 +263,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
 
   double _laneViewport = 0;
   double _laneHeight = 0;
-  ({String layer, String? path, double y, double extent})? _foldAnchor;
+  ({String layer, String? path, double y})? _foldAnchor;
   double _pictureFoldLeading = 0;
   int _laneFrames = 1;
 
@@ -4551,7 +4551,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final controller = pane.audio ? _audioLane : _vLane;
     final pixels = positionOf(controller)?.pixels;
     if (pixels == null) return;
-    _foldAnchor = (layer: id, path: path, extent: pane.extent,
+    _foldAnchor = (layer: id, path: path,
         y: _foldHeaderTop(index, path) - pane.contentTop(pixels));
   }
 
@@ -4565,9 +4565,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     var pane = _panes(_laneHeight).firstWhere(contains);
     final top = _foldHeaderTop(index, anchor.path) - anchor.y;
     if (pane.fromBottom) {
-      final leading = pane.extent > anchor.extent
-          ? max(0.0, pane.origin - top)
-          : 0.0;
+      final needed = pane.origin - top;
+      final leading =
+          needed > max(0.0, pane.viewport - pane.extent) ? needed : 0.0;
       if (leading != _pictureFoldLeading) {
         _pictureFoldLeading = leading;
         pane = _panes(_laneHeight).firstWhere(contains);

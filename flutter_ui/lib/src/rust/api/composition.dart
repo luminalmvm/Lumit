@@ -2541,6 +2541,16 @@ class CompositionReference {
         that: this,
       );
 
+  bool isNodeGraph() =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceIsNodeGraph(
+        that: this,
+      );
+
+  List<BridgeLayerEntry> layerOverview() => BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceLayerOverview(
+        that: this,
+      );
+
   /// Whether the comp's lights fall as After Effects' do, lighting a layer
   /// from black, rather than adding to the picture.
   bool lightingLikeAfterEffects() => BridgeLib.instance.api
@@ -3085,9 +3095,11 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceReadArtwork(
           that: this, layer: layer, clip: clip, revision: revision);
 
-  BridgeTimelineRead readTimeline({int? since}) => BridgeLib.instance.api
-      .crateApiCompositionCompositionReferenceReadTimeline(
-          that: this, since: since);
+  BridgeTimelineRead readTimeline(
+          {int? since, BridgeTimelineControls? controls}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceReadTimeline(
+              that: this, since: since, controls: controls);
 
   /// **Reload**: read the linked file again.
   Future<void> reloadData({required String folder}) =>

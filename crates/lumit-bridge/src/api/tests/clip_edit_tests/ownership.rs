@@ -126,7 +126,7 @@ fn independent_nested_sound_follows_only_its_picture_through_a_split(
     let locked_at = edit.document_revision()?;
     let old_model = edit.get_model()?;
     sound.set_switch(BridgeLayerSwitch::Locked, false)?;
-    let unlocked = edit.read_timeline(Some(locked_at))?;
+    let unlocked = edit.read_timeline(Some(locked_at), None)?;
     let rows = unlocked.changes.ok_or("incremental switch read")?;
     assert_eq!(rows.len(), 1);
     let change = &rows[0];
@@ -145,7 +145,7 @@ fn independent_nested_sound_follows_only_its_picture_through_a_split(
         edit.edit_selection(speed(), Some(revision))?.result,
         BridgeCutResult::Done
     );
-    let delta = edit.read_timeline(Some(revision))?;
+    let delta = edit.read_timeline(Some(revision), None)?;
     assert_eq!(delta.revision, revision + 1);
     let full = edit.get_model()?;
     let changes = delta.changes.ok_or("expected incremental clip read")?;
@@ -160,13 +160,13 @@ fn independent_nested_sound_follows_only_its_picture_through_a_split(
     project.undo()?;
     assert_eq!(before, (row_clips(&picture), row_clips(&sound)));
     assert_eq!(
-        edit.read_timeline(Some(delta.revision))?
+        edit.read_timeline(Some(delta.revision), None)?
             .changes
             .ok_or("undo read")?
             .len(),
         2
     );
-    assert!(edit.read_timeline(Some(revision))?.changes.is_none());
+    assert!(edit.read_timeline(Some(revision), None)?.changes.is_none());
     let end = picture.get_clips()?[1].end_frame;
     assert_eq!(
         edit.cut_trim(right, 27, end, false, false, false, None)?,

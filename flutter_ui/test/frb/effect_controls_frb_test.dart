@@ -129,7 +129,17 @@ void main() {
       List<UuidValue> inClip(UuidValue id) =>
           [for (final fx in layer.getClipEffects(clip: id, onCompClock: false)) fx.id()];
       ui.model.refresh();
+      final revision = ui.model.heldRevision;
+      final index = ui.model.placement(first.toString())!.clip;
+      expect(index.effects.single.id, clipBlur);
+      expect(index.controlsLoaded, isFalse);
       ui.selectTimelineClip(layer, first);
+      expect(ui.model.heldRevision, revision);
+      final edit = ui.model.placement(first.toString())!.clip;
+      expect(edit.controlsLoaded, isTrue);
+      expect(edit.effects.single.values.map((p) => (p.id, p.value)),
+            layer.getClips().first.effects.single.values.map((p) => (p.id, p.value)));
+      expect(ui.model.placement(last.toString())!.clip.effects.single.id, invert);
       ui.activePane.value = Panel.effectControls.pane();
       await mount(tester, p, transform: false);
       expect(find.byKey(const ValueKey('fx-clip-ground')), findsOneWidget);

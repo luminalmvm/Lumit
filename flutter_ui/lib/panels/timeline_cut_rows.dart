@@ -22,7 +22,10 @@ class TimelineProperties {
   final _propertyTops = <String, List<double>>{};
   AutomationPassFeed? _sendPass;
 
-  void dispose() => _sendPass?.dispose();
+  void dispose() {
+    _panel._ui?.model.showControls(this, const {});
+    _sendPass?.dispose();
+  }
 
   double rowHeight(String id, LayerFoldRow row) =>
       _rows[id]!.rowHeight * (row is FoldSendRow ? automationLaneMinRows : 1);
@@ -237,18 +240,29 @@ class TimelineProperties {
     };
   }
 
+  Set<String> get _disclosed => {
+    ..._panel._open.where((p) => p.startsWith('c:') && !p.contains('/')),
+    ..._clipReveals.keys,
+  };
+
+  void _inspect(Set<String> paths) {
+    _ui.model.showControls(this, {
+      for (final path in paths)
+        if (_ui.model.placement(path.substring(2)) case final match?)
+          match.clip.id,
+    });
+  }
+
   Map<String, List<BridgeClip>> get openedClips {
     final layers = _ui.model.heldLayers;
     if (!identical(layers, _clipLayers)) {
       _clipReveals.removeWhere((path, _) =>
           _ui.model.placement(path.substring(2)) == null);
     }
-    final paths = {
-      ..._panel._open.where((p) => p.startsWith('c:') && !p.contains('/')),
-      ..._clipReveals.keys,
-    };
+    final paths = _disclosed;
     if (identical(layers, _clipLayers) && setEquals(paths, _clipPaths)) return _openedClips;
-    _clipLayers = layers;
+    _inspect(paths);
+    _clipLayers = _ui.model.heldLayers;
     _clipPaths = paths;
     final found = <String, List<BridgeClip>>{};
     for (final path in paths) {
@@ -317,6 +331,7 @@ class TimelineProperties {
     _clipReveals.remove(path);
     _panel._revealShut.removeWhere((p) => p == path || isUnderPath(path, p));
     _panel._setCutClipOpen(layer, path, opening);
+    _inspect(_disclosed);
   }
 
   final _defaultTransforms = <UuidValue, BridgeEffectInstanceInfo?>{};

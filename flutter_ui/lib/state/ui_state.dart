@@ -3303,6 +3303,10 @@ class LumitUiState extends ChangeNotifier {
     templateControls.follow(model, () => _selectedComp,
         edited: _app.notifyDocumentChanged);
     selectedLayer.addListener(_syncSelection);
+    cutClip.addListener(() {
+      final focused = cutClip.value?.clip;
+      model.showControls(_timelineSelection, {if (focused != null) focused});
+    });
     cutClip.addListener(_followEffectSubject);
     selectedLayers.addListener(_noteClickOrder);
     this.workspace.presetApplied.addListener(_onPresetApplied);

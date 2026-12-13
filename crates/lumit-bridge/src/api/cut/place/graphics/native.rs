@@ -200,6 +200,7 @@ impl CompositionReference {
             comp,
             content,
             None,
+            None,
         );
         Ok(Some(BridgeArtworkRead {
             entry: BridgeLayerEntry {

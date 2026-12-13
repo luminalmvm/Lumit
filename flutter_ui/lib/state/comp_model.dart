@@ -15,9 +15,9 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/composition/timeline_model.dart';
 import 'timeline_update.dart';
 import 'timeline_media.dart';
-import 'timeline_selection.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/model.dart' show modelReads;
 import 'package:lumit_flutter/src/rust/lib.dart';
@@ -56,6 +56,9 @@ class CompModel extends ChangeNotifier {
     _freshen();
     return heldLayers;
   }
+
+  List<BridgeLayerEntry> layersFor(CompositionReference comp) =>
+      comp == _comp ? layers : comp.layerOverview();
 
   List<BridgeLayerEntry> get cutLayers {
     _freshen();
@@ -179,6 +182,7 @@ class CompModel extends ChangeNotifier {
   void bind(CompositionReference? comp) {
     if (_comp != comp) {
       media.clear();
+      _controls.clear();
       _model = null;
       _placements = null;
       _cutLayers = null;
@@ -228,7 +232,48 @@ class CompModel extends ChangeNotifier {
     notifyListeners();
   }
 
-  void _freshen({bool explicit = false, bool sourcesChanged = false}) {
+  final _controls = <Object, Set<UuidValue>>{};
+  bool _readScheduled = false;
+  Set<UuidValue> get _visibleControls =>
+      {for (final ids in _controls.values) ...ids};
+
+  void showControls(Object owner, Set<UuidValue> ids) {
+    if (ids.isEmpty) {
+      _controls.remove(owner);
+      return;
+    }
+    if (setEquals(_controls[owner], ids)) return;
+    _controls[owner] = ids;
+    if (_model == null || !ids.any(_missing)) return;
+    final binding = SchedulerBinding.instance;
+    if (binding.schedulerPhase != SchedulerPhase.persistentCallbacks) {
+      _loadControls();
+      return;
+    }
+    if (_readScheduled) return;
+    _readScheduled = true;
+    binding.addPostFrameCallback((_) {
+      _readScheduled = false;
+      if (_controls.isNotEmpty) _loadControls();
+    });
+  }
+
+  bool _missing(UuidValue id) =>
+      placement(id.toString())?.clip.controlsLoaded == false;
+
+  void _loadControls() {
+    final needed = _visibleControls.where(_missing).toList();
+    if (needed.isEmpty) return;
+    _checkedIn = null;
+    _freshen(explicit: true, reveal: needed);
+    _told = _revision;
+    notifyListeners();
+  }
+
+  void _freshen(
+      {bool explicit = false,
+      bool sourcesChanged = false,
+      List<UuidValue> reveal = const []}) {
     final comp = _comp;
     if (comp == null) {
       _model = null;
@@ -239,14 +284,17 @@ class CompModel extends ChangeNotifier {
     // Between frames there is no timestamp to group by — and a read there is
     // usually code checking its own edit landed — so those always ask.
     final binding = SchedulerBinding.instance;
-    if (!explicit && binding.schedulerPhase == SchedulerPhase.persistentCallbacks) return;
+    if (!explicit &&
+        binding.schedulerPhase == SchedulerPhase.persistentCallbacks) return;
     final frame = binding.schedulerPhase == SchedulerPhase.idle
         ? null
         : binding.currentFrameTimeStamp;
     if (frame != null && frame == _checkedIn && _model != null) return;
     _checkedIn = frame;
     try {
-      if (_model != null && comp.documentRevision() == _revision) {
+      if (_model != null &&
+          reveal.isEmpty &&
+          comp.documentRevision() == _revision) {
         if (sourcesChanged) {
           media.read(comp, heldLayers, notifyListeners, sourcesChanged: true);
         }
@@ -254,7 +302,10 @@ class CompModel extends ChangeNotifier {
       }
       // Asked before the model is, so a read landing between the two is seen.
       final reads = modelReads();
-      final update = comp.readTimeline(since: _revision);
+      final update = comp.readTimeline(
+          since: _revision,
+          controls: BridgeTimelineControls(
+              visible: _visibleControls.toList(), reveal: reveal));
       final next = mergeTimelineRead(_model, update);
       final changes = update.changes;
       if (changes == null) {
@@ -262,8 +313,9 @@ class CompModel extends ChangeNotifier {
         _cutLayers = next.layers.any((entry) => entry.cutInfo != null)
             ? next.layers.map(timelineLayer).toList()
             : null;
-      } else if (changes.isNotEmpty && (_cutLayers != null ||
-          update.model.layers.any((entry) => entry.cutInfo != null))) {
+      } else if (changes.isNotEmpty &&
+          (_cutLayers != null ||
+              update.model.layers.any((entry) => entry.cutInfo != null))) {
         final cut = List.of(heldCutLayers);
         for (final change in changes) {
           cut[change.index] = timelineLayer(next.layers[change.index]);
@@ -274,12 +326,14 @@ class CompModel extends ChangeNotifier {
       _model = next;
       if (changes != null && previous != null) {
         _placements?.update(heldCutLayers, changes,
-            projected: (i) => previous.layers[i].cutInfo != null ||
+            projected: (i) =>
+                previous.layers[i].cutInfo != null ||
                 next.layers[i].cutInfo != null);
       }
       _revision = update.revision;
       media.readRates(update);
-      media.read(comp, next.layers, notifyListeners, sourcesChanged: sourcesChanged);
+      media.read(comp, next.layers, notifyListeners,
+          sourcesChanged: sourcesChanged);
       _whileReading(reads);
     } catch (_) {
       // The comp has gone (deleted, or the project closed): an empty model,
@@ -314,6 +368,7 @@ class CompModel extends ChangeNotifier {
 
   @override
   void dispose() {
+    _controls.clear();
     media.clear();
     _reading?.cancel();
     if (_firstFrame case final id?) {

@@ -189,6 +189,7 @@ pub(super) fn bridge_clip<'a>(
     comp: &lumit_core::model::Composition,
     layer: &Layer,
     clip: &lumit_core::sequence::Clip,
+    controls: bool,
 ) -> BridgeClip {
     use lumit_core::time::CompTime;
     let source = sources.get(doc, clip.source);
@@ -226,11 +227,17 @@ pub(super) fn bridge_clip<'a>(
         reach_end_frame: reach.map(|(_, end)| at(end)),
         fade_in: clip.fade_in.into(),
         fade_out: clip.fade_out.into(),
+        controls_loaded: controls || clip.effects.is_empty(),
         effects: clip
             .effects
             .iter()
             .map(|e| {
-                crate::api::effect::read_instance_info(e, lumit_core::time::Rational::ZERO, false)
+                crate::api::effect::read::instance(
+                    e,
+                    lumit_core::time::Rational::ZERO,
+                    false,
+                    controls || clip_transform::is_intrinsic(e),
+                )
             })
             .collect(),
         fx: clip.fx,

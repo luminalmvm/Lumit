@@ -30,6 +30,8 @@ import '../text_keys.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
+// These functions are ignored because they are not marked as `pub`: `apply`
+
 class BridgeClipChange {
   final int index;
   final int start;
@@ -101,6 +103,27 @@ class BridgeSourceSound {
           runtimeType == other.runtimeType &&
           sounding == other.sounding &&
           audioOnly == other.audioOnly;
+}
+
+class BridgeTimelineControls {
+  final List<UuidValue> visible;
+  final List<UuidValue> reveal;
+
+  const BridgeTimelineControls({
+    required this.visible,
+    required this.reveal,
+  });
+
+  @override
+  int get hashCode => visible.hashCode ^ reveal.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeTimelineControls &&
+          runtimeType == other.runtimeType &&
+          visible == other.visible &&
+          reveal == other.reveal;
 }
 
 class BridgeTimelineRead {

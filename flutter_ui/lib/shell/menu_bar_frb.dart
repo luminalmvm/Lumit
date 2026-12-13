@@ -990,7 +990,7 @@ class LumitMenuBarFrb extends StatelessWidget {
     final graphs = <(CompositionReference, String)>[];
     for (final (each, name) in app.comps()) {
       try {
-        if (!each.getModel().isNodeGraph) continue;
+        if (!each.isNodeGraph()) continue;
       } catch (_) {
         // The comp has gone since the list was cached; it simply is not
         // offered.

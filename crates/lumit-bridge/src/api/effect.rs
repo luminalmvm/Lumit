@@ -239,6 +239,7 @@ pub(crate) fn is_audio_effect(match_name: &str) -> bool {
 }
 
 mod catalogue;
+pub(crate) mod read;
 use catalogue::catalogue;
 
 /// What one scan of the machine's plugin folders did (docs/12 §2.6).
@@ -2892,64 +2893,7 @@ pub(crate) fn read_instance_info(
     offset: Rational,
     picture: bool,
 ) -> BridgeEffectInstanceInfo {
-    // Report every parameter the schema declares, not only the ones this
-    // instance happens to carry — the same filling [`BridgeEffectInstance::new`]
-    // does, for the other way in: the comp read model hands raw
-    // `EffectInstance`s straight here without a handle. Without it a parameter
-    // added after the instance was saved draws a blank row.
-    //
-    // Filled on a clone, because reading may not edit the document. The value
-    // lands for real when the user changes it, through the staged copy.
-    let mut filled = effect.clone();
-    lumit_core::fx::builtins::backfill_builtin_params(std::slice::from_mut(&mut filled));
-    fill_derived(&mut filled);
-    let effect = &filled;
-    let (badge_reason, badge_detail) = badge_of(effect);
-    // What the instance's plugin has done to its own rows, or nothing for a
-    // built-in. `picture`: the layer it is on has a picture of its own (not an
-    // adjustment), which an LFX effect's `@enabled_if` rows read.
-    let rows = lumit_core::fx::builtins::def(effect.effect.match_name.as_str())
-        .map(|def| def.row_state_on(effect, picture))
-        .unwrap_or_default();
-    let owned = |ids: Vec<&'static str>| ids.into_iter().map(str::to_owned).collect();
-    BridgeEffectInstanceInfo {
-        id: effect.id,
-        name: effect.effect.match_name.clone(),
-        custom_name: effect.custom_name.clone(),
-        enabled: effect.enabled,
-        audio: is_audio_effect(&effect.effect.match_name),
-        values: effect
-            .params
-            .iter()
-            .map(|p| BridgeParamValue {
-                id: p.id.to_string(),
-                value: BridgeEffectValue::read_at(p, offset),
-            })
-            .collect(),
-        linked_pairs: effect.linked_pairs.clone(),
-        badge_reason,
-        badge_detail,
-        derived_params: derived_params_of(effect),
-        hidden_rows: owned(rows.hidden),
-        disabled_rows: owned(rows.disabled),
-        row_options: rows
-            .options
-            .into_iter()
-            .map(|(id, options)| BridgeRowOptions {
-                id: id.to_owned(),
-                options,
-            })
-            .collect(),
-        row_labels: rows
-            .labels
-            .into_iter()
-            .map(|(id, label)| BridgeRowLabel {
-                id: id.to_owned(),
-                label: label.to_owned(),
-            })
-            .collect(),
-        node_graph_comp: lumit_core::fx::effects::node_graph::comp_of(effect),
-    }
+    read::instance(effect, offset, picture, true)
 }
 
 /// One choice row's list, as its plugin has it now.

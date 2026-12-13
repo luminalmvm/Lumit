@@ -12,6 +12,14 @@ pub struct Change {
 pub type Changes = BTreeMap<Uuid, Change>;
 
 impl Change {
+    pub fn include_clip(&mut self, index: usize) -> Option<()> {
+        self.append(Self {
+            start: index,
+            removed: 1,
+            inserted: 1,
+        })
+    }
+
     fn append(&mut self, next: Change) -> Option<()> {
         if self.removed == 0 && self.inserted == 0 {
             *self = next;

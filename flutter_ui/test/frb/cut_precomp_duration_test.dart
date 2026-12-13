@@ -121,6 +121,7 @@ void main() {
     comp.addFootageLayer(footage: project.importFootage(path: file.path), asSequence: true);
     final otherLayer = comp.getLayers().firstWhere((l) => l != layer);
     final otherClip = otherLayer.getClips().single;
+    otherLayer.addClipEffect(clip: otherClip.id, name: 'blur');
     comp.addEmptyAudioLayer();
     ui.setSelectedComp(comp);
     ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
@@ -177,6 +178,16 @@ void main() {
       expect(ui.cutClip.value?.clip, clip.id);
       expect(tester.getTopLeft(lane).dy, closeTo(headerY, 0.01));
     }
+    final timeline = ui.model;
+    final otherId = otherClip.id.toString();
+    expect(timeline.placement(otherId)!.clip.controlsLoaded, isFalse);
+    await tapClipChevron(tester, otherLayer, otherClip);
+    expect(ui.cutClip.value?.clip, last.id);
+    final beforeSwitch = timeline.placement(otherId)!.clip;
+    expect(beforeSwitch.controlsLoaded, isTrue);
+    expect(beforeSwitch.effects.single.values.map((v) => (v.id, v.value)),
+        otherLayer.getClips().single.effects.single.values.map((v) => (v.id, v.value)));
+    await tapClipChevron(tester, otherLayer, otherClip);
     await selectBody(otherLayer, otherClip);
     expect(keyed(clipRack), findsOneWidget);
     expect(keyed('tl-add-effect-c:${otherClip.id}'), findsNothing);

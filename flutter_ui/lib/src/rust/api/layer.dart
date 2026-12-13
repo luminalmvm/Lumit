@@ -480,10 +480,7 @@ class BridgeClip {
   /// is the length and only the shape here is heard.
   final BridgeClipFade fadeIn;
   final BridgeClipFade fadeOut;
-
-  /// The clip's own effect stack, with every parameter's value - the same
-  /// plain drawing data a layer's stack rides in as. An edit reads fresh
-  /// instance handles at commit time.
+  final bool controlsLoaded;
   final List<BridgeEffectInstanceInfo> effects;
 
   /// The clip's whole-stack bypass, its twin of the layer's fx switch.
@@ -577,6 +574,7 @@ class BridgeClip {
     this.reachEndFrame,
     required this.fadeIn,
     required this.fadeOut,
+    this.controlsLoaded = true,
     required this.effects,
     required this.fx,
     required this.gainDb,
@@ -621,6 +619,7 @@ class BridgeClip {
       reachEndFrame.hashCode ^
       fadeIn.hashCode ^
       fadeOut.hashCode ^
+      controlsLoaded.hashCode ^
       effects.hashCode ^
       fx.hashCode ^
       gainDb.hashCode ^
@@ -667,6 +666,7 @@ class BridgeClip {
           reachEndFrame == other.reachEndFrame &&
           fadeIn == other.fadeIn &&
           fadeOut == other.fadeOut &&
+          controlsLoaded == other.controlsLoaded &&
           effects == other.effects &&
           fx == other.fx &&
           gainDb == other.gainDb &&
