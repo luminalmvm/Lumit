@@ -24,6 +24,7 @@ import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/clip_edits.dart'
     show BridgeTransitionKind;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/cut/recording.dart';
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart';
 import 'package:lumit_flutter/src/rust/api/cut/multicam.dart';
@@ -127,6 +128,7 @@ import 'volume_band_frb.dart'
     show BandKind, EnvelopesShown, VolumeBand, VolumeBandState, volumeBandFloorDb;
 
 part 'cut_clip_menu.dart';
+part 'cut_microphone.dart';
 part 'cut_multicam.dart';
 
 const double cutTimelineOutlineWidth = 180;
@@ -178,6 +180,7 @@ class CutTimelinePanelFrb extends StatefulWidget {
 
 class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     with TickerProviderStateMixin, CutClipMenu<CutTimelinePanelFrb> {
+  final _microphone = _CutMicrophone();
   TimelineCutRows? _propertyRows;
   @override
   TimelineCutRows? get cutRows => _propertyRows;
@@ -474,6 +477,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
 
   @override
   void dispose() {
+    _microphone.dispose();
     HardwareKeyboard.instance.removeHandler(_onKey);
     _escapeRelease?.call();
     _escape.dispose();
@@ -3441,6 +3445,12 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       position: global,
       width: 230,
       rows: (close) => [
+        if (ui != null && comp != null && _micTarget(track))
+          _row(close, 'ctl-head-record', _microphone.recording && _microphone.layer == layer
+              ? l10n.cutMicStop : l10n.cutMicRecord,
+              () => _toggleMicrophone(ui, comp, track), ticked: false,
+              enabled: !_microphone.busy && (_microphone.recording
+                  ? _microphone.layer == layer : !s.locked)),
         if (own) ...[
           _row(close, 'ctl-head-rename', l10n.rename,
               () => _startRename(track),
@@ -4543,6 +4553,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                 min: cutTrackMinScale, max: cutTrackMaxScale, onChanged: _zoomTracks),
             ),
             const SizedBox(width: outlineGap),
+            if (!kIsWeb) _micStatus(t),
             Expanded(
               child: LayoutBuilder(
                 builder: (context, box) => FoldingRow(
@@ -5205,14 +5216,14 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                 children: [
                   SizedBox(height: top, child: row),
                   if (mix != null)
-                    Expanded(
-                      child: grip(Align(
+                    Expanded(child: Row(children: [
+                      Expanded(child: grip(Align(
                         alignment: Alignment.topCenter,
                         child: Padding(
-                            padding: const EdgeInsets.only(right: 2),
-                            child: mix),
-                      )),
-                    ),
+                            padding: const EdgeInsets.only(right: 2), child: mix),
+                      ))),
+                      if (_micTarget(track)) _micButton(t, ui, comp, track),
+                    ])),
                 ],
               ),
             ),

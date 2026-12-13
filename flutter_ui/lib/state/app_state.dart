@@ -214,6 +214,7 @@ class LumitState extends ChangeNotifier {
   void Function(ScriptEvent event, String path)? runEventScript;
 
   bool _askingUnsaved = false;
+  Future<void> Function()? finishCutRecording;
 
   /// Typing a panel holds until a pause, sent before anyone asks whether
   /// there is anything unsaved.
@@ -223,6 +224,7 @@ class LumitState extends ChangeNotifier {
   /// Synchronous, so a clean project is swapped without waiting a turn.
   bool get unsavedNeedsAsking {
     if (askUnsaved == null) return false;
+    if (finishCutRecording != null) return true;
     for (final send in heldTyping.toList()) {
       send();
     }
@@ -245,7 +247,8 @@ class LumitState extends ChangeNotifier {
     if (_askingUnsaved) return false;
     _askingUnsaved = true;
     try {
-      return await ask();
+      await finishCutRecording?.call();
+      return !unsavedNeedsAsking || await ask();
     } finally {
       _askingUnsaved = false;
     }

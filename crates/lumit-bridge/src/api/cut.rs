@@ -46,6 +46,7 @@ mod relink;
 mod solids;
 mod streams;
 mod takes;
+pub mod recording;
 pub mod transcript;
 pub(crate) mod transition;
 

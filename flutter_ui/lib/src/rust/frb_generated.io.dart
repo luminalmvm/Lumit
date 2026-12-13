@@ -21,6 +21,7 @@ import 'api/cut/fold.dart';
 import 'api/cut/multicam.dart';
 import 'api/cut/place/graphics.dart';
 import 'api/cut/place/graphics/native.dart';
+import 'api/cut/recording.dart';
 import 'api/cut/transcript.dart';
 import 'api/denoise.dart';
 import 'api/drive.dart';
@@ -123,12 +124,20 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeErrorPtr;
 
   CrossPlatformFinalizerArg
+      get rust_arc_decrement_strong_count_CutRecordingPtr => wire
+          ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCutRecordingPtr;
+
+  CrossPlatformFinalizerArg
       get rust_arc_decrement_strong_count_ExpressionsPtr => wire
           ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerExpressionsPtr;
 
   CrossPlatformFinalizerArg
       get rust_arc_decrement_strong_count_LumitBridgeStatePtr => wire
           ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLumitBridgeStatePtr;
+
+  CrossPlatformFinalizerArg
+      get rust_arc_decrement_strong_count_RecordedAudioPtr => wire
+          ._rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudioPtr;
 
   CrossPlatformFinalizerArg
       get rust_arc_decrement_strong_count_WaveformSourcePtr => wire
@@ -148,6 +157,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           dynamic raw);
 
   @protected
+  CutRecording
+      dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCutRecording(
+          dynamic raw);
+
+  @protected
   Expressions
       dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerExpressions(
           dynamic raw);
@@ -155,6 +169,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   LumitBridgeState
       dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLumitBridgeState(
+          dynamic raw);
+
+  @protected
+  RecordedAudio
+      dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudio(
           dynamic raw);
 
   @protected
@@ -170,6 +189,16 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   BridgeEffectInstance
       dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeEffectInstance(
+          dynamic raw);
+
+  @protected
+  CutRecording
+      dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCutRecording(
+          dynamic raw);
+
+  @protected
+  RecordedAudio
+      dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudio(
           dynamic raw);
 
   @protected
@@ -200,6 +229,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           dynamic raw);
 
   @protected
+  CutRecording
+      dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCutRecording(
+          dynamic raw);
+
+  @protected
   Expressions
       dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerExpressions(
           dynamic raw);
@@ -207,6 +241,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   LumitBridgeState
       dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLumitBridgeState(
+          dynamic raw);
+
+  @protected
+  RecordedAudio
+      dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudio(
           dynamic raw);
 
   @protected
@@ -566,6 +605,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeRecording dco_decode_box_autoadd_bridge_recording(dynamic raw);
+
+  @protected
+  BridgeRecordingMeter dco_decode_box_autoadd_bridge_recording_meter(
+      dynamic raw);
 
   @protected
   BridgeRenderProgress dco_decode_box_autoadd_bridge_render_progress(
@@ -1750,6 +1793,15 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeRecording dco_decode_bridge_recording(dynamic raw);
+
+  @protected
+  BridgeRecordingError dco_decode_bridge_recording_error(dynamic raw);
+
+  @protected
+  BridgeRecordingMeter dco_decode_bridge_recording_meter(dynamic raw);
+
+  @protected
+  BridgeRecordingPlacement dco_decode_bridge_recording_placement(dynamic raw);
 
   @protected
   BridgeRecovery dco_decode_bridge_recovery(dynamic raw);
@@ -3159,6 +3211,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeRecording? dco_decode_opt_box_autoadd_bridge_recording(dynamic raw);
 
   @protected
+  BridgeRecordingMeter? dco_decode_opt_box_autoadd_bridge_recording_meter(
+      dynamic raw);
+
+  @protected
   BridgeRenderedFrame? dco_decode_opt_box_autoadd_bridge_rendered_frame(
       dynamic raw);
 
@@ -3396,6 +3452,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           SseDeserializer deserializer);
 
   @protected
+  CutRecording
+      sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCutRecording(
+          SseDeserializer deserializer);
+
+  @protected
   Expressions
       sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerExpressions(
           SseDeserializer deserializer);
@@ -3403,6 +3464,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   LumitBridgeState
       sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLumitBridgeState(
+          SseDeserializer deserializer);
+
+  @protected
+  RecordedAudio
+      sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudio(
           SseDeserializer deserializer);
 
   @protected
@@ -3418,6 +3484,16 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   BridgeEffectInstance
       sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeEffectInstance(
+          SseDeserializer deserializer);
+
+  @protected
+  CutRecording
+      sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCutRecording(
+          SseDeserializer deserializer);
+
+  @protected
+  RecordedAudio
+      sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudio(
           SseDeserializer deserializer);
 
   @protected
@@ -3449,6 +3525,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           SseDeserializer deserializer);
 
   @protected
+  CutRecording
+      sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCutRecording(
+          SseDeserializer deserializer);
+
+  @protected
   Expressions
       sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerExpressions(
           SseDeserializer deserializer);
@@ -3456,6 +3537,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   LumitBridgeState
       sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLumitBridgeState(
+          SseDeserializer deserializer);
+
+  @protected
+  RecordedAudio
+      sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudio(
           SseDeserializer deserializer);
 
   @protected
@@ -3885,6 +3971,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeRecording sse_decode_box_autoadd_bridge_recording(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeRecordingMeter sse_decode_box_autoadd_bridge_recording_meter(
       SseDeserializer deserializer);
 
   @protected
@@ -5266,6 +5356,18 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeRecording sse_decode_bridge_recording(SseDeserializer deserializer);
+
+  @protected
+  BridgeRecordingError sse_decode_bridge_recording_error(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeRecordingMeter sse_decode_bridge_recording_meter(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeRecordingPlacement sse_decode_bridge_recording_placement(
+      SseDeserializer deserializer);
 
   @protected
   BridgeRecovery sse_decode_bridge_recovery(SseDeserializer deserializer);
@@ -6954,6 +7056,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeRecordingMeter? sse_decode_opt_box_autoadd_bridge_recording_meter(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeRenderedFrame? sse_decode_opt_box_autoadd_bridge_rendered_frame(
       SseDeserializer deserializer);
 
@@ -7221,6 +7327,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   void
+      sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCutRecording(
+          CutRecording self, SseSerializer serializer);
+
+  @protected
+  void
       sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerExpressions(
           Expressions self, SseSerializer serializer);
 
@@ -7228,6 +7339,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   void
       sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLumitBridgeState(
           LumitBridgeState self, SseSerializer serializer);
+
+  @protected
+  void
+      sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudio(
+          RecordedAudio self, SseSerializer serializer);
 
   @protected
   void
@@ -7243,6 +7359,16 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   void
       sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerBridgeEffectInstance(
           BridgeEffectInstance self, SseSerializer serializer);
+
+  @protected
+  void
+      sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCutRecording(
+          CutRecording self, SseSerializer serializer);
+
+  @protected
+  void
+      sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudio(
+          RecordedAudio self, SseSerializer serializer);
 
   @protected
   void
@@ -7274,6 +7400,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   void
+      sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCutRecording(
+          CutRecording self, SseSerializer serializer);
+
+  @protected
+  void
       sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerExpressions(
           Expressions self, SseSerializer serializer);
 
@@ -7281,6 +7412,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   void
       sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLumitBridgeState(
           LumitBridgeState self, SseSerializer serializer);
+
+  @protected
+  void
+      sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudio(
+          RecordedAudio self, SseSerializer serializer);
 
   @protected
   void
@@ -7712,6 +7848,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_recording(
       BridgeRecording self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_recording_meter(
+      BridgeRecordingMeter self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_render_progress(
@@ -9227,6 +9367,18 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_recording(
       BridgeRecording self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_recording_error(
+      BridgeRecordingError self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_recording_meter(
+      BridgeRecordingMeter self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_recording_placement(
+      BridgeRecordingPlacement self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_recovery(
@@ -10991,6 +11143,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeRecording? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_bridge_recording_meter(
+      BridgeRecordingMeter? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_bridge_rendered_frame(
       BridgeRenderedFrame? self, SseSerializer serializer);
 
@@ -11326,6 +11482,38 @@ class BridgeLibWire implements BaseWire {
           .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 
   void
+      rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCutRecording(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCutRecording(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCutRecordingPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+          'frbgen_lumit_flutter_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCutRecording');
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCutRecording =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCutRecordingPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+      rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCutRecording(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCutRecording(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCutRecordingPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+          'frbgen_lumit_flutter_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCutRecording');
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCutRecording =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCutRecordingPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
       rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerExpressions(
     ffi.Pointer<ffi.Void> ptr,
   ) {
@@ -11387,6 +11575,38 @@ class BridgeLibWire implements BaseWire {
           'frbgen_lumit_flutter_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLumitBridgeState');
   late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLumitBridgeState =
       _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLumitBridgeStatePtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+      rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudio(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudio(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudioPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+          'frbgen_lumit_flutter_rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudio');
+  late final _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudio =
+      _rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudioPtr
+          .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
+
+  void
+      rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudio(
+    ffi.Pointer<ffi.Void> ptr,
+  ) {
+    return _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudio(
+      ptr,
+    );
+  }
+
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudioPtr =
+      _lookup<ffi.NativeFunction<ffi.Void Function(ffi.Pointer<ffi.Void>)>>(
+          'frbgen_lumit_flutter_rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudio');
+  late final _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudio =
+      _rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudioPtr
           .asFunction<void Function(ffi.Pointer<ffi.Void>)>();
 
   void

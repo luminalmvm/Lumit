@@ -70,6 +70,8 @@ const _bannedWordIsAnotherSense = {
   'cutTrackHeightWheel',
   'cutInsertAudioTrack',
   'cutInsertVideoTrack',
+  'cutMicTarget',
+  'cutMicDifferentLayer',
 };
 
 List<File> _arbFiles() => (Directory('lib/l10n')

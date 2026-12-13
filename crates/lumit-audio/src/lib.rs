@@ -38,6 +38,8 @@ pub mod mix;
 pub mod peaks;
 pub mod plan;
 pub mod rack;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod recording;
 mod rack_thread;
 mod slow;
 pub mod spectra;

@@ -141,6 +141,8 @@ abstract final class LumitIcons {
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8c2.5-4.5 10.5-4.5 13 0-2.5 4.5-10.5 4.5-13 0z"/><path d="M3 13L13 3"/></svg>';
   static const String audio =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h3l4-3v10l-4-3H3z"/><path d="M12 6a3 3 0 0 1 0 4"/></svg>';
+  static const String microphone =
+      '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="1.5" width="4" height="8" rx="2"/><path d="M4 7.5a4 4 0 0 0 8 0M8 11.5v3M6 14.5h4"/></svg>';
   static const String muted =
       '<svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h3l4-3v10l-4-3H3z"/><path d="M2.5 13.5l11-11"/></svg>';
   static const String solo =

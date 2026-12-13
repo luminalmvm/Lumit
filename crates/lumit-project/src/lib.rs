@@ -870,6 +870,10 @@ pub fn addons_dir() -> Option<PathBuf> {
     Some(dirs.data_local_dir().join("addons"))
 }
 
+pub fn recordings_dir() -> Option<PathBuf> {
+    Some(dirs::project_dirs()?.data_local_dir().join("recordings"))
+}
+
 /// Where installed extensions live: each in a folder named by its id,
 /// holding an `extension.json` and the page it names. Beside the addons, and
 /// for the same reason: it is nothing Lumit could rebuild.

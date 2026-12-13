@@ -15,6 +15,7 @@ import 'cut/fold.dart';
 import 'cut/multicam.dart';
 import 'cut/place/graphics.dart';
 import 'cut/place/graphics/native.dart';
+import 'cut/recording.dart';
 import 'cut/transcript.dart';
 import 'effect.dart';
 import 'effect/dynamic_side.dart';
@@ -1615,6 +1616,21 @@ class CompositionReference {
               insert: insert,
               picture: picture,
               sound: sound);
+
+  BridgeRecordingPlacement cutPlaceRecording(
+          {required RecordedAudio take,
+          required LayerReference target,
+          required int atFrame,
+          required int offset,
+          required String name}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCutPlaceRecording(
+              that: this,
+              take: take,
+              target: target,
+              atFrame: atFrame,
+              offset: offset,
+              name: name);
 
   /// **Place rows** in Cut: one clip of the graphics template `template`
   /// for each of `rows` of its data, one after another from `at_frame` on a
@@ -4066,6 +4082,11 @@ class CompositionReference {
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceStaggerLayers(
               that: this, layerIds: layerIds, step: step);
+
+  Future<CutRecording> startCutRecording({required LayerReference target}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceStartCutRecording(
+              that: this, target: target);
 
   /// Start writing this composition to `path`.
   ///

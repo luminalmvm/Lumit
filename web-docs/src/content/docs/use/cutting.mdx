@@ -292,6 +292,22 @@ unless the **Several audio streams arrive as** setting says otherwise. Right-cli
 for **Split audio streams**, which puts each stream on a sound track of its own as a linked
 clip, and **Merge audio streams**, which puts them back on one clip.
 
+## Record from a microphone
+
+On the desktop app, move the playhead to the start of the take and click the
+microphone beside the volume and pan controls on an unlocked audio track. You can
+also right-click the track and choose **Record microphone**.
+
+Lumit uses the system's default microphone. The timeline plays as a guide and
+the toolbar shows the recording time and input level. The microphone is never
+fed back to the speakers. Recording continues if the timeline reaches its end.
+Click **Stop recording** to keep the take.
+
+The take appears as a regular audio clip and a Project item, as one undo step.
+If the recording overlaps an existing clip, it goes on another audio track.
+The WAV is kept in a `.recordings` folder next to a saved project, or in Lumit's
+local recordings folder for an unsaved project.
+
 ## Tools
 
 <Clip name="cut-razor-ripple" caption="Two cuts with the razor through a picture clip and its linked sound, then Ripple delete on the piece between."/>
