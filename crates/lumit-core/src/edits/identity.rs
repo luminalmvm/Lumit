@@ -70,6 +70,45 @@ use uuid::Uuid;
 
 pub type Remap = HashMap<Uuid, Uuid>;
 
+fn addressed(layer: &Layer, fresh: &mut HashMap<String, String>) -> Option<()> {
+    use crate::fx::effects::template::offered_id;
+    use crate::model::LayerKind;
+    use crate::model_material::material_id;
+    use crate::model_part::{node_of, part_id, playback_id};
+
+    let owner = layer.id;
+    let copy = Uuid::try_parse(fresh.get(&owner.to_string())?).ok()?;
+    let mut address = |old: Uuid, new: Uuid| {
+        fresh.insert(old.to_string(), new.to_string());
+    };
+    match &layer.kind {
+        LayerKind::Precomp { .. } => address(offered_id(owner), offered_id(copy)),
+        LayerKind::Model { settings, .. } => {
+            address(playback_id(owner), playback_id(copy));
+            for slot in 0..settings.materials.len() {
+                address(material_id(owner, slot), material_id(copy, slot));
+            }
+            for part in &settings.parts {
+                if let Some(node) = node_of(owner, part.id) {
+                    address(part.id, part_id(copy, node));
+                }
+            }
+        }
+        _ if crate::extrude::takes_geometry(layer) => {
+            let faces = if matches!(layer.kind, LayerKind::Mesh { .. }) {
+                1
+            } else {
+                crate::extrude::FACES.len()
+            };
+            for slot in 0..=faces {
+                address(material_id(owner, slot), material_id(copy, slot));
+            }
+        }
+        _ => {}
+    }
+    Some(())
+}
+
 pub(super) fn compositions(comps: &mut [Composition]) -> Option<Remap> {
     let values: Vec<Value> = comps
         .iter()
@@ -80,6 +119,9 @@ pub(super) fn compositions(comps: &mut [Composition]) -> Option<Remap> {
     values.iter().for_each(|v| collect(v, &mut fresh));
     for comp in comps.iter() {
         fresh.remove(&comp.id.to_string());
+        for layer in &comp.layers {
+            addressed(layer, &mut fresh)?;
+        }
     }
     for (comp, mut value) in comps.iter_mut().zip(values) {
         repoint(&mut value, &fresh);
@@ -99,6 +141,9 @@ pub fn layers(originals: &[&Layer]) -> Option<Vec<Layer>> {
     let mut value = serde_json::to_value(originals).ok()?;
     let mut fresh = HashMap::new();
     collect(&value, &mut fresh);
+    for layer in originals {
+        addressed(layer, &mut fresh)?;
+    }
     repoint(&mut value, &fresh);
     serde_json::from_value(value).ok()
 }

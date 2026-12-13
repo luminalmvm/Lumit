@@ -117,17 +117,32 @@ pub fn fresh_ids_keeping_parts(
     doc: &Document,
     comps: &mut [Composition],
 ) -> Option<lumit_core::edits::identity::Remap> {
-    let before: Vec<Vec<Layer>> = comps.iter().map(|c| c.layers.clone()).collect();
-    let remap = lumit_core::edits::fresh_ids(comps)?;
     let picks = |c: &Composition| {
         c.layers
             .iter()
             .flat_map(|l| &l.effects)
             .any(|e| e.effect.match_name == "part_matte" && e.text("parts").is_some())
     };
-    if !comps.iter().any(picks) {
-        return Some(remap);
+    let before = comps
+        .iter()
+        .any(picks)
+        .then(|| comps.iter().map(|c| c.layers.clone()).collect::<Vec<_>>());
+    let models: Vec<_> = comps
+        .iter()
+        .flat_map(|c| &c.layers)
+        .filter_map(|layer| match layer.kind {
+            LayerKind::Model { item, .. } => Some((item, layer.id)),
+            _ => None,
+        })
+        .collect();
+    let mut remap = lumit_core::edits::fresh_ids(comps)?;
+    for (item, owner) in models {
+        let copy = *remap.get(&owner)?;
+        crate::model_material::copied_addresses(doc, item, owner, copy, &mut remap);
     }
+    let Some(before) = before else {
+        return Some(remap);
+    };
     let pairs = before
         .iter()
         .flatten()
