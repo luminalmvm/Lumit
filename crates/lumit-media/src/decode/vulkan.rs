@@ -71,38 +71,45 @@ mod tests {
 
     #[test]
     #[ignore = "requires a Vulkan Video adapter and LUMIT_VULKAN_TEST_MEDIA"]
-    fn exact_gpu_frames_agree_with_software_after_seeking() {
-        let path = PathBuf::from(std::env::var_os("LUMIT_VULKAN_TEST_MEDIA").unwrap());
+    fn exact_gpu_frames_agree_with_software_after_seeking() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let path =
+            PathBuf::from(std::env::var_os("LUMIT_VULKAN_TEST_MEDIA").ok_or("missing test media")?);
         let cache = std::env::var_os("LUMIT_VULKAN_TEST_INDEX").map(PathBuf::from);
-        let index = crate::index::load_or_build_index(&path, cache.as_deref()).unwrap();
+        let index = crate::index::load_or_build_index(&path, cache.as_deref())?;
         let count = index.frame_count();
         assert!(count >= 8);
-        let device =
-            AVHWDeviceContext::create(ffi::AV_HWDEVICE_TYPE_VULKAN, None, None, 0).unwrap();
-        let mut gpu = VulkanVideoDecoder::open(&path, index.clone(), &device).unwrap();
-        let mut software = VideoDecoder::open_with(&path, index.clone(), false).unwrap();
+        let device = AVHWDeviceContext::create(ffi::AV_HWDEVICE_TYPE_VULKAN, None, None, 0)?;
+        let mut gpu = VulkanVideoDecoder::open(&path, index.clone(), &device)?;
+        let mut software = VideoDecoder::open_with(&path, index.clone(), false)?;
         let mut held = Vec::new();
         #[cfg(feature = "desktop-vulkan")]
         let mut colour = VulkanColour::default();
         #[cfg(feature = "desktop-vulkan")]
         let mut converted = Vec::new();
         for n in [count / 50, count / 2, count - count / 50 - 1, count / 2] {
-            let frame = gpu.frame(n).unwrap();
-            assert_eq!(frame.pts, index.pts_of_frame(n).unwrap());
+            let frame = gpu.frame(n)?;
+            assert_eq!(
+                frame.pts,
+                index.pts_of_frame(n).ok_or("missing frame timestamp")?
+            );
             assert_eq!(frame.format, ffi::AV_PIX_FMT_VULKAN);
             #[cfg(feature = "desktop-vulkan")]
-            converted.push((n, colour.rgba(frame.clone()).unwrap()));
+            converted.push((n, colour.rgba(frame.clone())?));
             held.push((n, frame));
         }
         #[cfg(feature = "desktop-vulkan")]
         {
             for (n, frame) in converted {
                 assert_eq!(frame.format, ffi::AV_PIX_FMT_VULKAN);
-                assert_eq!(frame.pts, index.pts_of_frame(n).unwrap());
+                assert_eq!(
+                    frame.pts,
+                    index.pts_of_frame(n).ok_or("missing frame timestamp")?
+                );
                 let mut download = AVFrame::new();
-                download.hwframe_transfer_data(&frame).unwrap();
-                let actual = super::super::hw::flat(&download).unwrap();
-                let expected = software.frame_rgba(n, None).unwrap();
+                download.hwframe_transfer_data(&frame)?;
+                let actual = super::super::hw::flat(&download).ok_or("missing pixels")?;
+                let expected = software.frame_rgba(n, None)?;
                 assert_eq!(actual.len(), expected.rgba.len());
                 let worst = actual
                     .iter()
@@ -113,17 +120,15 @@ mod tests {
                 eprintln!("frame {n}: exact GPU RGBA match");
             }
             let n = count / 2;
-            let reference = software.frame_rgba(n, None).unwrap();
+            let reference = software.frame_rgba(n, None)?;
             let target = reference.width / 3 + 1;
-            let reduced = colour
-                .rgba_sized(gpu.frame(n).unwrap(), Some(target))
-                .unwrap();
+            let reduced = colour.rgba_sized(gpu.frame(n)?, Some(target))?;
             let (w, h) = (reduced.width as u32, reduced.height as u32);
             assert_eq!(w, target);
             assert_eq!(h, (reference.height * w / reference.width).max(2) & !1);
             let mut download = AVFrame::new();
-            download.hwframe_transfer_data(&reduced).unwrap();
-            let actual = super::super::hw::flat(&download).unwrap();
+            download.hwframe_transfer_data(&reduced)?;
+            let actual = super::super::hw::flat(&download).ok_or("missing pixels")?;
             for y in [0, h / 2, h - 1] {
                 for x in [0, w / 2, w - 1] {
                     let left = x * reference.width;
@@ -154,14 +159,15 @@ mod tests {
         drop((gpu, device));
         let mut scalers = super::super::scaler::Scalers::default();
         for (n, frame) in held {
-            let expected = software.decode_exact(n).unwrap();
+            let expected = software.decode_exact(n)?;
             let mut download = AVFrame::new();
-            download.hwframe_transfer_data(&frame).unwrap();
-            let planar = scalers.repack(&download, expected.format).unwrap();
-            let actual = super::super::hw::flat(&planar).unwrap();
-            let reference = super::super::hw::flat(&expected).unwrap();
+            download.hwframe_transfer_data(&frame)?;
+            let planar = scalers.repack(&download, expected.format)?;
+            let actual = super::super::hw::flat(&planar).ok_or("missing pixels")?;
+            let reference = super::super::hw::flat(&expected).ok_or("missing pixels")?;
             assert!(actual == reference, "decoded planes differ for frame {n}");
             eprintln!("frame {n}: exact software sample match");
         }
+        Ok(())
     }
 }

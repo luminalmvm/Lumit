@@ -7,6 +7,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:flutter/foundation.dart'
     show ValueNotifier, Listenable, listEquals;
 import '../src/rust/api/layer.dart';
+import '../src/rust/api/footage/analysis.dart';
 import 'waveform_reveal.dart';
 import 'waveform_frb.dart' show WaveformStyle, waveformAmplitude;
 
@@ -14,8 +15,9 @@ const _rate = 48000;
 const _block = 64;
 const _cells = 2048;
 const _group = 32;
-typedef SourceWaveRead = Future<BridgeAudioPeaks> Function(
-    int page, bool samples);
+typedef SourceWavePage = (BridgeAnalysisStatus, BridgeAudioPeaks?, bool);
+typedef SourceWaveRead = Future<SourceWavePage> Function(
+    int page, bool samples, bool background);
 
 typedef SourceWaveQuery = Float32List Function(Float64List samples);
 typedef SourceWaveOpen = Future<SourceWaveQuery?> Function(int first, int last);
@@ -24,28 +26,33 @@ typedef _Extent = ({Object source, int first, int last});
 typedef SourceWaveRestore = Future<(int, Uint8List)> Function(
     int page, int pages, bool background);
 
-Future<BridgeAudioPeaks> mappedWavePage(int page, bool samples, double duration,
+Future<SourceWavePage> mappedWavePage(int page, bool samples, double duration,
     Future<BridgeAudioPeaks> Function(double, double, int) read) async {
   final step = (samples ? 1 : _block) / _rate;
   final start = page * _cells * step;
   final stop = math.min(duration, start + _cells * step);
   final n = ((stop - start) / step).ceil().clamp(1, _cells);
   final data = await read(start, stop, n);
-  if (data.buckets == _cells || data.buckets == 0) return data;
+  if (data.buckets == 0) return (BridgeAnalysisStatus.pending, null, false);
+  if (data.buckets == _cells) return (BridgeAnalysisStatus.ready, data, true);
   final values = Float32List(_cells * data.channels * 3);
   for (var c = 0; c < data.channels; c++) {
     final at = c * data.buckets * 3;
     values.setRange(
         c * _cells * 3, (c * _cells + data.buckets) * 3, data.values, at);
   }
-  return BridgeAudioPeaks(
-      durationSeconds: duration,
-      startSeconds: start,
-      endSeconds: start + _cells * step,
-      bands: 1,
-      buckets: _cells,
-      values: values,
-      channels: data.channels);
+  return (
+    BridgeAnalysisStatus.ready,
+    BridgeAudioPeaks(
+        durationSeconds: duration,
+        startSeconds: start,
+        endSeconds: start + _cells * step,
+        bands: 1,
+        buckets: _cells,
+        values: values,
+        channels: data.channels),
+    true
+  );
 }
 
 typedef _Key = (Object, int, bool);
@@ -55,7 +62,7 @@ class SourceWaveStore {
   static SourceWaveStore of(Object owner) =>
       _sessions[owner] ??= SourceWaveStore();
   final _pages = <_Key, _Page>{};
-  final _reads = <_Key, Future<_Page?>>{};
+  final _reads = <_Key, Future<(BridgeAnalysisStatus, bool)>>{};
   final _silent = <Object>{};
   final _loaded = <Object, int>{};
   final _indexes = <_Extent, SourceWaveQuery>{};
@@ -118,17 +125,22 @@ class SourceWaveStore {
     }
   }
 
-  Future<_Page?> _read(_Key key, SourceWaveRead read) {
+  Future<(BridgeAnalysisStatus, bool)> _read(
+      _Key key, SourceWaveRead read, bool background) {
     return _reads.putIfAbsent(key, () async {
       try {
-        final peaks = await read(key.$2, key.$3);
-        if (peaks.buckets != _cells || peaks.channels < 1) {
-          if (peaks.buckets == 0) _silent.add(key.$1);
-          return null;
+        final (status, peaks, built) = await read(key.$2, key.$3, background);
+        if (status == BridgeAnalysisStatus.silent) _silent.add(key.$1);
+        if (status != BridgeAnalysisStatus.ready) return (status, false);
+        if (peaks == null ||
+            peaks.buckets != _cells ||
+            peaks.channels < 1 ||
+            peaks.channels > 2 ||
+            peaks.values.length != peaks.channels * _cells * 3) {
+          return (BridgeAnalysisStatus.failed, false);
         }
-        final page = _Page(peaks);
-        _insert(key, page);
-        return page;
+        _insert(key, _Page(peaks));
+        return (status, built);
       } finally {
         _reads.remove(key);
       }
@@ -249,7 +261,7 @@ class _Window {
 class SourceWaveViews {
   final SourceWaveStore store;
   final Map<String, _Window> _views = {};
-  final _queue = <_Key, SourceWaveRead>{};
+  final _queue = <_Key, (SourceWaveRead, bool)>{};
   final _running = <_Key>{};
   final _opening = <_Extent>{};
   final _unavailable = <_Extent>{};
@@ -262,7 +274,6 @@ class SourceWaveViews {
   Listenable animationFor(String row) =>
       _rows.putIfAbsent(row, () => ValueNotifier(0));
   final _retry = <Object, Timer>{};
-  final _transient = <Object>{};
   final _warm = <Object, (int, int, SourceWaveRead)>{};
   final _restore = <Object, SourceWaveRestore>{};
   bool _restoring = false;
@@ -308,11 +319,9 @@ class SourceWaveViews {
       Object? mapping,
       SourceWaveRestore? restore,
       SourceWaveOpen? open,
-      bool retryEmpty = false,
       (double, double)? sourceBounds,
       (double, double)? warm}) {
     if (restore != null) _restore[source] = restore;
-    if (retryEmpty) _transient.add(source);
     if (warm != null && !_warm.containsKey(source)) {
       final (a, b) = warm;
       final lo = (math.min(a, b) * _rate / (_cells * _block))
@@ -404,6 +413,15 @@ class SourceWaveViews {
     });
   }
 
+  void forget(String id) {
+    final old = _views.remove(id);
+    if (old == null) return;
+    _pictures.remove(id)?.$2.dispose();
+    _requestsChanged = true;
+    _dirty.add(old.row);
+    if (!_ticker.isActive) _ticker.start();
+  }
+
   void keep(Set<String> visible) {
     final before = _views.length;
     _views.removeWhere((id, _) => !visible.contains(id));
@@ -423,6 +441,7 @@ class SourceWaveViews {
     _newPeaks.removeWhere((source) => !sources.contains(source));
     _restore.removeWhere((source, _) => !sources.contains(source));
     _missing.removeWhere((key) => !sources.contains(key.$1));
+    _failed.removeWhere((key, _) => !sources.contains(key.$1));
     _queue.clear();
     for (final entry in _views.entries) {
       final v = entry.value;
@@ -433,7 +452,9 @@ class SourceWaveViews {
         }
         for (var i = first; i <= last; i++) {
           final key = (v.source, i, samples);
-          if (!store._has(key) && !_running.contains(key)) _queue[key] = v.read;
+          if (!store._has(key) && !_running.contains(key)) {
+            _queue[key] = (v.read, false);
+          }
         }
       }
     }
@@ -497,11 +518,39 @@ class SourceWaveViews {
     }
   }
 
+  void _again(_Key key, bool pending) {
+    final source = key.$1;
+    if (!_views.values.any((v) => v.source == source)) return;
+    final wait = pending
+        ? const Duration(milliseconds: 120)
+        : const Duration(seconds: 2);
+    _failed[key] = DateTime.now().add(wait);
+    _retry.putIfAbsent(
+        source,
+        () => Timer(wait, () {
+              _retry.remove(source);
+              if (_disposed) return;
+              var from = 0x7fffffff;
+              _failed.removeWhere((key, _) {
+                if (key.$1 != source) return false;
+                if (!key.$3) from = math.min(from, key.$2);
+                return true;
+              });
+              if (_warm[source] case final warm? when from < warm.$1) {
+                _warm[source] = (from, warm.$2, warm.$3);
+              }
+              _requestsChanged = true;
+              keep(_views.keys.toSet());
+            }));
+  }
+
   void _pump() {
     if (_restoring) return;
     if (!_disposed && !_paused && _queue.isEmpty && _running.isEmpty) {
       for (final source in _warm.keys) {
-        if (store._silent.contains(source)) continue;
+        if (store._silent.contains(source) || _retry.containsKey(source)) {
+          continue;
+        }
         final (next, last, read) = _warm[source]!;
         if (_views.values.any((v) =>
             v.source == source &&
@@ -533,7 +582,7 @@ class SourceWaveViews {
           return;
         }
         _warm[source] = (i + 1, last, read);
-        _queue[(source, i, false)] = read;
+        _queue[(source, i, false)] = (read, true);
         break;
       }
     }
@@ -552,26 +601,24 @@ class SourceWaveViews {
         _restoreRun(key, count, false, restore);
         return;
       }
-      final fetch = _queue.remove(key)!;
-      if (store._has(key) || (_failed[key]?.isAfter(DateTime.now()) ?? false)) {
+      final (fetch, background) = _queue.remove(key)!;
+      if (store._has(key) ||
+          _retry.containsKey(key.$1) ||
+          (_failed[key]?.isAfter(DateTime.now()) ?? false)) {
         continue;
       }
       _running.add(key);
-      store._read(key, fetch).then((p) {
+      store._read(key, fetch, background).then((result) {
         if (_disposed) return;
-        if (p == null) {
-          if (_transient.contains(key.$1)) {
-            _retry.putIfAbsent(
-                key.$1,
-                () => Timer(const Duration(milliseconds: 400), () {
-                      _retry.remove(key.$1);
-                      store._silent.remove(key.$1);
-                      _requestsChanged = true;
-                      keep(_views.keys.toSet());
-                    }));
+        final (status, built) = result;
+        if (status != BridgeAnalysisStatus.ready) {
+          if (status == BridgeAnalysisStatus.pending ||
+              status == BridgeAnalysisStatus.failed) {
+            _again(key, status == BridgeAnalysisStatus.pending);
           }
           return;
         }
+        _failed.remove(key);
         if (!key.$3 && _warm.containsKey(key.$1)) _newPeaks.add(key.$1);
         var visible = false;
         for (final entry in _views.entries) {
@@ -591,13 +638,12 @@ class SourceWaveViews {
           }
         }
         if (!visible) return;
-        if (animate && !key.$3) {
+        if (built && animate && !key.$3) {
           _arrived[key] = _clock.elapsedMicroseconds / 1000;
         }
         if (!_ticker.isActive) _ticker.start();
       }, onError: (Object _) {
-        _failed[key] = DateTime.now().add(const Duration(seconds: 2));
-        _requestsChanged = true;
+        if (!_disposed) _again(key, false);
       }).whenComplete(() {
         _running.remove(key);
         _pump();
@@ -605,18 +651,32 @@ class SourceWaveViews {
     }
   }
 
-  void paint(Canvas canvas, String id, Rect box, double left, double right,
-      double spp, double slip, double gainDb, Color ink, {
-      WaveformStyle? style, Color? full, SourceWaveQuery? columnsOf,
-      double destinationLeft = 0, double reveal = 1,
+  void paint(
+    Canvas canvas,
+    String id,
+    Rect box,
+    double left,
+    double right,
+    double spp,
+    double slip,
+    double gainDb,
+    Color ink, {
+    WaveformStyle? style,
+    Color? full,
+    SourceWaveQuery? columnsOf,
+    double destinationLeft = 0,
+    double reveal = 1,
   }) {
     final v = _views[id];
-    if ((v == null && columnsOf == null) || right <= left || box.height <= 1) return;
+    if ((v == null && columnsOf == null) || right <= left || box.height <= 1) {
+      return;
+    }
     final width = (right - left).ceil();
     double sample(double x) {
       final time = (x - box.left) * spp + slip;
       return math.max(0.0, (v?.time(time) ?? time) * _rate);
     }
+
     final query = columnsOf ?? v?.query;
     final source = v?.source ?? id;
     if (query == null && !store.hasSound(source)) return;
@@ -629,13 +689,29 @@ class SourceWaveViews {
       destination.restore();
     }
 
-    final geometry =
-        (source, v?.mapping, box, left, right, spp, slip, gainDb, ink, query, style, full);
+    final geometry = (
+      source,
+      v?.mapping,
+      box,
+      left,
+      right,
+      spp,
+      slip,
+      gainDb,
+      ink,
+      query,
+      style,
+      full
+    );
     final front = reveal < 1
-        ? Wavefront(left + (right - left + waveFeatherPixels) * reveal, waveFeatherPixels)
+        ? Wavefront(left + (right - left + waveFeatherPixels) * reveal,
+            waveFeatherPixels)
         : null;
     final moving = front != null ||
-        (v != null && query == null && animate && _arrived.keys.any(v.includes));
+        (v != null &&
+            query == null &&
+            animate &&
+            _arrived.keys.any(v.includes));
     if (_pictures[id] case final cached?
         when !moving && cached.$1 == geometry) {
       draw(cached.$2);
@@ -694,10 +770,12 @@ class SourceWaveViews {
       final l = left + x, r = math.min(right, l + 1), b = sample(r);
       final from = math.min(a, b), to = math.max(a, b);
       final pageIndex = (from / (_cells * _block)).floor();
-      final summary = columns == null ? store._pages[(source, pageIndex, false)] : null;
+      final summary =
+          columns == null ? store._pages[(source, pageIndex, false)] : null;
       final rawPage = from.floor() ~/ _cells;
-      final raw =
-          columns == null && to - from < _block ? store._pages[(source, rawPage, true)] : null;
+      final raw = columns == null && to - from < _block
+          ? store._pages[(source, rawPage, true)]
+          : null;
       final stop = math.max(from.floor() + 1, (to - 1e-8).ceil());
       final crosses = (stop - 1) ~/ _cells != rawPage;
       final next = raw != null && crosses
@@ -735,25 +813,38 @@ class SourceWaveViews {
           continue;
         }
         final top = box.top + (separate ? c * h : 0);
-        double y(double val) =>
-          style == null
+        double y(double val) => style == null
             ? top + h * (.86 + growth * (-.36 - .47 * display(val) * gain))
-            : top + h * (style.fromBottom
-                ? 1 - growth * .94 * waveformAmplitude((val.abs() * gain).clamp(0, 1), style.scale)
-                : .5 - growth * .47 * waveformAmplitude((val * gain).clamp(-1, 1), style.scale));
+            : top +
+                h *
+                    (style.fromBottom
+                        ? 1 -
+                            growth *
+                                .94 *
+                                waveformAmplitude(
+                                    (val.abs() * gain).clamp(0, 1), style.scale)
+                        : .5 -
+                            growth *
+                                .47 *
+                                waveformAmplitude(
+                                    (val * gain).clamp(-1, 1), style.scale));
         final rms = math.sqrt(e.squares / e.count);
         final mid = ((l - origin) + (r - origin)) * .5;
         final rectified = style?.fromBottom ?? false;
-        final peak = y(rectified ? math.max(e.low.abs(), e.high.abs()) : e.high);
+        final peak =
+            y(rectified ? math.max(e.low.abs(), e.high.abs()) : e.high);
         final floor = y(rectified ? 0 : e.low);
-        if (overload != null && math.max(e.low.abs(), e.high.abs()) * gain >= 1) {
+        if (overload != null &&
+            math.max(e.low.abs(), e.high.abs()) * gain >= 1) {
           overload.moveTo(mid, peak);
           overload.lineTo(mid, floor);
         }
         outlines[c].add(Offset(mid, peak));
         bottoms[c].add(Offset(mid, floor));
-        cores[c].add(Offset(mid, y(rectified ? rms : rms.clamp(e.low, e.high))));
-        bases[c].add(Offset(mid, y(rectified ? 0 : (-rms).clamp(e.low, e.high))));
+        cores[c]
+            .add(Offset(mid, y(rectified ? rms : rms.clamp(e.low, e.high))));
+        bases[c]
+            .add(Offset(mid, y(rectified ? 0 : (-rms).clamp(e.low, e.high))));
       }
       a = b;
     }
@@ -772,7 +863,11 @@ class SourceWaveViews {
           ..style = PaintingStyle.stroke
           ..strokeWidth = .7);
     if (full != null && overload != null) {
-      canvas.drawPath(overload, Paint()..color = full..style = PaintingStyle.stroke);
+      canvas.drawPath(
+          overload,
+          Paint()
+            ..color = full
+            ..style = PaintingStyle.stroke);
     }
     canvas.restore();
     final picture = recorder.endRecording();

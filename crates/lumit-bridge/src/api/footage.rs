@@ -42,6 +42,8 @@ impl WaveformSource {
     }
 }
 
+pub mod analysis;
+
 pub enum LumitMediaStatus {
     Missing,
     Ready,
@@ -161,135 +163,6 @@ impl FootageReference {
         } else {
             Some(PathBuf::from(&f.media.absolute_path))
         }
-    }
-
-    #[cfg(feature = "media")]
-    #[frb(ignore)]
-    fn strip_source(&self) -> Result<Option<lumit_media::sequence::MediaSource>, BridgeError> {
-        let project = self.project()?;
-        let state = project.read().map_err(|_| BridgeError::ReadFailed)?;
-        let doc = state.store.snapshot();
-        Ok(match doc.item(self.id) {
-            Some(lumit_core::model::ProjectItem::Footage(item)) => {
-                Self::resolve_source(&state, item)
-            }
-            _ => None,
-        })
-    }
-
-    pub fn color_strip_info(&self) -> Result<Option<(String, f64, u32)>, BridgeError> {
-        #[cfg(feature = "media")]
-        if let Some(src) = self.strip_source()? {
-            return Ok(crate::color_index::info(&src.stamped()));
-        }
-        Ok(None)
-    }
-
-    pub fn color_strip_run(
-        &self,
-        key: String,
-        page: u32,
-        pages: i32,
-    ) -> Result<(Vec<u32>, bool), BridgeError> {
-        #[cfg(feature = "media")]
-        if let Some(src) = self.strip_source()? {
-            return Ok(
-                crate::color_index::read(src.stamped(), key, page, pages).unwrap_or_default()
-            );
-        }
-        let _ = (&key, page, pages);
-        Ok((Vec::new(), false))
-    }
-
-    pub fn open_waveform_source(
-        &self,
-        first: u32,
-        last: u32,
-        streams: Vec<u32>,
-    ) -> Result<Option<WaveformSource>, BridgeError> {
-        #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
-        if let Some(path) = self.strip_source()?.map(|src| src.path) {
-            let sound = lumit_media::audio::SoundSource::streams_of(path, &streams);
-            return Ok(crate::wave_tiles::SourceRange::open(&sound, first, last)
-                .map(|data| WaveformSource { data }));
-        }
-        let _ = (first, last, streams);
-        Ok(None)
-    }
-
-    pub fn cached_waveform_view(
-        &self,
-        samples: Vec<f64>,
-        streams: Vec<u32>,
-    ) -> Result<Vec<f32>, BridgeError> {
-        #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
-        if let Some(path) = self.strip_source()?.map(|src| src.path) {
-            let sound = lumit_media::audio::SoundSource::streams_of(path, &streams);
-            return Ok(
-                crate::wave_tiles::SourceRange::for_samples(&sound, &samples)
-                    .and_then(|source| source.columns(&samples))
-                    .unwrap_or_default(),
-            );
-        }
-        let _ = (samples, streams);
-        Ok(Vec::new())
-    }
-
-    pub fn cached_waveform_run(
-        &self,
-        page: u32,
-        pages: u32,
-        streams: Vec<u32>,
-        background: bool,
-    ) -> Result<(u32, Vec<u8>), BridgeError> {
-        #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
-        if let Some(path) = self.strip_source()?.map(|src| src.path) {
-            let sound = lumit_media::audio::SoundSource::streams_of(path, &streams);
-            return Ok(crate::wave_tiles::cached_run(
-                &sound, page, pages, background,
-            ));
-        }
-        let _ = (page, pages, streams, background);
-        Ok((0, Vec::new()))
-    }
-
-    pub fn waveform_page(
-        &self,
-        page: u32,
-        samples: bool,
-        streams: Vec<u32>,
-    ) -> Result<crate::api::layer::BridgeAudioPeaks, BridgeError> {
-        use crate::api::layer::BridgeAudioPeaks;
-        #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
-        {
-            let state = self.project()?;
-            let path = {
-                let state = state.read().map_err(|_| BridgeError::ReadFailed)?;
-                let doc = state.store.snapshot();
-                let Some(lumit_core::model::ProjectItem::Footage(f)) = doc.item(self.id) else {
-                    return Ok(BridgeAudioPeaks::empty());
-                };
-                Self::resolve_path(&state, f)
-            };
-            if let Some(path) = path {
-                let sound = lumit_media::audio::SoundSource::streams_of(path, &streams);
-                let width = if samples { 1 } else { 64 };
-                let span = f64::from(width * 2048) / f64::from(crate::peaks::PEAK_RATE);
-                let start = f64::from(page) * span;
-                return Ok(crate::wave_tiles::read(
-                    &sound,
-                    start,
-                    start + span,
-                    2048,
-                    true,
-                    false,
-                    |t| t,
-                )
-                .unwrap_or_else(BridgeAudioPeaks::empty));
-            }
-        }
-        let _ = (page, samples, streams);
-        Ok(BridgeAudioPeaks::empty())
     }
 
     /// Where this footage was **last known** to be, whether or not anything is

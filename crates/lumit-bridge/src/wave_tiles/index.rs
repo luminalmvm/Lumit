@@ -42,8 +42,10 @@ fn source_key(sound: &SoundSource) -> Option<String> {
 }
 
 pub(super) struct PeakFile<'a> {
-    sound: &'a SoundSource,
-    bands: usize,
+    pub(super) epoch: crate::timeline_cache::Generation,
+    pub(super) built: bool,
+    pub(super) sound: &'a SoundSource,
+    pub(super) bands: usize,
     base: OnceCell<Option<PathBuf>>,
     open: Option<(u64, bool, File)>,
 }
@@ -54,6 +56,8 @@ impl<'a> PeakFile<'a> {
             sound,
             bands,
             base: OnceCell::new(),
+            epoch: crate::timeline_cache::Generation::now(),
+            built: false,
             open: None,
         }
     }
@@ -133,6 +137,7 @@ impl<'a> PeakFile<'a> {
     }
 
     pub(super) fn write(&mut self, index: u64, summary: &Summary) {
+        self.built = true;
         if summary.blocks.is_empty() {
             return;
         }
@@ -143,14 +148,16 @@ impl<'a> PeakFile<'a> {
         if bytes.len() > self.slot_size() - 36 {
             return;
         }
-        let Some(file) = self.seek(index, true) else {
-            return;
-        };
-        let mut record = Vec::with_capacity(bytes.len() + 36);
-        record.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
-        record.extend_from_slice(blake3::hash(&bytes).as_bytes());
-        record.extend_from_slice(&bytes);
-        let _ = file.write_all(&record);
+        self.epoch.write(|| {
+            let Some(file) = self.seek(index, true) else {
+                return;
+            };
+            let mut record = Vec::with_capacity(bytes.len() + 36);
+            record.extend_from_slice(&(bytes.len() as u32).to_le_bytes());
+            record.extend_from_slice(blake3::hash(&bytes).as_bytes());
+            record.extend_from_slice(&bytes);
+            let _ = file.write_all(&record);
+        });
     }
 }
 
@@ -333,9 +340,9 @@ mod tests {
         let generation = crate::wave_tiles::pages().lock().unwrap().generation;
         let mut reader = None;
         for width in [crate::wave_tiles::COARSE, BLOCK] {
-            let page =
-                crate::wave_tiles::load(&sound, 65, width, 3, &mut reader, generation, &mut file)
-                    .unwrap();
+            let page = crate::wave_tiles::Readers::default()
+                .load(65, width, &mut reader, generation, &mut file)
+                .unwrap();
             assert_eq!(page.summary.block, width);
             assert!((page.summary.blocks[0].min[0] + 0.5).abs() < 0.00002);
         }

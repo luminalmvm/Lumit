@@ -3,6 +3,54 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{PoisonError, RwLock};
+
+static EPOCH: AtomicU64 = AtomicU64::new(0);
+static WRITERS: RwLock<()> = RwLock::new(());
+
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub(crate) struct Generation(u64);
+
+impl Generation {
+    pub fn now() -> Self {
+        Self(EPOCH.load(Ordering::Acquire))
+    }
+    pub fn number(self) -> u64 {
+        self.0
+    }
+    pub fn valid(self) -> bool {
+        self.0.is_multiple_of(2) && self == Self::now()
+    }
+    pub fn write<T>(self, store: impl FnOnce() -> T) -> Option<T> {
+        let _guard = WRITERS.read().unwrap_or_else(PoisonError::into_inner);
+        self.valid().then(store)
+    }
+}
+
+pub(crate) struct Clearing;
+
+impl Clearing {
+    pub fn begin() -> io::Result<Self> {
+        {
+            let _guard = WRITERS.write().unwrap_or_else(PoisonError::into_inner);
+            if !Generation::now().valid() {
+                return Err(io::Error::from(io::ErrorKind::WouldBlock));
+            }
+            EPOCH.fetch_add(1, Ordering::AcqRel);
+        }
+        #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+        crate::wave_tiles::clear();
+        Ok(Self)
+    }
+}
+
+impl Drop for Clearing {
+    fn drop(&mut self) {
+        EPOCH.fetch_add(1, Ordering::Release);
+    }
+}
+
 pub(crate) const WAVEFORMS: &str = "wave-source-peaks-v1";
 pub(crate) const COLOURS: &str = "frame-colors-v1";
 

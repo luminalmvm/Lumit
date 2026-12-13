@@ -9,7 +9,9 @@ import 'package:lumit_flutter/panels/mix_waveform.dart';
 import 'package:lumit_flutter/panels/waveform_frb.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 
-BridgeAudioPeaks page(int index, bool samples) {
+import 'package:lumit_flutter/src/rust/api/footage/analysis.dart';
+
+SourceWavePage page(int index, bool samples) {
   final width = samples ? 1 : 64;
   const n = 2048;
   final values = Float32List(n * 3);
@@ -20,18 +22,38 @@ BridgeAudioPeaks page(int index, bool samples) {
       values[i * 3 + 2] = samples ? 1 : .125;
     }
   }
-  return BridgeAudioPeaks(
-      durationSeconds: 300,
-      startSeconds: index * n * width / 48000,
-      endSeconds: (index + 1) * n * width / 48000,
-      bands: 1,
-      buckets: n,
-      channels: 1,
-      values: values);
+  return (
+    BridgeAnalysisStatus.ready,
+    BridgeAudioPeaks(
+        durationSeconds: 300,
+        startSeconds: index * n * width / 48000,
+        endSeconds: (index + 1) * n * width / 48000,
+        bands: 1,
+        buckets: n,
+        channels: 1,
+        values: values),
+    true
+  );
 }
 
 void main() {
-  testWidgets('the master wave holds during edits and reveals once per composition',
+  testWidgets('a pending source read cannot turn the whole soundtrack silent',(tester)async{
+    final waves=SourceWaveViews(SourceWaveStore(),tester)..animate=false;
+    var reads=0;
+    waves.want('clip','row','source',(time)=>time,0,1,.005,(p,s,_) async {
+      if(++reads==1)return(BridgeAnalysisStatus.pending,null,false);
+      return page(p,s);
+    });
+    waves.keep({'clip'});
+    await tester.pump();
+    expect(waves.hasSound('clip'),isFalse);
+    await tester.pump(const Duration(milliseconds:200));
+    expect(waves.hasSound('clip'),isTrue);
+    expect(reads,2);
+    waves.dispose();
+  });
+
+  testWidgets('the mix rejects late reads and reveals once per composition',
       (tester) async {
     final mix = MixWaveform(tester);
     final reads = <(WaveformRequest, Completer<BridgeAudioPeaks>)>[];
@@ -68,8 +90,8 @@ void main() {
       ));
     }
 
-    double peakAt(double a, double b) =>
-        mix.columns.value!(Float64List.fromList([a * waveSampleRate, b * waveSampleRate]))[1];
+    double peakAt(double a, double b) => mix.columns.value!(
+        Float64List.fromList([a * waveSampleRate, b * waveSampleRate]))[1];
 
     show('mix a', 0, 120);
     land(0, .25);
@@ -87,10 +109,10 @@ void main() {
 
     show('mix a', 80, 84);
     show('mix b', 80, 84);
-    expect(peakAt(81, 81.1), .25);
+    expect(mix.columns.value, isNull);
     land(2, 1);
     await tester.pump();
-    expect(peakAt(81, 81.1), .25);
+    expect(mix.columns.value, isNull);
     land(3, .5);
     await tester.pump();
     expect(peakAt(81, 81.1), .5);
@@ -119,7 +141,7 @@ void main() {
     final store = SourceWaveStore();
     var views = SourceWaveViews(store, tester)..animate = false;
     final reads = <(int, bool)>[];
-    Future<BridgeAudioPeaks> read(int i, bool s) async {
+    Future<SourceWavePage> read(int i, bool s, bool background) async {
       reads.add((i, s));
       return page(i, s);
     }
@@ -167,7 +189,7 @@ void main() {
     const width = 256;
     final views = SourceWaveViews(SourceWaveStore(), tester)..animate = false;
     views.want('clip', 'track', 'file', (t) => t, 0, 1, .004,
-        (p, s) async => page(p, s));
+        (p, s, _) async => page(p, s));
     views.keep({'clip'});
     await tester.pump();
     Future<Uint8List?> raster(double origin) => tester.runAsync(() async {
@@ -206,7 +228,7 @@ void main() {
     final ready = Completer<void>();
     final reads = <(String, int, bool)>[];
     void load(SourceWaveViews v, String file, double spp) {
-      v.want('clip', 'row', file, (t) => t, 0, .01, spp, (p, s) async {
+      v.want('clip', 'row', file, (t) => t, 0, .01, spp, (p, s, _) async {
         reads.add((file, p, s));
         await ready.future;
         return page(p, s);
@@ -257,7 +279,7 @@ void main() {
       return (1, payload);
     }
 
-    waves.want('clip', 'track', 'source', (s) => s, 0, 5, .02, (p, s) async {
+    waves.want('clip', 'track', 'source', (s) => s, 0, 5, .02, (p, s, _) async {
       builds.add(p);
       return page(p, s);
     }, restore: restore);
@@ -289,7 +311,7 @@ void main() {
     final requests = <Float64List>[];
     void want(double start, double span, {String source = 'file'}) {
       waves.want('clip', 'track', source, (t) => t, start, start + span,
-          span / width, (p, s) => throw StateError('unnecessary page read'),
+          span / width, (p, s, _) => throw StateError('unnecessary page read'),
           warm: (0, 1024), open: (first, last) {
         final next = Completer<SourceWaveQuery?>();
         opens.add(next);
@@ -366,7 +388,7 @@ void main() {
     final prime = SourceWaveViews(store, tester);
     for (final start in [0.0, 5.6]) {
       prime.want('id', 'row', 'file', (t) => t, start, start + .1, .01,
-          (p, samples) async => page(p, samples));
+          (p, samples, _) async => page(p, samples));
       prime.keep({'id'});
       await tester.pump();
     }
@@ -382,7 +404,7 @@ void main() {
         0,
         8,
         8 / 256,
-        (p, samples) async {
+        (p, samples, _) async {
           built.add(p);
           return page(p, samples);
         },
@@ -410,7 +432,7 @@ void main() {
   test('a restored reverse strip keeps its chronological source colors',
       () async {
     final store = CutColorStore();
-    final asset = store.source('reverse', 1, 132, (page, count) async {
+    final asset = store.source('reverse', 1, 132, (page, count, _) async {
       expect((page, count), (2, -3));
       return (
         Uint32List.fromList(List.generate(132, (i) => 0xff000000 + i)),
@@ -426,7 +448,8 @@ void main() {
       () async {
     final store = CutColorStore();
     int reads = 0;
-    Future<(Uint32List, bool)> read(int page, int pages) async {
+    Future<(Uint32List, bool)> read(
+        int page, int pages, bool background) async {
       reads++;
       return (
         Uint32List.fromList([
@@ -459,7 +482,7 @@ void main() {
         'vod',
         1,
         64 * 6,
-        (page, pages) async =>
+        (page, pages, _) async =>
             (Uint32List.fromList(List.filled(64 * pages, 0xff223344)), false));
     await store.fill(colors, 0);
     await store.fill(colors, 4, 2);

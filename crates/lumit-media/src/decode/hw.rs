@@ -15,9 +15,8 @@ use std::sync::{Mutex, OnceLock, PoisonError};
 
 #[derive(Clone, Copy)]
 pub(super) enum HwKind<'a> {
-    Platform,
     Vulkan(&'a AVHWDeviceContext),
-    VulkanReadback(&'a AVHWDeviceContext),
+    Readback(Option<&'a AVHWDeviceContext>),
     /// CUDA on its own, so the shared path can be tried on a Windows machine.
     #[cfg(test)]
     Cuda,
@@ -69,13 +68,13 @@ pub(super) fn attach(
 ) -> Result<(), MediaError> {
     let fits = |device| suits(codec, par, device);
     let device = match kind {
-        HwKind::Platform => platform_device(fits),
-        HwKind::VulkanReadback(_) if !fits(ffi::AV_HWDEVICE_TYPE_VULKAN) => {
+        HwKind::Readback(None) => platform_device(fits),
+        HwKind::Readback(Some(_)) if !fits(ffi::AV_HWDEVICE_TYPE_VULKAN) => {
             return Err(MediaError::Ffmpeg(
                 "Vulkan decode unavailable for this stream".into(),
             ));
         }
-        HwKind::Vulkan(device) | HwKind::VulkanReadback(device) => {
+        HwKind::Vulkan(device) | HwKind::Readback(Some(device)) => {
             if !offers_vulkan(codec) {
                 return Err(MediaError::Ffmpeg(
                     "codec has no Vulkan Video decoder".into(),
@@ -658,7 +657,7 @@ mod tests {
                 return;
             };
             let index = build_frame_index(&file).unwrap();
-            for kind in [HwKind::Platform, HwKind::Cuda] {
+            for kind in [HwKind::Readback(None), HwKind::Cuda] {
                 let mut hw = VideoDecoder::open_on(&file, index.clone(), Some(kind)).unwrap();
                 let mut sw = VideoDecoder::open_with(&file, index.clone(), false).unwrap();
                 hw.frame_rgba(0, None).unwrap();

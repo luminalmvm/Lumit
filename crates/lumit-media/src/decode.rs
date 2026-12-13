@@ -176,7 +176,7 @@ fn open_codec_ctx(
         any(windows, target_os = "linux")
     )) && matches!(
         device,
-        Some(hw::HwKind::Vulkan(_) | hw::HwKind::VulkanReadback(_))
+        Some(hw::HwKind::Vulkan(_) | hw::HwKind::Readback(Some(_)))
     ) && matches!(par.codec_id, ffi::AV_CODEC_ID_HEVC | ffi::AV_CODEC_ID_H264);
     // Frame threading reads beyond the requested timestamp before libavcodec
     // returns it. The video engine schedules references itself, and a
@@ -275,7 +275,7 @@ impl VideoDecoder {
                 .then(vulkan::renderer_device::MediaDevice::for_cpu_reader)
                 .flatten();
             let reference = device.as_ref().map(|d| d.reference());
-            let kind = reference.as_ref().map(hw::HwKind::VulkanReadback);
+            let kind = reference.as_ref().map(|d| hw::HwKind::Readback(Some(d)));
             let (mut reader, reduced) = Self::open_reader(src, index, kind, width, false)?;
             reader._media_device = device;
             Ok((reader, reduced))
@@ -284,7 +284,7 @@ impl VideoDecoder {
         Self::open_reader(
             src,
             index,
-            allow_hardware.then_some(hw::HwKind::Platform),
+            allow_hardware.then_some(hw::HwKind::Readback(None)),
             width,
             false,
         )
@@ -331,7 +331,7 @@ impl VideoDecoder {
         let run = src.run().map(|(run, _)| (run, src.path.clone()));
         let small = thumbnail_width
             .filter(|_| {
-                matches!(device, Some(hw::HwKind::Platform))
+                matches!(device, Some(hw::HwKind::Readback(None)))
                     && src.interpret.is_plain()
                     && own.is_none()
                     && run.is_none()
@@ -357,7 +357,7 @@ impl VideoDecoder {
                 let codec = AVCodec::find_decoder(par.codec_id)
                     .ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
                 let alternate = match device {
-                    Some(hw::HwKind::Vulkan(_) | hw::HwKind::VulkanReadback(_)) => {
+                    Some(hw::HwKind::Vulkan(_) | hw::HwKind::Readback(Some(_))) => {
                         hw::vulkan_decoder(&codec)
                     }
                     _ => None,

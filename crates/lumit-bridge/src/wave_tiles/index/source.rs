@@ -1,4 +1,5 @@
 use super::{source_key, PeakFile, SoundSource, BLOCK, PAGE, SHARD_PAGES};
+use crate::timeline_cache::Generation;
 use bincode::Options;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
@@ -201,7 +202,7 @@ fn save_groups(path: &Path, key: &blake3::Hash, groups: &[Groups]) -> std::io::R
 }
 
 impl Shard {
-    fn open(path: &Path) -> Option<Self> {
+    fn open(path: &Path, epoch: Generation) -> Option<Self> {
         let sidecar = path.with_extension("ranges1");
         let storage = Storage::open(path, sidecar.is_file())?;
         let bytes = storage.bytes();
@@ -238,8 +239,9 @@ impl Shard {
                     let Some(p) = p else { return Vec::new() };
                     let mut groups = vec![[Stats::default(); 2]; CELLS / GROUP + 1];
                     for i in 0..CELLS {
-                        for c in 0..p.channels {
-                            groups[i / GROUP][c].add(p.cell(bytes, i, c), 1);
+                        for (c, stats) in groups[i / GROUP].iter_mut().enumerate().take(p.channels)
+                        {
+                            stats.add(p.cell(bytes, i, c), 1);
                         }
                     }
                     for i in 0..CELLS / GROUP {
@@ -252,7 +254,9 @@ impl Shard {
                 })
                 .collect();
             if complete {
-                let _ = save_groups(&sidecar, &key, &groups);
+                epoch.write(|| {
+                    let _ = save_groups(&sidecar, &key, &groups);
+                });
             }
             groups
         };
@@ -275,28 +279,12 @@ pub(crate) struct SourceRange {
     shards: Vec<Arc<Shard>>,
 }
 impl SourceRange {
-    pub(crate) fn for_samples(sound: &SoundSource, samples: &[f64]) -> Option<Self> {
-        if !(2..=32769).contains(&samples.len()) {
-            return None;
-        }
-        let mut first = u32::MAX;
-        let mut last = 0;
-        for pair in samples.windows(2) {
-            if pair
-                .iter()
-                .any(|v| !v.is_finite() || !(0.0..1e16).contains(v))
-            {
-                return None;
-            }
-            let a = pair[0].min(pair[1]).floor() as u64;
-            let b = ((pair[0].max(pair[1]) - 1e-8).ceil() as u64).max(a + 1);
-            first = first.min(u32::try_from(a / PAGE as u64).ok()?);
-            last = last.max(u32::try_from((b - 1) / PAGE as u64).ok()?);
-        }
-        Self::open(sound, first, last)
-    }
-
-    pub(crate) fn open(sound: &SoundSource, first: u32, last: u32) -> Option<Self> {
+    pub(crate) fn open(
+        sound: &SoundSource,
+        first: u32,
+        last: u32,
+        epoch: Generation,
+    ) -> Option<Self> {
         if last < first || last - first > 65536 {
             return None;
         }
@@ -307,7 +295,8 @@ impl SourceRange {
             .join(crate::timeline_cache::WAVEFORMS)
             .join(source_key(sound)?);
         let begin = first / SHARD_PAGES as u32;
-        static LIVE: OnceLock<Mutex<HashMap<PathBuf, Weak<Shard>>>> = OnceLock::new();
+        type MappedShards = HashMap<(Generation, PathBuf), Weak<Shard>>;
+        static LIVE: OnceLock<Mutex<MappedShards>> = OnceLock::new();
         let live = LIVE.get_or_init(Default::default);
         let end = last / SHARD_PAGES as u32;
         static OPENING: [Mutex<()>; 16] = [const { Mutex::new(()) }; 16];
@@ -325,19 +314,19 @@ impl SourceRange {
             let hit = live
                 .lock()
                 .ok()?
-                .get(&path)
+                .get(&(epoch, path.clone()))
                 .and_then(Weak::upgrade)
                 .filter(|s| covers(s));
             let shard = if let Some(hit) = hit {
                 hit
             } else {
-                let loaded = Arc::new(Shard::open(&path)?);
+                let loaded = Arc::new(Shard::open(&path, epoch)?);
                 if !covers(&loaded) {
                     return None;
                 }
                 let mut map = live.lock().ok()?;
                 map.retain(|_, s| s.strong_count() > 0);
-                map.insert(path, Arc::downgrade(&loaded));
+                map.insert((epoch, path), Arc::downgrade(&loaded));
                 loaded
             };
             Some(shard)
@@ -400,7 +389,7 @@ impl SourceRange {
                 while i < stop {
                     let (step, group) = if i == 0 && stop == PAGE {
                         (PAGE, Some(CELLS / GROUP))
-                    } else if i % (GROUP * BLOCK) == 0 && i + GROUP * BLOCK <= stop {
+                    } else if i.is_multiple_of(GROUP * BLOCK) && i + GROUP * BLOCK <= stop {
                         (GROUP * BLOCK, Some(i / (GROUP * BLOCK)))
                     } else {
                         ((stop - i).min(BLOCK - i % BLOCK), None)
@@ -471,7 +460,7 @@ mod tests {
         std::fs::write(&path, &bytes).unwrap();
         let source = || SourceRange {
             first: 0,
-            shards: vec![Arc::new(Shard::open(&path).unwrap())],
+            shards: vec![Arc::new(Shard::open(&path, Generation::now()).unwrap())],
         };
         let first = source();
         let points = [

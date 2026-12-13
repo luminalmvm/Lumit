@@ -17,6 +17,10 @@ pub fn timeline_cache_bytes(clear: bool, progress: crate::frb_generated::StreamS
     let result = lumit_project::media_index_dir()
         .ok_or(crate::api::BridgeError::ReadFailed)
         .and_then(|root| {
+            let _retired = clear
+                .then(crate::timeline_cache::Clearing::begin)
+                .transpose()
+                .map_err(|_| crate::api::BridgeError::WriteFailed)?;
             crate::timeline_cache::visit(&root, clear, |bytes| progress.add(bytes).is_ok()).map_err(
                 |_| {
                     if clear {

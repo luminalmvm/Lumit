@@ -2,12 +2,54 @@ use crate::MediaError;
 use rsmpeg::{avutil::AVHWDeviceContext, ffi};
 use std::ffi::{c_char, c_void, CStr};
 
-use std::sync::{Arc, Mutex, PoisonError, Weak};
+use std::sync::{Arc, Condvar, Mutex, PoisonError, Weak};
 
 #[derive(Clone)]
 pub struct MediaDevice(Arc<Mutex<AVHWDeviceContext>>);
-type Entry = (usize, Weak<Mutex<AVHWDeviceContext>>);
+type Entry = (usize, Option<Weak<Mutex<AVHWDeviceContext>>>);
 static DEVICES: Mutex<Vec<Entry>> = Mutex::new(Vec::new());
+static READY: Condvar = Condvar::new();
+struct Opening(usize);
+
+impl Opening {
+    fn begin(key: usize) -> Result<Self, MediaDevice> {
+        let mut devices = DEVICES.lock().unwrap_or_else(PoisonError::into_inner);
+        loop {
+            devices.retain(|(_, entry)| entry.as_ref().is_none_or(|weak| weak.strong_count() > 0));
+            let Some((_, entry)) = devices.iter().find(|(id, _)| *id == key) else {
+                devices.push((key, None));
+                return Ok(Self(key));
+            };
+            if let Some(weak) = entry {
+                if let Some(device) = weak.upgrade() {
+                    return Err(MediaDevice(device));
+                }
+                continue;
+            }
+            devices = READY.wait(devices).unwrap_or_else(PoisonError::into_inner);
+        }
+    }
+
+    fn finish(self, device: AVHWDeviceContext) -> MediaDevice {
+        let shared = Arc::new(Mutex::new(device));
+        let mut devices = DEVICES.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, entry)) = devices.iter_mut().find(|(id, _)| *id == self.0) {
+            *entry = Some(Arc::downgrade(&shared));
+        }
+        drop(devices);
+        MediaDevice(shared)
+    }
+}
+
+impl Drop for Opening {
+    fn drop(&mut self) {
+        DEVICES
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .retain(|(id, entry)| *id != self.0 || entry.is_some());
+        READY.notify_all();
+    }
+}
 
 impl MediaDevice {
     pub fn reference(&self) -> AVHWDeviceContext {
@@ -19,7 +61,9 @@ impl MediaDevice {
 
     pub(crate) fn for_cpu_reader() -> Option<Self> {
         let devices = DEVICES.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut active = devices.iter().filter_map(|(_, weak)| weak.upgrade());
+        let mut active = devices
+            .iter()
+            .filter_map(|(_, weak)| weak.as_ref()?.upgrade());
         let device = active.next()?;
         active.next().is_none().then_some(Self(device))
     }
@@ -76,16 +120,10 @@ pub unsafe fn attach<T: Send + Sync + 'static>(
     handles: Handles<'_>,
     owner: T,
 ) -> Result<MediaDevice, MediaError> {
-    let key = handles.device as usize;
-    let mut devices = DEVICES.lock().unwrap_or_else(PoisonError::into_inner);
-    devices.retain(|(_, weak)| weak.strong_count() > 0);
-    if let Some(device) = devices
-        .iter()
-        .find(|(id, _)| *id == key)
-        .and_then(|(_, weak)| weak.upgrade())
-    {
-        return Ok(MediaDevice(device));
-    }
+    let opening = match Opening::begin(handles.device as usize) {
+        Ok(opening) => opening,
+        Err(device) => return Ok(device),
+    };
     extern "C" fn release<T>(raw: *mut c_void) {
         // SAFETY: the C device callback consumes this Box exactly once, after
         // the last decoder, frame and filter reference to the device is gone.
@@ -124,7 +162,5 @@ pub unsafe fn attach<T: Send + Sync + 'static>(
             "initialize FFmpeg on the render device: {status}"
         )));
     }
-    let shared = Arc::new(Mutex::new(device));
-    devices.push((key, Arc::downgrade(&shared)));
-    Ok(MediaDevice(shared))
+    Ok(opening.finish(device))
 }

@@ -13,6 +13,8 @@ use uuid::Uuid;
 /// a file can go missing between one question and the next.
 #[derive(Default)]
 pub(crate) struct MediaCache {
+    #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
+    pub(crate) readers: std::sync::Arc<crate::wave_tiles::Readers>,
     #[cfg(feature = "media")]
     /// Keyed by item, size **and source frame**: a Sequence layer's clips
     /// each want the frame they start on, not the file's first.
@@ -47,8 +49,7 @@ const THUMB_BUDGET_BYTES: usize = 64 * 1024 * 1024;
 
 impl MediaCache {
     pub fn clear(&mut self) {
-        #[cfg(feature = "media")]
-        self.thumbs.clear();
+        *self = Self::default();
     }
 
     #[cfg(feature = "media")]

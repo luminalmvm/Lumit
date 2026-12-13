@@ -7,23 +7,18 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/scheduler.dart' show Ticker, TickerProvider;
 
-import '../src/rust/api/effect.dart' show BridgeSideInterp_Linear;
+import 'clip_source_time.dart';
 import '../src/rust/api/footage.dart';
 import '../src/rust/api/layer.dart';
-import 'graph_maths.dart' show evaluateScalar, keysOf, rationalSeconds;
+import 'graph_maths.dart' show rationalSeconds;
+import 'timeline_assets.dart';
+import '../src/rust/api/footage/analysis.dart';
 
 const _frames = 64;
-typedef CutColorRead = Future<(Uint32List, bool)> Function(int page, int pages);
+typedef CutColorRead = Future<(Uint32List, bool)> Function(
+    int page, int pages, bool background);
 typedef CutColorLoad = ({int pages, bool built});
 typedef _Range = ({int first, int last});
-
-double _sourceTime(BridgeClip clip, double along) {
-  final start = rationalSeconds(clip.sourceIn);
-  if (!clip.retimed) return start + along;
-  final end = rationalSeconds(clip.sourceOut);
-  return evaluateScalar(clip.retime, along)
-      .clamp(math.min(start, end), math.max(start, end));
-}
 
 class _ColorPage {
   final Uint32List frames;
@@ -159,7 +154,7 @@ class CutColorStore {
     if (source.has(page)) return Future.value((pages: 0, built: false));
     return _requests.putIfAbsent(key, () async {
       try {
-        final (colors, built) = await source.read(page, pages);
+        final (colors, built) = await source.read(page, pages, !retainCached);
         if (colors.length > (pages == 0 ? 256 : pages.abs()) * _frames) {
           return (pages: 0, built: false);
         }
@@ -199,12 +194,13 @@ typedef _AngleMedia = ({
   Map<String, CutFrameColors> sources
 });
 
-LayerReference _angleRow(LayerReference layer, BridgeClip clip) => LayerReference(
-    internalprojectId: layer.internalprojectId,
-    internalcompId: clip.source,
-    internallayerId: clip.angle!.id);
+LayerReference _angleRow(LayerReference layer, BridgeClip clip) =>
+    LayerReference(
+        internalprojectId: layer.internalprojectId,
+        internalcompId: clip.source,
+        internallayerId: clip.angle!.id);
 
-typedef _Media = ({int revision, CutFrameColors? colors});
+typedef _Media = ({TimelineAsset asset, CutFrameColors? colors});
 typedef _Span = ({CutFrameColors source, int first, int last});
 
 class _Section {
@@ -242,45 +238,6 @@ double _inverse(double Function(double) time, double start, double end,
   return (lo + hi) * .5;
 }
 
-Iterable<double> _turns(BridgeClip clip) sync* {
-  if (clip.retimed) {
-    for (final k in keysOf(clip.retime)) {
-      yield rationalSeconds(k.time);
-    }
-  }
-}
-
-Iterable<double> _curveTurns(BridgeClip clip, double from, double to,
-    double pixels, double Function(double) time) sync* {
-  if (!clip.retimed ||
-      !keysOf(clip.retime).any((k) =>
-          k.interpIn is! BridgeSideInterp_Linear ||
-          k.interpOut is! BridgeSideInterp_Linear)) {
-    return;
-  }
-  final n = pixels.ceil().clamp(2, 16384);
-  final step = (to - from) / n;
-  var old = time(from), direction = 0;
-  for (var i = 1; i <= n; i++) {
-    final value = time(from + i * step);
-    final next = value.compareTo(old);
-    if (next != 0 && direction != 0 && next != direction) {
-      var l = from + (i - 2) * step, r = from + i * step;
-      for (var k = 0; k < 18; k++) {
-        final d = (r - l) / 3;
-        if ((time(l + d) < time(r - d)) == (direction > 0)) {
-          l += d;
-        } else {
-          r -= d;
-        }
-      }
-      yield (l + r) * .5;
-    }
-    if (next != 0) direction = next;
-    old = value;
-  }
-}
-
 double _interior(double t, double l, double r) =>
     t == r ? r - math.min((r - l) * .5, math.max(1.0, r.abs()) * 1e-14) : t;
 
@@ -301,15 +258,14 @@ class _View {
     }
     final stops = [
       from,
-      ..._turns(clip).where((t) => t > from && t < to),
-      ..._curveTurns(clip, from, to, width, (t) => _sourceTime(clip, t)),
+      ...clip.sourceTurns.where((t) => t > from && t < to),
       to
     ]..sort();
     for (var i = 1; i < stops.length; i++) {
       final l = stops[i - 1], r = stops[i];
       if (r <= l) continue;
       double outer(double t) =>
-          _sourceTime(clip, clip.retimed ? _interior(t, l, r) : t);
+          clip.sourceTime(clip.retimed ? _interior(t, l, r) : t);
       if (direct case final source?) {
         yield _Section(source, l, r, outer, !clip.retimed);
         continue;
@@ -324,14 +280,14 @@ class _View {
         if (source == null) continue;
         if (math.max(a, b) < part.start || math.min(a, b) >= part.end) continue;
         double inner(double t) =>
-            _sourceTime(part.clip, outer(t) - map.offset - part.start);
+            part.clip.sourceTime(outer(t) - map.offset - part.start);
         if (a == b) {
           yield _Section(source, l, r, inner, true);
           continue;
         }
         final bounds = [
           part.start,
-          ..._turns(part.clip)
+          ...part.clip.sourceTurns
               .map((t) => part.start + t)
               .where((t) => t > part.start && t < part.end),
           part.end
@@ -342,16 +298,8 @@ class _View {
           if (end <= begin) continue;
           double mapped(double t) =>
               inner(part.clip.retimed ? _interior(t, begin, end) : t);
-          var previous = begin;
-          for (final stop in [
-            ..._curveTurns(part.clip, begin, end,
-                width * (end - begin) / (to - from), mapped),
-            end
-          ]) {
-            yield _Section(source, previous, stop, mapped,
-                !clip.retimed && !part.clip.retimed);
-            previous = stop;
-          }
+          yield _Section(
+              source, begin, end, mapped, !clip.retimed && !part.clip.retimed);
         }
       }
     }
@@ -568,6 +516,7 @@ class _StripDrawing {
 
 class CutColorStrips {
   final CutColorStore store;
+  final TimelineAssets assets;
   final VoidCallback refresh, repaint;
   final _media = <FootageReference, _Media>{};
   final _angles = <LayerReference, _AngleMedia>{};
@@ -587,7 +536,8 @@ class CutColorStrips {
   final _failures = <(CutFrameColors, int), DateTime>{};
   bool _busy = false, _paused = false, _disposed = false;
 
-  CutColorStrips(this.store, this.refresh, this.repaint, TickerProvider vsync) {
+  CutColorStrips(this.store, this.assets, this.refresh, this.repaint,
+      TickerProvider vsync) {
     _ticker = vsync.createTicker((elapsed) {
       _now = _started + elapsed.inMicroseconds / 1000;
       _arrivals.removeWhere((a) => _now - a.time >= _riseMs + 240);
@@ -625,31 +575,50 @@ class CutColorStrips {
   }
 
   CutFrameColors? _source(FootageReference file, int revision) {
+    final asset = assets.get(file, revision);
     final former = _media[file];
-    if (former?.revision == revision) return former?.colors;
-    _media[file] = (revision: revision, colors: former?.colors);
-    file.colorStripInfo().then((info) {
-      if (_disposed || _media[file]?.revision != revision) return;
-      final asset = info == null
+    if (asset == null) {
+      _media.remove(file);
+      return null;
+    }
+    if (former?.asset == asset) return former?.colors;
+    _media[file] = (asset: asset, colors: null);
+    asset.source.colorStripInfo().then((result) {
+      if (_disposed || _media[file]?.asset != asset) return;
+      final (status, info) = result;
+      if (!asset.accept(status)) {
+        _media.remove(file);
+        if (status == BridgeAnalysisStatus.pending) {
+          assets.retrySoon();
+        }
+        return;
+      }
+      final colors = info == null
           ? null
-          : store.source(
-              info.$1,
-              info.$2,
-              info.$3,
-              (page, pages) =>
-                  file.colorStripRun(key: info.$1, page: page, pages: pages));
-      _media[file] = (revision: revision, colors: asset);
+          : store.source(asset.version, info.$1, info.$2,
+              (page, pages, background) async {
+              final (status, values, built) = await asset.source.colorStripRun(
+                  page: page, pages: pages, background: background);
+              if (!asset.accept(status)) throw status;
+              return (values, built);
+            });
+      _media[file] = (asset: asset, colors: colors);
       refresh();
-      if (former?.colors != asset) repaint();
+      if (former?.colors != colors) repaint();
     }, onError: (Object _) {
-      if (!_disposed && _media[file]?.revision == revision) _media.remove(file);
+      if (!_disposed && _media[file]?.asset == asset) _media.remove(file);
     });
-    return former?.colors;
+    return null;
   }
 
   void want(LayerReference layer, BridgeClip clip, int mediaRevision,
       int editRevision, double from, double to, double width) {
-    if (clip.sourceIsSolid || clip.sourceIsAdjustment || to <= from || width <= 0) return;
+    if (clip.sourceIsSolid ||
+        clip.sourceIsAdjustment ||
+        to <= from ||
+        width <= 0) {
+      return;
+    }
     final id = clip.id.toString();
     CutFrameColors? direct;
     _Angle? angle;
@@ -699,8 +668,11 @@ class CutColorStrips {
       warm(direct);
       if (!clip.retimed) {
         final origin = rationalSeconds(clip.sourceIn);
-        _spans.add((source: direct, first: direct.frame(origin + from) ~/ _frames,
-            last: direct.frame(origin + to) ~/ _frames));
+        _spans.add((
+          source: direct,
+          first: direct.frame(origin + from) ~/ _frames,
+          last: direct.frame(origin + to) ~/ _frames
+        ));
         return;
       }
     }
@@ -737,7 +709,8 @@ class CutColorStrips {
       final last = math.max(span.first, span.last);
       var page = _cursor[span] ?? first;
       while (page <= last && span.source.has(page)) {
-        page = span.source._runs[span.source._runs.lastKeyBefore(page + 1)!]! + 1;
+        page =
+            span.source._runs[span.source._runs.lastKeyBefore(page + 1)!]! + 1;
       }
       if (page > last ||
           (_seekTimer == null && page == (_frontier[span.source] ?? 0))) {
@@ -751,10 +724,13 @@ class CutColorStrips {
     for (final span in _warm) {
       var page = _frontier[span.source] ?? 0;
       while (page <= span.last && span.source.has(page)) {
-        page = span.source._runs[span.source._runs.lastKeyBefore(page + 1)!]! + 1;
+        page =
+            span.source._runs[span.source._runs.lastKeyBefore(page + 1)!]! + 1;
       }
       _frontier[span.source] = page;
-      if (page > span.last || _failures.containsKey((span.source, page))) continue;
+      if (page > span.last || _failures.containsKey((span.source, page))) {
+        continue;
+      }
       var visible = false;
       var count = span.last - page + 1;
       for (final view in _spans.where((s) => s.source == span.source)) {
@@ -827,10 +803,15 @@ class CutColorStrips {
     });
   }
 
-  bool paint(
-      Canvas canvas, LayerReference layer, BridgeClip clip, Rect box, Rect view, double pxPerSecond,
+  bool paint(Canvas canvas, LayerReference layer, BridgeClip clip, Rect box,
+      Rect view, double pxPerSecond,
       {double slip = 0}) {
-    if (clip.sourceIsSolid || clip.sourceIsAdjustment || pxPerSecond <= 0 || view.isEmpty) return false;
+    if (clip.sourceIsSolid ||
+        clip.sourceIsAdjustment ||
+        pxPerSecond <= 0 ||
+        view.isEmpty) {
+      return false;
+    }
     final id = clip.id.toString();
     CutFrameColors? direct;
     _AngleMedia? nested;
@@ -858,7 +839,8 @@ class CutColorStrips {
     var drawing = _pictures[id];
     if (drawing == null || drawing.geometry != geometry || !drawing.valid) {
       drawing?.dispose();
-      final row = _View(clip, direct, nested?.angle, nested?.sources ?? const {});
+      final row =
+          _View(clip, direct, nested?.angle, nested?.sources ?? const {});
       drawing = _pictures[id] = _StripDrawing(
           geometry,
           row

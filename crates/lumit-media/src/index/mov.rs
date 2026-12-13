@@ -241,7 +241,7 @@ mod tests {
                 .unwrap()
                 .index;
             let fast = entries(&input, index, &path).expect("fixture has a complete sample table");
-            assert_eq!(fast, packet_entries(&mut input, index).unwrap());
+            assert_eq!(fast, packet_entries(&mut input, index, &|| false).unwrap());
         }
     }
     #[test]

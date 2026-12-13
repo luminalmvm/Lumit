@@ -1,3 +1,4 @@
+use crate::timeline_cache::Generation;
 use lumit_media::sequence::MediaSource;
 
 const FRAMES: usize = 64;
@@ -32,7 +33,7 @@ fn source_key(src: &MediaSource) -> String {
         .to_string()
 }
 
-pub(super) fn info(src: &MediaSource) -> Option<(String, f64, u32)> {
+pub(super) fn info(src: &MediaSource, epoch: Generation) -> Option<(String, f64, u32)> {
     let key = identity(src);
     #[cfg(not(target_arch = "wasm32"))]
     let descriptor = src.stamp.as_ref().and_then(|_| {
@@ -56,7 +57,7 @@ pub(super) fn info(src: &MediaSource) -> Option<(String, f64, u32)> {
     if !lumit_media::reads_own(src) {
         let frames = native::frame_count(src, &key)?;
         if let Some(path) = descriptor {
-            native::save_descriptor(&path, rate, frames);
+            epoch.write(|| native::save_descriptor(&path, rate, frames));
         }
         return Some((key, rate, frames));
     }
@@ -100,24 +101,14 @@ mod color_tests {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) fn read(
-    src: MediaSource,
-    key: String,
-    page: u32,
-    pages: i32,
-) -> Option<(Vec<u32>, bool)> {
-    native::read_impl(src, key, page, pages.clamp(-32768, 32768))
-}
-
 #[cfg(not(target_arch = "wasm32"))]
-mod native {
+pub(crate) mod native {
     use super::*;
     use lumit_media::decode::ThumbnailDecoder;
     use std::collections::VecDeque;
     use std::fs::{File, OpenOptions};
     use std::io::{BufReader, Read, Seek, SeekFrom, Write};
     use std::path::{Path, PathBuf};
-    use std::sync::{mpsc, OnceLock};
     use std::time::{Duration, Instant};
 
     pub(super) fn read_descriptor(path: &Path) -> Option<(f64, u32)> {
@@ -293,7 +284,7 @@ mod native {
     }
 
     impl Reader {
-        fn open(source: MediaSource) -> Option<Self> {
+        fn open(source: MediaSource, epoch: Generation) -> Option<Self> {
             let decoder = if lumit_media::reads_own(&source) {
                 None
             } else {
@@ -302,7 +293,7 @@ mod native {
             };
             let frames = match &decoder {
                 Some(d) => d.frame_count(),
-                None => info(&source)?.2 as usize,
+                None => info(&source, epoch)?.2 as usize,
             };
             Some(Self {
                 source,
@@ -343,124 +334,117 @@ mod native {
 
     type Run = (Vec<u32>, bool);
 
-    type Request = (MediaSource, String, u32, i32, mpsc::Sender<Option<Run>>);
-    fn worker(rx: mpsc::Receiver<Request>) {
-        let mut readers = VecDeque::<Reader>::new();
-        let mut next_decode = Instant::now();
-        let mut location: Option<(MediaSource, String, CacheFiles)> = None;
-        loop {
-            let (src, key, page, pages, reply) = match rx.recv_timeout(Duration::from_secs(8)) {
-                Ok(request) => request,
-                Err(mpsc::RecvTimeoutError::Timeout) => {
-                    location = None;
-                    readers.clear();
-                    continue;
-                }
-                Err(mpsc::RecvTimeoutError::Disconnected) => return,
-            };
-            let (_, expected, files) = match &location {
+    pub(crate) struct Decoder {
+        readers: VecDeque<Reader>,
+        next_decode: Instant,
+        location: Option<(MediaSource, Generation, String, CacheFiles)>,
+    }
+
+    impl Default for Decoder {
+        fn default() -> Self {
+            Self {
+                readers: VecDeque::new(),
+                next_decode: Instant::now(),
+                location: None,
+            }
+        }
+    }
+
+    impl Decoder {
+        pub(crate) fn read(
+            &mut self,
+            src: MediaSource,
+            epoch: Generation,
+            key: &str,
+            page: u32,
+            pages: i32,
+        ) -> Option<Run> {
+            if !epoch.valid() {
+                return None;
+            }
+            let pages = pages.clamp(-32768, 32768);
+            let (_, _, expected, files) = match &self.location {
                 Some(entry)
-                    if entry.0 == src && entry.0.path.as_os_str() == src.path.as_os_str() =>
+                    if entry.0 == src
+                        && entry.1 == epoch
+                        && entry.0.path.as_os_str() == src.path.as_os_str() =>
                 {
                     entry
                 }
                 _ => {
                     let dir = lumit_project::media_index_dir()
                         .map(|dir| dir.join(crate::timeline_cache::COLOURS));
-                    let (key, files) = CacheFiles::for_source(&src, dir);
-                    location.insert((src.clone(), key, files))
+                    let (key, files) = epoch.write(|| CacheFiles::for_source(&src, dir))?;
+                    self.location.insert((src.clone(), epoch, key, files))
                 }
             };
-            if *expected != key {
-                let _ = reply.send(None);
-                continue;
+            if expected != key {
+                return None;
             }
             if pages == 0 {
-                let _ = reply.send(Some((files.read(page, 256).unwrap_or_default(), false)));
-                continue;
+                return Some((files.read(page, 256).unwrap_or_default(), false));
             }
             if pages < 0 {
                 if let Some(colors) = files.ending_at(page, pages.unsigned_abs()) {
-                    let _ = reply.send(Some((colors, false)));
-                    continue;
+                    return Some((colors, false));
                 }
             }
-            let pages = pages.max(1) as u32;
-            let colors = files
-                .read(page, pages)
-                .map(|colors| (colors, false))
-                .or_else(|| {
-                    let mut reader = match readers.iter().position(|r| r.source == src) {
-                        Some(i) => readers.remove(i)?,
-                        None => Reader::open(src)?,
-                    };
-                    if reader.accelerated() {
-                        std::thread::sleep(next_decode.saturating_duration_since(Instant::now()));
-                    }
-                    let start = Instant::now();
-                    let colors = reader.page(page);
-                    if reader.accelerated() {
-                        next_decode =
-                            Instant::now() + (start.elapsed() / 5).min(Duration::from_millis(12));
-                    }
-                    readers.push_back(reader);
-                    if readers.len() > 2 {
-                        readers.pop_front();
-                    }
-                    let colors = colors?;
-                    files.write(page, &colors);
-                    Some((colors, true))
-                });
-            let _ = reply.send(colors);
+            if let Some(colors) = files.read(page, pages.max(1) as u32) {
+                return Some((colors, false));
+            }
+            let mut reader = match self.readers.iter().position(|r| r.source == src) {
+                Some(i) => self.readers.remove(i)?,
+                None => Reader::open(src, epoch)?,
+            };
+            if reader.accelerated() {
+                std::thread::sleep(self.next_decode.saturating_duration_since(Instant::now()));
+            }
+            if !epoch.valid() {
+                return None;
+            }
+            let start = Instant::now();
+            let colors = reader.page(page)?;
+            if reader.source.stamp != reader.source.refresh_stamp() {
+                return None;
+            }
+            if reader.accelerated() {
+                self.next_decode =
+                    Instant::now() + (start.elapsed() / 5).min(Duration::from_millis(12));
+            }
+            self.readers.push_back(reader);
+            if self.readers.len() > 2 {
+                self.readers.pop_front();
+            }
+            epoch.write(|| files.write(page, &colors))?;
+            Some((colors, true))
         }
-    }
-
-    pub(in crate::color_index) fn read_impl(
-        src: MediaSource,
-        key: String,
-        page: u32,
-        pages: i32,
-    ) -> Option<Run> {
-        static TX: OnceLock<Option<mpsc::SyncSender<Request>>> = OnceLock::new();
-        let tx = TX
-            .get_or_init(|| {
-                let (tx, rx) = mpsc::sync_channel(4);
-                std::thread::Builder::new()
-                    .name("frame colors".into())
-                    .spawn(move || worker(rx))
-                    .ok()?;
-                Some(tx)
-            })
-            .as_ref()?;
-        let (reply, rx) = mpsc::channel();
-        tx.send((src, key, page, pages, reply)).ok()?;
-        rx.recv().ok()?
     }
 
     #[cfg(test)]
     mod tests {
         use super::*;
         #[test]
-        fn alternate_paths_reuse_existing_colors_but_other_interpretations_do_not() {
-            let temp = tempfile::tempdir().unwrap();
+        fn alternate_paths_reuse_existing_colors_but_other_interpretations_do_not(
+        ) -> Result<(), Box<dyn std::error::Error>> {
+            let temp = tempfile::tempdir()?;
             let dir = temp.path().to_path_buf();
             let original = dir.join("clip.mp4");
-            File::create(&original).unwrap();
+            File::create(&original)?;
             let alias = MediaSource {
                 path: dir.join("./clip.mp4"),
                 ..MediaSource::default()
             }
             .stamped();
-            let resolved = canonical_source(&alias).unwrap();
+            let resolved = canonical_source(&alias).ok_or("unresolved alias")?;
             let key = identity(&alias);
             assert_eq!(key, identity(&resolved));
             let old = dir.join(source_key(&alias));
             assert_ne!(old, dir.join(&key));
             let colors = [0xffedcb23, 0xff13adef];
-            save(&old, 4, &colors).unwrap();
+            save(&old, 4, &colors)?;
             let (id, files) = CacheFiles::for_source(&alias, Some(dir.clone()));
             assert_eq!(id, key);
-            assert_eq!(files.read(4, 1).unwrap(), colors);
+            assert_eq!(files.read(4, 1).ok_or("missing page")?, colors);
             let changed = MediaSource {
                 render_pass: Some("emission".into()),
                 ..alias.clone()
@@ -473,30 +457,33 @@ mod native {
                 ..alias
             };
             assert_ne!(id, identity(&restamped));
+            Ok(())
         }
 
         #[test]
-        fn sparse_cache_preserves_frames_and_rejects_interrupted_writes() {
+        fn sparse_cache_preserves_frames_and_rejects_interrupted_writes(
+        ) -> Result<(), Box<dyn std::error::Error>> {
             let path = std::env::temp_dir().join(uuid::Uuid::now_v7().to_string());
             let colors = [0xff123456, 0xff888888];
-            save(&path, 70, &colors).unwrap();
+            save(&path, 70, &colors)?;
             assert_eq!(cached(&path, 0, 64), None);
             assert_eq!(cached(&path, 70, 64).as_deref(), Some(colors.as_slice()));
             let full = vec![0xffabcdef; FRAMES];
-            save(&path, 68, &full).unwrap();
+            save(&path, 68, &full)?;
             assert_eq!(cached(&path, 68, 64), Some(full.clone()));
-            save(&path, 69, &full).unwrap();
+            save(&path, 69, &full)?;
             let mut all = full.repeat(2);
             all.extend_from_slice(&colors);
             assert_eq!(cached(&path, 68, 64), Some(all));
             assert_eq!(cached(&path, 68, 1), Some(full.clone()));
-            let mut f = OpenOptions::new().write(true).open(&path).unwrap();
-            f.seek(SeekFrom::Start(70 * SLOT as u64 + 1)).unwrap();
-            f.write_all(&[0]).unwrap();
+            let mut f = OpenOptions::new().write(true).open(&path)?;
+            f.seek(SeekFrom::Start(70 * SLOT as u64 + 1))?;
+            f.write_all(&[0])?;
             assert_eq!(cached(&path, 70, 64), None);
             assert_eq!(cached(&path, 68, 64), Some(full.repeat(2)));
             drop(f);
-            std::fs::remove_file(path).unwrap();
+            std::fs::remove_file(path)?;
+            Ok(())
         }
     }
 }
@@ -514,7 +501,7 @@ pub(super) fn read(
         return Some((Vec::new(), false));
     }
     let start = page.checked_mul(FRAMES as u32)?;
-    let frames = info(&src)?.2;
+    let frames = info(&src, Generation::now())?.2;
     (start..frames.min(start.saturating_add(FRAMES as u32)))
         .map(|n| {
             let (_, _, rgba) = crate::media::thumb_decode(&src, WIDTH, i64::from(n))?;

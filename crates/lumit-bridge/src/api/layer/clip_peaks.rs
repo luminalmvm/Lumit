@@ -21,19 +21,10 @@ impl LayerReference {
 
         #[cfg(feature = "media")]
         {
-            let path = {
-                let proj = self.project()?;
-                let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-                let snapshot = proj.store.snapshot();
-                let Some(lumit_core::model::ProjectItem::Footage(footage)) = snapshot.item(item)
-                else {
-                    return Ok(BridgeAudioPeaks::empty());
-                };
-                crate::api::footage::FootageReference::resolve_path(&proj, footage)
-            };
-            let Some(path) = path else {
+            let Some(source) = self.peak_source(item)? else {
                 return Ok(BridgeAudioPeaks::empty());
             };
+            let path = source.path;
             // The streams this clip sounds are the ones its wave is of.
             let sound =
                 lumit_media::audio::SoundSource::streams_of(path, clip.audio_streams.places());
@@ -53,16 +44,19 @@ impl LayerReference {
             }
             #[cfg(not(target_arch = "wasm32"))]
             {
-                return Ok(crate::wave_tiles::read(
-                    &sound,
-                    start,
-                    end,
-                    buckets,
-                    stereo,
-                    multiwave,
-                    |t| clip.held_source_time(t),
-                )
-                .unwrap_or_else(BridgeAudioPeaks::empty));
+                return Ok(source
+                    .readers
+                    .read(
+                        &sound,
+                        crate::wave_tiles::Query {
+                            range: start..end,
+                            buckets,
+                            stereo,
+                            multiwave,
+                        },
+                        |t| clip.held_source_time(t),
+                    )
+                    .unwrap_or_else(BridgeAudioPeaks::empty));
             }
             #[cfg(target_arch = "wasm32")]
             {
@@ -384,5 +378,34 @@ impl LayerReference {
             let _ = (item, streams, stereo);
             Ok(BridgeAudioSamples::empty())
         }
+    }
+}
+
+#[cfg(feature = "media")]
+pub(super) struct PeakSource {
+    pub(super) path: std::path::PathBuf,
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) readers: std::sync::Arc<crate::wave_tiles::Readers>,
+}
+
+#[cfg(feature = "media")]
+impl LayerReference {
+    #[frb(ignore)]
+    pub(super) fn peak_source(&self, item: Uuid) -> Result<Option<PeakSource>, BridgeError> {
+        let proj = self.project()?;
+        let proj = proj.read().map_err(|_| BridgeError::ReadFailed)?;
+        let snapshot = proj.store.snapshot();
+        let Some(lumit_core::model::ProjectItem::Footage(footage)) = snapshot.item(item) else {
+            return Ok(None);
+        };
+        Ok(
+            crate::api::footage::FootageReference::resolve_path(&proj, footage).map(|path| {
+                PeakSource {
+                    path,
+                    #[cfg(not(target_arch = "wasm32"))]
+                    readers: proj.media.readers.clone(),
+                }
+            }),
+        )
     }
 }

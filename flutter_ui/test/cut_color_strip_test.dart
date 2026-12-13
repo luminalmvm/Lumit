@@ -6,29 +6,37 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/cut_color_strip.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/footage.dart';
+import 'package:lumit_flutter/panels/timeline_assets.dart';
+import 'package:lumit_flutter/src/rust/api/footage/analysis.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/frb_generated.dart';
 import 'package:uuid/uuid.dart';
 
 class _ColorReader extends Fake implements BridgeLibApi {
+  final source = _Source();
+  @override
+  Future<(BridgeAnalysisStatus, String, TimelineSource?)>
+      crateApiFootageFootageReferenceTimelineSource(
+              {required FootageReference that}) async =>
+          (BridgeAnalysisStatus.ready, 'VOD', source);
+}
+
+class _Source extends Fake implements TimelineSource {
   final pages = <int>[], counts = <int>[];
   late Completer<(Uint32List, bool)> pending;
 
   @override
-  Future<(String, double, int)?> crateApiFootageFootageReferenceColorStripInfo(
-          {required FootageReference that}) async =>
-      ('VOD', 60.0, 1080000);
+  Future<(BridgeAnalysisStatus, (double, int)?)> colorStripInfo() async =>
+      (BridgeAnalysisStatus.ready, (60.0, 1080000));
 
   @override
-  Future<(Uint32List, bool)> crateApiFootageFootageReferenceColorStripRun(
-      {required FootageReference that,
-      required String key,
-      required int page,
-      required int pages}) {
+  Future<(BridgeAnalysisStatus, Uint32List, bool)> colorStripRun(
+      {required int page, required bool background, required int pages}) async {
     this.pages.add(page);
     counts.add(pages);
     pending = Completer();
-    return pending.future;
+    final (colors, built) = await pending.future;
+    return (BridgeAnalysisStatus.ready, colors, built);
   }
 
   void complete(int pages, {required bool built}) {
@@ -67,8 +75,9 @@ BridgeClip _clip(UuidValue id, UuidValue source,
 }
 
 void main() {
-  final api = _ColorReader();
-  setUpAll(() => BridgeLib.initMock(api: api));
+  final bridge = _ColorReader();
+  final api = bridge.source;
+  setUpAll(() => BridgeLib.initMock(api: bridge));
   setUp(() {
     api.pages.clear();
     api.counts.clear();
@@ -82,7 +91,8 @@ void main() {
     final split = _clip(UuidValue.fromString(const Uuid().v4()), id,
         trim: 1, at: 1, seconds: 2);
     final slipped = _clip(id, id, trim: 2, seconds: 3);
-    final strips = CutColorStrips(CutColorStore(), () {}, () {}, tester);
+    final strips =
+        CutColorStrips(CutColorStore(), TimelineAssets(), () {}, () {}, tester);
     addTearDown(strips.dispose);
     void schedule(List<BridgeClip> clips) {
       strips.begin();
@@ -110,6 +120,8 @@ void main() {
     schedule([clip]);
     await tester.pump();
     schedule([clip]);
+    await tester.pump();
+    schedule([clip]);
     api.pending.complete((
       Uint32List.fromList(List.generate(64 * 3,
           (i) => [0xffff0000, 0xff00ff00, 0xff0000ff][(i ~/ 60).clamp(0, 2)])),
@@ -134,8 +146,8 @@ void main() {
     final original = _clip(id, id, seconds: 1);
     final slipped = _clip(id, id, trim: 64, seconds: 1);
     var paints = 0;
-    final strips =
-        CutColorStrips(CutColorStore(), () {}, () => paints++, tester);
+    final strips = CutColorStrips(
+        CutColorStore(), TimelineAssets(), () {}, () => paints++, tester);
     addTearDown(strips.dispose);
     void schedule(BridgeClip c) {
       strips.begin();
@@ -152,6 +164,8 @@ void main() {
       return drawn;
     }
 
+    schedule(original);
+    await tester.pump();
     schedule(original);
     await tester.pump();
     schedule(original);
@@ -175,8 +189,9 @@ void main() {
     final layer = LayerReference(
         internalprojectId: id, internalcompId: id, internallayerId: id);
     final clip = _clip(id, id);
-    final strips = CutColorStrips(CutColorStore(), () {}, () {}, tester)
-      ..animate = true;
+    final strips =
+        CutColorStrips(CutColorStore(), TimelineAssets(), () {}, () {}, tester)
+          ..animate = true;
     addTearDown(strips.dispose);
     void view(double start, double end) {
       strips.begin();
@@ -205,12 +220,13 @@ void main() {
     view(0, 18000);
     await tester.pump();
     view(0, 18000);
+    await tester.pump();
+    view(0, 18000);
     expect(api.pages, [0]);
     api.complete(1, built: true);
     await tester.pump();
     expect(api.pages, [0, 1]);
-    await tester
-        .pump();
+    await tester.pump();
     expect(alpha(await pixels(), 30, 8), 0);
     expect(alpha(await pixels(scale: 12), 12, 15), 0);
     await tester.pump(const Duration(milliseconds: 85));

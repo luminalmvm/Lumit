@@ -7,27 +7,26 @@ import '../src/rust/api/footage.dart';
 import '../src/rust/api/layer.dart';
 import '../src/rust/api/project_item.dart';
 import 'graph_maths.dart';
+import 'clip_source_time.dart';
 import 'source_waveform.dart';
+import 'timeline_assets.dart';
 import 'waveform_frb.dart';
 import 'waveform_reveal.dart';
 
 class TimelineSourceWaves {
-  TimelineSourceWaves(Object owner, TickerProvider vsync)
-      : views = SourceWaveViews(SourceWaveStore.of(owner), vsync);
+  TimelineSourceWaves(Object owner, TickerProvider vsync, this.refresh)
+      : assets = TimelineAssets.of(owner),
+        views = SourceWaveViews(SourceWaveStore.of(owner), vsync) {
+    assets.addListener(refresh);
+  }
 
   final SourceWaveViews views;
-  final _paths = <FootageReference, String>{};
-  int? _revision;
+  final TimelineAssets assets;
+  final VoidCallback refresh;
 
   void motion(BuildContext context, {required bool playing}) {
     views.animate = !playing && waveRevealEnabled(context);
     views.paused = playing;
-  }
-
-  void _mediaChanged(int revision) {
-    if (_revision == revision) return;
-    _paths.clear();
-    _revision = revision;
   }
 
   void footage(
@@ -44,8 +43,12 @@ class TimelineSourceWaves {
     Object? mapping,
     Iterable<double> turns = const [],
   }) {
-    _mediaChanged(revision);
-    final key = (source, _paths.putIfAbsent(source, source.filePath), streams.join(','));
+    final asset = assets.get(source, revision);
+    if (asset == null) {
+      views.forget(id);
+      return;
+    }
+    final key = (asset.version, streams.join(','));
     views.want(
       id,
       row,
@@ -54,13 +57,27 @@ class TimelineSourceWaves {
       start,
       end,
       step,
-      (page, samples) => source.waveformPage(page: page, samples: samples, streams: streams),
-      open: (first, last) async {
-        final index = await source.openWaveformSource(first: first, last: last, streams: streams);
-        return index == null ? null : (samples) => index.columns(samples: samples);
+      (page, samples, background) async {
+        final response = await asset.source.waveformPage(
+            page: page,
+            samples: samples,
+            streams: streams,
+            background: background);
+        asset.accept(response.$1);
+        return response;
       },
-      restore: (page, pages, background) => source.cachedWaveformRun(
-          page: page, pages: pages, streams: streams, background: background),
+      open: (first, last) async {
+        final (status, index) = await asset.source
+            .openWaveformSource(first: first, last: last, streams: streams);
+        if (!asset.accept(status) || index == null) return null;
+        return (samples) => index.columns(samples: samples);
+      },
+      restore: (page, pages, background) async {
+        final (status, count, bytes) = await asset.source.cachedWaveformRun(
+            page: page, pages: pages, streams: streams, background: background);
+        asset.accept(status);
+        return (count, bytes);
+      },
       mapping: mapping,
       turns: turns,
       warm: bounds,
@@ -68,7 +85,10 @@ class TimelineSourceWaves {
   }
 
   static bool canDrawClip(BridgeClip clip) =>
-      !kIsWeb && !clip.sourceIsComp && !clip.sourceIsSolid && !clip.sourceIsAdjustment;
+      !kIsWeb &&
+      !clip.sourceIsComp &&
+      !clip.sourceIsSolid &&
+      !clip.sourceIsAdjustment;
 
   void clip(
     String id,
@@ -80,17 +100,28 @@ class TimelineSourceWaves {
     double step, {
     required int revision,
   }) {
-    final source = FootageReference(internalproject: layer.internalprojectId, internalid: clip.source);
-    final srcIn = rationalSeconds(clip.sourceIn);
-    final srcOut = rationalSeconds(clip.sourceOut);
-    double sourceTime(double t) => clip.retimed
-        ? evaluateScalar(clip.retime, t).clamp(math.min(srcIn, srcOut), math.max(srcIn, srcOut))
-        : srcIn + t;
-    footage(id, row, source, clip.waveformStreams ?? const [], sourceTime, start, end, step,
+    final source = FootageReference(
+        internalproject: layer.internalprojectId, internalid: clip.source);
+    footage(
+      id,
+      row,
+      source,
+      clip.waveformStreams ?? const [],
+      clip.sourceTime,
+      start,
+      end,
+      step,
       revision: revision,
-      bounds: (srcIn, srcOut),
-      mapping: clip.retimed ? clip.retime : srcIn,
-      turns: clip.retimed ? keysOf(clip.retime).map((key) => rationalSeconds(key.time)) : const [],
+      bounds: clip.sourceBounds,
+      mapping: clip.retimed
+          ? (
+              clip.retime,
+              clip.sourceMap?.unclamped,
+              clip.sourceIn,
+              clip.sourceOut
+            )
+          : rationalSeconds(clip.sourceIn),
+      turns: clip.sourceTurns,
     );
   }
 
@@ -102,7 +133,10 @@ class TimelineSourceWaves {
     };
   }
 
-  void dispose() => views.dispose();
+  void dispose() {
+    assets.removeListener(refresh);
+    views.dispose();
+  }
 }
 
 class SourceWavePainter extends CustomPainter {
@@ -124,7 +158,9 @@ class SourceWavePainter extends CustomPainter {
     this.columns,
     this.reveal,
     this.pinned = false,
-  }) : super(repaint: Listenable.merge([views.animationFor(row), scroll, columns, reveal]));
+  }) : super(
+            repaint: Listenable.merge(
+                [views.animationFor(row), scroll, columns, reveal]));
 
   final SourceWaveViews views;
   final String id;
@@ -144,13 +180,25 @@ class SourceWavePainter extends CustomPainter {
     final position = scroll?.positions.firstOrNull;
     final laidOut = position != null && position.hasContentDimensions;
     final left = laidOut ? position.pixels - contentLeft : 0.0;
-    final right = pinned ? left + size.width :
-        laidOut ? left + position.viewportDimension : size.width;
+    final right = pinned
+        ? left + size.width
+        : laidOut
+            ? left + position.viewportDimension
+            : size.width;
     final h = height ?? size.height;
     views.paint(
-      canvas, id, Rect.fromLTWH(start, size.height - h, end - start, h),
-      math.max(start, left), math.min(end, right), step, shift, gainDb, colour,
-      style: style, full: full, columnsOf: columns?.value,
+      canvas,
+      id,
+      Rect.fromLTWH(start, size.height - h, end - start, h),
+      math.max(start, left),
+      math.min(end, right),
+      step,
+      shift,
+      gainDb,
+      colour,
+      style: style,
+      full: full,
+      columnsOf: columns?.value,
       destinationLeft: pinned ? left : 0,
       reveal: reveal?.value ?? 1,
     );
@@ -161,7 +209,40 @@ class SourceWavePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(SourceWavePainter old) =>
-      (views, id, scroll, contentLeft, start, end, step, gainDb, shift, height, colour, style, full, columns, reveal, pinned) !=
-      (old.views, old.id, old.scroll, old.contentLeft, old.start, old.end, old.step,
-        old.gainDb, old.shift, old.height, old.colour, old.style, old.full, old.columns, old.reveal, old.pinned);
+      (
+        views,
+        id,
+        scroll,
+        contentLeft,
+        start,
+        end,
+        step,
+        gainDb,
+        shift,
+        height,
+        colour,
+        style,
+        full,
+        columns,
+        reveal,
+        pinned
+      ) !=
+      (
+        old.views,
+        old.id,
+        old.scroll,
+        old.contentLeft,
+        old.start,
+        old.end,
+        old.step,
+        old.gainDb,
+        old.shift,
+        old.height,
+        old.colour,
+        old.style,
+        old.full,
+        old.columns,
+        old.reveal,
+        old.pinned
+      );
 }

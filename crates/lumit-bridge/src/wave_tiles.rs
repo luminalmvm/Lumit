@@ -112,7 +112,6 @@ impl Summaries {
 #[derive(Default)]
 struct Pages {
     generation: u64,
-    readers: VecDeque<(SoundSource, SoundReader)>,
     detail: Summaries,
     overview: Summaries,
     pcm_units: usize,
@@ -183,269 +182,337 @@ impl Pages {
     }
 }
 
-fn load(
-    sound: &SoundSource,
-    index: u64,
-    block: usize,
-    bands: usize,
-    reader: &mut Option<SoundReader>,
-    generation: u64,
-    file: &mut index::PeakFile,
-) -> Option<Page> {
-    let key = (sound.clone(), index, bands);
-    let start = index.checked_mul(PAGE as u64)?;
-    let cached = || {
-        let cache = pages().lock().ok()?;
-        (cache.generation == generation)
-            .then(|| cache.find(&key, block))
-            .flatten()
-    };
-    if let Some(page) = cached() {
-        return Some(page);
-    }
-    static BUILDERS: [Mutex<()>; 64] = [const { Mutex::new(()) }; 64];
-    let _building = BUILDERS[index as usize % BUILDERS.len()].lock().ok()?;
-    if let Some(page) = cached() {
-        return Some(page);
-    }
-    let detail = {
-        let cache = pages().lock().ok()?;
-        if cache.generation != generation {
-            return None;
+#[derive(Default)]
+struct ClaimSet {
+    active: Mutex<std::collections::HashSet<(PageKey, u64)>>,
+    ready: std::sync::Condvar,
+}
+
+static CLAIMS: std::sync::LazyLock<ClaimSet> = std::sync::LazyLock::new(ClaimSet::default);
+
+struct Claim((PageKey, u64));
+
+impl Claim {
+    fn acquire(key: &PageKey, generation: u64) -> Option<Self> {
+        let id = (key.clone(), generation);
+        let mut active = CLAIMS.active.lock().ok()?;
+        while !active.insert(id.clone()) {
+            active = CLAIMS.ready.wait(active).ok()?;
         }
-        cache.detail.pages.get(&key).cloned()
+        Some(Self(id))
     }
-    .or_else(|| file.read(index).map(Arc::new));
-    if block != 1 {
-        if let Some(detail) = &detail {
-            let coarse = Arc::new(detail.overview(bands));
-            let mut cache = pages().lock().ok()?;
-            if cache.generation != generation {
-                return None;
-            }
-            cache.overview.insert(&key, coarse.clone(), 8192);
-            if block != COARSE {
-                cache.detail.insert(&key, detail.clone(), 384);
-            }
-            return Some(Page {
-                index,
-                summary: if block == COARSE {
-                    coarse
-                } else {
-                    detail.clone()
-                },
-                pcm: None,
-            });
+}
+
+impl Drop for Claim {
+    fn drop(&mut self) {
+        if let Ok(mut active) = CLAIMS.active.lock() {
+            active.remove(&self.0);
         }
+        CLAIMS.ready.notify_all();
     }
-    if reader.is_none() {
-        let mut cache = pages().lock().ok()?;
-        if cache.generation != generation {
-            return None;
-        }
-        let at = cache
-            .readers
+}
+
+#[derive(Default)]
+pub(crate) struct Readers(Mutex<VecDeque<(SoundSource, SoundReader)>>);
+
+pub(crate) struct Query {
+    pub range: std::ops::Range<f64>,
+    pub buckets: usize,
+    pub stereo: bool,
+    pub multiwave: bool,
+}
+
+impl Readers {
+    fn checkout(&self, sound: &SoundSource, start: u64) -> Option<SoundReader> {
+        let mut idle = self.0.lock().ok()?;
+        let i = idle
             .iter()
             .enumerate()
             .filter(|(_, (source, _))| source == sound)
             .min_by_key(|(_, (_, r))| r.reaches(start, false).unwrap_or(u64::MAX))
-            .map(|(i, _)| i);
-        if let Some(i) = at {
-            *reader = cache.readers.remove(i).map(|(_, r)| r);
-        }
+            .map(|(i, _)| i)?;
+        idle.remove(i).map(|(_, r)| r)
     }
-    let reader = match reader {
-        Some(reader) => reader,
-        slot => slot.insert(SoundReader::open(sound, PEAK_RATE).ok()?),
-    };
-    let channels = if reader.is_mono() { 1 } else { 2 };
-    let pcm = Arc::new(page_samples(reader, start, bands)?);
-    let summary = detail.unwrap_or_else(|| {
-        let frame_size = 2 * bands;
-        let width = BLOCK;
-        let mut blocks = Vec::with_capacity(pcm.len().div_ceil(width * frame_size) * bands);
-        for chunk in pcm.chunks(width * frame_size) {
-            let mut block = [Envelope::default(); 3];
-            for frame in chunk.chunks_exact(frame_size) {
-                for (env, pair) in block.iter_mut().zip(frame.chunks_exact(2)) {
-                    env.push(pair);
-                }
-            }
-            blocks.extend_from_slice(&block[..bands]);
-        }
-        let summary = Arc::new(Summary {
-            block: width,
-            blocks,
-            channels,
-            duration: reader.duration_hint(),
-            eof: (pcm.len() < PAGE * frame_size).then_some(start + (pcm.len() / frame_size) as u64),
-        });
-        file.write(index, &summary);
-        summary
-    });
-    let coarse = Arc::new(summary.overview(bands));
-    let mut cache = pages().lock().ok()?;
-    if cache.generation != generation {
-        return None;
-    }
-    cache.overview.insert(&key, coarse.clone(), 8192);
-    cache.detail.insert(&key, summary.clone(), 384);
-    if let Some(i) = cache.pcm.iter().position(|(k, _)| k == &key) {
-        cache.pcm.remove(i);
-        cache.pcm_units -= bands;
-    }
-    cache.pcm.push_back((key, pcm.clone()));
-    cache.pcm_units += bands;
-    while cache.pcm_units > 12 {
-        if let Some((old, _)) = cache.pcm.pop_front() {
-            cache.pcm_units -= old.2;
-        }
-    }
-    Some(Page {
-        index,
-        summary: if block == COARSE { coarse } else { summary },
-        pcm: Some(pcm),
-    })
-}
 
-pub(crate) fn read(
-    sound: &SoundSource,
-    start: f64,
-    end: f64,
-    buckets: usize,
-    stereo: bool,
-    multiwave: bool,
-    source_time: impl Fn(f64) -> f64,
-) -> Option<BridgeAudioPeaks> {
-    let bands = if multiwave { 3 } else { 1 };
-    let generation = pages().lock().ok()?.generation;
-    let mut reader = None;
-    let mut file = index::PeakFile::new(sound, bands);
-    let mut page: Option<Page> = None;
-    let mut columns = Vec::with_capacity(buckets * bands);
-    let sample = |i| {
-        let t = start + (end - start) * i as f64 / buckets as f64;
-        let at = source_time(t) * f64::from(PEAK_RATE);
-        if (at - at.round()).abs() < 1e-6 {
-            at.round()
-        } else {
-            at
+    fn put(&self, sound: &SoundSource, reader: SoundReader) {
+        let Ok(mut idle) = self.0.lock() else { return };
+        idle.push_back((sound.clone(), reader));
+        if idle.len() > 2 {
+            let removed = idle.pop_front();
+            drop(idle);
+            drop(removed);
         }
-    };
-    let mut channels = 1;
-    let mut a = sample(0);
-    for i in 1..=buckets {
-        let b = sample(i);
-        if !a.is_finite() || !b.is_finite() {
+    }
+
+    fn load(
+        &self,
+        index: u64,
+        block: usize,
+        reader: &mut Option<SoundReader>,
+        generation: u64,
+        file: &mut index::PeakFile,
+    ) -> Option<Page> {
+        let (sound, bands) = (file.sound, file.bands);
+        let key = (sound.clone(), index, bands);
+        let start = index.checked_mul(PAGE as u64)?;
+        let cached = || {
+            let cache = pages().lock().ok()?;
+            (cache.generation == generation)
+                .then(|| cache.find(&key, block))
+                .flatten()
+        };
+        if let Some(page) = cached() {
+            return Some(page);
+        }
+        let _claim = Claim::acquire(&key, generation)?;
+        if let Some(page) = cached() {
+            return Some(page);
+        }
+        let detail = {
+            let cache = pages().lock().ok()?;
+            if cache.generation != generation {
+                return None;
+            }
+            cache.detail.pages.get(&key).cloned()
+        }
+        .or_else(|| file.read(index).map(Arc::new));
+        if block != 1 {
+            if let Some(detail) = &detail {
+                let coarse = Arc::new(detail.overview(bands));
+                let mut cache = pages().lock().ok()?;
+                if cache.generation != generation {
+                    return None;
+                }
+                cache.overview.insert(&key, coarse.clone(), 8192);
+                if block != COARSE {
+                    cache.detail.insert(&key, detail.clone(), 384);
+                }
+                return Some(Page {
+                    index,
+                    summary: if block == COARSE {
+                        coarse
+                    } else {
+                        detail.clone()
+                    },
+                    pcm: None,
+                });
+            }
+        }
+        if reader.is_none() {
+            *reader = self.checkout(sound, start);
+        }
+        let reader = match reader {
+            Some(reader) => reader,
+            slot => slot.insert(SoundReader::open(sound, PEAK_RATE).ok()?),
+        };
+        let channels = if reader.is_mono() { 1 } else { 2 };
+        let pcm = Arc::new(page_samples(reader, start, bands)?);
+        if !file.epoch.valid() {
             return None;
         }
-        if a.max(b) < 0.0 {
-            columns.resize(columns.len() + bands, Envelope::default());
-            a = b;
-            continue;
+        let _ = lumit_media::sequence::MediaSource::file(&sound.path).refresh_stamp();
+        if *sound != SoundSource::streams_of(&sound.path, sound.streams()) {
+            return None;
         }
-        let mut first = a.min(b).floor().max(0.0) as u64;
-        let last = (a.max(b).ceil().max(0.0) as u64).max(first.saturating_add(1));
-        let aligned = first % BLOCK as u64 == 0 && last % BLOCK as u64 == 0;
-        let fine = last - first < (BLOCK * 8) as u64 && !aligned;
-        let mut column = [Envelope::default(); 3];
-        while first < last {
-            if page
-                .as_ref()
-                .and_then(|p| p.summary.eof)
-                .is_some_and(|end| first >= end)
-            {
-                break;
-            }
-            let index = first / PAGE as u64;
-            let from = (first % PAGE as u64) as usize;
-            let len = (last - first).min((PAGE - from) as u64) as usize;
-            let to = from + len;
-            let block = if fine {
-                1
-            } else if (from / BLOCK * BLOCK) % COARSE == 0
-                && (to.div_ceil(BLOCK) * BLOCK) % COARSE == 0
-            {
-                COARSE
-            } else {
-                BLOCK
-            };
-            if page.as_ref().is_none_or(|p| {
-                p.index != index || (fine && p.pcm.is_none()) || (!fine && p.summary.block > block)
-            }) {
-                page = Some(load(
-                    sound,
-                    index,
-                    block,
-                    bands,
-                    &mut reader,
-                    generation,
-                    &mut file,
-                )?);
-            }
-            let p = page.as_ref()?;
-            channels = p.summary.channels;
-            if fine {
-                let samples = p.pcm.as_ref()?;
-                let stride = 2 * bands;
-                let slice = samples
-                    .get(from * stride..(to * stride).min(samples.len()))
-                    .unwrap_or_default();
-                for frame in slice.chunks_exact(stride) {
-                    for (env, pair) in column.iter_mut().zip(frame.chunks_exact(2)) {
+        let summary = detail.unwrap_or_else(|| {
+            let frame_size = 2 * bands;
+            let width = BLOCK;
+            let mut blocks = Vec::with_capacity(pcm.len().div_ceil(width * frame_size) * bands);
+            for chunk in pcm.chunks(width * frame_size) {
+                let mut block = [Envelope::default(); 3];
+                for frame in chunk.chunks_exact(frame_size) {
+                    for (env, pair) in block.iter_mut().zip(frame.chunks_exact(2)) {
                         env.push(pair);
                     }
                 }
+                blocks.extend_from_slice(&block[..bands]);
+            }
+            let summary = Arc::new(Summary {
+                block: width,
+                blocks,
+                channels,
+                duration: reader.duration_hint(),
+                eof: (pcm.len() < PAGE * frame_size)
+                    .then_some(start + (pcm.len() / frame_size) as u64),
+            });
+            file.write(index, &summary);
+            summary
+        });
+        let coarse = Arc::new(summary.overview(bands));
+        let mut cache = pages().lock().ok()?;
+        if cache.generation != generation {
+            return None;
+        }
+        cache.overview.insert(&key, coarse.clone(), 8192);
+        cache.detail.insert(&key, summary.clone(), 384);
+        if let Some(i) = cache.pcm.iter().position(|(k, _)| k == &key) {
+            cache.pcm.remove(i);
+            cache.pcm_units -= bands;
+        }
+        cache.pcm.push_back((key, pcm.clone()));
+        cache.pcm_units += bands;
+        while cache.pcm_units > 12 {
+            if let Some((old, _)) = cache.pcm.pop_front() {
+                cache.pcm_units -= old.2;
+            }
+        }
+        Some(Page {
+            index,
+            summary: if block == COARSE { coarse } else { summary },
+            pcm: Some(pcm),
+        })
+    }
+
+    pub(crate) fn read(
+        &self,
+        sound: &SoundSource,
+        query: Query,
+        source_time: impl Fn(f64) -> f64,
+    ) -> Option<BridgeAudioPeaks> {
+        self.read_source(
+            sound,
+            query,
+            source_time,
+            crate::timeline_cache::Generation::now(),
+            &mut false,
+        )
+    }
+
+    pub(crate) fn read_source(
+        &self,
+        sound: &SoundSource,
+        query: Query,
+        source_time: impl Fn(f64) -> f64,
+        epoch: crate::timeline_cache::Generation,
+        built: &mut bool,
+    ) -> Option<BridgeAudioPeaks> {
+        let Query {
+            range,
+            buckets,
+            stereo,
+            multiwave,
+        } = query;
+        let (start, end) = (range.start, range.end);
+        let bands = if multiwave { 3 } else { 1 };
+        let generation = pages().lock().ok()?.generation;
+        let mut reader = None;
+        let mut file = index::PeakFile::new(sound, bands);
+        file.epoch = epoch;
+        let mut page: Option<Page> = None;
+        let mut columns = Vec::with_capacity(buckets * bands);
+        let sample = |i| {
+            let t = start + (end - start) * i as f64 / buckets as f64;
+            let at = source_time(t) * f64::from(PEAK_RATE);
+            if (at - at.round()).abs() < 1e-6 {
+                at.round()
             } else {
-                let width = p.summary.block;
-                let blocks = &p.summary.blocks;
-                let slice = blocks
-                    .get(from / width * bands..(to.div_ceil(width) * bands).min(blocks.len()))
-                    .unwrap_or_default();
-                for block in slice.chunks_exact(bands) {
-                    for (env, &part) in column.iter_mut().zip(block) {
-                        env.merge(part);
+                at
+            }
+        };
+        let mut channels = 1;
+        let mut a = sample(0);
+        for i in 1..=buckets {
+            let b = sample(i);
+            if !a.is_finite() || !b.is_finite() {
+                return None;
+            }
+            if a.max(b) < 0.0 {
+                columns.resize(columns.len() + bands, Envelope::default());
+                a = b;
+                continue;
+            }
+            let mut first = a.min(b).floor().max(0.0) as u64;
+            let last = (a.max(b).ceil().max(0.0) as u64).max(first.saturating_add(1));
+            let aligned = first.is_multiple_of(BLOCK as u64) && last.is_multiple_of(BLOCK as u64);
+            let fine = last - first < (BLOCK * 8) as u64 && !aligned;
+            let mut column = [Envelope::default(); 3];
+            while first < last {
+                if page
+                    .as_ref()
+                    .and_then(|p| p.summary.eof)
+                    .is_some_and(|end| first >= end)
+                {
+                    break;
+                }
+                let index = first / PAGE as u64;
+                let from = (first % PAGE as u64) as usize;
+                let len = (last - first).min((PAGE - from) as u64) as usize;
+                let to = from + len;
+                let block = if fine {
+                    1
+                } else if (from / BLOCK * BLOCK).is_multiple_of(COARSE)
+                    && (to.div_ceil(BLOCK) * BLOCK).is_multiple_of(COARSE)
+                {
+                    COARSE
+                } else {
+                    BLOCK
+                };
+                if page.as_ref().is_none_or(|p| {
+                    p.index != index
+                        || (fine && p.pcm.is_none())
+                        || (!fine && p.summary.block > block)
+                }) {
+                    page = Some(self.load(index, block, &mut reader, generation, &mut file)?);
+                }
+                let p = page.as_ref()?;
+                channels = p.summary.channels;
+                if fine {
+                    let samples = p.pcm.as_ref()?;
+                    let stride = 2 * bands;
+                    let slice = samples
+                        .get(from * stride..(to * stride).min(samples.len()))
+                        .unwrap_or_default();
+                    for frame in slice.chunks_exact(stride) {
+                        for (env, pair) in column.iter_mut().zip(frame.chunks_exact(2)) {
+                            env.push(pair);
+                        }
+                    }
+                } else {
+                    let width = p.summary.block;
+                    let blocks = &p.summary.blocks;
+                    let slice = blocks
+                        .get(from / width * bands..(to.div_ceil(width) * bands).min(blocks.len()))
+                        .unwrap_or_default();
+                    for block in slice.chunks_exact(bands) {
+                        for (env, &part) in column.iter_mut().zip(block) {
+                            env.merge(part);
+                        }
                     }
                 }
+                first += len as u64;
             }
-            first += len as u64;
+            columns.extend_from_slice(&column[..bands]);
+            a = b;
         }
-        columns.extend_from_slice(&column[..bands]);
-        a = b;
-    }
-    if let Some(reader) = reader {
-        let mut cache = pages().lock().ok()?;
-        if cache.generation == generation {
-            cache.readers.push_back((sound.clone(), reader));
-            if cache.readers.len() > 2 {
-                cache.readers.pop_front();
-            }
+        if let Some(reader) = reader {
+            self.put(sound, reader);
         }
-    }
-    let channels = if stereo { channels } else { 1 };
-    let mut values = Vec::with_capacity(channels * bands * buckets * 3);
-    for channel in 0..channels {
-        let c = if stereo { channel } else { 2 };
-        for band in 0..bands {
-            for col in columns.iter().skip(band).step_by(bands) {
-                values.extend([
-                    col.min[c],
-                    col.max[c],
-                    (col.squares[c] / col.count.max(1) as f64).sqrt() as f32,
-                ]);
+        let channels = if stereo { channels } else { 1 };
+        let mut values = Vec::with_capacity(channels * bands * buckets * 3);
+        for channel in 0..channels {
+            let c = if stereo { channel } else { 2 };
+            for band in 0..bands {
+                for col in columns.iter().skip(band).step_by(bands) {
+                    values.extend([
+                        col.min[c],
+                        col.max[c],
+                        (col.squares[c] / col.count.max(1) as f64).sqrt() as f32,
+                    ]);
+                }
             }
         }
+        *built = file.built;
+        Some(BridgeAudioPeaks {
+            duration_seconds: page.and_then(|p| p.summary.duration).map_or_else(
+                || source_time(start).max(source_time(end)).max(0.0),
+                |n| n as f64 / f64::from(PEAK_RATE),
+            ),
+            start_seconds: start,
+            end_seconds: end,
+            bands: bands as u32,
+            buckets: buckets as u32,
+            channels: channels as u32,
+            values,
+        })
     }
-    Some(BridgeAudioPeaks {
-        duration_seconds: page.and_then(|p| p.summary.duration).map_or_else(
-            || source_time(start).max(source_time(end)).max(0.0),
-            |n| n as f64 / f64::from(PEAK_RATE),
-        ),
-        start_seconds: start,
-        end_seconds: end,
-        bands: bands as u32,
-        buckets: buckets as u32,
-        channels: channels as u32,
-        values,
-    })
 }

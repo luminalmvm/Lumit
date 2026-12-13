@@ -188,9 +188,12 @@ mod tests {
     use crate::index::{build_frame_index, tests_support::ffmpeg_bin};
 
     #[test]
-    fn small_analysis_frames_follow_indexed_pts_across_b_frames_and_seeks() {
-        let Some(ffmpeg) = ffmpeg_bin() else { return };
-        let dir = tempfile::tempdir().unwrap();
+    fn small_analysis_frames_follow_indexed_pts_across_b_frames_and_seeks(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let Some(ffmpeg) = ffmpeg_bin() else {
+            return Ok(());
+        };
+        let dir = tempfile::tempdir()?;
         let file = dir.path().join("frame-colors.mp4");
         let status = std::process::Command::new(ffmpeg)
             .args([
@@ -214,16 +217,15 @@ mod tests {
                 "yuv420p",
             ])
             .arg(&file)
-            .status()
-            .unwrap();
+            .status()?;
         assert!(status.success());
-        let index = build_frame_index(&file).unwrap();
+        let index = build_frame_index(&file)?;
         let src = MediaSource::from(&file);
-        let mut reference = VideoDecoder::open_with(&src, index.clone(), false).unwrap();
-        let mut small = ThumbnailDecoder::open(&src, index, 24).unwrap();
+        let mut reference = VideoDecoder::open_with(&src, index.clone(), false)?;
+        let mut small = ThumbnailDecoder::open(&src, index, 24)?;
         for n in (0..36).chain([25, 26, 13, 35, 9]) {
-            let frame = small.frame(n).unwrap();
-            let original = reference.frame_rgba(n, Some(24)).unwrap();
+            let frame = small.frame(n)?;
+            let original = reference.frame_rgba(n, Some(24))?;
             assert_eq!(
                 (frame.width, frame.height),
                 (original.width, original.height)
@@ -237,5 +239,6 @@ mod tests {
                 "analysis color belongs to the wrong frame at {n}"
             );
         }
+        Ok(())
     }
 }
