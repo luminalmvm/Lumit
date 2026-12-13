@@ -288,7 +288,11 @@ pub(super) fn unique(
             format!("{stem}_{n}.{ext}")
         };
         let path = folder.join(name);
-        if !files.iter().any(|(taken, _)| *taken == path) && !holds_other(&path, bytes) {
+        let lower = path.to_string_lossy().to_lowercase();
+        let taken = files
+            .iter()
+            .any(|(taken, _)| taken.to_string_lossy().to_lowercase() == lower);
+        if !taken && !holds_other(&path, bytes) {
             return path;
         }
         n += 1;
