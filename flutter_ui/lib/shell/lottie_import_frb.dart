@@ -68,7 +68,6 @@ Future<bool?> _askSvgLayers(BuildContext context) async {
     context: context,
     builder: (close) => QuestionWindow(
       title: l10n.svgImportTitle,
-      body: l10n.svgImportQuestion,
       width: 460,
       keyPrefix: 'svg-import',
       onClose: () => close(null),
@@ -77,7 +76,7 @@ Future<bool?> _askSvgLayers(BuildContext context) async {
       actions: [
         questionPlain(
             'svg-import-paths', l10n.svgImportPaths, () => close(true)),
-        questionPlain(
+        questionFilled(
             'svg-import-parts', l10n.svgImportParts, () => close(false)),
       ],
     ),
