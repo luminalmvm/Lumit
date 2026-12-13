@@ -976,47 +976,6 @@ impl Compositor {
         .to_cols_array_2d()
     }
 
-    /// The pipeline set for `samples`, building and keeping it on first use.
-    ///
-    /// A poisoned lock cannot happen (nothing here panics while holding it) but
-    /// must not panic if it somehow did, so the fallback is to build a set and
-    /// not cache it: a slower frame, never a dead engine
-    /// (docs/14-ENGINEERING-RULES.md — no panics in engine crates).
-    fn pipelines(
-        &self,
-        ctx: &GpuContext,
-        samples: u32,
-        cut: Option<wgpu::CompareFunction>,
-    ) -> std::sync::Arc<PipelineSet> {
-        // Keyed on the working format as well as the sample count, because
-        // wgpu bakes both into a pipeline: a project switched to thirty-two
-        // bits builds its own set once and then costs nothing (docs/06 §3.4).
-        let key = (samples, ctx.working(), cut);
-        let build = || {
-            std::sync::Arc::new(Self::build_set(
-                &ctx.device,
-                &self.shader,
-                &self.pipeline_layout,
-                samples,
-                ctx.working(),
-                cut,
-            ))
-        };
-        if let Some(pipeline) = self
-            .pipelines
-            .lock()
-            .ok()
-            .and_then(|map| map.get(&key).cloned())
-        {
-            return pipeline;
-        }
-        let built = build();
-        self.pipelines.lock().map_or_else(
-            |_| built.clone(),
-            |mut map| std::sync::Arc::clone(map.entry(key).or_insert_with(|| built.clone())),
-        )
-    }
-
     /// Render layers bottom-up over a linear background colour; returns the
     /// linear fp16 comp frame (feed to ColourEngine::display for the screen).
     pub fn composite(

@@ -45,6 +45,22 @@ pub(crate) struct Gate {
 }
 
 impl crate::GpuContext {
+    pub fn hand_off_vram(&self, bytes: u64) {
+        let over = self.overdrawn.get();
+        let settled = over.min(bytes);
+        self.overdrawn.set(over - settled);
+        let Some(rest) = bytes.checked_sub(settled).filter(|b| *b > 0) else {
+            return;
+        };
+        if let Some(held) = self.frame_charge.borrow_mut().as_mut() {
+            let keeping = held
+                .bytes()
+                .saturating_sub(rest)
+                .max(self.frame_credit.get());
+            held.shrink_to(keeping);
+        }
+    }
+
     /// Skip, rather than draw, a frame that can never fit the budget. The
     /// Viewer's renderer does; an export draws it anyway, and only slows.
     pub fn refuse_frames_over_budget(&self, on: bool) {

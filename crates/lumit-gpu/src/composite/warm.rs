@@ -1,7 +1,39 @@
-use super::Compositor;
+use super::{Compositor, PipelineSet};
 use crate::{fx::FxEngine, mesh::MeshFx, GpuContext};
 
 impl Compositor {
+    pub(super) fn pipelines(
+        &self,
+        ctx: &GpuContext,
+        samples: u32,
+        cut: Option<wgpu::CompareFunction>,
+    ) -> std::sync::Arc<PipelineSet> {
+        let key = (samples, ctx.working(), cut);
+        let build = || {
+            std::sync::Arc::new(Self::build_set(
+                &ctx.device,
+                &self.shader,
+                &self.pipeline_layout,
+                samples,
+                ctx.working(),
+                cut,
+            ))
+        };
+        if let Some(pipeline) = self
+            .pipelines
+            .lock()
+            .ok()
+            .and_then(|map| map.get(&key).cloned())
+        {
+            return pipeline;
+        }
+        let built = build();
+        self.pipelines.lock().map_or_else(
+            |_| built.clone(),
+            |mut map| std::sync::Arc::clone(map.entry(key).or_insert_with(|| built.clone())),
+        )
+    }
+
     pub(crate) fn prepare_builtin_pipelines(
         &self,
         ctx: &GpuContext,

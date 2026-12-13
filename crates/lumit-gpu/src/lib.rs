@@ -1131,38 +1131,6 @@ impl GpuContext {
         }
     }
 
-    /// Let go of `bytes` of this frame's charge, because something that
-    /// outlives the frame has taken the texture and reserved for it itself.
-    ///
-    /// # In plain terms
-    ///
-    /// One texture, one charge, at every moment — docs/13 §3's "the ledger MUST
-    /// equal reality" read in both directions. A work texture is normally the
-    /// frame's and dies with it, which is why the whole frame's charge is one
-    /// value released at `end_frame`. An intermediate the effect cache files is
-    /// the exception: it leaves the frame and is read on a later one, so the
-    /// store takes up the charge and the frame puts it down. Without this the
-    /// pair would be counted twice until the frame ended, and a card that had
-    /// room would be told it was full.
-    ///
-    /// An overdraft is settled first, because those bytes were never granted —
-    /// giving them back would credit the ledger for memory it never lent.
-    pub fn hand_off_vram(&self, bytes: u64) {
-        let over = self.overdrawn.get();
-        let settled = over.min(bytes);
-        self.overdrawn.set(over - settled);
-        let Some(rest) = bytes.checked_sub(settled).filter(|b| *b > 0) else {
-            return;
-        };
-        if let Some(held) = self.frame_charge.borrow_mut().as_mut() {
-            let keeping = held
-                .bytes()
-                .saturating_sub(rest)
-                .max(self.frame_credit.get());
-            held.shrink_to(keeping);
-        }
-    }
-
     /// Bytes this frame asked the ledger for and did not get.
     ///
     /// Nought on every ordinary frame. Anything else means the frame outgrew
