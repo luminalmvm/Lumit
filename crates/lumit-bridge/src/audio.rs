@@ -258,7 +258,7 @@ pub(crate) struct Loaded {
 /// the renderer lock, so audio bookkeeping never waits on an edit or a render.
 static AUDIO: OnceLock<Mutex<AudioState>> = OnceLock::new();
 
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn plug_in_rate() -> u32 {
     ensure_device().map_or(48_000, |(_, rate, _)| rate)
 }

@@ -74,7 +74,7 @@ class EffectCommands {
   bool get onStack => !style && !inputs && group == null && clip == null;
 
   bool get canOpenNativeEditor =>
-      !kIsWeb && defaultTargetPlatform == TargetPlatform.windows &&
+      !kIsWeb && const {TargetPlatform.windows, TargetPlatform.linux, TargetPlatform.macOS}.contains(defaultTargetPlatform) &&
       (onStack || clip != null) &&
       (info.name.startsWith('vst3:') || info.name.startsWith('clap:'));
 

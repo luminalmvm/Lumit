@@ -9,6 +9,8 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<AudioPluginEditor>>
 abstract class AudioPluginEditor implements RustOpaqueInterface {
+  Stream<bool> changes();
+
   Future<BridgeEditorPoll> poll({required bool close, required int frame});
 
   Future<void> raiseWindow();

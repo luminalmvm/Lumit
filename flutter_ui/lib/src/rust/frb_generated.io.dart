@@ -436,6 +436,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dynamic raw);
 
   @protected
+  RustStreamSink<bool> dco_decode_StreamSink_bool_Sse(dynamic raw);
+
+  @protected
   RustStreamSink<BridgeExportNews> dco_decode_StreamSink_bridge_export_news_Sse(
       dynamic raw);
 
@@ -4269,6 +4272,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   RustStreamSink<int> sse_decode_StreamSink_CastedPrimitive_u_64_Sse(
+      SseDeserializer deserializer);
+
+  @protected
+  RustStreamSink<bool> sse_decode_StreamSink_bool_Sse(
       SseDeserializer deserializer);
 
   @protected
@@ -8740,6 +8747,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_StreamSink_CastedPrimitive_u_64_Sse(
       RustStreamSink<int> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_StreamSink_bool_Sse(
+      RustStreamSink<bool> self, SseSerializer serializer);
 
   @protected
   void sse_encode_StreamSink_bridge_export_news_Sse(

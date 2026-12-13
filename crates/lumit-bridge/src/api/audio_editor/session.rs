@@ -68,7 +68,12 @@ impl Editor {
             .ok_or(BridgeError::InvalidEffect)?;
         let installed = binding(effect).ok_or(BridgeError::InvalidEffect)?;
         let descriptor = &installed.descriptor;
-        let at = effect_time(comp, item, home, frame)?;
+        let time = comp
+            .frame_rate
+            .time_of_frame(frame)
+            .map_err(|_| BridgeError::InvalidTime)?
+            .0;
+        let at = effect_time(item, home, time)?;
         #[cfg(feature = "media")]
         let rate = crate::audio::plug_in_rate();
         #[cfg(not(feature = "media"))]
@@ -118,6 +123,18 @@ impl Editor {
             installed,
             name,
         })
+    }
+
+    pub(super) fn watch(&self, send: Arc<dyn Fn(bool) + Send + Sync>) -> Result<(), BridgeError> {
+        let mut session = self
+            .session
+            .lock()
+            .map_err(|_| BridgeError::WriteFailed)?
+            .take()
+            .ok_or(BridgeError::InvalidEffect)?;
+        let result = session.watch(send).map_err(|_| BridgeError::InvalidEffect);
+        *self.session.lock().map_err(|_| BridgeError::WriteFailed)? = Some(session);
+        result
     }
 
     pub(super) fn show(&self) -> Result<(), BridgeError> {
@@ -188,7 +205,7 @@ impl Editor {
         } else {
             Ok(false)
         };
-        if let Some(serial) = serial {
+        if let (Ok(_), Some(serial)) = (&change, serial) {
             session
                 .accept(serial)
                 .map_err(|_| BridgeError::InvalidEffect)?;
@@ -214,6 +231,13 @@ impl Editor {
             .ok_or(BridgeError::InvalidComp)?;
         #[cfg(feature = "media")]
         let clock = crate::audio::transport::for_mix(doc.id, comp.id);
+        #[cfg(feature = "media")]
+        let transit = status.reported.elapsed_ns().unwrap_or_default();
+        let playhead = comp
+            .frame_rate
+            .time_of_frame(frame)
+            .map_err(|_| BridgeError::InvalidTime)?
+            .0;
         let descriptor = &self.installed.descriptor;
         let routes = self.installed.definition.routes();
         if status.edits.is_empty() {
@@ -231,16 +255,18 @@ impl Editor {
             let mut points = Vec::with_capacity(gesture.points.len());
             for point in gesture.points {
                 #[cfg(feature = "media")]
-                let frame = clock
+                let at = clock
                     .as_ref()
-                    .and_then(|clock| clock.event(point.age_ns))
-                    .map(|t| comp.frame_rate.frame_at(lumit_core::time::CompTime(t)))
-                    .unwrap_or(frame);
+                    .and_then(|clock| clock.event(point.age_ns.saturating_add(transit)))
+                    .unwrap_or(playhead);
+                #[cfg(not(feature = "media"))]
+                let at = playhead;
                 if let Some(route) = routes.iter().find(|route| route.param == point.param) {
                     preview.insert(route.id, point.value);
-                    points.push((frame, point.param, point.value));
+                    points.push((at, point.param, point.value));
                 }
             }
+            let moving = points.windows(2).any(|pair| pair[0].0 != pair[1].0);
             let mut retries = 0;
             loop {
                 let base = self.layer.document()?;
@@ -264,8 +290,8 @@ impl Editor {
                         effect.set_plugin_state(state);
                     }
                     for &(at, id, value) in &points {
-                        let at = effect_time(active, item, self.home, at)?;
-                        update_parameter(effect, descriptor, routes, at, id, value);
+                        let at = effect_time(item, self.home, at)?;
+                        update_parameter(effect, descriptor, routes, at, id, value, moving);
                     }
                     Ok(())
                 })?;
@@ -322,6 +348,7 @@ fn update_parameter(
     at: Rational,
     id: u32,
     value: f64,
+    moving: bool,
 ) {
     if !value.is_finite() {
         return;
@@ -334,22 +361,21 @@ fn update_parameter(
     };
     if let Some(bounds) = descriptor.params.iter().find(|param| param.id == id) {
         if bounds.min.is_finite() && bounds.max.is_finite() && bounds.min <= bounds.max {
-            place_value(&mut param.value, at, value.clamp(bounds.min, bounds.max));
+            place_value(
+                &mut param.value,
+                at,
+                value.clamp(bounds.min, bounds.max),
+                moving,
+            );
         }
     }
 }
 
 fn effect_time(
-    comp: &lumit_core::model::Composition,
     item: &lumit_core::model::Layer,
     home: InstanceHome,
-    frame: i64,
+    time: Rational,
 ) -> Result<Rational, BridgeError> {
-    let time = comp
-        .frame_rate
-        .time_of_frame(frame)
-        .map_err(|_| BridgeError::InvalidTime)?
-        .0;
     let local = time
         .checked_sub(item.start_offset.0)
         .map_err(|_| BridgeError::InvalidTime)?;
@@ -408,9 +434,9 @@ fn parameters(
         .collect()
 }
 
-fn place_value(value: &mut EffectValue, at: Rational, new: f64) {
+fn place_value(value: &mut EffectValue, at: Rational, new: f64, moving: bool) {
     match value {
-        EffectValue::Float(property) if property.value_at(at.to_f64()) == new => {}
+        EffectValue::Float(property) if !moving && property.value_at(at.to_f64()) == new => {}
         EffectValue::Float(property) => match &mut property.animation {
             Animation::Static(value) => *value = new,
             Animation::Keyframed(keys) => match keys.binary_search_by(|key| key.time.cmp(&at)) {
@@ -431,4 +457,34 @@ fn place_value(value: &mut EffectValue, at: Rational, new: f64) {
         EffectValue::Bool(on) => *on = new >= 0.5,
         _ => {}
     }
+}
+
+#[test]
+fn an_audio_gesture_keeps_its_start_and_distinct_points_in_the_same_picture_frame(
+) -> Result<(), Box<dyn std::error::Error>> {
+    let mut property = lumit_core::anim::Property::fixed(0.5);
+    property.animation = Animation::Keyframed(vec![Keyframe {
+        time: Rational::ZERO,
+        value: 0.5,
+        interp_in: SideInterp::Linear,
+        interp_out: SideInterp::Linear,
+    }]);
+    let mut value = EffectValue::Float(property);
+    let at = Rational::new(48000, 48000)?;
+    let later = Rational::new(48512, 48000)?;
+    place_value(&mut value, at, 0.5, true);
+    place_value(&mut value, later, 0.8, true);
+    place_value(&mut value, later, 0.75, true);
+    let EffectValue::Float(property) = value else {
+        return Err("lost property".into());
+    };
+    assert_eq!(property.value_at(0.75), 0.5);
+    let Animation::Keyframed(keys) = property.animation else {
+        return Err("lost animation".into());
+    };
+    assert_eq!(
+        keys.iter().map(|k| (k.time, k.value)).collect::<Vec<_>>(),
+        vec![(Rational::ZERO, 0.5), (at, 0.5), (later, 0.75)]
+    );
+    Ok(())
 }

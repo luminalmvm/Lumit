@@ -3,13 +3,13 @@ use crate::api::BridgeError;
 use flutter_rust_bridge::frb;
 use uuid::Uuid;
 
-#[cfg(windows)]
-mod windows;
+#[cfg(not(target_arch = "wasm32"))]
+mod session;
 
 #[frb(opaque)]
 pub struct AudioPluginEditor {
-    #[cfg(windows)]
-    inner: windows::Editor,
+    #[cfg(not(target_arch = "wasm32"))]
+    inner: session::Editor,
 }
 
 #[frb(non_opaque)]
@@ -30,10 +30,10 @@ impl LayerReference {
         owner: i64,
         chrome: Option<BridgeAudioEditorChrome>,
     ) -> Result<AudioPluginEditor, BridgeError> {
-        #[cfg(windows)]
-        return windows::Editor::open(self, effect, clip, frame, owner as u64, chrome)
+        #[cfg(not(target_arch = "wasm32"))]
+        return session::Editor::open(self, effect, clip, frame, owner as u64, chrome)
             .map(|inner| AudioPluginEditor { inner });
-        #[cfg(not(windows))]
+        #[cfg(target_arch = "wasm32")]
         {
             let _ = (effect, clip, frame, owner, chrome);
             Err(BridgeError::InvalidEffect)
@@ -42,17 +42,34 @@ impl LayerReference {
 }
 
 impl AudioPluginEditor {
+    pub fn changes(&self, sink: crate::frb_generated::StreamSink<bool>) -> Result<(), BridgeError> {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let send = std::sync::Arc::new(move |connected: bool| {
+                let _ = sink.add(connected);
+            });
+            self.inner.watch(send.clone())?;
+            send(true);
+            Ok(())
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            let _ = sink;
+            Err(BridgeError::InvalidEffect)
+        }
+    }
+
     pub fn raise_window(&self) -> Result<(), BridgeError> {
-        #[cfg(windows)]
+        #[cfg(not(target_arch = "wasm32"))]
         return self.inner.show();
-        #[cfg(not(windows))]
+        #[cfg(target_arch = "wasm32")]
         Err(BridgeError::InvalidEffect)
     }
 
     pub fn poll(&self, close: bool, frame: i64) -> Result<BridgeEditorPoll, BridgeError> {
-        #[cfg(windows)]
+        #[cfg(not(target_arch = "wasm32"))]
         return self.inner.poll(close, frame);
-        #[cfg(not(windows))]
+        #[cfg(target_arch = "wasm32")]
         {
             let _ = (close, frame);
             Ok(BridgeEditorPoll::default())

@@ -904,6 +904,18 @@ static void window_method_cb(FlMethodChannel* channel,
     gtk_widget_show_all(self->ghost);
     return;
   }
+  if (g_strcmp0(asked, "mainHandle") == 0) {
+    gint64 handle = 0;
+#ifdef GDK_WINDOWING_X11
+    auto* surface = gtk_widget_get_window(GTK_WIDGET(self->window));
+    if (surface != nullptr && GDK_IS_X11_WINDOW(surface)) {
+      handle = static_cast<gint64>(gdk_x11_window_get_xid(surface));
+    }
+#endif
+    g_autoptr(FlValue) owner = fl_value_new_int(handle);
+    fl_method_call_respond_success(call, owner, nullptr);
+    return;
+  }
   GtkWindow* window = named_window(self, args);
   // A floating window that has gone already: nothing to do to it.
   if (window == nullptr) {

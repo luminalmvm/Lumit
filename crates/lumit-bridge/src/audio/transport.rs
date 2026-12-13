@@ -7,7 +7,7 @@ use uuid::Uuid;
 pub(crate) struct Transport {
     clock: ClockHandle,
     offset_ms: i32,
-    #[cfg(windows)]
+    #[cfg(not(target_arch = "wasm32"))]
     now: u64,
 }
 
@@ -22,8 +22,6 @@ pub(crate) fn playing_seconds(comp: Uuid) -> Option<f64> {
 }
 
 pub(crate) fn for_mix(doc: Uuid, comp: Uuid) -> Option<Transport> {
-    #[cfg(windows)]
-    let now = lumit_audio::transport::now();
     let st = lock();
     if st.loaded_comp != Some(comp) || st.loaded_plan.as_ref()?.doc.as_ref()?.id != doc {
         return None;
@@ -34,13 +32,13 @@ pub(crate) fn for_mix(doc: Uuid, comp: Uuid) -> Option<Transport> {
     Some(Transport {
         clock: clock.clone(),
         offset_ms: st.offset_ms,
-        #[cfg(windows)]
-        now,
+        #[cfg(not(target_arch = "wasm32"))]
+        now: lumit_audio::transport::now(),
     })
 }
 
 impl Transport {
-    #[cfg(windows)]
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn event(&self, age_ns: u64) -> Option<Rational> {
         let sample = self.clock.event_sample(self.now, age_ns, self.offset_ms)?;
         Rational::new(
@@ -86,7 +84,7 @@ fn a_captured_impulse_maps_to_the_heard_sample_across_device_rates(
     Ok(())
 }
 
-#[cfg(windows)]
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn committed(
     doc: std::sync::Arc<lumit_core::model::Document>,
     comp: Uuid,

@@ -1,5 +1,6 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
 import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
@@ -23,6 +24,7 @@ class AudioPluginEditors {
     final key = (comp, effect);
     if (_windows[key] case final window?) {
       window.raise = true;
+      window.wake();
       return;
     }
     final window = _EditorWindow();
@@ -41,10 +43,17 @@ class AudioPluginEditors {
     bool current() => !_disposed && _app.project == project;
     var frame = _frame(comp) ?? 0;
     AudioPluginEditor? editor;
+    StreamSubscription<bool>? changes;
+    var publishing = false;
+    var closed = false;
+    void documentChanged() {
+      if (!current() || (!publishing && window.listening)) window.wake();
+    }
+
     try {
-      final owner = await NativeWindows.mainHandle();
+      final owner = await NativeWindows.mainHandle() ?? 0;
       if (!current()) return;
-      if (owner == null || owner == 0) {
+      if (owner == 0 && defaultTargetPlatform == TargetPlatform.windows) {
         _app.postNotice(l10n.audioPluginWindowFailed, error: true);
         return;
       }
@@ -54,37 +63,86 @@ class AudioPluginEditors {
           frame: frame,
           owner: owner,
           chrome: chrome);
+      changes = editor.changes().listen((connected) {
+        window.listening = true;
+        if (!connected) window.failed = true;
+        window.wake();
+      }, onError: (Object _) => window.fail(), onDone: window.fail);
+      _app.addListener(documentChanged);
       while (current()) {
+        await window.wait();
+        if (!current()) break;
+        if (window.failed) {
+          _app.postNotice(l10n.audioPluginWindowFailed, error: true);
+          break;
+        }
+        if (!window.listening) continue;
         frame = _frame(comp) ?? frame;
         final status = await editor.poll(close: false, frame: frame);
+        closed = !status.visible;
         if (!current()) break;
-        if (status.changed) _app.notifyDocumentChanged();
-        if (!status.visible) break;
+        if (status.changed) {
+          publishing = true;
+          try {
+            _app.notifyDocumentChanged();
+          } finally {
+            publishing = false;
+          }
+        }
+        if (closed) break;
         if (window.raise) {
           window.raise = false;
           await editor.raiseWindow();
         }
-        await Future<void>.delayed(const Duration(milliseconds: 32));
       }
     } catch (_) {
       if (current()) _app.postNotice(l10n.audioPluginWindowFailed, error: true);
     } finally {
+      if (changes != null) {
+        _app.removeListener(documentChanged);
+        try {
+          await changes.cancel();
+        } catch (_) {}
+      }
       try {
-        final status =
-            await editor?.poll(close: true, frame: _frame(comp) ?? frame);
+        final status = closed
+            ? null
+            : await editor?.poll(
+                close: true, frame: current() ? _frame(comp) ?? frame : frame);
         if (current() && (status?.changed ?? false)) {
           _app.notifyDocumentChanged();
         }
       } catch (_) {}
+      editor?.dispose();
       _windows.remove(key);
     }
   }
 
   void dispose() {
     _disposed = true;
+    for (final window in _windows.values) {
+      window.wake();
+    }
   }
 }
 
 class _EditorWindow {
   bool raise = false;
+  bool failed = false;
+  bool listening = false;
+  Completer<void> _wake = Completer<void>();
+
+  void fail() {
+    failed = true;
+    wake();
+  }
+
+  void wake() {
+    if (!_wake.isCompleted) _wake.complete();
+  }
+
+  Future<void> wait() async {
+    await _wake.future;
+    _wake = Completer<void>();
+  }
 }
