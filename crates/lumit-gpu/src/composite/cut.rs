@@ -397,7 +397,20 @@ impl Compositor {
         // no TEXTURE_BINDING, and `RENDER_ATTACHMENT` alone lets a driver keep
         // it in tiled memory on the hardware that can.
         // A run cut by depth needs a depth texture at the same count.
-        let samples = if cuts.iter().any(|c| matches!(c, Some(Cut::Depth(_)))) {
+        let full_canvas = region.is_none()
+            && models.is_empty()
+            && cuts.iter().all(Option::is_none)
+            && layers.iter().all(|l| {
+                !l.three_d
+                    && l.pre.is_none()
+                    && l.size == (width as f32, height as f32)
+                    && l.position == l.anchor
+                    && l.scale == (100.0, 100.0)
+                    && l.rotation_deg == 0.0
+            });
+        let samples = if full_canvas {
+            1
+        } else if cuts.iter().any(|c| matches!(c, Some(Cut::Depth(_)))) {
             ctx.cut_sample_count(samples)
         } else {
             samples

@@ -1509,16 +1509,7 @@ impl Realiser<'_> {
                     l.display_blend,
                 )
             };
-            let coverage = self.coverage_texture(camera, width, height, l);
-            acc = Some(self.fx.adjust_blend(
-                &self.ctx,
-                &below,
-                &processed,
-                &coverage,
-                tw,
-                th,
-                (l.opacity / 100.0).clamp(0.0, 1.0),
-            ));
+            acc = Some(self.blend_adjustment(camera, (width, height), l, &below, processed));
             self.layer_done(l, started, fx_ms);
             // Handed to the card now, and the card kept close behind. Recorded
             // as one batch, every adjustment layer's pictures stay alive until
@@ -1901,75 +1892,6 @@ impl Realiser<'_> {
             1.0,
             1,
             region,
-        )
-    }
-
-    fn coverage_texture(
-        &self,
-        camera: Option<lumit_core::model::CameraPose>,
-        width: u32,
-        height: u32,
-        l: &CompLayerDraw,
-    ) -> wgpu::Texture {
-        let white = [255u8, 255, 255, 255];
-        let (rgba, w, h): (&[u8], u32, u32) = match &l.mask_cov {
-            Some((rgba, w, h)) => (rgba, *w, *h),
-            None => (&white, 1, 1),
-        };
-        let src = self.engine.upload_srgb8(&self.ctx, rgba, w, h);
-        let linear = self.engine.linearise(&self.ctx, &src);
-        let cam_mat = camera.map(|pose| crate::export::camera_mat(width, height, pose));
-        // **The adjustment layer's own Matte**. An adjustment has no
-        // picture for a matte to gate — what it has is coverage, which is
-        // exactly where the effect lands, so the matte multiplies into that.
-        // The result reads the way it does on any other layer: the stack
-        // applies where the matte says and nowhere else. `None` on every
-        // adjustment without one, which composites as it always did.
-        let matte_tex = l
-            .matte
-            .as_ref()
-            // No region: a comp with an adjustment layer never gets one.
-            .map(|m| self.matte_texture(width, height, cam_mat, m, None));
-        let matte = matte_tex
-            .as_ref()
-            .map(|mt| lumit_gpu::composite::MatteInput {
-                texture: mt,
-                luma: l.matte.as_ref().is_some_and(|m| m.luma),
-                inverted: l.matte.as_ref().is_some_and(|m| m.inverted),
-            });
-        // Rendered at the render scale: `adjust_blend` reads coverage texel by
-        // texel against the below/processed rasters, so they must match.
-        self.compositor.composite_seeded(
-            &self.ctx,
-            width,
-            height,
-            [0.0, 0.0, 0.0, 0.0],
-            &[lumit_gpu::composite::CompositeLayer {
-                texture: &linear,
-                size: l.natural_size,
-                position: l.position,
-                anchor: l.anchor,
-                scale: l.scale,
-                rotation_deg: l.rotation_deg,
-                // Layer opacity is applied once, in the blend itself.
-                opacity: 100.0,
-                matte,
-                blend: lumit_gpu::composite::Blend::Normal,
-                z: l.z,
-                rotation_x_deg: l.rotation_x_deg,
-                rotation_y_deg: l.rotation_y_deg,
-                three_d: l.three_d,
-                layer_mask: None,
-                pre: l.pre,
-                premultiplied: false,
-            }],
-            cam_mat,
-            None,
-            self.render_scale,
-            self.samples,
-            // Coverage is only asked for by an adjustment layer, and a region
-            // is refused whenever the comp has one — see `realise_region`.
-            None,
         )
     }
 

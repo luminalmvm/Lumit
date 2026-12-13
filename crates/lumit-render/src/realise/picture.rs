@@ -2,6 +2,97 @@ use super::{straight_to_composite, upload_roto_matte, Realiser};
 use crate::draw::{CompLayerDraw, DrawSource};
 
 impl Realiser<'_> {
+    pub(super) fn blend_adjustment(
+        &self,
+        camera: Option<lumit_core::model::CameraPose>,
+        (width, height): (u32, u32),
+        l: &CompLayerDraw,
+        below: &wgpu::Texture,
+        processed: wgpu::Texture,
+    ) -> wgpu::Texture {
+        let opacity = (l.opacity / 100.0).clamp(0.0, 1.0);
+        if opacity == 1.0
+            && l.mask_cov.is_none()
+            && l.matte.is_none()
+            && !l.three_d
+            && l.pre.is_none()
+            && l.natural_size == (width as f32, height as f32)
+            && l.position == l.anchor
+            && l.scale == (100.0, 100.0)
+            && l.rotation_deg == 0.0
+        {
+            return processed;
+        }
+        let coverage = self.adjustment_coverage(camera, width, height, l);
+        self.fx.adjust_blend(
+            &self.ctx,
+            below,
+            &processed,
+            &coverage,
+            processed.width(),
+            processed.height(),
+            opacity,
+        )
+    }
+
+    fn adjustment_coverage(
+        &self,
+        camera: Option<lumit_core::model::CameraPose>,
+        width: u32,
+        height: u32,
+        l: &CompLayerDraw,
+    ) -> wgpu::Texture {
+        let white = [255u8, 255, 255, 255];
+        let (rgba, w, h): (&[u8], u32, u32) = match &l.mask_cov {
+            Some((rgba, w, h)) => (rgba, *w, *h),
+            None => (&white, 1, 1),
+        };
+        let src = self.engine.upload_srgb8(&self.ctx, rgba, w, h);
+        let linear = self.engine.linearise(&self.ctx, &src);
+        let cam_mat = camera.map(|pose| crate::export::camera_mat(width, height, pose));
+        let matte_tex = l
+            .matte
+            .as_ref()
+            .map(|m| self.matte_texture(width, height, cam_mat, m, None));
+        let matte = matte_tex
+            .as_ref()
+            .zip(l.matte.as_ref())
+            .map(|(texture, m)| lumit_gpu::composite::MatteInput {
+                texture,
+                luma: m.luma,
+                inverted: m.inverted,
+            });
+        self.compositor.composite_seeded(
+            &self.ctx,
+            width,
+            height,
+            [0.0; 4],
+            &[lumit_gpu::composite::CompositeLayer {
+                texture: &linear,
+                size: l.natural_size,
+                position: l.position,
+                anchor: l.anchor,
+                scale: l.scale,
+                rotation_deg: l.rotation_deg,
+                opacity: 100.0,
+                matte,
+                blend: lumit_gpu::composite::Blend::Normal,
+                z: l.z,
+                rotation_x_deg: l.rotation_x_deg,
+                rotation_y_deg: l.rotation_y_deg,
+                three_d: l.three_d,
+                layer_mask: None,
+                pre: l.pre,
+                premultiplied: false,
+            }],
+            cam_mat,
+            None,
+            self.render_scale,
+            self.samples,
+            None,
+        )
+    }
+
     /// A roto matte, filed at the file's own size, stretched to the `w × h`
     /// raster the stack runs on. A preview tier decodes below the file's
     /// size, and a matte cut round its centre there sat in the wrong place.

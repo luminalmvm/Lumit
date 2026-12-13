@@ -6,7 +6,7 @@
 use super::scaler::Scalers;
 use super::{open_codec_ctx, VideoDecoder};
 use crate::MediaError;
-use rsmpeg::avcodec::{AVCodec, AVCodecContext, AVCodecParameters, AVCodecRef};
+use rsmpeg::avcodec::{AVCodec, AVCodecContext, AVCodecParameters, AVCodecRef, AVPacket};
 use rsmpeg::avutil::{AVFrame, AVHWDeviceContext};
 use rsmpeg::ffi;
 use std::collections::HashMap;
@@ -378,18 +378,66 @@ impl VideoDecoder {
         Ok(frame)
     }
 
+    pub(super) fn retain_reference_packet(&mut self, packet: AVPacket) {
+        if self.keep_surface
+            || packet.flags & ffi::AV_PKT_FLAG_KEY as i32 == 0
+            || packet.pts == ffi::AV_NOPTS_VALUE
+        {
+            return;
+        }
+        let Some(device) = device_type(&self.decoder) else {
+            return;
+        };
+        let kind = (device, self.decoder.codec_id, self.decoder.sw_pix_fmt);
+        if verdict(kind).is_none() {
+            self.reference_packet = Some(packet);
+        }
+    }
+
+    fn decode_reference_packet(&self, n: usize, packet: &AVPacket) -> Option<AVFrame> {
+        if self.index.pts_of_frame(n)? != packet.pts {
+            return None;
+        }
+        let stream = self
+            .input
+            .streams()
+            .iter()
+            .find(|stream| stream.index == self.stream_index)?;
+        let par = stream.codecpar();
+        let codec = AVCodec::find_decoder(par.codec_id)?;
+        let mut decoder = open_codec_ctx(&codec, &par, None, true).ok()?;
+        decoder.send_packet(Some(packet)).ok()?;
+        let frame = match decoder.receive_frame() {
+            Ok(frame) => frame,
+            Err(rsmpeg::error::RsmpegError::DecoderDrainError) => {
+                decoder.send_packet(None).ok()?;
+                decoder.receive_frame().ok()?
+            }
+            Err(_) => return None,
+        };
+        let pts = if frame.pts != ffi::AV_NOPTS_VALUE {
+            frame.pts
+        } else {
+            frame.best_effort_timestamp
+        };
+        (pts == packet.pts).then_some(frame)
+    }
+
     /// The first frame a device produces for each stream layout is
     /// decoded again in software and compared, at a keyframe so the check
     /// costs one frame. A device that disagrees is not offered that kind of
     /// stream again this run, and a decoder already open on it steps back to
     /// software on its next frame.
-    fn check_once(&self, n: usize, frame: &AVFrame) -> Result<(), MediaError> {
+    fn check_once(&mut self, n: usize, frame: &AVFrame) -> Result<(), MediaError> {
         let Some(device) = device_type(&self.decoder) else {
             return Ok(());
         };
         let kind = (device, self.decoder.codec_id, self.decoder.sw_pix_fmt);
         match verdict(kind) {
-            Some(true) => return Ok(()),
+            Some(true) => {
+                self.reference_packet = None;
+                return Ok(());
+            }
             Some(false) => {
                 return Err(MediaError::Ffmpeg(
                     "hardware frame differs from software".into(),
@@ -401,17 +449,22 @@ impl VideoDecoder {
             return Ok(());
         }
         // Software that cannot read the frame either leaves nothing to judge.
-        let Ok(mut software) = Self::open_with(self.src.clone(), self.index.clone(), false) else {
+        let packet = self.reference_packet.take();
+        let agrees = packet
+            .as_ref()
+            .and_then(|packet| self.decode_reference_packet(n, packet))
+            .filter(|theirs| same_samples(frame, theirs))
+            .map(|_| true)
+            .or_else(|| {
+                let (mut software, _) =
+                    Self::open_reader(self.src.clone(), self.index.clone(), None, None, true)
+                        .ok()?;
+                let theirs = software.decode_exact(n).ok()?;
+                Some(same_samples(frame, &theirs))
+            });
+        let Some(agrees) = agrees else {
             return Ok(());
         };
-        let Ok(theirs) = software.decode_exact(n) else {
-            return Ok(());
-        };
-        // A ten-bit frame kept semi-planar is compared in software's layout.
-        let planar = (frame.format != theirs.format)
-            .then(|| Scalers::default().repack(frame, theirs.format).ok())
-            .flatten();
-        let agrees = same_samples(planar.as_ref().unwrap_or(frame), &theirs);
         judge(kind, agrees);
         let said = if agrees {
             "agrees"
@@ -469,9 +522,10 @@ impl VideoDecoder {
             .ok_or(MediaError::NoStreams)?;
         let codec = AVCodec::find_decoder(par.codec_id)
             .ok_or_else(|| MediaError::Ffmpeg("no decoder for codec".into()))?;
-        self.decoder = open_codec_ctx(&codec, &par, None)?;
+        self.decoder = open_codec_ctx(&codec, &par, None, false)?;
         self.next_sequential = None;
         self.last = None;
+        self.reference_packet = None;
         self.spare.clear();
         self.hardware = false;
         Ok(())
@@ -540,6 +594,11 @@ pub(super) fn to_software_layout(
 /// Whether two frames hold the same samples, give or take one: the slack a
 /// driver's rounding is allowed.
 fn same_samples(a: &AVFrame, b: &AVFrame) -> bool {
+    // A ten-bit frame kept semi-planar is compared in software's layout.
+    let planar = (a.format != b.format)
+        .then(|| Scalers::default().repack(a, b.format).ok())
+        .flatten();
+    let a = planar.as_ref().unwrap_or(a);
     if (a.format, a.width, a.height) != (b.format, b.width, b.height) {
         return false;
     }

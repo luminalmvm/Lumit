@@ -1,7 +1,7 @@
 use crate::build::{ResidentFootage, ResidentLayers};
 use crate::decode::CompJob;
 use crate::vulkan_video::{media_device, sampled_texture};
-use lumit_core::model::{Composition, LayerKind};
+use lumit_core::model::{Composition, EffectInstance, EffectNamespace, EffectValue, LayerKind};
 use lumit_core::sequence::{ClipSource, Shown};
 use lumit_gpu::GpuContext;
 use lumit_media::decode::vulkan::{renderer_device::MediaDevice, VulkanColour, VulkanVideoDecoder};
@@ -149,11 +149,20 @@ impl VideoSources {
     }
 }
 
-// CPU paint, masks and temporal operations still consume decoded bytes.
-// A graph, matte or scene can read another layer's pixels. Keep those
-// compositions readable until their dependency edges can be supplied as GPU
-// inputs. Per-layer operations such as masks and temporal sampling only need
-// their own job to take the readable path.
+fn reads_only_own_picture(effects: &[EffectInstance]) -> bool {
+    effects.iter().filter(|fx| fx.enabled).all(|fx| {
+        fx.effect.namespace == EffectNamespace::Builtin
+            && matches!(
+                fx.effect.match_name.as_str(),
+                "exposure" | "invert" | "gaussian_blur" | "crop" | "transform"
+            )
+            && !fx
+                .params
+                .iter()
+                .any(|param| matches!(param.value, EffectValue::Layer(Some(_))))
+    })
+}
+
 pub(crate) fn eligible_jobs(
     comp: &Composition,
     t: f64,
@@ -164,18 +173,12 @@ pub(crate) fn eligible_jobs(
         return eligible;
     }
     let mut sources = HashMap::new();
-    for layer in comp.layers.iter().filter(|layer| !layer.audio_only) {
+    for layer in comp.layers.iter().filter(|layer| {
+        !layer.audio_only && t >= layer.in_point.0.to_f64() && t < layer.out_point.0.to_f64()
+    }) {
         if layer.matte.is_some()
-            || layer.switches.three_d
             || !layer.graph.nodes.is_empty()
-            || layer.effects.iter().any(|fx| {
-                fx.enabled
-                    && (fx.effect.namespace != lumit_core::model::EffectNamespace::Builtin
-                        || !matches!(
-                            fx.effect.match_name.as_str(),
-                            "exposure" | "invert" | "gaussian_blur"
-                        ))
-            })
+            || !reads_only_own_picture(&layer.effects)
         {
             return Default::default();
         }
@@ -183,30 +186,37 @@ pub(crate) fn eligible_jobs(
             LayerKind::Footage { item } => Some(*item),
             LayerKind::Sequence { clips } => {
                 let lt = lumit_core::time::layer_time(t, layer.start_offset.0);
+                let isolated = |clip: &lumit_core::sequence::Clip| {
+                    (!clip.fx || reads_only_own_picture(&clip.effects))
+                        && !(layer.switches.collapse && matches!(clip.source, ClipSource::Comp(_)))
+                };
                 match lumit_core::sequence::shown_at(clips, lt) {
-                    Shown::One { clip, gain } if gain == 1.0 && clip.effects.is_empty() => {
-                        if let ClipSource::Footage(id) = clip.source {
-                            Some(id)
-                        } else {
-                            return Default::default();
-                        }
-                    }
-                    _ if clips.iter().all(|clip| {
-                        matches!(clip.source, ClipSource::Footage(_)) && clip.effects.is_empty()
-                    }) =>
+                    Shown::One { clip, gain } if isolated(clip) => match clip.source {
+                        ClipSource::Footage(id) if gain == 1.0 => Some(id),
+                        _ => None,
+                    },
+                    Shown::Two {
+                        outgoing, incoming, ..
+                    } if isolated(outgoing)
+                        && isolated(incoming)
+                        && incoming.drawn_transition().is_none() =>
                     {
                         None
                     }
+                    Shown::Nothing => None,
                     _ => return Default::default(),
                 }
             }
+            LayerKind::Precomp { .. } if !layer.switches.collapse => None,
             LayerKind::Solid { .. }
             | LayerKind::Text { .. }
             | LayerKind::Shape { .. }
             | LayerKind::Null => None,
             _ => return Default::default(),
         };
-        if !layer.styles.is_empty()
+        if layer.switches.three_d
+            || layer.is_adjustment()
+            || !layer.styles.is_empty()
             || !layer.masks.is_empty()
             || !layer.paint.is_empty()
             || layer.puppet.is_some()

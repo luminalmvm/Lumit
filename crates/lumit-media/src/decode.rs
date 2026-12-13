@@ -21,7 +21,7 @@ use crate::sequence::MediaSource;
 #[cfg(not(target_arch = "wasm32"))]
 use crate::MediaError;
 #[cfg(not(target_arch = "wasm32"))]
-use rsmpeg::avcodec::{AVCodec, AVCodecContext};
+use rsmpeg::avcodec::{AVCodec, AVCodecContext, AVPacket};
 #[cfg(not(target_arch = "wasm32"))]
 use rsmpeg::avformat::AVFormatContextInput;
 #[cfg(not(target_arch = "wasm32"))]
@@ -127,6 +127,7 @@ pub struct VideoDecoder {
     /// rate index names the same picture for several frames running, and the
     /// decoder has already moved past it by the second ask.
     last: Option<(i64, AVFrame)>,
+    reference_packet: Option<AVPacket>,
     /// How many times this decoder has had to seek. Exposed by [`Self::seeks`]
     /// because seeking is the difference between realtime playback and a
     /// slideshow, and "did that need a seek?" is a far steadier thing to assert
@@ -165,41 +166,38 @@ pub struct VideoDecoder {
 #[cfg(not(target_arch = "wasm32"))]
 const FILL_REACH: usize = 30;
 
-/// Build and open a codec context for `codec`/`par`, with a hardware device
-/// attached when `device` names one and it suits the stream. A context that
-/// fails to open is unusable, which is why the caller retries with a fresh
-/// one in software rather than reusing this one.
+/// Open a fresh codec context. A context that fails to open cannot be reused.
 #[cfg(not(target_arch = "wasm32"))]
 fn open_codec_ctx(
     codec: &AVCodec,
     par: &rsmpeg::avcodec::AVCodecParameters,
     device: Option<hw::HwKind<'_>>,
+    single_frame: bool,
 ) -> Result<AVCodecContext, MediaError> {
     let mut ctx = AVCodecContext::new(codec);
     ctx.apply_codecpar(par)?;
-    // Library-default libav is SINGLE-threaded (unlike the ffmpeg CLI), so this
-    // asks for threads: 0 for one a core, fewer where a frame is big enough
-    // that a picture in flight per thread costs more than the speed is worth.
-    // SAFETY: plain field write on the owned, not-yet-opened context — the
-    // same pattern rsmpeg's own setters use.
+    let inline_video = cfg!(all(
+        feature = "desktop-vulkan",
+        any(windows, target_os = "linux")
+    )) && matches!(
+        device,
+        Some(hw::HwKind::Vulkan(_) | hw::HwKind::VulkanReadback(_))
+    ) && matches!(par.codec_id, ffi::AV_CODEC_ID_HEVC | ffi::AV_CODEC_ID_H264);
+    // Frame threading reads beyond the requested timestamp before libavcodec
+    // returns it. The video engine schedules references itself, and a
+    // single-frame reference check has no use for that lead.
+    // SAFETY: this context is owned, not yet opened, and only its thread
+    // count is written.
     #[allow(unsafe_code)]
     unsafe {
-        ctx.deref_mut().thread_count = thread_cap(par.width, par.height);
+        ctx.deref_mut().thread_count = if single_frame || inline_video {
+            1
+        } else {
+            thread_cap(par.width, par.height)
+        };
     }
     if let Some(kind) = device {
         hw::attach(codec, par, &mut ctx, kind)?;
-        // Frame threading opens more pictures beyond the requested timestamp
-        // before libavcodec returns it. The video engine schedules references
-        // itself. Keep CPU frame threading for software and compute codecs.
-        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-        if matches!(kind, hw::HwKind::Vulkan(_))
-            && matches!(par.codec_id, ffi::AV_CODEC_ID_HEVC | ffi::AV_CODEC_ID_H264)
-        {
-            #[allow(unsafe_code)]
-            unsafe {
-                ctx.deref_mut().thread_count = 1;
-            }
-        }
     }
     ctx.open(None)?;
     Ok(ctx)
@@ -284,7 +282,7 @@ impl VideoDecoder {
                 .flatten();
             let reference = device.as_ref().map(|d| d.reference());
             let kind = reference.as_ref().map(hw::HwKind::VulkanReadback);
-            let (mut reader, reduced) = Self::open_reader(src, index, kind, width)?;
+            let (mut reader, reduced) = Self::open_reader(src, index, kind, width, false)?;
             reader._media_device = device;
             Ok((reader, reduced))
         }
@@ -294,6 +292,7 @@ impl VideoDecoder {
             index,
             allow_hardware.then_some(hw::HwKind::Platform),
             width,
+            false,
         )
     }
 
@@ -302,7 +301,7 @@ impl VideoDecoder {
         index: FrameIndex,
         device: Option<hw::HwKind<'_>>,
     ) -> Result<Self, MediaError> {
-        Self::open_reader(src, index, device, None).map(|(reader, _)| reader)
+        Self::open_reader(src, index, device, None, false).map(|(reader, _)| reader)
     }
 
     fn open_reader(
@@ -310,6 +309,7 @@ impl VideoDecoder {
         index: FrameIndex,
         device: Option<hw::HwKind<'_>>,
         thumbnail_width: Option<u32>,
+        single_frame: bool,
     ) -> Result<(Self, bool), MediaError> {
         let src = src.into();
         // The source says how its frames are read, whoever built the index.
@@ -369,9 +369,9 @@ impl VideoDecoder {
                     _ => None,
                 };
                 let preferred = alternate.as_ref().unwrap_or(&codec);
-                match open_codec_ctx(preferred, &par, device) {
+                match open_codec_ctx(preferred, &par, device, single_frame) {
                     Err(_) if !keep_surface && device.is_some() => {
-                        open_codec_ctx(&codec, &par, None)?
+                        open_codec_ctx(&codec, &par, None, single_frame)?
                     }
                     result => result?,
                 }
@@ -386,6 +386,7 @@ impl VideoDecoder {
                 index,
                 next_sequential: Some(0),
                 last: None,
+                reference_packet: None,
                 seeks: 0,
                 hardware: false,
                 keep_surface,
@@ -659,6 +660,7 @@ impl VideoDecoder {
             self.input
                 .seek(self.stream_index, key_pts, ffi::AVSEEK_FLAG_BACKWARD as i32)?;
             self.decoder.flush_buffers();
+            self.reference_packet = None;
             self.next_sequential = Some(key);
             self.seeks += 1;
         }
@@ -724,6 +726,7 @@ impl VideoDecoder {
                                 }
                             }
                             self.decoder.send_packet(Some(&packet))?;
+                            self.retain_reference_packet(packet);
                             break;
                         }
                     }

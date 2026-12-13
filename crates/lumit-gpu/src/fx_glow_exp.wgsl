@@ -90,32 +90,46 @@ fn catmull_rom(t: f32) -> f32 {
     return 0.0;
 }
 
+fn cubic_weights(t: f32) -> vec4<f32> {
+    return vec4<f32>(catmull_rom(t + 1.0), catmull_rom(t),
+                     catmull_rom(t - 1.0), catmull_rom(t - 2.0));
+}
+
+var<workgroup> horizontal: array<vec4<f32>, 8 * 11>;
+
 // src = the convolved grid, orig = the halo so far, dst = the halo after.
 // Below zero is clipped, since a halo never takes light away.
 @compute @workgroup_size(8, 8)
-fn glow_exp_up(@builtin(global_invocation_id) gid: vec3<u32>) {
+fn glow_exp_up(@builtin(global_invocation_id) gid: vec3<u32>,
+               @builtin(local_invocation_id) local: vec3<u32>,
+               @builtin(workgroup_id) group: vec3<u32>) {
     let size = vec2<i32>(textureDimensions(dst));
     let xy = vec2<i32>(gid.xy);
-    if (xy.x >= size.x || xy.y >= size.y) {
-        return;
-    }
     let n = vec2<i32>(textureDimensions(src));
     let u = (f32(xy.x) + 0.5) / p.step - 0.5;
     let v = (f32(xy.y) + 0.5) / p.step - 0.5;
-    let jx = floor(u);
-    let jy = floor(v);
-    let fx = u - jx;
-    let fy = v - jy;
-    var acc = vec4<f32>(0.0);
-    for (var ky = 0; ky < 4; ky++) {
-        let wy = catmull_rom(fy - f32(ky - 1));
-        for (var kx = 0; kx < 4; kx++) {
-            let wx = catmull_rom(fx - f32(kx - 1));
-            let sx = clamp(i32(jx) + kx - 1, 0, n.x - 1);
-            let sy = clamp(i32(jy) + ky - 1, 0, n.y - 1);
-            acc += (wx * wy) * textureLoad(src, vec2<i32>(sx, sy), 0);
-        }
+    let sx = i32(floor(u));
+    let sy = i32(floor(v));
+    let first_y = i32(floor((f32(group.y * 8u) + 0.5) / p.step - 0.5));
+    let last_y = i32(floor((f32(group.y * 8u + 7u) + 0.5) / p.step - 0.5));
+    let x = clamp(vec4<i32>(sx) + vec4<i32>(-1, 0, 1, 2), vec4<i32>(0), vec4<i32>(n.x - 1));
+    let wx = cubic_weights(u - f32(sx));
+    for (var row = local.y; row < u32(last_y - first_y + 4); row += 8u) {
+        let y = clamp(first_y + i32(row) - 1, 0, n.y - 1);
+        horizontal[row * 8u + local.x] =
+            wx.x * textureLoad(src, vec2<i32>(x.x, y), 0)
+            + wx.y * textureLoad(src, vec2<i32>(x.y, y), 0)
+            + wx.z * textureLoad(src, vec2<i32>(x.z, y), 0)
+            + wx.w * textureLoad(src, vec2<i32>(x.w, y), 0);
     }
+    workgroupBarrier();
+    if (xy.x >= size.x || xy.y >= size.y) {
+        return;
+    }
+    let wy = cubic_weights(v - f32(sy));
+    let i = u32(sy - first_y) * 8u + local.x;
+    let acc = wy.x * horizontal[i] + wy.y * horizontal[i + 8u]
+            + wy.z * horizontal[i + 16u] + wy.w * horizontal[i + 24u];
     var halo = vec4<f32>(0.0);
     if (p.first == 0u) {
         halo = textureLoad(orig, xy, 0);

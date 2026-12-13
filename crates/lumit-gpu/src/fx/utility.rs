@@ -224,6 +224,11 @@ impl FxEngine {
         h: u32,
         op: &CropOp,
     ) -> wgpu::Texture {
+        if (w, h) == (src.width(), src.height())
+            && (op.mix == 0.0 || (op.band <= 1.0 && op.edges == [0.0; 4]))
+        {
+            return src.clone();
+        }
         let out = work_texture(ctx, w, h, "fx-crop-out");
         self.dispatch_matted(
             ctx,
