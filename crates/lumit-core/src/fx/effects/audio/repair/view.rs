@@ -116,7 +116,13 @@ pub fn noise_reduction(
         .filter(|_| !adaptive)
         .and_then(|blob| floor_of_blob(blob, &framing));
     let floor = learned.or_else(|| {
-        adaptive_floor(window, 1, 0, &framing, &std::sync::atomic::AtomicBool::new(false))
+        adaptive_floor(
+            window,
+            1,
+            0,
+            &framing,
+            &std::sync::atomic::AtomicBool::new(false),
+        )
     });
     let input = mean(&frames, framing.bins);
     let Some(floor) = floor else {

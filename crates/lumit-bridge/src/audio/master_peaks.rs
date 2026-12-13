@@ -1,14 +1,15 @@
 use std::io;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::OnceLock;
 use std::sync::{Arc, Condvar, LazyLock, Mutex};
 
-use lumit_render::mix::master_peaks::MasterPeaks;
+use lumit_render::mix::peaks::{MixPeaks, MixPeaksWriter};
 
 use super::Loaded;
 
 struct Analysis {
     stamp: String,
-    index: MasterPeaks,
+    index: OnceLock<MixPeaks>,
     failed: AtomicBool,
 }
 
@@ -43,6 +44,7 @@ pub(crate) fn retain(expected: Option<String>) {
 pub(crate) fn peaks(
     stamp: String,
     loaded: Loaded,
+    node: Option<u16>,
     start: f64,
     end: f64,
     buckets: usize,
@@ -68,7 +70,7 @@ pub(crate) fn peaks(
     } else {
         let analysis = Arc::new(Analysis {
             stamp,
-            index: MasterPeaks::new()?,
+            index: OnceLock::new(),
             failed: AtomicBool::new(false),
         });
         state.analysis = Some(Arc::clone(&analysis));
@@ -79,7 +81,7 @@ pub(crate) fn peaks(
     state.through = state.through.max(through);
     if !state.running {
         std::thread::Builder::new()
-            .name("lumit-master-peaks".into())
+            .name("lumit-mix-peaks".into())
             .spawn(run)?;
         state.running = true;
     }
@@ -88,31 +90,66 @@ pub(crate) fn peaks(
     if analysis.failed.load(Ordering::Acquire) {
         return Err(io::Error::other("master peak cache unavailable"));
     }
-    analysis.index.read(start, end, buckets, rate, total)
+    let Some(index) = analysis.index.get() else {
+        return Ok(Vec::new());
+    };
+    index.read(node, start, end, buckets, rate, total)
 }
 
+type Ready = (MixPeaks, MixPeaksWriter);
+
 fn run() {
+    let mut previous: Option<Ready> = None;
     let (state, wake) = &*WORK;
     loop {
         let Ok(state) = state.lock() else { return };
-        let Ok(mut demand) = wake.wait_while(state, |demand| demand.plan.is_none()) else {
+        let Ok(mut demand) = wake.wait_while(state, |demand| {
+            demand.plan.is_none() && (previous.is_none() || demand.expected.is_some())
+        }) else {
             return;
         };
         let Some(plan) = demand.plan.take() else {
+            drop(demand);
+            previous = None;
             continue;
         };
         let Some(analysis) = demand.analysis.clone() else {
             continue;
         };
         drop(demand);
-        if write(&analysis, plan).is_err() {
-            analysis.failed.store(true, Ordering::Release);
+        match write(&analysis, plan, previous.take()) {
+            Ok(writer) if writer.reusable() => {
+                if let Ok(owned) = Arc::try_unwrap(analysis) {
+                    previous = owned.index.into_inner().map(|index| (index, writer));
+                }
+            }
+            Ok(_) => {}
+            Err(_) => analysis.failed.store(true, Ordering::Release),
         }
     }
 }
 
-fn write(analysis: &Arc<Analysis>, plan: Loaded) -> io::Result<()> {
-    let mut writer = analysis.index.writer(plan.plan, plan.rate);
+fn write(
+    analysis: &Arc<Analysis>,
+    plan: Loaded,
+    previous: Option<Ready>,
+) -> io::Result<MixPeaksWriter> {
+    let buses: Vec<_> = plan
+        .info
+        .nodes
+        .iter()
+        .enumerate()
+        .filter(|(_, n)| n.bus)
+        .map(|(i, _)| i as u16)
+        .collect();
+    let (index, mut writer) = if let Some((index, writer)) = previous {
+        writer.restart(index, &buses, plan.plan, plan.rate)?
+    } else {
+        let index = MixPeaks::new(buses)?;
+        let writer = index.writer(plan.plan, plan.rate);
+        (index, writer)
+    };
+    let index = analysis.index.get_or_init(|| index);
     let (state, wake) = &*WORK;
     let current = |d: &Demand| {
         d.analysis
@@ -127,10 +164,10 @@ fn write(analysis: &Arc<Analysis>, plan: Loaded) -> io::Result<()> {
             .wait_while(held, |d| current(d) && writer.frames >= d.through)
             .map_err(|_| io::Error::other("master peak worker"))?;
         if !current(&held) {
-            return Ok(());
+            return Ok(writer);
         }
         let through = held.through;
         drop(held);
-        writer.step(&analysis.index, through)?;
+        writer.step(index, through)?;
     }
 }

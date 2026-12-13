@@ -222,18 +222,28 @@ pub struct AudioChain {
 
 impl AudioChain {
     pub fn layer_audio_routes(&self) -> Option<&lumit_core::routes::AudioRoutes> {
-        self.doc.comp(self.comp)?.layers.iter().find(|layer| layer.id == self.layer)
+        self.doc
+            .comp(self.comp)?
+            .layers
+            .iter()
+            .find(|layer| layer.id == self.layer)
             .map(|layer| &layer.audio_routes)
     }
 
-    pub(super) fn rack_settings(&self, effect: Uuid) -> (lumit_core::mixer::AudioChannelLayout, bool) {
-        self.doc.comp(self.comp)
+    pub(super) fn rack_settings(
+        &self,
+        effect: Uuid,
+    ) -> (lumit_core::mixer::AudioChannelLayout, bool) {
+        self.doc
+            .comp(self.comp)
             .and_then(|comp| comp.layers.iter().find(|layer| layer.id == self.layer))
             .filter(|layer| layer.effects.iter().any(|instance| instance.id == effect))
-            .map_or_else(Default::default, |layer| (
-                layer.audio_routes.layout,
-                layer.audio_routes.sidechain_for(effect).is_some(),
-            ))
+            .map_or_else(Default::default, |layer| {
+                (
+                    layer.audio_routes.layout,
+                    layer.audio_routes.sidechain_for(effect).is_some(),
+                )
+            })
     }
 }
 
@@ -247,8 +257,12 @@ impl PartialEq for AudioChain {
             && self.graph == other.graph
             && self.offset_s == other.offset_s
             && self.base_s == other.base_s
-            && self.layer_audio_routes().map(|routes| (routes.layout, &routes.sidechains))
-                == other.layer_audio_routes().map(|routes| (routes.layout, &routes.sidechains))
+            && self
+                .layer_audio_routes()
+                .map(|routes| (routes.layout, &routes.sidechains))
+                == other
+                    .layer_audio_routes()
+                    .map(|routes| (routes.layout, &routes.sidechains))
     }
 }
 

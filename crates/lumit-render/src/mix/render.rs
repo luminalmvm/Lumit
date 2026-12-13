@@ -52,6 +52,30 @@ impl Render {
         self.mix(out);
     }
 
+    pub(super) fn plan(&self) -> &MixPlan {
+        &self.plan
+    }
+    pub(super) fn history(&self) -> lumit_audio::block::MixHistory {
+        self.work.history(&self.plan)
+    }
+    pub(super) fn latency(&self) -> usize {
+        self.work.latency() as usize
+    }
+    pub(super) fn resume(&mut self, frame: usize, history: lumit_audio::block::MixHistory) {
+        self.at = frame + self.latency();
+        self.owed = 0;
+        self.work.resume(&self.plan, history);
+    }
+
+    pub(super) fn observe_input(&mut self, node: u16, frames: usize) {
+        self.work
+            .observe_input(node, frames.saturating_add(self.owed));
+    }
+
+    pub(super) fn input(&mut self, node: u16) -> Option<&mut Vec<f32>> {
+        self.work.observed_input(node)
+    }
+
     fn mix(&mut self, out: &mut [f32]) {
         let frames = out.len() / 2;
         // Racks read ahead of the mix by their delay; a second covers it.

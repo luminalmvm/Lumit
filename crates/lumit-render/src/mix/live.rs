@@ -4,8 +4,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use uuid::Uuid;
 
-use super::bake::{job_bake, volume_bake};
 use super::analysis::{ClipAnalyses, ClipAnalysisWork};
+use super::bake::{job_bake, volume_bake};
 use super::graph::Cancelled;
 use super::jobs::{AudioChain, AudioJob, Retimed};
 use super::mixdown::{buses, dry_run, place};
@@ -184,18 +184,27 @@ pub(super) fn place_clips(
             }
             continue;
         }
-        let streamed = job.clip_chain.as_ref().filter(|chain| {
-            job.chain.is_none() && chain.comp == comp && sounds(&chain.effects)
-        }).and_then(|chain| {
-            let rack = NodeRack::new(Arc::clone(chain), bakes.stamp)
-                .with_preview(bakes.preview.clone());
-            let processing = rack.clip_processing(rate, offline, job.retime.is_none());
-            (!matches!(processing, ClipProcessing::Bake)).then_some((rack, processing))
-        });
+        let streamed = job
+            .clip_chain
+            .as_ref()
+            .filter(|chain| job.chain.is_none() && chain.comp == comp && sounds(&chain.effects))
+            .and_then(|chain| {
+                let rack = NodeRack::new(Arc::clone(chain), bakes.stamp)
+                    .with_preview(bakes.preview.clone());
+                let processing = rack.clip_processing(rate, offline, job.retime.is_none());
+                (!matches!(processing, ClipProcessing::Bake)).then_some((rack, processing))
+            });
         let dry;
-        let skip_clip_bake = streamed.is_some() || job.clip_chain.as_ref().is_some_and(|chain| !sounds(&chain.effects));
+        let skip_clip_bake = streamed.is_some()
+            || job
+                .clip_chain
+                .as_ref()
+                .is_some_and(|chain| !sounds(&chain.effects));
         let job = if skip_clip_bake {
-            dry = AudioJob { clip_chain: None, ..(*job).clone() };
+            dry = AudioJob {
+                clip_chain: None,
+                ..(*job).clone()
+            };
             &dry
         } else {
             job
@@ -261,7 +270,9 @@ pub(super) fn place_clips(
         if let Some((mut rack, processing)) = streamed {
             if let ClipProcessing::Prepare(id, processor) = processing {
                 let stamp = bakes.stamp ^ crate::voice::stamp();
-                let analysis = bakes.analyses.need(id, processor, &source, src_start, len, stamp, offline);
+                let analysis = bakes
+                    .analyses
+                    .need(id, processor, &source, src_start, len, stamp, offline);
                 rack = rack.with_analysis(id, start_frame, analysis);
             }
             racks.push((clips.len(), rack));

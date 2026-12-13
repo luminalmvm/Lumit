@@ -82,30 +82,23 @@ pub(crate) fn mix_peaks(
         }));
     };
     let duration = loaded.plan.total_frames as f64 / f64::from(loaded.rate);
-    let Some(bus) = bus else {
-        let values = super::master_peaks::peaks(current_stamp, loaded, start_s, end_s, buckets)?;
-        let covered_end = if values.len() == buckets * 3 {
-            end_s
-        } else {
-            start_s + (end_s - start_s) * (values.len() / 3) as f64 / buckets.max(1) as f64
+    let node = if let Some(bus) = bus {
+        let Some(node) = loaded
+            .info
+            .node_of(bus)
+            .filter(|&n| loaded.info.nodes.get(usize::from(n)).is_some_and(|n| n.bus))
+        else {
+            return Ok(None);
         };
-        return Ok(Some((values, duration, covered_end)));
+        Some(node)
+    } else {
+        None
     };
-    let Some(node) = loaded
-        .info
-        .node_of(bus)
-        .filter(|&n| loaded.info.nodes.get(usize::from(n)).is_some_and(|n| n.bus))
-    else {
-        return Ok(None);
+    let values = super::master_peaks::peaks(current_stamp, loaded, node, start_s, end_s, buckets)?;
+    let covered_end = if values.len() == buckets * 3 {
+        end_s
+    } else {
+        start_s + (end_s - start_s) * (values.len() / 3) as f64 / buckets.max(1) as f64
     };
-    let peaks = lumit_render::mix::peaks::bus_peaks(
-        &loaded.plan,
-        loaded.rate,
-        node,
-        start_s,
-        end_s,
-        buckets,
-        &mut |sound| crate::peaks::pyramid_for(sound),
-    );
-    Ok(Some((peaks, duration, end_s)))
+    Ok(Some((values, duration, covered_end)))
 }

@@ -57,10 +57,18 @@ impl CompositionReference {
     }
 
     #[frb(sync)]
-    pub fn audio_finish_effect_preview(&self, effect: uuid::Uuid, committed: bool) -> Result<(), BridgeError> {
+    pub fn audio_finish_effect_preview(
+        &self,
+        effect: uuid::Uuid,
+        committed: bool,
+    ) -> Result<(), BridgeError> {
         #[cfg(feature = "media")]
         {
-            let doc = if committed { Some(self.document_snapshot()?) } else { None };
+            let doc = if committed {
+                Some(self.document_snapshot()?)
+            } else {
+                None
+            };
             crate::audio::finish_effect_preview(self.id, effect, doc);
         }
         #[cfg(not(feature = "media"))]
@@ -183,7 +191,7 @@ impl CompositionReference {
         let document = self.document_snapshot()?;
         #[cfg(feature = "media")]
         {
-            let buckets = buckets.min(crate::api::layer::MAX_PEAK_BUCKETS);
+            let buckets = buckets.min(32_768);
             let peaks = crate::audio::mix_peaks::mix_peaks(
                 self.id,
                 &document,
@@ -192,7 +200,8 @@ impl CompositionReference {
                 end_seconds,
                 buckets as usize,
                 expected_stamp.as_deref(),
-            ).map_err(|_| BridgeError::ReadFailed)?;
+            )
+            .map_err(|_| BridgeError::ReadFailed)?;
             if peaks.is_none() && expected_stamp.is_none() {
                 crate::audio::prepare(self.id, document);
             }
@@ -210,7 +219,14 @@ impl CompositionReference {
             }
         }
         #[cfg(not(feature = "media"))]
-        let _ = (document, start_seconds, end_seconds, buckets, bus, expected_stamp);
+        let _ = (
+            document,
+            start_seconds,
+            end_seconds,
+            buckets,
+            bus,
+            expected_stamp,
+        );
         Ok(BridgeAudioPeaks::empty())
     }
 
@@ -221,7 +237,9 @@ impl CompositionReference {
         let comp = self.composition()?;
         let mut layer = crate::edits::base_layer(
             super::cut::place::track_name(comp.layers.iter().map(|l| l.name.as_str()), true),
-            lumit_core::model::LayerKind::Sequence { clips: Vec::new() },
+            lumit_core::model::LayerKind::Sequence {
+                clips: Default::default(),
+            },
             comp.duration.0,
             crate::edits::centred_transform(
                 f64::from(comp.width),

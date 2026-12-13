@@ -148,7 +148,9 @@ pub trait AudioProcessor: Send + Sync {
     }
 
     fn prepared_analysis(
-        &self, _input: &[f32], _cancel: &std::sync::atomic::AtomicBool,
+        &self,
+        _input: &[f32],
+        _cancel: &std::sync::atomic::AtomicBool,
     ) -> Option<AudioAnalysis> {
         None
     }

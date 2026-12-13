@@ -3,23 +3,11 @@
 
 import 'dart:ui' show Offset;
 
-import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
-import 'package:uuid/uuid.dart';
 
 import '../l10n/strings.dart';
 import '../state/app_state.dart';
 import 'cut_timeline_tracks.dart';
-
-Future<BridgeAudioPeaks> busMixPeaks(CompositionReference comp, UuidValue bus,
-        {required double startSeconds,
-        required double endSeconds,
-        required int buckets}) =>
-    comp.audioMixPeaks(
-        startSeconds: startSeconds,
-        endSeconds: endSeconds,
-        buckets: buckets,
-        bus: bus);
 
 bool cutIsBusLayer(List<CutTrack> tracks, LayerReference layer) => tracks.any(
     (t) => t.bus && t.entry.layer.internallayerId == layer.internallayerId);

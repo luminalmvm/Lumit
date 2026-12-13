@@ -288,7 +288,9 @@ impl AudioProcessor for Denoise {
     }
 
     fn prepared_analysis(
-        &self, input: &[f32], cancel: &std::sync::atomic::AtomicBool,
+        &self,
+        input: &[f32],
+        cancel: &std::sync::atomic::AtomicBool,
     ) -> Option<crate::fx::audio_chain::AudioAnalysis> {
         if self.learned {
             return None;
@@ -306,7 +308,9 @@ impl AudioProcessor for Denoise {
     }
 
     fn use_analysis(&self, analysis: &crate::fx::audio_chain::AudioAnalysis) -> bool {
-        let Some(floors) = analysis.downcast_ref::<Vec<Option<Vec<f64>>>>() else { return false; };
+        let Some(floors) = analysis.downcast_ref::<Vec<Option<Vec<f64>>>>() else {
+            return false;
+        };
         let mut held = self.state.lock();
         for (channel, floor) in held.channels.iter_mut().zip(floors) {
             if let Some(floor) = floor {
@@ -318,7 +322,9 @@ impl AudioProcessor for Denoise {
     }
 
     fn look(&self, input: &[f32], _values: &[Vec<(ParamId, f64)>]) {
-        if let Some(analysis) = self.prepared_analysis(input, &std::sync::atomic::AtomicBool::new(false)) {
+        if let Some(analysis) =
+            self.prepared_analysis(input, &std::sync::atomic::AtomicBool::new(false))
+        {
             self.use_analysis(&analysis);
         }
     }

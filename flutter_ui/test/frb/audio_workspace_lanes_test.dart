@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'package:lumit_flutter/src/rust/api/footage/analysis.dart';
 import 'dart:typed_data';
 
 import 'package:flutter/gestures.dart';
@@ -17,9 +18,47 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:uuid/uuid.dart';
 
 import 'frb_test_support.dart';
+import 'test_signal.dart';
+import 'package:lumit_flutter/panels/cut_timeline_lane.dart';
 
 void main() {
   setUpAll(initEngineForTests);
+  setUpAll(initTestSignals);
+  tearDownAll(removeTestSignals);
+
+  test(
+      'a replaced source at the same path cannot reuse or publish the earlier sound',
+      () async {
+    final session = freshProject();
+    final tone = File(toneWavFile());
+    final media = session.state.project!.importFootage(path: tone.path);
+    final (original, key, handle) = await media.timelineSource();
+    expect(original, BridgeAnalysisStatus.ready);
+    final signal = await handle!.waveformPage(
+        page: 0, samples: false, streams: const [], background: false);
+    expect(signal.$1, BridgeAnalysisStatus.ready);
+    expect(signal.$2!.values.any((x) => x.abs() > .1), isTrue);
+    final data = tone.readAsBytesSync();
+    data.fillRange(44, data.length, 0);
+    final modified = tone.lastModifiedSync();
+    tone.writeAsBytesSync(data, flush: true);
+    tone.setLastModifiedSync(modified.add(const Duration(seconds: 3)));
+    final late = await handle.waveformPage(
+        page: 0, samples: false, streams: const [], background: false);
+    expect(late.$1, BridgeAnalysisStatus.retired);
+    expect(late.$2, isNull);
+    final (updated, version, next) = await media.timelineSource();
+    expect(updated, BridgeAnalysisStatus.ready);
+    expect(version, isNot(key));
+    final quiet = await next!.waveformPage(
+        page: 0, samples: false, streams: const [], background: false);
+    expect(quiet.$1, BridgeAnalysisStatus.ready);
+    expect(quiet.$2!.values.every((x) => x == 0), isTrue);
+    next.retire();
+    final stopped = await next.cachedWaveformRun(
+        page: 0, pages: 1, streams: const [], background: true);
+    expect(stopped.$1, BridgeAnalysisStatus.retired);
+  });
 
   testWidgets(
       'Audio uses the NLE timeline and updates the Master after a gain edit',
@@ -27,7 +66,7 @@ void main() {
     final p = freshProject();
     final comp = p.state.project!.newComposition(name: 'Mix');
     p.uiState.setSelectedComp(comp);
-    final music = p.state.project!.importFootage(path: _toneWavFile());
+    final music = p.state.project!.importFootage(path: toneWavFile());
     comp.addFootageLayer(footage: music, asSequence: false);
     final layer = comp.getLayers().single;
     layer.convertToSequenced();
@@ -64,7 +103,15 @@ void main() {
         .whereType<SourceWavePainter>()
         .firstOrNull;
     final samples = Float64List.fromList([4800, 9600]);
-    double energy() => painter()?.columns?.value?.call(samples).last ?? 0;
+    double? busEnergy() {
+      final lane = find.byKey(ValueKey('ctl-lane-${bus.internallayerId}'));
+      final paint =
+          tester.widget<CustomPaint>(lane).painter! as CutTrackPainter;
+      return paint.busWave?.value?.call(samples).last;
+    }
+
+    double energy() =>
+        painter()?.columns?.value?.call(samples).last ?? double.nan;
     Future<void> waitForWave(bool Function() ready) async {
       for (var turn = 0; turn < 100 && !ready(); turn++) {
         await tester.runAsync(
@@ -73,7 +120,8 @@ void main() {
       }
     }
 
-    await waitForWave(() => energy() > 0);
+    await waitForWave(() => energy() > 0 && (busEnergy() ?? 0) > 0);
+    expect(busEnergy(), greaterThan(0));
     final before = energy();
     expect(before, greaterThan(0));
     final soundLane = find.byKey(ValueKey('ctl-lane-${layer.internallayerId}'));
@@ -124,42 +172,55 @@ void main() {
     final sendLane = find.byKey(ValueKey(
         'ctl-send-lane-${layer.internallayerId}/sends/${bus.internallayerId}'));
     expect(sendLane, findsOneWidget);
-    final curve = find.descendant(
-      of: sendLane,
-      matching: find.byWidgetPredicate((widget) =>
-          widget is CustomPaint && widget.painter is VolumeBandPainter),
-    ).first;
-    final band = tester.widget<CustomPaint>(curve).painter! as VolumeBandPainter;
+    final curve = find
+        .descendant(
+          of: sendLane,
+          matching: find.byWidgetPredicate((widget) =>
+              widget is CustomPaint && widget.painter is VolumeBandPainter),
+        )
+        .first;
+    final band =
+        tester.widget<CustomPaint>(curve).painter! as VolumeBandPainter;
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.tapAt(
-      tester.getTopLeft(curve) + Offset((band.from + band.to) / 2, band.curve.first.dy),
+      tester.getTopLeft(curve) +
+          Offset((band.from + band.to) / 2, band.curve.first.dy),
       kind: PointerDeviceKind.mouse,
     );
     await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
     await tester.pump();
     expect(layer.getInfo().sends.single.level, isA<BridgeScalar_Keyframed>());
 
-    final paint = tester.widget<CustomPaint>(curve).painter! as VolumeBandPainter;
-    final axis = tester.widget<VolumeBand>(find.descendant(
-      of: sendLane, matching: find.byType(VolumeBand),
-    )).axis;
+    final paint =
+        tester.widget<CustomPaint>(curve).painter! as VolumeBandPainter;
+    final axis = tester
+        .widget<VolumeBand>(find.descendant(
+          of: sendLane,
+          matching: find.byType(VolumeBand),
+        ))
+        .axis;
     final initial = paint.points.single;
     final target = axis.frameAt(initial.dx + 25);
     writeMarkers(comp, [
-      BridgeMarker(id: const Uuid().v4obj(), time: comp.timeOfFrame(frame: target),
-          label: 'Send', isBeat: false),
+      BridgeMarker(
+          id: const Uuid().v4obj(),
+          time: comp.timeOfFrame(frame: target),
+          label: 'Send',
+          isBeat: false),
     ]);
     p.uiState.model.refresh();
     await settleFrb(tester);
     final origin = tester.getTopLeft(curve);
-    final mouse = await tester.startGesture(origin + initial, kind: PointerDeviceKind.mouse);
+    final mouse = await tester.startGesture(origin + initial,
+        kind: PointerDeviceKind.mouse);
     await mouse.moveTo(origin + initial + const Offset(5, 0));
     await tester.pump();
     await mouse.moveTo(origin + Offset(axis.xOf(target) - 4, initial.dy));
     await tester.pump();
     await mouse.moveTo(origin + Offset(axis.xOf(target) + 5, initial.dy));
     await tester.pump();
-    final latched = tester.widget<CustomPaint>(curve).painter! as VolumeBandPainter;
+    final latched =
+        tester.widget<CustomPaint>(curve).painter! as VolumeBandPainter;
     expect(latched.snapX, closeTo(axis.xOf(target), 0.001));
     await mouse.up();
     await settleFrb(tester);
@@ -169,55 +230,20 @@ void main() {
     final mute = find.byKey(ValueKey('ctl-audible-${layer.internallayerId}'));
     await tester.tap(mute);
     await tester.pump();
+    await waitForWave(() => energy() == 0 && busEnergy() == 0);
+    expect(busEnergy(), 0);
     final busAfterMute = await tester.runAsync(() => comp.audioMixPeaks(
           startSeconds: 0,
           endSeconds: 0.5,
           buckets: 32,
           bus: bus.internallayerId,
         ));
-    expect(busAfterMute!.values.every((peak) => peak == 0), isTrue);
+    expect(busAfterMute!.buckets, 32);
+    expect(busAfterMute.values.every((peak) => peak == 0), isTrue);
     await waitForWave(() => energy() == 0);
     expect(painter()?.columns?.value, isNotNull);
     expect(energy(), 0);
     await settleFrb(tester);
     await tester.pumpWidget(const SizedBox.shrink());
   });
-}
-
-/// A real, probeable WAV: half a second of 8 kHz mono square wave. Written
-/// synchronously — an awaited async `dart:io` call in a `testWidgets` body
-/// hangs the test outright.
-String _toneWavFile() {
-  final dir = Directory.systemTemp.createTempSync('lumit-lanes');
-  final file = File('${dir.path}/tone.wav');
-  const rate = 8000;
-  const samples = 4000;
-  const dataBytes = samples * 2;
-  final out = BytesBuilder();
-  void ascii(String s) => out.add(s.codeUnits);
-  void u16(int v) => out.add([v & 0xff, (v >> 8) & 0xff]);
-  void u32(int v) =>
-      out.add([v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >> 24) & 0xff]);
-  ascii('RIFF');
-  u32(36 + dataBytes);
-  ascii('WAVE');
-  ascii('fmt ');
-  u32(16);
-  u16(1);
-  u16(1);
-  u32(rate);
-  u32(rate * 2);
-  u16(2);
-  u16(16);
-  ascii('data');
-  u32(dataBytes);
-  final data = Uint8List(dataBytes);
-  for (var i = 0; i < samples; i++) {
-    final v = (i ~/ 9).isEven ? 12000 : -12000;
-    data[i * 2] = v & 0xff;
-    data[i * 2 + 1] = (v >> 8) & 0xff;
-  }
-  out.add(data);
-  file.writeAsBytesSync(out.toBytes());
-  return file.path;
 }

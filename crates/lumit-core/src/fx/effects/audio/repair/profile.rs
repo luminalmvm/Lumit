@@ -147,12 +147,19 @@ pub fn learned_points(interleaved: &[f32], channels: usize, rate: u32) -> Vec<f6
     let framing = Framing::at(rate);
     let mut sum = vec![0.0f64; framing.bins];
     let mut count = 0usize;
-    each_frame(interleaved, channels, None, &framing, &std::sync::atomic::AtomicBool::new(false), |power| {
-        for (s, p) in sum.iter_mut().zip(power) {
-            *s += f64::from(*p);
-        }
-        count += 1;
-    });
+    each_frame(
+        interleaved,
+        channels,
+        None,
+        &framing,
+        &std::sync::atomic::AtomicBool::new(false),
+        |power| {
+            for (s, p) in sum.iter_mut().zip(power) {
+                *s += f64::from(*p);
+            }
+            count += 1;
+        },
+    );
     let density: Vec<f64> = sum
         .iter()
         .map(|s| {
@@ -244,15 +251,22 @@ pub fn adaptive_floor(
             }
         }
     };
-    each_frame(interleaved, channels, Some(channel), framing, cancel, |power| {
-        if let Some(slot) = ring.get_mut(seen % 3) {
-            slot.copy_from_slice(power);
-        }
-        seen += 1;
-        if seen >= 3 {
-            add(&mut hist, &ring, 3);
-        }
-    });
+    each_frame(
+        interleaved,
+        channels,
+        Some(channel),
+        framing,
+        cancel,
+        |power| {
+            if let Some(slot) = ring.get_mut(seen % 3) {
+                slot.copy_from_slice(power);
+            }
+            seen += 1;
+            if seen >= 3 {
+                add(&mut hist, &ring, 3);
+            }
+        },
+    );
     if cancel.load(std::sync::atomic::Ordering::Relaxed) {
         return None;
     }

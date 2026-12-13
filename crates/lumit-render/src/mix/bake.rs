@@ -129,15 +129,22 @@ pub(super) fn open_links(
         let first = rows_of(instance, def).map_or_else(Vec::new, |rows| {
             rows.at(chain, instance.id, start_frame, rate)
         });
-        let processor = if lumit_core::fx::builtins::audio_plugin_id(&instance.effect.match_name).is_some() {
-            let (layout, sidechain) = chain.rack_settings(instance.id);
-            let context = lumit_core::fx::registry::AudioOpenContext {
-                offline, layout, sidechain, live_effect: live.then(|| instance.id.as_u128()),
+        let processor =
+            if lumit_core::fx::builtins::audio_plugin_id(&instance.effect.match_name).is_some() {
+                let (layout, sidechain) = chain.rack_settings(instance.id);
+                let context = lumit_core::fx::registry::AudioOpenContext {
+                    offline,
+                    layout,
+                    sidechain,
+                    live_effect: live.then(|| lumit_core::fx::registry::AudioInstance {
+                        document: chain.doc.id.as_u128(),
+                        effect: instance.id.as_u128(),
+                    }),
+                };
+                def.open_audio_routed(instance.plugin_state_bytes(), &first, rate, context)
+            } else {
+                crate::voice::open_audio(instance, def, &first, rate, offline)
             };
-            def.open_audio_routed(instance.plugin_state_bytes(), &first, rate, context)
-        } else {
-            crate::voice::open_audio(instance, def, &first, rate, offline)
-        };
         if let Some(processor) = processor {
             opened.push((instance, def, processor));
         }

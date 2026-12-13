@@ -14,7 +14,11 @@ fn layer_mut(doc: &mut Document, comp: Uuid, layer: Uuid) -> Result<&mut Layer, 
 /// Apply one of the mixer's ops. `apply` sends only those here.
 pub(super) fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
     match op {
-        Op::SetLayerAudioLayout { comp, layer, layout } => {
+        Op::SetLayerAudioLayout {
+            comp,
+            layer,
+            layout,
+        } => {
             let l = layer_mut(doc, *comp, *layer)?;
             Ok(Op::SetLayerAudioLayout {
                 comp: *comp,
@@ -92,4 +96,43 @@ pub(super) fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
         // others.
         _ => Err(OpError::UnknownItem),
     }
+}
+
+pub(super) fn replace_effects(
+    comp: Uuid,
+    l: &mut Layer,
+    effects: Vec<crate::model::EffectInstance>,
+) -> Op {
+    let layer = l.id;
+    let inverse = Op::SetLayerEffects {
+        comp,
+        layer,
+        effects: std::mem::replace(&mut l.effects, effects),
+    };
+    let mut restore = Vec::new();
+    if l.audio_routes
+        .sidechains
+        .iter()
+        .any(|route| !l.effects.iter().any(|e| e.id == route.effect))
+    {
+        restore.push(Op::SetLayerRoutes {
+            comp,
+            layer,
+            routes: l.audio_routes.clone(),
+        });
+        l.audio_routes
+            .sidechains
+            .retain(|route| l.effects.iter().any(|e| e.id == route.effect));
+    }
+    if !l.graph.is_empty() {
+        let graph = Box::new(l.graph.clone());
+        if l.graph.prune_to(&l.effects) {
+            restore.push(Op::SetLayerGraph { comp, layer, graph });
+        }
+    }
+    if restore.is_empty() {
+        return inverse;
+    }
+    restore.insert(0, inverse);
+    Op::Batch { ops: restore }
 }

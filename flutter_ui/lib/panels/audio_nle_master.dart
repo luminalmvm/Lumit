@@ -6,17 +6,12 @@ class _AudioNleMaster {
   final _CutTimelinePanelFrbState panel;
   final LumitUiState ui;
   final track = MasterTrack();
-  late final waveform = MixWaveform(panel);
+  MixWaveform get waveform => panel._mix.lane(null);
   late final pass = AutomationPassFeed(ui.playing, ui.playheadFrame);
   final keys = ValueNotifier<Set<String>>({});
   late final AudioMeterFeed meters;
   late final VoidCallback detachMeters;
   CompositionReference? _comp;
-  (CompositionReference, int?)? _request;
-  String? _stamp;
-  Timer? _retry;
-  int _attempt = 0;
-
   void attach() {
     final (feed, detach) = AudioMeterFeed.attach(
       ui,
@@ -34,10 +29,6 @@ class _AudioNleMaster {
     final comp = ui.selectedComp;
     if (_comp != comp) {
       _comp = comp;
-      _request = null;
-      _stamp = null;
-      _retry?.cancel();
-      waveform.reset();
       keys.value = {};
     }
     track.readLevel(comp, ui.model.heldRevision);
@@ -46,10 +37,8 @@ class _AudioNleMaster {
 
   void dispose() {
     ui.model.removeListener(_modelChanged);
-    _retry?.cancel();
     detachMeters();
     pass.dispose();
-    waveform.dispose();
     keys.dispose();
   }
 
@@ -58,82 +47,6 @@ class _AudioNleMaster {
         scale: ui.workspace.interface.waveformScale,
         fromBottom: ui.workspace.interface.waveformsFromBottom,
       );
-
-  void refresh() {
-    final comp = _comp;
-    final fps = ui.model.fps;
-    final axis = panel._laneAxis;
-    final scroll = positionOf(panel._hLane);
-    if (comp == null ||
-        fps <= 0 ||
-        axis.perFrame <= 0 ||
-        scroll == null ||
-        scroll.viewportDimension <= 0) {
-      return;
-    }
-    final request = (comp, ui.model.heldRevision);
-    if (_request != request) {
-      waveform.hide();
-      _request = request;
-      _stamp = null;
-      _attempt = 0;
-      _retry?.cancel();
-      unawaited(_readStamp(request));
-      return;
-    }
-    final stamp = _stamp;
-    if (stamp == null) return;
-    waveform.refresh(
-      stamp: stamp,
-      start: axis.frameAtExact(scroll.pixels) / fps,
-      end: axis.frameAtExact(scroll.pixels + scroll.viewportDimension) / fps,
-      pixels: scroll.viewportDimension,
-      duration: axis.frames / fps,
-      animate: false,
-      read: (window) => comp.audioMixPeaks(
-        startSeconds: window.startSeconds,
-        endSeconds: window.endSeconds,
-        buckets: window.buckets,
-        expectedStamp: stamp,
-      ),
-      onUnavailable: () {
-        if (panel.mounted && _request == request) _retryStamp(request);
-      },
-      onPending: () {
-        if (!panel.mounted || _request != request) return;
-        _retry?.cancel();
-        _retry = Timer(const Duration(milliseconds: 100), refresh);
-      },
-    );
-  }
-
-  Future<void> _readStamp((CompositionReference, int?) request) async {
-    String? stamp;
-    try {
-      stamp = await request.$1.audioMixStamp();
-    } catch (_) {}
-    if (!panel.mounted ||
-        _request != request ||
-        ui.selectedComp != request.$1) {
-      return;
-    }
-    if (stamp == null) {
-      _retryStamp(request);
-      return;
-    }
-    _stamp = stamp;
-    refresh();
-  }
-
-  void _retryStamp((CompositionReference, int?) request) {
-    _stamp = null;
-    _retry?.cancel();
-    if (++_attempt > 12) {
-      waveform.clear();
-      return;
-    }
-    _retry = Timer(waveMixRetry(_attempt), () => _readStamp(request));
-  }
 
   void _menu(CompositionReference comp, Offset at) => track.showMenu(
         panel.context,

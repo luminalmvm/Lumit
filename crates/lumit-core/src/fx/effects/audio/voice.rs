@@ -24,7 +24,10 @@
 //! split. The answer is a function of the input alone, which is what makes a
 //! second bake the same as the first.
 
-use std::sync::{atomic::{AtomicBool, AtomicI64, Ordering}, Arc, Mutex};
+use std::sync::{
+    atomic::{AtomicBool, AtomicI64, Ordering},
+    Arc, Mutex,
+};
 
 use lumit_fx_macros::Effect;
 
@@ -100,7 +103,11 @@ pub trait VoiceModel: Send + Sync {
     fn voices(&self, input: &[f32], rate: u32) -> Heard;
 
     fn voices_until(&self, input: &[f32], rate: u32, stop: &AtomicBool) -> Heard {
-        if stop.load(Ordering::Relaxed) { Heard::Stopped } else { self.voices(input, rate) }
+        if stop.load(Ordering::Relaxed) {
+            Heard::Stopped
+        } else {
+            self.voices(input, rate)
+        }
     }
 }
 
@@ -216,7 +223,11 @@ impl AudioProcessor for VoiceAudio {
         state.background.set_target(levels.background);
         state.wet.set_target(levels.wet);
         let positioned = self.position.load(Ordering::Relaxed);
-        let first = if positioned == i64::MIN { steady } else { positioned };
+        let first = if positioned == i64::MIN {
+            steady
+        } else {
+            positioned
+        };
         for (j, (i, o)) in input
             .chunks_exact(AUDIO_CHANNELS)
             .zip(output.chunks_exact_mut(AUDIO_CHANNELS))
@@ -225,8 +236,12 @@ impl AudioProcessor for VoiceAudio {
             let (l, r) = frame(i);
             let at = usize::try_from(first.saturating_add(j as i64)).ok();
             let heard = (
-                at.and_then(|at| voices.left.get(at)).copied().unwrap_or(0.0),
-                at.and_then(|at| voices.right.get(at)).copied().unwrap_or(0.0),
+                at.and_then(|at| voices.left.get(at))
+                    .copied()
+                    .unwrap_or(0.0),
+                at.and_then(|at| voices.right.get(at))
+                    .copied()
+                    .unwrap_or(0.0),
             );
             let (voice, background, wet) = (
                 state.voice.step() as f32,
@@ -255,15 +270,23 @@ impl AudioProcessor for VoiceAudio {
     }
 
     fn prepared_analysis(
-        &self, input: &[f32], cancel: &AtomicBool,
+        &self,
+        input: &[f32],
+        cancel: &AtomicBool,
     ) -> Option<crate::fx::audio_chain::AudioAnalysis> {
-        let heard = self.model.as_ref().map_or(Heard::Missing, |model| model.voices_until(input, self.rate, cancel));
+        let heard = self.model.as_ref().map_or(Heard::Missing, |model| {
+            model.voices_until(input, self.rate, cancel)
+        });
         Some(Arc::new(heard))
     }
 
     fn use_analysis(&self, analysis: &crate::fx::audio_chain::AudioAnalysis) -> bool {
-        let Some(heard) = analysis.downcast_ref::<Heard>() else { return false; };
-        let Ok(mut state) = self.state.lock() else { return false; };
+        let Some(heard) = analysis.downcast_ref::<Heard>() else {
+            return false;
+        };
+        let Ok(mut state) = self.state.lock() else {
+            return false;
+        };
         state.heard = Some(heard.clone());
         true
     }

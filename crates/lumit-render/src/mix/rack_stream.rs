@@ -21,8 +21,8 @@ use std::any::Any;
 use std::sync::Arc;
 use uuid::Uuid;
 
-use super::bake::{file_badge, open_links, rows_of};
 use super::analysis::ResultSlot;
+use super::bake::{file_badge, open_links, rows_of};
 use super::jobs::AudioChain;
 use super::rack_preview::RackPreview;
 
@@ -115,18 +115,31 @@ impl NodeRack {
         &self.chain
     }
 
-    pub(super) fn clip_processing(&self, rate: u32, offline: bool, can_prepare: bool) -> ClipProcessing {
+    pub(super) fn clip_processing(
+        &self,
+        rate: u32,
+        offline: bool,
+        can_prepare: bool,
+    ) -> ClipProcessing {
         let mut processing = ClipProcessing::Stream;
-        let effects = self.chain.effects.iter().filter(|effect| effect.enabled && audio_effect(effect));
+        let effects = self
+            .chain
+            .effects
+            .iter()
+            .filter(|effect| effect.enabled && audio_effect(effect));
         for (index, instance) in effects.enumerate() {
             if lumit_core::fx::builtins::audio_plugin_id(&instance.effect.match_name).is_some() {
                 continue;
             }
-            let Some(def) = lumit_core::fx::catalogue::BUILTIN_DEFS.get(&instance.effect.match_name) else {
+            let Some(def) =
+                lumit_core::fx::catalogue::BUILTIN_DEFS.get(&instance.effect.match_name)
+            else {
                 continue;
             };
-            let values = rows_of(instance, def).map_or_else(Vec::new, |rows| rows.at(&self.chain, instance.id, 0, rate));
-            let Some(processor) = crate::voice::open_audio(instance, def, &values, rate, offline) else {
+            let values = rows_of(instance, def)
+                .map_or_else(Vec::new, |rows| rows.at(&self.chain, instance.id, 0, rate));
+            let Some(processor) = crate::voice::open_audio(instance, def, &values, rate, offline)
+            else {
                 continue;
             };
             if processor.bakes_whole() {
@@ -171,7 +184,10 @@ impl NodeRack {
             steady: 0,
             src: Vec::new(),
             dst: Vec::new(),
-            prepared: self.prepared.clone().map(|(id, start, slot)| (id, start, slot, false)),
+            prepared: self
+                .prepared
+                .clone()
+                .map(|(id, start, slot)| (id, start, slot, false)),
             preview: if live { self.preview.clone() } else { None },
             overrides: Vec::new(),
             values: Vec::new(),
@@ -253,8 +269,13 @@ impl NodeStream {
 
 impl RackStream for NodeStream {
     fn has_live_controls(&self) -> bool {
-        self.preview.as_ref().is_some_and(|preview| preview.active())
-            || self.links.iter().any(|link| link.processor.editor_is_open())
+        self.preview
+            .as_ref()
+            .is_some_and(|preview| preview.active())
+            || self
+                .links
+                .iter()
+                .any(|link| link.processor.editor_is_open())
     }
 
     fn latency(&self) -> u32 {
@@ -275,7 +296,13 @@ impl RackStream for NodeStream {
         self.process_routed(input, &[], output, at)
     }
 
-    fn process_routed(&mut self, input: &[f32], sidechains: &[RackSidechain], output: &mut [f32], at: i64) -> bool {
+    fn process_routed(
+        &mut self,
+        input: &[f32],
+        sidechains: &[RackSidechain],
+        output: &mut [f32],
+        at: i64,
+    ) -> bool {
         let _denormals = Denormals::on();
         let n = input.len().min(output.len()) / 2 * 2;
         let NodeStream {
@@ -291,7 +318,9 @@ impl RackStream for NodeStream {
             values: scratch,
         } = self;
         if let Some((id, start, slot, installed)) = prepared {
-            let Some(result) = slot.get() else { return false; };
+            let Some(result) = slot.get() else {
+                return false;
+            };
             if let Some(link) = links.iter_mut().find(|link| link.id == *id) {
                 if !*installed {
                     if let Some(analysis) = result {
@@ -340,9 +369,13 @@ impl RackStream for NodeStream {
                     effective = scratch;
                 }
             }
-            let sidechain = sidechains.iter().find(|tap| tap.effect == link.id.as_u128())
+            let sidechain = sidechains
+                .iter()
+                .find(|tap| tap.effect == link.id.as_u128())
                 .map(|tap| tap.samples.as_slice());
-            let wet = link.processor.process_with_sidechain(src, sidechain, dst, effective, *steady);
+            let wet = link
+                .processor
+                .process_with_sidechain(src, sidechain, dst, effective, *steady);
             if wet {
                 if !link.wet {
                     // Out of a dry stretch: ramp the wet sound in over the

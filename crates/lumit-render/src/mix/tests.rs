@@ -408,7 +408,11 @@ fn a_held_effect_value_reaches_playback_and_stays_out_of_offline_audio() {
     let mut output = [0.0; 1024];
     preview.hold(effect, ParamId::new("gain"), -12.0);
     assert!(playing.process(&input, &mut output, 0));
-    assert!(output[1023] < 0.1, "held gain left output at {}", output[1023]);
+    assert!(
+        output[1023] < 0.1,
+        "held gain left output at {}",
+        output[1023]
+    );
     for at in (512..4096).step_by(512) {
         assert!(playing.process(&input, &mut output, at));
     }
@@ -417,7 +421,11 @@ fn a_held_effect_value_reaches_playback_and_stays_out_of_offline_audio() {
     assert!((output[1023] - 0.25).abs() < 0.001);
     assert!(preview.finish(effect, None));
     assert!(playing.process(&input, &mut output, 4096));
-    assert!(output[1023] > 0.2, "cancelled gain left output at {}", output[1023]);
+    assert!(
+        output[1023] > 0.2,
+        "cancelled gain left output at {}",
+        output[1023]
+    );
     for at in (4608..8192).step_by(512) {
         assert!(playing.process(&input, &mut output, at));
     }
@@ -505,10 +513,10 @@ fn a_clips_rack_runs_ahead_of_the_rows_and_a_missing_rack_is_not_run() {
 
 #[test]
 fn adaptive_noise_analysis_is_reused_after_a_reduction_change_and_cancelled_after_source_change() {
+    use super::{graph::build_graph, live::RackBakes};
     use lumit_core::anim::Property;
     use lumit_core::model::EffectValue;
     use std::sync::atomic::{AtomicBool, Ordering};
-    use super::{graph::build_graph, live::RackBakes};
 
     let rate = 48_000;
     let mut doc = Document::new();
@@ -528,8 +536,21 @@ fn adaptive_noise_analysis_is_reused_after_a_reduction_change_and_cancelled_afte
     bakes.defer_clip_analysis(true);
     let stop = AtomicBool::new(false);
     let plan = |job: AudioJob, source: &Arc<Source>, bakes: &mut RackBakes| {
-        build_graph(&doc, comp, vec![job], &|_| Some(Arc::clone(source)),
-            rate, 1.0, bakes, None, false, &stop, None).unwrap().0
+        build_graph(
+            &doc,
+            comp,
+            vec![job],
+            &|_| Some(Arc::clone(source)),
+            rate,
+            1.0,
+            bakes,
+            None,
+            false,
+            &stop,
+            None,
+        )
+        .unwrap()
+        .0
     };
     let initial = plan(job.clone(), &source, &mut bakes);
     assert_eq!(initial.racks.len(), 1);
@@ -546,7 +567,11 @@ fn adaptive_noise_analysis_is_reused_after_a_reduction_change_and_cancelled_afte
     assert!(!bakes.clip_analysis_pending());
 
     let mut effect = job.clip_chain.as_ref().unwrap().effects[0].clone();
-    let value = effect.params.iter_mut().find(|row| row.id == "reduction").unwrap();
+    let value = effect
+        .params
+        .iter_mut()
+        .find(|row| row.id == "reduction")
+        .unwrap();
     value.value = EffectValue::Float(Property::fixed(20.0));
     let mut chain = rack_of(vec![effect]);
     Arc::get_mut(&mut chain).unwrap().comp = comp.id;

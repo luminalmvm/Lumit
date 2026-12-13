@@ -1,4 +1,3 @@
-import 'dart:io';
 import 'dart:ui' show PictureRecorder, ImageByteFormat;
 
 import 'package:flutter/foundation.dart';
@@ -34,6 +33,7 @@ import 'package:lumit_flutter/widgets/controls.dart'
     show closeLumitPopups, lumitPopupOpen;
 
 import 'frb_test_support.dart';
+import 'test_signal.dart';
 
 /// Counts widget rebuilds by name, from the framework's own log - the rebuild
 /// budget file's own counter, kept here so this panel's gates do not depend on
@@ -146,13 +146,15 @@ void main() {
   }
 
   setUpAll(() => initEngineForTests(handler: calls));
+  setUpAll(initTestSignals);
+  tearDownAll(removeTestSignals);
 
   /// A comp with one of each kind of track: a music layer, which is a track
   /// with a lane of its own, and the sound from a placed composition.
   Future<({LumitUiState ui, CompositionReference comp, String music, String nested, String picture})>
       mount(WidgetTester tester) async {
     final p = freshProject();
-    final wav = p.state.project!.importFootage(path: _toneWavFile());
+    final wav = p.state.project!.importFootage(path: toneWavFile());
     final inner = p.state.project!.newComposition(name: 'Music');
     inner.addFootageLayer(footage: wav, asSequence: false);
     final scene = p.state.project!.newComposition(name: 'Scene');
@@ -264,7 +266,7 @@ void main() {
           BridgeRational duration =
               const BridgeRational(num: 1, den: 1)}) async {
     final p = freshProject();
-    final wav = p.state.project!.importFootage(path: _toneWavFile());
+    final wav = p.state.project!.importFootage(path: toneWavFile());
     final defaults = BridgeCompSettings.defaults();
     final scene = p.state.project!.newComposition(
       name: 'Scene',
@@ -314,7 +316,7 @@ void main() {
     final session = freshProject();
     final ui = session.uiState;
     final project = session.state.project!;
-    final clip = project.importFootage(path: _toneWavFile());
+    final clip = project.importFootage(path: toneWavFile());
     final programme = project.newComposition(name: 'Programme');
     ui.workspace.applyWorkspacePreset(WorkspacePreset.edit);
     ui.setSelectedComp(programme);
@@ -338,7 +340,7 @@ void main() {
     final session = freshProject();
     final ui = session.uiState;
     final project = session.state.project!;
-    final audio = project.importFootage(path: _toneWavFile());
+    final audio = project.importFootage(path: toneWavFile());
     final angles = project.newComposition(name: 'Angles');
     angles.cutInsertGraphic(graphic: BridgeGraphic.rectangle, name: 'Frame', startFrame: 0, endFrame: 20);
     angles.addFootageLayer(footage: audio, asSequence: false);
@@ -370,10 +372,11 @@ void main() {
     await cut(start.endFrame ~/ 2);
     expect(sound.getClips(), hasLength(2));
     expect(picture.getClips(), hasLength(1));
-    ui.cutLinked.value = false;
+    expect(ui.cutLinked.value, isTrue);
+    ui.audioLinked.value = true;
     await cut(sound.getClips().first.endFrame ~/ 2);
     expect(sound.getClips(), hasLength(3));
-    expect(picture.getClips(), hasLength(1));
+    expect(picture.getClips(), hasLength(2));
   });
 
   testWidgets('scrolling draws the newly visible part of a source waveform',
@@ -414,7 +417,7 @@ void main() {
   test('a placed sound keeps its identity through gain, split, undo and detaching a sequence', () async {
     final p = freshProject();
     final project = p.state.project!;
-    final audio = project.importFootage(path: _toneWavFile());
+    final audio = project.importFootage(path: toneWavFile());
     final comp = project.newComposition(name: 'Programme');
     comp.addFootageLayer(footage: audio, asSequence: false);
     final native = comp.getLayers().single;
@@ -454,7 +457,7 @@ void main() {
       (tester) async {
     final p = freshProject();
     final project = p.state.project!;
-    final audio = project.importFootage(path: _toneWavFile());
+    final audio = project.importFootage(path: toneWavFile());
     final scene = project.newComposition(name: 'Audio');
     scene.addFootageLayer(footage: audio, asSequence: false);
     final row = scene.getLayers().single;
@@ -478,7 +481,7 @@ void main() {
       (tester) async {
     final p = freshProject(), project = p.state.project!;
     final comp = project.newComposition(name: 'Cut controls');
-    final footage = project.importFootage(path: _toneWavFile());
+    final footage = project.importFootage(path: toneWavFile());
     comp.addFootageLayer(footage: footage, asSequence: false);
     final layer = comp.getLayers().single;
     layer.convertToSequenced();
@@ -921,40 +924,5 @@ void main() {
   });
 }
 
-/// A real, probeable WAV: half a second of 8 kHz mono square wave. Written
-/// synchronously - an awaited async `dart:io` call in a `testWidgets` body
-/// hangs the test outright.
-String _toneWavFile() {
-  final dir = Directory.systemTemp.createTempSync('lumit-audio-timeline');
-  final file = File('${dir.path}/tone.wav');
-  const rate = 8000;
-  const samples = 4000;
-  const dataBytes = samples * 2;
-  final out = BytesBuilder();
-  void ascii(String s) => out.add(s.codeUnits);
-  void u16(int v) => out.add([v & 0xff, (v >> 8) & 0xff]);
-  void u32(int v) =>
-      out.add([v & 0xff, (v >> 8) & 0xff, (v >> 16) & 0xff, (v >> 24) & 0xff]);
-  ascii('RIFF');
-  u32(36 + dataBytes);
-  ascii('WAVE');
-  ascii('fmt ');
-  u32(16);
-  u16(1);
-  u16(1);
-  u32(rate);
-  u32(rate * 2);
-  u16(2);
-  u16(16);
-  ascii('data');
-  u32(dataBytes);
-  final data = Uint8List(dataBytes);
-  for (var i = 0; i < samples; i++) {
-    final v = (i ~/ 9).isEven ? 12000 : -12000;
-    data[i * 2] = v & 0xff;
-    data[i * 2 + 1] = (v >> 8) & 0xff;
-  }
-  out.add(data);
-  file.writeAsBytesSync(out.toBytes());
-  return file.path;
-}
+
+\n

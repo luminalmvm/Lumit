@@ -168,7 +168,11 @@ pub fn build_graph(
     };
     let on = edges_on(&edges);
     let keys: Vec<bool> = (0..edges.len())
-        .map(|k| edges.iter().any(|e| e.key == Some(k) || e.sidechains.contains(&k)))
+        .map(|k| {
+            edges
+                .iter()
+                .any(|e| e.key == Some(k) || e.sidechains.contains(&k))
+        })
         .collect();
 
     let node_at: HashMap<Uuid, u16> = specs
@@ -176,7 +180,10 @@ pub fn build_graph(
         .enumerate()
         .map(|(i, s)| (s.layer, i as u16))
         .collect();
-    let PlacedAudio { mut clips, racks: clip_racks } = place_clips(
+    let PlacedAudio {
+        mut clips,
+        racks: clip_racks,
+    } = place_clips(
         &jobs,
         comp.id,
         source_of,
@@ -265,7 +272,9 @@ pub fn build_graph(
             }
         });
         let mut node = MixNode {
-            mono: spec.of.is_some_and(|layer| !layer.audio_routes.layout.is_stereo()),
+            mono: spec
+                .of
+                .is_some_and(|layer| !layer.audio_routes.layout.is_stereo()),
             fader,
             out: e.out.map(|o| o as u16),
             out_on: on[i].0,
@@ -278,8 +287,8 @@ pub fn build_graph(
             // A rack that has to hear its whole input is baked once the plan
             // is checked; until then its rack stands, so mixing its input
             // mixes only what feeds it.
-            let opener = NodeRack::new(Arc::clone(chain), bakes.stamp)
-                .with_preview(bakes.preview.clone());
+            let opener =
+                NodeRack::new(Arc::clone(chain), bakes.stamp).with_preview(bakes.preview.clone());
             if opener.bakes_whole(rate) {
                 whole.push((i, Arc::clone(chain)));
             }
@@ -287,12 +296,17 @@ pub fn build_graph(
             racks.push(PlanRack {
                 node: i as u16,
                 input_clip: None,
-                sidechains: spec.of.into_iter().flat_map(|layer| &layer.audio_routes.sidechains)
+                sidechains: spec
+                    .of
+                    .into_iter()
+                    .flat_map(|layer| &layer.audio_routes.sidechains)
                     .filter_map(|route| {
                         let source = node_at.get(&route.source).copied()?;
-                        (e.sidechains.contains(&usize::from(source)) && !edges[usize::from(source)].muted)
+                        (e.sidechains.contains(&usize::from(source))
+                            && !edges[usize::from(source)].muted)
                             .then_some((route.effect.as_u128(), source))
-                    }).collect(),
+                    })
+                    .collect(),
                 ring: ring_for(prev, spec, opener.identity(), rate),
                 opener: Arc::new(opener),
             });
@@ -300,18 +314,31 @@ pub fn build_graph(
         nodes.push(node);
         info.nodes.push(graph_node);
     }
-    let old_racks: HashMap<u64, _> = prev.into_iter().flat_map(|previous| {
-        previous.plan.racks.iter().filter_map(|rack| {
-            let clip = previous.plan.clips.get(rack.input_clip?)?;
-            Some((rack.opener.identity(), (clip, &rack.ring)))
+    let old_racks: HashMap<u64, _> = prev
+        .into_iter()
+        .flat_map(|previous| {
+            previous.plan.racks.iter().filter_map(|rack| {
+                let clip = previous.plan.clips.get(rack.input_clip?)?;
+                Some((rack.opener.identity(), (clip, &rack.ring)))
+            })
         })
-    }).collect();
+        .collect();
     for (input, opener) in clip_racks {
-        let Some(clip) = clips.get(input) else { continue; };
-        let ring = old_racks.get(&opener.identity()).filter(|(old, _)| {
-            old.start_frame == clip.start_frame && old.src_start == clip.src_start
-                && old.len == clip.len && Arc::ptr_eq(&old.source, &clip.source)
-        }).map_or_else(|| Arc::new(RackRing::lazy(rate)), |(_, ring)| Arc::clone(ring));
+        let Some(clip) = clips.get(input) else {
+            continue;
+        };
+        let ring = old_racks
+            .get(&opener.identity())
+            .filter(|(old, _)| {
+                old.start_frame == clip.start_frame
+                    && old.src_start == clip.src_start
+                    && old.len == clip.len
+                    && Arc::ptr_eq(&old.source, &clip.source)
+            })
+            .map_or_else(
+                || Arc::new(RackRing::lazy(rate)),
+                |(_, ring)| Arc::clone(ring),
+            );
         racks.push(PlanRack {
             node: clip.node,
             input_clip: Some(input),
@@ -525,10 +552,24 @@ fn edges_of(
             .duck
             .and_then(|d| index.get(&d.behind).copied())
             .filter(|&k| k != me),
-        sidechains: l.audio_routes.sidechains.iter()
-            .filter(|route| spec.rack.as_ref().is_some_and(|chain|
-                chain.effects.iter().any(|effect| effect.id == route.effect && effect.enabled)))
-            .filter_map(|route| index.get(&route.source).copied().filter(|&source| source != me))
+        sidechains: l
+            .audio_routes
+            .sidechains
+            .iter()
+            .filter(|route| {
+                spec.rack.as_ref().is_some_and(|chain| {
+                    chain
+                        .effects
+                        .iter()
+                        .any(|effect| effect.id == route.effect && effect.enabled)
+                })
+            })
+            .filter_map(|route| {
+                index
+                    .get(&route.source)
+                    .copied()
+                    .filter(|&source| source != me)
+            })
             .collect(),
         marked: l.switches.solo || l.switches.solo_safe || named || heard,
         solo: l.switches.solo || heard,

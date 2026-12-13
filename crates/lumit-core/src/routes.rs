@@ -37,11 +37,17 @@ pub struct AudioSidechain {
 impl AudioRoutes {
     #[must_use]
     pub fn is_master(&self) -> bool {
-        self.output.is_none() && self.sends.is_empty() && self.layout.is_stereo() && self.sidechains.is_empty()
+        self.output.is_none()
+            && self.sends.is_empty()
+            && self.layout.is_stereo()
+            && self.sidechains.is_empty()
     }
 
     pub fn sidechain_for(&self, effect: Uuid) -> Option<Uuid> {
-        self.sidechains.iter().find(|route| route.effect == effect).map(|route| route.source)
+        self.sidechains
+            .iter()
+            .find(|route| route.effect == effect)
+            .map(|route| route.source)
     }
 
     pub fn set_sidechain(&mut self, effect: Uuid, source: Option<Uuid>) {
@@ -89,6 +95,8 @@ pub enum RouteError {
     UnknownKey,
     #[error("the sound would go round in a circle")]
     Cycle,
+    #[error("the selection would change the sound routing")]
+    CompositionBoundary,
 }
 
 /// Whether `layer` in `comp` may take `routes` and lower behind `duck`.
@@ -111,7 +119,10 @@ pub fn check_routes(
             l.audio_routes.output == Some(id)
                 || l.audio_routes.sends.iter().any(|s| s.bus == id)
                 || l.duck.is_some_and(|d| d.behind == id)
-                || l.audio_routes.sidechains.iter().any(|route| route.source == id)
+                || l.audio_routes
+                    .sidechains
+                    .iter()
+                    .any(|route| route.source == id)
         })
     };
     let found = |id: Uuid| comp.layers.iter().find(|l| l.id == id);
@@ -182,9 +193,11 @@ fn edges(
         edges.extend(routes.sends.iter().map(|s| (l.id, s.bus)));
         edges.extend(duck.map(|d| (d.behind, l.id)));
         edges.extend(
-            routes.sidechains.iter().filter(|route| {
-                l.effects.iter().any(|effect| effect.id == route.effect)
-            }).map(|route| (route.source, l.id)),
+            routes
+                .sidechains
+                .iter()
+                .filter(|route| l.effects.iter().any(|effect| effect.id == route.effect))
+                .map(|route| (route.source, l.id)),
         );
     }
     edges

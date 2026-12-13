@@ -3,23 +3,22 @@
 //! it offline. Plan building and mixdown run on the thread that asks for
 //! them, never the realtime callback.
 
-pub mod bake;
 pub mod analysis;
+pub mod bake;
 pub mod graph;
 pub mod jobs;
 pub mod live;
 pub mod mixdown;
 mod order;
-pub mod master_peaks;
 pub mod peaks;
 pub mod rack_preview;
 pub mod rack_stream;
 pub mod render;
+#[cfg(test)]
+mod retime_edits;
 pub mod stage;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;
 mod whole;
 pub(crate) mod window;
-#[cfg(test)]
-mod retime_edits;
