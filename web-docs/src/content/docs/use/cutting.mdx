@@ -28,6 +28,20 @@ placement. The timeline header shows how you got there. Click a parent name to
 return to its original playhead position and selection. A shared source shows
 how many times the project uses it.
 
+### Exchange timelines
+
+Choose **File ▸ Import ▸ OpenTimelineIO timeline…** to bring an `.otio` file
+into the current project as a new timeline. The import opens in Cut and is
+one undo step. Missing media keeps its place and can be relinked in Project.
+
+Choose **File ▸ Export as ▸ OpenTimelineIO timeline…** to write the current
+timeline. Take the source media along when moving the file to another machine.
+Tracks, trims, gaps, standard dissolves, markers and starting timecode travel
+with the edit. The interchange report lists any adjustments and unavailable
+media. Generated artwork and nested compositions can appear as offline clips
+that keep their place. Keep the `.lum` project for editable effects, Retime
+curves and audio processing.
+
 ## Tracks
 
 <Shot file="cut-timeline.png" caption="Picture tracks above the line and sound tracks below, with two dissolves and a fade out." />

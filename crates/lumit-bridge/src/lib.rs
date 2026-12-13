@@ -99,6 +99,7 @@ mod export;
 mod extension_edit;
 mod faults;
 mod footage;
+mod otio;
 mod framecache;
 mod timeline_cache;
 #[cfg(feature = "media")]

@@ -67,6 +67,7 @@ import 'api/multicam/grid.dart';
 import 'api/multicam/make.dart';
 import 'api/new_keys.dart';
 import 'api/orient.dart';
+import 'api/otio.dart';
 import 'api/planes.dart';
 import 'api/presets.dart';
 import 'api/project.dart';
@@ -148,6 +149,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLumitBridgeState;
 
   CrossPlatformFinalizerArg
+      get rust_arc_decrement_strong_count_OtioTransferPtr => wire
+          .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOtioTransfer;
+
+  CrossPlatformFinalizerArg
       get rust_arc_decrement_strong_count_RecordedAudioPtr => wire
           .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudio;
 
@@ -194,6 +199,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           dynamic raw);
 
   @protected
+  OtioTransfer
+      dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOtioTransfer(
+          dynamic raw);
+
+  @protected
   RecordedAudio
       dco_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudio(
           dynamic raw);
@@ -226,6 +236,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   CutRecording
       dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCutRecording(
+          dynamic raw);
+
+  @protected
+  OtioTransfer
+      dco_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOtioTransfer(
           dynamic raw);
 
   @protected
@@ -283,6 +298,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   LumitBridgeState
       dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLumitBridgeState(
+          dynamic raw);
+
+  @protected
+  OtioTransfer
+      dco_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOtioTransfer(
           dynamic raw);
 
   @protected
@@ -609,6 +629,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeOrientTurn dco_decode_box_autoadd_bridge_orient_turn(dynamic raw);
+
+  @protected
+  BridgeOtioImport dco_decode_box_autoadd_bridge_otio_import(dynamic raw);
 
   @protected
   BridgeParagraphStyle dco_decode_box_autoadd_bridge_paragraph_style(
@@ -1742,6 +1765,15 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeOrientTurn dco_decode_bridge_orient_turn(dynamic raw);
 
   @protected
+  BridgeOtioImport dco_decode_bridge_otio_import(dynamic raw);
+
+  @protected
+  BridgeOtioIssue dco_decode_bridge_otio_issue(dynamic raw);
+
+  @protected
+  BridgeOtioIssueKind dco_decode_bridge_otio_issue_kind(dynamic raw);
+
+  @protected
   BridgeOutputRef dco_decode_bridge_output_ref(dynamic raw);
 
   @protected
@@ -2763,6 +2795,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   List<BridgeOnlineFootage> dco_decode_list_bridge_online_footage(dynamic raw);
 
   @protected
+  List<BridgeOtioIssue> dco_decode_list_bridge_otio_issue(dynamic raw);
+
+  @protected
   List<BridgeParamGroup> dco_decode_list_bridge_param_group(dynamic raw);
 
   @protected
@@ -3262,6 +3297,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeOrientTurn? dco_decode_opt_box_autoadd_bridge_orient_turn(dynamic raw);
 
   @protected
+  BridgeOtioImport? dco_decode_opt_box_autoadd_bridge_otio_import(dynamic raw);
+
+  @protected
   BridgePlaneFailure? dco_decode_opt_box_autoadd_bridge_plane_failure(
       dynamic raw);
 
@@ -3457,6 +3495,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   List<BridgeKeyframe>? dco_decode_opt_list_bridge_keyframe(dynamic raw);
 
   @protected
+  List<BridgeOtioIssue>? dco_decode_opt_list_bridge_otio_issue(dynamic raw);
+
+  @protected
   List<BridgeScenePart>? dco_decode_opt_list_bridge_scene_part(dynamic raw);
 
   @protected
@@ -3568,6 +3609,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
           SseDeserializer deserializer);
 
   @protected
+  OtioTransfer
+      sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOtioTransfer(
+          SseDeserializer deserializer);
+
+  @protected
   RecordedAudio
       sse_decode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudio(
           SseDeserializer deserializer);
@@ -3600,6 +3646,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   CutRecording
       sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCutRecording(
+          SseDeserializer deserializer);
+
+  @protected
+  OtioTransfer
+      sse_decode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOtioTransfer(
           SseDeserializer deserializer);
 
   @protected
@@ -3658,6 +3709,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   LumitBridgeState
       sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLumitBridgeState(
+          SseDeserializer deserializer);
+
+  @protected
+  OtioTransfer
+      sse_decode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOtioTransfer(
           SseDeserializer deserializer);
 
   @protected
@@ -4045,6 +4101,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeOrientTurn sse_decode_box_autoadd_bridge_orient_turn(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeOtioImport sse_decode_box_autoadd_bridge_otio_import(
       SseDeserializer deserializer);
 
   @protected
@@ -5376,6 +5436,16 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeOrientTurn sse_decode_bridge_orient_turn(SseDeserializer deserializer);
 
   @protected
+  BridgeOtioImport sse_decode_bridge_otio_import(SseDeserializer deserializer);
+
+  @protected
+  BridgeOtioIssue sse_decode_bridge_otio_issue(SseDeserializer deserializer);
+
+  @protected
+  BridgeOtioIssueKind sse_decode_bridge_otio_issue_kind(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeOutputRef sse_decode_bridge_output_ref(SseDeserializer deserializer);
 
   @protected
@@ -6588,6 +6658,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  List<BridgeOtioIssue> sse_decode_list_bridge_otio_issue(
+      SseDeserializer deserializer);
+
+  @protected
   List<BridgeParamGroup> sse_decode_list_bridge_param_group(
       SseDeserializer deserializer);
 
@@ -7188,6 +7262,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeOtioImport? sse_decode_opt_box_autoadd_bridge_otio_import(
+      SseDeserializer deserializer);
+
+  @protected
   BridgePlaneFailure? sse_decode_opt_box_autoadd_bridge_plane_failure(
       SseDeserializer deserializer);
 
@@ -7407,6 +7485,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  List<BridgeOtioIssue>? sse_decode_opt_list_bridge_otio_issue(
+      SseDeserializer deserializer);
+
+  @protected
   List<BridgeScenePart>? sse_decode_opt_list_bridge_scene_part(
       SseDeserializer deserializer);
 
@@ -7529,6 +7611,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   void
+      sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOtioTransfer(
+          OtioTransfer self, SseSerializer serializer);
+
+  @protected
+  void
       sse_encode_Auto_Owned_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudio(
           RecordedAudio self, SseSerializer serializer);
 
@@ -7561,6 +7648,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   void
       sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerCutRecording(
           CutRecording self, SseSerializer serializer);
+
+  @protected
+  void
+      sse_encode_Auto_Ref_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOtioTransfer(
+          OtioTransfer self, SseSerializer serializer);
 
   @protected
   void
@@ -7619,6 +7711,11 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   void
       sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLumitBridgeState(
           LumitBridgeState self, SseSerializer serializer);
+
+  @protected
+  void
+      sse_encode_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOtioTransfer(
+          OtioTransfer self, SseSerializer serializer);
 
   @protected
   void
@@ -8007,6 +8104,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_orient_turn(
       BridgeOrientTurn self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_otio_import(
+      BridgeOtioImport self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_paragraph_style(
@@ -9452,6 +9553,18 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeOrientTurn self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_otio_import(
+      BridgeOtioImport self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_otio_issue(
+      BridgeOtioIssue self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_otio_issue_kind(
+      BridgeOtioIssueKind self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_output_ref(
       BridgeOutputRef self, SseSerializer serializer);
 
@@ -10756,6 +10869,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       List<BridgeOnlineFootage> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_bridge_otio_issue(
+      List<BridgeOtioIssue> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_bridge_param_group(
       List<BridgeParamGroup> self, SseSerializer serializer);
 
@@ -11362,6 +11479,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeOrientTurn? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_bridge_otio_import(
+      BridgeOtioImport? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_bridge_plane_failure(
       BridgePlaneFailure? self, SseSerializer serializer);
 
@@ -11579,6 +11700,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       List<BridgeKeyframe>? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_list_bridge_otio_issue(
+      List<BridgeOtioIssue>? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_list_bridge_scene_part(
       List<BridgeScenePart>? self, SseSerializer serializer);
 
@@ -11755,6 +11880,18 @@ class BridgeLibWire implements BaseWire {
           .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLumitBridgeState(
               ptr);
 
+  void rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOtioTransfer(
+          int ptr) =>
+      wasmModule
+          .rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOtioTransfer(
+              ptr);
+
+  void rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOtioTransfer(
+          int ptr) =>
+      wasmModule
+          .rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOtioTransfer(
+              ptr);
+
   void rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerRecordedAudio(
           int ptr) =>
       wasmModule
@@ -11840,6 +11977,14 @@ extension type BridgeLibWasmModule._(JSObject _) implements JSObject {
 
   external void
       rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerLumitBridgeState(
+          int ptr);
+
+  external void
+      rust_arc_increment_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOtioTransfer(
+          int ptr);
+
+  external void
+      rust_arc_decrement_strong_count_RustOpaque_flutter_rust_bridgefor_generatedRustAutoOpaqueInnerOtioTransfer(
           int ptr);
 
   external void

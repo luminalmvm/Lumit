@@ -124,6 +124,7 @@ import 'fx_console_frb.dart';
 import 'cache_confirm_frb.dart';
 import 'history_dialog_frb.dart';
 import 'layer_settings_frb.dart' show newSolidFrb;
+import 'otio_frb.dart';
 import '../panels/cut_insert.dart'
     show cutInsertRows, insertAdjustmentClip, insertCutGraphic, insertSolid, openTypeEdit;
 import 'light_settings_dialog.dart';
@@ -1258,6 +1259,12 @@ List<MenuSection> lumitMenus(
                         importFootageFrb(context, app, picker: footagePicker),
                 action: 'file.import'),
             MenuEntry.submenu(l10n.menuImportMenu, [
+              if (!kIsWeb)
+                MenuEntry(
+                    l10n.otioImport,
+                    project == null
+                        ? null
+                        : () => importOtioFrb(context, app)),
               MenuEntry(
                   l10n.menuImportFromFolder,
                   project == null
@@ -1293,6 +1300,12 @@ List<MenuSection> lumitMenus(
                 l10n.menuExport, comp == null ? null : () => exportFrb(context),
                 action: 'file.export'),
             MenuEntry.submenu(l10n.menuExportAs, [
+              if (!kIsWeb)
+                MenuEntry(
+                    l10n.otioExport,
+                    comp == null
+                        ? null
+                        : () => exportOtioFrb(context, app, comp)),
               MenuEntry(l10n.menuExportVector,
                   comp == null ? null : () => showVectorExportFrb(context),
                   action: 'file.export.vector'),
