@@ -27,7 +27,6 @@ double _sourceTime(BridgeClip clip, double along) {
 
 class _ColorPage {
   final Uint32List frames;
-  // Prefix sums give the exact mean for any interval within this page.
   late final Uint16List sums = _sums();
   _ColorPage(this.frames);
 
@@ -43,14 +42,11 @@ class _ColorPage {
   }
 }
 
-/// A single interpreted source frame sequence shared by all placements.
 class CutFrameColors {
   final String key;
   final double fps;
   final int length;
   CutColorRead read;
-  // Disjoint inclusive ranges in the single source index. Seeking into a gap
-  // starts another run; filling the gap joins them without copying frames.
   final _runs = SplayTreeMap<int, int>();
   int evictions = 0;
   final _pages = SplayTreeMap<int, _ColorPage>();
@@ -86,9 +82,6 @@ class CutFrameColors {
     evictions++;
   }
 
-  /// Integrate the frames covered by one screen column. A fine column moves
-  /// continuously between its source frames. A wide column retains even a
-  /// one-frame flash through its proportional contribution to the mean.
   Color? color(double a, double b) {
     if (_pages.isEmpty) return null;
     final lo = (math.min(a, b) * fps).clamp(0.0, length - 1.0);
@@ -156,8 +149,6 @@ class CutColorStore {
   CutFrameColors source(String key, double fps, int frames, CutColorRead read) {
     final asset =
         _assets.putIfAbsent(key, () => CutFrameColors(key, fps, frames, read));
-    // A relink or a new project can reach the same source through a different
-    // footage handle. Keep the live handle for subsequent missing pages.
     asset.read = read;
     return asset;
   }
@@ -183,8 +174,6 @@ class CutColorStore {
               colors, i, math.min(i + _frames, colors.length));
           final data = _ColorPage(frames);
           source._insert(index, data);
-          // Reserve the prefix-sum budget even if this page is only inspected
-          // at frame zoom and never needs to allocate its sums.
           final size = (frames.length + 1) * 8 + frames.lengthInBytes;
           _bytes += size;
           _resident[(source, index)] = size;
@@ -218,8 +207,6 @@ LayerReference _angleRow(LayerReference layer, BridgeClip clip) => LayerReferenc
 typedef _Media = ({int revision, CutFrameColors? colors});
 typedef _Span = ({CutFrameColors source, int first, int last});
 
-// A monotonic part of a placement. A reverse, freeze or multicam cut has the
-// same source mapping for scheduling, sampling and the moving reveal edge.
 class _Section {
   final CutFrameColors source;
   final double start, end;
@@ -263,8 +250,6 @@ Iterable<double> _turns(BridgeClip clip) sync* {
   }
 }
 
-// A curved time-remap can reverse between keys. Find its visible turns at
-// screen resolution, then refine each extremum before inverting either side.
 Iterable<double> _curveTurns(BridgeClip clip, double from, double to,
     double pixels, double Function(double) time) sync* {
   if (!clip.retimed ||
@@ -296,8 +281,6 @@ Iterable<double> _curveTurns(BridgeClip clip, double from, double to,
   }
 }
 
-// A hold jumps at its next key. The strip interval ends immediately before
-// that instant; the following section owns the new value.
 double _interior(double t, double l, double r) =>
     t == r ? r - math.min((r - l) * .5, math.max(1.0, r.abs()) * 1e-14) : t;
 
@@ -392,10 +375,7 @@ class _StripDrawing {
   bool get valid => epochs.entries.every((e) => e.value == e.key.evictions);
   double x(double along) => (along - from) * scale;
 
-  // Project a source interval into the viewport, including fractional pixels
-  // at fit-to-timeline zoom. A freeze shows its single real frame.
   (double, double)? _bounds(_Section s, double lo, double hi) {
-    // A held still, or a placement beyond the source, holds the edge frame.
     if (lo <= 0) lo = double.negativeInfinity;
     if (hi >= s.source.length / s.source.fps) hi = double.infinity;
     if (s.a == s.b) {
@@ -470,8 +450,6 @@ class _StripDrawing {
         ink.shader = Gradient.linear(rect.centerLeft, rect.centerRight, colors,
             [for (var i = 0; i < count; i++) (i + .5) / count]);
       }
-      // A whole source page can be a fraction of a pixel on a long VOD.
-      // Antialias its exposed edge as real frames accumulate in that pixel.
       ink.isAntiAlias = exposed;
       canvas.drawRect(rect, ink);
       drawn = true;
@@ -480,8 +458,6 @@ class _StripDrawing {
   }
 
   bool draw(Canvas canvas, Iterable<_Arrival> arrivals, double now) {
-    // Clip the cached colors to a moving edge. Only the clip path changes on
-    // animation ticks. Finished sections keep their original pictures.
     final active = <({double left, double right, double revealed})>[];
     for (final a in arrivals) {
       for (final (l, r) in _affected(a.source, a.first, a.last)) {
@@ -497,9 +473,6 @@ class _StripDrawing {
     for (var i = 0; i < active.length; i++) {
       final left = active[i].left;
       var right = active[i].right, amount = active[i].revealed;
-      // Faster decoders can deliver several adjacent pages between vsyncs.
-      // Their contributions move one continuous front; a new arrival starts
-      // at zero and cannot jump the edge over unfinished frames.
       while (
           i + 1 < active.length && (active[i + 1].left - right).abs() < 1e-6) {
         final next = active[++i];
@@ -514,9 +487,6 @@ class _StripDrawing {
         feathers
             .add(Rect.fromLTRB(center - radius, 0, center + radius, height));
       }
-      // Two antialiased boundaries on the same fractional column would
-      // leave a colored pinprick ahead of the reveal. Extend the mask into
-      // empty space only, stopping at any already-indexed neighbor.
       final end = _ink(right, right + 1)
           .fold(right + 1, (x, part) => math.min(x, part.$2));
       final hidden = Path();
@@ -554,14 +524,10 @@ class _StripDrawing {
         canvas.drawPicture(tile.$1);
         continue;
       }
-      // Feather only the advancing tip. A finished tile draws its original
-      // picture directly, including while another part of the strip arrives.
       canvas.saveLayer(bounds, Paint());
       canvas.drawPicture(tile.$1);
       for (final feather in moving) {
         final area = feather.intersect(bounds);
-        // A little light along the rising shoulder gives dark footage a
-        // readable edge too. Source-atop preserves the footage's alpha.
         final ink = Paint()
           ..blendMode = BlendMode.srcATop
           ..shader = Gradient.linear(
@@ -600,7 +566,6 @@ class _StripDrawing {
   }
 }
 
-/// The panel owns scheduling and view mappings. Source data outlives it.
 class CutColorStrips {
   final CutColorStore store;
   final VoidCallback refresh, repaint;
@@ -645,8 +610,6 @@ class CutColorStrips {
     if (!value) _pump();
   }
 
-  // Give the viewer the video decoder while the playhead is moving. One
-  // outstanding page can finish. Repeated seeks extend the same quiet period.
   void deferForSeek() {
     _seekTimer?.cancel();
     _seekTimer = Timer(const Duration(milliseconds: 180), () {
@@ -769,8 +732,6 @@ class CutColorStrips {
 
   void _pump() {
     if (_busy || _paused || _disposed) return;
-    // Disk hits may be shown immediately anywhere. Only the source-wide
-    // forward pass is allowed to decode a missing page.
     for (final span in _spans) {
       final first = math.min(span.first, span.last);
       final last = math.max(span.first, span.last);
@@ -786,8 +747,6 @@ class CutColorStrips {
       _load(span, page, 0, false);
       return;
     }
-    // Restoring saved colors above uses no video decoder. Only new analysis
-    // competes with the viewer during the quiet period after a seek.
     if (_seekTimer != null) return;
     for (final span in _warm) {
       var page = _frontier[span.source] ?? 0;
@@ -873,8 +832,6 @@ class CutColorStrips {
       {double slip = 0}) {
     if (clip.sourceIsSolid || clip.sourceIsAdjustment || pxPerSecond <= 0 || view.isEmpty) return false;
     final id = clip.id.toString();
-    // An edit paints before the post-frame scheduler sees the new placement.
-    // Look up resident colors by footage and map them using this paint's clip.
     CutFrameColors? direct;
     _AngleMedia? nested;
     if (clip.sourceIsComp) {

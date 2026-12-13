@@ -1,7 +1,5 @@
 import 'dart:math';
 
-/// A vertical window into the Cut page's shared track coordinates.
-/// The picture stack grows upwards from the divider, sound downwards.
 class CutTrackPane {
   final int first, end;
   final double top, viewport, origin, extent;

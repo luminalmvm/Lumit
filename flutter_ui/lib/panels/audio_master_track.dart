@@ -4,16 +4,12 @@
 // The master's Volume is keyed in comp time, and its lane is the same lane
 // every track has, with the master's own automation mode.
 
-import 'dart:async';
-
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
-import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/mixer.dart';
 import 'package:provider/provider.dart';
-import 'package:uuid/uuid.dart';
 
 import '../icons/icons.dart';
 import '../icons/lumit_icon.dart' as glyph;
@@ -25,12 +21,9 @@ import '../state/ui_state.dart';
 import '../widgets/controls.dart';
 import 'audio_loudness.dart';
 import 'audio_meters_feed.dart';
-import 'audio_timeline_live.dart';
-import 'audio_timeline_zoom.dart' show mixAsSamples, waveBuckets;
 import 'automation_lane.dart';
 import 'automation_mode_chip.dart';
 import 'automation_pass_line.dart' show AutomationPassFeed;
-import 'audio_timeline_keys_frb.dart' show laneSelection;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'loudness_commands.dart' show loudnessMenuRows;
 import 'graph_maths.dart' show evaluateScalar;
@@ -38,12 +31,20 @@ import 'mixer_live.dart' show mixerRelease, mixerTouch;
 import 'mixer_meter.dart' show DbWell, MeterBand;
 import 'timeline_extras_frb.dart' show TimelineAxis, showMenuAt;
 import 'volume_band_frb.dart';
-import 'waveform_frb.dart';
 import 'timeline_snap.dart' show SnapTarget;
 
 /// The path the master's Volume lane keys are picked under, and the id its
 /// height is kept by.
 const String masterLaneId = 'master/volume';
+
+Set<int> _laneSelection(Set<String> selected, String laneId) {
+  final prefix = '$laneId#';
+  return {
+    for (final id in selected)
+      if (id.startsWith(prefix))
+        if (int.tryParse(id.substring(prefix.length)) case final i?) i,
+  };
+}
 
 class MasterTrack {
   bool open = false;
@@ -117,7 +118,6 @@ class MasterTrack {
     required ValueNotifier<Set<String>> picked,
     required void Function(String id, bool additive) onSelectKey,
     required AutomationPassFeed pass,
-    required WaveformStyle style,
     List<SnapTarget> snapTargets = const [],
     bool magnet = true,
     required VoidCallback onChanged,
@@ -141,13 +141,7 @@ class MasterTrack {
             fpsNum: fpsExact.$1,
             fpsDen: fpsExact.$2,
             height: lane.height,
-            peaks: null,
-            originSeconds: 0,
-            secondsPerPixel: 0,
-            left: 0,
-            right: axis.width,
-            style: style,
-            selected: laneSelection(selected, lane.id),
+            selected: _laneSelection(selected, lane.id),
             onSelectKey: (index, additive) =>
                 onSelectKey('${lane.id}#$index', additive),
             onMarquee: (caught, additive) => picked.value = {
@@ -214,114 +208,6 @@ class MasterTrack {
       ],
     );
   }
-}
-
-/// A mix's picture over the lanes' window: the comp's whole mix, or with a
-/// [bus] the sum of what is routed to it. The mix changes with every edit, so
-/// the document revision is part of what it was fetched for.
-class MixPeaks {
-  final UuidValue? bus;
-
-  MixPeaks({this.bus});
-
-  BridgeAudioPeaks? peaks;
-  String? _peakKey;
-  String? _askKey;
-  int _asks = 0;
-  final _reads = WaveformReads();
-  Timer? _retry;
-
-  /// An empty answer is the engine still preparing the mix, or a machine with
-  /// nothing to play it through: [retry] is asked after a moment, a handful of
-  /// times, then left until the window or the document moves. [onPeaks] runs
-  /// when a picture lands.
-  void refresh({
-    required CompositionReference comp,
-    required double viewStart,
-    required double viewEnd,
-    required double pixels,
-    required String stamp,
-    required VoidCallback onPeaks,
-    required VoidCallback retry,
-  }) {
-    final request = WaveformRequest.forView(
-        startSeconds: viewStart, endSeconds: viewEnd, pixels: pixels);
-    if (request == null) return;
-    final key = '${request.key}|$stamp';
-    if (_peakKey == key) return;
-    if (_askKey != key) {
-      _asks = 0;
-      _askKey = key;
-    }
-    _peakKey = key;
-    _reads.request<BridgeAudioPeaks?>('mix', () async {
-      final got = await busPeaks(comp,
-          bus: bus, startSeconds: request.startSeconds,
-          endSeconds: request.endSeconds, buckets: waveBuckets(request));
-      if (got == null || got.buckets == 0) return got;
-      return mixAsSamples(got, request, (viewEnd - viewStart) / pixels);
-    }, (got) {
-      if (_peakKey != key || got == null) return;
-      if (got.buckets == 0) {
-        if (_asks >= 12) return;
-        _asks += 1;
-        _retry?.cancel();
-        _retry = Timer(waveMixRetry(_asks), () {
-          _retry = null;
-          if (_peakKey != key) return;
-          _peakKey = null;
-          retry();
-        });
-        return;
-      }
-      peaks = got;
-      onPeaks();
-    }, onError: () {
-      if (_peakKey == key) _peakKey = null;
-    });
-  }
-
-  void dispose() {
-    _retry?.cancel();
-    _reads.clear();
-    _peakKey = 'closed';
-  }
-
-}
-
-/// Each of [buses]' mixes over the lanes' window, held in [mixes] by layer
-/// id. A bus that has left the list keeps nothing.
-void refreshBusMixes(
-  Map<String, MixPeaks> mixes,
-  Iterable<BridgeLayerEntry> buses, {
-  required CompositionReference comp,
-  required double viewStart,
-  required double viewEnd,
-  required double pixels,
-  required String stamp,
-  required VoidCallback onPeaks,
-  required VoidCallback retry,
-}) {
-  final live = <String>{};
-  for (final bus in buses) {
-    final id = bus.layer.internallayerId.toString();
-    live.add(id);
-    mixes
-        .putIfAbsent(id, () => MixPeaks(bus: bus.layer.internallayerId))
-        .refresh(
-            comp: comp,
-            viewStart: viewStart,
-            viewEnd: viewEnd,
-            pixels: pixels,
-            stamp: stamp,
-            onPeaks: onPeaks,
-            retry: retry);
-  }
-  mixes.removeWhere((id, mix) {
-    if (live.contains(id)) return false;
-    mix.dispose();
-    return true;
-  });
 }
 
 class MasterOutlineRow extends StatelessWidget {

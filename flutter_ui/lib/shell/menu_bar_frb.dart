@@ -2661,6 +2661,7 @@ Future<void> newLayerFrb(BuildContext context, LumitUiState ui,
         return;
     }
   }
+  if (!context.mounted) return;
   final row = newLayerRow(ui, comp);
   final asks = action == 'layer.new.solid' || action == 'layer.new.light.point';
   final made = asks

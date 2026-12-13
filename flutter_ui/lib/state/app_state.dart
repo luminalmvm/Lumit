@@ -1,4 +1,3 @@
-
 import 'dart:async';
 import 'dart:io' show Directory, File, exit;
 
@@ -1103,8 +1102,6 @@ class LumitState extends ChangeNotifier {
     // is a crash. They are offered back before anything else is done to it.
     // A guest's copy has its own from the edits kept for it.
     if (crashed) {
-      // The recovery dialog owns the next step. Release the opening card
-      // so its autosave action can open a different file.
       previewReady();
       try {
         if (launch && _offerRecovery == null) {
@@ -1116,8 +1113,6 @@ class LumitState extends ChangeNotifier {
       }
       if (!identical(project, opened)) return;
     }
-    // On a file launch the timeline and its session are now live. The Viewer
-    // has its own progress indicator while the first frame is rendering.
     if (launch) previewReady();
     _tellOpened(opened, path);
   }

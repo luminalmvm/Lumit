@@ -200,8 +200,8 @@ Not interchangeable.
 | **Compositing timeline** | Panel showing a comp's layer stack, properties and animation against time |
 | **NLE timeline** | Panel showing a comp's Video and Audio tracks for clip editing. The Cut workspace opens this panel |
 | **Timeline** | A comp's contents against time. Also the name of the settings page for timeline controls |
-| **Cut timeline** | The same layers as tracks of clips, for cutting |
-| **Transcript panel** | What the Cut timeline's composition says, or the source view's footage, as text. Deleting, moving or copying words cuts the composition to match |
+| **Audio timeline** | The NLE timeline showing Audio tracks, buses and the Master mix in the Audio workspace |
+| **Transcript panel** | What the NLE timeline's composition says, or the source view's footage, as text. Deleting, moving or copying words cuts the composition to match |
 | **Filler words** | Hesitations such as *um*, phrases said only to fill, and words said twice in a row, which the Transcript panel finds and takes out |
 | **Pause** | A silence between two words while transcribed speech plays on. A stretch with no transcribed speech under it is a **break** |
 | **Source view** | A Viewer view of one footage item, with **In** and **Out** marks on the stretch to place |
@@ -249,7 +249,7 @@ Not interchangeable.
 - **To track** something through a shot is the trade's verb and stays. A track is one
   followed feature, never a timeline row.
 - **To clip** in keying and colour (clip black, clipped highlights) stays.
-- The Audio timeline and Cut timeline panels call their rows tracks, in their own strings
+- The Audio timeline and NLE timeline panels call their rows tracks, in their own strings
   and files only. Everywhere else it's a Sequence layer, with `audio_only` set for sound.
 - The Retime graph labels its lenses Time and Velocity. Speed stays the word for the
   quantity.

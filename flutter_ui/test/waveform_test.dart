@@ -169,7 +169,6 @@ void main() {
       ), const Size(100, 40));
       final settled = draw(null);
       final growing = draw(70);
-      // At x=70 the leading edge has not yet crossed the whole clip.
       for (final top in [0.0, 20.0]) {
         _Stroke at(List<_Stroke> wave, double x) =>
             wave.firstWhere((s) => s.a.dx == x && s.a.dy >= top);

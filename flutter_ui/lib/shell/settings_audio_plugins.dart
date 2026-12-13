@@ -8,10 +8,11 @@ extension _AudioPluginSettings on _SettingsWindowState {
         _updatePluginSettings(() => _audioPlugins = plugins);
       }
     } catch (_) {
-      if (mounted)
+      if (mounted) {
         context
             .read<LumitState>()
             .postNotice(l10n.audioPluginsReadFailed, error: true);
+      }
     }
   }
 
@@ -160,8 +161,9 @@ extension _AudioPluginSettings on _SettingsWindowState {
                 onPressed: ready
                     ? () async {
                         final folder = await pickFolder();
-                        if (mounted && folder != null)
+                        if (mounted && folder != null) {
                           await _changeAudioPluginFolder(folder, add: true);
+                        }
                       }
                     : null,
                 child: Text(l10n.chooseEllipsis, style: t.small),

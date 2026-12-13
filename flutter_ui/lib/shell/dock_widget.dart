@@ -88,14 +88,7 @@ double panelMinWidth(Panel panel) => switch (panel) {
       // The Beats section's widest row: a label, the BPM well, Tap and the
       // phase chips.
       Panel.audio => 260,
-      // The Audio timeline's own outline row, measured cell by cell: 8 of pad,
-      // three switch cells at 22, the gap, a 16 twirl, the 18 number, the
-      // label dot and their four 8-px gaps, a name worth reading, the Spectral
-      // chip and the 10 trailing inset. That comes to 278, and the board draws
-      // the column at 300.
-      Panel.audioTimeline => 300,
-      // The track headers' column and a lane of time beside it.
-      Panel.cutTimeline => 260,
+      Panel.audioTimeline || Panel.cutTimeline => 260,
       // A label and a value well side by side, which is every row they have.
       Panel.text => 220,
       Panel.paragraph => 220,

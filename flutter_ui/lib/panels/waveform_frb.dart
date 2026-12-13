@@ -1,20 +1,3 @@
-// Drawing a waveform: the single wave, the multiwave stack, and the rule that
-// decides which stretch of audio to ask the engine for.
-//
-// In plain terms: the engine hands back a *summary* of a stretch of sound —
-// for each bucket, how far the signal swung down, how far it swung up, and how
-// much energy it carried. This file turns that into pixels, and works out what
-// to ask for in the first place.
-//
-// Two things make it more than a for-loop over buckets.
-//
-// **The resolution follows the zoom.** A summary is only ever as detailed as
-// the window it was taken over, so a lane asks for the stretch it is actually
-// showing, at one bucket per pixel column. Zoom in and it asks again over a
-// shorter stretch, and the wave gains detail instead of growing blocky.
-// [WaveformRequest] is that ask, and it deliberately rounds itself off so that
-// nudging the scrollbar does not send a fresh request per pointer move.
-//
 // **The multiwave.** One wave says how loud a moment is and nothing about what
 // is in it: a mastered track is a solid block whether it is a kick, a snare or
 // a vocal. So the engine can split the sound into three bands and summarise

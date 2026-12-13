@@ -40,11 +40,8 @@ void main() {
     ));
     await tester.pump();
 
-    final name =
-        find.byKey(ValueKey<String>('tl-name-${layer.internallayerId}'));
-    await tester.tap(name);
-    await tester.pump(kDoubleTapMinTime);
-    await tester.tap(name);
+    await tester.tap(
+        find.byKey(ValueKey('tl-twirl-clips-${layer.internallayerId}')));
     await tester.pumpAndSettle();
 
     var clips = layer.getClips()
@@ -52,6 +49,7 @@ void main() {
     final outgoing = clips[0];
     final incoming = clips[1];
 
+    expect(find.byKey(ValueKey('seq-clip-${outgoing.id}')), findsOneWidget);
     expect(find.byKey(ValueKey<String>('seq-crossfade-${outgoing.id}')),
         findsNothing,
         reason: 'a butt cut gets no crossfade');

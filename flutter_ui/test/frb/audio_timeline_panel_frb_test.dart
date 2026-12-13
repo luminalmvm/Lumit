@@ -1,4 +1,3 @@
-
 import 'dart:io';
 import 'dart:ui' show PictureRecorder, ImageByteFormat;
 
@@ -9,17 +8,15 @@ import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lumit_flutter/l10n/strings.dart';
 import 'package:lumit_flutter/main.dart';
-import 'package:lumit_flutter/panels/audio_timeline_fades_frb.dart'
-    show ClipFadePainter;
-import 'package:lumit_flutter/panels/audio_timeline_panel_frb.dart';
+import 'package:lumit_flutter/panels/audio_timeline_clips_frb.dart' show audioClipGainY;
+import 'package:lumit_flutter/panels/cut_timeline_tracks.dart' show cutClipBox;
+import 'package:lumit_flutter/panels/panels_frb.dart' show buildPanelBodyFrb;
 import 'package:lumit_flutter/panels/cut_timeline_lane.dart' show CutTrackPainter;
 import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/timeline_lane_bottom_bar_frb.dart';
-import 'package:lumit_flutter/panels/timeline_source_wave.dart' show SourceWavePainter;
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart'
-    show clipFillAlpha, TimelineRuler;
+    show TimelineRuler;
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart'
     show TimelinePanelFrb;
 import 'package:lumit_flutter/src/rust/api/cut.dart' show BridgeCutResult;
@@ -34,7 +31,7 @@ import 'package:lumit_flutter/state/comp_time.dart' show writeMarkers;
 import 'package:uuid/uuid.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:lumit_flutter/widgets/controls.dart'
-    show SubmenuRow, closeLumitPopups, lumitPopupOpen;
+    show closeLumitPopups, lumitPopupOpen;
 
 import 'frb_test_support.dart';
 
@@ -126,12 +123,33 @@ class _Calls extends BaseHandler {
 
 void main() {
   final calls = _Calls();
+  final audioPanel = Builder(
+    builder: (context) => buildPanelBodyFrb(context, Panel.audioTimeline.pane()),
+  );
+
+  Finder laneOf(LayerReference layer) =>
+      find.byKey(ValueKey('ctl-lane-${layer.internallayerId}'));
+
+  CutTrackPainter painterOf(WidgetTester tester, LayerReference layer) =>
+      tester.widget<CustomPaint>(laneOf(layer)).painter! as CutTrackPainter;
+
+  Rect clipBox(WidgetTester tester, LayerReference layer, BridgeClip clip) {
+    final lane = tester.getRect(laneOf(layer));
+    final axis = painterOf(tester, layer).axis;
+    final (x, width) = cutClipBox(axis, clip.startFrame, clip.endFrame);
+    return Rect.fromLTWH(lane.left + x, lane.top, width, lane.height);
+  }
+
+  void focusAudio(LumitUiState ui) {
+    ui.workspace.applyWorkspacePreset(WorkspacePreset.audio);
+    ui.activePane.value = Panel.audioTimeline.pane();
+  }
 
   setUpAll(() => initEngineForTests(handler: calls));
 
   /// A comp with one of each kind of track: a music layer, which is a track
   /// with a lane of its own, and the sound from a placed composition.
-  Future<({dynamic ui, CompositionReference comp, String music, String nested, String picture})>
+  Future<({LumitUiState ui, CompositionReference comp, String music, String nested, String picture})>
       mount(WidgetTester tester) async {
     final p = freshProject();
     final wav = p.state.project!.importFootage(path: _toneWavFile());
@@ -146,11 +164,12 @@ void main() {
     p.uiState.setSelectedComp(scene);
     p.uiState.model.refresh();
 
+    focusAudio(p.uiState);
     tester.view.physicalSize = const Size(1280, 600);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(hostPanel(
-      child: const AudioTimelinePanelFrb(),
+      child: audioPanel,
       state: p.state,
       uiState: p.uiState,
       size: const Size(1280, 600),
@@ -167,80 +186,36 @@ void main() {
       (tester) async {
     final p = await mount(tester);
 
-    expect(find.text(l10n.panelAudioTimeline), findsOneWidget,
-        reason: 'the tab strip names this panel, not the Timeline');
-    expect(find.byKey(ValueKey<String>('atl-row-${p.music}')), findsOneWidget,
-        reason: 'the music layer is a track');
-    expect(find.byKey(ValueKey<String>('atl-lane-mode-${p.music}')),
-        findsOneWidget,
-        reason: 'a track wears the lane-mode chip at the right of its row');
-    // The drawn box, not the hit area: the tap takes the row's height so the
-    // chip is easy to hit, and the box takes only its text's.
-    expect(
-        tester
-            .getSize(find
-                .descendant(
-                    of: find
-                        .byKey(ValueKey<String>('atl-lane-mode-${p.music}')),
-                    matching: find.byType(Container))
-                .first)
-            .height,
-        lessThan(20),
-        reason: 'the chip is one line of text tall, not the whole track');
-    final placement = p.comp.getLayers()
-        .firstWhere((layer) => layer.internallayerId.toString() == p.music)
-        .getClips().single;
-    expect(find.byKey(ValueKey<String>('atl-clip-${placement.id}')), findsOneWidget);
-
-    expect(find.byKey(ValueKey<String>('atl-row-${p.nested}')), findsOneWidget,
-        reason: 'a precomp has its own sound track');
-    expect(find.byKey(ValueKey<String>('atl-detach-${p.picture}')), findsOneWidget);
-    expect(find.byKey(ValueKey<String>('atl-lane-mode-${p.picture}')), findsNothing);
-
-    expect(
-        find.byKey(ValueKey<String>('tl-volume-band-${p.music}')), findsNothing,
-        reason: "the track's Volume is not on this panel's lanes: it keeps "
-            'its row under the twirl, and a clip wears its own gain line '
-            'in its place');
+    for (final id in [p.music, p.nested]) {
+      final layer = p.comp.getLayers()
+          .firstWhere((layer) => layer.internallayerId.toString() == id);
+      expect(find.byKey(ValueKey('ctl-row-$id')), findsOneWidget);
+      expect(painterOf(tester, layer).track.clips.single.id, layer.getClips().single.id);
+    }
+    expect(find.byKey(ValueKey('ctl-row-${p.picture}')), findsNothing);
   });
 
-  testWidgets('the first edit marks the comp mixed, and only the first',
+  testWidgets('viewing and muting in Audio never adds a Sound mix edit',
       (tester) async {
     final p = await mount(tester);
-    expect(p.comp.soundMix(), isFalse,
-        reason: 'looking at a comp writes nothing: the mark is an edit (§2)');
-
-    // Every generated call goes through this handler, so counting is how a
-    // second write is caught.
-    const mark = 'composition_reference_set_sound_mix';
+    final music = p.comp.getLayers().firstWhere(
+        (layer) => layer.internallayerId.toString() == p.music);
+    final before = music.getInfo().switches.audible;
     calls
       ..reset()
       ..counting = true;
-    for (var i = 0; i < 10; i++) {
-      await tester.pump(const Duration(milliseconds: 16));
-    }
-    expect(calls.byName[mark] ?? 0, 0,
-        reason: 'a comp on show was marked, which is an undo step for looking '
-            'at it:\n${calls.ranking()}');
-
-    await tester.tap(find.byKey(ValueKey<String>('atl-audible-${p.music}')));
-    await settleFrb(tester, minRounds: 3);
-    expect(p.comp.soundMix(), isTrue,
-        reason: 'the first edit made here is what marks the comp mixed');
-    expect(calls.byName[mark] ?? 0, 1);
-
-    await tester.tap(find.byKey(ValueKey<String>('atl-audible-${p.music}')));
+    await tester.tap(find.byKey(ValueKey('ctl-audible-${p.music}')));
     await settleFrb(tester, minRounds: 3);
     calls.counting = false;
-    expect(calls.byName[mark] ?? 0, 1,
-        reason: 'a comp already marked was marked again, which is an undo '
-            'step per edit:\n${calls.ranking()}');
+    expect(music.getInfo().switches.audible, !before);
+    expect(p.comp.soundMix(), isFalse);
+    expect(calls.byName['composition_reference_set_sound_mix'] ?? 0, 0);
   });
 
   testWidgets('a press on a track picks its layer and lights the name',
       (tester) async {
     final p = await mount(tester);
-    final name = find.byKey(ValueKey<String>('atl-name-${p.music}'));
+    final name = find.byKey(ValueKey<String>('ctl-name-${p.music}'));
     final resting = tester.widget<Text>(name).style;
 
     await tester.tap(name);
@@ -251,7 +226,7 @@ void main() {
     expect(tester.widget<Text>(name).style, isNot(resting),
         reason: "a picked track's name reads at full strength");
 
-    await tester.tap(find.byKey(ValueKey<String>('atl-name-${p.nested}')));
+    await tester.tap(find.byKey(ValueKey<String>('ctl-name-${p.nested}')));
     await tester.pump();
     expect(p.ui.selectedLayer.value?.internallayerId.toString(), p.nested);
 
@@ -262,7 +237,7 @@ void main() {
     await settleFrb(tester, minRounds: 3);
     final clip = music.getClips().single;
     p.ui.selectTimelineClip(music, clip.id);
-    await tester.tap(find.byKey(ValueKey<String>('atl-audible-${p.music}')));
+    await tester.tap(find.byKey(ValueKey<String>('ctl-audible-${p.music}')));
     await tester.pump();
     expect(p.ui.cutClip.value?.clip, clip.id);
   });
@@ -315,14 +290,15 @@ void main() {
     p.uiState.setSelectedComp(scene);
     p.uiState.model.refresh();
 
+    focusAudio(p.uiState);
     tester.view.physicalSize = size;
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(hostPanel(
       child: beside == null
-          ? const AudioTimelinePanelFrb()
+          ? audioPanel
           : Column(children: [
-              const Expanded(child: AudioTimelinePanelFrb()),
+              Expanded(child: audioPanel),
               Expanded(child: beside),
             ]),
       state: p.state,
@@ -358,7 +334,7 @@ void main() {
     expect(project.historyEntries().length, history);
   });
 
-  testWidgets('an Audio razor follows the shared Linked switch', (tester) async {
+  testWidgets('an Audio razor cuts sound without splitting hidden picture', (tester) async {
     final session = freshProject();
     final ui = session.uiState;
     final project = session.state.project!;
@@ -376,15 +352,15 @@ void main() {
     final start = sound.getClips().single;
     expect(start.link, isNotNull);
     expect(start.link, picture.getClips().single.link);
-    ui.workspace.applyWorkspacePreset(WorkspacePreset.audio);
+    focusAudio(ui);
     ui.setSelectedComp(scene);
     ui.model.refresh();
-    await tester.pumpWidget(hostPanel(child: const AudioTimelinePanelFrb(),
+    await tester.pumpWidget(hostPanel(child: audioPanel,
         state: session.state, uiState: ui));
     await settleFrb(tester, minRounds: 3);
     Future<void> cut(int frame) async {
       final item = sound.getClips().first;
-      final box = tester.getRect(find.byKey(ValueKey('atl-clip-${item.id}')));
+      final box = clipBox(tester, sound, item);
       final where = Offset(box.left + box.width * frame / (item.endFrame - item.startFrame), box.bottom - 6);
       ui.tools.select(ToolMode.razor);
       await tester.pump();
@@ -393,38 +369,38 @@ void main() {
     }
     await cut(start.endFrame ~/ 2);
     expect(sound.getClips(), hasLength(2));
-    expect(picture.getClips().map((c) => (c.startFrame, c.endFrame, c.link)),
-        sound.getClips().map((c) => (c.startFrame, c.endFrame, c.link)));
+    expect(picture.getClips(), hasLength(1));
     ui.cutLinked.value = false;
     await cut(sound.getClips().first.endFrame ~/ 2);
     expect(sound.getClips(), hasLength(3));
-    expect(picture.getClips(), hasLength(2));
+    expect(picture.getClips(), hasLength(1));
   });
 
   testWidgets('scrolling draws the newly visible part of a source waveform',
       (tester) async {
     final session = await mountClips(tester);
     final id = session.top.getClips().single.id.toString();
-    final wave = find.byKey(ValueKey<String>('atl-clip-wave-$id'));
-    final painting = find.descendant(of: wave, matching: find.byType(CustomPaint)).first;
-    SourceWavePainter picture() => tester.widget<CustomPaint>(painting).painter! as SourceWavePainter;
+    CutTrackPainter picture() => painterOf(tester, session.top);
     final bar = tester.widget<LaneBottomBar>(find.byType(LaneBottomBar));
     bar.onZoomLive(32);
     await tester.pump();
-    await settleFrb(tester, until: () => picture().views.hasSound(id));
+    await settleFrb(tester, until: () => picture().sourceWaves.hasSound(id));
     final painter = picture();
-    expect(painter.views.hasSound(id), isTrue);
-    final target = .30 / painter.step;
+    expect(painter.sourceWaves.hasSound(id), isTrue);
+    final target = .42 * painter.axis.perFrame * painter.fps;
     expect(target, greaterThan(bar.hScroll.position.viewportDimension));
     bar.hScroll.jumpTo(target);
     await tester.pump();
     await settleFrb(tester);
     final current = picture();
-    expect(current.views, same(painter.views));
-    final rect = tester.getSize(painting);
+    expect(current.sourceWaves, same(painter.sourceWaves));
+    final rect = tester.getSize(laneOf(session.top));
     final pixels = await tester.runAsync(() async {
       final recorder = PictureRecorder();
-      current.paint(Canvas(recorder)..translate(current.contentLeft - target, 0), rect);
+      final canvas = Canvas(recorder)..translate(-target, 0);
+      final box = Offset.zero & rect;
+      current.sourceWaves.paint(canvas, id, box, target, target + 32,
+          1 / (current.axis.perFrame * current.fps), 0, 0, current.colours.lift);
       final picture = recorder.endRecording();
       final image = await picture.toImage(32, rect.height.ceil());
       final data = await image.toByteData(format: ImageByteFormat.rawRgba);
@@ -606,24 +582,11 @@ void main() {
     await settleFrb(tester);
   });
 
-  /// A point on a clip's box that is the clip's own: below the header strip,
-  /// and clear of the gain line, which lies at the top of the box until it is
-  /// pulled down.
-  Offset onBody(WidgetTester tester, BridgeClip clip, {double fromRight = 0}) {
-    final box =
-        tester.getRect(find.byKey(ValueKey<String>('atl-clip-${clip.id}')));
+  Offset onBody(WidgetTester tester, LayerReference layer, BridgeClip clip,
+      {double fromRight = 0}) {
+    final box = clipBox(tester, layer, clip);
     return Offset(
         fromRight > 0 ? box.right - fromRight : box.center.dx, box.bottom - 6);
-  }
-
-  double fillAlpha(WidgetTester tester, BridgeClip clip) {
-    final box = tester.widget<Container>(find
-        .descendant(
-          of: find.byKey(ValueKey<String>('atl-clip-${clip.id}')),
-          matching: find.byType(Container),
-        )
-        .first);
-    return (box.decoration! as BoxDecoration).color!.a;
   }
 
   testWidgets('an edge drag trims the clip', (tester) async {
@@ -631,7 +594,7 @@ void main() {
     final before = p.top.getClips().single;
 
     final gesture =
-        await tester.startGesture(onBody(tester, before, fromRight: 4));
+        await tester.startGesture(onBody(tester, p.top, before, fromRight: 4));
     await tester.pump();
     await gesture.moveBy(const Offset(-100, 0));
     await tester.pump();
@@ -649,16 +612,12 @@ void main() {
     final before = p.top.getClips().single;
     expect(before.fadeIn.seconds, 0, reason: 'a fresh clip does not fade');
 
-    final corner = find.byKey(ValueKey<String>('atl-fade-in-${before.id}'));
-    expect(corner, findsOneWidget,
-        reason: 'each top corner carries the handle that drags its fade');
-    final gesture = await tester.startGesture(tester.getCenter(corner));
+    final box = clipBox(tester, p.top, before);
+    final gesture = await tester.startGesture(box.topLeft + const Offset(2, 5));
     await tester.pump();
     await gesture.moveBy(const Offset(90, 0));
     await tester.pump();
-    expect(
-        find.byKey(const ValueKey<String>('atl-fade-readout')), findsOneWidget,
-        reason: 'the length of the fade shows while it is being dragged');
+    expect(painterOf(tester, p.top).drag.value?.fade, isTrue);
     await gesture.up();
     await settleFrb(tester, minRounds: 3);
 
@@ -667,6 +626,18 @@ void main() {
         reason: 'the corner was dragged inward and no fade was written');
     expect(after.startFrame, before.startFrame,
         reason: 'a fade is not a trim: the clip is where it was');
+    await tester.tapAt(Offset(box.left + 25, box.bottom - 6),
+        kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('ctl-fade-custom')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('atl-fade-preset-slow')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('atl-fade-apply')));
+    await settleFrb(tester, minRounds: 3);
+    final edited = p.top.getClips().single;
+    expect(edited.fadeIn.shape, const BridgeClipFadeShape.slow());
+    expect(edited.fadeIn.seconds, closeTo(after.fadeIn.seconds, 0.0005));
   });
 
   testWidgets('a drag on the gain line writes the clip gain once',
@@ -687,22 +658,15 @@ void main() {
     p.ui.model.refresh();
     await settleFrb(tester, minRounds: 3);
 
-    final lane =
-        find.byKey(ValueKey<String>('atl-fades-${p.top.internallayerId}'));
-    double rampTop() =>
-        (tester.widget<CustomPaint>(lane).painter! as ClipFadePainter)
-            .topOf(clip.id.toString(), tester.getSize(lane).height);
-    final corner = find.byKey(ValueKey<String>('atl-fade-in-${clip.id}'));
-    final wasTop = rampTop();
-    final wasCorner = tester.getCenter(corner).dy;
-
-    final line = find.byKey(ValueKey<String>('atl-gain-${clip.id}'));
-    expect(line, findsOneWidget, reason: 'every clip wears its own gain line');
+    final box = clipBox(tester, p.top, clip);
+    Offset line() => Offset(box.center.dx, box.top +
+        audioClipGainY(p.top.getClips().single.gainDb, box.height));
+    final wasTop = line().dy;
     const write = 'layer_reference_set_clip_gain';
     calls
       ..reset()
       ..counting = true;
-    final gesture = await tester.startGesture(tester.getCenter(line));
+    final gesture = await tester.startGesture(line());
     await tester.pump();
     for (var i = 0; i < 4; i++) {
       await gesture.moveBy(const Offset(0, 6));
@@ -711,10 +675,7 @@ void main() {
     expect(calls.byName[write] ?? 0, 0,
         reason: 'a pointer move wrote the gain, so a drag is as many undo '
             'steps as it has pixels:\n${calls.ranking()}');
-    expect(find.byKey(ValueKey<String>('atl-gain-readout-${clip.id}')),
-        findsOneWidget,
-        reason: 'the level shows beside the line while it is dragged');
-
+    expect(painterOf(tester, p.top).gain.value?.db, lessThan(0));
     await gesture.up();
     await settleFrb(tester, minRounds: 3);
     calls.counting = false;
@@ -723,19 +684,16 @@ void main() {
             '${calls.ranking()}');
     expect(p.top.getClips().single.gainDb, lessThan(0),
         reason: 'the line was pulled down and the clip is no quieter');
-    expect(rampTop(), greaterThan(wasTop),
-        reason: 'the ramp still rises to the top of the box rather than to '
-            "the clip's own gain line");
-    expect(tester.getCenter(corner).dy, greaterThan(wasCorner),
-        reason: 'and the corner handle came down on to the line with it');
+    expect(line().dy, greaterThan(wasTop));
+    expect(p.top.getClips().single.fadeIn.seconds, closeTo(0.2, 0.001));
 
     // The line takes every press that lands on it, so the clip's own menu has
     // to be reachable through it.
-    final menu = await tester.startGesture(tester.getCenter(line),
+    final menu = await tester.startGesture(line(),
         kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
     await menu.up();
     await tester.pumpAndSettle();
-    expect(find.byKey(ValueKey<String>('atl-clip-split-${clip.id}')),
+    expect(find.byKey(const ValueKey('ctl-menu-split')),
         findsOneWidget,
         reason: 'a right click on the gain line found no way to the clip menu');
     closeLumitPopups();
@@ -748,7 +706,7 @@ void main() {
     p.ui.tools.select(ToolMode.razor);
     await tester.pump();
 
-    await tester.tapAt(onBody(tester, clip));
+    await tester.tapAt(onBody(tester, p.top, clip));
     await settleFrb(tester, minRounds: 3);
 
     expect(p.top.getClips().length, 2,
@@ -760,7 +718,7 @@ void main() {
     final p = await mountClips(tester);
     final clip = p.top.getClips().single;
     final box =
-        tester.getRect(find.byKey(ValueKey<String>('atl-clip-${clip.id}')));
+        clipBox(tester, p.top, clip);
 
     tester
         .widget<DragTarget<Object>>(find.byType(DragTarget<Object>).first)
@@ -781,7 +739,7 @@ void main() {
     final p = await mountClips(tester);
     final clip = p.top.getClips().single;
     final box =
-        tester.getRect(find.byKey(ValueKey<String>('atl-clip-${clip.id}')));
+        clipBox(tester, p.top, clip);
     final cancelled = await tester.startGesture(Offset(box.right + 40, box.center.dy));
     await cancelled.moveBy(const Offset(80, 0));
     await cancelled.cancel();
@@ -795,12 +753,11 @@ void main() {
     expect(range!.end, greaterThan(range.start));
 
     final other = p.bottom.getClips().single;
-    final target =
-        tester.getRect(find.byKey(ValueKey<String>('atl-clip-${other.id}')));
-    final from = onBody(tester, clip);
+    final target = clipBox(tester, p.bottom, other);
+    final from = onBody(tester, p.top, clip);
     final gesture = await tester.startGesture(from);
     await tester.pump();
-    await gesture.moveBy(Offset(0, target.center.dy - from.dy));
+    await gesture.moveBy(Offset(box.width * .6, target.center.dy - from.dy));
     await tester.pump();
     await gesture.up();
     await settleFrb(tester, minRounds: 4);
@@ -809,43 +766,40 @@ void main() {
     expect(p.ui.cutClip.value, (layer: p.bottom, clip: clip.id));
     expect(p.ui.model.layers.length, 2,
         reason: 'moving the last clip keeps its layer and its mix');
-    expect(p.bottom.getClips().length, 2,
+    expect(p.bottom.getClips().map((item) => item.id), unorderedEquals([clip.id, other.id]),
         reason: 'and landed on the one below, over what was already there');
   });
 
-  testWidgets('the clip header bypasses its stack and offers audio plugins',
+  testWidgets('the audio clip menu bypasses its stack and offers audio plugins',
       (tester) async {
     final p = await mountClips(tester);
     final clip = p.top.getClips().single;
-    expect(clip.fx, isTrue, reason: 'a clip is heard through its stack');
-
-    await tester.tap(find.byKey(ValueKey<String>('atl-clip-fx-${clip.id}')));
-    await settleFrb(tester, minRounds: 2);
-    expect(p.top.getClips().single.fx, isFalse,
-        reason: "the clip's own switch bypasses the clip's own stack");
-    expect(fillAlpha(tester, clip), closeTo(clipFillAlpha, 0.001),
-        reason: 'pressing a control is not also picking the clip under it');
-
-    await tester
-        .tap(find.byKey(ValueKey<String>('atl-clip-add-effect-${clip.id}')));
-    await tester.pump();
-    expect(lumitPopupOpen, isTrue,
-        reason: 'the add-effect menu drops from the button');
-    final sound = listEffects().where((e) => e.category == 'audio').toList();
-    expect(sound, isNotEmpty, reason: 'the built-in suite is in the catalogue');
-    expect(listEffects().where((e) => e.category != 'audio'), isNotEmpty,
-        reason: 'the filter is only worth asserting if it left something out');
-    expect(find.byType(SubmenuRow), findsOneWidget);
-    expect(find.byKey(const ValueKey<String>('fx-category-audio')),
-        findsOneWidget);
-
-    await tester.tap(find.byKey(const ValueKey<String>('fx-category-audio')));
-    await tester.pump();
-    for (final label in ['Gain', 'Parametric EQ', 'Compressor', 'Reverb']) {
-      expect(find.text(label), findsOneWidget, reason: '$label is offered');
+    final sound = listEffects().where((e) => e.category == 'audio');
+    expect(sound, isNotEmpty);
+    p.top.addClipEffect(clip: clip.id, name: sound.first.name);
+    p.ui.model.refresh();
+    await settleFrb(tester, minRounds: 3);
+    Future<void> menu() async {
+      await tester.tapAt(onBody(tester, p.top, clip),
+          kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+      expect(lumitPopupOpen, isTrue);
     }
-    expect(find.text('Gaussian blur'), findsNothing,
-        reason: 'and nothing that draws pixels is');
+    await menu();
+    final bypass = find.byKey(const ValueKey('ctl-menu-bypass-fx'));
+    await tester.ensureVisible(bypass);
+    await tester.tap(bypass);
+    await settleFrb(tester, minRounds: 3);
+    expect(p.top.getClips().single.fx, isFalse);
+    await menu();
+    final effects = find.byKey(const ValueKey('ctl-menu-add-audio-effect'));
+    await tester.ensureVisible(effects);
+    await tester.tap(effects);
+    await tester.pumpAndSettle();
+    for (final effect in sound) {
+      expect(find.byKey(ValueKey('audio-add-effect-${effect.name}')), findsOneWidget);
+    }
+    expect(find.byKey(const ValueKey('audio-add-effect-blur')), findsNothing);
     closeLumitPopups();
     await tester.pump();
   });
@@ -854,7 +808,7 @@ void main() {
       (tester) async {
     final p = await mountClips(tester, beside: const TimelinePanelFrb());
     final clip = p.top.getClips().single;
-    await tester.tapAt(onBody(tester, clip));
+    await tester.tapAt(onBody(tester, p.top, clip));
     await tester.pump();
 
     // The layer Timeline mounted last and took the slot; the Audio timeline
@@ -892,8 +846,8 @@ void main() {
 
     testWidgets('idle: nothing rebuilds and no block repaints', (tester) async {
       await mount(tester);
-      final lanesBefore = paints(tester, 'atl-lane-blocks');
-      final outlineBefore = paints(tester, 'atl-outline-blocks');
+      final lanesBefore = paints(tester, 'ctl-lane-blocks');
+      final outlineBefore = paints(tester, 'ctl-outline-blocks');
 
       rebuilds
         ..reset()
@@ -905,9 +859,9 @@ void main() {
         ..counting = false
         ..remove();
 
-      expect(paints(tester, 'atl-lane-blocks'), lanesBefore,
+      expect(paints(tester, 'ctl-lane-blocks'), lanesBefore,
           reason: 'a lane block re-recorded with nothing happening to it');
-      expect(paints(tester, 'atl-outline-blocks'), outlineBefore,
+      expect(paints(tester, 'ctl-outline-blocks'), outlineBefore,
           reason: 'an outline block re-recorded with nothing happening to it');
       expect(rebuilds.total, 0,
           reason: 'something rebuilt itself at rest - a polling listener, or a '
@@ -918,20 +872,20 @@ void main() {
         (tester) async {
       final p = await mount(tester);
       // Twirled open, so the lanes carry rows and not only the tracks' own.
-      await tester.tap(find.byKey(ValueKey<String>('atl-twirl-${p.music}')));
+      await tester.tap(find.byKey(ValueKey<String>('tl-twirl-${p.music}')));
       await settleFrb(tester, minRounds: 2);
       // This one counts paints, and the framework refuses to end a test with a
       // foundation debug flag still set.
       rebuilds.remove();
 
-      final lanesBefore = paints(tester, 'atl-lane-blocks');
+      final lanesBefore = paints(tester, 'ctl-lane-blocks');
       final headBefore = paints(tester, 'tl-playhead-layer');
       for (var frame = 1; frame <= 20; frame++) {
         p.ui.playheadFrame.value = frame;
         await tester.pump(const Duration(milliseconds: 16));
       }
 
-      expect(paints(tester, 'atl-lane-blocks'), lanesBefore,
+      expect(paints(tester, 'ctl-lane-blocks'), lanesBefore,
           reason: 'the lanes were redrawn for a playhead that moved over them');
       expect(paints(tester, 'tl-playhead-layer'), greaterThan(headBefore),
           reason: 'the playhead did not redraw, so nothing was measured');
@@ -942,7 +896,7 @@ void main() {
       final p = await mountClips(tester);
       final before = p.top.getClips().single;
 
-      final gesture = await tester.startGesture(onBody(tester, before));
+      final gesture = await tester.startGesture(onBody(tester, p.top, before));
       await tester.pump();
       calls
         ..reset()

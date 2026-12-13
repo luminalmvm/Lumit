@@ -217,7 +217,9 @@ class TimelineCutRows {
   (CompositionReference?, int?)? _artworkRevealRevision;
 
   void refreshArtworkReveals() {
-    if (_clipReveals.isEmpty) return;
+    if (_clipReveals.isEmpty) {
+        return;
+      }
     final revision = (_ui.selectedComp, _ui.model.heldRevision);
     final comp = revision.$1;
     if (comp == null || revision == _artworkRevealRevision) return;
@@ -225,7 +227,9 @@ class TimelineCutRows {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_panel.mounted ||
           revision != (_ui.selectedComp, _ui.model.heldRevision) ||
-          _clipReveals.isEmpty) return;
+          _clipReveals.isEmpty) {
+        return;
+      }
       _readArtworkReveals(comp);
       _panel._foldExtrasReady();
     });
@@ -806,7 +810,9 @@ class TimelineCutRows {
                                     relative < lane.offset + layer.rowHeight).firstOrNull;
                             if (relative < height
                                 ? laneKeysOf(row).isEmpty
-                                : artwork == null) return;
+                                : artwork == null) {
+                              return;
+                            }
                             final channels = graphChannels(
                                 layers: [layer.entry],
                                 selected: [artwork?.path ?? path],
@@ -914,12 +920,6 @@ class TimelineCutRows {
         fpsNum: n,
         fpsDen: d,
         height: lane.height,
-        peaks: null,
-        originSeconds: 0,
-        secondsPerPixel: 0,
-        left: axis.xOf(max(0, layer.entry.info.inFrame.toInt())),
-        right: axis.xOf(layer.entry.info.outFrame.toInt()),
-        style: _panel._waveformStyle,
         selected: {
           for (final key in selected)
             if (key.startsWith('$path#'))

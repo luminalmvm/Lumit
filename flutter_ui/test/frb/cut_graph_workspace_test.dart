@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lumit_flutter/panels/audio_timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/artwork_target.dart' show selectedViewerClip;
 import 'package:lumit_flutter/panels/clip_artwork_controls.dart';
 import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
@@ -18,7 +17,6 @@ import 'package:lumit_flutter/panels/viewer_gizmo.dart' show GizmoHandle, Viewer
 import 'package:lumit_flutter/panels/viewer_menus.dart' show ViewerMenuHost;
 import 'package:lumit_flutter/panels/viewer_panel_frb.dart';
 import 'package:lumit_flutter/panels/viewer_puppet.dart';
-import 'package:lumit_flutter/panels/viewer_stage.dart';
 import 'package:lumit_flutter/panels/viewer_shapes.dart' show shapeMask;
 import 'package:lumit_flutter/panels/viewer_type.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart';
@@ -149,7 +147,7 @@ void main() {
     ui.workspace.applyWorkspacePreset(WorkspacePreset.nodes);
     expect(ui.clipGraph.value, graph);
     ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
-    await show(const AudioTimelinePanelFrb());
+    await show(const CutTimelinePanelFrb(audio: true));
     await tester.tap(find.byKey(const ValueKey('timeline-show-all-layers')));
     await tester.pump();
     expect(ui.focusedTimelineLayers.value, isEmpty);

@@ -145,7 +145,6 @@ void main() {
       return bytes!;
     });
     picture.dispose();
-    // A one-sample impulse survives a nearly two-hundred-sample pixel.
     int alpha(int x, int y) => pixels!.getUint8((y * 250 + x) * 4 + 3);
     expect(alpha(63, 32), greaterThan(0));
     expect(alpha(40, 32), 0);
@@ -302,7 +301,6 @@ void main() {
     Float32List signal(Float64List samples) {
       requests.add(samples);
       final values = Float32List(width * 3);
-      // A single short transient buried inside one full-view column.
       for (var x = 0; x < width; x++) {
         final peak = samples[x] < 801 * 48000 && samples[x + 1] > 800 * 48000
             ? 1.0
@@ -335,7 +333,6 @@ void main() {
     opens.single.complete(signal);
     await tester.pump();
     final full = await paint(0, 1024);
-    // Paint precedes the post-frame request during an actual wheel gesture.
     for (final (start, span) in [
       (640.0, 256.0),
       (799.0, 4.0),

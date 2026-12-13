@@ -97,25 +97,28 @@ class CompTabsFrb extends StatelessWidget {
       padding: room,
       child: Row(
         children: [
-          // The panel's own name, ahead of the tabs (§12A.1). A kicker like
-          // every other panel title (§7.1), and lit because the Timeline is
-          // the container these tabs belong to rather than one of them.
-          // It lifts the pane too, since a Timeline standing alone has no tab.
-          DockPaneHandle(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: Text(t.kickerCase(title ?? l10n.panelCompositingTimeline),
-                  style: t.kickerOn),
-            ),
-          ),
           Expanded(
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                const DockPaneHandle(child: SizedBox.expand()),
-                _strip(context, t, comps, selected),
-              ],
-            ),
+            child: LayoutBuilder(builder: (context, box) => Row(children: [
+              ConstrainedBox(
+                constraints: BoxConstraints(maxWidth: box.maxWidth / 2),
+                child: DockPaneHandle(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    child: Text(t.kickerCase(title ?? l10n.panelCompositingTimeline),
+                        style: t.kickerOn, maxLines: 1, overflow: TextOverflow.ellipsis),
+                  ),
+                ),
+              ),
+              Expanded(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    const DockPaneHandle(child: SizedBox.expand()),
+                    _strip(context, t, comps, selected),
+                  ],
+                ),
+              ),
+            ])),
           ),
           if (showLayerFocus && uiState.focusedTimelineLayers.value.isNotEmpty) _showAll(),
           // The single filled action this surface is allowed (§3.1, §12A.1):
@@ -4497,14 +4500,6 @@ double laneRowGap(LumitTheme t) => t.shape == ThemeShape.lantern ? 1 : 0;
 /// constant, because it is one of the rows the table gives the same height
 /// under both densities — only the ground around it changes.
 const double clipBarHeight = 16;
-
-/// The ground left above (and below) the bar: whatever the row has over.
-///
-/// **A fraction under Regular**, where a 16 bar sits in a 23 row and the
-/// inset is 3.5. That is not a defect: Flutter's lengths are logical pixels,
-/// and half of one is a real distance the compositor resolves — the bar is
-/// centred either way, which is the claim §12A.6 makes about it.
-double clipBarInsetFor(DensityTokens d) => (d.laneRow - clipBarHeight) / 2;
 
 double clipBarHeightOf(LumitTheme t) =>
     t.shape == ThemeShape.lantern ? 18 : clipBarHeight;

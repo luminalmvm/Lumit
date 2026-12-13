@@ -12,7 +12,6 @@ import 'package:lumit_flutter/src/rust/api/retime.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
-import '../shell/menu_layer_frb.dart' show selectedEntries;
 import '../shell/stretch_dialog_frb.dart';
 import '../state/comp_time.dart' show sampledScalar;
 import '../widgets/controls.dart';
@@ -234,7 +233,9 @@ List<RetimeClip> retimeClips(LumitUiState ui) {
   for (final pick in {if (primary != null) primary, ...ui.cutClips.value}) {
     final entry = entries[pick.layer];
     if (entry == null || entry.info.clips.isEmpty ||
-        entry.info.switches.locked) continue;
+        entry.info.switches.locked) {
+      continue;
+    }
     for (final clip in entry.info.clips) {
       if (clip.id == pick.clip && canRetimeClip(clip)) {
         out.add((layer: pick.layer, clip: clip));

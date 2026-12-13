@@ -431,7 +431,6 @@ void main() {
       p.uiState.setSelectedComp(recovered, atFrame: 23);
       final session = p.uiState.session();
 
-      // The saved composition can already be on screen when replay finishes.
       p.uiState.setSelectedComp(saved);
       p.uiState.workspace.rememberSession(path, session);
       final opener = GlobalKey();

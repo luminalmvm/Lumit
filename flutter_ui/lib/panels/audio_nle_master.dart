@@ -231,7 +231,6 @@ class _AudioNleMaster {
             keys.value = next;
           },
           pass: pass,
-          style: style,
           onChanged: panel._afterSound,
         ),
     ];

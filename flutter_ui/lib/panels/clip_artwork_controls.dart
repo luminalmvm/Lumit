@@ -270,7 +270,9 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
           onPressed: widget.row.info.switches.locked ? null : () {
             try {
               if (widget.comp.editArtworkLayer(layer: widget.row.layer.internallayerId,
-                  clip: widget.clip.id) != null) changed();
+                  clip: widget.clip.id) != null) {
+                changed();
+              }
             } catch (_) {}
           },
           child: Text(l10n.enableAdjustmentCoverage),

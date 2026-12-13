@@ -119,7 +119,7 @@ fn the_default_gives_the_timeline_l_and_leaves_the_shuttle_elsewhere() {
         "O",
         ",",
         ".",
-        "Mod+X", // Region ripple cut in Cut, ordinary cut elsewhere.
+        "Mod+X",
         "B",
         "N",
         "Mod+K",

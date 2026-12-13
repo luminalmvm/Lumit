@@ -24,8 +24,6 @@ typedef _Extent = ({Object source, int first, int last});
 typedef SourceWaveRestore = Future<(int, Uint8List)> Function(
     int page, int pages, bool background);
 
-/// Composite and bus audio has a timeline clock of its own. Sample the same
-/// fixed grid, padding the last partial page rather than stretching its peaks.
 Future<BridgeAudioPeaks> mappedWavePage(int page, bool samples, double duration,
     Future<BridgeAudioPeaks> Function(double, double, int) read) async {
   final step = (samples ? 1 : _block) / _rate;
@@ -52,8 +50,6 @@ Future<BridgeAudioPeaks> mappedWavePage(int page, bool samples, double duration,
 
 typedef _Key = (Object, int, bool);
 
-/// The session owns source data. A clip is only a mapping from horizontal
-/// position to source time. Neither a placement nor a viewport owns any peaks.
 class SourceWaveStore {
   static final _sessions = Expando<SourceWaveStore>();
   static SourceWaveStore of(Object owner) =>
@@ -62,8 +58,6 @@ class SourceWaveStore {
   final _reads = <_Key, Future<_Page?>>{};
   final _silent = <Object>{};
   final _loaded = <Object, int>{};
-  // The native handle owns the canonical source cells and their exact range
-  // sums. Its visible clips share it, including after a split or page switch.
   final _indexes = <_Extent, SourceWaveQuery>{};
   final _opening = <_Extent, Future<SourceWaveQuery?>>{};
 
@@ -142,8 +136,6 @@ class SourceWaveStore {
   }
 }
 
-// Groups accelerate range queries. Each stores exactly the min, max and
-// sum of squares of its children. Only complete groups may answer a query.
 class _Page {
   late final Int16List values;
   late final Float64List groups, whole;
@@ -176,8 +168,6 @@ class _Page {
     }
   }
 
-  // The native reader returns the quantized disk cells and their exact range
-  // sums. A restored page can be painted directly from these typed views.
   _Page.cached(Uint8List bytes, int offset, this.channels, this.scale) {
     final groupsAt = offset + channels * _cells * 6;
     final wholeAt = groupsAt + channels * (_cells ~/ _group) * 24;
@@ -256,7 +246,6 @@ class _Window {
           span.$3 == key.$3 && span.$1 <= key.$2 && key.$2 <= span.$2);
 }
 
-/// Only the small scheduler and animation belong to the visible panel.
 class SourceWaveViews {
   final SourceWaveStore store;
   final Map<String, _Window> _views = {};
@@ -356,8 +345,6 @@ class SourceWaveViews {
     final viewport = (start: start, end: end, step: secondsPerPixel);
     final remapped = old?.source != source || old?.mapping != map;
     if (remapped || old?.viewport != viewport) {
-      // The panel publishes its requested range after the lane paints. A
-      // wheel event can reach paint first. Repaint when a new mapping arrives.
       _dirty.add(row);
       if (!_ticker.isActive) _ticker.start();
     }
@@ -618,9 +605,6 @@ class SourceWaveViews {
     }
   }
 
-  // Query the actual source interval of each screen column. At sample zoom
-  // descend into PCM when available. Every intermediate zoom uses this same
-  // query, and a full-page accelerator gives the same result as its cells.
   void paint(Canvas canvas, String id, Rect box, double left, double right,
       double spp, double slip, double gainDb, Color ink, {
       WaveformStyle? style, Color? full, SourceWaveQuery? columnsOf,
@@ -636,9 +620,6 @@ class SourceWaveViews {
     final query = columnsOf ?? v?.query;
     final source = v?.source ?? id;
     if (query == null && !store.hasSound(source)) return;
-    // Skia's path vertices are floats. At the far end of a long zoomed lane
-    // adjacent columns can round to the same coordinate. Keep the path near
-    // zero and position its picture with an exactly representable origin.
     final origin = (left / 256).floorToDouble() * 256;
     final destination = canvas;
     void draw(Picture picture) {
@@ -662,8 +643,6 @@ class SourceWaveViews {
     }
     Float32List? columns;
     if (query != null) {
-      // The bridge bounds one call. A very wide canvas still uses every
-      // physical column, including the fractional column at its right edge.
       for (var start = 0; start < width; start += 32768) {
         final count = math.min(32768, width - start);
         final edges = Float64List(count + 1);
@@ -786,7 +765,6 @@ class SourceWaveViews {
         Rect.fromLTRB(left - origin, box.top, right - origin, box.bottom));
     canvas.drawPath(outer, Paint()..color = ink.withValues(alpha: ink.a * .58));
     canvas.drawPath(inner, Paint()..color = ink);
-    // The same perimeter remains visible when the envelope narrows to a single sample.
     canvas.drawPath(
         outer,
         Paint()

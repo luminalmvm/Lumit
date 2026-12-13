@@ -63,7 +63,7 @@ import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../shell/settings_account.dart' show askBefore;
 import '../shell/theme_name_dialog.dart';
-import '../state/dock.dart' show Panel, PanelPane;
+import '../state/dock.dart' show Panel;
 import '../theme/theme.dart';
 import '../state/drag_payloads.dart';
 import '../state/effect_target.dart';

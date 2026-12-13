@@ -229,7 +229,7 @@ class _LayerPropertySectionsState extends State<LayerPropertySections> {
     final filter = widget.effectFilter;
     final showProperties = filter == null ||
         filter.isEmpty && ui.workspace.interface.transformInEffectControls;
-    final showTransform = showProperties || (filter?.isNotEmpty ?? false);
+    final showTransform = showProperties || filter.isNotEmpty;
     final id = layer.internallayerId;
     final playhead = artwork == null ? ui.playheadFrame.value : 0;
     final ValueChanged<int> seek = artwork?.seek ?? (frame) => ui.playheadFrame.value = frame;

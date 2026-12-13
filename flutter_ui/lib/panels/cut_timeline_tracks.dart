@@ -138,8 +138,6 @@ class CutTrack {
   late final bool pictureCarriesAudio =
       kind == CutTrackKind.picture && clips.any((clip) => clip.audible);
 
-  /// An audio file placed from another page can still be a plain footage
-  /// layer. Its source is on the layer itself until it is converted to clips.
   bool get layerWave => kind == CutTrackKind.layerSound ||
       (sound && clips.isEmpty && entry.info.source != null);
 
@@ -560,8 +558,6 @@ int cutRippleOf(CutDrag? drag) {
   };
 }
 
-/// Source time consumed at the head of the preview. This also handles the
-/// other clip at a rolling edit and the neighbours of a sliding clip.
 int cutSourceShift(BridgeClip clip, CutDrag? drag) {
   if (drag == null || drag.fade != null) return 0;
   final id = clip.id.toString();
@@ -576,9 +572,6 @@ int cutSourceShift(BridgeClip clip, CutDrag? drag) {
   return 0;
 }
 
-/// A clip's box for its dragged [span]. A sound clip may sit between two
-/// frames, so its box is drawn where it is to the part of a frame, and a
-/// move with Frames off carries the part of a frame the pointer has gone.
 (double, double) cutPreviewBox(TimelineAxis axis, BridgeClip clip, (int, int) span, CutDrag? held,
     {required bool sound}) {
   if (!sound) return cutClipBox(axis, span.$1, span.$2);

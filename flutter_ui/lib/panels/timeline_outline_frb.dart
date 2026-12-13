@@ -25,7 +25,6 @@ import 'timeline_layer_rows_frb.dart';
 import 'timeline_bar_frb.dart';
 import 'timeline_group_row_frb.dart';
 import 'timeline_outline_row_frb.dart';
-import 'timeline_disclosure.dart';
 
 /// A scrollbar for a scroll view that is somewhere else in the tree.
 ///
@@ -985,7 +984,6 @@ class Outline extends StatelessWidget {
   Widget build(BuildContext context) {
     // The column geometry is the same for every row, so it is worked out once
     // here rather than once per fold row of every layer.
-    final t = ThemeScope.of(context).theme;
     final valueColumn = valueColumnFor(groupOrder, widths);
     final timingsColumn = timingsColumnFor(groupOrder, widths);
     final baseIndent = identityStart(groupOrder, widths);

@@ -77,6 +77,7 @@ import '../theme/motion.dart';
 import '../theme/theme.dart';
 import '../icons/icon_style.dart';
 import '../widgets/controls.dart';
+import '../widgets/edge_fade.dart';
 import '../widgets/drag_escape.dart';
 import '../widgets/escape_ladder.dart';
 import '../widgets/marquee.dart' show MarqueeBox;
@@ -94,7 +95,7 @@ import 'audio_routes_frb.dart'
 import 'audio_streams_menu_frb.dart';
 import 'microphone_status.dart';
 import 'audio_timeline_clips_frb.dart' show audioClipGainY, audioClipHeader, clipGainTopDb;
-import 'clip_fade_popover.dart' show clipFadeShapeName;
+import 'clip_fade_popover.dart' show fadeShapeLabel, showClipFadePopover;
 import 'clip_fades.dart';
 import 'cut_timeline_lane.dart';
 import 'timeline_panel_frb.dart' show TimelineCutRows, TimelinePanelFrb;
@@ -185,7 +186,10 @@ typedef _Press = ({
 });
 
 class CutTimelinePanelFrb extends StatefulWidget {
-  const CutTimelinePanelFrb({super.key, this.audio = false});
+  const CutTimelinePanelFrb({Key? key, this.audio = false})
+      : super(key: key ?? (audio
+          ? const ValueKey(Panel.audioTimeline)
+          : const ValueKey(Panel.cutTimeline)));
   final bool audio;
 
   @override
@@ -476,7 +480,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _ui!.selectAllRequest.addListener(_onSelectAll);
     _ui!.cutPickRequest.addListener(_onPickRequest);
     _ui!.timelineClipIds.addListener(_followTimelineSelection);
-    _selected = _ui!.timelineClipIds.value;
     _lastPressed = _ui!.cutClip.value?.clip.toString();
     _ui!.multicam.divided.addListener(_onAngleCut);
     // The playhead stays on screen while the transport runs, as it does in
@@ -590,9 +593,11 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
 
   void _followTimelineSelection() {
     final ui = _ui!;
-    if (setEquals(_selected, ui.timelineClipIds.value)) return;
+    final visible =
+        ui.timelineClipIds.value.where(_trackOfClip.containsKey).toSet();
+    if (setEquals(_selected, visible)) return;
     super.setState(() {
-      _selected = ui.timelineClipIds.value;
+      _selected = visible;
       _lastPressed = ui.cutClip.value?.clip.toString();
     });
   }
@@ -1633,7 +1638,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     for (final track in _tracks) {
       if (track.kind != CutTrackKind.picture) continue;
       for (final clip in track.clips) {
-        if (clip.sourceIsComp || clip.sourceIsSolid || clip.sourceIsAdjustment) continue;
+        if (!clip.audible || clip.sourceIsComp || clip.sourceIsSolid ||
+            clip.sourceIsAdjustment) {
+          continue;
+        }
         final source = clip.source;
         switch (pictured[source]) {
           case false:
@@ -1672,10 +1680,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     // A clip's link and its group, and the links of the clips in its group,
     // so a grouped picture clip brings its sound along.
     _mates = CutClipLinks(byLink.values);
-    final kept = {
-      for (final id in _selected)
-        if (of.containsKey(id)) id
-    };
+    final kept = _ui!.timelineClipIds.value.where(of.containsKey).toSet();
+    var selectedNewPiece = false;
     final byRow = {for (final track in _tracks) track.id: track};
     for (final MapEntry(key: id, value: (row, from, to)) in picked.entries) {
       if (of.containsKey(id)) continue;
@@ -1687,12 +1693,13 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         final piece = clip.id.toString();
         if (!known.containsKey(piece) &&
             clip.startFrame.toInt() < to && clip.endFrame.toInt() > from) {
-          kept.add(piece);
+          if (kept.add(piece)) selectedNewPiece = true;
         }
       }
     }
     if (!setEquals(kept, _selected)) {
       _selected = kept;
+      if (!selectedNewPiece) return;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && identical(_selected, kept)) _publishPick();
       });
@@ -3622,12 +3629,12 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       await _gapMenu(ui, comp, track, _laneAxis.frameAt(at.dx), global);
       return;
     }
-    if (_fadeUnder(track, clip, _laneAxis.frameAtExact(at.dx), ui.model.fps)
-        case final into?) {
+    final frame = _laneAxis.frameAtExact(at.dx);
+    if (clipFadeSideAt(track.clips, clip, frame, ui.model.fps) case final into?) {
       await _fadeMenu(ui, comp, track, clip, into, global);
       return;
     }
-    await openCutClipMenu(ui, comp, track, clip, _laneAxis.frameAtExact(at.dx), global,
+    await openCutClipMenu(ui, comp, track, clip, frame, global,
         extra: (close) => [
           _row(close, 'ctl-mark-selected', l10n.cutMarkSelectedClips, () => _selectedSpan(ui, comp, zoom: false)),
           _row(close, 'ctl-zoom-selected', l10n.cutZoomSelectedClips, () => _selectedSpan(ui, comp, zoom: true)),
@@ -3689,21 +3696,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     );
   }
 
-  /// Which of [clip]'s fades [frame] is inside, counting an overlap with the
-  /// clip either side as the fade it is: true for the fade in, false for
-  /// the fade out, null for neither.
-  bool? _fadeUnder(CutTrack track, BridgeClip clip, double frame, double fps) {
-    final before = clipFadePartner(track.clips, clip, into: true);
-    final after = clipFadePartner(track.clips, clip, into: false);
-    final inEnd = max(clipFadeEdge(clip, into: true, fps: fps),
-        before?.endFrame.toDouble() ?? 0);
-    if (frame < inEnd) return true;
-    final outStart = min(clipFadeEdge(clip, into: false, fps: fps),
-        after?.startFrame.toDouble() ?? double.infinity);
-    if (frame > outStart) return false;
-    return null;
-  }
-
   /// The five fade curves, for one end of [clip] and the clip it overlaps
   /// there, and the same end of the clips linked to it while Linked is on.
   /// One undo step. Under them, the fade or dissolve taken off.
@@ -3728,8 +3720,14 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           MenuRow(
             key: ValueKey<String>('ctl-fade-shape-${preset.id}'),
             onPressed: () => close(preset.shape),
-            child: MenuLabel(clipFadeShapeName(preset.id),
-                ticked: current == preset.shape),
+            child: fadeShapeLabel(preset,
+                falling: !into, ticked: current == preset.shape),
+          ),
+        if (track.sound)
+          MenuRow(
+            key: const ValueKey('ctl-fade-custom'),
+            onPressed: () => close('custom'),
+            child: MenuLabel(l10n.clipFadeCustom, ticked: false),
           ),
         const MenuDivider(),
         if (kinds && incoming?.transition != null)
@@ -3770,14 +3768,32 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       _transition(ui, comp, clip, endEdge: !into, frames: typed.round());
       return;
     }
-    if (picked is! BridgeClipFadeShape) {
+    if (picked == 'custom') {
+      await showClipFadePopover(
+        context: context,
+        position: global,
+        outgoing: (into ? partner : clip)?.fadeOut.shape,
+        incoming: incoming?.fadeIn.shape,
+        onApply: (outgoing, incoming) {
+          if (mounted && ui.selectedComp == comp) {
+            _applyFade(clip, into, outgoing, incoming);
+          }
+        },
+      );
+    } else if (picked is BridgeClipFadeShape) {
+      _applyFade(clip, into, picked, picked);
+    } else {
       _transition(ui, comp, clip, endEdge: !into, frames: 0);
-      return;
     }
-    final shape = picked;
+  }
+
+  void _applyFade(BridgeClip clip, bool into,
+      BridgeClipFadeShape? outgoing, BridgeClipFadeShape? incoming) {
     // Each fade keeps its own length: an overlap takes its length from the
     // clips, and a stored 0 stays 0 when they are pulled apart.
     void write(CutTrack on, BridgeClip c, {required bool rising}) {
+      final shape = rising ? incoming : outgoing;
+      if (shape == null) return;
       final held = rising ? c.fadeIn : c.fadeOut;
       final fade = BridgeClipFade(seconds: held.seconds, shape: shape);
       try {
@@ -4164,7 +4180,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     if (index == null || index < pane.first || index >= pane.end) return null;
     final track = _tracks[index];
     if (track.entry.info.switches.locked ||
-        at.dy >= _tops[index] + _heightOf(track)) return null;
+        at.dy >= _tops[index] + _heightOf(track)) {
+      return null;
+    }
     final hit = x >= 0 ? cutClipGrabAt(track, _laneAxis, at.dx) : null;
     if (hit != null) {
       return (track: track, clip: hit.clip);
@@ -4582,8 +4600,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         height: t.density.timelineChromeRow,
         color: t.surface1,
         padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: Row(
-          children: [
+        child: LayoutBuilder(builder: (context, bounds) {
+          final leading = Row(mainAxisSize: MainAxisSize.min, children: [
             ValueListenableBuilder<int>(
               valueListenable: ui.playheadFrame,
               builder: (context, frame, _) => timelineChromeControl(
@@ -4611,6 +4629,19 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             ),
             const SizedBox(width: outlineGap),
             if (!kIsWeb) _micStatus(t),
+          ]);
+          return Row(children: [
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                  maxWidth: max(0.0, bounds.maxWidth - _stripCell)),
+              child: EdgeFade(
+                child: SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  reverse: true,
+                  child: leading,
+                ),
+              ),
+            ),
             Expanded(
               child: LayoutBuilder(
                 builder: (context, box) => FoldingRow(
@@ -4635,8 +4666,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                 ),
               ),
             ),
-          ],
-        ),
+          ]);
+        }),
       ),
     );
   }

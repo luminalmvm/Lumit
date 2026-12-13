@@ -8,8 +8,6 @@ import '../state/ui_state.dart';
 import 'waveform_frb.dart';
 import 'waveform_reveal.dart';
 
-/// A lane reveals its first decoded window. Reopening an already populated
-/// lane or replacing an overview with finer data paints the result directly.
 class WaveformView extends StatefulWidget {
   final Key? paintKey;
   final Size size;

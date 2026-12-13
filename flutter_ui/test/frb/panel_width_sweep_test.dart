@@ -25,7 +25,7 @@ import 'package:lumit_flutter/panels/expressions_panel_frb.dart';
 import 'package:lumit_flutter/panels/caption_styles.dart';
 import 'package:lumit_flutter/panels/captions_panel_frb.dart';
 import 'package:lumit_flutter/panels/audio_panel_frb.dart';
-import 'package:lumit_flutter/panels/audio_timeline_panel_frb.dart';
+import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/gallery_panel_frb.dart';
 import 'package:lumit_flutter/panels/grade_nodes_frb.dart';
 import 'package:lumit_flutter/panels/grade_panel_frb.dart';
@@ -377,13 +377,16 @@ void main() {
       });
     }
 
-    testWidgets('Audio timeline', (tester) async {
-      final p = populated();
-      await sweepWidths(tester,
-          panel: Panel.audioTimeline,
-          build: () => const AudioTimelinePanelFrb(),
-          state: p.state,
-          uiState: p.uiState);
-    });
+    for (final panel in [Panel.audioTimeline, Panel.cutTimeline]) {
+      testWidgets(panel == Panel.audioTimeline ? 'Audio timeline' : 'NLE timeline',
+          (tester) async {
+        final p = populated();
+        await sweepWidths(tester,
+            panel: panel,
+            build: () => CutTimelinePanelFrb(audio: panel == Panel.audioTimeline),
+            state: p.state,
+            uiState: p.uiState);
+      });
+    }
   }, skip: !engineAvailable);
 }

@@ -1,14 +1,3 @@
-// The Audio timeline's automation lanes: Volume, Pan and one lane per send,
-// opened by a track's twirl (docs/impl/audio-timeline.md §5).
-//
-// A lane is a value drawn as a curve across time, two lane rows tall and
-// draggable taller like a track, with the track's wave faint behind it. Its
-// outline carries the name, the value at the playhead and the keyframe
-// controls every keyed row wears; its time area is the [VolumeBand] the clips
-// already wear, handed the lane's own target, so a key dragged on either moves
-// on both. Nothing new is stored: a lane reads the layer's Volume, Pan or
-// send level and writes through the setters every other control uses.
-
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -30,7 +19,6 @@ import 'audio_routes_frb.dart' show muteSendRow, writeSend;
 import '../widgets/marquee.dart';
 import 'audio_timeline_live.dart';
 import 'automation_pass_line.dart';
-import 'graph_maths.dart' show rationalSeconds;
 import 'keyframe_controls_frb.dart';
 import 'layer_fold_frb.dart';
 import 'mixer_panel_frb.dart' show panLabel;
@@ -38,8 +26,6 @@ import 'param_row_menu.dart';
 import 'timeline_metrics_frb.dart' show dimmedRowOpacity;
 import 'timeline_extras_frb.dart' show TimelineAxis, laneRowGap, rowSelectionFill;
 import 'volume_band_frb.dart';
-import 'waveform_frb.dart';
-import 'timeline_source_wave.dart';
 import 'timeline_snap.dart' show SnapTarget;
 
 const int automationLaneMinRows = 2;
@@ -88,14 +74,6 @@ class AutomationLane {
         _ => const [],
       };
 
-  /// The fold row that moves this lane's keys in time, for the shared key
-  /// drag. Pan has no row of its own, so its keys move on the lane alone.
-  LayerFoldRow? get row => switch (kind) {
-        LaneKind.volume => FoldVolumeRow(scalar: scalar, depth: 1),
-        LaneKind.send => FoldSendRow(send!, bus: bus, depth: 1),
-        LaneKind.pan => null,
-      };
-
   LiveTarget live(LayerReference? layer) =>
       (layer: layer, kind: kind, bus: send?.bus);
 
@@ -126,9 +104,6 @@ class AutomationLane {
             extent: BandTarget.extentOf(entry),
           ),
       };
-
-  void write(BridgeLayerEntry entry, BridgeScalar next) =>
-      _target(entry).write(next);
 }
 
 BandTarget recordingBand(
@@ -144,50 +119,6 @@ BandTarget recordingBand(
           laneTouch(comp, target, value),
       release: () => laneRelease(comp, target),
     );
-
-BandTarget trackBand(BridgeLayerEntry entry, BandKind kind,
-    {required CompositionReference? comp,
-    required ValueListenable<bool> playing}) {
-  final base = BandTarget.layer(entry, kind);
-  if (comp == null) return base;
-  return recordingBand(base,
-      comp: comp,
-      target: (
-        layer: entry.layer,
-        kind: kind == BandKind.pan ? LaneKind.pan : LaneKind.volume,
-        bus: null
-      ),
-      mode: entry.info.automationMode,
-      playing: playing);
-}
-
-List<AutomationLane> automationLanesOf({
-  required BridgeLayerEntry entry,
-  required double rowHeight,
-  Map<String, int> rows = const {},
-  Map<String, String> busNames = const {},
-}) {
-  final id = entry.layer.internallayerId.toString();
-  AutomationLane lane(LaneKind kind, BridgeScalar scalar, String path,
-          {BridgeSend? send, int index = 0}) =>
-      AutomationLane(
-        kind: kind,
-        scalar: scalar,
-        id: path,
-        rows: rows[path] ?? automationLaneMinRows,
-        rowHeight: rowHeight,
-        send: send,
-        sendIndex: index,
-        bus: send == null ? '' : busNames[send.bus.toString()] ?? '',
-      );
-  return [
-    lane(LaneKind.volume, entry.info.volumeDb, laneVolumePath(id)),
-    lane(LaneKind.pan, entry.info.pan, lanePanPath(id)),
-    for (final (i, send) in entry.info.sends.indexed)
-      lane(LaneKind.send, send.level, laneSendPath(id, send.bus),
-          send: send, index: i),
-  ];
-}
 
 String laneLabel(LumitTheme t, AutomationLane lane) => switch (lane.kind) {
       LaneKind.volume => t.propertyCase(l10n.volume),
@@ -483,27 +414,12 @@ class AutomationLaneArea extends StatelessWidget {
   final List<SnapTarget> snapTargets;
   final bool magnet;
 
-  final BridgeAudioPeaks? peaks;
-  final double originSeconds;
-  final double secondsPerPixel;
-  final double left;
-  final double right;
-  final WaveformStyle style;
-
   final Set<int> selected;
   final void Function(int index, bool additive) onSelectKey;
   final VoidCallback onChanged;
 
   final AutomationPassFeed pass;
   final CompositionReference? comp;
-
-  final WaveformColours? waveColours;
-
-  final List<BridgeClip> clips;
-  final ValueListenable<Map<String, BridgeAudioPeaks>>? clipWaves;
-  final TimelineSourceWaves? sourceWaves;
-  final String? waveTrack;
-  final ScrollController? waveScroll;
 
   /// A box dragged on the lane's ground: the indices of the keys it caught,
   /// and whether it adds to the standing selection. Empty on a plain click.
@@ -521,23 +437,11 @@ class AutomationLaneArea extends StatelessWidget {
     required this.height,
     this.snapTargets = const [],
     this.magnet = true,
-    required this.peaks,
-    required this.originSeconds,
-    required this.secondsPerPixel,
-    required this.left,
-    required this.right,
-    required this.style,
     required this.selected,
     required this.onSelectKey,
     required this.onChanged,
     required this.pass,
     required this.comp,
-    this.waveColours,
-    this.clips = const [],
-    this.clipWaves,
-    this.sourceWaves,
-    this.waveTrack,
-    this.waveScroll,
     this.onMarquee,
   });
 
@@ -551,17 +455,6 @@ class AutomationLaneArea extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    // Context, not content: one full-range wave in one quiet tone, so a stack
-    // of lanes under a track reads as lines over a shadow, not as the track
-    // drawn again on every row.
-    final wave = waveColours ?? t.waveform;
-    final tone = wave.rest.withValues(alpha: wave.rest.a * 0.18);
-    final colours =
-        WaveformColours(rest: tone, low: tone, mid: tone, high: tone);
-    final style = WaveformStyle(
-        multiwave: false,
-        fromBottom: this.style.fromBottom,
-        scale: this.style.scale);
     final stack = Stack(
       children: [
         if (onMarquee case final marquee?)
@@ -570,83 +463,6 @@ class AutomationLaneArea extends StatelessWidget {
               key: ValueKey<String>('atl-lane-marquee-${lane.id}'),
               onSelect: (rect, additive) => marquee(_keysIn(rect), additive),
               onClear: () => marquee(const {}, false),
-            ),
-          ),
-        if ((sourceWaves, waveTrack) case (final waves?, final track?))
-          IgnorePointer(
-            child: Stack(children: [
-              if (clips.isEmpty)
-                CustomPaint(
-                  size: Size(axis.width, height),
-                  painter: SourceWavePainter(
-                    views: waves.views, id: track, row: 'audio-layers',
-                    scroll: waveScroll, contentLeft: 0, start: left, end: right,
-                    step: secondsPerPixel, colour: colours.rest,
-                    style: style, gainDb: 0,
-                  ),
-                ),
-              for (final clip in clips)
-                if (clip.audible && TimelineSourceWaves.canDrawClip(clip) &&
-                    clip.endExact > clip.startExact)
-                  Positioned(
-                    left: axis.xOf(clip.startExact),
-                    width: axis.xOf(clip.endExact) - axis.xOf(clip.startExact),
-                    top: 0,
-                    height: height,
-                    child: CustomPaint(painter: SourceWavePainter(
-                      views: waves.views, id: clip.id.toString(), row: 'audio-clip:$track',
-                      scroll: waveScroll, contentLeft: axis.xOf(clip.startExact),
-                      start: 0, end: axis.xOf(clip.endExact) - axis.xOf(clip.startExact),
-                      step: secondsPerPixel, colour: colours.rest, style: style, gainDb: 0,
-                    )),
-                  ),
-            ]),
-          ),
-        if (clipWaves case final waves?)
-          IgnorePointer(
-            child: ValueListenableBuilder<Map<String, BridgeAudioPeaks>>(
-              valueListenable: waves,
-              builder: (context, got, _) => Stack(children: [
-                for (final clip in clips)
-                  if (got[clip.id.toString()] case final clipPeaks?)
-                    Positioned(
-                      left: axis.xOf(clip.startExact),
-                      width: (axis.xOf(clip.endExact) - axis.xOf(clip.startExact))
-                          .clamp(0.0, double.infinity),
-                      top: 0,
-                      height: height,
-                      child: CustomPaint(
-                        painter: WaveformPainter(
-                          peaks: clipPeaks,
-                          originSeconds: rationalSeconds(clip.placeStart),
-                          secondsPerPixel: secondsPerPixel,
-                          left: 0,
-                          right: axis.xOf(clip.endExact) -
-                              axis.xOf(clip.startExact),
-                          colours: colours,
-                          style: style,
-                          height: height,
-                        ),
-                      ),
-                    ),
-              ]),
-            ),
-          ),
-        if (peaks != null)
-          IgnorePointer(
-            child: CustomPaint(
-              key: ValueKey<String>('atl-lane-wave-${lane.id}'),
-              size: Size(axis.width, height),
-              painter: WaveformPainter(
-                peaks: peaks,
-                originSeconds: originSeconds,
-                secondsPerPixel: secondsPerPixel,
-                left: left,
-                right: right,
-                colours: colours,
-                style: style,
-                height: height,
-              ),
             ),
           ),
         RepaintBoundary(

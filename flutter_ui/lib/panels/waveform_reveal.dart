@@ -11,9 +11,6 @@ bool waveRevealEnabled(BuildContext context) =>
     !MediaQuery.disableAnimationsOf(context) &&
     TickerMode.valuesOf(context).enabled;
 
-/// Each column unfolds from a low point in its channel into its real signal.
-/// The ends of the rise have zero velocity, including where the moving
-/// geometry meets the cached, full-height waveform.
 class Wavefront {
   final double head;
   final double width;
@@ -34,8 +31,6 @@ class Wavefront {
     ], const [0, .35, .76, 1]);
 }
 
-/// Timing in logical pixels and milliseconds. Even a tile only a few pixels
-/// wide has the full rise time after its first column becomes available.
 const wavePixelsPerMs = 1.8;
 const waveRiseMs = 144.0;
 const waveFeatherPixels = wavePixelsPerMs * waveRiseMs;

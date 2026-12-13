@@ -110,8 +110,6 @@ void main() {
     schedule([clip]);
     await tester.pump();
     schedule([clip]);
-    // The disk hit arrives while an edit is being prepared. All three
-    // ranges are now resident, with a different color every second.
     api.pending.complete((
       Uint32List.fromList(List.generate(64 * 3,
           (i) => [0xffff0000, 0xff00ff00, 0xff0000ff][(i ~/ 60).clamp(0, 2)])),
@@ -120,12 +118,11 @@ void main() {
     await tester.pump();
     final reads = api.pages.length;
     expect(await rgb(clip), [255, 0, 0, 255]);
-    // Flutter paints the updated model before the post-frame want() pass.
     expect(await rgb(slipped), [0, 0, 255, 255]);
     expect(await rgb(split), [0, 255, 0, 255]);
     schedule([slipped, split]);
     expect(await rgb(slipped), [0, 0, 255, 255]);
-    expect(await rgb(clip), [255, 0, 0, 255]); // Undo at the same zoom.
+    expect(await rgb(clip), [255, 0, 0, 255]);
     expect(api.pages.length, reads);
   });
 
@@ -160,7 +157,7 @@ void main() {
     schedule(original);
     schedule(slipped);
     expect(hasInk(), isFalse);
-    api.complete(1, built: false); // The earlier read finishes after the edit.
+    api.complete(1, built: false);
     await tester.pump();
     expect(api.pages.last, 60);
     expect(api.counts.last, 0);
@@ -213,23 +210,17 @@ void main() {
     await tester.pump();
     expect(api.pages, [0, 1]);
     await tester
-        .pump(); // First vsync after the asynchronous native completion.
+        .pump();
     expect(alpha(await pixels(), 30, 8), 0);
-    // At fractional zoom a page ends at x=12.8. No edge pixel should leak
-    // through the mask before the reveal reaches it.
     expect(alpha(await pixels(scale: 12), 12, 15), 0);
     await tester.pump(const Duration(milliseconds: 85));
     final during = await pixels();
     expect(alpha(during, 2, 15), 255);
     expect(alpha(during, 60, 15), 0);
     expect(alpha(during, 128, 15), 0);
-    // Across the moving tip, several columns of source color fade in.
-    // Antialiasing just the outline would only make a single soft column.
     final translucent = [for (var x = 0; x < 60; x++) alpha(during, x, 15)]
         .where((a) => a > 12 && a < 242);
     expect(translucent.length, greaterThan(5));
-    // A faster decoder supplies the next page while the first is rising.
-    // The pair should share one edge, with no second island to its right.
     api.complete(1, built: true);
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 45));
@@ -250,16 +241,12 @@ void main() {
     expect(alpha(endOfPage, 128, 15), 0);
     final fitted = await pixels(scale: 256 / 18000);
     expect(alpha(fitted, 1, 15), 0);
-    // The next read comes from disk in one run. It must appear in full on
-    // the first paint, even if animations are on.
     api.complete(1, built: false);
     await tester.pump();
     final warm = await pixels();
     expect(alpha(warm, 191, 0), 255);
     expect(alpha(warm, 192, 15), 0);
     expect(api.pages, [0, 1, 2, 3]);
-    // A scrub may restore known colors immediately. A disk miss must leave
-    // the decoder with the viewer until the most recent seek settles.
     strips.deferForSeek();
     view(3600, 3604);
     api.complete(1, built: true);

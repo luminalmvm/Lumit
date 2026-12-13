@@ -19,8 +19,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 
 import '../icons/icons.dart' show iconSize;
 import '../state/copies.dart' show shownClipLabel, shownClipStripName;
-import 'audio_timeline_fades_frb.dart' show ClipFadePainter;
-import 'clip_fades.dart' show ClipFadeRamp, clipFadeGain;
+import 'clip_fades.dart' show clipFadeGain;
 import 'copy_ends.dart';
 import 'cut_timeline_tracks.dart';
 import 'timeline_bar_frb.dart' show BarGrab, SummaryInk, paintSummaryFrames;
@@ -482,7 +481,6 @@ class CutTrackPainter extends CustomPainter {
         (!handles || track.longestClip * axis.perFrame < cutFadeHandleMinWidth)) {
       return;
     }
-    final ramps = <ClipFadeRamp>[];
     final corners = <(double, bool)>[];
     for (var i = lo; i < hi; i++) {
       final clip = track.clips[i];
@@ -502,24 +500,12 @@ class CutTrackPainter extends CustomPainter {
       final into = cutFadeFrames(clip, fps,
           into: true, shift: mine && held.fade == true ? held.shift : 0);
       if (!overBefore && into > 0) {
-        ramps.add((
-          clip: id,
-          into: true,
-          from: start.toDouble(),
-          to: (start + into).toDouble(),
-          shape: clip.fadeIn.shape,
-        ));
+        _paintFade(canvas, size.height, clip, start, start + into, rising: true);
       }
       final out = cutFadeFrames(clip, fps,
           into: false, shift: mine && held.fade == false ? held.shift : 0);
       if (!overAfter && out > 0) {
-        ramps.add((
-          clip: id,
-          into: false,
-          from: (end - out).toDouble(),
-          to: end.toDouble(),
-          shape: clip.fadeOut.shape,
-        ));
+        _paintFade(canvas, size.height, clip, end - out, end, rising: false);
       }
       if (!handles || axis.xOf(end) - axis.xOf(start) < cutFadeHandleMinWidth) {
         continue;
@@ -532,19 +518,45 @@ class CutTrackPainter extends CustomPainter {
         corners.add((axis.xOf(end - out), lit && mark.fade == false));
       }
     }
-    if (ramps.isNotEmpty) {
-      // No gain lines here, so every ramp tops out at the box's own top.
-      ClipFadePainter(
-        ramps: ramps,
-        gains: const {},
-        axis: axis,
-        rising: colours.rising,
-        falling: colours.falling,
-      ).paint(canvas, size);
-    }
     for (final (x, lit) in corners) {
       _handle(canvas, x, lit: lit);
     }
+  }
+
+  void _paintFade(Canvas canvas, double height, BridgeClip clip,
+      num from, num to, {required bool rising}) {
+    final left = axis.xOf(from);
+    final right = axis.xOf(to);
+    if (right <= left) return;
+    final bottom = max(cutClipInset, height - cutClipInset);
+    final live = gain.value;
+    final db = live != null && live.clip == clip.id.toString() ? live.db : clip.gainDb;
+    final top = _isSound(track, clip)
+        ? min(bottom, audioClipGainY(db, height))
+        : cutClipInset;
+    final shape = (rising ? clip.fadeIn : clip.fadeOut).shape;
+    final curve = Path()..moveTo(left, rising ? bottom : top);
+    const steps = 24;
+    for (var i = 1; i <= steps; i++) {
+      final u = i / steps;
+      final level = clipFadeGain(shape, rising ? u : 1 - u);
+      curve.lineTo(left + (right - left) * u, bottom - level * (bottom - top));
+    }
+    final colour = rising ? colours.rising : colours.falling;
+    canvas.drawPath(
+      Path.from(curve)
+        ..lineTo(right, bottom)
+        ..lineTo(left, bottom)
+        ..close(),
+      Paint()..color = colour.withValues(alpha: 0.14),
+    );
+    canvas.drawPath(
+      curve,
+      Paint()
+        ..color = colour
+        ..strokeWidth = 1.2
+        ..style = PaintingStyle.stroke,
+    );
   }
 
   /// A fade handle's mark, the Audio timeline's: a small square stood on its
