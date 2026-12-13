@@ -3528,7 +3528,7 @@ fn comp_walk(
             document: expr_doc.clone(),
             comp: Some(comp.id),
             layer: Some(layer.id),
-            comp_time: t_comp,
+            comp_time: clocks.comp_time(layer.id, t_comp),
             current_depth: 0,
             inputs: None,
         });
