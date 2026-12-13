@@ -9,9 +9,7 @@ import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<AudioPluginEditor>>
 abstract class AudioPluginEditor implements RustOpaqueInterface {
-  bool apply({required int frame});
-
-  Future<bool> poll({required bool close});
+  Future<BridgeEditorPoll> poll({required bool close, required int frame});
 
   Future<void> raiseWindow();
 }
@@ -49,4 +47,28 @@ class BridgeAudioEditorChrome {
           border == other.border &&
           pressed == other.pressed &&
           closeLabel == other.closeLabel;
+}
+
+class BridgeEditorPoll {
+  final bool visible;
+  final bool changed;
+
+  const BridgeEditorPoll({
+    required this.visible,
+    required this.changed,
+  });
+
+  static Future<BridgeEditorPoll> default_() =>
+      BridgeLib.instance.api.crateApiAudioEditorBridgeEditorPollDefault();
+
+  @override
+  int get hashCode => visible.hashCode ^ changed.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeEditorPoll &&
+          runtimeType == other.runtimeType &&
+          visible == other.visible &&
+          changed == other.changed;
 }

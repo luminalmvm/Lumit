@@ -21,6 +21,7 @@ import 'grade_versions.dart';
 import 'graph.dart';
 import 'graph_looks.dart';
 import 'layer/clip_peaks.dart';
+import 'layer/editorial_clips.dart';
 import 'mixer.dart';
 import 'model.dart';
 import 'model_rows.dart';
@@ -45,9 +46,9 @@ import 'transcript.dart';
 import 'wire_tie.dart';
 part 'layer.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `bands_of`, `bridge_kind`, `bridge_switches`, `clamped_property`, `clip_picture_size`, `clip_source_duration`, `clip_under`, `commit_clips_with_offset`, `commit_clips`, `commit_masks`, `commit_paint`, `commit_puppet`, `commit_shape_items`, `commit`, `comp_time`, `composition`, `core`, `core`, `core`, `core`, `core`, `core`, `document`, `edit_shape_item`, `empty`, `empty`, `exr_path`, `instance_home`, `is_graph_inputs`, `item`, `layer_time_of_frame`, `leaving`, `migrate_in`, `of`, `of`, `of`, `of`, `of`, `placed_graph_of`, `placed`, `project`, `rational_of`, `read_at`, `read_at`, `read_at`, `read_layer_info`, `read_layer`, `read`, `read`, `reanchored_span`, `reload_extract_channels`, `retime_or_identity`, `seed_extract_channels`, `sequenced`, `shape_ops`, `source_length`, `stretch_by`, `transform_ops`, `trimmed`, `unretime_op`, `with_effects`, `with_instances`, `write_at`, `write_at`, `write_fade`, `write_layer`, `write_over`, `write`, `write`, `write`
+// These functions are ignored because they are not marked as `pub`: `bands_of`, `bridge_kind`, `bridge_switches`, `clamped_property`, `clip_picture_size`, `clip_source_duration`, `clip_under`, `commit_clips_with_offset`, `commit_clips`, `commit_masks`, `commit_paint`, `commit_puppet`, `commit_shape_items`, `commit`, `comp_time`, `composition`, `core`, `core`, `core`, `core`, `core`, `core`, `document`, `edit_shape_item`, `empty`, `empty`, `exr_path`, `instance_home`, `is_graph_inputs`, `item`, `layer_time_of_frame`, `leaving`, `migrate_in`, `of`, `of`, `of`, `of`, `of`, `placed_graph_of`, `placed`, `project`, `rational_of`, `read_at`, `read_at`, `read_at`, `read_layer`, `read`, `read`, `reanchored_span`, `reload_extract_channels`, `retime_or_identity`, `seed_extract_channels`, `sequenced`, `shape_ops`, `source_length`, `stretch_by`, `transform_ops`, `trimmed`, `unretime_op`, `with_effects`, `with_instances`, `write_at`, `write_at`, `write_fade`, `write_layer`, `write_over`, `write`, `write`, `write`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `InstanceHome`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `try_from`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `try_from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `comp_id`, `id`, `new`, `project_id`
 
 /// Where a fixed view looks from, for a comp of this size
@@ -425,6 +426,8 @@ enum BridgeCameraView {
 /// a write quietly loses information.
 class BridgeClip {
   final UuidValue id;
+  final BridgeSourceMap? sourceMap;
+  final UuidValue? componentLink;
   final BridgeRational placeStart;
   final BridgeRational placeDuration;
 
@@ -568,6 +571,8 @@ class BridgeClip {
 
   const BridgeClip({
     required this.id,
+    this.sourceMap,
+    this.componentLink,
     required this.placeStart,
     required this.placeDuration,
     required this.startFrame,
@@ -609,6 +614,8 @@ class BridgeClip {
   @override
   int get hashCode =>
       id.hashCode ^
+      sourceMap.hashCode ^
+      componentLink.hashCode ^
       placeStart.hashCode ^
       placeDuration.hashCode ^
       startFrame.hashCode ^
@@ -652,6 +659,8 @@ class BridgeClip {
       other is BridgeClip &&
           runtimeType == other.runtimeType &&
           id == other.id &&
+          sourceMap == other.sourceMap &&
+          componentLink == other.componentLink &&
           placeStart == other.placeStart &&
           placeDuration == other.placeDuration &&
           startFrame == other.startFrame &&
@@ -817,10 +826,6 @@ class BridgeLayerInfo {
   /// The span at the comp's own rate, so drawing needs no time↔frame trips.
   final int inFrame;
   final int outFrame;
-
-  /// Sequence clip starts as comp frames (empty on other kinds) — what the
-  /// bar draws its split lines from.
-  final List<int> clipFrames;
 
   /// Every clip on a Sequence layer, in list order (empty on other kinds) —
   /// what the expanded sequence view draws.
@@ -1045,7 +1050,6 @@ class BridgeLayerInfo {
     required this.span,
     required this.inFrame,
     required this.outFrame,
-    required this.clipFrames,
     required this.clips,
     this.parent,
     this.parentName,
@@ -1100,7 +1104,6 @@ class BridgeLayerInfo {
       span.hashCode ^
       inFrame.hashCode ^
       outFrame.hashCode ^
-      clipFrames.hashCode ^
       clips.hashCode ^
       parent.hashCode ^
       parentName.hashCode ^
@@ -1157,7 +1160,6 @@ class BridgeLayerInfo {
           span == other.span &&
           inFrame == other.inFrame &&
           outFrame == other.outFrame &&
-          clipFrames == other.clipFrames &&
           clips == other.clips &&
           parent == other.parent &&
           parentName == other.parentName &&
@@ -2492,6 +2494,27 @@ class BridgeShapeTwist {
           centreY == other.centreY;
 }
 
+class BridgeSourceMap {
+  final bool unclamped;
+  final List<BridgeRational> turns;
+
+  const BridgeSourceMap({
+    required this.unclamped,
+    required this.turns,
+  });
+
+  @override
+  int get hashCode => unclamped.hashCode ^ turns.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeSourceMap &&
+          runtimeType == other.runtimeType &&
+          unclamped == other.unclamped &&
+          turns == other.turns;
+}
+
 /// Where a layer sits on the comp timeline, in exact rational seconds.
 ///
 /// `start_offset` is where the layer's own time 0 falls, which is what a slip
@@ -3471,6 +3494,11 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceClipRotoStatus(
           that: this, clip: clip, effect: effect);
 
+  List<BridgeRational> clipSourceTimes(
+          {required UuidValue clip, required List<BridgeRational> local}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceClipSourceTimes(
+          that: this, clip: clip, local: local);
+
   /// A thumbnail of the **first frame this clip shows**.
   ///
   /// Not the file's first frame: a clip after a cut starts part way in, and
@@ -3706,6 +3734,11 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceDuplicate(
         that: this,
       );
+
+  List<UuidValue> duplicateClipEffects(
+          {required UuidValue clip, required List<UuidValue> effects}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceDuplicateClipEffects(
+          that: this, clip: clip, effects: effects);
 
   /// Copy each of `effects` onto this layer, each copy right after its
   /// original, as one undo step. Answers the copies' ids, in stack order.
@@ -4570,6 +4603,11 @@ class LayerReference {
   /// a row that runs past its media.
   void pasteSequenceShape({required String text}) => BridgeLib.instance.api
       .crateApiLayerLayerReferencePasteSequenceShape(that: this, text: text);
+
+  List<BridgeSourceVisit> projectClipKeys(
+          {required UuidValue clip, required List<BridgeRational> times}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceProjectClipKeys(
+          that: this, clip: clip, times: times);
 
   /// Project a picture on every material of this Model layer, as one undo
   /// step: held at `frame` for a still, following the playhead otherwise, with
@@ -5555,24 +5593,6 @@ class LayerReference {
         that: this,
       );
 
-  /// Razor: split this layer in two at `frame` (docs/07 §4.4).
-  ///
-  /// After Effects' split, not a clip cut: the layer keeps everything it has —
-  /// its source, effects, masks, parent, label and keyframes — and the copy
-  /// takes the tail. Both halves keep the **same `start_offset`**, which is
-  /// what makes the cut invisible: layer time is measured from that offset,
-  /// so each half shows exactly the frames it showed before and every
-  /// keyframe stays where it was on the comp's clock.
-  ///
-  /// One `Batch`, so it is one undo step — docs/07 §4.7 requires that of every
-  /// destructive-feeling action, and a razor that took two would be two.
-  ///
-  /// The copy goes directly above the original, where a duplicate goes, and
-  /// is handed back so the caller can select it: the tail is the half you go
-  /// on working with after a cut.
-  /// `frame` must land strictly inside the layer's span: cutting at either end
-  /// would make a layer of no length, so it is a calm error rather than a
-  /// zero-length layer nobody asked for.
   LayerReference splitAt({required int frame}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceSplitAt(that: this, frame: frame);
 

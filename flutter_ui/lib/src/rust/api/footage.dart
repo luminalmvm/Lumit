@@ -8,6 +8,7 @@ import '../frb_generated.dart';
 import 'blender.dart';
 import 'cut/transcript.dart';
 import 'effect.dart';
+import 'footage/analysis.dart';
 import 'interpret.dart';
 import 'layer.dart';
 import 'multicam.dart';
@@ -20,7 +21,7 @@ import 'streams.dart';
 import 'transcript.dart';
 part 'footage.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `attach_proxy`, `media_ref_at`, `project`, `resolve_path`, `resolve_source`, `source_path`, `stored_path`, `strip_source`
+// These functions are ignored because they are not marked as `pub`: `attach_proxy`, `media_ref_at`, `project`, `resolve_path`, `resolve_source`, `source_path`, `stored_path`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `id`, `new`, `project_id`
 
@@ -297,23 +298,6 @@ class FootageReference {
         that: this,
       );
 
-  Future<(int, Uint8List)> cachedWaveformRun(
-          {required int page,
-          required int pages,
-          required List<int> streams,
-          required bool background}) =>
-      BridgeLib.instance.api.crateApiFootageFootageReferenceCachedWaveformRun(
-          that: this,
-          page: page,
-          pages: pages,
-          streams: streams,
-          background: background);
-
-  Future<Float32List> cachedWaveformView(
-          {required List<double> samples, required List<int> streams}) =>
-      BridgeLib.instance.api.crateApiFootageFootageReferenceCachedWaveformView(
-          that: this, samples: samples, streams: streams);
-
   /// Take every marker off this footage, one undo step.
   void clearMarkers() =>
       BridgeLib.instance.api.crateApiFootageFootageReferenceClearMarkers(
@@ -327,16 +311,6 @@ class FootageReference {
       BridgeLib.instance.api.crateApiFootageFootageReferenceClearProxy(
         that: this,
       );
-
-  Future<(String, double, int)?> colorStripInfo() =>
-      BridgeLib.instance.api.crateApiFootageFootageReferenceColorStripInfo(
-        that: this,
-      );
-
-  Future<(Uint32List, bool)> colorStripRun(
-          {required String key, required int page, required int pages}) =>
-      BridgeLib.instance.api.crateApiFootageFootageReferenceColorStripRun(
-          that: this, key: key, page: page, pages: pages);
 
   /// The colour space this footage says it arrives in, by the config's own
   /// name, or `None` for the built-in interpretation defaults (video is
@@ -486,13 +460,6 @@ class FootageReference {
   String? onlineRoom({required bool original}) =>
       BridgeLib.instance.api.crateApiFootageFootageReferenceOnlineRoom(
           that: this, original: original);
-
-  Future<WaveformSource?> openWaveformSource(
-          {required int first,
-          required int last,
-          required List<int> streams}) =>
-      BridgeLib.instance.api.crateApiFootageFootageReferenceOpenWaveformSource(
-          that: this, first: first, last: last, streams: streams);
 
   /// Play this file's own sound from the top — the Project panel's preview
   /// (docs/07 §3.1). `false` when the file cannot be found on this machine,
@@ -754,6 +721,11 @@ class FootageReference {
       BridgeLib.instance.api.crateApiFootageFootageReferenceThumbnail(
           that: this, maxEdge: maxEdge, frame: frame);
 
+  Future<(BridgeAnalysisStatus, String, TimelineSource?)> timelineSource() =>
+      BridgeLib.instance.api.crateApiFootageFootageReferenceTimelineSource(
+        that: this,
+      );
+
   /// This item's transcript, or `None` before it has one.
   BridgeTranscript? transcript() =>
       BridgeLib.instance.api.crateApiFootageFootageReferenceTranscript(
@@ -766,13 +738,6 @@ class FootageReference {
       BridgeLib.instance.api.crateApiFootageFootageReferenceTrim(
         that: this,
       );
-
-  Future<BridgeAudioPeaks> waveformPage(
-          {required int page,
-          required bool samples,
-          required List<int> streams}) =>
-      BridgeLib.instance.api.crateApiFootageFootageReferenceWaveformPage(
-          that: this, page: page, samples: samples, streams: streams);
 
   @override
   int get hashCode => internalproject.hashCode ^ internalid.hashCode;

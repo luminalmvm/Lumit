@@ -10,12 +10,14 @@ import 'assets.dart';
 import 'beats.dart';
 import 'captions.dart';
 import 'comp_graph.dart';
+import 'composition/timeline_model.dart';
 import 'cut.dart';
 import 'cut/fold.dart';
 import 'cut/multicam.dart';
 import 'cut/place/graphics.dart';
 import 'cut/place/graphics/native.dart';
 import 'cut/recording.dart';
+import 'cut/selection.dart';
 import 'cut/transcript.dart';
 import 'effect.dart';
 import 'effect/dynamic_side.dart';
@@ -1634,7 +1636,6 @@ class CompositionReference {
           {required RecordedAudio take,
           required LayerReference target,
           required int atFrame,
-          required int offset,
           required String name}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceCutPlaceRecording(
@@ -1642,7 +1643,6 @@ class CompositionReference {
               take: take,
               target: target,
               atFrame: atFrame,
-              offset: offset,
               name: name);
 
   /// **Place rows** in Cut: one clip of the graphics template `template`
@@ -2146,6 +2146,12 @@ class CompositionReference {
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceEditArtworkLayer(
               that: this, layer: layer, clip: clip);
+
+  BridgeCutResult editSelection(
+          {required BridgeSelectionEdit action, int? revision}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceEditSelection(
+              that: this, action: action, revision: revision);
 
   /// Write effect `node` of shot `layer`/`clip`, its rows read at comp
   /// `frame`, to `path` as a CDL: a decision list when `path` ends `.cdl`,
@@ -3086,6 +3092,12 @@ class CompositionReference {
           .crateApiCompositionCompositionReferencePrecomposeSplitsLinks(
               that: this, layerIds: layerIds, leaveAttributes: leaveAttributes);
 
+  BridgeArtworkEdit? prepareArtworkEdit(
+          {required UuidValue layer, required UuidValue clip}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferencePrepareArtworkEdit(
+              that: this, layer: layer, clip: clip);
+
   /// **Export rows**: queue one export for each of `rows`, written into
   /// `folder` under `pattern`, folded under one heading in the queue. With
   /// `host` the composition that copy sits in is exported with the copy
@@ -3131,6 +3143,10 @@ class CompositionReference {
           required bool start}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceQueueExport(
           that: this, spec: spec, path: path, start: start);
+
+  BridgeTimelineRead readTimeline({int? since}) => BridgeLib.instance.api
+      .crateApiCompositionCompositionReferenceReadTimeline(
+          that: this, since: since);
 
   /// **Reload**: read the linked file again.
   Future<void> reloadData({required String folder}) =>
@@ -4070,6 +4086,12 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceSoundMix(
         that: this,
       );
+
+  List<LayerReference> splitTimelineLayers(
+          {required List<LayerReference> layers, required int frame}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceSplitTimelineLayers(
+              that: this, layers: layers, frame: frame);
 
   /// Stagger the given layers in the order given: the first starts on the
   /// earliest in point among them and each after it `step` frames later

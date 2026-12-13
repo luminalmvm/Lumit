@@ -15,7 +15,7 @@ import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
 part 'native.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `artwork_content`, `artwork_source_ops`, `into_layer`, `is_artwork`
+// These functions are ignored because they are not marked as `pub`: `artwork_content`, `artwork_source_ops`, `into_layer`
 
 @freezed
 sealed class BridgeArtwork with _$BridgeArtwork {
@@ -36,6 +36,27 @@ sealed class BridgeArtwork with _$BridgeArtwork {
     required String name,
     required List<BridgeShapeItem> contents,
   }) = BridgeArtwork_Shape;
+}
+
+class BridgeArtworkEdit {
+  final LayerReference content;
+  final List<(UuidValue, UuidValue)> ids;
+
+  const BridgeArtworkEdit({
+    required this.content,
+    required this.ids,
+  });
+
+  @override
+  int get hashCode => content.hashCode ^ ids.hashCode;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is BridgeArtworkEdit &&
+          runtimeType == other.runtimeType &&
+          content == other.content &&
+          ids == other.ids;
 }
 
 class BridgeArtworkPlacement {
