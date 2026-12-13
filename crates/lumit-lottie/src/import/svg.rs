@@ -50,6 +50,7 @@ pub fn import_as(bytes: &[u8], source: &Path, layers: SvgLayers) -> Result<Impor
     let beside = source.parent().map(Path::to_path_buf).unwrap_or_default();
     let mut options = usvg::Options {
         resources_dir: Some(beside.clone()),
+        max_depth: LIMITS.depth,
         ..usvg::Options::default()
     };
     options.image_href_resolver.resolve_string = linked_pictures(beside.clone());
