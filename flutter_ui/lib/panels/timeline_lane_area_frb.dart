@@ -424,7 +424,7 @@ class LayerArea extends StatelessWidget {
     var top = 0.0;
     for (final layer in rows) {
       final step = layer.rowHeight;
-      top += step;
+      top += step * (1 + layer.drawnGroupRows.length);
       top += layer.sequenceExtra ?? 0;
       for (final row in layer.drawnRows) {
         if (y >= top && y < top + step) {
