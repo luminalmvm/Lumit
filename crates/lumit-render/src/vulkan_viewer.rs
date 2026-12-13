@@ -130,8 +130,19 @@ pub struct DesktopImageLease {
     pub info: DesktopImageInfo,
 }
 pub fn acquire(token: u64) -> Option<DesktopImageLease> {
+    acquire_after(token, 0)
+}
+
+pub fn acquire_after(token: u64, after: u64) -> Option<DesktopImageLease> {
     let mailbox = MAILBOXES.lock().ok()?.get(&token)?.upgrade()?;
-    let frame = mailbox.state.lock().ok()?.latest.clone()?;
+    let frame = {
+        let state = mailbox.state.lock().ok()?;
+        let latest = state.latest.as_ref()?;
+        if latest.ready <= after {
+            return None;
+        }
+        Arc::clone(latest)
+    };
     mark("acquire", token, frame.ready, 0);
     let info = DesktopImageInfo {
         image: frame.image,
@@ -382,8 +393,8 @@ impl Viewer {
         let ready = staged.frame.ready;
         let previous = state.latest.replace(staged.frame);
         drop(state);
-        drop(previous);
         mark("publish", self.token, ready, 0);
+        drop(previous);
         Ok(self.token)
     }
 }
@@ -463,7 +474,15 @@ mod tests {
             ctx.settle();
             assert!(staged.is_ready());
             let token = viewer.show(staged)?;
-            let lease = acquire(token).ok_or("missing Viewer image")?;
+            let after = held
+                .last()
+                .map_or(0, |(prior, _, _): &(DesktopImageLease, _, _)| {
+                    prior.info.ready
+                });
+            let lease = acquire_after(token, after).ok_or("missing Viewer image")?;
+            let reads = frame_reads(token);
+            assert!(acquire_after(token, lease.info.ready).is_none());
+            assert_eq!(frame_reads(token), reads);
             assert!(held
                 .iter()
                 .all(|(prior, _, _): &(DesktopImageLease, _, _)| prior.info.image

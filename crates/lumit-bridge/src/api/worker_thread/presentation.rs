@@ -293,15 +293,8 @@ pub(super) fn prepare_frame(
     bgra: bool,
     revision: Option<u64>,
 ) -> Result<lumit_render::headless::PreparedFrame, String> {
-    let name = revision
-        .filter(|_| crate::framecache::preview_enabled())
-        .and_then(|revision| {
-            let key = state.renderer.frame_key(document, comp, frame, quality)?;
-            state
-                .names
-                .remember(revision, state.view_id(), comp, frame, quality.tag(), key);
-            Some(key)
-        });
+    let name =
+        revision.and_then(|revision| frame_name(state, document, revision, comp, frame, quality));
     let measuring = state.renderer.measuring();
     if let Some(key) = name.filter(|key| !state.renderer.has_frame_texture(*key, bgra)) {
         let provenance = lumit_render::headless::FrameProvenance {

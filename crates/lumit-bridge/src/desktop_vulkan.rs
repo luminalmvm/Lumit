@@ -23,17 +23,18 @@ pub unsafe extern "C" fn lumit_vulkan_close_desktop(device: *mut DesktopDevice) 
     }
 }
 
-use lumit_render::vulkan_viewer::{acquire, DesktopImageInfo, DesktopImageLease};
+use lumit_render::vulkan_viewer::{acquire_after, DesktopImageInfo, DesktopImageLease};
 
 #[no_mangle]
-pub unsafe extern "C" fn lumit_vulkan_acquire_frame(
+pub unsafe extern "C" fn lumit_vulkan_acquire_after_v1(
     token: u64,
+    after: u64,
     out: *mut *const DesktopImageInfo,
 ) -> *mut DesktopImageLease {
     if out.is_null() {
         return std::ptr::null_mut();
     }
-    let Some(frame) = acquire(token) else {
+    let Some(frame) = acquire_after(token, after) else {
         return std::ptr::null_mut();
     };
     let owned = Box::new(frame);

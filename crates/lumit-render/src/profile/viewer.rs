@@ -170,14 +170,14 @@ pub fn enabled() -> bool {
     TRACE.is_some()
 }
 
-pub(crate) struct Transfer(Option<Instant>);
+pub struct Transfer(Option<Instant>);
 
 impl Transfer {
-    pub(crate) fn start() -> Self {
+    pub fn start() -> Self {
         Self(enabled().then(Instant::now))
     }
 
-    pub(crate) fn record(self, reason: &'static str, bytes: u64, frame: u64) {
+    pub fn record(self, reason: &'static str, bytes: u64, frame: u64) {
         if let Some(start) = self.0 {
             mark(reason, bytes, start.elapsed().as_micros() as u64, frame);
         }
