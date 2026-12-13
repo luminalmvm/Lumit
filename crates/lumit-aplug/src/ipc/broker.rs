@@ -135,15 +135,15 @@ pub fn set_enabled(identifier: &str, enabled: bool) {
     }
 }
 
-static BROKERS: std::sync::OnceLock<Mutex<BTreeMap<PathBuf, Arc<Mutex<Broker>>>>> =
+type ModuleBrokers = BTreeMap<PathBuf, Arc<crate::exclusive::Exclusive<Broker>>>;
+static BROKERS: std::sync::OnceLock<Mutex<ModuleBrokers>> =
     std::sync::OnceLock::new();
 
-pub fn module_broker(module: &std::path::Path) -> Result<Arc<Mutex<Broker>>, BrokerError> {
+pub fn module_broker(module: &std::path::Path) -> Result<Arc<crate::exclusive::Exclusive<Broker>>, BrokerError> {
     let key = module.to_path_buf();
     let table = BROKERS.get_or_init(|| Mutex::new(BTreeMap::new()));
-    let mut held = table.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(existing) = held.get(&key) {
-        return Ok(Arc::clone(existing));
+    if let Some(existing) = table.lock().unwrap_or_else(PoisonError::into_inner).get(&key).cloned() {
+        return Ok(existing);
     }
     let mut config = BrokerConfig::new(&key);
     config.disabled = session_disabled();
@@ -151,9 +151,10 @@ pub fn module_broker(module: &std::path::Path) -> Result<Arc<Mutex<Broker>>, Bro
     // Describe before anything asks for an instance: the broker's own
     // descriptor cache is what a restart replays from.
     broker.describe()?;
-    let broker = Arc::new(Mutex::new(broker));
-    held.insert(key, Arc::clone(&broker));
-    Ok(broker)
+    let broker = Arc::new(crate::exclusive::Exclusive::new(broker));
+    let active = table.lock().unwrap_or_else(PoisonError::into_inner)
+        .entry(key).or_insert_with(|| Arc::clone(&broker)).clone();
+    Ok(active)
 }
 
 #[must_use]
@@ -608,7 +609,7 @@ impl Broker {
     }
 
     #[cfg(windows)]
-    pub(crate) fn show_editor(&mut self, instance: InstanceId, title: String) -> Result<(), BrokerError> {
+    pub fn show_editor(&mut self, instance: InstanceId, title: String) -> Result<(), BrokerError> {
         let control = self.config.quirks.control_timeout;
         match self.action(&HostMessage::ShowEditor { instance, title }, HANDSHAKE_TIMEOUT.max(control)) {
             Ok(BrokerMessage::EditorOpen) => Ok(()),
@@ -618,10 +619,15 @@ impl Broker {
     }
 
     #[cfg(windows)]
-    pub(crate) fn read_editor(&mut self, instance: InstanceId, close: bool) -> Result<BrokerMessage, BrokerError> {
+    pub fn read_editor(&mut self, instance: InstanceId, close: bool) -> Result<BrokerMessage, BrokerError> {
         let control = self.config.quirks.control_timeout;
         match self.action(&HostMessage::ReadEditor { instance, close }, control) {
-            Ok(status @ (BrokerMessage::EditorOpen | BrokerMessage::EditorClosed { .. })) => Ok(status),
+            Ok(BrokerMessage::EditorStatus(status)) => {
+                if let Some((record, state)) = self.instances.get_mut(&instance).zip(status.state.as_ref()) {
+                    record.bring.state = Some(state.clone());
+                }
+                Ok(BrokerMessage::EditorStatus(status))
+            }
             Ok(_) => Err(BrokerError::Unexpected("something other than an editor status")),
             Err(fault) => Err(self.fault_error(&fault)),
         }

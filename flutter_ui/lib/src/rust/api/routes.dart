@@ -45,16 +45,19 @@ class BridgeSend {
 class BridgeSidechainOptions {
   final String port;
   final UuidValue? selected;
+  final bool listening;
   final List<BridgeSidechainSource> sources;
 
   const BridgeSidechainOptions({
     required this.port,
     this.selected,
+    required this.listening,
     required this.sources,
   });
 
   @override
-  int get hashCode => port.hashCode ^ selected.hashCode ^ sources.hashCode;
+  int get hashCode =>
+      port.hashCode ^ selected.hashCode ^ listening.hashCode ^ sources.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -63,6 +66,7 @@ class BridgeSidechainOptions {
           runtimeType == other.runtimeType &&
           port == other.port &&
           selected == other.selected &&
+          listening == other.listening &&
           sources == other.sources;
 }
 

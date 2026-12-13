@@ -44,6 +44,9 @@ use vst3::Steinberg::{
 };
 use vst3::{uid, Class, ComRef, ComWrapper};
 
+#[cfg(windows)]
+mod test_editor;
+
 use crate::{
     note, param_log, Kind, ParamDecl, CRASH_ON_BLOCK_ENV, HANG_ENV, KINDS, LATENCY_DEFAULT,
     LATENCY_ENV, STATE_ECHO_DEFAULT,
@@ -571,6 +574,8 @@ struct Ctrl {
     /// What the host last set, normalised, by parameter id.
     values: RefCell<Vec<(u32, f64)>>,
     state: RefCell<Vec<u8>>,
+    #[cfg(windows)]
+    handler: RefCell<Option<vst3::ComPtr<IComponentHandler>>>,
 }
 
 impl Ctrl {
@@ -579,6 +584,8 @@ impl Ctrl {
             kind,
             values: RefCell::new(Vec::new()),
             state: RefCell::new(Vec::new()),
+            #[cfg(windows)]
+            handler: RefCell::new(None),
         }
     }
 
@@ -721,11 +728,23 @@ impl IEditControllerTrait for Ctrl {
         kResultOk
     }
 
-    unsafe fn setComponentHandler(&self, _handler: *mut IComponentHandler) -> tresult {
+    unsafe fn setComponentHandler(&self, handler: *mut IComponentHandler) -> tresult {
+        #[cfg(windows)]
+        if let Ok(mut held) = self.handler.try_borrow_mut() {
+            *held = unsafe { ComRef::from_raw(handler) }.map(|handler| handler.to_com_ptr());
+        }
+        let _ = handler;
         kResultOk
     }
 
     unsafe fn createView(&self, _name: FIDString) -> *mut IPlugView {
+        #[cfg(windows)]
+        if self.kind == Kind::Gain && std::env::var_os("LUMIT_APLUG_TEST_NATIVE_GESTURE").is_some() {
+            return self.handler.try_borrow().ok()
+                .and_then(|held| held.clone())
+                .and_then(|handler| ComWrapper::new(test_editor::View(handler)).to_com_ptr::<IPlugView>())
+                .map_or(std::ptr::null_mut(), vst3::ComPtr::into_raw);
+        }
         std::ptr::null_mut()
     }
 }

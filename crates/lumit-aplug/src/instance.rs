@@ -118,6 +118,12 @@ pub struct HostFlags {
     pub restart: AtomicBool,
     pub wants_process: AtomicBool,
     pub wants_callback: AtomicBool,
+    #[cfg(windows)]
+    flush: AtomicBool,
+    #[cfg(windows)]
+    state_dirty: AtomicBool,
+    #[cfg(windows)]
+    params_dirty: AtomicBool,
 }
 
 /// The host structure a plugin is handed, and the flags it can set.
@@ -156,18 +162,15 @@ impl HostBox {
     }
 }
 
-/// The host implements **no extensions** in v1.
-///
-/// That is a complete, honest answer rather than a gap: CLAP is built so a
-/// missing host extension degrades cleanly, and every host extension worth
-/// having (`params.rescan`, `latency.changed`, `gui`) belongs to a package that
-/// has not landed — the panel surface AP5, the editor window after it (§6). A
-/// host that claimed them and then ignored the calls would be worse than one
-/// that says no.
 unsafe extern "C" fn host_get_extension(
     _host: *const clap_host,
-    _id: *const std::ffi::c_char,
+    id: *const std::ffi::c_char,
 ) -> *const c_void {
+    #[cfg(windows)]
+    return unsafe { editor::host_extension(id) };
+    #[cfg(not(windows))]
+    let _ = id;
+    #[cfg(not(windows))]
     std::ptr::null()
 }
 
@@ -220,6 +223,8 @@ pub struct Instance {
     routing: Option<crate::clap_routing::ClapRouting>,
     #[cfg(windows)]
     editor: Option<editor::Editor>,
+    #[cfg(windows)]
+    editor_edits: Vec<crate::gestures::Edit>,
 }
 
 // SAFETY: an instance owns everything it points at — the module keeps the
@@ -254,6 +259,8 @@ impl Instance {
             routing: None,
             #[cfg(windows)]
             editor: None,
+            #[cfg(windows)]
+            editor_edits: Vec::new(),
         };
         let Some(init) = instance.vtable().init else {
             return Err(HostError::InitRefused);
@@ -601,6 +608,13 @@ impl Instance {
         let (input, output, sidechain, events) = block.parts();
         let mut slot: &[_] = events;
         let incoming = input_events(&mut slot);
+        #[cfg(windows)]
+        let outgoing = if self.editor.is_some() {
+            editor::output_edits(&mut self.editor_edits)
+        } else {
+            output_events()
+        };
+        #[cfg(not(windows))]
         let outgoing = output_events();
 
         let (incoming_audio, outgoing_audio) = routing.buffers(input, output, sidechain);

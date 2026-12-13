@@ -80,6 +80,7 @@ enum Cmd {
     Pause,
     /// The monitor mute: silence at the device, the mix and clock untouched.
     Mute(bool),
+    ListenSidechain(Option<lumit_audio::block::ListenSidechain>),
     /// How many times slower than the mix the sound plays, its pitch kept.
     Slow(u32),
     Seek(f64),
@@ -127,6 +128,7 @@ struct AudioState {
     device_gen: u64,
     loaded_comp: Option<Uuid>,
     loaded_sig: Option<u64>,
+    sidechain_monitor: Option<(Uuid, lumit_audio::block::ListenSidechain)>,
     /// The transport intent (Dart's play/pause), applied to a fresh load when
     /// it installs.
     playing: bool,
@@ -200,6 +202,7 @@ impl AudioState {
             device_gen: 0,
             loaded_comp: None,
             loaded_sig: None,
+            sidechain_monitor: None,
             playing: false,
             muted: false,
             slow: 1,
@@ -237,6 +240,11 @@ pub(crate) struct Loaded {
 /// The session audio state — its OWN lock, separate from the document lock and
 /// the renderer lock, so audio bookkeeping never waits on an edit or a render.
 static AUDIO: OnceLock<Mutex<AudioState>> = OnceLock::new();
+
+#[cfg(windows)]
+pub(crate) fn plug_in_rate() -> u32 {
+    ensure_device().map_or(48_000, |(_, rate, _)| rate)
+}
 
 fn lock() -> std::sync::MutexGuard<'static, AudioState> {
     AUDIO
@@ -382,6 +390,9 @@ fn ensure_device() -> Option<(Sender<Cmd>, u32, u64)> {
             if st.muted {
                 let _ = tx.send(Cmd::Mute(true));
             }
+            if let Some((_, monitor)) = st.sidechain_monitor {
+                let _ = tx.send(Cmd::ListenSidechain(Some(monitor)));
+            }
             let _ = tx.send(Cmd::Slow(st.slow));
             Some((tx, rate, generation))
         }
@@ -442,6 +453,8 @@ fn forget(st: &mut AudioState) {
     st.loaded_comp = None;
     st.loaded_sig = None;
     st.loaded_plan = None;
+    st.sidechain_monitor = None;
+    send(st, Cmd::ListenSidechain(None));
 }
 
 /// Where the sound is heard now, in comp seconds, and whether it is playing.
@@ -557,9 +570,8 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64) {
     };
 
     // The plan names its files and decodes none of them: the engine reads
-    // the blocks near the playhead as it plays. Only a rack that has to hear
-    // its whole input, or a clip's rack, is run here, and only if the last
-    // build did not already run it. Built without the lock; the bakes are
+    // the blocks near the playhead as it plays. Racks that need a bake are
+    // run here if the last build did not already run them. The bakes are
     // taken out of the state for it, as the jobs builder was, and the plan it
     // replaces is lent so its racks run on and its held faders stay held.
     let cancel = Arc::new(AtomicBool::new(false));
@@ -630,6 +642,15 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64) {
         info: Arc::new(info),
         doc: Some(Arc::clone(doc)),
     };
+    if st.sidechain_monitor.is_some_and(|(of, monitor)| of == comp
+        && !c.layers.iter().any(|layer| {
+            layer.audio_routes.sidechains.iter().any(|route| route.effect.as_u128() == monitor.effect)
+                && layer.effects.iter().any(|effect| effect.id.as_u128() == monitor.effect && effect.enabled)
+        }))
+    {
+        st.sidechain_monitor = None;
+        let _ = tx.send(Cmd::ListenSidechain(None));
+    }
     if st.loaded_comp == Some(comp) {
         // Held faders carry over here, where the plan is installed, so one
         // let go while the build ran is not left held on the new plan.
@@ -642,7 +663,9 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64) {
         let _ = tx.send(Cmd::Swap(plan));
     } else {
         if st.loaded_comp.is_some() {
+            let monitor = st.sidechain_monitor.filter(|(of, _)| *of == comp);
             forget(&mut st);
+            st.sidechain_monitor = monitor;
         }
         let start = st.pending_start.take();
         let _ = tx.send(Cmd::Load {
@@ -650,6 +673,9 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64) {
             start,
             play: st.playing,
         });
+        if let Some((_, monitor)) = st.sidechain_monitor.filter(|(of, _)| *of == comp) {
+            let _ = tx.send(Cmd::ListenSidechain(Some(monitor)));
+        }
         st.loaded_comp = Some(comp);
         st.loaded_sig = Some(sig);
         st.loaded_plan = Some(loaded);
@@ -675,6 +701,24 @@ pub(crate) fn prime(comp: Uuid, doc: Arc<Document>, seconds: f64) {
 pub(crate) fn prepare(comp: Uuid, doc: Arc<Document>) {
     let mut st = lock();
     kick_prepare(&mut st, comp, doc);
+}
+
+pub(crate) fn is_listening_sidechain(comp: Uuid, effect: Uuid) -> bool {
+    lock().sidechain_monitor.is_some_and(|(of, monitor)| of == comp && monitor.effect == effect.as_u128())
+}
+
+pub(crate) fn listen_sidechain(comp: Uuid, effect: Uuid, mono: bool, on: bool, doc: Arc<Document>) {
+    let mut st = lock();
+    let monitor = on.then_some(lumit_audio::block::ListenSidechain { effect: effect.as_u128(), mono });
+    if !on && st.sidechain_monitor.is_none_or(|(of, current)| of != comp || current.effect != effect.as_u128()) {
+        return;
+    }
+    st.sidechain_monitor = monitor.map(|monitor| (comp, monitor));
+    if st.loaded_comp == Some(comp) || !on {
+        send(&st, Cmd::ListenSidechain(monitor));
+    } else {
+        kick_prepare(&mut st, comp, doc);
+    }
 }
 
 /// Start playback of `comp`'s audio from `start` seconds.

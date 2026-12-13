@@ -25,16 +25,6 @@ use super::jobs::{AudioChain, AudioJob, Carrier, ExpressionScope};
 /// input, and the caller places the whole of what it is given, so the decay
 /// simply sums with whatever follows.
 ///
-/// ponytail: the whole span is processed here, at plan-build time, rather than
-/// a block at a time into a lookahead ring on a chain worker
-/// (docs/impl/audio-plugins.md §3). The ring exists to keep the realtime
-/// callback off another process; a span already rendered keeps it off even more
-/// firmly. The plan streams its files now ([`lumit_audio::stream`]) and a
-/// racked clip is the one thing in it that is still held whole: its processed
-/// span stays in memory for as long as the plan does, outside the block
-/// budget, and [`super::live::RackBakes`] keeps it from being made again on every edit.
-/// The ring is the upgrade, with this function as the block loop it wraps,
-/// when a cut carries enough racked sound for that memory to matter.
 #[must_use]
 pub fn chain_bake(
     chain: &AudioChain,
@@ -76,7 +66,7 @@ pub fn chain_bake_until(
     // and therefore how many blocks the run is — known. Baking a whole
     // envelope for a blur that turns out not to be a plugin would be work for
     // nothing, so opening is handed one time point rather than the envelope.
-    let opened = open_links(chain, start_frame, rate, offline);
+    let opened = open_links(chain, start_frame, rate, offline, false);
     if opened.is_empty() {
         return None;
     }
@@ -128,6 +118,7 @@ pub(super) fn open_links(
     start_frame: i64,
     rate: u32,
     offline: bool,
+    live: bool,
 ) -> Vec<Opened<'_>> {
     let mut opened = Vec::new();
     for instance in chain.effects.iter().filter(|e| e.enabled) {
@@ -140,7 +131,10 @@ pub(super) fn open_links(
         });
         let processor = if lumit_core::fx::builtins::audio_plugin_id(&instance.effect.match_name).is_some() {
             let (layout, sidechain) = chain.rack_settings(instance.id);
-            def.open_audio_routed(instance.plugin_state_bytes(), &first, rate, offline, layout, sidechain)
+            let context = lumit_core::fx::registry::AudioOpenContext {
+                offline, layout, sidechain, live_effect: live.then(|| instance.id.as_u128()),
+            };
+            def.open_audio_routed(instance.plugin_state_bytes(), &first, rate, context)
         } else {
             crate::voice::open_audio(instance, def, &first, rate, offline)
         };

@@ -1,58 +1,124 @@
-use crate::def::InstanceSetup;
-use crate::ipc::broker::{Broker, BrokerConfig, BrokerError};
-use crate::ipc::proto::{BrokerMessage, InstanceId, PortSetup};
-use std::path::Path;
+use crate::def::{BrokerHost, InstanceSetup};
+use crate::ipc::broker::{module_broker, BrokerError};
+use crate::ipc::proto::{BrokerMessage, EditorStatus, PortSetup};
+use std::collections::BTreeMap;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::Ordering;
+use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
-pub struct EditorChanges {
-    pub params: Vec<(u32, f64)>,
-    pub state: Option<Vec<u8>>,
+struct LiveInstance {
+    module: PathBuf,
+    plugin: String,
+    ports: PortSetup,
+    rate: u32,
+    state: u64,
+    host: Weak<BrokerHost>,
+}
+
+static PLAYBACK: OnceLock<Mutex<BTreeMap<u128, LiveInstance>>> = OnceLock::new();
+
+fn fingerprint(state: Option<&[u8]>) -> u64 {
+    let mut hash = DefaultHasher::new();
+    state.hash(&mut hash);
+    hash.finish()
+}
+
+pub(crate) fn playback_instance(
+    id: u128,
+    module: &Path,
+    setup: &InstanceSetup,
+    ports: PortSetup,
+) -> Result<Arc<BrokerHost>, BrokerError> {
+    let table = PLAYBACK.get_or_init(Mutex::default);
+    let state = fingerprint(setup.state.as_deref());
+    let matching = |entries: &BTreeMap<u128, LiveInstance>| {
+        entries
+            .get(&id)
+            .filter(|entry| {
+                entry.module == module
+                    && entry.plugin == setup.plugin_id
+                    && entry.ports == ports
+                    && entry.rate == setup.rate
+                    && entry.state == state
+            })
+            .and_then(|entry| entry.host.upgrade())
+    };
+    if let Some(host) = matching(&table.lock().unwrap_or_else(PoisonError::into_inner)) {
+        return Ok(host);
+    }
+    let candidate = Arc::new(BrokerHost::open_routed(
+        module_broker(module)?,
+        setup,
+        ports,
+    )?);
+    let mut entries = table.lock().unwrap_or_else(PoisonError::into_inner);
+    if let Some(host) = matching(&entries) {
+        drop(entries);
+        return Ok(host);
+    }
+    entries.retain(|_, entry| entry.host.strong_count() > 0);
+    entries.insert(
+        id,
+        LiveInstance {
+            module: module.to_owned(),
+            plugin: setup.plugin_id.clone(),
+            ports,
+            rate: setup.rate,
+            state,
+            host: Arc::downgrade(&candidate),
+        },
+    );
+    Ok(candidate)
 }
 
 pub struct EditorSession {
-    broker: Broker,
-    instance: InstanceId,
-    initial_state: Option<Vec<u8>>,
-    initial_params: Vec<(u32, f64)>,
+    host: Arc<BrokerHost>,
 }
 
 impl EditorSession {
     pub fn open(
+        effect: u128,
         module: &Path,
         setup: &InstanceSetup,
         title: String,
         ports: PortSetup,
     ) -> Result<Self, BrokerError> {
-        let mut broker = Broker::spawn(BrokerConfig::new(module))?;
-        let mut bring = setup.to_bring();
-        bring.ports = ports;
-        let instance = broker.create_instance(bring)?.instance;
-        let initial_state = broker.save(instance).ok();
-        broker.show_editor(instance, title)?;
-        Ok(Self {
-            broker,
-            instance,
-            initial_state,
-            initial_params: setup.params.clone(),
-        })
+        let host = playback_instance(effect, module, setup, ports)?;
+        host.broker
+            .with(|broker| broker.show_editor(host.instance, title))?;
+        host.editor_open.store(true, Ordering::Relaxed);
+        Ok(Self { host })
     }
 
-    pub fn poll(&mut self, close: bool) -> Result<Option<EditorChanges>, BrokerError> {
-        match self.broker.read_editor(self.instance, close)? {
-            BrokerMessage::EditorOpen => Ok(None),
-            BrokerMessage::EditorClosed { mut params, state } => {
-                params.retain(|(id, value)| {
-                    value.is_finite()
-                        && self.initial_params.iter().any(|(initial_id, initial)| {
-                            id == initial_id
-                                && (*initial - *value).abs() > 1e-6 * initial.abs().max(1.0)
-                        })
-                });
-                let state = (state != self.initial_state).then_some(state).flatten();
-                Ok(Some(EditorChanges { params, state }))
-            }
+    pub fn poll(&mut self, close: bool) -> Result<EditorStatus, BrokerError> {
+        let reply = self
+            .host
+            .broker
+            .with(|broker| broker.read_editor(self.host.instance, close))?;
+        match reply {
+            BrokerMessage::EditorStatus(status) => Ok(status),
             _ => Err(BrokerError::Unexpected(
                 "something other than an editor status",
             )),
         }
+    }
+
+    pub fn accept_state(&self, effect: u128, state: &[u8]) {
+        let Some(table) = PLAYBACK.get() else {
+            return;
+        };
+        let mut entries = table.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some(entry) = entries.get_mut(&effect) {
+            if entry.host.ptr_eq(&Arc::downgrade(&self.host)) {
+                entry.state = fingerprint(Some(state));
+            }
+        }
+    }
+}
+
+impl Drop for EditorSession {
+    fn drop(&mut self) {
+        self.host.editor_open.store(false, Ordering::Relaxed);
     }
 }

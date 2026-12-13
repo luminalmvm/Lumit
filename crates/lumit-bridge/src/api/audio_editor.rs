@@ -41,10 +41,13 @@ impl AudioPluginEditor {
     }
 
     #[frb(sync)]
-    pub fn apply(&self) -> Result<bool, BridgeError> {
+    pub fn apply(&self, frame: i64) -> Result<bool, BridgeError> {
         #[cfg(windows)]
-        return self.inner.apply();
+        return self.inner.apply(frame);
         #[cfg(not(windows))]
-        Ok(false)
+        {
+            let _ = frame;
+            Ok(false)
+        }
     }
 }

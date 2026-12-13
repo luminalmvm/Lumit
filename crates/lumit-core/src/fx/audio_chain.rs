@@ -76,6 +76,10 @@ pub const AUDIO_SPLICE_FRAMES: usize = 240;
 /// **Never called with a lock held, and never from a rebuild path**: a block
 /// may block on somebody else's code in somebody else's process.
 pub trait AudioProcessor: Send + Sync {
+    fn editor_is_open(&self) -> bool {
+        false
+    }
+
     fn process_with_sidechain(
         &self,
         input: &[f32],

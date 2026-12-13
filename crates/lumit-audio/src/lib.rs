@@ -79,6 +79,7 @@ struct Shared {
     /// clock and the meters carry on as if it were heard. Not document data,
     /// so it never saves into a project or silences an export.
     muted: AtomicBool,
+    sidechain_monitor: arc_swap::ArcSwapOption<block::ListenSidechain>,
     /// A scrub burst the callback has not picked up yet ([`pack_scrub`]), or
     /// zero. Written by [`AudioEngine::scrub`] and taken by the callback.
     scrub: AtomicU64,
@@ -117,6 +118,7 @@ impl Shared {
             stepped_at: AtomicU64::new(0),
             playing: AtomicBool::new(false),
             muted: AtomicBool::new(false),
+            sidechain_monitor: arc_swap::ArcSwapOption::empty(),
             scrub: AtomicU64::new(0),
             meters: Arc::new(meter::Meters::default()),
             scrub_wanted: AtomicU64::new(0),
@@ -508,6 +510,7 @@ impl AudioEngine {
     }
 
     pub fn unload(&self) {
+        self.listen_sidechain(None);
         self.shared.playing.store(false, Ordering::Relaxed);
         *self.shared.plan.write() = None;
         self.shared.playhead.store(0, Ordering::Relaxed);
@@ -528,6 +531,10 @@ impl AudioEngine {
 
     pub fn set_muted(&self, muted: bool) {
         self.shared.muted.store(muted, Ordering::Relaxed);
+    }
+
+    pub fn listen_sidechain(&self, monitor: Option<block::ListenSidechain>) {
+        self.shared.sidechain_monitor.store(monitor.map(Arc::new));
     }
 
     pub fn is_muted(&self) -> bool {
@@ -742,8 +749,14 @@ fn fill_smooth(
     out: &mut [f32],
     channels: usize,
 ) {
+    let monitor = shared.sidechain_monitor.load().as_deref().copied();
+    let monitor_changed = work.sidechain_monitor != monitor;
+    work.sidechain_monitor = monitor;
     if shared.meters.take_loudness_reset() {
         loudness.reset();
+    }
+    if monitor.is_some() {
+        loudness.pause();
     }
     let playing = shared.playing.load(Ordering::Relaxed);
     let began = shared.playhead.load(Ordering::Relaxed);
@@ -760,7 +773,7 @@ fn fill_smooth(
     if channels == 0 {
         return;
     }
-    if playing != edge.playing || (playing && began != edge.next) {
+    if monitor_changed || playing != edge.playing || (playing && began != edge.next) {
         let frames = out.chunks_exact_mut(channels).take(SCRUB_FADE_FRAMES);
         for (n, frame) in frames.enumerate() {
             let up = n as f32 / SCRUB_FADE_FRAMES as f32;
@@ -833,7 +846,7 @@ fn fill(
         let frames = wanted.min(total.saturating_sub(playhead));
         let mixed = &mut scratch[..frames * 2];
         missed += plan.mix_block(playhead, mixed, work, &mut rings, Some(&mut acc), None);
-        if let Some(loudness) = loudness.as_deref_mut() {
+        if let Some(loudness) = loudness.as_deref_mut().filter(|_| work.sidechain_monitor.is_none()) {
             loudness.add(mixed);
         }
         for (frame, s) in chunk.chunks_exact_mut(channels).zip(mixed.chunks_exact(2)) {

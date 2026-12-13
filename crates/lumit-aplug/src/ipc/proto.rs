@@ -25,7 +25,14 @@ use crate::process::ParamEvent;
 /// shape: an old broker beside a new host is a mismatch, not a crash.
 ///
 /// Two, since a descriptor carries the standard the plugin speaks.
-pub const PROTOCOL_VERSION: u32 = 5;
+pub const PROTOCOL_VERSION: u32 = 6;
+
+#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+pub struct EditorStatus {
+    pub visible: bool,
+    pub edits: Vec<Vec<(u32, f64)>>,
+    pub state: Option<Vec<u8>>,
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Deserialize, Serialize)]
 pub struct PortSetup {
@@ -169,8 +176,5 @@ pub enum BrokerMessage {
         message: String,
     },
     EditorOpen,
-    EditorClosed {
-        params: Vec<(u32, f64)>,
-        state: Option<Vec<u8>>,
-    },
+    EditorStatus(EditorStatus),
 }

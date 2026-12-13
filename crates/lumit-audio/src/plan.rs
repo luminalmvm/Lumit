@@ -150,6 +150,7 @@ impl Default for MixNode {
 #[derive(Clone)]
 pub struct PlanRack {
     pub node: u16,
+    pub input_clip: Option<usize>,
     pub sidechains: Vec<(u128, u16)>,
     pub opener: Arc<dyn RackOpener>,
     /// Where its output waits for the callback. Handed from plan to plan
@@ -192,6 +193,7 @@ pub struct MixPlan {
     /// fader, a duck and a glide carry over an edit.
     pub carry: Vec<u16>,
     pub(crate) ancestors: Vec<Vec<u16>>,
+    pub(crate) clip_racks: Vec<Option<u16>>,
     /// Which plan this is, so a mix can tell a new one from the one it was
     /// mixing. Not the plan's address: a freed plan's address comes back.
     pub(crate) id: u64,
@@ -214,6 +216,7 @@ impl Default for MixPlan {
             live: Arc::new(LiveBank::default()),
             carry: Vec::new(),
             ancestors: Vec::new(),
+            clip_racks: Vec::new(),
             id: next_id(),
         }
     }
@@ -267,7 +270,16 @@ impl MixPlan {
                 }
             }
         }
+        self.clip_racks = vec![None; self.clips.len()];
         for (r, rack) in self.racks.iter().enumerate() {
+            if let Some(clip) = rack.input_clip {
+                let slot = self.clip_racks.get_mut(clip).ok_or(PlanError::Rack { rack: r })?;
+                let index = u16::try_from(r).map_err(|_| PlanError::Rack { rack: r })?;
+                if slot.replace(index).is_some() {
+                    return Err(PlanError::Rack { rack: r });
+                }
+                continue;
+            }
             let named = self
                 .nodes
                 .get(usize::from(rack.node))
@@ -279,7 +291,11 @@ impl MixPlan {
         self.ancestors = self
             .racks
             .iter()
-            .map(|rack| self.ancestors_of(usize::from(rack.node)))
+            .map(|rack| if rack.input_clip.is_some() {
+                Vec::new()
+            } else {
+                self.ancestors_of(usize::from(rack.node))
+            })
             .collect();
         self.id = next_id();
         Ok(self)
@@ -630,12 +646,16 @@ impl MixPlan {
         from: usize,
         to: usize,
     ) -> Option<(usize, usize, usize)> {
-        let a = (from as i64).max(clip.start_frame);
-        let b = (to as i64).min(clip.start_frame.saturating_add(clip.len as i64));
+        Self::sounding_span(clip.start_frame, clip.len, from, to)
+    }
+
+    pub(crate) fn sounding_span(start: i64, len: usize, from: usize, to: usize) -> Option<(usize, usize, usize)> {
+        let a = (from as i64).max(start);
+        let b = (to as i64).min(start.saturating_add(len as i64));
         (b > a).then(|| {
             (
                 (a - from as i64) as usize,
-                (a - clip.start_frame) as usize,
+                (a - start) as usize,
                 (b - a) as usize,
             )
         })

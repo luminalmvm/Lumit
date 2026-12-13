@@ -56,19 +56,18 @@
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use vst3::Steinberg::Vst::{
     BusDirections_, BusInfo, BusTypes_, IAudioProcessor, IAudioProcessorTrait, IComponent,
-    IComponentHandler, IComponentHandlerTrait, IComponentTrait, IEditController,
-    IEditControllerTrait, IHostApplication, IHostApplicationTrait, IParamValueQueue,
-    IParamValueQueueTrait, IParameterChanges, IParameterChangesTrait, MediaTypes_, ParamID,
-    ParamValue, ParameterInfo, ParameterInfo_::ParameterFlags_, ProcessData, ProcessModes_,
-    ProcessSetup, SpeakerArr, String128, SymbolicSampleSizes_, TChar,
+    IComponentHandler, IComponentTrait, IEditController,
+    IEditControllerTrait, IHostApplication, IHostApplicationTrait, IParameterChanges, MediaTypes_,
+    ParameterInfo, ParameterInfo_::ParameterFlags_, ProcessData, ProcessModes_,
+    ProcessSetup, String128, SymbolicSampleSizes_, TChar,
 };
 use vst3::Steinberg::{
-    kInvalidArgument, kNotImplemented, kResultOk, kResultTrue, tresult, FUnknown, IBStream,
+    kInvalidArgument, kNotImplemented, kResultOk, tresult, FUnknown, IBStream,
     IBStreamTrait, IPluginBaseTrait, IPluginFactory, IPluginFactory2, IPluginFactory2Trait,
     IPluginFactoryTrait, PClassInfo, PClassInfo2, TUID,
 };
@@ -82,6 +81,11 @@ use crate::process::{Block, ParamEvent, BLOCK_FRAMES, CHANNELS};
 use crate::port_routing::PortRouting;
 use vst3::Steinberg::Vst::AudioBusBuffers;
 mod messages;
+mod ports;
+mod handler;
+mod queues;
+use handler::Handler;
+use queues::Changes;
 #[cfg(windows)]
 mod editor;
 
@@ -388,6 +392,8 @@ pub struct Vst3Instance {
     context: ComWrapper<HostContext>,
     /// The queues one block's parameter values are laid into, allocated once.
     changes: ComWrapper<Changes>,
+    #[cfg(windows)]
+    outgoing: ComWrapper<Changes>,
     /// The project's values, in **plain** units, by the plugin's own parameter
     /// id. Laid into every block as its baseline: VST3's processor has no door
     /// for a value outside a block, so the host carries them (see this module's
@@ -402,6 +408,8 @@ pub struct Vst3Instance {
     connections: Option<messages::Connections>,
     #[cfg(windows)]
     editor: Option<editor::Editor>,
+    #[cfg(windows)]
+    edits: std::sync::mpsc::Receiver<crate::gestures::Edit>,
 }
 
 // SAFETY: an instance owns everything it points at — the module keeps the
@@ -458,7 +466,11 @@ impl Vst3Instance {
             None => component.cast::<IEditController>(),
         };
 
-        let handler = ComWrapper::new(Handler::default());
+        #[cfg(windows)]
+        let (handler, edits) = Handler::new();
+        #[cfg(not(windows))]
+        let handler = Handler::default();
+        let handler = ComWrapper::new(handler);
         let connections = controller.as_ref()
             .filter(|_| split).and_then(|controller| messages::Connections::open(&component, controller));
         if let Some(controller) = controller.as_ref() {
@@ -478,6 +490,8 @@ impl Vst3Instance {
             handler,
             context,
             changes: ComWrapper::new(Changes::default()),
+            #[cfg(windows)]
+            outgoing: ComWrapper::new(Changes::default()),
             initial: Vec::new(),
             offline: false,
             activated: false,
@@ -488,6 +502,8 @@ impl Vst3Instance {
             connections,
             #[cfg(windows)]
             editor: None,
+            #[cfg(windows)]
+            edits,
         })
     }
 
@@ -607,11 +623,6 @@ impl Vst3Instance {
     #[must_use]
     pub const fn reports_latency(&self) -> bool {
         true
-    }
-
-    pub(crate) fn param_value(&self, id: u32) -> Option<f64> {
-        let controller = self.controller.as_ref()?;
-        Some(unsafe { controller.normalizedParamToPlain(id, controller.getParamNormalized(id)) })
     }
 
     /// The latency the plugin reports, in samples.
@@ -755,37 +766,7 @@ impl Vst3Instance {
         if self.activated {
             return Ok(());
         }
-        let ports = self.ports();
-        let route = PortRouting::from_ports(&ports, setup_ports)?;
-        let main = if setup_ports.mono { SpeakerArr::kMono } else { SpeakerArr::kStereo };
-        let reported = |input: bool, index: usize| {
-            let mut arrangement = 0;
-            let direction = if input { BusDirections_::kInput } else { BusDirections_::kOutput };
-            unsafe {
-                self.processor.getBusArrangement(direction as i32, index as i32, &mut arrangement);
-            }
-            arrangement
-        };
-        let mut inputs: Vec<_> = (0..ports.inputs.len()).map(|i| reported(true, i)).collect();
-        let mut outputs: Vec<_> = (0..ports.outputs.len()).map(|i| reported(false, i)).collect();
-        inputs[route.main_in] = main;
-        outputs[route.main_out] = main;
-        if let Some((index, channels)) = route.key {
-            inputs[index] = if channels == 1 { SpeakerArr::kMono } else { SpeakerArr::kStereo };
-        }
-        // SAFETY: the plugin's own function, with the arrangements for its buses,
-        // while the plugin is inactive.
-        let arranged = unsafe {
-            self.processor.setBusArrangements(
-                inputs.as_mut_ptr(),
-                inputs.len() as i32,
-                outputs.as_mut_ptr(),
-                outputs.len() as i32,
-            )
-        };
-        if arranged != kResultOk && arranged != kResultTrue {
-            return Err(HostError::BusRefused);
-        }
+        let route = self.arrange_ports(setup_ports)?;
 
         // The mains carry the layer's sound; anything else — an aux, a
         // sidechain — is switched off rather than fed silence.
@@ -831,8 +812,8 @@ impl Vst3Instance {
         if unsafe { self.component.setActive(1) } != kResultOk {
             return Err(HostError::ActivateRefused);
         }
-        self.inputs.resize_with(inputs.len(), empty_bus);
-        self.outputs.resize_with(outputs.len(), empty_bus);
+        self.inputs.resize_with(self.bus_count(true).max(0) as usize, empty_bus);
+        self.outputs.resize_with(self.bus_count(false).max(0) as usize, empty_bus);
         self.routing = Some(route);
         self.activated = true;
         Ok(())
@@ -882,6 +863,11 @@ impl Vst3Instance {
             .changes
             .to_com_ptr::<IParameterChanges>()
             .ok_or(HostError::ProcessFailed)?;
+        #[cfg(windows)]
+        let outgoing = self.editor.as_ref().and_then(|_| {
+            self.outgoing.reset();
+            self.outgoing.to_com_ptr::<IParameterChanges>()
+        });
 
         let mut data = ProcessData {
             processMode: if self.offline {
@@ -896,6 +882,9 @@ impl Vst3Instance {
             inputs: self.inputs.as_mut_ptr(),
             outputs: self.outputs.as_mut_ptr(),
             inputParameterChanges: changes.as_ptr(),
+            #[cfg(windows)]
+            outputParameterChanges: outgoing.as_ref().map_or(std::ptr::null_mut(), ComPtr::as_ptr),
+            #[cfg(not(windows))]
             outputParameterChanges: std::ptr::null_mut(),
             inputEvents: std::ptr::null_mut(),
             outputEvents: std::ptr::null_mut(),
@@ -910,6 +899,10 @@ impl Vst3Instance {
         // processing state VST3 requires.
         if unsafe { self.processor.process(std::ptr::addr_of_mut!(data)) } != kResultOk {
             return Err(HostError::ProcessFailed);
+        }
+        #[cfg(windows)]
+        if outgoing.is_some() {
+            self.refresh_controller();
         }
         if route.channels == 1 {
             block.repeat_mono_output();
@@ -1054,41 +1047,6 @@ impl IHostApplicationTrait for HostContext {
     }
 }
 
-/// What a plugin can ask of the host from inside a callback.
-///
-/// One flag, atomic, for the same reason CLAP's three are: a plugin may set it
-/// from the processing thread, and a host that took a lock there would deadlock
-/// against its own loop (docs/14 §7). The gestures — begin, perform, end — are
-/// accepted and dropped: v1 has nowhere to put a value the plugin changed,
-/// because the plugin's own window is the follow-on package (§6).
-#[derive(Default)]
-struct Handler {
-    restart: AtomicBool,
-}
-
-impl Class for Handler {
-    type Interfaces = (IComponentHandler,);
-}
-
-impl IComponentHandlerTrait for Handler {
-    unsafe fn beginEdit(&self, _id: ParamID) -> tresult {
-        kResultOk
-    }
-
-    unsafe fn performEdit(&self, _id: ParamID, _value: ParamValue) -> tresult {
-        kResultOk
-    }
-
-    unsafe fn endEdit(&self, _id: ParamID) -> tresult {
-        kResultOk
-    }
-
-    unsafe fn restartComponent(&self, _flags: i32) -> tresult {
-        self.restart.store(true, Ordering::Relaxed);
-        kResultOk
-    }
-}
-
 #[derive(Default)]
 struct Stream {
     bytes: RefCell<Vec<u8>>,
@@ -1220,151 +1178,6 @@ impl IBStreamTrait for Stream {
         // SAFETY: the caller guarantees a writable position.
         unsafe { *pos = self.at.get() };
         kResultOk
-    }
-}
-
-#[derive(Default)]
-struct Queue {
-    id: Cell<u32>,
-    points: RefCell<Vec<(i32, f64)>>,
-}
-
-impl Class for Queue {
-    type Interfaces = (IParamValueQueue,);
-}
-
-impl IParamValueQueueTrait for Queue {
-    unsafe fn getParameterId(&self) -> ParamID {
-        self.id.get()
-    }
-
-    unsafe fn getPointCount(&self) -> i32 {
-        self.points
-            .try_borrow()
-            .map_or(0, |points| i32::try_from(points.len()).unwrap_or(0))
-    }
-
-    unsafe fn getPoint(&self, index: i32, offset: *mut i32, value: *mut ParamValue) -> tresult {
-        let Ok(points) = self.points.try_borrow() else {
-            return kInvalidArgument;
-        };
-        let Some(point) = usize::try_from(index).ok().and_then(|at| points.get(at)) else {
-            return kInvalidArgument;
-        };
-        if offset.is_null() || value.is_null() {
-            return kInvalidArgument;
-        }
-        // SAFETY: the caller guarantees both are writable.
-        unsafe {
-            *offset = point.0;
-            *value = point.1;
-        }
-        kResultOk
-    }
-
-    unsafe fn addPoint(&self, offset: i32, value: ParamValue, index: *mut i32) -> tresult {
-        let Ok(mut points) = self.points.try_borrow_mut() else {
-            return kInvalidArgument;
-        };
-        points.push((offset, value));
-        if !index.is_null() {
-            // SAFETY: the caller guarantees a writable index.
-            unsafe { *index = i32::try_from(points.len().saturating_sub(1)).unwrap_or(0) };
-        }
-        kResultOk
-    }
-}
-
-/// The queues one block carries, allocated once and refilled.
-///
-/// A plugin reads them from inside `process` and never after it, so the same
-/// objects serve every block — which is what keeps a block free of allocation
-/// (docs/14's budgeted allocations).
-#[derive(Default)]
-struct Changes {
-    queues: RefCell<Vec<ComWrapper<Queue>>>,
-    live: Cell<usize>,
-}
-
-impl Class for Changes {
-    type Interfaces = (IParameterChanges,);
-}
-
-impl Changes {
-    fn reset(&self) {
-        self.live.set(0);
-        if let Ok(queues) = self.queues.try_borrow() {
-            for queue in queues.iter() {
-                if let Ok(mut points) = queue.points.try_borrow_mut() {
-                    points.clear();
-                }
-            }
-        }
-    }
-
-    /// One value for one parameter at one frame. Points for the same parameter
-    /// share a queue, which is what VST3 expects and what lets a plugin read a
-    /// ramp in order.
-    fn point(&self, id: u32, offset: i32, normalised: f64) {
-        let Ok(mut queues) = self.queues.try_borrow_mut() else {
-            return;
-        };
-        let live = self.live.get();
-        let existing = queues
-            .iter()
-            .take(live)
-            .position(|queue| queue.id.get() == id);
-        let at = match existing {
-            Some(at) => at,
-            None => {
-                if queues.len() <= live {
-                    queues.push(ComWrapper::new(Queue::default()));
-                }
-                if let Some(queue) = queues.get(live) {
-                    queue.id.set(id);
-                }
-                self.live.set(live.saturating_add(1));
-                live
-            }
-        };
-        if let Some(queue) = queues.get(at) {
-            if let Ok(mut points) = queue.points.try_borrow_mut() {
-                points.push((offset, normalised));
-            }
-        }
-    }
-}
-
-impl IParameterChangesTrait for Changes {
-    unsafe fn getParameterCount(&self) -> i32 {
-        i32::try_from(self.live.get()).unwrap_or(0)
-    }
-
-    unsafe fn getParameterData(&self, index: i32) -> *mut IParamValueQueue {
-        let Ok(queues) = self.queues.try_borrow() else {
-            return std::ptr::null_mut();
-        };
-        let Some(at) = usize::try_from(index)
-            .ok()
-            .filter(|at| *at < self.live.get())
-        else {
-            return std::ptr::null_mut();
-        };
-        queues.get(at).map_or(std::ptr::null_mut(), |queue| {
-            queue
-                .as_com_ref::<IParamValueQueue>()
-                .map_or(std::ptr::null_mut(), |reference| reference.as_ptr())
-        })
-    }
-
-    unsafe fn addParameterData(
-        &self,
-        _id: *const ParamID,
-        _index: *mut i32,
-    ) -> *mut IParamValueQueue {
-        // The host writes this list; a plugin adding to it would be a plugin
-        // automating the host, which is the editor window's business (§6).
-        std::ptr::null_mut()
     }
 }
 

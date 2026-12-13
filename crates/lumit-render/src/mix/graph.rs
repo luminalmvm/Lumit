@@ -33,7 +33,7 @@ use uuid::Uuid;
 
 use super::bake::{moves, read};
 use super::jobs::{AudioChain, AudioJob, Carrier, DrivenVolume, ExpressionScope};
-use super::live::{place_clips, RackBakes};
+use super::live::{place_clips, PlacedAudio, RackBakes};
 use super::order::{edges_on, order, Edges};
 use super::rack_stream::{sounds, NodeRack};
 
@@ -176,8 +176,9 @@ pub fn build_graph(
         .enumerate()
         .map(|(i, s)| (s.layer, i as u16))
         .collect();
-    let mut clips = place_clips(
+    let PlacedAudio { mut clips, racks: clip_racks } = place_clips(
         &jobs,
+        comp.id,
         source_of,
         &|layer| node_at.get(&layer).copied().unwrap_or(NONE),
         rate,
@@ -284,6 +285,7 @@ pub fn build_graph(
             node.rack = Some(racks.len() as u16);
             racks.push(PlanRack {
                 node: i as u16,
+                input_clip: None,
                 sidechains: spec.of.into_iter().flat_map(|layer| &layer.audio_routes.sidechains)
                     .filter_map(|route| {
                         let source = node_at.get(&route.source).copied()?;
@@ -296,6 +298,27 @@ pub fn build_graph(
         }
         nodes.push(node);
         info.nodes.push(graph_node);
+    }
+    let old_racks: HashMap<u64, _> = prev.into_iter().flat_map(|previous| {
+        previous.plan.racks.iter().filter_map(|rack| {
+            let clip = previous.plan.clips.get(rack.input_clip?)?;
+            Some((rack.opener.identity(), (clip, &rack.ring)))
+        })
+    }).collect();
+    for (input, chain) in clip_racks {
+        let Some(clip) = clips.get(input) else { continue; };
+        let opener = NodeRack::new(chain, bakes.stamp);
+        let ring = old_racks.get(&opener.identity()).filter(|(old, _)| {
+            old.start_frame == clip.start_frame && old.src_start == clip.src_start
+                && old.len == clip.len && Arc::ptr_eq(&old.source, &clip.source)
+        }).map_or_else(|| Arc::new(RackRing::lazy(rate)), |(_, ring)| Arc::clone(ring));
+        racks.push(PlanRack {
+            node: clip.node,
+            input_clip: Some(input),
+            sidechains: Vec::new(),
+            ring,
+            opener: Arc::new(opener),
+        });
     }
 
     let master_keys = comp.master_keys.clone().map(|animation| Property {

@@ -35991,6 +35991,8 @@
   "@audioChannelFormatHistory": {"description": "Undo entry for changing a sound layer between mono and stereo."},
   "audioSidechain": "Sidechain",
   "@audioSidechain": {"description": "Effect menu to choose another sound layer or bus for the plugin's extra input."},
+  "listenToSidechain": "Listen",
+  "@listenToSidechain": {"description": "Toggle auditioning the sidechain signal in the audio monitor."},
   "audioSidechainRefused": "Couldn't connect this sidechain",
   "@audioSidechainRefused": {"description": "Notice when the plugin sidechain route is unavailable or would feed back."},
   "audioPluginWindow": "Open plugin editor",

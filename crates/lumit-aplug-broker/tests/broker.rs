@@ -23,6 +23,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lumit_aplug::def::{BlockJob, BrokerHost};
+use lumit_aplug::exclusive::Exclusive;
 use lumit_aplug::ipc::proto::Bring;
 use lumit_aplug::{
     def::AudioHost, def::InstanceSetup, discover::scan_brokered, discover::scan_brokered_reporting,
@@ -125,6 +126,48 @@ fn skipped(test: &str) {
     );
 }
 
+#[cfg(windows)]
+#[test]
+fn a_native_edit_reaches_audio_before_the_editor_closes() {
+    use lumit_aplug::ipc::proto::BrokerMessage;
+    use lumit_aplug::process::ParamEvent;
+
+    let root = tempfile::tempdir().expect("a scratch directory");
+    let mut broker = a_vst3_broker(root.path(), &[("LUMIT_APLUG_TEST_NATIVE_GESTURE", "1")])
+        .expect("a broker with the native gesture fixture");
+    let plugin_id = broker.descriptors().iter().find(|desc| desc.label == name_of(Kind::Gain))
+        .expect("gain is available").id.clone();
+    let instance = broker.create_instance(Bring {
+        plugin_id, rate: 48_000, params: vec![(PARAM_GAIN, 1.0)], ..Default::default()
+    }).expect("a live gain instance").instance;
+    let original = [ParamEvent { time: 0, id: PARAM_GAIN, value: 1.0 }];
+    let input = a_flat_block(0.125);
+    let mut output = a_flat_block(0.0);
+    let margin = Duration::from_secs(2);
+    broker.process(instance, &input, &mut output, &original, 0, margin).expect("original mix");
+    assert!((output[0] - 0.125).abs() < 1e-6);
+    broker.show_editor(instance, "Lumit test gain".into()).expect("open editor");
+    broker.process(instance, &input, &mut output, &original, 512, margin).expect("editing mix");
+    let BrokerMessage::EditorStatus(edit) = broker.read_editor(instance, false).expect("open editor status") else {
+        panic!("missing editor status");
+    };
+    assert!(edit.visible);
+    assert_eq!(edit.edits.len(), 1);
+    let [(id, gain)] = edit.edits[0].as_slice() else { panic!("missing gain"); };
+    assert_eq!(*id, PARAM_GAIN);
+    assert!((output[0] - 0.125 * *gain as f32).abs() < 1e-6);
+    assert!((output[0] - 0.125).abs() > 0.001);
+    let committed = [ParamEvent { time: 0, id: PARAM_GAIN, value: *gain }];
+    broker.process(instance, &input, &mut output, &committed, 1024, margin).expect("committed mix");
+    broker.process(instance, &input, &mut output, &original, 1536, margin).expect("undo mix");
+    assert!((output[0] - 0.125).abs() < 1e-6);
+    let BrokerMessage::EditorStatus(closed) = broker.read_editor(instance, true).expect("close editor") else {
+        panic!("missing close status");
+    };
+    assert!(!closed.visible);
+    assert!(closed.edits.is_empty());
+}
+
 fn plugin_id(kind: Kind) -> String {
     String::from_utf8_lossy(kind.id())
         .trim_end_matches('\0')
@@ -152,7 +195,7 @@ fn a_broker(root: &Path, env: &[(&str, &str)], disabled: &DisableList) -> Option
     Some(broker)
 }
 
-fn a_gain_host(broker: Arc<Mutex<Broker>>, gain: f64) -> BrokerHost {
+fn a_gain_host(broker: Arc<Exclusive<Broker>>, gain: f64) -> BrokerHost {
     let setup = InstanceSetup {
         plugin_id: plugin_id(Kind::Gain),
         params: vec![(PARAM_GAIN, gain)],
@@ -236,7 +279,7 @@ fn a_sidechain_crosses_the_broker_without_becoming_the_main_input() {
         ..InstanceSetup::default()
     };
     let host = BrokerHost::open_routed(
-        Arc::new(Mutex::new(broker)),
+        Arc::new(Exclusive::new(broker)),
         &setup,
         lumit_aplug::ipc::proto::PortSetup { mono: false, sidechain: true },
     ).expect("separate input port");
@@ -334,7 +377,7 @@ fn a_crash_costs_exactly_one_block_and_the_blocks_after_it_flow() {
     ) else {
         return skipped("a_crash_costs_exactly_one_block_and_the_blocks_after_it_flow");
     };
-    let broker = Arc::new(Mutex::new(broker));
+    let broker = Arc::new(Exclusive::new(broker));
     let setup = InstanceSetup {
         plugin_id: plugin_id(Kind::Crash),
         ..InstanceSetup::default()
@@ -359,9 +402,10 @@ fn a_crash_costs_exactly_one_block_and_the_blocks_after_it_flow() {
          moment ago, with an instance nobody rebuilt by hand"
     );
 
-    let held = broker.lock().expect("the broker");
-    assert!(!held.is_disabled(), "one crash is not three");
-    assert!(held.restarts() >= 1, "the broker must have been restarted");
+    broker.with(|broker| {
+        assert!(!broker.is_disabled(), "one crash is not three");
+        assert!(broker.restarts() >= 1, "the broker must have been restarted");
+    });
 }
 
 #[test]
@@ -372,7 +416,7 @@ fn a_hang_trips_the_deadline_and_the_third_strike_disables_the_plugin() {
     let Some(broker) = a_broker(root.path(), &[(HANG_ENV, "1")], &nothing_disabled()) else {
         return skipped("a_hang_trips_the_deadline_and_the_third_strike_disables_the_plugin");
     };
-    let broker = Arc::new(Mutex::new(broker));
+    let broker = Arc::new(Exclusive::new(broker));
     let setup = InstanceSetup {
         plugin_id: plugin_id(Kind::Hang),
         ..InstanceSetup::default()
@@ -386,19 +430,18 @@ fn a_hang_trips_the_deadline_and_the_third_strike_disables_the_plugin() {
          {failures:?}"
     );
 
-    let restarts = {
-        let held = broker.lock().expect("the broker");
+    let restarts = broker.with(|broker| {
         assert!(
-            held.is_disabled(),
+            broker.is_disabled(),
             "three consecutive failures put the plugin away for the session"
         );
-        held.restarts()
-    };
+        broker.restarts()
+    });
 
     let (_, again) = a_batch(&host, 2, 0.75);
     assert!(again.iter().all(Option::is_some));
     assert_eq!(
-        broker.lock().expect("the broker").restarts(),
+        broker.with(|broker| broker.restarts()),
         restarts,
         "a disabled plugin is not retried"
     );
@@ -413,7 +456,7 @@ fn a_plugin_switched_off_mid_session_is_skipped_on_the_next_batch() {
     let Some(broker) = a_broker(root.path(), &[], &disabled) else {
         return skipped("a_plugin_switched_off_mid_session_is_skipped_on_the_next_batch");
     };
-    let broker = Arc::new(Mutex::new(broker));
+    let broker = Arc::new(Exclusive::new(broker));
     let host = a_gain_host(Arc::clone(&broker), 0.5);
 
     let (outputs, failures) = a_batch(&host, 2, 1.0);
@@ -442,7 +485,7 @@ fn a_plugin_switched_off_mid_session_is_skipped_on_the_next_batch() {
         "nothing was played, so nothing was written"
     );
     assert!(
-        !broker.lock().expect("the broker").is_disabled(),
+        !broker.with(|broker| broker.is_disabled()),
         "switching a plugin off is not a strike against it"
     );
 }
@@ -463,7 +506,7 @@ fn a_dying_vst3_broker_costs_the_chain_one_dry_block_and_no_hole() {
     else {
         return;
     };
-    let broker = Arc::new(Mutex::new(broker));
+    let broker = Arc::new(Exclusive::new(broker));
     let setup = InstanceSetup {
         plugin_id: crash,
         ..InstanceSetup::default()
@@ -471,7 +514,7 @@ fn a_dying_vst3_broker_costs_the_chain_one_dry_block_and_no_hole() {
     let host = BrokerHost::open(Arc::clone(&broker), &setup).expect("an instance");
     let link = lumit_core::fx::audio_chain::ChainLink {
         processor: Arc::new(lumit_aplug::def::HostedAudio::new(
-            Box::new(host),
+            Arc::new(host),
             Vec::new(),
         )),
         values: Vec::new(),
@@ -493,12 +536,10 @@ fn a_dying_vst3_broker_costs_the_chain_one_dry_block_and_no_hole() {
          did not exist a moment ago"
     );
 
-    let held = broker.lock().expect("the broker");
-    assert!(!held.is_disabled(), "the session carries on");
-    assert!(
-        held.restarts() >= 1,
-        "and the broker was restarted under it"
-    );
+    broker.with(|broker| {
+        assert!(!broker.is_disabled(), "the session carries on");
+        assert!(broker.restarts() >= 1, "and the broker was restarted under it");
+    });
 }
 
 #[test]
@@ -531,7 +572,7 @@ fn sound_and_state_cross_the_boundary_intact() {
     let Some(broker) = a_broker(root.path(), &[], &nothing_disabled()) else {
         return skipped("sound_and_state_cross_the_boundary_intact");
     };
-    let broker = Arc::new(Mutex::new(broker));
+    let broker = Arc::new(Exclusive::new(broker));
     let host = a_gain_host(Arc::clone(&broker), 0.5);
 
     // Halving is exact in binary, so this is sample for sample and not

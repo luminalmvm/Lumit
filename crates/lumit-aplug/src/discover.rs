@@ -268,6 +268,8 @@ pub type ScanCache = BTreeMap<PathBuf, CachedModule>;
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub struct CachedModule {
+    #[serde(default)]
+    pub revision: u32,
     /// The file's size and when it was last written, so an update in place is
     /// described again.
     pub stamp: (u64, u64),
@@ -389,7 +391,8 @@ pub fn scan_brokered_controlled(
         file(&binary, index, total);
         let stamp = stamp_of(&binary);
         if let Some(cached) = cache.get(&binary).filter(|cached| {
-            Some(cached.stamp) == stamp && cached.disabled.is_subset(&switched_off)
+            cached.revision == crate::ipc::proto::PROTOCOL_VERSION
+                && Some(cached.stamp) == stamp && cached.disabled.is_subset(&switched_off)
         }) {
             let described: Vec<PluginDescriptor> = cached
                 .described
@@ -432,6 +435,7 @@ pub fn scan_brokered_controlled(
             cache.insert(
                 binary,
                 CachedModule {
+                    revision: crate::ipc::proto::PROTOCOL_VERSION,
                     stamp,
                     disabled: switched_off.clone(),
                     described: remembered,

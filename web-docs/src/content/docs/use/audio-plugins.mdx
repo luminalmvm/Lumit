@@ -27,10 +27,11 @@ it could not load, with a reason and a **Retry** button.
 
 ## What is hosted
 
-Mono and stereo effects. These are left out:
+Lumit hosts mono and stereo effects, including VST3 effects whose default is a wider
+layout if they also offer a mono or stereo mode. These are left out:
 
 - An instrument, which has no audio input.
-- A plugin whose main input and output are not both mono or both stereo.
+- A plugin that cannot run with a mono or stereo main input and output.
 - A plugin that declares no audio ports.
 - A file that will not load. The other plugins in the folder are unaffected.
 
@@ -52,7 +53,9 @@ A plugin that delays its output is lined up with the unprocessed sound.
 ## Open the plugin editor
 
 On Windows, right-click the effect in **Effect controls** and choose **Open plugin editor**.
-The plugin supplies its own controls. Closing the window applies the changes as one edit.
+The plugin supplies its own controls. Adjust it while the composition plays to hear the
+change. A completed control adjustment is one undo step. You can save the project with
+the editor still open.
 
 ## Sidechain
 
@@ -61,6 +64,9 @@ On a track or bus effect that exposes a sidechain input, right-click the effect 
 after its fader while keeping its usual destination. For example, put a compressor on
 the music bus and select the dialogue track as its sidechain. The routing menu blocks
 choices that would feed the signal back to itself.
+
+Choose **Sidechain ▸ Listen** while playing to audition the plug-in's key input.
+Choose it again to return to the mix. Listening changes the monitor on this machine.
 
 ## Switch one off
 

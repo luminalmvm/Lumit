@@ -48,6 +48,50 @@ impl Drop for Editor {
 }
 
 impl Vst3Instance {
+    pub(super) fn refresh_controller(&self) {
+        let Some(controller) = self.controller.as_ref() else {
+            return;
+        };
+        self.changes.for_latest(|id, value| unsafe {
+            if value.is_finite() && (controller.getParamNormalized(id) - value).abs() > 1e-8 {
+                controller.setParamNormalized(id, value);
+            }
+        });
+        self.outgoing.for_latest(|id, value| unsafe {
+            if value.is_finite() {
+                controller.setParamNormalized(id, value);
+            }
+        });
+    }
+
+    pub(crate) fn take_edits(&self, mut accept: impl FnMut(crate::gestures::Edit)) {
+        use crate::gestures::Edit;
+        for edit in self.edits.try_iter() {
+            let edit = match (edit, &self.controller) {
+                (Edit::Value(id, normalised), Some(controller)) => Edit::Value(id, unsafe {
+                    controller.normalizedParamToPlain(id, normalised)
+                }),
+                (Edit::ReadValues, Some(controller)) => Edit::Preset(
+                    self.params()
+                        .into_iter()
+                        .filter(|param| param.row_worthy())
+                        .take(crate::gestures::MAX_EVENTS)
+                        .map(|param| {
+                            (param.id, unsafe {
+                                controller.normalizedParamToPlain(
+                                    param.id,
+                                    controller.getParamNormalized(param.id),
+                                )
+                            })
+                        })
+                        .collect(),
+                ),
+                (edit, _) => edit,
+            };
+            accept(edit);
+        }
+    }
+
     pub(crate) fn show_editor(&mut self, title: &str) -> Result<(), HostError> {
         if let Some(editor) = &self.editor {
             editor.window.show();

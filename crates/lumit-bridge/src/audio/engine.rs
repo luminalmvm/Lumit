@@ -98,6 +98,7 @@ fn apply(engine: &AudioEngine, cmd: Cmd) {
         Cmd::Play => engine.play(),
         Cmd::Pause => engine.pause(),
         Cmd::Mute(m) => engine.set_muted(m),
+        Cmd::ListenSidechain(monitor) => engine.listen_sidechain(monitor),
         Cmd::Slow(s) => engine.set_slow(s),
         Cmd::Seek(s) => engine.seek_seconds(s),
         Cmd::Start(s) => engine.start_at(s),

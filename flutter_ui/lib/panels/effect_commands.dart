@@ -86,13 +86,20 @@ class EffectCommands {
     try {
       final editor = await layer.openAudioPluginEditor(
           effect: info.id, clip: clip, frame: ui.playheadFrame.value);
-      while (await editor.poll(close: app.project != project)) {
-        await Future<void>.delayed(const Duration(milliseconds: 100));
-      }
-      if (app.project == project && editor.apply()) {
-        comp.audioPrepare();
-        if (context.mounted) onStackChanged();
-        app.notifyDocumentChanged();
+      try {
+        while (true) {
+          final visible = await editor.poll(close: app.project != project);
+          if (app.project == project &&
+              editor.apply(frame: ui.playheadFrame.value)) {
+            comp.audioPrepare();
+            if (context.mounted) onStackChanged();
+            app.notifyDocumentChanged();
+          }
+          if (!visible) break;
+          await Future<void>.delayed(const Duration(milliseconds: 32));
+        }
+      } finally {
+        await editor.poll(close: true);
       }
     } catch (_) {
       if (app.project == project) app.postNotice(l10n.audioPluginWindowFailed, error: true);
@@ -699,6 +706,20 @@ class EffectCommands {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
+                if (options.selected != null)
+                  MenuRow(
+                    key: ValueKey('fx-sidechain-listen-${info.id}'),
+                    onPressed: () {
+                      dismiss();
+                      try {
+                        layer.listenAudioSidechain(effect: info.id, listen: !options.listening);
+                      } catch (_) {
+                        app.postNotice(l10n.audioSidechainRefused, error: true);
+                      }
+                    },
+                    child: MenuLabel(l10n.listenToSidechain, ticked: options.listening),
+                  ),
+                if (options.selected != null) const MenuDivider(),
                 sourceRow(null, l10n.none, true),
                 for (final source in options.sources)
                   sourceRow(source.id, source.name, source.allowed),

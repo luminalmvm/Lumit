@@ -66,6 +66,8 @@ pub mod def;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod describe;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod exclusive;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod discover;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod instance;
@@ -87,6 +89,8 @@ mod clap_routing;
 pub mod win_editor;
 #[cfg(windows)]
 pub mod editor;
+#[cfg(windows)]
+mod gestures;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod vst3;
 

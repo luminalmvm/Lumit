@@ -4333,6 +4333,11 @@ class LayerReference {
         that: this,
       );
 
+  void listenAudioSidechain(
+          {required UuidValue effect, required bool listen}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceListenAudioSidechain(
+          that: this, effect: effect, listen: listen);
+
   /// Append a `.lumfx` preset's effects to this layer's stack, or with
   /// `clip` to that clip's own, as one op.
   ///

@@ -1,10 +1,122 @@
 use super::{HostError, Instance};
+use crate::gestures::{Edit, MAX_EVENTS};
 use crate::win_editor::EditorWindow;
+use clap_sys::events::{
+    clap_event_header, clap_event_param_gesture, clap_event_param_value, clap_output_events,
+    CLAP_CORE_EVENT_SPACE_ID, CLAP_EVENT_PARAM_GESTURE_BEGIN, CLAP_EVENT_PARAM_GESTURE_END,
+    CLAP_EVENT_PARAM_VALUE,
+};
 use clap_sys::ext::gui::{
     clap_plugin_gui, clap_window, clap_window_handle, CLAP_EXT_GUI, CLAP_WINDOW_API_WIN32,
 };
+use clap_sys::ext::params::{
+    clap_host_params, clap_param_rescan_flags, clap_plugin_params, CLAP_EXT_PARAMS,
+    CLAP_PARAM_RESCAN_ALL, CLAP_PARAM_RESCAN_VALUES,
+};
+use clap_sys::ext::state::{clap_host_state, CLAP_EXT_STATE};
+use clap_sys::host::clap_host;
 use clap_sys::plugin::clap_plugin;
+use std::ffi::{c_char, c_void, CStr};
 use std::sync::atomic::Ordering;
+
+pub(super) unsafe fn host_extension(id: *const c_char) -> *const c_void {
+    static PARAMS: clap_host_params = clap_host_params {
+        rescan: Some(rescan),
+        clear: Some(clear),
+        request_flush: Some(request_flush),
+    };
+    static STATE: clap_host_state = clap_host_state {
+        mark_dirty: Some(mark_dirty),
+    };
+    if id.is_null() {
+        return std::ptr::null();
+    }
+    let id = unsafe { CStr::from_ptr(id) };
+    if id == CLAP_EXT_PARAMS {
+        std::ptr::from_ref(&PARAMS).cast()
+    } else if id == CLAP_EXT_STATE {
+        std::ptr::from_ref(&STATE).cast()
+    } else {
+        std::ptr::null()
+    }
+}
+
+unsafe extern "C" fn rescan(host: *const clap_host, changed: clap_param_rescan_flags) {
+    if changed & (CLAP_PARAM_RESCAN_VALUES | CLAP_PARAM_RESCAN_ALL) != 0 {
+        if let Some(flags) = unsafe { super::flags(host) } {
+            flags.params_dirty.store(true, Ordering::Release);
+        }
+    }
+}
+
+unsafe extern "C" fn clear(host: *const clap_host, _: u32, _: u32) {
+    unsafe { rescan(host, CLAP_PARAM_RESCAN_VALUES) };
+}
+
+unsafe extern "C" fn request_flush(host: *const clap_host) {
+    if let Some(flags) = unsafe { super::flags(host) } {
+        flags.flush.store(true, Ordering::Release);
+    }
+}
+
+unsafe extern "C" fn mark_dirty(host: *const clap_host) {
+    if let Some(flags) = unsafe { super::flags(host) } {
+        flags.state_dirty.store(true, Ordering::Release);
+    }
+}
+
+pub(super) fn output_edits(edits: &mut Vec<Edit>) -> clap_output_events {
+    clap_output_events {
+        ctx: std::ptr::from_mut(edits).cast(),
+        try_push: Some(receive_edit),
+    }
+}
+
+unsafe extern "C" fn receive_edit(
+    list: *const clap_output_events,
+    event: *const clap_event_header,
+) -> bool {
+    let (Some(list), Some(header)) = (unsafe { list.as_ref() }, unsafe { event.as_ref() }) else {
+        return false;
+    };
+    if header.space_id != CLAP_CORE_EVENT_SPACE_ID {
+        return false;
+    }
+    let event = match header.type_ {
+        CLAP_EVENT_PARAM_VALUE
+            if header.size as usize >= std::mem::size_of::<clap_event_param_value>() =>
+        {
+            let event = unsafe { &*event.cast::<clap_event_param_value>() };
+            if event.note_id != -1
+                || event.port_index != -1
+                || event.channel != -1
+                || event.key != -1
+            {
+                return true;
+            }
+            Edit::Value(event.param_id, event.value)
+        }
+        kind @ (CLAP_EVENT_PARAM_GESTURE_BEGIN | CLAP_EVENT_PARAM_GESTURE_END)
+            if header.size as usize >= std::mem::size_of::<clap_event_param_gesture>() =>
+        {
+            let event = unsafe { &*event.cast::<clap_event_param_gesture>() };
+            if kind == CLAP_EVENT_PARAM_GESTURE_BEGIN {
+                Edit::Begin(event.param_id)
+            } else {
+                Edit::End(event.param_id)
+            }
+        }
+        _ => return true,
+    };
+    let Some(edits) = (unsafe { list.ctx.cast::<Vec<Edit>>().as_mut() }) else {
+        return false;
+    };
+    if edits.len() >= MAX_EVENTS {
+        return false;
+    }
+    edits.push(event);
+    true
+}
 
 pub(super) struct Editor {
     window: EditorWindow,
@@ -84,7 +196,7 @@ impl Instance {
         self.editor.take();
     }
 
-    pub(crate) fn editor_tick(&self) {
+    pub(crate) fn editor_tick(&mut self) {
         if self
             .host
             .flags()
@@ -94,6 +206,32 @@ impl Instance {
             if let Some(callback) = self.vtable().on_main_thread {
                 unsafe { callback(self.plugin) };
             }
+        }
+        if self.host.flags().flush.swap(false, Ordering::AcqRel) {
+            let params = self.extension(CLAP_EXT_PARAMS).cast::<clap_plugin_params>();
+            if let Some(flush) = unsafe { params.as_ref() }.and_then(|params| params.flush) {
+                let mut empty = &[][..];
+                let input = crate::process::input_events(&mut empty);
+                let output = output_edits(&mut self.editor_edits);
+                unsafe { flush(self.plugin, &input, &output) };
+            }
+        }
+    }
+
+    pub(crate) fn take_edits(&mut self, mut accept: impl FnMut(Edit)) {
+        self.editor_edits.drain(..).for_each(&mut accept);
+        if self.host.flags().params_dirty.swap(false, Ordering::AcqRel) {
+            accept(Edit::Preset(
+                self.params()
+                    .into_iter()
+                    .filter(|param| param.row_worthy())
+                    .take(MAX_EVENTS)
+                    .filter_map(|param| Some((param.id, self.param_value(param.id)?)))
+                    .collect(),
+            ));
+        }
+        if self.host.flags().state_dirty.swap(false, Ordering::AcqRel) {
+            accept(Edit::Dirty);
         }
     }
 }

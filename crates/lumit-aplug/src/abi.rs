@@ -152,17 +152,17 @@ impl AnyInstance {
     }
 
     #[cfg(windows)]
-    pub(crate) fn editor_tick(&self) {
+    pub(crate) fn editor_tick(&mut self) {
         if let Self::Clap(plugin) = self {
             plugin.editor_tick();
         }
     }
 
     #[cfg(windows)]
-    pub(crate) fn param_value(&self, id: u32) -> Option<f64> {
+    pub(crate) fn take_editor_edits(&mut self, accept: impl FnMut(crate::gestures::Edit)) {
         match self {
-            Self::Clap(plugin) => plugin.param_value(id),
-            Self::Vst3(plugin) => plugin.param_value(id),
+            Self::Clap(plugin) => plugin.take_edits(accept),
+            Self::Vst3(plugin) => plugin.take_edits(accept),
         }
     }
     #[must_use]

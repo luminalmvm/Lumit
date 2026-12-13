@@ -19,11 +19,20 @@ use crate::rack::AUDIO_BLOCK_FRAMES;
 
 pub const SCRATCH_FRAMES: usize = 1024;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct ListenSidechain {
+    pub effect: u128,
+    pub mono: bool,
+}
+
 /// A master limiter reduction past this (0.1 dB) lights the master's clip
 /// lamp.
 const LAMP_GAIN: f32 = 0.988_553_1;
 
 pub trait RackSource {
+    fn needs_clip_input(&self) -> bool {
+        false
+    }
     /// Rack `rack`'s output for the frames from `start` into `out`, given the
     /// node's `input` for the same frames (interleaved stereo, both). False
     /// when there is none, and the node is silent.
@@ -82,6 +91,10 @@ impl RackSource for RingSource {
 pub struct DrySource;
 
 impl RackSource for DrySource {
+    fn needs_clip_input(&self) -> bool {
+        true
+    }
+
     fn output(
         &mut self,
         _plan: &MixPlan,
@@ -118,6 +131,7 @@ struct NodeState {
 /// rack thread and an export; none may be shared, since each block carries
 /// on from the one before.
 pub struct MixWork {
+    pub(crate) sidechain_monitor: Option<ListenSidechain>,
     /// A [`SCRATCH_FRAMES`] stereo buffer per node.
     scratch: Box<[f32]>,
     input: Box<[f32]>,
@@ -149,6 +163,7 @@ impl MixWork {
     #[must_use]
     pub fn new(rate: u32) -> Self {
         Self {
+            sidechain_monitor: None,
             scratch: vec![0.0; MAX_NODES * SCRATCH_FRAMES * 2].into_boxed_slice(),
             input: vec![0.0; SCRATCH_FRAMES * 2].into_boxed_slice(),
             gains: vec![0.0; SCRATCH_FRAMES * 2].into_boxed_slice(),
@@ -315,7 +330,7 @@ fn fill_gains(
 
 /// Add `clip`'s part of the frames from `start` into `dst` (stereo), through
 /// its gain. Answers how many of its frames were due and not in memory.
-fn add_clip(clip: &PlacedClip, start: usize, dst: &mut [f32]) -> usize {
+pub(crate) fn read_clip(clip: &PlacedClip, start: usize, dst: &mut [f32], gain: bool) -> usize {
     let frames = dst.len() / 2;
     let Some((at, first, count)) = MixPlan::sounding(clip, start, start + frames) else {
         return 0;
@@ -326,14 +341,38 @@ fn add_clip(clip: &PlacedClip, start: usize, dst: &mut [f32]) -> usize {
                 return;
             };
             for (k, (s, o)) in run.chunks_exact(2).zip(d.chunks_exact_mut(2)).enumerate() {
-                let g = clip
-                    .envelope
-                    .as_ref()
-                    .map_or(clip.gain, |e| e.gain_at(first + into + k));
+                let g = if gain { clip_gain(clip, first + into + k) } else { [1.0; 2] };
                 o[0] += s[0] * g[0];
                 o[1] += s[1] * g[1];
             }
         })
+}
+
+fn clip_gain(clip: &PlacedClip, frame: usize) -> [f32; 2] {
+    clip.envelope.as_ref().map_or(clip.gain, |envelope| envelope.gain_at(frame))
+}
+
+#[allow(clippy::too_many_arguments)]
+fn add_racked_clip(
+    plan: &MixPlan, clip: &PlacedClip, rack: u16, start: usize, dst: &mut [f32],
+    input: &mut [f32], wet: &mut [f32], racks: &mut dyn RackSource,
+) -> usize {
+    let tail = plan.racks[usize::from(rack)].ring.tail();
+    let len = clip.len.saturating_add(tail);
+    let Some((at, first, count)) = MixPlan::sounding_span(clip.start_frame, len, start, start + dst.len() / 2) else {
+        return 0;
+    };
+    let input = &mut input[..count * 2];
+    let wet = &mut wet[..count * 2];
+    input.fill(0.0);
+    let missed = if racks.needs_clip_input() { read_clip(clip, start + at, input, false) } else { 0 };
+    racks.output(plan, rack, start + at, input, wet);
+    for (n, (sum, samples)) in dst[at * 2..].chunks_exact_mut(2).zip(wet.chunks_exact(2)).enumerate() {
+        let gain = clip_gain(clip, first + n);
+        sum[0] += samples[0] * gain[0];
+        sum[1] += samples[1] * gain[1];
+    }
+    missed
 }
 
 fn fold_to_mono(samples: &mut [f32]) {
@@ -419,6 +458,7 @@ impl MixPlan {
             limiter,
             limit,
             owns_live,
+            sidechain_monitor,
             ..
         } = work;
         let owns = *owns_live;
@@ -448,7 +488,7 @@ impl MixPlan {
         }
 
         let mut missed = 0;
-        for clip in self.clips.iter().filter(|c| !c.silent) {
+        for (index, clip) in self.clips.iter().enumerate().filter(|(_, clip)| !clip.silent) {
             let dst = if clip.node == NONE {
                 if stop_at.is_some() {
                     continue;
@@ -461,7 +501,11 @@ impl MixPlan {
                 }
                 &mut scratch[n * stride..n * stride + len]
             };
-            missed += add_clip(clip, start, dst);
+            missed += if let Some(rack) = self.clip_racks.get(index).copied().flatten() {
+                add_racked_clip(self, clip, rack, start, dst, input, gains, racks)
+            } else {
+                read_clip(clip, start, dst, true)
+            };
         }
 
         for (i, node) in self.nodes.iter().enumerate().take(count) {
@@ -560,6 +604,19 @@ impl MixPlan {
             return missed;
         }
 
+        if let Some(listen) = sidechain_monitor {
+            let key = self.racks.iter().flat_map(|rack| &rack.sidechains)
+                .find_map(|&(effect, key)| (effect == listen.effect).then_some(usize::from(key)))
+                .and_then(|key| scratch.get(key * stride..key * stride + len));
+            if let Some(samples) = key {
+                out.copy_from_slice(samples);
+                if listen.mono {
+                    fold_to_mono(out);
+                }
+            } else {
+                out.fill(0.0);
+            }
+        }
         let live = self
             .master
             .live

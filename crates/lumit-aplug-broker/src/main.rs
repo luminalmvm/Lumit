@@ -115,7 +115,7 @@ fn run(module_path: PathBuf, pipe_name: &str) -> Result<(), String> {
         scratch: vec![0.0; INTERLEAVED_LEN],
         sidechain: vec![0.0; INTERLEAVED_LEN],
         played: vec![0.0; INTERLEAVED_LEN],
-        editor: None,
+        editors: BTreeSet::new(),
     };
     session.serve(receiver)
 }
@@ -138,7 +138,7 @@ struct Session {
     /// The block going out, allocated once and never the same buffer as the
     /// one coming in.
     played: Vec<f32>,
-    editor: Option<InstanceId>,
+    editors: BTreeSet<InstanceId>,
 }
 
 impl Session {
@@ -172,10 +172,12 @@ impl Session {
             }
         }).map_err(|why| why.to_string())?;
         loop {
-            let message = if let Some(editor) = self.editor {
+            let message = if !self.editors.is_empty() {
                 lumit_aplug::win_editor::dispatch_messages();
-                if let Some(plugin) = self.instances.get(Handle::from_bits(editor)) {
-                    plugin.editor_tick();
+                for &editor in &self.editors {
+                    if let Some(plugin) = self.instances.get(Handle::from_bits(editor)) {
+                        plugin.editor_tick();
+                    }
                 }
                 match receive.recv_timeout(Duration::from_millis(12)) {
                     Ok(message) => message,
@@ -234,9 +236,7 @@ impl Session {
             } => self.process(instance, input, sidechain, output, &events, steady),
             HostMessage::Save { instance } => self.save(instance),
             HostMessage::Destroy { instance } => {
-                if self.editor == Some(instance) {
-                    self.editor = None;
-                }
+                self.editors.remove(&instance);
                 self.instances.remove(Handle::from_bits(instance));
                 say(&mut self.sender, &BrokerMessage::Done)
             }
@@ -252,7 +252,7 @@ impl Session {
         };
         match plugin.show_editor(title) {
             Ok(()) => {
-                self.editor = Some(instance);
+                self.editors.insert(instance);
                 say(&mut self.sender, &BrokerMessage::EditorOpen)
             }
             Err(why) => self.failed("showEditor", &why.to_string()),
@@ -264,10 +264,11 @@ impl Session {
             return self.failed("readEditor", "no such plugin instance");
         };
         match plugin.read_editor(close) {
-            Ok(None) => say(&mut self.sender, &BrokerMessage::EditorOpen),
-            Ok(Some((params, state))) => {
-                self.editor = None;
-                say(&mut self.sender, &BrokerMessage::EditorClosed { params, state })
+            Ok(status) => {
+                if !status.visible {
+                    self.editors.remove(&instance);
+                }
+                say(&mut self.sender, &BrokerMessage::EditorStatus(status))
             }
             Err(why) => self.failed("readEditor", &why.to_string()),
         }

@@ -120,7 +120,9 @@ fn bake_one(
 
 fn replace(mut plan: MixPlan, node: usize, baked: &Baked, start_frame: i64) -> MixPlan {
     let n = node as u16;
-    plan.clips.retain(|c| c.node != n);
+    for clip in plan.clips.iter_mut().filter(|clip| clip.node == n) {
+        clip.silent = true;
+    }
     for other in &mut plan.nodes {
         if other.out == Some(n) {
             other.out_on = false;

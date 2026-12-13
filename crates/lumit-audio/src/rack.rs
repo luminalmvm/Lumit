@@ -18,8 +18,9 @@
 
 use crate::block::{MixWork, RackSource, SCRATCH_FRAMES};
 use crate::plan::MixPlan;
+use arc_swap::ArcSwapOption;
 use std::any::Any;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{fence, AtomicI64, AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 
@@ -37,6 +38,10 @@ pub struct RackSidechain {
 /// One opened rack, with its state. Fed one [`AUDIO_BLOCK_FRAMES`] block at
 /// a time, in order.
 pub trait RackStream: Send {
+    fn editor_is_open(&self) -> bool {
+        false
+    }
+
     fn process_routed(
         &mut self,
         input: &[f32],
@@ -72,6 +77,9 @@ pub trait RackOpener: Send + Sync {
     /// long as it needs. None when the rack will not open: its node is then
     /// heard dry.
     fn open(&self, rate: u32, offline: bool) -> Option<Box<dyn RackStream>>;
+    fn open_live(&self, rate: u32) -> Option<Box<dyn RackStream>> {
+        self.open(rate, false)
+    }
     /// Hand an open stream of the same identity this opener's parameter
     /// values, without restarting it. Answers whether it did. The default
     /// hands nothing, and the stream carries on as it was, which is right for
@@ -93,7 +101,7 @@ pub trait RackOpener: Send + Sync {
 /// another's.
 pub struct RackRing {
     /// Interleaved stereo as f32 bits, `capacity` frames.
-    samples: Box<[AtomicU32]>,
+    samples: ArcSwapOption<Box<[AtomicU32]>>,
     /// Frames the ring holds: a power of two.
     capacity: usize,
     /// The first frame still in the ring, and one past the last written.
@@ -101,6 +109,7 @@ pub struct RackRing {
     produced_to: AtomicI64,
     /// Odd while a restart is under way. Moved on by every restart.
     gen: AtomicU64,
+    tail: AtomicU32,
 }
 
 struct Opened {
@@ -112,14 +121,37 @@ impl RackRing {
     /// A ring of at least a second at `rate`, empty.
     #[must_use]
     pub fn new(rate: u32) -> Self {
+        let ring = Self::lazy(rate);
+        ring.allocate();
+        ring
+    }
+
+    #[must_use]
+    pub fn lazy(rate: u32) -> Self {
         let capacity = (rate as usize).max(4 * SCRATCH_FRAMES).next_power_of_two();
         Self {
-            samples: (0..capacity * 2).map(|_| AtomicU32::new(0)).collect(),
+            samples: ArcSwapOption::empty(),
             capacity,
             valid_from: AtomicI64::new(0),
             produced_to: AtomicI64::new(0),
             gen: AtomicU64::new(0),
+            tail: AtomicU32::new(0),
         }
+    }
+
+    fn allocate(&self) {
+        if self.samples.load().is_none() {
+            self.samples.store(Some(Arc::new((0..self.capacity * 2).map(|_| AtomicU32::new(0)).collect())));
+        }
+    }
+
+    pub(crate) fn release(&self) {
+        self.restart(0);
+        self.samples.store(None);
+    }
+
+    pub(crate) fn tail(&self) -> usize {
+        self.tail.load(Ordering::Acquire) as usize
     }
 
     #[must_use]
@@ -165,9 +197,12 @@ impl RackRing {
             fence(Ordering::Release);
         }
         let mask = self.capacity - 1;
+        self.allocate();
+        let held = self.samples.load();
+        let Some(samples_in_ring) = held.as_ref() else { return 0; };
         for (n, frame) in samples.chunks_exact(2).take(frames).enumerate() {
             let slot = ((at as usize).wrapping_add(n) & mask) * 2;
-            if let Some([l, r]) = self.samples.get(slot..slot + 2) {
+            if let Some([l, r]) = samples_in_ring.get(slot..slot + 2) {
                 l.store(frame[0].to_bits(), Ordering::Relaxed);
                 r.store(frame[1].to_bits(), Ordering::Relaxed);
             }
@@ -184,8 +219,7 @@ impl RackRing {
         let Some(opened) = self.open(at, frames.min(out.len() / 2)) else {
             return 0;
         };
-        self.copy(at, opened.frames, out);
-        if self.close(&opened, at) {
+        if self.copy(at, opened.frames, out) && self.close(&opened, at) {
             opened.frames
         } else {
             0
@@ -208,15 +242,18 @@ impl RackRing {
         })
     }
 
-    fn copy(&self, at: i64, frames: usize, out: &mut [f32]) {
+    fn copy(&self, at: i64, frames: usize, out: &mut [f32]) -> bool {
+        let held = self.samples.load();
+        let Some(samples) = held.as_ref() else { return false; };
         let mask = self.capacity - 1;
         for (n, frame) in out.chunks_exact_mut(2).take(frames).enumerate() {
             let slot = ((at as usize).wrapping_add(n) & mask) * 2;
-            if let Some([l, r]) = self.samples.get(slot..slot + 2) {
+            if let Some([l, r]) = samples.get(slot..slot + 2) {
                 frame[0] = f32::from_bits(l.load(Ordering::Relaxed));
                 frame[1] = f32::from_bits(r.load(Ordering::Relaxed));
             }
         }
+        true
     }
 
     fn close(&self, opened: &Opened, at: i64) -> bool {
@@ -271,6 +308,7 @@ impl Pull {
 pub struct RackPuller {
     rate: u32,
     offline: bool,
+    live: bool,
     racks: Vec<Pull>,
     seen: u64,
     /// Frames of some clip that were due and not in memory while working out
@@ -284,10 +322,15 @@ impl RackPuller {
         Self {
             rate,
             offline,
+            live: false,
             racks: Vec::new(),
             seen: 0,
             missed: 0,
         }
+    }
+
+    pub(crate) fn for_playback(rate: u32) -> Self {
+        Self { live: true, ..Self::new(rate, false) }
     }
 
     /// Take on `plan`, once per plan: each of its racks gets the stream
@@ -301,15 +344,15 @@ impl RackPuller {
             return;
         }
         self.seen = plan.id;
-        let mut old = std::mem::take(&mut self.racks);
+        let mut old: HashMap<_, _> = self.racks.drain(..).filter_map(|pull| {
+            let key = Arc::as_ptr(pull.ring.as_ref()?);
+            Some((key, pull))
+        }).collect();
         self.racks = plan
             .racks
             .iter()
             .map(|rack| {
-                let found = old
-                    .iter()
-                    .position(|p| p.ring.as_ref().is_some_and(|r| Arc::ptr_eq(r, &rack.ring)));
-                let mut pull = found.map(|i| old.swap_remove(i)).unwrap_or_default();
+                let mut pull = old.remove(&Arc::as_ptr(&rack.ring)).unwrap_or_default();
                 if pull.sidechains.iter().map(|tap| (tap.effect, tap.node)).ne(rack.sidechains.iter().copied()) {
                     pull.sidechains = rack.sidechains.iter().map(|&(effect, node)| RackSidechain {
                         effect,
@@ -340,6 +383,22 @@ impl RackPuller {
             .map_or(0, |p| u32::try_from(p.latency).unwrap_or(u32::MAX))
     }
 
+    pub(crate) fn has_open_editor(&self) -> bool {
+        self.racks.iter().any(|pull| pull.stream.as_ref().is_some_and(|stream| stream.editor_is_open()))
+    }
+
+    pub(crate) fn retire_clip(&mut self, r: usize) {
+        let Some(pull) = self.racks.get_mut(r).filter(|pull| pull.opened.is_some()) else {
+            return;
+        };
+        let ring = pull.ring.take();
+        let sidechains = std::mem::take(&mut pull.sidechains);
+        *pull = Pull { ring, sidechains, ..Pull::default() };
+        if let Some(ring) = &pull.ring {
+            ring.release();
+        }
+    }
+
     /// Set rack `r` to make output from `start`, with its tail run in and its
     /// delay fed ahead: opened afresh when offline or when it is not open for
     /// its identity.
@@ -349,7 +408,11 @@ impl RackPuller {
         };
         let identity = rack.opener.identity();
         if self.offline || pull.opened != Some(identity) {
-            pull.stream = rack.opener.open(self.rate, self.offline);
+            pull.stream = if self.live {
+                rack.opener.open_live(self.rate)
+            } else {
+                rack.opener.open(self.rate, self.offline)
+            };
             pull.opened = Some(identity);
         }
         let (latency, tail) = pull
@@ -359,6 +422,7 @@ impl RackPuller {
         let preroll =
             tail.min(self.rate as usize).div_ceil(AUDIO_BLOCK_FRAMES) * AUDIO_BLOCK_FRAMES;
         pull.latency = latency;
+        rack.ring.tail.store(tail.min(u32::MAX as usize) as u32, Ordering::Release);
         pull.out.clear();
         pull.out_from = start - (preroll + latency) as i64;
         // The input under the first `latency` frames was never fed: silence.
@@ -375,10 +439,7 @@ impl RackPuller {
         let produced = pull.produced();
         let at = produced + pull.latency as i64;
         let mut stream = pull.stream.take();
-        let mut work = pull
-            .work
-            .take()
-            .unwrap_or_else(|| Box::new(MixWork::new(self.rate)));
+        let mut work = pull.work.take();
         let mut input = std::mem::take(&mut pull.input);
         let mut output = std::mem::take(&mut pull.output);
         let mut sidechains = std::mem::take(&mut pull.sidechains);
@@ -393,7 +454,12 @@ impl RackPuller {
         if let Some(rest) = input.get_mut(before * 2..) {
             if !rest.is_empty() {
                 let from = (at + before as i64) as usize;
-                let missed = plan.mix_rack_input(from, rest, &mut work, self, node, &mut sidechains, before * 2);
+                let missed = if let Some(clip) = rack.input_clip.and_then(|clip| plan.clips.get(clip)) {
+                    crate::block::read_clip(clip, from, rest, false)
+                } else {
+                    let work = work.get_or_insert_with(|| Box::new(MixWork::new(self.rate)));
+                    plan.mix_rack_input(from, rest, work, self, node, &mut sidechains, before * 2)
+                };
                 self.missed += missed;
             }
         }
@@ -411,7 +477,7 @@ impl RackPuller {
             pull.out.extend(dry);
         }
         pull.stream = stream;
-        pull.work = Some(work);
+        pull.work = work;
         pull.input = input;
         pull.output = output;
         pull.sidechains = sidechains;
@@ -618,6 +684,7 @@ mod tests {
             ],
             racks: vec![PlanRack {
                 node: 2,
+                input_clip: None,
                 sidechains: vec![(6, 1)],
                 opener: Arc::new(KeyGain),
                 ring: Arc::new(RackRing::new(rate)),
@@ -629,6 +696,14 @@ mod tests {
         work.set_limiter(false);
         let mut out = vec![0.0; AUDIO_BLOCK_FRAMES * 2];
         let mut racks = RackPuller::new(rate, true);
+        plan.mix_block(0, &mut out, &mut work, &mut racks, None, None);
+        assert!(out.iter().all(|sample| (*sample - 0.24).abs() < 1e-6));
+
+        work.sidechain_monitor = Some(crate::block::ListenSidechain { effect: 6, mono: true });
+        plan.mix_block(0, &mut out, &mut work, &mut racks, None, None);
+        assert!(out.iter().all(|sample| (*sample - 0.05).abs() < 1e-6));
+
+        work.sidechain_monitor = None;
         plan.mix_block(0, &mut out, &mut work, &mut racks, None, None);
         assert!(out.iter().all(|sample| (*sample - 0.24).abs() < 1e-6));
     }
@@ -653,6 +728,7 @@ mod tests {
             silent: false,
         };
         let rack = |node: u16, latency: u32| PlanRack {
+            input_clip: None,
             sidechains: Vec::new(),
             node,
             opener: Arc::new(Opens(latency)),

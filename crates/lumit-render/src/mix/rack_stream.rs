@@ -99,13 +99,9 @@ impl NodeRack {
     }
 }
 
-impl RackOpener for NodeRack {
-    fn identity(&self) -> u64 {
-        self.identity
-    }
-
-    fn open(&self, rate: u32, offline: bool) -> Option<Box<dyn RackStream>> {
-        let links: Vec<Link> = open_links(&self.chain, 0, rate, offline)
+impl NodeRack {
+    fn open_stream(&self, rate: u32, offline: bool, live: bool) -> Option<Box<dyn RackStream>> {
+        let links: Vec<Link> = open_links(&self.chain, 0, rate, offline, live)
             .into_iter()
             .map(|(instance, def, processor)| Link {
                 id: instance.id,
@@ -131,6 +127,20 @@ impl RackOpener for NodeRack {
         };
         stream.hold_values();
         Some(Box::new(stream))
+    }
+}
+
+impl RackOpener for NodeRack {
+    fn identity(&self) -> u64 {
+        self.identity
+    }
+
+    fn open(&self, rate: u32, offline: bool) -> Option<Box<dyn RackStream>> {
+        self.open_stream(rate, offline, false)
+    }
+
+    fn open_live(&self, rate: u32) -> Option<Box<dyn RackStream>> {
+        self.open_stream(rate, false, true)
     }
 
     fn update(&self, stream: &mut dyn RackStream) -> bool {
@@ -184,6 +194,10 @@ impl NodeStream {
 }
 
 impl RackStream for NodeStream {
+    fn editor_is_open(&self) -> bool {
+        self.links.iter().any(|link| link.processor.editor_is_open())
+    }
+
     fn latency(&self) -> u32 {
         self.links
             .iter()
