@@ -1115,7 +1115,7 @@ class Outline extends StatelessWidget {
               // sides of the Timeline and the halves stop lining up. Both sides
               // ask the same [LayerRow], so the gap and the view cannot be
               // opened by one half and not the other.
-              if (rows[i].bodyDrawn && rows[i].sequenceExtra != null)
+              if (rows[i].bodyDrawn && (rows[i].sequenceExtra ?? 0) > 0)
                 SizedBox(
                   key: ValueKey<String>('tl-seq-room-${rows[i].id}'),
                   height: rows[i].sequenceExtra,

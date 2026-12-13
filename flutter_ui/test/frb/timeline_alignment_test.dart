@@ -191,15 +191,14 @@ void main() {
       await tester.tap(clips);
       await tester.pumpAndSettle();
       final view = find.byKey(ValueKey<String>('tl-seq-${idOf(seq)}'));
-      expect(room, findsOneWidget,
-          reason: 'the outline leaves the view its room');
+      expect(room, findsNothing);
       expect(view, findsOneWidget, reason: 'the lanes draw the view');
       expect(tester.getRect(view).top,
           closeTo(outlineRow(tester, seq).top, 0.5));
-      expect(tester.getRect(view).bottom, closeTo(tester.getRect(room).bottom, 0.5));
+      expect(tester.getRect(view).bottom, closeTo(beforeRow, 0.5));
       expect(find.byKey(ValueKey('tl-bar-${idOf(seq)}')), findsNothing);
 
-      expect(outlineRow(tester, below).top, greaterThan(beforeRow));
+      expect(outlineRow(tester, below).top, closeTo(beforeRow, 0.5));
       expectLevel(tester, below, why: 'below an open Sequence view');
       expectLevel(tester, above, why: 'above an open Sequence view');
     });

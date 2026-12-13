@@ -1030,8 +1030,8 @@ class LayerArea extends StatelessWidget {
                                           propertiesOpen: clipPropertiesOpen,
                                           onClipProperties: onClipProperties == null
                                               ? null : (clip) => onClipProperties!(rows[i].id, clip),
-                                          graphHeight: rows[i].sequenceExtra! +
-                                              rows[i].rowHeight - sequenceClipHeight(t),
+                                          graphHeight: rows[i].sequenceExtra! -
+                                              sequenceClipExtraHeight(rows[i].entry),
                                           onGraphHeight: (h) => onGraphHeight
                                               ?.call(rows[i].entry, h),
                                           onPreview: (clip, keys) =>

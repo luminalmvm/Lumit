@@ -24,11 +24,14 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart' show UuidValue;
 
+import '../icons/lumit_icon.dart' as glyph;
+import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
 import '../state/copies.dart' show shownClipLabel, shownClipStripName;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/escape_ladder.dart';
+import 'audio_timeline_clips_frb.dart' show audioClipHeader;
 import 'audio_timeline_zoom.dart' show waveBandsResolve, waveBuckets;
 import 'cut_timeline_panel_frb.dart' show CutClipMenu;
 import 'cut_timeline_tracks.dart'
@@ -49,7 +52,8 @@ import 'waveform_view.dart';
 /// for it under Regular, and the halves went out of step below an open view.
 const double sequenceRow = 22;
 
-double sequenceClipHeight(LumitTheme theme) => theme.density.laneRow + 12;
+double sequenceClipExtraHeight(BridgeLayerEntry entry) =>
+    entry.info.kind == BridgeLayerKind.audio ? 12 : 0;
 const double sequenceEnvelopeStrip = sequenceRow * 3;
 
 /// How short and how tall the graph half may be dragged. The floor is one row
@@ -66,6 +70,7 @@ const double sequenceGraphMax = sequenceRow * 16;
 String? sequenceShapeClipboard;
 
 const double _edgeGrab = 7;
+const double _clipInset = 2;
 
 class SequenceViewFrb extends StatefulWidget {
   final BridgeLayerEntry entry;
@@ -332,7 +337,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SizedBox(
-          height: sequenceClipHeight(t),
+          height: t.density.laneRow + sequenceClipExtraHeight(widget.entry),
           child: GestureDetector(
             key: ValueKey('seq-clips-${widget.entry.layer.internallayerId}'),
             behavior: HitTestBehavior.opaque,
@@ -546,23 +551,23 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   /// outline that stayed behind made a clip at its limit look as though it had
   /// left the limit.
   Widget? _clipGhost(LumitTheme t, BridgeClip clip) {
+    final drag = _drag;
+    if (drag == null || drag.clip.id != clip.id) return null;
     final reachStart = clip.reachStartFrame;
     final reachEnd = clip.reachEndFrame;
     if (reachStart == null || reachEnd == null) return null;
 
-    final drag = _drag;
-    final moving = drag != null && drag.clip.id == clip.id;
     // Only a whole-clip move carries the source with it. Trimming an edge
     // moves the box over material that stays put, which is the whole point of
     // the outline.
     final shift =
-        moving && drag.grab == _Grab.body ? _draggedFrames(drag.dx) : 0;
+        drag.grab == _Grab.body ? _draggedFrames(drag.dx) : 0;
     final start = reachStart.toInt() + shift;
     final end = reachEnd.toInt() + shift;
     final clipStart = clip.startFrame.toInt() +
-        (moving && drag.grab != _Grab.end ? _draggedFrames(drag.dx) : 0);
+        (drag.grab != _Grab.end ? _draggedFrames(drag.dx) : 0);
     final clipEnd = clip.endFrame.toInt() +
-        (moving && drag.grab != _Grab.start ? _draggedFrames(drag.dx) : 0);
+        (drag.grab != _Grab.start ? _draggedFrames(drag.dx) : 0);
     if (clipStart <= start && clipEnd >= end) return null;
 
     final left = _xOf(start);
@@ -570,8 +575,8 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
       key: ValueKey<String>('seq-clip-ghost-${clip.id}'),
       left: left,
       width: (_xOf(end) - left).clamp(1.0, double.infinity),
-      top: 2,
-      bottom: 2,
+      top: _clipInset,
+      bottom: _clipInset,
       child: IgnorePointer(
         child: Container(
           decoration: BoxDecoration(
@@ -618,18 +623,24 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     final originSeconds = rationalSeconds(clip.placeStart) +
         (moving && drag.grab == _Grab.start ? shift / widget.fps : 0);
     final picked = cutPicked.contains(clip.id.toString());
-    final label = t.labelColour(shownClipLabel(clip) ?? widget.entry.info.label);
+    final sound = widget.entry.info.kind == BridgeLayerKind.audio;
+    final label = switch (shownClipLabel(clip)) {
+      final own? => t.labelColour(own),
+      null when sound => timelineAudioTint(t, widget.entry.info.label),
+      null => t.labelColour(widget.entry.info.label),
+    };
     final edge = picked ? t.accent : label.withValues(alpha: 0.6);
     final name = shownClipStripName(clip);
-    final header = t.density.laneRow * 0.75;
+    final header = sound ? audioClipHeader : t.density.laneRow - _clipInset * 2;
+    final showLink = clip.link != null && width >= linkedClipMarkMinWidth;
     final withProperties = width >= 46 && !widget.razor && widget.onClipProperties != null;
 
     return Positioned(
       key: ValueKey<String>('seq-clip-${clip.id}'),
       left: left,
       width: width,
-      top: 2,
-      bottom: 2,
+      top: _clipInset,
+      bottom: _clipInset,
       child: MouseRegion(
         cursor: SystemMouseCursors.grab,
         child: GestureDetector(
@@ -695,8 +706,8 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                   width: clipEdgeWidth,
                   child: ColoredBox(color: label),
                 ),
-                if (widget.entry.info.kind == BridgeLayerKind.audio)
-                Positioned.fill(
+                if (sound)
+                  Positioned.fill(
                   top: width >= 25 ? header : 0,
                   child: WaveformView(
                     paintKey: ValueKey<String>('seq-wave-${clip.id}'),
@@ -714,7 +725,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                               : 1 / (widget.axis.perFrame * widget.fps),
                       left: 0,
                       right: width,
-                      colours: t.waveform,
+                      colours: clipWaveColours(label, t.textPrimary),
                       style: widget.style,
                       gainDb:
                           clip.gainDb + widget.entry.info.audioGainDb,
@@ -730,8 +741,13 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                       child: Padding(
                         padding: EdgeInsets.only(left: withProperties ? 19 : 4, right: 4),
                         child: Align(alignment: Alignment.centerLeft,
-                          child: Text(name, style: t.small.copyWith(color: t.textPrimary),
-                            maxLines: 1, overflow: TextOverflow.ellipsis)),
+                          child: Row(children: [
+                            Expanded(child: Text(name, style: t.small.copyWith(color: t.textPrimary),
+                              maxLines: 1, overflow: TextOverflow.ellipsis)),
+                            if (showLink)
+                              glyph.LumitIcon(LumitIcons.link,
+                                  size: linkedClipMarkWidth, colour: t.textSecondary),
+                          ])),
                       ),
                     ),
                   ),

@@ -375,6 +375,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   /// The composition glyph in the name colour, for the clips that play a
   /// composition, made once per colour and shared by every painter.
   CutGlyph? _compGlyph;
+  CutGlyph? _linkGlyph;
   Color? _glyphColour;
 
   /// Alt was down when a Select drag took hold of a clip's body: the release
@@ -521,6 +522,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       text.dispose();
     }
     _compGlyph?.picture.dispose();
+    _linkGlyph?.picture.dispose();
     super.dispose();
   }
 
@@ -1676,32 +1678,41 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     if (_glyphColour == colour) return;
     _glyphColour = colour;
     final t = ThemeScope.of(context).theme;
-    final svg = IconStyle.resolve(LumitIcons.composition, t);
-    final own = IconStyle.keepsColours(svg);
-    vg
-        .loadPicture(
-            SvgStringLoader(own ? IconStyle.themed(svg, t) : svg,
-                theme: SvgTheme(currentColor: colour)),
-            null)
-        .then((info) {
+    Future.wait([
+      _readGlyph(LumitIcons.composition, colour, t),
+      _readGlyph(LumitIcons.link, colour, t),
+    ]).then((next) {
       if (!mounted || _glyphColour != colour) {
-        info.picture.dispose();
+        for (final glyph in next) {
+          glyph.picture.dispose();
+        }
         return;
       }
-      // The lanes hold the glyph they were built with, so they are rebuilt
-      // with the new one before the old is let go: a lane repainting with a
-      // disposed picture throws.
-      final old = _compGlyph;
-      // A person's own one-colour file not drawn in `currentColor` is
-      // tinted as it is painted.
-      setState(() => _compGlyph = (
-            picture: info.picture,
-            size: info.size,
-            tint: own || svg.contains('currentColor') ? null : colour,
-          ));
-      WidgetsBinding.instance
-          .addPostFrameCallback((_) => old?.picture.dispose());
+      final old = [_compGlyph, _linkGlyph];
+      setState(() {
+        _compGlyph = next[0];
+        _linkGlyph = next[1];
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final glyph in old) {
+          glyph?.picture.dispose();
+        }
+      });
     });
+  }
+
+  Future<CutGlyph> _readGlyph(String icon, Color colour, LumitTheme t) async {
+    final svg = IconStyle.resolve(icon, t);
+    final own = IconStyle.keepsColours(svg);
+    final info = await vg.loadPicture(
+        SvgStringLoader(own ? IconStyle.themed(svg, t) : svg,
+            theme: SvgTheme(currentColor: colour)),
+        null);
+    return (
+      picture: info.picture,
+      size: info.size,
+      tint: own || svg.contains('currentColor') ? null : colour,
+    );
   }
 
   /// Fetch the picture of every clip in view, and nothing else: thumbnails
@@ -5185,7 +5196,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             Container(
               key: ValueKey<String>('ctl-label-${track.id}'),
               width: 4,
-              color: t.labelColour(info.label),
+              color: track.below ? timelineAudioTint(t, info.label) : t.labelColour(info.label),
             ),
             const SizedBox(width: outlineGap),
             Expanded(
@@ -5476,6 +5487,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                       sourceWaves: _sourceWaves,
                                       soundOnPicture: _soundOnPicture,
                                       compGlyph: _compGlyph,
+                                      linkGlyph: _linkGlyph,
                                       nameOf: _nameOf,
                                       transitionNames: _transitionNames,
                                       handles: _toolOf(ui) == CutTool.select,
@@ -5485,6 +5497,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                       colours: (
                                         label: t.labelColour(
                                             _tracks[i].entry.info.label),
+                                        soundLabel: timelineAudioTint(
+                                            t, _tracks[i].entry.info.label),
                                         labels: t.labels,
                                         edge: colours.edge,
                                         picked: colours.picked,

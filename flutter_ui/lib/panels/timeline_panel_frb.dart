@@ -397,7 +397,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
 
     for (final entry in layers) {
       final id = entry.layer.internallayerId.toString();
-      if (!_open.contains(waveformPath(id))) {
+      if (!hasLayerWaveform(entry.info) || !_open.contains(waveformPath(id))) {
         // A shut lane keeps nothing: the window it was fetched for is stale by
         // the time it opens again, and the memory is a whole track's summary.
         _waveReads.forget(id);
@@ -1330,9 +1330,9 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
 
   Map<String, double> get _sequenceExtra {
     final sequences = {
-      for (final e in _ui!.model.heldLayers)
-        if (hasTimelineClips(e))
-          e.layer.internallayerId.toString(),
+      for (final entry in _ui!.model.heldLayers)
+        if (hasTimelineClips(entry))
+          entry.layer.internallayerId.toString(): entry,
     };
     final theme = ThemeScope.of(context).theme;
     final captions = captionRowHeight(theme);
@@ -1340,9 +1340,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       for (final id in _sequenceOpen)
         if (_captions.has(id))
           id: captions
-        else if (sequences.contains(id))
-          id: sequenceClipHeight(theme) - theme.density.laneRow +
-              (_sequenceGraph[id] ?? 0),
+        else if (sequences[id] case final entry?)
+          id: sequenceClipExtraHeight(entry) + (_sequenceGraph[id] ?? 0),
     };
   }
 
@@ -1370,7 +1369,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     var y = 0.0;
     for (final row in rows) {
       final extra = row.sequenceExtra;
-      if (extra != null) {
+      if (extra != null && extra > 0) {
         out.add((y + row.rowHeight, y + row.rowHeight + extra));
       }
       y += row.height;
@@ -2585,7 +2584,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
           _boundsRevision = null;
           _setOpen(id, true);
           _open.add(audioPath(id));
-          _open.add(waveformPath(id));
+          if (hasLayerWaveform(entry.info)) _open.add(waveformPath(id));
         });
       });
     }
@@ -4165,7 +4164,9 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         if (!(_hasAudio[id] ?? false)) continue;
         _setOpen(id, true);
         _open.add(audioPath(id));
-        if (_audioRevealTaps >= 2) _open.add(waveformPath(id));
+        if (_audioRevealTaps >= 2 && hasLayerWaveform(entry.info)) {
+          _open.add(waveformPath(id));
+        }
       }
       if (_audioRevealTaps >= 3) {
         _audioRevealTaps = 0;

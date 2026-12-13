@@ -31,7 +31,9 @@ import 'timeline_extras_frb.dart'
         clipEdgeHoverLift,
         clipEdgeWidth,
         clipFillAlpha,
-        clipFillSelectedAlpha;
+        clipFillSelectedAlpha,
+        linkedClipMarkMinWidth,
+        linkedClipMarkWidth;
 import 'audio_timeline_clips_frb.dart'
     show audioClipGainY, audioClipHeader, clipGainWords, clipHolds;
 import 'source_waveform.dart';
@@ -50,6 +52,7 @@ const double cutReachAlpha = 0.25;
 /// Audio timeline's own. [full] is a wave column that reaches full scale.
 typedef CutLaneColours = ({
   Color label,
+  Color soundLabel,
   List<Color> labels,
   Color edge,
   Color picked,
@@ -111,6 +114,7 @@ class CutTrackPainter extends CustomPainter {
   final Set<String> soundOnPicture;
 
   final CutGlyph? compGlyph;
+  final CutGlyph? linkGlyph;
 
   /// A laid-out name, cached by the panel across every track.
   final TextPainter Function(String name) nameOf;
@@ -152,6 +156,7 @@ class CutTrackPainter extends CustomPainter {
     required this.sourceWaves,
     required this.soundOnPicture,
     required this.compGlyph,
+    required this.linkGlyph,
     required this.nameOf,
     required this.transitionNames,
     required this.handles,
@@ -408,9 +413,9 @@ class CutTrackPainter extends CustomPainter {
           ui.TileMode.repeated);
   }
 
-  Color _labelOf(BridgeClip clip) => switch (shownClipLabel(clip)) {
+  Color _labelOf(BridgeClip clip, {bool sound = false}) => switch (shownClipLabel(clip)) {
     final own? => colours.labels[own % colours.labels.length],
-    null => colours.label,
+    null => sound ? colours.soundLabel : colours.label,
   };
 
   /// At this scale an idle picture clip consists entirely of its colour edge.
@@ -575,13 +580,14 @@ class CutTrackPainter extends CustomPainter {
     final (left, width) = cutClipBox(axis, start, end);
     final box =
         Rect.fromLTWH(left, cutClipInset, width, size.height - cutClipInset * 2);
-    _fill(canvas, box, colours.label, picked: false);
+    final label = track.below ? colours.soundLabel : colours.label;
+    _fill(canvas, box, label, picked: false);
     // A layer's own sound row: its wave under its name. The peaks are on the
     // layer's clock, which starts where its source does. A bus's mix is on
     // the comp's.
     final own = track.layerWave;
     if (own || bus) {
-      _drawWave(canvas, track.id, box, colours.label, gainDb: bus ? 0 : info.audioGainDb);
+      _drawWave(canvas, track.id, box, label, gainDb: bus ? 0 : info.audioGainDb);
     }
     final header = own || bus ? _soundHeader(box) : 0.0;
     _name(canvas, info.name, box,
@@ -725,7 +731,7 @@ class CutTrackPainter extends CustomPainter {
     final id = clip.id.toString();
     // The clip's own colour where it has one, else its angle's, else its
     // track's.
-    final label = _labelOf(clip);
+    final label = _labelOf(clip, sound: sound);
     // At the minimum hit width the colour edge fills the entire box. There
     // is still room vertically for audio, including a picture clip's band.
     // Preserve the usual feedback while a clip is being manipulated.
@@ -771,22 +777,20 @@ class CutTrackPainter extends CustomPainter {
         ? cutBadgesOf(track, clip, box, axis, picture: !sound && !clip.sourceIsAdjustment)
         : const <(CutBadge, Rect)>[];
     if (sound) {
-      // The wave has the whole box, as Vegas draws it, and the name stands
-      // over it on a ground of its own.
-      final header = min(_soundHeader(box), audioClipHeader);
-      _wave(canvas, clip, box, held, label, header: false);
+      final header = _soundHeader(box);
+      _wave(canvas, clip, box, held, label);
       _gainLine(canvas, clip, box);
       final chips = _chips(canvas, clip, box,
           band: header > 0 ? header : null, badges: badges);
       _name(canvas, name, box,
           gainDb: clip.gainDb,
           band: header > 0 ? header : null,
-          ground: true,
+          ground: header == 0,
           room: chips,
           from: _glyph(canvas, clip, box,
               from: clipEdgeWidth + 4,
               band: header > 0 ? header : null,
-              ground: true));
+              ground: header == 0));
       _badges(canvas, clip, badges);
       return;
     }
@@ -849,9 +853,10 @@ class CutTrackPainter extends CustomPainter {
   /// lower as it is turned down, the Audio timeline's own line.
   void _gainLine(Canvas canvas, BridgeClip clip, Rect box) {
     final live = gain.value;
-    final db = live != null && live.clip == clip.id.toString()
-        ? live.db
-        : clip.gainDb;
+    final id = clip.id.toString();
+    final dragging = live != null && live.clip == id;
+    if (!dragging && overClip.value != id && clip.gainDb.abs() < 0.05) return;
+    final db = dragging ? live.db : clip.gainDb;
     final y = box.top -
         cutClipInset +
         audioClipGainY(db, box.height + cutClipInset * 2);
@@ -935,9 +940,16 @@ class CutTrackPainter extends CustomPainter {
     const pad = 4.0;
     const gap = 3.0;
     final start = badges.isEmpty ? box.right - pad : badges.last.$2.left - gap;
-    if (words.isEmpty) return box.right - start;
     final tall = band ?? box.height;
     var right = start;
+    final glyph = linkGlyph;
+    if (clip.link != null && box.width >= linkedClipMarkMinWidth &&
+        tall >= linkedClipMarkWidth && glyph != null && !glyph.size.isEmpty) {
+      final side = linkedClipMarkWidth;
+      _drawGlyph(canvas, glyph, Offset(right - side, box.top + (tall - side) / 2), side);
+      right -= side + gap;
+    }
+    if (words.isEmpty) return box.right - right;
     canvas.save();
     canvas.clipRect(box.deflate(1));
     for (final (text, lit) in words.reversed) {
@@ -985,9 +997,13 @@ class CutTrackPainter extends CustomPainter {
     final tall = band ?? box.height;
     final side = min(iconSize, tall - 4);
     if (box.width - from < side + 12) return from;
+    _drawGlyph(canvas, glyph, Offset(box.left + from, box.top + (tall - side) / 2), side);
+    return from + side + 3;
+  }
+
+  void _drawGlyph(Canvas canvas, CutGlyph glyph, Offset at, double side) {
     canvas.save();
-    canvas.clipRect(box.deflate(1));
-    canvas.translate(box.left + from, box.top + (tall - side) / 2);
+    canvas.translate(at.dx, at.dy);
     canvas.scale(side / glyph.size.width, side / glyph.size.height);
     if (glyph.tint case final tint?) {
       canvas.saveLayer(Offset.zero & glyph.size,
@@ -996,7 +1012,6 @@ class CutTrackPainter extends CustomPainter {
     canvas.drawPicture(glyph.picture);
     if (glyph.tint != null) canvas.restore();
     canvas.restore();
-    return from + side + 3;
   }
 
   /// A mark before the name, drawn by [draw] on a 16-unit grid in the name's
@@ -1098,6 +1113,7 @@ class CutTrackPainter extends CustomPainter {
       old.selected != selected ||
       old.soundOnPicture != soundOnPicture ||
       old.compGlyph != compGlyph ||
+      old.linkGlyph != linkGlyph ||
       old.handles != handles ||
       old.blendNames != blendNames ||
       old.colours != colours ||

@@ -4479,6 +4479,12 @@ const double workAreaLaneFillAlpha = 0.04;
 /// recoloured layer recolours its bar and its clips in any theme.
 const double clipFillAlpha = 0.38;
 
+const double linkedClipMarkMinWidth = 104;
+const double linkedClipMarkWidth = 14;
+
+Color timelineAudioTint(LumitTheme theme, int label) =>
+    Color.lerp(theme.labelColour(label), theme.port.audio, 0.65)!;
+
 /// The waveform of a clip on the Cut or Audio timeline, in the clip's own
 /// colour: the label lifted toward the text colour, so it reads bright on the
 /// tint the clip is filled with, and dark on a light scheme. The bands keep

@@ -89,7 +89,8 @@ Widget timelineLayerTwirl(
                     Padding(
                       padding: const EdgeInsets.only(right: 6),
                       child: Text(label,
-                          style: theme.small.copyWith(color: foreground)),
+                          style: theme.small.copyWith(
+                              color: open ? theme.textPrimary : foreground)),
                     ),
                 ]),
               ),

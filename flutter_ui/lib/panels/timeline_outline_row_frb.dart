@@ -446,6 +446,9 @@ class _OutlineRowState extends State<OutlineRow> {
   Widget _ownClick(Widget child) =>
       Listener(onPointerDown: (_) => _claimed = true, child: child);
 
+  bool get _audioOnly => widget.entry.info.kind == BridgeLayerKind.audio ||
+      widget.entry.info.kind == BridgeLayerKind.bus;
+
   Widget _rowBody(BuildContext context, LumitTheme t, BridgeLayerInfo info) {
     // The pitch outside, the drawn row inside: Lantern leaves a pixel of
     // ground at each edge of the row and rounds it, as the fold rows do.
@@ -496,10 +499,14 @@ class _OutlineRowState extends State<OutlineRow> {
                           t, info, widget.widths[TimelineGroup.switches] ?? 0)),
                       TimelineGroup.render => _ownClick(_renderCells(context,
                           info, widget.widths[TimelineGroup.render] ?? 0)),
-                      TimelineGroup.compose => _ownClick(_composeCells(context,
-                          t, info, widget.widths[TimelineGroup.compose] ?? 0)),
-                      TimelineGroup.parent => _ownClick(_parentCell(
-                          info, widget.widths[TimelineGroup.parent] ?? 0)),
+                      TimelineGroup.compose => _audioOnly
+                          ? const SizedBox.shrink()
+                          : _ownClick(_composeCells(context,
+                              t, info, widget.widths[TimelineGroup.compose] ?? 0)),
+                      TimelineGroup.parent => _audioOnly
+                          ? const SizedBox.shrink()
+                          : _ownClick(_parentCell(
+                              info, widget.widths[TimelineGroup.parent] ?? 0)),
                       // What this layer's own picture cost in the last measured
                       // frame (docs/13 §7.1). A readout, not a control: it neither
                       // selects the layer nor claims the click.
@@ -741,7 +748,7 @@ class _OutlineRowState extends State<OutlineRow> {
                   tip: switches.fx
                       ? l10n.switchEffectsOn
                       : l10n.switchEffectsBypassed),
-          ModeCell.motionBlur => _switch(
+          ModeCell.motionBlur => _audioOnly ? blank : _switch(
               context,
               id,
               'mb',

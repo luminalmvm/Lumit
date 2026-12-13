@@ -581,6 +581,9 @@ class _BarState extends State<Bar> {
     // ZERO bridge calls: the span already mapped to comp frames, the
     // kind, and the clip split positions all ride in on the read model.
     final info = widget.entry.info;
+    final label = info.kind == BridgeLayerKind.audio || info.kind == BridgeLayerKind.bus
+        ? timelineAudioTint(t, info.label)
+        : t.labelColour(info.label);
     final inFrame = info.inFrame;
     final outFrame = info.outFrame;
 
@@ -707,7 +710,7 @@ class _BarState extends State<Bar> {
                     // a fill would read as a second, dimmer object sitting
                     // behind the bar rather than as the bar's own reach.
                     border: Border.all(
-                      color: t.labelColour(info.label).withValues(alpha: 0.25),
+                      color: label.withValues(alpha: 0.25),
                       width: 1,
                     ),
                     // Follows the bar's own ends: this *is* the bar, drawn as
@@ -940,9 +943,8 @@ class _BarState extends State<Bar> {
                     key: ValueKey<String>(
                         'tl-bar-fill-${widget.entry.layer.internallayerId}'),
                     decoration: BoxDecoration(
-                      // The layer's label colour: the same chip the
-                      // outline swatch shows, so recolouring a layer recolours
-                      // its bar — and each kind starts on its own colour.
+                      // The layer label tints the bar, with a different
+                      // ground for sound.
                       // **Desaturated** under the redesign (§12A.1): the fill is
                       // that colour at [clipFillAlpha] over the lane's ground,
                       // computed from the token rather than picked, so a lane
@@ -955,26 +957,20 @@ class _BarState extends State<Bar> {
                       // fill when selected; Lantern draws the hue at 55 percent.
                       color: switch (t.shape) {
                         ThemeShape.desk => Color.alphaBlend(
-                            t
-                                .labelColour(info.label)
-                                .withValues(alpha: deskBarMix),
+                            label.withValues(alpha: deskBarMix),
                             t.surface2),
-                        ThemeShape.lantern => t
-                            .labelColour(info.label)
-                            .withValues(alpha: lanternBarAlpha),
+                        ThemeShape.lantern => label.withValues(alpha: lanternBarAlpha),
                         ThemeShape.studio => widget.selected
-                            ? Color.lerp(t.labelColour(info.label),
+                            ? Color.lerp(label,
                                     t.textPrimary, 0.35)!
                                 .withValues(alpha: clipFillSelectedAlpha)
-                            : t
-                                .labelColour(info.label)
-                                .withValues(alpha: clipFillAlpha),
+                            : label.withValues(alpha: clipFillAlpha),
                       },
                       border: t.shape == ThemeShape.desk
                           ? Border.all(
                               color: widget.selected
                                   ? t.accent
-                                  : t.labelColour(info.label),
+                                  : label,
                               width: 1)
                           : null,
                       // Stadium ends under Round (§12.1) — the control
@@ -1010,9 +1006,9 @@ class _BarState extends State<Bar> {
                             // not say it twice.
                             child: ColoredBox(
                               color: _hover && !widget.selected
-                                  ? Color.lerp(t.labelColour(info.label),
+                                  ? Color.lerp(label,
                                       t.textPrimary, clipEdgeHoverLift)!
-                                  : t.labelColour(info.label),
+                                  : label,
                             ),
                           ),
                         ),

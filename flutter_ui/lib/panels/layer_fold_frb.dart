@@ -29,6 +29,7 @@ import 'package:lumit_flutter/state/layer_bounds.dart' show isGeometryOptions, m
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
+import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/retime.dart';
@@ -3211,6 +3212,8 @@ String sendsPath(String layerId) => '$layerId/sends';
 
 String waveformPath(String layerId) => '$layerId/audio/waveform';
 
+bool hasLayerWaveform(BridgeLayerInfo info) => info.source is ItemReference_Footage;
+
 /// The rows to draw under an open layer, in order.
 ///
 /// `hasAudio` is passed in rather than asked for here because answering it means
@@ -3233,6 +3236,7 @@ List<LayerFoldRow> layerFoldRows({
 }) {
   final id = entry.layer.internallayerId.toString();
   final info = entry.info;
+  final audioOnly = info.kind == BridgeLayerKind.audio || info.kind == BridgeLayerKind.bus;
   final rows = <LayerFoldRow>[];
 
   // A reveal key (`P`, `S`, `R`, `T`, `A`) leaves exactly one Transform row
@@ -3241,7 +3245,7 @@ List<LayerFoldRow> layerFoldRows({
   // than passed in because the lanes build their rows from this same list and
   // must leave room for the same ones (docs/07 §4.3).
   final transformOpen = open.contains(transformPath(id));
-  final groups = transformGroups(
+  final groups = audioOnly ? const <TransformGroup>[] : transformGroups(
     threeD: info.switches.threeD,
     modes: info.axisModes,
     kind: meshKindOf(info),
@@ -3271,7 +3275,7 @@ List<LayerFoldRow> layerFoldRows({
   // moment between two frames, and the transform then places the result. Only
   // on a layer whose flow switch is on — an empty heading is a promise the row
   // cannot keep.
-  if (info.flow && !soloed && !artworkContents) {
+  if (!audioOnly && info.flow && !soloed && !artworkContents) {
     final flowOpen = open.contains(flowPath(id));
     rows.add(FoldGroupRow(
       path: flowPath(id),
@@ -3304,13 +3308,15 @@ List<LayerFoldRow> layerFoldRows({
 
   final transformDepth = layerEffectsTransform ? 2 : 1;
   final transformRows = layerEffectsTransform ? <LayerFoldRow>[] : rows;
-  transformRows.add(FoldGroupRow(
-    path: transformPath(id),
-    label: l10n.transformSection,
-    open: transformOpen,
-    depth: transformDepth,
-  ));
-  if (transformOpen &&
+  if (!audioOnly) {
+    transformRows.add(FoldGroupRow(
+      path: transformPath(id),
+      label: l10n.transformSection,
+      open: transformOpen,
+      depth: transformDepth,
+    ));
+  }
+  if (!audioOnly && transformOpen &&
       layerSettings(
               kind: meshKindOf(info),
               light: info.light,
@@ -3850,7 +3856,7 @@ List<LayerFoldRow> layerFoldRows({
 
   final holdsClips = entry.cutInfo != null || info.kind == BridgeLayerKind.sequence ||
       info.kind == BridgeLayerKind.audio && info.clips.isNotEmpty;
-  if (info.effects.isNotEmpty || holdsClips || layerEffectsTransform) {
+  if (info.effects.isNotEmpty || !audioOnly && (holdsClips || layerEffectsTransform)) {
     final effectsOpen = open.contains(effectsPath(id));
     rows.add(FoldGroupRow(
       path: effectsPath(id),
@@ -3976,7 +3982,7 @@ List<LayerFoldRow> layerFoldRows({
       label: l10n.workspaceAudio,
       open: audioOpen,
       depth: 1,
-      waveform: audioOpen && open.contains(waveformPath(id)),
+      waveform: audioOpen && hasLayerWaveform(info) && open.contains(waveformPath(id)),
     ));
     if (audioOpen) {
       final bus = info.kind == BridgeLayerKind.bus;
@@ -3998,7 +4004,7 @@ List<LayerFoldRow> layerFoldRows({
           }
         }
       }
-      if (!bus && info.kind != BridgeLayerKind.sequence) {
+      if (hasLayerWaveform(info)) {
         // The waveform behind its own twirl, so a busy comp only pays
         // for the lanes actually being looked at.
         final waveOpen = open.contains(waveformPath(id));

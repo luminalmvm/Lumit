@@ -561,6 +561,10 @@ List<LayerRow> layerRows({
   for (final entry in layers) {
     final id = entry.layer.internallayerId.toString();
     final filter = reveal[id];
+    final sounds = entry.info.kind == BridgeLayerKind.audio ||
+        entry.info.kind == BridgeLayerKind.bus ||
+        (hasAudio[id] ?? false) &&
+            (!hasTimelineClips(entry) || entry.info.clips.any((clip) => clip.audible));
     final clipId = cutLayout
         ? (filter == null ? null : revealedClips[id])
         : (selectedClip?.layer == entry.layer ? selectedClip?.clip : null);
@@ -625,7 +629,7 @@ List<LayerRow> layerRows({
         entry: entry,
         open: paths,
         layerEffectsTransform: cutLayout,
-        hasAudio: hasAudio[id] ?? false,
+        hasAudio: sounds,
         flowParams: flowParams[id],
         volumeDb: volumeDb[id],
         driven: driven[id] ?? const {},
@@ -660,7 +664,7 @@ List<LayerRow> layerRows({
             ),
       sequenceExtra: sequenceExtra[id],
       captions: captionLayers.contains(id),
-      hasAudio: hasAudio[id] ?? false,
+      hasAudio: sounds,
       // Until the probe has answered, a layer is assumed to have a picture:
       // the visibility switch is the one every layer but a music track uses,
       // so appearing and then going is far less startling than the reverse.
