@@ -3,8 +3,7 @@ use rsmpeg::ffi;
 use rsmpeg::swscale::SwsContext;
 
 use super::{
-    convert_linear_f32, copy_tight_rows, is_float, unsafe_data_slice, unsafe_plane_slice,
-    DecodedFrame, PixelFormat,
+    copy_tight_rows, unsafe_data_slice, unsafe_plane_slice, DecodedFrame, LumaFrame, PixelFormat,
 };
 use crate::MediaError;
 
@@ -145,6 +144,106 @@ impl Scalers {
         }
         Ok(out)
     }
+}
+
+pub(super) fn convert_luma(frame: &AVFrame) -> Result<LumaFrame, MediaError> {
+    let (w, h) = (frame.width, frame.height);
+    let mut sws = SwsContext::get_context(
+        w,
+        h,
+        frame.format,
+        w,
+        h,
+        ffi::AV_PIX_FMT_GRAY8,
+        ffi::SWS_POINT,
+        None,
+        None,
+        None,
+    )
+    .ok_or_else(|| MediaError::Ffmpeg("gray8 context creation failed".into()))?;
+    let mut out = AVFrame::new();
+    out.set_width(w);
+    out.set_height(h);
+    out.set_format(ffi::AV_PIX_FMT_GRAY8);
+    out.alloc_buffer()
+        .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
+    sws.scale_frame(frame, 0, h, &mut out)?;
+
+    let stride = usize::try_from(out.linesize[0]).unwrap_or(0);
+    let width = u32::try_from(w).unwrap_or(0);
+    let height = u32::try_from(h).unwrap_or(0);
+    let row_bytes = width as usize;
+    let buf_len = stride
+        .checked_mul(height as usize)
+        .ok_or_else(|| MediaError::Ffmpeg("luma frame buffer size overflow".into()))?;
+    let data = unsafe_data_slice(&out, buf_len)?;
+    let tight = copy_tight_rows(data, stride, row_bytes, height as usize)?;
+    Ok(LumaFrame {
+        width,
+        height,
+        luma: tight.iter().map(|v| f32::from(*v) / 255.0).collect(),
+    })
+}
+
+fn is_float(format: i32) -> bool {
+    crate::probe::pix_fmt_flag(format, ffi::AV_PIX_FMT_FLAG_FLOAT)
+}
+
+fn convert_linear_f32(frame: &AVFrame, dst_w: i32, dst_h: i32) -> Result<DecodedFrame, MediaError> {
+    let src_w = frame.width;
+    let src_h = frame.height;
+
+    let mut sws = SwsContext::get_context(
+        src_w,
+        src_h,
+        frame.format,
+        dst_w,
+        dst_h,
+        ffi::AV_PIX_FMT_GBRAPF32LE,
+        ffi::SWS_BILINEAR,
+        None,
+        None,
+        None,
+    )
+    .ok_or_else(|| MediaError::Ffmpeg("float swscale context creation failed".into()))?;
+
+    let mut out = AVFrame::new();
+    out.set_width(dst_w);
+    out.set_height(dst_h);
+    out.set_format(ffi::AV_PIX_FMT_GBRAPF32LE);
+    out.alloc_buffer()
+        .map_err(|e| MediaError::Ffmpeg(e.to_string()))?;
+    sws.scale_frame(frame, 0, src_h, &mut out)?;
+
+    let width = u32::try_from(dst_w).unwrap_or(0);
+    let height = u32::try_from(dst_h).unwrap_or(0);
+    let height_usize = height as usize;
+    let row_f32 = (width as usize).saturating_mul(4);
+
+    let mut planes: [Vec<u8>; 4] = [Vec::new(), Vec::new(), Vec::new(), Vec::new()];
+    for (i, plane) in planes.iter_mut().enumerate() {
+        let stride = usize::try_from(out.linesize[i]).unwrap_or(0);
+        let buf_len = stride
+            .checked_mul(height_usize)
+            .ok_or_else(|| MediaError::Ffmpeg("float frame buffer size overflow".into()))?;
+        let data = unsafe_plane_slice(&out, i, buf_len)?;
+        *plane = copy_tight_rows(data, stride, row_f32, height_usize)?;
+    }
+
+    let px = (width as usize).saturating_mul(height_usize);
+    let mut rgba = Vec::with_capacity(px.saturating_mul(16));
+    for n in 0..px {
+        let at = n.saturating_mul(4);
+        for plane in [&planes[2], &planes[0], &planes[1], &planes[3]] {
+            rgba.extend_from_slice(plane.get(at..at + 4).unwrap_or(&[0; 4]));
+        }
+    }
+    Ok(DecodedFrame {
+        width,
+        height,
+        rgba,
+        format: PixelFormat::LinearF32,
+    })
 }
 
 fn scale_context(

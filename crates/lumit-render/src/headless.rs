@@ -53,6 +53,8 @@ mod budget;
 mod cache_transfers;
 mod copies;
 mod crop;
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+mod encoder;
 mod faults;
 #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 mod prepare_pipelines;
@@ -583,12 +585,6 @@ struct FrameTexture {
     /// for the frames that leave by being *copied* rather than evicted, which
     /// never go through the eviction path that reports it.
     cost_ms: u32,
-}
-
-impl lumit_cache::ByteSized for FrameTexture {
-    fn byte_size(&self) -> usize {
-        (self.texture.width() as usize) * (self.texture.height() as usize) * 4 + 64
-    }
 }
 
 /// One source decode a prefetcher should perform ahead of the playhead:
@@ -1326,32 +1322,6 @@ impl HeadlessRenderer {
     }
 
     #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-    pub(crate) fn render_for_encoder(
-        &mut self,
-        doc: &Arc<Document>,
-        comp_id: Uuid,
-        frame: u64,
-        quality: Quality,
-        pool: &lumit_media::encode::vulkan::ExportPool,
-    ) -> Result<Result<lumit_media::decode::vulkan::AVFrame, lumit_gpu::PendingReadback>, String>
-    {
-        let texture = self.export_texture(doc, comp_id, frame, quality)?;
-        match crate::vulkan_export::publish(&self.gpu, &texture, pool) {
-            Ok(image) => Ok(Ok(image)),
-            Err(_) => {
-                // A recovered renderer can be on another logical device.
-                // Keep the encoder and its muxed streams alive across recovery.
-                let parts = self.parts.as_ref().ok_or("export renderer unavailable")?;
-                Ok(Err(parts.colour.start_readback8_into(
-                    &self.gpu,
-                    &texture,
-                    self.spare_readback.take(),
-                )))
-            }
-        }
-    }
-
-    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
     pub(crate) fn encoder_device(
         &self,
     ) -> Option<lumit_media::decode::vulkan::renderer_device::MediaDevice> {
@@ -1697,7 +1667,7 @@ impl HeadlessRenderer {
             // to at least 1: a cost of zero would divide the eviction score by
             // nothing at all.
             let cost_ms = started.elapsed().as_millis().clamp(1, u128::from(u32::MAX)) as u32;
-            self.frame_textures.insert_with_cost(
+            self.keep_frame_texture(
                 key,
                 FrameTexture {
                     texture: texture.clone(),
@@ -1710,10 +1680,7 @@ impl HeadlessRenderer {
                     from_lower_tier: false,
                     cost_ms,
                 },
-                cost_ms,
             );
-            self.frame_texture_version += 1;
-            self.start_demotions();
         }
         Ok(PreparedFrame {
             texture,
@@ -1801,11 +1768,6 @@ impl HeadlessRenderer {
     #[must_use]
     pub fn frame_texture_version(&self) -> u64 {
         self.frame_texture_version
-    }
-
-    pub fn set_frame_texture_budget(&mut self, bytes: usize) {
-        self.frame_textures.set_budget(bytes);
-        self.frame_texture_version += 1;
     }
 
     pub fn clear_frame_textures(&mut self) {

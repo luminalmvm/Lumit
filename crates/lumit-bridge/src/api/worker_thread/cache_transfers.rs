@@ -114,7 +114,7 @@ pub(super) fn collect_disk_loads(state: &mut WorkerState) {
         );
         let promoted = state
             .renderer
-            .upload_frame_texture(lumit_render::headless::Promotion {
+            .stage_frame_texture(lumit_render::headless::Promotion {
                 key,
                 bgra: frame.bgra,
                 width: frame.width,
@@ -123,7 +123,7 @@ pub(super) fn collect_disk_loads(state: &mut WorkerState) {
                 cost_ms: DISK_PROMOTION_COST_MS,
                 provenance: want.provenance,
             });
-        if promoted.is_some() {
+        if promoted || crate::framecache::contains(key) {
             state.fill_exhausted = false;
             mark_banked(
                 state.published_bar,
@@ -156,17 +156,15 @@ pub(super) fn line_up_frame(
             if card_backed_up(renderer) {
                 return false;
             }
-            return renderer
-                .upload_frame_texture(lumit_render::headless::Promotion {
-                    key,
-                    bgra,
-                    width: held.width,
-                    height: held.height,
-                    bytes: &held.bytes,
-                    cost_ms: held.cost_ms,
-                    provenance,
-                })
-                .is_some();
+            return renderer.stage_frame_texture(lumit_render::headless::Promotion {
+                key,
+                bgra,
+                width: held.width,
+                height: held.height,
+                bytes: &held.bytes,
+                cost_ms: held.cost_ms,
+                provenance,
+            });
         }
     }
     request_disk(disk, disk_wanted, key, provenance, bgra);

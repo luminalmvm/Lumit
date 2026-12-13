@@ -1,14 +1,15 @@
 use super::{hw::HwKind, FrameIndex, MediaSource, VideoDecoder};
 use crate::MediaError;
-pub use rsmpeg::avutil::{AVFrame, AVHWDeviceContext};
+use rsmpeg::avutil::{AVFrame, AVHWDeviceContext};
 use rsmpeg::ffi;
 
 #[cfg(feature = "desktop-vulkan")]
-mod colour;
-#[cfg(feature = "desktop-vulkan")]
-pub use colour::{SampledImage, VulkanColour};
+pub mod colour;
 #[cfg(feature = "desktop-vulkan")]
 pub mod renderer_device;
+
+#[derive(Clone)]
+pub struct DecodedPicture(AVFrame);
 
 pub struct VulkanVideoDecoder(VideoDecoder);
 
@@ -46,16 +47,18 @@ impl VulkanVideoDecoder {
         Ok(Self(reader))
     }
 
-    pub fn frame(&mut self, n: usize) -> Result<AVFrame, MediaError> {
-        self.0.decode_exact(n)
+    pub fn frame(&mut self, n: usize) -> Result<DecodedPicture, MediaError> {
+        self.0.decode_exact(n).map(DecodedPicture)
     }
 
     pub fn frame_until(
         &mut self,
         n: usize,
         interrupted: impl Fn() -> bool,
-    ) -> Result<AVFrame, MediaError> {
-        self.0.decode_exact_until(n, interrupted)
+    ) -> Result<DecodedPicture, MediaError> {
+        self.0
+            .decode_exact_until(n, interrupted)
+            .map(DecodedPicture)
     }
 }
 
@@ -79,16 +82,16 @@ mod tests {
         let mut software = VideoDecoder::open_with(&path, index.clone(), false)?;
         let mut held = Vec::new();
         #[cfg(feature = "desktop-vulkan")]
-        let mut colour = VulkanColour::default();
+        let mut colour = colour::VulkanColour::default();
         #[cfg(feature = "desktop-vulkan")]
         let mut converted = Vec::new();
         for n in [count / 50, count / 2, count - count / 50 - 1, count / 2] {
             let frame = gpu.frame(n)?;
             assert_eq!(
-                frame.pts,
+                frame.0.pts,
                 index.pts_of_frame(n).ok_or("missing frame timestamp")?
             );
-            assert_eq!(frame.format, ffi::AV_PIX_FMT_VULKAN);
+            assert_eq!(frame.0.format, ffi::AV_PIX_FMT_VULKAN);
             #[cfg(feature = "desktop-vulkan")]
             converted.push((n, colour.rgba(frame.clone())?));
             held.push((n, frame));
@@ -96,13 +99,13 @@ mod tests {
         #[cfg(feature = "desktop-vulkan")]
         {
             for (n, frame) in converted {
-                assert_eq!(frame.format, ffi::AV_PIX_FMT_VULKAN);
+                assert_eq!(frame.0.format, ffi::AV_PIX_FMT_VULKAN);
                 assert_eq!(
-                    frame.pts,
+                    frame.0.pts,
                     index.pts_of_frame(n).ok_or("missing frame timestamp")?
                 );
                 let mut download = AVFrame::new();
-                download.hwframe_transfer_data(&frame)?;
+                download.hwframe_transfer_data(&frame.0)?;
                 let actual = super::super::hw::flat(&download).ok_or("missing pixels")?;
                 let expected = software.frame_rgba(n, None)?;
                 assert_eq!(actual.len(), expected.rgba.len());
@@ -119,11 +122,11 @@ mod tests {
             let target = reference.width / 3 + 1;
             let (reduced, bytes) = colour.rgba_and_input_bytes(gpu.frame(n)?, Some(target))?;
             assert!(bytes >= u64::from(reference.width) * u64::from(reference.height));
-            let (w, h) = (reduced.width as u32, reduced.height as u32);
+            let (w, h) = (reduced.0.width as u32, reduced.0.height as u32);
             assert_eq!(w, target);
             assert_eq!(h, (reference.height * w / reference.width).max(2) & !1);
             let mut download = AVFrame::new();
-            download.hwframe_transfer_data(&reduced)?;
+            download.hwframe_transfer_data(&reduced.0)?;
             let actual = super::super::hw::flat(&download).ok_or("missing pixels")?;
             for y in [0, h / 2, h - 1] {
                 for x in [0, w / 2, w - 1] {
@@ -157,7 +160,7 @@ mod tests {
         for (n, frame) in held {
             let expected = software.decode_exact(n)?;
             let mut download = AVFrame::new();
-            download.hwframe_transfer_data(&frame)?;
+            download.hwframe_transfer_data(&frame.0)?;
             let planar = scalers.repack(&download, expected.format)?;
             let actual = super::super::hw::flat(&planar).ok_or("missing pixels")?;
             let reference = super::super::hw::flat(&expected).ok_or("missing pixels")?;

@@ -10,7 +10,7 @@ pub struct ThumbnailDecoder {
     width: u32,
     reduced: bool,
     #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-    colour: Option<super::vulkan::VulkanColour>,
+    colour: Option<super::vulkan::colour::VulkanColour>,
 }
 
 impl ThumbnailDecoder {

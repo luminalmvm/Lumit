@@ -1,7 +1,7 @@
 use super::{ahead::Ahead, CompJob, Decoder, ReaderKey, Stream, VideoSources};
 use lumit_budget::{Reservation, Tier};
 use lumit_gpu::GpuContext;
-use lumit_media::{decode::vulkan::AVFrame, MediaError};
+use lumit_media::{decode::vulkan::DecodedPicture, MediaError};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, SyncSender};
@@ -10,7 +10,7 @@ use std::time::Duration;
 
 pub(super) struct Span {
     first: usize,
-    frames: Vec<AVFrame>,
+    frames: Vec<DecodedPicture>,
     held: Reservation,
 }
 
@@ -19,7 +19,7 @@ impl Span {
         n.checked_sub(self.first)
             .is_some_and(|i| i < self.frames.len())
     }
-    fn take(&mut self, n: usize) -> Option<AVFrame> {
+    fn take(&mut self, n: usize) -> Option<DecodedPicture> {
         let wanted = n.checked_sub(self.first)?;
         if wanted >= self.frames.len() {
             return None;
@@ -185,7 +185,7 @@ impl Stream {
         ahead: Option<&Ahead>,
         n: usize,
         plan: Option<Plan>,
-    ) -> Result<AVFrame, MediaError> {
+    ) -> Result<DecodedPicture, MediaError> {
         let trim = ctx.vram_pressure().should_trim();
         let plan = plan.filter(|_| !trim);
         if !trim {
@@ -261,7 +261,7 @@ impl Stream {
         }
     }
 
-    fn retain_frame(&mut self, ctx: &GpuContext, n: usize, frame: &AVFrame, plan: Plan) {
+    fn retain_frame(&mut self, ctx: &GpuContext, n: usize, frame: &DecodedPicture, plan: Plan) {
         if let Some(span) = self.backwards.as_mut() {
             if span.first.checked_add(span.frames.len()) == Some(n)
                 && span.frames.len() < plan.count

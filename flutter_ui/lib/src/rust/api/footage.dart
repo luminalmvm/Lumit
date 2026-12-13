@@ -463,28 +463,6 @@ class FootageReference {
       BridgeLib.instance.api.crateApiFootageFootageReferenceOnlineRoom(
           that: this, original: original);
 
-  /// Play this file's own sound from the top — the Project panel's preview
-  /// (docs/07 §3.1). `false` when the file cannot be found on this machine,
-  /// so the panel can hush the button rather than offer a play that is silent.
-  /// [`Self::preview_audio_from`] starts part way in.
-  ///
-  /// There is no composition behind it and no layer made: the file is decoded
-  /// and heard as it is. Stopping is [`crate::api::audio::audio_stop`] and
-  /// where it has got to is [`crate::api::audio::audio_clock`] — one pair of
-  /// speakers, so one transport, and playing a comp silences a preview.
-  ///
-  /// Whether this file *has* any sound is [`Self::media_info`]'s
-  /// `audio_codec`, which the panel already holds; asking again here would be
-  /// a second probe for an answer that is on the screen.
-  ///
-  /// A build with no decoder can open nothing, so it says so and the button
-  /// never appears.
-  ///
-  /// **A file with several audio streams is heard as it would be placed.**
-  /// `arrival` is the setting *Several audio streams arrive as*: left out
-  /// or the first stream, the preview is the first stream; mixed or a layer
-  /// each, it is every stream together, which is what the layers it would
-  /// become sound like.
   bool previewAudio({BridgeStreamsArrival? arrival}) =>
       BridgeLib.instance.api.crateApiFootageFootageReferencePreviewAudio(
           that: this, arrival: arrival);
@@ -504,25 +482,6 @@ class FootageReference {
         that: this,
       );
 
-  /// Point this footage item at `path`, and fix every *other* missing item
-  /// that moved the same way — one undo step for the lot.
-  ///
-  /// The sibling sweep is the behaviour that makes relinking a moved project
-  /// bearable: footage almost always moves as a folder, so relinking one clip
-  /// by hand should not mean relinking forty. A sibling is only touched when it
-  /// currently fails to resolve *and* a file of its name exists beside the
-  /// picked one, so a healthy item is never repointed.
-  ///
-  /// It sweeps **two** ways, because footage is not usually one flat folder.
-  /// A clip that moved from `old/a/b/clip.mov` to `new/a/b/clip.mov` says
-  /// where the whole tree went — that is
-  /// [`lumit_project::path_mapping`], docs/10 §2's "relinking one file
-  /// automatically relinks siblings that resolve under the same path
-  /// mapping" — so every sibling under the old root is looked for at the same
-  /// place under the new one, subfolders and all. A sibling the mapping does
-  /// not cover (or a rename, which cannot generalise) falls back to the flat
-  /// look beside the picked file. Either way the file has to actually be
-  /// there.
   void relink({required String path}) => BridgeLib.instance.api
       .crateApiFootageFootageReferenceRelink(that: this, path: path);
 

@@ -5,7 +5,7 @@ use lumit_media::MediaError;
 
 pub fn sampled_texture(
     ctx: &GpuContext,
-    rgba: lumit_media::decode::vulkan::AVFrame,
+    rgba: lumit_media::decode::vulkan::colour::RgbaPicture,
 ) -> Result<wgpu::Texture, MediaError> {
     let queues = ctx
         .video_queues
@@ -21,7 +21,7 @@ pub fn sampled_texture(
             .as_hal::<wgpu::hal::api::Vulkan, _, _>(|device| {
                 let device =
                     device.ok_or_else(|| MediaError::Ffmpeg("renderer device lost".into()))?;
-                lumit_media::decode::vulkan::SampledImage::acquire(
+                lumit_media::decode::vulkan::colour::SampledImage::acquire(
                     rgba,
                     device.raw_device().handle().as_raw() as _,
                     queues.graphics_family,
@@ -116,7 +116,7 @@ pub fn media_device(ctx: &GpuContext) -> Result<renderer_device::MediaDevice, Me
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lumit_media::decode::vulkan::{VulkanColour, VulkanVideoDecoder};
+    use lumit_media::decode::vulkan::{colour::VulkanColour, VulkanVideoDecoder};
     use std::path::PathBuf;
 
     #[test]
@@ -197,7 +197,7 @@ mod tests {
         let mut decoder = VulkanVideoDecoder::open(&path, index, &device.reference())?;
         let mut converter = VulkanColour::default();
         let rgba = converter.rgba(decoder.frame(frame)?)?;
-        assert_eq!(rgba.pts, pts);
+        assert_eq!(rgba.pts(), pts);
         let texture = sampled_texture(&ctx, rgba)?;
         drop((decoder, converter, device));
         let colour = lumit_gpu::ColourEngine::new(&ctx);

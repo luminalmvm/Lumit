@@ -104,7 +104,7 @@ mod color_tests {
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod native {
     use super::*;
-    use lumit_media::decode::ThumbnailDecoder;
+    use lumit_media::decode::thumbnail::ThumbnailDecoder;
     use std::collections::VecDeque;
     use std::fs::{File, OpenOptions};
     use std::io::{BufReader, Read, Seek, SeekFrom, Write};

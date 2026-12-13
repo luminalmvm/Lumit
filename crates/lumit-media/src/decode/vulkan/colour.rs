@@ -1,3 +1,4 @@
+use super::DecodedPicture;
 use crate::MediaError;
 use rsmpeg::{avutil::AVFrame, ffi};
 use std::ffi::{c_char, c_void, CStr};
@@ -30,6 +31,15 @@ extern "C" {
         capacity: usize,
     ) -> i32;
     fn lumit_vk_colour_drop(converter: *mut c_void);
+}
+
+pub struct RgbaPicture(pub(super) AVFrame);
+
+impl RgbaPicture {
+    #[must_use]
+    pub fn pts(&self) -> i64 {
+        self.0.pts
+    }
 }
 
 pub struct SampledImage {
@@ -67,7 +77,7 @@ impl SampledImage {
     /// finished. It must wait on the producer timeline before sampling.
     #[allow(unsafe_code)]
     pub unsafe fn acquire(
-        mut frame: AVFrame,
+        RgbaPicture(mut frame): RgbaPicture,
         device: *mut c_void,
         family: u32,
     ) -> Result<Self, MediaError> {
@@ -115,20 +125,29 @@ pub struct VulkanColour(Option<NonNull<c_void>>);
 unsafe impl Send for VulkanColour {}
 
 impl VulkanColour {
-    pub fn rgba(&mut self, input: AVFrame) -> Result<AVFrame, MediaError> {
-        self.rgba_sized(input, None)
+    pub fn rgba(&mut self, input: DecodedPicture) -> Result<RgbaPicture, MediaError> {
+        self.rgba_and_input_bytes(input, None)
+            .map(|(image, _)| image)
     }
 
-    pub fn rgba_sized(
+    pub(in crate::decode) fn rgba_sized(
         &mut self,
         input: AVFrame,
         target_width: Option<u32>,
     ) -> Result<AVFrame, MediaError> {
-        self.rgba_and_input_bytes(input, target_width)
-            .map(|(image, _)| image)
+        self.convert(input, target_width).map(|(image, _)| image)
     }
 
     pub fn rgba_and_input_bytes(
+        &mut self,
+        input: DecodedPicture,
+        target_width: Option<u32>,
+    ) -> Result<(RgbaPicture, u64), MediaError> {
+        self.convert(input.0, target_width)
+            .map(|(image, bytes)| (RgbaPicture(image), bytes))
+    }
+
+    fn convert(
         &mut self,
         mut input: AVFrame,
         target_width: Option<u32>,

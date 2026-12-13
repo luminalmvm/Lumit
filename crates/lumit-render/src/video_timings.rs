@@ -18,7 +18,7 @@ fn vod_decode_to_display_timings() -> Result<(), Box<dyn std::error::Error>> {
     let at = Instant::now();
     #[cfg(feature = "desktop-vulkan")]
     let mut source = {
-        use lumit_media::decode::vulkan::{VulkanColour, VulkanVideoDecoder};
+        use lumit_media::decode::vulkan::{colour::VulkanColour, VulkanVideoDecoder};
         let device = crate::vulkan_video::media_device(&ctx)?;
         let mut reader = VulkanVideoDecoder::open(&path, index, &device.reference())?;
         let mut conv = VulkanColour::default();

@@ -1,7 +1,9 @@
 use crate::decode::{CompJob, CompLayerPixels, Cut};
 use crate::vulkan_video::{media_device, sampled_texture};
 use lumit_gpu::GpuContext;
-use lumit_media::decode::vulkan::{renderer_device::MediaDevice, VulkanColour, VulkanVideoDecoder};
+use lumit_media::decode::vulkan::{
+    colour::VulkanColour, renderer_device::MediaDevice, VulkanVideoDecoder,
+};
 use lumit_media::sequence::MediaSource;
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};

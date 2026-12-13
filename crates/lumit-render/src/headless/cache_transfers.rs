@@ -1,6 +1,21 @@
 use super::*;
 use crate::profile::viewer::Transfer;
 
+impl FrameTexture {
+    fn storage_size(width: u32, height: u32) -> usize {
+        (width as usize)
+            .saturating_mul(height as usize)
+            .saturating_mul(4)
+            .saturating_add(64)
+    }
+}
+
+impl lumit_cache::ByteSized for FrameTexture {
+    fn byte_size(&self) -> usize {
+        Self::storage_size(self.texture.width(), self.texture.height())
+    }
+}
+
 impl HeadlessRenderer {
     pub fn disk_io(&self) -> crate::diskio::DiskIo {
         crate::diskio::spawn(Arc::clone(self.gpu.ledger()))
@@ -144,6 +159,33 @@ impl HeadlessRenderer {
         self.demotions_dropped
     }
 
+    pub fn set_frame_texture_budget(&mut self, bytes: usize) {
+        let shrinking = bytes < self.frame_textures.budget_bytes();
+        self.frame_textures.set_budget(bytes);
+        if shrinking {
+            self.upload_pool.clear();
+            for (_, frame, _) in self.frame_textures.take_evicted() {
+                if !frame.from_lower_tier {
+                    self.demotions_dropped += 1;
+                }
+            }
+        }
+        self.frame_texture_version += 1;
+    }
+
+    pub(super) fn keep_frame_texture(&mut self, key: (u128, bool), frame: FrameTexture) {
+        let cost = frame.cost_ms;
+        if self.frame_textures.insert_with_cost(key, frame, cost) {
+            self.frame_texture_version += 1;
+            self.start_demotions();
+        }
+    }
+
+    pub fn stage_frame_texture(&mut self, frame: Promotion<'_>) -> bool {
+        FrameTexture::storage_size(frame.width, frame.height) <= self.frame_textures.budget_bytes()
+            && self.upload_frame_texture(frame).is_some()
+    }
+
     pub fn upload_frame_texture(&mut self, frame: Promotion<'_>) -> Option<PreparedFrame> {
         let upload = Transfer::start();
         let format = lumit_gpu::ColourEngine::display8_format(frame.bgra);
@@ -175,7 +217,7 @@ impl HeadlessRenderer {
             frame.bytes.len() as u64,
             frame.provenance.frame,
         );
-        self.frame_textures.insert_with_cost(
+        self.keep_frame_texture(
             (frame.key, frame.bgra),
             FrameTexture {
                 texture: texture.clone(),
@@ -183,10 +225,7 @@ impl HeadlessRenderer {
                 from_lower_tier: true,
                 cost_ms: frame.cost_ms.max(1),
             },
-            frame.cost_ms.max(1),
         );
-        self.frame_texture_version += 1;
-        self.start_demotions();
         Some(PreparedFrame {
             texture,
             reach: self.reach_by_frame.get(&frame.key).copied(),
