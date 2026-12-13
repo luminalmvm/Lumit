@@ -51,9 +51,10 @@ fn a_file_is_read_through_the_helper_and_a_helper_that_fails_is_an_error() {
     assert_eq!(doc.layers[1].pieces.len(), 2);
     let band = Some(lumit_media::ai::piece(1));
     let frame = read_layer(&cut, 0, Some(1), band, None).unwrap();
-    assert_eq!(&frame.rgba[(5 * 8 + 1) * 4..][..4], [0, 255, 0, 255]);
+    assert_eq!((frame.width, frame.height), (6, 5), "drawn on its box");
+    assert_eq!(&frame.rgba[(4 * 6 + 1) * 4..][..4], [0, 255, 0, 255]);
     assert_eq!(
-        &frame.rgba[(8 + 2) * 4..][..4],
+        &frame.rgba[2 * 4..][..4],
         [0; 4],
         "the hat is another piece"
     );
