@@ -1,0 +1,339 @@
+use super::Clip;
+use crate::model::{Composition, Layer, LayerKind};
+use crate::ops::Op;
+use crate::time::{CompTime, Duration, Rational, TimeError};
+use uuid::Uuid;
+
+pub struct Row {
+    pub id: Uuid,
+    pub audio_only: bool,
+    pub locked: bool,
+    pub exclude_from_ripple: bool,
+    pub audible: bool,
+    pub offset: Rational,
+    pub clips: super::list::Clips,
+    pub fresh: Option<Layer>,
+    pub at: usize,
+}
+
+impl Row {
+    pub fn of(layer: &Layer) -> Result<Option<Row>, TimeError> {
+        let LayerKind::Sequence { clips } = &layer.kind else {
+            return Ok(None);
+        };
+        let offset = layer.start_offset.0;
+        let mut clips = clips.clone();
+        if !offset.is_zero() {
+            for c in &mut clips {
+                c.place_start = c.place_start.checked_add(offset)?;
+            }
+        }
+        Ok(Some(Row {
+            id: layer.id,
+            audio_only: layer.audio_only,
+            locked: layer.switches.locked,
+            exclude_from_ripple: layer.switches.exclude_from_ripple,
+            audible: layer.switches.audible,
+            offset,
+            clips,
+            fresh: None,
+            at: 0,
+        }))
+    }
+
+    pub fn ripples(&self) -> bool {
+        !self.locked && !self.exclude_from_ripple
+    }
+}
+
+#[derive(Debug)]
+pub enum EditError {
+    Time(TimeError),
+    MissingLayer,
+    NotSequence,
+    Locked(Uuid),
+    Empty,
+    Stale,
+}
+
+impl From<TimeError> for EditError {
+    fn from(error: TimeError) -> Self {
+        Self::Time(error)
+    }
+}
+
+pub fn row_ops(
+    comp: Uuid,
+    layer: &Layer,
+    clips: Vec<Clip>,
+    start_offset: CompTime,
+) -> Result<Vec<Op>, EditError> {
+    let was = (layer.in_point.0, layer.out_point.0, layer.start_offset);
+    let span = super::clips_span(&clips);
+    let mut ops = Vec::new();
+    if let LayerKind::Sequence { clips: old } = &layer.kind {
+        if let Some(edit) = crate::ops::sequence::Splice::between(old, clips) {
+            ops.push(Op::SpliceSequence {
+                comp,
+                layer: layer.id,
+                edit,
+            });
+        }
+    } else {
+        if super::placement::from_layer(layer)?.is_none() {
+            return Err(EditError::NotSequence);
+        }
+        if layer.audio_streams != Default::default() {
+            ops.push(Op::SetLayerAudioStreams {
+                comp,
+                layer: layer.id,
+                streams: Default::default(),
+            });
+        }
+        if layer.retime.is_some() {
+            ops.push(Op::SetRetimeProperty {
+                comp,
+                layer: layer.id,
+                retime: None,
+            });
+        }
+        if layer.graph_inputs.is_some() {
+            ops.push(Op::SetLayerGraphInputs {
+                comp,
+                layer: layer.id,
+                inputs: None,
+            });
+        }
+        ops.push(Op::SetLayerKind {
+            comp,
+            layer: layer.id,
+            kind: Box::new(LayerKind::Sequence {
+                clips: clips.into(),
+            }),
+        });
+    }
+    if let Some((start, end)) = span {
+        let at = |t| start_offset.0.checked_add(t);
+        let (start, end) = (at(start)?, at(end)?);
+        if (start, end, start_offset) != was {
+            ops.push(Op::SetLayerSpan {
+                comp,
+                layer: layer.id,
+                in_point: CompTime(start),
+                out_point: CompTime(end),
+                start_offset,
+            });
+        }
+    }
+    Ok(ops)
+}
+
+pub struct Plan {
+    pub comp: Composition,
+    pub rows: Vec<Row>,
+    pub first: Vec<Op>,
+    pub carried: Vec<Uuid>,
+    pub gone: Vec<Uuid>,
+}
+
+impl Plan {
+    pub fn batch(self, original: &Composition) -> Result<Option<Op>, EditError> {
+        let comp = self.comp.id;
+        let rate = self.comp.frame_rate;
+        let last = self
+            .rows
+            .iter()
+            .flat_map(|row| &row.clips)
+            .map(Clip::place_end)
+            .max();
+        let grown = match last.filter(|last| *last > self.comp.duration.0) {
+            Some(last) => {
+                let frame = rate.frame_at(CompTime(last));
+                let at = rate.time_of_frame(frame)?.0;
+                let end = if at < last {
+                    rate.time_of_frame(frame.checked_add(1).ok_or(TimeError::Overflow)?)?
+                        .0
+                } else {
+                    at
+                };
+                Some(end)
+            }
+            None => None,
+        };
+        let mut ops = self.first;
+        let mut added: Vec<(usize, Layer)> = Vec::new();
+        for row in self.rows {
+            if self.gone.contains(&row.id) {
+                continue;
+            }
+            let mut clips = row.clips;
+            if !row.offset.is_zero() {
+                for clip in &mut clips {
+                    clip.place_start = clip.place_start.checked_sub(row.offset)?;
+                }
+            }
+            if let Some(original) = self.comp.layers.iter().find(|layer| layer.id == row.id) {
+                if row.audible && !original.switches.audible {
+                    ops.push(Op::SetLayerAudible {
+                        comp,
+                        layer: row.id,
+                        audible: true,
+                    });
+                }
+                if matches!(&original.kind, LayerKind::Sequence { clips: was } if *was == clips) {
+                    continue;
+                }
+            }
+            if let [clip] = &clips[..] {
+                if let Some(native) = original
+                    .layers
+                    .iter()
+                    .find(|l| l.id == row.id && !matches!(l.kind, LayerKind::Sequence { .. }))
+                {
+                    if let Some(next) = super::placement::native_timing(native, clip, row.offset)? {
+                        if next.retime != native.retime {
+                            ops.push(Op::SetRetimeProperty {
+                                comp,
+                                layer: row.id,
+                                retime: next.retime,
+                            });
+                        }
+                        if (native.in_point, native.out_point, native.start_offset)
+                            != (next.in_point, next.out_point, next.start_offset)
+                        {
+                            ops.push(Op::SetLayerSpan {
+                                comp,
+                                layer: row.id,
+                                in_point: next.in_point,
+                                out_point: next.out_point,
+                                start_offset: next.start_offset,
+                            });
+                        }
+                        continue;
+                    }
+                }
+            }
+            let mut offset = row.offset;
+            if let Some(first) = clips
+                .iter()
+                .map(|clip| clip.place_start)
+                .min()
+                .filter(|t| t.is_negative())
+            {
+                offset = offset.checked_add(first)?;
+                for clip in &mut clips {
+                    clip.place_start = clip.place_start.checked_sub(first)?;
+                }
+            }
+            if let Some(mut layer) = row.fresh {
+                if let Some((start, end)) = super::clips_span(&clips) {
+                    layer.in_point = CompTime(start);
+                    layer.out_point = CompTime(end);
+                }
+                layer.kind = LayerKind::Sequence { clips };
+                added.push((row.at, layer));
+                continue;
+            }
+            let layer = original
+                .layers
+                .iter()
+                .find(|l| l.id == row.id)
+                .ok_or(EditError::MissingLayer)?;
+            ops.extend(row_ops(comp, layer, clips.into_vec(), CompTime(offset))?);
+        }
+        for layer in &self.comp.layers {
+            if self.carried.contains(&layer.id) {
+                ops.push(Op::SetLayerSpan {
+                    comp,
+                    layer: layer.id,
+                    in_point: layer.in_point,
+                    out_point: layer.out_point,
+                    start_offset: layer.start_offset,
+                });
+            }
+        }
+
+        added.sort_by_key(|(_, layer)| !layer.audio_only);
+        for (index, layer) in added {
+            ops.push(Op::AddLayer {
+                comp,
+                index,
+                layer: Box::new(layer),
+            });
+        }
+        for layer in self.gone {
+            ops.push(Op::RemoveLayer { comp, layer });
+        }
+        if ops.is_empty() {
+            return Ok(None);
+        }
+
+        if let Some(end) = grown {
+            ops.push(Op::SetCompSettings {
+                comp,
+                name: self.comp.name.clone(),
+                width: self.comp.width,
+                height: self.comp.height,
+                frame_rate: self.comp.frame_rate,
+                duration: Duration(end),
+                background: self.comp.background,
+            });
+        }
+        Ok(Some(Op::Batch { ops }))
+    }
+}
+
+pub struct Resolved {
+    pub targets: Vec<(Uuid, Vec<Uuid>)>,
+    pub locations: std::collections::BTreeMap<Uuid, (usize, usize)>,
+}
+
+impl Resolved {
+    pub fn locate(&self, id: &Uuid) -> Result<(usize, usize), EditError> {
+        self.locations.get(id).copied().ok_or(EditError::Stale)
+    }
+}
+
+pub fn select(rows: &[Row], requested: &[Uuid], linked: bool) -> Result<Resolved, EditError> {
+    if requested.is_empty() {
+        return Err(EditError::Empty);
+    }
+    let targets = if linked {
+        super::selection::components(rows.iter().flat_map(|row| &row.clips), requested)
+            .ok_or(EditError::Stale)?
+    } else {
+        requested.iter().map(|&id| (id, Vec::new())).collect()
+    };
+    let ids: std::collections::HashSet<_> = targets
+        .iter()
+        .flat_map(|(id, peers)| std::iter::once(id).chain(peers))
+        .copied()
+        .collect();
+    let mut locations = std::collections::BTreeMap::new();
+    for (r, row) in rows.iter().enumerate() {
+        for (i, clip) in row
+            .clips
+            .iter()
+            .enumerate()
+            .filter(|(_, clip)| ids.contains(&clip.id))
+        {
+            if row.locked {
+                return Err(EditError::Locked(row.id));
+            }
+            if locations.insert(clip.id, (r, i)).is_some() {
+                return Err(EditError::Stale);
+            }
+        }
+    }
+    if locations.len() != ids.len()
+        || requested
+            .iter()
+            .copied()
+            .collect::<std::collections::HashSet<_>>()
+            .len()
+            != requested.len()
+    {
+        return Err(EditError::Stale);
+    }
+    Ok(Resolved { targets, locations })
+}

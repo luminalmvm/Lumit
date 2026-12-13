@@ -1,5 +1,7 @@
 use super::*;
 
+pub mod impact;
+
 impl DocumentStore {
     pub fn commit(&self, op: Op) -> Result<Arc<Document>, OpError> {
         self.commit_as(op, None, self.journal.lock())
@@ -95,12 +97,7 @@ impl DocumentStore {
 
     pub fn begin_edit(&self) -> PendingEdit {
         let (base, revision) = self.snapshot_and_revision();
-        PendingEdit {
-            view: base.clone(),
-            base,
-            revision,
-            changes: Vec::new(),
-        }
+        PendingEdit::over(base, revision)
     }
 }
 
@@ -112,6 +109,23 @@ pub struct PendingEdit {
 }
 
 impl PendingEdit {
+    pub fn over(base: Arc<Document>, revision: u64) -> Self {
+        Self {
+            view: base.clone(),
+            base,
+            revision,
+            changes: Vec::new(),
+        }
+    }
+
+    pub fn restart(&self) -> Self {
+        Self::over(self.base.clone(), self.revision)
+    }
+
+    pub fn resulting_revision(&self) -> u64 {
+        self.revision + u64::from(!self.changes.is_empty())
+    }
+
     pub fn revision(&self) -> u64 {
         self.revision
     }

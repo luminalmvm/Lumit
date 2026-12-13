@@ -20,7 +20,7 @@ impl Change {
         })
     }
 
-    fn append(&mut self, next: Change) -> Option<()> {
+    pub(super) fn append(&mut self, next: Change) -> Option<()> {
         if self.removed == 0 && self.inserted == 0 {
             *self = next;
             return Some(());

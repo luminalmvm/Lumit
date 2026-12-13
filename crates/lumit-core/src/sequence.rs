@@ -27,6 +27,7 @@ use uuid::Uuid;
 
 mod clip_opacity;
 pub mod clock;
+pub mod edit;
 mod editing;
 pub mod effect_stack;
 mod freeze_auto;
