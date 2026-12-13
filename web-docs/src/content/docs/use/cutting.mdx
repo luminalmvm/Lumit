@@ -588,7 +588,8 @@ property. The Crop's edges are set in Effect controls.
 layer** hands it back to the track's.
 
 Keyframes on a clip's effects move with the clip. A cut gives each piece its own copy of
-the stack.
+the stack. A shared grade still follows its group. During a wipe, each clip keeps
+its grade on its side of the transition.
 
 Inside a dissolve each clip's effects are on that clip alone. A clip's effect that reads
 other frames, such as **Echo**, **Motion blur**, **Denoise** or **Datamosh**, reads that

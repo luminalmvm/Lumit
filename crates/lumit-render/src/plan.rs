@@ -23,7 +23,6 @@
 
 use crate::decode::{CompJob, Cut};
 use crate::overlap::under_incoming;
-use crate::sequence_plan::SequencePlan;
 use crate::source::SourceProbes;
 use lumit_core::model::{Composition, Document, LayerKind};
 use media_source::media_source;
@@ -31,6 +30,7 @@ use moments::{moment_offset, rebuild_offsets};
 use uuid::Uuid;
 pub(crate) mod comp_clips;
 mod graph;
+mod inputs;
 use graph::{collect_graph_jobs, nested_graph_jobs};
 mod media_requirements;
 mod media_source;
@@ -225,7 +225,6 @@ pub struct PlanContext<'a> {
     pub(crate) seen_through: Option<crate::build::raster_scale::Seen>,
     pub(crate) magnified: f32,
     pub(crate) chain: &'a [f32],
-    pub(crate) sequences: Option<SequencePlan<'a>>,
     media: &'a media_requirements::MediaRequirements<'a>,
 }
 
@@ -278,7 +277,6 @@ pub fn collect_comp_jobs(
                 .magnified(ctx.magnified)
         })
     });
-    let mut read_in: Vec<Uuid> = Vec::new();
     let in_span =
         |l: &lumit_core::model::Layer| t >= l.in_point.0.to_f64() && t < l.out_point.0.to_f64();
     // Occlusion cull (docs/06 §1.1): the layers under a full-frame
@@ -299,7 +297,6 @@ pub fn collect_comp_jobs(
     // dozens of simultaneous 4K decodes feeding a composite that draws one
     // layer, which is the shape of a session that ends without a message.
     let any_solo = lumit_core::model::any_picture_solo(comp);
-    let mut wanted: Vec<_> = comp.environment_source(t).into_iter().collect();
     let drawn = |idx: usize, l: &lumit_core::model::Layer| {
         !occluder.is_some_and(|o| idx > o)
             && !l.audio_only
@@ -407,93 +404,26 @@ pub fn collect_comp_jobs(
             .map(|tau| lumit_core::time::layer_time(*tau, l.start_offset.0))
             .collect()
     };
-    for (idx, l) in comp.layers.iter().enumerate() {
-        if occluder.is_some_and(|o| idx > o) {
-            continue;
-        }
-        // An Audio layer decodes for the mixer, never for the picture.
-        if l.audio_only {
-            continue;
-        }
-        // As the build draws it, so a layer a clip's effect reads is decoded.
-        let worn = lumit_core::sequence::transition::read_at(
-            doc,
-            l,
-            lumit_core::time::layer_time(t, l.start_offset.0),
-        );
-        let l = worn.as_ref().unwrap_or(l);
-        if l.switches.visible
-            && (in_span(l) || moment_in_span(idx, l))
-            && !(any_solo && !l.switches.solo)
-        {
-            // A layer acting as an adjustment draws the composite
-            // beneath it, so its OWN frames are never asked for — decoding them
-            // would be a video decode nobody looks at. Only its own frames,
-            // though: it still gates by a matte and still feeds its effects'
-            // layer inputs, and skipping the whole layer here took those
-            // references with it. A matte source is normally hidden, so it was
-            // wanted by nothing else and never decoded — which is a matte that
-            // works while its source layer is switched on and stops the moment
-            // it is switched off.
-            if !l.is_adjustment() {
-                wanted.push(l.id);
-            }
-            if let Some(m) = &l.matte {
-                read_in.push(m.layer);
-                if !wanted.contains(&m.layer) {
-                    wanted.push(m.layer);
-                }
-            }
-            // Layer-input references (e.g. a DoF depth pass) decode
-            // exactly like matte sources: the referenced layer is usually
-            // hidden (you don't want the depth map rendering), but its
-            // pixels still feed the effect, or a model's material.
-            for e in lumit_core::model_material::and_effects(l).filter(|e| e.enabled) {
-                for p in &e.params {
-                    if let lumit_core::model::EffectValue::Layer(Some(id)) = p.value {
-                        read_in.push(id);
-                        if !wanted.contains(&id) {
-                            wanted.push(id);
-                        }
-                    }
-                }
-                // **A Node graph effect** (docs/impl/node-graph-comp.md §2.4)
-                // brings a whole comp's footage in through this layer's stack,
-                // so the graph it names is planned under the guard a Precomp
-                // layer's comp is planned under. Here rather than in the walk
-                // below because an adjustment layer never reaches that walk -
-                // its own frames are deliberately not decoded - and a graph on
-                // one still has footage to decode.
-                //
-                // At the time this layer's own ops resolve at, so a Posterize
-                // time on the layer holds the graph's decodes with them (§5.2).
-                let lt = lumit_core::fx::temporal::this_layer_effect_time(
-                    &l.effects,
-                    l.switches.fx,
-                    lumit_core::time::layer_time(t, l.start_offset.0),
-                    l.start_offset.0,
-                );
-                nested_graph_jobs(ctx, e, lt, &graph_moments(idx, l), jobs, visited);
-            }
-        }
-    }
-    // A layer read only as another effect's picture or as a matte is not
-    // drawn, so the walk above passed over its stack. Its Node graph effects
-    // still run when it is read, and the footage their graphs read is planned
-    // here, at the moments a stamp shows the layer as well.
-    for (idx, l) in comp.layers.iter().enumerate() {
-        if drawn(idx, l)
-            || !wanted.contains(&l.id)
-            || !(in_span(l) || moment_in_span(idx, l))
-            || !l.switches.fx
-        {
-            continue;
-        }
-        let lt = lumit_core::time::layer_time(t, l.start_offset.0);
-        for e in l.effects.iter().filter(|e| e.enabled) {
-            nested_graph_jobs(ctx, e, lt, &graph_moments(idx, l), jobs, visited);
-        }
-    }
+    // Posterize Time (docs/08 §3.25, FX-1): a layer covered by a live
+    // Posterize decodes its source at the held grid time, the decode twin of
+    // the held re-render the draw builder performs, and one only a held
+    // projection reads at the frame it holds. `sample_times[idx]` is the comp
+    // time for `comp.layers[idx]`, `t` for every layer in an ordinary comp.
+    let sample_times = lumit_core::fx::temporal::posterize_sample_times(&comp.layers, t);
+    let sample_times = lumit_core::model_material::with_held_frames(comp, sample_times, t);
+    let inputs = inputs::collect(
+        doc,
+        comp,
+        &sample_times,
+        comp.environment_source(t),
+        |idx, l| {
+            !occluder.is_some_and(|o| idx > o)
+                && l.switches.visible
+                && !(any_solo && !l.switches.solo)
+        },
+        |idx, l| in_span(l) || moment_in_span(idx, l),
+        |idx, l, e, lt| nested_graph_jobs(ctx, e, lt, &graph_moments(idx, l), jobs, visited),
+    );
     // **And the same effect on a live group's header** (docs/impl/
     // group-effects.md §2): the header's stack runs on the members' composite,
     // so a graph on it reads footage the layer walk above never sees. The
@@ -507,37 +437,18 @@ pub fn collect_comp_jobs(
             nested_graph_jobs(ctx, e, t, &[], jobs, visited);
         }
     }
-    // Posterize Time (docs/08 §3.25, FX-1): a layer covered by a live
-    // Posterize decodes its source at the held grid time, the decode twin of
-    // the held re-render the draw builder performs, and one only a held
-    // projection reads at the frame it holds. `sample_times[idx]` is the comp
-    // time for `comp.layers[idx]`, `t` for every layer in an ordinary comp.
-    let sample_times = lumit_core::fx::temporal::posterize_sample_times(&comp.layers, t);
-    let sample_times = lumit_core::model_material::with_held_frames(comp, sample_times, t);
     // Accumulation motion blur (docs/08 §3.26): the sub-frame moments each
     // layer's footage is wanted at by the adjustments above it, in comp
     // frames. Empty everywhere in an ordinary comp.
     let shutter_offsets = lumit_core::fx::temporal::accumulation_shutter_offsets(&comp.layers, t);
-    let sequences = ctx.sequences.and_then(|plan| plan.for_comp(comp));
     for (idx, layer) in comp.layers.iter().enumerate() {
-        if !wanted.contains(&layer.id) || !(in_span(layer) || moment_in_span(idx, layer)) {
+        let input = &inputs[idx];
+        if !input.decode {
             continue;
         }
         let lt = lumit_core::time::layer_time(sample_times[idx], layer.start_offset.0);
-        let index = sequences.as_ref().and_then(|plan| plan.index(idx));
-        let placement = match &layer.kind {
-            LayerKind::Sequence { clips } if !layer.audio_only => {
-                Some(crate::sequence_plan::shown(index, clips, lt))
-            }
-            _ => None,
-        };
-        let worn = match placement {
-            Some(picture) => {
-                lumit_core::sequence::transition::read_for_picture(doc, layer, picture)
-            }
-            None => lumit_core::sequence::transition::read_at(doc, layer, lt),
-        };
-        let layer = worn.as_ref().unwrap_or(layer);
+        let placement = input.picture;
+        let layer = input.effective.as_deref().unwrap_or(layer);
         let needs_host = crate::build::needs_host_pixels(layer);
         match lumit_core::sequence::placement::drawn_kind(layer, lt).as_ref() {
             // No footage source to decode (an adjustment layer processes
@@ -667,7 +578,7 @@ pub fn collect_comp_jobs(
                         }
                     }
                 };
-                let shown_at = |lt| crate::sequence_plan::shown(index, clips, lt);
+                let shown_at = |lt| lumit_core::sequence::shown_at(clips, lt);
                 let clip_job = |lt, pick| shown_job(shown_at(lt), lt, pick);
                 let whole = Some(&Interpolation::Nearest);
                 let lt_of = |tau: f64| lumit_core::time::layer_time(tau, layer.start_offset.0);
@@ -682,9 +593,14 @@ pub fn collect_comp_jobs(
                     .chain(rebuilt.map(|&tau| (moment_offset(tau, t, comp_dt), tau, whole)))
                     .collect();
                 let shown = placement.unwrap_or_else(|| shown_at(lt));
-                let seen =
-                    lumit_core::grade::groups::worn_for_picture(doc, &comp.layers[idx], shown);
-                let seen = seen.as_ref().unwrap_or(&comp.layers[idx]);
+                let additional;
+                let seen = if matches!(shown, Shown::Two { .. }) {
+                    let original = &comp.layers[idx];
+                    additional = lumit_core::grade::groups::worn_for_picture(doc, original, shown);
+                    additional.as_ref().unwrap_or(original)
+                } else {
+                    layer
+                };
                 let drawn = !seen.is_adjustment() && crate::overlap::drawn(doc, seen, shown);
                 let drawn_now = drawn && sample_times[idx] == t;
                 let own = crate::overlap::neighbours(doc, seen, t, comp_dt);
@@ -915,9 +831,7 @@ pub fn collect_comp_jobs(
                             inner.seen_through = Some(seen.within(world, three_d));
                         } else {
                             let (k, gain) = seen.nested(world, three_d, nested);
-                            if (k, gain) != (1.0, ctx.magnified)
-                                && (!live || read_in.contains(&layer.id))
-                            {
+                            if (k, gain) != (1.0, ctx.magnified) && (!live || input.referenced) {
                                 inner.held = None;
                             }
                             (relative, inner.magnified) = (Some(k), gain);
@@ -1166,7 +1080,7 @@ pub fn plan_comp_frame(
     quality: Quality,
     probes: &dyn SourceProbes,
 ) -> Vec<CompJob> {
-    plan_with_sequences(doc, None, comp, t, quality, probes, None, None)
+    plan_frame(doc, None, comp, t, quality, probes, None)
 }
 
 /// [`plan_comp_frame`] for the document as the renderer shares it, with the
@@ -1181,11 +1095,10 @@ pub fn plan_comp_frame_held(
     probes: &dyn SourceProbes,
     held: Option<HeldNested<'_>>,
 ) -> Vec<CompJob> {
-    plan_with_sequences(doc, Some(doc), comp, t, quality, probes, held, None)
+    plan_frame(doc, Some(doc), comp, t, quality, probes, held)
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn plan_with_sequences(
+fn plan_frame(
     doc: &Document,
     shared: Option<&std::sync::Arc<Document>>,
     comp: &Composition,
@@ -1193,7 +1106,6 @@ pub(crate) fn plan_with_sequences(
     quality: Quality,
     probes: &dyn SourceProbes,
     held: Option<HeldNested<'_>>,
-    sequences: Option<SequencePlan<'_>>,
 ) -> Vec<CompJob> {
     let media = media_requirements::MediaRequirements::new(doc);
     let ctx = PlanContext {
@@ -1205,7 +1117,6 @@ pub(crate) fn plan_with_sequences(
         seen_through: None,
         magnified: 1.0,
         chain: &[],
-        sequences,
         media: &media,
     };
     let mut jobs = Vec::new();

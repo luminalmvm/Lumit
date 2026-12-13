@@ -30,7 +30,7 @@ fn with_ramp_sets_a_speed_ramp() {
 #[test]
 fn resolution_picks_the_clip_under_the_playhead() {
     let (a, b) = (Uuid::now_v7(), Uuid::now_v7());
-    let clips = vec![clip(a, 0, 2), clip(b, 3, 2)];
+    let clips = vec![clip(a, 0, 2), clip(b, 3, 2)].into();
     assert_eq!(resolve(&clips, 1.0).unwrap().1, ClipSource::Footage(a));
     assert_eq!(resolve(&clips, 4.0).unwrap().1, ClipSource::Footage(b));
     assert!(resolve(&clips, 2.5).is_none());
@@ -51,7 +51,7 @@ fn a_picture_row_dissolves_across_an_overlap_and_fades_at_a_lone_end() {
     let mut c = clip(Uuid::now_v7(), 6, 2);
     (a.fade_in, b.fade_out, c.fade_in) = (linear(1), linear(1), linear(1));
     (a.fade_out, b.fade_in) = (linear(3), linear(3));
-    let clips = vec![b.clone(), c.clone(), a.clone()];
+    let clips = vec![b.clone(), c.clone(), a.clone()].into();
     let one = |clip: &Clip, gain: f64| (None, Some(clip.id), gain);
     let shown = |lt: f64| match shown_at(&clips, lt) {
         Shown::Nothing => (None, None, 0.0),
@@ -78,13 +78,14 @@ fn a_picture_row_dissolves_across_an_overlap_and_fades_at_a_lone_end() {
 #[test]
 fn resolve_holds_at_the_trimmed_end_on_overrun() {
     let src = Uuid::now_v7();
-    let clips = [Clip::new(
+    let clips = vec![Clip::new(
         ClipSource::Footage(src),
         rat(10, 1),
         rat(12, 1),
         rat(2, 1),
         rat(4, 1),
-    )];
+    )]
+    .into();
     let st = |lt: f64| resolve(&clips, lt).unwrap().2;
     assert!((st(2.0) - 10.0).abs() < 1e-9);
     assert!((st(4.0) - 12.0).abs() < 1e-9);

@@ -829,19 +829,42 @@ pub fn drawn_apart(doc: &Document, layer: &Layer, outgoing: &Clip, incoming: &Cl
             || reads_others(&incoming.effects, incoming.fx, false))
 }
 
-fn layer_own(layer: &Layer, clips: [&Clip; 2]) -> Vec<EffectInstance> {
+fn layer_own<'a>(layer: &'a Layer, clips: [&Clip; 2]) -> std::borrow::Cow<'a, [EffectInstance]> {
     let worn = |e: &EffectInstance| clips.iter().any(|c| c.effects.iter().any(|x| x.id == e.id));
-    layer.effects.iter().filter(|e| !worn(e)).cloned().collect()
+    let start = layer.effects.iter().take_while(|e| worn(e)).count();
+    let tail = &layer.effects[start..];
+    if tail.iter().any(worn) {
+        std::borrow::Cow::Owned(tail.iter().filter(|e| !worn(e)).cloned().collect())
+    } else {
+        std::borrow::Cow::Borrowed(tail)
+    }
 }
 
 #[must_use]
-pub fn stack_of(doc: &Document, layer: &Layer, clip: &Clip) -> Vec<EffectInstance> {
-    if !clip.fx {
-        return Vec::new();
+pub fn stack_of<'a>(
+    doc: &Document,
+    layer: &Layer,
+    clip: &'a Clip,
+) -> std::borrow::Cow<'a, [EffectInstance]> {
+    use std::borrow::Cow;
+    if !clip.fx || clip.effects.is_empty() {
+        return Cow::Borrowed(&[]);
     }
-    let mut stack = clip.effects.clone();
-    crate::preset::shift_keys(&mut stack, clip.place_start);
-    crate::grade::groups::expanded(doc, &stack, layer.start_offset.0)
+    let mut stack = Cow::Borrowed(clip.effects.as_slice());
+    if !clip.place_start.is_zero() {
+        crate::preset::shift_keys(stack.to_mut(), clip.place_start);
+    }
+    if stack
+        .iter()
+        .any(crate::fx::effects::grade_group::is_reference)
+    {
+        return Cow::Owned(crate::grade::groups::expanded(
+            doc,
+            &stack,
+            layer.start_offset.0,
+        ));
+    }
+    stack
 }
 
 #[must_use]
@@ -858,10 +881,14 @@ pub fn read_for_picture(doc: &Document, layer: &Layer, picture: Shown<'_>) -> Op
         outgoing, incoming, ..
     } = picture
     {
-        if incoming.drawn_transition().is_none() && drawn_apart(doc, layer, outgoing, incoming) {
-            let stacks = [outgoing, incoming].map(|c| stack_of(doc, layer, c));
-            let read = worn.get_or_insert_with(|| layer.clone());
-            read.effects = [stacks.concat(), std::mem::take(&mut read.effects)].concat();
+        if drawn_apart(doc, layer, outgoing, incoming) {
+            let mut effects = stack_of(doc, layer, outgoing).into_owned();
+            effects.extend(stack_of(doc, layer, incoming).into_owned());
+            if !effects.is_empty() {
+                let read = worn.get_or_insert_with(|| layer.clone());
+                effects.append(&mut read.effects);
+                read.effects = effects;
+            }
         }
     }
     worn

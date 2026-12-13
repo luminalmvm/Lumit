@@ -38,6 +38,7 @@ use clip_placement::resolve_layer_fx;
 mod clone_deformer;
 mod decoded;
 pub(crate) mod fx_key;
+mod input_picture;
 pub(crate) mod kept_raster;
 pub(crate) mod raster_scale;
 pub(crate) mod shading;
@@ -1360,31 +1361,6 @@ pub fn build_comp_draws_at(
     keys: Option<&dyn crate::cache::NestedKeyer>,
     spliced: bool,
 ) -> Vec<CompLayerDraw> {
-    build_comp_draws_with_sequences(
-        doc,
-        comp,
-        t_comp,
-        frame_t,
-        pixels_by_layer,
-        visited,
-        keys,
-        spliced,
-        None,
-    )
-}
-
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn build_comp_draws_with_sequences(
-    doc: &Arc<lumit_core::model::Document>,
-    comp: &lumit_core::model::Composition,
-    t_comp: f64,
-    frame_t: f64,
-    pixels_by_layer: &HashMap<Uuid, &CompLayerPixels>,
-    visited: &mut Vec<Uuid>,
-    keys: Option<&dyn crate::cache::NestedKeyer>,
-    spliced: bool,
-    sequences: Option<crate::sequence_plan::SequencePlan<'_>>,
-) -> Vec<CompLayerDraw> {
     comp_walk(
         doc,
         comp,
@@ -1394,10 +1370,7 @@ pub(crate) fn build_comp_draws_with_sequences(
         visited,
         keys,
         spliced,
-        Walk {
-            sequences,
-            ..Walk::PLAIN
-        },
+        Walk::PLAIN,
         None,
     )
 }
@@ -1507,7 +1480,6 @@ fn comp_walk(
         rebuild: with.rebuild,
         seen_through: Some(seen),
         magnified: with.magnified,
-        sequences: with.sequences,
     };
     // A nested frame's name says nothing of which copy it is, so a numbered
     // copy is never named and never served from the nested store.
@@ -1911,38 +1883,19 @@ fn comp_walk(
         })
     };
 
+    let sources = input_picture::Sources::new(doc, comp, t_comp);
     let clip_source_draw =
-        |src: &lumit_core::model::Layer| -> Option<Box<crate::draw::NestedInputDraw>> {
-            use lumit_core::sequence::Shown;
-            let lumit_core::model::LayerKind::Sequence { clips } = &src.kind else {
-                return None;
-            };
+        |src: &lumit_core::model::Layer, mode| -> Option<Box<crate::draw::NestedInputDraw>> {
             let lt = lumit_core::time::layer_time(t_comp, src.start_offset.0);
-            let lp = pixels_by_layer.get(&src.id).copied();
-            let plays = crate::overlap::plays;
-            let (width, height) = match lumit_core::sequence::shown_at(clips, lt) {
-                Shown::One { clip, .. } if plays(clip) => crate::overlap::natural(doc, clip, lp)?,
-                Shown::Two {
-                    outgoing, incoming, ..
-                } if plays(outgoing) || plays(incoming) => {
-                    crate::overlap::natural(doc, incoming, lp)?
-                }
-                _ => return None,
-            };
-            let mut alone = src.clone();
-            (alone.effects, alone.styles, alone.masks) = (Vec::new(), Vec::new(), Vec::new());
-            (alone.transform, alone.matte, alone.parent) = (Default::default(), None, None);
-            (alone.blend, alone.puppet) = (Default::default(), None);
-            alone.switches.visible = true;
-            (alone.switches.solo, alone.switches.three_d) = (false, false);
-            if let lumit_core::model::LayerKind::Sequence { clips } = &mut alone.kind {
-                for clip in clips {
-                    (clip.fx, clip.blend) = (false, None);
-                }
-            }
-            let mut within = comp.clone();
-            (within.width, within.height, within.layers) = (width, height, vec![alone]);
-            (within.groups, within.graph) = (Vec::new(), None);
+            let within = input_picture::isolated(
+                doc,
+                comp,
+                src,
+                mode,
+                lt,
+                pixels_by_layer.get(&src.id).copied(),
+            )?;
+            let (width, height) = (within.width, within.height);
             let draws = comp_walk(
                 doc,
                 &within,
@@ -1970,9 +1923,9 @@ fn comp_walk(
             }))
         };
     let nested_comp_draw =
-        |src: &lumit_core::model::Layer| -> Option<Box<crate::draw::NestedInputDraw>> {
+        |src: &lumit_core::model::Layer, mode| -> Option<Box<crate::draw::NestedInputDraw>> {
             let lumit_core::model::LayerKind::Precomp { comp: nested_id } = &src.kind else {
-                return clip_source_draw(src);
+                return clip_source_draw(src, mode);
             };
             if visited_path.contains(nested_id) {
                 return None;
@@ -2050,8 +2003,8 @@ fn comp_walk(
                 paint_time: lumit_core::time::layer_time(t_comp, src.start_offset.0),
             }))
         };
-    let nested_input_for = |src: &lumit_core::model::Layer| -> Option<DofInputDraw> {
-        let nested = nested_comp_draw(src)?;
+    let nested_input_for = |src: &lumit_core::model::Layer, mode| -> Option<DofInputDraw> {
+        let nested = nested_comp_draw(src, mode)?;
         Some(DofInputDraw {
             natural: [nested.width as f32, nested.height as f32],
             rgba: Arc::default(),
@@ -2570,15 +2523,15 @@ fn comp_walk(
     let layer_slot_plain =
         |e: &lumit_core::model::EffectInstance, param: &str| -> Option<DofInputDraw> {
             let id = e.layer_ref(param)?;
-            let src = comp.layers.iter().find(|l| l.id == id)?;
+            let mode = e.layer_source(param);
+            let src = sources.layer(id, mode)?;
             if !in_span(src) {
                 return None;
             }
-            let mode = e.layer_source(param);
             // A Precomp reference renders its comp, with its own paint and
             // stack. Layer source None samples any other layer's raw pixels:
             // clear its masks so `pixels_for` skips them.
-            let nested = nested_input_for(src);
+            let nested = nested_input_for(src, mode);
             let pixels = nested
                 .is_none()
                 .then(|| input_pixels(src, mode.applies_masks()))
@@ -2889,7 +2842,7 @@ fn comp_walk(
         // Only where its stack is folded in: those are the ops the plans go to.
         let src = e
             .layer_ref(param)
-            .and_then(|id| comp.layers.iter().find(|l| l.id == id))
+            .and_then(|id| sources.layer(id, e.layer_source(param)))
             .filter(|_| !input.fx.is_empty());
         if let Some(src) = src {
             let slt = lumit_core::time::layer_time(t_comp, src.start_offset.0);
@@ -2914,6 +2867,7 @@ fn comp_walk(
             .iter()
             .enumerate()
             .find(|(_, l)| l.id == owner)?;
+        let src = sources.layer(src.id, Default::default())?;
         let below = match (src.is_adjustment(), upto) {
             (true, None) => return None,
             (true, Some(_)) => Some(moments::below_picture(
@@ -2941,7 +2895,7 @@ fn comp_walk(
                 ground: [0.0; 4],
             })
         });
-        let mut input = match (below, nested_input_for(src)) {
+        let mut input = match (below, nested_input_for(src, Default::default())) {
             (Some(below), _) => below,
             (None, Some(nested)) => nested,
             (None, None) => moments::plain_input(doc, src, input_pixels(src, true)?),
@@ -3514,7 +3468,6 @@ fn comp_walk(
     // An Environment light's picture is drawn for it, shown or not. A collapsed
     // precomp's own Environment light lights nothing, so its picture just goes.
     let surround = comp.environment_source(t_comp).filter(|_| !spliced);
-    let sequences = with.sequences.and_then(|plan| plan.for_comp(comp));
     let mut draws: Vec<CompLayerDraw> = Vec::new();
     for (idx, layer) in comp.layers.iter().enumerate().rev() {
         // A frame nobody wants any more stops here, and the renderer throws
@@ -3568,11 +3521,8 @@ fn comp_walk(
             continue;
         }
         let lt = lumit_core::time::layer_time(t_comp, layer.start_offset.0);
-        let sequence_index = sequences.as_ref().and_then(|plan| plan.index(idx));
         let placement = match &layer.kind {
-            LayerKind::Sequence { clips } => {
-                Some(crate::sequence_plan::shown(sequence_index, clips, lt))
-            }
+            LayerKind::Sequence { clips } => Some(lumit_core::sequence::shown_at(clips, lt)),
             _ => None,
         };
         let mut worn = match placement {
@@ -3625,7 +3575,7 @@ fn comp_walk(
         // and while this lived below the match an adjustment layer's Matte
         // dropdown chose a source that gated nothing at all.
         let matte = layer.matte.as_ref().and_then(|mr| {
-            let src = comp.layers.iter().find(|l| l.id == mr.layer)?;
+            let src = sources.layer(mr.layer, mr.source)?;
             // A Precomp matte renders its comp: a comp has no pixels
             // until it is rendered, so `pixels_for` gives up on one and the
             // matte silently gated nothing — a layer set to a precomp matte
@@ -3633,7 +3583,9 @@ fn comp_walk(
             // texture; the source-mode toggles below do not apply to it,
             // because a comp already carries its layers' own masks and
             // effects (the layer-input boundary, unchanged).
-            let nested = in_span(src).then(|| nested_comp_draw(src)).flatten();
+            let nested = in_span(src)
+                .then(|| nested_comp_draw(src, mr.source))
+                .flatten();
             // Matte source mode. None reads the source's raw pixels —
             // clear its masks so `pixels_for` skips them; Masks and Effects and
             // masks keep them.
@@ -4000,11 +3952,7 @@ fn comp_walk(
                 let lt_at = |o: i32| lumit_core::time::layer_time(at(o), layer.start_offset.0);
                 if let Some(Shown::One { clip, gain }) = comp_clips {
                     if let Some(nested) = lumit_core::multicam::nested_for(doc, clip) {
-                        let names = |o| match crate::sequence_plan::shown(
-                            sequence_index,
-                            clips,
-                            lt_at(o),
-                        ) {
+                        let names = |o| match lumit_core::sequence::shown_at(clips, lt_at(o)) {
                             Shown::One { clip: c, gain: g } if c.id == clip.id && g == gain => {
                                 Some(clip.nested_time(&nested, lt_at(o)))
                             }
@@ -4026,7 +3974,7 @@ fn comp_walk(
                             })
                             .and_then(|(_, p)| p.as_deref());
                         let mut then = |clip: &Clip| picture(clip, (lt, at(o)), lp, true);
-                        let shown = crate::sequence_plan::shown(sequence_index, clips, lt);
+                        let shown = lumit_core::sequence::shown_at(clips, lt);
                         let seen = match shown {
                             Shown::Nothing => None,
                             Shown::One { clip, gain } if plays(clip) => {

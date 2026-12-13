@@ -17,3 +17,35 @@ pub(super) fn header(h: &mut blake3::Hasher, e: &lumit_core::model::EffectInstan
         h.update(b"clip-placement/");
     }
 }
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn input(
+    h: &mut blake3::Hasher,
+    src: &lumit_core::model::Layer,
+    comp: &super::Composition,
+    doc: &std::sync::Arc<super::Document>,
+    (t, lt): (f64, f64),
+    quality: super::Quality,
+    stamper: &dyn super::SourceStamper,
+    visited: &mut Vec<uuid::Uuid>,
+) -> Option<()> {
+    if !src.switches.fx {
+        return Some(());
+    }
+    let effective = lumit_core::sequence::transition::read_at(doc, src, lt);
+    let source = effective.as_ref().unwrap_or(src);
+    super::feed_effect_stack(
+        h,
+        true,
+        &source.effects,
+        Some(source),
+        comp,
+        doc,
+        t,
+        lt,
+        quality,
+        stamper,
+        visited,
+        false,
+    )
+}

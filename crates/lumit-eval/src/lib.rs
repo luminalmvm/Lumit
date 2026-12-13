@@ -1088,20 +1088,7 @@ fn feed_effect_stack(
                 let slt = lumit_core::time::layer_time(m.time, src.start_offset.0);
                 feed_source(h, doc, comp, src, slt, m.time, quality, stamper, visited)?;
                 if e.layer_source(m.row).folds_effects() {
-                    feed_effect_stack(
-                        h,
-                        src.switches.fx,
-                        &src.effects,
-                        Some(src),
-                        comp,
-                        doc,
-                        m.time,
-                        slt,
-                        quality,
-                        stamper,
-                        visited,
-                        false,
-                    )?;
+                    effect_key::input(h, src, comp, doc, (m.time, slt), quality, stamper, visited)?;
                 }
             }
         }
@@ -1122,20 +1109,7 @@ fn feed_effect_stack(
                 h.update(&[1]);
                 let slt = lumit_core::time::layer_time(at, src.start_offset.0);
                 feed_source(h, doc, comp, src, slt, at, quality, stamper, visited)?;
-                feed_effect_stack(
-                    h,
-                    src.switches.fx,
-                    &src.effects,
-                    Some(src),
-                    comp,
-                    doc,
-                    at,
-                    slt,
-                    quality,
-                    stamper,
-                    visited,
-                    false,
-                )?;
+                effect_key::input(h, src, comp, doc, (at, slt), quality, stamper, visited)?;
                 let tr = &src.transform;
                 for v in [
                     tr.position_x.value_at(slt),
@@ -1175,20 +1149,7 @@ fn feed_effect_stack(
                     let slt = lumit_core::time::layer_time(at, src.start_offset.0);
                     feed_source(h, doc, comp, src, slt, at, quality, stamper, visited)?;
                     if e.layer_source("sprite_layer").folds_effects() {
-                        feed_effect_stack(
-                            h,
-                            src.switches.fx,
-                            &src.effects,
-                            Some(src),
-                            comp,
-                            doc,
-                            at,
-                            slt,
-                            quality,
-                            stamper,
-                            visited,
-                            false,
-                        )?;
+                        effect_key::input(h, src, comp, doc, (at, slt), quality, stamper, visited)?;
                     }
                 }
             }
@@ -1386,19 +1347,15 @@ fn feed_effect_stack(
                             // (they resolve to passthrough) and bounding recursion.
                             if allow_after_effects_refs && mode.folds_effects() {
                                 h.update(b"ref-fx/");
-                                feed_effect_stack(
+                                effect_key::input(
                                     h,
-                                    src.switches.fx,
-                                    &src.effects,
-                                    Some(src),
+                                    src,
                                     comp,
                                     doc,
-                                    t,
-                                    slt,
+                                    (t, slt),
                                     quality,
                                     stamper,
                                     visited,
-                                    false,
                                 )?;
                             }
                         }
@@ -2142,20 +2099,7 @@ fn feed_layer(
                     // false: the matte render runs the source's stack with no
                     // layer-inputs (v1), so the source's own layer-input refs
                     // are passthrough — don't fold them, matching the render.
-                    feed_effect_stack(
-                        h,
-                        src.switches.fx,
-                        &src.effects,
-                        Some(src),
-                        comp,
-                        doc,
-                        t,
-                        mlt,
-                        quality,
-                        stamper,
-                        visited,
-                        false,
-                    )?;
+                    effect_key::input(h, src, comp, doc, (t, mlt), quality, stamper, visited)?;
                 }
             }
         },

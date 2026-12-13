@@ -85,6 +85,32 @@ fn expand_worn(doc: &Document, layer: &Layer, worn: Option<Layer>) -> Option<Lay
     Some(worn)
 }
 
+fn referenced_effects<'a>(doc: &'a Document, e: &EffectInstance) -> &'a [EffectInstance] {
+    if !e.enabled {
+        return &[];
+    }
+    group_of(e)
+        .and_then(|id| group(doc, id))
+        .map_or(&[], |g| g.part(part_of(e)))
+}
+
+#[must_use]
+pub fn active_count(doc: &Document, stack: &[EffectInstance]) -> usize {
+    stack
+        .iter()
+        .map(|e| {
+            if is_reference(e) {
+                referenced_effects(doc, e)
+                    .iter()
+                    .filter(|part| part.enabled)
+                    .count()
+            } else {
+                usize::from(e.enabled)
+            }
+        })
+        .sum()
+}
+
 #[must_use]
 pub fn expanded(doc: &Document, stack: &[EffectInstance], start: Rational) -> Vec<EffectInstance> {
     let mut effects = Vec::with_capacity(stack.len());
@@ -93,13 +119,7 @@ pub fn expanded(doc: &Document, stack: &[EffectInstance], start: Rational) -> Ve
             effects.push(e.clone());
             continue;
         }
-        let Some(g) = group_of(e).and_then(|id| group(doc, id)) else {
-            continue;
-        };
-        if !e.enabled {
-            continue;
-        }
-        let mut list = g.part(part_of(e)).to_vec();
+        let mut list = referenced_effects(doc, e).to_vec();
         if let Ok(back) = Rational::ZERO.checked_sub(start) {
             crate::preset::shift_keys(&mut list, back);
         }

@@ -33,7 +33,7 @@ mod freeze_auto;
 pub mod list;
 pub mod nested;
 pub mod ownership;
-pub mod picture_index;
+mod picture_index;
 pub mod placement;
 pub mod selection;
 mod speed;
@@ -617,13 +617,13 @@ pub fn clips_span(clips: &[Clip]) -> Option<(Rational, Rational)> {
 /// [`shown_at`], which answers with both and the dissolve between them, and
 /// the mixer asks for every clip that sounds at `lt`, so it walks the list
 /// itself and never comes here.
-pub fn active_clip(clips: &[Clip], lt: f64) -> Option<&Clip> {
-    clips.iter().find(|c| c.contains(lt))
+pub fn active_clip(clips: &list::Clips, lt: f64) -> Option<&Clip> {
+    clips.index().live(clips, lt)[0]
 }
 
 /// Resolve layer-local time `lt` to `(active clip id, source, source time)`,
 /// or None in a gap. One clip and no fades: see [`shown_at`] for the picture.
-pub fn resolve(clips: &[Clip], lt: f64) -> Option<(Uuid, ClipSource, f64)> {
+pub fn resolve(clips: &list::Clips, lt: f64) -> Option<(Uuid, ClipSource, f64)> {
     active_clip(clips, lt).map(|c| (c.id, c.source, c.held_source_time(lt)))
 }
 
@@ -645,13 +645,8 @@ pub enum Shown<'a> {
     },
 }
 
-pub fn shown_at(clips: &[Clip], lt: f64) -> Shown<'_> {
-    let mut live = clips.iter().filter(|c| c.contains(lt));
-    shown(clips, lt, [live.next(), live.next()])
-}
-
-fn shown<'a>(clips: &'a [Clip], lt: f64, live: [Option<&'a Clip>; 2]) -> Shown<'a> {
-    let [first, second] = live;
+pub fn shown_at(clips: &list::Clips, lt: f64) -> Shown<'_> {
+    let [first, second] = clips.index().live(clips, lt);
     let Some(first) = first else {
         return Shown::Nothing;
     };
@@ -697,7 +692,7 @@ fn opacity(shape: FadeShape, u: f64) -> f64 {
 /// How opaque `clip` is at `lt` where it is the only clip there: its own two
 /// fades, each read only at an end no other clip overlaps. Exactly 1 outside
 /// both, whatever the shape, so a moment no fade touches is a plain one.
-fn lone_gain(clips: &[Clip], clip: &Clip, lt: f64) -> f64 {
+fn lone_gain(clips: &list::Clips, clip: &Clip, lt: f64) -> f64 {
     let (start, end) = (clip.place_start, clip.place_end());
     // A stored fade is never longer than its clip, as the sound mix reads it.
     let span = clip.place_duration.to_f64();
@@ -705,19 +700,13 @@ fn lone_gain(clips: &[Clip], clip: &Clip, lt: f64) -> f64 {
     let mut gain = 1.0;
     let head = stored(&clip.fade_in);
     let since = lt - start.to_f64();
-    if since < head {
-        let joined = |o: &Clip| o.id != clip.id && o.place_start <= start && start < o.place_end();
-        if !clips.iter().any(joined) {
-            gain *= opacity(clip.fade_in.shape, since / head);
-        }
+    if since < head && !clips.index().joined(clips, clip, start, true) {
+        gain *= opacity(clip.fade_in.shape, since / head);
     }
     let tail = stored(&clip.fade_out);
     let left = end.to_f64() - lt;
-    if left < tail {
-        let joined = |o: &Clip| o.id != clip.id && o.place_start < end && end <= o.place_end();
-        if !clips.iter().any(joined) {
-            gain *= opacity(clip.fade_out.shape, left / tail);
-        }
+    if left < tail && !clips.index().joined(clips, clip, end, false) {
+        gain *= opacity(clip.fade_out.shape, left / tail);
     }
     gain
 }

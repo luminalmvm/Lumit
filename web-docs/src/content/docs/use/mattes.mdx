@@ -35,8 +35,12 @@ With a matte set, two marks sit beside the dropdown:
 
 <Shot file="mattes-column.webp" caption="The Matte column: the lower layer matted by the upper, with the two marks beside its dropdown." />
 
-The matte layer is read with its own transform, masks and effects. Setting a matte does not
-hide the matte layer. A layer whose matte layer is deleted has no matte.
+The matte follows the source layer’s transform, masks and effects. On a video
+track it also follows the active clip’s effects and any transition between clips.
+For example, adding **Invert** to one clip changes a luma matte during that shot.
+
+You can hide the source layer and keep using it as a matte. Deleting the source
+removes the matte from every layer that uses it.
 
 ## The Layer menu
 

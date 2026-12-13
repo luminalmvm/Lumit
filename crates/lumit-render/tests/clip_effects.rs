@@ -434,6 +434,85 @@ fn a_clips_effects_and_blend_reach_that_clip_alone() {
     let dark = centre(&multiplied, comp, 30);
     assert!(dark[0] < red[0] - 20, "red times grey is darker: {dark:?}");
     assert_eq!(centre(&multiplied, comp, 90), red);
+    check_matte(&mut r, &inverted, comp);
+}
+
+fn check_matte(
+    r: &mut lumit_render::headless::HeadlessRenderer,
+    inverted: &Arc<Document>,
+    comp: Uuid,
+) {
+    let mut centre = |doc: &Arc<Document>, frame| {
+        let (px, w, _) = r.render_rgba(doc, comp, frame, 1.0).unwrap();
+        rgb(&px, w, COMP / 2, COMP / 2)
+    };
+    let mut matted = inverted.clone();
+    let layers = &mut Arc::make_mut(&mut matted).comp_mut(comp).unwrap().layers;
+    layers[0].switches.visible = false;
+    layers[1].matte = Some(lumit_core::model::MatteRef {
+        layer: layers[0].id,
+        channel: lumit_core::model::MatteChannel::Luma,
+        inverted: false,
+        source: Default::default(),
+    });
+    let mut bypass = matted.clone();
+    let layers = &mut Arc::make_mut(&mut bypass).comp_mut(comp).unwrap().layers;
+    let LayerKind::Sequence { clips } = &mut layers[0].kind else {
+        unreachable!()
+    };
+    clips[0].fx = false;
+    let original = centre(&bypass, 30);
+    assert_ne!(
+        centre(&matted, 30),
+        original,
+        "a luma matte uses the active clip's invert"
+    );
+    assert_ne!(key_of(&matted, comp, 0.5), key_of(&bypass, comp, 0.5));
+    assert_eq!(centre(&matted, 90), original);
+    let mut left = matted.clone();
+    let layers = &mut Arc::make_mut(&mut left).comp_mut(comp).unwrap().layers;
+    let LayerKind::Sequence { clips } = &mut layers[0].kind else {
+        unreachable!()
+    };
+    let two = Rational::new(2, 1).unwrap();
+    (clips[0].place_duration, clips[0].source_out) = (two, two);
+    let sides = |img: &[u8], w| {
+        [
+            rgb(img, w, COMP / 8, COMP / 2),
+            rgb(img, w, COMP * 7 / 8, COMP / 2),
+        ]
+    };
+    let pixels = |r: &mut lumit_render::headless::HeadlessRenderer, d: &Arc<Document>| {
+        let (img, w, _) = r.render_rgba(d, comp, 90, 1.0).unwrap();
+        sides(&img, w)
+    };
+    let bright = centre(&matted, 30);
+    let mut overlap = left.clone();
+    let LayerKind::Sequence { clips } =
+        &mut Arc::make_mut(&mut overlap).comp_mut(comp).unwrap().layers[0].kind
+    else {
+        unreachable!()
+    };
+    clips[1].transition =
+        lumit_core::sequence::transition::fresh("linear_wipe", None, COMP as f64, COMP as f64);
+    let mut other = overlap.clone();
+    let LayerKind::Sequence { clips } =
+        &mut Arc::make_mut(&mut other).comp_mut(comp).unwrap().layers[0].kind
+    else {
+        unreachable!()
+    };
+    let invert = clips[0].effects.pop().unwrap();
+    clips[1].effects.push(invert);
+    assert_ne!(key_of(&overlap, comp, 1.5), key_of(&other, comp, 1.5));
+    let layers = &mut Arc::make_mut(&mut matted).comp_mut(comp).unwrap().layers;
+    layers[1].matte.as_mut().unwrap().source = lumit_core::model::LayerInputSource::None;
+    assert_eq!(centre(&matted, 30), original);
+
+    let soft = pixels(r, &left);
+    assert_eq!(soft[0], soft[1]);
+    assert!(soft[0][0] > original[0] && soft[0][0] < bright[0]);
+    assert_eq!(pixels(r, &overlap), [original, bright]);
+    assert_eq!(pixels(r, &other), [bright, original]);
 }
 
 #[test]

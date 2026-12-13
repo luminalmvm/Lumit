@@ -849,6 +849,37 @@ fn a_node_graph_plans_the_footage_its_boxes_read() {
     );
     assert_eq!(jobs.len(), 2, "those two, and nothing else");
 
+    let mut shot = lumit_core::sequence::Clip::new(
+        lumit_core::sequence::ClipSource::Footage(item),
+        Rational::ZERO,
+        Rational::ONE,
+        Rational::ZERO,
+        Rational::ONE,
+    );
+    shot.effects = parent.layers[0].effects.clone();
+    let mut matte = layer(LayerKind::Sequence {
+        clips: vec![shot].into(),
+    });
+    matte.switches.visible = false;
+    let mut consumer = layer(LayerKind::Null);
+    consumer.matte = Some(lumit_core::model::MatteRef {
+        layer: matte.id,
+        channel: lumit_core::model::MatteChannel::Alpha,
+        inverted: false,
+        source: Default::default(),
+    });
+    let matted = comp_of(vec![parent.layers[1].clone(), matte, consumer], None);
+    let jobs = plan_comp_frame(&doc, &matted, 0.0, Quality::default(), &probes);
+    assert!(
+        jobs.iter().any(|j| j.layer == read),
+        "a hidden clip's graph still draws into a matte"
+    );
+    assert!(
+        jobs.iter().any(|j| j.layer == matted.layers[0].id),
+        "the clip's effect reads a third layer"
+    );
+    assert!(plan_comp_frame(&doc, &matted, 1.5, Quality::default(), &probes).is_empty());
+
     let mut nested_box =
         lumit_core::fx::builtins::instantiate("node_graph").expect("the effect exists");
     lumit_core::fx::effects::node_graph::bind(

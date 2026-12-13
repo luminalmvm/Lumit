@@ -326,6 +326,31 @@ fn every_kind_sweeps_from_the_outgoing_clip_to_the_incoming_one() {
             at(&px, 56, 32)
         );
 
+        let group = Uuid::now_v7();
+        let mut graded = (*doc).clone();
+        let LayerKind::Sequence { clips } = &mut graded.comp_mut(comp).unwrap().layers[0].kind
+        else {
+            unreachable!()
+        };
+        use lumit_core::fx::effects::grade_group::{reference, Part};
+        clips[0].effects.push(reference(group, Part::Pre).unwrap());
+        graded
+            .grade_groups
+            .push(lumit_core::grade::groups::GradeGroup {
+                id: group,
+                name: "Grade".to_owned(),
+                shared: false,
+                pre: vec![lumit_core::fx::builtins::instantiate("invert").unwrap()],
+                post: Vec::new(),
+            });
+        let (grouped, _, _) = r.render_rgba(&Arc::new(graded), comp, 90, 1.0).unwrap();
+        assert_eq!(
+            at(&grouped, 56, 32),
+            at(&px, 56, 32),
+            "{route} shared grade in a wipe"
+        );
+        assert_eq!(at(&grouped, 8, 32), at(&px, 8, 32));
+
         let (doc, comp) = build(Some("linear_wipe"));
         let mut bypassed = (*doc).clone();
         if let Some(ProjectItem::Composition(c)) = bypassed.item_mut(comp) {

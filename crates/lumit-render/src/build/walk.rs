@@ -25,7 +25,6 @@ pub(super) struct Walk<'a> {
     /// layers' placement. `None` is this comp's own.
     pub(super) seen_through: Option<super::raster_scale::Seen>,
     pub(super) magnified: f32,
-    pub(super) sequences: Option<crate::sequence_plan::SequencePlan<'a>>,
 }
 
 impl Walk<'static> {
@@ -36,6 +35,5 @@ impl Walk<'static> {
         rebuild: false,
         seen_through: None,
         magnified: 1.0,
-        sequences: None,
     };
 }

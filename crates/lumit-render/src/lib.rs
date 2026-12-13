@@ -109,7 +109,6 @@ pub mod puppet;
 pub mod realise;
 pub mod roto;
 pub mod sent;
-mod sequence_plan;
 mod sidecar;
 pub mod sim;
 pub mod source;

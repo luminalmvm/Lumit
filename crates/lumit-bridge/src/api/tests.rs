@@ -4901,12 +4901,12 @@ fn a_paste_links_the_copies_to_each_other_and_answers_where_they_end() {
 /// the composition away and gives the clip its footage back.
 #[test]
 fn a_clip_made_a_composition_shows_what_it_showed() {
-    use lumit_core::sequence::{resolve, ClipSource};
+    use lumit_core::sequence::ClipSource;
     let (project, comp, top, _) = cut_row(1);
     let before = row_clips(&top).remove(0);
     let shown = |clip: &lumit_core::sequence::Clip| {
-        let under = resolve(std::slice::from_ref(clip), 0.75).expect("a clip there");
-        under.2
+        assert!(clip.contains(0.75));
+        clip.held_source_time(0.75)
     };
 
     let made = comp.cut_clip_to_composition(before.id).expect("made");

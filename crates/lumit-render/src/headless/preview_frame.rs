@@ -86,7 +86,6 @@ impl HeadlessRenderer {
         let (cw, ch) = (comp.width, comp.height);
         let fps = comp.frame_rate.fps().max(1.0);
         let t = frame as f64 / fps;
-        let sequences = self.sequences.for_document(doc, self.gpu.ledger());
 
         let watcher = self.profiler_for(comp_id, frame);
         // The nested-frame store: what the builder names each Precomp
@@ -135,16 +134,7 @@ impl HeadlessRenderer {
             }
             let held: Option<crate::plan::HeldNested<'_>> =
                 (stores_pictures && watcher.is_none()).then_some(&held);
-            crate::plan::plan_with_sequences(
-                doc,
-                Some(doc),
-                comp,
-                t,
-                quality,
-                &probes,
-                held,
-                sequences,
-            )
+            crate::plan::plan_comp_frame_held(doc, comp, t, quality, &probes, held)
         };
         if let Some(w) = &watcher {
             w.planned();
@@ -286,7 +276,7 @@ impl HeadlessRenderer {
             if let Some(w) = &watcher {
                 w.building();
             }
-            let draws = crate::build::build_comp_draws_with_sequences(
+            let draws = crate::build::build_comp_draws_at(
                 doc,
                 comp,
                 t,
@@ -295,7 +285,6 @@ impl HeadlessRenderer {
                 &mut vec![comp.id],
                 Some(&keys),
                 false,
-                sequences,
             );
             drop(building);
             // Asked to stop during the walk: the list may be short a layer, so

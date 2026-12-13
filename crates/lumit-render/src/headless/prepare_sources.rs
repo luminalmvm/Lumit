@@ -31,10 +31,8 @@ impl HeadlessRenderer {
         };
         let fps = comp.frame_rate.fps().max(1.0);
         let t = frame as f64 / fps;
-        let sequences = self.sequences.for_document(doc, self.gpu.ledger());
-        crate::plan::plan_with_sequences(
+        crate::plan::plan_comp_frame(
             doc,
-            None,
             comp,
             t,
             quality,
@@ -42,8 +40,6 @@ impl HeadlessRenderer {
                 doc,
                 probes: &self.probes,
             },
-            None,
-            sequences,
         )
     }
 
@@ -142,10 +138,6 @@ impl HeadlessRenderer {
         };
         let fps = comp.frame_rate.fps().max(1.0);
         let further = through.saturating_add(fps.round() as u64);
-        let sequences = self
-            .sequences
-            .for_document(doc, self.gpu.ledger())
-            .and_then(|plan| plan.for_comp(comp));
         let sequence_rate = if comp.frame_rate.num() < comp.frame_rate.den() {
             FrameRate::new(1, 1).unwrap_or(comp.frame_rate)
         } else {
@@ -155,12 +147,7 @@ impl HeadlessRenderer {
         let window = at(after).zip(at(further));
         let mut starts: Vec<u64> = Vec::new();
         let mut coming: Vec<&FootageItem> = Vec::new();
-        for (number, layer) in comp
-            .layers
-            .iter()
-            .enumerate()
-            .filter(|(_, l)| !l.audio_only)
-        {
+        for layer in comp.layers.iter().filter(|l| !l.audio_only) {
             if crate::cancel::requested() {
                 return Vec::new();
             }
@@ -189,19 +176,17 @@ impl HeadlessRenderer {
                     .ok()
                     .zip(last.0.checked_sub(offset).ok())
             });
-            let index = sequences.as_ref().and_then(|plan| plan.index(number));
             let (mut indexed, mut complete);
-            let candidates: &mut dyn Iterator<Item = &lumit_core::sequence::Clip> =
-                match index.zip(in_layer) {
-                    Some((index, (first, last))) => {
-                        indexed = index.starting_in(first, last).filter_map(|i| clips.get(i));
-                        &mut indexed
-                    }
-                    None => {
-                        complete = clips.iter();
-                        &mut complete
-                    }
-                };
+            let candidates: &mut dyn Iterator<Item = &lumit_core::sequence::Clip> = match in_layer {
+                Some((first, last)) => {
+                    indexed = clips.starting_in(first, last);
+                    &mut indexed
+                }
+                None => {
+                    complete = clips.iter();
+                    &mut complete
+                }
+            };
             for clip in candidates {
                 if crate::cancel::requested() {
                     return Vec::new();

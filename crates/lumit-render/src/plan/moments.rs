@@ -83,13 +83,22 @@ pub(crate) fn rebuild_offsets(
     comp_dt: f64,
     crosses: impl Fn(i32) -> bool,
 ) -> Vec<(i32, Vec<(i32, FlowWant)>)> {
-    let fx_on = layer.switches.fx;
-    let flow = lumit_core::fx::temporal::stack_flow_sides_wanted(&layer.effects, fx_on, crosses);
+    stack_offsets(&layer.effects, layer.switches.fx, lt, comp_dt, crosses)
+}
+
+pub(crate) fn stack_offsets(
+    effects: &[lumit_core::model::EffectInstance],
+    fx_on: bool,
+    lt: f64,
+    comp_dt: f64,
+    crosses: impl Fn(i32) -> bool,
+) -> Vec<(i32, Vec<(i32, FlowWant)>)> {
+    let flow = lumit_core::fx::temporal::stack_flow_sides_wanted(effects, fx_on, crosses);
     let mut offsets: Vec<i32> = flow.iter().map(|&(_, side, _)| side).collect();
-    if lumit_core::fx::temporal::stack_is_temporal(&layer.effects, fx_on) {
+    if lumit_core::fx::temporal::stack_is_temporal(effects, fx_on) {
         // Asked at the layer's frame, as a footage layer's window is.
         offsets.extend(lumit_core::fx::temporal::stack_temporal_window(
-            &layer.effects,
+            effects,
             fx_on,
             lt / comp_dt,
             1.0 / comp_dt,

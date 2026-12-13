@@ -147,7 +147,6 @@ pub struct HeadlessRenderer {
     /// Media metadata shared by frame naming and decode planning.
     probes: RefCell<Probes>,
     probe_ahead: Option<ProbeAhead>,
-    sequences: crate::sequence_plan::SequencePlans,
     #[cfg(not(target_arch = "wasm32"))]
     graphics_ahead: Option<prepare_graphics::GraphicsAhead>,
     /// The audio-jobs walk with its has-audio probe cache, so building the
@@ -687,7 +686,6 @@ impl HeadlessRenderer {
             scope,
             probes: RefCell::default(),
             probe_ahead: None,
-            sequences: Default::default(),
             #[cfg(not(target_arch = "wasm32"))]
             graphics_ahead: None,
             audio_jobs: AudioJobsBuilder::new(),

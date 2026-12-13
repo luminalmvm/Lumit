@@ -63,7 +63,7 @@ impl Splice {
         self.insert.len()
     }
 
-    fn apply(&self, clips: &mut Vec<Clip>) -> Result<Self, OpError> {
+    fn apply(&self, clips: &mut crate::sequence::list::Clips) -> Result<Self, OpError> {
         let end = self
             .at
             .checked_add(self.remove.len())
@@ -81,8 +81,8 @@ impl Splice {
             return Err(OpError::BadIndex);
         }
         let insert = clips
-            .splice(self.at..end, self.insert.iter().cloned())
-            .collect();
+            .replace_span(self.at..end, &self.insert)
+            .ok_or(OpError::BadIndex)?;
         Ok(Self {
             at: self.at,
             before: self.before,

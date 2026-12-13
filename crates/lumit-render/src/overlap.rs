@@ -125,11 +125,13 @@ pub(crate) fn own_neighbours(
     t: f64,
     dt: f64,
 ) -> Vec<(i32, Vec<(i32, FlowWant)>)> {
-    let mut own = layer.clone();
-    (own.effects, own.switches.fx) = (transition::stack_of(doc, layer, clip), true);
+    let effects = transition::stack_of(doc, layer, clip);
+    if effects.is_empty() {
+        return Vec::new();
+    }
     let lt = |o: i32| lumit_core::time::layer_time(t + f64::from(o) * dt, layer.start_offset.0);
     let crosses = |o| !clip.contains(lt(o)) || cut_inside(doc, clip, lt(0), lt(o));
-    let mut offsets = crate::plan::moments::rebuild_offsets(&own, lt(0), dt, crosses);
+    let mut offsets = crate::plan::moments::stack_offsets(&effects, true, lt(0), dt, crosses);
     offsets.retain(|(o, _)| clip.contains(lt(*o)));
     offsets
 }
@@ -275,8 +277,7 @@ pub(crate) fn mixed(
 ) -> Picture {
     match apart {
         Some((Some(effect), clips, gain)) => wiped(
-            layer,
-            comp,
+            (doc, comp, layer),
             going.0,
             coming.0,
             effect,
@@ -367,23 +368,12 @@ fn dissolved(
                 continue;
             }
             let mut own = layer.clone();
-            (own.effects, own.styles) = (stack, Vec::new());
+            (own.effects, own.styles) = (stack.into_owned(), Vec::new());
             place_part(draw, &mut own, comp, (lt, frame_lt), &context);
             run(&own, clip, draw);
         }
     }
     mix(vec![under, over], natural, lt)
-}
-
-/// A clip's own stack ready to run on its picture, on the layer's clock, as a
-/// clip's keys are stored from its own start.
-fn own_stack(clip: &Clip) -> Vec<EffectInstance> {
-    if !clip.fx {
-        return Vec::new();
-    }
-    let mut stack = clip.effects.clone();
-    lumit_core::preset::shift_keys(&mut stack, clip.place_start);
-    stack
 }
 
 /// A transition: the outgoing clip with the effect run on it after its own
@@ -392,9 +382,8 @@ fn own_stack(clip: &Clip) -> Vec<EffectInstance> {
 /// Spatial rows are px@comp, and each stack runs on its clip's own picture, as
 /// a layer's does. The effect's keys are stored from the incoming clip's start.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn wiped(
-    layer: &Layer,
-    comp: &Composition,
+fn wiped(
+    (doc, comp, layer): (&Document, &Composition, &Layer),
     going: Picture,
     coming: Picture,
     effect: &EffectInstance,
@@ -420,9 +409,9 @@ pub(crate) fn wiped(
         lumit_core::preset::shift_keys(&mut swept, incoming.place_start);
         swept
     };
-    let mut gone = own_stack(outgoing);
+    let mut gone = transition::stack_of(doc, layer, outgoing).into_owned();
     gone.extend(swept(Side::Out, size));
-    let mut come = own_stack(incoming);
+    let mut come = transition::stack_of(doc, layer, incoming).into_owned();
     let sweep = transition::kind(&effect.effect.match_name).map(|k| k.sweep);
     if matches!(sweep, Some(Sweep::Both | Sweep::Peak { .. })) {
         come.extend(swept(Side::In, coming.1));
