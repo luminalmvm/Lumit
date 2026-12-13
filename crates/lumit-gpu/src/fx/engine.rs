@@ -700,7 +700,7 @@ impl FxEngine {
         let lens_flare = super::lens_flare::LazyFlare::new(ctx);
         Self {
             points_field: super::points_field::PointsFieldPipelines::deferred(ctx),
-            particulate: super::particulate::ParticulatePipelines::deferred(ctx),
+            particulate: super::particulate::pipelines::ParticulatePipelines::deferred(ctx),
             lens_flare,
             kept: Default::default(),
             blur,

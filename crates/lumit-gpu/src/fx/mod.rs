@@ -388,7 +388,7 @@ pub struct FxEngine {
     correction: correction::LazyCorrection,
     /// Each working depth owns its particle pipelines. A plain footage
     /// composition never needs to compile the simulation or draw passes.
-    particulate: OnFirstUse<particulate::ParticulatePipelines>,
+    particulate: OnFirstUse<particulate::pipelines::ParticulatePipelines>,
     particulate_scene: std::sync::OnceLock<particulate_scene::ScenePipelines>,
     particulate_sim: std::sync::OnceLock<particulate_sim::SimPipelines>,
     smoke: std::sync::OnceLock<smoke::SmokePipelines>,
