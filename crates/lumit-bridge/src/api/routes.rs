@@ -13,6 +13,20 @@ use crate::api::effect::BridgeScalar;
 use crate::api::layer::LayerReference;
 use crate::api::{composition::CompositionReference, BridgeError};
 
+#[frb(non_opaque)]
+pub struct BridgeSidechainSource {
+    pub id: Uuid,
+    pub name: String,
+    pub allowed: bool,
+}
+
+#[frb(non_opaque)]
+pub struct BridgeSidechainOptions {
+    pub port: String,
+    pub selected: Option<Uuid>,
+    pub sources: Vec<BridgeSidechainSource>,
+}
+
 /// One send: the bus, how much goes to it in dB, whether it is taken
 /// before the layer's Volume and Pan, and whether it is muted.
 #[frb(non_opaque)]
@@ -76,6 +90,37 @@ impl CompositionReference {
 }
 
 impl LayerReference {
+    #[frb(sync)]
+    pub fn audio_sidechain_options(&self, effect: Uuid) -> Result<Option<BridgeSidechainOptions>, BridgeError> {
+        let layer = self.item()?;
+        let Some(port) = sidechain_port(&layer, effect) else { return Ok(None); };
+        let comp = self.composition()?;
+        let selected = layer.audio_routes.sidechain_for(effect);
+        let mut routes = layer.audio_routes.clone();
+        let sources = comp.layers.iter()
+            .filter(|source| source.id != layer.id && source.audio_only)
+            .map(|source| {
+                routes.set_sidechain(effect, Some(source.id));
+                BridgeSidechainSource {
+                    id: source.id,
+                    name: source.name.clone(),
+                    allowed: lumit_core::routes::check_routes(&comp, layer.id, &routes, layer.duck.as_ref()).is_ok(),
+                }
+            }).collect();
+        Ok(Some(BridgeSidechainOptions { port: port.to_owned(), selected, sources }))
+    }
+
+    #[frb(sync)]
+    pub fn set_audio_sidechain(&self, effect: Uuid, source: Option<Uuid>) -> Result<(), BridgeError> {
+        let layer = self.item()?;
+        if layer.switches.locked || sidechain_port(&layer, effect).is_none() {
+            return Err(BridgeError::InvalidEffect);
+        }
+        let mut routes = layer.audio_routes.clone();
+        routes.set_sidechain(effect, source);
+        self.commit_audio_routes(routes)
+    }
+
     /// Route this layer's sound to `output` (a Bus layer, or `None` for the
     /// master) and set its sends, as one undoable step.
     #[frb(sync)]
@@ -99,8 +144,16 @@ impl LayerReference {
                 })
             })
             .collect::<Result<Vec<_>, BridgeError>>()?;
-        let routes = AudioRoutes { output, sends };
-        if routes == layer.audio_routes {
+        let routes = AudioRoutes {
+            output,
+            sends,
+            ..layer.audio_routes.clone()
+        };
+        self.commit_audio_routes(routes)
+    }
+
+    fn commit_audio_routes(&self, routes: AudioRoutes) -> Result<(), BridgeError> {
+        if routes == self.item()?.audio_routes {
             return Ok(());
         }
         let proj = self.project()?;
@@ -114,4 +167,9 @@ impl LayerReference {
             .map_err(BridgeError::OpError)?;
         Ok(())
     }
+}
+
+fn sidechain_port(layer: &lumit_core::model::Layer, effect: Uuid) -> Option<&'static str> {
+    let instance = layer.effects.iter().find(|instance| instance.id == effect)?;
+    lumit_core::fx::catalogue::BUILTIN_DEFS.get(&instance.effect.match_name)?.audio_sidechain_name()
 }

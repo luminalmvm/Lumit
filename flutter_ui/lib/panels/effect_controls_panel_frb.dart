@@ -3035,6 +3035,14 @@ class _EffectSection extends StatelessWidget {
               onChanged: (on) => _commands.setEnabled(context, on),
             ),
       actions: [
+        if (_commands.canOpenNativeEditor)
+          fxTextAction(
+            context,
+            label: l10n.audioPluginEditor,
+            tip: l10n.audioPluginWindow,
+            keyName: 'fx-native-editor-$id',
+            onPressed: () => _commands.openNativeEditor(context),
+          ),
         if (onOpenInterface case final open?)
           fxTextAction(
             context,

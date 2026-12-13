@@ -3219,6 +3219,7 @@ Map<String, String> get _built => {
       "Set audio streams": l10n.histSetAudioStreams,
       "Move master fader": l10n.histMoveMasterFader,
       "Edit gain": l10n.histEditGain,
+      "Change audio channel layout": l10n.audioChannelFormatHistory,
       "Set automation mode": l10n.histSetAutomationMode,
       "Solo safe switch": l10n.histSoloSafeSwitch,
       "Edit lower behind": l10n.histEditLowerBehind,

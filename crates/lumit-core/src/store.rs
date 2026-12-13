@@ -2237,6 +2237,7 @@ mod tests {
         let routed = crate::routes::AudioRoutes {
             output: Some(bus_id),
             sends: Vec::new(),
+            ..Default::default()
         };
         store
             .commit(Op::SetLayerRoutes {
@@ -2256,6 +2257,7 @@ mod tests {
                     routes: crate::routes::AudioRoutes {
                         output: Some(Uuid::now_v7()),
                         sends: Vec::new(),
+                        ..Default::default()
                     },
                 })
                 .is_err(),

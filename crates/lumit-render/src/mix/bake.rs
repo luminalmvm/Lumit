@@ -138,7 +138,13 @@ pub(super) fn open_links(
         let first = rows_of(instance, def).map_or_else(Vec::new, |rows| {
             rows.at(chain, instance.id, start_frame, rate)
         });
-        if let Some(processor) = crate::voice::open_audio(instance, def, &first, rate, offline) {
+        let processor = if lumit_core::fx::builtins::audio_plugin_id(&instance.effect.match_name).is_some() {
+            let (layout, sidechain) = chain.rack_settings(instance.id);
+            def.open_audio_routed(instance.plugin_state_bytes(), &first, rate, offline, layout, sidechain)
+        } else {
+            crate::voice::open_audio(instance, def, &first, rate, offline)
+        };
+        if let Some(processor) = processor {
             opened.push((instance, def, processor));
         }
     }

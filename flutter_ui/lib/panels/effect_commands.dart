@@ -4,6 +4,7 @@
 
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show TargetPlatform, defaultTargetPlatform, kIsWeb;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -12,6 +13,7 @@ import 'package:lumit_flutter/src/rust/api/effect_presets.dart'
     show listPresetsFor;
 import 'package:lumit_flutter/src/rust/api/graph.dart' show BridgeNodeRef;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:lumit_flutter/src/rust/api/routes.dart';
 import 'package:lumit_flutter/src/rust/api/template.dart' show BridgeRowKind;
 import 'package:lumit_flutter/src/rust/api/model.dart'
     show listMaterialPresets, materialPreset;
@@ -36,6 +38,7 @@ import 'preset_save.dart' show askPresetName, presetPathFor;
 /// Holds no handles. Each command reads the list as it stands when it runs, as
 /// frb consumes a handle passed by value and a neighbour can have gone since.
 class EffectCommands {
+  static final _editors = <UuidValue>{};
   const EffectCommands({
     required this.info,
     required this.layer,
@@ -69,6 +72,34 @@ class EffectCommands {
   final UuidValue? clip;
 
   bool get onStack => !style && !inputs && group == null && clip == null;
+
+  bool get canOpenNativeEditor =>
+      !kIsWeb && defaultTargetPlatform == TargetPlatform.windows &&
+      (onStack || clip != null) &&
+      (info.name.startsWith('vst3:') || info.name.startsWith('clap:'));
+
+  Future<void> openNativeEditor(BuildContext context) async {
+    if (!canOpenNativeEditor || !_editors.add(info.id)) return;
+    final app = context.read<LumitState>();
+    final ui = context.read<LumitUiState>();
+    final project = app.project;
+    try {
+      final editor = await layer.openAudioPluginEditor(
+          effect: info.id, clip: clip, frame: ui.playheadFrame.value);
+      while (await editor.poll(close: app.project != project)) {
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      if (app.project == project && editor.apply()) {
+        comp.audioPrepare();
+        if (context.mounted) onStackChanged();
+        app.notifyDocumentChanged();
+      }
+    } catch (_) {
+      if (app.project == project) app.postNotice(l10n.audioPluginWindowFailed, error: true);
+    } finally {
+      _editors.remove(info.id);
+    }
+  }
 
   List<BridgeEffectInstance> instances() {
     if (clip case final c?) {
@@ -352,6 +383,12 @@ class EffectCommands {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final locked =
         ui.model.byId(layer.internallayerId)?.info.switches.locked ?? false;
+    BridgeSidechainOptions? sidechain;
+    if (onStack && info.audio && !locked) {
+      try {
+        sidechain = layer.audioSidechainOptions(effect: info.id);
+      } catch (_) {}
+    }
     final presets = [
       for (final instance in stack)
         if (instance.id() == info.id) ...instance.presetNames(),
@@ -428,6 +465,11 @@ class EffectCommands {
                   row('bypass', l10n.fxBypass,
                       () => setEnabled(context, !info.enabled),
                       ticked: !info.enabled, enabled: !locked),
+                if (sidechain case final options?)
+                  _sidechainMenu(context, done, options),
+                if (canOpenNativeEditor)
+                  row('native-editor', l10n.audioPluginWindow,
+                      () => openNativeEditor(context), enabled: !locked),
                 if (onStartRename case final start?)
                   row('rename', l10n.rename, start,
                       action: 'effect.rename',
@@ -619,6 +661,49 @@ class EffectCommands {
                   ),
               ],
             ]),
+          ),
+        );
+      },
+    );
+  }
+
+  Widget _sidechainMenu(
+      BuildContext context, VoidCallback close, BridgeSidechainOptions options) {
+    final app = context.read<LumitState>();
+    return SubmenuRow(
+      key: ValueKey('fx-menu-sidechain-${info.id}'),
+      closeParent: close,
+      child: MenuLabel(l10n.audioSidechain, ticked: options.selected != null),
+      submenu: (dismiss) {
+        Widget sourceRow(UuidValue? id, String label, bool allowed) => MenuRow(
+              key: ValueKey('fx-sidechain-${id ?? "none"}'),
+              enabled: allowed,
+              onPressed: () {
+                dismiss();
+                try {
+                  layer.setAudioSidechain(effect: info.id, source: id);
+                  comp.audioPrepare();
+                  onStackChanged();
+                  app.notifyDocumentChanged();
+                } catch (_) {
+                  app.postNotice(l10n.audioSidechainRefused, error: true);
+                }
+              },
+              child: MenuLabel(label, ticked: options.selected == id, enabled: allowed),
+            );
+        return FloatSurface(
+          width: 220,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxHeight: 380),
+            child: SingleChildScrollView(child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                sourceRow(null, l10n.none, true),
+                for (final source in options.sources)
+                  sourceRow(source.id, source.name, source.allowed),
+              ],
+            )),
           ),
         );
       },

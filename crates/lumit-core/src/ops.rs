@@ -694,6 +694,11 @@ pub enum Op {
         layer: Uuid,
         db: f64,
     },
+    SetLayerAudioLayout {
+        comp: Uuid,
+        layer: Uuid,
+        layout: crate::mixer::AudioChannelLayout,
+    },
     SetLayerAutomation {
         comp: Uuid,
         layer: Uuid,
@@ -1071,6 +1076,7 @@ impl Op {
             Op::SetLayerAudioStreams { .. } => "Set audio streams",
             Op::SetMasterVolume { .. } => "Move master fader",
             Op::SetLayerAudioGain { .. } => "Edit gain",
+            Op::SetLayerAudioLayout { .. } => "Change audio channel layout",
             Op::SetLayerAutomation { .. } => "Set automation mode",
             Op::SetLayerRipple { .. } => "Ripple participation",
             Op::SetLayerSoloSafe { .. } => "Solo safe switch",
@@ -2459,6 +2465,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             })
         }
         Op::SetLayerAudioGain { .. }
+        | Op::SetLayerAudioLayout { .. }
         | Op::SetLayerAutomation { .. }
         | Op::SetLayerSoloSafe { .. }
         | Op::SetLayerDuck { .. }

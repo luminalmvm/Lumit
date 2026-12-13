@@ -12,7 +12,7 @@
 //! Opened and run on the rack thread or an export's thread, never the
 //! callback. A block may wait on a plugin in another process.
 
-use lumit_audio::rack::{RackOpener, RackStream};
+use lumit_audio::rack::{RackOpener, RackSidechain, RackStream};
 use lumit_core::fx::audio_chain::{AudioProcessor, Denormals, AUDIO_SPLICE_FRAMES};
 use lumit_core::fx::params::ParamId;
 use lumit_core::fx::registry::EffectDef;
@@ -50,6 +50,13 @@ impl NodeRack {
         let mut h = blake3::Hasher::new();
         h.update(&stamp.to_le_bytes());
         h.update(&crate::voice::stamp().to_le_bytes());
+        if let Some(routes) = chain.layer_audio_routes() {
+            h.update(&[u8::from(routes.layout.is_stereo())]);
+            for sidechain in &routes.sidechains {
+                h.update(sidechain.effect.as_bytes());
+                h.update(sidechain.source.as_bytes());
+            }
+        }
         for e in chain.effects.iter().filter(|e| audio_effect(e)) {
             h.update(e.id.as_bytes());
             h.update(e.effect.match_name.as_bytes());
@@ -192,6 +199,10 @@ impl RackStream for NodeStream {
     }
 
     fn process(&mut self, input: &[f32], output: &mut [f32], at: i64) -> bool {
+        self.process_routed(input, &[], output, at)
+    }
+
+    fn process_routed(&mut self, input: &[f32], sidechains: &[RackSidechain], output: &mut [f32], at: i64) -> bool {
         let _denormals = Denormals::on();
         let n = input.len().min(output.len()) / 2 * 2;
         let NodeStream {
@@ -225,7 +236,9 @@ impl RackStream for NodeStream {
                         .map_or_else(Vec::new, |rows| rows.at(chain, link.id, at, *rate)),
                 ),
             };
-            let wet = link.processor.process(src, dst, &values, *steady);
+            let sidechain = sidechains.iter().find(|tap| tap.effect == link.id.as_u128())
+                .map(|tap| tap.samples.as_slice());
+            let wet = link.processor.process_with_sidechain(src, sidechain, dst, &values, *steady);
             if wet {
                 if !link.wet {
                     // Out of a dry stretch: ramp the wet sound in over the

@@ -14,6 +14,14 @@ fn layer_mut(doc: &mut Document, comp: Uuid, layer: Uuid) -> Result<&mut Layer, 
 /// Apply one of the mixer's ops. `apply` sends only those here.
 pub(super) fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
     match op {
+        Op::SetLayerAudioLayout { comp, layer, layout } => {
+            let l = layer_mut(doc, *comp, *layer)?;
+            Ok(Op::SetLayerAudioLayout {
+                comp: *comp,
+                layer: *layer,
+                layout: std::mem::replace(&mut l.audio_routes.layout, *layout),
+            })
+        }
         Op::SetLayerAudioGain { comp, layer, db } => {
             let l = layer_mut(doc, *comp, *layer)?;
             Ok(Op::SetLayerAudioGain {

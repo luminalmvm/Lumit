@@ -9,7 +9,7 @@
 
 use flutter_rust_bridge::frb;
 use lumit_core::anim::{Animation, Property};
-use lumit_core::mixer::{AutomationMode, Duck, LoudnessTarget};
+use lumit_core::mixer::{AudioChannelLayout, AutomationMode, Duck, LoudnessTarget};
 use lumit_core::ops::Op;
 use lumit_core::time::Rational;
 use uuid::Uuid;
@@ -18,6 +18,13 @@ use crate::api::effect::BridgeScalar;
 use crate::api::layer::LayerReference;
 use crate::api::{composition::CompositionReference, BridgeError};
 use crate::frb_generated::StreamSink;
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BridgeAudioChannelLayout {
+    Mono,
+    Stereo,
+}
 
 /// How a fader writes its keys while the comp plays.
 #[frb(non_opaque)]
@@ -126,6 +133,37 @@ pub struct BridgeLoudnessTarget {
 }
 
 impl LayerReference {
+    #[frb(sync)]
+    pub fn audio_channel_layout(&self) -> Result<BridgeAudioChannelLayout, BridgeError> {
+        Ok(match self.item()?.audio_routes.layout {
+            AudioChannelLayout::Mono => BridgeAudioChannelLayout::Mono,
+            AudioChannelLayout::Stereo => BridgeAudioChannelLayout::Stereo,
+        })
+    }
+
+    #[frb(sync)]
+    pub fn set_audio_channel_layout(
+        &self,
+        layout: BridgeAudioChannelLayout,
+    ) -> Result<(), BridgeError> {
+        let current = self.item()?;
+        if current.switches.locked || !(current.audio_only || current.is_bus()) {
+            return Err(BridgeError::InvalidLayer);
+        }
+        let layout = match layout {
+            BridgeAudioChannelLayout::Mono => AudioChannelLayout::Mono,
+            BridgeAudioChannelLayout::Stereo => AudioChannelLayout::Stereo,
+        };
+        if current.audio_routes.layout != layout {
+            self.commit_mixer(Op::SetLayerAudioLayout {
+                comp: self.comp_id,
+                layer: self.layer_id,
+                layout,
+            })?;
+        }
+        Ok(())
+    }
+
     fn commit_mixer(&self, op: Op) -> Result<(), BridgeError> {
         let proj = self.project()?;
         let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;

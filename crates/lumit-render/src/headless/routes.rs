@@ -257,6 +257,7 @@ mod tests {
                 pre: true,
                 muted: false,
             }],
+            ..Default::default()
         };
         let want = 0.1 * (db(-6.0) + db(-20.0) + db(-12.0));
         let got = heard(&doc, comp);

@@ -157,6 +157,7 @@ pub fn build_graph(
                 sends: e.sends.iter().map(|&w| at[w]).collect(),
                 quiet: e.quiet.iter().map(|&w| at[w]).collect(),
                 key: e.key.map(|k| at[k]),
+                sidechains: e.sidechains.iter().map(|&k| at[k]).collect(),
                 ..e.clone()
             }
         })
@@ -167,7 +168,7 @@ pub fn build_graph(
     };
     let on = edges_on(&edges);
     let keys: Vec<bool> = (0..edges.len())
-        .map(|k| edges.iter().any(|e| e.key == Some(k)))
+        .map(|k| edges.iter().any(|e| e.key == Some(k) || e.sidechains.contains(&k)))
         .collect();
 
     let node_at: HashMap<Uuid, u16> = specs
@@ -263,6 +264,7 @@ pub fn build_graph(
             }
         });
         let mut node = MixNode {
+            mono: spec.of.is_some_and(|layer| !layer.audio_routes.layout.is_stereo()),
             fader,
             out: e.out.map(|o| o as u16),
             out_on: on[i].0,
@@ -282,6 +284,12 @@ pub fn build_graph(
             node.rack = Some(racks.len() as u16);
             racks.push(PlanRack {
                 node: i as u16,
+                sidechains: spec.of.into_iter().flat_map(|layer| &layer.audio_routes.sidechains)
+                    .filter_map(|route| {
+                        let source = node_at.get(&route.source).copied()?;
+                        (e.sidechains.contains(&usize::from(source)) && !edges[usize::from(source)].muted)
+                            .then_some((route.effect.as_u128(), source))
+                    }).collect(),
                 ring: ring_for(prev, spec, opener.identity(), rate),
                 opener: Arc::new(opener),
             });
@@ -487,6 +495,11 @@ fn edges_of(
             .duck
             .and_then(|d| index.get(&d.behind).copied())
             .filter(|&k| k != me),
+        sidechains: l.audio_routes.sidechains.iter()
+            .filter(|route| spec.rack.as_ref().is_some_and(|chain|
+                chain.effects.iter().any(|effect| effect.id == route.effect && effect.enabled)))
+            .filter_map(|route| index.get(&route.source).copied().filter(|&source| source != me))
+            .collect(),
         marked: l.switches.solo || l.switches.solo_safe || named || heard,
         solo: l.switches.solo || heard,
         muted: !l.switches.audible && !spec.has_jobs,

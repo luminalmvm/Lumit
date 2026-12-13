@@ -238,8 +238,35 @@ List<Widget> audioLayerRows({
   if (pictureRow) {
     return [rename, detach, ripple, lock, const MenuDivider(), delete];
   }
+  BridgeAudioChannelLayout? format;
+  try {
+    format = entry.layer.audioChannelLayout();
+  } catch (_) {}
   return [
     rename,
+    if (format != null && !locked)
+      SubmenuRow(
+        key: const ValueKey<String>('audio-menu-format'),
+        closeParent: closeParent,
+        submenu: (dismiss) => FloatSurface(width: 140, child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+          for (final (layout, label) in [
+            (BridgeAudioChannelLayout.mono, l10n.audioFormatMono),
+            (BridgeAudioChannelLayout.stereo, l10n.audioFormatStereo),
+          ])
+            MenuRow(
+              key: ValueKey<String>('audio-menu-format-${layout.name}'),
+              onPressed: () {
+                dismiss();
+                each((t) => t.layer.setAudioChannelLayout(layout: layout));
+              },
+              child: MenuLabel(label, ticked: format == layout),
+            ),
+        ])),
+        child: MenuLabel(l10n.audioChannelFormat, ticked: false),
+      ),
     switchRow('mute', l10n.audioMute, !switches.audible,
         () => flip(BridgeLayerSwitch.audible, !switches.audible)),
     switchRow('solo', l10n.switchSolo, switches.solo,

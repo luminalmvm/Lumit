@@ -18,19 +18,19 @@ The standard folders of each format, read at start-up:
 | macOS | `/Library/Audio/Plug-Ins/CLAP` and `~/Library/Audio/Plug-Ins/CLAP`<br/>`/Library/Audio/Plug-Ins/VST3` and `~/Library/Audio/Plug-Ins/VST3` |
 | Linux | `/usr/lib/clap` and `~/.clap`<br/>`/usr/lib/vst3` and `~/.vst3` |
 
-Anything on the `CLAP_PATH` and `VST3_PATH` environment variables is read too.
+**Settings ▸ Audio plugins** lists the standard scan folders. Use **Add a folder** to
+include a custom location. Lumit searches vendor folders inside each location, and
+also reads folders in the `CLAP_PATH` and `VST3_PATH` environment variables.
 
-Only the folder itself is read. A plugin kept in a folder inside it, such as one named
-after its maker, is not found.
-
-A plugin installed while Lumit is running appears at the next launch.
+Use **Rescan** to find plugins installed while Lumit is running. The scan lists plugins
+it could not load, with a reason and a **Retry** button.
 
 ## What is hosted
 
-Stereo effects. These are left out:
+Mono and stereo effects. These are left out:
 
 - An instrument, which has no audio input.
-- A plugin whose main input and output are not both two channels.
+- A plugin whose main input and output are not both mono or both stereo.
 - A plugin that declares no audio ports.
 - A file that will not load. The other plugins in the folder are unaffected.
 
@@ -49,10 +49,24 @@ A plugin's parameters are rows in Effect controls and take keyframes. A layer's 
 
 A plugin that delays its output is lined up with the unprocessed sound.
 
+## Open the plugin editor
+
+On Windows, right-click the effect in **Effect controls** and choose **Open plugin editor**.
+The plugin supplies its own controls. Closing the window applies the changes as one edit.
+
+## Sidechain
+
+On a track or bus effect that exposes a sidechain input, right-click the effect and use
+**Sidechain** to choose a source in the same composition. The source feeds that input
+after its fader while keeping its usual destination. For example, put a compressor on
+the music bus and select the dialogue track as its sidechain. The routing menu blocks
+choices that would feed the signal back to itself.
+
 ## Switch one off
 
-**Switch this plugin off**, on the plugin's right-click menu in Effects & presets. It stops
-being offered and stops processing, and the choice is kept after a restart. See
+Use the switch beside a plugin in **Settings ▸ Audio plugins** to turn it off or on.
+You can also turn it off from its right-click menu in Effects & presets. A switched-off
+plugin stops being offered and stops processing, and the choice is kept after a restart. See
 [Plugins](/use/plugins/#switch-one-off).
 
 An effect already in a project using a switched-off plugin is kept as it was saved, and
@@ -72,7 +86,7 @@ The effect's card in Effect controls says why a plugin is not working:
 | **This plugin is not installed on this machine** | The project uses it and this machine has no plugin for it. The sound passes through unchanged. |
 
 :::note[Not built yet]
-A plugin's own window. Sidechain and other extra inputs. VST2 is not hosted.
+Plugin editor windows outside Windows. Surround, extra outputs and VST2 hosting.
 :::
 
 ## Related

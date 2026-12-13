@@ -14,6 +14,8 @@ its entry here first. AE and Vegas names are noted only to help people arriving 
 | **3D model** | A footage item pointing at a glTF, GLB, FBX or OBJ file: meshes, materials and pictures. Never just *model*, which a **Model pack** holds |
 | **File layer** | One layer of a layered image file such as a PSD or an Illustrator document, which a footage item can read on its own |
 | **Audio item** | An asset pointing at an audio file |
+| **Audio channel layout** | The channels a layer mixes as. Mono has one channel and Stereo has left and right |
+| **Sidechain** | A separate audio input to an effect, fed from another layer or bus |
 | **Microphone recording** | A take captured from an audio input and placed on an audio Sequence layer |
 | **Audio stream** | One of the sounds a media file carries side by side, such as the game and the microphone of a screen recording. A file arrives with all of them mixed on one layer or clip unless Settings says otherwise. To **split** gives each a row of its own, to **merge** puts them back on one. Not *audio track* |
 | **Transcript** | The words said in a footage item's sound, each with when it starts and ends, how sure the hearing was and who said it, in the item's own time. Made by **transcribing** |

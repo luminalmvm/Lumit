@@ -8,6 +8,7 @@ import '../frb_generated.dart';
 import '../lib.dart';
 import 'assets.dart';
 import 'audio.dart';
+import 'audio_editor.dart';
 import 'captions.dart';
 import 'composition.dart';
 import 'effect.dart';
@@ -3177,6 +3178,11 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceArmPuppetPreview(
           that: this, density: density, expansion: expansion);
 
+  BridgeAudioChannelLayout audioChannelLayout() =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceAudioChannelLayout(
+        that: this,
+      );
+
   /// The layer's source audio summarised across `[start_seconds,
   /// end_seconds)` of the **layer's own clock**, in `buckets` buckets rather
   /// than a fixed 2 048.
@@ -3227,6 +3233,10 @@ class LayerReference {
           {required double startSeconds, required double endSeconds}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceAudioSamples(
           that: this, startSeconds: startSeconds, endSeconds: endSeconds);
+
+  BridgeSidechainOptions? audioSidechainOptions({required UuidValue effect}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceAudioSidechainOptions(
+          that: this, effect: effect);
 
   /// One window of this layer's audio as a **spectrogram**: what the
   /// spectral lane mode draws, in the same window-fetch shape the peaks take —
@@ -4488,6 +4498,11 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceNormaliseLayer(
           that: this, targetDb: targetDb);
 
+  Future<AudioPluginEditor> openAudioPluginEditor(
+          {required UuidValue effect, UuidValue? clip, required int frame}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceOpenAudioPluginEditor(
+          that: this, effect: effect, clip: clip, frame: frame);
+
   /// The turn at comp frame `frame`, `None` with Orient off.
   BridgeOrientTurn? orientTurnAt({required int frame}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceOrientTurnAt(that: this, frame: frame);
@@ -4815,6 +4830,10 @@ class LayerReference {
   void setAfterEffectsOrder({required bool on_}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceSetAfterEffectsOrder(that: this, on_: on_);
 
+  void setAudioChannelLayout({required BridgeAudioChannelLayout layout}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceSetAudioChannelLayout(
+          that: this, layout: layout);
+
   /// Set the layer's own level before its rack and Volume, in dB, held to
   /// -60 to +24 as a clip's gain line is.
   void setAudioGainDb({required double db}) => BridgeLib.instance.api
@@ -4825,6 +4844,10 @@ class LayerReference {
   void setAudioRoutes({UuidValue? output, required List<BridgeSend> sends}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceSetAudioRoutes(
           that: this, output: output, sends: sends);
+
+  void setAudioSidechain({required UuidValue effect, UuidValue? source}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceSetAudioSidechain(
+          that: this, effect: effect, source: source);
 
   /// Choose which audio streams this layer sounds, mixed. One undo step.
   ///

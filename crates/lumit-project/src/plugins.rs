@@ -45,12 +45,23 @@ pub struct PluginPrefs {
     /// not open it again. The plugin host's own shape, kept opaque here so this
     /// crate need not depend on the host.
     pub audio_cache: serde_json::Value,
+    pub audio_folders: Vec<PathBuf>,
+    pub audio_rejections: Vec<String>,
     /// "Render plugins on the graphics card" turned off, which keeps every OFX
     /// plugin on the CPU. The way out for a bad graphics driver.
     pub plugins_on_cpu: bool,
 }
 
 impl PluginPrefs {
+    pub fn update_default(update: impl FnOnce(&mut Self)) -> Result<Self, String> {
+        static WRITER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _writer = WRITER.lock().map_err(|error| error.to_string())?;
+        let mut prefs = Self::load_default();
+        update(&mut prefs);
+        prefs.save_default()?;
+        Ok(prefs)
+    }
+
     /// Read the list from `path`. An absent or damaged file is "nothing has
     /// been switched off".
     #[must_use]

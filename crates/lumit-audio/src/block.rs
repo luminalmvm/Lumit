@@ -336,6 +336,13 @@ fn add_clip(clip: &PlacedClip, start: usize, dst: &mut [f32]) -> usize {
         })
 }
 
+fn fold_to_mono(samples: &mut [f32]) {
+    for pair in samples.chunks_exact_mut(2) {
+        let mono = pair[0] * 0.5 + pair[1] * 0.5;
+        pair.fill(mono);
+    }
+}
+
 impl MixPlan {
     /// **The mix.** The frames from timeline frame `start` into `out`
     /// (interleaved stereo, overwritten), through every node and the master,
@@ -366,10 +373,24 @@ impl MixPlan {
         let mut missed = 0;
         let mut at = start;
         for chunk in out.chunks_mut(SCRATCH_FRAMES * 2) {
-            missed += self.mix_chunk(at, chunk, work, racks, acc.as_deref_mut(), stop_at);
+            missed += self.mix_chunk(at, chunk, work, racks, acc.as_deref_mut(), (stop_at, &mut [], 0));
             at += chunk.len() / 2;
         }
         missed
+    }
+
+    pub(crate) fn mix_rack_input(
+        &self,
+        start: usize,
+        out: &mut [f32],
+        work: &mut MixWork,
+        racks: &mut dyn RackSource,
+        node: u16,
+        sidechains: &mut [crate::rack::RackSidechain],
+        offset: usize,
+    ) -> usize {
+        work.adopt(self);
+        self.mix_chunk(start, out, work, racks, None, (Some(node), sidechains, offset))
     }
 
     fn mix_chunk(
@@ -379,8 +400,9 @@ impl MixPlan {
         work: &mut MixWork,
         racks: &mut dyn RackSource,
         mut acc: Option<&mut MeterAccs>,
-        stop_at: Option<u16>,
+        tap: (Option<u16>, &mut [crate::rack::RackSidechain], usize),
     ) -> usize {
+        let (stop_at, sidechains, offset) = tap;
         out.fill(0.0);
         let len = (out.len() / 2) * 2;
         let out = &mut out[..len];
@@ -449,6 +471,9 @@ impl MixPlan {
             let (before, rest) = scratch.split_at_mut(i * stride);
             let (own, after) = rest.split_at_mut(stride);
             let own = &mut own[..len];
+            if node.mono {
+                fold_to_mono(own);
+            }
             if stop_at.map(usize::from) == Some(i) {
                 out.copy_from_slice(own);
                 return missed;
@@ -458,6 +483,9 @@ impl MixPlan {
                 input.copy_from_slice(own);
                 if !racks.output(self, r, start, input, own) {
                     own.fill(0.0);
+                }
+                if node.mono {
+                    fold_to_mono(own);
                 }
             }
             let mut lowest = 1.0f32;
@@ -497,6 +525,13 @@ impl MixPlan {
             fill_gains(&node.fader, live, &mut states[i].glide, owns, start, gains);
             for (v, g) in own.iter_mut().zip(gains.iter()) {
                 *v *= g;
+            }
+            if stop_at.is_some() {
+                for tap in sidechains.iter_mut().filter(|tap| usize::from(tap.node) == i) {
+                    if let Some(samples) = tap.samples.get_mut(offset..offset + len) {
+                        samples.copy_from_slice(own);
+                    }
+                }
             }
             if let Some(slot) = acc.as_deref_mut().and_then(|a| a.get_mut(i)) {
                 for f in own.chunks_exact(2) {

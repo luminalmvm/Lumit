@@ -257,6 +257,7 @@ mod tests {
             ],
             total_frames: frames,
             racks: vec![PlanRack {
+                sidechains: Vec::new(),
                 node: 1,
                 opener: Arc::new(Invert {
                     shared: Arc::clone(&shared),

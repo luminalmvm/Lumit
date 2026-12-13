@@ -290,6 +290,7 @@ fn rack_stamp() -> u64 {
         format!("{disabled:?}").hash(&mut h);
     }
     lumit_render::voice::installed().hash(&mut h);
+    crate::api::audio_plugins::catalogue_version().hash(&mut h);
     h.finish()
 }
 

@@ -76,6 +76,17 @@ pub const AUDIO_SPLICE_FRAMES: usize = 240;
 /// **Never called with a lock held, and never from a rebuild path**: a block
 /// may block on somebody else's code in somebody else's process.
 pub trait AudioProcessor: Send + Sync {
+    fn process_with_sidechain(
+        &self,
+        input: &[f32],
+        _sidechain: Option<&[f32]>,
+        output: &mut [f32],
+        values: &[(ParamId, f64)],
+        steady: i64,
+    ) -> bool {
+        self.process(input, output, values, steady)
+    }
+
     /// One block. `input` and `output` are [`AUDIO_BLOCK_SAMPLES`] of
     /// interleaved stereo, always **separate buffers** — in-place is where
     /// plugin bugs live.

@@ -28,9 +28,25 @@ use std::sync::Arc;
 /// not depend on.
 pub const AUDIO_BLOCK_FRAMES: usize = 512;
 
+pub struct RackSidechain {
+    pub effect: u128,
+    pub(crate) node: u16,
+    pub samples: Vec<f32>,
+}
+
 /// One opened rack, with its state. Fed one [`AUDIO_BLOCK_FRAMES`] block at
 /// a time, in order.
 pub trait RackStream: Send {
+    fn process_routed(
+        &mut self,
+        input: &[f32],
+        _sidechains: &[RackSidechain],
+        output: &mut [f32],
+        at: i64,
+    ) -> bool {
+        self.process(input, output, at)
+    }
+
     /// How many frames late its output is.
     fn latency(&self) -> u32;
     /// How long it goes on sounding after its input stops, in frames.
@@ -229,6 +245,7 @@ struct Pull {
     work: Option<Box<MixWork>>,
     input: Vec<f32>,
     output: Vec<f32>,
+    sidechains: Vec<RackSidechain>,
 }
 
 impl Pull {
@@ -293,6 +310,13 @@ impl RackPuller {
                     .iter()
                     .position(|p| p.ring.as_ref().is_some_and(|r| Arc::ptr_eq(r, &rack.ring)));
                 let mut pull = found.map(|i| old.swap_remove(i)).unwrap_or_default();
+                if pull.sidechains.iter().map(|tap| (tap.effect, tap.node)).ne(rack.sidechains.iter().copied()) {
+                    pull.sidechains = rack.sidechains.iter().map(|&(effect, node)| RackSidechain {
+                        effect,
+                        node,
+                        samples: vec![0.0; AUDIO_BLOCK_FRAMES * 2],
+                    }).collect();
+                }
                 pull.ring = Some(Arc::clone(&rack.ring));
                 if pull.opened == Some(rack.opener.identity()) {
                     if let Some(stream) = pull.stream.as_mut() {
@@ -357,6 +381,10 @@ impl RackPuller {
             .unwrap_or_else(|| Box::new(MixWork::new(self.rate)));
         let mut input = std::mem::take(&mut pull.input);
         let mut output = std::mem::take(&mut pull.output);
+        let mut sidechains = std::mem::take(&mut pull.sidechains);
+        for tap in &mut sidechains {
+            tap.samples.fill(0.0);
+        }
         input.clear();
         input.resize(block, 0.0);
         output.clear();
@@ -365,13 +393,13 @@ impl RackPuller {
         if let Some(rest) = input.get_mut(before * 2..) {
             if !rest.is_empty() {
                 let from = (at + before as i64) as usize;
-                let missed = plan.mix_block(from, rest, &mut work, self, None, Some(node));
+                let missed = plan.mix_rack_input(from, rest, &mut work, self, node, &mut sidechains, before * 2);
                 self.missed += missed;
             }
         }
         let processed = stream
             .as_mut()
-            .is_some_and(|s| s.process(&input, &mut output, at));
+            .is_some_and(|s| s.process_routed(&input, &sidechains, &mut output, at));
         let Some(pull) = self.racks.get_mut(r) else {
             return;
         };
@@ -386,6 +414,7 @@ impl RackPuller {
         pull.work = Some(work);
         pull.input = input;
         pull.output = output;
+        pull.sidechains = sidechains;
     }
 }
 
@@ -538,6 +567,72 @@ mod tests {
         }
     }
 
+    struct KeyGain;
+
+    impl RackStream for KeyGain {
+        fn latency(&self) -> u32 { 0 }
+        fn tail(&self) -> u32 { 0 }
+        fn process(&mut self, input: &[f32], output: &mut [f32], _: i64) -> bool {
+            output.copy_from_slice(input);
+            true
+        }
+        fn process_routed(&mut self, input: &[f32], sidechains: &[RackSidechain], output: &mut [f32], _: i64) -> bool {
+            let Some(key) = sidechains.iter().find(|tap| tap.effect == 6) else { return false; };
+            for ((out, main), key) in output.iter_mut().zip(input).zip(&key.samples) {
+                *out = *main * (1.0 - *key);
+            }
+            true
+        }
+        fn as_any_mut(&mut self) -> &mut dyn Any { self }
+    }
+
+    impl RackOpener for KeyGain {
+        fn identity(&self) -> u64 { 6 }
+        fn open(&self, _: u32, _: bool) -> Option<Box<dyn RackStream>> {
+            Some(Box::new(Self))
+        }
+    }
+
+    #[test]
+    fn a_bus_can_key_a_mono_strip_without_losing_its_own_output() {
+        let rate = 48_000;
+        let clip = |node, left, right| PlacedClip {
+            source: Source::whole(Arc::new(lumit_media::audio::AudioBuffer {
+                rate,
+                samples: [left, right].repeat(AUDIO_BLOCK_FRAMES),
+            })),
+            start_frame: 0,
+            src_start: 0,
+            len: AUDIO_BLOCK_FRAMES,
+            gain: [1.0; 2],
+            envelope: None,
+            node,
+            silent: false,
+        };
+        let plan = MixPlan {
+            clips: vec![clip(0, 0.1, 0.1), clip(2, 0.24, 0.16)],
+            nodes: vec![
+                MixNode { out: Some(1), ..MixNode::default() },
+                MixNode { fader: crate::plan::Fader::constant([0.5;2]), ..MixNode::default() },
+                MixNode { mono: true, rack: Some(0), ..MixNode::default() },
+            ],
+            racks: vec![PlanRack {
+                node: 2,
+                sidechains: vec![(6, 1)],
+                opener: Arc::new(KeyGain),
+                ring: Arc::new(RackRing::new(rate)),
+            }],
+            total_frames: AUDIO_BLOCK_FRAMES,
+            ..MixPlan::default()
+        }.finish().unwrap();
+        let mut work = MixWork::new(rate);
+        work.set_limiter(false);
+        let mut out = vec![0.0; AUDIO_BLOCK_FRAMES * 2];
+        let mut racks = RackPuller::new(rate, true);
+        plan.mix_block(0, &mut out, &mut work, &mut racks, None, None);
+        assert!(out.iter().all(|sample| (*sample - 0.24).abs() < 1e-6));
+    }
+
     #[test]
     fn racks_with_latency_come_out_on_their_own_frame() {
         let rate = 48_000;
@@ -558,6 +653,7 @@ mod tests {
             silent: false,
         };
         let rack = |node: u16, latency: u32| PlanRack {
+            sidechains: Vec::new(),
             node,
             opener: Arc::new(Opens(latency)),
             ring: Arc::new(RackRing::new(rate)),

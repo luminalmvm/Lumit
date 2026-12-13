@@ -98,8 +98,12 @@ pub struct BridgeEffectInfo {
 /// graph behind it.
 #[frb(sync)]
 pub fn list_effects() -> Vec<BridgeEffectInfo> {
+    let disabled = lumit_aplug::ipc::broker::session_disabled()
+        .lock().map(|list| list.clone()).unwrap_or_default();
     catalogue(|category| category != lumit_core::fx::schema::FxCategory::Compositing)
         .into_iter()
+        .filter(|entry| lumit_core::fx::builtins::audio_plugin_id(&entry.name)
+            .is_none_or(|id| !disabled.contains(id)))
         .filter(|entry| entry.name != lumit_core::comp_graph::NODE_GRAPH)
         // What a copy of a graphics template keeps is never added by hand.
         .filter(|entry| entry.name != lumit_core::fx::effects::template::MATCH_NAME)
@@ -456,15 +460,12 @@ pub fn rescan_plugins(progress: Option<StreamSink<BridgeScanProgress>>) -> Bridg
             .collect(),
         skipped: lfx_skipped.into_iter().chain(outcome.skipped).collect(),
     };
-    scan_audio_plugins(&prefs, &mut scan, &mut |binary, done, total| {
-        say(
-            BridgeScanStage::Audio,
-            &bundle_name(binary),
-            "",
-            done,
-            total,
-        );
-    });
+    if let Ok(audio) = super::audio_plugins::scan(None, &|| false, &mut |binary, done, total| {
+        say(BridgeScanStage::Audio, &bundle_name(binary), "", done, total);
+    }) {
+        scan.registered.extend(audio.registered);
+        scan.skipped.extend(audio.skipped);
+    }
     // Written beside plugins.json so someone whose plugin is missing can send
     // us why. Only when something was turned away, so the last report stays.
     if !scan.skipped.is_empty() {
@@ -477,64 +478,6 @@ pub fn rescan_plugins(progress: Option<StreamSink<BridgeScanProgress>>) -> Bridg
         }
     }
     scan
-}
-
-/// The **audio** half of a rescan: the machine's CLAP *and VST3* folders,
-/// described in a broker process, registered into the same catalogue.
-///
-/// One call for both standards on purpose. `search_paths` is both standards'
-/// folders, `scan_brokered` spawns the same broker binary for either kind of
-/// file, and what comes back is the same definition — so a VST3 plugin becomes
-/// an effect by exactly the road a CLAP one does, and the frontend cannot tell
-/// which it got except by the match name.
-///
-/// One list of switched-off identifiers serves both hosts, and the
-/// session's copy is written before the scan for the same reason the OFX one
-/// is: a plugin switched off earlier must be switched off for *this* session's
-/// mixes too, not merely absent from the listing.
-///
-/// A machine with neither folder scans nothing, registers nothing and reports
-/// nothing, which is what a build with no audio plugins installed should cost.
-fn scan_audio_plugins(
-    prefs: &lumit_project::plugins::PluginPrefs,
-    scan: &mut BridgePluginScan,
-    file: &mut dyn FnMut(&std::path::Path, usize, usize),
-) {
-    lumit_aplug::ipc::broker::set_disabled(&prefs.disabled);
-    // Cached modules are offered without being opened; a cache that does not
-    // read is an empty one, and everything is described again.
-    let mut cache: lumit_aplug::discover::ScanCache =
-        serde_json::from_value(prefs.audio_cache.clone()).unwrap_or_default();
-    let outcome = lumit_aplug::discover::scan_brokered_reporting(
-        &lumit_aplug::discover::search_paths(),
-        &lumit_aplug::ipc::broker::session_disabled(),
-        None,
-        &mut cache,
-        file,
-    );
-    // Read again so a switch flicked during the scan is not overwritten.
-    let mut latest = lumit_project::plugins::PluginPrefs::load_default();
-    latest.audio_cache = serde_json::to_value(&cache).unwrap_or_default();
-    let _ = latest.save_default();
-    for found in outcome.found {
-        // A rescan is not a second effect. `register` would refuse the name
-        // anyway; asking first is what stops a rescan leaking the definition it
-        // built on the way to being refused, since a catalogue entry is
-        // `'static` and leaking is how that lifetime is spelled.
-        if lumit_core::fx::catalogue::BUILTIN_DEFS
-            .get(&found.match_name)
-            .is_some()
-        {
-            continue;
-        }
-        // The definition and the mix seam arrive together, which is what AP1
-        // deliberately stopped short of: registering is what makes the layer's
-        // stack able to hold one, and `open_audio` is what makes it sound.
-        if lumit_core::fx::catalogue::BUILTIN_DEFS.register(found.def.leak()) {
-            scan.registered.push(found.label);
-        }
-    }
-    scan.skipped.extend(outcome.skipped);
 }
 
 /// A plugin file's own name, without the folders a bundle keeps it in or its
@@ -585,11 +528,12 @@ pub fn set_plugin_enabled(effect: String, enabled: bool) -> Result<(), BridgeErr
         }
         _ => return Ok(()),
     };
-    let mut prefs = lumit_project::plugins::PluginPrefs::load_default();
-    if !prefs.set_enabled(identifier, enabled) {
-        return Ok(());
-    }
-    prefs.save_default().map_err(|_| BridgeError::WriteFailed)
+    lumit_project::plugins::PluginPrefs::update_default(|prefs| {
+        prefs.set_enabled(identifier, enabled);
+    })
+    .map(|_| ())
+    .map_err(|_| BridgeError::WriteFailed)
+
 }
 
 /// What plugins have asked Lumit to say since this was last called, oldest

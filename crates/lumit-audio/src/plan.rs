@@ -121,6 +121,7 @@ pub struct MixSend {
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct MixNode {
+    pub mono: bool,
     pub fader: Fader,
     /// The node fed after the fader, or None for the master.
     pub out: Option<u16>,
@@ -135,6 +136,7 @@ pub struct MixNode {
 impl Default for MixNode {
     fn default() -> Self {
         Self {
+            mono: false,
             fader: Fader::default(),
             out: None,
             out_on: true,
@@ -148,6 +150,7 @@ impl Default for MixNode {
 #[derive(Clone)]
 pub struct PlanRack {
     pub node: u16,
+    pub sidechains: Vec<(u128, u16)>,
     pub opener: Arc<dyn RackOpener>,
     /// Where its output waits for the callback. Handed from plan to plan
     /// while the rack stays the same, so an edit does not cut a tail.
@@ -288,14 +291,18 @@ impl MixPlan {
                 || from.sends.iter().any(|s| usize::from(s.to) == to)
         };
         let mut needed = vec![false; n];
+        let listens = |to: usize, source: usize| {
+            self.nodes[to].rack.and_then(|r| self.racks.get(usize::from(r)))
+                .is_some_and(|rack| rack.sidechains.iter().any(|&(_, key)| usize::from(key) == source))
+        };
         // Edges run upward, so walking down decides each node after every
         // node it could feed.
         for m in (0..n).rev() {
             let from = &self.nodes[m];
-            needed[m] = feeds(from, n)
+            needed[m] = feeds(from, n) || listens(n, m)
                 || (m + 1..n).any(|k| {
                     needed[k]
-                        && (feeds(from, k)
+                        && (feeds(from, k) || listens(k, m)
                             || self.nodes[k].duck.is_some_and(|d| usize::from(d.key) == m))
                 });
         }
