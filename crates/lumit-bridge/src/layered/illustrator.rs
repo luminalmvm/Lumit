@@ -86,33 +86,14 @@ impl AiBuild<'_> {
         &mut self,
         record: &lumit_media::ai::AiLayer,
         paths: &[lumit_media::ai::paths::AiPath],
-        inside: Option<u32>,
+        (inside, depth): (Option<u32>, usize),
         members: &[usize],
         within: (u32, u32),
     ) -> Vec<Layer> {
         use lumit_media::ai::AiKind;
         let sub = |at: u32| record.sublayers.get(at as usize);
-        let child = |path: usize| {
-            let mut at = paths.get(path)?.owner?;
-            loop {
-                if Some(at) == inside {
-                    return None;
-                }
-                let parent = sub(at)?.parent;
-                if parent == inside {
-                    return Some(at);
-                }
-                at = parent?;
-            }
-        };
-        let mut blocks: Vec<(Option<u32>, Vec<usize>)> = Vec::new();
-        for &path in members {
-            let holder = child(path);
-            match blocks.last_mut() {
-                Some((last, list)) if *last == holder => list.push(path),
-                _ => blocks.push((holder, vec![path])),
-            }
-        }
+        let owner = |path: usize| paths.get(path)?.owner;
+        let blocks = blocks(record, (inside, depth), members, owner);
         let (mut shapes, mut groups) = (0, 0);
         let mut out = Vec::new();
         for (holder, list) in blocks {
@@ -134,7 +115,7 @@ impl AiBuild<'_> {
                 continue;
             };
             let size = self.comp_size;
-            let layers = self.objects(record, paths, Some(at), &list, size);
+            let layers = self.objects(record, paths, (Some(at), depth + 1), &list, size);
             if layers.is_empty() {
                 continue;
             }
@@ -202,33 +183,14 @@ impl AiBuild<'_> {
         &mut self,
         index: usize,
         record: &lumit_media::ai::AiLayer,
-        inside: Option<u32>,
+        (inside, depth): (Option<u32>, usize),
         name: &str,
         list: &[usize],
         within: (u32, u32),
     ) -> Vec<Layer> {
         let sub = |at: u32| record.sublayers.get(at as usize);
-        let child = |piece: usize| {
-            let mut at = record.pieces.get(piece)?.sublayer?;
-            loop {
-                if Some(at) == inside {
-                    return None;
-                }
-                let parent = sub(at)?.parent;
-                if parent == inside {
-                    return Some(at);
-                }
-                at = parent?;
-            }
-        };
-        let mut blocks: Vec<(Option<u32>, Vec<usize>)> = Vec::new();
-        for &piece in list {
-            let holder = child(piece);
-            match blocks.last_mut() {
-                Some((last, members)) if *last == holder => members.push(piece),
-                _ => blocks.push((holder, vec![piece])),
-            }
-        }
+        let owner = |piece: usize| record.pieces.get(piece)?.sublayer;
+        let blocks = blocks(record, (inside, depth), list, owner);
         let mut out = Vec::new();
         let mut groups = 0;
         for (holder, members) in blocks {
@@ -261,7 +223,8 @@ impl AiBuild<'_> {
             if nests {
                 let size = self.comp_size;
                 let own = if live_paint { "Path" } else { name.as_str() };
-                let layers = self.pieces(index, record, Some(at), own, &members, size);
+                let inner = (Some(at), depth + 1);
+                let layers = self.pieces(index, record, inner, own, &members, size);
                 if layers.is_empty() {
                     continue;
                 }
@@ -340,11 +303,11 @@ pub(super) fn ai_ops(
         let inner = if how == BridgeAiImport::Shapes {
             shapes.get(&(artboard, index)).map(|paths| {
                 let all: Vec<usize> = (0..paths.len()).collect();
-                build.objects(record, paths, None, &all, comp_size)
+                build.objects(record, paths, (None, 0), &all, comp_size)
             })
         } else if how != BridgeAiImport::Layers && !record.pieces.is_empty() {
             let all: Vec<usize> = (0..record.pieces.len()).collect();
-            Some(build.pieces(index, record, None, &record.name, &all, comp_size))
+            Some(build.pieces(index, record, (None, 0), &record.name, &all, comp_size))
         } else {
             None
         };
@@ -363,6 +326,40 @@ pub(super) fn ai_ops(
     }
     layers.reverse();
     filed(name, build.items, layers, Vec::new(), comp, first_index)
+}
+
+fn blocks(
+    record: &lumit_media::ai::AiLayer,
+    (inside, depth): (Option<u32>, usize),
+    members: &[usize],
+    owner: impl Fn(usize) -> Option<u32>,
+) -> Vec<(Option<u32>, Vec<usize>)> {
+    let sub = |at: u32| record.sublayers.get(at as usize);
+    let child = |member: usize| {
+        if depth >= MAX_GROUP_DEPTH {
+            return None;
+        }
+        let mut at = owner(member)?;
+        loop {
+            if Some(at) == inside {
+                return None;
+            }
+            let parent = sub(at)?.parent;
+            if parent == inside {
+                return Some(at);
+            }
+            at = parent?;
+        }
+    };
+    let mut blocks: Vec<(Option<u32>, Vec<usize>)> = Vec::new();
+    for &member in members {
+        let holder = child(member);
+        match blocks.last_mut() {
+            Some((last, list)) if *last == holder => list.push(member),
+            _ => blocks.push((holder, vec![member])),
+        }
+    }
+    blocks
 }
 
 pub(super) fn ai_blend(name: &str) -> BlendMode {
