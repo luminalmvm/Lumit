@@ -2332,7 +2332,11 @@ mod tests {
         match gpu::GpuFlow::new(ctx) {
             Ok(g) => Some(g),
             Err(e) => {
-                assert_ne!(std::env::var("LUMIT_REQUIRE_GPU").as_deref(), Ok("1"), "{e}");
+                assert_ne!(
+                    std::env::var("LUMIT_REQUIRE_GPU").as_deref(),
+                    Ok("1"),
+                    "{e}"
+                );
                 eprintln!("skipping: flow pipelines failed: {e}");
                 None
             }
@@ -2463,7 +2467,9 @@ mod tests {
         let (small, back) = g.flow_pair_textures(&ta, &tb, &half).expect("half res");
         assert_eq!((small.w, small.h), (w / 2, h / 2));
         let (u, v, c) = field_to_size(&small, &confidence(&small, &back), w, h);
-        let tex = g.field_texture(&ta, &tb, &half, true).expect("resident field");
+        let tex = g
+            .field_texture(&ta, &tb, &half, true)
+            .expect("resident field");
         let pixels = lumit_gpu::ColourEngine::new(&ctx)
             .readback_linear_f32(&ctx, &tex)
             .expect("resident field readback");

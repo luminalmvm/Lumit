@@ -15,8 +15,8 @@
 //! and bought nothing, since a bilinear read of a bilinearly-upsampled field is
 //! a bilinear read of the field.
 
-use lumit_gpu::pipeline_cache::DevicePipelines as _;
 use crate::{FlowField, FlowSettings};
+use lumit_gpu::pipeline_cache::DevicePipelines as _;
 use lumit_gpu::GpuContext;
 
 use crate::gpu::FlowError;

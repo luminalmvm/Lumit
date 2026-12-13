@@ -5,10 +5,10 @@
 //! The maths lives in `lumit_core::haze`, the oracle this kernel is compared
 //! against.
 
-use crate::pipeline_cache::DevicePipelines as _;
 use super::lighting::{air_params, map_layout, LightingLight, ShadowCasters};
 use super::{work_texture, FxEngine};
 use crate::mesh::shadow::ShadowMaps;
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 use bytemuck::Zeroable;
 

@@ -25,10 +25,11 @@
 //! export == the written file by construction — gated by the bit-identity
 //! matrix in this file's tests.
 
-mod prepare_sources;
-mod preview_frame;
+pub mod engines;
 #[cfg(not(target_arch = "wasm32"))]
 mod prepare_graphics;
+mod prepare_sources;
+mod preview_frame;
 
 use crate::decode::{CompFrame, CompJob, DecodePool};
 use crate::mix::jobs::AudioJob;
@@ -643,60 +644,14 @@ impl PreparedFrame {
 }
 
 impl HeadlessRenderer {
-    /// Build a headless renderer, acquiring a GPU adapter and compiling the
-    /// shader engines. `Err` when no adapter exists (the bridge turns this into
-    /// its "no adapter" state) or the device request fails.
-    pub fn new() -> Result<Self, String> {
-        let gpu = lumit_gpu::GpuContext::headless().map_err(|e| e.to_string())?;
-        let colour = lumit_gpu::ColourEngine::new(&gpu);
-        let compositor = lumit_gpu::composite::Compositor::new(&gpu);
-        let fx = Arc::new(lumit_gpu::engines::EffectEngines::default());
-        let scope = lumit_gpu::scope::ScopeEngine::new(&gpu);
-        Ok(Self::from_engines(gpu, colour, Arc::new(compositor), fx, scope))
-    }
-
-    /// A renderer around the device and engines another one has finished
-    /// with ([`Self::into_engines`]). Its caches, probes and decoders are new,
-    /// so nothing of the last project comes with them.
-    #[must_use]
-    pub fn reusing(shared: lumit_gpu::engines::SharedGpu) -> Self {
-        shared.reset();
+    fn from_engines(engines: engines::Engines) -> Self {
         let lumit_gpu::engines::SharedGpu {
-            ctx,
+            ctx: gpu,
             colour,
             compositor,
             fx,
             scope,
-        } = shared;
-        Self::from_engines(ctx, colour, compositor, fx, scope)
-    }
-
-    /// The device and engines back out of a renderer, for the next one.
-    /// `None` when a render unwound and left the engines behind (see
-    /// `parts`), and the next renderer then builds its own.
-    #[must_use]
-    pub fn into_engines(self) -> Option<lumit_gpu::engines::SharedGpu> {
-        let Self {
-            gpu, parts, scope, ..
-        } = self;
-        let parts = parts?;
-        parts.compositor.drop_attachment();
-        Some(lumit_gpu::engines::SharedGpu {
-            ctx: gpu,
-            colour: parts.colour,
-            compositor: parts.compositor,
-            fx: parts.fx,
-            scope,
-        })
-    }
-
-    fn from_engines(
-        gpu: lumit_gpu::GpuContext,
-        colour: lumit_gpu::ColourEngine,
-        compositor: Arc<lumit_gpu::composite::Compositor>,
-        fx: Arc<lumit_gpu::engines::EffectEngines>,
-        scope: lumit_gpu::scope::ScopeEngine,
-    ) -> Self {
+        } = engines.gpu;
         lumit_core::largest_picture::set_card(gpu.device.limits().max_texture_dimension_2d);
         // The intermediate store holds frame-sized textures across frames, so
         // it is registered with the governor rather than spending the card
@@ -716,7 +671,7 @@ impl HeadlessRenderer {
         // The handles are reference-counted, so this shares it.
         let pool = DecodePool::with_gpu(&gpu);
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-        let video_sources = crate::vulkan_sources::VideoSources::new(&gpu);
+        let video_sources = crate::vulkan_sources::VideoSources::start(&gpu, engines.video);
         // One ledger for the whole renderer, taken before the device moves into
         // the struct: every store below that holds frame-sized memory registers
         // against this one account (docs/13 §3).
@@ -1402,7 +1357,7 @@ impl HeadlessRenderer {
         if queues.encode_operations == 0 {
             return None;
         }
-        crate::vulkan_video::media_device(&self.gpu).ok()
+        self.video_sources.media_device()
     }
 
     #[cfg(all(windows, feature = "desktop-vulkan"))]
@@ -4797,7 +4752,8 @@ pub(crate) mod tests {
                     clip(r(0, 1), r(1, 1), r(0, 1)),
                     clip(r(1, 1), r(1, 1), r(2, 1)),
                     clip(r(3, 2), r(1, 1), r(4, 1)),
-                ],
+                ]
+                .into(),
             },
         );
 
@@ -4862,7 +4818,13 @@ pub(crate) mod tests {
             seconds: r(1, 2),
             shape: FadeShape::Linear,
         };
-        push_layer(&mut doc, outer, LayerKind::Sequence { clips: vec![clip] });
+        push_layer(
+            &mut doc,
+            outer,
+            LayerKind::Sequence {
+                clips: vec![clip].into(),
+            },
+        );
 
         let mut builder = AudioJobsBuilder::new();
         seed_has_audio(&doc, song);
@@ -4915,7 +4877,13 @@ pub(crate) mod tests {
             r(1, 1),
         );
         only.effects = vec![lumit_core::fx::builtins::instantiate("blur").expect("a blur exists")];
-        push_layer(&mut doc, comp, LayerKind::Sequence { clips: vec![only] });
+        push_layer(
+            &mut doc,
+            comp,
+            LayerKind::Sequence {
+                clips: vec![only].into(),
+            },
+        );
         if let Some(ProjectItem::Composition(c)) = doc.item_mut(comp) {
             c.layers[0].effects =
                 vec![lumit_core::fx::builtins::instantiate("blur").expect("blur")];
@@ -5419,7 +5387,7 @@ pub(crate) mod tests {
             let (head, tail) = (clip(Rational::ZERO), clip(half));
             first_clip = head.id;
             music.kind = LayerKind::Sequence {
-                clips: vec![head, tail],
+                clips: vec![head, tail].into(),
             };
         }
 
@@ -7395,7 +7363,7 @@ pub(crate) mod tests {
             c.layers = vec![matrix_layer(
                 "Cut",
                 LayerKind::Sequence {
-                    clips: vec![first, second],
+                    clips: vec![first, second].into(),
                 },
                 64,
                 64,
@@ -7499,7 +7467,14 @@ pub(crate) mod tests {
             let clips = vec![a, b];
             comp_of(
                 doc,
-                matrix_layer("Cut", LayerKind::Sequence { clips }, 64, 64),
+                matrix_layer(
+                    "Cut",
+                    LayerKind::Sequence {
+                        clips: clips.into(),
+                    },
+                    64,
+                    64,
+                ),
             )
         };
         let footage = ClipSource::Footage;
@@ -7619,7 +7594,9 @@ pub(crate) mod tests {
                 );
                 let mut layer = matrix_layer(
                     &format!("Video {i}"),
-                    LayerKind::Sequence { clips: vec![clip] },
+                    LayerKind::Sequence {
+                        clips: vec![clip].into(),
+                    },
                     w,
                     h,
                 );
@@ -7720,7 +7697,10 @@ pub(crate) mod tests {
             let echo_doc = DocumentStore::new(echo_doc).snapshot();
             let frame = 15;
             renderer.clear_decoded();
-            renderer.video_sources = crate::vulkan_sources::VideoSources::new(&renderer.gpu);
+            renderer.video_sources = crate::vulkan_sources::VideoSources::start(
+                &renderer.gpu,
+                crate::vulkan_sources::VideoDevice::open(&renderer.gpu),
+            );
             renderer.prefetch_wants(&echo_doc, id, frame, quality);
             let (gpu, _, _) = renderer
                 .render_preview(&echo_doc, id, frame, quality, 1.0)
@@ -7732,13 +7712,15 @@ pub(crate) mod tests {
                     let eligible = crate::vulkan_sources::eligible_jobs(jobs);
                     let details: Vec<_> = jobs
                         .iter()
-                        .map(|job| (
-                            job.source_frame,
-                            job.temporal.clone(),
-                            job.cuts.len(),
-                            job.shutter.len(),
-                            job.needs_host,
-                        ))
+                        .map(|job| {
+                            (
+                                job.source_frame,
+                                job.temporal.clone(),
+                                job.cuts.len(),
+                                job.shutter.len(),
+                                job.needs_host,
+                            )
+                        })
                         .collect();
                     panic!("Echo source stays in GPU memory: {details:?}, eligible: {eligible:?}")
                 })

@@ -119,8 +119,8 @@ fn run(
     println!("{label:44} {ms:7.2} ms/frame  ({:.1} fps)", 1000.0 / ms);
 }
 
-#[cfg(all(windows, feature = "shared-texture"))]
-fn run_present(
+#[cfg(all(any(windows, target_os = "linux"), feature = "desktop-vulkan"))]
+fn run_publish(
     label: &str,
     r: &mut HeadlessRenderer,
     doc: &std::sync::Arc<Document>,
@@ -132,14 +132,15 @@ fn run_present(
         let p = r
             .render_prepared(doc, comp, f, quality(scale), true, false)
             .expect("render");
-        r.present_prepared(&p, 0).expect("present");
+        r.present_prepared(&p, 0).expect("publish");
     }
     let ms = start.elapsed().as_secs_f64() * 1000.0 / N as f64;
     println!("{label:44} {ms:7.2} ms/frame  ({:.1} fps)", 1000.0 / ms);
 }
 
 fn main() {
-    let path = std::path::Path::new("C:/tmp/test1080p60.mp4");
+    let file = std::env::args_os().nth(1).expect("Pass a video file");
+    let path = std::path::Path::new(&file);
 
     for (label, tw) in [
         ("decode sequential, native width", None),
@@ -220,17 +221,17 @@ fn main() {
         0.25,
     );
 
-    #[cfg(all(windows, feature = "shared-texture"))]
+    #[cfg(all(any(windows, target_os = "linux"), feature = "desktop-vulkan"))]
     {
-        run_present(
-            "footage comp, warm, render+present, 1.0",
+        run_publish(
+            "footage comp, warm, render+publish, 1.0",
             &mut r,
             &doc,
             comp,
             1.0,
         );
-        run_present(
-            "footage comp, warm, render+present, 0.25",
+        run_publish(
+            "footage comp, warm, render+publish, 0.25",
             &mut r,
             &doc,
             comp,

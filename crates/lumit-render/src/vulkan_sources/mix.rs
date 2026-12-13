@@ -144,10 +144,10 @@ mod tests {
     use lumit_core::pixels::{dissolve_rgba, letterbox_resize, Resample};
 
     #[test]
-    fn a_mixed_size_dissolve_matches_the_cpu_fit() {
+    fn a_mixed_size_dissolve_matches_the_cpu_fit() -> Result<(), Box<dyn std::error::Error>> {
         let Some(ctx) = lumit_gpu::test_support::lease() else {
             lumit_gpu::no_adapter();
-            return;
+            return Ok(());
         };
         let colour = lumit_gpu::ColourEngine::new(&ctx);
         let mix = Mix::new(&ctx);
@@ -170,12 +170,13 @@ mod tests {
             let next = colour.upload_srgb8(&ctx, &b, bw, bh);
             let result = mix.frame(&ctx, &first, &next, 0.4, Mode::Dissolve);
             let display = colour.snapshot_display(&ctx, &result);
-            let actual = colour.readback8(&ctx, &display).unwrap();
+            let actual = colour.readback8(&ctx, &display)?;
             let fitted = letterbox_resize(&a, aw, ah, bw, bh, Resample::Fast);
             dissolve_rgba(&mut b, Some(&fitted), f64::from(0.4f32));
             assert_eq!(actual.len(), b.len());
             let error = actual.iter().zip(b).map(|(a, b)| a.abs_diff(b)).max();
             assert!(error.is_some_and(|e| e <= 2), "dissolve error {error:?}");
         }
+        Ok(())
     }
 }

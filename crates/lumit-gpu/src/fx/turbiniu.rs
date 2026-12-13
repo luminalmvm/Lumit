@@ -1,6 +1,6 @@
-use crate::pipeline_cache::DevicePipelines as _;
 use super::lens_blur::{bind_layout, scratch, Slot};
 use super::{at_depth, work_texture, FxEngine};
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 use wgpu::util::DeviceExt;
 

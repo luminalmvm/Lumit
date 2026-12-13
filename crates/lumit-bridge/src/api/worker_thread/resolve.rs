@@ -80,7 +80,7 @@ impl Drop for Transfer {
 pub(crate) enum Preview {
     Memory(u32, u32, Vec<u8>),
     #[cfg(all(windows, feature = "desktop-vulkan"))]
-    Shared(u32, u32, lumit_render::resolve_vulkan::Picture),
+    Shared(u32, u32, Box<lumit_render::resolve_vulkan::Picture>),
 }
 
 #[frb(ignore)]
@@ -185,7 +185,7 @@ pub(super) fn frame(
         return Ok(Preview::Shared(
             width,
             height,
-            state.renderer.export_resolve_frame(&prepared)?,
+            Box::new(state.renderer.export_resolve_frame(&prepared)?),
         ));
     }
     if gpu {
@@ -232,7 +232,7 @@ fn serve(mut stream: TcpStream, project: ProjectReference, token: String) -> std
     #[cfg(windows)]
     let mut transfer: Option<Transfer> = None;
     #[cfg(all(windows, feature = "desktop-vulkan"))]
-    let mut lease: Option<lumit_render::resolve_vulkan::Picture> = None;
+    let mut lease: Option<Box<lumit_render::resolve_vulkan::Picture>> = None;
     loop {
         // Probe before consuming a packet, so an idle timeout cannot discard
         // half a length prefix and desynchronise the next frame request.

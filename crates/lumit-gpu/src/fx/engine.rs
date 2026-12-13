@@ -295,19 +295,20 @@ impl FxEngine {
                                zeroed: bool|
          -> EffectPipeline {
             let (device, layout, shader) = (ctx.device.clone(), layout.clone(), shader.clone());
-            let pipeline: EffectPipeline = std::sync::Arc::new(std::sync::LazyLock::new(Box::new(move || {
-                device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
-                    label: Some(name),
-                    layout: Some(&layout),
-                    module: &shader,
-                    entry_point: Some(entry),
-                    compilation_options: wgpu::PipelineCompilationOptions {
-                        zero_initialize_workgroup_memory: zeroed,
-                        ..Default::default()
-                    },
-                    cache: None,
-                })
-            })));
+            let pipeline: EffectPipeline =
+                std::sync::Arc::new(std::sync::LazyLock::new(Box::new(move || {
+                    device.cached_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+                        label: Some(name),
+                        layout: Some(&layout),
+                        module: &shader,
+                        entry_point: Some(entry),
+                        compilation_options: wgpu::PipelineCompilationOptions {
+                            zero_initialize_workgroup_memory: zeroed,
+                            ..Default::default()
+                        },
+                        cache: None,
+                    })
+                })));
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
             builtins.borrow_mut().push(pipeline.clone());
             pipeline
@@ -378,7 +379,10 @@ impl FxEngine {
         // module (docs/08 §3.37, §3.38). One twin of `lumit_core::fx::noise`,
         // not one per effect.
         let fractal_noise_mod = module(
-            concat!(include_str!("../fx_noise_core.wgsl"), include_str!("../fx_fractal_noise.wgsl")),
+            concat!(
+                include_str!("../fx_noise_core.wgsl"),
+                include_str!("../fx_fractal_noise.wgsl")
+            ),
             "fx-fractal-noise",
         );
         let beam_mod = module(include_str!("../fx_beam.wgsl"), "fx-beam");
@@ -389,17 +393,26 @@ impl FxEngine {
         // Scribble's waver is the shared lattice read as a displacement, so
         // the noise core is prepended exactly as Fractal noise's is.
         let path_draw_mod = module(
-            concat!(include_str!("../fx_noise_core.wgsl"), include_str!("../fx_pathdraw.wgsl")),
+            concat!(
+                include_str!("../fx_noise_core.wgsl"),
+                include_str!("../fx_pathdraw.wgsl")
+            ),
             "fx-path-draw",
         );
         // The grain is the shared lattice, so the noise core is prepended
         // exactly as Fractal noise's is.
         let add_grain_mod = module(
-            concat!(include_str!("../fx_noise_core.wgsl"), include_str!("../fx_addgrain.wgsl")),
+            concat!(
+                include_str!("../fx_noise_core.wgsl"),
+                include_str!("../fx_addgrain.wgsl")
+            ),
             "fx-add-grain",
         );
         let turbdisplace_mod = module(
-            concat!(include_str!("../fx_noise_core.wgsl"), include_str!("../fx_turbdisplace.wgsl")),
+            concat!(
+                include_str!("../fx_noise_core.wgsl"),
+                include_str!("../fx_turbdisplace.wgsl")
+            ),
             "fx-turbulent-displace",
         );
         let tile_mod = module(include_str!("../fx_tile.wgsl"), "fx-tile");
@@ -418,7 +431,10 @@ impl FxEngine {
         let mesh_warp_mod = module(include_str!("../fx_meshwarp.wgsl"), "fx-mesh-warp");
         let warp_mod = module(include_str!("../fx_warp.wgsl"), "fx-warp");
         let roughen_edges_mod = module(
-            concat!(include_str!("../fx_noise_core.wgsl"), include_str!("../fx_roughenedges.wgsl")),
+            concat!(
+                include_str!("../fx_noise_core.wgsl"),
+                include_str!("../fx_roughenedges.wgsl")
+            ),
             "fx-roughen-edges",
         );
         let median_mod = module(include_str!("../fx_median.wgsl"), "fx-median");
@@ -427,11 +443,17 @@ impl FxEngine {
         let emboss_mod = module(include_str!("../fx_emboss.wgsl"), "fx-emboss");
         let texturize_mod = module(include_str!("../fx_texturize.wgsl"), "fx-texturize");
         let mood_lighting_mod = module(
-            concat!(include_str!("../fx_noise_core.wgsl"), include_str!("../fx_mood_lighting.wgsl")),
+            concat!(
+                include_str!("../fx_noise_core.wgsl"),
+                include_str!("../fx_mood_lighting.wgsl")
+            ),
             "fx-mood-lighting",
         );
         let pixel_sort_mod = module(
-            concat!(include_str!("../fx_noise_core.wgsl"), include_str!("../fx_pixelsort.wgsl")),
+            concat!(
+                include_str!("../fx_noise_core.wgsl"),
+                include_str!("../fx_pixelsort.wgsl")
+            ),
             "fx-pixel-sort",
         );
         let broadcast_safe_mod = module(
@@ -451,14 +473,20 @@ impl FxEngine {
         );
         let iris_wipe_mod = module(include_str!("../fx_iriswipe.wgsl"), "fx-iris-wipe");
         let luma_fade_mod = module(
-            concat!(include_str!("../fx_noise_core.wgsl"), include_str!("../fx_lumafade.wgsl")),
+            concat!(
+                include_str!("../fx_noise_core.wgsl"),
+                include_str!("../fx_lumafade.wgsl")
+            ),
             "fx-luma-fade",
         );
         let srgb_curve_mod = module(include_str!("../fx_srgbcurve.wgsl"), "fx-srgb-curve");
         // The per-card shuffle is the shared hash, so the noise core is
         // prepended exactly as Fractal noise's and Roughen edges' are.
         let card_wipe_mod = module(
-            concat!(include_str!("../fx_noise_core.wgsl"), include_str!("../fx_cardwipe.wgsl")),
+            concat!(
+                include_str!("../fx_noise_core.wgsl"),
+                include_str!("../fx_cardwipe.wgsl")
+            ),
             "fx-card-wipe",
         );
         let transform_mod = module(include_str!("../fx_transform.wgsl"), "fx-transform");
@@ -467,17 +495,24 @@ impl FxEngine {
         let flicker_mod = module(include_str!("../fx_flicker.wgsl"), "fx-flicker");
         let premultiply_mod = module(include_str!("../fx_premultiply.wgsl"), "fx-premultiply");
         let light_leak_mod = module(
-            concat!(include_str!("../fx_noise_core.wgsl"), include_str!("../fx_light_leak.wgsl")),
+            concat!(
+                include_str!("../fx_noise_core.wgsl"),
+                include_str!("../fx_light_leak.wgsl")
+            ),
             "fx-light-leak",
         );
         let slices_mod = module(
-            concat!(include_str!("../fx_noise_core.wgsl"), include_str!("../fx_slices.wgsl")),
+            concat!(
+                include_str!("../fx_noise_core.wgsl"),
+                include_str!("../fx_slices.wgsl")
+            ),
             "fx-slices",
         );
         let glow_mod = module(include_str!("../fx_glow.wgsl"), "fx-glow");
         let glow_exp_mod = module(include_str!("../fx_glow_exp.wgsl"), "fx-glow-exp");
         let block_glitch_mod = module(include_str!("../fx_block_glitch.wgsl"), "fx-block-glitch");
-        let shatter_burst_mod = module(include_str!("../fx_shatter_burst.wgsl"), "fx-shatter-burst");
+        let shatter_burst_mod =
+            module(include_str!("../fx_shatter_burst.wgsl"), "fx-shatter-burst");
         let scanlines_mod = module(include_str!("../fx_scanlines.wgsl"), "fx-scanlines");
         let echo_mod = module(include_str!("../fx_echo.wgsl"), "fx-echo");
         let motion_blur_mod = module(include_str!("../fx_motionblur.wgsl"), "fx-motion-blur");
@@ -493,7 +528,10 @@ impl FxEngine {
         // The layer modes' maths is shared with Particulate's Particle blend,
         // so it is prepended the way the noise core is.
         let blend_mix_mod = module(
-            concat!(include_str!("../fx_blend_core.wgsl"), include_str!("../fx_blend_mix.wgsl")),
+            concat!(
+                include_str!("../fx_blend_core.wgsl"),
+                include_str!("../fx_blend_mix.wgsl")
+            ),
             "fx-blend-mix",
         );
         let lut_mod = module(include_str!("../fx_lut.wgsl"), "fx-lut");

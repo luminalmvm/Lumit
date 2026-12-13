@@ -25,7 +25,14 @@ fn benchmark_vod_scrubbing() {
     comp.duration = Duration(span);
     comp.frame_rate = FrameRate::new(60, 1).unwrap();
     let clip = Clip::new(ClipSource::Footage(item), zero, span, zero, span);
-    let mut layer = matrix_layer("VOD", LayerKind::Sequence { clips: vec![clip] }, 1920, 1080);
+    let mut layer = matrix_layer(
+        "VOD",
+        LayerKind::Sequence {
+            clips: vec![clip].into(),
+        },
+        1920,
+        1080,
+    );
     layer.out_point = CompTime(span);
     if std::env::var_os("LUMIT_SCRUB_ACROSS_TRACKS").is_some() {
         comp.layers = (0..8)

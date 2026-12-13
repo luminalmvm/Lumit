@@ -588,21 +588,15 @@ impl FxEngine {
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(
-                        &ctx.image_view(src),
-                    ),
+                    resource: wgpu::BindingResource::TextureView(&ctx.image_view(src)),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
-                    resource: wgpu::BindingResource::TextureView(
-                        &ctx.image_view(orig),
-                    ),
+                    resource: wgpu::BindingResource::TextureView(&ctx.image_view(orig)),
                 },
                 wgpu::BindGroupEntry {
                     binding: 2,
-                    resource: wgpu::BindingResource::TextureView(
-                        &ctx.image_view(dst),
-                    ),
+                    resource: wgpu::BindingResource::TextureView(&ctx.image_view(dst)),
                 },
                 wgpu::BindGroupEntry {
                     binding: 3,

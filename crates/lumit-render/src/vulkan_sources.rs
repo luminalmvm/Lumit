@@ -30,9 +30,35 @@ pub(crate) struct VideoSources {
     idle: VecDeque<(ReaderKey, Stream)>,
 }
 
-impl VideoSources {
-    pub(crate) fn new(ctx: &GpuContext) -> Self {
+pub(crate) struct VideoDevice {
+    device: Option<MediaDevice>,
+    mix: Option<mix::Mix>,
+}
+
+impl VideoDevice {
+    pub(crate) fn open(ctx: &GpuContext) -> Self {
         let device = media_device(ctx).ok();
+        Self {
+            mix: device.as_ref().map(|_| mix::Mix::new(ctx)),
+            device,
+        }
+    }
+}
+
+impl VideoSources {
+    pub(crate) fn park(self) -> VideoDevice {
+        VideoDevice {
+            device: self.device,
+            mix: self.mix,
+        }
+    }
+
+    pub(crate) fn media_device(&self) -> Option<MediaDevice> {
+        self.device.clone()
+    }
+
+    pub(crate) fn start(ctx: &GpuContext, video: VideoDevice) -> Self {
+        let VideoDevice { device, mix } = video;
         let temporal_frames = device.as_ref().map(|_| {
             let budget = ctx.ledger().budget(lumit_budget::Tier::Vram) as usize / 16;
             let mut cache = lumit_cache::ByteLru::new(budget.min(temporal::CACHE_BYTES));
@@ -40,7 +66,7 @@ impl VideoSources {
             cache
         });
         Self {
-            mix: device.as_ref().map(|_| mix::Mix::new(ctx)),
+            mix,
             device,
             temporal_frames,
             ..Self::default()
@@ -326,10 +352,17 @@ impl VideoSources {
                 return Some(texture.clone());
             }
         }
+        crate::profile::viewer::mark("decode_gpu", source_frame as u64, 0, 0);
         let frame = match decoder.frame_until(source_frame, crate::cancel::requested) {
             Err(lumit_media::MediaError::Interrupted) => return None,
             result => result.ok(),
         };
+        crate::profile::viewer::mark(
+            "decoded_gpu",
+            source_frame as u64,
+            u64::from(frame.is_some()),
+            0,
+        );
         let picture = frame.and_then(|frame| {
             let rgba = self.colour.rgba_sized(frame, job.target_width).ok()?;
             sampled_texture(ctx, rgba).ok()

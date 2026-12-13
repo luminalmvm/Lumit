@@ -200,6 +200,8 @@ pub struct FrameProfiler {
     open_stage: Cell<RenderStage>,
 }
 
+pub mod viewer;
+
 impl FrameProfiler {
     /// A recorder for `comp` at `frame`. `progress` is `None` when no bar is
     /// being drawn; `timing` false when no timings are wanted. A profiler with
@@ -235,6 +237,14 @@ impl FrameProfiler {
         if let Ok(mut ms) = self.stage_ms.try_borrow_mut() {
             ms[open.code() as usize] +=
                 now.duration_since(self.stage_mark.get()).as_secs_f32() * 1000.0;
+        }
+        if viewer::enabled() {
+            viewer::mark(
+                "stage",
+                u64::from(open.code()),
+                u64::from(next.code()),
+                now.duration_since(self.stage_mark.get()).as_micros() as u64,
+            );
         }
         self.stage_mark.set(now);
         self.open_stage.set(next);

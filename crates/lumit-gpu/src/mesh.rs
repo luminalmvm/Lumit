@@ -7,7 +7,6 @@
 //! built until the first model is drawn, so a comp with none never pays for
 //! it.
 
-use crate::pipeline_cache::DevicePipelines as _;
 use crate::composite::scaled_size;
 use crate::fx::environment::{self, EnvironmentLight};
 use crate::fx::lighting::{
@@ -15,6 +14,7 @@ use crate::fx::lighting::{
     ShadowCasters, MAX_LIT_LIGHTS,
 };
 use crate::fx::FxEngine;
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 use glam::{Mat3, Mat4, Vec3};
 use lumit_scene::ModelScene;

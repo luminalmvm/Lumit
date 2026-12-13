@@ -1,5 +1,5 @@
-use lumit_gpu::pipeline_cache::DevicePipelines as _;
 use super::{FlowError, GpuFlow};
+use lumit_gpu::pipeline_cache::DevicePipelines as _;
 use lumit_gpu::GpuContext;
 use wgpu::util::DeviceExt;
 

@@ -205,7 +205,7 @@ fn clip_graph_reads_the_selected_sound_in_the_programme() {
     );
     picture.effects.push(effect);
     row.kind = LayerKind::Sequence {
-        clips: vec![picture],
+        clips: vec![picture].into(),
     };
     doc.items.push(ProjectItem::Composition(design));
 

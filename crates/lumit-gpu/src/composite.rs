@@ -12,14 +12,14 @@ use crate::{ColourEngine, GpuContext};
 use glam::Mat4;
 
 mod attachments;
-#[cfg(not(target_arch = "wasm32"))]
-#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-mod warm;
 mod cut;
 mod display;
 mod join;
 mod motion_blur;
 pub mod order;
+#[cfg(not(target_arch = "wasm32"))]
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+mod warm;
 
 /// Premultiplied "over": the alpha component of every composite blend state,
 /// and the colour component of Normal.
@@ -1002,7 +1002,12 @@ impl Compositor {
                 cut,
             ))
         };
-        if let Some(pipeline) = self.pipelines.lock().ok().and_then(|map| map.get(&key).cloned()) {
+        if let Some(pipeline) = self
+            .pipelines
+            .lock()
+            .ok()
+            .and_then(|map| map.get(&key).cloned())
+        {
             return pipeline;
         }
         let built = build();

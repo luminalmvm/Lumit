@@ -184,8 +184,9 @@ pub(crate) fn publish(gpu: &GpuContext, texture: &wgpu::Texture) -> Result<Pictu
 mod tests {
     #[test]
     #[ignore = "requires a Vulkan GPU, matching CUDA/OpenCL drivers and the OFX test executable"]
-    fn resolve_imports_vulkan_pixels_in_another_process() {
-        let gpu = lumit_gpu::GpuContext::headless().unwrap();
+    fn resolve_imports_vulkan_pixels_in_another_process() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let gpu = lumit_gpu::GpuContext::headless()?;
         let size = wgpu::Extent3d {
             width: 65,
             height: 3,
@@ -214,13 +215,14 @@ mod tests {
             },
             size,
         );
-        let picture = super::publish(&gpu, &image).unwrap();
-        let status =
-            std::process::Command::new(std::env::var_os("LUMIT_RESOLVE_INTEROP_TEST").unwrap())
-                .arg(std::process::id().to_string())
-                .args(picture.descriptor().map(|n| n.to_string()))
-                .status()
-                .unwrap();
+        let picture = super::publish(&gpu, &image)?;
+        let status = std::process::Command::new(
+            std::env::var_os("LUMIT_RESOLVE_INTEROP_TEST").ok_or("missing interop probe")?,
+        )
+        .arg(std::process::id().to_string())
+        .args(picture.descriptor().map(|n| n.to_string()))
+        .status()?;
         assert!(status.success());
+        Ok(())
     }
 }

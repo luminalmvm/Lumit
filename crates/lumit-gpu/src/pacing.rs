@@ -42,7 +42,8 @@ impl crate::GpuContext {
             };
             queue.push_back(index);
             let retire = queue.len().saturating_sub(most);
-            queue.drain(..retire).last()
+            let mut retired = queue.drain(..retire);
+            retired.next_back()
         };
         // A lost device answers no wait.
         if let Some(oldest) = oldest.filter(|_| !self.device_lost()) {

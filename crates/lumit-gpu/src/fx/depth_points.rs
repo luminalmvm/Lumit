@@ -1,5 +1,5 @@
-use crate::pipeline_cache::DevicePipelines as _;
 use super::{work_texture, FxEngine};
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 
 /// The format one over clip w is laid down in, as Particulate's in the scene.

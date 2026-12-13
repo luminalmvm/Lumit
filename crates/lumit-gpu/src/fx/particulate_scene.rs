@@ -3,9 +3,9 @@
 //! over clip w beside the picture for the compositor to join it with the 3D
 //! layers by (`fx_particulate_scene.wgsl`).
 
-use crate::pipeline_cache::DevicePipelines as _;
 use super::particulate::{scan_len, ParticulateOp, EVAL_WORKGROUP, SCAN_BLOCK, SCAN_HEAD};
 use super::{work_texture, FxEngine};
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 
 /// [`ParticulateOp::blend`]'s Add and Screen, which the card's own blending

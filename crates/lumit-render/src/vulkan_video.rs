@@ -121,34 +121,38 @@ mod tests {
 
     #[test]
     #[ignore = "requires a Vulkan decoder for LUMIT_VULKAN_TEST_MEDIA"]
-    fn vulkan_readback_after_seeking() {
-        compare_reader_to_reference(true);
+    fn vulkan_readback_after_seeking() -> Result<(), Box<dyn std::error::Error>> {
+        compare_reader_to_reference(true)?;
+        Ok(())
     }
 
     #[test]
     #[ignore = "requires media the selected Vulkan adapter cannot decode"]
-    fn unsupported_vulkan_profile_uses_software() {
-        compare_reader_to_reference(false);
+    fn unsupported_vulkan_profile_uses_software() -> Result<(), Box<dyn std::error::Error>> {
+        compare_reader_to_reference(false)?;
+        Ok(())
     }
 
-    fn compare_reader_to_reference(expect_hardware: bool) {
-        let ctx = GpuContext::headless().unwrap();
+    fn compare_reader_to_reference(
+        expect_hardware: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let ctx = GpuContext::headless()?;
         lumit_media::decode::report_hardware_to(|line| eprintln!("{line}"));
-        let _device = media_device(&ctx).unwrap();
-        let path = PathBuf::from(std::env::var_os("LUMIT_VULKAN_TEST_MEDIA").unwrap());
-        let index = lumit_media::index::load_or_build_index(&path, None).unwrap();
+        let _device = media_device(&ctx)?;
+        let path =
+            PathBuf::from(std::env::var_os("LUMIT_VULKAN_TEST_MEDIA").ok_or("missing test media")?);
+        let index = lumit_media::index::load_or_build_index(&path, None)?;
         let mut reference =
-            lumit_media::decode::VideoDecoder::open_with(&path, index.clone(), false).unwrap();
-        let mut reader =
-            lumit_media::decode::VideoDecoder::open_with(&path, index.clone(), true).unwrap();
+            lumit_media::decode::VideoDecoder::open_with(&path, index.clone(), false)?;
+        let mut reader = lumit_media::decode::VideoDecoder::open_with(&path, index.clone(), true)?;
         for n in [0, index.frame_count() / 2, 0] {
-            let actual = reader.frame_rgba(n, None).unwrap();
+            let actual = reader.frame_rgba(n, None)?;
             assert_eq!(
                 reader.is_hardware(),
                 expect_hardware,
                 "decoder for frame {n}"
             );
-            let expected = reference.frame_rgba(n, None).unwrap();
+            let expected = reference.frame_rgba(n, None)?;
             assert_eq!(actual.rgba.len(), expected.rgba.len());
             let worst = actual
                 .rgba
@@ -156,32 +160,32 @@ mod tests {
                 .zip(&expected.rgba)
                 .map(|(a, b)| a.abs_diff(*b))
                 .max()
-                .unwrap();
+                .ok_or("empty video")?;
             assert!(worst <= 1, "frame {n} differs by {worst}/255");
         }
+        Ok(())
     }
 
     #[test]
     #[ignore = "requires a Vulkan Video adapter and LUMIT_VULKAN_TEST_MEDIA"]
-    fn decode_on_compositor_device() {
-        let ctx = GpuContext::headless().unwrap();
-        let device = media_device(&ctx).unwrap();
-        let path = PathBuf::from(std::env::var_os("LUMIT_VULKAN_TEST_MEDIA").unwrap());
+    fn decode_on_compositor_device() -> Result<(), Box<dyn std::error::Error>> {
+        let ctx = GpuContext::headless()?;
+        let device = media_device(&ctx)?;
+        let path =
+            PathBuf::from(std::env::var_os("LUMIT_VULKAN_TEST_MEDIA").ok_or("missing test media")?);
         let cache = std::env::var_os("LUMIT_VULKAN_TEST_INDEX").map(PathBuf::from);
-        let index = lumit_media::index::load_or_build_index(&path, cache.as_deref()).unwrap();
+        let index = lumit_media::index::load_or_build_index(&path, cache.as_deref())?;
         let frame = index.frame_count() / 2;
-        let pts = index.pts_of_frame(frame).unwrap();
+        let pts = index.pts_of_frame(frame).ok_or("missing frame timestamp")?;
         let mut reference =
-            lumit_media::decode::VideoDecoder::open_with(&path, index.clone(), false).unwrap();
-        let mut reader =
-            lumit_media::decode::VideoDecoder::open_with(&path, index.clone(), true).unwrap();
-        let small = reader.frame_rgba(frame, Some(96)).unwrap();
+            lumit_media::decode::VideoDecoder::open_with(&path, index.clone(), false)?;
+        let mut reader = lumit_media::decode::VideoDecoder::open_with(&path, index.clone(), true)?;
+        let small = reader.frame_rgba(frame, Some(96))?;
         assert!(reader.is_hardware(), "CPU readers should decode on Vulkan");
-        let cpu_small = reference.frame_rgba(frame, Some(96)).unwrap();
-        let codec = lumit_media::probe::probe(&path)
-            .unwrap()
+        let cpu_small = reference.frame_rgba(frame, Some(96))?;
+        let codec = lumit_media::probe::probe(&path)?
             .video
-            .unwrap()
+            .ok_or("empty video")?
             .codec;
         let tolerance = u8::from(codec == "prores");
         assert_eq!(small.rgba.len(), cpu_small.rgba.len());
@@ -190,25 +194,26 @@ mod tests {
             .iter()
             .zip(cpu_small.rgba)
             .all(|(a, b)| a.abs_diff(b) <= tolerance));
-        let mut decoder = VulkanVideoDecoder::open(&path, index, &device.reference()).unwrap();
+        let mut decoder = VulkanVideoDecoder::open(&path, index, &device.reference())?;
         let mut converter = VulkanColour::default();
-        let rgba = converter.rgba(decoder.frame(frame).unwrap()).unwrap();
+        let rgba = converter.rgba(decoder.frame(frame)?)?;
         assert_eq!(rgba.pts, pts);
-        let texture = sampled_texture(&ctx, rgba).unwrap();
+        let texture = sampled_texture(&ctx, rgba)?;
         drop((decoder, converter, device));
         let colour = lumit_gpu::ColourEngine::new(&ctx);
         let linear = colour.linearise(&ctx, &texture);
         let shown = colour.display(&ctx, &linear, lumit_gpu::DisplayParams::NEUTRAL);
-        let actual = colour.readback8(&ctx, &shown).unwrap();
-        let expected = reference.frame_rgba(frame, None).unwrap();
+        let actual = colour.readback8(&ctx, &shown)?;
+        let expected = reference.frame_rgba(frame, None)?;
         assert_eq!(actual.len(), expected.rgba.len());
         let worst = actual
             .iter()
             .zip(&expected.rgba)
             .map(|(a, b)| a.abs_diff(*b))
             .max()
-            .unwrap();
+            .ok_or("empty video")?;
         assert!(worst <= 1, "composited RGB differs by {worst}");
         eprintln!("frame {frame}, rendered through Vulkan, maximum channel difference {worst}/255");
+        Ok(())
     }
 }

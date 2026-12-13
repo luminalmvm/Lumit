@@ -1,5 +1,5 @@
-use crate::pipeline_cache::DevicePipelines as _;
 use super::{MeshFx, COLOUR};
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 
 /// The pipeline that adds a sample's picture at the blend constant.

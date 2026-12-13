@@ -1,5 +1,6 @@
-use lumit_gpu::pipeline_cache::DevicePipelines as _;
+use crate::profile::viewer::mark;
 use ash::vk::{self, Handle};
+use lumit_gpu::pipeline_cache::DevicePipelines as _;
 use lumit_gpu::GpuContext;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -130,12 +131,8 @@ pub struct DesktopImageLease {
 }
 pub fn acquire(token: u64) -> Option<DesktopImageLease> {
     let mailbox = MAILBOXES.lock().ok()?.get(&token)?.upgrade()?;
-    let frame = {
-        let mut state = mailbox.state.lock().ok()?;
-        let frame = state.latest.clone()?;
-        state.sampled(frame.ready, Instant::now());
-        frame
-    };
+    let frame = mailbox.state.lock().ok()?.latest.clone()?;
+    mark("acquire", token, frame.ready, 0);
     let info = DesktopImageInfo {
         image: frame.image,
         format: frame.format,
@@ -149,6 +146,41 @@ pub fn acquire(token: u64) -> Option<DesktopImageLease> {
         _published: frame,
         info,
     })
+}
+
+pub fn frame_event(token: u64, ready: u64, kind: u32, micros: u64) {
+    match kind {
+        0 => {
+            let now = Instant::now();
+            let mailbox = MAILBOXES
+                .lock()
+                .ok()
+                .and_then(|map| map.get(&token).and_then(Weak::upgrade));
+            let Some(mailbox) = mailbox else { return };
+            let Ok(mut state) = mailbox.state.lock() else {
+                return;
+            };
+            if state
+                .samples
+                .back()
+                .is_some_and(|(previous, _)| *previous >= ready)
+                || state
+                    .latest
+                    .as_ref()
+                    .is_none_or(|latest| ready > latest.ready)
+            {
+                return;
+            }
+            state.sampled(ready, now);
+            drop(state);
+            mark("present", token, ready, micros);
+        }
+        1 => mark("discard", token, ready, micros),
+        2 => mark("image_wait_submit", token, ready, micros),
+        3 => mark("release_wait", token, ready, micros),
+        4 => mark("swap_acquire", token, ready, micros),
+        _ => {}
+    }
 }
 
 pub fn frame_reads(token: u64) -> u64 {
@@ -306,6 +338,7 @@ impl Viewer {
         }
         .ok_or("lost Vulkan queue")?;
         ctx.submit_viewer_release(cmd.finish());
+        mark("submit", self.token, ready, 0);
         self.value = ready;
         let submitted = Arc::clone(&self.timeline);
         let complete = Arc::new(AtomicBool::new(false));
@@ -346,7 +379,11 @@ impl Viewer {
         {
             return Err("a newer picture is already published".into());
         }
-        state.latest = Some(staged.frame);
+        let ready = staged.frame.ready;
+        let previous = state.latest.replace(staged.frame);
+        drop(state);
+        drop(previous);
+        mark("publish", self.token, ready, 0);
         Ok(self.token)
     }
 }
@@ -387,10 +424,11 @@ mod tests {
 
     #[test]
     #[ignore = "requires a Vulkan device with timeline semaphores"]
-    fn native_viewer_leases_the_original_display_images() {
-        let ctx = GpuContext::headless().unwrap();
+    fn native_viewer_leases_the_original_display_images() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let ctx = GpuContext::headless()?;
         let colours = lumit_gpu::ColourEngine::new(&ctx);
-        let mut viewer = Viewer::new(&ctx).unwrap();
+        let mut viewer = Viewer::new(&ctx)?;
         let mut held = Vec::new();
         let mut readers = Readers::default();
         for (i, code) in [23u8, 120, 199, 61, 243].into_iter().enumerate() {
@@ -399,7 +437,9 @@ mod tests {
                 .collect();
             let bgra = i % 2 != 0;
             let prepared = if i < 2 {
-                colours.upload_display8(&ctx, &rgba, 32, 8, bgra).unwrap()
+                colours
+                    .upload_display8(&ctx, &rgba, 32, 8, bgra)
+                    .ok_or("display upload")?
             } else {
                 let srgb = colours.upload_srgb8(&ctx, &rgba, 32, 8);
                 let linear = colours.linearise(&ctx, &srgb);
@@ -409,15 +449,21 @@ mod tests {
                     colours.display(&ctx, &linear, lumit_gpu::DisplayParams::NEUTRAL)
                 }
             };
-            let reference = colours.readback8(&ctx, &prepared).unwrap();
+            let reference = colours.readback8(&ctx, &prepared)?;
             let prepared = Arc::new(prepared);
-            let staged = viewer.stage(&ctx, &prepared, &mut readers).unwrap();
-            let shown = viewer.mailbox.state.lock().unwrap().latest.clone();
+            let staged = viewer.stage(&ctx, &prepared, &mut readers)?;
+            let shown = viewer
+                .mailbox
+                .state
+                .lock()
+                .map_err(|_| "poisoned mailbox")?
+                .latest
+                .clone();
             assert_ne!(shown.map(|frame| frame.image), Some(staged.frame.image));
             ctx.settle();
             assert!(staged.is_ready());
-            let token = viewer.show(staged).unwrap();
-            let lease = acquire(token).unwrap();
+            let token = viewer.show(staged)?;
+            let lease = acquire(token).ok_or("missing Viewer image")?;
             assert!(held
                 .iter()
                 .all(|(prior, _, _): &(DesktopImageLease, _, _)| prior.info.image
@@ -428,13 +474,34 @@ mod tests {
             #[allow(unsafe_code)]
             let raw = unsafe {
                 prepared
-                    .as_hal::<wgpu::hal::api::Vulkan, _, _>(|t| t.unwrap().raw_handle().as_raw())
+                    .as_hal::<wgpu::hal::api::Vulkan, _, _>(|t| t.map(|t| t.raw_handle().as_raw()))
+                    .ok_or("expected Vulkan")?
             };
             assert_eq!(lease.info.image, raw);
             held.push((lease, token, reference));
         }
         let token = held[0].1;
         assert_eq!(frame_reads(token), 5);
+        assert_eq!(
+            frame_pacing(token, Some(0))
+                .ok_or("missing presentation timing")?
+                .latest,
+            0
+        );
+        frame_event(token, held[0].0.info.ready, 1, 1);
+        assert_eq!(
+            frame_pacing(token, Some(0))
+                .ok_or("missing presentation timing")?
+                .latest,
+            0
+        );
+        let shown = held[2].0.info.ready;
+        frame_event(token, shown, 0, 1);
+        frame_event(token, shown, 0, 1);
+        frame_event(token, held[1].0.info.ready, 0, 1);
+        let pacing = frame_pacing(token, Some(0)).ok_or("missing presentation timing")?;
+        assert_eq!(pacing.latest, shown);
+        assert!(pacing.interval_micros.is_none());
         drop(viewer);
         assert!(acquire(token).is_none());
         for (lease, _, reference) in held {
@@ -446,13 +513,13 @@ mod tests {
                 .semaphores(&sem)
                 .values(&values);
             #[allow(unsafe_code)]
-            unsafe { timeline.device.wait_semaphores(&wait, 5_000_000_000) }.unwrap();
+            unsafe { timeline.device.wait_semaphores(&wait, 5_000_000_000) }
+                .map_err(|e| format!("waiting on publication: {e:?}"))?;
             assert_eq!(
-                colours
-                    .readback8(&ctx, &colours.snapshot_display(&ctx, &publication.texture))
-                    .unwrap(),
+                colours.readback8(&ctx, &colours.snapshot_display(&ctx, &publication.texture))?,
                 reference
             );
         }
+        Ok(())
     }
 }

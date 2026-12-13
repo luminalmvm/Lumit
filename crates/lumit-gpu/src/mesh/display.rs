@@ -2,8 +2,8 @@
 //! their own, as lines, or by which way they face. Only the Viewer ever asks
 //! for anything but the look they export with.
 
-use crate::pipeline_cache::DevicePipelines as _;
 use super::{upload::triangles, Vertex, COLOUR, DEPTH};
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 use lumit_scene::ModelScene;
 use wgpu::util::DeviceExt;

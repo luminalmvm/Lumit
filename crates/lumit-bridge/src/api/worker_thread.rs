@@ -30,11 +30,14 @@ mod item;
 mod over_budget;
 mod panics;
 mod playback_picture;
-pub(super) mod viewer_engines;
+mod presentation;
+use lumit_render::profile::viewer as frame_trace;
+use presentation::publish_frame;
 #[cfg(any(windows, target_os = "macos"))]
 mod resolve;
 mod scope;
 mod shuttle;
+pub(super) mod viewer_engines;
 mod views;
 #[cfg(target_arch = "wasm32")]
 mod web;
@@ -416,66 +419,6 @@ fn apply_viewer_look(renderer: &mut HeadlessRenderer, look: &ViewerLook) {
     renderer.set_colour_view(look.colour_view.clone());
     renderer.set_ground(look.ground);
     lumit_render::model::show_models(look.display);
-}
-
-/// The device and engines between one worker's renderer and the next, and
-/// whose turn it is to build a set.
-///
-/// A set takes seconds to build and has nothing to do with the project, so a
-/// worker that stops leaves its set in `parked` and the next worker takes it.
-/// `out` is the projects whose workers hold a set, which is how a new worker
-/// knows one is about to come back.
-///
-/// Held across [`HeadlessRenderer::new`] when a set has to be built — never
-/// across a render, a lock on document state, or anything that can await — so
-/// it orders GPU device creation. See the note at its use in
-/// [`build_viewer_renderer`] for why the order matters.
-///
-/// This is the one lock in the engine deliberately held across driver work,
-/// against docs/14 §"A lock MUST NOT be held across … an FFI call". The rule
-/// exists so a slow call cannot stall a thread waiting for *data*, and the
-/// slow call here is the very thing being ordered.
-static ENGINES: std::sync::Mutex<Engines> = std::sync::Mutex::new(Engines {
-    parked: None,
-    out: Vec::new(),
-    built_in: std::time::Duration::ZERO,
-});
-
-/// Woken when a worker lets go of its set.
-static ENGINES_BACK: std::sync::Condvar = std::sync::Condvar::new();
-
-#[frb(ignore)]
-struct Engines {
-    parked: Option<lumit_gpu::engines::SharedGpu>,
-    out: Vec<Uuid>,
-    /// How long the last set took to build, which is how long a new worker
-    /// waits for one to come back before it builds its own.
-    built_in: std::time::Duration,
-}
-
-/// A worker's hold on a set, let go of however the worker ends.
-#[frb(ignore)]
-struct EnginesOut(Uuid);
-
-impl Drop for EnginesOut {
-    fn drop(&mut self) {
-        let mut pool = ENGINES.lock().unwrap_or_else(|e| e.into_inner());
-        pool.out.retain(|id| *id != self.0);
-        drop(pool);
-        ENGINES_BACK.notify_all();
-    }
-}
-
-/// Whether a renderer is still worth building for this project.
-///
-/// Asked once, after the worker's turn to build has come round: a project
-/// closed while it waited has nothing left to draw and no one left to ask, so
-/// the device would be built only to be dropped. `state` is the liveness test —
-/// [`crate::api::project::ProjectReference::close`] forgets the project, and
-/// every call through the reference answers `InvalidProject` from then on.
-#[frb(ignore)]
-fn worth_building_for(project: &ProjectReference) -> bool {
-    project.state().is_ok()
 }
 
 /// How often the drive the disk cache is on is asked for its free space.
@@ -1041,21 +984,35 @@ fn publish_cache_bar(state: &mut WorkerState, stream: &mut WorkerResponseStream)
     }
     let started = web_time::Instant::now();
     let (anchor, refined_to) = (state.bar_anchor, state.bar_refined_to);
-    let refined_to = refine_bar_strip(&mut strip, anchor, refined_to, frames, &mut |frame, previous| {
-        (started.elapsed() < BAR_SWEEP_BUDGET).then(|| {
-            if fingerprint.lookup_only
-                && state
-                    .names
-                    .get(revision, view, comp_id, frame, quality.tag())
-                    .is_none()
-            {
-                return previous;
-            }
-            frame_tier(
-                state, &document, revision, comp_id, frame, quality, scale, bgra, fingerprint.lookup_only,
-            )
-        })
-    });
+    let refined_to = refine_bar_strip(
+        &mut strip,
+        anchor,
+        refined_to,
+        frames,
+        &mut |frame, previous| {
+            (started.elapsed() < BAR_SWEEP_BUDGET).then(|| {
+                if fingerprint.lookup_only
+                    && state
+                        .names
+                        .get(revision, view, comp_id, frame, quality.tag())
+                        .is_none()
+                {
+                    return previous;
+                }
+                frame_tier(
+                    state,
+                    &document,
+                    revision,
+                    comp_id,
+                    frame,
+                    quality,
+                    scale,
+                    bgra,
+                    fingerprint.lookup_only,
+                )
+            })
+        },
+    );
     state.bar_strip = strip;
     state.bar_refined_to = refined_to;
     let pixels_changed = state.bar_dirty || state.bar_strip != before;
@@ -1121,7 +1078,9 @@ fn frame_tier(
         // A frame that cannot be named yet is not held anywhere under any
         // name, so it is neither.
         let key = if fast {
-            state.names.get(revision, state.view_id(), comp, frame, quality.tag())
+            state
+                .names
+                .get(revision, state.view_id(), comp, frame, quality.tag())
         } else {
             frame_name(state, document, revision, comp, frame, quality)
         };
@@ -1461,6 +1420,7 @@ fn prepare_frame(
                     if measuring {
                         state.pending_measure = Some((comp, frame, quality));
                     }
+                    frame_trace::mark("upload_ram", held.bytes.len() as u64, 0, 0);
                     return Ok(prepared);
                 }
             }
@@ -1490,6 +1450,9 @@ fn prepare_frame(
         .render_prepared_named(document, comp, frame, quality, bgra, name);
     // Answered from the card: no numbers were made, so note the frame for the
     // idle measure.
+    if state.renderer.frame_texture_hits() > hits_before {
+        frame_trace::mark("cache_gpu", 0, 0, 0);
+    }
     if measuring && state.renderer.frame_texture_hits() > hits_before {
         state.pending_measure = Some((comp, frame, quality));
     }
@@ -2993,6 +2956,9 @@ impl WorkerSender {
         if let DrainClass::PictureNewestWins(lane) = classify_request(&request) {
             self.epochs.supersede(lane, &request);
         }
+        if let WorkerRequest::RenderComp(req) = &request {
+            frame_trace::queued(req.comp.id, req.view, req.frame);
+        }
         self.tx.send(request).map_err(|_| WorkerGone)?;
         #[cfg(target_arch = "wasm32")]
         crate::turns::wake();
@@ -3025,7 +2991,7 @@ pub fn run_worker(project: ProjectReference, stream: WorkerResponseStream) {
     resolve::start(project.clone());
 
     #[cfg(not(target_arch = "wasm32"))]
-    std::thread::spawn(move || worker_loop(project, receive_from_app, stream, epochs));
+    viewer_engines::schedule(project, receive_from_app, stream, epochs);
     #[cfg(target_arch = "wasm32")]
     worker_loop(project, receive_from_app, stream, epochs);
 }
@@ -3046,76 +3012,7 @@ fn build_viewer_renderer(
     stream: &WorkerResponseStream,
     view: &std::sync::Arc<std::sync::atomic::AtomicU32>,
 ) -> Option<HeadlessRenderer> {
-    // **One renderer is built at a time, and none at all for a project that
-    // has already gone**. Building one means a GPU device and every
-    // pipeline the compositor needs — seconds of driver work where there is no
-    // warm shader cache — and it cannot be interrupted once started. The
-    // editor never notices this lock, because it has one project open and so
-    // one worker; a process that opens projects faster than they build does,
-    // and it is the reason for both halves:
-    //
-    // * Serialised, the peak is one device under construction rather than one
-    //   per project opened in the meantime. Twenty at once is not faster than
-    //   twenty in turn — the driver serialises them anyway — and it exhausted
-    //   the card, at which point every later device request failed and the
-    //   Viewer went blank for projects that were perfectly healthy.
-    // * Once the lock is ours, the project may have been closed while we
-    //   waited. `state()` answers `InvalidProject` the moment it is, and a
-    //   renderer for a project nobody can ask anything of is a device built to
-    //   be dropped — so the queue drains at once instead of building each one.
-    //
-    // The frb test suite is where this shows: it makes a project per test and
-    // draws in most of them, so a file of ninety tests asked for ninety
-    // devices inside a few seconds. Poisoning is nothing to fail over: the
-    // lock guards the turn-taking and a set nobody is using.
-    let mut pool = ENGINES.lock().unwrap_or_else(|e| e.into_inner());
-    // The worker of a project that has closed is on its way out with a set,
-    // and stops at the end of its turn, so it is waited for as long as a build
-    // would take. The page can't wait for a later turn, so it builds its own.
-    let give_up = web_time::Instant::now() + pool.built_in;
-    loop {
-        if !worth_building_for(project) {
-            // Quietly: a project closing while its worker waited its turn is
-            // the ordinary end of a session, not a fault.
-            return None;
-        }
-        let coming = pool.parked.is_none()
-            && pool
-                .out
-                .iter()
-                .any(|id| !worth_building_for(&ProjectReference::new(*id)));
-        let left = give_up.saturating_duration_since(web_time::Instant::now());
-        if !coming || left.is_zero() || cfg!(target_arch = "wasm32") {
-            break;
-        }
-        pool = ENGINES_BACK
-            .wait_timeout(pool, left)
-            .unwrap_or_else(|e| e.into_inner())
-            .0;
-    }
-    // No renderer means no Viewer, but the editor itself stays usable — the
-    // worker just stops instead of taking the process down with it.
-    let mut renderer = match pool.parked.take() {
-        Some(set) => HeadlessRenderer::reusing(set),
-        None => {
-            let began = web_time::Instant::now();
-            match lumit_gpu::engines::SharedGpu::build() {
-                Ok(engines) => {
-                    pool.built_in = began.elapsed();
-                    engines.prepare_builtins();
-                    HeadlessRenderer::reusing(engines)
-                }
-                Err(err) => {
-                    note!("Could not create the renderer, stopping the worker: {err}");
-                    return None;
-                }
-            }
-        }
-    };
-    if !pool.out.contains(&project.id) {
-        pool.out.push(project.id);
-    }
-    drop(pool);
+    let mut renderer = viewer_engines::acquire(project)?;
     // Which card that renderer is on, in the file a bug report is written
     // from. Once a session, however many renderers it builds.
     crate::faults::record_adapter();
@@ -3380,7 +3277,7 @@ fn worker_loop(
     let Some(renderer) = build_viewer_renderer(&project, &stream, &view_id) else {
         return;
     };
-    let out = EnginesOut(project.id);
+    let out = viewer_engines::Lease(project.id);
 
     let state = WorkerState {
         project,
@@ -3528,7 +3425,7 @@ fn worker_loop(
         // The device and engines outlive the project, and the next worker takes
         // them rather than building its own.
         if let Some(set) = state.take().and_then(|state| state.renderer.into_engines()) {
-            ENGINES.lock().unwrap_or_else(|e| e.into_inner()).parked = Some(set);
+            viewer_engines::park(set);
         }
         false
     };
@@ -4118,6 +4015,7 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
                     state.renderer.set_exact_playback_render(true);
                 }
                 let started = web_time::Instant::now();
+                let _trace = frame_trace::begin(comp_id, playback.view, frame, true);
                 let before = over_budget::mark(state);
                 let rendered = prepare_frame(
                     state, &document, comp_id, frame, quality, bgra,
@@ -4867,7 +4765,10 @@ fn render_comp_with_preview(
     // none. Substituted by id, so a box the drag does not name keeps what the
     // document gave it.
     if let Some((id, staged)) = req.graph_instances {
-        let graph = document.comp_mut(id).and_then(|c| c.graph.as_mut()).ok_or(BridgeError::InvalidComp)?;
+        let graph = document
+            .comp_mut(id)
+            .and_then(|c| c.graph.as_mut())
+            .ok_or(BridgeError::InvalidComp)?;
         for node in &mut graph.nodes {
             let lumit_core::comp_graph::GraphNode::Fx(instance) = node else {
                 continue;
@@ -5307,342 +5208,6 @@ fn sample_pixels(
         },
     ));
     Ok(())
-}
-
-/// Render one frame and publish it to Dart — always as a GPU handle.
-///
-/// Two implementations, selected at compile time, because the zero-copy entry
-/// points only *exist* under their own platform and feature:
-///
-/// Desktop Vulkan publishes a mailbox token. Metal publishes an IOSurface ID.
-///
-/// The engine draws straight into a texture the runner displays and no pixels
-/// cross the boundary at all; the read-back transport that copied every pixel
-/// off the card and serialised it a byte at a time (~6 ms per 1.4 MB) is
-/// deleted. A failed render, or a build with no zero-copy path at all, drops the
-/// frame and says so; it never takes the worker down.
-#[allow(clippy::too_many_arguments)]
-fn publish_frame(
-    state: &mut WorkerState,
-    comp: Uuid,
-    frame: u64,
-    scale: f32,
-    document: &std::sync::Arc<lumit_core::model::Document>,
-    stream: &mut WorkerResponseStream,
-    mode: BridgePlaybackMode,
-    cacheable: bool,
-) {
-    #[cfg(any(
-        all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
-        all(target_os = "linux", feature = "shared-texture-linux"),
-        all(target_os = "macos", feature = "shared-texture-macos"),
-        target_arch = "wasm32"
-    ))]
-    {
-        // Everything that reaches here is a scrub, an edit's render or a drag
-        // — never playback or the idle fill, which call `prepare_frame`
-        // directly. Of those, only a committed document's render may add to
-        // the per-effect cache; a drag's provisional pictures read
-        // from it and leave it alone. Off again afterwards, so the flag can
-        // never leak into a playback run.
-        state.renderer.keep_effect_outputs(cacheable);
-        publish_zero_copy(state, comp, frame, scale, document, stream, mode, cacheable);
-        state.renderer.keep_effect_outputs(false);
-    }
-
-    #[cfg(not(any(
-        all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
-        all(target_os = "linux", feature = "shared-texture-linux"),
-        all(target_os = "macos", feature = "shared-texture-macos"),
-        target_arch = "wasm32"
-    )))]
-    {
-        let _ = (state, comp, frame, scale, document, stream, mode, cacheable);
-        note!("No zero-copy transport in this build; dropping the frame");
-    }
-}
-
-/// What a view that has just changed comps shows while its frame is made:
-/// that comp's last picture there, or a blank one, rather than the comp it
-/// left. None when the view is not changing comps or the frame is held.
-#[cfg(any(
-    all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
-    all(target_os = "linux", feature = "shared-texture-linux"),
-    all(target_os = "macos", feature = "shared-texture-macos"),
-    target_arch = "wasm32"
-))]
-fn stand_in(
-    state: &mut WorkerState,
-    comp: Uuid,
-    frame: u64,
-    scale: f32,
-    document: &std::sync::Arc<lumit_core::model::Document>,
-    bgra: bool,
-) -> Option<lumit_render::headless::PreparedFrame> {
-    if !crate::framecache::preview_enabled() {
-        return None;
-    }
-    let view = state.view_id();
-    let showing = state
-        .stand_ins
-        .iter()
-        .rev()
-        .find(|(v, ..)| *v == view)
-        .map(|(_, c, _)| *c);
-    if showing.is_none_or(|c| c == comp) {
-        return None;
-    }
-    // A frame the card holds is on screen straight away anyway.
-    if state
-        .renderer
-        .frame_key(document, comp, frame, still_quality(scale))
-        .is_some_and(|key| state.renderer.has_frame_texture(key, bgra))
-    {
-        return None;
-    }
-    if let Some((.., last)) = state
-        .stand_ins
-        .iter()
-        .rev()
-        .find(|(v, c, _)| *v == view && *c == comp)
-    {
-        return Some(last.clone());
-    }
-    let size = document.comp(comp)?;
-    let s = scale.clamp(0.05, 1.0);
-    state.renderer.blank_frame(
-        ((size.width as f32 * s) as u32).max(1),
-        ((size.height as f32 * s) as u32).max(1),
-        bgra,
-    )
-}
-
-/// Note what this view now shows of `comp`, for [`stand_in`].
-#[cfg(any(
-    all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
-    all(target_os = "linux", feature = "shared-texture-linux"),
-    all(target_os = "macos", feature = "shared-texture-macos"),
-    target_arch = "wasm32"
-))]
-fn remember_shown(
-    state: &mut WorkerState,
-    comp: Uuid,
-    frame: u64,
-    prepared: &lumit_render::headless::PreparedFrame,
-) {
-    state.refusals.shown += 1;
-    let view = state.view_id();
-    if crate::framecache::preview_enabled() {
-        state.stand_ins.retain(|(v, c, _)| (*v, *c) != (view, comp));
-        state.stand_ins.push((view, comp, prepared.clone()));
-        if state.stand_ins.len() > 8 {
-            state.stand_ins.remove(0);
-        }
-    }
-    state.presented = Some((view, comp, frame, prepared.clone()));
-}
-
-#[cfg(all(
-    target_os = "linux",
-    feature = "shared-texture-linux",
-    not(feature = "desktop-vulkan")
-))]
-#[allow(clippy::too_many_arguments)]
-fn publish_zero_copy(
-    state: &mut WorkerState,
-    comp: Uuid,
-    frame: u64,
-    scale: f32,
-    document: &std::sync::Arc<lumit_core::model::Document>,
-    stream: &mut WorkerResponseStream,
-    mode: BridgePlaybackMode,
-    cacheable: bool,
-) {
-    // **A still frame is rendered at the scale it was asked for.** The
-    // adaptive tier is playback's own instrument — it buys a cheaper
-    // composite so a run keeps time — and playback applies it itself, where
-    // it is read beside the cost it is about to explain (`play_one_frame`).
-    // Nothing that reaches here is playback: it is a scrub, a drag preview,
-    // or the republish after a lens bake. Applying the tier to those was a
-    // leftover from before playback moved into the worker, and it cost real
-    // time: the tier survives a run, so after any heavy pass every later
-    // scrub asked for `scale × tier` while the idle fill went on
-    // banking at `scale` — different content names, so a frame the fill had
-    // already made was invisible to the scrub that wanted it, and the picture
-    // was composited from scratch with the cache bar showing green over it.
-    let _ = mode;
-    if let Some(shown) = stand_in(state, comp, frame, scale, document, false) {
-        send_dmabuf(state, frame, &shown, stream);
-    }
-    // Through the ladder, not straight to a composite: a frame already held on
-    // the card, in memory, or parked on disk costs a copy or an upload rather
-    // than a render (see `prepare_frame`).
-    let prepared = match prepare_frame(
-        state,
-        document,
-        comp,
-        frame,
-        still_quality(scale),
-        false,
-        cacheable,
-    ) {
-        Ok(prepared) => prepared,
-        Err(err) => {
-            // Dropped, not fatal: the next request renders afresh.
-            if err != lumit_render::cancel::CANCELLED {
-                note!("Shared DMA-BUF render failed, dropping frame: {err}");
-            }
-            return;
-        }
-    };
-    if send_dmabuf(state, frame, &prepared, stream) {
-        remember_shown(state, comp, frame, &prepared);
-    }
-}
-
-/// Show a prepared frame through the DMA-BUF; false when it could not be.
-#[cfg(all(
-    target_os = "linux",
-    feature = "shared-texture-linux",
-    not(feature = "desktop-vulkan")
-))]
-fn send_dmabuf(
-    state: &mut WorkerState,
-    frame: u64,
-    prepared: &lumit_render::headless::PreparedFrame,
-    stream: &mut WorkerResponseStream,
-) -> bool {
-    let shared = match state
-        .renderer
-        .present_prepared_dmabuf(prepared, state.view_id())
-    {
-        Ok(shared) => shared,
-        Err(err) => {
-            crate::faults::record_dmabuf_failure(&err);
-            return false;
-        }
-    };
-
-    _ = stream.add(WorkerResponse::RenderedDMABuf(BridgeSharedFrameInfoLinux {
-        fd: shared.fd,
-        frame,
-        width: shared.width,
-        height: shared.height,
-        stride: shared.stride,
-        offset: shared.offset,
-        drm_fourcc: shared.drm_fourcc,
-        modifier: shared.modifier,
-        render_node: shared
-            .render_node
-            .map(|(major, minor)| BridgeDrmNode { major, minor }),
-        primary_node: shared
-            .primary_node
-            .map(|(major, minor)| BridgeDrmNode { major, minor }),
-        // A still frame is made at Full, whatever playback last settled on,
-        // so it must not report a tier it was not rendered at.
-        tier: lumit_eval::schedule::FINEST_TIER,
-        view: state.view_id(),
-        reach: prepared.reach().map(|r| r.rect.map(f64::from)),
-        reach_at_limit: prepared.reach().is_some_and(|r| r.at_limit),
-        cut: prepared.cut(),
-    }));
-    true
-}
-
-#[cfg(any(
-    all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
-    all(target_os = "macos", feature = "shared-texture-macos"),
-    target_arch = "wasm32"
-))]
-#[allow(clippy::too_many_arguments)]
-fn publish_zero_copy(
-    state: &mut WorkerState,
-    comp: Uuid,
-    frame: u64,
-    scale: f32,
-    document: &std::sync::Arc<lumit_core::model::Document>,
-    stream: &mut WorkerResponseStream,
-    mode: BridgePlaybackMode,
-    cacheable: bool,
-) {
-    // **A still frame is rendered at the scale it was asked for.** The
-    // adaptive tier is playback's own instrument — it buys a cheaper
-    // composite so a run keeps time — and playback applies it itself, where
-    // it is read beside the cost it is about to explain (`play_one_frame`).
-    // Nothing that reaches here is playback: it is a scrub, a drag preview,
-    // or the republish after a lens bake. Applying the tier to those was a
-    // leftover from before playback moved into the worker, and it cost real
-    // time: the tier survives a run, so after any heavy pass every later
-    // scrub asked for `scale × tier` while the idle fill went on
-    // banking at `scale` — different content names, so a frame the fill had
-    // already made was invisible to the scrub that wanted it, and the picture
-    // was composited from scratch with the cache bar showing green over it.
-    let _ = mode;
-    if let Some(shown) = stand_in(state, comp, frame, scale, document, true) {
-        send_shared(state, frame, &shown, stream);
-    }
-    // Through the ladder, not straight to a composite — see `prepare_frame`.
-    let prepared = match prepare_frame(
-        state,
-        document,
-        comp,
-        frame,
-        still_quality(scale),
-        true,
-        cacheable,
-    ) {
-        Ok(prepared) => prepared,
-        Err(err) => {
-            // Dropped, not fatal: the next request renders afresh.
-            if err != lumit_render::cancel::CANCELLED {
-                note!("Shared-texture render failed, dropping frame: {err}");
-            }
-            return;
-        }
-    };
-    if send_shared(state, frame, &prepared, stream) {
-        remember_shown(state, comp, frame, &prepared);
-    }
-}
-
-/// Show a prepared frame through the shared texture; false when it could not
-/// be.
-#[cfg(any(
-    all(any(windows, target_os = "linux"), feature = "desktop-vulkan"),
-    all(target_os = "macos", feature = "shared-texture-macos"),
-    target_arch = "wasm32"
-))]
-fn send_shared(
-    state: &mut WorkerState,
-    frame: u64,
-    prepared: &lumit_render::headless::PreparedFrame,
-    stream: &mut WorkerResponseStream,
-) -> bool {
-    let shared = match state.renderer.present_prepared(prepared, state.view_id()) {
-        Ok(shared) => shared,
-        Err(err) => {
-            note!("Shared-texture present failed, dropping frame: {err}");
-            return false;
-        }
-    };
-
-    _ = stream.add(WorkerResponse::RenderedSharedTexture(
-        BridgeSharedFrameInfo {
-            handle: shared.handle,
-            frame,
-            width: shared.width,
-            height: shared.height,
-            // A still frame is made at Full, whatever playback last
-            // settled on, so it must not report a tier it was not rendered
-            // at.
-            tier: lumit_eval::schedule::FINEST_TIER,
-            view: state.view_id(),
-            reach: prepared.reach().map(|r| r.rect.map(f64::from)),
-            reach_at_limit: prepared.reach().is_some_and(|r| r.at_limit),
-            cut: prepared.cut(),
-        },
-    ));
-    true
 }
 
 #[cfg(test)]

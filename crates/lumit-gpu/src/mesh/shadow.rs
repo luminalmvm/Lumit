@@ -6,7 +6,6 @@
 //! Made once a frame from the models that cast, each light's views fitted
 //! round them. A comp with no model that casts never makes any.
 
-use crate::pipeline_cache::DevicePipelines as _;
 use super::setup::uniform_entry;
 use super::{DrawUniform, FrameUniform, MeshFx, DEPTH};
 use crate::fx::environment;
@@ -15,6 +14,7 @@ use crate::fx::lighting::{
     DIFFUSION_SPREAD, MAX_LIT_LIGHTS,
 };
 use crate::fx::FxEngine;
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 use glam::{Mat4, Vec3, Vec4};
 use lumit_scene::ModelScene;

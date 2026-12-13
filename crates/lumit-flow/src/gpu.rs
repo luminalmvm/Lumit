@@ -12,8 +12,8 @@
 //! Failure is always an `Err`, never a fault: callers (`FlowEngine`) degrade
 //! to the CPU path.
 
-use lumit_gpu::pipeline_cache::DevicePipelines as _;
 use crate::{patch_count, FlowField, Gray, PATCH};
+use lumit_gpu::pipeline_cache::DevicePipelines as _;
 use lumit_gpu::GpuContext;
 use thiserror::Error;
 

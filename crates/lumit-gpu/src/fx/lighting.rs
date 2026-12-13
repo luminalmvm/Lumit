@@ -12,10 +12,10 @@
 //! back along the way the light came and reads every caster it passes
 //! through, so the same squares serve every light and every layer.
 
-use crate::pipeline_cache::DevicePipelines as _;
 use super::{work_texture, FxEngine};
 use crate::fx::environment::{self, EnvironmentLight};
 use crate::mesh::shadow::ShadowMaps;
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 
 /// How many lights shade one layer in a single pass — the same budget the

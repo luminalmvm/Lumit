@@ -3,12 +3,12 @@
 //! layers are drawn once more on their own road, so a normal model draw is
 //! untouched and only a frame that reads a pass pays for one.
 
-use crate::pipeline_cache::DevicePipelines as _;
 use super::look::Look;
 use super::setup::{texture_entry, uniform_entry};
 use super::{DrawUniform, GpuModel, Vertex, DEPTH};
 use crate::composite::scaled_size;
 use crate::fx::FxEngine;
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 use glam::{Mat3, Mat4, Vec3};
 use lumit_scene::pose::Pose;

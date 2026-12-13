@@ -1,6 +1,6 @@
-use crate::pipeline_cache::DevicePipelines as _;
 use super::{Compositor, CUT_DEPTH, OVER};
 use crate::mesh::ModelPicture;
+use crate::pipeline_cache::DevicePipelines as _;
 use crate::GpuContext;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, OnceLock};

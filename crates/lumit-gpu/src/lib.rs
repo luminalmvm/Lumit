@@ -2,8 +2,8 @@
 // crate — see [`note`] for why nothing here may `eprintln!`.
 #[macro_use]
 mod note;
-mod gpu_trace;
 pub mod engines;
+mod gpu_trace;
 mod image_views;
 mod scratch;
 mod uniforms;
@@ -1155,7 +1155,10 @@ impl GpuContext {
             return;
         };
         if let Some(held) = self.frame_charge.borrow_mut().as_mut() {
-            let keeping = held.bytes().saturating_sub(rest).max(self.frame_credit.get());
+            let keeping = held
+                .bytes()
+                .saturating_sub(rest)
+                .max(self.frame_credit.get());
             held.shrink_to(keeping);
         }
     }
@@ -1434,11 +1437,17 @@ impl GpuContext {
         // Held to what *this device* will accept, not to what the card can do:
         // the two differ whenever the adapter-specific feature is unavailable.
         let samples_for = |format| {
-            usable_sample_flags(adapter.get_texture_format_features(format).flags, device.features())
+            usable_sample_flags(
+                adapter.get_texture_format_features(format).flags,
+                device.features(),
+            )
         };
         let sample_flags = samples_for(WORKING_FORMAT);
-        let other_sample_flags =
-            [wgpu::TextureFormat::Rgba8Unorm, wgpu::TextureFormat::Rgba32Float].map(samples_for);
+        let other_sample_flags = [
+            wgpu::TextureFormat::Rgba8Unorm,
+            wgpu::TextureFormat::Rgba32Float,
+        ]
+        .map(samples_for);
         let depth_sample_flags = usable_sample_flags(
             adapter
                 .get_texture_format_features(wgpu::TextureFormat::Depth32Float)

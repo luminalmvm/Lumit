@@ -291,7 +291,11 @@ fn build_the_other(_fx: &Arc<HologramFx>, _first: usize) {}
 
 impl FxEngine {
     #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-    pub(super) fn prepare_hologram(&self, ctx: &GpuContext, checkpoint: &impl Fn() -> bool) -> bool {
+    pub(super) fn prepare_hologram(
+        &self,
+        ctx: &GpuContext,
+        checkpoint: &impl Fn() -> bool,
+    ) -> bool {
         let fx = self.hologram.get_or_init(|| Arc::new(HologramFx::new(ctx)));
         for variant in 0..fx.pipelines.len() {
             if !checkpoint() {
