@@ -70,7 +70,7 @@ pub(crate) struct CardCache {
 }
 
 impl CardCache {
-    pub(crate) fn sync(&mut self, renderer: &mut HeadlessRenderer) -> bool {
+    pub(crate) fn sync(&mut self, renderer: &mut HeadlessRenderer, playing: bool) -> bool {
         let ceiling = if renderer.refuses_frames_over_budget() {
             usize::try_from(renderer.governor().vram.budget / 2).unwrap_or(usize::MAX)
         } else {
@@ -82,9 +82,12 @@ impl CardCache {
             0
         };
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-        let budget = self.pressure.limit(renderer, request);
+        let budget = self.pressure.limit(renderer, request, playing);
         #[cfg(not(all(feature = "desktop-vulkan", any(windows, target_os = "linux"))))]
-        let budget = request;
+        let budget = {
+            let _ = playing;
+            request
+        };
         if self.applied == Some(budget) {
             return false;
         }
@@ -120,14 +123,27 @@ struct Pressure {
     clear: Option<web_time::Instant>,
     cap: Option<usize>,
     paused: bool,
+    reserve: u64,
 }
 
 #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 impl Pressure {
-    fn limit(&mut self, renderer: &HeadlessRenderer, requested: usize) -> usize {
+    fn reserve(&mut self, renderer: &HeadlessRenderer, bytes: u64) {
+        if self.reserve != bytes {
+            renderer.set_transient_reserve(bytes);
+            self.reserve = bytes;
+            frame_trace::mark("transient_reserve", bytes, 0, 0);
+        }
+    }
+
+    fn limit(&mut self, renderer: &HeadlessRenderer, requested: usize, playing: bool) -> usize {
         use std::time::Duration;
-        if requested == 0 {
+        if !playing {
+            self.reserve(renderer, 0);
+        }
+        if !playing && requested == 0 {
             self.paused = false;
+            self.sampled = None;
             return 0;
         }
         let now = web_time::Instant::now();
@@ -139,6 +155,7 @@ impl Pressure {
         }
         self.sampled = Some(now);
         let Some(card) = renderer.card_memory() else {
+            self.reserve(renderer, 0);
             return requested;
         };
         #[cfg(windows)]
@@ -153,6 +170,20 @@ impl Pressure {
         let free = card.free;
         let held = renderer.frame_texture_stats().0 + renderer.effect_cache_stats().0 .0;
         frame_trace::mark("card_memory", card.capacity, free, held as u64);
+        if playing {
+            let vram = renderer.governor().vram;
+            let allowance = (card.capacity / 12).min(vram.budget / 4).min(1 << 30);
+            let headroom = free.min(vram.budget.saturating_sub(vram.used));
+            if headroom < card.capacity / 8 || self.reserve > allowance {
+                self.reserve(renderer, 0);
+            } else if headroom >= card.capacity / 8 + allowance {
+                self.reserve(renderer, allowance);
+            }
+        }
+        if requested == 0 {
+            self.paused = false;
+            return 0;
+        }
         let available = lumit_budget::preview_cache_limit(card.capacity, free, held as u64);
         let limit = usize::try_from(available).unwrap_or(usize::MAX);
         let current = self.cap.unwrap_or(usize::MAX);

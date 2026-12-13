@@ -341,6 +341,18 @@ impl LocalHeap {
 }
 
 impl crate::GpuContext {
+    pub fn set_transient_reserve(&self, bytes: u64) {
+        // SAFETY: The allocator belongs to this device and only drains wholly unused blocks.
+        unsafe {
+            self.device
+                .as_hal::<wgpu::hal::api::Vulkan, _, _>(|device| {
+                    if let Some(device) = device {
+                        device.set_transient_reserve(bytes);
+                    }
+                });
+        }
+    }
+
     #[must_use]
     pub fn card_memory(&self) -> Option<CardMemory> {
         let heap = self.video_queues.as_ref()?.local_heap?;

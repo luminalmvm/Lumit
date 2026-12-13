@@ -12,6 +12,7 @@ import urllib.request
 ROOT = Path(__file__).resolve().parents[1]
 CACHE = ROOT / ".lumit-deps"
 CRATES = (
+    ("gpu-alloc", "0.6.2", "45cf04b2726f02df5508c6de726acdc90cdf97ac771a9a0ffd8ba10a6e696bf9"),
     ("naga", "24.0.0", "e380993072e52eef724eddfcde0ed013b0c023c3f0417336ed041aa9f076994e"),
     ("wgpu-hal", "24.0.4", "f112f464674ca69f3533248508ee30cb84c67cf06c25ff6800685f5e0294e259"),
     ("rsmpeg", "0.18.0+ffmpeg.8.0", "523351495c9ff0bf4b99ed1f42f1415fc709526ddb63526cff85022b387c5811"),

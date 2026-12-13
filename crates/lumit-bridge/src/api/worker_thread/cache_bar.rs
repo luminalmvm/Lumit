@@ -54,7 +54,10 @@ pub(super) fn sync_caches(state: &mut WorkerState) {
     // by content now (docs/06 §5.2), so an edit renames exactly the frames
     // it changed and leaves the rest addressable — which is what keeps the cache
     // bar green through a rename, and what makes an undo instantly valid.
-    if state.card_cache.sync(&mut state.renderer) {
+    if state
+        .card_cache
+        .sync(&mut state.renderer, state.playback.is_some())
+    {
         state.fill_exhausted = false;
     }
     let clears = crate::framecache::vram::clears();

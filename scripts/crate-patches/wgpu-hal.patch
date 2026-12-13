@@ -99,7 +99,7 @@ diff --git a/src/vulkan/device.rs b/src/vulkan/device.rs
              raw: image.raw,
              drop_guard: None,
              external_memory: Some(memory),
-@@ -1004,8 +1008,17 @@
+@@ -1004,8 +1008,24 @@
          self.shared.physical_device
      }
  
@@ -111,13 +111,20 @@ diff --git a/src/vulkan/device.rs b/src/vulkan/device.rs
          self.shared.raw_queue
 +    }
 +
++    pub fn set_transient_reserve(&self, bytes: u64) {
++        let mut allocator = self.mem_allocator.lock();
++        if allocator.set_free_list_reserve(bytes) > bytes {
++            unsafe { allocator.cleanup(&*self.shared) };
++        }
++    }
++
 +    pub fn memory_object_activity(&self) -> (u64, u64) {
 +        use std::sync::atomic::Ordering::Relaxed;
 +        (self.shared.memory_objects_created.load(Relaxed), self.shared.memory_objects_freed.load(Relaxed))
      }
  
      pub fn enabled_device_extensions(&self) -> &[&'static CStr] {
-@@ -1169,17 +1182,52 @@
+@@ -1169,17 +1189,52 @@
          desc: &crate::TextureDescriptor,
      ) -> Result<super::Texture, crate::DeviceError> {
          let image = self.create_image_without_memory(desc, None)?;
@@ -181,7 +188,7 @@ diff --git a/src/vulkan/device.rs b/src/vulkan/device.rs
          };
  
          self.counters.texture_memory.add(block.size() as isize);
-@@ -1198,6 +1246,7 @@
+@@ -1198,6 +1253,7 @@
          self.counters.textures.add(1);
  
          Ok(super::Texture {
@@ -189,7 +196,7 @@ diff --git a/src/vulkan/device.rs b/src/vulkan/device.rs
              raw: image.raw,
              drop_guard: None,
              external_memory: None,
-@@ -1378,6 +1427,8 @@
+@@ -1378,6 +1434,8 @@
          self.counters.command_encoders.add(1);
  
          Ok(super::CommandEncoder {

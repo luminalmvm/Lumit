@@ -9,6 +9,11 @@ impl HeadlessRenderer {
         self.gpu.card_memory()
     }
 
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    pub fn set_transient_reserve(&self, bytes: u64) {
+        self.gpu.set_transient_reserve(bytes);
+    }
+
     pub fn drop_attachments(&mut self) {
         if let Some(parts) = &self.parts {
             parts.compositor.drop_attachment(&self.gpu);
