@@ -425,7 +425,8 @@ fn a_clipped_layer_takes_its_base_as_its_matte_and_reads_whole() {
     let saved = serde_json::to_string(item).expect("the item saves");
     let back: FootageItem = serde_json::from_str(&saved).expect("the item loads");
     let (place, id, matted, _) = back.file_layer().expect("a file layer");
-    let frame = lumit_media::psd::read_layer(&path, (place, id, matted), None).expect("the layer reads");
+    let frame =
+        lumit_media::psd::read_layer(&path, (place, id, matted), None).expect("the layer reads");
     assert_eq!(frame.rgba[3], 255, "the matte clips it, not its picture");
 }
 

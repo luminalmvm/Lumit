@@ -265,7 +265,9 @@ struct Room(u64);
 
 impl Room {
     fn take(bytes: u64) -> Self {
-        let mut taken = ROOM_TAKEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut taken = ROOM_TAKEN
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         while *taken > 0 && *taken + bytes > READ_ROOM {
             taken = ROOM_FREED
                 .wait(taken)
@@ -278,7 +280,9 @@ impl Room {
 
 impl Drop for Room {
     fn drop(&mut self) {
-        let mut taken = ROOM_TAKEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let mut taken = ROOM_TAKEN
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
         *taken = taken.saturating_sub(self.0);
         ROOM_FREED.notify_all();
     }
@@ -1847,12 +1851,24 @@ mod tests {
         layer.source_layer = Some((2, None, false, 0));
         let index = crate::index::build_frame_index(layer).unwrap();
         let scanned = crate::index::build_frame_index(src).unwrap();
-        assert_eq!(format!("{:?}", index.entries), format!("{:?}", scanned.entries));
-        assert_eq!((index.timebase_num, index.timebase_den), (scanned.timebase_num, scanned.timebase_den));
+        assert_eq!(
+            format!("{:?}", index.entries),
+            format!("{:?}", scanned.entries)
+        );
+        assert_eq!(
+            (index.timebase_num, index.timebase_den),
+            (scanned.timebase_num, scanned.timebase_den)
+        );
 
         let doc = open(&path).unwrap();
         assert_eq!(doc.layers.len(), 4);
-        assert_eq!(read_layer(&path, (2, None, false), None).unwrap().rgba.len(), 48);
+        assert_eq!(
+            read_layer(&path, (2, None, false), None)
+                .unwrap()
+                .rgba
+                .len(),
+            48
+        );
     }
 
     #[test]

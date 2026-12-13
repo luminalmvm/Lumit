@@ -530,7 +530,11 @@ mod tests {
         for ask in asks {
             assert!(ask.join().expect("the ask ends"), "every ask is answered");
         }
-        assert_eq!(PROBES.load(Ordering::Relaxed) - before, 1, "one probe answered them all");
+        assert_eq!(
+            PROBES.load(Ordering::Relaxed) - before,
+            1,
+            "one probe answered them all"
+        );
     }
 
     #[test]
