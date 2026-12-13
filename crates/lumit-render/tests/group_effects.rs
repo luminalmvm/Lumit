@@ -903,3 +903,50 @@ fn the_frame_key_follows_the_header_and_the_run() {
         "and narrowing it back restores the name — deterministic, twice"
     );
 }
+
+#[test]
+fn a_nested_group_keeps_its_own_effects() {
+    use lumit_core::group::GroupPosition;
+    let build = |outer_fx: Option<Vec<EffectInstance>>| {
+        let mut doc = Document::new();
+        let (above, member, below) = three_bands(&mut doc);
+        let mut inner = group(&[member.id], vec![effect("blur", &[("radius", 12.0)])]);
+        let repeat = inner.effects[0]
+            .params
+            .iter_mut()
+            .find(|p| p.id == "repeat_edge_pixels")
+            .unwrap();
+        repeat.value = EffectValue::Bool(false);
+        let mut groups = Vec::new();
+        match outer_fx {
+            None => inner.position = Some(GroupPosition { parent: None, index: 1 }),
+            Some(fx) => {
+                let mut outer = group(&[], fx);
+                outer.position = Some(GroupPosition { parent: None, index: 1 });
+                inner.position = Some(GroupPosition { parent: Some(outer.id), index: 0 });
+                groups.push(outer);
+            }
+        }
+        groups.push(inner);
+        let comp = comp_of("Nested", vec![above, member, below], groups);
+        let id = comp.id;
+        doc.items.push(ProjectItem::Composition(comp.into()));
+        (Arc::new(doc), id)
+    };
+    let Ok(mut r) = lumit_render::headless::HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let mut frame = |(doc, id): (Arc<Document>, Uuid)| {
+        r.render_preview(&doc, id, 0, Quality::default(), 1.0).unwrap().0
+    };
+    let alone = frame(build(None));
+    let [outside, ..] = rgb(&alone, COMP, 16, 32);
+    assert!(outside > 10, "the inner blur spreads past the member: {outside}");
+    assert_eq!(frame(build(Some(Vec::new()))), alone, "an outer group with no effects");
+    assert_eq!(
+        frame(build(Some(vec![effect("exposure", &[("stops", 0.0)])]))),
+        alone,
+        "a live outer group that changes nothing"
+    );
+}
