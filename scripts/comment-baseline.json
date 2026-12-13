@@ -1903,7 +1903,7 @@
   "flutter_ui/lib/panels/viewer_picture_web.dart": 7,
   "flutter_ui/lib/panels/viewer_prefix_chip.dart": 65,
   "flutter_ui/lib/panels/viewer_progress_bar.dart": 54,
-  "flutter_ui/lib/panels/viewer_puppet.dart": 126,
+  "flutter_ui/lib/panels/viewer_puppet.dart": 120,
   "flutter_ui/lib/panels/viewer_range_handles.dart": 19,
   "flutter_ui/lib/panels/viewer_region.dart": 26,
   "flutter_ui/lib/panels/viewer_rotate.dart": 141,

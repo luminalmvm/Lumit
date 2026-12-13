@@ -855,7 +855,9 @@ impl PuppetBlock {
             .map(|p| SolvePin {
                 id: p.id,
                 kind: p.kind,
-                rest: [p.x.value_at(rest_t), p.y.value_at(rest_t)],
+                rest: p
+                    .rest
+                    .unwrap_or_else(|| [p.x.value_at(rest_t), p.y.value_at(rest_t)]),
                 now: [p.x.value_at(lt), p.y.value_at(lt)],
                 rotation: p.rotation.value_at(lt),
                 scale: p.scale.value_at(lt),
@@ -903,11 +905,22 @@ pub struct PuppetPin {
     /// systems factor once (docs/impl/puppet.md §2.2).
     #[serde(default = "default_extent")]
     pub extent: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rest: Option<[f64; 2]>,
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
 }
 
 impl PuppetPin {
+    pub fn keep_rest_from(&mut self, was: &PuppetPin) {
+        let still = |p: &PuppetPin| match (&p.x.animation, &p.y.animation) {
+            (Animation::Static(x), Animation::Static(y)) => Some([*x, *y]),
+            _ => None,
+        };
+        let rest = was.rest.or_else(|| still(was));
+        self.rest = rest.filter(|r| still(self) != Some(*r));
+    }
+
     #[must_use]
     pub fn new(kind: PuppetPinKind, name: impl Into<String>, x: f64, y: f64) -> PuppetPin {
         PuppetPin {
@@ -920,6 +933,7 @@ impl PuppetPin {
             scale: natural_scale(),
             amount: Property::zero(),
             extent: DEFAULT_EXTENT,
+            rest: None,
             extra: serde_json::Map::new(),
         }
     }
@@ -2190,6 +2204,24 @@ mod tests {
         let at_two = block.pins_at(2.0);
         assert_eq!(at_two[0].rest, [10.0, 10.0], "rest is the reference time");
         assert_eq!(at_two[0].now, [50.0, 10.0], "now is this frame");
+
+        let placed = PuppetPin::new(PuppetPinKind::Position, "Pin 2", 10.0, 10.0);
+        let mut dragged = PuppetPin::new(PuppetPinKind::Position, "Pin 2", 30.0, 40.0);
+        dragged.id = placed.id;
+        dragged.keep_rest_from(&placed);
+        assert_eq!(dragged.rest, Some([10.0, 10.0]));
+        let mut block = PuppetBlock::new(Rational::ONE);
+        block.pins.push(dragged.clone());
+        let solved = block.pins_at(5.0);
+        assert_eq!(
+            solved[0].rest,
+            [10.0, 10.0],
+            "an unkeyed pin rests where it was placed"
+        );
+        assert_eq!(solved[0].now, [30.0, 40.0]);
+        let mut back = PuppetPin::new(PuppetPinKind::Position, "Pin 2", 10.0, 10.0);
+        back.keep_rest_from(&dragged);
+        assert_eq!(back.rest, None, "dragged back to where it was placed");
     }
 }
 
