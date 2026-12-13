@@ -76,7 +76,7 @@ fn a_filled_and_outlined_path_is_one_item_with_transforms_worked_in() {
     let imported = read(
         r##"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100">
             <g id="box" transform="translate(10 20)">
-              <rect width="10" height="10" fill="#ff0000" stroke="#000000" stroke-width="2"/>
+              <rect width="10" height="10" fill="red" stroke="black" stroke-width="2"/>
             </g>
         </svg>"##,
     );
