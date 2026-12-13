@@ -334,6 +334,10 @@ List<SnapTarget> snapTargetsOf({
   return cutTargets ? _IndexedCutTargets(targets) : targets;
 }
 
+List<SnapTarget> withKeyTargets(List<SnapTarget> timeline, Set<double> frames, ValueListenable<int> playhead) =>
+    frames.isEmpty ? timeline : _LivePlayheadTargets(
+        [...timeline, for (final frame in frames) SnapTarget(frame, SnapKind.keyframe)], playhead);
+
 /// A gathered target list whose playhead entry is read when it is asked for.
 ///
 /// The playhead is always the list's first entry (see [snapTargetsOf]), so

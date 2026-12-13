@@ -110,6 +110,77 @@ void main() {
           reason: 'a row per declared parameter, labelled from the schema');
     });
 
+    testWidgets('clip and layer effects keep their owner through selection, paste and undo',
+        (tester) async {
+      final p = withLayer();
+      final layer = p.layer;
+      final ui = p.uiState;
+      final project = p.state.project!;
+      layer.convertToSequenced();
+      layer.cutClipAt(frame: 40);
+      final first = layer.getClips().first.id;
+      final last = layer.getClips().last.id;
+      layer.addEffect(name: 'blur');
+      layer.addClipEffect(clip: first, name: 'blur');
+      layer.addClipEffect(clip: last, name: 'invert');
+      final layerBlur = layer.getEffects().single.id();
+      final clipBlur = layer.getClips().first.effects.single.id;
+      final invert = layer.getClips().last.effects.single.id;
+      List<UuidValue> inClip(UuidValue id) =>
+          [for (final fx in layer.getClipEffects(clip: id, onCompClock: false)) fx.id()];
+      ui.model.refresh();
+      ui.selectTimelineClip(layer, first);
+      ui.activePane.value = Panel.effectControls.pane();
+      await mount(tester, p, transform: false);
+      expect(find.byKey(const ValueKey('fx-clip-ground')), findsOneWidget);
+      expect(find.byKey(ValueKey('fx-twirl-$layerBlur')), findsNothing);
+      await tester.tap(heading('Gaussian blur'));
+      await tester.pumpAndSettle();
+      expect(ui.selectedEffectTarget, (layer: layer, clip: first));
+      expect(ui.selectedEffects.value, [clipBlur]);
+      expect(copySelectionFrb(ui), isTrue);
+      expect(duplicateSelectionFrb(p.state, ui), isTrue);
+      expect(inClip(first), hasLength(2));
+      expect(inClip(last), [invert]);
+      expect(layer.getEffects().single.id(), layerBlur);
+      project.undo();
+      ui.model.refresh();
+      expect(inClip(first), [clipBlur]);
+
+      ui.selectTimelineClip(layer, last);
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey('fx-twirl-$invert')), findsOneWidget);
+      expect(find.byKey(ValueKey('fx-twirl-$clipBlur')), findsNothing);
+      expect(ui.pasteClaim!.call(), isTrue);
+      expect(inClip(last), hasLength(2));
+      final menuContext = tester.element(find.byType(EffectControlsPanelFrb));
+      final menu = lumitMenus(menuContext, p.state).firstWhere((m) => m.title == 'Effect');
+      menu.items().singleWhere((m) => m.action == 'effect.remove.all').onPressed!();
+      expect(inClip(last), isEmpty);
+      expect(inClip(first), [clipBlur]);
+      expect(layer.getEffects().single.id(), layerBlur);
+      project.undo();
+      ui.model.refresh();
+      expect(inClip(last), hasLength(2));
+
+      ui.setSelection([layer]);
+      await tester.pumpAndSettle();
+      expect(find.byKey(ValueKey('fx-twirl-$layerBlur')), findsOneWidget);
+      expect(find.byKey(ValueKey('fx-twirl-$clipBlur')), findsNothing);
+      ui.timelineClipIds.value = {first.toString(), last.toString()};
+      await tester.pumpAndSettle();
+      expect(find.text('2 clips selected'), findsOneWidget);
+      expect(find.byKey(ValueKey('fx-twirl-$layerBlur')), findsNothing);
+      addEffectToLayers(p.state, ui, [layer], 'blur');
+      expect(inClip(first), hasLength(2));
+      expect(inClip(last), hasLength(3));
+      expect(layer.getEffects().single.id(), layerBlur);
+      project.undo();
+      expect(inClip(first), [clipBlur]);
+      expect(inClip(last), hasLength(2));
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+
     testWidgets('clicking an effect name picks it, and Shift takes the run',
         (tester) async {
       final p = withLayer();

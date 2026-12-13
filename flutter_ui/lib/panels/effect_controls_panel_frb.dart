@@ -49,7 +49,6 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
-import 'package:lumit_flutter/src/rust/api/template/copy.dart' show BridgeCopy;
 import 'package:lumit_flutter/src/rust/api/track.dart';
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:provider/provider.dart';
@@ -60,13 +59,14 @@ import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/engine_labels.dart';
 import '../state/layer_bounds.dart' show isGeometryOptions, meshKindOf;
-import '../shell/menu_bar_frb.dart' show removeAllEffects;
+import '../shell/menu_bar_frb.dart' show addEffectsToTargets, removeAllEffects;
 import '../shell/menu_layer_frb.dart' show blendModeNames;
 import '../state/file_dialogs.dart';
 import '../l10n/strings.dart';
 import '../widgets/controls.dart';
 import '../widgets/curve_editor.dart';
 import 'cut_kinds.dart';
+import 'clip_curve_clock.dart';
 import 'effect_param_row_frb.dart';
 import 'viewer_effect_points.dart' show pickForPoint;
 import 'graph_panel.dart' show DrivenParam, drivenParamsIn, graphCompById;
@@ -101,6 +101,8 @@ import 'timeline_extras_frb.dart' show DoubleTap, clipRadius, showMenuAt;
 import 'timeline_metrics_frb.dart' show dimmedIf;
 import 'transform_rows_frb.dart';
 import '../state/clipboard.dart';
+import '../state/effect_target.dart';
+import '../state/timecode.dart';
 import '../state/copies.dart';
 import '../theme/theme.dart';
 import '../state/drag_payloads.dart';
@@ -220,10 +222,12 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     required List<BridgeEffectInstanceInfo> effects,
     required ValueChanged<String> onAdd,
     LayerReference? layer,
+    EffectTarget? clipTarget,
   }) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final app = Provider.of<LumitState>(context, listen: false);
     final ws = ui.workspace;
+    final target = clipTarget ?? (layer == null ? null : (layer: layer, clip: null));
     final pastable = ui.clipboard.kind == ClipboardKind.effects;
     void changed() {
       app.notifyDocumentChanged();
@@ -269,21 +273,26 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                     child: Text(l10n.addEffect),
                   ),
                 ),
-                if (layer != null)
+                if (target != null)
                   row(
                     'paste',
                     MenuLabel(l10n.menuPaste,
                         action: 'edit.paste', ticked: false, enabled: pastable),
-                    () => _pastePickedEffects(ui),
+                    () {
+                      final text = ui.clipboard.text;
+                      if (text == null) return;
+                      target.paste(text, ui.playheadFrame.value);
+                      changed();
+                    },
                     enabled: pastable,
                   ),
-                if (layer != null && effects.isNotEmpty)
+                if (target != null && effects.isNotEmpty)
                   row(
                     'select-all',
                     MenuLabel(l10n.fxMenuSelectAll,
                         action: 'edit.select.all', ticked: false),
                     () => ui.setEffectSelection(
-                        layer, [for (final e in effects) e.id]),
+                        target.layer, [for (final e in effects) e.id], clip: target.clip),
                   ),
               ],
               [
@@ -329,14 +338,12 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                   }),
               ],
               [
-                if (layer != null && effects.isNotEmpty)
+                if (target != null && effects.isNotEmpty)
                   row(
                       'remove-all',
                       MenuLabel(l10n.fxMenuRemoveAll,
                           action: 'effect.remove.all', ticked: false), () {
-                    removeAllEffects(app, [layer]);
-                    ui.clearEffectSelection();
-                    changed();
+                    removeAllEffects(app, ui, [target]);
                   }),
               ],
             ]),
@@ -622,21 +629,20 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
   /// Answers whether it took the key. Nothing picked is not this panel's
   /// Delete, and the layer selection is what the shell falls back to.
   bool _deletePickedEffects(LumitUiState ui) {
-    final layer =
-        ui.selectedEffectsLayer ?? ui.selectedLayer.value ?? _lastLayer;
+    final target = ui.selectedEffectTarget;
     final picked = ui.selectedEffects.value.toSet();
-    if (layer == null || picked.isEmpty) return false;
+    if (target == null || picked.isEmpty) return false;
+    if (target.clip != ui.cutClip.value?.clip) return true;
     final names = [
-      for (final fx in ui.model.byId(layer.internallayerId)?.info.effects ??
-          const <BridgeEffectInstanceInfo>[])
+      for (final fx in target.instances().map((fx) => fx.getInfo()))
         if (picked.contains(fx.id)) fx.customName ?? effectLabelOf(fx.name),
     ];
     try {
       asOneUndoStep(Provider.of<LumitState>(context, listen: false).project,
           () {
-        for (final instance in layer.getEffects()) {
+        for (final instance in target.instances()) {
           if (picked.contains(instance.getInfo().id)) {
-            layer.removeEffect(effect: instance);
+            target.layer.removeEffect(effect: instance);
           }
         }
       }, name: deleteStepName(names));
@@ -656,9 +662,9 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     }
     final layer = ui.selectedLayer.value ?? _lastLayer;
     if (layer == null) return;
-    final info = ui.model.byId(layer.internallayerId)?.info;
-    if (info == null || info.effects.isEmpty) return;
-    ui.setEffectSelection(layer, [for (final e in info.effects) e.id]);
+    final target = selectedEffectTargets(ui, [layer]).singleOrNull;
+    if (target == null) return;
+    ui.setEffectSelection(target.layer, [for (final e in target.instances()) e.id()], clip: target.clip);
   }
 
   /// The one read behind the *driven* rows. A wire's colour is its **source**
@@ -757,11 +763,12 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
   /// claim this one displaced, and then to the shell, which copies the layer
   /// as it always did.
   bool _copyPickedEffects(LumitUiState ui) {
-    final layer = ui.selectedEffectsLayer;
+    final target = ui.selectedEffectTarget;
     final picked = ui.selectedEffects.value;
-    if (layer == null || picked.isEmpty) return false;
+    if (target == null || picked.isEmpty) return false;
+    if (target.clip != ui.cutClip.value?.clip) return true;
     try {
-      ui.copyEffectsToClipboard(layer.copyEffects(effects: picked));
+      ui.copyEffectsToClipboard(target.layer.copyEffects(effects: picked));
     } catch (_) {
       return false;
     }
@@ -783,7 +790,12 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     final layer = ui.selectedLayer.value ?? _lastLayer;
     if (text == null || layer == null) return false;
     try {
-      layer.pasteEffects(text: text, atFrame: ui.playheadFrame.value);
+      final targets = selectedEffectTargets(ui, [layer]);
+      asOneUndoStep(context.read<LumitState>().project, () {
+        for (final target in targets) {
+          target.paste(text, ui.playheadFrame.value);
+        }
+      });
     } catch (_) {
       return false;
     }
@@ -854,19 +866,19 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
           }
           if (layer != null) _lastLayer = layer;
           final shown = layer ?? _lastLayer;
-          if (shown == null) {
-            return PlaceholderPanel(
-              icon: LumitIcon.fx,
-              title: l10n.effectControls,
-              hint: l10n.effectControlsNoLayer,
-            );
-          }
-          return _orOverlap(context, comp, ValueListenableBuilder<
-              ({LayerReference layer, UuidValue clip})?>(
-            valueListenable: ui.cutClip,
-            builder: (context, pick, _) {
+          return _orOverlap(context, comp, ListenableBuilder(
+            listenable: Listenable.merge([ui.cutClip, ui.timelineClipIds]),
+            builder: (context, _) {
+              final pick = ui.cutClip.value;
+              if (pick == null && ui.timelineClipIds.value.isNotEmpty) {
+                return _selectedClipsBody(ui, comp);
+              }
               final onClip =
                   pick != null && pick.layer.internalcompId == comp.internalid;
+              if (!onClip && shown == null) {
+                return PlaceholderPanel(icon: LumitIcon.fx, title: l10n.effectControls,
+                    hint: l10n.effectControlsNoLayer);
+              }
               // Where the editor reads a clip's stack from, set here and not
               // by the clip's own rows: the subject before this one is still
               // in the tree while it fades, and its rows rebuilding would
@@ -891,7 +903,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                       onClip ? 'fx-subject-${pick.clip}' : 'fx-subject-layer'),
                   child: onClip
                       ? _clipBody(context, comp, pick.layer, pick.clip)
-                      : _body(context, comp, shown),
+                      : _body(context, comp, shown!),
                 ),
               );
             },
@@ -899,6 +911,35 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         },
       ),
     );
+  }
+
+  Widget _selectedClipsBody(LumitUiState ui, CompositionReference comp) {
+    _effects.groupStack = null;
+    _effects.clipStack = null;
+    _effects.clipInputs = null;
+    return ListenableBuilder(listenable: ui.model, builder: (context, _) {
+      final placements = selectedEffectClips(ui);
+      final targets = [for (final p in placements) (layer: p.entry.layer, clip: p.clip.id)];
+      final copies = _clipCopies(ui, placements);
+      final (num, den) = ui.model.fpsExact;
+      final start = ui.model.startFrame;
+      void add(String name) => addEffectsToTargets(context.read<LumitState>(), ui, targets, name);
+      return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
+        _Header(layerName: l10n.effectsSelectedClips(placements.length), onAdd: add,
+            onMenu: (at) => _showStackMenu(context, at, effects: const [], onAdd: add)),
+        Expanded(child: ListView.builder(itemCount: placements.length + (copies.isEmpty ? 0 : 1),
+            itemBuilder: (context, index) {
+              if (copies.isNotEmpty && index == 0) {
+                return _copyCard(context, ui, comp, copies, ui.model.refresh);
+              }
+              final p = placements[index - (copies.isEmpty ? 0 : 1)];
+              final at = timecodeOfRate(p.clip.startFrame.toInt() + start, num, den);
+              return MenuRow(onPressed: () => ui.selectTimelineClip(p.entry.layer, p.clip.id),
+                  child: Text('${shownClipName(p.clip)} · ${p.entry.info.name} · $at',
+                      maxLines: 1, overflow: TextOverflow.ellipsis));
+            })),
+      ]);
+    });
   }
 
   Widget _orOverlap(
@@ -1007,26 +1048,18 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
   /// A clip's effects as the cards draw them, read once per document
   /// revision and kept: on the comp's clock, so a card keys at the playhead
   /// as a layer's does.
-  ({int? revision, UuidValue clip, List<BridgeEffectInstanceInfo> stack})?
-      _clipRead;
+  (CurvePlacement, List<BridgeEffectInstanceInfo>)? _clipRead;
 
-  List<BridgeEffectInstanceInfo> _clipInfos(
-      LumitUiState ui, LayerReference layer, UuidValue clip) {
-    final revision = ui.model.revision;
+  List<BridgeEffectInstanceInfo> _clipInfos(CurvePlacement placement) {
     final held = _clipRead;
-    if (held != null && held.revision == revision && held.clip == clip) {
-      return held.stack;
+    if (held != null && identical(held.$1.entry, placement.entry) &&
+        identical(held.$1.clip, placement.clip)) {
+      return held.$2;
     }
-    var stack = const <BridgeEffectInstanceInfo>[];
-    try {
-      stack = [
-        for (final instance
-            in layer.getClipEffects(clip: clip, onCompClock: true))
-          instance.getInfo(),
-      ];
-    } catch (_) {
-    }
-    _clipRead = (revision: revision, clip: clip, stack: stack);
+    final stack = [
+      for (final fx in placement.clip.effects) clipEffectOnProgrammeClock(fx, placement),
+    ];
+    _clipRead = (placement, stack);
     return stack;
   }
 
@@ -1045,12 +1078,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         for (final c in entry?.info.clips ?? const <BridgeClip>[]) {
           if (c.id == clipId) clip = c;
         }
-        // The clip has gone: its layer's own rows. Not through [_body],
-        // which would also tell the editor to forget the clip in hand now.
-        if (entry == null || clip == null) {
-          return _rows(context, comp, layer, ui.playheadFrame.value);
-        }
-        final stack = _clipInfos(ui, layer, clipId);
+        if (entry == null || clip == null) return const SizedBox.shrink();
+        final stack = _clipInfos((entry: entry, clip: clip));
         final first = clip.startFrame.toInt();
         final length = clip.endFrame.toInt() - first;
         final span = (first, length < 1 ? 1 : length);
@@ -1061,12 +1090,11 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         }
 
         void addToClip(String name) {
-          try {
-            layer.addClipEffect(clip: clipId, name: name);
-          } catch (_) {
-          }
-          changed();
+          if (ui.addEffect(layer, name, clip: clipId)) changed();
         }
+        final target = (layer: layer, clip: clipId);
+        void stackMenu(Offset at) => _showStackMenu(context, at,
+            effects: stack, onAdd: addToClip, clipTarget: target);
 
         _effects.clipInputs = null;
         final copy = clip.copy;
@@ -1091,8 +1119,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
               layerName: shownClipName(clip),
               clipOn: entry.info.name,
               onAdd: addToClip,
-              onMenu: (at) => _showStackMenu(context, at,
-                  effects: stack, onAdd: addToClip),
+              onMenu: stackMenu,
             ),
             if (entry.info.kind != BridgeLayerKind.audio)
               _ClipBlendRow(
@@ -1121,9 +1148,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                   lit: candidate.isNotEmpty,
                   child: GestureDetector(
                     behavior: HitTestBehavior.translucent,
-                    onSecondaryTapUp: (d) => _showStackMenu(
-                        context, d.globalPosition,
-                        effects: stack, onAdd: addToClip),
+                    onSecondaryTapUp: (d) => stackMenu(d.globalPosition),
                     child: ListView(
                       key: const ValueKey('fx-clip-ground'),
                       padding: const EdgeInsets.symmetric(vertical: 4),
@@ -1133,7 +1158,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                         for (var i = 0; i < stack.length; i++)
                           _clipEffectCard(
                               context, ui, comp, layer, clipId, stack[i], i,
-                              changed),
+                              changed, stack: stack),
                       ],
                     ),
                   ),
@@ -1166,22 +1191,18 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
   }
 
   List<CopyTarget> _clipCopies(LumitUiState ui,
-      List<({LayerReference layer, UuidValue clip})> picks) {
+      List<CurvePlacement> picks) {
     final out = <CopyTarget>[];
     for (final pick in picks) {
-      BridgeCopy? copy;
-      for (final c in ui.model.byId(pick.layer.internallayerId, placement: true)?.info.clips ??
-          const <BridgeClip>[]) {
-        if (c.id == pick.clip) copy = c.copy;
-      }
+      final copy = pick.clip.copy;
       if (copy == null ||
           (out.isNotEmpty && out.first.copy.comp != copy.comp)) {
         return const [];
       }
-      final rows = _clipCopyRows(ui, pick.layer, pick.clip);
+      final rows = _clipCopyRows(ui, pick.entry.layer, pick.clip.id);
       if (rows == null) return const [];
       out.add(CopyTarget(
-          layer: pick.layer, clip: pick.clip, copy: copy, rows: rows));
+          layer: pick.entry.layer, clip: pick.clip.id, copy: copy, rows: rows));
     }
     return out;
   }
@@ -1195,7 +1216,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     final id = layer.internallayerId;
     // The picked clips, while the layer on show is one they are on: a pick
     // left behind by a Cut timeline since shut is not followed.
-    final clips = _clipCopies(ui, ui.cutClips.value);
+    final clips = ui.cutClips.value.length > 1
+        ? _clipCopies(ui, selectedEffectClips(ui)) : const <CopyTarget>[];
     if (clips.length > 1 &&
         clips.any((c) => c.layer.internallayerId == id)) {
       return clips;
@@ -1301,7 +1323,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     BridgeEffectInstanceInfo fx,
     int index,
     VoidCallback changed, {
-    List<BridgeEffectInstanceInfo>? stack,
+    required List<BridgeEffectInstanceInfo> stack,
     Set<String> hideRows = const {},
   }) {
     return _EffectSection(
@@ -1313,7 +1335,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       open: _isOpen('fx-${fx.id}'),
       onToggle: () => _toggleEffect(fx.id, ui.selectedEffects.value),
       onFoldAll: (open) =>
-          _foldAll(stack ?? _clipInfos(ui, layer, clip), open),
+          _foldAll(stack, open),
       driven: const {},
       stagedValue: _effects.stagedValue,
       onStackChanged: changed,
@@ -1329,7 +1351,23 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         _effects.live(comp, layer, id, param, value,
             frame: ui.playheadFrame.value, scale: ui.viewerScale);
       }),
-      onSelect: () {},
+      pick: hideRows.isEmpty && ui.cutOverlap.value == null
+          ? FxPick(selection: ui.pickedEffects, layer: clipFoldPrefix(clip), effect: fx.id)
+          : null,
+      renaming: _renamingEffect == fx.id,
+      onRenamed: (name) {
+        setState(() => _renamingEffect = null);
+        EffectCommands(info: fx, layer: layer, comp: comp, clip: clip,
+            onStackChanged: changed).rename(name);
+      },
+      onRenameCancelled: () => setState(() => _renamingEffect = null),
+      onStartRename: ui.cutOverlap.value == null
+          ? () => setState(() => _renamingEffect = fx.id) : null,
+      onSelect: () {
+        if (ui.cutOverlap.value != null) return;
+        ui.pickEffect(layer, fx.id, clip: clip,
+            order: [for (final e in stack) e.id]);
+      },
       layer: layer,
       allLayers: ui.model.layers,
       comp: comp,
@@ -1580,7 +1618,9 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         _Header(
-          layerName: shownLayerName(info),
+          layerName: info.clips.isNotEmpty || entry.cutInfo != null || info.kind == BridgeLayerKind.sequence
+              ? l10n.effectsLayerOwner(shownLayerName(info))
+              : shownLayerName(info),
           onAdd: addToLayer,
           onMenu: stackMenu,
           onFilter: _filter.show,

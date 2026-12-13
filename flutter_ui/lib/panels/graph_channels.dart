@@ -8,6 +8,7 @@ import 'package:lumit_flutter/src/rust/api/shape.dart';
 import 'package:lumit_flutter/src/rust/api/text_keys.dart' show BridgeTextSource;
 
 import '../l10n/strings.dart';
+import '../state/copies.dart' show shownClipName;
 import 'effect_param_row_frb.dart';
 import 'graph_maths.dart';
 import 'clip_curve_clock.dart';
@@ -278,15 +279,22 @@ class GraphChannel {
 List<GraphChannel> graphChannels({
   required List<BridgeLayerEntry> layers,
   required List<String> selected,
-  BridgeClip? placement,
 }) {
   final out = <GraphChannel>[];
   for (final path in selected) {
     final cut = path.indexOf('/');
     if (cut <= 0) continue;
     final layerId = path.substring(0, cut);
+    final clipId = layerId.startsWith('c:') ? layerId.substring(2) : null;
+    BridgeClip? placement;
     BridgeLayerEntry? entry;
     for (final e in layers) {
+      if (clipId != null) {
+        placement = (e.cutInfo?.clips ?? e.info.clips).where((clip) => clip.id.toString() == clipId).firstOrNull;
+        if (placement == null) continue;
+        entry = e;
+        break;
+      }
       if (e.layer.internallayerId.toString() == layerId) {
         entry = e;
         break;
@@ -301,8 +309,8 @@ List<GraphChannel> graphChannels({
       if (scalar != null) {
         out.add(GraphChannel(
           path: path,
-          id: placement == null ? path : retimePath(clipFoldPrefix(placement.id)),
-          label: '${entry.info.name} · Retime',
+          id: path,
+          label: '${placement?.sourceName ?? entry.info.name} · ${l10n.retime}',
           colourIndex: out.length,
           scalar: scalar,
           entry: entry,
@@ -441,6 +449,12 @@ List<GraphChannel> graphChannels({
                   ? entry.info.styles
                   : placement?.effects ?? entry.info.effects) {
         if (fx.id.toString() != effectId) continue;
+        final owner = placement != null
+            ? l10n.effectsClipOwner(shownClipName(placement))
+            : entry.cutInfo != null || entry.info.clips.isNotEmpty
+                ? l10n.effectsLayerOwner(entry.info.name)
+                : entry.info.name;
+        final effectName = fx.customName ?? effectLabelOf(fx.name);
         // The rows an instance derives are rows like any other: a Custom
         // controls slider is keyed and eased as a declared one is.
         final rows = instanceParameters(fx);
@@ -497,7 +511,7 @@ List<GraphChannel> graphChannels({
               out.add(GraphChannel(
                 path: path,
                 id: '$channelId#$i',
-                label: '${entry.info.name} · ${effectLabelOf(fx.name)} · '
+                label: '$owner · $effectName · '
                     '${param.label} ${names[i]}',
                 colourIndex: out.length,
                 scalar: displayed[i],
@@ -515,8 +529,8 @@ List<GraphChannel> graphChannels({
           out.add(GraphChannel(
             path: path,
             id: channelId,
-            label: '${entry.info.name} · '
-                '${inputs ? (entry.info.copy == null ? l10n.foldInputs : l10n.foldControls) : effectLabelOf(fx.name)} · '
+            label: '$owner · '
+                '${inputs ? (entry.info.copy == null ? l10n.foldInputs : l10n.foldControls) : effectName} · '
                 '${param.label}',
             colourIndex: out.length,
             scalar: placement == null ? scalar : clipCurveClock(scalar, entry, placement),

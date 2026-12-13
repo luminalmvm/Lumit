@@ -27,6 +27,7 @@ import 'timeline_extras_frb.dart';
 import 'control_rows.dart'
     show ControlMark, effectControlRow, volumeControlRow;
 import 'effect_commands.dart';
+import 'effect_controls_panel_frb.dart' show showAddEffectMenu;
 import 'effect_param_row_frb.dart';
 import 'viewer_effect_points.dart' show pickForPoint;
 import 'keyframe_controls_frb.dart';
@@ -856,14 +857,13 @@ class FoldRow extends StatelessWidget {
   /// The add-effect glyph on a heading that offers one: the catalogue, dropped
   /// from the glyph itself. Its own gesture, so filling the rack does not also
   /// twirl the heading shut.
-  Widget _addEffectGlyph(Color ink) => LumitTooltip(
+  Widget _addEffectGlyph(Color ink, void Function(BuildContext) add, String key) => LumitTooltip(
         message: l10n.addEffect,
         child: HoverMark(
           builder: (buttonContext, lit) => GestureDetector(
-            key: ValueKey<String>(
-                'atl-track-add-effect-${layer.internallayerId}'),
+            key: ValueKey<String>(key),
             behavior: HitTestBehavior.opaque,
-            onTap: () => onAddEffect!(buttonContext),
+            onTap: () => add(buttonContext),
             child: SizedBox(
               width: iconSize + 6,
               child: glyph.LumitIcon(LumitIcons.addEffect,
@@ -1196,7 +1196,20 @@ class FoldRow extends StatelessWidget {
                 // The glyph that fills the rack this heading names, where a
                 // panel offers one. It sits after the word, so the heading reads
                 // as what it is and the button as what it does.
-                if (onAddEffect != null) _addEffectGlyph(t.textMuted),
+                if (onAddEffect case final add? when !locked)
+                  _addEffectGlyph(t.textMuted, add, 'atl-track-add-effect-${layer.internallayerId}')
+                else if (row case FoldGroupRow(effectTarget: final target?) when !locked)
+                  _addEffectGlyph(t.textMuted, (button) {
+                    final ui = button.read<LumitUiState>();
+                    final app = button.read<LumitState>();
+                    showAddEffectMenu(button, (name) {
+                      if (ui.addEffect(target.layer, name, clip: target.clip)) {
+                        app.notifyDocumentChanged();
+                        onFoldPaths?.call([path], true);
+                        onChanged();
+                      }
+                    });
+                  }, 'tl-add-effect-$path'),
               ],
             ),
           ),
@@ -1350,7 +1363,8 @@ class FoldRow extends StatelessWidget {
             onLabelTap: () => onSelectProperty(path),
           ),
         ),
-      FoldRetimeRow(:final scalar) => RetimeRow(
+      FoldRetimeRow(:final scalar, :final placement) => RetimeRow(
+          placement: placement,
           comp: comp,
           layer: layer,
           scalar: scalar,
@@ -1604,7 +1618,7 @@ class _TimelineParamRowState extends State<_TimelineParamRow> {
     _editor.drivers = row.driver;
     _editor.clipStack = switch (row.clip) {
       final c? => () =>
-          widget.layer.getClipEffects(clip: c, onCompClock: false),
+          widget.layer.getClipEffects(clip: c, onCompClock: row.onCompClock),
       null => null,
     };
     final owner = widget.layer.internallayerId;

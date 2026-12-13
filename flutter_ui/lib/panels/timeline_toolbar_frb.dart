@@ -231,7 +231,18 @@ class Toolbar extends StatelessWidget {
           // is in force where two small glyphs made the reader guess.
           // Lantern draws the pair on the header line instead.
           if (t.shape != ThemeShape.lantern)
-            Row(
+            modeTabs(context, mode, onMode),
+        ],
+      ),
+    );
+  }
+
+  /// One of the three mode segments. The one in force wears the secondary
+  /// button's outline and a `kickerOn` label; the others are frameless and
+  /// muted. **No accent**: §3.1's accent list is closed, and a mode segment is
+  /// not on it — which of the three is in force reads from the frame.
+  static Widget modeTabs(BuildContext context, TimelineMode mode, ValueChanged<TimelineMode> onMode) =>
+      Row(
               key: const ValueKey('tl-mode-tabs'),
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -256,17 +267,9 @@ class Toolbar extends StatelessWidget {
                   onPressed: () => onMode(TimelineMode.graph),
                 ),
               ],
-            ),
-        ],
-      ),
-    );
-  }
+            );
 
-  /// One of the three mode segments. The one in force wears the secondary
-  /// button's outline and a `kickerOn` label; the others are frameless and
-  /// muted. **No accent**: §3.1's accent list is closed, and a mode segment is
-  /// not on it — which of the three is in force reads from the frame.
-  Widget _modeTab(
+  static Widget _modeTab(
     BuildContext context, {
     required String keyName,
     required String label,

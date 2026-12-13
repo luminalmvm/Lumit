@@ -49,15 +49,15 @@ clips** fits that span in the timeline. Both commands keep the playhead in place
 
 ### Keyframes and curves
 
-Select a clip and press **Keyframes and curves** in the Cut toolbar or `Shift+F3`. The
-keyframe lane and [graph editor](/use/graph-editor/) open beneath the timeline. Choose
-**Retime** or a clip effect parameter from the list. To animate the layer's properties,
-select its header. For example, choose a title's layer to animate its Position.
+Open the chevron beside a track name, then click a clip. **Clip · name** shows that
+shot's Retime and effects. **Layer effects** holds the effects applied across the track.
+Each heading has its own **Add effect** button. Use the stopwatch to
+animate a property, the diamond to add or remove a key at the playhead, and the arrows
+to move between keys. Drag a diamond in the lane to change its timing.
 
-Move the playhead and press **Add keyframe**. Drag a diamond to change its timing, or
-edit the curve in the **Value**, **Speed** or **Acceleration** view. After splitting a
-shot, changing a clip key affects the selected piece. Press `Shift+F3` again to close
-the editor.
+Select a property name and switch to **Graph** or press `Shift+F3` to shape its curve
+in the [graph editor](/use/graph-editor/). Ctrl-click more names to see their curves
+together. Switch to **Layers** to return to the same expanded track.
 
 With **Settings ▸ Timeline ▸ Cut tracks in any order** on, the tracks stand in the
 composition's layer order and there is no line. Drag a track's name up or down to move it.
@@ -415,6 +415,11 @@ effect or a preset dragged from [Effects & presets](/panels/effects-presets/) on
 lands on that clip, and a double-click there applies to the selected clip. The Effect menu and
 the [Effects console](/use/fx-console/) add to the selected clip too. Click a track's name to see
 the track's own stack.
+
+With several independent clips selected, Effect controls lists their names and start
+times. Click a name to inspect that clip, or use **Add effect** to apply an effect to
+the whole selection. With linked picture and sound, the member you clicked is the
+one you are editing.
 
 Every clip has an **fx** button at its top right, lit while the clip has effects that are on.
 Clicking it selects the clip and shows its stack, as **Effect controls** on the clip's menu

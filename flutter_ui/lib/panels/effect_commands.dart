@@ -21,6 +21,7 @@ import 'package:uuid/uuid.dart';
 import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../state/clipboard.dart';
+import '../state/effect_target.dart';
 import '../state/external_links.dart';
 import '../state/layer_bounds.dart' show geometryOptionsNames;
 import '../widgets/controls.dart';
@@ -84,7 +85,7 @@ class EffectCommands {
   /// This effect and the rest of the picked run it's part of, in stack order.
   /// A style, the Inputs and a group's or a clip's effect are never in a run.
   List<BridgeEffectInstance> _handles(BuildContext context) {
-    if (!onStack) {
+    if (!onStack && clip == null) {
       return [
         for (final candidate in instances())
           if (candidate.id() == info.id) candidate,
@@ -94,7 +95,7 @@ class EffectCommands {
         .effectsToCopy(layer, info.id)
         .toSet();
     return [
-      for (final candidate in layer.getEffects())
+      for (final candidate in instances())
         if (ids.contains(candidate.getInfo().id)) candidate,
     ];
   }
@@ -295,14 +296,15 @@ class EffectCommands {
     final run = ui.effectsToCopy(layer, info.id).toSet();
     try {
       asOneUndoStep(project, () {
-        final before = layer.getEffects();
+        final target = (layer: layer, clip: clip);
+        final before = target.instances();
         final was = {for (final e in before) e.id()};
         var to = 0;
         for (final (i, e) in before.indexed) {
           if (run.contains(e.id())) to = i + 1;
         }
-        layer.pasteEffects(text: text, atFrame: atFrame);
-        for (final e in layer.getEffects()) {
+        target.paste(text, atFrame);
+        for (final e in target.instances()) {
           if (was.contains(e.id())) continue;
           layer.reorderEffect(effect: e, newIndex: to);
           to += 1;
@@ -316,8 +318,9 @@ class EffectCommands {
   void duplicate(BuildContext context) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     try {
-      ui.setEffectSelection(layer,
-          layer.duplicateEffects(effects: ui.effectsToCopy(layer, info.id)));
+      final target = (layer: layer, clip: clip);
+      asOneUndoStep(context.read<LumitState>().project, () => ui.setEffectSelection(layer,
+          target.duplicate(ui.effectsToCopy(layer, info.id)), clip: clip));
     } catch (_) {
       return;
     }
@@ -358,7 +361,7 @@ class EffectCommands {
         : style || inputs
             ? const <BridgePresetInfo>[]
             : listPresetsFor(name: info.name);
-    final pastable = onStack && ui.clipboard.kind == ClipboardKind.effects;
+    final pastable = (onStack || clip != null) && ui.clipboard.kind == ClipboardKind.effects;
     // Whether the effect is on, as a control of the composition's graphics
     // template. Only an effect of the layer's own stack or styles can be
     // named, and nothing inside a node graph.
@@ -453,7 +456,7 @@ class EffectCommands {
                   row('copy', l10n.menuCopy, () => _copy(context),
                       action: 'edit.copy', ticked: false),
                 ],
-                if (onStack) ...[
+                if (onStack || clip != null) ...[
                   row(
                     'paste',
                     l10n.menuPaste,

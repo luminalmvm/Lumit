@@ -1,6 +1,57 @@
 import '../src/rust/api/effect.dart';
 import '../src/rust/api/composition.dart';
 import '../src/rust/api/layer.dart';
+import '../src/rust/api/shape.dart';
+
+typedef CurvePlacement = ({BridgeLayerEntry entry, BridgeClip clip});
+
+BridgeEffectInstanceInfo clipEffectOnProgrammeClock(
+    BridgeEffectInstanceInfo fx, CurvePlacement placement) {
+  BridgeScalar shift(BridgeScalar s) =>
+      clipCurveClock(s, placement.entry, placement.clip);
+  BridgeColour colour(BridgeColour c) =>
+      BridgeColour(r: shift(c.r), g: shift(c.g), b: shift(c.b), a: shift(c.a));
+  BridgeEffectValue value(BridgeEffectValue v) => switch (v) {
+        BridgeEffectValue_Float(:final field0) =>
+          BridgeEffectValue.float(shift(field0)),
+        BridgeEffectValue_Seed(:final field0) =>
+          BridgeEffectValue.seed(shift(field0)),
+        BridgeEffectValue_Point(:final field0) => BridgeEffectValue.point(
+            BridgePoint(x: shift(field0.x), y: shift(field0.y))),
+        BridgeEffectValue_Colour(:final field0) =>
+          BridgeEffectValue.colour(colour(field0)),
+        BridgeEffectValue_File(:final field0) => BridgeEffectValue.file(
+            BridgeFileParam(paths: field0.paths, index: shift(field0.index))),
+        BridgeEffectValue_Gradient(:final field0) =>
+          BridgeEffectValue.gradient([
+            for (final stop in field0)
+              BridgeGradientStop(
+                  position: shift(stop.position),
+                  colour: colour(stop.colour),
+                  opacity: shift(stop.opacity)),
+          ]),
+        _ => v,
+      };
+  return BridgeEffectInstanceInfo(
+      id: fx.id,
+      name: fx.name,
+      customName: fx.customName,
+      enabled: fx.enabled,
+      audio: fx.audio,
+      values: [
+        for (final p in fx.values)
+          BridgeParamValue(id: p.id, value: value(p.value))
+      ],
+      linkedPairs: fx.linkedPairs,
+      badgeReason: fx.badgeReason,
+      badgeDetail: fx.badgeDetail,
+      derivedParams: fx.derivedParams,
+      hiddenRows: fx.hiddenRows,
+      disabledRows: fx.disabledRows,
+      rowOptions: fx.rowOptions,
+      rowLabels: fx.rowLabels,
+      nodeGraphComp: fx.nodeGraphComp);
+}
 
 BridgeRational _sum(BridgeRational a, BridgeRational b,
     {bool subtract = false}) {

@@ -139,6 +139,7 @@ import 'package:lumit_flutter/widgets/controls.dart';
 import 'package:lumit_flutter/widgets/share_marks.dart'
     show valuesHeld, valuesInHand;
 import 'package:uuid/uuid.dart';
+import 'effect_target.dart';
 import 'package:lumit_flutter/state/platform.dart'
     if (dart.library.js_interop) 'package:lumit_flutter/state/platform_web.dart';
 
@@ -993,7 +994,7 @@ class LumitUiState extends ChangeNotifier {
   bool selectPropertyShowsGraph = false;
   final cutCurveRequest = ValueNotifier<String?>(null);
 
-  ({BridgeLayerEntry entry, BridgeClip? clip, String path})? cutCurveTarget(String path) {
+  ({BridgeLayerEntry entry, BridgeClip? clip})? _cutCurveTarget(String path) {
     if (!isCutEditing) return null;
     final slash = path.indexOf('/');
     if (slash < 1) return null;
@@ -1003,14 +1004,14 @@ class LumitUiState extends ChangeNotifier {
       for (final entry in model.heldCutLayers) {
         for (final clip in entry.info.clips) {
           if (clip.id.toString() == id) {
-            return (entry: entry, clip: clip, path: '${entry.layer.internallayerId}${path.substring(slash)}');
+            return (entry: entry, clip: clip);
           }
         }
       }
     } else {
       for (final entry in model.heldLayers) {
         if (entry.layer.internallayerId.toString() == owner) {
-          return (entry: entry, clip: null, path: path);
+          return (entry: entry, clip: null);
         }
       }
     }
@@ -1018,7 +1019,7 @@ class LumitUiState extends ChangeNotifier {
   }
 
   void requestRevealInGraph(String path) {
-    if (cutCurveTarget(path) case final target?) {
+    if (_cutCurveTarget(path) case final target?) {
       final clip = target.clip;
       if (clip != null) {
         selectTimelineClip(target.entry.layer, clip.id);
@@ -1026,7 +1027,7 @@ class LumitUiState extends ChangeNotifier {
         setSelection([target.entry.layer]);
       }
       revealPanel(Panel.cutTimeline);
-      cutCurveRequest.value = target.path;
+      cutCurveRequest.value = path;
       return;
     }
     revealPanel(Panel.timeline);
@@ -2546,7 +2547,9 @@ class LumitUiState extends ChangeNotifier {
   /// on: the effect ids alone name nothing the engine can find.
   final ValueNotifier<List<UuidValue>> selectedEffects =
       ValueNotifier(const []);
-  LayerReference? selectedEffectsLayer;
+  EffectTarget? selectedEffectTarget;
+  LayerReference? get selectedEffectsLayer =>
+      selectedEffectTarget?.clip == null ? selectedEffectTarget?.layer : null;
 
   /// The same two answers as one value, published for the section headings to
   /// listen to ([FxSelection]). Kept beside the fields rather than replacing
@@ -2560,7 +2563,7 @@ class LumitUiState extends ChangeNotifier {
   /// Hand the headings the effect selection as it now stands. Silent when it
   /// says the same thing, so a publish that changes nothing costs no repaint.
   void _publishPickedEffects() {
-    final layer = selectedEffectsLayer?.internallayerId.toString();
+    final layer = selectedEffectTarget?.path;
     final held = pickedEffects.value;
     if (held.layer == layer &&
         listEquals(held.effects, selectedEffects.value)) {
@@ -2711,12 +2714,12 @@ class LumitUiState extends ChangeNotifier {
 
   /// Replace the effect selection outright — what the Timeline hands over,
   /// having already applied the click rules to its own rows.
-  void setEffectSelection(LayerReference layer, List<UuidValue> effects) {
+  void setEffectSelection(LayerReference layer, List<UuidValue> effects, {UuidValue? clip}) {
     if (effects.isEmpty) {
       clearEffectSelection();
       return;
     }
-    selectedEffectsLayer = layer;
+    selectedEffectTarget = (layer: layer, clip: clip);
     selectedEffects.value = List.unmodifiable(effects);
     _publishPickedEffects();
     _followSelectionWithChip();
@@ -2730,9 +2733,10 @@ class LumitUiState extends ChangeNotifier {
     LayerReference layer,
     UuidValue id, {
     required List<UuidValue> order,
+    UuidValue? clip,
   }) {
     final keys = HardwareKeyboard.instance;
-    final held = selectedEffectsLayer?.internallayerId == layer.internallayerId
+    final held = selectedEffectTarget == (layer: layer, clip: clip)
         ? [...selectedEffects.value]
         : <UuidValue>[];
     if (keys.isControlPressed || keys.isMetaPressed) {
@@ -2752,7 +2756,7 @@ class LumitUiState extends ChangeNotifier {
         ..clear()
         ..add(id);
     }
-    setEffectSelection(layer, held);
+    setEffectSelection(layer, held, clip: clip);
   }
 
   /// What **Copy effect** on [id]'s heading takes: the whole picked run when
@@ -2760,13 +2764,13 @@ class LumitUiState extends ChangeNotifier {
   /// heading outside the selection copies what was right-clicked, which is what
   /// every list in the application does.
   List<UuidValue> effectsToCopy(LayerReference layer, UuidValue id) =>
-      selectedEffectsLayer?.internallayerId == layer.internallayerId &&
+      selectedEffectTarget?.layer == layer &&
               selectedEffects.value.contains(id)
           ? selectedEffects.value
           : [id];
 
   void clearEffectSelection() {
-    selectedEffectsLayer = null;
+    selectedEffectTarget = null;
     if (selectedEffects.value.isNotEmpty) {
       selectedEffects.value = const [];
       _followSelectionWithChip();
@@ -2774,27 +2778,27 @@ class LumitUiState extends ChangeNotifier {
     _publishPickedEffects();
   }
 
+  void _followEffectSubject() {
+    final target = selectedEffectTarget;
+    if (target != null && target.clip != cutClip.value?.clip) clearEffectSelection();
+  }
+
   /// Put [name] on [layer]'s stack and pick it, as After Effects does, so its
   /// points are on the picture to drag straight away. The one road every
-  /// add from a menu takes. False when the engine refused it. [onPickedClip]
-  /// sends it to the picked Cut clip when that clip is on [layer].
+  /// add from a menu takes. False when the engine refused it. [clip]
+  /// identifies a placement on [layer].
   bool addEffect(LayerReference layer, String name,
-      {bool onPickedClip = false}) {
+      {UuidValue? clip}) {
     final before = {
       for (final fx
           in model.byId(layer.internallayerId)?.info.effects ?? const [])
         fx.id
     };
-    // Effect controls shows the picked Cut clip, so the add lands on that clip.
-    final pick = cutClip.value;
-    final onClip = onPickedClip &&
-        pick != null &&
-        pick.layer.internallayerId == layer.internallayerId;
     try {
       asOneUndoStep(
           _app.project,
-          () => onClip
-              ? layer.addClipEffect(clip: pick.clip, name: name)
+          () => clip != null
+              ? layer.addClipEffect(clip: clip, name: name)
               : layer.addEffect(name: name),
           name: l10n.histAddNamed(effectLabelOf(name)));
     } catch (_) {
@@ -2803,7 +2807,7 @@ class LumitUiState extends ChangeNotifier {
     EffectDragData.last = name;
     usage.effect(name);
     model.refresh();
-    if (onClip) return true;
+    if (clip != null) return true;
     final added = model
         .byId(layer.internallayerId)
         ?.info
@@ -3280,6 +3284,7 @@ class LumitUiState extends ChangeNotifier {
     templateControls.follow(model, () => _selectedComp,
         edited: _app.notifyDocumentChanged);
     selectedLayer.addListener(_syncSelection);
+    cutClip.addListener(_followEffectSubject);
     selectedLayers.addListener(_noteClickOrder);
     this.workspace.presetApplied.addListener(_onPresetApplied);
     _app.addListener(_sourceNames.clear);
@@ -3768,7 +3773,7 @@ class LumitUiState extends ChangeNotifier {
   /// last pressed in a panel with no selection of its own, and the items
   /// selected in the Project panel.
   List<String> _inHand() {
-    final owner = selectedEffectsLayer?.internallayerId.toString();
+    final owner = selectedEffectTarget?.path;
     final picked = owner == null ? const <UuidValue>[] : selectedEffects.value;
     final touched = _touched;
     if (picked.isEmpty && touched == null && _projectPicks.isEmpty) {

@@ -7,7 +7,7 @@ sidebar:
 
 import Shot from "../../../components/Shot.astro";
 
-Effect Controls lists every effect on the selected layer in the order they are composited.
+Effect controls shows the effect stack for the selected clip or layer in processing order.
 
 <Shot file="effect-controls.png" caption="Effect Controls, with two effects on one layer." eager/>
 
@@ -19,6 +19,7 @@ Open it from **Window ▸ Panels ▸ Effect controls**, or press `F3`.
 | --- | --- |
 | A layer | That layer's stack. Deselecting keeps it up until another layer is selected or the layer is deleted. |
 | One clip in the [Cut timeline](/use/cutting/#effects-and-blend-mode-on-a-clip) | That clip's own effects, marked **Clip**. **Blend mode** under the header sets the clip's own, and **From layer** hands it back to its layer's. |
+| Several independently selected clips | The selected clips and their start times. Click one to inspect its stack, or use **Add effect** to add to all of them in one undo step. |
 | An overlap between two clips | The [transition](/use/cutting/#fades-and-dissolves)'s rows, marked **Transition**. |
 | A layer group's header | The header's own stack. |
 | A box in a [node graph composition](/use/node-graphs/) | That box's rows, as the [Node panel](/use/nodes/#the-node-panel) does. |

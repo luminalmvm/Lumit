@@ -513,7 +513,8 @@ void showRetimeMenu(BuildContext context, LumitUiState ui,
 /// The panel's menu when clips are its subject, the same commands in the same
 /// order as a layer's.
 void showClipRetimeMenu(BuildContext context, LumitUiState ui,
-    List<RetimeClip> clips, Offset position) {
+    List<RetimeClip> clips, Offset position,
+    {List<Widget> Function(VoidCallback close)? more}) {
   final frame = ui.playheadFrame.value;
   final inside =
       clips.any((c) => frame >= c.clip.startFrame && frame < c.clip.endFrame);
@@ -544,6 +545,7 @@ void showClipRetimeMenu(BuildContext context, LumitUiState ui,
           () => reverseClips(context, clips)),
       row(close, 'retime-clip-menu-reset', l10n.clipResetSpeed,
           retimed ? () => resetClips(context, clips) : null),
+      if (more != null) ...[const MenuDivider(), ...more(() => close(null))],
     ],
   );
 }

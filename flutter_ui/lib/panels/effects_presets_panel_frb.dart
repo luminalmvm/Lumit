@@ -66,6 +66,7 @@ import '../shell/theme_name_dialog.dart';
 import '../state/dock.dart' show Panel;
 import '../theme/theme.dart';
 import '../state/drag_payloads.dart';
+import '../state/effect_target.dart';
 import '../state/external_links.dart' show effectManualUrl, openExternalLink;
 import '../state/file_dialogs.dart';
 import '../state/template_library.dart';
@@ -417,17 +418,15 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
       _land(ui, EffectDragData(name, name));
 
   Future<void> _land(LumitUiState ui, EffectDragData data) async {
-    final clip = ui.cutClip.value;
-    final layers =
-        clip != null ? [clip.layer] : List.of(ui.selectedLayers.value);
-    if (layers.isEmpty) return;
+    final targets = selectedEffectTargets(ui, ui.selectedLayers.value);
+    if (targets.isEmpty) return;
     final app = Provider.of<LumitState>(context, listen: false);
-    final project = layers.length > 1 ? app.project : null;
+    final project = targets.length > 1 ? app.project : null;
     project?.beginUndoGroup();
     try {
-      for (final layer in layers) {
-        await data.landOn(layer,
-            clip: clip?.clip, atFrame: ui.playheadFrame.value);
+      for (final target in targets) {
+        await data.landOn(target.layer,
+            clip: target.clip, atFrame: ui.playheadFrame.value);
       }
     } finally {
       project?.endUndoGroup();

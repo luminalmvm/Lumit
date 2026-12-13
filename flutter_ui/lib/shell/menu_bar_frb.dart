@@ -108,6 +108,7 @@ import '../panels/retime_commands.dart'
         reverseRow;
 import '../panels/viewer_menus.dart' show ViewerMenuHost, saveViewerFrame;
 import '../state/drag_payloads.dart' show EffectDragData;
+import '../state/effect_target.dart';
 import 'settings_account.dart' show askBefore;
 import '../panels/stagger_panel_frb.dart' show showStaggerPanel;
 import 'ae_report_frb.dart';
@@ -644,9 +645,9 @@ class LumitMenuBarFrb extends StatelessWidget {
     // itself (see [_MenuList]), so download progress never rebuilds the whole
     // bar.
     final ui = context.read<LumitUiState>();
-    return ValueListenableBuilder<List<LayerReference>>(
-      valueListenable: ui.selectedLayers,
-      builder: (context, _, __) => _bar(context),
+    return ListenableBuilder(
+      listenable: Listenable.merge([ui.selectedLayers, ui.cutClip, ui.timelineClipIds]),
+      builder: (context, _) => _bar(context),
     );
   }
 
@@ -955,17 +956,22 @@ class LumitMenuBarFrb extends StatelessWidget {
       // The primary layer only: the ring is aimed at one layer.
       final layer = ui.selectedLayer.value;
       if (layer == null) return;
-      ui.addEffect(layer, name, onPickedClip: true);
-      app.notifyDocumentChanged();
+      addEffectToLayers(app, ui, [layer], name);
     }
 
     Future<void> applyPreset(BridgePresetInfo preset) async {
       final layer = ui.selectedLayer.value;
       if (layer == null) return;
+      final targets = selectedEffectTargets(ui, [layer]);
+      final frame = ui.playheadFrame.value;
       try {
-        layer.pasteEffects(
-            text: await readEffectPreset(path: preset.path),
-            atFrame: ui.playheadFrame.value);
+        final text = await readEffectPreset(path: preset.path);
+        if (!context.mounted || ui.selectedComp != comp) return;
+        asOneUndoStep(app.project, () {
+          for (final target in targets) {
+            target.paste(text, frame);
+          }
+        });
       } catch (_) {
         return;
       }
@@ -1857,7 +1863,7 @@ List<MenuSection> lumitMenus(
                 action: 'layer.ungroup'),
           ]
     ),
-    (title: l10n.menuEffect, items: () => _effectMenu(app, ui, layers)),
+    (title: l10n.menuEffect, items: () => _effectMenu(app, ui, selectedEffectTargets(ui, layers))),
     (title: l10n.fxDrivers, items: () => _driverMenu(app, ui, layers)),
     (
       title: l10n.menuAnimation,
@@ -2277,23 +2283,21 @@ List<MenuSection> lumitMenus(
 /// to every selected layer as one undo step. Disabled outright with nothing
 /// selected, since there is nowhere for an effect to go.
 List<MenuEntry> _effectMenu(
-        LumitState app, LumitUiState ui, List<LayerReference> layers) =>
+        LumitState app, LumitUiState ui, List<EffectTarget> targets) =>
     [
       MenuEntry(
           switch (_lastEffectLabel()) {
             final label? => l10n.menuApplyEffect(label),
             null => l10n.menuApplyLastEffect,
           },
-          layers.isEmpty || EffectDragData.last == null
+          targets.isEmpty || EffectDragData.last == null
               ? null
-              : () => addEffectToLayers(app, ui, layers, EffectDragData.last!),
+              : () => addEffectsToTargets(app, ui, targets, EffectDragData.last!),
           action: 'effect.apply.last'),
       MenuEntry(
           l10n.fxMenuRemoveAll,
-          layers.any((l) =>
-                  ui.model.byId(l.internallayerId)?.info.effects.isNotEmpty ??
-                  false)
-              ? () => removeAllEffects(app, layers)
+          targets.any((target) => target.hasEffects(ui))
+              ? () => removeAllEffects(app, ui, targets)
               : null,
           action: 'effect.remove.all'),
       MenuEntry(l10n.fxMenuLearnNoise,
@@ -2308,9 +2312,9 @@ List<MenuEntry> _effectMenu(
           for (final effect in group.value)
             MenuEntry(
               engineLabel(effect.label),
-              layers.isEmpty
+              targets.isEmpty
                   ? null
-                  : () => addEffectToLayers(app, ui, layers, effect.name),
+                  : () => addEffectsToTargets(app, ui, targets, effect.name),
             ),
         ]),
     ];
@@ -2386,10 +2390,14 @@ bool _dirty(ProjectReference? project) {
 }
 
 void addEffectToLayers(LumitState app, LumitUiState ui,
-    Iterable<LayerReference> layers, String name) {
+    Iterable<LayerReference> layers, String name) =>
+    addEffectsToTargets(app, ui, selectedEffectTargets(ui, layers), name);
+
+void addEffectsToTargets(LumitState app, LumitUiState ui,
+    Iterable<EffectTarget> targets, String name) {
   asOneUndoStep(app.project, () {
-    for (final layer in layers) {
-      ui.addEffect(layer, name, onPickedClip: true);
+    for (final target in targets) {
+      ui.addEffect(target.layer, name, clip: target.clip);
     }
   });
   app.notifyDocumentChanged();
@@ -2406,21 +2414,23 @@ String? _lastEffectLabel() {
   return null;
 }
 
-void removeAllEffects(LumitState app, Iterable<LayerReference> layers) {
+void removeAllEffects(LumitState app, LumitUiState ui, List<EffectTarget> targets) {
   asOneUndoStep(app.project, () {
-    for (final layer in layers) {
-      for (final effect in layer.getEffects()) {
-        layer.removeEffect(effect: effect);
+    for (final target in targets) {
+      for (final effect in target.instances()) {
+        target.layer.removeEffect(effect: effect);
       }
     }
   });
+  if (targets.contains(ui.selectedEffectTarget)) ui.clearEffectSelection();
+  ui.model.refresh();
   app.notifyDocumentChanged();
 }
 
 Widget effectFlyout(LumitState app, LumitUiState ui, LayerReference layer,
         VoidCallback close) =>
     _MenuList(
-        items: _effectMenu(app, ui, [layer]),
+        items: effectMenuEntries(app, ui, [layer]),
         close: close,
         path: l10n.menuEffect);
 
@@ -2429,7 +2439,7 @@ Widget menuEntriesFlyout(List<MenuEntry> items, VoidCallback close) =>
 
 List<MenuEntry> effectMenuEntries(
         LumitState app, LumitUiState ui, List<LayerReference> layers) =>
-    _effectMenu(app, ui, layers);
+    _effectMenu(app, ui, [for (final l in layers) (layer: l, clip: null)]);
 
 Widget menuEntryList(List<MenuEntry> items, VoidCallback close,
         {double width = 300}) =>
@@ -2957,11 +2967,11 @@ void duplicateLayersFrb(
 /// selected layers. False when there was nothing to duplicate.
 bool duplicateSelectionFrb(LumitState app, LumitUiState ui) {
   if (duplicatePickedMasks(app, ui)) return true;
-  if (ui.selectedEffectsLayer case final layer?
+  if (ui.selectedEffectTarget case final target?
       when ui.selectedEffects.value.isNotEmpty) {
     try {
-      ui.setEffectSelection(
-          layer, layer.duplicateEffects(effects: ui.selectedEffects.value));
+      asOneUndoStep(app.project, () => ui.setEffectSelection(target.layer,
+          target.duplicate(ui.selectedEffects.value), clip: target.clip));
     } catch (_) {
       return false;
     }
@@ -2995,11 +3005,11 @@ bool _somethingSelected(LumitUiState ui) =>
 bool copySelectionFrb(LumitUiState ui) {
   if (ui.copyClaim?.call() ?? false) return true;
   if (copyPickedMasks(ui)) return true;
-  if (ui.selectedEffectsLayer case final layer?
+  if (ui.selectedEffectTarget case final target?
       when ui.selectedEffects.value.isNotEmpty) {
     try {
       ui.copyEffectsToClipboard(
-          layer.copyEffects(effects: ui.selectedEffects.value));
+          target.layer.copyEffects(effects: ui.selectedEffects.value));
       return true;
     } catch (_) {
       // The effects went away under the selection; the clipboard keeps what it
@@ -3028,15 +3038,17 @@ bool cutSelectionFrb(LumitState app, LumitUiState ui) {
   }
   if (copyPickedMasks(ui)) return deletePickedMasks(app, ui);
   final effects = ui.selectedEffects.value;
-  final effectsLayer = ui.selectedEffectsLayer;
+  final effectsTarget = ui.selectedEffectTarget;
   final layers = [for (final e in selectedEntries(ui)) e.layer];
   if (!copySelectionFrb(ui)) return false;
-  if (effectsLayer != null && effects.isNotEmpty) {
-    for (final instance in effectsLayer.getEffects()) {
-      if (effects.contains(instance.getInfo().id)) {
-        effectsLayer.removeEffect(effect: instance);
+  if (effectsTarget != null && effects.isNotEmpty) {
+    asOneUndoStep(app.project, () {
+      for (final instance in effectsTarget.instances()) {
+        if (effects.contains(instance.id())) {
+          effectsTarget.layer.removeEffect(effect: instance);
+        }
       }
-    }
+    });
     ui.clearEffectSelection();
     app.notifyDocumentChanged();
     return true;
@@ -3131,8 +3143,13 @@ VoidCallback? _pasteAction(
       };
     case ClipboardKind.effects:
       if (layer == null) return null;
+      final targets = selectedEffectTargets(ui, [layer]);
       return () {
-        layer.pasteEffects(text: text, atFrame: ui.playheadFrame.value);
+        asOneUndoStep(app.project, () {
+          for (final target in targets) {
+            target.paste(text, ui.playheadFrame.value);
+          }
+        });
         app.notifyDocumentChanged();
       };
     case ClipboardKind.masks:
@@ -3565,7 +3582,7 @@ class _SystemMenuBarState extends State<_SystemMenuBar> {
     // The selection, the updater and the account each speak for themselves,
     // and none tells the shell state. The account is whether Pro's rows say
     // so.
-    for (final each in [_ui, _ui.selectedLayers, _ui.updates, _ui.account]) {
+    for (final each in [_ui, _ui.selectedLayers, _ui.cutClip, _ui.timelineClipIds, _ui.updates, _ui.account]) {
       each.addListener(_markStale);
     }
   }
@@ -3602,7 +3619,7 @@ class _SystemMenuBarState extends State<_SystemMenuBar> {
   @override
   void dispose() {
     _unwatch(widget.bar.app);
-    for (final each in [_ui, _ui.selectedLayers, _ui.updates, _ui.account]) {
+    for (final each in [_ui, _ui.selectedLayers, _ui.cutClip, _ui.timelineClipIds, _ui.updates, _ui.account]) {
       each.removeListener(_markStale);
     }
     _back.dispose();

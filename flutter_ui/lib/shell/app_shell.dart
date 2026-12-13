@@ -71,6 +71,7 @@ import 'package:lumit_flutter/src/rust/api/model.dart' show BridgeModelDisplay;
 import 'package:lumit_flutter/src/rust/api/state.dart' show OpenProgress;
 import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/drag_payloads.dart' show EffectDragData;
+import '../state/effect_target.dart';
 import 'package:lumit_flutter/state/keymap.dart' show chordText;
 import 'package:lumit_flutter/state/pro_reminder.dart';
 import 'package:lumit_flutter/state/settings.dart'
@@ -1021,11 +1022,11 @@ class _LumitAppViewState extends State<LumitAppView> {
           addEffectToLayers(state, ui, layers, last);
         }
       case 'effect.remove.all':
-        final layers = ui.selectedLayers.value;
-        if (layers.isEmpty) {
+        final targets = selectedEffectTargets(ui, ui.selectedLayers.value);
+        if (targets.isEmpty) {
           handled = false;
         } else {
-          removeAllEffects(state, layers);
+          removeAllEffects(state, ui, targets);
         }
       case 'effect.learn':
         handled = learnSelectedNoise(ui);

@@ -59,6 +59,14 @@ row. Naming the two boundaries also makes **Make independent** precise. It copie
 shared source for this placement while keeping its position and trim. When opening a shared
 composition, show its name and how many placements use it.
 
+A clip effect follows that occurrence through the cut. A layer effect processes the
+assembled output of the row and keeps its keys in programme time. Both can be a
+Gaussian blur with the same parameter names. The expanded timeline identifies the
+clip by name and gives the layer its own effects heading. A command on a heading
+uses that heading's owner. Selection commands use the selected clip, the pressed
+member of a linked selection, the explicitly selected clips, or the selected layers.
+Graph curves and Effect controls carry the same ownership through edits and Undo.
+
 ### One set of Cut operations
 
 Cut asks the engine for the placements in the open composition. Project drops, in-place
@@ -91,8 +99,8 @@ For each new source or entry point, establish three things before adding a gestu
 
 Cut can split and trim footage with a Retime authored in Layers. Each piece keeps the
 original curve and its handles. Picture and sound follow the same source time through
-freezes and reversals. Cut's keyframe lane and graph editor show the selected property's
-keys in programme time. A clip selection edits that occurrence, and a layer selection
+freezes and reversals. Cut shares Edit's inline property rows and Graph view. Expanding a track shows keys
+on the programme clock. Selecting multiple properties displays their curves together. A clip selection edits that occurrence, and a layer selection
 edits the layer.
 
 | Editor's action | Shared behaviour | What depends on the source or target |

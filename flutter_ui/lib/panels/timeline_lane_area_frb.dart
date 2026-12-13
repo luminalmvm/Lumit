@@ -121,7 +121,7 @@ List<SnapTarget> timelineSnapTargets({
   required List<LayerRow> rows,
   required CompositionReference comp,
   required ValueListenable<int> playhead,
-  required ({int start, int end, bool whole}) work,
+  required ({int start, int end, bool whole})? work,
   required double fps,
 }) =>
     snapTargetsOf(

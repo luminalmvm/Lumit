@@ -5,6 +5,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
+import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
 import '../state/timeline_columns.dart';
 import 'graph_panel.dart' show DrivenParam;
@@ -502,6 +503,7 @@ List<LayerRow> layerRows({
   required Map<String, bool> hasAudio,
   Map<String, bool> hasPicture = const {},
   Map<String, double> sequenceExtra = const {},
+  ({LayerReference layer, UuidValue clip})? selectedClip,
   Set<String> captionLayers = const {},
   Map<String, BridgeFlowParams> flowParams = const {},
   Map<String, BridgeScalar> volumeDb = const {},
@@ -518,14 +520,23 @@ List<LayerRow> layerRows({
   for (final entry in layers) {
     final id = entry.layer.internallayerId.toString();
     final filter = reveal[id];
-    final built = layerFoldRows(
+    final clip = selectedClip?.layer == entry.layer
+        ? (entry.cutInfo?.clips ?? entry.info.clips).where((c) => c.id == selectedClip!.clip).firstOrNull
+        : null;
+    final paths = filter != null ? everyFoldPath : open;
+    final built = [
+      if (clip != null && (filter != null || open.contains(id)))
+        ...clipFoldRows(clip: clip, open: paths, programmeLayer: entry)
+            .where((row) => filter == null || clip.retimed || row is! FoldRetimeRow),
+      ...layerFoldRows(
         entry: entry,
-        open: filter != null ? everyFoldPath : open,
+        open: paths,
         hasAudio: hasAudio[id] ?? false,
         flowParams: flowParams[id],
         volumeDb: volumeDb[id],
         driven: driven[id] ?? const {},
-        busNames: busNames);
+        busNames: busNames),
+    ];
     final fold = filter == null
         ? built
         : withHeadingsShut(

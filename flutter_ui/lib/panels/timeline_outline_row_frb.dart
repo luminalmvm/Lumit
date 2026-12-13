@@ -623,32 +623,7 @@ class _OutlineRowState extends State<OutlineRow> {
         // The twirl: the layer's properties, where AE puts them. Its own
         // gesture, so opening a layer does not also select it — you often
         // want to look at one layer's values while another is selected.
-        LumitTooltip(
-          message: widget.open ? l10n.tipHideProperties : l10n.tipProperties,
-          child: _ownClick(GestureDetector(
-            key: ValueKey<String>('tl-twirl-$id'),
-            behavior: HitTestBehavior.opaque,
-            onTap: widget.onToggleOpen,
-            child: HoverMark(
-              builder: (context, lit) => SizedBox(
-                width: 16,
-                height: t.density.laneRow,
-                child: Center(
-                  child: TwirlTurn(
-                    open: widget.open,
-                    child: glyph.LumitIcon(
-                      widget.open ? LumitIcons.collapse : LumitIcons.expand,
-                      size: iconSize,
-                      colour: widget.open
-                          ? t.textPrimary
-                          : Color.lerp(t.textMuted, t.textPrimary, lit),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          )),
-        ),
+        _ownClick(timelineLayerTwirl(t, id, widget.open, widget.onToggleOpen)),
         const SizedBox(width: identityGap),
         // The layer number: **mono**, because it is a number (§7.1's rule has
         // no exceptions), muted, and in the same cell the header's `#`
@@ -1266,3 +1241,31 @@ class _OutlineRowState extends State<OutlineRow> {
         },
       );
 }
+
+Widget timelineLayerTwirl(LumitTheme t, String id, bool open, VoidCallback onToggle) =>
+    LumitTooltip(
+          message: open ? l10n.tipHideProperties : l10n.tipProperties,
+          child: GestureDetector(
+            key: ValueKey<String>('tl-twirl-$id'),
+            behavior: HitTestBehavior.opaque,
+            onTap: onToggle,
+            child: HoverMark(
+              builder: (context, lit) => SizedBox(
+                width: 16,
+                height: t.density.laneRow,
+                child: Center(
+                  child: TwirlTurn(
+                    open: open,
+                    child: glyph.LumitIcon(
+                      open ? LumitIcons.collapse : LumitIcons.expand,
+                      size: iconSize,
+                      colour: open
+                          ? t.textPrimary
+                          : Color.lerp(t.textMuted, t.textPrimary, lit),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );

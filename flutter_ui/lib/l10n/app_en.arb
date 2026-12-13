@@ -9559,6 +9559,25 @@
   "@noEffectsMatch": {
     "description": "Shown in the Effects & presets panel when the search finds nothing."
   },
+  "effectsSelectedClips": "{count, plural, one{1 clip selected} other{{count} clips selected}}",
+  "@effectsSelectedClips": {
+    "description": "The Effect controls heading when several independent clips are selected together.",
+    "placeholders": { "count": { "type": "int" } }
+  },
+  "effectsClipOwner": "Clip · {name}",
+  "@effectsClipOwner": {
+    "description": "Identifies the clip that owns these properties or a curve in the timeline.",
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "effectsLayerOwner": "Layer · {name}",
+  "@effectsLayerOwner": {
+    "description": "Identifies the layer that owns an effect curve in the timeline.",
+    "placeholders": { "name": { "type": "String" } }
+  },
+  "effectsLayerStack": "Layer effects",
+  "@effectsLayerStack": {
+    "description": "The expanded timeline heading for effects applied across a layer of clips."
+  },
   "effectControlsClip": "Clip",
   "@effectControlsClip": {
     "description": "A small mark beside the name in the Effect controls panel's header: the effects shown belong to one clip, not to the whole track. One word, drawn in capitals."
@@ -35725,10 +35744,6 @@
   "fxColourAndAlpha": "Colour and alpha",
   "@fxColourAndAlpha": {
     "description": "Effect controls: a choice of Minimax's Channels. Red, green, blue and transparency are all changed."
-  },
-  "cutAnimation": "Keyframes and curves",
-  "@cutAnimation": {
-    "description": "Cut timeline tool that opens keyframes and the graph for the selected clip or layer."
   },
   "cutMarkSelectedClips": "Mark selected clips",
   "@cutMarkSelectedClips": {

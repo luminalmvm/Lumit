@@ -23,7 +23,8 @@ import 'package:flutter/services.dart';
 
 import 'package:lumit_flutter/l10n/engine_labels.dart';
 import 'package:lumit_flutter/l10n/strings.dart';
-import 'package:lumit_flutter/state/copies.dart' show copyRowsWithoutLane;
+import 'package:lumit_flutter/state/copies.dart' show copyRowsWithoutLane, shownClipName;
+import '../state/effect_target.dart' show EffectTarget;
 import 'package:lumit_flutter/state/layer_bounds.dart' show isGeometryOptions, meshKindOf;
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -37,6 +38,7 @@ import 'package:lumit_flutter/src/rust/api/text_keys.dart' show BridgeTextSource
 import 'package:uuid/uuid.dart';
 
 import 'audio_routes_frb.dart' show writeSend;
+import 'clip_curve_clock.dart';
 import 'effect_param_row_frb.dart';
 import 'graph_maths.dart';
 import 'graph_panel.dart' show DrivenParam;
@@ -74,6 +76,7 @@ final class FoldGroupRow extends LayerFoldRow {
   final bool named;
 
   final bool? waveform;
+  final EffectTarget? effectTarget;
 
   /// The rows a shut group of an effect's rows holds, so its lane can draw
   /// their keys as a shut layer's bar does ([keysOfRows]). Empty everywhere
@@ -88,6 +91,7 @@ final class FoldGroupRow extends LayerFoldRow {
     this.named = false,
     this.shown,
     this.waveform,
+    this.effectTarget,
     this.inside = const [],
   }) : super(depth);
 }
@@ -149,6 +153,7 @@ final class FoldEffectParamRow extends LayerFoldRow {
   /// (`LayerReference.getClipEffects`), and that its keys are in clip time, so
   /// the lane draws them a clip's start along.
   final UuidValue? clip;
+  final bool onCompClock;
 
   /// This row is one of a placed graph's **Inputs**
   /// (docs/impl/node-graph-comp.md §5.3), the styles bit again: its own path
@@ -174,7 +179,7 @@ final class FoldEffectParamRow extends LayerFoldRow {
       this.driven,
       this.style = false,
       this.group,
-      this.clip,
+      this.clip, this.onCompClock = false,
       this.inputs = false,
       this.material = false,
       this.model = false,
@@ -221,7 +226,8 @@ final class FoldSendRow extends LayerFoldRow {
 /// exists always has a curve to draw.
 final class FoldRetimeRow extends LayerFoldRow {
   final BridgeScalar scalar;
-  const FoldRetimeRow(this.scalar, {required int depth}) : super(depth);
+  final CurvePlacement? placement;
+  const FoldRetimeRow(this.scalar, {required int depth, this.placement}) : super(depth);
 }
 
 final class FoldMaskRow extends LayerFoldRow {
@@ -1239,6 +1245,7 @@ List<LayerFoldRow> withHeadingsShut(
         depth: row.depth,
         enabled: row.enabled,
         named: row.named,
+        effectTarget: row.effectTarget,
       ));
     } else if (row is FoldShapeRow &&
         shut.any((p) => p.endsWith('/contents/${row.item.id}'))) {
@@ -2467,7 +2474,7 @@ bool moveLaneKeys({
       // the commit routes by the engine's shared instance lookup either way.
       final List<BridgeEffectInstance> stack;
       if (clipId != null) {
-        stack = entry.layer.getClipEffects(clip: clipId, onCompClock: false);
+        stack = entry.layer.getClipEffects(clip: clipId, onCompClock: row.onCompClock);
       } else if (group != null) {
         if (comp == null) return false;
         stack = comp.getGroupEffects(group: group);
@@ -2547,7 +2554,12 @@ bool moveLaneKeys({
       if (keys == null) return false;
       final next = moved(keys);
       if (next == null) return false;
-      entry.layer.setRetimeProperty(value: withKeys(scalar, next, 0));
+      final value = withKeys(scalar, next, 0);
+      if (row.placement case final p?) {
+        entry.layer.setClipRetime(clip: p.clip.id, value: clipCurveClock(value, entry, p.clip, local: true));
+      } else {
+        entry.layer.setRetimeProperty(value: value);
+      }
       return true;
 
     case FoldVolumeRow(:final scalar):
@@ -2732,7 +2744,7 @@ String foldRowPath(String layerId, LayerFoldRow row) => switch (row) {
       FoldPanRow() => '${audioPath(layerId)}/pan',
       FoldGainRow() => '${audioPath(layerId)}/gain',
       FoldSendRow(:final send) => '${sendsPath(layerId)}/${send.bus}',
-      FoldRetimeRow() => retimePath(layerId),
+      FoldRetimeRow(:final placement) => retimePath(placement == null ? layerId : clipFoldPrefix(placement.clip.id)),
       FoldFlowRow(:final kind) => '${flowPath(layerId)}/${kind.name}',
       FoldWaveformRow() => waveformPath(layerId),
       FoldTextRow() => '${textSourcePath(layerId)}/words',
@@ -2984,18 +2996,29 @@ List<LayerFoldRow> effectFoldRows(
 List<LayerFoldRow> clipFoldRows({
   required BridgeClip clip,
   required Set<String> open,
+  BridgeLayerEntry? programmeLayer,
 }) {
   final cid = clipFoldPrefix(clip.id);
-  if (!open.contains(cid)) return const [];
+  final expanded = open.contains(cid);
+  if (!expanded && programmeLayer == null) return const [];
   final rows = <LayerFoldRow>[
     FoldGroupRow(
         path: cid,
-        label: clip.sourceName,
-        open: true,
+        label: programmeLayer == null
+            ? shownClipName(clip)
+            : l10n.effectsClipOwner(shownClipName(clip)),
+        effectTarget: programmeLayer == null ? null : (layer: programmeLayer.layer, clip: clip.id),
+        open: expanded,
         depth: 1,
         named: true),
   ];
-  for (final fx in clip.effects) {
+  if (!expanded) return rows;
+  final placement = programmeLayer == null ? null : (entry: programmeLayer, clip: clip);
+  if (placement != null) {
+    rows.add(FoldRetimeRow(clipCurveClock(clip.retime, placement.entry, clip), depth: 2, placement: placement));
+  }
+  for (final effect in clip.effects) {
+    final fx = placement == null ? effect : clipEffectOnProgrammeClock(effect, placement);
     final path = effectPath(cid, fx.id.toString());
     final fxOpen = open.contains(path);
     rows.add(FoldGroupRow(
@@ -3014,7 +3037,7 @@ List<LayerFoldRow> clipFoldRows({
           open: open,
           row: (param, depth) => FoldEffectParamRow(
               fx, param, values[param.id],
-              depth: depth, clip: clip.id)));
+              depth: depth, clip: clip.id, onCompClock: placement != null)));
     }
   }
   return rows;
@@ -3732,11 +3755,14 @@ List<LayerFoldRow> layerFoldRows({
     }
   }
 
-  if (info.effects.isNotEmpty) {
+  final holdsClips = entry.cutInfo != null || info.kind == BridgeLayerKind.sequence ||
+      info.kind == BridgeLayerKind.audio && info.clips.isNotEmpty;
+  if (info.effects.isNotEmpty || holdsClips) {
     final effectsOpen = open.contains(effectsPath(id));
     rows.add(FoldGroupRow(
       path: effectsPath(id),
-      label: l10n.workspaceEffects,
+      label: holdsClips ? l10n.effectsLayerStack : l10n.workspaceEffects,
+      effectTarget: holdsClips ? (layer: entry.layer, clip: null) : null,
       open: effectsOpen,
       depth: 1,
     ));
