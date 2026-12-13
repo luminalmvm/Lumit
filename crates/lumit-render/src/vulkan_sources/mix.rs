@@ -5,6 +5,7 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 const ENCODED: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
 #[repr(u32)]
+#[derive(Clone, Copy)]
 pub(super) enum Mode {
     Blend,
     Dissolve,
@@ -59,7 +60,10 @@ impl Mix {
         weight: f32,
         mode: Mode,
     ) -> wgpu::Texture {
-        let size = a.size();
+        let size = match mode {
+            Mode::Dissolve => b.size(),
+            _ => a.size(),
+        };
         let output = ctx.device.create_texture(&wgpu::TextureDescriptor {
             label: Some("mixed video frame"),
             size,
@@ -76,9 +80,14 @@ impl Mix {
                 ..Default::default()
             })
         };
-        let mut params = [0; 8];
+        let mut params = [0; 32];
         params[..4].copy_from_slice(&weight.clamp(0.0, 1.0).to_ne_bytes());
-        params[4..].copy_from_slice(&(mode as u32).to_ne_bytes());
+        params[4..8].copy_from_slice(&(mode as u32).to_ne_bytes());
+        let (w, h, x, y) =
+            lumit_core::pixels::fit_contain(a.width(), a.height(), size.width, size.height);
+        for (out, value) in params[16..].chunks_exact_mut(4).zip([w, h, x, y]) {
+            out.copy_from_slice(&value.to_ne_bytes());
+        }
         let uniform = ctx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -125,5 +134,47 @@ impl Mix {
             pass.draw(0..3, 0..1);
         }
         output
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use lumit_core::pixels::{dissolve_rgba, letterbox_resize, Resample};
+
+    #[test]
+    fn a_mixed_size_dissolve_matches_the_cpu_fit() {
+        let Some(ctx) = lumit_gpu::test_support::lease() else {
+            lumit_gpu::no_adapter();
+            return;
+        };
+        let colour = lumit_gpu::ColourEngine::new(&ctx);
+        let mix = Mix::new(&ctx);
+        let pixels = |w, h| {
+            (0..w * h)
+                .flat_map(|i| {
+                    [
+                        (i * 11) as u8,
+                        (i * 53) as u8,
+                        (i * 97) as u8,
+                        (i * 31) as u8,
+                    ]
+                })
+                .collect::<Vec<_>>()
+        };
+        for (aw, ah, bw, bh) in [(31, 23, 69, 32), (98, 50, 37, 61), (32, 32, 33, 32)] {
+            let a = pixels(aw, ah);
+            let mut b = pixels(bw, bh);
+            let first = colour.upload_srgb8(&ctx, &a, aw, ah);
+            let next = colour.upload_srgb8(&ctx, &b, bw, bh);
+            let result = mix.frame(&ctx, &first, &next, 0.4, Mode::Dissolve);
+            let display = colour.snapshot_display(&ctx, &result);
+            let actual = colour.readback8(&ctx, &display).unwrap();
+            let fitted = letterbox_resize(&a, aw, ah, bw, bh, Resample::Fast);
+            dissolve_rgba(&mut b, Some(&fitted), f64::from(0.4f32));
+            assert_eq!(actual.len(), b.len());
+            let error = actual.iter().zip(b).map(|(a, b)| a.abs_diff(b)).max();
+            assert!(error.is_some_and(|e| e <= 2), "dissolve error {error:?}");
+        }
     }
 }

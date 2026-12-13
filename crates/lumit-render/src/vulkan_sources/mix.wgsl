@@ -1,6 +1,7 @@
 struct Params {
     weight: f32,
     mode: u32,
+    rect: vec4<u32>,
 }
 
 @group(0) @binding(0) var first: texture_2d<f32>;
@@ -17,10 +18,33 @@ fn linear(v: vec3<f32>) -> vec3<f32> {
     return select(v / 12.92, pow((v + 0.055) / 1.055, vec3<f32>(2.4)), v > vec3<f32>(0.04045));
 }
 
+fn first_fitted(xy: vec2<i32>) -> vec4<f32> {
+    let size = vec2<i32>(textureDimensions(first));
+    let fit = vec2<i32>(params.rect.xy);
+    if params.mode != 1u || all(size == vec2<i32>(textureDimensions(second))) {
+        return textureLoad(first, xy, 0);
+    }
+    let local = xy - vec2<i32>(params.rect.zw);
+    if any(local < vec2<i32>(0)) || any(local >= fit) {
+        return vec4<f32>(0.0, 0.0, 0.0, 1.0);
+    }
+    let p = clamp(
+        (vec2<f32>(local) + 0.5) * vec2<f32>(size) / vec2<f32>(fit) - 0.5,
+        vec2<f32>(0.0),
+        vec2<f32>(size - 1)
+    );
+    let lo = vec2<i32>(floor(p));
+    let hi = min(lo + 1, size - 1);
+    let f = fract(p);
+    let top = mix(textureLoad(first, lo, 0), textureLoad(first, vec2<i32>(hi.x, lo.y), 0), f.x);
+    let bottom = mix(textureLoad(first, vec2<i32>(lo.x, hi.y), 0), textureLoad(first, hi, 0), f.x);
+    return floor(mix(top, bottom, f.y) * 255.0 + 0.5) / 255.0;
+}
+
 @fragment
 fn fragment(@builtin(position) p: vec4<f32>) -> @location(0) vec4<f32> {
     let xy = vec2<i32>(p.xy);
-    let a = textureLoad(first, xy, 0);
+    let a = first_fitted(xy);
     let t = params.weight;
     if params.mode == 2u {
         return vec4<f32>(linear(a.rgb), floor(a.a * t * 255.0 + 0.5) / 255.0);

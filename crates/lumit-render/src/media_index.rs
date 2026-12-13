@@ -34,7 +34,7 @@ pub fn load_or_build_index(
 /// The sidecar directory: Lumit's own media-index cache
 /// (docs/10-FILE-FORMAT.md §3), global and shared across projects because the
 /// index describes the file, not the project that uses it.
-fn cache_dir() -> Option<PathBuf> {
+pub(crate) fn cache_dir() -> Option<PathBuf> {
     test_cache_dir().or_else(lumit_project::media_index_dir)
 }
 

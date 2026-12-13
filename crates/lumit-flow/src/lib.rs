@@ -22,6 +22,7 @@
 
 pub mod chain;
 pub mod gpu;
+mod resident_field;
 mod rows;
 pub mod synth;
 
@@ -2331,6 +2332,7 @@ mod tests {
         match gpu::GpuFlow::new(ctx) {
             Ok(g) => Some(g),
             Err(e) => {
+                assert_ne!(std::env::var("LUMIT_REQUIRE_GPU").as_deref(), Ok("1"), "{e}");
                 eprintln!("skipping: flow pipelines failed: {e}");
                 None
             }
@@ -2458,8 +2460,18 @@ mod tests {
             divisor: 2,
             ..FlowSettings::default()
         };
-        let (small, _) = g.flow_pair_textures(&ta, &tb, &half).expect("half res");
+        let (small, back) = g.flow_pair_textures(&ta, &tb, &half).expect("half res");
         assert_eq!((small.w, small.h), (w / 2, h / 2));
+        let (u, v, c) = field_to_size(&small, &confidence(&small, &back), w, h);
+        let tex = g.field_texture(&ta, &tb, &half, true).expect("resident field");
+        let pixels = lumit_gpu::ColourEngine::new(&ctx)
+            .readback_linear_f32(&ctx, &tex)
+            .expect("resident field readback");
+        for (i, p) in pixels.chunks_exact(4).enumerate() {
+            assert!((p[0] + u[i]).abs() < 0.001, "horizontal motion at {i}");
+            assert!((p[1] + v[i]).abs() < 0.001, "vertical motion at {i}");
+            assert!((p[2] - c[i]).abs() < 0.001, "confidence at {i}");
+        }
     }
 
     fn mean_abs_diff(a: &FlowField, b: &FlowField) -> f32 {

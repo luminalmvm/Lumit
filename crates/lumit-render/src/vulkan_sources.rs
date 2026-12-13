@@ -6,7 +6,9 @@ use lumit_media::sequence::MediaSource;
 use std::collections::{HashMap, HashSet, VecDeque};
 use uuid::Uuid;
 
+mod ahead;
 mod mix;
+mod temporal;
 
 const MAX_IDLE_STREAMS: usize = 4;
 type ReaderKey = (Uuid, usize, bool);
@@ -23,6 +25,8 @@ pub(crate) struct VideoSources {
     device: Option<MediaDevice>,
     colour: VulkanColour,
     mix: Option<mix::Mix>,
+    ahead: Option<ahead::Ahead>,
+    temporal_frames: Option<lumit_cache::ByteLru<temporal::Key, temporal::Cached>>,
     active: HashMap<ReaderKey, Stream>,
     idle: VecDeque<(ReaderKey, Stream)>,
 }
@@ -30,14 +34,27 @@ pub(crate) struct VideoSources {
 impl VideoSources {
     pub(crate) fn new(ctx: &GpuContext) -> Self {
         let device = media_device(ctx).ok();
+        let temporal_frames = device.as_ref().map(|_| {
+            let budget = ctx.ledger().budget(lumit_budget::Tier::Vram) as usize / 16;
+            let mut cache = lumit_cache::ByteLru::new(budget.min(temporal::CACHE_BYTES));
+            cache.account_against(ctx.ledger().clone(), lumit_budget::Tier::Vram);
+            cache
+        });
         Self {
             mix: device.as_ref().map(|_| mix::Mix::new(ctx)),
             device,
+            temporal_frames,
             ..Self::default()
         }
     }
 
     pub(crate) fn clear_textures(&mut self) {
+        if let Some(cache) = &mut self.temporal_frames {
+            cache.clear();
+        }
+        if let Some(ahead) = &mut self.ahead {
+            ahead.clear();
+        }
         for stream in self
             .active
             .values_mut()
@@ -55,24 +72,38 @@ impl VideoSources {
         }
     }
 
-    pub(crate) fn serving(&self, job: &CompJob) -> bool {
-        self.has_reader(job.layer, false, &job.source)
-            && crate::overlap::under(job)
-                .is_none_or(|under| self.has_reader(job.layer, true, &under.source))
+    pub(crate) fn prepare_ahead(&mut self, job: &CompJob, instance: usize, outgoing: bool) -> bool {
+        let reader = (job.layer, instance, outgoing);
+        if let Some(stream) = self.active.get(&reader).filter(|s| s.source == job.source) {
+            return stream.decoder.is_some();
+        }
+        if self
+            .idle
+            .iter()
+            .any(|(key, s)| *key == reader && s.source == job.source)
+        {
+            return true;
+        }
+        let Some(device) = &self.device else {
+            return false;
+        };
+        if self.ahead.is_none() {
+            self.ahead = ahead::Ahead::start(device.clone());
+        }
+        self.ahead.as_mut().is_some_and(|ahead| {
+            let first = temporal::frames(job).min().unwrap_or(job.source_frame);
+            ahead.queue(reader, &job.source, first)
+        })
     }
 
-    fn has_reader(&self, layer: Uuid, outgoing: bool, source: &MediaSource) -> bool {
-        let matches = |(key, stream): (&ReaderKey, &Stream)| {
-            key.0 == layer
-                && key.2 == outgoing
-                && stream.source == *source
-                && stream.decoder.is_some()
-        };
+    #[cfg(test)]
+    pub(crate) fn serving(&self, job: &CompJob) -> bool {
         self.active
-            .get_key_value(&(layer, 0, outgoing))
-            .is_some_and(matches)
-            || self.active.iter().any(matches)
-            || self.idle.iter().any(|(key, stream)| matches((key, stream)))
+            .iter()
+            .chain(self.idle.iter().map(|(key, stream)| (key, stream)))
+            .any(|(key, stream)| {
+                key.0 == job.layer && stream.source == job.source && stream.decoder.is_some()
+            })
     }
 
     pub(crate) fn pictures<'a>(
@@ -86,6 +117,12 @@ impl VideoSources {
         // Retire outgoing clips before opening incoming ones. A layer can
         // change sources at a cut, or after relinking a file in place.
         let idle_limit = if ctx.vram_pressure().should_trim() {
+            if let Some(cache) = &mut self.temporal_frames {
+                cache.clear();
+            }
+            if let Some(ahead) = &mut self.ahead {
+                ahead.clear();
+            }
             0
         } else {
             MAX_IDLE_STREAMS
@@ -127,7 +164,11 @@ impl VideoSources {
         jobs.into_iter()
             .take_while(|_| !crate::cancel::requested())
             .filter_map(|(job, instance)| {
-                let texture = self.picture(ctx, job, (job.layer, instance, false), &wanted)?;
+                let reader = (job.layer, instance, false);
+                if temporal::reads_window(job) {
+                    return self.timed_picture(ctx, job, reader, &wanted);
+                }
+                let texture = self.picture(ctx, job, reader, &wanted)?;
                 let mut picture = CompLayerPixels::resident(job, texture);
                 if let Some((at, under)) = crate::overlap::separate_picture(job) {
                     let texture = self.blended(ctx, under, (job.layer, instance, true), &wanted)?;
@@ -155,9 +196,6 @@ impl VideoSources {
         let weight = *gain as f32;
         if let Some(under) = under {
             let under = self.blended(ctx, under, (reader.0, reader.1, true), wanted)?;
-            if under.size() != texture.size() {
-                return None;
-            }
             Some(
                 self.mix
                     .as_ref()?
@@ -184,13 +222,23 @@ impl VideoSources {
             return Some(texture);
         };
         let next = self.texture(ctx, job, reader, next, wanted)?;
+        self.blend_frames(ctx, &texture, &next, weight)
+    }
+
+    fn blend_frames(
+        &self,
+        ctx: &GpuContext,
+        texture: &wgpu::Texture,
+        next: &wgpu::Texture,
+        weight: f32,
+    ) -> Option<wgpu::Texture> {
         if texture.size() != next.size() {
             return None;
         }
         Some(
             self.mix
                 .as_ref()?
-                .frame(ctx, &texture, &next, weight, mix::Mode::Blend),
+                .frame(ctx, texture, next, weight, mix::Mode::Blend),
         )
     }
 
@@ -202,6 +250,13 @@ impl VideoSources {
         source_frame: usize,
         wanted: &HashMap<ReaderKey, &MediaSource>,
     ) -> Option<wgpu::Texture> {
+        let key = temporal::reads_window(job)
+            .then(|| (job.source.clone(), source_frame, job.target_width));
+        if let (Some(key), Some(cache)) = (&key, &mut self.temporal_frames) {
+            if let Some(cached) = cache.get(key) {
+                return Some(cached.0.clone());
+            }
+        }
         let device = self.device.as_ref()?;
         let stream = match self.active.entry(reader) {
             std::collections::hash_map::Entry::Occupied(slot) => slot.into_mut(),
@@ -218,7 +273,17 @@ impl VideoSources {
                             s.source == job.source && wanted.get(id).copied() != Some(&s.source)
                         })
                     });
-                let stream = if let Some(i) = cached {
+                let prepared = self
+                    .ahead
+                    .as_mut()
+                    .and_then(|ahead| ahead.take(reader, &job.source));
+                let stream = if let Some(decoder) = prepared.flatten() {
+                    Stream {
+                        source: job.source.clone(),
+                        decoder: Some(decoder),
+                        last: None,
+                    }
+                } else if let Some(i) = cached {
                     self.idle.remove(i)?.1
                 } else {
                     let index = crate::media_index::load_or_build_index(&job.source).ok()?;
@@ -248,7 +313,14 @@ impl VideoSources {
             sampled_texture(ctx, rgba).ok()
         });
         match picture.as_ref() {
-            Some(tex) => stream.last = Some((source_frame, job.target_width, tex.clone())),
+            Some(tex) => {
+                if let (Some(key), Some(cache)) = (key, &mut self.temporal_frames) {
+                    if !ctx.vram_pressure().should_trim() {
+                        cache.insert(key, temporal::Cached(tex.clone()));
+                    }
+                }
+                stream.last = Some((source_frame, job.target_width, tex.clone()));
+            }
             None => {
                 stream.last = None;
                 stream.decoder = None;
@@ -267,17 +339,21 @@ pub(crate) fn eligible_jobs(jobs: &[CompJob]) -> HashSet<(Uuid, u64)> {
         return eligible;
     }
     for job in jobs {
-        let below = |under: &CompJob| simple_picture(under) && under.cuts.is_empty();
+        let below = |under: &CompJob| {
+            simple_picture(under) && under.cuts.is_empty() && under.temporal.is_empty()
+        };
         let supported_cut = match job.cuts.as_slice() {
             [] | [Cut::Under(_, None)] => true,
-            [Cut::Under(_, Some(under))] => {
-                below(under)
-                    && (under.natural_w, under.natural_h, under.target_width)
-                        == (job.natural_w, job.natural_h, job.target_width)
+            [Cut::Under(_, Some(under))] => below(under),
+            _ => {
+                crate::overlap::separate_picture(job).is_some_and(|(_, under)| below(under))
+                    || temporal::within_source(job)
             }
-            _ => crate::overlap::separate_picture(job).is_some_and(|(_, under)| below(under)),
         };
-        if simple_picture(job) && supported_cut {
+        if simple_picture(job)
+            && supported_cut
+            && (!temporal::reads_window(job) || temporal::within_source(job))
+        {
             eligible.insert((job.layer, job.at.to_bits()));
         }
     }
@@ -289,7 +365,9 @@ fn simple_picture(job: &CompJob) -> bool {
         && !job.slate
         && job.channels.is_none()
         && job.flow.is_none()
-        && job.flow_neighbours.is_empty()
+        && job
+            .flow_neighbours
+            .iter()
+            .all(|(_, want)| *want != lumit_core::fx::temporal::FlowWant::Measured)
         && job.shutter.is_empty()
-        && job.temporal.is_empty()
 }

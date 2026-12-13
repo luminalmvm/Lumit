@@ -5,6 +5,7 @@ use rsmpeg::avcodec::{AVCodec, AVCodecContext, AVCodecParameters};
 use rsmpeg::avutil::AVDictionary;
 use rsmpeg::ffi;
 use std::ffi::CString;
+use std::ops::Range;
 
 pub struct ThumbnailDecoder {
     reader: VideoDecoder,
@@ -60,6 +61,40 @@ impl ThumbnailDecoder {
         self.reader.frame_count()
     }
 
+    pub fn for_frames(
+        &mut self,
+        frames: Range<usize>,
+        mut receive: impl FnMut(DecodedFrame),
+    ) -> Result<(), MediaError> {
+        let mut frames = frames;
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        while let Some(colour) = &mut self.colour {
+            if frames.is_empty() {
+                return Ok(());
+            }
+            let end = frames.end.min(frames.start.saturating_add(3));
+            let batch = (frames.start..end)
+                .map(|frame| colour.rgba_sized(self.reader.decode_exact(frame)?, Some(self.width)))
+                .collect::<Result<Vec<_>, _>>()
+                .and_then(|images| {
+                    images
+                        .into_iter()
+                        .map(vulkan_pixels)
+                        .collect::<Result<Vec<_>, _>>()
+                });
+            let Ok(batch) = batch else {
+                self.reopen_reader()?;
+                break;
+            };
+            batch.into_iter().for_each(&mut receive);
+            frames.start = end;
+        }
+        for frame in &mut frames {
+            receive(self.frame(frame)?);
+        }
+        Ok(())
+    }
+
     pub fn frame(&mut self, n: usize) -> Result<DecodedFrame, MediaError> {
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
         if let Some(colour) = &mut self.colour {
@@ -67,23 +102,11 @@ impl ThumbnailDecoder {
                 .reader
                 .decode_exact(n)
                 .and_then(|frame| colour.rgba_sized(frame, Some(self.width)))
-                .and_then(|small| {
-                    let mut host = rsmpeg::avutil::AVFrame::new();
-                    host.hwframe_transfer_data(&small)?;
-                    Ok(DecodedFrame {
-                        width: small.width as u32,
-                        height: small.height as u32,
-                        rgba: super::hw::flat(&host)
-                            .ok_or_else(|| MediaError::Ffmpeg("invalid RGBA thumbnail".into()))?,
-                        format: super::PixelFormat::Srgb8,
-                    })
-                });
+                .and_then(vulkan_pixels);
             if image.is_ok() {
                 return image;
             }
-            self.reader = VideoDecoder::open(&self.reader.src, self.reader.index.clone())?;
-            self.colour = None;
-            self.reduced = false;
+            self.reopen_reader()?;
         }
         match self.reader.frame_rgba(n, Some(self.width)) {
             Err(_) if self.reduced => {
@@ -96,6 +119,27 @@ impl ThumbnailDecoder {
             result => result,
         }
     }
+
+    #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+    fn reopen_reader(&mut self) -> Result<(), MediaError> {
+        self.reader = VideoDecoder::open(&self.reader.src, self.reader.index.clone())?;
+        self.colour = None;
+        self.reduced = false;
+        Ok(())
+    }
+}
+
+#[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+fn vulkan_pixels(small: rsmpeg::avutil::AVFrame) -> Result<DecodedFrame, MediaError> {
+    let mut host = rsmpeg::avutil::AVFrame::new();
+    host.hwframe_transfer_data(&small)?;
+    Ok(DecodedFrame {
+        width: small.width as u32,
+        height: small.height as u32,
+        rgba: super::hw::flat(&host)
+            .ok_or_else(|| MediaError::Ffmpeg("invalid RGBA thumbnail".into()))?,
+        format: super::PixelFormat::Srgb8,
+    })
 }
 
 pub(super) fn reduced_decoder(

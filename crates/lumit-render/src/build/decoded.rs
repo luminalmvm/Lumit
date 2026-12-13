@@ -25,10 +25,16 @@ pub(super) fn picture(
             format: lp.format,
             colour_space,
         },
-        DecodedSource::Gpu(texture) => DrawSource::Resident {
+        DecodedSource::Gpu {
+            texture,
+            neighbours,
+            motion,
+        } => DrawSource::Resident {
             texture: texture.clone(),
             colour_space,
             coverage: None,
+            neighbours: neighbours.clone(),
+            motion: motion.clone(),
         },
     };
     (source, (lp.natural_w as f32, lp.natural_h as f32))

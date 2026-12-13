@@ -341,12 +341,19 @@ mod native {
             if start >= self.frames {
                 return None;
             }
-            (start..self.frames.min(start.saturating_add(FRAMES)))
+            let frames = start..self.frames.min(start.saturating_add(FRAMES));
+            if let Some(reader) = &mut self.decoder {
+                let mut colors = Vec::with_capacity(frames.len());
+                reader
+                    .for_frames(frames, |image| {
+                        colors.push(frame_colour(&crate::media::srgb8(image)));
+                    })
+                    .ok()?;
+                return Some(colors);
+            }
+            frames
                 .map(|frame| {
-                    let image = match &mut self.decoder {
-                        Some(reader) => reader.frame(frame).ok()?,
-                        None => lumit_media::read_own(&self.source, frame, Some(WIDTH))?.ok()?,
-                    };
+                    let image = lumit_media::read_own(&self.source, frame, Some(WIDTH))?.ok()?;
                     Some(frame_colour(&crate::media::srgb8(image)))
                 })
                 .collect()

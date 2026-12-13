@@ -16,6 +16,8 @@ use crate::{patch_count, FlowField, Gray, PATCH};
 use lumit_gpu::GpuContext;
 use thiserror::Error;
 
+mod field;
+
 #[derive(Debug, Error)]
 pub enum FlowError {
     #[error("flow pipeline creation failed: {0}")]
@@ -151,6 +153,7 @@ pub struct GpuFlow {
     luma_layout: wgpu::BindGroupLayout,
     luma: wgpu::ComputePipeline,
     luma_params: wgpu::Buffer,
+    field: field::FieldPass,
     plan: Option<Plan>,
 }
 
@@ -301,6 +304,7 @@ impl GpuFlow {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
+        let field = field::FieldPass::new(&ctx);
         if let Some(e) = pollster::block_on(ctx.device.pop_error_scope()) {
             return Err(FlowError::Pipeline(e.to_string()));
         }
@@ -313,6 +317,7 @@ impl GpuFlow {
             luma_layout,
             luma,
             luma_params,
+            field,
             plan: None,
         })
     }
@@ -383,13 +388,26 @@ impl GpuFlow {
         b: &wgpu::Texture,
         set: &crate::FlowSettings,
     ) -> Result<(FlowField, FlowField), FlowError> {
+        let (w, h) = self.prepare_textures(a, b, set)?;
+        if w < PATCH || h < PATCH {
+            return Ok((FlowField::zeroed(w, h), FlowField::zeroed(w, h)));
+        }
+        self.solve()
+    }
+
+    fn prepare_textures(
+        &mut self,
+        a: &wgpu::Texture,
+        b: &wgpu::Texture,
+        set: &crate::FlowSettings,
+    ) -> Result<(usize, usize), FlowError> {
         if a.width() != b.width() || a.height() != b.height() {
             return Err(FlowError::DimensionMismatch);
         }
         let (w, h) = (a.width() as usize, a.height() as usize);
         let (ww, wh) = set.working_size(w, h);
         if ww < PATCH || wh < PATCH {
-            return Ok((FlowField::zeroed(ww, wh), FlowField::zeroed(ww, wh)));
+            return Ok((ww, wh));
         }
         // The box factor the working size implies: `working_size` divides, so
         // this is the divisor it actually applied (1 when it declined to).
@@ -457,7 +475,7 @@ impl GpuFlow {
             }
         }
         self.ctx.queue.submit([encoder.finish()]);
-        self.solve()
+        Ok((ww, wh))
     }
 
     fn ensure_plan(
@@ -479,7 +497,7 @@ impl GpuFlow {
     /// The solve itself, from level-0 lumas already in place to the two fields
     /// read back — shared by both entry points, so a composite is measured by
     /// the same algorithm a decoded frame is.
-    fn solve(&self) -> Result<(FlowField, FlowField), FlowError> {
+    fn solve_encoder(&self) -> Result<(wgpu::CommandEncoder, &Plan), FlowError> {
         let Some(plan) = self.plan.as_ref() else {
             return Err(FlowError::Pipeline("plan missing".into()));
         };
@@ -564,6 +582,11 @@ impl GpuFlow {
                 }
             }
         }
+        Ok((encoder, plan))
+    }
+
+    fn solve(&self) -> Result<(FlowField, FlowField), FlowError> {
+        let (mut encoder, plan) = self.solve_encoder()?;
         let n = (plan.w * plan.h * 16) as u64;
         encoder.copy_buffer_to_buffer(&plan.levels[0].dense_ab, 0, &plan.staging, 0, n);
         encoder.copy_buffer_to_buffer(&plan.levels[0].dense_ba, 0, &plan.staging, n, n);

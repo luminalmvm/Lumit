@@ -318,6 +318,7 @@ impl Realiser<'_> {
                 texture,
                 colour_space,
                 coverage,
+                ..
             } => {
                 if straight_to_composite(l, camera)
                     && (shadows.2.is_none() || !l.three_d)
@@ -438,6 +439,13 @@ impl Realiser<'_> {
             // the pair is compared here. Every other kind takes the decoded
             // route below, unchanged.
             let (neighbours, flow) = match &l.source {
+                DrawSource::Resident {
+                    texture,
+                    neighbours,
+                    motion,
+                    colour_space,
+                    ..
+                } => self.resident_neighbours(l, texture, neighbours, motion, colour_space),
                 DrawSource::Nested {
                     width,
                     height,
@@ -495,21 +503,7 @@ impl Realiser<'_> {
                     // only bind one that matches it, the measured size for
                     // Denoise. The confidence rides in the .z channel
                     // (FX-19).
-                    let flow: Vec<(i32, wgpu::Texture)> = l
-                        .flow_fields
-                        .iter()
-                        .filter(|(_, f)| f.w > 0 && f.h > 0)
-                        .map(|(offset, f)| {
-                            let (fw, fh) = (f.w as u32, f.h as u32);
-                            (
-                                *offset,
-                                lumit_gpu::fx::common::upload_flow_texels(
-                                    &self.ctx, &f.texels, fw, fh,
-                                ),
-                            )
-                        })
-                        .collect();
-                    (neighbours, flow)
+                    (neighbours, self.decoded_fields(l))
                 }
             };
             // The parsed-and-uploaded `.cube` LUTs, 1:1 with the stack's

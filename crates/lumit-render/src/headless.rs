@@ -25,6 +25,8 @@
 //! export == the written file by construction — gated by the bit-identity
 //! matrix in this file's tests.
 
+mod prepare_sources;
+
 use crate::decode::{CompFrame, CompJob, DecodePool};
 use crate::mix::jobs::AudioJob;
 use crate::plan::{plan_comp_frame, Quality};
@@ -1861,138 +1863,6 @@ impl HeadlessRenderer {
     #[must_use]
     pub fn decoded_frames(&self) -> u64 {
         self.pool.comp_decodes()
-    }
-
-    /// The source decodes rendering `comp_id` at `frame` will perform — what a
-    /// decode-ahead thread does early so the render itself is a cache hit
-    /// (docs/impl/playback-scheduler.md §5, decode ∥ evaluate). Runs the same
-    /// plan the render will run, so the two cannot want different frames.
-    /// Slated (missing) media wants nothing — there is nothing to decode.
-    pub fn prefetch_wants(
-        &mut self,
-        doc: &Document,
-        comp_id: Uuid,
-        frame: u64,
-        quality: Quality,
-    ) -> Vec<PrefetchWant> {
-        let Some(comp) = doc.comp(comp_id) else {
-            return Vec::new();
-        };
-        let fps = comp.frame_rate.fps().max(1.0);
-        let t = frame as f64 / fps;
-        let jobs = plan_comp_frame(
-            doc,
-            comp,
-            t,
-            quality,
-            &ProbeView {
-                doc,
-                probes: &self.probes,
-            },
-        );
-        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-        let resident = crate::vulkan_sources::eligible_jobs(&jobs);
-        let mut wants = Vec::new();
-        // A dissolve reads two files for one layer, so the clip under a job
-        // is wanted beside it. That is also what keeps the outgoing clip's
-        // stream open across the overlap, and what opens the incoming one
-        // ahead of it ([`Self::cut_wants`]).
-        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-        let missing = jobs.iter().filter(|job| {
-            !resident.contains(&(job.layer, job.at.to_bits())) || !self.video_sources.serving(job)
-        });
-        #[cfg(not(all(feature = "desktop-vulkan", any(windows, target_os = "linux"))))]
-        let missing = jobs.iter();
-        for job in missing.flat_map(|job| std::iter::once(job).chain(crate::overlap::under(job))) {
-            if job.slate {
-                continue;
-            }
-            let mut want = |frame: usize| {
-                wants.push(PrefetchWant {
-                    item: job.item,
-                    source: job.source.clone(),
-                    frame,
-                    target_width: job.target_width,
-                });
-            };
-            want(job.source_frame);
-            if let Some((ceil, _)) = job.blend {
-                want(ceil);
-            }
-            for &(_, neighbour) in &job.temporal {
-                want(neighbour);
-            }
-        }
-        wants
-    }
-
-    pub fn cut_wants(
-        &mut self,
-        doc: &Document,
-        comp_id: Uuid,
-        after: u64,
-        through: u64,
-        quality: Quality,
-    ) -> Vec<PrefetchWant> {
-        let Some(comp) = doc.comp(comp_id) else {
-            return Vec::new();
-        };
-        let fps = comp.frame_rate.fps().max(1.0);
-        let further = through as f64 + fps.round();
-        let mut starts: Vec<u64> = Vec::new();
-        let mut coming: Vec<&FootageItem> = Vec::new();
-        for layer in comp.layers.iter().filter(|l| !l.audio_only) {
-            let LayerKind::Sequence { clips } = &layer.kind else {
-                continue;
-            };
-            let offset = layer.start_offset.0.to_f64();
-            for clip in clips {
-                // The first comp frame at or after the clip's start. A leaf
-                // float, as every frame the plan is asked about is.
-                let first = ((clip.place_start.to_f64() + offset) * fps - 1e-6).ceil();
-                if first > after as f64 && first <= through as f64 {
-                    starts.push(first as u64);
-                } else if first > through as f64 && first <= further {
-                    let items = match clip.source {
-                        lumit_core::sequence::ClipSource::Footage(item) => vec![item],
-                        // A multicam clip opens its angle's files only.
-                        lumit_core::sequence::ClipSource::Comp(nested) => {
-                            lumit_core::multicam::angle_items(doc, clip).unwrap_or_else(|| {
-                                doc.comp(nested).map_or_else(Vec::new, |c| {
-                                    lumit_core::model::comp_footage_items(doc, c)
-                                })
-                            })
-                        }
-                        lumit_core::sequence::ClipSource::Solid(_)
-                        | lumit_core::sequence::ClipSource::Adjustment => Vec::new(),
-                    };
-                    for item in items {
-                        if let Some(ProjectItem::Footage(f)) = doc.item(item) {
-                            coming.push(f);
-                        }
-                    }
-                }
-            }
-        }
-        if let Ok(mut probes) = self.probes.try_borrow_mut() {
-            self.probe_ahead
-                .get_or_insert_with(ProbeAhead::start)
-                .turn(&mut probes, &coming);
-        }
-        starts.sort_unstable();
-        starts.dedup();
-        let mut wants = Vec::new();
-        for start in starts {
-            let playing = self.prefetch_wants(doc, comp_id, start - 1, quality);
-            for mut want in self.prefetch_wants(doc, comp_id, start, quality) {
-                if playing.iter().any(|p| p.item == want.item) {
-                    continue;
-                }
-                want.frame = want.frame.saturating_sub(1);
-                wants.push(want);
-            }
-        }
-        wants
     }
 
     #[must_use]
@@ -8201,6 +8071,55 @@ pub(crate) mod tests {
                 blake3::hash(&gpu),
                 blake3::hash(&cpu),
                 "Cut shows the same image on either path"
+            );
+
+            let mut echo_doc = (*doc).clone();
+            let ProjectItem::Composition(comp) = echo_doc.item_mut(id).unwrap() else {
+                unreachable!()
+            };
+            let mut video = comp.layers[2].clone();
+            video.transform.opacity = Property::fixed(100.0);
+            video.effects = vec![lumit_core::fx::builtins::instantiate("echo").unwrap()];
+            comp.layers = vec![video];
+            let echo_doc = DocumentStore::new(echo_doc).snapshot();
+            let frame = 15;
+            renderer.clear_decoded();
+            renderer.video_sources = crate::vulkan_sources::VideoSources::new(&renderer.gpu);
+            renderer.prefetch_wants(&echo_doc, id, frame, quality);
+            let (gpu, _, _) = renderer
+                .render_preview(&echo_doc, id, frame, quality, 1.0)
+                .unwrap();
+            let source = &resident_frames(&renderer)
+                .next()
+                .unwrap_or_else(|| {
+                    let jobs = &renderer.retained.as_ref().unwrap().jobs;
+                    let eligible = crate::vulkan_sources::eligible_jobs(jobs);
+                    let details: Vec<_> = jobs
+                        .iter()
+                        .map(|job| (
+                            job.source_frame,
+                            job.temporal.clone(),
+                            job.cuts.len(),
+                            job.shutter.len(),
+                            job.needs_host,
+                        ))
+                        .collect();
+                    panic!("Echo source stays in GPU memory: {details:?}, eligible: {eligible:?}")
+                })
+                .source;
+            let crate::decode::source::DecodedSource::Gpu { neighbours, .. } = source else {
+                unreachable!()
+            };
+            assert!(!neighbours.is_empty());
+            renderer.clear_decoded();
+            renderer.video_sources = crate::vulkan_sources::VideoSources::unavailable();
+            let (cpu, _, _) = renderer
+                .render_preview(&echo_doc, id, frame, quality, 1.0)
+                .unwrap();
+            assert_eq!(
+                blake3::hash(&gpu),
+                blake3::hash(&cpu),
+                "Echo pixels after a seek"
             );
         });
     }

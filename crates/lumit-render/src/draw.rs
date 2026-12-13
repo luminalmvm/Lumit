@@ -457,6 +457,8 @@ pub enum DrawSource {
         texture: wgpu::Texture,
         colour_space: Option<String>,
         coverage: Option<Vec<u8>>,
+        neighbours: Vec<(i32, wgpu::Texture)>,
+        motion: Vec<i32>,
     },
     Pixels {
         /// The picture itself. A decoded layer with nothing stamped into it

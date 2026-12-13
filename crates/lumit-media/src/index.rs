@@ -109,7 +109,17 @@ pub fn load_or_build_index(
     src: impl Into<MediaSource>,
     cache_dir: Option<&Path>,
 ) -> Result<FrameIndex, MediaError> {
-    load_or_build_with(&src.into(), cache_dir, |src| build_frame_index(src.clone()))
+    load_or_build_index_until(src, cache_dir, || false)
+}
+
+pub fn load_or_build_index_until(
+    src: impl Into<MediaSource>,
+    cache_dir: Option<&Path>,
+    stopped: impl Fn() -> bool,
+) -> Result<FrameIndex, MediaError> {
+    load_or_build_with(&src.into(), cache_dir, |src| {
+        build_frame_index_until(src, &stopped)
+    })
 }
 
 /// [`load_or_build_index`] with the build step injected, which is what lets the
@@ -144,7 +154,16 @@ pub(crate) fn load_or_build_with(
 /// [`load_or_build_index`], which pays this cost once per file rather than once
 /// per session.
 pub fn build_frame_index(src: impl Into<MediaSource>) -> Result<FrameIndex, MediaError> {
-    let src = src.into();
+    build_frame_index_until(&src.into(), &|| false)
+}
+
+fn build_frame_index_until(
+    src: &MediaSource,
+    stopped: &impl Fn() -> bool,
+) -> Result<FrameIndex, MediaError> {
+    if stopped() {
+        return Err(MediaError::Interrupted);
+    }
     let fingerprint = Fingerprint::of(src.on_disk())?;
     // An Illustrator document is one picture and ffmpeg can't open it, so its
     // index is written out: one frame, on the clock ffmpeg gives a still.
@@ -163,13 +182,17 @@ pub fn build_frame_index(src: impl Into<MediaSource>) -> Result<FrameIndex, Medi
             interpret: src.interpret,
         });
     }
-    scan(&src, fingerprint)
+    scan(src, fingerprint, stopped)
 }
 
 /// A still the page reads itself is one frame, as an Illustrator document is.
 /// Nothing else opens without FFmpeg.
 #[cfg(target_arch = "wasm32")]
-fn scan(src: &MediaSource, fingerprint: Fingerprint) -> Result<FrameIndex, MediaError> {
+fn scan(
+    src: &MediaSource,
+    fingerprint: Fingerprint,
+    _stopped: &impl Fn() -> bool,
+) -> Result<FrameIndex, MediaError> {
     if let Some(mut index) = crate::web::index(src.on_disk()) {
         index.interpret = src.interpret;
         return Ok(index);
@@ -192,7 +215,11 @@ fn scan(src: &MediaSource, fingerprint: Fingerprint) -> Result<FrameIndex, Media
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn scan(src: &MediaSource, fingerprint: Fingerprint) -> Result<FrameIndex, MediaError> {
+fn scan(
+    src: &MediaSource,
+    fingerprint: Fingerprint,
+    stopped: &impl Fn() -> bool,
+) -> Result<FrameIndex, MediaError> {
     let mut input = crate::probe::open_input(src)?;
 
     let (stream_index, timebase, rate) = input
@@ -215,6 +242,9 @@ fn scan(src: &MediaSource, fingerprint: Fingerprint) -> Result<FrameIndex, Media
     if let Some((run, _)) = src.run() {
         let mut first: Vec<i64> = Vec::new();
         while first.len() < 2 {
+            if stopped() {
+                return Err(MediaError::Interrupted);
+            }
             let Some(packet) = input.read_packet()? else {
                 break;
             };
@@ -246,8 +276,11 @@ fn scan(src: &MediaSource, fingerprint: Fingerprint) -> Result<FrameIndex, Media
 
     let mut entries = match mov::entries(&input, stream_index, src.on_disk()) {
         Some(entries) => entries,
-        None => packet_entries(&mut input, stream_index)?,
+        None => packet_entries(&mut input, stream_index, stopped)?,
     };
+    if stopped() {
+        return Err(MediaError::Interrupted);
+    }
     entries.sort_by_key(|e| e.pts);
     entries.dedup_by_key(|e| e.pts);
 
@@ -291,9 +324,13 @@ fn scan(src: &MediaSource, fingerprint: Fingerprint) -> Result<FrameIndex, Media
 fn packet_entries(
     input: &mut rsmpeg::avformat::AVFormatContextInput,
     stream_index: i32,
+    stopped: &impl Fn() -> bool,
 ) -> Result<Vec<IndexEntry>, MediaError> {
     let mut entries = Vec::new();
     while let Some(packet) = input.read_packet()? {
+        if stopped() {
+            return Err(MediaError::Interrupted);
+        }
         if packet.stream_index != stream_index {
             continue;
         }

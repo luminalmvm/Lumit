@@ -6,20 +6,24 @@ pub(crate) enum DecodedSource {
         not(all(feature = "desktop-vulkan", any(windows, target_os = "linux"))),
         allow(dead_code)
     )]
-    Gpu(wgpu::Texture),
+    Gpu {
+        texture: wgpu::Texture,
+        neighbours: Vec<(i32, wgpu::Texture)>,
+        motion: Vec<i32>,
+    },
 }
 
 impl DecodedSource {
     pub(crate) fn host(&self) -> Option<&Arc<Vec<u8>>> {
         match self {
             Self::Host(bytes) => Some(bytes),
-            Self::Gpu(_) => None,
+            Self::Gpu { .. } => None,
         }
     }
 
     pub(crate) fn texture(&self) -> Option<&wgpu::Texture> {
         match self {
-            Self::Gpu(texture) => Some(texture),
+            Self::Gpu { texture, .. } => Some(texture),
             Self::Host(_) => None,
         }
     }
@@ -34,7 +38,11 @@ impl super::CompLayerPixels {
             elsewhere: Vec::new(),
             width: texture.width(),
             height: texture.height(),
-            source: DecodedSource::Gpu(texture),
+            source: DecodedSource::Gpu {
+                texture,
+                neighbours: Vec::new(),
+                motion: Vec::new(),
+            },
             format: lumit_media::decode::PixelFormat::Srgb8,
             natural_w: job.natural_w,
             natural_h: job.natural_h,
