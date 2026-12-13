@@ -68,6 +68,11 @@ uuid = { version = "1", features = ["v7"] }
 # Instant and SystemTime that also work in the browser. On the desktop it is std's own.
 web-time = "1"
 
+# FXC's own output, kept on disk (the patch in the workspace manifest).
+[target.'cfg(windows)'.dependencies]
+wgpu-hal = { version = "=24.0.4", features = ["dx12"] }
+rayon = "1"
+
 [features]
 # The shared test renderer over lumit-gpu's shared device and engines
 # (headless.rs, `test_support`). Test-only: enabled by this crate's own
