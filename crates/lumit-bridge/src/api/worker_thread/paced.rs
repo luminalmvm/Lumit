@@ -1,11 +1,11 @@
 use super::playback_picture::{notify, Shown};
 use super::*;
+use crate::playback::MAX_LOOKAHEAD;
 use lumit_render::{headless::PreparedFrame, vulkan_viewer::StagedFrame};
-use std::sync::mpsc::{self, SyncSender};
+use std::collections::VecDeque;
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-
-pub(super) const CAPACITY: usize = 2;
 
 struct Next {
     due: Instant,
@@ -14,9 +14,38 @@ struct Next {
     prepared: PreparedFrame,
 }
 
+struct Schedule {
+    ready: Mutex<Option<VecDeque<Next>>>,
+    wake: Condvar,
+}
+
+impl Schedule {
+    fn next(&self, earliest: Option<Instant>) -> Option<(Next, Instant)> {
+        let mut guard = self.ready.lock().ok()?;
+        loop {
+            let Some(first) = guard.as_ref()?.front() else {
+                guard = self.wake.wait(guard).ok()?;
+                continue;
+            };
+            let due = earliest.map_or(first.due, |t| first.due.max(t));
+            let wait = due.saturating_duration_since(Instant::now());
+            let margin = Duration::from_micros(500);
+            if wait > margin {
+                guard = self.wake.wait_timeout(guard, wait - margin).ok()?.0;
+                continue;
+            }
+            if wait.is_zero() {
+                return Some((guard.as_mut()?.pop_front()?, due));
+            }
+            drop(guard);
+            crate::turns::spin(wait);
+            guard = self.ready.lock().ok()?;
+        }
+    }
+}
+
 pub(super) struct Presenter {
-    send: Option<SyncSender<Next>>,
-    interrupt: SyncSender<()>,
+    schedule: Arc<Schedule>,
     receipt: Receiver<Shown>,
     task: Option<JoinHandle<()>>,
     pending: usize,
@@ -24,11 +53,12 @@ pub(super) struct Presenter {
 
 impl Drop for Presenter {
     fn drop(&mut self) {
-        let _ = self.interrupt.try_send(());
-        self.send.take();
+        let queued = self.schedule.ready.lock().ok().and_then(|mut q| q.take());
+        self.schedule.wake.notify_one();
         if let Some(thread) = self.task.take() {
             let _ = thread.join();
         }
+        drop(queued);
     }
 }
 
@@ -39,29 +69,17 @@ impl Presenter {
         stream: WorkerResponseStream,
         period: Duration,
     ) -> Option<Self> {
-        let (send, next) = mpsc::sync_channel::<Next>(CAPACITY);
-        let (reply, receipt) = mpsc::sync_channel(CAPACITY);
-        let (interrupt, stop) = mpsc::sync_channel(1);
+        let schedule = Arc::new(Schedule {
+            ready: Mutex::new(Some(VecDeque::with_capacity(MAX_LOOKAHEAD))),
+            wake: Condvar::new(),
+        });
+        let queue = Arc::clone(&schedule);
+        let (reply, receipt) = std::sync::mpsc::sync_channel(MAX_LOOKAHEAD);
         let task = std::thread::Builder::new()
             .name("lumit-present".into())
             .spawn(move || {
                 let mut earliest = None;
-                while let Ok(post) = next.recv() {
-                    let due = post.due.max(earliest.unwrap_or(post.due));
-                    let wait = due.saturating_duration_since(Instant::now());
-                    let margin = Duration::from_micros(500);
-                    if wait > margin
-                        && !matches!(
-                            stop.recv_timeout(wait - margin),
-                            Err(mpsc::RecvTimeoutError::Timeout)
-                        )
-                    {
-                        break;
-                    }
-                    crate::turns::spin(due.saturating_duration_since(Instant::now()));
-                    if stop.try_recv().is_ok() {
-                        break;
-                    }
+                while let Some((post, due)) = queue.next(earliest) {
                     let at = Instant::now();
                     earliest = Some(crate::playback::next_present_due(Some(due), at, period));
                     #[cfg(feature = "media")]
@@ -88,10 +106,9 @@ impl Presenter {
             .map_err(|err| note!("Could not start the presentation timer: {err}"))
             .ok()?;
         Some(Self {
-            send: Some(send),
+            schedule,
             receipt,
             task: Some(task),
-            interrupt,
             pending: 0,
         })
     }
@@ -103,26 +120,42 @@ impl Presenter {
         prepared: &PreparedFrame,
         staged: &mut Option<StagedFrame>,
     ) -> bool {
-        let Some(send) = &self.send else { return false };
+        let Ok(mut guard) = self.schedule.ready.lock() else {
+            return false;
+        };
+        let Some(queue) = guard.as_mut() else {
+            return false;
+        };
+        if self.pending >= MAX_LOOKAHEAD {
+            return false;
+        }
         let Some(image) = staged.take() else {
             return false;
         };
-        let post = Next {
+        queue.push_back(Next {
             due,
             frame,
             image,
             prepared: prepared.clone(),
-        };
-        match send.try_send(post) {
-            Ok(()) => {
-                self.pending += 1;
-                true
-            }
-            Err(mpsc::TrySendError::Full(post) | mpsc::TrySendError::Disconnected(post)) => {
-                *staged = Some(post.image);
-                false
+        });
+        self.pending += 1;
+        if queue.len() == 1 {
+            self.schedule.wake.notify_one();
+        }
+        true
+    }
+
+    pub(super) fn revise(&mut self) -> usize {
+        if let Ok(mut guard) = self.schedule.ready.lock() {
+            if let Some(queue) = guard.as_mut() {
+                let keep = usize::from(self.pending == queue.len() && self.pending > 0);
+                let stale = queue.split_off(keep);
+                self.pending -= stale.len();
+                drop(guard);
+                drop(stale);
             }
         }
+        self.pending
     }
 
     pub(super) fn pending(&self) -> usize {
@@ -135,8 +168,8 @@ impl Presenter {
                 self.pending -= 1;
                 Some(shown)
             }
-            Err(mpsc::TryRecvError::Empty) => None,
-            Err(mpsc::TryRecvError::Disconnected) => {
+            Err(std::sync::mpsc::TryRecvError::Empty) => None,
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => {
                 self.pending = 0;
                 None
             }

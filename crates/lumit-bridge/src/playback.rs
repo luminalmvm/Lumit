@@ -19,6 +19,7 @@
 /// lookahead should follow the comp the playhead is in NOW, not the average of
 /// the whole session.
 const COST_WINDOW: usize = 32;
+pub(crate) const MAX_LOOKAHEAD: usize = 16;
 
 /// How many frames past the one being rendered have their source decodes
 /// posted to the decode-ahead thread. Enough to keep that thread busy through
@@ -105,7 +106,7 @@ pub(crate) fn lookahead_frames(p95_cost: Option<f64>, fps: f64) -> usize {
         Some(cost) if fps > 0.0 => (2.0 * cost * fps).ceil() as usize,
         _ => 0,
     };
-    frames.clamp(8, 16)
+    frames.clamp(8, MAX_LOOKAHEAD)
 }
 
 /// When the next every-frame present falls due, given when the one just shown

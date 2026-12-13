@@ -198,61 +198,22 @@ pub(crate) struct MeshFx {
     white: wgpu::Texture,
     shared: look::Shared,
     models: Mutex<Vec<(Weak<ModelScene>, Arc<GpuModel>)>>,
-    scratch: Mutex<Option<Scratch>>,
     passes: OnceLock<passes::PassFx>,
 }
 
-struct Scratch {
-    shape: (u32, u32, u32),
-    msaa: Option<wgpu::Texture>,
-    z: wgpu::Texture,
-    held: Option<lumit_budget::Reservation>,
-}
-
-impl Scratch {
-    fn bytes(w: u32, h: u32, samples: u32) -> u64 {
-        let pixel_bytes = crate::texture_bytes(DEPTH, w, h)
-            + if samples > 1 {
-                crate::texture_bytes(COLOUR, w, h)
-            } else {
-                0
-            };
-        pixel_bytes.saturating_mul(u64::from(samples))
-    }
-
-    fn new(
-        ctx: &GpuContext,
-        (w, h, samples): (u32, u32, u32),
-        held: Option<lumit_budget::Reservation>,
-    ) -> Self {
-        use wgpu::TextureUsages as U;
-        let make = |label, format, usage| {
-            ctx.make_texture(&wgpu::TextureDescriptor {
-                label: Some(label),
-                size: wgpu::Extent3d {
-                    width: w,
-                    height: h,
-                    depth_or_array_layers: 1,
-                },
-                mip_level_count: 1,
-                sample_count: samples,
-                dimension: wgpu::TextureDimension::D2,
-                format,
-                usage,
-                view_formats: &[],
-            })
-        };
-        Self {
-            shape: (w, h, samples),
-            msaa: (samples > 1).then(|| make("mesh-msaa", COLOUR, U::RENDER_ATTACHMENT)),
-            z: make(
-                "mesh-depth",
-                DEPTH,
-                U::RENDER_ATTACHMENT | U::TEXTURE_BINDING,
-            ),
-            held,
-        }
-    }
+fn targets(
+    width: u32,
+    height: u32,
+    samples: u32,
+) -> (
+    Option<wgpu::TextureDescriptor<'static>>,
+    wgpu::TextureDescriptor<'static>,
+) {
+    use crate::composite::attachments::target;
+    (
+        (samples > 1).then(|| target("mesh-msaa", width, height, samples, COLOUR)),
+        target("mesh-depth", width, height, samples, DEPTH),
+    )
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -266,23 +227,11 @@ impl MeshPreparation {
         if ctx.device_lost() || ctx.vram_pressure().should_trim() {
             return;
         }
-        let Some(fx) = self.mesh.get() else { return };
-        if !fx.scratch.lock().is_ok_and(|scratch| scratch.is_none()) {
-            return;
+        let (colour, depth) = targets(w, h, ctx.cut_sample_count(samples).max(1));
+        if let Some(desc) = colour {
+            ctx.scratch.attachments.warm(ctx, &desc);
         }
-        let samples = ctx.cut_sample_count(samples).max(1);
-        let Ok(held) = ctx
-            .ledger()
-            .reserve(lumit_budget::Tier::Vram, Scratch::bytes(w, h, samples))
-        else {
-            return;
-        };
-        let warm = Scratch::new(ctx, (w, h, samples), Some(held));
-        if let Ok(mut scratch) = fx.scratch.lock() {
-            if scratch.is_none() {
-                *scratch = Some(warm);
-            }
-        }
+        ctx.scratch.attachments.warm(ctx, &depth);
     }
 
     pub fn upload(&self, ctx: &GpuContext, scene: &Arc<ModelScene>) {
@@ -498,20 +447,10 @@ impl MeshFx {
         ctx.charge_vram(bytes(COLOUR, 1) + bytes(INV_W, 1));
         let colour = texture("mesh-colour", COLOUR, 1, read);
         let depth = texture("mesh-inv-w", INV_W, 1, read);
-        let shape = (tw, th, samples);
-        let kept = self.scratch.lock().ok().and_then(|mut k| k.take());
-        let scratch = match kept.filter(|k| k.shape == shape) {
-            Some(kept) => kept,
-            None => {
-                let wanted = Scratch::bytes(tw, th, samples);
-                let held = ctx.ledger().reserve(lumit_budget::Tier::Vram, wanted).ok();
-                if held.is_none() {
-                    ctx.charge_vram(wanted);
-                }
-                Scratch::new(ctx, shape, held)
-            }
-        };
-        let (msaa, z) = (&scratch.msaa, &scratch.z);
+        let (msaa, z) = targets(tw, th, samples);
+        let pool = &ctx.scratch.attachments;
+        let msaa = msaa.map(|desc| pool.get(ctx, &desc));
+        let z = pool.get(ctx, &z);
 
         // Comp pixels to clip space, as the compositor maps them.
         let clip = Mat4::from_translation(Vec3::new(-1.0, 1.0, 0.0))
@@ -672,8 +611,8 @@ impl MeshFx {
         let surround = view.environment.filter(|_| !m.unlit);
         let shadows_group = self.shadows_group(ctx, lighting, casters, maps, surround);
         let view_of = |t: &wgpu::Texture| t.create_view(&Default::default());
-        let (colour_view, z_view, depth_view) = (view_of(&colour), view_of(z), view_of(&depth));
-        let msaa_view = msaa.as_ref().map(view_of);
+        let (colour_view, z_view, depth_view) = (view_of(&colour), view_of(&z), view_of(&depth));
+        let msaa_view = msaa.as_deref().map(view_of);
         let blurred = draws.len() > 1;
         // Depth alone never blends, and is culled as the part is.
         let depth_set = |set: usize| 4 + set % 2;
@@ -807,11 +746,10 @@ impl MeshFx {
         }
         drop(encoder);
         // Kept for the next draw only when the ledger had room for it.
-        if scratch.held.is_some() {
-            if let Ok(mut k) = self.scratch.lock() {
-                *k = Some(scratch);
-            }
+        if let Some(msaa) = msaa {
+            pool.put(ctx, msaa);
         }
+        pool.put(ctx, z);
         ModelPicture {
             colour,
             depth,

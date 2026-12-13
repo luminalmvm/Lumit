@@ -116,11 +116,27 @@ pub(super) struct Shown {
 }
 
 impl Playback {
-    pub(super) fn committed_pictures(&self) -> usize {
+    pub(super) fn pending_pictures(&self) -> usize {
         #[cfg(all(any(windows, target_os = "linux"), feature = "desktop-vulkan"))]
         return self.presenter.as_ref().map_or(0, paced::Presenter::pending);
         #[cfg(not(all(any(windows, target_os = "linux"), feature = "desktop-vulkan")))]
         0
+    }
+
+    pub(super) fn revise_pictures(&mut self) {
+        #[cfg(all(any(windows, target_os = "linux"), feature = "desktop-vulkan"))]
+        let keep = self
+            .presenter
+            .as_mut()
+            .map_or(0, paced::Presenter::revise)
+            .max(1);
+        #[cfg(not(all(any(windows, target_os = "linux"), feature = "desktop-vulkan")))]
+        let keep = 1;
+        if let Some((frame, _)) = self.ring.get(keep) {
+            self.next = *frame;
+            self.ring.truncate(keep);
+            self.ended = false;
+        }
     }
 
     pub(super) fn show_next(
@@ -134,12 +150,12 @@ impl Playback {
                 self.ring.pop_front();
                 return Some(shown);
             }
-            let pending = self.committed_pictures();
+            let pending = self.pending_pictures();
             if let Some(due) = self
                 .next_present_due
                 .filter(|due| pending > 0 || *due > web_time::Instant::now())
             {
-                for (frame, picture) in self.ring.iter_mut().take(paced::CAPACITY).skip(pending) {
+                for (frame, picture) in self.ring.iter_mut().skip(pending) {
                     if !picture
                         .staged
                         .as_ref()

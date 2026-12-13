@@ -4,7 +4,10 @@ use std::collections::VecDeque;
 use std::sync::Mutex;
 
 #[derive(Default)]
-pub(super) struct ScratchTextures(Mutex<VecDeque<StoredTexture>>);
+pub(super) struct ScratchTextures {
+    work: Mutex<VecDeque<StoredTexture>>,
+    pub(super) attachments: crate::composite::attachments::Attachments,
+}
 
 struct StoredTexture {
     texture: wgpu::Texture,
@@ -13,8 +16,9 @@ struct StoredTexture {
 
 impl ScratchTextures {
     pub(super) fn clear(&self) {
+        self.attachments.clear();
         let held = self
-            .0
+            .work
             .lock()
             .ok()
             .map(|mut held| std::mem::take(&mut *held));
@@ -22,7 +26,7 @@ impl ScratchTextures {
     }
 
     fn take(&self, w: u32, h: u32, format: wgpu::TextureFormat) -> Option<StoredTexture> {
-        let mut held = self.0.lock().ok()?;
+        let mut held = self.work.lock().ok()?;
         let index = held.iter().position(|entry| {
             let t = &entry.texture;
             t.width() == w && t.height() == h && t.format() == format
@@ -118,7 +122,7 @@ impl GpuContext {
             used += bytes;
         }
         let mut expired = Vec::new();
-        if let Ok(mut held) = self.scratch.0.lock() {
+        if let Ok(mut held) = self.scratch.work.lock() {
             used += held.iter().map(|x| x.reservation.bytes()).sum::<u64>();
             incoming.append(&mut held);
             std::mem::swap(&mut incoming, &mut held);

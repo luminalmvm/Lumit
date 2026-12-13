@@ -3,6 +3,12 @@
 use super::HeadlessRenderer;
 
 impl HeadlessRenderer {
+    pub fn drop_attachments(&mut self) {
+        if let Some(parts) = &self.parts {
+            parts.compositor.drop_attachment(&self.gpu);
+        }
+    }
+
     /// What the resource governor is holding, across both tiers
     /// (docs/13 §3) — every store on this renderer that has registered with it,
     /// plus whatever frame is in flight.

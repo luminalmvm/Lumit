@@ -37,8 +37,8 @@ def report(path, fps):
                 lost += a
             elif name == "play_start":
                 runs[request] = at, c
-        elif name == "play_edit":
-            edits[a] = at
+            elif name == "play_edit":
+                edits[a] = at
             elif name == "request":
                 if request in requests and at < previous_time:
                     raise ValueError("This file contains multiple runs. Use a fresh trace path.")

@@ -40,7 +40,7 @@ impl HeadlessRenderer {
     #[must_use]
     pub fn into_engines(self) -> Option<Engines> {
         let parts = self.parts?;
-        parts.compositor.drop_attachment();
+        parts.compositor.drop_attachment(&self.gpu);
         Some(Engines {
             gpu: SharedGpu {
                 ctx: self.gpu,

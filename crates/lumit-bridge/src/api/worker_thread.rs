@@ -3402,9 +3402,8 @@ fn one_turn(
                     if !state.backup_exhausted {
                         idle_backup(state);
                     }
-                    // Nothing left to draw, so nothing needs the compositor's
-                    // multisample attachment either.
-                    if state.fill_exhausted && state.backup_exhausted {
+                    let idle = state.fill_exhausted && state.backup_exhausted;
+                    if idle && crate::turns::in_background() {
                         state.renderer.drop_attachments();
                     }
                 }

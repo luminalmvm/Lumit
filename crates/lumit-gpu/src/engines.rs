@@ -73,7 +73,7 @@ impl SharedGpu {
         self.ctx.frame_depth.set(0);
         self.ctx.release_frame_memory();
         self.ctx.scratch.clear();
-        self.compositor.drop_attachment();
+        self.compositor.drop_attachment(&self.ctx);
         self.ctx.last_overdrawn.set(0);
         self.ctx
             .ledger()

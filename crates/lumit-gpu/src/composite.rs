@@ -11,7 +11,7 @@ use crate::pipeline_cache::DevicePipelines as _;
 use crate::{ColourEngine, GpuContext};
 use glam::Mat4;
 
-mod attachments;
+pub(crate) mod attachments;
 mod cut;
 mod display;
 mod join;
@@ -553,7 +553,6 @@ pub struct Compositor {
     white: wgpu::Texture,
     /// Bound at binding 4 when a layer needs no dst snapshot.
     black: wgpu::Texture,
-    kept: attachments::Attachments,
     mb_kept: std::sync::Mutex<Option<([wgpu::Texture; 3], lumit_budget::Reservation)>>,
     joins: join::Joins,
 }
@@ -775,33 +774,17 @@ impl Compositor {
             sampler,
             white,
             black,
-            kept: Default::default(),
             mb_kept: std::sync::Mutex::new(None),
             joins: Default::default(),
         }
     }
 
     /// Release the compositing attachments when the Viewer goes idle.
-    pub fn drop_attachment(&self) {
-        self.kept.clear();
+    pub fn drop_attachment(&self, ctx: &GpuContext) {
+        ctx.scratch.attachments.clear();
         if let Ok(mut k) = self.mb_kept.lock() {
             k.take();
         }
-    }
-
-    /// The kept attachment when it has this shape, or a new one. Every
-    /// composite clears it before drawing, so what it held last time never
-    /// shows.
-    fn attachment(
-        &self,
-        ctx: &GpuContext,
-        desc: &wgpu::TextureDescriptor<'_>,
-    ) -> attachments::Attachment {
-        self.kept.get(ctx, desc)
-    }
-
-    fn give_back(&self, ctx: &GpuContext, texture: attachments::Attachment) {
-        self.kept.put(ctx, texture);
     }
 
     /// The four geometry pipelines plus the seed blit, built for one sample

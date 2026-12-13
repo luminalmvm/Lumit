@@ -154,6 +154,10 @@ static PLAYING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 /// Not at start: the worker opts out as it starts.
 static THROTTLE_ALLOWED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
+pub(crate) fn in_background() -> bool {
+    !IN_FRONT.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub(crate) fn window_in_front(front: bool) {
     IN_FRONT.store(front, std::sync::atomic::Ordering::Relaxed);
     follow_power();

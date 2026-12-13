@@ -239,22 +239,9 @@ impl Compositor {
         // The composite's kept attachment when the shapes agree: every
         // placement clears it before drawing.
         let temp_msaa = (aa_samples > 1).then(|| {
-            self.attachment(
+            ctx.scratch.attachments.get(
                 ctx,
-                &wgpu::TextureDescriptor {
-                    label: Some("mb-temp-msaa"),
-                    size: wgpu::Extent3d {
-                        width: tw,
-                        height: th,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: aa_samples,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: ctx.working(),
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                    view_formats: &[],
-                },
+                &super::attachments::target("mb-temp-msaa", tw, th, aa_samples, ctx.working()),
             )
         });
         let temp_msaa_view = temp_msaa
@@ -443,7 +430,7 @@ impl Compositor {
         drop(encoder);
         drop((uniforms, ubuf, rbuf));
         if let Some(msaa) = temp_msaa {
-            self.give_back(ctx, msaa);
+            ctx.scratch.attachments.put(ctx, msaa);
         }
         self.keep_mb_scratch(ctx, [accum_a, accum_b, temp]);
         target

@@ -90,12 +90,7 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
             frame_trace::mark("play_edit", playback.session, revision, playback.next);
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
             state.renderer.prepare_project_pipelines(&document);
-            let keep = playback.committed_pictures().max(1);
-            if let Some(stale) = playback.ring.get(keep).map(|(frame, _)| *frame) {
-                playback.ring.truncate(keep);
-                playback.next = stale;
-                playback.ended = false;
-            }
+            playback.revise_pictures();
             refresh_audio(playback, &document);
         }
         if playback.has_more() {
@@ -400,7 +395,7 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
         }
     }
 
-    if playback.committed_pictures() > 0 {
+    if playback.pending_pictures() > 0 {
         let wait = playback
             .next_present_due
             .map(|due| due.saturating_duration_since(web_time::Instant::now()))

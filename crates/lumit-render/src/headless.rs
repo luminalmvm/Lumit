@@ -1455,12 +1455,6 @@ impl HeadlessRenderer {
         self.pool.keep(item, frame, target_width);
     }
 
-    pub fn drop_attachments(&mut self) {
-        if let Some(parts) = &self.parts {
-            parts.compositor.drop_attachment();
-        }
-    }
-
     /// How many comp frames the interactive path has actually decoded. A live
     /// value drag must not move this — that is the whole promise of
     /// [`Self::render_preview`], and the preview tests assert it here.

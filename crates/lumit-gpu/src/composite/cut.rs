@@ -401,22 +401,9 @@ impl Compositor {
         }
         .max(1);
         let msaa = (samples > 1).then(|| {
-            self.attachment(
+            ctx.scratch.attachments.get(
                 ctx,
-                &wgpu::TextureDescriptor {
-                    label: Some("comp-frame-msaa"),
-                    size: wgpu::Extent3d {
-                        width: tw,
-                        height: th,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: samples,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: ctx.working(),
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                    view_formats: &[],
-                },
+                &super::attachments::target("comp-frame-msaa", tw, th, samples, ctx.working()),
             )
         });
         let msaa_view = msaa.as_ref().map(|t| t.create_view(&Default::default()));
@@ -652,22 +639,9 @@ impl Compositor {
             i = end;
         }
         let cut_depth = (draws.len() > layers.len()).then(|| {
-            let depth = self.attachment(
+            let depth = ctx.scratch.attachments.get(
                 ctx,
-                &wgpu::TextureDescriptor {
-                    label: Some("comp-cut-depth"),
-                    size: wgpu::Extent3d {
-                        width: tw,
-                        height: th,
-                        depth_or_array_layers: 1,
-                    },
-                    mip_level_count: 1,
-                    sample_count: samples,
-                    dimension: wgpu::TextureDimension::D2,
-                    format: CUT_DEPTH,
-                    usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
-                    view_formats: &[],
-                },
+                &super::attachments::target("comp-cut-depth", tw, th, samples, CUT_DEPTH),
             );
             let view = depth.create_view(&Default::default());
             (
@@ -862,10 +836,10 @@ impl Compositor {
             ctx.recycle(texture);
         }
         if let Some(msaa) = msaa {
-            self.give_back(ctx, msaa);
+            ctx.scratch.attachments.put(ctx, msaa);
         }
         if let Some((_, _, _, depth)) = cut_depth {
-            self.give_back(ctx, depth);
+            ctx.scratch.attachments.put(ctx, depth);
         }
         target
     }

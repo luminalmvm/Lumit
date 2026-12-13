@@ -215,7 +215,6 @@ impl MeshFx {
             shared: look::Shared::new(device, &white),
             white,
             models: Mutex::new(Vec::new()),
-            scratch: Mutex::new(None),
         }
     }
 }
