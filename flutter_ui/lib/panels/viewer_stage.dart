@@ -325,6 +325,7 @@ class ViewerStage extends StatelessWidget {
         : {artwork.layer.internallayerId.toString()};
     final frame = artwork?.shownFrame() ?? uiState.playheadFrame.value;
     final comp = artwork?.source ?? this.comp;
+    final boundsSize = artwork?.sourceSize ?? compSize;
     final animatedMaskPaths = artwork?.animatedMaskPaths ?? uiState.animatedMaskPaths;
     final entries = artwork == null
         ? model.heldLayers
@@ -454,7 +455,7 @@ class ViewerStage extends StatelessWidget {
       final id = entry.layer.internallayerId;
       final stored = entry.info.kind == BridgeLayerKind.text && live == null
           ? uiState.layerBounds.boundsOf(entry,
-              compSize: compSize,
+              compSize: boundsSize,
               revision: revision,
               t: playheadSeconds,
               frame: frame)
@@ -497,7 +498,7 @@ class ViewerStage extends StatelessWidget {
                     : null) ??
                 stored ??
                 uiState.layerBounds.boundsOf(entry,
-                    compSize: compSize,
+                    compSize: boundsSize,
                     revision: revision,
                     t: playheadSeconds,
                     frame: frame),
@@ -1144,26 +1145,34 @@ class ViewerStage extends StatelessWidget {
                           final active = uiState.tools.tool.group == ToolGroup.roto;
                           final pick = active && clipRows.isNotEmpty
                               ? selectedViewerClip(uiState) : null;
-                          final entry = pick == null ? null : uiState.model
-                              .byId(pick.layer.internallayerId);
-                          final clip = (entry?.cutInfo?.clips ?? entry?.info.clips)
-                              ?.where((c) => c.id == pick?.clip &&
-                                  !c.sourceIsComp && c.solid == null &&
-                                  !c.sourceIsAdjustment &&
-                                  frame >= c.startFrame && frame < c.endFrame)
-                              .firstOrNull;
-                          final row = clip == null ? null : allBoxes
-                              .where((b) => b.layer == pick!.layer).firstOrNull;
-                          final clipMap = row == null ? null : footagePlacementMap(
-                              row.map, clip!, (frame - clip.startFrame) / uiState.model.fps);
+                          BridgeClip? clip;
+                          LayerBox? row;
+                          ViewerLayerMap? clipMap;
+                          final placement = pick == null
+                              ? null
+                              : uiState.model.placement(pick.clip.toString());
+                          if (placement case (:final entry, clip: final placed)
+                              when entry.layer == pick?.layer &&
+                                  !placed.sourceIsComp &&
+                                  placed.solid == null &&
+                                  !placed.sourceIsAdjustment &&
+                                  frame >= placed.startFrame &&
+                                  frame < placed.endFrame) {
+                            row = allBoxes.where((b) => b.layer == entry.layer).firstOrNull;
+                            if (row != null) {
+                              clip = placed;
+                              clipMap = footagePlacementMap(row.map, entry, placed,
+                                  (frame - placed.startExact) / uiState.model.heldFps);
+                            }
+                          }
                           return ViewerRotoLayer(
-                          active: uiState.tools.tool.group == ToolGroup.roto,
+                          active: active,
                           tool: uiState.tools.tool,
                           state: state,
                           uiState: uiState,
                           boxes: clipRows.isEmpty ? boxes : [if (row != null) row],
                           target: clipRows.isEmpty || row != null ? _roto(clip: clip) : null,
-                          clip: row == null ? null : clip?.id,
+                          clip: clip?.id,
                           clipMap: clipMap,
                           graph: clipRows.isEmpty && uiState.model.heldIsNodeGraph ? comp : null,
                           graphBox: uiState.compGraphNode.value?.id,

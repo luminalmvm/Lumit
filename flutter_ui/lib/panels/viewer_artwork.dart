@@ -19,6 +19,7 @@ class ViewerArtwork {
   final BridgeEffectInstanceInfo? clipTransform;
   final ViewerLayerMap? Function() shownPlacement;
   final double fps;
+  final BridgeCompSize sourceSize;
   final int Function() shownFrame;
   final AnimatedMaskPaths animatedMaskPaths;
 
@@ -27,6 +28,7 @@ class ViewerArtwork {
     required this.clipTransform,
     required this.shownPlacement,
     required this.fps,
+    required this.sourceSize,
     required this.shownFrame,
     required this.animatedMaskPaths,
   });
@@ -134,11 +136,16 @@ ViewerLayerMap? clipPlacementMap(
       viewScale: 1);
 }
 
+BridgeEffectInstanceInfo? _transformOf(BridgeLayerEntry entry, BridgeClip clip) {
+  final id = clip.transformEffect;
+  if (id == null || !entry.info.switches.fx || !clip.fx) return null;
+  return clip.effects.where((fx) => fx.enabled && fx.id == id).firstOrNull;
+}
+
 ViewerLayerMap footagePlacementMap(
-    ViewerLayerMap row, BridgeClip clip, double seconds) {
-  if (!clip.fx || row.projected || clip.transformEffect == null) return row;
-  final effect = clip.effects.where((fx) =>
-      fx.id == clip.transformEffect && fx.enabled).firstOrNull;
+    ViewerLayerMap row, BridgeLayerEntry entry, BridgeClip clip, double seconds) {
+  if (row.projected) return row;
+  final effect = _transformOf(entry, clip);
   final transform = effect == null ? null : clipPlacementMap(effect, () => seconds);
   if (transform == null) return row;
   Offset mapped(double x, double y) {
@@ -276,11 +283,7 @@ class _ViewerArtworkReaderState extends State<ViewerArtworkReader> {
     final placement = widget.ui.artworkTargets.read(widget.comp, widget.ui.model, target);
     if (placement == null || placement.owner.info.switches.locked) return null;
     final clip = placement.clip;
-    final transform = clip.fx
-        ? clip.effects
-            .where((effect) => effect.enabled && effect.id == clip.transformEffect)
-            .firstOrNull
-        : null;
+    final transform = _transformOf(placement.owner, clip);
     final info = placement.info;
     if (info.switches.threeD ||
         !info.switches.visible ||
@@ -291,6 +294,7 @@ class _ViewerArtworkReaderState extends State<ViewerArtworkReader> {
     return ViewerArtwork(
         editTarget: placement,
         fps: settings.fpsNum / settings.fpsDen,
+        sourceSize: BridgeCompSize(width: settings.width, height: settings.height),
         shownFrame: () => _shownFrame,
         animatedMaskPaths: _animatedMaskPaths,
         clipTransform: transform,
