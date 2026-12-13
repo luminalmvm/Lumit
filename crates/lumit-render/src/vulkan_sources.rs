@@ -4,18 +4,43 @@ use lumit_gpu::GpuContext;
 use lumit_media::decode::vulkan::{renderer_device::MediaDevice, VulkanColour, VulkanVideoDecoder};
 use lumit_media::sequence::MediaSource;
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
 use uuid::Uuid;
 
 mod ahead;
 mod mix;
+mod open;
 mod temporal;
 
 const MAX_IDLE_STREAMS: usize = 4;
+const PARALLEL_OPENS: usize = 3;
 type ReaderKey = (Uuid, usize, bool);
+
+struct Decoder {
+    video: VulkanVideoDecoder,
+    count: Arc<AtomicUsize>,
+}
+
+impl Decoder {
+    fn new(video: VulkanVideoDecoder, count: &Arc<AtomicUsize>) -> Box<Self> {
+        count.fetch_add(1, Ordering::Relaxed);
+        Box::new(Self {
+            video,
+            count: count.clone(),
+        })
+    }
+}
+
+impl Drop for Decoder {
+    fn drop(&mut self) {
+        self.count.fetch_sub(1, Ordering::Relaxed);
+    }
+}
 
 struct Stream {
     source: MediaSource,
-    decoder: Option<VulkanVideoDecoder>,
+    decoder: Option<Box<Decoder>>,
     last: Option<(usize, Option<u32>, wgpu::Texture)>,
 }
 
@@ -25,6 +50,7 @@ pub(crate) struct VideoSources {
     colour: VulkanColour,
     mix: Option<mix::Mix>,
     ahead: Option<ahead::Ahead>,
+    open: Arc<AtomicUsize>,
     temporal_frames: Option<lumit_cache::ByteLru<temporal::Key, temporal::Cached>>,
     active: HashMap<ReaderKey, Stream>,
     idle: VecDeque<(ReaderKey, Stream)>,
@@ -46,6 +72,23 @@ impl VideoDevice {
 }
 
 impl VideoSources {
+    pub(crate) fn decoder_count(&self) -> usize {
+        self.open.load(Ordering::Relaxed)
+    }
+
+    fn trim_idle(&mut self, limit: usize, background: bool) {
+        while self.idle.len() > limit {
+            let Some((_, stream)) = self.idle.pop_back() else {
+                break;
+            };
+            if background {
+                if let (Some(worker), Some(reader)) = (&self.ahead, stream.decoder) {
+                    worker.retire(reader);
+                }
+            }
+        }
+    }
+
     pub(crate) fn park(self) -> VideoDevice {
         VideoDevice {
             device: self.device,
@@ -103,38 +146,33 @@ impl VideoSources {
         instance: usize,
         outgoing: bool,
         previous: Option<usize>,
+        at: u64,
+        imminent: bool,
     ) -> bool {
         let reader = (job.layer, instance, outgoing);
         let first = temporal::frames(job).min().unwrap_or(job.source_frame);
-        let mut seek = false;
-        if let Some(stream) = self.active.get(&reader).filter(|s| s.source == job.source) {
-            let Some(decoder) = &stream.decoder else {
-                return false;
-            };
-            seek = previous.is_some_and(|frame| decoder.needs_seek_after(frame, first));
-            if !seek {
-                return true;
-            }
+        let current = self.active.get(&reader).filter(|s| s.source == job.source);
+        if current.is_some_and(|s| s.decoder.is_none()) {
+            return false;
         }
-        if !seek
-            && self
-                .idle
-                .iter()
-                .any(|(key, s)| *key == reader && s.source == job.source)
-        {
+        if imminent && (current.is_some() || !self.active.contains_key(&reader)) {
+            return true;
+        }
+        if previous.is_some_and(|n| first == n || n.checked_add(1) == Some(first)) {
             return true;
         }
         let Some(device) = &self.device else {
             return false;
         };
         if self.ahead.is_none() {
-            self.ahead = ahead::Ahead::start(device.clone());
+            self.ahead = ahead::Ahead::start(device.clone(), self.open.clone());
         }
-        let queued = self
-            .ahead
-            .as_mut()
-            .is_some_and(|ahead| ahead.queue(reader, &job.source, first, seek));
-        seek || queued
+        let Some(ahead) = &mut self.ahead else {
+            return false;
+        };
+        let queued = ahead.queue(reader, &job.source, first, at, imminent);
+        ahead.dispatch(&mut self.idle);
+        queued
     }
 
     #[cfg(test)]
@@ -150,6 +188,7 @@ impl VideoSources {
     pub(crate) fn pictures<'a>(
         &mut self,
         ctx: &GpuContext,
+        frame: u64,
         jobs: impl Iterator<Item = &'a CompJob>,
     ) -> Vec<CompLayerPixels> {
         if self.device.is_none() {
@@ -166,8 +205,10 @@ impl VideoSources {
         } else {
             MAX_IDLE_STREAMS
         };
+        if let Some(ahead) = &mut self.ahead {
+            ahead.advance(frame);
+        }
         let mut decoder_retired = self.idle.len() > idle_limit;
-        self.idle.truncate(idle_limit);
         let mut instances = HashMap::<Uuid, usize>::new();
         let jobs: Vec<_> = jobs
             .map(|job| {
@@ -192,14 +233,18 @@ impl VideoSources {
         for (layer, stream) in retired {
             if stream.decoder.is_some() {
                 self.idle.push_front((layer, stream));
-                self.idle.truncate(idle_limit);
                 decoder_retired = true;
             }
         }
         if decoder_retired {
+            self.trim_idle(idle_limit, idle_limit > 0);
             self.active.retain(|_, stream| stream.decoder.is_some());
         }
-        jobs.into_iter()
+        if idle_limit > 0 && jobs.len() > 1 {
+            self.open_together(&jobs);
+        }
+        let rendered = jobs
+            .into_iter()
             .take_while(|_| !crate::cancel::requested())
             .filter_map(|(job, instance)| {
                 let reader = (job.layer, instance, false);
@@ -217,7 +262,13 @@ impl VideoSources {
                 }
                 Some(picture)
             })
-            .collect()
+            .collect();
+        if let Some(ahead) = &mut self.ahead {
+            ahead.dispatch(&mut self.idle);
+            let available = idle_limit.saturating_sub(ahead.reserved());
+            self.trim_idle(available.max(self.idle.len().saturating_sub(1)), true);
+        }
+        rendered
     }
 
     fn picture(
@@ -295,7 +346,6 @@ impl VideoSources {
                 return Some(cached.0.clone());
             }
         }
-        let device = self.device.as_ref()?;
         if let Some(decoder) = self.ahead.as_mut().and_then(|ahead| {
             ahead.take(
                 reader,
@@ -304,6 +354,7 @@ impl VideoSources {
                 self.active.contains_key(&reader),
             )
         }) {
+            crate::profile::viewer::mark("reader_used", source_frame as u64, 0, 0);
             let existing = self.active.insert(
                 reader,
                 Stream {
@@ -316,7 +367,7 @@ impl VideoSources {
                 existing.filter(|s| s.decoder.is_some() && !ctx.vram_pressure().should_trim())
             {
                 self.idle.push_front((reader, stream));
-                self.idle.truncate(MAX_IDLE_STREAMS);
+                self.trim_idle(MAX_IDLE_STREAMS, true);
             }
         }
         let stream = match self.active.entry(reader) {
@@ -334,14 +385,14 @@ impl VideoSources {
                 let stream = if let Some(i) = cached {
                     self.idle.remove(i)?.1
                 } else {
-                    let index = crate::media_index::load_or_build_index(&job.source).ok()?;
-                    let decoder =
-                        VulkanVideoDecoder::open(&job.source, index, &device.reference()).ok();
-                    Stream {
-                        source: job.source.clone(),
-                        decoder,
-                        last: None,
-                    }
+                    crate::profile::viewer::mark("reader_open", source_frame as u64, 0, 0);
+                    let index = crate::media_index::load_until(
+                        &job.source,
+                        crate::media_index::cache_dir().as_deref(),
+                        crate::cancel::requested,
+                    )
+                    .ok()?;
+                    Stream::open(self.device.as_ref()?, &self.open, &job.source, index)
                 };
                 slot.insert(stream)
             }
@@ -353,7 +404,10 @@ impl VideoSources {
             }
         }
         crate::profile::viewer::mark("decode_gpu", source_frame as u64, 0, 0);
-        let frame = match decoder.frame_until(source_frame, crate::cancel::requested) {
+        let frame = match decoder
+            .video
+            .frame_until(source_frame, crate::cancel::requested)
+        {
             Err(lumit_media::MediaError::Interrupted) => return None,
             result => result.ok(),
         };

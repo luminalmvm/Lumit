@@ -99,6 +99,13 @@ def report(path, fps):
                 swap.add(key)
             elif name in ("image_wait_submit", "release_wait"):
                 measures[name].append(c)
+            elif name == "reader_warm" and b:
+                counts["reader_reused"] += 1
+            elif name == "reader_ready":
+                if c:
+                    counts["reader_cancelled"] += 1
+                elif not b:
+                    counts["reader_failed"] += 1
             elif name.startswith("host_"):
                 reasons[name] += 1
             elif name == "cache_name":
@@ -115,6 +122,10 @@ def report(path, fps):
     if active_us > 0:
         print(f"{forward * 1_000_000 / active_us:.2f} presentations per second within forward playback runs")
     print(f"{counts['discard']} discarded, {counts['unmatched']} unmatched presentations, {lost} lost events")
+    if counts["reader_open"] or counts["reader_warm"] or counts["reader_used"]:
+        print(f"Vulkan readers opened on demand {counts['reader_open']}, prepared readers used {counts['reader_used']}")
+        print(f"Preparation started {counts['reader_warm']}, reused {counts['reader_reused']}, " +
+              f"cancelled {counts['reader_cancelled']}, failed {counts['reader_failed']}")
     for label, series in measures.items():
         series.sort()
         stats = (percentile(series, q) for q in (0.50, 0.95, 0.99, 1.0))

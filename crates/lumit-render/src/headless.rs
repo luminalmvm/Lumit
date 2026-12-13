@@ -1487,11 +1487,6 @@ impl HeadlessRenderer {
     }
 
     #[must_use]
-    pub fn decode_memory(&self) -> (usize, usize) {
-        self.pool.memory()
-    }
-
-    #[must_use]
     pub fn gpu_allocator_bytes(&self) -> Option<(u64, u64)> {
         self.gpu.allocator_bytes()
     }
@@ -6773,7 +6768,7 @@ pub(crate) mod tests {
             };
             assert!(renderer
                 .video_sources
-                .pictures(&renderer.gpu, std::iter::empty())
+                .pictures(&renderer.gpu, frame, std::iter::empty())
                 .is_empty());
             assert_eq!(
                 renderer

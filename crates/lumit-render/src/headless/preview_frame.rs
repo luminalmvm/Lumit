@@ -166,6 +166,7 @@ impl HeadlessRenderer {
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
             let resident = self.video_sources.pictures(
                 &self.gpu,
+                frame,
                 jobs.iter()
                     .filter(|j| eligible.contains(&(j.layer, j.at.to_bits()))),
             );

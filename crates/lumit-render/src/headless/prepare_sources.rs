@@ -8,6 +8,14 @@ fn first_frame_at_or_after(rate: FrameRate, at: CompTime) -> Option<u64> {
 }
 
 impl HeadlessRenderer {
+    #[must_use]
+    pub fn decode_memory(&self) -> (usize, usize) {
+        let (bytes, count) = self.pool.memory();
+        #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
+        let count = count + self.video_sources.decoder_count();
+        (bytes, count)
+    }
+
     pub fn prefetch_wants(
         &mut self,
         doc: &Arc<Document>,
@@ -16,7 +24,7 @@ impl HeadlessRenderer {
         quality: Quality,
     ) -> Vec<PrefetchWant> {
         let jobs = self.prefetch_plan(doc, comp_id, frame, quality);
-        self.prefetch_jobs(&jobs, None)
+        self.prefetch_jobs(&jobs, frame, None)
     }
 
     fn prefetch_plan(
@@ -46,6 +54,7 @@ impl HeadlessRenderer {
     fn prefetch_jobs(
         &mut self,
         jobs: &[crate::decode::CompJob],
+        frame: u64,
         previous: Option<&[crate::decode::CompJob]>,
     ) -> Vec<PrefetchWant> {
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
@@ -80,13 +89,30 @@ impl HeadlessRenderer {
                             .and_then(|before| {
                                 before
                                     .iter()
-                                    .filter(|p| p.layer == job.layer && p.source == job.source)
+                                    .filter(|p| p.layer == job.layer)
                                     .nth(*visit)
+                                    .filter(|p| p.source == job.source)
                             })
                             .map(|p| p.source_frame);
-                        head = !moving(job) || !sources.prepare_ahead(job, *visit, false, before);
+                        head = !moving(job)
+                            || !sources.prepare_ahead(
+                                job,
+                                *visit,
+                                false,
+                                before,
+                                frame,
+                                previous.is_none(),
+                            );
                         tail = under.is_some_and(|under| {
-                            !moving(under) || !sources.prepare_ahead(under, *visit, true, None)
+                            !moving(under)
+                                || !sources.prepare_ahead(
+                                    under,
+                                    *visit,
+                                    true,
+                                    None,
+                                    frame,
+                                    previous.is_none(),
+                                )
                         });
                     }
                     *visit += 1;
@@ -98,7 +124,7 @@ impl HeadlessRenderer {
         };
         #[cfg(not(all(feature = "desktop-vulkan", any(windows, target_os = "linux"))))]
         let missing = {
-            let _ = previous;
+            let _ = (frame, previous);
             jobs.iter()
                 .flat_map(|job| std::iter::once(job).chain(crate::overlap::under(job)))
         };
@@ -152,15 +178,17 @@ impl HeadlessRenderer {
                 return Vec::new();
             }
             let LayerKind::Sequence { clips } = &layer.kind else {
-                if layer.switches.visible
-                    && first_frame_at_or_after(comp.frame_rate, layer.in_point)
-                        .is_some_and(|first| first > after && first <= further)
+                if let Some(first) = first_frame_at_or_after(comp.frame_rate, layer.in_point)
+                    .filter(|&first| layer.switches.visible && first > after && first <= further)
                 {
                     let items = match layer.kind {
                         LayerKind::Footage { item } => vec![item],
                         LayerKind::Precomp { comp } => Self::upcoming_comp(doc, comp, None),
                         _ => Vec::new(),
                     };
+                    if !items.is_empty() && first <= through {
+                        starts.push(first);
+                    }
                     coming.extend(items.into_iter().filter_map(|id| match doc.item(id) {
                         Some(ProjectItem::Footage(f)) => Some(f),
                         _ => None,
@@ -254,7 +282,7 @@ impl HeadlessRenderer {
         for start in starts {
             let playing = self.prefetch_plan(doc, comp_id, start - 1, quality);
             let incoming = self.prefetch_plan(doc, comp_id, start, quality);
-            for mut want in self.prefetch_jobs(&incoming, Some(&playing)) {
+            for mut want in self.prefetch_jobs(&incoming, start, Some(&playing)) {
                 if playing
                     .iter()
                     .flat_map(|job| std::iter::once(job).chain(crate::overlap::under(job)))
