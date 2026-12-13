@@ -264,16 +264,14 @@ pub fn wanted(comp: &Composition, inst: &EffectInstance) -> bool {
 /// above nought, at some time. It does not make the particles walk.
 #[must_use]
 pub fn trails(comp: &Composition, inst: &EffectInstance) -> bool {
-    crate::fx::effects::particulate::rows::on_its_layer(inst)
-        && !sim::wanted(inst)
-        && above(comp, inst, "persistence")
+    crate::fx::effects::particulate::rows::on_its_layer(inst) && above(comp, inst, "persistence")
 }
 
 /// Whether Particulate `inst` is drawn on the card from the document, at every
 /// frame from the in point: its Trails, or its simulation.
 #[must_use]
 pub fn carried(comp: &Composition, inst: &EffectInstance) -> bool {
-    trails(comp, inst) || sim::wanted(inst)
+    sim::wanted(inst) || trails(comp, inst)
 }
 
 /// Whether row `id` is above nought, or keyed, an expression or wired, as it
