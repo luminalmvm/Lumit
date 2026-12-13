@@ -394,7 +394,8 @@ pub(super) fn pieces(
 
 pub(super) fn shift(pairs: &[(Starts, Starts)]) -> Option<(f64, f64)> {
     const FIRST: usize = 64;
-    let mut votes: std::collections::HashMap<(i64, i64), usize> = std::collections::HashMap::new();
+    let mut votes: std::collections::BTreeMap<(i64, i64), usize> =
+        std::collections::BTreeMap::new();
     for (a, b) in pairs {
         for p in a.iter().flatten().take(FIRST) {
             for q in b.iter().flatten().take(FIRST) {
