@@ -92,7 +92,8 @@ impl CompositionReference {
             }
         }
 
-        let mut tail = lumit_core::edits::identity::layer(&head).ok_or(BridgeError::WriteFailed)?;
+        let mut tail = head.clone();
+        lumit_core::edits::identity::renew_layer(&mut tail);
         let tail_id = tail.id;
         tail.in_point = t;
         lumit_render::passes::follow_copy(doc, layer, &mut tail);

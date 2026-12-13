@@ -89,12 +89,12 @@ impl LayerReference {
             return Err(BridgeError::NoAudio);
         }
 
-        sound.id = Uuid::now_v7();
+        lumit_core::edits::identity::renew_layer(&mut sound);
         sound.audio_only = true;
         if let lumit_core::model::LayerKind::Sequence { clips } = &mut sound.kind {
             for clip in clips {
-                clip.id = Uuid::now_v7();
                 clip.link = None;
+                clip.linked_by_user = false;
                 clip.group = None;
             }
         }

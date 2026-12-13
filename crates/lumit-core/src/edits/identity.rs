@@ -279,8 +279,8 @@ pub(super) fn compositions(comps: &mut [Composition]) -> Remap {
     })
 }
 
-pub fn layer(original: &Layer) -> Option<Layer> {
-    layers(&[original]).pop()
+pub fn renew_layer(layer: &mut Layer) {
+    renew(|pass| pass.layer(layer));
 }
 
 pub fn layers(originals: &[&Layer]) -> Vec<Layer> {

@@ -413,6 +413,14 @@ fn link_copies_keep_parents_and_mattes_across_the_cut() {
     let rig = named("rig");
     let mut arm = named("arm");
     arm.parent = Some(rig.id);
+    let mut driver = crate::fx::builtins::instantiate(crate::comp_graph::NODE_GRAPH).unwrap();
+    driver.params.push(crate::model::EffectParam {
+        id: "target".into(),
+        value: crate::model::EffectValue::Layer(Some(rig.id)),
+        seed_keys: None,
+        extra: Default::default(),
+    });
+    arm.effects.push(driver);
     let mut hand = named("hand");
     hand.parent = Some(arm.id);
     let mut shadow = named("shadow");
@@ -431,6 +439,7 @@ fn link_copies_keep_parents_and_mattes_across_the_cut() {
     let arm_copy = copies.inside.iter().find(|l| l.name == "arm").unwrap();
     assert_eq!(copies.inside_ids[&arm.id], arm_copy.id);
     assert_eq!(arm_copy.parent, Some(copies.inside_ids[&rig.id]));
+    assert_eq!(arm_copy.effects[0].layer_ref("target"), arm_copy.parent);
     assert!(copies
         .inside
         .iter()

@@ -367,7 +367,7 @@
   "crates/lumit-core/src/comp_graph/repeat.rs": 30,
   "crates/lumit-core/src/comp_graph/tests.rs": 4,
   "crates/lumit-core/src/comp_graph/validate.rs": 25,
-  "crates/lumit-core/src/edits.rs": 197,
+  "crates/lumit-core/src/edits.rs": 196,
   "crates/lumit-core/src/edits/link_copies.rs": 1,
   "crates/lumit-core/src/environment.rs": 23,
   "crates/lumit-core/src/expression.rs": 221,

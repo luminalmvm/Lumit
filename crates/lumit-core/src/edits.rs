@@ -400,69 +400,7 @@ pub struct LinkCopies {
 /// it takes its parent chain with it: a parent that is not on the copy's side
 /// is copied too.
 pub fn link_copies(layers: &[Layer], moving: &[Uuid]) -> LinkCopies {
-    use std::collections::HashMap;
-
-    fn links(layer: &Layer) -> impl Iterator<Item = Uuid> + '_ {
-        layer
-            .parent
-            .into_iter()
-            .chain(layer.matte.iter().map(|m| m.layer))
-    }
-
-    /// The copy of `id` on the side `here` says yes to, made once.
-    fn copy_of(
-        layers: &[Layer],
-        id: Uuid,
-        here: &dyn Fn(Uuid) -> bool,
-        copies: &mut Vec<Layer>,
-        ids: &mut HashMap<Uuid, Uuid>,
-    ) -> Option<Uuid> {
-        if let Some(made) = ids.get(&id) {
-            return Some(*made);
-        }
-        let mut copy = identity::layer(layers.iter().find(|l| l.id == id)?)?;
-        ids.insert(id, copy.id);
-        copy.switches.visible = false;
-        copy.switches.audible = false;
-        copy.switches.solo = false;
-        copy.matte = None;
-        copy.audio_routes = Default::default();
-        copy.duck = None;
-        copy.parent = match copy.parent {
-            Some(p) if !here(p) => copy_of(layers, p, here, copies, ids),
-            kept => kept,
-        };
-        copies.push(copy);
-        Some(ids[&id])
-    }
-
-    let known = |id: Uuid| layers.iter().any(|l| l.id == id);
-    let inside = |id: Uuid| moving.contains(&id);
-    let outside = |id: Uuid| !moving.contains(&id);
-    let mut out = LinkCopies::default();
-    for layer in layers {
-        let mover = inside(layer.id);
-        for target in links(layer).filter(|t| known(*t) && inside(*t) != mover) {
-            if mover {
-                copy_of(
-                    layers,
-                    target,
-                    &inside,
-                    &mut out.inside,
-                    &mut out.inside_ids,
-                );
-            } else {
-                copy_of(
-                    layers,
-                    target,
-                    &outside,
-                    &mut out.outside,
-                    &mut out.outside_ids,
-                );
-            }
-        }
-    }
-    out
+    LinkCopies::across(layers, moving)
 }
 
 pub struct Precompose<'a> {
