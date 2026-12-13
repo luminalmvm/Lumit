@@ -94,7 +94,7 @@ unsafe extern "C" fn receive_edit(
             {
                 return true;
             }
-            Edit::Value(event.param_id, event.value)
+            Edit::Value(event.param_id, event.value, std::time::Instant::now())
         }
         kind @ (CLAP_EVENT_PARAM_GESTURE_BEGIN | CLAP_EVENT_PARAM_GESTURE_END)
             if header.size as usize >= std::mem::size_of::<clap_event_param_gesture>() =>
@@ -156,14 +156,23 @@ impl Drop for Editor {
 
 impl Instance {
     pub(crate) fn prepare_editor(&mut self) -> Result<Option<Mount>, HostError> {
-        if let Some(editor) = self.editor.as_ref().filter(|editor| editor.window.visible()) {
+        if let Some(editor) = self
+            .editor
+            .as_ref()
+            .filter(|editor| editor.window.visible())
+        {
             editor.window.show();
             return Ok(None);
         }
         self.editor.take();
         let gui = self.extension(CLAP_EXT_GUI).cast::<clap_plugin_gui>();
-        let gui = unsafe { gui.as_ref() }.copied().ok_or(HostError::EditorUnavailable)?;
-        Ok(Some(Mount { gui, plugin: self.plugin }))
+        let gui = unsafe { gui.as_ref() }
+            .copied()
+            .ok_or(HostError::EditorUnavailable)?;
+        Ok(Some(Mount {
+            gui,
+            plugin: self.plugin,
+        }))
     }
 
     pub(crate) fn install_editor(&mut self, editor: Editor) {
@@ -177,7 +186,11 @@ pub(crate) struct Mount {
 }
 
 impl Mount {
-    pub(crate) fn open(self, title: &str, placement: crate::ipc::proto::EditorPlacement) -> Result<Editor, HostError> {
+    pub(crate) fn open(
+        self,
+        title: &str,
+        placement: crate::ipc::proto::EditorPlacement,
+    ) -> Result<Editor, HostError> {
         let gui = self.gui;
         let api = CLAP_WINDOW_API_WIN32.as_ptr();
         let supported = gui.is_api_supported.ok_or(HostError::EditorUnavailable)?;
@@ -265,6 +278,7 @@ impl Instance {
                     .take(MAX_EVENTS)
                     .filter_map(|param| Some((param.id, self.param_value(param.id)?)))
                     .collect(),
+                std::time::Instant::now(),
             ));
         }
         if self.host.flags().state_dirty.swap(false, Ordering::AcqRel) {

@@ -673,7 +673,8 @@ impl IEditControllerTrait for Ctrl {
         info.flags = vst3_flags_of(decl);
         #[cfg(windows)]
         if self.kind == Kind::Gain
-            && std::env::var_os("LUMIT_APLUG_TEST_NATIVE_GESTURE").is_some_and(|mode| mode == "held-native")
+            && std::env::var_os("LUMIT_APLUG_TEST_NATIVE_GESTURE")
+                .is_some_and(|mode| mode == "held-native")
         {
             info.flags = 0;
         }
@@ -725,8 +726,10 @@ impl IEditControllerTrait for Ctrl {
     unsafe fn setParamNormalized(&self, id: ParamID, value: ParamValue) -> tresult {
         note(self.kind, "setParamNormalized");
         #[cfg(windows)]
-        if id == crate::PARAM_GAIN && std::env::var_os("LUMIT_APLUG_TEST_STALL")
-            .is_some_and(|path| std::fs::remove_file(std::path::Path::new(&path).with_extension("armed")).is_ok())
+        if id == crate::PARAM_GAIN
+            && std::env::var_os("LUMIT_APLUG_TEST_STALL").is_some_and(|path| {
+                std::fs::remove_file(std::path::Path::new(&path).with_extension("armed")).is_ok()
+            })
         {
             test_editor::stall();
         }
@@ -755,9 +758,18 @@ impl IEditControllerTrait for Ctrl {
             let Some(mode) = std::env::var_os("LUMIT_APLUG_TEST_NATIVE_GESTURE") else {
                 return std::ptr::null_mut();
             };
-            return self.handler.try_borrow().ok()
+            return self
+                .handler
+                .try_borrow()
+                .ok()
                 .and_then(|held| held.clone())
-                .and_then(|handler| ComWrapper::new(test_editor::View(handler, mode == "held" || mode == "held-native")).to_com_ptr::<IPlugView>())
+                .and_then(|handler| {
+                    ComWrapper::new(test_editor::View(
+                        handler,
+                        mode == "held" || mode == "held-native",
+                    ))
+                    .to_com_ptr::<IPlugView>()
+                })
                 .map_or(std::ptr::null_mut(), vst3::ComPtr::into_raw);
         }
         std::ptr::null_mut()

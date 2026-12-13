@@ -305,12 +305,20 @@ impl<'a> ModifyCx<'a> {
 /// there is nothing for a badge to say.
 pub const STOPPED: &str = "stopped";
 
+mod installed;
+
+#[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
+pub struct AudioInstance {
+    pub document: u128,
+    pub effect: u128,
+}
+
 #[derive(Clone, Copy, Default)]
 pub struct AudioOpenContext {
     pub offline: bool,
     pub layout: crate::mixer::AudioChannelLayout,
     pub sidechain: bool,
-    pub live_effect: Option<u128>,
+    pub live_effect: Option<AudioInstance>,
 }
 
 pub trait EffectDef: Sync + Send + 'static {
@@ -873,11 +881,6 @@ impl Catalogue {
     /// and two entries under one name would make which of them renders depend
     /// on the order of a directory listing.
     ///
-    /// **The definition is `&'static`**, which for a plugin means leaked: it is
-    /// discovered while the program runs and then lives as long as the session,
-    /// and leaking is the honest spelling of that lifetime. Registration is
-    /// additive and never removes, so nothing has to reason about a definition
-    /// vanishing under a frame that is already in flight.
     pub fn register(&self, def: &'static dyn EffectDef) -> bool {
         let name = def.schema().match_name;
         let Ok(mut extra) = self.extra.write() else {
@@ -904,16 +907,13 @@ impl Catalogue {
             .copied()
             .find(|d| d.schema().match_name == match_name)
             .or_else(|| {
-                self.registered()
-                    .into_iter()
+                self.extra
+                    .read()
+                    .ok()?
+                    .iter()
+                    .copied()
                     .find(|d| d.schema().match_name == match_name)
             })
-    }
-
-    pub fn remove_registered(&self, name: &str) {
-        if let Ok(mut extra) = self.extra.write() {
-            extra.retain(|def| def.schema().match_name != name);
-        }
     }
 
     /// Every definition: the built-ins in catalogue order, then whatever

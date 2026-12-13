@@ -546,7 +546,11 @@ impl Instance {
         self.activate_routed(rate, Default::default())
     }
 
-    pub(crate) fn activate_routed(&mut self, rate: f64, ports: crate::ipc::proto::PortSetup) -> Result<(), HostError> {
+    pub(crate) fn activate_routed(
+        &mut self,
+        rate: f64,
+        ports: crate::ipc::proto::PortSetup,
+    ) -> Result<(), HostError> {
         if self.activated {
             return Ok(());
         }

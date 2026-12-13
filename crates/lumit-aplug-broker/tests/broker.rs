@@ -179,7 +179,14 @@ fn a_slow_editor_callback_cannot_block_audio_or_polling() {
     let shared = Exclusive::new(broker);
     std::thread::scope(|scope| {
         let opening = scope.spawn(|| {
-            Broker::editor_shared(&shared, instance, EditorCommand::Show { title: "Slow editor".into(), placement: Default::default() })
+            Broker::editor_shared(
+                &shared,
+                instance,
+                EditorCommand::Show {
+                    title: "Slow editor".into(),
+                    placement: Default::default(),
+                },
+            )
         });
         let start = Instant::now();
         while !flag.exists() && start.elapsed() < margin {
@@ -236,8 +243,16 @@ fn a_slow_editor_callback_cannot_block_audio_or_polling() {
             let start = Instant::now();
             for block in 1..=16 {
                 let level = block as f32 / 32.0;
-                let gain = if index == 1 && block % 2 == 1 { 0.5 } else { gain };
-                let events = [ParamEvent { time: 0, id: PARAM_GAIN, value: gain }];
+                let gain = if index == 1 && block % 2 == 1 {
+                    0.5
+                } else {
+                    gain
+                };
+                let events = [ParamEvent {
+                    time: 0,
+                    id: PARAM_GAIN,
+                    value: gain,
+                }];
                 broker
                     .process(
                         instance,
@@ -267,22 +282,41 @@ fn a_slow_editor_callback_cannot_block_audio_or_polling() {
         }
     });
     std::thread::scope(|scope| {
-        let closing = scope.spawn(|| Broker::editor_shared(&shared, instance, EditorCommand::Close));
+        let closing =
+            scope.spawn(|| Broker::editor_shared(&shared, instance, EditorCommand::Close));
         let start = Instant::now();
         while !flag.exists() && start.elapsed() < margin {
             std::thread::sleep(Duration::from_millis(1));
         }
         assert!(flag.exists(), "editor did not start closing");
         let start = Instant::now();
-        let held = [ParamEvent { time: 0, id: PARAM_GAIN, value: 0.25 }];
+        let held = [ParamEvent {
+            time: 0,
+            id: PARAM_GAIN,
+            value: 0.25,
+        }];
         shared.with(|broker| {
-            broker.process(instance, &a_flat_block(0.25), &mut output, &held, 34 * 512, margin)
+            broker
+                .process(
+                    instance,
+                    &a_flat_block(0.25),
+                    &mut output,
+                    &held,
+                    34 * 512,
+                    margin,
+                )
                 .expect("audio while closing");
         });
         assert!(output.iter().all(|sample| (*sample - 0.0625).abs() < 1e-6));
         eprintln!("audio during window removal {:?}", start.elapsed());
         assert!(flag.exists(), "audio waited for the editor to close");
-        assert!(!closing.join().expect("closing thread").expect("close editor").visible);
+        assert!(
+            !closing
+                .join()
+                .expect("closing thread")
+                .expect("close editor")
+                .visible
+        );
     });
     shared.with(|broker| {
         assert!(matches!(
@@ -290,7 +324,14 @@ fn a_slow_editor_callback_cannot_block_audio_or_polling() {
             Err(BrokerError::Refused(_))
         ));
         broker
-            .process(instance, &a_flat_block(0.125), &mut output, &events, 35 * 512, margin)
+            .process(
+                instance,
+                &a_flat_block(0.125),
+                &mut output,
+                &events,
+                35 * 512,
+                margin,
+            )
             .expect("audio after a failed open");
         assert!(output.iter().all(|sample| (*sample - 0.0625).abs() < 1e-6));
         assert_eq!(broker.restarts(), 0);
@@ -316,52 +357,110 @@ fn a_native_edit_reaches_audio_while_the_gesture_is_held() {
     let root = tempfile::tempdir().expect("a scratch directory");
     let mut broker = a_vst3_broker(root.path(), &[("LUMIT_APLUG_TEST_NATIVE_GESTURE", "held")])
         .expect("a broker with the native gesture fixture");
-    let plugin_id = broker.descriptors().iter().find(|desc| desc.label == name_of(Kind::Gain))
-        .expect("gain is available").id.clone();
-    let instance = broker.create_instance(Bring {
-        plugin_id, rate: 48_000, params: vec![(PARAM_GAIN, 1.0)], ..Default::default()
-    }).expect("a live gain instance").instance;
-    let original = [ParamEvent { time: 0, id: PARAM_GAIN, value: 1.0 }];
+    let plugin_id = broker
+        .descriptors()
+        .iter()
+        .find(|desc| desc.label == name_of(Kind::Gain))
+        .expect("gain is available")
+        .id
+        .clone();
+    let instance = broker
+        .create_instance(Bring {
+            plugin_id,
+            rate: 48_000,
+            params: vec![(PARAM_GAIN, 1.0)],
+            ..Default::default()
+        })
+        .expect("a live gain instance")
+        .instance;
+    let original = [ParamEvent {
+        time: 0,
+        id: PARAM_GAIN,
+        value: 1.0,
+    }];
     let input = a_flat_block(0.125);
     let mut output = a_flat_block(0.0);
     let margin = Duration::from_secs(2);
-    broker.process(instance, &input, &mut output, &original, 0, margin).expect("original mix");
+    broker
+        .process(instance, &input, &mut output, &original, 0, margin)
+        .expect("original mix");
     assert!((output[0] - 0.125).abs() < 1e-6);
     let (ready, owner) = channel();
     let (quit, close) = channel::<()>();
     let owner_thread = std::thread::spawn(move || {
         let window = EditorWindow::new("Lumit audio test owner", EditorPlacement::default())
             .expect("owner window");
-        ready.send(window.handle() as usize as u64).expect("owner handle");
+        ready
+            .send(window.handle() as usize as u64)
+            .expect("owner handle");
         while close.recv_timeout(Duration::from_millis(4)) == Err(RecvTimeoutError::Timeout) {
             dispatch_messages();
         }
     });
-    let placement = EditorPlacement { owner: owner.recv().expect("owner handle"), ..Default::default() };
+    let placement = EditorPlacement {
+        owner: owner.recv().expect("owner handle"),
+        ..Default::default()
+    };
     let title: Vec<u16> = "Lumit test gain".encode_utf16().chain([0]).collect();
-    broker.show_editor(instance, "Lumit test gain".into(), placement.clone()).expect("open editor");
+    broker
+        .show_editor(instance, "Lumit test gain".into(), placement.clone())
+        .expect("open editor");
     let window = unsafe { FindWindowW(std::ptr::null(), title.as_ptr()) };
     assert!(!window.is_null());
     assert!(unsafe { GetWindow(window, 4) }.is_null());
     let dpi_context = unsafe { GetWindowDpiAwarenessContext(window) };
     assert_ne!(unsafe { AreDpiAwarenessContextsEqual(dpi_context, -4) }, 0);
-    broker.process(instance, &input, &mut output, &original, 512, margin).expect("editing mix");
-    let edit = broker.read_editor(instance, false).expect("open editor status");
+    broker
+        .process(instance, &input, &mut output, &original, 512, margin)
+        .expect("editing mix");
+    let edit = broker
+        .read_editor(instance, false)
+        .expect("open editor status");
     assert!(edit.visible);
     assert!(edit.edits.is_empty());
     assert!((output[0] - 0.125).abs() > 0.001);
-    broker.show_editor(instance, "Lumit test gain".into(), placement).expect("raise editor");
-    assert_eq!(unsafe { FindWindowW(std::ptr::null(), title.as_ptr()) }, window);
+    broker
+        .show_editor(instance, "Lumit test gain".into(), placement)
+        .expect("raise editor");
+    assert_eq!(
+        unsafe { FindWindowW(std::ptr::null(), title.as_ptr()) },
+        window
+    );
     let closed = broker.read_editor(instance, true).expect("close editor");
     assert!(!closed.visible);
     assert!(closed.origin.is_some());
     assert_eq!(closed.edits.len(), 1);
-    let [(id, gain)] = closed.edits[0].as_slice() else { panic!("missing gain"); };
+    let [first, last] = closed.edits[0].points.as_slice() else {
+        panic!("incomplete drag");
+    };
+    assert_eq!(first.param, PARAM_GAIN);
+    assert!(first.age_ns >= last.age_ns && first.value != last.value);
+    let (id, gain) = (&last.param, &last.value);
     assert_eq!(*id, PARAM_GAIN);
     assert!((output[0] - 0.125 * *gain as f32).abs() < 1e-6);
-    let committed = [ParamEvent { time: 0, id: PARAM_GAIN, value: *gain }];
-    broker.process(instance, &input, &mut output, &committed, 1024, margin).expect("committed mix");
-    broker.process(instance, &input, &mut output, &original, 1536, margin).expect("undo mix");
+    let automation = [ParamEvent {
+        time: 0,
+        id: PARAM_GAIN,
+        value: 0.125,
+    }];
+    broker
+        .process(instance, &input, &mut output, &automation, 768, margin)
+        .expect("pending mix");
+    assert!((output[0] - 0.125 * *gain as f32).abs() < 1e-6);
+    broker
+        .accept_editor(instance, closed.edits[0].serial)
+        .expect("gesture saved");
+    let committed = [ParamEvent {
+        time: 0,
+        id: PARAM_GAIN,
+        value: *gain,
+    }];
+    broker
+        .process(instance, &input, &mut output, &committed, 1024, margin)
+        .expect("committed mix");
+    broker
+        .process(instance, &input, &mut output, &original, 1536, margin)
+        .expect("undo mix");
     assert!((output[0] - 0.125).abs() < 1e-6);
     quit.send(()).expect("close owner");
     owner_thread.join().expect("owner thread");
@@ -376,23 +475,55 @@ fn plugin_id(kind: Kind) -> String {
 #[cfg(windows)]
 #[test]
 fn closing_an_editor_while_paused_keeps_native_only_edits_in_its_saved_state() {
-
     let root = tempfile::tempdir().expect("a scratch directory");
-    let mut broker = a_vst3_broker(root.path(), &[("LUMIT_APLUG_TEST_NATIVE_GESTURE", "held-native")])
-        .expect("a broker with a native-only control");
-    let descriptor = broker.descriptors().iter().find(|desc| desc.label == name_of(Kind::Gain))
+    let mut broker = a_vst3_broker(
+        root.path(),
+        &[("LUMIT_APLUG_TEST_NATIVE_GESTURE", "held-native")],
+    )
+    .expect("a broker with a native-only control");
+    let descriptor = broker
+        .descriptors()
+        .iter()
+        .find(|desc| desc.label == name_of(Kind::Gain))
         .expect("gain is available");
     assert_eq!(descriptor.rows().count(), 0);
-    let bring = Bring { plugin_id: descriptor.id.clone(), rate: 48_000, ..Default::default() };
-    let instance = broker.create_instance(bring.clone()).expect("paused gain").instance;
-    broker.show_editor(instance, "Lumit native-only gain".into(), Default::default()).expect("open editor");
+    let bring = Bring {
+        plugin_id: descriptor.id.clone(),
+        rate: 48_000,
+        ..Default::default()
+    };
+    let instance = broker
+        .create_instance(bring.clone())
+        .expect("paused gain")
+        .instance;
+    broker
+        .show_editor(
+            instance,
+            "Lumit native-only gain".into(),
+            Default::default(),
+        )
+        .expect("open editor");
     let closed = broker.read_editor(instance, true).expect("close editor");
     assert!(!closed.visible);
     let state = closed.state.expect("native-only state");
     broker.destroy(instance);
-    let reopened = broker.create_instance(Bring { state: Some(state), ..bring }).expect("reload gain").instance;
+    let reopened = broker
+        .create_instance(Bring {
+            state: Some(state),
+            ..bring
+        })
+        .expect("reload gain")
+        .instance;
     let mut output = a_flat_block(0.0);
-    broker.process(reopened, &a_flat_block(0.125), &mut output, &[], 0, Duration::from_secs(2))
+    broker
+        .process(
+            reopened,
+            &a_flat_block(0.125),
+            &mut output,
+            &[],
+            0,
+            Duration::from_secs(2),
+        )
         .expect("reloaded mix");
     assert!((output[0] - 0.125).abs() > 0.001);
 }
@@ -504,17 +635,85 @@ fn a_sidechain_crosses_the_broker_without_becoming_the_main_input() {
     let host = BrokerHost::open_routed(
         Arc::new(Exclusive::new(broker)),
         &setup,
-        lumit_aplug::ipc::proto::PortSetup { mono: false, sidechain: true },
-    ).expect("separate input port");
+        lumit_aplug::ipc::proto::PortSetup {
+            mono: false,
+            sidechain: true,
+        },
+    )
+    .expect("separate input port");
     let mut main = a_flat_block(0.5);
     let mut sidechain = a_flat_block(0.25);
     sidechain[1] = 0.75;
     let mut out = a_flat_block(0.0);
-    host.process_routed(&main, Some(&sidechain), &mut out, &[], 0).expect("routed block");
+    host.process_routed(&main, Some(&sidechain), &mut out, &[], 0)
+        .expect("routed block");
     assert_eq!(&out[..4], &[0.25, 0.25, 0.375, 0.375]);
     main.fill(0.0);
-    host.process_routed(&main, Some(&sidechain), &mut out, &[], 512).expect("silence");
+    host.process_routed(&main, Some(&sidechain), &mut out, &[], 512)
+        .expect("silence");
     assert!(out.iter().all(|sample| *sample == 0.0));
+}
+
+#[test]
+fn rescan_moves_processing_and_editor_together_and_releases_old_modules(
+) -> Result<(), Box<dyn std::error::Error>> {
+    use lumit_aplug::catalogue::{current, publish};
+    let first = tempfile::tempdir()?;
+    let Some(_) = a_module_in(first.path()) else {
+        skipped("rescan_moves_processing_and_editor_together_and_releases_old_modules");
+        return Ok(());
+    };
+    let second = tempfile::tempdir()?;
+    let second_binary = a_module_in(second.path()).ok_or("copy")?;
+    let exe = PathBuf::from(env!("CARGO_BIN_EXE_lumit-aplug-broker"));
+    let mut cache = ScanCache::default();
+    let disabled = nothing_disabled();
+    let mut scan = |root: &Path| {
+        let outcome = scan_brokered_reporting(
+            &[root.to_path_buf()],
+            &disabled,
+            Some(&exe),
+            &mut cache,
+            &mut |_, _, _| {},
+        );
+        publish(outcome.found)
+    };
+    let name = "clap:com.lumit.aplug.testplug.gain";
+    assert!(scan(first.path()).changed);
+    let original = current(name).ok_or("installed")?;
+    let weak = Arc::downgrade(&original);
+    for _ in 0..5 {
+        assert!(!scan(first.path()).changed);
+        assert!(Arc::ptr_eq(&original, &current(name).ok_or("unchanged")?));
+    }
+    assert!(scan(second.path()).changed);
+    let moved = current(name).ok_or("moved")?;
+    assert_eq!(moved.module, second_binary);
+    assert!(std::ptr::eq(original.definition, moved.definition));
+    drop(original);
+    assert!(weak.upgrade().is_none());
+    let later = std::time::SystemTime::now() + Duration::from_secs(60);
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&second_binary)?
+        .set_modified(later)?;
+    assert!(scan(second.path()).changed);
+    let replaced = current(name).ok_or("changed binary")?;
+    assert!(!Arc::ptr_eq(&moved, &replaced));
+    assert!(std::ptr::eq(moved.definition, replaced.definition));
+    let id = moved.descriptor.id.clone();
+    disabled.lock().map_err(|_| "disable")?.insert(id.clone());
+    assert!(scan(second.path()).changed);
+    assert!(current(name).is_none());
+    disabled.lock().map_err(|_| "enable")?.remove(&id);
+    assert!(scan(second.path()).changed);
+    assert!(std::ptr::eq(
+        current(name).ok_or("enabled")?.definition,
+        moved.definition
+    ));
+    assert!(publish(Vec::new()).changed);
+    assert!(current(name).is_none());
+    Ok(())
 }
 
 #[test]
@@ -635,7 +834,10 @@ fn a_crash_costs_exactly_one_block_and_the_blocks_after_it_flow() {
 
     broker.with(|broker| {
         assert!(!broker.is_disabled(), "one crash is not three");
-        assert!(broker.restarts() >= 1, "the broker must have been restarted");
+        assert!(
+            broker.restarts() >= 1,
+            "the broker must have been restarted"
+        );
     });
 }
 
@@ -645,10 +847,15 @@ fn a_late_block_leaves_the_running_instance_intact() {
     let broker = a_broker(root.path(), &[(HANG_ENV, "slow")], &nothing_disabled())
         .expect("a broker with late audio");
     let broker = Arc::new(Exclusive::new(broker));
-    let setup = InstanceSetup { plugin_id: plugin_id(Kind::Hang), ..Default::default() };
+    let setup = InstanceSetup {
+        plugin_id: plugin_id(Kind::Hang),
+        ..Default::default()
+    };
     let host = BrokerHost::open(Arc::clone(&broker), &setup).expect("an instance");
     let (outputs, failures) = a_batch(&host, 3, 0.75);
-    assert!(failures[0].as_deref().is_some_and(|error| error.contains("deadline")));
+    assert!(failures[0]
+        .as_deref()
+        .is_some_and(|error| error.contains("deadline")));
     assert!(failures[1..].iter().all(Option::is_none), "{failures:?}");
     assert!((first_of(&outputs, 1) - 0.75).abs() < 1e-6);
     assert_eq!(broker.with(|broker| broker.restarts()), 0);
@@ -784,7 +991,10 @@ fn a_dying_vst3_broker_costs_the_chain_one_dry_block_and_no_hole() {
 
     broker.with(|broker| {
         assert!(!broker.is_disabled(), "the session carries on");
-        assert!(broker.restarts() >= 1, "and the broker was restarted under it");
+        assert!(
+            broker.restarts() >= 1,
+            "and the broker was restarted under it"
+        );
     });
 }
 

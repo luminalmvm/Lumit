@@ -166,7 +166,7 @@ fn a_described_vst3_plugin_lands_as_ordinary_properties() {
     );
     assert_eq!(schema.match_name, format!("vst3:{gain}"));
 
-    let def = AudioEffectDef::new(&descriptor, Box::leak(Box::new(schema)), module.path());
+    let def = AudioEffectDef::new(&descriptor, Box::leak(Box::new(schema)));
     assert_eq!(def.plugin_param(ParamId::new("p1")), Some(PARAM_GAIN));
     assert_eq!(def.defaults(), &[(PARAM_GAIN, 1.0)]);
     assert!(!def.is_image_op(), "an audio effect touches no picture");

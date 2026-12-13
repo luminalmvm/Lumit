@@ -62,13 +62,21 @@
 #[cfg(not(target_arch = "wasm32"))]
 pub mod abi;
 #[cfg(not(target_arch = "wasm32"))]
+pub mod catalogue;
+#[cfg(not(target_arch = "wasm32"))]
+mod clap_routing;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod def;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod describe;
 #[cfg(not(target_arch = "wasm32"))]
-pub mod exclusive;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod discover;
+#[cfg(windows)]
+pub mod editor;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod exclusive;
+#[cfg(windows)]
+mod gestures;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod instance;
 #[cfg(not(target_arch = "wasm32"))]
@@ -76,23 +84,17 @@ pub mod ipc;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod module;
 #[cfg(not(target_arch = "wasm32"))]
+mod port_routing;
+#[cfg(not(target_arch = "wasm32"))]
 pub mod process;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod quirks;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod schema;
 #[cfg(not(target_arch = "wasm32"))]
-mod port_routing;
-#[cfg(not(target_arch = "wasm32"))]
-mod clap_routing;
+pub mod vst3;
 #[cfg(windows)]
 pub mod win_editor;
-#[cfg(windows)]
-pub mod editor;
-#[cfg(windows)]
-mod gestures;
-#[cfg(not(target_arch = "wasm32"))]
-pub mod vst3;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
@@ -238,8 +240,6 @@ pub mod discover {
     use std::collections::BTreeMap;
     use std::path::{Path, PathBuf};
 
-    use lumit_core::fx::registry::EffectDef;
-
     use crate::ipc::broker::DisableList;
 
     pub type ScanCache = BTreeMap<PathBuf, serde_json::Value>;
@@ -247,16 +247,6 @@ pub mod discover {
     pub struct DiscoveredPlugin {
         pub match_name: String,
         pub label: String,
-        pub def: NoPlugin,
-    }
-
-    pub enum NoPlugin {}
-
-    impl NoPlugin {
-        #[must_use]
-        pub fn leak(self) -> &'static dyn EffectDef {
-            match self {}
-        }
     }
 
     #[derive(Default)]

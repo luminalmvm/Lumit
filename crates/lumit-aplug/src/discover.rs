@@ -45,10 +45,9 @@ use std::sync::{Arc, PoisonError};
 use serde::{Deserialize, Serialize};
 
 use crate::abi::AnyModule;
-use crate::def::AudioEffectDef;
 use crate::describe::{describe_module_except, PluginDescriptor, Refusal};
 use crate::ipc::broker::{Broker, BrokerConfig, DisableList};
-use crate::schema::{match_name, schema_of};
+use crate::schema::{match_name, validate};
 
 /// The standard CLAP folders on this platform, plus whatever `CLAP_PATH` adds.
 ///
@@ -255,7 +254,7 @@ pub struct DiscoveredPlugin {
     pub label: String,
     pub vendor: String,
     pub module: PathBuf,
-    pub def: AudioEffectDef,
+    pub descriptor: PluginDescriptor,
 }
 
 #[derive(Default)]
@@ -285,11 +284,11 @@ pub struct CachedModule {
 
 /// A file's size and when it was last written, in nanoseconds. `None` when
 /// either cannot be read, which is never cached.
-fn stamp_of(binary: &Path) -> Option<(u64, u64)> {
+pub(crate) fn stamp_of(binary: &Path) -> Option<(u64, u64)> {
     let payload = (binary.extension().and_then(|ext| ext.to_str())
         == Some(crate::vst3::BUNDLE_EXTENSION))
-        .then(|| crate::vst3::payload(binary))
-        .flatten();
+    .then(|| crate::vst3::payload(binary))
+    .flatten();
     let meta = std::fs::metadata(payload.as_deref().unwrap_or(binary)).ok()?;
     let written = meta
         .modified()
@@ -394,7 +393,8 @@ pub fn scan_brokered_controlled(
         let stamp = stamp_of(&binary);
         if let Some(cached) = cache.get(&binary).filter(|cached| {
             cached.revision == DESCRIPTOR_REVISION
-                && Some(cached.stamp) == stamp && cached.disabled.is_subset(&switched_off)
+                && Some(cached.stamp) == stamp
+                && cached.disabled.is_subset(&switched_off)
         }) {
             let described: Vec<PluginDescriptor> = cached
                 .described
@@ -431,7 +431,10 @@ pub fn scan_brokered_controlled(
             let mut remembered = described;
             if let Some(previous) = previous {
                 remembered.extend(
-                    previous.described.into_iter().filter(|plugin| switched_off.contains(&plugin.id)),
+                    previous
+                        .described
+                        .into_iter()
+                        .filter(|plugin| switched_off.contains(&plugin.id)),
                 );
             }
             cache.insert(
@@ -466,22 +469,19 @@ fn offer(
         ));
     }
     for descriptor in described {
-        let schema = match schema_of(descriptor) {
-            Ok(schema) => Box::leak(Box::new(schema)),
-            Err(error) => {
-                outcome
-                    .skipped
-                    .push(skip_line(binary, &format!("{}: {error}", descriptor.id)));
-                continue;
-            }
-        };
+        if let Err(error) = validate(descriptor) {
+            outcome
+                .skipped
+                .push(skip_line(binary, &format!("{}: {error}", descriptor.id)));
+            continue;
+        }
         outcome.found.push(DiscoveredPlugin {
             match_name: match_name(descriptor),
             identifier: descriptor.id.clone(),
             label: descriptor.label.clone(),
             vendor: descriptor.vendor.clone(),
             module: binary.to_path_buf(),
-            def: AudioEffectDef::new(descriptor, schema, binary),
+            descriptor: descriptor.clone(),
         });
     }
 }

@@ -30,8 +30,12 @@ class AudioPluginEditors {
     unawaited(_run(key, layer, clip, window, chrome));
   }
 
-  Future<void> _run((CompositionReference, UuidValue) key, LayerReference layer,
-      UuidValue? clip, _EditorWindow window, BridgeAudioEditorChrome chrome) async {
+  Future<void> _run(
+      (CompositionReference, UuidValue) key,
+      LayerReference layer,
+      UuidValue? clip,
+      _EditorWindow window,
+      BridgeAudioEditorChrome chrome) async {
     final (comp, effect) = key;
     final project = _app.project;
     bool current() => !_disposed && _app.project == project;
@@ -45,16 +49,17 @@ class AudioPluginEditors {
         return;
       }
       editor = await layer.openAudioPluginEditor(
-          effect: effect, clip: clip, frame: frame, owner: owner, chrome: chrome);
+          effect: effect,
+          clip: clip,
+          frame: frame,
+          owner: owner,
+          chrome: chrome);
       while (current()) {
-        final open = await editor.poll(close: false);
-        if (!current()) break;
         frame = _frame(comp) ?? frame;
-        if (editor.apply(frame: frame)) {
-          if (_frame(comp) != null) comp.audioPrepare();
-          _app.notifyDocumentChanged();
-        }
-        if (!open) break;
+        final status = await editor.poll(close: false, frame: frame);
+        if (!current()) break;
+        if (status.changed) _app.notifyDocumentChanged();
+        if (!status.visible) break;
         if (window.raise) {
           window.raise = false;
           await editor.raiseWindow();
@@ -65,9 +70,9 @@ class AudioPluginEditors {
       if (current()) _app.postNotice(l10n.audioPluginWindowFailed, error: true);
     } finally {
       try {
-        await editor?.poll(close: true);
-        if (current() && (editor?.apply(frame: _frame(comp) ?? frame) ?? false)) {
-          if (_frame(comp) != null) comp.audioPrepare();
+        final status =
+            await editor?.poll(close: true, frame: _frame(comp) ?? frame);
+        if (current() && (status?.changed ?? false)) {
           _app.notifyDocumentChanged();
         }
       } catch (_) {}

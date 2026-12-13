@@ -71,10 +71,12 @@ impl Vst3Instance {
         use crate::gestures::Edit;
         for edit in self.edits.try_iter() {
             let edit = match (edit, &self.controller) {
-                (Edit::Value(id, normalised), Some(controller)) => Edit::Value(id, unsafe {
-                    controller.normalizedParamToPlain(id, normalised)
-                }),
-                (Edit::ReadValues, Some(controller)) => Edit::Preset(
+                (Edit::Value(id, normalised, time), Some(controller)) => Edit::Value(
+                    id,
+                    unsafe { controller.normalizedParamToPlain(id, normalised) },
+                    time,
+                ),
+                (Edit::ReadValues(time), Some(controller)) => Edit::Preset(
                     self.params()
                         .into_iter()
                         .filter(|param| !param.read_only())
@@ -88,6 +90,7 @@ impl Vst3Instance {
                             })
                         })
                         .collect(),
+                    time,
                 ),
                 (edit, _) => edit,
             };
@@ -96,12 +99,19 @@ impl Vst3Instance {
     }
 
     pub(crate) fn prepare_editor(&mut self) -> Result<Option<Mount>, HostError> {
-        if let Some(editor) = self.editor.as_ref().filter(|editor| editor.window.visible()) {
+        if let Some(editor) = self
+            .editor
+            .as_ref()
+            .filter(|editor| editor.window.visible())
+        {
             editor.window.show();
             return Ok(None);
         }
         self.editor.take();
-        let controller = self.controller.clone().ok_or(HostError::EditorUnavailable)?;
+        let controller = self
+            .controller
+            .clone()
+            .ok_or(HostError::EditorUnavailable)?;
         Ok(Some(Mount(controller)))
     }
 
@@ -113,7 +123,11 @@ impl Vst3Instance {
 pub(crate) struct Mount(ComPtr<vst3::Steinberg::Vst::IEditController>);
 
 impl Mount {
-    pub(crate) fn open(self, title: &str, placement: crate::ipc::proto::EditorPlacement) -> Result<Editor, HostError> {
+    pub(crate) fn open(
+        self,
+        title: &str,
+        placement: crate::ipc::proto::EditorPlacement,
+    ) -> Result<Editor, HostError> {
         let controller = self.0;
         let view = unsafe { ComPtr::from_raw(controller.createView(ViewType::kEditor)) }
             .ok_or(HostError::EditorUnavailable)?;

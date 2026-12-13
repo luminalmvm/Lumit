@@ -153,6 +153,10 @@ impl Broker {
         )
     }
 
+    pub fn accept_editor(&mut self, instance: InstanceId, through: u64) -> Result<(), BrokerError> {
+        self.send(&HostMessage::AcceptEditor { instance, through })
+    }
+
     pub fn editor_shared(
         broker: &crate::exclusive::Exclusive<Broker>,
         instance: InstanceId,

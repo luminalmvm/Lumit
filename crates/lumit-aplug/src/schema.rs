@@ -125,6 +125,7 @@ pub fn value_routes(plugin: &PluginDescriptor) -> Vec<ValueRoute> {
 /// than an expected shape — but it is a plugin bug that would otherwise show up
 /// as one control quietly driving another.
 pub fn schema_of(plugin: &PluginDescriptor) -> Result<EffectSchema, Rejection> {
+    validate(plugin)?;
     let mut rows: Vec<ParamSchema> = Vec::new();
     let mut owners: Vec<String> = Vec::new();
 
@@ -136,19 +137,6 @@ pub fn schema_of(plugin: &PluginDescriptor) -> Result<EffectSchema, Rejection> {
             unit: Unit::Raw,
         });
         owners.push(param.module.clone());
-    }
-
-    for (index, row) in rows.iter().enumerate() {
-        let id = ParamId::new(row.id);
-        if let Some(first) = rows[..index]
-            .iter()
-            .find(|other| ParamId::new(other.id) == id)
-        {
-            return Err(Rejection::DuplicateParamId {
-                first: first.id.to_owned(),
-                second: row.id.to_owned(),
-            });
-        }
     }
 
     let groups = groups_of(&rows, &owners);
@@ -286,4 +274,18 @@ fn leak(text: &str) -> &'static str {
 
 fn leak_slice<T>(values: Vec<T>) -> &'static [T] {
     Box::leak(values.into_boxed_slice())
+}
+
+pub(crate) fn validate(plugin: &PluginDescriptor) -> Result<(), Rejection> {
+    let mut ids = std::collections::BTreeMap::new();
+    for row in plugin.rows() {
+        let text = row_id(row);
+        if let Some(first) = ids.insert(ParamId::new(&text), text) {
+            return Err(Rejection::DuplicateParamId {
+                first,
+                second: row_id(row),
+            });
+        }
+    }
+    Ok(())
 }

@@ -31,7 +31,8 @@ impl LayerReference {
         chrome: Option<BridgeAudioEditorChrome>,
     ) -> Result<AudioPluginEditor, BridgeError> {
         #[cfg(windows)]
-        return windows::Editor::open(self, effect, clip, frame, owner as u64, chrome).map(|inner| AudioPluginEditor { inner });
+        return windows::Editor::open(self, effect, clip, frame, owner as u64, chrome)
+            .map(|inner| AudioPluginEditor { inner });
         #[cfg(not(windows))]
         {
             let _ = (effect, clip, frame, owner, chrome);
@@ -48,24 +49,20 @@ impl AudioPluginEditor {
         Err(BridgeError::InvalidEffect)
     }
 
-    pub fn poll(&self, close: bool) -> Result<bool, BridgeError> {
+    pub fn poll(&self, close: bool, frame: i64) -> Result<BridgeEditorPoll, BridgeError> {
         #[cfg(windows)]
-        return self.inner.poll(close);
+        return self.inner.poll(close, frame);
         #[cfg(not(windows))]
         {
-            let _ = close;
-            Ok(false)
+            let _ = (close, frame);
+            Ok(BridgeEditorPoll::default())
         }
     }
+}
 
-    #[frb(sync)]
-    pub fn apply(&self, frame: i64) -> Result<bool, BridgeError> {
-        #[cfg(windows)]
-        return self.inner.apply(frame);
-        #[cfg(not(windows))]
-        {
-            let _ = frame;
-            Ok(false)
-        }
-    }
+#[frb(non_opaque)]
+#[derive(Default)]
+pub struct BridgeEditorPoll {
+    pub visible: bool,
+    pub changed: bool,
 }

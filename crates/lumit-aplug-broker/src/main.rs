@@ -33,7 +33,8 @@ use lumit_aplug::describe::describe_module_except;
 use lumit_aplug::ipc::handles::{Handle, Registry, KIND_INSTANCE};
 use lumit_aplug::ipc::pipe::{self};
 use lumit_aplug::ipc::proto::{
-    Bring, BrokerMessage, EditorCommand, EditorStatus, HostMessage, InstanceId, Slot, PROTOCOL_VERSION,
+    Bring, BrokerMessage, EditorCommand, EditorStatus, HostMessage, InstanceId, Slot,
+    PROTOCOL_VERSION,
 };
 use lumit_aplug::ipc::ring::Ring;
 use lumit_aplug::process::{ParamEvent, INTERLEAVED_LEN};
@@ -154,7 +155,10 @@ struct Session {
 
 enum EditorResult {
     Shown,
-    Read { visible: bool, origin: Option<[i32; 2]> },
+    Read {
+        visible: bool,
+        origin: Option<[i32; 2]>,
+    },
     Failed(String),
 }
 
@@ -218,7 +222,17 @@ impl Session {
                 self.instances.remove(Handle::from_bits(instance));
                 say(&mut self.sender, &BrokerMessage::Done)
             }
-            HostMessage::Editor { request, instance, command } => {
+            HostMessage::AcceptEditor { instance, through } => {
+                if let Some(plugin) = self.instances.get(Handle::from_bits(instance)) {
+                    plugin.accept_editor(through);
+                }
+                Ok(())
+            }
+            HostMessage::Editor {
+                request,
+                instance,
+                command,
+            } => {
                 let task = self.editor_task(instance, command);
                 self.editor_reply(request, instance, task())
             }
@@ -237,25 +251,42 @@ impl Session {
                 return EditorResult::Failed("no such plugin instance".to_owned());
             };
             match command {
-                EditorCommand::Show { title, placement } => match plugin.show_editor(&title, placement) {
-                    Ok(()) => EditorResult::Shown,
-                    Err(why) => EditorResult::Failed(why.to_string()),
-                },
+                EditorCommand::Show { title, placement } => {
+                    match plugin.show_editor(&title, placement) {
+                        Ok(()) => EditorResult::Shown,
+                        Err(why) => EditorResult::Failed(why.to_string()),
+                    }
+                }
                 EditorCommand::Poll | EditorCommand::Close => {
-                    let (visible, origin) = plugin.detach_editor(matches!(command, EditorCommand::Close));
+                    let (visible, origin) =
+                        plugin.detach_editor(matches!(command, EditorCommand::Close));
                     EditorResult::Read { visible, origin }
                 }
             }
         }
     }
 
-    fn editor_reply(&mut self, request: u64, instance: InstanceId, reply: EditorResult) -> Result<(), String> {
+    fn editor_reply(
+        &mut self,
+        request: u64,
+        instance: InstanceId,
+        reply: EditorResult,
+    ) -> Result<(), String> {
         let result = match reply {
-            EditorResult::Shown => Ok(EditorStatus { visible: true, ..Default::default() }),
+            EditorResult::Shown => Ok(EditorStatus {
+                visible: true,
+                ..Default::default()
+            }),
             EditorResult::Failed(why) => Err(why),
-            EditorResult::Read { visible, origin } => self.instances.get(Handle::from_bits(instance))
+            EditorResult::Read { visible, origin } => self
+                .instances
+                .get(Handle::from_bits(instance))
                 .ok_or_else(|| "no such plugin instance".to_owned())
-                .and_then(|plugin| plugin.editor_status(visible, origin).map_err(|why| why.to_string())),
+                .and_then(|plugin| {
+                    plugin
+                        .editor_status(visible, origin)
+                        .map_err(|why| why.to_string())
+                }),
         };
         if let Ok(status) = &result {
             if status.visible {
@@ -376,7 +407,8 @@ impl Session {
             .get(Handle::from_bits(instance))
             .ok_or_else(|| "no such plugin instance".to_owned())?;
         let key = if let Some(slot) = sidechain {
-            ring.read_block(slot, auxiliary).map_err(|error| error.to_string())?;
+            ring.read_block(slot, auxiliary)
+                .map_err(|error| error.to_string())?;
             Some(auxiliary.as_slice())
         } else {
             None

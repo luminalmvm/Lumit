@@ -450,7 +450,8 @@ mod tests {
     }
 
     #[test]
-    fn themed_editor_preserves_the_plugin_client_and_does_not_own_the_main_window() -> Result<(), HostError> {
+    fn themed_editor_preserves_the_plugin_client_and_does_not_own_the_main_window(
+    ) -> Result<(), HostError> {
         let host = EditorWindow::new("Test host", Default::default())?;
         let editor = EditorWindow::new(
             "Test editor",

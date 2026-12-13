@@ -1,6 +1,7 @@
 use crate::def::{BrokerHost, InstanceSetup};
 use crate::ipc::broker::{module_broker, BrokerError};
 use crate::ipc::proto::{EditorCommand, EditorPlacement, EditorStatus, PortSetup};
+use lumit_core::fx::registry::AudioInstance;
 use std::collections::BTreeMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
@@ -9,6 +10,7 @@ use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
 
 struct LiveInstance {
     module: PathBuf,
+    stamp: Option<(u64, u64)>,
     plugin: String,
     ports: PortSetup,
     rate: u32,
@@ -16,7 +18,7 @@ struct LiveInstance {
     host: Weak<BrokerHost>,
 }
 
-static PLAYBACK: OnceLock<Mutex<BTreeMap<u128, LiveInstance>>> = OnceLock::new();
+static PLAYBACK: OnceLock<Mutex<BTreeMap<AudioInstance, LiveInstance>>> = OnceLock::new();
 
 fn fingerprint(state: Option<&[u8]>) -> u64 {
     let mut hash = DefaultHasher::new();
@@ -25,18 +27,20 @@ fn fingerprint(state: Option<&[u8]>) -> u64 {
 }
 
 pub(crate) fn playback_instance(
-    id: u128,
+    id: AudioInstance,
     module: &Path,
     setup: &InstanceSetup,
     ports: PortSetup,
 ) -> Result<Arc<BrokerHost>, BrokerError> {
     let table = PLAYBACK.get_or_init(Mutex::default);
     let state = fingerprint(setup.state.as_deref());
-    let matching = |entries: &BTreeMap<u128, LiveInstance>| {
+    let stamp = crate::discover::stamp_of(module);
+    let matching = |entries: &BTreeMap<AudioInstance, LiveInstance>| {
         entries
             .get(&id)
             .filter(|entry| {
                 entry.module == module
+                    && entry.stamp == stamp
                     && entry.plugin == setup.plugin_id
                     && entry.ports == ports
                     && entry.rate == setup.rate
@@ -62,6 +66,7 @@ pub(crate) fn playback_instance(
         id,
         LiveInstance {
             module: module.to_owned(),
+            stamp,
             plugin: setup.plugin_id.clone(),
             ports,
             rate: setup.rate,
@@ -73,6 +78,7 @@ pub(crate) fn playback_instance(
 }
 
 pub struct EditorSession {
+    effect: AudioInstance,
     host: Arc<BrokerHost>,
     title: String,
     placement: EditorPlacement,
@@ -80,7 +86,7 @@ pub struct EditorSession {
 
 impl EditorSession {
     pub fn open(
-        effect: u128,
+        effect: AudioInstance,
         module: &Path,
         setup: &InstanceSetup,
         title: String,
@@ -89,6 +95,7 @@ impl EditorSession {
     ) -> Result<Self, BrokerError> {
         let host = playback_instance(effect, module, setup, ports)?;
         let session = Self {
+            effect,
             host,
             title,
             placement,
@@ -120,12 +127,18 @@ impl EditorSession {
         crate::ipc::broker::Broker::editor_shared(&self.host.broker, self.host.instance, command)
     }
 
-    pub fn accept_state(&self, effect: u128, state: &[u8]) {
+    pub fn accept(&self, through: u64) -> Result<(), BrokerError> {
+        self.host
+            .broker
+            .with(|broker| broker.accept_editor(self.host.instance, through))
+    }
+
+    pub fn accept_state(&self, state: &[u8]) {
         let Some(table) = PLAYBACK.get() else {
             return;
         };
         let mut entries = table.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(entry) = entries.get_mut(&effect) {
+        if let Some(entry) = entries.get_mut(&self.effect) {
             if entry.host.ptr_eq(&Arc::downgrade(&self.host)) {
                 entry.state = fingerprint(Some(state));
             }

@@ -51,7 +51,9 @@ impl IComponentHandlerTrait for Handler {
 
     unsafe fn performEdit(&self, id: ParamID, value: ParamValue) -> tresult {
         #[cfg(windows)]
-        let _ = self.edits.try_send(Edit::Value(id, value));
+        let _ = self
+            .edits
+            .try_send(Edit::Value(id, value, std::time::Instant::now()));
         let _ = (id, value);
         kResultOk
     }
@@ -69,7 +71,9 @@ impl IComponentHandlerTrait for Handler {
         self.invalidated.store(true, Ordering::Release);
         #[cfg(windows)]
         if flags & vst3::Steinberg::Vst::RestartFlags_::kParamValuesChanged != 0 {
-            let _ = self.edits.try_send(Edit::ReadValues);
+            let _ = self
+                .edits
+                .try_send(Edit::ReadValues(std::time::Instant::now()));
         }
         let _ = flags;
         kResultOk

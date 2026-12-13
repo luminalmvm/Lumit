@@ -135,27 +135,61 @@ pub fn set_enabled(identifier: &str, enabled: bool) {
     }
 }
 
-type ModuleBrokers = BTreeMap<PathBuf, Arc<crate::exclusive::Exclusive<Broker>>>;
-pub fn module_broker(module: &std::path::Path) -> Result<Arc<crate::exclusive::Exclusive<Broker>>, BrokerError> {
-    static LIVE: std::sync::OnceLock<Mutex<ModuleBrokers>> = std::sync::OnceLock::new();
-    cached_broker(module, LIVE.get_or_init(|| Mutex::new(BTreeMap::new())))
+type BrokerKey = (PathBuf, Option<(u64, u64)>);
+type ModuleBrokers = BTreeMap<BrokerKey, Arc<crate::exclusive::Exclusive<Broker>>>;
+static LIVE: Mutex<ModuleBrokers> = Mutex::new(BTreeMap::new());
+static RENDER: Mutex<ModuleBrokers> = Mutex::new(BTreeMap::new());
+
+pub fn module_broker(
+    module: &std::path::Path,
+) -> Result<Arc<crate::exclusive::Exclusive<Broker>>, BrokerError> {
+    cached_broker(module, &LIVE)
 }
 
-pub(crate) fn render_broker(module: &std::path::Path) -> Result<Arc<crate::exclusive::Exclusive<Broker>>, BrokerError> {
-    static RENDER: std::sync::OnceLock<Mutex<ModuleBrokers>> = std::sync::OnceLock::new();
-    cached_broker(module, RENDER.get_or_init(|| Mutex::new(BTreeMap::new())))
+pub(crate) fn render_broker(
+    module: &std::path::Path,
+) -> Result<Arc<crate::exclusive::Exclusive<Broker>>, BrokerError> {
+    cached_broker(module, &RENDER)
 }
 
-fn cached_broker(module: &std::path::Path, table: &Mutex<ModuleBrokers>) -> Result<Arc<crate::exclusive::Exclusive<Broker>>, BrokerError> {
-    let key = module.to_path_buf();
-    if let Some(existing) = table.lock().unwrap_or_else(PoisonError::into_inner).get(&key).cloned() {
+pub(crate) fn retain_modules(keep: &std::collections::BTreeSet<BrokerKey>) {
+    for table in [&LIVE, &RENDER] {
+        let mut table = table.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut retire = Vec::new();
+        for (key, broker) in std::mem::take(&mut *table) {
+            if keep.contains(&key) {
+                table.insert(key, broker);
+            } else {
+                retire.push(broker);
+            }
+        }
+        drop(table);
+        drop(retire);
+    }
+}
+
+fn cached_broker(
+    module: &std::path::Path,
+    table: &Mutex<ModuleBrokers>,
+) -> Result<Arc<crate::exclusive::Exclusive<Broker>>, BrokerError> {
+    let key = (module.to_path_buf(), crate::discover::stamp_of(module));
+    if let Some(existing) = table
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .get(&key)
+        .cloned()
+    {
         return Ok(existing);
     }
-    let mut config = BrokerConfig::new(&key);
+    let mut config = BrokerConfig::new(module);
     config.disabled = session_disabled();
     let broker = Arc::new(crate::exclusive::Exclusive::new(Broker::spawn(config)?));
-    let active = table.lock().unwrap_or_else(PoisonError::into_inner)
-        .entry(key).or_insert_with(|| Arc::clone(&broker)).clone();
+    let active = table
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .entry(key)
+        .or_insert_with(|| Arc::clone(&broker))
+        .clone();
     Ok(active)
 }
 
@@ -580,7 +614,8 @@ impl Broker {
 
         let deadline = self.config.quirks.block_deadline(margin);
         let started = Instant::now();
-        self.finish_late_audio(deadline).map_err(|fault| fault.sentence())?;
+        self.finish_late_audio(deadline)
+            .map_err(|fault| fault.sentence())?;
         let in_slot = self.take_slot();
         let out_slot = self.take_slot();
         if let Err(error) = self.ring.write_block(in_slot, input) {
@@ -588,7 +623,9 @@ impl Broker {
         }
         let sidechain = if let Some(samples) = sidechain {
             let slot = self.take_slot();
-            self.ring.write_block(slot, samples).map_err(|error| error.to_string())?;
+            self.ring
+                .write_block(slot, samples)
+                .map_err(|error| error.to_string())?;
             Some(slot)
         } else {
             None
@@ -690,7 +727,9 @@ impl Broker {
     }
 
     fn finish_late_audio(&mut self, wait: Duration) -> Result<(), Fault> {
-        let Some(started) = self.late_audio else { return Ok(()); };
+        let Some(started) = self.late_audio else {
+            return Ok(());
+        };
         let watchdog = self.config.quirks.control_timeout;
         let result = self.wait_for(wait.min(watchdog.saturating_sub(started.elapsed())));
         if matches!(result, Err(Fault::Timeout)) && started.elapsed() < watchdog {
@@ -787,7 +826,8 @@ impl Broker {
         self.start(&identifier)?;
 
         let disabled = self.disabled_now();
-        self.descriptors.retain(|plugin| !disabled.contains(&plugin.id));
+        self.descriptors
+            .retain(|plugin| !disabled.contains(&plugin.id));
         let records: Vec<(InstanceId, Bring)> = self
             .instances
             .iter()

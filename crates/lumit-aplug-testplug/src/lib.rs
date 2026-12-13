@@ -645,16 +645,17 @@ impl Plug {
                 // SAFETY: the host declared at least one input port.
                 Some(unsafe { &*p.audio_inputs })
             };
-        let key = if self.kind == Kind::Gain && !p.audio_inputs.is_null() && p.audio_inputs_count > 1 {
-            let port = unsafe { &*p.audio_inputs.add(1) };
-            if !port.data32.is_null() && port.channel_count > 0 {
-                unsafe { *port.data32 }
+        let key =
+            if self.kind == Kind::Gain && !p.audio_inputs.is_null() && p.audio_inputs_count > 1 {
+                let port = unsafe { &*p.audio_inputs.add(1) };
+                if !port.data32.is_null() && port.channel_count > 0 {
+                    unsafe { *port.data32 }
+                } else {
+                    std::ptr::null_mut()
+                }
             } else {
                 std::ptr::null_mut()
-            }
-        } else {
-            std::ptr::null_mut()
-        };
+            };
         for channel in 0..out.channel_count as usize {
             if out.data32.is_null() {
                 return;
@@ -676,7 +677,11 @@ impl Plug {
                 // SAFETY: both planes are `frames_count` long by contract.
                 unsafe {
                     let value = src.map_or(0.0, |plane| *plane.add(frame));
-                    let reduction = if key.is_null() { 1.0 } else { 1.0 - *key.add(frame) };
+                    let reduction = if key.is_null() {
+                        1.0
+                    } else {
+                        1.0 - *key.add(frame)
+                    };
                     *dst.add(frame) = value * gain * reduction;
                 }
             }
@@ -749,12 +754,25 @@ unsafe extern "C" fn ports_get(
     let mut filled = clap_audio_port_info {
         id: index,
         name: [0; 256],
-        flags: if sidechain { 0 } else { CLAP_AUDIO_PORT_IS_MAIN },
+        flags: if sidechain {
+            0
+        } else {
+            CLAP_AUDIO_PORT_IS_MAIN
+        },
         channel_count: if sidechain { 1 } else { 2 },
         port_type: CLAP_PORT_STEREO.as_ptr(),
         in_place_pair: CLAP_INVALID_ID,
     };
-    fill(&mut filled.name, if sidechain { b"Sidechain" } else if is_input { b"In" } else { b"Out" });
+    fill(
+        &mut filled.name,
+        if sidechain {
+            b"Sidechain"
+        } else if is_input {
+            b"In"
+        } else {
+            b"Out"
+        },
+    );
     // SAFETY: the host gave a writable `clap_audio_port_info`.
     unsafe { *info = filled };
     true

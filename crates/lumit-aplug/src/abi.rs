@@ -140,7 +140,11 @@ pub(crate) enum NativeEditor {
 
 #[cfg(windows)]
 impl EditorMount {
-    pub(crate) fn open(self, title: &str, placement: crate::ipc::proto::EditorPlacement) -> Result<NativeEditor, HostError> {
+    pub(crate) fn open(
+        self,
+        title: &str,
+        placement: crate::ipc::proto::EditorPlacement,
+    ) -> Result<NativeEditor, HostError> {
         match self {
             Self::Clap(mount) => mount.open(title, placement).map(NativeEditor::Clap),
             Self::Vst3(mount) => mount.open(title, placement).map(NativeEditor::Vst3),
@@ -338,7 +342,11 @@ impl AnyInstance {
         self.activate_routed(rate, Default::default())
     }
 
-    pub(crate) fn activate_routed(&mut self, rate: f64, ports: crate::ipc::proto::PortSetup) -> Result<(), HostError> {
+    pub(crate) fn activate_routed(
+        &mut self,
+        rate: f64,
+        ports: crate::ipc::proto::PortSetup,
+    ) -> Result<(), HostError> {
         match self {
             Self::Clap(instance) => instance.activate_routed(rate, ports),
             Self::Vst3(instance) => instance.activate_routed(rate, ports),

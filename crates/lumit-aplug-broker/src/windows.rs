@@ -171,6 +171,7 @@ impl Pump {
         while let Ok(message) = pipe::recv(&mut receiver) {
             match message {
                 HostMessage::Shutdown => break,
+                HostMessage::AcceptEditor { .. } => session.with(|s| s.handle(message))?,
                 HostMessage::Process { instance, .. } => {
                     let staged = session.with(|s| s.stage_block(message))?;
                     let wake = match staged {

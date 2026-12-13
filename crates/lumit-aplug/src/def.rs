@@ -21,12 +21,14 @@
 //! Local and brokered calls check out their instance or connection for one
 //! operation, then return it. The lock only protects that transfer.
 
-use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use lumit_core::fx::{
-    audio_chain::AudioProcessor, params::ParamId, registry::{AudioOpenContext, EffectDef}, schema::EffectSchema,
+    audio_chain::AudioProcessor,
+    params::ParamId,
+    registry::{AudioOpenContext, EffectDef},
+    schema::EffectSchema,
 };
 use serde::{Deserialize, Serialize};
 
@@ -201,14 +203,23 @@ impl LocalHost {
 }
 
 impl LocalHost {
-    pub fn show_editor(&self, title: &str, placement: crate::ipc::proto::EditorPlacement) -> Result<(), HostError> {
+    pub fn show_editor(
+        &self,
+        title: &str,
+        placement: crate::ipc::proto::EditorPlacement,
+    ) -> Result<(), HostError> {
         #[cfg(windows)]
         {
             let (mount, before) = self.with(|running| {
                 let mount = running.instance.prepare_editor()?;
                 let before = if mount.is_some() {
                     running.instance.take_editor_edits(|_| {});
-                    running.instance.snapshot_state().ok().as_deref().map(state_hash)
+                    running
+                        .instance
+                        .snapshot_state()
+                        .ok()
+                        .as_deref()
+                        .map(state_hash)
                 } else {
                     None
                 };
@@ -220,7 +231,9 @@ impl LocalHost {
             let editor = mount.open(title, placement)?;
             self.with(|running| {
                 running.instance.install_editor(editor)?;
-                running.instance.take_editor_edits(|edit| running.editor.update(edit));
+                running
+                    .instance
+                    .take_editor_edits(|edit| running.editor.update(edit));
                 running.editor_snapshot = Some(before);
                 Ok(())
             })
@@ -236,8 +249,17 @@ impl LocalHost {
         #[cfg(windows)]
         self.with(|running| {
             running.instance.editor_tick();
-            running.instance.take_editor_edits(|edit| running.editor.update(edit));
+            running
+                .instance
+                .take_editor_edits(|edit| running.editor.update(edit));
         });
+    }
+
+    pub fn accept_editor(&self, through: u64) {
+        #[cfg(windows)]
+        self.with(|running| running.editor.accept(through));
+        #[cfg(not(windows))]
+        let _ = through;
     }
 
     pub fn detach_editor(&self, close: bool) -> (bool, Option<[i32; 2]>) {
@@ -260,7 +282,11 @@ impl LocalHost {
         }
     }
 
-    pub fn editor_status(&self, visible: bool, origin: Option<[i32; 2]>) -> Result<crate::ipc::proto::EditorStatus, HostError> {
+    pub fn editor_status(
+        &self,
+        visible: bool,
+        origin: Option<[i32; 2]>,
+    ) -> Result<crate::ipc::proto::EditorStatus, HostError> {
         #[cfg(windows)]
         {
             let (edits, state) = self.with(|running| {
@@ -268,17 +294,26 @@ impl LocalHost {
                 if !visible {
                     running.editor_snapshot = None;
                 }
-                running.instance.take_editor_edits(|edit| running.editor.update(edit));
+                running
+                    .instance
+                    .take_editor_edits(|edit| running.editor.update(edit));
                 let (edits, dirty) = running.editor.take(!visible);
-                let dirty = dirty || edits.iter().flatten().any(|(id, _)| !running.project_params.contains(id));
+                let dirty = dirty
+                    || edits
+                        .iter()
+                        .flat_map(|edit| &edit.points)
+                        .any(|p| !running.project_params.contains(&p.param));
                 let capture = dirty || (!visible && before.is_some());
                 if capture && !edits.is_empty() {
                     let latest = edits
                         .iter()
-                        .flatten()
-                        .copied()
+                        .flat_map(|edit| &edit.points)
+                        .map(|p| (p.param, p.value))
                         .collect::<std::collections::BTreeMap<_, _>>();
-                    let events: Vec<_> = latest.into_iter().map(|(id, value)| ParamEvent { time: 0, id, value }).collect();
+                    let events: Vec<_> = latest
+                        .into_iter()
+                        .map(|(id, value)| ParamEvent { time: 0, id, value })
+                        .collect();
                     running.instance.flush_editor_params(&events);
                 }
                 let state = if capture {
@@ -294,7 +329,14 @@ impl LocalHost {
                 };
                 (edits, state)
             });
-            Ok(crate::ipc::proto::EditorStatus { visible, edits, state, origin })
+            let now = std::time::Instant::now();
+            let edits = edits.into_iter().map(|edit| edit.report(now)).collect();
+            Ok(crate::ipc::proto::EditorStatus {
+                visible,
+                edits,
+                state,
+                origin,
+            })
         }
         #[cfg(not(windows))]
         {
@@ -316,7 +358,11 @@ impl LocalHost {
         Self::open_routed(module, setup, PortSetup::default())
     }
 
-    pub fn open_routed(module: &AnyModule, setup: &InstanceSetup, ports: PortSetup) -> Result<Self, HostError> {
+    pub fn open_routed(
+        module: &AnyModule,
+        setup: &InstanceSetup,
+        ports: PortSetup,
+    ) -> Result<Self, HostError> {
         let mut instance = module.create(&setup.plugin_id)?;
         let mut warning = None;
 
@@ -497,11 +543,18 @@ pub struct BrokerHost {
 }
 
 impl BrokerHost {
-    pub fn open(broker: Arc<Exclusive<Broker>>, setup: &InstanceSetup) -> Result<Self, BrokerError> {
+    pub fn open(
+        broker: Arc<Exclusive<Broker>>,
+        setup: &InstanceSetup,
+    ) -> Result<Self, BrokerError> {
         Self::open_routed(broker, setup, PortSetup::default())
     }
 
-    pub fn open_routed(broker: Arc<Exclusive<Broker>>, setup: &InstanceSetup, ports: PortSetup) -> Result<Self, BrokerError> {
+    pub fn open_routed(
+        broker: Arc<Exclusive<Broker>>,
+        setup: &InstanceSetup,
+        ports: PortSetup,
+    ) -> Result<Self, BrokerError> {
         let mut bring = setup.to_bring();
         bring.ports = ports;
         let created = broker.with(|broker| broker.create_instance(bring))?;
@@ -541,12 +594,26 @@ impl BrokerHost {
         self.broker.with(|broker| {
             if broker.is_switched_off(&self.plugin_id) {
                 outputs.fill(0.0);
-                return jobs.iter().map(|_| Err(HostError::Failed("the plugin is switched off".to_owned()))).collect();
+                return jobs
+                    .iter()
+                    .map(|_| Err(HostError::Failed("the plugin is switched off".to_owned())))
+                    .collect();
             }
-            jobs.iter().zip(outputs.chunks_mut(INTERLEAVED_LEN)).map(|(job, output)| {
-                broker.process(self.instance, job.input, output, job.events, job.steady, job.margin)
-                    .map_err(HostError::Failed)
-            }).collect()
+            jobs.iter()
+                .zip(outputs.chunks_mut(INTERLEAVED_LEN))
+                .map(|(job, output)| {
+                    broker
+                        .process(
+                            self.instance,
+                            job.input,
+                            output,
+                            job.events,
+                            job.steady,
+                            job.margin,
+                        )
+                        .map_err(HostError::Failed)
+                })
+                .collect()
         })
     }
 }
@@ -575,15 +642,19 @@ impl AudioHost for BrokerHost {
         events: &[ParamEvent],
         steady: i64,
     ) -> Result<(), HostError> {
-        self.broker.with(|broker| broker.process_routed(
-                self.instance,
-                input,
-                sidechain,
-                output,
-                events,
-                steady,
-                LOOKAHEAD_MARGIN,
-            )).map_err(HostError::Failed)
+        self.broker
+            .with(|broker| {
+                broker.process_routed(
+                    self.instance,
+                    input,
+                    sidechain,
+                    output,
+                    events,
+                    steady,
+                    LOOKAHEAD_MARGIN,
+                )
+            })
+            .map_err(HostError::Failed)
     }
 
     fn latency(&self) -> u32 {
@@ -591,7 +662,8 @@ impl AudioHost for BrokerHost {
     }
 
     fn save(&self) -> Result<Vec<u8>, HostError> {
-        self.broker.with(|broker| broker.save(self.instance))
+        self.broker
+            .with(|broker| broker.save(self.instance))
             .map_err(|error| HostError::Failed(error.to_string()))
     }
 }
@@ -606,7 +678,6 @@ pub struct AudioEffectDef {
     schema: &'static EffectSchema,
     routes: Vec<ValueRoute>,
     defaults: Vec<(u32, f64)>,
-    module: PathBuf,
     plugin_id: String,
     sidechain: Option<(String, u32)>,
 }
@@ -619,32 +690,17 @@ impl AudioEffectDef {
     /// derived here because the scan already has the schema in hand and leaking
     /// a second copy of it would be a second answer to the same question.
     #[must_use]
-    pub fn new(
-        descriptor: &PluginDescriptor,
-        schema: &'static EffectSchema,
-        module: &Path,
-    ) -> Self {
+    pub fn new(descriptor: &PluginDescriptor, schema: &'static EffectSchema) -> Self {
         Self {
             schema,
             routes: value_routes(descriptor),
             defaults: descriptor.defaults(),
-            module: module.to_path_buf(),
             plugin_id: descriptor.id.clone(),
-            sidechain: descriptor.ports.sidechain().map(|port| (port.name.clone(), port.channels)),
+            sidechain: descriptor
+                .ports
+                .sidechain()
+                .map(|port| (port.name.clone(), port.channels)),
         }
-    }
-
-    /// Give this definition the `'static` lifetime the catalogue holds.
-    ///
-    /// The leak is the honest spelling of that lifetime: an effect discovered
-    /// at scan time lives as long as the session. Registering it is the
-    /// caller's next move and is deliberately not done here — the catalogue
-    /// entry and the mix seam have to arrive together (AP3), and a definition
-    /// that registered itself would make half of that pair happen out of the
-    /// composition root's sight.
-    #[must_use]
-    pub fn leak(self) -> &'static dyn EffectDef {
-        Box::leak(Box::new(self))
     }
 
     #[must_use]
@@ -666,11 +722,6 @@ impl AudioEffectDef {
     #[must_use]
     pub fn defaults(&self) -> &[(u32, f64)] {
         &self.defaults
-    }
-
-    #[must_use]
-    pub fn module(&self) -> &Path {
-        &self.module
     }
 
     #[must_use]
@@ -733,11 +784,21 @@ impl EffectDef for AudioEffectDef {
         rate: u32,
         offline: bool,
     ) -> Option<Arc<dyn AudioProcessor>> {
-        self.open_audio_routed(state, values, rate, AudioOpenContext { offline, ..Default::default() })
+        self.open_audio_routed(
+            state,
+            values,
+            rate,
+            AudioOpenContext {
+                offline,
+                ..Default::default()
+            },
+        )
     }
 
     fn audio_sidechain(&self) -> Option<(&str, u32)> {
-        self.sidechain.as_ref().map(|(name, channels)| (name.as_str(), *channels))
+        self.sidechain
+            .as_ref()
+            .map(|(name, channels)| (name.as_str(), *channels))
     }
 
     fn open_audio_routed(
@@ -758,6 +819,10 @@ impl EffectDef for AudioEffectDef {
         {
             return None;
         }
+        let binding = crate::catalogue::current(self.schema.match_name)?;
+        if !std::ptr::eq(binding.definition, self) {
+            return None;
+        }
         let mut setup = self.setup(state, values, rate);
         setup.offline = context.offline;
         let ports = PortSetup {
@@ -766,19 +831,16 @@ impl EffectDef for AudioEffectDef {
         };
         #[cfg(windows)]
         if let Some(id) = context.live_effect {
-            let host = crate::editor::playback_instance(id, &self.module, &setup, ports).ok()?;
+            let host = crate::editor::playback_instance(id, &binding.module, &setup, ports).ok()?;
             return Some(Arc::new(HostedAudio::new(host, self.routes.clone())));
         }
         let broker = if context.live_effect.is_some() {
-            crate::ipc::broker::module_broker(&self.module).ok()?
+            crate::ipc::broker::module_broker(&binding.module).ok()?
         } else {
-            crate::ipc::broker::render_broker(&self.module).ok()?
+            crate::ipc::broker::render_broker(&binding.module).ok()?
         };
         let host = Arc::new(BrokerHost::open_routed(broker, &setup, ports).ok()?);
-        Some(Arc::new(HostedAudio::new(
-            host,
-            self.routes.clone(),
-        )))
+        Some(Arc::new(HostedAudio::new(host, self.routes.clone())))
     }
 }
 
@@ -839,7 +901,10 @@ impl AudioProcessor for HostedAudio {
         let events: Vec<ParamEvent> = values
             .iter()
             .filter_map(|(id, value)| {
-                let at = self.routes.binary_search_by_key(id, |route| route.id).ok()?;
+                let at = self
+                    .routes
+                    .binary_search_by_key(id, |route| route.id)
+                    .ok()?;
                 let route = &self.routes[at];
                 Some(ParamEvent {
                     time: 0,
@@ -848,7 +913,10 @@ impl AudioProcessor for HostedAudio {
                 })
             })
             .collect();
-        match self.host.process_routed(input, sidechain, output, &events, steady) {
+        match self
+            .host
+            .process_routed(input, sidechain, output, &events, steady)
+        {
             Ok(()) => true,
             Err(error) => {
                 // Kept, not shown: the bake that ships the block dry reads it

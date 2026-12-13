@@ -217,7 +217,7 @@ fn a_row_is_named_by_the_plugins_own_parameter_id() {
         row.kind
     );
 
-    let def = AudioEffectDef::new(&descriptor, Box::leak(Box::new(schema)), module.path());
+    let def = AudioEffectDef::new(&descriptor, Box::leak(Box::new(schema)));
     assert_eq!(def.plugin_param(ParamId::new("p1")), Some(PARAM_GAIN));
     assert_eq!(def.defaults(), &[(PARAM_GAIN, 1.0)]);
     assert!(!def.is_image_op(), "an audio effect touches no picture");

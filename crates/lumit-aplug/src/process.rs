@@ -175,10 +175,21 @@ impl Block {
     /// sorted events. One method rather than three because the buffers are
     /// handed over as `*mut` and the events as `*const` **in the same call**,
     /// and three borrows of one block cannot be taken separately.
-    pub(crate) fn parts(&mut self) -> (&mut [f32], &mut [f32], &mut [f32], &[clap_event_param_value]) {
-        (&mut self.input, &mut self.output, &mut self.sidechain, &self.events)
+    pub(crate) fn parts(
+        &mut self,
+    ) -> (
+        &mut [f32],
+        &mut [f32],
+        &mut [f32],
+        &[clap_event_param_value],
+    ) {
+        (
+            &mut self.input,
+            &mut self.output,
+            &mut self.sidechain,
+            &self.events,
+        )
     }
-
 }
 
 pub(crate) fn to_clap(event: &ParamEvent) -> clap_event_param_value {

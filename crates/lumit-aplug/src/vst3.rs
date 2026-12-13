@@ -61,14 +61,13 @@ use std::sync::Arc;
 
 use vst3::Steinberg::Vst::{
     BusDirections_, BusInfo, BusTypes_, IAudioProcessor, IAudioProcessorTrait, IComponent,
-    IComponentHandler, IComponentTrait, IEditController,
-    IEditControllerTrait, IHostApplication, IHostApplicationTrait, MediaTypes_,
-    ParameterInfo, ParameterInfo_::ParameterFlags_, String128, TChar,
+    IComponentHandler, IComponentTrait, IEditController, IEditControllerTrait, IHostApplication,
+    IHostApplicationTrait, MediaTypes_, ParameterInfo, ParameterInfo_::ParameterFlags_, String128,
+    TChar,
 };
 use vst3::Steinberg::{
     kInvalidArgument, kResultOk, tresult, FUnknown, IPluginBaseTrait, IPluginFactory,
-    IPluginFactory2, IPluginFactory2Trait,
-    IPluginFactoryTrait, PClassInfo, PClassInfo2, TUID,
+    IPluginFactory2, IPluginFactory2Trait, IPluginFactoryTrait, PClassInfo, PClassInfo2, TUID,
 };
 use vst3::{uid, Class, ComPtr, ComWrapper};
 
@@ -77,11 +76,11 @@ use crate::instance::HostError;
 use crate::module::{ModuleEntry, ModuleError};
 use crate::port_routing::PortRouting;
 use vst3::Steinberg::Vst::AudioBusBuffers;
+mod handler;
 mod messages;
 mod ports;
-mod handler;
-mod queues;
 mod processing;
+mod queues;
 mod state;
 use handler::Handler;
 use queues::Changes;
@@ -480,8 +479,10 @@ impl Vst3Instance {
         #[cfg(not(windows))]
         let handler = Handler::default();
         let handler = ComWrapper::new(handler);
-        let connections = controller.as_ref()
-            .filter(|_| split).and_then(|controller| messages::Connections::open(&component, controller));
+        let connections = controller
+            .as_ref()
+            .filter(|_| split)
+            .and_then(|controller| messages::Connections::open(&component, controller));
         if let Some(controller) = controller.as_ref() {
             if let Some(pointer) = handler.to_com_ptr::<IComponentHandler>() {
                 // SAFETY: the controller's own function, with a handler that
@@ -650,7 +651,6 @@ impl Vst3Instance {
         self.offline = offline;
         true
     }
-
 }
 
 impl Drop for Vst3Instance {
@@ -709,8 +709,12 @@ impl IHostApplicationTrait for HostContext {
         obj: *mut *mut c_void,
     ) -> tresult {
         let (Some(cid), Some(iid), Some(obj)) =
-            (unsafe { cid.as_ref() }, unsafe { iid.as_ref() }, unsafe { obj.as_mut() })
-        else { return kInvalidArgument; };
+            (unsafe { cid.as_ref() }, unsafe { iid.as_ref() }, unsafe {
+                obj.as_mut()
+            })
+        else {
+            return kInvalidArgument;
+        };
         messages::create(cid, iid, obj)
     }
 }
