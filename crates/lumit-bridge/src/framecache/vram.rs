@@ -70,7 +70,7 @@ pub(crate) struct CardCache {
 }
 
 impl CardCache {
-    pub(crate) fn sync(&mut self, renderer: &mut HeadlessRenderer, playing: bool) -> bool {
+    pub(crate) fn sync(&mut self, renderer: &mut HeadlessRenderer, active: bool) -> bool {
         let ceiling = if renderer.refuses_frames_over_budget() {
             usize::try_from(renderer.governor().vram.budget / 2).unwrap_or(usize::MAX)
         } else {
@@ -82,10 +82,10 @@ impl CardCache {
             0
         };
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-        let budget = self.pressure.limit(renderer, request, playing);
+        let budget = self.pressure.limit(renderer, request, active);
         #[cfg(not(all(feature = "desktop-vulkan", any(windows, target_os = "linux"))))]
         let budget = {
-            let _ = playing;
+            let _ = active;
             request
         };
         if self.applied == Some(budget) {
@@ -136,12 +136,12 @@ impl Pressure {
         }
     }
 
-    fn limit(&mut self, renderer: &HeadlessRenderer, requested: usize, playing: bool) -> usize {
+    fn limit(&mut self, renderer: &HeadlessRenderer, requested: usize, active: bool) -> usize {
         use std::time::Duration;
-        if !playing {
+        if !active {
             self.reserve(renderer, 0);
         }
-        if !playing && requested == 0 {
+        if !active && requested == 0 {
             self.paused = false;
             self.sampled = None;
             return 0;
@@ -170,7 +170,7 @@ impl Pressure {
         let free = card.free;
         let held = renderer.frame_texture_stats().0 + renderer.effect_cache_stats().0 .0;
         frame_trace::mark("card_memory", card.capacity, free, held as u64);
-        if playing {
+        if active {
             let vram = renderer.governor().vram;
             let allowance = (card.capacity / 12).min(vram.budget / 4).min(1 << 30);
             let headroom = free.min(vram.budget.saturating_sub(vram.used));
