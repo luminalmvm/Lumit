@@ -254,18 +254,21 @@ fn unqueue(src: &MediaSource) {
     }
 }
 
-/// A file layer is probed as the file it lives in: the layer is read at the
-/// document's own size, so every layer of one file shares one answer. A piece
-/// of an Illustrator layer is read only as big as its box, so it has an
-/// answer of its own.
+/// A file layer is probed as the artboard it lives on: the layer is read at
+/// the artboard's own size, so every layer of one artboard shares one answer.
+/// A piece of an Illustrator layer is read only as big as its box, so it has
+/// an answer of its own.
 #[cfg(feature = "media")]
 fn whole_file(mut src: MediaSource) -> MediaSource {
     let piece = src
         .source_layer
-        .and_then(|(_, run)| run)
+        .and_then(|l| l.1)
         .is_some_and(lumit_media::ai::is_piece);
     if !(piece && lumit_media::ai::is_ai(src.on_disk())) {
-        src.source_layer = None;
+        src.source_layer = src
+            .source_layer
+            .filter(|l| l.3 != 0)
+            .map(|l| (0, None, false, l.3));
     }
     src
 }

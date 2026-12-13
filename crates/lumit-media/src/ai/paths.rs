@@ -16,7 +16,7 @@ use hayro::hayro_interpret::{
 };
 use hayro::kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape, Vec2};
 
-use super::{bad, parse, picked, sublayers, OBJECTS};
+use super::{bad, load, page, picked, sublayers, OBJECTS};
 use crate::MediaError;
 
 /// The most points a layer's paths may hold. A detailed logo is a few
@@ -65,6 +65,7 @@ pub struct AiContour {
 
 pub(super) fn paths(
     bytes: Vec<u8>,
+    artboard: u32,
     index: Option<u32>,
     run: Option<u32>,
 ) -> Result<Vec<AiPath>, MediaError> {
@@ -73,20 +74,18 @@ pub(super) fn paths(
     let whole = run == Some(OBJECTS);
     let held = match (whole, index) {
         (true, Some(keep)) => {
-            let (pdf, doc) = parse(bytes.clone())?;
+            let pdf = load(bytes.clone())?;
+            let page = page(&pdf, artboard)?;
+            let doc = super::describe(&pdf, page)?;
             usize::try_from(keep)
                 .ok()
-                .and_then(|keep| super::objects(&pdf, &doc, keep))
+                .and_then(|keep| super::objects(&pdf, page, &doc, keep))
         }
         _ => None,
     };
     let run = run.filter(|_| !whole);
-    let (pdf, doc) = picked(bytes, index, run)?;
-    let page = pdf
-        .pages()
-        .iter()
-        .next()
-        .ok_or_else(|| bad("no artboard"))?;
+    let (pdf, doc) = picked(bytes, artboard, index, run)?;
+    let page = page(&pdf, artboard)?;
     // The same fit the picture is drawn with, so the paths land on it.
     let (wide, high) = page.render_dimensions();
     let fit = Affine::scale_non_uniform(
@@ -358,7 +357,7 @@ mod tests {
             Layer::solid("Back", [0, 0, 6, 8], [255, 0, 0]),
             Layer::solid("Square", [1, 2, 3, 6], [0, 0, 255]),
         ];
-        let paths = paths(document(8, 6, &layers), Some(1), None).unwrap();
+        let paths = paths(document(8, 6, &layers), 0, Some(1), None).unwrap();
         assert_eq!(paths.len(), 1);
         assert_eq!(paths[0].fill, Some([0, 0, 255, 255]));
         let run = &paths[0].contours[0];

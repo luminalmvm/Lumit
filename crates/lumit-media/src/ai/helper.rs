@@ -32,7 +32,7 @@ use lumit_ingress::{checked_raster_bytes, checked_usize, Budget};
 use super::paths::AiPath;
 use super::{
     bad, open_here, open_sublayers_here, piece_box_held, piece_box_here, read_layer_held,
-    read_layer_here, read_paths_here, AiDocument, LIMITS, MAX_SIDE, REASONS, UNREADABLE,
+    read_layer_here, read_paths_here, AiArtboard, AiDocument, LIMITS, MAX_SIDE, REASONS, UNREADABLE,
 };
 use crate::decode::{DecodedFrame, PixelFormat};
 use crate::MediaError;
@@ -117,6 +117,7 @@ pub(super) fn open_sublayers(path: &Path, groups: bool) -> Result<AiDocument, Me
 
 pub(super) fn read_layer(
     path: &Path,
+    artboard: u32,
     index: Option<u32>,
     run: Option<u32>,
     target_width: Option<u32>,
@@ -124,50 +125,60 @@ pub(super) fn read_layer(
     deadline: Duration,
 ) -> Result<DecodedFrame, MediaError> {
     let Some(exe) = broker_exe() else {
-        return without_helper(|| read_layer_here(path, index, run, target_width));
+        return without_helper(|| read_layer_here(path, artboard, index, run, target_width));
     };
     let number = |n: Option<u32>| n.map_or_else(|| "-".to_owned(), |n| n.to_string());
     let (index, run, target_width) = (number(index), number(run), number(target_width));
+    let artboard = artboard.to_string();
     let bounds = bounds.map_or_else(|| "-".to_owned(), |[x, y, w, h]| format!("{x},{y},{w},{h}"));
     let args = [
         OsStr::new("ai-read"),
         path.as_os_str(),
         OsStr::new(&index),
         OsStr::new(&target_width),
+        OsStr::new(&artboard),
         OsStr::new(&run),
         OsStr::new(&bounds),
     ];
     ask_kept(&exe, &args, deadline, read_frame)
 }
 
-pub(super) fn piece_box(path: &Path, index: u32, run: u32) -> Result<[u32; 4], MediaError> {
+pub(super) fn piece_box(
+    path: &Path,
+    artboard: u32,
+    index: u32,
+    run: u32,
+) -> Result<[u32; 4], MediaError> {
     let Some(exe) = broker_exe() else {
-        return without_helper(|| piece_box_here(path, index, run));
+        return without_helper(|| piece_box_here(path, artboard, index, run));
     };
-    let (index, run) = (index.to_string(), run.to_string());
+    let (index, run, artboard) = (index.to_string(), run.to_string(), artboard.to_string());
     let args = [
         OsStr::new("ai-box"),
         path.as_os_str(),
         OsStr::new(&index),
         OsStr::new(&run),
+        OsStr::new(&artboard),
     ];
     ask_kept(&exe, &args, DEADLINE, read_box)
 }
 
 pub(super) fn read_paths(
     path: &Path,
+    artboard: u32,
     index: Option<u32>,
     run: Option<u32>,
 ) -> Result<Vec<AiPath>, MediaError> {
     let Some(exe) = broker_exe() else {
-        return without_helper(|| read_paths_here(path, index, run));
+        return without_helper(|| read_paths_here(path, artboard, index, run));
     };
     let number = |n: Option<u32>| n.map_or_else(|| "-".to_owned(), |n| n.to_string());
-    let (index, run) = (number(index), number(run));
+    let (index, run, artboard) = (number(index), number(run), artboard.to_string());
     let args = [
         OsStr::new("ai-paths"),
         path.as_os_str(),
         OsStr::new(&index),
+        OsStr::new(&artboard),
         OsStr::new(&run),
     ];
     ask(&exe, &args, DEADLINE, |from| listed(from, MAX_PATHS))
@@ -191,20 +202,24 @@ pub fn serve(args: &[OsString], out: &mut dyn Write) -> Result<(), MediaError> {
             out,
             &open_sublayers_here(Path::new(path), text(2) != Some("sublayers"))?,
         )?,
-        (Some("ai-paths"), Some(path)) => list(
-            out,
-            &read_paths_here(Path::new(path), number(2), number(3))?,
-        )?,
+        (Some("ai-paths"), Some(path)) => {
+            let artboard = number(3).unwrap_or(0);
+            let paths = read_paths_here(Path::new(path), artboard, number(2), number(4))?;
+            list(out, &paths)?;
+        }
         (Some("ai-box"), Some(path)) => {
             let (Some(index), Some(run)) = (number(2), number(3)) else {
                 return Err(bad("the helper was not asked for anything it does"));
             };
-            for side in piece_box_here(Path::new(path), index, run)? {
+            let artboard = number(4).unwrap_or(0);
+            for side in piece_box_here(Path::new(path), artboard, index, run)? {
                 out.write_all(&side.to_le_bytes())?;
             }
         }
         (Some("ai-read"), Some(path)) => {
-            let frame = read_layer_here(Path::new(path), number(2), number(4), number(3))?;
+            let artboard = number(4).unwrap_or(0);
+            let frame =
+                read_layer_here(Path::new(path), artboard, number(2), number(5), number(3))?;
             out.write_all(&frame.width.to_le_bytes())?;
             out.write_all(&frame.height.to_le_bytes())?;
             out.write_all(&frame.rgba)?;
@@ -242,7 +257,8 @@ fn listed<T: serde::de::DeserializeOwned>(from: &mut dyn Read, most: u32) -> Opt
 
 fn read_document(from: &mut dyn Read) -> Option<AiDocument> {
     let doc: AiDocument = listed(from, MAX_LIST)?;
-    (side_in_range(doc.width) && side_in_range(doc.height)).then_some(doc)
+    let sides = |a: &AiArtboard| side_in_range(a.width) && side_in_range(a.height);
+    (!doc.artboards.is_empty() && doc.artboards.iter().all(sides)).then_some(doc)
 }
 
 /// A piece's box off the helper's output: left, top, width and height, held
@@ -608,10 +624,9 @@ fn serve_kept(input: &mut dyn Read, out: &mut dyn Write) -> Result<(), MediaErro
             (Some("ai-read"), Some(path)) => read_layer_held(
                 &mut held,
                 Path::new(path),
-                number(2),
-                number(4),
+                (number(4).unwrap_or(0), number(2), number(5)),
                 number(3),
-                text(5).and_then(sides),
+                text(6).and_then(sides),
             )
             .map(|frame| {
                 let mut answer = Vec::with_capacity(8);
@@ -620,13 +635,13 @@ fn serve_kept(input: &mut dyn Read, out: &mut dyn Write) -> Result<(), MediaErro
                 (answer, Some(frame.rgba))
             }),
             (Some("ai-box"), Some(path)) => match (number(2), number(3)) {
-                (Some(index), Some(run)) => piece_box_held(&mut held, Path::new(path), index, run)
-                    .map(|sides| {
-                        (
-                            sides.iter().flat_map(|side| side.to_le_bytes()).collect(),
-                            None,
-                        )
-                    }),
+                (Some(index), Some(run)) => {
+                    let at = (number(4).unwrap_or(0), index, run);
+                    piece_box_held(&mut held, Path::new(path), at).map(|sides| {
+                        let head = sides.iter().flat_map(|side| side.to_le_bytes());
+                        (head.collect(), None)
+                    })
+                }
                 _ => Err(bad("the helper was not asked for anything it does")),
             },
             _ => Err(bad("the helper was not asked for anything it does")),
@@ -1040,6 +1055,7 @@ mod kept {
                 at,
                 OsStr::new("1"),
                 OsStr::new("-"),
+                OsStr::new("0"),
                 OsStr::new("2147483649"),
             ],
             [
@@ -1047,6 +1063,7 @@ mod kept {
                 at,
                 OsStr::new("1"),
                 OsStr::new("-"),
+                OsStr::new("0"),
                 OsStr::new("2147483651"),
             ],
             [
@@ -1054,6 +1071,7 @@ mod kept {
                 at,
                 OsStr::new("1"),
                 OsStr::new("-"),
+                OsStr::new("0"),
                 OsStr::new("2147483650"),
             ],
         ] {
@@ -1074,12 +1092,13 @@ mod kept {
                 at,
                 OsStr::new("1"),
                 OsStr::new("-"),
+                OsStr::new("0"),
                 OsStr::new("-"),
             ])
             .unwrap(),
         );
         // The hat again, on a box given with it, and on one that does not fit.
-        let [x, y, w, h] = piece_box_here(&path, 1, piece(2)).unwrap();
+        let [x, y, w, h] = piece_box_here(&path, 0, 1, piece(2)).unwrap();
         for given in [format!("{x},{y},{w},{h}"), "0,0,99,99".to_owned()] {
             input.extend(
                 request(&[
@@ -1087,6 +1106,7 @@ mod kept {
                     at,
                     OsStr::new("1"),
                     OsStr::new("-"),
+                    OsStr::new("0"),
                     OsStr::new("2147483650"),
                     OsStr::new(&given),
                 ])
@@ -1099,7 +1119,7 @@ mod kept {
         serve_kept(&mut Cursor::new(input), &mut out).unwrap();
         let mut answers = Cursor::new(out);
         let body = said_back(&mut answers, read_frame).unwrap().unwrap();
-        let own = read_layer_here(&path, Some(1), Some(piece(1)), None).unwrap();
+        let own = read_layer_here(&path, 0, Some(1), Some(piece(1)), None).unwrap();
         assert_eq!(
             (body.width, body.height, &body.rgba),
             (own.width, own.height, &own.rgba)
@@ -1109,14 +1129,14 @@ mod kept {
             "no fourth piece"
         );
         let hat = said_back(&mut answers, read_frame).unwrap().unwrap();
-        let own = read_layer_here(&path, Some(1), Some(piece(2)), None).unwrap();
+        let own = read_layer_here(&path, 0, Some(1), Some(piece(2)), None).unwrap();
         assert_eq!(hat.rgba, own.rgba);
         let sides = said_back(&mut answers, read_box).unwrap().unwrap();
-        assert_eq!(sides, piece_box_here(&path, 1, piece(2)).unwrap());
+        assert_eq!(sides, piece_box_here(&path, 0, 1, piece(2)).unwrap());
         let whole = said_back(&mut answers, read_frame).unwrap().unwrap();
         assert_eq!(
             whole.rgba,
-            read_layer_here(&path, Some(1), None, None).unwrap().rgba
+            read_layer_here(&path, 0, Some(1), None, None).unwrap().rgba
         );
         for _ in 0..2 {
             let again = said_back(&mut answers, read_frame).unwrap().unwrap();

@@ -21,7 +21,7 @@ use std::any::Any;
 use std::sync::Arc;
 use uuid::Uuid;
 
-use super::bake::{file_badge, open_links, rows_of};
+use super::bake::{file_badge, open_links, place, rows_of};
 use super::jobs::AudioChain;
 
 const SHORT_MEMORY: [&str; 10] = [
@@ -254,6 +254,7 @@ impl RackStream for NodeStream {
                         .map_or_else(Vec::new, |rows| rows.at(chain, link.id, at, *rate)),
                 ),
             };
+            place(chain, link.processor.as_ref(), at - *steady, *rate);
             let wet = link.processor.process(src, dst, &values, *steady);
             if wet {
                 if !link.wet {

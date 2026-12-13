@@ -60,6 +60,7 @@ pub struct BridgeBeatOptions {
     /// Nudge every generated marker by this many milliseconds — the panel's
     /// phase chips, for a grid that is right but early or late.
     pub phase_ms: f64,
+    pub beats_per_bar: u32,
 }
 
 impl BridgeBeatOptions {
@@ -74,6 +75,7 @@ impl BridgeBeatOptions {
             min_spacing_ms: 0,
             bpm_override: 0.0,
             phase_ms: 0.0,
+            beats_per_bar: 0,
         }
     }
 }
@@ -94,7 +96,7 @@ pub type BeatProgressStream = StreamSink<f64>;
 
 /// The comp's confirmed beat grid (docs/09 §5): what the last
 /// detection ran its grid at, for the Timeline's beat band to number bars
-/// from. Bars are the grid read four beats at a time.
+/// from. Bars are the grid read `beats_per_bar` beats at a time.
 #[frb(non_opaque)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BridgeBeatGrid {
@@ -102,6 +104,7 @@ pub struct BridgeBeatGrid {
     pub bpm: f64,
     /// Where beat zero falls, in comp seconds.
     pub phase_seconds: f64,
+    pub beats_per_bar: u32,
 }
 
 impl CompositionReference {
@@ -146,6 +149,10 @@ impl CompositionReference {
         };
 
         let phase_ms = options.phase_ms;
+        let beats_per_bar = match options.beats_per_bar {
+            0 => composition.beat_grid.map(|g| g.beats_per_bar),
+            n => Some(n),
+        };
 
         // The mixdown and the onset analysis, off this thread — and never with
         // the project lock held, which is why the snapshot above is taken and
@@ -188,9 +195,12 @@ impl CompositionReference {
             .then(|| {
                 lumit_core::time::Rational::from_f64_on_grid(phase_ms / 1000.0, 1000)
                     .ok()
-                    .map(|phase| lumit_core::model::BeatGrid {
-                        bpm: found.bpm,
-                        phase,
+                    .map(|phase| {
+                        let grid = lumit_core::markers::BeatGrid::new(found.bpm, phase);
+                        lumit_core::markers::BeatGrid {
+                            beats_per_bar: beats_per_bar.unwrap_or(grid.beats_per_bar),
+                            ..grid
+                        }
                     })
             })
             .flatten();
@@ -213,10 +223,11 @@ impl CompositionReference {
     pub fn set_beat_grid(&self, grid: Option<BridgeBeatGrid>) -> Result<(), BridgeError> {
         let grid = match grid {
             None => None,
-            Some(g) => Some(lumit_core::model::BeatGrid {
+            Some(g) => Some(lumit_core::markers::BeatGrid {
                 bpm: g.bpm,
                 phase: lumit_core::time::Rational::from_f64_on_grid(g.phase_seconds, 1000)
                     .map_err(|_| BridgeError::InvalidTime)?,
+                beats_per_bar: g.beats_per_bar,
             }),
         };
         let state = self.project()?;
@@ -238,6 +249,7 @@ impl CompositionReference {
         Ok(self.composition()?.beat_grid.map(|g| BridgeBeatGrid {
             bpm: g.bpm,
             phase_seconds: g.phase.to_f64(),
+            beats_per_bar: g.beats_per_bar,
         }))
     }
 
@@ -268,7 +280,7 @@ impl CompositionReference {
     fn commit_markers_and_grid(
         &self,
         markers: Vec<lumit_core::markers::Marker>,
-        grid: Option<lumit_core::model::BeatGrid>,
+        grid: Option<lumit_core::markers::BeatGrid>,
     ) -> Result<(), BridgeError> {
         let state = self.project()?;
         let state = state.write().map_err(|_| BridgeError::WriteFailed)?;

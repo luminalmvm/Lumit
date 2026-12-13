@@ -154,7 +154,7 @@ pub(crate) fn text_art(
 pub(crate) fn vector_source(
     source: &LayerReference,
     layer: &Layer,
-) -> Option<(std::path::PathBuf, Option<u32>, Option<u32>)> {
+) -> Option<(std::path::PathBuf, u32, Option<u32>, Option<u32>)> {
     let LayerKind::Footage { item } = layer.kind else {
         return None;
     };
@@ -165,11 +165,10 @@ pub(crate) fn vector_source(
         return None;
     };
     let path = crate::api::footage::FootageReference::resolve_path(&state, footage)?;
-    let (index, run) = (
-        footage.source_layer.map(|l| l.place),
-        footage.source_layer.and_then(|l| l.id),
-    );
-    lumit_media::ai::is_ai(&path).then_some((path, index, run))
+    let layer = footage.source_layer;
+    let artboard = layer.map_or(0, |l| l.artboard);
+    let (index, run) = (layer.map(|l| l.place), layer.and_then(|l| l.id));
+    lumit_media::ai::is_ai(&path).then_some((path, artboard, index, run))
 }
 
 /// A path filled by the nonzero rule, as runs added and taken away in turn:

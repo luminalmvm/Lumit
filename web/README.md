@@ -218,6 +218,8 @@ section, in `src/components/home/`, and each keeps its own words and styles.
 The home page opens on Stella, by andrea68, drawn live in WebGL behind the page
 (`src/scripts/stella/`, `Film.astro`, `scripts/film.ts`). A browser that cannot draw it, a
 phone, or a visitor who asked for less motion gets the project's first frame and its clip.
+So does a browser drawing without the graphics card, which `Base.astro` marks with
+`html.software`; there the blurs over moving parts become plain tints too.
 The film is kept loaded from page to page, so coming back to the home page finds it still
 running.
 

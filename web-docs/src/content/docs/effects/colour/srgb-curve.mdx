@@ -16,7 +16,8 @@ sRGB curve is a [Colour](/effects/#colour) effect.
 ## What it does
 
 Lumit works in linear light. **Linear to sRGB** puts the picture onto the sRGB curve, and
-**sRGB to linear** takes it back off. A grade between the two works on the encoded
+**sRGB to linear** takes it back off. Values above 1 and below 0 go through the curve too,
+and the two directions undo each other. A grade between the two works on the encoded
 picture. An adjustment layer imported from a Photoshop document comes in between the two
 where that gives Photoshop's picture.
 

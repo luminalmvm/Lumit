@@ -179,8 +179,6 @@ fn same_file(a: &FootageItem, b: &FootageItem) -> bool {
                 && Path::new(a.media.on_disk()) == Path::new(b.media.on_disk())
         }
     };
-    // A layer of an Illustrator file is told by its place and its run, as
-    // its id there is the run of its objects it draws.
     let ai = Path::new(a.media.on_disk())
         .extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("ai"));
@@ -189,9 +187,7 @@ fn same_file(a: &FootageItem, b: &FootageItem) -> bool {
     } else {
         lumit_core::file_layer::FileLayer::same(a.source_layer, b.source_layer)
     };
-    file && a.sequence == b.sequence
-        && layer
-        && a.colour_space == b.colour_space
+    file && a.sequence == b.sequence && layer && a.colour_space == b.colour_space
 }
 
 fn strings(value: &Value, f: &mut impl FnMut(&str)) {

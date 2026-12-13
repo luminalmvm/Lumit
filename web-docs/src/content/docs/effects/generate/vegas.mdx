@@ -54,12 +54,15 @@ In the Effect Controls panel:
 - **Source**: **Luminance** finds the contour from brightness. **Alpha** finds
   it based on alpha, and **Mask/Path** draws the stroke round one of the layer's masks.
 - **Mask**: which mask, while Source is Mask/Path.
-- **Threshold**: thresholds what counts as a contour. 
+- **Threshold**: the level of brightness or alpha the contour sits at.
 - **Width**: how thick the stroke is.
 - **Hardness**: how crisp edges are.
-- **Segment length**: the length of one dash and gap.
+- **Segment length**: the length of one dash and gap. Round a mask the dashes are evenly
+  spaced. Along a contour found from Luminance or Alpha they change length where the
+  contour curves.
 - **Length**: how much of one segment is lit, as a percentage.
-- **Rotation**: offsets the dashes along the contour.
+- **Rotation**: offsets the dashes along the contour. A full turn moves them on by one
+  segment.
 - **Colour**: the stroke's colour. 
 - **Opacity**: how strong the stroke is.
 - **Composite on original**: on, the layer the effect is on draws under the stroke.

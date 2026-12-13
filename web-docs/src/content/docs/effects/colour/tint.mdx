@@ -16,7 +16,9 @@ Tint is a [Colour](/effects/#colour) effect.
 ## What it does
 
 Uses a pixel's brightness to map its colour between two colour values you pick.
-By default the white point is set to white, and black point set to black.
+The brightness is the pixel's light, not its square root. At the defaults the picture is
+greyscale. A pixel brighter than white carries on past **Map white to**. The layer keeps its
+own transparency.
 
 ## Parameters
 

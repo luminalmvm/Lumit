@@ -23,10 +23,11 @@
 // (docs/design-alt/15-DESIGN-LANTERN.md §12B.1). Top is this strip. Left puts
 // the thirteen tools and the magnet on [LumitToolRailFrb], a 44px column down
 // the window's left edge, and the top line takes the tool options and the
-// workspace strip ([LumitTopLineToolsFrb]): a rail has no room for a number
-// field or six words, and a strip kept above the dock for those two alone
-// would add a row to the column the rail already adds. Every key, flyout and
-// chord stays in one widget tree.
+// workspace strip ([LumitTopLineToolsFrb], [LumitTopLineWorkspacesFrb], the
+// strip folded into one name where the line is too narrow): a rail has no
+// room for a number field or six words, and a strip kept above the dock for
+// those two alone would add a row to the column the rail already adds. Every
+// key, flyout and chord stays in one widget tree.
 //
 // **The magnet is back**. It sat here once, was taken off when nothing
 // in the application read it — a toggle that changes nothing is worse
@@ -59,9 +60,8 @@ import '../widgets/colour_picker.dart';
 import '../panels/timeline_extras_frb.dart' show showMenuAt;
 import '../widgets/controls.dart';
 import 'menu_bar_frb.dart'
-    show MenuEntry, showMenuEntries, workspaceEntryRows;
+    show MenuEntry, showMenuEntries, workspaceEntryRows, workspaceRows;
 import 'settings_window_frb.dart' show SettingsPage, showSettingsWindowFrb;
-import 'window_frame.dart';
 
 /// How tall the strip is, and how wide and tall one tool button is.
 ///
@@ -213,30 +213,42 @@ class LumitToolBarFrb extends StatelessWidget {
               ],
             ],
           );
-          return Row(
-            children: [
-              const SizedBox(width: 4),
-              // The tools and their options take the whole left-hand end, so
-              // the workspace strip is held against the *right* edge where
-              // docs/07 §1.4 puts it. Expanded rather than letting the two
-              // scroll views size themselves: a loose Flexible only takes the
-              // width it needs, which left the workspace buttons sitting
-              // immediately beside the last tool with the free space stranded
-              // past them.
-              Expanded(
-                child: _ToolsFirst(children: [
-                  _pill(t, 'tool-pill', tools, height: _lanternPill),
-                  if (options != null) ...[_gap(pills), options],
-                ]),
-              ),
-              if (!pills) ...[
-                const _ToolBarDivider(),
-                _SnapButton(tools: ui.tools),
+          return Padding(
+            padding: const EdgeInsetsDirectional.only(start: 4),
+            child: CustomMultiChildLayout(
+              delegate: _StripOrFold(
+                  rtl: Directionality.of(context) == TextDirection.rtl),
+              children: [
+                // The tools and their options take the whole left-hand end, so
+                // the workspace strip is held against the *right* edge where
+                // docs/07 §1.4 puts it. Expanded rather than letting the two
+                // scroll views size themselves: a loose Flexible only takes the
+                // width it needs, which left the workspace buttons sitting
+                // immediately beside the last tool with the free space stranded
+                // past them.
+                LayoutId(
+                  id: _StripOrFold.tools,
+                  child: Row(children: [
+                    Expanded(
+                      child: _ToolsFirst(children: [
+                        _pill(t, 'tool-pill', tools, height: _lanternPill),
+                        if (options != null) ...[_gap(pills), options],
+                      ]),
+                    ),
+                    if (!pills) ...[
+                      const _ToolBarDivider(),
+                      _SnapButton(tools: ui.tools),
+                    ],
+                  ]),
+                ),
+                LayoutId(
+                    id: _StripOrFold.strip,
+                    child: const LumitTopLineWorkspacesFrb()),
+                LayoutId(
+                    id: _StripOrFold.fold,
+                    child: const LumitTopLineWorkspacesFrb(folded: true)),
               ],
-              _gap(pills),
-              _workspaces(t),
-              const SizedBox(width: 6),
-            ],
+            ),
           );
         },
       ),
@@ -260,40 +272,37 @@ class LumitTopLineToolsFrb extends StatelessWidget {
       listenable: Listenable.merge([ui.tools, ui.model]),
       builder: (context, _) {
         final options = _toolOptions(t, ui, height: _workspacePill);
-        // The workspaces take their own width at the right end, where
-        // docs/07 §1.4 puts them, and the options take what is left. The
-        // strip only scrolls once the half is too narrow for it, not by a
-        // share of the width; the 22 is the gaps and the end inset.
-        return LayoutBuilder(
-          builder: (context, c) => Row(
-            children: [
-              // The options stand right-aligned beside the workspaces, so
-              // the two groups read as one block at the line's end.
-              // What the options leave empty moves the window, where this
-              // line is the window's top (window_frame.dart).
-              if (options != null) ...[
-                _gap(pills),
-                Expanded(
-                  child: Stack(children: [
-                    const Positioned.fill(child: WindowDragArea()),
-                    Align(alignment: AlignmentDirectional.centerEnd, child: options),
-                  ]),
-                ),
-              ] else
-                const Expanded(child: WindowDragArea()),
-              _gap(pills),
-              ConstrainedBox(
-                constraints: BoxConstraints(maxWidth: c.maxWidth - 22),
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: _workspaces(t),
-                ),
-              ),
-              const SizedBox(width: 6),
-            ],
-          ),
+        if (options == null) return const SizedBox.shrink();
+        // The options stand right-aligned beside the workspaces, so
+        // the two groups read as one block at the line's end.
+        // What the options leave empty moves the window, where this
+        // line is the window's top (window_frame.dart).
+        return Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [_gap(pills), Flexible(child: options)],
         );
       },
+    );
+  }
+}
+
+/// The workspaces at the top line's right end, where docs/07 §1.4 puts them:
+/// the strip, or [folded] into the name in force where the line has no room
+/// for the strip whole. The line lays out both and shows one.
+class LumitTopLineWorkspacesFrb extends StatelessWidget {
+  final bool folded;
+  const LumitTopLineWorkspacesFrb({super.key, this.folded = false});
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _gap(t.tokens.roomed),
+        _workspaces(t, folded: folded),
+        const SizedBox(width: 6),
+      ],
     );
   }
 }
@@ -329,6 +338,36 @@ List<MenuEntry> _barRows(LumitUiState ui, {bool top = false}) {
 
 Widget _gap(bool pills) =>
     pills ? const SizedBox(width: 8) : const _ToolBarDivider();
+
+class _StripOrFold extends MultiChildLayoutDelegate {
+  static const tools = 0, strip = 1, fold = 2;
+  final bool rtl;
+  _StripOrFold({required this.rtl});
+
+  @override
+  void performLayout(Size size) {
+    void place(int id, Size child, double x) => positionChild(
+        id,
+        Offset(rtl ? size.width - x - child.width : x,
+            (size.height - child.height) / 2));
+    final loose = BoxConstraints(maxHeight: size.height);
+    final whole = layoutChild(strip, loose);
+    final folded = layoutChild(fold, loose);
+    final fits = whole.width + 4 * _toolButtonWidth <= size.width;
+    final (shown, hidden) = fits ? (whole, folded) : (folded, whole);
+    final room = max(0.0, size.width - shown.width);
+    place(
+        tools,
+        layoutChild(tools,
+            BoxConstraints(minWidth: room, maxWidth: room, maxHeight: size.height)),
+        0);
+    place(fits ? strip : fold, shown, size.width - shown.width);
+    place(fits ? fold : strip, hidden, -hidden.width - size.width);
+  }
+
+  @override
+  bool shouldRelayout(_StripOrFold old) => old.rtl != rtl;
+}
 
 /// The tools, then the gap and the armed tool's options. The tools take the
 /// width they need first, so none folds while the bar has room for it. The
@@ -423,10 +462,10 @@ Widget? _toolOptions(LumitTheme t, LumitUiState ui, {required double height}) {
   );
 }
 
-Widget _workspaces(LumitTheme t) => _pill(
+Widget _workspaces(LumitTheme t, {bool folded = false}) => _pill(
       t,
-      'workspace-pill',
-      const _WorkspaceStrip(),
+      folded ? 'workspace-fold' : 'workspace-pill',
+      folded ? const _WorkspaceFold() : const _WorkspaceStrip(),
       height: _workspacePill,
       padding: EdgeInsets.all(t.tokens.pillInset),
     );
@@ -1880,8 +1919,7 @@ class _WorkspaceStrip extends StatelessWidget {
     final ui = context.watch<LumitUiState>();
     final app = context.read<LumitState>();
     final active = ui.workspace.activePreset;
-    final moved = active != null &&
-        _arrangement(ui.workspace.dock) != _arrangement(presetLayout(active));
+    final moved = _moved(ui);
     final row = SlideTray(
       chip: t.m.currentBox(context, const {WidgetState.selected}),
       child: Row(
@@ -1931,6 +1969,54 @@ class _WorkspaceStrip extends StatelessWidget {
   }
 }
 
+bool _moved(LumitUiState ui) => switch (ui.workspace.activePreset) {
+      null => false,
+      final preset => _arrangement(ui.workspace.dock) !=
+          _arrangement(presetLayout(preset)),
+    };
+
+class _WorkspaceFold extends StatelessWidget {
+  const _WorkspaceFold();
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    final ui = context.watch<LumitUiState>();
+    final app = context.read<LumitState>();
+    final preset = ui.workspace.activePreset;
+    final user = ui.workspace.activeUserWorkspace;
+    final at = ui.workspace.userWorkspaces.indexWhere((w) => w.name == user);
+    final slot = preset != null
+        ? preset.index + 1
+        : at < 0
+            ? null
+            : WorkspacePreset.values.length + at + 1;
+    final face = _StripEntry(
+      key: const ValueKey('workspace-strip-fold'),
+      label: preset?.title ?? user ?? l10n.menuWorkspace,
+      slot: slot ?? 0,
+      active: slot != null,
+      moved: _moved(ui),
+      caret: true,
+      onPressed: () {
+        final box = context.findRenderObject()! as RenderBox;
+        showMenuEntries(
+            context,
+            box.localToGlobal(Offset(0, box.size.height + 5)),
+            workspaceRows(ui));
+      },
+      onMenu: (context, at) {
+        if (slot == null) return;
+        showMenuEntries(context, at,
+            workspaceEntryRows(context, app, ui,
+                preset: preset, user: user, slot: slot));
+      },
+    );
+    if (t.tokens.roomed) return face;
+    return Padding(padding: const EdgeInsets.all(3), child: face);
+  }
+}
+
 /// One name on the workspace strip — a shipped preset or one of the user's
 /// own, drawn identically because they are the same kind of thing.
 ///
@@ -1951,6 +2037,8 @@ class _StripEntry extends StatelessWidget {
 
   final bool moved;
 
+  final bool caret;
+
   final void Function(BuildContext context, Offset at) onMenu;
 
   const _StripEntry({
@@ -1961,15 +2049,24 @@ class _StripEntry extends StatelessWidget {
     required this.onPressed,
     required this.onMenu,
     this.moved = false,
+    this.caret = false,
   });
 
   /// The name on one line, cut short past what a strip can give one of a
   /// user's own, so a long name never pushes the rest off the bar.
-  Widget _name(String text, TextStyle style) => ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 140),
-        child: Text(text,
-            style: style, maxLines: 1, overflow: TextOverflow.ellipsis),
-      );
+  Widget _name(LumitTheme t, String text, TextStyle style) {
+    final name = ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 140),
+      child:
+          Text(text, style: style, maxLines: 1, overflow: TextOverflow.ellipsis),
+    );
+    if (!caret) return name;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      name,
+      const SizedBox(width: 6),
+      Caret(colour: t.textMuted),
+    ]);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1992,6 +2089,7 @@ class _StripEntry extends StatelessWidget {
             child: Padding(
               padding: const EdgeInsets.only(top: 2),
               child: _name(
+                t,
                 label,
                 t.body.copyWith(
                   fontSize: 12,
@@ -2011,7 +2109,8 @@ class _StripEntry extends StatelessWidget {
           current: active,
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
           onPressed: onPressed,
-          child: _name(t.kickerCase(label), active ? t.kickerOn : t.kicker),
+          child:
+              _name(t, t.kickerCase(label), active ? t.kickerOn : t.kicker),
         ),
     };
     // The name and the chord that switches to it. A slot past the ninth has

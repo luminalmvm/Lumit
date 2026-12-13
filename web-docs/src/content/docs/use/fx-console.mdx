@@ -25,18 +25,22 @@ narrows the list. The letters only have to appear in order, so `db` finds Direct
 | **Enter** | Run the highlighted row |
 | **Escape** | Clear the search, then close the console |
 
-A click on a row runs it. A click outside closes the console.
+A click on a row runs it. A click outside closes the console. With nothing found the list
+reads **No effects match**.
 
 ## What it lists
 
-Each row sits under its group's heading, in this order:
+Each row sits under its group's heading. With nothing typed the groups come in this order:
 
 | Rows | Choosing one |
 | --- | --- |
 | **Presets** | Applies the [saved preset](/use/presets/) to the selected layer |
-| Effects, by category | Applies the effect to the selected layer |
+| Effects, by category | Applies the effect to the selected layer, or to the clip selected on it in the [Cut timeline](/use/cutting/#effects-and-blend-mode-on-a-clip) |
 | **Node graphs** | Applies the graph to the selected layer as the [Node graph](/effects/utility/node-graph/) effect |
 | **Compositions** | Opens the composition in the Timeline |
+
+With a search typed, the group holding the closest match comes first, and Compositions stay
+last.
 
 The strip narrows the list to **All** or to one group. With more groups than fit, the
 wheel scrolls it sideways. Right-clicking a heading in the list offers **All** and that
@@ -66,7 +70,13 @@ Right-click a row:
 ## Over a graph
 
 With a graph canvas focused, `Ctrl+Space` opens the same console with the graph's own
-list, and the chosen box lands at the pointer.
+list. The chosen box lands in the middle of the canvas, or near the top left of a shader
+graph's.
+
+`Tab`, `Shift+A` and **Add node…** in the canvas menu open it too, and the chosen box lands
+at the pointer. [Settings ▸ Timeline](/use/settings/#timeline) can turn either key off, and
+can make a right-click on empty canvas open the console in place of the menu. A shader
+graph has **Add node…** alone.
 
 <Shot file="fx-console-over-graph.webp" caption="The console over a layer's graph, with Controls first in the strip and its drivers listed." />
 
@@ -77,7 +87,8 @@ list, and the chosen box lands at the pointer.
 | A [shader graph](/use/shaders/#the-shader-graph) | The shader boxes, with no headings. |
 
 A wire dropped on empty canvas opens the console with the list narrowed to what that wire
-can join.
+can join, and the chosen box lands where the wire was dropped. A shader graph's list is not
+narrowed.
 
 ## The snapshot button
 

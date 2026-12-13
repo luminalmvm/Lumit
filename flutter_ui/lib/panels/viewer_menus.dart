@@ -511,6 +511,13 @@ List<Widget> viewerShowRows(
         id: 'viewer-wireframes',
         action: 'viewer.controls.toggle',
         ticked: ui.viewerLayerControls),
+    viewerRow(
+        l10n.viewerOverlayMotionPaths,
+        () => ui.setMotionPathsShown(
+            host.viewId, !ui.motionPathsShown(host.viewId)),
+        close,
+        id: 'viewer-motion-paths',
+        ticked: ui.motionPathsShown(host.viewId)),
     if (ui.model.isNodeGraph)
       viewerRow(l10n.viewerOverlayReach,
           () => ui.setViewerOverlays(reach: !on.reach), close,

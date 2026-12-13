@@ -16,7 +16,8 @@ the Project panel like one.
 ## Make one
 
 Choose **Composition ▸ New node graph…**, or pick it from the command palette or a Project
-panel row's menu. The composition settings dialogue opens with the name filled in.
+panel row's menu. The composition settings dialogue opens named *Node graph* and a number,
+counted apart from the compositions.
 
 A composition is a layer stack or a node graph, never both. A node graph refuses every
 layer command, and a composition made with layers never becomes one.
@@ -68,8 +69,8 @@ through any number of boxes. A Switch is followed down its first socket.
 
 - **Analyse** and **Propagate** are pressed on the box or in the Node panel. The Node panel
   shows the effect's status under its rows.
-- With no footage wired in, the press is **refused**, and a notice reads **Wire
-  footage into this box first**.
+- With no footage wired in, the press is **refused**, and a notice reads **No footage
+  wired into this box**.
 - The matte or the depth is laid where the Read lays the footage. A box between the Read
   and this one that moves the picture does not move it.
 - The Roto brush and Refine edge tools stroke on the Roto brush box picked on the canvas.
@@ -96,7 +97,8 @@ Pick an Input and the [Node panel](/use/nodes/#the-node-panel) shows its form:
 | **Unit** | Raw, pixels, degrees or per cent. |
 
 A picked **Read** shows what kind of item it brings in, or that the item is missing, and
-**Open** for a composition. The **Output** has nothing to set.
+**Open** for a composition. The **Output** has nothing to set. Until a box is picked the
+Node panel lists the graph's boxes, and a click on one picks it.
 
 ## Wires
 
@@ -107,27 +109,36 @@ A picked **Read** shows what kind of item it brings in, or that the item is miss
 | Drop a wire on empty canvas | Opens the console, filtered to what that wire can join. |
 | Drop a box on a wire | Splices it in at that point. |
 | Drag a box's body | Moves it. A drag that starts inside the selection moves the whole selection. |
+| Drag a box's left or right edge | Sets its width. |
 | `Delete` | Removes the picked boxes. |
 | `M` | Bypasses the picked effect boxes, or brings them back. |
 | `Enter` | Renames the one picked box. A Read and an effect box take a name. |
 
 Two switches sit in the panel's toolbar. **Auto-wire** joins a dropped box to the wire in
-hand as it lands. **Heal** reconnects the neighbours of a deleted box. Beside them, the
+hand as it lands. With no wire in hand and one box picked, a new effect box is wired in
+after the picked one and feeds what its picture fed. With the Output picked, the new box
+feeds the Output. **Heal** reconnects the neighbours of a deleted box. Beside them, the
 magnet lands a dragged box on the dot grid, **Frame all** fits every box on screen, and the
-zoom reads as a percentage from 20% to 200%.
+zoom reads as a percentage from 20% to 200%. A right-click on the graph's name in the
+toolbar opens the menu its tab in the Timeline has.
 
 Selecting, panning, zooming and framing work as they do on a
 [layer's graph](/use/nodes/#getting-about-the-canvas). Boxes, sockets, wires and the
 canvas have the [right-click menus](/use/nodes/#boxes) they have there, and
-[ties and reroute points](/use/nodes/#ties-and-reroute-points) work the same way.
+[ties and reroute points](/use/nodes/#ties-and-reroute-points) work the same way. A box's
+menu has **Copy**, **Paste**, **Duplicate** and **Delete** beside the box's own rows, with
+**Bypass** on an effect's or a driver's box and **Rename** on those and on a Read. The Output picked alone has no **Copy**, **Duplicate**,
+**Delete**, **Group** or **Save group…**.
+**Add node…** puts the chosen box after this one, and on the Output in front of it.
 
-Each box carries a tick and a twirl. The tick bypasses the box, which then hands on the
-picture it was given. The twirl opens the box: it lists every row Effect controls lists for
-the same effect, in the same order, each with its own control and the parameter's socket
-beside it. A group's rows sit under its heading, and no group is shut. A row whose socket
-is wired shows its name alone. A new box arrives open, and a box in a saved
-project keeps the state it was saved with. The Node panel shows the same rows for the
-picked box.
+An effect's or a driver's box carries a tick and a twirl. The tick bypasses the box, which
+then hands on the picture it was given. The twirl opens the box: it lists every row Effect
+controls lists for the same effect, in the same order, each with its own control and the
+parameter's socket beside it. A group's rows sit under its heading, and no group is shut. A
+row whose socket is wired shows its name alone. A new box arrives shut, and a box in a
+saved project keeps the state it was saved with. Shut, a box keeps the rows a wire is on
+and the rows that are off their default. A driver's box stands open. The Node panel shows
+the same rows for the picked box.
 
 A wire's colour is the type of value it carries:
 
@@ -147,30 +158,36 @@ A **Matte** socket takes an image wire as well as a matte wire. A row that picks
 a layer's stack is an image socket here: Light wrap's **Background**, Texturize's
 **Texture** and Set matte's source all arrive on a wire.
 
-A **Depth** socket carries distance in metres and takes only a depth wire. A Read box of a
-composition hands out how far its 3D layers are from its camera on **Depth**. Depth
-of field pro and Lens flare take one. Depth of field pro's **Focus distance (m)**, **F-stop**
+A **Depth** socket carries distance in metres. A Read box of a composition hands out how
+far its 3D layers are from its camera on **Depth**. Depth of field pro and Lens flare take
+one. Lens flare's takes only a depth wire, and Depth of field pro's also takes an image
+wire, read as a grey depth pass. Depth of field pro's **Focus distance (m)**, **F-stop**
 and **Glass curvature** outputs are numbers.
 
 An effect with a view dropdown has an output socket for each view beside **Output**:
 Depth of field's **Rendered**, **Depth map** and **Focus map**, Depth of field pro's
-**Final** and **Depth**, Lens dirt's **Final** and **Dirt alone**, Motion blur's four views
-and Matte key's three. A view socket draws that view whatever the dropdown says.
+**Final** and **Depth**, Lens dirt's **Final** and **Dirt alone**, Motion blur's four views,
+Matte key's three and Denoise's three. A view socket draws that view whatever the dropdown
+says.
 **Output** follows the dropdown.
+
+<Shot file="node-graphs-view-sockets.webp" caption="Depth of field's box, with a socket for each of its views under Output." />
 
 The points family has a socket of its own, and a wire from it feeds another box's points
 input.
 
 A **Shapes** socket carries paths. A Read box of a composition hands out the paths of its
-shape layers on **Shapes**, for a [Repeat start](/effects/compositing/repeat-start/) to run
-once a path.
+visible shape layers on **Shapes**, for a
+[Repeat start](/effects/compositing/repeat-start/) to run once a path.
 
 ## The console
 
 `Ctrl+Space` over the canvas opens the [effects console](/use/fx-console/). So do `Tab`
 and `Shift+A` with the canvas focused, each of which can be turned off in
 [Settings ▸ Timeline](/use/settings/#timeline). A right-click on empty canvas opens the
-canvas menu, or the console where that page says so. The new box lands at the pointer.
+canvas menu, or the console where that page says so. A box added with `Ctrl+Space` lands
+in the middle of the canvas. One added with `Tab`, `Shift+A`, a right-click or a dropped
+wire lands at the pointer.
 
 Over a node graph the console lists, in order: the project's items as Read boxes, the four
 Input kinds, the effects, the [Compositing](/effects/#compositing) boxes, the drivers, and
@@ -181,12 +198,13 @@ wire can join, and no saved groups.
 <Shot file="node-graphs-console.webp" caption="The console over a node graph: the project's footage, the four Input kinds, then the effects." />
 
 Dragging footage or a composition from the Project panel onto the canvas makes a Read box
-where it lands. Dragging an effect from [Effects & presets](/panels/effects-presets/) makes
-its box there.
+where it lands. A node graph dragged in lands as a **Node graph** box, and is refused on
+its own canvas. Dragging an effect from [Effects & presets](/panels/effects-presets/)
+makes its box there.
 
 `Ctrl+C` copies the picked boxes, and `Ctrl+V` pastes them at the pointer with their values,
-keyframes, names and the wires between them. The Output is never copied. A paste works in
-any node graph in the project.
+keyframes, names and the wires between them. `Ctrl+D` duplicates them beside the
+originals. The Output is never copied. A paste works in any node graph in the project.
 
 ## Place a graph as a layer
 
@@ -267,7 +285,9 @@ Volume and Pan.
 
 An [expression](/use/expressions/) inside a graph reads a value Input with
 `input("Name")`: the value handed in from outside, or the Input's own default where
-nothing hands one in. See the [expression reference](/reference/expressions/).
+nothing hands one in. `input()` is **Rhai** only. JavaScript, which a new expression
+starts in, has none, and an expression that calls it fails with *'input' is not defined*.
+See the [expression reference](/reference/expressions/).
 
 :::note[What a node graph does not do]
 [Layer points](/effects/drivers/layer-points/) is not offered inside a graph; the wire is

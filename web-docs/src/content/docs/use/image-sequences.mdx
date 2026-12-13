@@ -16,7 +16,9 @@ footage from then on.
 2. Pick **any one file** of the run.
 
 Lumit reads the folder round the file you picked and imports the whole run as a single
-item.
+item, named with its span in place of the number, as `shot[0001-0100].exr`. Picking several
+files of one run imports it once. A folder
+[imported whole](/use/importing/#import-files) brings its runs in the same way.
 
 What is recognised as a run:
 
@@ -27,6 +29,9 @@ What is recognised as a run:
 - **Padding has to match.** `%04d` does not name `frame7.png`, so a differently-padded
   neighbour is a different run.
 - **A numbered still with no numbered neighbours** stays as a single still.
+- **A `%` in the file's name or anywhere in its folder's path** stops the run being read, and
+  the file imports as a single still.
+- **A run holds a million frames at most.**
 
 ## Gaps end a run
 
