@@ -671,8 +671,9 @@ impl LayerReference {
                     .map_err(|_| BridgeError::NothingToConvert)?;
                 let corner = match (index, run) {
                     (Some(index), Some(run)) if lumit_media::ai::is_piece(run) => {
-                        let [left, top, ..] = lumit_media::ai::piece_box(&path, artboard, index, run)
-                            .map_err(|_| BridgeError::NothingToConvert)?;
+                        let [left, top, ..] =
+                            lumit_media::ai::piece_box(&path, artboard, index, run)
+                                .map_err(|_| BridgeError::NothingToConvert)?;
                         (f64::from(left), f64::from(top))
                     }
                     _ => (0.0, 0.0),

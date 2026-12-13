@@ -4,7 +4,10 @@ use super::*;
 
 const READ_AHEAD: usize = 2;
 
-pub(super) fn read_ahead(cache: &mut lumit_cache::ByteLru<FrameCacheKey, CachedFrame>, jobs: &[CompJob]) {
+pub(super) fn read_ahead(
+    cache: &mut lumit_cache::ByteLru<FrameCacheKey, CachedFrame>,
+    jobs: &[CompJob],
+) {
     use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Mutex;
 

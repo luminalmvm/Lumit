@@ -67,7 +67,10 @@ fn a_layer_is_cut_along_its_sublayers_and_each_piece_drawn_alone() {
         [None, Some(0), Some(1)],
         "its own square, then each sublayer"
     );
-    assert!(doc.artboards[0].layers[0].pieces.is_empty(), "a layer with no sublayers");
+    assert!(
+        doc.artboards[0].layers[0].pieces.is_empty(),
+        "a layer with no sublayers"
+    );
 
     let own = draw(bytes.clone(), 0, Some(1), Some(piece(0)), None).unwrap();
     assert_eq!(px(&own, 0, 0), [255, 0, 0, 255]);
@@ -190,7 +193,11 @@ fn a_layer_of_two_blend_modes_is_drawn_a_run_at_a_time() {
     let layers = [Layer::solid("Background", [0, 0, 6, 8], RED), hat];
     let bytes = document(8, 6, &layers);
     let (_, doc) = parse(bytes.clone()).unwrap();
-    let blends: Vec<&[String]> = doc.artboards[0].layers.iter().map(|l| l.blends.as_slice()).collect();
+    let blends: Vec<&[String]> = doc.artboards[0]
+        .layers
+        .iter()
+        .map(|l| l.blends.as_slice())
+        .collect();
     assert_eq!(
         blends,
         [
@@ -333,9 +340,14 @@ fn a_sample_document_s_pieces_make_up_its_layers() {
         let mut sum = vec![0f32; whole.rgba.len()];
         for (p, record) in layer.pieces.iter().enumerate() {
             let run = run_of(u32::try_from(p).unwrap());
-            let frame = read_layer_here(Path::new(&path), 0, Some(i), Some(run), Some(960)).unwrap();
+            let frame =
+                read_layer_here(Path::new(&path), 0, Some(i), Some(run), Some(960)).unwrap();
             save(&format!("piece-{index}-{p}"), &frame);
-            let [x, y, w, h] = region_of(record.bounds.unwrap(), &doc.artboards[0], (whole.width, whole.height));
+            let [x, y, w, h] = region_of(
+                record.bounds.unwrap(),
+                &doc.artboards[0],
+                (whole.width, whole.height),
+            );
             assert_eq!(
                 (frame.width, frame.height),
                 (w, h),

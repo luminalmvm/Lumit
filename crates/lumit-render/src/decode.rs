@@ -1641,8 +1641,8 @@ mod flow_store;
 mod held;
 mod neighbour_fields;
 mod neighbour_frames;
-mod read_ahead;
 pub(crate) mod on_card;
+mod read_ahead;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

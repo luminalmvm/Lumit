@@ -204,7 +204,6 @@ pub fn open_sublayers(path: &Path, groups: bool) -> Result<AiDocument, MediaErro
     Ok(doc)
 }
 
-
 fn open_sublayers_here(path: &Path, groups: bool) -> Result<AiDocument, MediaError> {
     let bytes = lumit_ingress::read_capped(path, MAX_FILE)?;
     guarded(move || {
@@ -247,12 +246,7 @@ pub fn probe(
     })
 }
 
-pub fn piece_box(
-    path: &Path,
-    artboard: u32,
-    index: u32,
-    run: u32,
-) -> Result<[u32; 4], MediaError> {
+pub fn piece_box(path: &Path, artboard: u32, index: u32, run: u32) -> Result<[u32; 4], MediaError> {
     match boxes::of(path, artboard, index, run) {
         Some(found) => Ok(found),
         None => helper::piece_box(path, artboard, index, run),
@@ -303,12 +297,7 @@ pub fn read_layer_within(
     helper::read_layer(path, artboard, index, run, target_width, bounds, deadline)
 }
 
-fn known_box(
-    path: &Path,
-    artboard: u32,
-    index: Option<u32>,
-    run: Option<u32>,
-) -> Option<[u32; 4]> {
+fn known_box(path: &Path, artboard: u32, index: Option<u32>, run: Option<u32>) -> Option<[u32; 4]> {
     let (index, run) = (index?, run.filter(|run| is_piece(*run))?);
     boxes::of(path, artboard, index, run)
 }

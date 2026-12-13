@@ -49,7 +49,11 @@ pub(super) const BOX_STEP: u32 = 4;
 
 pub(super) const BOX_MARGIN: u32 = 3;
 
-pub(super) fn piece_box_of(pdf: &Pdf, artboard: u32, doc: &AiArtboard) -> Result<[u32; 4], MediaError> {
+pub(super) fn piece_box_of(
+    pdf: &Pdf,
+    artboard: u32,
+    doc: &AiArtboard,
+) -> Result<[u32; 4], MediaError> {
     for step in [BOX_STEP, 1] {
         if let Some(found) = painted_box(pdf, artboard, doc, step)? {
             return Ok(found);

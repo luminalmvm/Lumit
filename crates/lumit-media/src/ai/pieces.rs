@@ -7,7 +7,10 @@ pub(super) struct Held {
     cuts: Vec<[Option<Option<Cuts>>; 2]>,
 }
 
-pub(super) fn hold<'a>(held: &'a mut Option<Held>, path: &Path) -> Result<&'a mut Held, MediaError> {
+pub(super) fn hold<'a>(
+    held: &'a mut Option<Held>,
+    path: &Path,
+) -> Result<&'a mut Held, MediaError> {
     let meta = std::fs::metadata(path)?;
     let file = (path.to_path_buf(), meta.len(), meta.modified().ok());
     if held.as_ref().is_some_and(|held| held.file == file) {
@@ -236,7 +239,12 @@ pub(super) fn describe_sublayers(pdf: &Pdf, doc: &mut AiDocument, groups: bool) 
     }
 }
 
-pub(super) fn describe_board(pdf: &Pdf, (page, artboard): (&Page<'_>, u32), doc: &mut AiArtboard, groups: bool) {
+pub(super) fn describe_board(
+    pdf: &Pdf,
+    (page, artboard): (&Page<'_>, u32),
+    doc: &mut AiArtboard,
+    groups: bool,
+) {
     let Some((tree, tops, cuts)) = cut(pdf, page, doc, groups) else {
         return;
     };
@@ -470,7 +478,10 @@ pub(super) fn pick(
                 .ok_or_else(|| bad("the layers can't be told apart"))?;
             (Some(content), forms)
         }
-        run => (run.and_then(|run| one_run(page, doc, keep, run)), Vec::new()),
+        run => (
+            run.and_then(|run| one_run(page, doc, keep, run)),
+            Vec::new(),
+        ),
     };
     let picked = Pdf::new(only(pdf, page, doc, keep, content, forms)?)
         .map_err(|_| bad("the layers can't be told apart"))?;
