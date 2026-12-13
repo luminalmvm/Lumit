@@ -165,12 +165,18 @@ use selection::BridgeSelectionEdit;
 type Cut<T = ()> = Result<T, Stop>;
 
 #[frb(ignore)]
-pub struct CutPreview {
+pub(crate) enum FrameEdit {
+    Selection(BridgeSelectionEdit),
+    Properties(std::sync::Arc<lumit_core::model::Document>),
+}
+
+#[frb(ignore)]
+pub struct EditPreview {
     pub comp: CompositionReference,
     pub frame: u64,
     pub scale: f32,
-    revision: u64,
-    action: BridgeSelectionEdit,
+    pub(crate) revision: u64,
+    pub(crate) action: FrameEdit,
 }
 
 use sequence::edit::Row;
@@ -475,12 +481,12 @@ impl CompositionReference {
         revision: u64,
         action: BridgeSelectionEdit,
     ) -> Result<(), BridgeError> {
-        self.dispatch(WorkerRequest::RenderCutPreview(CutPreview {
+        self.dispatch(WorkerRequest::RenderEditPreview(EditPreview {
             comp: self.clone(),
             frame,
             scale,
             revision,
-            action,
+            action: FrameEdit::Selection(action),
         }))
     }
 

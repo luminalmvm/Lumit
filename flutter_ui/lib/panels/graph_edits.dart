@@ -14,7 +14,6 @@ import 'clip_curve_clock.dart';
 import 'key_block.dart';
 import 'keyframe_controls_frb.dart' show asKeyed, scaledScalar;
 import 'layer_fold_frb.dart';
-import 'retime_commands.dart' show previewRetimeCurve;
 import '../src/rust/api/cut/selection.dart';
 import 'shape_entries.dart';
 import 'text_animator_rows_frb.dart';
@@ -348,123 +347,21 @@ void _commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
   }
 }
 
-/// Show the edits a gesture is *about* to make, without making them: the same
-/// scalars [commitChannelEdits] writes on release, rendered through the
-/// engine's patched clone.
-///
-/// **Why this exists.** A drag is one op on release, so between the
-/// first move and the mouse-up the document still holds the old curve and the
-/// Viewer still shows it. On a transform or an effect that is merely awkward;
-/// on a **Retime** it is the whole edit — you are choosing which frame of the
-/// source to land on, by eye, against a picture that will not move until you
-/// let go. Every other live drag in the editor already previews (transform
-/// rows, effect rows, paint, masks, clip envelopes); the graph is where curves
-/// are actually shaped, and it was the one place that did not.
-///
-/// **One layer, one kind, per gesture.** A preview request patches a single
-/// layer's single state (see `RenderCompRequestWithPreview`), so this previews
-/// the grabbed channel's layer and the channels that patch the same way; a
-/// selection spanning several layers or a transform *and* an effect at once
-/// shows the rest on release, as it always did. That is what a gesture is in
-/// practice: one property of one layer.
 void previewChannelEdits({
+  required PropertyPreview session,
   required CompositionReference comp,
   required Map<GraphChannel, BridgeScalar> edits,
   required int frame,
   required double scale,
 }) {
   if (edits.isEmpty) return;
-  if (edits.keys.first.artwork case (target: final target, source: _)) {
-    if (target.shared) return;
-    previewChannelEdits(
-      comp: comp,
-      edits: {
-        for (final MapEntry(key: channel, value: scalar) in edits.entries)
-          if (channel.artwork case (target: final owner, source: final native)
-              when owner == target)
-            native: target.onSourceClock(scalar,native.scalar),
-      },
-      frame: frame,
-      scale: scale,
-    );
-    return;
-  }
-  final all = withLinkedPartners(edits);
-  final lead = all.keys.first;
-  final layer = lead.entry.layer;
-  final layerId = layer.internallayerId.toString();
-  bool sameLayer(GraphChannel c) =>
-      c.entry.layer.internallayerId.toString() == layerId;
-  final bigFrame = frame;
-
-  if (lead.retime) {
-    previewRetimeCurve(comp, layer, all[lead]!, frame: frame, scale: scale,
-        placement: lead.clip == null ? null : (entry: lead.entry, clip: lead.clip!));
-    return;
-  }
-
-  if (lead.prop != null) {
-    var transform = layer.getTransform();
-    all.forEach((channel, next) {
-      if (!sameLayer(channel) || channel.prop == null) return;
-      transform = writeScalar(transform, channel.prop!, next);
-    });
-    comp.renderFrameWithTransformPreview(
-      frame: bigFrame,
-      scale: scale,
-      layer: layer,
-      transform: transform,
-    );
-    return;
-  }
-
-  if (lead.effect == null || lead.param == null) return;
-  final drivers = layer.getGraphDrivers();
-  final driver =
-      drivers.any((d) => d.id().toString() == lead.effect!.id.toString());
-  final clip = lead.clip;
-  final staged = clip != null ? layer.getClipEffects(clip: clip.id, onCompClock: true) : driver ? drivers : layer.getEffects();
-  for (final instance in staged) {
-    all.forEach((channel, next) {
-      if (!sameLayer(channel) ||
-          channel.effect == null ||
-          channel.param == null) {
-        return;
-      }
-      if (channel.effect!.id.toString() != instance.id().toString()) return;
-      setChannelValue(
-          instance,
-          channel.component < 0
-              ? channel.param!.id
-              : '${channel.param!.id}#${channel.component}',
-          next);
-    });
-  }
-  if (driver) {
-    comp.renderFrameWithDriverPreview(
-      frame: bigFrame,
-      scale: scale,
-      layer: layer,
-      drivers: staged,
-    );
-    return;
-  }
-  comp.renderFrameWithPreview(
-    frame: bigFrame,
-    scale: scale,
-    layer: layer,
-    effects: staged,
-  );
+  final first = edits.keys.first;
+  PropertyChanges.run(
+      first.entry.layer, (changes) => commitChannelEdits(edits, changes: changes),
+      scope: first.scope ?? first.artwork?.target.scope,
+      preview: (comp: comp, frame: frame, scale: scale, session: session));
 }
 
-/// One side of `keys[index]` as a bezier reaching [percent] of its span, at
-/// the speed the side already reads.
-///
-/// The tangent handle's own commit, reached by typing instead of by dragging
-/// — the graph's Key readout row writes influence with it, and so does the
-/// numeric-entry popover (§3.3, §6.2). A side that was linear becomes a
-/// bezier that looks exactly as it did, which is the only way to give a
-/// straight side a reach at all.
 BridgeSideInterp sideWithInfluence(
         List<BridgeKeyframe> keys, int index, bool isOut, double percent) =>
     BridgeSideInterp.bezier(BridgeBezierSide(

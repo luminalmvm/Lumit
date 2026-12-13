@@ -23,6 +23,17 @@ struct Change {
     copies: std::collections::HashMap<ArtworkKey, BridgeArtworkEdit>,
 }
 
+impl Change {
+    fn new(edit: PendingEdit) -> Self {
+        Self {
+            edit,
+            changed: false,
+            audio: false,
+            copies: Default::default(),
+        }
+    }
+}
+
 pub struct PendingProperties {
     project: Uuid,
     change: Mutex<Option<Change>>,
@@ -64,12 +75,7 @@ impl ProjectReference {
         Ok(PropertyEdit {
             pending: RustOpaque::new(PendingProperties {
                 project: self.id,
-                change: Mutex::new(Some(Change {
-                    edit,
-                    changed: false,
-                    audio: false,
-                    copies: Default::default(),
-                })),
+                change: Mutex::new(Some(Change::new(edit))),
             }),
         })
     }
@@ -144,6 +150,43 @@ impl PropertyEdit {
                 change.audio = true;
             }
         }
+    }
+
+    #[frb(sync)]
+    pub fn preview(
+        &self,
+        comp: &crate::api::composition::CompositionReference,
+        frame: u64,
+        scale: f32,
+    ) -> Result<(), BridgeError> {
+        use crate::api::cut::{EditPreview, FrameEdit};
+        use crate::api::worker_thread::WorkerRequest;
+        if comp.project_id() != self.pending.project {
+            return Err(BridgeError::InvalidProject);
+        }
+        let change = {
+            let mut slot = self
+                .pending
+                .change
+                .lock()
+                .map_err(|_| BridgeError::WriteFailed)?;
+            let previous = slot.as_mut().ok_or(BridgeError::StaleEdit)?;
+            let empty = Change::new(previous.edit.restart());
+            std::mem::replace(previous, empty)
+        };
+        if !change.changed || !crate::realtime::live_update() {
+            return Ok(());
+        }
+        let revision = change.edit.revision();
+        let document = change.edit.snapshot();
+        drop(change);
+        comp.dispatch(WorkerRequest::RenderEditPreview(EditPreview {
+            comp: comp.clone(),
+            frame,
+            scale,
+            revision,
+            action: FrameEdit::Properties(document),
+        }))
     }
 
     #[frb(sync)]

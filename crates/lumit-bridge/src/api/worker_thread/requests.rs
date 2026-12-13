@@ -78,10 +78,10 @@ pub(super) fn handle_requests(
                         lumit_render::cancel::Scope::new(state.epochs.lane(u32::MAX).token());
                     render_comp_with_preview(req, state, stream)
                 }
-                WorkerRequest::RenderCutPreview(req) => {
+                WorkerRequest::RenderEditPreview(req) => {
                     let _stop =
                         lumit_render::cancel::Scope::new(state.epochs.lane(u32::MAX).token());
-                    render_cut_preview(req, state, stream)
+                    render_edit_preview(req, state, stream)
                 }
                 WorkerRequest::Play(req) => start_playback(req, state),
                 WorkerRequest::StopPlayback => {
@@ -202,7 +202,7 @@ pub(super) fn classify_request(r: &WorkerRequest) -> DrainClass {
         // whichever view was latched, and a drag fronts the view it is in
         // before it stages anything (docs/impl/multi-viewer.md §2.1). So the
         // whole preview lane collapses together, as it always did.
-        WorkerRequest::RenderCompWithPreview(_) | WorkerRequest::RenderCutPreview(_) => {
+        WorkerRequest::RenderCompWithPreview(_) | WorkerRequest::RenderEditPreview(_) => {
             DrainClass::PictureNewestWins(PREVIEW_LANE)
         }
     }

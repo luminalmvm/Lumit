@@ -31,7 +31,7 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
-import 'package:lumit_flutter/state/preview_throttle.dart';
+import 'package:lumit_flutter/state/property_changes.dart';
 import 'package:provider/provider.dart';
 
 import '../l10n/strings.dart';
@@ -533,7 +533,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
   final _keyTap = DoubleTap();
   String? _keyTapId;
 
-  final PreviewThrottle _preview = PreviewThrottle();
+  final _preview = PropertyPreview();
   late final _samples = GraphSamples(() {
     if (mounted) setState(() {});
   });
@@ -1630,6 +1630,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     if (edits.isEmpty) return;
     final ui = Provider.of<LumitUiState>(context, listen: false);
     _preview.request(() => previewChannelEdits(
+          session: _preview,
           comp: widget.comp,
           edits: edits,
           frame: ui.playheadFrame.value,

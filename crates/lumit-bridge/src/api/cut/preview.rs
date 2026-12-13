@@ -2,7 +2,7 @@ use super::*;
 use lumit_core::model::Document;
 use std::sync::Arc;
 
-impl CutPreview {
+impl EditPreview {
     pub(crate) fn stage(
         self,
         base: Arc<Document>,
@@ -11,17 +11,20 @@ impl CutPreview {
         if revision != self.revision {
             return Ok(None);
         }
-        let op = Edit::over(&self.comp, base.clone(), revision)
-            .and_then(|edit| edit.propose(self.action, Some(self.revision)))
-            .and_then(|edit| edit.batch(&base));
-        let mut document = Arc::unwrap_or_clone(base);
-        match op {
-            Ok(Some(op)) => {
-                lumit_core::ops::apply(&mut document, &op).map_err(BridgeError::OpError)?;
-            }
-            Ok(None) | Err(Stop::Refused(_) | Stop::Locked(_)) => {}
+        let action = match self.action {
+            FrameEdit::Selection(action) => action,
+            FrameEdit::Properties(document) => return Ok(Some(Arc::unwrap_or_clone(document))),
+        };
+        let plan = Edit::over(&self.comp, base.clone(), revision)
+            .and_then(|edit| edit.propose(action, Some(self.revision)))
+            .and_then(Edit::prepare);
+        let snapshot = match plan {
+            Ok((pending, _)) => pending.snapshot(),
+            Err(Stop::Refused(_) | Stop::Locked(_)) => base.clone(),
             Err(Stop::Failed(error)) => return Err(error),
-        }
+        };
+        drop(base);
+        let document = Arc::unwrap_or_clone(snapshot);
         Ok(Some(document))
     }
 }
@@ -53,12 +56,12 @@ fn preview_matches_the_committed_edit_and_does_not_survive_a_revision() -> Resul
             .store
             .snapshot_and_revision())
     };
-    let preview = |revision, action| CutPreview {
+    let preview = |revision, action| EditPreview {
         comp: comp.clone(),
         frame: 0,
         scale: 1.0,
         revision,
-        action,
+        action: FrameEdit::Selection(action),
     };
     let (base, rev) = snapshot()?;
     let compare = |revision, action: &dyn Fn() -> BridgeSelectionEdit| -> Result<(), BridgeError> {

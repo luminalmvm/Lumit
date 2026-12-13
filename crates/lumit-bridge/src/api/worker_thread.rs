@@ -49,7 +49,7 @@ mod playback_picture;
 mod playback_schedule;
 use playback_schedule::{play_one_frame, start_playback};
 pub(crate) mod preview;
-use preview::{render_comp_with_preview, render_cut_preview, RenderCompRequestWithPreview};
+use preview::{render_comp_with_preview, render_edit_preview, RenderCompRequestWithPreview};
 mod presentation;
 use lumit_render::profile::viewer as frame_trace;
 use presentation::{prepare_frame, publish_frame};
@@ -479,7 +479,7 @@ pub enum WorkerRequest {
     ResolveFrame(resolve::Request),
     RenderComp(RenderCompRequest),
     RenderCompWithPreview(RenderCompRequestWithPreview),
-    RenderCutPreview(super::cut::CutPreview),
+    RenderEditPreview(super::cut::EditPreview),
     TraceScope(RenderScopeRequest),
     /// Read the pixels under the dropper (docs/07 §6.1).
     SamplePixels(SamplePixelsRequest),

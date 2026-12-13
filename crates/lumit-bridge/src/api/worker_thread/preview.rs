@@ -60,8 +60,8 @@ fn staged_clip<'a>(
     })
 }
 
-pub(super) fn render_cut_preview(
-    req: crate::api::cut::CutPreview,
+pub(super) fn render_edit_preview(
+    req: crate::api::cut::EditPreview,
     state: &mut WorkerState,
     stream: &mut WorkerResponseStream,
 ) -> Result<(), BridgeError> {
