@@ -215,6 +215,27 @@ fn words_copy_paste_and_drag() -> Result<(), BridgeError> {
     );
     project.undo().expect("undo");
 
+    let home = word(&tokens, "home");
+    let pair = comp.cut_transcript_move(
+        vec![span(&we, &we), span(home, home)],
+        late.start_frame,
+        true,
+    )?;
+    assert_eq!(pair.result, BridgeCutResult::Done);
+    let visual = comp
+        .get_layers()?
+        .into_iter()
+        .find(|other| other.id() != row.id())
+        .ok_or(BridgeError::InvalidLayer)?;
+    let (picture, audio) = (clips(&visual), clips(&row));
+    assert_eq!((picture.len(), audio.len()), (4, 4));
+    for n in [1, 2] {
+        assert!(audio[n].link.is_some());
+        assert_eq!(picture[n].link, audio[n].link);
+    }
+    assert_ne!(audio[1].link, audio[2].link);
+    project.undo()?;
+    assert_eq!(clips(&row).len(), 1);
     let moved = comp
         .cut_transcript_move(vec![span(&we, &we)], late.start_frame, false)
         .expect("moved");

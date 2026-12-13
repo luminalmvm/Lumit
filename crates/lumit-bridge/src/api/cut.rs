@@ -129,6 +129,7 @@ pub struct BridgeMatchFrame {
 #[frb(ignore)]
 #[derive(Clone)]
 struct Held {
+    excerpt: usize,
     /// The clip, placed from the earliest of the clips copied with it.
     clip: Clip,
     /// Whether it came off an audio-only layer.

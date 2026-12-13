@@ -70,7 +70,7 @@ impl Edit<'_> {
     ) -> Cut<Vec<Held>> {
         let mut held: Vec<Held> = Vec::new();
         let mut at = Rational::ZERO;
-        for (start, end) in spans {
+        for (excerpt, (start, end)) in spans.iter().enumerate() {
             for (r, row) in self
                 .rows
                 .iter()
@@ -93,6 +93,7 @@ impl Edit<'_> {
                     }
                     piece.place_start = piece.place_start.checked_sub(*start)?.checked_add(at)?;
                     held.push(Held {
+                        excerpt,
                         clip: piece,
                         sound: row.audio_only,
                         lane,

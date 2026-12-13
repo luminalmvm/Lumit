@@ -54,32 +54,26 @@ impl Edit<'_> {
     /// Put `held` down with the earliest of them at `at`, as a paste does.
     pub(super) fn paste_held(
         mut self,
-        held: Vec<Held>,
+        mut held: Vec<Held>,
         at: Rational,
         target: Option<LayerReference>,
         insert: Option<Rational>,
         end_frame: &mut i64,
     ) -> Cut {
-        let mut clips: Vec<Clip> = Vec::with_capacity(held.len());
-        for h in &held {
-            let mut clip = h.clip.clone();
-            clip.place_start = clip.place_start.checked_add(at)?;
-            clips.push(clip);
+        for h in &mut held {
+            h.clip.place_start = h.clip.place_start.checked_add(at)?;
         }
         let of_lane = |sound: bool, lane: usize| {
-            let pairs = held.iter().zip(&clips);
-            pairs.filter_map(move |(h, clip)| ((h.sound, h.lane) == (sound, lane)).then_some(clip))
+            held.iter()
+                .filter_map(move |h| ((h.sound, h.lane) == (sound, lane)).then_some(&h.clip))
         };
 
-        // Each lane of the copy, top first with the picture lanes ahead of
-        // the sound, beside how big a layer made for it would be, and the row
-        // it lands on once that is known.
         type Lane = ((bool, usize), (f64, f64), Option<usize>);
         let mut lanes: Vec<Lane> = Vec::new();
         {
             let proj = self.of.project()?;
             let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-            let doc = state.store.snapshot();
+            let doc = self.base.as_deref().ok_or(BridgeError::InvalidComp)?;
             let mut sources = crate::editorial_placement::sources::Sources::new(state.path.clone());
             drop(state);
             let mut keys: Vec<(bool, usize)> = held.iter().map(|h| (h.sound, h.lane)).collect();
@@ -97,8 +91,7 @@ impl Edit<'_> {
                             let Some(ProjectItem::Footage(_)) = doc.item(id) else {
                                 return Err(BridgeCutResult::Nothing.into());
                             };
-                            let (_, w, h) =
-                                sources.get(&doc, clip.source).span_and_size(&self.comp);
+                            let (_, w, h) = sources.get(doc, clip.source).span_and_size(&self.comp);
                             (w, h)
                         }
                         ClipSource::Adjustment => {
@@ -187,14 +180,19 @@ impl Edit<'_> {
             *landing = Some(made);
         }
 
-        let mut lifted: Vec<(usize, Clip)> = Vec::with_capacity(clips.len());
+        for excerpt in held.chunk_by_mut(|a, b| a.excerpt == b.excerpt) {
+            self.divisions
+                .duplicate(excerpt.iter_mut().map(|h| &mut h.clip));
+        }
+        let mut lifted = Vec::with_capacity(held.len());
         let mut last = at;
-        for (h, clip) in held.iter().zip(clips) {
+        for h in held {
             let lane = lanes.iter().find(|(key, ..)| *key == (h.sound, h.lane));
-            if let Some((.., Some(row))) = lane {
-                last = last.max(clip.place_end());
-                lifted.push((*row, clip));
-            }
+            let Some((.., Some(row))) = lane else {
+                return Err(BridgeCutResult::WrongLayer.into());
+            };
+            last = last.max(h.clip.place_end());
+            lifted.push((*row, h.clip));
         }
         if let Some(length) = insert {
             for (r, _) in &lifted {
@@ -206,8 +204,6 @@ impl Edit<'_> {
             self.razor(&open, at, false)?;
             self.ripple(at, length)?;
         }
-        self.divisions
-            .duplicate(lifted.iter_mut().map(|(_, clip)| clip));
         self.land(lifted, false)?;
         *end_frame = self.frame_up(last)?;
         self.commit()

@@ -596,6 +596,7 @@ impl<'a> Edit<'a> {
             let lane = above.filter(|o| o.audio_only == row.audio_only).count();
             for clip in row.clips.iter().filter(|c| ids.contains(&c.id)) {
                 held.push(Held {
+                    excerpt: 0,
                     clip: clip.clone(),
                     sound: row.audio_only,
                     lane,
