@@ -154,7 +154,7 @@ fn a_comp_shown_at_two_times_draws_each_from_its_own_frame() {
     let at = |s| Rational::new(s, 1).unwrap();
     let mut seq = text_layer(0.0);
     seq.kind = LayerKind::Sequence {
-        clips: vec![Clip::new(ClipSource::Comp(id), at(4), at(6), at(0), at(2))],
+        clips: vec![Clip::new(ClipSource::Comp(id), at(4), at(6), at(0), at(2))].into(),
     };
     let ids = [a.id, seq.id];
     let (_, draws) = built(&doc, &comp_with(10, vec![a.clone(), seq]), 1.0, &probes);

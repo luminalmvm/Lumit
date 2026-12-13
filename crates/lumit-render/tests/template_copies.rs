@@ -153,7 +153,12 @@ fn project(left: Copy, right: Option<Copy>, as_clip: bool) -> (Arc<Document>, Uu
             second,
         );
         clip.inputs = values_of(left);
-        vec![layer("cut", LayerKind::Sequence { clips: vec![clip] })]
+        vec![layer(
+            "cut",
+            LayerKind::Sequence {
+                clips: vec![clip].into(),
+            },
+        )]
     } else {
         let mut first = layer("left", LayerKind::Precomp { comp: inner_id });
         first.graph_inputs = values_of(left);

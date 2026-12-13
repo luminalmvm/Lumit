@@ -601,7 +601,9 @@ fn a_clip_under_accumulation_mb_is_planned_at_every_shutter_moment() {
         Rational::ZERO,
         span,
     );
-    comp.layers[2].kind = LayerKind::Sequence { clips: vec![clip] };
+    comp.layers[2].kind = LayerKind::Sequence {
+        clips: vec![clip].into(),
+    };
     let jobs = plan_comp_frame(&doc, &comp, 1.0, Quality::default(), &probes);
     let row = jobs.iter().find(|j| j.layer == below_id).expect("planned");
     let picked: Vec<_> = row
@@ -634,7 +636,9 @@ fn a_clip_under_accumulation_mb_is_planned_at_every_shutter_moment() {
     )
     .with_ramp(quarter, quarter);
     slow.interpolation = lumit_core::retime::Interpolation::Flow(Default::default());
-    comp.layers[2].kind = LayerKind::Sequence { clips: vec![slow] };
+    comp.layers[2].kind = LayerKind::Sequence {
+        clips: vec![slow].into(),
+    };
     let jobs = plan_comp_frame(&doc, &comp, 6.0, Quality::default(), &probes);
     let row = jobs.iter().find(|j| j.layer == below_id).expect("planned");
     assert!(

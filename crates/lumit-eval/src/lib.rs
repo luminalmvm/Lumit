@@ -4508,7 +4508,9 @@ mod tests {
             Clip::new(ClipSource::Footage(b), r(0), r(2), r(3), r(2)),
         ];
         let mut l = text_layer("", 0.0, 10.0, 0.0);
-        l.kind = LayerKind::Sequence { clips };
+        l.kind = LayerKind::Sequence {
+            clips: clips.into(),
+        };
         let comp = comp_with(vec![l]);
         let k = |t| {
             comp_frame_key(
@@ -4539,7 +4541,7 @@ mod tests {
             row.id = Uuid::from_u128(3);
             let plays = ClipSource::Comp(Uuid::from_u128(2));
             row.kind = LayerKind::Sequence {
-                clips: vec![Clip::new(plays, r(0), r(4), r(0), r(4))],
+                clips: vec![Clip::new(plays, r(0), r(4), r(0), r(4))].into(),
             };
             let mut outer = comp_with(vec![row]);
             outer.id = Uuid::from_u128(4);
@@ -4558,7 +4560,9 @@ mod tests {
         let row = |clips: Vec<Clip>| {
             let mut l = text_layer("", 0.0, 10.0, 0.0);
             l.id = Uuid::from_u128(3);
-            l.kind = LayerKind::Sequence { clips };
+            l.kind = LayerKind::Sequence {
+                clips: clips.into(),
+            };
             let mut comp = comp_with(vec![l]);
             comp.id = Uuid::from_u128(4);
             comp

@@ -113,9 +113,12 @@ fn parts_of(doc: &Document, l: &Layer, parts: &mut Vec<(u32, String)>) {
 /// Fresh ids for comps about to be added as copies, with each Part matte's
 /// parts going by their new numbers, as a part's number comes from its layer's
 /// id. A pick of a layer outside the copies keeps its number.
-pub fn fresh_ids_keeping_parts(doc: &Document, comps: &mut [Composition]) -> Option<()> {
+pub fn fresh_ids_keeping_parts(
+    doc: &Document,
+    comps: &mut [Composition],
+) -> Option<lumit_core::edits::identity::Remap> {
     let before: Vec<Vec<Layer>> = comps.iter().map(|c| c.layers.clone()).collect();
-    lumit_core::edits::fresh_ids(comps)?;
+    let remap = lumit_core::edits::fresh_ids(comps)?;
     let picks = |c: &Composition| {
         c.layers
             .iter()
@@ -123,7 +126,7 @@ pub fn fresh_ids_keeping_parts(doc: &Document, comps: &mut [Composition]) -> Opt
             .any(|e| e.effect.match_name == "part_matte" && e.text("parts").is_some())
     };
     if !comps.iter().any(picks) {
-        return Some(());
+        return Some(remap);
     }
     let pairs = before
         .iter()
@@ -137,22 +140,23 @@ pub fn fresh_ids_keeping_parts(doc: &Document, comps: &mut [Composition]) -> Opt
     {
         renumber(e, &numbers);
     }
-    Some(())
+    Some(remap)
 }
 
 /// A Scene pass or Part matte on `copy` whose Source names `old`, the layer it
 /// was copied from, names the copy instead, with its picks going by the copy's
 /// numbers. A row naming any other layer rightly keeps naming it.
 pub fn follow_copy(doc: &Document, old: &Layer, copy: &mut Layer) {
+    let id = copy.id;
     let follows = |e: &EffectInstance| {
         matches!(e.effect.match_name.as_str(), "scene_pass" | "part_matte")
-            && e.layer_ref("source") == Some(old.id)
+            && e.layer_ref("source")
+                .is_some_and(|source| source == old.id || source == id)
     };
     if !copy.effects.iter().any(follows) {
         return;
     }
     let numbers = numbers_between(doc, std::iter::once((old, &*copy)));
-    let id = copy.id;
     for e in copy.effects.iter_mut().filter(|e| follows(e)) {
         renumber(e, &numbers);
         for p in e.params.iter_mut().filter(|p| p.id == "source") {

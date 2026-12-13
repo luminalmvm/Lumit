@@ -1411,7 +1411,15 @@ pub fn build_comp_draws_at(
     spliced: bool,
 ) -> Vec<CompLayerDraw> {
     build_comp_draws_with_sequences(
-        doc, comp, t_comp, frame_t, pixels_by_layer, visited, keys, spliced, None,
+        doc,
+        comp,
+        t_comp,
+        frame_t,
+        pixels_by_layer,
+        visited,
+        keys,
+        spliced,
+        None,
     )
 }
 
@@ -2075,14 +2083,16 @@ fn comp_walk(
                 background: [0.0, 0.0, 0.0, 0.0],
                 draws,
                 camera: Some(crate::track::camera_pose(doc, nested, slt)),
-                key: keys.filter(|k| k.stores_pictures() && !driven_inputs(src)).and_then(|k| {
-                    // A template's copy is named by its document alone.
-                    let inputs = src
-                        .graph_inputs
-                        .as_ref()
-                        .filter(|i| lumit_core::fx::effects::template::comp_of(i).is_none());
-                    k.nested_key_with(doc, nested, slt, inputs)
-                }),
+                key: keys
+                    .filter(|k| k.stores_pictures() && !driven_inputs(src))
+                    .and_then(|k| {
+                        // A template's copy is named by its document alone.
+                        let inputs = src
+                            .graph_inputs
+                            .as_ref()
+                            .filter(|i| lumit_core::fx::effects::template::comp_of(i).is_none());
+                        k.nested_key_with(doc, nested, slt, inputs)
+                    }),
                 px_per_metre: nested.px_per_metre(slt),
                 read: None,
                 trace_layers: false,
@@ -3383,7 +3393,7 @@ fn comp_walk(
     // lowers to the answer this builder has always had, and nothing downstream
     // learns a new shape.
     let mattes_for = |owner, effects: &[lumit_core::model::EffectInstance], graph: &_| {
-        matte_inputs::build(owner, effects, graph, &map_place, &layer_slot)
+        matte_inputs::build(owner, effects, graph, map_place, layer_slot)
     };
 
     // **A node graph composition** (§2.3). Its whole draw list is one draw at
@@ -3944,7 +3954,9 @@ fn comp_walk(
                             background: [0.0, 0.0, 0.0, 0.0],
                             draws: nested_draws,
                             camera: Some(crate::track::camera_pose(doc, nested, st)),
-                            key: keys.filter(|k| k.stores_pictures()).and_then(|k| k.nested_key_with(doc, nested, st, None)),
+                            key: keys
+                                .filter(|k| k.stores_pictures())
+                                .and_then(|k| k.nested_key_with(doc, nested, st, None)),
                             paint: Vec::new(),
                             paint_time: lt,
                             flow: None,
@@ -4030,7 +4042,9 @@ fn comp_walk(
                 if let Some(Shown::One { clip, gain }) = comp_clips {
                     if let Some(nested) = lumit_core::multicam::nested_for(doc, clip) {
                         let names = |o| match crate::sequence_plan::shown(
-                            sequence_index, clips, lt_at(o)
+                            sequence_index,
+                            clips,
+                            lt_at(o),
                         ) {
                             Shown::One { clip: c, gain: g } if c.id == clip.id && g == gain => {
                                 Some(clip.nested_time(&nested, lt_at(o)))
@@ -4399,13 +4413,15 @@ fn comp_walk(
                         // layer moved by whole frames keeps its names, and a
                         // placed graph's own Input values are folded in so
                         // two hosts of one graph name two pictures (§5.3).
-                        key: named.filter(|k| k.stores_pictures() && !driven_inputs(layer)).and_then(|k| {
-                            // A template's copy is named by its document alone.
-                            let inputs = layer.graph_inputs.as_ref().filter(|i| {
-                                lumit_core::fx::effects::template::comp_of(i).is_none()
-                            });
-                            k.nested_key_with(doc, nested, st, inputs)
-                        }),
+                        key: named
+                            .filter(|k| k.stores_pictures() && !driven_inputs(layer))
+                            .and_then(|k| {
+                                // A template's copy is named by its document alone.
+                                let inputs = layer.graph_inputs.as_ref().filter(|i| {
+                                    lumit_core::fx::effects::template::comp_of(i).is_none()
+                                });
+                                k.nested_key_with(doc, nested, st, inputs)
+                            }),
                         // Paint on a Precomp: stamped into the nested
                         // picture by the realiser, because a comp has no
                         // pixels until it is rendered. Collapse is already
@@ -4541,13 +4557,15 @@ fn comp_walk(
 
                 let native = layer.is_adjustment();
                 let clip_gain = lumit_core::sequence::effect_stack::adjustment_gain(layer, lt);
-                let coverage = lumit_core::sequence::effect_stack::adjustment_coverage(
-                    doc, placement, lt);
+                let coverage =
+                    lumit_core::sequence::effect_stack::adjustment_coverage(doc, placement, lt);
                 let (coverage_comp, coverage_layer, coverage_time) =
                     coverage.unwrap_or((comp, layer, lt));
                 let coverage_context = coverage.map(|(comp, layer, time)| {
                     Arc::new(ExpressionContext {
-                        comp: Some(comp.id), layer: Some(layer.id), comp_time: time,
+                        comp: Some(comp.id),
+                        layer: Some(layer.id),
+                        comp_time: time,
                         ..context.as_ref().clone()
                     })
                 });
@@ -4578,7 +4596,10 @@ fn comp_walk(
                     opacity: tr.opacity.value_at_with_context(lt, context.clone()) as f32
                         * clip_gain.unwrap_or(1.0)
                         * coverage_context.map_or(1.0, |context| {
-                            (coverage_layer.transform.opacity.value_at_with_context(coverage_time, context.clone())
+                            (coverage_layer
+                                .transform
+                                .opacity
+                                .value_at_with_context(coverage_time, context.clone())
                                 / 100.0) as f32
                         }),
                     z: placed.z,
@@ -4789,26 +4810,29 @@ fn comp_walk(
         // picture made from bytes, or a nested comp's frame, whose texture is
         // exactly what the stack runs on (`op_keys` folds in the raster size,
         // so the render scale is covered).
-        let fx_input_key = keys.is_none_or(|k| k.stores_pictures()).then(|| match &source {
-            DrawSource::Pixels { tex_w, tex_h, .. } => fx_key::fx_input_key(
-                doc,
-                layer,
-                pixels_by_layer,
-                &raster_names.borrow(),
-                lt,
-                *tex_w,
-                *tex_h,
-            ),
-            // On Flow the stack runs on the picture between two frames,
-            // which is neither frame's.
-            DrawSource::Nested { key, flow, .. } => key.filter(|_| flow.is_none()),
-            DrawSource::Resident { .. } => None,
-            DrawSource::Adjust
-            | DrawSource::Graph(_)
-            | DrawSource::Haze(_)
-            | DrawSource::Environment(_)
-            | DrawSource::Model(_) => None,
-        }).flatten();
+        let fx_input_key = keys
+            .is_none_or(|k| k.stores_pictures())
+            .then(|| match &source {
+                DrawSource::Pixels { tex_w, tex_h, .. } => fx_key::fx_input_key(
+                    doc,
+                    layer,
+                    pixels_by_layer,
+                    &raster_names.borrow(),
+                    lt,
+                    *tex_w,
+                    *tex_h,
+                ),
+                // On Flow the stack runs on the picture between two frames,
+                // which is neither frame's.
+                DrawSource::Nested { key, flow, .. } => key.filter(|_| flow.is_none()),
+                DrawSource::Resident { .. } => None,
+                DrawSource::Adjust
+                | DrawSource::Graph(_)
+                | DrawSource::Haze(_)
+                | DrawSource::Environment(_)
+                | DrawSource::Model(_) => None,
+            })
+            .flatten();
         // Decoded neighbour frames for a temporal effect (echo), carried from
         // the layer's decode job; empty for a plain stack, and where a
         // composition clip's picture is the source and not the decode.
@@ -8191,7 +8215,8 @@ mod render_below_at_tests {
                     at(1, 2),
                     at(19, 2),
                 ),
-            ],
+            ]
+            .into(),
         };
         let sequence = cut.clone();
         let (read, out) = (Uuid::now_v7(), Uuid::now_v7());
@@ -8423,7 +8448,8 @@ mod render_below_at_tests {
                 at(94, 10),
                 at(6, 10),
                 at(94, 10),
-            )],
+            )]
+            .into(),
         };
         let gap_id = gap.id;
         let cut = comp_with(10, vec![adjust.clone(), gap]);

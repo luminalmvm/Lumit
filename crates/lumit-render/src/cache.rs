@@ -446,10 +446,13 @@ impl NestedKeyer for NestedKeys<'_> {
         }
         // Named the way this thread shows models, as the frame around it is.
         let compute = || {
-            frame_key_at(doc, nested, lt, self.quality, self.probes).map(crate::model::named_as_shown)
+            frame_key_at(doc, nested, lt, self.quality, self.probes)
+                .map(crate::model::named_as_shown)
         };
         if !std::sync::Arc::ptr_eq(doc, self.document)
-            || !doc.comp(nested.id).is_some_and(|own| std::ptr::eq(own, nested))
+            || !doc
+                .comp(nested.id)
+                .is_some_and(|own| std::ptr::eq(own, nested))
         {
             return compute();
         }

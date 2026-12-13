@@ -21,11 +21,11 @@ use grow::{grow_offset, grow_size};
 use order::{draw_order, runs_of};
 use shadows::{casts_shadows, shadow_only};
 
-mod bounds;
 mod auxiliary_cache;
-mod layer_inputs;
+mod bounds;
 mod frame;
 mod grow;
+mod layer_inputs;
 mod lighting;
 mod neighbour_textures;
 mod order;

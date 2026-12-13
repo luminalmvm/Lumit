@@ -1569,8 +1569,11 @@ pub fn warm_jobs(doc: &Document) -> Vec<RotoJob> {
     let stroked = |fx: &EffectInstance| !fx.roto.as_ref().is_none_or(RotoBlock::is_empty);
     let append = |out: &mut Vec<_>, media, effects: &[EffectInstance]| {
         if let Some((path, fingerprint)) = source_of(media) {
-            out.extend(lumit_core::roto::brushes(effects).filter(|fx| stroked(fx))
-                .filter_map(|fx| job_for(fx, path.clone(), &fingerprint, false)));
+            out.extend(
+                lumit_core::roto::brushes(effects)
+                    .filter(|fx| stroked(fx))
+                    .filter_map(|fx| job_for(fx, path.clone(), &fingerprint, false)),
+            );
         }
     };
     let mut out = Vec::new();
@@ -1581,8 +1584,10 @@ pub fn warm_jobs(doc: &Document) -> Vec<RotoJob> {
         for layer in &comp.layers {
             match &layer.kind {
                 LayerKind::Precomp { comp } => out.extend(
-                    lumit_core::roto::brushes(&layer.effects).filter(|fx| stroked(fx))
-                        .map(|fx| warm_job_for_comp(fx, *comp))),
+                    lumit_core::roto::brushes(&layer.effects)
+                        .filter(|fx| stroked(fx))
+                        .map(|fx| warm_job_for_comp(fx, *comp)),
+                ),
                 LayerKind::Footage { item } => append(&mut out, *item, &layer.effects),
                 LayerKind::Sequence { clips } => {
                     for clip in clips {

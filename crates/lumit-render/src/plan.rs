@@ -30,8 +30,8 @@ use media_source::media_source;
 use moments::{moment_offset, rebuild_offsets};
 use uuid::Uuid;
 pub(crate) mod comp_clips;
-mod media_source;
 mod media_requirements;
+mod media_source;
 pub(crate) mod moments;
 pub(crate) mod puppet_reference;
 mod synthesis_key;
@@ -530,7 +530,9 @@ pub fn collect_comp_jobs(
             _ => None,
         };
         let worn = match placement {
-            Some(picture) => lumit_core::sequence::transition::read_for_picture(doc, layer, picture),
+            Some(picture) => {
+                lumit_core::sequence::transition::read_for_picture(doc, layer, picture)
+            }
             None => lumit_core::sequence::transition::read_at(doc, layer, lt),
         };
         let layer = worn.as_ref().unwrap_or(layer);
@@ -678,7 +680,8 @@ pub fn collect_comp_jobs(
                     .chain(rebuilt.map(|&tau| (moment_offset(tau, t, comp_dt), tau, whole)))
                     .collect();
                 let shown = placement.unwrap_or_else(|| shown_at(lt));
-                let seen = lumit_core::grade::groups::worn_for_picture(doc, &comp.layers[idx], shown);
+                let seen =
+                    lumit_core::grade::groups::worn_for_picture(doc, &comp.layers[idx], shown);
                 let seen = seen.as_ref().unwrap_or(&comp.layers[idx]);
                 let drawn = !seen.is_adjustment() && crate::overlap::drawn(doc, seen, shown);
                 let drawn_now = drawn && sample_times[idx] == t;
@@ -708,7 +711,9 @@ pub fn collect_comp_jobs(
                     } => [Some(outgoing), Some(incoming)],
                 };
                 let taus: Vec<f64> = moments.iter().map(|&(_, tau, _)| tau).collect();
-                let at_moments = taus.iter().flat_map(|&tau| placements(shown_at(lt_of(tau))));
+                let at_moments = taus
+                    .iter()
+                    .flat_map(|&tau| placements(shown_at(lt_of(tau))));
                 let mut planned = Vec::new();
                 for clip in placements(shown).into_iter().chain(at_moments).flatten() {
                     if !planned.contains(&clip.id) {

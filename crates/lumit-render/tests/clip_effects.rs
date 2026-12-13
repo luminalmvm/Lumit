@@ -139,7 +139,7 @@ fn two_clips(dress: impl Fn(&mut Clip)) -> (Arc<Document>, Uuid) {
     let row = layer(
         "row",
         LayerKind::Sequence {
-            clips: vec![first, clip(1)],
+            clips: vec![first, clip(1)].into(),
         },
     );
     let comp = comp_of(
@@ -161,14 +161,20 @@ fn an_adjustment_clip_processes_the_tracks_below_only_during_its_span() {
     };
     let mut doc = Document::new();
     let (red, green) = (Uuid::now_v7(), Uuid::now_v7());
-    doc.items.push(solid(red, "Red", [1.0, 0.0, 0.0, 1.0], COMP, COMP));
-    doc.items.push(solid(green, "Green", [0.0, 1.0, 0.0, 1.0], COMP, COMP));
+    doc.items
+        .push(solid(red, "Red", [1.0, 0.0, 0.0, 1.0], COMP, COMP));
+    doc.items
+        .push(solid(green, "Green", [0.0, 1.0, 0.0, 1.0], COMP, COMP));
     let sec = Rational::new(1, 1).unwrap();
     let mut adjustment = Clip::new(ClipSource::Adjustment, Rational::ZERO, sec, sec, sec);
-    adjustment.effects.push(lumit_core::fx::builtins::instantiate("invert").unwrap());
+    adjustment
+        .effects
+        .push(lumit_core::fx::builtins::instantiate("invert").unwrap());
     let mut coverage = comp_of("Coverage", vec![]);
     let mut coverage_layer = lumit_core::edits::adjustment_layer(&coverage);
-    coverage_layer.masks.push(lumit_core::mask::Mask::rectangle(0.0, 0.0, 36.0, 64.0));
+    coverage_layer
+        .masks
+        .push(lumit_core::mask::Mask::rectangle(0.0, 0.0, 36.0, 64.0));
     coverage.layers.push(coverage_layer);
     adjustment.adjustment_coverage = Some(coverage.id);
     let coverage_id = coverage.id;
@@ -195,7 +201,12 @@ fn an_adjustment_clip_processes_the_tracks_below_only_during_its_span() {
         GraphNode::Fx(invert),
     ]);
     for (from, to) in [(input, invert_id), (invert_id, out)] {
-        graph.edges.push(GraphEdge { from, from_port: "output".into(), to, to_port: "input".into() });
+        graph.edges.push(GraphEdge {
+            from,
+            from_port: "output".into(),
+            to,
+            to_port: "input".into(),
+        });
     }
     let mut node_comp = comp_of("Node adjustment", vec![]);
     let mut node_effect = lumit_core::fx::builtins::instantiate("node_graph").unwrap();
@@ -203,11 +214,21 @@ fn an_adjustment_clip_processes_the_tracks_below_only_during_its_span() {
     node_comp.graph = Some(graph);
     doc.items.push(ProjectItem::Composition(node_comp));
     let mut node_adjustment = Clip::new(
-        ClipSource::Adjustment, Rational::ZERO, sec, Rational::new(3, 1).unwrap(), sec);
+        ClipSource::Adjustment,
+        Rational::ZERO,
+        sec,
+        Rational::new(3, 1).unwrap(),
+        sec,
+    );
     node_adjustment.effects.push(node_effect);
     let picture = layer("Picture", LayerKind::Solid { def: red });
     let title = layer("Title", LayerKind::Solid { def: green });
-    let row = layer("Adjustment", LayerKind::Sequence { clips: vec![adjustment, node_adjustment] });
+    let row = layer(
+        "Adjustment",
+        LayerKind::Sequence {
+            clips: vec![adjustment, node_adjustment].into(),
+        },
+    );
     let lower = comp_of("Below", vec![title.clone(), row.clone(), picture.clone()]);
     let higher = comp_of("Above", vec![row, title, picture]);
     let lower_id = lower.id;
@@ -223,16 +244,23 @@ fn an_adjustment_clip_processes_the_tracks_below_only_during_its_span() {
     assert!(original[0] < 30 && original[1] > 200 && original[2] < 30);
     assert_eq!(sample(&doc, lower_id, 90, 12), original);
     let adjusted = sample(&doc, higher_id, 90, 12);
-    assert!(adjusted[0] > 200 && adjusted[1] < 30 && adjusted[2] > 200, "{adjusted:?}");
+    assert!(
+        adjusted[0] > 200 && adjusted[1] < 30 && adjusted[2] > 200,
+        "{adjusted:?}"
+    );
     assert_eq!(sample(&doc, higher_id, 90, 54), original);
     assert_eq!(sample(&doc, higher_id, 150, 12), original);
     assert_eq!(sample(&doc, higher_id, 210, 54), adjusted);
 
     let mut moved = doc.as_ref().clone();
-    let coverage = moved.items.iter_mut().find_map(|item| match item {
-        ProjectItem::Composition(comp) if comp.id == coverage_id => Some(comp),
-        _ => None,
-    }).unwrap();
+    let coverage = moved
+        .items
+        .iter_mut()
+        .find_map(|item| match item {
+            ProjectItem::Composition(comp) if comp.id == coverage_id => Some(comp),
+            _ => None,
+        })
+        .unwrap();
     coverage.layers[0].transform.position_x = lumit_core::anim::Property::fixed(56.0);
     let moved = Arc::new(moved);
     assert_eq!(sample(&moved, higher_id, 90, 12), original);
@@ -275,6 +303,39 @@ fn a_clips_effects_and_blend_reach_that_clip_alone() {
         "and leaves the frames of the next clip alone"
     );
 
+    let mut indexed = inverted.clone();
+    let row = &mut Arc::make_mut(&mut indexed).comp_mut(comp).unwrap().layers[0];
+    let LayerKind::Sequence { clips } = &mut row.kind else {
+        panic!("missing row")
+    };
+    let source = clips[1].source;
+    for second in 2..32 {
+        clips.push(Clip::new(
+            source,
+            Rational::ZERO,
+            Rational::new(1, 1).unwrap(),
+            Rational::new(second, 1).unwrap(),
+            Rational::new(1, 1).unwrap(),
+        ));
+    }
+    assert_eq!(centre(&indexed, comp, 30), cyan);
+    let mut quieter = indexed.clone();
+    Arc::make_mut(&mut quieter)
+        .comp_mut(comp)
+        .unwrap()
+        .master_volume_db = -12.0;
+    assert_eq!(centre(&quieter, comp, 30), cyan);
+    let mut moved = quieter.clone();
+    let row = &mut Arc::make_mut(&mut moved).comp_mut(comp).unwrap().layers[0];
+    let LayerKind::Sequence { clips } = &mut row.kind else {
+        panic!("missing row")
+    };
+    clips[0].place_start = Rational::new(1, 1).unwrap();
+    clips[1].place_start = Rational::ZERO;
+    assert_eq!(centre(&moved, comp, 30), red);
+    assert_eq!(centre(&moved, comp, 90), cyan);
+    assert_eq!(centre(&indexed, comp, 30), cyan);
+
     let (bypassed, comp) = two_clips(|c| {
         c.effects
             .push(lumit_core::fx::builtins::instantiate("invert").unwrap());
@@ -307,7 +368,7 @@ fn a_clips_effects_run_on_its_own_picture_through_a_dissolve() {
     let row = layer(
         "row",
         LayerKind::Sequence {
-            clips: vec![first, clip(1, 2)],
+            clips: vec![first, clip(1, 2)].into(),
         },
     );
     let mix = |lt: f64| {

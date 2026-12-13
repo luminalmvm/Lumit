@@ -23,7 +23,9 @@ fn sequence(clips: Vec<Clip>) -> Layer {
         markers: Vec::new(),
         id: Uuid::now_v7(),
         name: "row".into(),
-        kind: LayerKind::Sequence { clips },
+        kind: LayerKind::Sequence {
+            clips: clips.into(),
+        },
         in_point: CompTime(Rational::ZERO),
         out_point: CompTime(second(3)),
         start_offset: CompTime(Rational::ZERO),

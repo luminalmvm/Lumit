@@ -252,7 +252,13 @@ fn sequence_layer(
     opacity: f64,
 ) -> lumit_core::model::Layer {
     let (start, end) = clips_span(&clips).unwrap_or((Rational::ZERO, rat(FRAMES, FPS)));
-    let mut l = layer(name, LayerKind::Sequence { clips }, end);
+    let mut l = layer(
+        name,
+        LayerKind::Sequence {
+            clips: clips.into(),
+        },
+        end,
+    );
     l.in_point = CompTime(start);
     l.audio_only = audio_only;
     // A picture row's sound is the linked clip on a sound row, so the picture

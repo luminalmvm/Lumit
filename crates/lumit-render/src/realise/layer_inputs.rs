@@ -87,9 +87,9 @@ impl Realiser<'_> {
             }
             let _trace = self.ctx.trace_span("layer matte");
             let index = output.textures.len();
-            output
-                .textures
-                .push(Some(self.matte_texture(width, height, cam_mat, matte, region)));
+            output.textures.push(Some(
+                self.matte_texture(width, height, cam_mat, matte, region),
+            ));
             output.owned.push(index);
             if let Some(key) = key {
                 made.entry(key).or_insert((index, matte));

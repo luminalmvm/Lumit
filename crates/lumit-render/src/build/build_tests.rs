@@ -288,7 +288,7 @@ fn collapsed_precomp_splices_inner_draws_with_parent_placement() {
         .checked_div(Rational::new(2, 1).unwrap())
         .unwrap();
     let (left, right) = clips[0].cut(mid).expect("split");
-    *clips = vec![left, right];
+    *clips = vec![left, right].into();
     for at in [0.0, mid.to_f64()] {
         let shots = build_comp_draws(
             &std::sync::Arc::new(doc.clone()),

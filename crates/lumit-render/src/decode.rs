@@ -1,5 +1,5 @@
-use source::DecodedSource;
 use frame_cache::FrameCacheKey;
+use source::DecodedSource;
 use std::borrow::Borrow;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -639,9 +639,9 @@ impl DecodePool {
     /// Copy `item`'s `frame` at this width out of the cache rather than hand
     /// it over, as a later frame reads it too.
     pub fn keep(&mut self, item: Uuid, frame: usize, target_width: Option<u32>) {
-        if let Some(held) = self
-            .frame_cache
-            .peek_mut(&FrameCacheKey::Footage(item, frame, target_width, None))
+        if let Some(held) =
+            self.frame_cache
+                .peek_mut(&FrameCacheKey::Footage(item, frame, target_width, None))
         {
             held.once = false;
         }

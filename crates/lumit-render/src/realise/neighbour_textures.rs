@@ -24,8 +24,9 @@ use std::sync::{Arc, Weak};
 use crate::draw::CompLayerDraw;
 use lumit_core::fx::temporal::FlowWant;
 
+type TextureSamples = Vec<(i32, wgpu::Texture)>;
+
 impl super::Realiser<'_> {
-    #[allow(clippy::type_complexity)]
     pub(super) fn measure_below_flow(
         &self,
         l: &CompLayerDraw,
@@ -33,7 +34,7 @@ impl super::Realiser<'_> {
         width: u32,
         height: u32,
         background: [f64; 4],
-    ) -> (Vec<(i32, wgpu::Texture)>, Vec<(i32, wgpu::Texture)>) {
+    ) -> (TextureSamples, TextureSamples) {
         let mut neighbours = Vec::with_capacity(l.flow_below.len());
         let mut fields = Vec::with_capacity(l.flow_below.len());
         for (offset, draws, camera, measure) in &l.flow_below {
@@ -67,10 +68,7 @@ impl super::Realiser<'_> {
         engine.field_texture(&self.ctx, a, b, &set, turned)
     }
 
-    pub(super) fn decoded_fields(
-        &self,
-        layer: &crate::draw::CompLayerDraw,
-    ) -> Vec<(i32, wgpu::Texture)> {
+    pub(super) fn decoded_fields(&self, layer: &crate::draw::CompLayerDraw) -> TextureSamples {
         layer
             .flow_fields
             .iter()
@@ -91,7 +89,7 @@ impl super::Realiser<'_> {
         neighbours: &[(i32, wgpu::Texture)],
         motion: &[i32],
         colour_space: &Option<String>,
-    ) -> (Vec<(i32, wgpu::Texture)>, Vec<(i32, wgpu::Texture)>) {
+    ) -> (TextureSamples, TextureSamples) {
         let mut fields = self.decoded_fields(layer);
         let samples = neighbours
             .iter()
@@ -302,7 +300,7 @@ impl NeighbourTextures {
         format: lumit_media::decode::PixelFormat,
         colour_space: &Option<String>,
         upload: impl Fn(&[u8], u32, u32) -> wgpu::Texture,
-    ) -> Vec<(i32, wgpu::Texture)> {
+    ) -> TextureSamples {
         frames
             .iter()
             .map(|(offset, pixels, w, h)| {

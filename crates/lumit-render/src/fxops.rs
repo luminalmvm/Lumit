@@ -841,26 +841,23 @@ pub fn run_ops(
     // nobody named must not be filed under a name that omits it.
     let subs_before = fx.flare_substitutions();
     let active_cache = cache.filter(|(store, _)| store.borrow().enabled());
-    let keys: Vec<Option<u128>> = active_cache.map_or_else(
-        Vec::new,
-        |(_, input_key)| {
-            op_keys(
-                input_key,
-                w,
-                h,
-                subs_before,
-                ops,
-                !neighbours.is_empty(),
-                tables,
-                layer_inputs,
-                flare_lens,
-                mattes,
-                mask_paths,
-                points_schedules,
-                side,
-            )
-        },
-    );
+    let keys: Vec<Option<u128>> = active_cache.map_or_else(Vec::new, |(_, input_key)| {
+        op_keys(
+            input_key,
+            w,
+            h,
+            subs_before,
+            ops,
+            !neighbours.is_empty(),
+            tables,
+            layer_inputs,
+            flare_lens,
+            mattes,
+            mask_paths,
+            points_schedules,
+            side,
+        )
+    });
     // The longest held prefix, found from the *last* op backwards: an edit
     // to the last effect is the common case, and it is answered by the op
     // before it in one lookup.
