@@ -78,6 +78,12 @@ which opens a lane drawing the layer's sound. The drawing is trimmed and retimed
 the layer. Clips inside an open [Sequence layer](/use/sequence-layers/) draw theirs inside
 their own box.
 
+Cut, Audio and the Compositing Timeline share the source waveform. Trimming,
+slipping or retiming changes which part of the source is drawn. Zooming shows more
+detail from the same source, and moving between pages reuses what has already loaded.
+The Compositing Timeline opens **Wave** by default. Choose **Stack** for frequency
+bands or **Spectral** for a spectrogram from the lane's mode control.
+
 `L` opens the Audio group of the selected layers. Pressed twice within half a second it
 opens the waveform as well, and a third press shuts the layer. **Reveal Volume** in
 [Settings ▸ Shortcuts](/use/settings/) opens the Audio group alone, and has no key until it
@@ -201,8 +207,11 @@ effects under an **Audio** heading at the foot of the stack. A clip can carry au
 of its own, added in the [Audio timeline](/panels/audio/#a-clips-header).
 
 - A clip's audio effects run before its layer's, and both run before Volume and Pan.
-- On a Sequence layer the layer's audio effects process each clip separately.
+- On a Sequence layer the layer's audio effects process the sum of its clips.
 - On a Precomp layer they process the whole sound of the nested composition.
+
+Adjust ordinary inserts such as EQ and compression while playback runs. Lumit
+processes the sound near the playhead.
 
 The built-in ones each have a page under [Effects ▸ Audio](/effects/#audio):
 [Gain](/effects/audio/gain/), [Stereo width](/effects/audio/stereo-width/),
@@ -225,6 +234,11 @@ Installed CLAP and VST3 plugins are offered beside them. See
 sound. [Voice isolation](/effects/audio/voice-isolation/) keeps the speech and turns
 everything else down. Each has a switch that plays only what it takes away. See
 [Cleaning up a noisy shot and its sound](/tutorials/clean-up-a-noisy-shot/).
+
+On a clip, adaptive Noise reduction and Voice isolation analyse the sound in the
+background when they are the first audio effect. You can play and edit while the
+analysis runs. Once it is ready, adjusting the reduction or voice level reuses the
+result. Changing which sound the effect receives can require a new analysis.
 
 ## Audio offset
 

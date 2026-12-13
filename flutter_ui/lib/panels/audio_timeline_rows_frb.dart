@@ -542,7 +542,11 @@ class AudioTrackOutlineRow extends StatelessWidget {
   Widget _laneChip(LumitTheme t, bool over) {
     final spectral = laneMode == LaneMode.spectral;
     return LumitTooltip(
-      message: spectral ? l10n.laneModeSpectral : l10n.laneModeWave,
+      message: switch (laneMode) {
+        LaneMode.wave => l10n.laneModeWave,
+        LaneMode.stack => l10n.laneModeStack,
+        LaneMode.spectral => l10n.laneModeSpectral,
+      },
       child: HoverMark(
         builder: (context, lit) => GestureDetector(
           key: ValueKey<String>('atl-lane-mode-${track.id}'),
@@ -550,7 +554,7 @@ class AudioTrackOutlineRow extends StatelessWidget {
           onTap: onCycleLaneMode,
           child: Center(
             child: Opacity(
-              opacity: spectral || over ? 1 : 0,
+              opacity: laneMode != LaneMode.wave || over ? 1 : 0,
               child: Container(
                 width: audioTrackChipWidth,
                 height: iconSize,

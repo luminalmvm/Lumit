@@ -50,13 +50,13 @@ int waveBuckets(WaveformRequest request) => min(request.buckets,
 /// stack while it resolves, else the full wave, and the samples beside it
 /// once they stand apart.
 Future<BridgeAudioPeaks> trackPeaks(LayerReference layer,
-        WaveformRequest request, double secondsPerPixel) =>
+        WaveformRequest request, double secondsPerPixel, {bool multiwave = true}) =>
     layer
         .audioPeaks(
           startSeconds: request.startSeconds,
           endSeconds: request.endSeconds,
           buckets: waveBuckets(request),
-          multiwave: waveBandsResolve(secondsPerPixel),
+          multiwave: multiwave && waveBandsResolve(secondsPerPixel),
         )
         .then((peaks) => withSamples(peaks, secondsPerPixel, request,
             (a, b) => layer.audioSamples(startSeconds: a, endSeconds: b)));

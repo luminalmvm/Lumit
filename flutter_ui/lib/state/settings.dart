@@ -484,12 +484,6 @@ class InterfaceSettings {
 
   /// Whether a waveform draws as the three-band **multiwave** stack rather
   /// than one plain wave.
-  ///
-  /// On by default: a single wave says how loud a moment is and nothing about
-  /// what is in it, and a mastered track is one solid block whichever
-  /// instrument is playing. The stack splits it into bass, middle and treble,
-  /// so a kick and a hi-hat are told apart at a glance — which is what an edit
-  /// is aimed at. Off gives the plain wave back, unchanged.
   bool multiwaveWaveforms;
 
   /// Whether a style's see-through fills are drawn solid and nothing behind
@@ -706,7 +700,7 @@ class InterfaceSettings {
     this.playheadStaysOnStop = false,
     this.newKeyframes = NewKeyframes.neighbours,
     this.pasteLayersAtOriginalTime = false,
-    this.multiwaveWaveforms = true,
+    this.multiwaveWaveforms = false,
     this.reduceTransparency = false,
     this.waveformsFromBottom = false,
     this.waveformScale = WaveformScale.squareRoot,
@@ -897,10 +891,7 @@ class InterfaceSettings {
         // settings file written before this field existed already did.
         pasteLayersAtOriginalTime:
             j['paste_layers_at_original_time'] as bool? ?? false,
-        // Absent means on: the multiwave stack is the new default,
-        // and a settings file written before this field existed should get
-        // the better picture rather than be pinned to the old one.
-        multiwaveWaveforms: j['multiwave_waveforms'] as bool? ?? true,
+        multiwaveWaveforms: j['multiwave_waveforms'] as bool? ?? false,
         reduceTransparency: j['reduce_transparency'] as bool? ?? false,
         // Absent means off: centred is what a settings file written before
         // this field existed was already drawing.

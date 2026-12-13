@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart'
     show ValueNotifier, Listenable, listEquals;
 import '../src/rust/api/layer.dart';
 import 'waveform_reveal.dart';
+import 'waveform_frb.dart' show WaveformStyle, waveformAmplitude;
 
 const _rate = 48000;
 const _block = 64;
@@ -452,6 +453,15 @@ class SourceWaveViews {
     _pump();
   }
 
+  void keepRow(String row, Set<String> visible) {
+    if (_disposed) return;
+    keep({
+      ...visible,
+      for (final entry in _views.entries)
+        if (entry.value.row != row) entry.key,
+    });
+  }
+
   Future<void> _restoreRun(
       _Key key, int pages, bool background, SourceWaveRestore read) async {
     _restoring = true;
@@ -612,7 +622,7 @@ class SourceWaveViews {
   // descend into PCM when available. Every intermediate zoom uses this same
   // query, and a full-page accelerator gives the same result as its cells.
   void paint(Canvas canvas, String id, Rect box, double left, double right,
-      double spp, double slip, double gainDb, Color ink) {
+      double spp, double slip, double gainDb, Color ink, {WaveformStyle? style, Color? full}) {
     final v = _views[id];
     if (v == null || right <= left || box.height <= 1) return;
     final width = (right - left).ceil();
@@ -633,7 +643,7 @@ class SourceWaveViews {
     }
 
     final geometry =
-        (v.source, v.mapping, box, left, right, spp, slip, gainDb, ink, query);
+        (v.source, v.mapping, box, left, right, spp, slip, gainDb, ink, query, style, full);
     final moving = query == null && animate && _arrived.keys.any(v.includes);
     if (_pictures[id] case final cached?
         when !moving && cached.$1 == geometry) {
@@ -671,11 +681,12 @@ class SourceWaveViews {
     final recorder = PictureRecorder();
     canvas = Canvas(recorder);
     final now = _clock.elapsedMicroseconds / 1000;
-    final gain = math.pow(10, gainDb / 80).toDouble();
+    final gain = math.pow(10, gainDb / (style == null ? 80 : 20)).toDouble();
     final outlines = [<Offset>[], <Offset>[]],
         bottoms = [<Offset>[], <Offset>[]];
     final cores = [<Offset>[], <Offset>[]], bases = [<Offset>[], <Offset>[]];
     final outer = Path(), inner = Path();
+    final overload = full == null ? null : Path();
 
     void close(int c) {
       if (outlines[c].isEmpty) return;
@@ -736,14 +747,24 @@ class SourceWaveViews {
         }
         final top = box.top + (separate ? c * h : 0);
         double y(double val) =>
-            top + h * (.86 + growth * (-.36 - .47 * display(val) * gain));
+          style == null
+            ? top + h * (.86 + growth * (-.36 - .47 * display(val) * gain))
+            : top + h * (style.fromBottom
+                ? 1 - growth * .94 * waveformAmplitude((val.abs() * gain).clamp(0, 1), style.scale)
+                : .5 - growth * .47 * waveformAmplitude((val * gain).clamp(-1, 1), style.scale));
         final rms = math.sqrt(e.squares / e.count);
         final mid = ((l - origin) + (r - origin)) * .5;
-        final peak = y(e.high), floor = y(e.low);
+        final rectified = style?.fromBottom ?? false;
+        final peak = y(rectified ? math.max(e.low.abs(), e.high.abs()) : e.high);
+        final floor = y(rectified ? 0 : e.low);
+        if (overload != null && math.max(e.low.abs(), e.high.abs()) * gain >= 1) {
+          overload.moveTo(mid, peak);
+          overload.lineTo(mid, floor);
+        }
         outlines[c].add(Offset(mid, peak));
         bottoms[c].add(Offset(mid, floor));
-        cores[c].add(Offset(mid, y(rms.clamp(e.low, e.high))));
-        bases[c].add(Offset(mid, y((-rms).clamp(e.low, e.high))));
+        cores[c].add(Offset(mid, y(rectified ? rms : rms.clamp(e.low, e.high))));
+        bases[c].add(Offset(mid, y(rectified ? 0 : (-rms).clamp(e.low, e.high))));
       }
       a = b;
     }
@@ -762,6 +783,9 @@ class SourceWaveViews {
           ..color = ink
           ..style = PaintingStyle.stroke
           ..strokeWidth = .7);
+    if (full != null && overload != null) {
+      canvas.drawPath(overload, Paint()..color = full..style = PaintingStyle.stroke);
+    }
     canvas.restore();
     final picture = recorder.endRecording();
     draw(picture);

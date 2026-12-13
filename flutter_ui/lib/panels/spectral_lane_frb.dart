@@ -41,7 +41,7 @@ class LaneModes extends ChangeNotifier {
   /// What a layer with no choice of its own shows — the Settings multiwave
   /// toggle, handed in by the panel that reads it (read once, not per row
   /// build).
-  bool stackDefault = true;
+  bool stackDefault = false;
 
   LaneMode of(String layerId) =>
       _byLayer[layerId] ?? (stackDefault ? LaneMode.stack : LaneMode.wave);

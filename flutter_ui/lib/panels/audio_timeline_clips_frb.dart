@@ -42,6 +42,7 @@ import 'spectral_lane_frb.dart';
 import 'timeline_bar_frb.dart' show BarGrab, barGrabAt;
 import 'timeline_extras_frb.dart';
 import 'timeline_snap.dart';
+import 'timeline_source_wave.dart';
 import 'volume_band_frb.dart';
 import 'waveform_frb.dart';
 import 'waveform_view.dart';
@@ -279,6 +280,8 @@ class AudioClipStrip extends StatefulWidget {
   final void Function(BridgeClip clip, BuildContext at)? onToggleOpen;
 
   final ValueNotifier<Map<String, BridgeAudioPeaks>>? waves;
+  final TimelineSourceWaves? sourceWaves;
+  final int mediaRevision;
 
   const AudioClipStrip({
     super.key,
@@ -306,6 +309,8 @@ class AudioClipStrip extends StatefulWidget {
     this.onAddEffect,
     this.onToggleOpen,
     this.waves,
+    this.sourceWaves,
+    this.mediaRevision = 0,
   });
 
   @override
@@ -352,6 +357,10 @@ class _AudioClipStripState extends State<AudioClipStrip> {
   }
 
   final _waveReads = WaveformReads();
+  String get _waveRow => 'audio-clip:${widget.track.id}';
+  bool _sourceBacked(BridgeClip clip) => widget.sourceWaves != null &&
+      widget.mode == LaneMode.wave && clip.audible && !clipHolds(clip) &&
+      TimelineSourceWaves.canDrawClip(clip);
   bool _waveFrame = false;
 
   void _queueWaves() {
@@ -360,10 +369,12 @@ class _AudioClipStripState extends State<AudioClipStrip> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _waveFrame = false;
       if (!mounted || _drag != null) return;
+      final visible = <String>{};
       for (final clip in _clips) {
         final (left, width) = _place(clip);
-        _wantPicture(clip, left, width);
+        _wantPicture(clip, left, width, visible);
       }
+      widget.sourceWaves?.views.keepRow(_waveRow, visible);
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   }
@@ -381,6 +392,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
   void dispose() {
     widget.hScroll?.removeListener(_queueWaves);
     _waveReads.clear();
+    widget.sourceWaves?.views.keepRow(_waveRow, {});
     _escape.dispose();
     _over.dispose();
     super.dispose();
@@ -663,7 +675,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
   /// Ask for the summary of the part of [clip] that is on screen, at one bucket
   /// per pixel column of it, so a clip's picture gains detail as the lanes zoom
   /// in rather than stretching the one it was given first.
-  void _wantPicture(BridgeClip clip, double left, double width) {
+  void _wantPicture(BridgeClip clip, double left, double width, Set<String> visible) {
     final id = clip.id.toString();
     // A clip whose sound was detached is heard from the clip that took it,
     // and draws no wave of its own. A hold plays silence.
@@ -687,6 +699,17 @@ class _AudioClipStripState extends State<AudioClipStrip> {
       if (_waveReads.forget(id)) _keys.remove(id);
       return;
     }
+    if (_sourceBacked(clip)) {
+      visible.add(id);
+      _keys.remove(id);
+      _waveReads.forget(id);
+      _peaks.remove(id);
+      _spectra.remove(id);
+      widget.sourceWaves!.clip(id, _waveRow, widget.track.entry.layer, clip,
+          (from - left) * secondsPerPixel, (to - left) * secondsPerPixel,
+          secondsPerPixel, revision: widget.mediaRevision);
+      return;
+    }
     // A clip's own placed clock, which is the clock both engine calls bucket
     // in, and the clock the picture is painted from.
     final localStart = _originOf(clip);
@@ -699,7 +722,7 @@ class _AudioClipStripState extends State<AudioClipStrip> {
     // The trim and the map are part of the key: both change which source
     // moments the buckets stand for, and neither moves the clip's box.
     // Close in the bands are the filtered signal, so the full wave is asked.
-    final bands = widget.style.needsBands && waveBandsResolve(secondsPerPixel);
+    final bands = widget.mode == LaneMode.stack && waveBandsResolve(secondsPerPixel);
     final key = '${widget.mode.name}|${request.key}|${clip.startFrame}'
         '|${clip.endFrame}|${clip.source}|${rationalSeconds(clip.sourceIn)}|${rationalSeconds(clip.sourceOut)}'
         '|${clip.retime.hashCode}|${clip.angle}|${clip.waveformStreams?.join(',')}|$bands';
@@ -1014,7 +1037,26 @@ class _AudioClipStripState extends State<AudioClipStrip> {
                 right: width,
                 height: height,
               )
-            : WaveformView(
+            : _sourceBacked(clip)
+              ? RepaintBoundary(
+                  key: ValueKey<String>('atl-clip-wave-${clip.id}'),
+                  child: CustomPaint(painter: SourceWavePainter(
+                    views: widget.sourceWaves!.views,
+                    id: id,
+                    row: _waveRow,
+                    scroll: widget.hScroll,
+                    contentLeft: boxLeft,
+                    start: 0,
+                    end: width,
+                    step: secondsPerPixel,
+                    shift: originSeconds - rationalSeconds(clip.placeStart),
+                    colour: label.withValues(alpha: .88),
+                    full: t.error,
+                    style: widget.style,
+                    gainDb: clip.gainDb + widget.track.entry.info.audioGainDb,
+                  )),
+                )
+              : WaveformView(
                 paintKey: ValueKey<String>('atl-clip-wave-${clip.id}'),
                 peaks: _peaks[id],
                 painter: (peaks, reveal) => WaveformPainter(

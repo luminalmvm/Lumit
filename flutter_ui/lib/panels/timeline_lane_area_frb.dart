@@ -20,6 +20,7 @@ import 'expression_editor.dart';
 import 'key_block.dart';
 import 'graph_editor_frb.dart';
 import 'graph_maths.dart';
+import 'timeline_source_wave.dart';
 import 'timeline_extras_frb.dart';
 import 'sequence_view_frb.dart';
 import '../state/caption_tracks.dart';
@@ -227,6 +228,8 @@ class LayerArea extends StatelessWidget {
   /// themselves: a summary arriving repaints the lanes and rebuilds no part of
   /// the table ([AudioLaneSummaries]).
   final AudioLaneSummaries summaries;
+  final TimelineSourceWaves? sourceWaves;
+  final int mediaRevision;
 
   /// How waveforms draw — the lanes' own answer, handed down so
   /// an open Sequence view's clips agree with it.
@@ -377,6 +380,8 @@ class LayerArea extends StatelessWidget {
     this.hScroll,
     this.onClipPreview,
     required this.summaries,
+    this.sourceWaves,
+    this.mediaRevision = 0,
     required this.waveformStyle,
     required this.fps,
     required this.axis,
@@ -1009,6 +1014,8 @@ class LayerArea extends StatelessWidget {
                                       if (rows[i].sequenceExtra != null &&
                                           !rows[i].captions)
                                         SequenceViewFrb(
+                                          sourceWaves: sourceWaves,
+                                          mediaRevision: mediaRevision,
                                           key: ValueKey<String>(
                                               'tl-seq-${rows[i].id}'),
                                           entry: rows[i].entry,
@@ -1290,6 +1297,23 @@ class LayerArea extends StatelessWidget {
                       right: axis.xOf(outFrame),
                       height: t.density.laneRow * 2,
                     ),
+                  ),
+                )
+              else if (mode == LaneMode.wave && sourceWaves != null &&
+                  TimelineSourceWaves.directLayer(entry.info) != null)
+                CustomPaint(
+                  key: ValueKey<String>('tl-wave-$id'),
+                  size: Size(axis.width, t.density.laneRow),
+                  painter: SourceWavePainter(
+                    views: sourceWaves!.views, id: id, row: 'compositing-layers',
+                    scroll: hScroll, contentLeft: 0,
+                    start: axis.xOf(inFrame), end: axis.xOf(outFrame),
+                    step: secondsPerPixel,
+                    shift: (inFrame - entry.info.inFrame.toInt()) / fps +
+                        rationalSeconds(span.startOffset) - startOffset,
+                    colour: t.waveform.rest, style: waveformStyle,
+                    full: t.error,
+                    gainDb: entry.info.audioGainDb, height: t.density.laneRow * 2,
                   ),
                 )
               else

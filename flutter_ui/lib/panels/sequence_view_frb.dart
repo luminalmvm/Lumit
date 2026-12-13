@@ -31,7 +31,7 @@ import '../state/copies.dart' show shownClipLabel, shownClipStripName;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/escape_ladder.dart';
-import 'audio_timeline_clips_frb.dart' show audioClipHeader;
+import 'audio_timeline_clips_frb.dart' show audioClipHeader, clipHolds;
 import 'audio_timeline_zoom.dart' show waveBandsResolve, waveBuckets;
 import 'cut_timeline_panel_frb.dart' show CutClipMenu;
 import 'cut_timeline_tracks.dart'
@@ -40,6 +40,7 @@ import 'graph_maths.dart';
 import 'speed_envelope.dart';
 import 'timeline_disclosure.dart';
 import 'timeline_extras_frb.dart';
+import 'timeline_source_wave.dart';
 import 'waveform_frb.dart';
 import 'waveform_view.dart';
 
@@ -74,6 +75,8 @@ const double _clipInset = 2;
 
 class SequenceViewFrb extends StatefulWidget {
   final BridgeLayerEntry entry;
+  final TimelineSourceWaves? sourceWaves;
+  final int mediaRevision;
 
   /// The comp the layer is in, which is who knows what footage a clip plays.
   /// Without it the envelope draws no every-frame guide.
@@ -130,6 +133,8 @@ class SequenceViewFrb extends StatefulWidget {
   const SequenceViewFrb({
     super.key,
     required this.entry,
+    this.sourceWaves,
+    this.mediaRevision = 0,
     this.comp,
     required this.axis,
     required this.fps,
@@ -216,6 +221,9 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   final Map<String, String> _peakKeys = {};
 
   final _waveReads = WaveformReads();
+  String get _waveRow => 'compositing-clips:${widget.entry.layer.internallayerId}';
+  bool _sourceBacked(BridgeClip clip) => widget.sourceWaves != null && clip.audible &&
+      !clipHolds(clip) && TimelineSourceWaves.canDrawClip(clip);
   bool _waveFrame = false;
 
   void _queueWaves() {
@@ -224,10 +232,12 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _waveFrame = false;
       if (!mounted || _drag != null) return;
+      final visible = <String>{};
       for (final clip in _clips) {
         final (left, width) = _place(clip);
-        _wantPeaks(clip, left, width);
+        _wantPeaks(clip, left, width, visible);
       }
+      widget.sourceWaves?.views.keepRow(_waveRow, visible);
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   }
@@ -245,6 +255,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   void dispose() {
     widget.hScroll?.removeListener(_queueWaves);
     _waveReads.clear();
+    widget.sourceWaves?.views.keepRow(_waveRow, {});
     _ui?.cutClip.removeListener(_onPick);
     _ui?.timelineClipIds.removeListener(_onPick);
     _escapeRelease?.call();
@@ -256,9 +267,9 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   /// Timeline zooms in, rather than stretching the summary it was given first.
   ///
   /// Off the build and claimed before the fetch starts.
-  void _wantPeaks(BridgeClip clip, double left, double width) {
+  void _wantPeaks(BridgeClip clip, double left, double width, Set<String> visible) {
     final id = clip.id.toString();
-    if (clip.sourceIsSolid || clip.sourceIsAdjustment ||
+    if (!clip.audible || clipHolds(clip) || clip.sourceIsSolid || clip.sourceIsAdjustment ||
         (clip.sourceIsComp && clip.angle == null)) {
       _waveReads.forget(id);
       _peakKeys.remove(id);
@@ -281,6 +292,16 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     final to = math.min(left + width, viewLeft + viewWidth);
     if (!(to > from)) {
       if (_waveReads.forget(id)) _peakKeys.remove(id);
+      return;
+    }
+    if (_sourceBacked(clip)) {
+      visible.add(id);
+      _waveReads.forget(id);
+      _peakKeys.remove(id);
+      _peaks.remove(id);
+      widget.sourceWaves!.clip(id, _waveRow, widget.entry.layer, clip,
+          (from - left) * secondsPerPixel, (to - left) * secondsPerPixel,
+          secondsPerPixel, revision: widget.mediaRevision);
       return;
     }
     // Clip-local placed seconds start at the clip's own place_start, which is
@@ -709,7 +730,22 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                 if (sound)
                   Positioned.fill(
                   top: width >= 25 ? header : 0,
-                  child: WaveformView(
+                  child: _sourceBacked(clip)
+                    ? RepaintBoundary(
+                        key: ValueKey<String>('seq-wave-${clip.id}'),
+                        child: CustomPaint(painter: SourceWavePainter(
+                          views: widget.sourceWaves!.views, id: clip.id.toString(),
+                          row: _waveRow, scroll: widget.hScroll, contentLeft: left,
+                          start: 0, end: width,
+                          step: widget.axis.perFrame <= 0 || widget.fps <= 0
+                              ? 0 : 1 / (widget.axis.perFrame * widget.fps),
+                          shift: originSeconds - rationalSeconds(clip.placeStart),
+                          colour: label.withValues(alpha: .88), style: widget.style,
+                          full: t.error,
+                          gainDb: clip.gainDb + widget.entry.info.audioGainDb,
+                        )),
+                      )
+                    : WaveformView(
                     paintKey: ValueKey<String>('seq-wave-${clip.id}'),
                     peaks: _peaks[clip.id.toString()],
                     painter: (peaks, reveal) => WaveformPainter(

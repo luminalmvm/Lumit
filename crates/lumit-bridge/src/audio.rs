@@ -165,6 +165,8 @@ struct AudioState {
     prime_at: Option<(Uuid, f64)>,
     pending_prepare: Option<(Uuid, Arc<Document>, u64)>,
     build: Option<(Uuid, std::sync::Weak<Document>, Arc<AtomicBool>)>,
+    analysis_busy: bool,
+    pending_analysis: Option<lumit_render::mix::analysis::ClipAnalysisWork>,
     /// The audio-jobs walk with its has-audio probe cache. Taken out of the
     /// state (never probed under the lock) by the worker and put back.
     jobs: AudioJobsBuilder,
@@ -214,6 +216,8 @@ impl AudioState {
             prime_at: None,
             pending_prepare: None,
             build: None,
+            analysis_busy: false,
+            pending_analysis: None,
             jobs: AudioJobsBuilder::new(),
             bakes: lumit_render::mix::live::RackBakes::default(),
             starved: 0,
@@ -508,6 +512,29 @@ fn run_prepare(mut comp: Uuid, mut doc: Arc<Document>, mut seq: u64) {
     }
 }
 
+fn queue_analysis(st: &mut AudioState, work: lumit_render::mix::analysis::ClipAnalysisWork) {
+    if work.is_empty() {
+        st.pending_analysis = None;
+    } else if st.analysis_busy {
+        st.pending_analysis = Some(work);
+    } else {
+        st.analysis_busy = true;
+        engine::spawn(move || {
+            let mut work = work;
+            loop {
+                work.run(None);
+                let mut st = lock();
+                if let Some(next) = st.pending_analysis.take() {
+                    work = next;
+                } else {
+                    st.analysis_busy = false;
+                    break;
+                }
+            }
+        });
+    }
+}
+
 /// One prepare pass for `comp`: jobs → signature gate → the desk → install
 /// (swap when the same comp is already loaded, else load with the pending
 /// start + transport intent). `seq` is the edit count the request was made
@@ -518,6 +545,7 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64) {
         if st.loaded_comp == Some(comp) {
             send(&st, Cmd::Unload);
             forget(&mut st);
+            st.bakes.clear_clip_analysis();
         }
         return;
     };
@@ -543,6 +571,7 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64) {
         if st.loaded_comp == Some(comp) {
             send(&st, Cmd::Unload);
             forget(&mut st);
+            st.bakes.clear_clip_analysis();
         }
         return;
     }
@@ -585,6 +614,7 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64) {
         (std::mem::take(&mut st.bakes), prev)
     };
     bakes.stamped(rack_stamp());
+    bakes.defer_clip_analysis(true);
     let pool = lumit_audio::stream::pool();
     let built = build_graph(
         doc,
@@ -626,8 +656,8 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64) {
 
     // Install: swap keeps the clock and play state (the instant-edit
     // contract); a fresh load applies the pending start and transport intent.
+    let analysis = bakes.take_clip_analysis();
     let mut st = lock();
-    st.bakes = bakes;
     st.build = None;
     // Unless the output device changed while this mix was being built. `tx`
     // then speaks to an engine that is being closed, and recording the comp as
@@ -636,6 +666,7 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64) {
     if st.device_gen != generation {
         return;
     }
+    st.bakes = bakes;
     let loaded = Loaded {
         plan: Arc::clone(&plan),
         rate,
@@ -683,6 +714,7 @@ fn prepare_once(comp: Uuid, doc: &Arc<Document>, seq: u64) {
             automation::start_pass(&mut st, start.unwrap_or(0.0), None);
         }
     }
+    queue_analysis(&mut st, analysis);
 }
 
 /// Prepare the output and warm the first second at the restored playhead.
@@ -873,6 +905,7 @@ pub(crate) fn set_device(id: Option<String>) {
     st.wanted_device = id;
     st.device_gen = st.device_gen.wrapping_add(1);
     stop_build(&st);
+    st.bakes.clear_clip_analysis();
     st.playing = false;
     forget(&mut st);
     st.pending_start = None;
@@ -961,6 +994,7 @@ fn reopen(st: &mut AudioState) {
     st.device_gen = st.device_gen.wrapping_add(1);
     st.device_changes = st.device_changes.saturating_add(1);
     stop_build(st);
+    st.bakes.clear_clip_analysis();
     forget(st);
     st.device = Device::Untried;
     st.starved = 0;

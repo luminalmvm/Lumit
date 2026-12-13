@@ -102,11 +102,12 @@ import 'cut_track_panes.dart';
 import 'cut_pan_crop.dart' show showCutPanCrop;
 import 'cut_track_mix.dart';
 import 'source_waveform.dart';
+import 'timeline_source_wave.dart';
 import 'cut_color_strip.dart';
 import 'waveform_reveal.dart';
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'graph_maths.dart'
-    show envelopeStretchedOnto, evaluateScalar, keysOf, rationalSeconds;
+    show envelopeStretchedOnto, keysOf, rationalSeconds;
 import 'layer_fold_frb.dart' show asOneUndoStep, clipFoldPrefix, foldRowPath,
     retimePath, timeOfSubframe;
 import 'normalise_commands.dart';
@@ -365,8 +366,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
 
   late final CutColorStrips _strips = CutColorStrips(
       CutColorStore.of(_ui!), _stripSourceReady, () => _pictures.value++, this);
-  late final SourceWaveViews _sourceWaves = SourceWaveViews(
-    SourceWaveStore.of(_ui!), this);
+  late final _timelineWaves = TimelineSourceWaves(_ui!, this);
+  SourceWaveViews get _sourceWaves => _timelineWaves.views;
 
   bool _waveMotion = false;
   final ValueNotifier<int> _pictures = ValueNotifier<int>(0);
@@ -1763,19 +1764,12 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     }
   }
 
-  final _paths = <FootageReference, String>{};
-  int? _mediaRevision;
   Object? _lastPictureWindow;
 
   void _stripSourceReady() {
     _lastPictureWindow = null;
     _queueRefresh();
   }
-  Object _waveKey(FootageReference footage, List<int> streams) => (
-        footage,
-        _paths.putIfAbsent(footage, footage.filePath),
-        streams.join(',')
-      );
 
   (int, int) _visibleRows(CutTrackPane pane) {
     final scroll = pane.audio ? _audioLane : _vLane;
@@ -1805,16 +1799,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     if (_lastPictureWindow == window) return;
     _lastPictureWindow = window;
     final clipsInView = <String>{};
-    if (_mediaRevision != mediaRevision) {
-      _paths.clear();
-      _mediaRevision = mediaRevision;
-    }
-    SourceWaveOpen openWaveform(FootageReference footage, List<int> streams) =>
-        (first, last) async {
-          final source = await footage.openWaveformSource(
-              first: first, last: last, streams: streams);
-          return source == null ? null : (samples) => source.columns(samples: samples);
-        };
     _strips.begin();
     final visibleTracks = [
       for (final (first, last) in windows) ..._tracks.getRange(first, last),
@@ -1837,20 +1821,17 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         if (info.source case ItemReference_Footage(:final field0)
             when !kIsWeb && !track.bus && info.retime == null) {
           final streams = info.waveformStreams ?? const <int>[];
-          _sourceWaves.want(
+          _timelineWaves.footage(
               track.id,
               track.id,
-              _waveKey(field0, streams),
+              field0,
+              streams,
               (t) => offset + t,
               a,
               b,
               secondsPerPixel,
-              (p, s) =>
-                  field0.waveformPage(page: p, samples: s, streams: streams),
-              open: openWaveform(field0, streams),
-              sourceBounds: (offset, offset + end - start),
-              restore: (p, n, bg) => field0.cachedWaveformRun(
-                  page: p, pages: n, streams: streams, background: bg));
+              revision: mediaRevision,
+              bounds: (offset, offset + end - start));
           continue;
         }
         _sourceWaves.want(
@@ -1918,35 +1899,16 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
         if (duration <= 0) continue;
         clipsInView.add(id);
         final origin = rationalSeconds(clip.placeStart);
-        if (!kIsWeb && !clip.sourceIsComp && !clip.sourceIsSolid) {
-          final footage = FootageReference(
-              internalproject: track.entry.layer.internalprojectId,
-              internalid: clip.source);
-          final streams = clip.waveformStreams ?? const <int>[];
-          final srcIn = rationalSeconds(clip.sourceIn),
-              srcOut = rationalSeconds(clip.sourceOut);
-          double sourceTime(double t) => clip.retimed
-              ? evaluateScalar(clip.retime, t)
-                  .clamp(min(srcIn, srcOut), max(srcIn, srcOut))
-              : srcIn + t;
-          _sourceWaves.want(
+        if (TimelineSourceWaves.canDrawClip(clip)) {
+          _timelineWaves.clip(
               id,
               track.id,
-              _waveKey(footage, streams),
-              sourceTime,
+              track.entry.layer,
+              clip,
               (a - left) * secondsPerPixel + slip,
               (b - left) * secondsPerPixel + slip,
               secondsPerPixel,
-              (p, s) =>
-                  footage.waveformPage(page: p, samples: s, streams: streams),
-              open: openWaveform(footage, streams),
-              restore: (p, n, bg) => footage.cachedWaveformRun(
-                  page: p, pages: n, streams: streams, background: bg),
-              mapping: clip.retimed ? clip.retime : srcIn,
-              warm: (srcIn, srcOut),
-              turns: clip.retimed
-                  ? keysOf(clip.retime).map((k) => rationalSeconds(k.time))
-                  : const []);
+              revision: mediaRevision);
           continue;
         }
         _sourceWaves.want(

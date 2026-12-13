@@ -1,5 +1,6 @@
 
 import 'dart:io';
+import 'dart:ui' show PictureRecorder, ImageByteFormat;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
@@ -16,7 +17,7 @@ import 'package:lumit_flutter/panels/audio_timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/cut_timeline_lane.dart' show CutTrackPainter;
 import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/timeline_lane_bottom_bar_frb.dart';
-import 'package:lumit_flutter/panels/waveform_frb.dart' show WaveformPainter;
+import 'package:lumit_flutter/panels/timeline_source_wave.dart' show SourceWavePainter;
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart'
     show clipFillAlpha, TimelineRuler;
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart'
@@ -411,28 +412,38 @@ void main() {
     expect(picture.getClips(), hasLength(2));
   });
 
-  testWidgets('scrolling fetches the newly visible part of an audio clip',
+  testWidgets('scrolling draws the newly visible part of a source waveform',
       (tester) async {
     final session = await mountClips(tester);
-    final id = session.top.getClips().single.id;
+    final id = session.top.getClips().single.id.toString();
     final wave = find.byKey(ValueKey<String>('atl-clip-wave-$id'));
-    WaveformPainter picture() => tester.widget<CustomPaint>(wave).painter! as WaveformPainter;
+    final painting = find.descendant(of: wave, matching: find.byType(CustomPaint)).first;
+    SourceWavePainter picture() => tester.widget<CustomPaint>(painting).painter! as SourceWavePainter;
     final bar = tester.widget<LaneBottomBar>(find.byType(LaneBottomBar));
     bar.onZoomLive(32);
     await tester.pump();
-    await settleFrb(tester, until: () => (picture().peaks?.endSeconds ?? 1) < .20);
-
-    const target = .30;
-    expect(picture().peaks!.endSeconds, lessThan(target));
-    bar.hScroll.jumpTo(target / picture().secondsPerPixel);
+    await settleFrb(tester, until: () => picture().views.hasSound(id));
+    final painter = picture();
+    expect(painter.views.hasSound(id), isTrue);
+    final target = .30 / painter.step;
+    expect(target, greaterThan(bar.hScroll.position.viewportDimension));
+    bar.hScroll.jumpTo(target);
     await tester.pump();
-    bool coversTarget() {
-      final window = picture().peaks;
-      return window != null && window.startSeconds > 0 &&
-          window.startSeconds <= target && window.endSeconds > target;
-    }
-    await settleFrb(tester, until: coversTarget);
-    expect(coversTarget(), isTrue);
+    await settleFrb(tester);
+    final current = picture();
+    expect(current.views, same(painter.views));
+    final rect = tester.getSize(painting);
+    final pixels = await tester.runAsync(() async {
+      final recorder = PictureRecorder();
+      current.paint(Canvas(recorder)..translate(current.contentLeft - target, 0), rect);
+      final picture = recorder.endRecording();
+      final image = await picture.toImage(32, rect.height.ceil());
+      final data = await image.toByteData(format: ImageByteFormat.rawRgba);
+      image.dispose();
+      picture.dispose();
+      return data!.buffer.asUint8List();
+    });
+    expect(pixels!.any((value) => value != 0), isTrue);
   });
 
   test('a placed sound keeps its identity through gain, split, undo and detaching a sequence', () async {

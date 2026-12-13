@@ -214,7 +214,7 @@ Future<BridgeAudioPeaks> withSamples(
 /// The height a level is drawn at on [scale], its sign kept, so the curve is
 /// the same either side of silence. Logarithmic puts -60 dB at the centre and
 /// 0 dB at the edge.
-double _level(double v, WaveformScale scale) {
+double waveformAmplitude(double v, WaveformScale scale) {
   final a = v.abs();
   final h = switch (scale) {
     WaveformScale.linear => a,
@@ -560,9 +560,9 @@ class WaveformPainter extends CustomPainter {
         }
         rawLo *= gain;
         rawHi *= gain;
-        final lo = _level(rawLo.clamp(-1.0, 1.0), curved);
-        final hi = _level(rawHi.clamp(-1.0, 1.0), curved);
-        final rms = _level((gain * math.sqrt(squares / (last - first))).clamp(0.0, 1.0), curved);
+        final lo = waveformAmplitude(rawLo.clamp(-1.0, 1.0), curved);
+        final hi = waveformAmplitude(rawHi.clamp(-1.0, 1.0), curved);
+        final rms = waveformAmplitude((gain * math.sqrt(squares / (last - first))).clamp(0.0, 1.0), curved);
         if (lo == 0 && hi == 0 && rms == 0) continue;
         // A column that reaches full scale once gained is drawn whole in
         // [full], the error colour its callers pass, core and all.
@@ -654,7 +654,7 @@ class WaveformPainter extends CustomPainter {
       var k = 0;
       for (var i = first; i <= last; i++) {
         final raw = samples.values[c * n + i] * gain;
-        final h = _level(raw.clamp(-1.0, 1.0), style.scale);
+        final h = waveformAmplitude(raw.clamp(-1.0, 1.0), style.scale);
         final x =
             (samples.startSeconds + i * step - originSeconds) / secondsPerPixel;
         final y = style.fromBottom ? baseline - h.abs() * reach : baseline - h * reach;

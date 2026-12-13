@@ -39,6 +39,7 @@ import 'timeline_metrics_frb.dart' show dimmedRowOpacity;
 import 'timeline_extras_frb.dart' show TimelineAxis, laneRowGap, rowSelectionFill;
 import 'volume_band_frb.dart';
 import 'waveform_frb.dart';
+import 'timeline_source_wave.dart';
 
 const int automationLaneMinRows = 2;
 
@@ -497,6 +498,9 @@ class AutomationLaneArea extends StatelessWidget {
 
   final List<BridgeClip> clips;
   final ValueListenable<Map<String, BridgeAudioPeaks>>? clipWaves;
+  final TimelineSourceWaves? sourceWaves;
+  final String? waveTrack;
+  final ScrollController? waveScroll;
 
   /// A box dragged on the lane's ground: the indices of the keys it caught,
   /// and whether it adds to the standing selection. Empty on a plain click.
@@ -526,6 +530,9 @@ class AutomationLaneArea extends StatelessWidget {
     this.waveColours,
     this.clips = const [],
     this.clipWaves,
+    this.sourceWaves,
+    this.waveTrack,
+    this.waveScroll,
     this.onMarquee,
   });
 
@@ -559,6 +566,36 @@ class AutomationLaneArea extends StatelessWidget {
               onSelect: (rect, additive) => marquee(_keysIn(rect), additive),
               onClear: () => marquee(const {}, false),
             ),
+          ),
+        if ((sourceWaves, waveTrack) case (final waves?, final track?))
+          IgnorePointer(
+            child: Stack(children: [
+              if (clips.isEmpty)
+                CustomPaint(
+                  size: Size(axis.width, height),
+                  painter: SourceWavePainter(
+                    views: waves.views, id: track, row: 'audio-layers',
+                    scroll: waveScroll, contentLeft: 0, start: left, end: right,
+                    step: secondsPerPixel, colour: colours.rest,
+                    style: style, gainDb: 0,
+                  ),
+                ),
+              for (final clip in clips)
+                if (clip.audible && TimelineSourceWaves.canDrawClip(clip) &&
+                    clip.endExact > clip.startExact)
+                  Positioned(
+                    left: axis.xOf(clip.startExact),
+                    width: axis.xOf(clip.endExact) - axis.xOf(clip.startExact),
+                    top: 0,
+                    height: height,
+                    child: CustomPaint(painter: SourceWavePainter(
+                      views: waves.views, id: clip.id.toString(), row: 'audio-clip:$track',
+                      scroll: waveScroll, contentLeft: axis.xOf(clip.startExact),
+                      start: 0, end: axis.xOf(clip.endExact) - axis.xOf(clip.startExact),
+                      step: secondsPerPixel, colour: colours.rest, style: style, gainDb: 0,
+                    )),
+                  ),
+            ]),
           ),
         if (clipWaves case final waves?)
           IgnorePointer(

@@ -124,6 +124,7 @@ import '../widgets/share_marks.dart';
 import '../widgets/smooth_zoom.dart';
 import '../widgets/zoom_anchored_scroll.dart';
 import 'waveform_frb.dart';
+import 'timeline_source_wave.dart';
 import 'timeline_group_row_frb.dart';
 import 'timeline_outline_row_frb.dart' show renameLayerInView;
 import 'transform_rows_frb.dart';
@@ -161,7 +162,7 @@ class TimelinePanelFrb extends StatefulWidget {
 }
 
 class _TimelinePanelFrbState extends State<TimelinePanelFrb>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   late final _cutRows = TimelineCutRows._(this);
   Panel get _host => widget.cutLanes == null ? Panel.timeline : Panel.cutTimeline;
   /// What is twirled open: layer ids, and the paths of the groups under them
@@ -360,6 +361,17 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   }
 
   final _waveReads = WaveformReads();
+  late final _sourceWaves = TimelineSourceWaves(_ui!, this);
+  bool _waveRefreshQueued = false;
+
+  void _queueWaveRefresh() {
+    if (_waveRefreshQueued) return;
+    _waveRefreshQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _waveRefreshQueued = false;
+      if (mounted && widget.cutLanes == null) _refreshPeaks(_lastLayers);
+    });
+  }
 
   /// Fetch peaks for every layer whose Waveform twirl is open, over the stretch
   /// of audio the lanes are showing right now.
@@ -378,16 +390,11 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   void _refreshPeaks(List<BridgeLayerEntry> layers) {
     final ui = _ui;
     if (ui == null) return;
+    _sourceWaves.motion(context, playing: ui.playing.value);
     final frames = ui.model.durationFrames;
     final fps = ui.model.fps;
     final width = _laneViewport * _zoom;
     if (frames <= 0 || fps <= 0 || width <= 0 || _laneViewport <= 0) return;
-    // Only the band split reaches the engine: where the wave sits is a
-    // drawing decision, so toggling it repaints and fetches nothing.
-    final multiwave = _waveformStyle.needsBands;
-    // What a layer with no chip choice of its own shows — read here,
-    // once, rather than in every waveform row's build.
-    laneModes.stackDefault = multiwave;
     final maxOffset = max(0.0, width - _laneViewport);
     final offset =
         (positionOf(_hLane)?.pixels ?? 0.0).clamp(0.0, maxOffset);
@@ -395,6 +402,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     final viewStart = offset * secondsPerPixel;
     final viewEnd = (offset + _laneViewport) * secondsPerPixel;
 
+    final visible = <String>{};
+    final mediaRevision = context.read<LumitState>().itemsRevision;
     for (final entry in layers) {
       final id = entry.layer.internallayerId.toString();
       if (!hasLayerWaveform(entry.info) || !_open.contains(waveformPath(id))) {
@@ -425,6 +434,28 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
       // The lane's mode decides which picture is fetched: the
       // spectrogram in spectral mode, the peaks otherwise — never both.
       final mode = laneModes.of(id);
+      final source = mode == LaneMode.wave
+          ? TimelineSourceWaves.directLayer(entry.info) : null;
+      if (source != null) {
+        final start = entry.info.inFrame.toDouble() / fps;
+        final end = entry.info.outFrame.toDouble() / fps;
+        final lo = max(start, viewStart);
+        final hi = min(end, viewEnd);
+        if (hi > lo) {
+          visible.add(id);
+          _sourceWaves.footage(
+              id, 'compositing-layers', source, entry.info.waveformStreams ?? const [],
+              (time) => start - startOffset + time, lo - start, hi - start,
+              secondsPerPixel, revision: mediaRevision,
+              bounds: (start - startOffset, end - startOffset));
+        }
+        _waveReads.forget(id);
+        _summaries.peaks.remove(id);
+        _peakKeys.remove(id);
+        _summaries.spectra.remove(id);
+        _spectraKeys.remove(id);
+        continue;
+      }
       if (mode == LaneMode.spectral) {
         _summaries.peaks.remove(id);
         _peakKeys.remove(id);
@@ -462,6 +493,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
         if (_peakKeys[id] == key) _peakKeys.remove(id);
       });
     }
+    _sourceWaves.views.keepRow('compositing-layers', visible);
     _refreshMixPeaks(ui, viewStart, viewEnd);
   }
 
@@ -4186,6 +4218,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
 
   @override
   void dispose() {
+    _sourceWaves.dispose();
     _waveReads.clear();
     if (renameLayerInView == _renameInView) renameLayerInView = null;
     animatorsMovedNote.removeListener(_onAnimatorsMoved);
@@ -5088,7 +5121,10 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     // wants it.
     _refreshAudio(ui.model.layers);
     _lastLayers = layers;
-    if (widget.cutLanes == null) _refreshPeaks(layers);
+    if (widget.cutLanes == null) {
+      laneModes.stackDefault = _waveformStyle.needsBands;
+      _queueWaveRefresh();
+    }
     // What each layer is, decided **once for the whole panel** and read by
     // everything below — the outline, the lanes, the drag maths and the row
     // seams alike. It used to be worked out four times over from the same
@@ -6311,6 +6347,8 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
                         retime: BridgeScalar.keyframed(keys),
                       ),
                       summaries: _summaries,
+                      sourceWaves: _sourceWaves,
+                      mediaRevision: context.read<LumitState>().itemsRevision,
                       waveformStyle: _waveformStyle,
                       fps: ui.model.fps,
                       fpsNum: fpsNum,

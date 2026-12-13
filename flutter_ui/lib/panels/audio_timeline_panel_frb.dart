@@ -98,6 +98,7 @@ import 'retime_commands.dart' show askToFreezeClips;
 import 'volume_band_frb.dart';
 import 'waveform_frb.dart';
 import 'waveform_view.dart';
+import 'timeline_source_wave.dart';
 
 /// How wide the outline stands, and so where the seam between the halves is.
 /// The board's own 300 across a 1440 drawing; squeezed narrower than that the
@@ -117,7 +118,7 @@ class AudioTimelinePanelFrb extends StatefulWidget {
 }
 
 class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
-    with SingleTickerProviderStateMixin {
+    with TickerProviderStateMixin {
   /// What is twirled open: track ids, and the paths of the groups under them.
   /// The panel's own set, not the Timeline's - each table remembers its own
   /// twirls - though the paths are the same strings, so a fold path means the
@@ -324,6 +325,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   @override
   void dispose() {
     _waveReads.clear();
+    _sourceWaves.dispose();
     _share?.roster.removeListener(_onRoster);
     _share?.keys(const {}, from: 'audio');
     _escapeRelease?.call();
@@ -989,6 +991,17 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       fromBottom: _waveformStyle.fromBottom);
 
   final _waveReads = WaveformReads();
+  late final _sourceWaves = TimelineSourceWaves(_ui!, this);
+  bool _waveRefreshQueued = false;
+
+  void _queueWaveRefresh() {
+    if (_waveRefreshQueued) return;
+    _waveRefreshQueued = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _waveRefreshQueued = false;
+      if (mounted) _refreshPeaks(_lastTracks);
+    });
+  }
 
   /// Fetch each track's picture over the stretch of audio the lanes are showing
   /// right now, so the detail follows the zoom rather than stretching one
@@ -1000,6 +1013,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
   void _refreshPeaks(List<AudioTrackRow> tracks) {
     final ui = _ui;
     if (ui == null) return;
+    _sourceWaves.motion(context, playing: ui.playing.value);
     final frames = ui.model.durationFrames;
     final fps = ui.model.fps;
     final width = _laneViewport * _zoom;
@@ -1012,6 +1026,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     final viewEnd = (offset + _laneViewport) * secondsPerPixel;
 
     final live = <String>{};
+    final sourceVisible = <String>{};
+    final mediaRevision = context.read<LumitState>().itemsRevision;
     for (final track in tracks) {
       final id = track.id;
       // A converted track draws its clips' own pictures, which are fetched per
@@ -1019,6 +1035,29 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       if (track.entry.info.clips.isNotEmpty || _isBus(track)) continue;
       live.add(id);
       final startOffset = rationalSeconds(track.entry.info.span.startOffset);
+      final source = _modeOf(id) == LaneMode.wave
+          ? TimelineSourceWaves.directLayer(track.entry.info) : null;
+      if (source != null) {
+        final info = track.entry.info;
+        final start = info.inFrame.toDouble() / fps;
+        final end = info.outFrame.toDouble() / fps;
+        final lo = max(start, viewStart);
+        final hi = min(end, viewEnd);
+        if (hi > lo) {
+          sourceVisible.add(id);
+          _sourceWaves.footage(
+              id, 'audio-layers', source, info.waveformStreams ?? const [],
+              (time) => start - startOffset + time, lo - start, hi - start,
+              secondsPerPixel, revision: mediaRevision,
+              bounds: (start - startOffset, end - startOffset));
+        }
+        _waveReads.forget(id);
+        _peaks.remove(id);
+        _peakKeys.remove(id);
+        _spectra.remove(id);
+        _spectraKeys.remove(id);
+        continue;
+      }
       final request = WaveformRequest.forView(
         startSeconds: viewStart - startOffset,
         endSeconds: viewEnd - startOffset,
@@ -1030,7 +1069,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       // retimed layer pays for that.
       final retimed =
           track.entry.info.retime == null ? '' : '|${ui.model.heldRevision}';
-      final key = '${request.key}$retimed';
+      final mode = _modeOf(id);
+      final key = '${request.key}$retimed|$mode';
       if (_modeOf(id) == LaneMode.spectral) {
         _peaks.remove(id);
         _peakKeys.remove(id);
@@ -1052,7 +1092,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       // twice for the same window.
       if (_peakKeys[id] == key) continue;
       _peakKeys[id] = key;
-      _waveReads.request(id, () => trackPeaks(track.entry.layer, request, secondsPerPixel), (peaks) {
+      _waveReads.request(id, () => trackPeaks(track.entry.layer, request, secondsPerPixel,
+          multiwave: mode == LaneMode.stack), (peaks) {
         // A later window may already have been asked for while this one was
         // decoding; the newest ask wins.
         if (!mounted || _peakKeys[id] != key) return;
@@ -1064,6 +1105,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
     // A track that has left the list keeps nothing: the window it was fetched
     // for is stale by the time it comes back, and the memory is a whole track's
     // summary.
+    _sourceWaves.views.keepRow('audio-layers', sourceVisible);
     _peaks.removeWhere((id, _) => !live.contains(id));
     _peakKeys.removeWhere((id, _) => !live.contains(id));
     _spectra.removeWhere((id, _) => !live.contains(id));
@@ -1283,7 +1325,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       },
     );
     _lastTracks = tracks;
-    _refreshPeaks(tracks);
+    _queueWaveRefresh();
     final heights = [for (final track in tracks) track.height];
 
     final revision = ui.model.revision;
@@ -1765,6 +1807,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
 
   Widget _laneSubmenu(List<AudioTrackRow> on, VoidCallback closeParent) {
     final wave = on.every((t) => _modeOf(t.id) == LaneMode.wave);
+    final stack = on.every((t) => _modeOf(t.id) == LaneMode.stack);
     final spectral = on.every((t) => _modeOf(t.id) == LaneMode.spectral);
     void pick(LaneMode mode, VoidCallback dismiss) {
       dismiss();
@@ -1786,6 +1829,8 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
           children: [
             _laneRow('atl-menu-lane-wave', l10n.laneModeWave, false, wave,
                 () => pick(LaneMode.wave, dismiss)),
+            _laneRow('atl-menu-lane-stack', l10n.laneModeStack, false, stack,
+                () => pick(LaneMode.stack, dismiss)),
             _laneRow('atl-menu-lane-spectral', l10n.laneModeSpectral, true,
                 spectral, () => pick(LaneMode.spectral, dismiss)),
           ],
@@ -3276,7 +3321,9 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
       fps: fps,
       height: height,
       mode: _modeOf(track.id),
-      style: _waveformStyle,
+      style: _modeOf(track.id) == LaneMode.stack ? _waveformStyle : _mixStyle,
+      sourceWaves: _sourceWaves,
+      mediaRevision: context.read<LumitState>().itemsRevision,
       hScroll: _hLane,
       snapTargets: snap,
       quantise: _ui?.workspace.interface.quantiseSound ?? true,
@@ -3412,6 +3459,21 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
               ),
             ),
           )
+        else if (!bus && _modeOf(track.id) == LaneMode.wave &&
+            TimelineSourceWaves.directLayer(info) != null)
+          RepaintBoundary(
+            key: ValueKey<String>('atl-wave-${track.id}'),
+            child: CustomPaint(
+              size: Size(axis.width, height),
+              painter: SourceWavePainter(
+                views: _sourceWaves.views, id: track.id, row: 'audio-layers',
+                scroll: _hLane, contentLeft: 0, start: left, end: right,
+                step: secondsPerPixel, colour: label.withValues(alpha: .88),
+                full: t.error,
+                style: _mixStyle, gainDb: info.audioGainDb,
+              ),
+            ),
+          )
         else
           WaveformView(
             paintKey: ValueKey<String>('atl-wave-${track.id}'),
@@ -3425,7 +3487,7 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
               left: left,
               right: right,
               colours: bus ? clipWaveColours(label, t.textPrimary) : t.waveform,
-              style: bus ? _mixStyle : _waveformStyle,
+              style: !bus && _modeOf(track.id) == LaneMode.stack ? _waveformStyle : _mixStyle,
               height: height,
               gainDb: bus ? 0 : info.audioGainDb,
               full: t.error,
@@ -3480,6 +3542,9 @@ class _AudioTimelinePanelFrbState extends State<AudioTimelinePanelFrb>
         peaks: bus ? _busMix[track.id]?.peaks : _peaks[track.id],
         clips: info.clips,
         clipWaves: info.clips.isEmpty ? null : _wavesOf(track.id),
+        sourceWaves: !bus && _modeOf(track.id) == LaneMode.wave ? _sourceWaves : null,
+        waveTrack: track.id,
+        waveScroll: _hLane,
         originSeconds: origin,
         secondsPerPixel: secondsPerPixel,
         left: axis.xOf(info.inFrame.toInt()),
