@@ -100,10 +100,51 @@ pub struct SourceVisit {
     pub source: Rational,
     pub first: Rational,
     pub last: Rational,
-    pub speed: f64,
+    pub speed_in: f64,
+    pub speed_out: f64,
 }
 
 impl Clip {
+    fn source_slopes(&self, local: Rational) -> (f64, f64) {
+        let Some(map) = self.retime.as_ref() else {
+            return (1., 1.);
+        };
+        let t = local.to_f64();
+        match &map.animation {
+            Animation::Static(_) => (0., 0.),
+            Animation::Keyframed(keys) => {
+                let speed = |i: usize| {
+                    if i == 0 || i >= keys.len() {
+                        return 0.;
+                    }
+                    crate::anim::evaluate_speed_span(keys, i - 1, t)
+                };
+                (
+                    speed(keys.partition_point(|k| k.time < local)),
+                    speed(keys.partition_point(|k| k.time <= local)),
+                )
+            }
+            Animation::Expression(_) => {
+                let sample = |t| super::placement::mapped_time(map, t);
+                let centre = sample(t);
+                const H: f64 = 1e-5;
+                ((centre - sample(t - H)) / H, (sample(t + H) - centre) / H)
+            }
+        }
+    }
+
+    pub fn source_visit(&self, local: Rational) -> Option<SourceVisit> {
+        let source = self.source_at(self.place_start.checked_add(local).ok()?)?;
+        let (speed_in, speed_out) = self.source_slopes(local);
+        Some(SourceVisit {
+            source,
+            first: local,
+            last: local,
+            speed_in,
+            speed_out,
+        })
+    }
+
     pub fn source_visits(&self, requested: &[Rational]) -> Option<Vec<SourceVisit>> {
         let mut keys = requested.to_vec();
         keys.sort_unstable();
@@ -142,41 +183,33 @@ impl Clip {
             let slice = keys.partition_point(|key| *key < from.min(to))
                 ..keys.partition_point(|key| *key <= from.max(to));
             for &key in &keys[slice] {
-                let (first, last, speed) = if from == to || blank {
+                let (first, last) = if from == to || blank {
                     if key == from {
-                        (a, b, 0.)
+                        (a, b)
                     } else if key == to {
-                        (b, b, 0.)
+                        (b, b)
                     } else {
                         continue;
                     }
                 } else {
                     let local = self.crossing(a, b, from, to, key)?;
-                    let start = a.to_f64();
-                    let end = b.to_f64();
-                    let near = ((end - start) * 1e-5).clamp(1e-8, 1e-4);
-                    let left = (local.to_f64() - near).max(start);
-                    let right = (local.to_f64() + near).min(end);
-                    let at = |t: f64| self.held_source_time(self.place_start.to_f64() + t);
-                    let speed = if right > left {
-                        (at(right) - at(left)) / (right - left)
-                    } else {
-                        0.
-                    };
-                    (local, local, speed)
+                    (local, local)
                 };
+                let (speed_in, mut speed_out) = self.source_slopes(first);
+                if first != last {
+                    speed_out = self.source_slopes(last).1;
+                }
                 let entries = visits.entry(key).or_default();
                 if let Some(prev) = entries.last_mut().filter(|v| v.last == first) {
                     prev.last = last;
-                    if first != last {
-                        prev.speed = 0.;
-                    }
+                    prev.speed_out = speed_out;
                 } else {
                     entries.push(SourceVisit {
                         source: key,
                         first,
                         last,
-                        speed,
+                        speed_in,
+                        speed_out,
                     });
                 }
             }

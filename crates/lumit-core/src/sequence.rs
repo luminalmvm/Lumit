@@ -26,7 +26,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 mod clip_opacity;
-mod clock;
+pub mod clock;
 mod editing;
 pub mod effect_stack;
 mod freeze_auto;

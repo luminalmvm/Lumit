@@ -496,7 +496,8 @@ pub fn property_speed_at(retime: Option<&crate::anim::Property>, lt: f64) -> f64
     // Small enough to be local on a real ramp, large enough that the
     // subtraction keeps its significant digits at ordinary timeline times.
     const H: f64 = 1e-3;
-    (p.value_at(lt + H) - p.value_at(lt - H)) / (2.0 * H)
+    let at = |t| crate::sequence::placement::mapped_time(p, t);
+    (at(lt + H) - at(lt - H)) / (2.0 * H)
 }
 
 /// A map's keys said over a span `k` times as long, scaled about local time

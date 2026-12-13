@@ -33,7 +33,7 @@ fn source_key(src: &MediaSource) -> String {
         .to_string()
 }
 
-pub(super) fn info(src: &MediaSource, epoch: Generation) -> Option<(String, f64, u32)> {
+pub(super) fn info(src: &MediaSource, _epoch: Generation) -> Option<(String, f64, u32)> {
     let key = identity(src);
     #[cfg(not(target_arch = "wasm32"))]
     let descriptor = src.stamp.as_ref().and_then(|_| {
@@ -57,7 +57,7 @@ pub(super) fn info(src: &MediaSource, epoch: Generation) -> Option<(String, f64,
     if !lumit_media::reads_own(src) {
         let frames = native::frame_count(src, &key)?;
         if let Some(path) = descriptor {
-            epoch.write(|| native::save_descriptor(&path, rate, frames));
+            _epoch.write(|| native::save_descriptor(&path, rate, frames));
         }
         return Some((key, rate, frames));
     }

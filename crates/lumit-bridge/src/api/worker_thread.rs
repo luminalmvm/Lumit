@@ -3068,8 +3068,8 @@ fn turn_clock() -> u64 {
         .unwrap_or(u64::MAX)
         .max(1)
 }
-
 /// How long one turn may take before the watch writes it down.
+#[cfg(not(target_arch = "wasm32"))]
 const TURN_TOO_LONG_MS: u64 = 30_000;
 
 /// Write it to the diagnostics file when the render worker has been on one
@@ -3888,6 +3888,7 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
                 // Every frame promises each frame as it is, so a Lens flare
                 // bakes inside the frame. One drawn with the lens before it is
                 // not kept, and making it again on the next lap stops the sound.
+                let _trace = frame_trace::begin(comp_id, playback.view, frame, true);
                 let exact = matches!(playback.mode, BridgePlaybackMode::EveryFrame);
                 #[cfg(target_arch = "wasm32")]
                 if web::footage_waits(state, &document, comp_id, frame, quality) {
@@ -3897,7 +3898,6 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
                     state.renderer.set_exact_playback_render(true);
                 }
                 let started = web_time::Instant::now();
-                let _trace = frame_trace::begin(comp_id, playback.view, frame, true);
                 let before = over_budget::mark(state);
                 let rendered = prepare_frame(
                     state,

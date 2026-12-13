@@ -65,6 +65,7 @@ pub(crate) mod preview;
 pub(crate) mod record;
 pub(crate) mod scrub;
 mod signature;
+#[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod transport;
 
 #[cfg(test)]

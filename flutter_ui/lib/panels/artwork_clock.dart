@@ -6,7 +6,12 @@ import 'clip_curve_clock.dart';
 import 'graph_maths.dart' show keysInTimeOrder, rationalSeconds;
 import 'layer_fold_frb.dart' show layerKeys;
 
-typedef _Visit = ({BridgeRational time, double rate, bool hold});
+typedef _Visit = ({
+  BridgeRational time,
+  double before,
+  double after,
+  bool hold
+});
 
 List<BridgeKeyframe>? _keys(BridgeScalar scalar) => switch (scalar) {
       BridgeScalar_Expression(:final field2) => field2,
@@ -31,37 +36,69 @@ BridgeSideInterp _scale(BridgeSideInterp side, double rate) => switch (side) {
       _ => side,
     };
 
-BridgeKeyframe _map(BridgeKeyframe k, BridgeRational at, double speed,
-        {bool hold = false}) =>
-    BridgeKeyframe(
-      time: at,
+BridgeKeyframe _map(BridgeKeyframe k, _Visit v) => BridgeKeyframe(
+      time: v.time,
       value: k.value,
-      interpIn: _scale(speed < 0 ? k.interpOut : k.interpIn, speed),
-      interpOut: hold
+      interpIn: _scale(v.before < 0 ? k.interpOut : k.interpIn, v.before),
+      interpOut: v.hold
           ? const BridgeSideInterp.hold()
-          : _scale(speed < 0 ? k.interpIn : k.interpOut, speed),
+          : _scale(v.after < 0 ? k.interpIn : k.interpOut, v.after),
     );
 
+BridgeKeyframe _sourceKey(
+    BridgeKeyframe k, BridgeRational at, double before, double after,
+    {BridgeKeyframe? old, BridgeKeyframe? projected}) {
+  var left = old?.interpIn ?? k.interpIn;
+  var right = old?.interpOut ?? k.interpOut;
+  if (k.interpIn != projected?.interpIn && before.abs() >= 1e-8) {
+    final side = _scale(k.interpIn, 1 / before);
+    if (before < 0) {
+      right = side;
+    } else {
+      left = side;
+    }
+  }
+  if (k.interpOut != projected?.interpOut && after.abs() >= 1e-8) {
+    final side = _scale(k.interpOut, 1 / after);
+    if (after < 0) {
+      left = side;
+    } else {
+      right = side;
+    }
+  }
+  return BridgeKeyframe(
+      time: at, value: k.value, interpIn: left, interpOut: right);
+}
+
 class ArtworkClock {
-  final LayerReference row;
   final BridgeClip clip;
   final BridgeRational start;
   final BridgeRational _offset;
   final Map<BridgeRational, List<_Visit>> _visits = {};
 
-  ArtworkClock(this.row, this.clip, this.start, BridgeLayerEntry source)
+  ArtworkClock(this.clip, this.start, BridgeLayerEntry source)
       : _offset = addCurveTime(start, clip.sourceIn, subtract: true) {
     if (!clip.retimed) return;
     final keys = layerKeys(entry: source);
     if (keys.isEmpty) return;
-    final visits = row
-        .projectClipKeys(clip: clip.id, times: [for (final k in keys) k.time]);
+    final visits = clip.sourceMap!.clock
+        .projectKeys(times: [for (final k in keys) k.time]);
     for (final v in visits) {
       final list = _visits[v.source] ??= [];
       final hold = v.last != v.first;
-      list.add((time: addCurveTime(start, v.first), rate: v.speed, hold: hold));
+      list.add((
+        time: addCurveTime(start, v.first),
+        before: v.speedIn,
+        after: hold ? 0.0 : v.speedOut,
+        hold: hold
+      ));
       if (hold) {
-        list.add((time: addCurveTime(start, v.last), rate: 0.0, hold: false));
+        list.add((
+          time: addCurveTime(start, v.last),
+          before: 0.0,
+          after: v.speedOut,
+          hold: false
+        ));
       }
     }
   }
@@ -71,7 +108,7 @@ class ArtworkClock {
     BridgeRational? nearest;
     var distance = double.infinity;
     for (final BridgeSourceVisit v
-        in row.projectClipKeys(clip: clip.id, times: [source])) {
+        in clip.sourceMap!.clock.projectKeys(times: [source])) {
       final a = addCurveTime(start, v.first);
       final b = addCurveTime(start, v.last);
       final now = rationalSeconds(focus);
@@ -96,7 +133,7 @@ class ArtworkClock {
     final projected = <BridgeRational, BridgeKeyframe>{};
     for (final k in keys) {
       for (final v in _visits[k.time] ?? const <_Visit>[]) {
-        projected[v.time] = _map(k, v.time, v.rate, hold: v.hold);
+        projected[v.time] = _map(k, v);
       }
     }
     return _replace(scalar, keysInTimeOrder(projected.values.toList()));
@@ -117,7 +154,7 @@ class ArtworkClock {
       var changed = false;
       for (final visit in visits) {
         final next = incoming[visit.time];
-        final was = _map(k, visit.time, visit.rate, hold: visit.hold);
+        final was = _map(k, visit);
         if (next == was) {
           incoming.remove(visit.time);
         } else {
@@ -129,28 +166,21 @@ class ArtworkClock {
     }
     final added =
         incoming.values.where((k) => !changes.containsKey(k.time)).toList();
-    final times = added.isEmpty
-        ? const <BridgeRational>[]
-        : row.clipSourceTimes(clip: clip.id, local: [
+    final samples = added.isEmpty
+        ? const <BridgeSourceVisit>[]
+        : clip.sourceMap!.clock.sourceSamples(local: [
             for (final k in added) addCurveTime(k.time, start, subtract: true)
           ]);
     for (final (i, k) in added.indexed) {
-      preserved[times[i]] = _map(k, times[i], 1);
+      final point = samples[i];
+      preserved[point.source] =
+          _sourceKey(k, point.source, point.speedIn, point.speedOut);
     }
     for (final entry in changes.entries) {
       final (visit, k, previous) = entry.value;
       final now = incoming[entry.key]!;
-      final rate = visit.rate.abs() < 1e-8 ? 1.0 : 1 / visit.rate;
-      final changed = _map(now, k.time, rate);
-      final sameIn = now.interpIn == previous.interpIn;
-      final sameOut = now.interpOut == previous.interpOut;
-      preserved[k.time] = BridgeKeyframe(
-          time: k.time,
-          value: now.value,
-          interpIn:
-              (rate < 0 ? sameOut : sameIn) ? k.interpIn : changed.interpIn,
-          interpOut:
-              (rate < 0 ? sameIn : sameOut) ? k.interpOut : changed.interpOut);
+      preserved[k.time] = _sourceKey(now, k.time, visit.before, visit.after,
+          old: preserved[k.time] ?? k, projected: previous);
     }
     if (preserved.isEmpty && scalar is BridgeScalar_Static) return scalar;
     return _replace(scalar, keysInTimeOrder(preserved.values.toList()));

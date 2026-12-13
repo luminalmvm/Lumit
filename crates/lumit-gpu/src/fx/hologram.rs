@@ -7,7 +7,7 @@
 
 use crate::pipeline_cache::DevicePipelines as _;
 use std::collections::HashMap;
-use std::sync::{Arc, OnceLock, Weak};
+use std::sync::{Arc, OnceLock};
 
 use crate::GpuContext;
 
@@ -275,7 +275,7 @@ pub(super) type LazyHologram = OnceLock<Arc<HologramFx>>;
 /// let them go.
 #[cfg(not(target_arch = "wasm32"))]
 fn build_the_other(fx: &Arc<HologramFx>, first: usize) {
-    let fx: Weak<HologramFx> = Arc::downgrade(fx);
+    let fx: std::sync::Weak<HologramFx> = Arc::downgrade(fx);
     // Without the thread the other kernel is still built when first drawn.
     let _ = std::thread::Builder::new()
         .name("hologram pipelines".into())

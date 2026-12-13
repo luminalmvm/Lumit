@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 
+import 'clip_source_time.dart';
 import '../src/rust/api/footage.dart';
 import '../src/rust/api/footage/analysis.dart';
 
@@ -44,6 +45,7 @@ class TimelineAssets extends ChangeNotifier {
   static TimelineAssets of(Object owner) =>
       _sessions[owner] ??= TimelineAssets();
   final _files = <FootageReference, _Lookup>{};
+  late final clocks = ClipClocks(_refresh);
   final _clock = Stopwatch()..start();
   Timer? _retry;
   bool _queued = false;

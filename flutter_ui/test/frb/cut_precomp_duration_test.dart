@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:lumit_flutter/panels/clip_source_time.dart';
 import 'package:lumit_flutter/panels/cut_timeline_lane.dart';
 import 'package:lumit_flutter/panels/cut_timeline_tracks.dart';
 import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
@@ -335,6 +337,18 @@ void main() {
       expect(saved.field0, '(${map.field0})');
       expect(saved.field1, language);
       expect(saved.field2, map.field2);
+      final piece = layer.getClips().last;
+      final ready = Completer<void>();
+      final clocks = ClipClocks(ready.complete);
+      final length = piece.placeDuration.num / piece.placeDuration.den;
+      clocks.visible(piece, 0, length, 68);
+      await ready.future.timeout(const Duration(seconds: 10));
+      final visible = clocks.read(piece)!;
+      expect(visible.turns, isNotEmpty);
+      for (var i = 0; i < 34; ++i) {
+        final source = before[54 + i]!;
+        expect(visible.time(length * i / 34), closeTo(source.num / source.den, 1e-6));
+      }
       for (final frame in [
         ...List.generate(36, (i) => i + 12),
         ...List.generate(34, (i) => i + 54)

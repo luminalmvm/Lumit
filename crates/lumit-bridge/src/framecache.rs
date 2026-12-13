@@ -768,6 +768,7 @@ pub(crate) mod governor {
     /// Tell the ledger what the machine has, so a renderer opened after this
     /// (an export's own) takes its ceilings from the card and the memory
     /// rather than from the fallbacks.
+    #[cfg(not(target_arch = "wasm32"))]
     pub(crate) fn publish_machine() {
         lumit_budget::set_machine(
             crate::api::system::video_memory_bytes(),

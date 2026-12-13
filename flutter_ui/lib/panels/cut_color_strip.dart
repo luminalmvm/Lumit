@@ -246,7 +246,9 @@ class _View {
   final CutFrameColors? direct;
   final _Angle? angle;
   final Map<String, CutFrameColors> sources;
-  _View(this.clip, this.direct, this.angle, this.sources);
+  final ClipClocks clocks;
+  final ClipSourceTime clock;
+  _View(this.clip, this.direct, this.angle, this.sources, this.clocks, this.clock);
 
   Iterable<_Section> sections(double from, double to, double width) sync* {
     if (direct case final file? when !clip.retimed) {
@@ -258,14 +260,14 @@ class _View {
     }
     final stops = [
       from,
-      ...clip.sourceTurns.where((t) => t > from && t < to),
+      ...clock.turns.where((t) => t > from && t < to),
       to
     ]..sort();
     for (var i = 1; i < stops.length; i++) {
       final l = stops[i - 1], r = stops[i];
       if (r <= l) continue;
       double outer(double t) =>
-          clip.sourceTime(clip.retimed ? _interior(t, l, r) : t);
+          clock.time(clip.retimed ? _interior(t, l, r) : t);
       if (direct case final source?) {
         yield _Section(source, l, r, outer, !clip.retimed);
         continue;
@@ -279,15 +281,17 @@ class _View {
         final source = sources[part.clip.source.toString()];
         if (source == null) continue;
         if (math.max(a, b) < part.start || math.min(a, b) >= part.end) continue;
+        final innerClock=clocks.read(part.clip);
+        if(innerClock==null) continue;
         double inner(double t) =>
-            part.clip.sourceTime(outer(t) - map.offset - part.start);
+            innerClock.time(outer(t) - map.offset - part.start);
         if (a == b) {
           yield _Section(source, l, r, inner, true);
           continue;
         }
         final bounds = [
           part.start,
-          ...part.clip.sourceTurns
+          ...innerClock.turns
               .map((t) => part.start + t)
               .where((t) => t > part.start && t < part.end),
           part.end
@@ -521,6 +525,7 @@ class CutColorStrips {
   final _media = <FootageReference, _Media>{};
   final _angles = <LayerReference, _AngleMedia>{};
   bool _angleChanged = false;
+  int _clockVersion = 0;
   final _visible = <String>{};
   final _spans = <_Span>[];
   final _warm = <_Span>{};
@@ -676,18 +681,25 @@ class CutColorStrips {
         return;
       }
     }
+    final clock=assets.clocks.visible(clip,from,to,width);
+    if(clock==null) return;
     if (angle != null) {
+      final (lo,hi) = clock.bounds(from,to);
       for (final part in angle.parts) {
+        final a=math.max(lo-angle.offset,part.start);
+        final b=math.min(hi-angle.offset,part.end);
+        if(b>=a)assets.clocks.visible(part.clip,a-part.start,b-part.start,width);
         final src = sources[part.clip.source.toString()];
         if (src != null) warm(src);
       }
     }
-    final view = _View(clip, direct, angle, sources);
+    final view = _View(clip, direct, angle, sources, assets.clocks,clock);
     _spans.addAll(view.sections(from, to, width).map((s) => s.span));
   }
 
   void finish() {
-    if (_angleChanged) {
+    if (_angleChanged || assets.clocks.version != _clockVersion) {
+      _clockVersion=assets.clocks.version;
       _angleChanged = false;
       repaint();
     }
@@ -826,12 +838,14 @@ class CutColorStrips {
       if (direct == null) return false;
     }
     final from = (view.left - box.left) / pxPerSecond + slip;
+    final clock=assets.clocks.read(clip);
+    if(clock==null)return false;
     final geometry = (
       direct,
       nested,
       clip.sourceIn,
-      clip.retimed ? clip.sourceOut : null,
-      clip.retimed ? clip.retime : null,
+      clip.retimed ? clock.identity : null,
+      nested == null ? 0 : assets.clocks.version,
       from,
       view.size,
       pxPerSecond
@@ -840,7 +854,7 @@ class CutColorStrips {
     if (drawing == null || drawing.geometry != geometry || !drawing.valid) {
       drawing?.dispose();
       final row =
-          _View(clip, direct, nested?.angle, nested?.sources ?? const {});
+          _View(clip, direct, nested?.angle, nested?.sources ?? const {},assets.clocks,clock);
       drawing = _pictures[id] = _StripDrawing(
           geometry,
           row

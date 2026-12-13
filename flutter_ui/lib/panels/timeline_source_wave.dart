@@ -7,7 +7,6 @@ import '../src/rust/api/footage.dart';
 import '../src/rust/api/layer.dart';
 import '../src/rust/api/project_item.dart';
 import 'graph_maths.dart';
-import 'clip_source_time.dart';
 import 'source_waveform.dart';
 import 'timeline_assets.dart';
 import 'waveform_frb.dart';
@@ -100,6 +99,12 @@ class TimelineSourceWaves {
     double step, {
     required int revision,
   }) {
+    if (step <= 0 || end <= start) return;
+    final clock = assets.clocks.visible(clip, start, end, (end - start) / step);
+    if (clock == null) {
+      views.forget(id);
+      return;
+    }
     final source = FootageReference(
         internalproject: layer.internalprojectId, internalid: clip.source);
     footage(
@@ -107,21 +112,14 @@ class TimelineSourceWaves {
       row,
       source,
       clip.waveformStreams ?? const [],
-      clip.sourceTime,
+      clock.time,
       start,
       end,
       step,
       revision: revision,
-      bounds: clip.sourceBounds,
-      mapping: clip.retimed
-          ? (
-              clip.retime,
-              clip.sourceMap?.unclamped,
-              clip.sourceIn,
-              clip.sourceOut
-            )
-          : rationalSeconds(clip.sourceIn),
-      turns: clip.sourceTurns,
+      bounds: clock.sourceBounds,
+      mapping: clip.retimed ? clock.identity : rationalSeconds(clip.sourceIn),
+      turns: clock.turns,
     );
   }
 

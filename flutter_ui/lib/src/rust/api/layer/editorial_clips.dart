@@ -3,28 +3,48 @@
 
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
+import '../../api.dart';
 import '../../frb_generated.dart';
 import '../effect.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
 // These functions are ignored because they are not marked as `pub`: `bridge_clip`, `clip_in`, `clip_ops`, `clips_and_index`, `detach_layer_audio`, `editorial_layer`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`, `from`
+
+// Rust type: RustOpaqueMoi<flutter_rust_bridge::for_generated::RustAutoOpaqueInner<ClipClock>>
+abstract class ClipClock implements RustOpaqueInterface {
+  List<BridgeSourceVisit> projectKeys({required List<BridgeRational> times});
+
+  List<BridgeSourceVisit> sourceSamples({required List<BridgeRational> local});
+
+  Future<Float64List> sourceWindow(
+      {required BridgeRational start,
+      required BridgeRational end,
+      required int intervals});
+}
 
 class BridgeSourceVisit {
   final BridgeRational source;
   final BridgeRational first;
   final BridgeRational last;
-  final double speed;
+  final double speedIn;
+  final double speedOut;
 
   const BridgeSourceVisit({
     required this.source,
     required this.first,
     required this.last,
-    required this.speed,
+    required this.speedIn,
+    required this.speedOut,
   });
 
   @override
   int get hashCode =>
-      source.hashCode ^ first.hashCode ^ last.hashCode ^ speed.hashCode;
+      source.hashCode ^
+      first.hashCode ^
+      last.hashCode ^
+      speedIn.hashCode ^
+      speedOut.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -34,5 +54,6 @@ class BridgeSourceVisit {
           source == other.source &&
           first == other.first &&
           last == other.last &&
-          speed == other.speed;
+          speedIn == other.speedIn &&
+          speedOut == other.speedOut;
 }

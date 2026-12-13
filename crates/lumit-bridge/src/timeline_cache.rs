@@ -22,6 +22,7 @@ impl Generation {
     pub fn valid(self) -> bool {
         self.0.is_multiple_of(2) && self == Self::now()
     }
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn write<T>(self, store: impl FnOnce() -> T) -> Option<T> {
         let _guard = WRITERS.read().unwrap_or_else(PoisonError::into_inner);
         self.valid().then(store)

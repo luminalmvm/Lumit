@@ -1,5 +1,6 @@
 use super::{lock, Device};
 use lumit_audio::ClockHandle;
+#[cfg(not(target_arch = "wasm32"))]
 use lumit_core::time::Rational;
 use uuid::Uuid;
 

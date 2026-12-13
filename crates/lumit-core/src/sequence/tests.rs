@@ -848,7 +848,9 @@ fn source_keys_survive_a_round_trip_and_a_hold_across_a_split() {
             (rat(5, 2), rat(5, 2))
         ]
     );
-    assert!(visits[0].speed > 0. && visits[2].speed < 0.);
+    assert_eq!((visits[0].speed_in, visits[0].speed_out), (2., 2.));
+    assert_eq!((visits[1].speed_in, visits[1].speed_out), (2., -2.));
+    assert_eq!((visits[2].speed_in, visits[2].speed_out), (-2., -2.));
     let (a, b) = placed.cut(rat(17, 2)).unwrap();
     for piece in [a, b] {
         let visit = piece.source_visits(&[rat(1, 1)]).unwrap();

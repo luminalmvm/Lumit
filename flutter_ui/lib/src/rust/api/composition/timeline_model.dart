@@ -13,6 +13,7 @@ import '../folder.dart';
 import '../footage.dart';
 import '../layer.dart';
 import '../layer/clip_transform.dart';
+import '../layer/editorial_clips.dart';
 import '../mixer.dart';
 import '../model_rows.dart';
 import '../multicam.dart';

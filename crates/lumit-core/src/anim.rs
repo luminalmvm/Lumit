@@ -312,7 +312,7 @@ fn span_index(keys: &[Keyframe], t: f64) -> usize {
     p.saturating_sub(1).min(keys.len().saturating_sub(2))
 }
 
-fn evaluate_speed_span(keys: &[Keyframe], i: usize, t: f64) -> f64 {
+pub(crate) fn evaluate_speed_span(keys: &[Keyframe], i: usize, t: f64) -> f64 {
     let (a, b) = (&keys[i], &keys[i + 1]);
     let (t1, t2) = (a.time.to_f64(), b.time.to_f64());
     let dt = t2 - t1;

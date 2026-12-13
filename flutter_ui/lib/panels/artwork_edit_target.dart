@@ -210,7 +210,7 @@ class ArtworkEditTargets {
       sourceSettings: source.getSettings(),
       shared: source.compositionUseCount() > 1,
       programmeStart: start,
-      clock: ArtworkClock(row.layer, clip, start, content),
+      clock: ArtworkClock(clip, start, content),
     );
   }
 }

@@ -753,10 +753,14 @@ void main() {
     commitChannelEdits({repeated:BridgeScalar.keyframed([
       repeated.keys.first,
       BridgeKeyframe(time:comp.timeOfFrame(frame:35), value:123,
-        interpIn:const BridgeSideInterp.linear(),interpOut:const BridgeSideInterp.linear()),
+        interpIn:const BridgeSideInterp.bezier(BridgeBezierSide(speed:12,influence:0.4)),
+        interpOut:const BridgeSideInterp.bezier(BridgeBezierSide(speed:-4,influence:0.25))),
     ])});
     final updated = (leftLayer.getTransform().scaleX as BridgeScalar_Keyframed).field0.single;
     expect(updated.time,clock.timeOfFrame(frame:10));
+    expect((updated.interpIn as BridgeSideInterp_Bezier).field0.speed,closeTo(2,1e-8));
+    expect((updated.interpOut as BridgeSideInterp_Bezier).field0.speed,closeTo(-6,1e-8));
+    expect((updated.interpOut as BridgeSideInterp_Bezier).field0.influence,.4);
     expect(updated.value,123);
     expect(edited.getTransform(),otherHalf);
     project.undo();

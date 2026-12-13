@@ -34,6 +34,7 @@ import 'graph_looks.dart';
 import 'import.dart';
 import 'layer.dart';
 import 'layer/clip_transform.dart';
+import 'layer/editorial_clips.dart';
 import 'mixer.dart';
 import 'model.dart';
 import 'model_rows.dart';

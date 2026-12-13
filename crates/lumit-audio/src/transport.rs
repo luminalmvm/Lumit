@@ -1,5 +1,6 @@
-use crate::{ClockHandle, Shared};
+use crate::ClockHandle;
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
+#[cfg(not(target_arch = "wasm32"))]
 use std::time::Duration;
 
 const CAPACITY: usize = 4096;
@@ -35,13 +36,14 @@ impl History {
         }
     }
 
+    #[cfg(not(target_arch = "wasm32"))]
     pub(super) fn push(
         &self,
         now: u64,
         began: usize,
         end: usize,
         rate: u32,
-        shared: &Shared,
+        shared: &crate::Shared,
         frames: usize,
     ) {
         let count = end.saturating_sub(began);
@@ -57,6 +59,7 @@ impl History {
         });
     }
 
+    #[cfg(any(test, not(target_arch = "wasm32")))]
     fn write(&self, block: Block) {
         let seq = self.next.load(Ordering::Relaxed);
         let slot = &self.slots[seq as usize % CAPACITY];
@@ -148,6 +151,7 @@ impl ClockHandle {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn capture_time(now: u64, age: Option<Duration>) -> u64 {
     let delay = age
         .and_then(|ago| u64::try_from(ago.as_nanos()).ok())

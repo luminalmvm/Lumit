@@ -1207,6 +1207,7 @@ pub struct BridgeClip {
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct BridgeSourceMap {
+    pub clock: editorial_clips::ClipClock,
     pub unclamped: bool,
     pub turns: Vec<BridgeRational>,
 }

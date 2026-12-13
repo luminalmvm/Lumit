@@ -2491,22 +2491,25 @@ class BridgeShapeTwist {
 }
 
 class BridgeSourceMap {
+  final ClipClock clock;
   final bool unclamped;
   final List<BridgeRational> turns;
 
   const BridgeSourceMap({
+    required this.clock,
     required this.unclamped,
     required this.turns,
   });
 
   @override
-  int get hashCode => unclamped.hashCode ^ turns.hashCode;
+  int get hashCode => clock.hashCode ^ unclamped.hashCode ^ turns.hashCode;
 
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
       other is BridgeSourceMap &&
           runtimeType == other.runtimeType &&
+          clock == other.clock &&
           unclamped == other.unclamped &&
           turns == other.turns;
 }
@@ -3481,11 +3484,6 @@ class LayerReference {
           {required UuidValue clip, required UuidValue effect}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceClipRotoStatus(
           that: this, clip: clip, effect: effect);
-
-  List<BridgeRational> clipSourceTimes(
-          {required UuidValue clip, required List<BridgeRational> local}) =>
-      BridgeLib.instance.api.crateApiLayerLayerReferenceClipSourceTimes(
-          that: this, clip: clip, local: local);
 
   /// A thumbnail of the **first frame this clip shows**.
   ///
@@ -4583,11 +4581,6 @@ class LayerReference {
   /// a row that runs past its media.
   void pasteSequenceShape({required String text}) => BridgeLib.instance.api
       .crateApiLayerLayerReferencePasteSequenceShape(that: this, text: text);
-
-  List<BridgeSourceVisit> projectClipKeys(
-          {required UuidValue clip, required List<BridgeRational> times}) =>
-      BridgeLib.instance.api.crateApiLayerLayerReferenceProjectClipKeys(
-          that: this, clip: clip, times: times);
 
   /// Project a picture on every material of this Model layer, as one undo
   /// step: held at `frame` for a still, following the playhead otherwise, with

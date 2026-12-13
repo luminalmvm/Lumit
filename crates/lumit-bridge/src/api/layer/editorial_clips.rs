@@ -202,6 +202,7 @@ pub(super) fn bridge_clip(
         id: clip.id,
         component_link: clip.component_link(),
         source_map: clip.retime.as_ref().map(|map| BridgeSourceMap {
+            clock: ClipClock { clip: clip.clone() },
             unclamped: lumit_core::sequence::placement::uses_source_clock(map),
             turns: clip.source_turns().into_iter().map(rational_of).collect(),
         }),
@@ -294,54 +295,84 @@ pub struct BridgeSourceVisit {
     pub source: BridgeRational,
     pub first: BridgeRational,
     pub last: BridgeRational,
-    pub speed: f64,
+    pub speed_in: f64,
+    pub speed_out: f64,
 }
 
-impl LayerReference {
+impl From<lumit_core::sequence::clock::SourceVisit> for BridgeSourceVisit {
+    fn from(visit: lumit_core::sequence::clock::SourceVisit) -> Self {
+        Self {
+            source: rational_of(visit.source),
+            first: rational_of(visit.first),
+            last: rational_of(visit.last),
+            speed_in: visit.speed_in,
+            speed_out: visit.speed_out,
+        }
+    }
+}
+
+#[frb(opaque)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClipClock {
+    clip: lumit_core::sequence::Clip,
+}
+
+impl ClipClock {
     #[frb(sync)]
-    pub fn project_clip_keys(
+    pub fn project_keys(
         &self,
-        clip: Uuid,
         times: Vec<BridgeRational>,
     ) -> Result<Vec<BridgeSourceVisit>, BridgeError> {
-        let doc = self.document()?;
-        let clip = self.clip_in(&doc, clip)?;
         let times = times
             .into_iter()
             .map(comp_time)
             .collect::<Result<Vec<_>, _>>()?;
-        Ok(clip
+        Ok(self
+            .clip
             .source_visits(&times)
             .ok_or(BridgeError::InvalidTime)?
             .into_iter()
-            .map(|visit| BridgeSourceVisit {
-                source: rational_of(visit.source),
-                first: rational_of(visit.first),
-                last: rational_of(visit.last),
-                speed: visit.speed,
-            })
+            .map(BridgeSourceVisit::from)
             .collect())
     }
 
     #[frb(sync)]
-    pub fn clip_source_times(
+    pub fn source_samples(
         &self,
-        clip: Uuid,
         local: Vec<BridgeRational>,
-    ) -> Result<Vec<BridgeRational>, BridgeError> {
-        let doc = self.document()?;
-        let clip = self.clip_in(&doc, clip)?;
+    ) -> Result<Vec<BridgeSourceVisit>, BridgeError> {
         local
             .into_iter()
             .map(|time| {
-                let at = clip
-                    .place_start
-                    .checked_add(comp_time(time)?)
-                    .map_err(|_| BridgeError::InvalidTime)?;
-                clip.source_at(at)
-                    .map(rational_of)
+                self.clip
+                    .source_visit(comp_time(time)?)
+                    .map(BridgeSourceVisit::from)
                     .ok_or(BridgeError::InvalidTime)
             })
             .collect()
+    }
+
+    pub fn source_window(
+        &self,
+        start: BridgeRational,
+        end: BridgeRational,
+        intervals: u32,
+    ) -> Result<Vec<f64>, BridgeError> {
+        let start = comp_time(start)?;
+        let end = comp_time(end)?;
+        if end <= start || intervals == 0 || intervals > 8192 {
+            return Err(BridgeError::InvalidTime);
+        }
+        let offset = self.clip.place_start.to_f64() + start.to_f64();
+        let step = (end.to_f64() - start.to_f64()) / f64::from(intervals);
+        let mut points = Vec::with_capacity(intervals as usize + 1);
+        for i in 0..=intervals {
+            let time = self.clip.held_source_time(offset + f64::from(i) * step);
+            if !time.is_finite() {
+                return Err(BridgeError::InvalidTime);
+            }
+            points.push(time);
+        }
+        Ok(points)
     }
 }
