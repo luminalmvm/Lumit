@@ -64,11 +64,13 @@ in the same session restores its position where it fits on screen.
 Lumit passes the monitor's display scale to native editors that support it.
 
 Adjust a control while the composition plays to hear it move, either in the plugin's
-editor or in Lumit. A completed control adjustment is one undo step. Settings that
-are only available inside the plug-in editor are saved with the effect, including
-when you close the editor while playback is paused. During playback, recorded
-changes follow the position at which the host received the adjustment, even
-when a busy panel takes longer to redraw.
+editor or in Lumit. A completed control adjustment is one undo step. Opening and
+closing the editor adds no extra step. If you close it mid-drag, Lumit keeps
+the last value. Lumit also saves presets and changes the plugin reports for
+settings available only in its editor, even when playback is paused.
+
+During playback, recorded changes follow the position at which the host received
+the adjustment, even when a busy panel takes longer to redraw.
 
 ## Sidechain
 

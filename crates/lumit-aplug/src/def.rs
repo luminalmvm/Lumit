@@ -146,8 +146,6 @@ struct Running {
     events: Vec<ParamEvent>,
     #[cfg(windows)]
     project_params: std::collections::BTreeSet<u32>,
-    #[cfg(windows)]
-    editor_snapshot: Option<Option<u64>>,
 }
 
 #[cfg(windows)]
@@ -210,20 +208,12 @@ impl LocalHost {
     ) -> Result<(), HostError> {
         #[cfg(windows)]
         {
-            let (mount, before) = self.with(|running| {
+            let mount = self.with(|running| {
                 let mount = running.instance.prepare_editor()?;
-                let before = if mount.is_some() {
+                if mount.is_some() {
                     running.instance.take_editor_edits(|_| {});
-                    running
-                        .instance
-                        .snapshot_state()
-                        .ok()
-                        .as_deref()
-                        .map(state_hash)
-                } else {
-                    None
-                };
-                Ok::<_, HostError>((mount, before))
+                }
+                Ok::<_, HostError>(mount)
             })?;
             let Some(mount) = mount else {
                 return Ok(());
@@ -234,7 +224,6 @@ impl LocalHost {
                 running
                     .instance
                     .take_editor_edits(|edit| running.editor.update(edit));
-                running.editor_snapshot = Some(before);
                 Ok(())
             })
         }
@@ -290,21 +279,19 @@ impl LocalHost {
         #[cfg(windows)]
         {
             let (edits, state) = self.with(|running| {
-                let before = running.editor_snapshot;
-                if !visible {
-                    running.editor_snapshot = None;
-                }
                 running
                     .instance
                     .take_editor_edits(|edit| running.editor.update(edit));
                 let (edits, dirty) = running.editor.take(!visible);
-                let dirty = dirty
+                let capture = dirty
                     || edits
                         .iter()
                         .flat_map(|edit| &edit.points)
                         .any(|p| !running.project_params.contains(&p.param));
-                let capture = dirty || (!visible && before.is_some());
-                if capture && !edits.is_empty() {
+                if !capture {
+                    return (edits, None);
+                }
+                if !edits.is_empty() {
                     let latest = edits
                         .iter()
                         .flat_map(|edit| &edit.points)
@@ -316,18 +303,7 @@ impl LocalHost {
                         .collect();
                     running.instance.flush_editor_params(&events);
                 }
-                let state = if capture {
-                    running.instance.snapshot_state().ok().filter(|bytes| {
-                        let hash = Some(state_hash(bytes));
-                        if visible {
-                            running.editor_snapshot = Some(hash);
-                        }
-                        before.flatten() != hash
-                    })
-                } else {
-                    None
-                };
-                (edits, state)
+                (edits, running.instance.snapshot_state().ok())
             });
             let now = std::time::Instant::now();
             let edits = edits.into_iter().map(|edit| edit.report(now)).collect();
@@ -409,8 +385,6 @@ impl LocalHost {
                 events: Vec::new(),
                 #[cfg(windows)]
                 project_params,
-                #[cfg(windows)]
-                editor_snapshot: None,
             }),
             latency,
             warning,
@@ -482,14 +456,6 @@ impl AudioHost for LocalHost {
     fn save(&self) -> Result<Vec<u8>, HostError> {
         self.with(|running| running.instance.snapshot_state())
     }
-}
-
-#[cfg(windows)]
-fn state_hash(bytes: &[u8]) -> u64 {
-    use std::hash::{DefaultHasher, Hash, Hasher};
-    let mut hash = DefaultHasher::new();
-    bytes.hash(&mut hash);
-    hash.finish()
 }
 
 pub const BLOCK_SAMPLES: usize = INTERLEAVED_LEN;

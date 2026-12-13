@@ -310,12 +310,15 @@ fn a_slow_editor_callback_cannot_block_audio_or_polling() {
         assert!(output.iter().all(|sample| (*sample - 0.0625).abs() < 1e-6));
         eprintln!("audio during window removal {:?}", start.elapsed());
         assert!(flag.exists(), "audio waited for the editor to close");
+        let closed = closing
+            .join()
+            .expect("closing thread")
+            .expect("close editor");
+        assert!(!closed.visible);
+        assert!(closed.edits.is_empty());
         assert!(
-            !closing
-                .join()
-                .expect("closing thread")
-                .expect("close editor")
-                .visible
+            closed.state.is_none(),
+            "playback must not create an edit on close"
         );
     });
     shared.with(|broker| {
