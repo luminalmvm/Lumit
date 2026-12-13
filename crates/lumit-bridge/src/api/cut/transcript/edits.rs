@@ -14,95 +14,6 @@ fn anti_click() -> Rational {
 }
 
 impl Edit<'_> {
-    /// Make Sequence layers of the Footage layers an edit is about to cut:
-    /// any heard one whose item has a transcript and whose bar meets one of
-    /// `spans`, or that runs across one of `points`. Each keeps its id and its
-    /// place in the stack, and is a row of this edit from here on.
-    pub(super) fn convert_heard(
-        &mut self,
-        spans: &[(Rational, Rational)],
-        points: &[Rational],
-        ripple: bool,
-    ) -> Cut {
-        self.convert_for_clipboard(spans, points, true, ripple)
-    }
-
-    pub(in crate::api::cut) fn convert_for_clipboard(
-        &mut self,
-        spans: &[(Rational, Rational)],
-        points: &[Rational],
-        spoken_only: bool,
-        ripple: bool,
-    ) -> Cut {
-        let doc = self.of.document()?;
-        let inside = |a: Rational, b: Rational| spans.iter().any(|(s, e)| a < *e && *s < b);
-        let mut converting: Vec<Uuid> = Vec::new();
-        for layer in &self.comp.layers {
-            let LayerKind::Footage { item } = &layer.kind else {
-                continue;
-            };
-            if layer.switches.locked
-                || (ripple && layer.switches.exclude_from_ripple)
-                || (spoken_only && (layer.retime.is_some() || !layer.switches.audible))
-            {
-                continue;
-            }
-            let says = (!spoken_only || doc.transcripts.contains_key(item))
-                && inside(layer.in_point.0, layer.out_point.0);
-            let across = points
-                .iter()
-                .any(|p| layer.in_point.0 < *p && *p < layer.out_point.0);
-            if says || across {
-                if layer.retime.is_some() {
-                    return Err(BridgeCutResult::Uncuttable.into());
-                }
-                converting.push(layer.id);
-            }
-        }
-        for id in converting {
-            let Some(index) = self.comp.layers.iter().position(|l| l.id == id) else {
-                continue;
-            };
-            let converted = crate::api::layer::sequenced(&self.comp.layers[index])?;
-            let LayerKind::Sequence { clips } = &converted.kind else {
-                continue;
-            };
-            let offset = converted.start_offset.0;
-            let mut clips = clips.clone();
-            for c in &mut clips {
-                c.place_start = c.place_start.checked_add(offset)?;
-            }
-            // Rows are in stack order, as `Edit::open` reads them.
-            let above = self.comp.layers[..index]
-                .iter()
-                .filter(|l| matches!(l.kind, LayerKind::Sequence { .. }))
-                .count();
-            self.rows.insert(
-                above.min(self.rows.len()),
-                Row {
-                    id,
-                    audio_only: converted.audio_only,
-                    locked: false,
-                    exclude_from_ripple: converted.switches.exclude_from_ripple,
-                    audible: converted.switches.audible,
-                    offset,
-                    clips,
-                    fresh: None,
-                    at: 0,
-                },
-            );
-            let comp = self.comp.id;
-            self.first.push(Op::RemoveLayer { comp, layer: id });
-            self.first.push(Op::AddLayer {
-                comp,
-                index,
-                layer: Box::new(converted.clone()),
-            });
-            self.comp.layers[index] = converted;
-        }
-        Ok(())
-    }
-
     /// Take `spans` (in order, apart) out of every unlocked row, the latest
     /// first so an earlier one is still where it was read. With `ripple` each
     /// closes up. Each sound clip edge it makes gets the anti-click fade
@@ -220,7 +131,6 @@ impl Edit<'_> {
         if still || spans.is_empty() || spans.iter().any(|(a, b)| *a < to && to < *b) {
             return Err(BridgeCutResult::Nothing.into());
         }
-        self.convert_heard(&spans, &[to], true)?;
         let held = self.held_spans(&spans, true)?;
         let mut at = to;
         if !copy {

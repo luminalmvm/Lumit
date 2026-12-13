@@ -721,7 +721,6 @@ impl CompositionReference {
                 return Err(BridgeCutResult::Nothing.into());
             }
             let length = end.checked_sub(start)?;
-            edit.convert_for_clipboard(&[(start, end)], &[], false, true)?;
             let held = edit.held_spans(&[(start, end)], true)?;
             let rows = (0..edit.rows.len())
                 .filter(|&r| edit.rows[r].ripples())
@@ -742,7 +741,7 @@ impl CompositionReference {
         target: Option<LayerReference>,
     ) -> Result<BridgeCutPaste, BridgeError> {
         let mut end_frame = at_frame;
-        let result = cut(self, |mut edit| {
+        let result = cut(self, |edit| {
             let (held, length) = {
                 let copied = COPIED.lock().map_err(|_| BridgeError::ReadFailed)?;
                 let (_, held, length) = copied
@@ -752,7 +751,6 @@ impl CompositionReference {
                 (held.clone(), *length)
             };
             let at = edit.time(at_frame.max(0))?;
-            edit.convert_for_clipboard(&[], &[at], false, true)?;
             edit.insert_clipboard(held, at, target, length, &mut end_frame)
         })?;
         Ok(BridgeCutPaste { result, end_frame })
