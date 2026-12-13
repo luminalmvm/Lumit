@@ -269,7 +269,8 @@ fn moves(footage: &FootageItem, path: &Path) -> bool {
         return false;
     }
     let source = lumit_media::sequence::MediaSource::file(path.to_path_buf());
-    let pictured = lumit_media::probe::probe(&source).is_ok_and(|probe| probe.video.is_some());
+    let pictured =
+        lumit_render::media_index::probe(&source).is_ok_and(|probe| probe.video.is_some());
     pictured
         && lumit_render::media_index::load_or_build_index(&source)
             .is_ok_and(|index| index.frame_count() > 1)

@@ -139,9 +139,7 @@ fn warm(
     index_cache: Option<&Path>,
     stopped: impl Fn() -> bool,
 ) -> Option<VulkanVideoDecoder> {
-    let index =
-        lumit_media::index::load_or_build_index_until(&ticket.source, index_cache, &stopped)
-            .ok()?;
+    let index = crate::media_index::load_until(&ticket.source, index_cache, &stopped).ok()?;
     if stopped() {
         return None;
     }

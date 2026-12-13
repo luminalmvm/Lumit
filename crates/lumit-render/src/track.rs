@@ -2190,7 +2190,7 @@ impl MediaLuma {
     /// file is seen, which is why this is called on the analysis thread.
     #[must_use]
     pub fn open(path: &lumit_media::sequence::MediaSource) -> Option<Self> {
-        let video = lumit_media::probe::probe(path).ok()?.video?;
+        let video = crate::media_index::probe(path).ok()?.video?;
         let index = crate::media_index::load_or_build_index(path).ok()?;
         let frames = index.frame_count();
         let decoder = lumit_media::decode::VideoDecoder::open(path, index).ok()?;

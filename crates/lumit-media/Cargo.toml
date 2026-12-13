@@ -29,7 +29,7 @@ exr = "1.74"
 hayro = "0.8"
 # Inflate, for the layers a Photoshop document stores zipped.
 miniz_oxide = "0.8"
-serde = { version = "1", features = ["derive"] }
+serde = { version = "1", features = ["derive", "rc"] }
 thiserror = "2"
 
 # FFmpeg is native only. The browser decodes video and sound itself and hands

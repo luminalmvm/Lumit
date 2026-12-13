@@ -196,7 +196,7 @@ fn stamp(src: &MediaSource) -> Option<Stamp> {
 /// `lumit_media::probe::probe`.
 #[cfg(feature = "media")]
 fn probe_now(src: &MediaSource) -> Probed {
-    match lumit_media::probe::probe(src) {
+    match lumit_render::media_index::probe(src) {
         Ok(info) => Probed::Ready(Arc::new(info)),
         Err(_) => Probed::Unreadable,
     }

@@ -11,6 +11,8 @@ import '../src/rust/api/footage/analysis.dart';
 import 'waveform_reveal.dart';
 import 'waveform_frb.dart' show WaveformStyle, waveformAmplitude;
 
+part 'source_wave_drawing.dart';
+
 const _rate = 48000;
 const _block = 64;
 const _cells = 2048;
@@ -64,7 +66,7 @@ class SourceWaveStore {
   final _pages = <_Key, _Page>{};
   final _reads = <_Key, Future<(BridgeAnalysisStatus, bool)>>{};
   final _silent = <Object>{};
-  final _loaded = <Object, int>{};
+  final _loaded = <Object, (int, int)>{};
   final _indexes = <_Extent, SourceWaveQuery>{};
   final _opening = <_Extent, Future<SourceWaveQuery?>>{};
 
@@ -110,18 +112,23 @@ class SourceWaveStore {
   int _bytes = 0;
   static const _budget = 240 * 1024 * 1024;
 
-  bool hasSound(Object source) => (_loaded[source] ?? 0) > 0;
+  bool hasSound(Object source) => _loaded.containsKey(source);
   bool _has(_Key key) => _silent.contains(key.$1) || _pages.containsKey(key);
 
   void _insert(_Key key, _Page page) {
     if (_pages.containsKey(key)) return;
     _pages[key] = page;
     _bytes += page.bytes;
-    _loaded.update(key.$1, (v) => v + 1, ifAbsent: () => 1);
+    _loaded[key.$1] = ((_loaded[key.$1]?.$1 ?? 0) + 1, page.channels);
     while (_bytes > _budget && _pages.length > 1) {
       final first = _pages.keys.first;
       _bytes -= _pages.remove(first)!.bytes;
-      _loaded.update(first.$1, (v) => v - 1);
+      final (count, channels) = _loaded[first.$1]!;
+      if (count == 1) {
+        _loaded.remove(first.$1);
+      } else {
+        _loaded[first.$1] = (count - 1, channels);
+      }
     }
   }
 
@@ -269,7 +276,7 @@ class SourceWaveViews {
   final _failed = <_Key, DateTime>{};
   final _arrived = <_Key, double>{};
   final _dirty = <String>{};
-  final _pictures = <String, (Object, Picture)>{};
+  final _pictures = <String, _WaveDrawing>{};
   final _rows = <String, ValueNotifier<int>>{};
   Listenable animationFor(String row) =>
       _rows.putIfAbsent(row, () => ValueNotifier(0));
@@ -399,7 +406,7 @@ class SourceWaveViews {
         final v = entry.value;
         if (v.extent != extent) continue;
         v.query = query;
-        _pictures.remove(entry.key)?.$2.dispose();
+        _pictures.remove(entry.key)?.dispose();
         _dirty.add(v.row);
       }
     }, onError: (Object _) {
@@ -416,7 +423,7 @@ class SourceWaveViews {
   void forget(String id) {
     final old = _views.remove(id);
     if (old == null) return;
-    _pictures.remove(id)?.$2.dispose();
+    _pictures.remove(id)?.dispose();
     _requestsChanged = true;
     _dirty.add(old.row);
     if (!_ticker.isActive) _ticker.start();
@@ -433,7 +440,7 @@ class SourceWaveViews {
     _requestsChanged = false;
     _pictures.removeWhere((id, cached) {
       if (visible.contains(id)) return false;
-      cached.$2.dispose();
+      cached.dispose();
       return true;
     });
     final sources = {for (final v in _views.values) v.source};
@@ -502,7 +509,7 @@ class SourceWaveViews {
             if (view.source == source &&
                 view.spans.any(
                     (s) => !s.$3 && s.$1 < first + count && s.$2 >= first)) {
-              _pictures.remove(entry.key)?.$2.dispose();
+              _pictures[entry.key]?.invalidate(first, count, false);
               _dirty.add(view.row);
             }
           }
@@ -625,7 +632,7 @@ class SourceWaveViews {
           final v = entry.value;
           if (v.includes(key)) {
             visible = true;
-            _pictures.remove(entry.key)?.$2.dispose();
+            _pictures[entry.key]?.invalidate(key.$2, 1, key.$3);
             _dirty.add(v.row);
           }
         }
@@ -707,176 +714,169 @@ class SourceWaveViews {
         ? Wavefront(left + (right - left + waveFeatherPixels) * reveal,
             waveFeatherPixels)
         : null;
-    final moving = front != null ||
-        (v != null &&
-            query == null &&
-            animate &&
-            _arrived.keys.any(v.includes));
-    if (_pictures[id] case final cached?
-        when !moving && cached.$1 == geometry) {
-      draw(cached.$2);
-      return;
-    }
-    Float32List? columns;
-    if (query != null) {
-      for (var start = 0; start < width; start += 32768) {
-        final count = math.min(32768, width - start);
-        final edges = Float64List(count + 1);
-        for (var x = 0; x <= count; x++) {
-          edges[x] = sample(math.min(left + start + x, right));
-        }
-        final values = query(edges);
-        if (values.length != count * 3 && values.length != count * 6) {
-          columns = null;
-          break;
-        }
-        if (count == width) {
-          columns = values;
-          break;
-        }
-        final stride = values.length ~/ count;
-        columns ??= Float32List(width * stride);
-        if (columns.length != width * stride) {
-          columns = null;
-          break;
-        }
-        columns.setRange(start * stride, (start + count) * stride, values);
+    var drawing = _pictures[id];
+    if (drawing == null || drawing.geometry != geometry) {
+      drawing?.dispose();
+      final edges = Float64List(width + 1);
+      for (var x = 0; x <= width; x++) {
+        edges[x] = sample(math.min(right, left + x));
       }
+      drawing = _pictures[id] = _WaveDrawing(
+          geometry, edges, query, v?.spans.any((span) => span.$3) ?? false);
     }
-    final recorder = PictureRecorder();
-    canvas = Canvas(recorder);
+    final edges = drawing.edges;
+    final columns = drawing.columns;
     final now = _clock.elapsedMicroseconds / 1000;
     final gain = math.pow(10, gainDb / (style == null ? 80 : 20)).toDouble();
-    final outlines = [<Offset>[], <Offset>[]],
-        bottoms = [<Offset>[], <Offset>[]];
-    final cores = [<Offset>[], <Offset>[]], bases = [<Offset>[], <Offset>[]];
-    final outer = Path(), inner = Path();
-    final overload = full == null ? null : Path();
-
-    void close(int c) {
-      if (outlines[c].isEmpty) return;
-      outer.addPolygon([...outlines[c], ...bottoms[c].reversed], true);
-      inner.addPolygon([...cores[c], ...bases[c].reversed], true);
-      outlines[c].clear();
-      bottoms[c].clear();
-      cores[c].clear();
-      bases[c].clear();
-    }
-
-    double display(double value) =>
-        value.sign * math.sqrt(math.sqrt(value.abs()));
-    var a = sample(left);
-    for (var x = 0; x < width; x++) {
-      final l = left + x, r = math.min(right, l + 1), b = sample(r);
-      final from = math.min(a, b), to = math.max(a, b);
-      final pageIndex = (from / (_cells * _block)).floor();
-      final summary =
-          columns == null ? store._pages[(source, pageIndex, false)] : null;
-      final rawPage = from.floor() ~/ _cells;
-      final raw = columns == null && to - from < _block
-          ? store._pages[(source, rawPage, true)]
-          : null;
-      final stop = math.max(from.floor() + 1, (to - 1e-8).ceil());
-      final crosses = (stop - 1) ~/ _cells != rawPage;
-      final next = raw != null && crosses
-          ? store._pages[(source, rawPage + 1, true)]
-          : null;
-      final channels = columns == null
-          ? summary?.channels ?? raw?.channels ?? 2
-          : columns.length ~/ (3 * width);
-      final separate = box.height >= 36;
-      final h = separate ? box.height / channels : box.height;
-      final arrival = moving ? _arrived[(source, pageIndex, false)] : null;
-      var growth = front?.growthAt((l + r) * .5) ?? 1.0;
-      if (moving && arrival != null) {
-        final unit = (a / (_cells * _block)) % 1;
-        final phase =
-            (now - arrival) / (waveRiseMs) - (b >= a ? unit : 1 - unit) * .55;
-        final t = phase.clamp(0.0, 1.0);
-        growth = t * t * (3 - 2 * t);
+    final channels = columns != null
+        ? columns.length ~/ (3 * width)
+        : store._loaded[source]?.$2 ?? 1;
+    for (final part in drawing.bands) {
+      final growing = animate &&
+          columns == null &&
+          _arrived.keys.any(
+              (key) => key.$1 == source && part.overlaps(key.$2, 1, false));
+      final moving = front != null || growing;
+      if (!moving && part.picture != null) {
+        draw(part.picture!);
+        continue;
       }
-      for (var c = 0; c < channels; c++) {
-        final e = _Range();
-        if (raw != null && (!crosses || next != null)) {
-          raw.range(e, c, from.floor() % _cells,
-              crosses ? _cells : (stop - 1) % _cells + 1);
-          if (next != null) next.range(e, c, 0, (stop - 1) % _cells + 1);
-        } else if (columns == null) {
-          _interval(source, c, from, to, e);
-        } else {
-          final i = (x * channels + c) * 3;
-          final rms = columns[i + 2];
-          if (rms.isFinite) e.add(columns[i], columns[i + 1], rms * rms, 1);
-        }
-        if (e.count == 0) {
-          close(c);
-          continue;
-        }
-        final top = box.top + (separate ? c * h : 0);
-        double y(double val) => style == null
-            ? top + h * (.86 + growth * (-.36 - .47 * display(val) * gain))
-            : top +
-                h *
-                    (style.fromBottom
-                        ? 1 -
-                            growth *
-                                .94 *
-                                waveformAmplitude(
-                                    (val.abs() * gain).clamp(0, 1), style.scale)
-                        : .5 -
-                            growth *
-                                .47 *
-                                waveformAmplitude(
-                                    (val * gain).clamp(-1, 1), style.scale));
-        final rms = math.sqrt(e.squares / e.count);
-        final mid = ((l - origin) + (r - origin)) * .5;
-        final rectified = style?.fromBottom ?? false;
-        final peak =
-            y(rectified ? math.max(e.low.abs(), e.high.abs()) : e.high);
-        final floor = y(rectified ? 0 : e.low);
-        if (overload != null &&
-            math.max(e.low.abs(), e.high.abs()) * gain >= 1) {
-          overload.moveTo(mid, peak);
-          overload.lineTo(mid, floor);
-        }
-        outlines[c].add(Offset(mid, peak));
-        bottoms[c].add(Offset(mid, floor));
-        cores[c]
-            .add(Offset(mid, y(rectified ? rms : rms.clamp(e.low, e.high))));
-        bases[c]
-            .add(Offset(mid, y(rectified ? 0 : (-rms).clamp(e.low, e.high))));
+      final start = math.max(0, part.start - 2);
+      final end = math.min(width, part.end + 2);
+      final recorder = PictureRecorder();
+      canvas = Canvas(recorder);
+      final outlines = [<Offset>[], <Offset>[]],
+          bottoms = [<Offset>[], <Offset>[]];
+      final cores = [<Offset>[], <Offset>[]], bases = [<Offset>[], <Offset>[]];
+      final outer = Path(), inner = Path();
+      final overload = full == null ? null : Path();
+
+      void close(int c) {
+        if (outlines[c].isEmpty) return;
+        outer.addPolygon([...outlines[c], ...bottoms[c].reversed], true);
+        inner.addPolygon([...cores[c], ...bases[c].reversed], true);
+        outlines[c].clear();
+        bottoms[c].clear();
+        cores[c].clear();
+        bases[c].clear();
       }
-      a = b;
-    }
-    for (var c = 0; c < 2; c++) {
-      close(c);
-    }
-    canvas.save();
-    canvas.clipRect(
-        Rect.fromLTRB(left - origin, box.top, right - origin, box.bottom));
-    canvas.drawPath(outer, Paint()..color = ink.withValues(alpha: ink.a * .58));
-    canvas.drawPath(inner, Paint()..color = ink);
-    canvas.drawPath(
-        outer,
-        Paint()
-          ..color = ink
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = .7);
-    if (full != null && overload != null) {
+
+      double display(double value) =>
+          value.sign * math.sqrt(math.sqrt(value.abs()));
+      for (var x = start; x < end; x++) {
+        final l = left + x, r = math.min(right, l + 1);
+        final a = edges[x], b = edges[x + 1];
+        final from = math.min(a, b), to = math.max(a, b);
+        final pageIndex = (from / (_cells * _block)).floor();
+        final rawPage = from.floor() ~/ _cells;
+        final raw = v != null && to - from < _block
+            ? store._pages[(source, rawPage, true)]
+            : null;
+        final stop = math.max(from.floor() + 1, (to - 1e-8).ceil());
+        final crosses = (stop - 1) ~/ _cells != rawPage;
+        final next = raw != null && crosses
+            ? store._pages[(source, rawPage + 1, true)]
+            : null;
+        final separate = box.height >= 36;
+        final h = separate ? box.height / channels : box.height;
+        final arrival = growing ? _arrived[(source, pageIndex, false)] : null;
+        var growth = front?.growthAt((l + r) * .5) ?? 1.0;
+        if (arrival != null) {
+          final unit = (a / (_cells * _block)) % 1;
+          final phase =
+              (now - arrival) / (waveRiseMs) - (b >= a ? unit : 1 - unit) * .55;
+          final t = phase.clamp(0.0, 1.0);
+          growth = t * t * (3 - 2 * t);
+        }
+        for (var c = 0; c < channels; c++) {
+          final e = _Range();
+          if (raw != null && (!crosses || next != null)) {
+            raw.range(e, c, from.floor() % _cells,
+                crosses ? _cells : (stop - 1) % _cells + 1);
+            if (next != null) next.range(e, c, 0, (stop - 1) % _cells + 1);
+          } else if (columns == null) {
+            _interval(source, c, from, to, e);
+          } else {
+            final i = (x * channels + c) * 3;
+            final rms = columns[i + 2];
+            if (rms.isFinite) e.add(columns[i], columns[i + 1], rms * rms, 1);
+          }
+          if (e.count == 0) {
+            close(c);
+            continue;
+          }
+          final top = box.top + (separate ? c * h : 0);
+          double y(double val) => style == null
+              ? top + h * (.86 + growth * (-.36 - .47 * display(val) * gain))
+              : top +
+                  h *
+                      (style.fromBottom
+                          ? 1 -
+                              growth *
+                                  .94 *
+                                  waveformAmplitude(
+                                      (val.abs() * gain).clamp(0, 1),
+                                      style.scale)
+                          : .5 -
+                              growth *
+                                  .47 *
+                                  waveformAmplitude(
+                                      (val * gain).clamp(-1, 1), style.scale));
+          final rms = math.sqrt(e.squares / e.count);
+          final mid = ((l - origin) + (r - origin)) * .5;
+          final rectified = style?.fromBottom ?? false;
+          final peak =
+              y(rectified ? math.max(e.low.abs(), e.high.abs()) : e.high);
+          final floor = y(rectified ? 0 : e.low);
+          if (overload != null &&
+              math.max(e.low.abs(), e.high.abs()) * gain >= 1) {
+            overload.moveTo(mid, peak);
+            overload.lineTo(mid, floor);
+          }
+          outlines[c].add(Offset(mid, peak));
+          bottoms[c].add(Offset(mid, floor));
+          cores[c]
+              .add(Offset(mid, y(rectified ? rms : rms.clamp(e.low, e.high))));
+          bases[c]
+              .add(Offset(mid, y(rectified ? 0 : (-rms).clamp(e.low, e.high))));
+        }
+      }
+      for (var c = 0; c < 2; c++) {
+        close(c);
+      }
+      canvas.save();
+      canvas.clipRect(
+          Rect.fromLTRB(left - origin, box.top, right - origin, box.bottom));
+      if (start != part.start || end != part.end) {
+        canvas.clipRect(
+            Rect.fromLTRB(left - origin + part.start, box.top - 1,
+                left - origin + part.end, box.bottom + 1),
+            doAntiAlias: false);
+      }
       canvas.drawPath(
-          overload,
+          outer, Paint()..color = ink.withValues(alpha: ink.a * .58));
+      canvas.drawPath(inner, Paint()..color = ink);
+      canvas.drawPath(
+          outer,
           Paint()
-            ..color = full
-            ..style = PaintingStyle.stroke);
-    }
-    canvas.restore();
-    final picture = recorder.endRecording();
-    draw(picture);
-    _pictures.remove(id)?.$2.dispose();
-    if (moving) {
-      picture.dispose();
-    } else {
-      _pictures[id] = (geometry, picture);
+            ..color = ink
+            ..style = PaintingStyle.stroke
+            ..strokeWidth = .7);
+      if (full != null && overload != null) {
+        canvas.drawPath(
+            overload,
+            Paint()
+              ..color = full
+              ..style = PaintingStyle.stroke);
+      }
+      canvas.restore();
+      final picture = recorder.endRecording();
+      draw(picture);
+      if (moving) {
+        picture.dispose();
+      } else {
+        part.picture = picture;
+      }
     }
   }
 
@@ -926,7 +926,7 @@ class SourceWaveViews {
       timer.cancel();
     }
     for (final cached in _pictures.values) {
-      cached.$2.dispose();
+      cached.dispose();
     }
     _pictures.clear();
     _disposed = true;

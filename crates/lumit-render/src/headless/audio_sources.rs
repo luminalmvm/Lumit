@@ -1,5 +1,6 @@
 use super::*;
 use lumit_core::sequence::ClipSource;
+#[cfg(test)]
 use std::sync::{LazyLock, Mutex};
 
 #[derive(Clone, Copy)]
@@ -8,62 +9,34 @@ struct Channels {
     picture: bool,
 }
 
-struct Measured {
-    path: PathBuf,
-    stamp: Option<(u64, std::time::SystemTime)>,
-    channels: Channels,
-}
-
-static CHANNELS: LazyLock<Mutex<HashMap<Uuid, Measured>>> =
+#[cfg(test)]
+static SEEDED: LazyLock<Mutex<HashMap<Uuid, PathBuf>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
-fn channels(item: Uuid, path: &Path) -> Option<Channels> {
-    let source = lumit_media::sequence::MediaSource::from(path);
-    let stamp = source.stamp_now();
-    if let Some(found) = CHANNELS.lock().ok().and_then(|table| {
-        table
-            .get(&item)
-            .filter(|value| value.path == path && value.stamp == stamp)
-            .map(|value| value.channels)
-    }) {
-        return Some(found);
+fn channels(_item: Uuid, path: &Path) -> Option<Channels> {
+    #[cfg(test)]
+    if SEEDED
+        .lock()
+        .is_ok_and(|table| table.get(&_item).is_some_and(|here| here == path))
+    {
+        return Some(Channels {
+            audio: 1,
+            picture: false,
+        });
     }
-    stamp?;
-    let probe = lumit_media::probe::probe(source).ok()?;
-    let channels = Channels {
+    let source = lumit_media::sequence::MediaSource::from(path).stamped();
+    source.stamp?;
+    let probe = crate::media_index::native_header(&source).ok()?;
+    Some(Channels {
         audio: probe.audio_streams().count() as u32,
         picture: probe.video.is_some(),
-    };
-    if let Ok(mut table) = CHANNELS.lock() {
-        if table.len() >= 8192 {
-            table.clear();
-        }
-        table.insert(
-            item,
-            Measured {
-                path: path.to_path_buf(),
-                stamp,
-                channels,
-            },
-        );
-    }
-    Some(channels)
+    })
 }
 
 #[cfg(test)]
 pub(super) fn seed(item: Uuid, path: PathBuf) {
-    if let Ok(mut table) = CHANNELS.lock() {
-        table.insert(
-            item,
-            Measured {
-                path,
-                stamp: None,
-                channels: Channels {
-                    audio: 1,
-                    picture: false,
-                },
-            },
-        );
+    if let Ok(mut table) = SEEDED.lock() {
+        table.insert(item, path);
     }
 }
 

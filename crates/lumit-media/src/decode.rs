@@ -1604,7 +1604,7 @@ mod tests {
         let index = FrameIndex {
             timebase_num: 1,
             timebase_den: 30,
-            entries: Vec::new(),
+            entries: std::sync::Arc::default(),
             vfr: false,
             median_delta: 0,
             fingerprint: crate::Fingerprint {

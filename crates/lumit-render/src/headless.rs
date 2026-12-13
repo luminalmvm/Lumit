@@ -2560,7 +2560,7 @@ fn probe_item(src: &lumit_media::sequence::MediaSource) -> Probe {
     if !lumit_media::is_file(src.on_disk()) {
         return Probe::Slate;
     }
-    let Ok(probe) = lumit_media::probe::probe(src) else {
+    let Ok(probe) = crate::media_index::probe(src) else {
         return Probe::Slate;
     };
     let Some(video) = probe.video.as_ref() else {

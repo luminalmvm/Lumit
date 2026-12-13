@@ -68,7 +68,7 @@ pub fn register(path: PathBuf, opened: Opened) {
     let index = FrameIndex {
         timebase_num: 1,
         timebase_den: i32::try_from(opened.ticks.max(1)).unwrap_or(i32::MAX),
-        entries,
+        entries: entries.into(),
         vfr: false,
         median_delta: deltas.get(deltas.len() / 2).copied().unwrap_or(0),
         fingerprint: fingerprint.clone(),

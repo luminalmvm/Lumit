@@ -382,6 +382,99 @@ void main() {
     waves.dispose();
   });
 
+  testWidgets('sample zoom resolves a single peak after restoring a waveform',
+      (tester) async {
+    final views = SourceWaveViews(SourceWaveStore(), tester)..animate = false;
+    final ready = Completer<void>();
+    const width = 128;
+    const step = 1 / 48000;
+    const start = 12160 * step;
+    views.want('clip', 'track', 'file', (t) => t, start, start + width * step,
+        step, (p, samples, _) async {
+      if (samples) await ready.future;
+      return page(p, samples);
+    }, open: (_, __) async => (edges) {
+          final signal = Float32List((edges.length - 1) * 3);
+          for (var x = 0; x < edges.length - 1; x++) {
+            if (edges[x] >= 12224) signal[x * 3 + 1] = 1;
+          }
+          return signal;
+        });
+    views.keep({'clip'});
+    await tester.pump();
+    Future<int> alpha(int x) async {
+      final r = PictureRecorder();
+      views.paint(Canvas(r), 'clip', const Rect.fromLTWH(0, 0, 128, 64), 0,
+          128, step, start, 0, const Color(0xffffffff));
+      final pic = r.endRecording();
+      final data = await tester.runAsync(() async {
+        final image = await pic.toImage(width, 64);
+        final bytes = await image.toByteData(format: ImageByteFormat.rawRgba);
+        image.dispose();
+        return bytes!.getUint8((width * 16 + x) * 4 + 3);
+      });
+      pic.dispose();
+      return data!;
+    }
+
+    expect(await alpha(97), greaterThan(0));
+    ready.complete();
+    await tester.pump();
+    expect(await alpha(64), greaterThan(0));
+    expect(await alpha(97), 0);
+    views.dispose();
+  });
+
+  testWidgets('late peaks fill both passes of a reverse without visible seams',
+      (tester) async {
+    final views = SourceWaveViews(SourceWaveStore(), tester)..animate = false;
+    final gap = Completer<void>();
+    const width = 768;
+    const step = 1 / 60;
+    views.want('clip', 'track', 'file', (t) => t < 6.4 ? t : 12.8 - t, 0,
+        width * step, step, (p, samples, _) async {
+      if (p == 1) await gap.future;
+      final data = page(p, samples);
+      final values = data.$2!.values;
+      for (var i = 0; i < values.length; i += 3) {
+        values[i + 1] = values[i + 2] = 1;
+      }
+      return data;
+    }, turns: [6.4]);
+    views.keep({'clip'});
+    await tester.pump();
+
+    Future<Uint8List> draw() async {
+      final r = PictureRecorder();
+      final canvas = Canvas(r)..translate(.25, 0);
+      views.paint(canvas, 'clip', const Rect.fromLTWH(0, 0, 768, 64), 0,
+          768, step, 0, 0, const Color(0xffffffff));
+      final pic = r.endRecording();
+      final data = await tester.runAsync(() async {
+        final image = await pic.toImage(width, 64);
+        final bytes = await image.toByteData(format: ImageByteFormat.rawRgba);
+        image.dispose();
+        return bytes!.buffer.asUint8List();
+      });
+      pic.dispose();
+      return data!;
+    }
+
+    int alpha(Uint8List rgba, int x) => rgba[(width * 16 + x) * 4 + 3];
+    final before = await draw();
+    expect(alpha(before, 110), 255);
+    expect(alpha(before, 380), 255);
+    expect(alpha(before, 256), 0);
+    expect(alpha(before, 512), 0);
+    gap.complete();
+    await tester.pump();
+    final filled = await draw();
+    for (var x = 2; x < width - 2; x++) {
+      expect(alpha(filled, x), 255, reason: 'column $x');
+    }
+    views.dispose();
+  });
+
   testWidgets('filling the last interior gap enables exact source queries',
       (tester) async {
     final store = SourceWaveStore();

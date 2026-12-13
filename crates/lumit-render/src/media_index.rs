@@ -17,7 +17,28 @@
 //! itself, which is why the first preview frame after opening a project used to
 //! cost seconds that had already been paid.
 
+use lumit_media::{probe::MediaProbe, sequence::MediaSource, MediaError};
 use std::path::PathBuf;
+
+#[cfg(not(target_arch = "wasm32"))]
+mod cache;
+#[cfg(not(target_arch = "wasm32"))]
+mod header;
+
+pub fn probe(src: impl Into<MediaSource>) -> Result<MediaProbe, MediaError> {
+    let src = src.into();
+    Ok((*native_header(&src)?).clone().interpreted(src.interpret))
+}
+
+pub(crate) fn native_header(src: &MediaSource) -> Result<std::sync::Arc<MediaProbe>, MediaError> {
+    #[cfg(not(target_arch = "wasm32"))]
+    if src.sequence_fps.is_none() {
+        if let Some(stamp) = src.stamp.or_else(|| src.refresh_stamp()) {
+            return header::get(src, stamp);
+        }
+    }
+    lumit_media::probe::probe_file(src).map(std::sync::Arc::new)
+}
 
 /// The frame index for `path`: read from the sidecar cache when one matches the
 /// file's current content, else built by a packet scan and written back.
@@ -28,7 +49,35 @@ use std::path::PathBuf;
 pub fn load_or_build_index(
     src: impl Into<lumit_media::sequence::MediaSource>,
 ) -> Result<lumit_media::index::FrameIndex, lumit_media::MediaError> {
-    lumit_media::index::load_or_build_index(src, cache_dir().as_deref())
+    load_until(&src.into(), cache_dir().as_deref(), || false)
+}
+
+pub(crate) fn load_until(
+    src: &MediaSource,
+    dir: Option<&std::path::Path>,
+    stop: impl Fn() -> bool,
+) -> Result<lumit_media::index::FrameIndex, MediaError> {
+    let load = || lumit_media::index::load_or_build_index_until(src, dir, &stop);
+    #[cfg(not(target_arch = "wasm32"))]
+    if dir.is_some() && src.sequence_fps.is_none() {
+        use lumit_media::index::FrameIndex;
+        use std::sync::LazyLock;
+        #[derive(Clone)]
+        struct Table(FrameIndex);
+        impl lumit_cache::ByteSized for Table {
+            fn byte_size(&self) -> usize {
+                std::mem::size_of::<Self>() + std::mem::size_of_val(&*self.0.entries)
+            }
+        }
+        static TABLES: LazyLock<cache::Cache<Table>> =
+            LazyLock::new(|| cache::Cache::new(64 * 1024 * 1024));
+        if let Some(stamp) = src.refresh_stamp() {
+            let Table(mut index) = TABLES.get(src, stamp, &stop, |_| load().map(Table))?;
+            index.interpret = src.interpret;
+            return Ok(index);
+        }
+    }
+    load()
 }
 
 /// The sidecar directory: Lumit's own media-index cache
@@ -65,3 +114,6 @@ pub(crate) fn with_cache_dir<T>(dir: &std::path::Path, f: impl FnOnce() -> T) ->
     TEST_CACHE_DIR.with(|slot| *slot.borrow_mut() = None);
     out
 }
+
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod tests;

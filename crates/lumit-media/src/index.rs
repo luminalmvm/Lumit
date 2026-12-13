@@ -19,7 +19,7 @@ pub struct FrameIndex {
     pub timebase_num: i32,
     pub timebase_den: i32,
     /// Sorted by pts (B-frames arrive reordered; we sort once at build).
-    pub entries: Vec<IndexEntry>,
+    pub entries: std::sync::Arc<[IndexEntry]>,
     pub vfr: bool,
     pub median_delta: i64,
     pub fingerprint: Fingerprint,
@@ -172,10 +172,10 @@ fn build_frame_index_until(
         return Ok(FrameIndex {
             timebase_num: 1,
             timebase_den: 25,
-            entries: vec![IndexEntry {
+            entries: std::sync::Arc::from([IndexEntry {
                 pts: 0,
                 keyframe: true,
-            }],
+            }]),
             vfr: false,
             median_delta: 0,
             fingerprint,
@@ -203,10 +203,10 @@ fn scan(
     Ok(FrameIndex {
         timebase_num: 1,
         timebase_den: 25,
-        entries: vec![IndexEntry {
+        entries: std::sync::Arc::from([IndexEntry {
             pts: 0,
             keyframe: true,
-        }],
+        }]),
         vfr: false,
         median_delta: 0,
         fingerprint,
@@ -312,7 +312,7 @@ fn scan(
     Ok(FrameIndex {
         timebase_num: timebase.num,
         timebase_den: timebase.den,
-        entries,
+        entries: entries.into(),
         vfr,
         median_delta,
         fingerprint,
@@ -763,7 +763,7 @@ mod tests {
         let index = FrameIndex {
             timebase_num: 1,
             timebase_den: 30,
-            entries: Vec::new(),
+            entries: std::sync::Arc::default(),
             vfr: false,
             median_delta: 0,
             fingerprint: Fingerprint {
