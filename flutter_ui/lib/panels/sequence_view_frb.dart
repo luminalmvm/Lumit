@@ -180,6 +180,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     _ui = Provider.of<LumitUiState>(context, listen: false);
     _ui!.cutClip.addListener(_onPick);
     _ui!.timelineClipIds.addListener(_onPick);
+    widget.sourceWaves?.assets.addListener(_queueWaves);
     widget.hScroll?.addListener(_queueWaves);
     _escapeRelease = EscapeLadder.register(EscapeRung.selection, () {
       if (!_pickIsOurs) return false;
@@ -250,6 +251,10 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   @override
   void didUpdateWidget(covariant SequenceViewFrb oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if(oldWidget.sourceWaves != widget.sourceWaves) {
+      oldWidget.sourceWaves?.assets.removeListener(_queueWaves);
+      widget.sourceWaves?.assets.addListener(_queueWaves);
+    }
     if (widget.hScroll != oldWidget.hScroll) {
       oldWidget.hScroll?.removeListener(_queueWaves);
       widget.hScroll?.addListener(_queueWaves);
@@ -258,6 +263,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
 
   @override
   void dispose() {
+    widget.sourceWaves?.assets.removeListener(_queueWaves);
     widget.hScroll?.removeListener(_queueWaves);
     _waveReads.clear();
     widget.sourceWaves?.views.keepRow(_waveRow, {});
@@ -888,14 +894,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     final track = _cutTracks[at];
     final clip = track.clip(primary);
     if (clip == null) return;
-    ui.selectTimelineClip(track.entry.layer, clip.id);
-    ui.timelineClipIds.value = picked;
-    ui.cutClips.value = [
-      for (final id in picked)
-        if (_cutTrackOf[id] case final row? when !_cutTracks[row].sound)
-          if (_cutTracks[row].clip(id) case final item?)
-            (layer: _cutTracks[row].entry.layer, clip: item.id),
-    ];
+    ui.selectTimelineClips(picked, primary: primary);
     ui.clearEffectSelection();
   }
 

@@ -365,7 +365,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   }
 
   final _waveReads = WaveformReads();
-  late final _sourceWaves = TimelineSourceWaves(_ui!, this);
+  late final _sourceWaves = TimelineSourceWaves(_ui!, this, _queueWaveRefresh);
   bool _waveRefreshQueued = false;
 
   void _queueWaveRefresh() {
@@ -2669,11 +2669,11 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     if (_readingClipBindings.add(pick)) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         _readingClipBindings.remove(pick);
-        if (!mounted ||
-            ui.selectedComp != comp ||
-            ui.model.heldRevision != revision) {
+        if (!mounted || ui.selectedComp != comp ||
+            ui.model.placement(pick.clip.toString())?.entry.layer != pick.layer) {
           return;
         }
+        final latest = ui.model.heldRevision;
         ClipArtworkBinding? binding;
         try {
           final placement = ui.artworkTargets.read(comp, ui.model, pick);
@@ -2687,7 +2687,7 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
             previous.layer != binding.layer) {
           binding.followSourceCopy(previous);
         }
-        setState(() => _clipBindings[pick] = (revision, binding));
+        setState(() => _clipBindings[pick] = (latest, binding));
       });
     }
     return held?.$2;

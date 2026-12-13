@@ -654,10 +654,8 @@ void pickShots(LumitUiState ui, BridgeShot current,
     ];
     // The clip first, then its layer: a Cut timeline that is open keeps a
     // clip only while its layer is the one selected.
-    ui.cutClip.value = (layer: current.layer, clip: clip);
-    ui.cutClips.value = clips;
-    ui.cutOverlap.value = null;
     final ask = {for (final c in clips) c.clip.toString()};
+    ui.selectTimelineClips(ask, primary: clip.toString(), selectLayer: false);
     ui.cutPickRequest.value = ask;
     // Nobody took it: no Cut timeline is open.
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -666,8 +664,7 @@ void pickShots(LumitUiState ui, BridgeShot current,
       }
     });
   } else {
-    ui.cutClip.value = null;
-    ui.cutClips.value = const [];
+    ui.clearTimelineClips();
   }
   final layers = <LayerReference>[];
   for (final s in all) {

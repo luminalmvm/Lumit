@@ -80,7 +80,6 @@ BridgeLayerEntry _entry({BridgeTransform? transform}) {
       ),
       inFrame: 0,
       outFrame: 200,
-      clipFrames: const [],
       clips: const [],
       transform: transform ?? _still,
       axisModes: const BridgeAxisModes(

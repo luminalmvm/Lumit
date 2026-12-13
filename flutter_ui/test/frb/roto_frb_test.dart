@@ -21,9 +21,12 @@ import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/tools.dart';
 
 import 'frb_test_support.dart';
+import 'test_signal.dart';
 
 void main() {
   setUpAll(initEngineForTests);
+  setUpAll(initTestSignals);
+  tearDownAll(removeTestSignals);
 
   group('Roto brush (frb)', () {
     testWidgets('a Cut stroke belongs to the selected footage clip and its source frame',
@@ -39,10 +42,16 @@ void main() {
       expect(clips, hasLength(2));
       final left = clips.first.id;
       final right = clips.last.id;
+      comp.addFootageLayer(footage:project.importFootage(path:toneWavFile()),asSequence:true);
+      final audio = comp.getLayers().firstWhere((l)=>l.getKind()==BridgeLayerKind.audio);
+      final linked = audio.getClips().single.id;
+      comp.cutSetLink(clips:[right,linked],linked:true);
       final ui = p.uiState;
       ui.setSelectedComp(comp, atFrame: 50);
       ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
-      ui.selectTimelineClip(layer, right);
+      ui.selectTimelineClips({right.toString(), linked.toString()}, primary:right.toString());
+      expect(ui.timelineClipIds.value, hasLength(2));
+      expect(ui.focusedPicture?.clip, right);
       ui.tools.select(ToolMode.rotoBrush);
       await tester.pumpWidget(hostPanel(
           state: p.state, uiState: ui, child: const ViewerPanelFrb()));

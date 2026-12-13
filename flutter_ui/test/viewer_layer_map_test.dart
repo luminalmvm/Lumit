@@ -138,7 +138,6 @@ void main() {
           ),
           inFrame: 0,
           outFrame: 10,
-          clipFrames: const [],
           clips: const [],
           parent: parent,
           transform: BridgeTransform(

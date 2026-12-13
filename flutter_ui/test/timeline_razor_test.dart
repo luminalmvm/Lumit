@@ -58,7 +58,6 @@ void main() {
         ),
         inFrame: inFrame,
         outFrame: outFrame,
-        clipFrames: const [],
         clips: const [],
         transform: BridgeTransform(
           orient: BridgeOrient.off,

@@ -288,12 +288,6 @@ extension ShapeEntries on List<BridgeShapeEntry> {
     return i;
   }
 }
-Map<UuidValue, UuidValue> shapeIdsBetween(
-    List<BridgeShapeEntry> before, List<BridgeShapeEntry> after) => {
-  for (final (i, entry) in before.indexed)
-    if (i < after.length) shapeEntryId(entry): shapeEntryId(after[i]),
-};
-
 List<BridgeShapeEntry> withShapeIds(
     List<BridgeShapeEntry> entries, Map<UuidValue, UuidValue> ids) => [
   for (final entry in entries)

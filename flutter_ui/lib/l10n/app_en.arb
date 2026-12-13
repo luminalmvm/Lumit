@@ -10177,6 +10177,8 @@
   "@cutRefusedNothing": {
     "description": "Status-line notice when an edit in the Cut timeline finds nothing to act on: no clip under the razor, no gap, or no edit point."
   },
+  "cutRefusedStale": "The selection has changed. Select the clips again.",
+  "@cutRefusedStale": {"description": "A timeline edit was refused because the document or selection changed."},
   "cutRefusedWrongLayer": "Picture goes on picture tracks, sound on sound tracks.",
   "@cutRefusedWrongLayer": {
     "description": "Status-line notice when a clip in the Cut timeline is refused because it was put on the wrong kind of track."

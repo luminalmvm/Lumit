@@ -14,6 +14,7 @@
 // keep the dialogue honest.
 
 import 'package:flutter/widgets.dart';
+import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
@@ -126,7 +127,10 @@ Future<void> showPrecomposeDialogFrb({
                     group: group,
                   ),
               name: 'Precompose');
-        } catch (_) {
+        } catch (error) {
+          if (error is BridgeError && error.changesSoundRouting()) {
+            return l10n.cutFoldKeepRouting;
+          }
           // The dialogue stays open saying so, rather than closing on a move
           // that never happened.
           return l10n.precomposeFailed;

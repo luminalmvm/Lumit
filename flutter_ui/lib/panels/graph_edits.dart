@@ -161,7 +161,7 @@ void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
   final artwork = <ArtworkEditTarget, Map<GraphChannel, BridgeScalar>>{};
   for (final MapEntry(key: channel, value: scalar) in edits.entries) {
     if (channel.artwork case (target: final target, source: final source)) {
-      (artwork[target] ??= {})[source] = target.onSourceClock(scalar);
+      (artwork[target] ??= {})[source] = target.onSourceClock(scalar,source.scalar);
     } else {
       ordinary[channel] = scalar;
     }
@@ -169,13 +169,7 @@ void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
   _commitChannelEdits(ordinary, replace: replace);
   for (final MapEntry(key: target, value: channels) in artwork.entries) {
     target.edit((layer) {
-      final ids = layer == target.layer
-          ? const <UuidValue, UuidValue>{}
-          : {
-              ...shapeIdsBetween(target.info.shapeContents, layer.getShapeContents()),
-              ...artworkMaskIds(target.info.masks, layer.getMasks()),
-              ...artworkToolIds(target.info, layer.getInfo()),
-            };
+      final ids = target.idsFor(layer);
       _commitChannelEdits(channels,
           replace: replace, artworkLayer: layer, shapeIds: ids);
     }, group: channels.length > 1);
@@ -352,7 +346,7 @@ void previewChannelEdits({
         for (final MapEntry(key: channel, value: scalar) in edits.entries)
           if (channel.artwork case (target: final owner, source: final native)
               when owner == target)
-            native: target.onSourceClock(scalar),
+            native: target.onSourceClock(scalar,native.scalar),
       },
       frame: frame,
       scale: scale,

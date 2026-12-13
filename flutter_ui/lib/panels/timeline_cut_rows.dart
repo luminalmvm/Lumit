@@ -573,7 +573,7 @@ class TimelineCutRows {
 
   List<_ArtworkLane> _projectLanes(ArtworkEditTarget? target,
       List<LayerFoldRow> rows, double rowHeight) {
-    if (target == null || target.programmeOffset == null) return const [];
+    if (target == null) return const [];
     final sourceId = target.layer.internallayerId.toString();
     return [
       for (final (index, row) in rows.indexed)

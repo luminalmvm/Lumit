@@ -286,6 +286,10 @@ class _KeyDrag {
   _KeyDrag(this.grabbedId);
   final snap = PlayheadSnap();
   final movingFrames = <double>{};
+  final occupied = <(List<double>, Set<int>)>[];
+
+  bool collides(double travel) => occupied.any((row) =>
+      row.$1.any((at) => row.$2.contains(((at + travel) * 1e6).round())));
 
   /// Which way a `Shift`-constrained drag is going: whichever axis the
   /// pointer has travelled further along **in pixels**.
@@ -1339,10 +1343,19 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
       final drag = _KeyDrag(id);
       drag.snap.begin(_grabbedFrame(drag));
       for (final channel in _channels) {
-        for (var i = 0; i < channel.keys.length; i++) {
+        final moving = <double>[];
+        final fixed = <int>{};
+        for (final (i, key) in channel.keys.indexed) {
+          final at = keyFrame(key, widget.fps);
           if (widget.selectedKeys.contains('${channel.id}#$i')) {
-            drag.movingFrames.add(keyFrame(channel.keys[i], widget.fps));
+            moving.add(at);
+          } else {
+            fixed.add((at * 1e6).round());
           }
+        }
+        drag.movingFrames.addAll(moving);
+        if (moving.isNotEmpty && fixed.isNotEmpty) {
+          drag.occupied.add((moving, fixed));
         }
       }
       _keyDrag = drag;
@@ -1499,8 +1512,8 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     final caught = drag.snap.update(
       frame: base + raw,
       targets: widget.snapTargets,
-      exclude: (s) => s.kind == SnapKind.keyframe &&
-          drag.movingFrames.contains(s.frame),
+      exclude: (s) => (s.kind == SnapKind.keyframe &&
+          drag.movingFrames.contains(s.frame)) || drag.collides(s.frame - base),
       perFrame: perFrame,
       includePlayhead: true,
       wholeFrames: false,

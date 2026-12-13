@@ -26,6 +26,7 @@ import 'package:lumit_flutter/src/rust/api/clip_edits.dart'
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart';
+import 'package:lumit_flutter/src/rust/api/cut/selection.dart';
 import 'package:lumit_flutter/src/rust/api/cut/multicam.dart';
 import 'package:lumit_flutter/src/rust/api/multicam.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart'
@@ -41,7 +42,7 @@ import 'project_panel_frb.dart' show importDroppedPaths;
 import 'package:lumit_flutter/src/rust/api/streams.dart'
     show BridgeAudioStreams;
 import 'package:provider/provider.dart';
-import 'package:uuid/uuid.dart' show Uuid, UuidValue;
+import 'package:uuid/uuid.dart' show UuidValue;
 
 import '../icons/icons.dart';
 import '../icons/lumit_icon.dart' as glyph;
@@ -56,7 +57,7 @@ import 'artwork_target.dart';
 import 'cut_kinds.dart';
 import 'template_place.dart' show placeTemplateInCut;
 import 'retime_commands.dart' show askToFreezeClips, canRetime, canRetimeClip,
-    enableClipRetime, freezeAtPlayhead, resetSpeed, setLayersSpeed, setRetime,
+    enableClipRetime, freezeAtPlayhead, setRetime,
     writeLayerRetimeCurve, previewRetimeCurve;
 import 'clip_curve_clock.dart' show clipCurveClock;
 import '../shell/menu_layer_frb.dart' show blendModeNames;
@@ -110,7 +111,7 @@ import 'automation_pass_line.dart' show AutomationPassFeed;
 import 'mix_waveform.dart';
 import 'spectral_lane_frb.dart' show SpectralLane;
 import 'sound_mix_row_frb.dart' show MasterWaveformLane, masterWaveformRows;
-import 'waveform_frb.dart' show WaveformReads, WaveformRequest, WaveformStyle, waveMixRetry;
+import 'waveform_frb.dart' show WaveformReads, WaveformRequest, WaveformStyle;
 import 'source_waveform.dart';
 import 'timeline_source_wave.dart';
 import 'cut_color_strip.dart';
@@ -201,6 +202,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   Panel get _host => widget.audio ? Panel.audioTimeline : Panel.cutTimeline;
   String get _title => widget.audio ? l10n.panelAudioTimeline : l10n.panelNleTimeline;
 
+  late final _mix = MixLanes(this);
   late final _master = _AudioNleMaster(this, _ui!);
 
   MicrophoneRecording get _microphone => _ui!.microphone;
@@ -209,9 +211,10 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   TimelineCutRows? get cutRows => _propertyRows;
   TimelineCutRows? get _focusedRows => _propertyRows?.ownsKeys == true ? _propertyRows : null;
 
-  @override
-  bool get _linked => !widget.audio && super._linked;
+  ValueNotifier<bool>? get _linkSwitch => widget.audio ? _ui?.audioLinked : _ui?.cutLinked;
 
+  @override
+  bool get _linked => _linkSwitch?.value ?? false;
   @override
   LumitUiState? get cutUi => _ui;
   @override
@@ -393,8 +396,8 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
   set _snap(bool value) => _propertyRows?.magnet = value;
 
   late final CutColorStrips _strips = CutColorStrips(
-      CutColorStore.of(_ui!), _stripSourceReady, () => _pictures.value++, this);
-  late final _timelineWaves = TimelineSourceWaves(_ui!, this);
+      CutColorStore.of(_ui!), _timelineWaves.assets, _stripSourceReady, () => _pictures.value++, this);
+  late final _timelineWaves = TimelineSourceWaves(_ui!, this, _stripSourceReady);
   SourceWaveViews get _sourceWaves => _timelineWaves.views;
 
   bool _waveMotion = false;
@@ -474,7 +477,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     if (widget.audio) _master.attach();
     _ui!.playing.addListener(_syncWaveMotion);
     _cacheRevision = Listenable.merge([_ui!.frameArrived, _ui!.cacheChanged]);
-    _ui!.cutLinked.addListener(_onToolChanged);
+    _linkSwitch!.addListener(_onToolChanged);
     _ui!.workspace.addListener(_onToolChanged);
     _ui!.selectedLayer.addListener(_onLayerPicked);
     _ui!.selectAllRequest.addListener(_onSelectAll);
@@ -510,7 +513,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _escapeRelease?.call();
     _escape.dispose();
     _boundTools?.removeListener(_onToolChanged);
-    _ui?.cutLinked.removeListener(_onToolChanged);
+    _linkSwitch?.removeListener(_onToolChanged);
     _ui?.workspace.removeListener(_onToolChanged);
     _ui?.selectedLayer.removeListener(_onLayerPicked);
     _ui?.selectAllRequest.removeListener(_onSelectAll);
@@ -523,6 +526,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     _settle.dispose();
     _strips.dispose();
     if (widget.audio) _master.dispose();
+    _mix.dispose();
     _spectralReads.clear();
     _sourceWaves.dispose();
     _rename?.dispose();
@@ -655,36 +659,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       ui.setSelection([pick.layer]);
       _selected = ids;
     }
-    _publishPicked(ui, first);
-    if (!setEquals(ui.timelineClipIds.value, _selected)) {
-      ui.timelineClipIds.value = _selected;
-    }
-    if (ui.cutClip.value?.clip == pick?.clip) return;
-    ui.clipGraph.value = null;
-    ui.cutClip.value = pick;
-    // Effect controls goes with the clip, so an overlap's rows go with it too.
-    ui.cutOverlap.value = null;
-  }
-
-  /// Every picked picture clip, the pressed one first, for the Retime panel.
-  void _publishPicked(LumitUiState ui, String? first) {
-    final picked = [
-      for (final id in cutPicked)
-        if (cutTrackOf[id] case final at? when cutTracks[at].kind == CutTrackKind.picture)
-          if (cutTracks[at].clip(id) case final clip?)
-            (layer: cutTracks[at].entry.layer, clip: clip.id),
-    ];
-    if (first != null) {
-      final at = picked.indexWhere((p) => p.clip.toString() == first);
-      if (at > 0) picked.insert(0, picked.removeAt(at));
-    }
-    final now = ui.cutClips.value;
-    if (now.length == picked.length &&
-        Iterable<int>.generate(now.length)
-            .every((i) => now[i].clip == picked[i].clip)) {
-      return;
-    }
-    ui.cutClips.value = picked;
+    ui.selectTimelineClips(_selected, primary: pick?.clip.toString(), selectLayer: false);
   }
 
   /// Another layer picked anywhere lets the clips go: Effect controls is
@@ -1037,8 +1012,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       case 'cut.snap.toggle':
         setState(() => _snap = !_snap);
       case 'cut.linked.toggle':
-        if (widget.audio) return false;
-        ui.cutLinked.value = !ui.cutLinked.value;
+        _linkSwitch?.value = !_linked;
       // A switch thrown from the keyboard says where it now stands, since
       // the eye is not on the strip.
       case 'cut.ripple.toggle':
@@ -1613,6 +1587,9 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             (focus.isEmpty || focus.contains(track.entry.layer.internallayerId)))
           track,
     ];
+    if (widget.audio) {
+      _mix.keep({null, for (final track in all) if (track.bus) track.entry.layer.internallayerId});
+    }
     _moveRows = CutMoveRows(_tracks, allTracks: _tracks.length == all.length ? null : all);
     final of = <String, int>{};
     final byLink = <String, Set<String>>{};
@@ -1781,7 +1758,6 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
       if (!mounted) return;
       _probeSound();
       _refreshPictures();
-      if (widget.audio) _master.refresh();
     });
     SchedulerBinding.instance.ensureVisualUpdate();
   }
@@ -1854,23 +1830,30 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
     final visibleTracks = [
       for (final (first, last) in windows) ..._tracks.getRange(first, last),
     ];
+    _mix.show(ui.selectedComp,ui.model.heldRevision,{
+      if(widget.audio)null,
+      for(final track in visibleTracks) if(track.bus)track.entry.layer.internallayerId,
+    },start:axis.frameAtExact(viewLeft)/fps,end:axis.frameAtExact(viewRight)/fps,
+      pixels:_laneViewport,duration:axis.frames/fps);
     for (final track in visibleTracks) {
-      if (track.layerWave || track.bus) {
+      if(track.bus){
+        clipsInView.add(track.id);
+        continue;
+      }
+      if (track.layerWave) {
         final comp = ui.selectedComp;
         if (comp == null) continue;
         final info = track.entry.info;
-        final start = track.bus ? 0.0 : info.inFrame.toDouble() / fps;
-        final end = track.bus
-            ? comp.durationFrames() / fps
-            : info.outFrame.toDouble() / fps;
+        final start = info.inFrame.toDouble() / fps;
+        final end = info.outFrame.toDouble() / fps;
         final a = max(0.0, axis.frameAtExact(viewLeft) / fps - start);
         final b = min(end - start, axis.frameAtExact(viewRight) / fps - start);
         if (b <= a) continue;
         clipsInView.add(track.id);
         final offset =
-            track.bus ? 0.0 : start - rationalSeconds(info.span.startOffset);
+            start - rationalSeconds(info.span.startOffset);
         if (info.source case ItemReference_Footage(:final field0)
-            when !kIsWeb && !track.bus && info.retime == null) {
+            when !kIsWeb && info.retime == null) {
           final streams = info.waveformStreams ?? const <int>[];
           _timelineWaves.footage(
               track.id,
@@ -1893,19 +1876,15 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             a,
             b,
             secondsPerPixel,
-            (page, samples) => mappedWavePage(
+            (page, samples, _) => mappedWavePage(
                 page,
                 samples,
                 end - start,
-                (lo, hi, n) => track.bus
-                    ? busMixPeaks(comp, track.entry.layer.internallayerId,
-                        startSeconds: lo, endSeconds: hi, buckets: n)
-                    : track.entry.layer.audioPeaks(
+                (lo, hi, n) => track.entry.layer.audioPeaks(
                         startSeconds: offset + lo,
                         endSeconds: offset + hi,
                         buckets: n,
-                        multiwave: false)),
-            retryEmpty: track.bus);
+                        multiwave: false)));
         continue;
       }
       if (!track.sound && track.allSolid) continue;
@@ -1980,7 +1959,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
             (a - left) * secondsPerPixel + slip,
             (b - left) * secondsPerPixel + slip,
             secondsPerPixel,
-            (p, s) => mappedWavePage(
+            (p, s, _) => mappedWavePage(
                 p,
                 s,
                 duration,
@@ -4052,7 +4031,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
               sourceOut: end,
               atFrame: frame,
               insert: false,
-              linked: !widget.audio && _linked,
+              linked: _linked,
               arrival: ui.streamsArrival,
             ));
         if (result != BridgeCutResult.done) break;
@@ -4471,13 +4450,13 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
           on: _snap,
           press: () => setState(() => _snap = !_snap),
         ),
-        if (!widget.audio) (
+        (
           key: 'ctl-linked',
           mark: _linked ? LumitIcons.link : LumitIcons.unlink,
           label: l10n.cutLinked,
           action: 'cut.linked.toggle',
           on: _linked,
-          press: () => ui.cutLinked.value = !ui.cutLinked.value,
+          press: () => _linkSwitch?.value = !_linked,
         ),
         (
           key: 'ctl-ripple',
@@ -5605,6 +5584,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                       overClip: _overClip,
                                       strips: _strips,
                                       sourceWaves: _sourceWaves,
+                  busWave:track.bus?_mix.lane(track.entry.layer.internallayerId).columns:null,
                                       soundOnPicture: _soundOnPicture,
                                       compGlyph: _compGlyph,
                                       linkGlyph: _linkGlyph,
@@ -5636,6 +5616,7 @@ class _CutTimelinePanelFrbState extends State<CutTimelinePanelFrb>
                                         repaint,
                                         _rowFeedback.putIfAbsent(_tracks[i].id, () => ValueNotifier(0)),
                                         _sourceWaves.animationFor(_tracks[i].id),
+                  if(track.bus)_mix.lane(track.entry.layer.internallayerId).columns,
                                       ]),
                                     ),
                                     child: spectral

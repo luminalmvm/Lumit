@@ -56,7 +56,6 @@ void main() {
           ),
           inFrame: 60,
           outFrame: 180,
-          clipFrames: [90],
           clips: [
             BridgeClip(
               id: id,

@@ -332,7 +332,7 @@ List<GraphChannel> graphChannels({
   for (final path in selected) {
     if (artworkClipIdOf(path) case final id?) {
       final target = artworkOf?.call(id);
-      if (target == null || target.programmeOffset == null ||
+      if (target == null ||
           target.owner.info.switches.locked || target.info.switches.locked) {
         continue;
       }

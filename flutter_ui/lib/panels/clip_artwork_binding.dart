@@ -25,11 +25,14 @@ class ClipArtworkBinding {
     required this.text,
   });
 
-  factory ClipArtworkBinding.read(LumitUiState ui, ArtworkEditTarget placement) =>
+  factory ClipArtworkBinding.read(
+          LumitUiState ui, ArtworkEditTarget placement) =>
       ClipArtworkBinding(
         placement: placement,
         ui: ui,
-        text: placement.info.kind == BridgeLayerKind.text ? placement.layer.getText() : null,
+        text: placement.info.kind == BridgeLayerKind.text
+            ? placement.layer.getText()
+            : null,
         playhead: _ArtworkPlayhead(ui.playheadFrame, placement.sourceFrame),
       );
 
@@ -39,15 +42,15 @@ class ClipArtworkBinding {
   ClipSelection get target => placement.selection;
   BridgeLayerInfo get info => placement.info;
   bool get shared => placement.shared;
-  bool get canSeek => placement.programmeOffset != null;
+  bool get canSeek =>
+      !placement.clip.retimed ||
+      placement.clip.endFrame > placement.clip.startFrame;
   String keyOf(String row) => 'artwork-$row';
 
-  Map<String, String> propertyIdsFrom(ClipArtworkBinding previous) => {
-    previous.layer.internallayerId: layer.internallayerId,
-    ...shapeIdsBetween(previous.info.shapeContents, info.shapeContents),
-    ...artworkMaskIds(previous.info.masks, info.masks),
-    ...artworkToolIds(previous.info, info),
-  }.map((from, to) => MapEntry(from.toString(), to.toString()));
+  Map<String, String> propertyIdsFrom(ClipArtworkBinding previous) =>
+      previous.placement.idsFor(layer).map(
+            (from, to) => MapEntry(from.toString(), to.toString()),
+          );
 
   void followSourceCopy(ClipArtworkBinding previous) {
     final ids = propertyIdsFrom(previous);
@@ -68,7 +71,8 @@ class ClipArtworkBinding {
   }
 
   void seek(int frame) {
-    if (placement.programmeFrame(frame) case final programme?) {
+    if (placement.programmeFrame(frame, ui.playheadFrame.value)
+        case final programme?) {
       ui.scrubTo(programme);
     }
   }
@@ -77,37 +81,33 @@ class ClipArtworkBinding {
     if (ui.selectedComp == host) placement.edit(write);
   }
 
-  void editToolItem(UuidValue id,
-      void Function(LayerReference, UuidValue) write) {
+  void editToolItem(
+      UuidValue id, void Function(LayerReference, UuidValue) write) {
     edit((layer) {
-      if (layer == this.layer) {
-        write(layer, id);
-      } else if (artworkToolIds(info, layer.getInfo())[id] case final next?) {
-        write(layer, next);
-      }
+      if (placement.copiedId(layer, id) case final next?) write(layer, next);
     });
   }
 
   void editShapeContents(
       List<BridgeShapeEntry> Function(List<BridgeShapeEntry>) change,
       {BridgeRational? at}) {
-    final before = layer.getShapeContents();
     edit((content) {
       final entries = content.getShapeContents();
-      final ids = shapeIdsBetween(before, entries);
+      final ids = placement.idsFor(content);
       final original = withShapeIds(entries, {
         for (final pair in ids.entries) pair.value: pair.key,
       });
-      content.setShapeContents(contents: withShapeIds(change(original), ids), at: at);
+      content.setShapeContents(
+          contents: withShapeIds(change(original), ids), at: at);
     });
   }
 
-  void editShapeEntry(UuidValue id,
-      void Function(LayerReference, UuidValue) write) {
-    final before = layer.getShapeContents();
+  void editShapeEntry(
+      UuidValue id, void Function(LayerReference, UuidValue) write) {
     edit((content) {
-      final ids = shapeIdsBetween(before, content.getShapeContents());
-      if (ids[id] case final next?) write(content, next);
+      if (placement.copiedId(content, id) case final next?) {
+        write(content, next);
+      }
     });
   }
 
@@ -117,7 +117,10 @@ class ClipArtworkBinding {
     return FxKeyLane(
       rowKey: keyOf(key),
       scalars: scalars.map(placement.onProgrammeClock).toList(),
-      onWrite: (next) => write(next.map(placement.onSourceClock).toList()),
+      onWrite: (next) => write([
+        for (final (i, s) in next.indexed)
+          placement.onSourceClock(s, scalars[i])
+      ]),
     );
   }
 }

@@ -11,9 +11,8 @@ List<({BridgeLayerEntry entry, BridgeClip clip})> selectedEffectClips(
     LumitUiState ui) {
   final ids = ui.timelineClipIds.value;
   return [
-    for (final entry in ui.model.heldCutLayers)
-      for (final clip in entry.info.clips)
-        if (ids.contains(clip.id.toString())) (entry: entry, clip: clip),
+    for (final id in ids)
+      if (ui.model.placement(id) case final placement?) placement,
   ];
 }
 
@@ -49,19 +48,7 @@ extension EffectTargetStack on EffectTarget {
 
   List<UuidValue> duplicate(List<UuidValue> picked) {
     if (clip == null) return layer.duplicateEffects(effects: picked);
-    final before = [for (final fx in instances()) fx.id()];
-    final indices = [
-      for (final (i, id) in before.indexed)
-        if (picked.contains(id)) i
-    ];
-    if (indices.isEmpty) return [];
-    layer.loadPreset(text: layer.copyEffects(effects: picked), clip: clip);
-    final copies = instances().skip(before.length).toList();
-    final ids = [for (final fx in copies) fx.id()];
-    for (final (i, fx) in copies.indexed) {
-      layer.reorderEffect(effect: fx, newIndex: indices[i] + i + 1);
-    }
-    return ids;
+    return layer.duplicateClipEffects(clip: clip!, effects: picked);
   }
 
   bool hasEffects(LumitUiState ui) {

@@ -3,7 +3,7 @@
 // In plain terms: every question a panel used to ask the engine while drawing
 // — layer names, switches, bar positions, effect values — is answered from
 // this one held copy instead. The copy is refreshed by ONE bridge call
-// (`getModel`), and only when the engine says the document changed. So a
+// (`readTimeline`), and only when the engine says the document changed. So a
 // rebuild costs no bridge calls at all, and pure-interface changes (selecting
 // a layer, moving the playhead) never touch the engine to redraw.
 //
@@ -15,6 +15,8 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'timeline_update.dart';
+import 'timeline_selection.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/model.dart' show modelReads;
 import 'package:lumit_flutter/src/rust/lib.dart';
@@ -170,9 +172,26 @@ class CompModel extends ChangeNotifier {
   /// already refuses to throw), and this is how they find out for free.
   bool get compGone => _comp != null && _model == null;
 
+  int? _firstFrame;
+
   void bind(CompositionReference? comp) {
+    if (_comp != comp) {
+      _model = null;
+      _placements = null;
+      _cutLayers = null;
+      _revision = null;
+      _told = null;
+      _reading?.cancel();
+      _reading = null;
+    }
     _comp = comp;
     refresh();
+    if (comp != null) {
+      _firstFrame ??= SchedulerBinding.instance.scheduleFrameCallback((_) {
+        _firstFrame = null;
+        refreshIfMoved();
+      });
+    }
   }
 
   /// Re-read the whole model — one bridge call — and repaint whoever listens.
@@ -180,9 +199,8 @@ class CompModel extends ChangeNotifier {
   /// Called by panels right after they commit an op, so their own edit is on
   /// screen without waiting for the change stream's round trip.
   void refresh() {
-    _revision = null;
     _checkedIn = null;
-    _freshen();
+    _freshen(explicit: true);
     _told = _revision;
     notifyListeners();
   }
@@ -201,34 +219,37 @@ class CompModel extends ChangeNotifier {
   /// still refreshes and still notifies.
   void refreshIfMoved() {
     _checkedIn = null;
-    _freshen();
+    _freshen(explicit: true);
     if (_revision == _told) return;
     _told = _revision;
     notifyListeners();
   }
 
-  void _freshen() {
+  void _freshen({bool explicit = false}) {
     final comp = _comp;
     if (comp == null) {
       _model = null;
+      _placements = null;
       _cutLayers = null;
       return;
     }
     // Between frames there is no timestamp to group by — and a read there is
     // usually code checking its own edit landed — so those always ask.
     final binding = SchedulerBinding.instance;
+    if (!explicit && binding.schedulerPhase == SchedulerPhase.persistentCallbacks) return;
     final frame = binding.schedulerPhase == SchedulerPhase.idle
         ? null
         : binding.currentFrameTimeStamp;
     if (frame != null && frame == _checkedIn && _model != null) return;
     _checkedIn = frame;
     try {
-      final revision = comp.documentRevision();
-      if (revision == _revision && _model != null) return;
+      if (_model != null && comp.documentRevision() == _revision) return;
       // Asked before the model is, so a read landing between the two is seen.
       final reads = modelReads();
-      final next = comp.getModel();
+      final update = comp.readTimeline(since: _revision);
+      final next = mergeTimelineRead(_model, update);
       _model = next;
+      _placements = null;
       _cutLayers = next.layers.any((entry) => entry.cutInfo != null)
           ? [
               for (final entry in next.layers)
@@ -238,7 +259,7 @@ class CompModel extends ChangeNotifier {
                   entry,
             ]
           : null;
-      _revision = revision;
+      _revision = update.revision;
       _whileReading(reads);
     } catch (_) {
       // The comp has gone (deleted, or the project closed): an empty model,
@@ -246,6 +267,7 @@ class CompModel extends ChangeNotifier {
       // too, so `refreshIfMoved` tells its listeners and the shell can front
       // a comp that is still there.
       _model = null;
+      _placements = null;
       _cutLayers = null;
       _revision = null;
     }
@@ -264,6 +286,7 @@ class CompModel extends ChangeNotifier {
       if (modelReads() == reads) return;
       tick.cancel();
       _reading = null;
+      _revision = null;
       refresh();
     });
   }
@@ -271,7 +294,20 @@ class CompModel extends ChangeNotifier {
   @override
   void dispose() {
     _reading?.cancel();
+    if (_firstFrame case final id?) {
+      SchedulerBinding.instance.cancelFrameCallbackWithId(id);
+    }
     super.dispose();
+  }
+
+  Map<String, TimelinePlacement>? _placements;
+  TimelinePlacement? placement(String id) {
+    final lookup = _placements ??= {
+      for (final entry in heldCutLayers)
+        for (final clip in entry.info.clips)
+          clip.id.toString(): (entry: entry, clip: clip),
+    };
+    return lookup[id];
   }
 
   BridgeLayerEntry? byId(UuidValue id, {bool placement = false}) {

@@ -5,10 +5,12 @@ import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:uuid/uuid.dart';
 
 import '../state/comp_model.dart';
+import '../state/timeline_selection.dart';
 import 'clip_curve_clock.dart';
+import 'artwork_clock.dart';
 import 'layer_fold_frb.dart' show asOneUndoStep, clipFoldPrefix;
 
-typedef ClipSelection = ({LayerReference layer, UuidValue clip});
+export '../state/timeline_selection.dart' show ClipSelection;
 
 String? artworkClipIdOf(String path) {
   final parts = path.split('/');
@@ -28,11 +30,17 @@ class ArtworkEditTarget {
   final BridgeLayerEntry entry;
   final BridgeCompSettings sourceSettings;
   final bool shared;
+  final ArtworkEditTargets _targets;
+  Map<UuidValue, UuidValue> idsFor(LayerReference copy) =>
+      _targets.idsFor(selection, layer, copy);
+  UuidValue? copiedId(LayerReference copy, UuidValue id) =>
+      layer == copy ? id : idsFor(copy)[id];
   final BridgeRational programmeStart;
-  final BridgeRational? programmeOffset;
+  final ArtworkClock clock;
   (int, int)? _sourceFrame;
 
   ArtworkEditTarget._({
+    required ArtworkEditTargets targets,
     required this.host,
     required this.source,
     required this.owner,
@@ -41,8 +49,8 @@ class ArtworkEditTarget {
     required this.sourceSettings,
     required this.shared,
     required this.programmeStart,
-    required this.programmeOffset,
-  });
+    required this.clock,
+  }) : _targets = targets;
 
   ClipSelection get selection => (layer: owner.layer, clip: clip.id);
   LayerReference get layer => entry.layer;
@@ -69,29 +77,24 @@ class ArtworkEditTarget {
     return to;
   }
 
-  int? programmeFrame(int frame) {
-    final offset = programmeOffset;
-    if (offset == null) return null;
-    final time = addCurveTime(source.timeOfFrame(frame: frame), offset);
+  int? programmeFrame(int frame, int focus) {
+    final time = clock.nearest(
+        source.timeOfFrame(frame: frame), host.timeOfFrame(frame: focus));
+    if (time == null) return null;
     return host
         .frameAtTime(time: time)
         .clamp(clip.startFrame, clip.endFrame - 1);
   }
 
-  BridgeScalar onProgrammeClock(BridgeScalar scalar) => programmeOffset == null
-      ? scalar
-      : shiftCurveClock(scalar, programmeOffset!);
+  BridgeScalar onProgrammeClock(BridgeScalar scalar) => clock.project(scalar);
 
-  BridgeScalar onSourceClock(BridgeScalar scalar) => programmeOffset == null
-      ? scalar
-      : shiftCurveClock(scalar, programmeOffset!, subtract: true);
+  BridgeScalar onSourceClock(BridgeScalar scalar, BridgeScalar original) =>
+      clock.restore(scalar, original);
 
   bool editMask(UuidValue id, void Function(LayerReference, UuidValue) write) {
-    final index = info.masks.indexWhere((mask) => mask.id == id);
-    if (index < 0) return false;
+    if (!info.masks.any((mask) => mask.id == id)) return false;
     return edit((layer) {
-      final next = layer == this.layer ? id : layer.getMasks().elementAtOrNull(index)?.id;
-      if (next != null) write(layer, next);
+      if (copiedId(layer, id) case final next?) write(layer, next);
     });
   }
 
@@ -107,31 +110,44 @@ class ArtworkEditTarget {
         shared || group
             ? ProjectReference(internalid: host.internalproject)
             : null, () {
-      final editable = host.editArtworkLayer(
+      final editable = host.prepareArtworkEdit(
           layer: owner.layer.internallayerId, clip: clip.id);
       if (editable == null) return;
-      write(editable);
+      if (editable.content != layer) {
+        _targets._copies[selection] = (
+          from: layer,
+          to: editable.content,
+          ids: {
+            for (final (old, copy) in editable.ids) old: copy,
+          }
+        );
+      }
+      write(editable.content);
       changed = true;
     });
     return changed;
   }
 }
 
-Map<UuidValue, UuidValue> artworkMaskIds(List<BridgeMask> before, List<BridgeMask> after) => {
-  for (final (index, mask) in before.indexed)
-    if (after.elementAtOrNull(index) case final next?) mask.id: next.id,
-};
-
-Map<UuidValue, UuidValue> artworkToolIds(BridgeLayerInfo before, BridgeLayerInfo after) => {
-  for (final (index, stroke) in before.paint.indexed)
-    if (after.paint.elementAtOrNull(index) case final next?) stroke.id: next.id,
-  for (final (index, pin) in (before.puppet?.pins ?? const <BridgePuppetPin>[]).indexed)
-    if (after.puppet?.pins.elementAtOrNull(index) case final next?) pin.id: next.id,
-  for (final (index, material) in (before.materials ?? const <BridgeEffectInstanceInfo>[]).indexed)
-    if (after.materials?.elementAtOrNull(index) case final next?) material.id: next.id,
-};
-
 class ArtworkEditTargets {
+  final _copies = <ClipSelection,
+      ({
+    LayerReference from,
+    LayerReference to,
+    Map<UuidValue, UuidValue> ids,
+  })>{};
+
+  Map<UuidValue, UuidValue> idsFor(
+      ClipSelection pick, LayerReference from, LayerReference to) {
+    final copy = _copies[pick];
+    if (copy == null) return const {};
+    if (copy.from == from && copy.to == to) return copy.ids;
+    if (copy.to == from && copy.from == to) {
+      return {for (final e in copy.ids.entries) e.value: e.key};
+    }
+    return const {};
+  }
+
   (CompositionReference, int?)? _revision;
   final _targets = <ClipSelection, ArtworkEditTarget?>{};
   ArtworkEditTarget? held(
@@ -146,6 +162,7 @@ class ArtworkEditTargets {
       CompositionReference host, CompModel model, ClipSelection pick) {
     final revision = (host, model.heldRevision);
     if (_revision != revision) {
+      if (_revision?.$1 != host) _copies.clear();
       _revision = revision;
       _targets.clear();
     }
@@ -182,18 +199,18 @@ class ArtworkEditTargets {
         internalproject: layer.internalprojectId,
         internalid: layer.internalcompId);
     final start = addCurveTime(row.info.span.startOffset, clip.placeStart);
+    final content = BridgeLayerEntry(layer: layer, info: info);
     return ArtworkEditTarget._(
+      targets: this,
       host: host,
       source: source,
       owner: row,
       clip: clip,
-      entry: BridgeLayerEntry(layer: layer, info: info),
+      entry: content,
       sourceSettings: source.getSettings(),
       shared: source.compositionUseCount() > 1,
       programmeStart: start,
-      programmeOffset: clip.retimed
-          ? null
-          : addCurveTime(start, clip.sourceIn, subtract: true),
+      clock: ArtworkClock(row.layer, clip, start, content),
     );
   }
 }

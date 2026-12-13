@@ -13,10 +13,8 @@ bool viewerEditsClips(LumitUiState ui) =>
     ui.workspace.activePreset == WorkspacePreset.cut;
 
 ViewerClipTarget? selectedViewerClip(LumitUiState ui) {
-  final picked = ui.cutClip.value;
-  if (picked == null || ui.timelineClipIds.value.length != 1) return null;
-  if (!ui.cutClips.value.contains(picked) ||
-      !ui.selectedLayerIds.contains(picked.layer.internallayerId)) {
+  final picked = ui.focusedPicture;
+  if (picked == null || !ui.selectedLayerIds.contains(picked.layer.internallayerId)) {
     return null;
   }
   return picked;

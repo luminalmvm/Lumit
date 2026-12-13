@@ -108,6 +108,7 @@ class CutTrackPainter extends CustomPainter {
   final ValueListenable<String?> overClip;
   final CutColorStrips strips;
   final SourceWaveViews sourceWaves;
+  final ValueListenable<SourceWaveQuery?>? busWave;
 
   /// The clips on picture tracks that play something with no picture, by
   /// id. They draw as sound clips do.
@@ -155,6 +156,7 @@ class CutTrackPainter extends CustomPainter {
     required this.overClip,
     required this.strips,
     required this.sourceWaves,
+    this.busWave,
     required this.soundOnPicture,
     required this.compGlyph,
     required this.linkGlyph,
@@ -1115,13 +1117,13 @@ class CutTrackPainter extends CustomPainter {
     canvas.clipRect(Rect.fromLTRB(box.left + 1, area.top, box.right - 1, area.bottom));
     sourceWaves.paint(canvas, id, area, max(box.left, viewport),
         min(box.right, right), 1 / (axis.perFrame * fps), slip, gainDb,
-        Color.lerp(label, colours.lift, 0.78)!);
+        Color.lerp(label, colours.lift, 0.78)!,columnsOf:busWave?.value);
     canvas.restore();
   }
 
   @override
   bool shouldRepaint(CutTrackPainter old) =>
-      old.track != track ||
+      old.track != track || old.busWave!=busWave ||
       old.openClips != openClips ||
       old.layerKeyFrames != layerKeyFrames ||
       old.keyInk != keyInk ||

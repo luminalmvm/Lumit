@@ -1171,27 +1171,19 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
         )));
   }
 
-  /// The picked clips into one new group, or out of the groups they are in.
-  /// One undo step.
-  void _group({required bool join}) {
-    final picked = [
-      for (final id in cutPicked)
-        if (cutTrackOf[id] case final at?)
-          if (cutTracks[at].clip(id) case final clip?) (cutTracks[at], clip),
-    ];
-    if (picked.isEmpty || (join && picked.length < 2)) return;
-    final group = join ? UuidValue.fromString(const Uuid().v4()) : null;
-    asOneUndoStep(Provider.of<LumitState>(context, listen: false).project, () {
-      for (final (track, clip) in picked) {
-        try {
-          track.entry.layer.setClipGroup(clip: clip.id, group: group);
-        } catch (_) {}
-      }
-    });
-    _afterCut(BridgeCutResult.done);
+  void _editSelection(BridgeSelectionEdit action) {
+    final ui = cutUi;
+    final comp = ui?.selectedComp;
+    if (ui == null || comp == null) return;
+    _afterCut(_cut(() => comp.editSelection(action: action, revision: ui.model.heldRevision)));
   }
 
-  /// The picked clips on picture tracks, which are the ones with a speed.
+  void _group({required bool join}) {
+    final ids = pickedClipIds();
+    if (ids.isEmpty || (join && ids.length < 2)) return;
+    _editSelection(BridgeSelectionEdit.group(clips: ids, join: join));
+  }
+
   List<(CutTrack, BridgeClip)> _pickedRetime() => [
         for (final id in cutPicked)
           if (cutTrackOf[id] case final at?)
@@ -1205,29 +1197,11 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     if (percent != null && mounted) _setSpeed(percent);
   }
 
-  /// Every picked picture clip at one constant speed, in one undo step.
   void _setSpeed(double percent, {bool reset = false}) {
-    final ui = cutUi;
-    final picked = _pickedRetime();
-    if (ui == null || picked.isEmpty) return;
-    asOneUndoStep(Provider.of<LumitState>(context, listen: false).project, () {
-      for (final (track, clip) in picked) {
-        try {
-          final owner = ui.model.byId(track.entry.layer.internallayerId);
-          if (owner != null && canRetime(owner)) {
-            if (reset) {
-              resetSpeed(context, [owner]);
-            } else {
-              setLayersSpeed(context, [owner], percent);
-            }
-          } else {
-            track.entry.layer.setClipSpeed(
-                clip: clip.id, percent: percent, endPercent: percent);
-          }
-        } catch (_) {}
-      }
-    });
-    _afterCut(BridgeCutResult.done);
+    final ids = [for (final p in _pickedRetime()) p.$2.id];
+    if (ids.isEmpty) return;
+    _editSelection(BridgeSelectionEdit.speed(
+        clips: ids, percent: percent, keepDirection: !reset));
   }
 
   /// The copied speed line onto every picked picture clip, stretched to
@@ -1238,52 +1212,30 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     if (copied == null || picked.isEmpty) return;
     final fps = ui.model.fps;
     final (fpsNum, fpsDen) = ui.model.fpsExact;
-    asOneUndoStep(Provider.of<LumitState>(context, listen: false).project, () {
-      for (final (track, clip) in picked) {
-        final own = keysOf(clip.retime);
-        if (own.isEmpty || fps <= 0) continue;
-        final keys = envelopeStretchedOnto(
-          copied,
-          (clip.endFrame - clip.startFrame).toDouble() / fps,
-          own.first.value,
-          (seconds) => timeOfSubframe(seconds * fps, fpsNum, fpsDen),
-        );
-        if (keys.isEmpty) continue;
-        try {
-          final value = BridgeScalar.keyframed(keys);
-          final owner = ui.model.byId(track.entry.layer.internallayerId);
-          if (owner != null && canRetime(owner)) {
-            writeLayerRetimeCurve(context, owner, clipCurveClock(value, owner, clip));
-          } else {
-            track.entry.layer.setClipRetime(clip: clip.id, value: value);
-          }
-        } catch (_) {}
+    final changes = <BridgeClipCurve>[];
+    for (final (_, clip) in picked) {
+      final own = keysOf(clip.retime);
+      if (own.isEmpty || fps <= 0) continue;
+      final keys = envelopeStretchedOnto(
+        copied,
+        (clip.endFrame - clip.startFrame).toDouble() / fps,
+        own.first.value,
+        (seconds) => timeOfSubframe(seconds * fps, fpsNum, fpsDen),
+      );
+      if (keys.isNotEmpty) {
+        changes.add(BridgeClipCurve(clip: clip.id, value: BridgeScalar.keyframed(keys)));
       }
-    });
-    _afterCut(BridgeCutResult.done);
+    }
+    if (changes.isNotEmpty) _editSelection(BridgeSelectionEdit.curves(curves: changes));
   }
 
-  /// Give the picked picture clips a blend mode of their own, by its place
-  /// in the engine's list, or hand them back to their track's with null. One
-  /// undo step for all of them.
   void _setBlend(int? index) {
-    final app = Provider.of<LumitState>(context, listen: false);
-    asOneUndoStep(app.project, () {
-      for (final id in cutPicked) {
-        final at = cutTrackOf[id];
-        if (at == null || cutTracks[at].kind != CutTrackKind.picture) continue;
-        final clip = cutTracks[at].clip(id);
-        // The mode it already has makes no undo step.
-        if (clip == null || clip.blend == index) continue;
-        try {
-          cutTracks[at].entry.layer.setClipBlend(clip: clip.id, index: index);
-        } catch (_) {
-          // A locked track refuses, and the rest still take it.
-        }
-      }
-    });
-    app.notifyDocumentChanged();
-    _afterWrite();
+    final ids = [
+      for (final id in cutPicked)
+        if (cutTrackOf[id] case final at? when cutTracks[at].kind == CutTrackKind.picture)
+          if (cutTracks[at].clip(id) case final clip? when clip.blend != index) clip.id,
+    ];
+    if (ids.isNotEmpty) _editSelection(BridgeSelectionEdit.blend(clips: ids, index: index));
   }
 
   /// Split or merge the audio streams of the selected clips. The engine

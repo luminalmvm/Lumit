@@ -57,7 +57,6 @@ BridgeLayerEntry entry({required BridgeScalar volumeDb}) {
       ),
       inFrame: 0,
       outFrame: 10,
-      clipFrames: const [],
       clips: const [],
       transform: BridgeTransform(
         orient: BridgeOrient.off,

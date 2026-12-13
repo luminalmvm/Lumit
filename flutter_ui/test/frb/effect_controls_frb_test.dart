@@ -167,7 +167,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(ValueKey('fx-twirl-$layerBlur')), findsOneWidget);
       expect(find.byKey(ValueKey('fx-twirl-$clipBlur')), findsNothing);
-      ui.timelineClipIds.value = {first.toString(), last.toString()};
+      ui.selectTimelineClips({first.toString(), last.toString()});
       await tester.pumpAndSettle();
       expect(find.text('2 clips selected'), findsOneWidget);
       expect(find.byKey(ValueKey('fx-twirl-$layerBlur')), findsNothing);

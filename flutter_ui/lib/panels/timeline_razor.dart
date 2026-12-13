@@ -23,6 +23,7 @@ import '../icons/icons.dart';
 import 'layer_fold_frb.dart' show asOneUndoStep;
 import 'timeline_extras_frb.dart' show TimelineAxis;
 import 'timeline_snap.dart';
+import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
@@ -77,25 +78,17 @@ List<BridgeLayerEntry> razorTargets(
 /// clicking slightly wrong would be worse than one that does nothing.
 ({bool cut, List<LayerReference> halves}) razorCut(
     List<BridgeLayerEntry> targets, int frame) {
-  var cut = false;
-  final halves = <LayerReference>[];
-  for (final entry in targets) {
-    try {
-      // The clip list, not the kind: an audio row is a Sequence layer that
-      // answers Audio, because audio_only is looked at before the kind is
-      // (docs/impl/audio-timeline.md §8). An empty Sequence layer has no clip
-      // to cut but is still a clip row, so both tests stand.
-      if (entry.info.clips.isNotEmpty ||
-          entry.info.kind == BridgeLayerKind.sequence) {
-        entry.layer.cutClipAt(frame: frame);
-      } else {
-        halves.add(entry.layer.splitAt(frame: frame));
-      }
-      cut = true;
-    } catch (_) {
-    }
+  if (targets.isEmpty) return (cut: false, halves: <LayerReference>[]);
+  final layer = targets.first.layer;
+  final comp = CompositionReference(internalproject: layer.internalprojectId,
+      internalid: layer.internalcompId);
+  try {
+    final halves = comp.splitTimelineLayers(
+      layers: [for (final entry in targets) entry.layer], frame: frame);
+    return (cut: true, halves: halves);
+  } on BridgeError {
+    return (cut: false, halves: <LayerReference>[]);
   }
-  return (cut: cut, halves: halves);
 }
 
 class RazorSnap {

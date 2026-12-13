@@ -727,6 +727,38 @@ void main() {
         .singleWhere((curve) => curve.path == property);
     expect(editChannel.keys.single.time, comp.timeOfFrame(frame: 20));
     expect(ui.cutClip.value?.clip, left);
+
+    BridgeKeyframe point(int at, int source) {
+      final time = clock.timeOfFrame(frame: source);
+      return BridgeKeyframe(
+        time: comp.timeOfFrame(frame: at), value: time.num / time.den,
+        interpIn: const BridgeSideInterp.linear(),
+        interpOut: const BridgeSideInterp.linear());
+    }
+    title.row.setClipRetime(clip: left, value: BridgeScalar.keyframed([
+      point(0,0),point(8,16),point(20,16),point(28,0),
+    ]));
+    ui.model.refresh();
+    await tester.pumpAndSettle();
+    final repeated = tester.widget<GraphEditorFrb>(find.byType(GraphEditorFrb))
+        .channels.singleWhere((curve) => curve.path == property);
+    expect(repeated.keys.map((k) => comp.frameAtTime(time: k.time)), [16,36]);
+    final placement = repeated.artwork!.target;
+    expect(placement.programmeFrame(8,34), 36);
+    expect(placement.programmeFrame(8,19), 16);
+    expect(placement.programmeFrame(16,26), 26);
+    expect(placement.sourceFrame(36), 8);
+    commitChannelEdits({repeated:BridgeScalar.keyframed([
+      repeated.keys.first,
+      BridgeKeyframe(time:comp.timeOfFrame(frame:35), value:123,
+        interpIn:const BridgeSideInterp.linear(),interpOut:const BridgeSideInterp.linear()),
+    ])});
+    final updated = (leftLayer.getTransform().scaleX as BridgeScalar_Keyframed).field0.single;
+    expect(updated.time,clock.timeOfFrame(frame:10));
+    expect(updated.value,123);
+    expect(edited.getTransform(),otherHalf);
+    project.undo();
+    expect(leftLayer.getTransform().scaleX, original);
   });
 
   testWidgets('a shape control on Cut edits only the chosen half after a split',

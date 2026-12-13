@@ -6,6 +6,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart';
+import 'package:lumit_flutter/src/rust/api/cut/selection.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/retime.dart';
@@ -226,23 +227,13 @@ bool canRetimeClip(BridgeClip clip) =>
 /// The clips picked in the Cut timeline that a Retime command reaches, the
 /// pressed one first.
 List<RetimeClip> retimeClips(LumitUiState ui) {
-  final out = <RetimeClip>[];
-  final primary = ui.cutClip.value;
-  if (primary == null && ui.cutClips.value.isEmpty) return out;
-  final entries = {for (final entry in ui.model.heldLayers) entry.layer: entry};
-  for (final pick in {if (primary != null) primary, ...ui.cutClips.value}) {
-    final entry = entries[pick.layer];
-    if (entry == null || entry.info.clips.isEmpty ||
-        entry.info.switches.locked) {
-      continue;
-    }
-    for (final clip in entry.info.clips) {
-      if (clip.id == pick.clip && canRetimeClip(clip)) {
-        out.add((layer: pick.layer, clip: clip));
-      }
-    }
-  }
-  return out;
+  final primary = ui.cutClip.value?.clip.toString();
+  final ids = {if (primary != null) primary, ...ui.timelineClipIds.value};
+  return [
+    for (final id in ids)
+      if (ui.model.placement(id) case final pick? when canRetimeClip(pick.clip))
+        (layer: pick.entry.layer, clip: pick.clip),
+  ];
 }
 
 void toggleClipRetime(BuildContext context, List<RetimeClip> clips, bool on) {
@@ -263,29 +254,34 @@ double clipAverageSpeed(BridgeClip clip, double fps) {
       100;
 }
 
-void _forEachClip(BuildContext context, List<RetimeClip> clips,
-    void Function(LayerReference layer, BridgeClip clip) body) {
-  asOneUndoStep(Provider.of<LumitState>(context, listen: false).project, () {
-    for (final (:layer, :clip) in clips) {
-      try {
-        body(layer, clip);
-      } catch (_) {}
-    }
-  });
-  Provider.of<LumitState>(context, listen: false).notifyDocumentChanged();
-  _uiOf(context).model.refresh();
+void _applyTiming(BuildContext context, BridgeSelectionEdit action) {
+  final ui = _uiOf(context);
+  final comp = ui.selectedComp;
+  if (comp == null) return;
+  final result = comp.editSelection(action: action, revision: ui.model.heldRevision);
+  ui.reportCut(result);
+  if (result == BridgeCutResult.done) {
+    Provider.of<LumitState>(context, listen: false).notifyDocumentChanged();
+  }
+  ui.model.refresh();
 }
 
-/// Every clip at one speed across its length, which keeps its place on the row
-/// and plays more or less of its source. A clip running backwards stays so.
-void setClipsSpeed(
-    BuildContext context, List<RetimeClip> clips, double percent) {
-  final fps = _uiOf(context).model.fps;
-  _forEachClip(context, clips, (layer, clip) {
-    final to = clipAverageSpeed(clip, fps) < 0 ? -percent.abs() : percent.abs();
-    layer.setClipSpeed(clip: clip.id, percent: to, endPercent: to);
-  });
+void _editCurves(BuildContext context, List<RetimeClip> clips,
+    BridgeScalar? Function(BridgeClip) update) {
+  final curves = [
+    for (final item in clips)
+      if (update(item.clip) case final curve?)
+        BridgeClipCurve(clip: item.clip.id, value: curve),
+  ];
+  if (curves.isNotEmpty) {
+    _applyTiming(context, BridgeSelectionEdit.curves(curves: curves));
+  }
 }
+
+void setClipsSpeed(BuildContext context, List<RetimeClip> clips, double percent) =>
+    _applyTiming(context, BridgeSelectionEdit.speed(
+      clips: [for (final item in clips) item.clip.id],
+      percent: percent.abs(), keepDirection: true));
 
 void setClipsSpeedAtPlayhead(
     BuildContext context, List<RetimeClip> clips, double percent) {
@@ -294,89 +290,58 @@ void setClipsSpeedAtPlayhead(
   if (fps <= 0) return;
   final (fpsNum, fpsDen) = ui.model.fpsExact;
   final at = ui.playheadFrame.value;
-  _forEachClip(context, clips, (layer, clip) {
-    if (at < clip.startFrame || at >= clip.endFrame) return;
+  _editCurves(context, clips, (clip) {
+    if (at < clip.startFrame || at >= clip.endFrame) return null;
     final keys = keysOf(clip.retime);
-    if (keys.isEmpty) return;
-    layer.setClipRetime(clip: clip.id, value: BridgeScalar.keyframed(
-        envelopeWithSpeedAt(keys, (at - clip.startFrame) / fps, percent,
-            (seconds) => timeOfSubframe(seconds * fps, fpsNum, fpsDen))));
+    if (keys.isEmpty) return null;
+    return BridgeScalar.keyframed(envelopeWithSpeedAt(
+        keys, (at - clip.startFrame) / fps, percent,
+        (seconds) => timeOfSubframe(seconds * fps, fpsNum, fpsDen)));
   });
 }
 
-/// Stretch every clip by what takes the first to [frames] long, from its end, as
-/// a Shift drag on that edge does. A refusal comes back through the status line.
-void stretchClipsToLength(
-    BuildContext context, List<RetimeClip> clips, int frames) {
+void stretchClipsToLength(BuildContext context, List<RetimeClip> clips, int frames) {
   final ui = _uiOf(context);
-  final comp = ui.selectedComp;
-  if (clips.isEmpty || frames < 1 || comp == null) return;
-  final was = clips.first.clip.endFrame - clips.first.clip.startFrame;
-  if (was <= 0) return;
-  var refused = BridgeCutResult.done;
-  asOneUndoStep(Provider.of<LumitState>(context, listen: false).project, () {
-    for (final (layer: _, :clip) in clips) {
-      final length = clip.endFrame - clip.startFrame;
-      final result = comp.cutStretch(
-        clip: clip.id,
-        startFrame: clip.startFrame,
-        endFrame: clip.startFrame + (length * frames / was).round(),
-        ripple: ui.workspace.interface.cutAutoRipple,
-        linked: ui.cutLinked.value,
-      );
-      if (result != BridgeCutResult.done) refused = result;
-    }
-  });
-  ui.model.refresh();
-  ui.reportCut(refused);
+  if (clips.isEmpty || frames < 1) return;
+  _applyTiming(context, BridgeSelectionEdit.stretch(
+    clips: [for (final item in clips) item.clip.id],
+    frames: frames, ripple: ui.workspace.interface.cutAutoRipple,
+    linked: ui.linkedForEdit,
+  ));
 }
 
-/// Play every clip backwards where it stands. Doing it twice puts it back.
 void reverseClips(BuildContext context, List<RetimeClip> clips) {
   final model = _uiOf(context).model;
   final (fpsNum, fpsDen) = model.fpsExact;
   final fps = model.fps;
-  _forEachClip(context, clips, (layer, clip) {
-    layer.setClipRetime(
-        clip: clip.id,
-        value: BridgeScalar.keyframed(reversedKeys(keysOf(clip.retime),
-            (seconds) => timeOfSubframe(seconds * fps, fpsNum, fpsDen))));
+  _editCurves(context, clips, (clip) {
+    final keys = keysOf(clip.retime);
+    if (keys.isEmpty) return null;
+    return BridgeScalar.keyframed(reversedKeys(
+        keys, (seconds) => timeOfSubframe(seconds * fps, fpsNum, fpsDen)));
   });
 }
 
-void resetClips(BuildContext context, List<RetimeClip> clips) => _forEachClip(
-    context,
-    clips,
-    (layer, clip) =>
-        layer.setClipSpeed(clip: clip.id, percent: 100, endPercent: 100));
+void resetClips(BuildContext context, List<RetimeClip> clips) =>
+    _applyTiming(context, BridgeSelectionEdit.speed(
+        clips: [for (final item in clips) item.clip.id],
+        percent: 100, keepDirection: false));
 
 void enableClipRetime(BuildContext context, List<RetimeClip> clips) =>
-    _forEachClip(context, clips, (layer, clip) {
-      if (canRetimeClip(clip) && !clip.retimed) {
-        layer.setClipRetime(clip: clip.id, value: clip.retime);
-      }
-    });
+    _editCurves(context, clips, (clip) => canRetimeClip(clip) && !clip.retimed ? clip.retime : null);
 
-/// Ramp every clip the playhead is inside, from the speed there to [percent]
-/// over [frames].
 void rampClips(BuildContext context, List<RetimeClip> clips, double percent,
     int frames, SpeedCurve curve) {
   final ui = _uiOf(context);
   final (fpsNum, fpsDen) = ui.model.fpsExact;
   final fps = ui.model.fps;
   final at = ui.playheadFrame.value;
-  _forEachClip(context, clips, (layer, clip) {
-    if (at < clip.startFrame || at >= clip.endFrame) return;
+  _editCurves(context, clips, (clip) {
+    if (at < clip.startFrame || at >= clip.endFrame) return null;
     final from = (at - clip.startFrame.toInt()) / fps;
-    layer.setClipRetime(
-        clip: clip.id,
-        value: BridgeScalar.keyframed(rampEnvelope(
-            keysOf(clip.retime),
-            from,
-            from + frames / fps,
-            percent,
-            curve,
-            (seconds) => timeOfSubframe(seconds * fps, fpsNum, fpsDen))));
+    return BridgeScalar.keyframed(rampEnvelope(
+        keysOf(clip.retime), from, from + frames / fps, percent, curve,
+        (seconds) => timeOfSubframe(seconds * fps, fpsNum, fpsDen)));
   });
 }
 
@@ -399,7 +364,7 @@ void freezeClips(BuildContext context, List<RetimeClip> clips) {
                 clip: clip.id,
                 atFrame: at,
                 holdFrames: _framesOf(ui, settings.cutFreezeSeconds),
-                linked: ui.cutLinked.value && !settings.cutFreezeKeepsSound,
+                linked: ui.linkedForEdit && !settings.cutFreezeKeepsSound,
               ),
           name: 'Freeze frame');
     } catch (_) {

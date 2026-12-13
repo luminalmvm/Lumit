@@ -2378,7 +2378,7 @@ void foldCutClips(LumitState app, LumitUiState ui) {
     return;
   }
   if (made == null) return;
-  ui.cutClips.value = const [];
+  ui.clearTimelineClips();
   app.notifyDocumentChanged();
 }
 
