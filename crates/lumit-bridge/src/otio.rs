@@ -107,7 +107,17 @@ fn rate(value: &Value) -> Option<FrameRate> {
 fn time(value: &Value) -> Result<Rational> {
     let rate = rate(value).ok_or(Error::Structure)?;
     let number = value["value"].as_f64().ok_or(Error::Structure)?;
-    let frames = Rational::from_f64_on_grid(number, 1_000_000)?;
+    let raw_rate = value["rate"].as_f64().ok_or(Error::Structure)?;
+    let normalised = number * (rate.fps() / raw_rate);
+    let aligned = normalised.round();
+    let value = if number.fract() != 0.0
+        && (normalised - aligned).abs() <= 4.0 * f64::EPSILON * normalised.abs()
+    {
+        aligned
+    } else {
+        number
+    };
+    let frames = Rational::from_f64_on_grid(value, 1_000_000)?;
     Ok(frames.checked_mul(rate.frame_duration()?.0)?)
 }
 

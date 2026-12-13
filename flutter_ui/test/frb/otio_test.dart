@@ -20,6 +20,7 @@ void main() {
     final p = freshProject().state.project!;
     final before = p.getItems().length;
     const fps = 30000 / 1001;
+    const storedRate = 29.970028570928392;
     Map<String, Object> time(int value) =>
         {'OTIO_SCHEMA': 'RationalTime.1', 'value': value, 'rate': fps};
     Map<String, Object> range(int start, int duration) => {
@@ -99,7 +100,17 @@ void main() {
             'source_range': range(9, 173),
             'children': [
               {'OTIO_SCHEMA': 'Gap.1', 'source_range': range(0, 20)},
-              shot('Sound', 1024, 162),
+              {
+                ...shot('Sound', 1024, 162),
+                'source_range': {
+                  ...range(1024, 162),
+                  'start_time': {
+                    ...time(1024),
+                    'value': 1024 * storedRate / fps,
+                    'rate': storedRate,
+                  },
+                },
+              },
             ],
           },
         ],
@@ -130,6 +141,7 @@ void main() {
       expect(picture[1].sourceIn, timeline.timeOfFrame(frame: 77));
       expect(picture[1].placeDuration, timeline.timeOfFrame(frame: 97));
       expect(picture.first.source, sound.source);
+      expect(sound.sourceIn, timeline.timeOfFrame(frame: 24));
       expect(sound.audible, isTrue);
       expect(picture.first.audible, isFalse);
       final cues = rows.first.getInfo().markers;
