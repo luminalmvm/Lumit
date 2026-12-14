@@ -653,7 +653,7 @@ fn feed_effect_stack(
     // `None` for a stack with no layer at all — a group header's
     // (docs/impl/group-effects.md §4): no driver graph to fold, and the marker
     // context is the comp's own, unshifted.
-    marker_layer: Option<&lumit_core::model::Layer>,
+    marker: Option<(&lumit_core::model::Layer, f64)>,
     comp: &Composition,
     doc: &Arc<Document>,
     t: f64,
@@ -667,11 +667,12 @@ fn feed_effect_stack(
         return Some(());
     }
     h.update(b"effects/");
+    let marker_layer = marker.map(|(layer, _)| layer);
     let context = Arc::new(ExpressionContext {
         document: doc.clone(),
         comp: Some(comp.id),
         layer: marker_layer.map(|l| l.id),
-        comp_time: t,
+        comp_time: marker.map_or(t, |(_, time)| time),
         current_depth: 0,
         inputs: None,
     });
@@ -1109,7 +1110,7 @@ fn feed_effect_stack(
                         h,
                         src.switches.fx,
                         &src.effects,
-                        Some(src),
+                        Some((src, m.time)),
                         comp,
                         doc,
                         m.time,
@@ -1143,7 +1144,7 @@ fn feed_effect_stack(
                     h,
                     src.switches.fx,
                     &src.effects,
-                    Some(src),
+                    Some((src, at)),
                     comp,
                     doc,
                     at,
@@ -1196,7 +1197,7 @@ fn feed_effect_stack(
                             h,
                             src.switches.fx,
                             &src.effects,
-                            Some(src),
+                            Some((src, at)),
                             comp,
                             doc,
                             at,
@@ -1407,7 +1408,7 @@ fn feed_effect_stack(
                                     h,
                                     src.switches.fx,
                                     &src.effects,
-                                    Some(src),
+                                    Some((src, t)),
                                     comp,
                                     doc,
                                     t,
@@ -1749,7 +1750,7 @@ fn feed_layer_clocked(
         h,
         layer.switches.fx,
         &layer.effects,
-        Some(layer),
+        Some((layer, context.comp_time)),
         comp,
         doc,
         t,
@@ -1767,7 +1768,7 @@ fn feed_layer_clocked(
         h,
         layer.switches.fx,
         &layer.styles,
-        Some(layer),
+        Some((layer, context.comp_time)),
         comp,
         doc,
         t,
@@ -1777,7 +1778,7 @@ fn feed_layer_clocked(
         visited,
         true,
     )?;
-    let (m, l) = (lumit_core::model_material::stored(layer), Some(layer));
+    let (m, l) = (lumit_core::model_material::stored(layer), Some((layer, t)));
     let named = lumit_core::model_material::unheld(&m, comp, lt);
     feed_effect_stack(
         h, true, &named, l, comp, doc, t, lt, quality, stamper, visited, true,
@@ -1884,8 +1885,7 @@ fn feed_layer_clocked(
                     !l.audio_only
                         && l.switches.visible
                         && !l.graph.out_unwired
-                        && tau >= l.in_point.0.to_f64()
-                        && tau < l.out_point.0.to_f64()
+                        && clocks.in_span(l, tau)
                         && !(any_solo && !l.switches.solo)
                         && !matches!(l.kind, LayerKind::Camera { .. })
                 }) {
@@ -1905,10 +1905,7 @@ fn feed_layer_clocked(
                     lumit_core::model::nested_source_time(
                         layer,
                         nested,
-                        lumit_core::time::layer_time(
-                            t + f64::from(o) * comp_dt,
-                            layer.start_offset.0,
-                        ),
+                        clocks.local_time(layer, t + f64::from(o) * comp_dt),
                     )
                 };
                 let crosses = |o| {
@@ -1927,7 +1924,7 @@ fn feed_layer_clocked(
                         doc,
                         comp,
                         layer,
-                        lumit_core::time::layer_time(at, layer.start_offset.0),
+                        clocks.local_time(layer, at),
                         at,
                         None,
                     );
@@ -2132,7 +2129,7 @@ fn feed_layer_clocked(
                         h,
                         src.switches.fx,
                         &src.effects,
-                        Some(src),
+                        Some((src, t)),
                         comp,
                         doc,
                         t,
@@ -2422,7 +2419,7 @@ fn feed_source(
                     h,
                     true,
                     std::slice::from_ref(inputs),
-                    Some(layer),
+                    Some((layer, comp_time)),
                     owner,
                     doc,
                     comp_time,
@@ -4515,12 +4512,12 @@ mod tests {
         let clip_a = Clip::new(ClipSource::Footage(a), r(0), r(3), r(0), r(3));
         let clip_b = Clip::new(ClipSource::Footage(b), r(0), r(3), r(2), r(3));
         let cut = row(vec![clip_a.clone(), clip_b.clone()]);
-        // Pinned under ALGO_VERSION 50, which renamed every frame.
+        // Pinned under ALGO_VERSION 51, which renamed every frame.
         assert_eq!(
             (key(&doc, &cut, 1.0).0, key(&doc, &cut, 4.0).0),
             (
-                52_608_719_602_475_600_655_569_177_384_695_582_921,
-                31_586_954_748_042_278_175_239_566_670_307_474_002
+                194_655_035_535_320_329_707_393_416_382_768_554_934,
+                240_664_975_731_011_128_563_754_675_003_334_206_767
             )
         );
 

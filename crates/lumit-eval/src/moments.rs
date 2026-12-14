@@ -31,6 +31,7 @@ pub(crate) fn feed_own_moments(
         .iter()
         .position(|l| l.id == layer.id)
         .map_or(&[][..], |i| &comp.layers[i + 1..]);
+    let clocks = lumit_core::group::retime::GroupClocks::new(comp);
     for tau in times {
         feed_f64(h, tau);
         // The layer itself is built at every moment, in its span or not. The
@@ -42,10 +43,7 @@ pub(crate) fn feed_own_moments(
             continue;
         }
         for l in below {
-            let live = l.switches.visible
-                && !l.audio_only
-                && tau >= l.in_point.0.to_f64()
-                && tau < l.out_point.0.to_f64();
+            let live = l.switches.visible && !l.audio_only && clocks.in_span(l, tau);
             h.update(&[u8::from(live)]);
             if live {
                 let lt = lumit_core::time::layer_time(tau, l.start_offset.0);

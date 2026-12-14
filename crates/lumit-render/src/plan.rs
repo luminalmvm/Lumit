@@ -1105,10 +1105,7 @@ pub fn collect_comp_jobs(
                 let mut shutter: Vec<crate::decode::ShutterSample> = shutter_offsets[idx]
                     .iter()
                     .map(|&off| {
-                        let slt = lumit_core::time::layer_time(
-                            sample_times[idx] + off * comp_dt,
-                            layer.start_offset.0,
-                        );
+                        let slt = clocks.local_time(layer, sample_times[idx] + off * comp_dt);
                         let sst = layer.source_time_at(slt);
                         let (source_frame, blend) =
                             lumit_core::pixels::frame_pick(sst, fps, src_frames, true, sample_fps);

@@ -4245,10 +4245,7 @@ fn comp_walk(
                     lumit_core::model::nested_source_time(
                         layer,
                         nested,
-                        lumit_core::time::layer_time(
-                            t_comp + f64::from(offset) * dt,
-                            layer.start_offset.0,
-                        ),
+                        clocks.local_time(layer, t_comp + f64::from(offset) * dt),
                     )
                 };
                 let crosses =
@@ -4273,7 +4270,7 @@ fn comp_walk(
                             project,
                             comp,
                             layer,
-                            lumit_core::time::layer_time(at, layer.start_offset.0),
+                            clocks.local_time(layer, at),
                             at,
                             None,
                         );

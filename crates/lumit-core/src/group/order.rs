@@ -234,11 +234,9 @@ impl GroupOrder {
     }
 
     pub fn restrict_to_layers(full: &Composition, subset: &mut Composition) -> Result<(), OpError> {
-        if !full
-            .groups
-            .iter()
-            .any(|group| group.position.is_some() && header_live(group))
-        {
+        if !full.groups.iter().any(|group| {
+            group.position.is_some() && (header_live(group) || super::retime::active(group))
+        }) {
             return Ok(());
         }
         let mut order = Self::read(full)?;
