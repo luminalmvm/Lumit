@@ -190,12 +190,12 @@ void main() {
 
     test('opens on to the clip name, then a heading per effect', () {
       final owner = clipFoldPrefix(clipId);
-      final rows = clipFoldRows(clip: sound, open: {owner, effectsPath(owner)});
-      expect(rows.length, 3);
+      final rows = clipFoldRows(clip: sound, open: {owner});
+      expect(rows.length, 2);
       expect((rows.first as FoldGroupRow).label, 'Take 3.wav');
       expect(rows.first.depth, 1);
       final fx = rows.last as FoldGroupRow;
-      expect(fx.depth, 3);
+      expect(fx.depth, 2);
       expect(fx.open, isFalse, reason: 'each effect twirls for itself');
       expect(fx.enabled, isFalse,
           reason: 'the heading wears the effect\'s own bypass tick');
