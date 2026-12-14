@@ -515,11 +515,13 @@ class SegmentOption extends StatefulWidget {
   final VoidCallback onTap;
   final Widget child;
   final bool focusable;
+  final double horizontalPadding;
   const SegmentOption(
       {super.key,
       required this.active,
       required this.onTap,
       required this.child,
+      this.horizontalPadding = 10,
       this.focusable = false});
 
   @override
@@ -542,7 +544,7 @@ class _SegmentOptionState extends State<SegmentOption> {
         active: widget.active,
         child: HoverMark(
         builder: (context, lit) => Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          padding: EdgeInsets.symmetric(horizontal: widget.horizontalPadding),
           alignment: Alignment.center,
           decoration: widget.active
               ? (slides

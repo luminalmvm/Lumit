@@ -9,13 +9,19 @@ import 'easing_curve.dart';
 Color handleColour(LumitTheme theme, int handle) =>
     theme.curve[(handle == 1 ? 3 : 2) % theme.curve.length];
 
+const double easingRailWidth = 22;
+
+Rect dynamicHandleBounds(Rect box) => Rect.fromLTRB(box.left,
+    box.top - box.height * easingHandleReach,
+    box.right, box.bottom + box.height * easingHandleReach);
+
 Offset? dynamicHandle(DynamicEasingCurve curve, Rect box, int handle) {
-  final side = curve.side;
+  final bounds = dynamicHandleBounds(box);
   if (handle == 1) {
-    final x = side.horizontal;
-    return x == null ? null : Offset(box.left + x * box.width, box.bottom + 16);
+    final x = curve.side.horizontal;
+    return x == null ? null : Offset(bounds.left + x * bounds.width, bounds.bottom + easingRailWidth / 2);
   }
-  return Offset(box.left - 14, box.bottom - side.vertical * box.height);
+  return Offset(bounds.left - easingRailWidth / 2, bounds.bottom - curve.side.vertical * bounds.height);
 }
 
 class EasingBoxPainter extends CustomPainter {
@@ -58,17 +64,15 @@ class EasingBoxPainter extends CustomPainter {
     final line = Paint()
       ..color = t.hairline
       ..strokeWidth = 1;
-    canvas.drawLine(
-        Offset(0, box.bottom), Offset(size.width, box.bottom), line);
-    canvas.drawLine(Offset(0, box.top), Offset(size.width, box.top), line);
+    canvas.drawLine(box.bottomLeft, box.bottomRight, line);
+    canvas.drawLine(box.topLeft, box.topRight, line);
     canvas.drawLine(
         _at(0, -easingHandleReach), _at(0, 1 + easingHandleReach), line);
     canvas.drawLine(
         _at(1, -easingHandleReach), _at(1, 1 + easingHandleReach), line);
 
-    _dashed(canvas, _at(0, 0), _at(1, 1), line);
-
     final handles = curve is! DynamicEasingCurve;
+    if (handles) _dashed(canvas, box.bottomLeft, box.topRight, line);
     final steps = handles ? 64 : box.width.ceil();
     _speed(canvas, steps);
 
@@ -87,8 +91,9 @@ class EasingBoxPainter extends CustomPainter {
     if (!handles) {
       final low = math.min(-easingHandleReach, values.reduce(math.min) - 0.06);
       final high = math.max(1 + easingHandleReach, values.reduce(math.max) + 0.06);
-      final height = size.height / (high - low);
-      plot = Rect.fromLTWH(box.left, (high - 1) * height, box.width, height);
+      final bounds = dynamicHandleBounds(box);
+      final height = bounds.height / (high - low);
+      plot = Rect.fromLTWH(box.left, bounds.top + (high - 1) * height, box.width, height);
     }
     Offset point(double x, double y) =>
         Offset(plot.left + x * plot.width, plot.bottom - y * plot.height);
@@ -126,21 +131,43 @@ class EasingBoxPainter extends CustomPainter {
           end);
     }
 
-    for (final (handle, control) in [(1, p1), (2, p2)]) {
-      var p = control;
-      var ink = t.textPrimary;
-      if (curve case final DynamicEasingCurve dynamicCurve) {
-        final knob = dynamicHandle(dynamicCurve, box, handle);
-        if (knob == null) continue;
-        p = knob;
-        ink = handleColour(t, handle);
-        canvas.drawLine(p, handle == 1 ? Offset(p.dx, box.top) : Offset(box.right, p.dy),
-            stem..color = ink.withValues(alpha: lit == handle ? 0.8 : 0.32));
+    if (curve case final DynamicEasingCurve shape) {
+      for (final handle in [1, 2]) {
+        final knob = dynamicHandle(shape, box, handle);
+        if (knob != null) _rail(canvas, knob, handle);
       }
-      final r = (handles ? 4.5 : 8.0) + (lit == handle ? 1.5 : 0.0);
-      canvas.drawCircle(p, r + 1.5, Paint()..color = t.surface0);
-      canvas.drawCircle(p, r, Paint()..color = ink);
+    } else {
+      for (final (handle, p) in [(1, p1), (2, p2)]) {
+        final r = lit == handle ? 6.0 : 4.5;
+        canvas.drawCircle(p, r + 1.5, Paint()..color = t.surface0);
+        canvas.drawCircle(p, r, Paint()..color = t.textPrimary);
+      }
     }
+  }
+
+  void _rail(Canvas canvas, Offset knob, int handle) {
+    final bounds = dynamicHandleBounds(box);
+    final horizontal = handle == 1;
+    final ink = handleColour(theme, handle);
+    final active = lit == handle;
+    final paint = Paint()
+      ..color = theme.hairline
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(
+      horizontal ? Offset(bounds.left, knob.dy) : Offset(knob.dx, bounds.top),
+      horizontal ? Offset(bounds.right, knob.dy) : Offset(knob.dx, bounds.bottom),
+      paint,
+    );
+    if (active) {
+      _dashed(canvas, knob, horizontal ? Offset(knob.dx, bounds.top) : Offset(bounds.right, knob.dy),
+          paint..color = ink.withValues(alpha: 0.6));
+    }
+    final length = active ? 18.0 : 14.0;
+    final thickness = active ? 6.0 : 4.0;
+    final grip = Rect.fromCenter(center: knob,
+        width: horizontal ? length : thickness, height: horizontal ? thickness : length);
+    canvas.drawRRect(RRect.fromRectAndRadius(grip, Radius.circular(thickness / 2)),
+        paint..color = ink);
   }
 
   Offset _speedAt(double u) {
@@ -162,11 +189,12 @@ class EasingBoxPainter extends CustomPainter {
     final outline = Path()..addPolygon(points, false);
     final area = Path()..addPolygon([_at(0, 0), ...points, _at(1, 0)], true);
     final colour = theme.curve[1];
-    canvas.drawPath(area, Paint()..color = colour.withValues(alpha: 0.16));
+    final dynamicCurve = curve is DynamicEasingCurve;
+    canvas.drawPath(area, Paint()..color = colour.withValues(alpha: dynamicCurve ? 0.08 : 0.16));
     canvas.drawPath(
       outline,
       Paint()
-        ..color = colour.withValues(alpha: 0.65)
+        ..color = colour.withValues(alpha: dynamicCurve ? 0.36 : 0.65)
         ..strokeWidth = 1
         ..style = PaintingStyle.stroke,
     );
@@ -248,15 +276,6 @@ class EasingTilePainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    // The picked tile's button draws its frame, and a second one here would
-    // sit just inside it.
-    if (!current) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-            Offset.zero & size, Radius.circular(theme.tokens.rSm)),
-        Paint()..color = theme.surface0,
-      );
-    }
     // A graph's proportions however wide the tile grows: a stretched curve
     // reads flatter than the shape it is.
     final pad = size.height * 0.2;

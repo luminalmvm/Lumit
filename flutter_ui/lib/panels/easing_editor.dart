@@ -41,7 +41,7 @@ import 'easing_curve.dart';
 import 'easing_painters.dart';
 import 'graph_maths.dart' show minTangentReach;
 import 'key_ease_fields.dart' show DynamicLabels, DynamicSideWells;
-import 'timeline_extras_frb.dart' show showMenuAt;
+import 'timeline_extras_frb.dart' show Segment, SegmentOption, showMenuAt;
 
 /// A preset's shown name. Kept beside the editor rather than in
 /// `easing_curve.dart` so the maths stays free of the locale.
@@ -125,23 +125,28 @@ const double _gap = 6;
 class _Geometry {
   final double width;
   final Rect box;
+  final double height;
 
-  const _Geometry._(this.width, this.box);
+  const _Geometry._(this.width, this.height, this.box);
 
-  factory _Geometry.fit(double width, double maxHeight, {bool labelled = false}) {
-    final left = labelled ? 25.0 : _marginX;
-    final across = width - left - _marginX;
+  factory _Geometry.fit(double width, double maxHeight, {bool rails = false}) {
+    final across = width - 2 * _marginX;
     final tallest = maxHeight / (1 + 2 * easingHandleReach);
     final h = (across * _boxAspect)
         .clamp(_boxMinHeight, tallest < _boxMinHeight ? _boxMinHeight : tallest)
         .toDouble();
+    final height = h * (1 + 2 * easingHandleReach);
+    final top = rails ? 10.0 : 0.0;
+    final bottom = rails ? easingRailWidth : 0.0;
+    final left = rails ? easingRailWidth : _marginX;
+    final inner = (height - top - bottom) / (1 + 2 * easingHandleReach);
     return _Geometry._(
       width,
-      Rect.fromLTWH(left, h * easingHandleReach, across, h),
+      height,
+      Rect.fromLTWH(left, top + inner * easingHandleReach,
+          width - left - _marginX, inner),
     );
   }
-
-  double get height => box.height * (1 + 2 * easingHandleReach);
 }
 
 /// Open the easing editor at [position] as a popup, and call [onApply] with
@@ -363,8 +368,10 @@ class _EasingEditorState extends State<EasingEditor>
     final b = _geom.box;
     local -= _grabOffset;
     if (_before case DynamicEasingCurve(:final side)) {
+      final bounds = dynamicHandleBounds(b);
       final unit = handle == 1
-          ? (local.dx - b.left) / b.width : (b.bottom - local.dy) / b.height;
+          ? (local.dx - bounds.left) / bounds.width
+          : (bounds.bottom - local.dy) / bounds.height;
       final next = side.adjusted(handle, unit,
           snap: HardwareKeyboard.instance.isShiftPressed);
       setState(() => _curve = DynamicEasingCurve(next));
@@ -538,25 +545,33 @@ class _EasingEditorState extends State<EasingEditor>
       BridgeDynamicKind.elastic: l10n.easingElasticFamily,
       BridgeDynamicKind.back: l10n.easingBackFamily,
     };
-    return Row(children: [
-      for (final choice in choices.entries)
-        Expanded(child: HouseButton(
-          key: ValueKey('easing-family-${choice.key?.name ?? 'bezier'}'),
-          small: true, frameless: true, active: _family == choice.key,
-          padding: const EdgeInsets.symmetric(horizontal: 2),
-          onPressed: () {
-            final kind = choice.key;
-            if (kind == _family) return;
-            _show(_remembered[kind] ?? (kind == null ? easingPresets.first.curve :
-                DynamicEasingCurve(defaultDynamicSide(kind, BridgeEaseDirection.out))));
-          },
-          child: Text(choice.value, style: t.small, maxLines: 1, overflow: TextOverflow.ellipsis),
-        )),
-    ]);
+    return Segment(
+      tall: t.density.laneRow.clamp(24.0, 30.0),
+      children: [
+        for (final choice in choices.entries)
+          Expanded(
+            child: SegmentOption(
+              key: ValueKey('easing-family-${choice.key?.name ?? 'bezier'}'),
+              focusable: true,
+              horizontalPadding: 3,
+              active: _family == choice.key,
+              onTap: () {
+                final kind = choice.key;
+                if (kind == _family) return;
+                _show(_remembered[kind] ?? (kind == null ? easingPresets.first.curve :
+                    DynamicEasingCurve(defaultDynamicSide(kind, BridgeEaseDirection.out))));
+              },
+              child: Text(choice.value, maxLines: 1, overflow: TextOverflow.ellipsis,
+                  style: t.small.copyWith(
+                      color: _family == choice.key ? t.textPrimary : t.textSecondary)),
+            ),
+          ),
+      ],
+    );
   }
 
   List<Widget> _editor(LumitTheme t, double width, double maxHeight) {
-    final g = _geom = _Geometry.fit(width, maxHeight, labelled: _dynamic);
+    final g = _geom = _Geometry.fit(width, maxHeight, rails: _dynamic);
     final apply = widget.onApply;
     return [
       _familiesBar(t),
@@ -627,9 +642,12 @@ class _EasingEditorState extends State<EasingEditor>
           ),
         ],
         child: MouseRegion(
-          cursor: _dragging != null || _hovering != null
-              ? SystemMouseCursors.grab
-              : MouseCursor.defer,
+          cursor: switch (_dragging ?? _hovering) {
+            null => MouseCursor.defer,
+            1 when _dynamic => SystemMouseCursors.resizeLeftRight,
+            2 when _dynamic => SystemMouseCursors.resizeUpDown,
+            _ => SystemMouseCursors.grab,
+          },
           onHover: (e) {
             final over = _handleAt(e.localPosition);
             if (over != _hovering) setState(() => _hovering = over);
@@ -651,33 +669,19 @@ class _EasingEditorState extends State<EasingEditor>
               onPointerMove: (e) => _drag(e.localPosition),
               onPointerUp: (_) => _release(),
               onPointerCancel: (_) { _escape.end(); _cancel(); },
-              child: Stack(children: [
-                AnimatedBuilder(
-                  animation: _play,
-                  builder: (context, _) => CustomPaint(
-                    size: Size(g.width, g.height),
-                    painter: EasingBoxPainter(
-                      curve: _curve,
-                      box: g.box,
-                      theme: t,
-                      lit: _dragging ?? _hovering,
-                      playhead: _play.isAnimating ? _time : null,
-                    ),
+              child: AnimatedBuilder(
+                animation: _play,
+                builder: (context, _) => CustomPaint(
+                  size: Size(g.width, g.height),
+                  painter: EasingBoxPainter(
+                    curve: _curve,
+                    box: g.box,
+                    theme: t,
+                    lit: _dragging ?? _hovering,
+                    playhead: _play.isAnimating ? _time : null,
                   ),
                 ),
-                if (_curve case final DynamicEasingCurve curve)
-                  for (final handle in [1, 2])
-                    if (dynamicHandle(curve, g.box, handle) case final point?)
-                      Positioned.fromRect(
-                        rect: Rect.fromCenter(center: point, width: 13, height: 13),
-                        child: IgnorePointer(child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          child: Text(curve.side.handleLabel(handle).characters.first.toUpperCase(),
-                              style: t.mono.copyWith(color: t.surface0, fontSize: 11,
-                                  fontWeight: FontWeight.w700, height: 1)),
-                        )),
-                      ),
-              ]),
+              ),
             ),
           ),
         ),
@@ -733,13 +737,14 @@ class _EasingEditorState extends State<EasingEditor>
             active: _live,
             onPressed: () => setState(() => _live = !_live),
           ),
-          _iconButton(
-            t,
-            key: 'easing-save',
-            glyph: LumitIcons.star,
-            tip: l10n.easingSaveEllipsis,
-            onPressed: _dynamic ? null : () => _startNaming(''),
-          ),
+          if (!_dynamic)
+            _iconButton(
+              t,
+              key: 'easing-save',
+              glyph: LumitIcons.star,
+              tip: l10n.easingSaveEllipsis,
+              onPressed: () => _startNaming(''),
+            ),
           Builder(
             builder: (button) => _iconButton(
               t,
@@ -877,6 +882,7 @@ class _EasingEditorState extends State<EasingEditor>
         side: side,
         keyPrefix: 'easing',
         showHandles: true,
+        activeHandle: _dragging ?? _hovering,
         onChanged: (next) {
           _show(DynamicEasingCurve(next));
           _applyIfLive();
@@ -971,7 +977,7 @@ class _EasingEditorState extends State<EasingEditor>
   }
 
   Widget _builtIn(LumitTheme t, double width) {
-    final cell = (width - 2 * 3) / 3;
+    final cell = (width - 2 * _gap) / 3;
     final thumb = (cell * 0.34).clamp(22.0, 38.0).toDouble();
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -979,7 +985,7 @@ class _EasingEditorState extends State<EasingEditor>
         Row(
           children: [
             for (final id in _basics) ...[
-              if (id != _basics.first) const SizedBox(width: 3),
+              if (id != _basics.first) const SizedBox(width: _gap),
               Expanded(
                 child: _tile(t, 'easing-preset-$id', easingPresetName(id),
                     _presetCurve(id),
@@ -991,11 +997,11 @@ class _EasingEditorState extends State<EasingEditor>
         const SizedBox(height: 12),
         for (final family in _families)
           Padding(
-            padding: const EdgeInsets.only(bottom: 3),
+            padding: const EdgeInsets.only(bottom: _gap),
             child: Row(
               children: [
                 for (final variant in const ['In', 'Out', 'InOut']) ...[
-                  if (variant != 'In') const SizedBox(width: 3),
+                  if (variant != 'In') const SizedBox(width: _gap),
                   Expanded(
                     child: _tile(
                         t,
@@ -1017,7 +1023,7 @@ class _EasingEditorState extends State<EasingEditor>
     final thumb = (width * 0.12).clamp(22.0, 38.0);
     return Row(children: [
       for (final direction in BridgeEaseDirection.values) ...[
-        if (direction != BridgeEaseDirection.in_) const SizedBox(width: 3),
+        if (direction != BridgeEaseDirection.in_) const SizedBox(width: _gap),
         Expanded(child: _tile(t, 'easing-dynamic-${side.kind.name}-${direction.name}',
             dynamicShapeName(side.kind, direction),
             DynamicEasingCurve(side.withValues(direction: direction)),
@@ -1027,11 +1033,11 @@ class _EasingEditorState extends State<EasingEditor>
   }
 
   Widget _saved(LumitTheme t, double width, List<SavedEasing> saved) {
-    final cell = (width - 2 * 3) / 3;
+    final cell = (width - 2 * _gap) / 3;
     final thumb = (cell * 0.34).clamp(22.0, 38.0).toDouble();
     return Wrap(
-      spacing: 3,
-      runSpacing: 3,
+      spacing: _gap,
+      runSpacing: _gap,
       children: [
         for (final s in saved)
           SizedBox(
@@ -1114,7 +1120,6 @@ class _EasingEditorState extends State<EasingEditor>
     final tile = HouseButton(
       key: ValueKey(key),
       small: true,
-      frameless: true,
       active: current,
       padding: const EdgeInsets.all(2),
       onPressed: () {

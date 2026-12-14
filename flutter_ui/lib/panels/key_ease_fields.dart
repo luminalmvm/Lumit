@@ -278,6 +278,7 @@ class DynamicSideWells extends StatefulWidget {
   final String keyPrefix;
   final ValueChanged<BridgeDynamicSide> onChanged;
   final bool showHandles;
+  final int? activeHandle;
 
   const DynamicSideWells({
     super.key,
@@ -285,6 +286,7 @@ class DynamicSideWells extends StatefulWidget {
     required this.keyPrefix,
     required this.onChanged,
     this.showHandles = false,
+    this.activeHandle,
   });
 
   @override
@@ -306,6 +308,15 @@ class _DynamicSideWellsState extends State<DynamicSideWells> {
     final elastic = _shown.kind == BridgeDynamicKind.elastic;
     final bounce = _shown.kind == BridgeDynamicKind.bounce;
     final defaults = defaultDynamicSide(_shown.kind, _shown.direction);
+    final columns = widget.showHandles && (elastic || bounce);
+    Widget mark(int handle) => Container(
+      width: handle == 1 ? 10 : 3,
+      height: handle == 1 ? 3 : 10,
+      decoration: BoxDecoration(
+        color: handleColour(t, handle),
+        borderRadius: BorderRadius.circular(t.tokens.rSm),
+      ),
+    );
     Widget well(String label, String name, double value, double initial, num min, num max,
             BridgeDynamicSide Function(double v) next,
             {int? handle, double scale = 1, int decimals = 2}) =>
@@ -316,7 +327,9 @@ class _DynamicSideWellsState extends State<DynamicSideWells> {
           max: max,
           decimals: decimals,
           labelWidth: _labelWidth,
-          labelColour: widget.showHandles && handle != null ? handleColour(t, handle) : null,
+          stacked: columns,
+          leading: widget.showHandles && handle != null ? mark(handle) : null,
+          labelColour: handle != null && widget.activeHandle == handle ? handleColour(t, handle) : null,
           resetTo: initial * scale,
           live: (v) => setState(() => _shown = next(v / scale)),
           set: (v) {
@@ -329,10 +342,7 @@ class _DynamicSideWellsState extends State<DynamicSideWells> {
       BridgeDynamicKind.elastic => (1.0, 1.0, 10.0),
       BridgeDynamicKind.back => (backStrength, 0.0, 10 * backStrength),
     };
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
+    final cells = [
         well(_shown.swingLabel, 'amplitude', _shown.amplitude, defaults.amplitude,
             min, max, (v) => _shown.withValues(amplitude: v),
             scale: scale, handle: elastic ? null : 2),
@@ -345,7 +355,19 @@ class _DynamicSideWellsState extends State<DynamicSideWells> {
           well(_shown.handleLabel(2), 'damping', _shown.damping, defaults.damping, 0.1, 30,
               (v) => _shown.withValues(damping: v), handle: 2),
         ],
-      ],
+    ];
+    if (columns) {
+      return Row(children: [
+        for (final cell in cells) ...[
+          if (cell != cells.first) const SizedBox(width: 6),
+          Expanded(child: cell),
+        ],
+      ]);
+    }
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: cells,
     );
   }
 }
