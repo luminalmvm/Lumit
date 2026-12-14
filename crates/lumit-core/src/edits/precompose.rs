@@ -226,7 +226,9 @@ pub(super) fn precompose_ops(
                 })
             })
             .collect(),
-        motion_blur: MotionBlur::default(),
+        motion_blur: group
+            .as_ref()
+            .map_or_else(MotionBlur::default, |_| comp.motion_blur),
         extra: serde_json::Map::new(),
     };
     let inner_id = inner.id;
