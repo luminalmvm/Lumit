@@ -129,6 +129,63 @@ class EmptyTimelineDrop extends StatelessWidget {
   }
 }
 
+void _effectsMenu(BuildContext context, Offset at, LayerReference layer) {
+  final app = context.read<LumitState>();
+  final ui = context.read<LumitUiState>();
+  if (ui.model.byId(layer.internallayerId)?.info.switches.locked != false) return;
+  if (!ui.selectedLayerIds.contains(layer.internallayerId)) ui.setSelection([layer]);
+  final text = ui.clipboard.kind == ClipboardKind.effects ? ui.clipboard.text : null;
+  showMenuEntriesAt(context, at, [
+    MenuEntry.submenu(l10n.addEffect, effectMenuEntries(app, ui, [layer])),
+    MenuEntry(l10n.pasteEffect, text == null ? null : () {
+      try {
+        layer.pasteEffects(text: text, atFrame: ui.playheadFrame.value);
+      } catch (_) {
+        return;
+      }
+      app.notifyDocumentChanged();
+      ui.model.refresh();
+    }, action: 'edit.paste'),
+  ]);
+}
+
+Widget timelineAddEffect(LumitTheme t, LayerReference layer, {UuidValue? clip}) {
+  final path = clip == null ? effectsPath('${layer.internallayerId}') : clipFoldPrefix(clip);
+  return _addEffectGlyph(t.textMuted, (button) {
+    final ui = button.read<LumitUiState>();
+    final app = button.read<LumitState>();
+    showAddEffectMenu(button, (name) {
+      if (ui.addEffect(layer, name, clip: clip)) {
+        app.notifyDocumentChanged();
+        ui.model.refresh();
+      }
+    });
+  }, 'tl-add-effect-$path', onMenu: clip == null
+      ? (context, at) => _effectsMenu(context, at, layer)
+      : null);
+}
+
+Widget _addEffectGlyph(Color ink, void Function(BuildContext) add, String key,
+    {void Function(BuildContext, Offset)? onMenu}) => LumitTooltip(
+      message: l10n.addEffect,
+      child: HoverMark(
+        builder: (buttonContext, lit) => GestureDetector(
+          key: ValueKey<String>(key),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => add(buttonContext),
+          onSecondaryTapUp: onMenu == null ? null :
+              (tap) => onMenu(buttonContext, tap.globalPosition),
+          child: SizedBox(
+            width: iconSize + 6,
+            child: glyph.LumitIcon(LumitIcons.addEffect,
+                size: iconSize,
+                colour: Color.lerp(ink,
+                    ThemeScope.of(buttonContext).theme.textPrimary, lit)),
+          ),
+        ),
+      ),
+    );
+
 final ValueNotifier<String?> foldEffectRenaming = ValueNotifier(null);
 
 /// One row of a layer's fold-out, in the outline.
@@ -483,7 +540,7 @@ class FoldRow extends StatelessWidget {
       return (context, at) =>
           showTransformMenu(context, at, layer, onChanged: onChanged);
     }
-    if (path == effectsPath(id)) return _effectsMenu;
+    if (path == effectsPath(id)) return (context, at) => _effectsMenu(context, at, layer);
     if (path == masksPath(id)) return artwork == null ? _masksMenu : null;
     if (_animatorIndexOf(locked ? null : path) case final index?) {
       return (context, at) => _animatorMenu(context, at, index);
@@ -523,32 +580,6 @@ class FoldRow extends StatelessWidget {
       ui.setSelection([layer]);
     }
     return ui;
-  }
-
-  void _effectsMenu(BuildContext context, Offset at) {
-    final app = Provider.of<LumitState>(context, listen: false);
-    final ui = _aboutThisLayer(context);
-    showMenuEntriesAt(context, at, [
-      MenuEntry.submenu(l10n.addEffect, effectMenuEntries(app, ui, [layer])),
-      MenuEntry(
-          l10n.pasteEffect,
-          ui.clipboard.kind == ClipboardKind.effects && !locked
-              ? () => _pasteEffects(app, ui)
-              : null,
-          action: 'edit.paste'),
-    ]);
-  }
-
-  void _pasteEffects(LumitState app, LumitUiState ui) {
-    final text = ui.clipboard.text;
-    if (text == null) return;
-    try {
-      layer.pasteEffects(text: text, atFrame: ui.playheadFrame.value);
-    } catch (_) {
-      return;
-    }
-    app.notifyDocumentChanged();
-    onChanged();
   }
 
   /// Masks: a new rectangle the size of the comp, for the pen and the shape
@@ -871,27 +902,6 @@ class FoldRow extends StatelessWidget {
             ),
     );
   }
-
-  /// The add-effect glyph on a heading that offers one: the catalogue, dropped
-  /// from the glyph itself. Its own gesture, so filling the rack does not also
-  /// twirl the heading shut.
-  Widget _addEffectGlyph(Color ink, void Function(BuildContext) add, String key) => LumitTooltip(
-        message: l10n.addEffect,
-        child: HoverMark(
-          builder: (buttonContext, lit) => GestureDetector(
-            key: ValueKey<String>(key),
-            behavior: HitTestBehavior.opaque,
-            onTap: () => add(buttonContext),
-            child: SizedBox(
-              width: iconSize + 6,
-              child: glyph.LumitIcon(LumitIcons.addEffect,
-                  size: iconSize,
-                  colour: Color.lerp(ink,
-                      ThemeScope.of(buttonContext).theme.textPrimary, lit)),
-            ),
-          ),
-        ),
-      );
 
   Widget _control(BuildContext context) {
     final t = ThemeScope.of(context).theme;
@@ -1222,20 +1232,7 @@ class FoldRow extends StatelessWidget {
                 if (onAddEffect case final add? when !locked)
                   _addEffectGlyph(t.textMuted, add, 'atl-track-add-effect-${layer.internallayerId}')
                 else if (row case FoldGroupRow(effectTarget: final target?) when !locked)
-                  _addEffectGlyph(t.textMuted, (button) {
-                    final ui = button.read<LumitUiState>();
-                    final app = button.read<LumitState>();
-                    showAddEffectMenu(button, (name) {
-                      if (ui.addEffect(target.layer, name, clip: target.clip)) {
-                        app.notifyDocumentChanged();
-                        onFoldPaths?.call([
-                          path,
-                          if (target.clip != null) effectsPath(path),
-                        ], true);
-                        onChanged();
-                      }
-                    });
-                  }, 'tl-add-effect-$path'),
+                  timelineAddEffect(t, target.layer, clip: target.clip),
               ],
             ),
           ),

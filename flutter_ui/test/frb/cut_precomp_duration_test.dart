@@ -163,8 +163,7 @@ void main() {
       await tap(find.text('Gaussian blur').last);
     }
     expect(keyed(clipRack), findsNothing);
-    expect(keyed('tl-twirl-$layerId/transform'), findsNothing);
-    await tap(keyed('tl-twirl-$layerId/effects'));
+    expect(keyed('tl-twirl-$layerId/effects'), findsNothing);
     expect(keyed('tl-twirl-$layerId/transform'), findsOneWidget);
     final headerY = tester.getTopLeft(lane).dy;
     await tapClipChevron(tester, layer, last);

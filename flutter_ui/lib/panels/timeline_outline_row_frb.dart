@@ -27,6 +27,7 @@ import 'timeline_extras_frb.dart';
 import 'timeline_disclosure.dart';
 import 'timeline_layer_menu_frb.dart';
 import 'timeline_timings.dart';
+import 'timeline_layer_rows_frb.dart' show timelineAddEffect;
 import 'timeline_metrics_frb.dart';
 import 'timeline_outline_frb.dart';
 import 'timeline_switch.dart';
@@ -946,6 +947,8 @@ class _OutlineRowState extends State<OutlineRow> {
                 ),
               ),
               ControlMark.layer(layer.internallayerId),
+              if (widget.open && !info.switches.locked)
+                _ownClick(timelineAddEffect(t, layer)),
               if (widget.onOpenSequence case final open? when sequence) ...[
                 const SizedBox(width: 4),
                 _ownClick(timelineLayerTwirl(

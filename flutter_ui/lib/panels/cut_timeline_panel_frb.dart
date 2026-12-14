@@ -130,6 +130,7 @@ import 'timeline_bar_frb.dart'
 import 'timeline_clip.dart';
 import 'timeline_extras_frb.dart';
 import 'timeline_lane_bottom_bar_frb.dart';
+import 'timeline_layer_rows_frb.dart' show timelineAddEffect;
 import 'timeline_metrics_frb.dart';
 import 'timeline_switch.dart';
 import 'timeline_navigator.dart';
@@ -4897,6 +4898,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                     )),
                   ),
           ),
+          if (track.kind != CutTrackKind.layerSound && !s.locked &&
+              _propertyRows!.isOpen(track.id))
+            timelineAddEffect(t, track.entry.layer),
           if (track.pictureCarriesAudio)
             _switch(t, comp, track, 'audible', s.audible,
                 BridgeLayerSwitch.audible,

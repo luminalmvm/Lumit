@@ -3107,16 +3107,8 @@ List<LayerFoldRow> clipFoldRows({
       rows.add(FoldGroupRow(path: transformPath, label: l10n.transformSection, open: openTransform, depth: 2));
     }
   }
-  final effects = clip.effects.where((effect) => effect.id != clip.transformEffect);
-  if (effects.isNotEmpty) {
-    final path = effectsPath(cid);
-    final effectsOpen = open.contains(path);
-    rows.add(FoldGroupRow(path: path, label: l10n.clipEffectsHeading, open: effectsOpen, depth: 2));
-    if (effectsOpen) {
-      for (final effect in effects) {
-        appendEffect(effect, 3);
-      }
-    }
+  for (final effect in clip.effects) {
+    if (effect.id != clip.transformEffect) appendEffect(effect, 2);
   }
   return rows;
 }
@@ -3250,7 +3242,7 @@ bool hasLayerWaveform(BridgeLayerInfo info) => info.source is ItemReference_Foot
 /// caches it per layer, exactly as the Project panel caches missing media.
 List<LayerFoldRow> layerFoldRows({
   required BridgeLayerEntry entry,
-  bool layerEffectsTransform = false,
+  bool inlineEffects = false,
   bool artworkContents = false,
   required Set<String> open,
   required bool hasAudio,
@@ -3336,14 +3328,12 @@ List<LayerFoldRow> layerFoldRows({
     if (textOpen) rows.add(FoldTextRow(source, depth: 2));
   }
 
-  final transformDepth = layerEffectsTransform ? 2 : 1;
-  final transformRows = layerEffectsTransform ? <LayerFoldRow>[] : rows;
   if (!audioOnly) {
-    transformRows.add(FoldGroupRow(
+    rows.add(FoldGroupRow(
       path: transformPath(id),
       label: l10n.transformSection,
       open: transformOpen,
-      depth: transformDepth,
+      depth: 1,
     ));
   }
   if (!audioOnly && transformOpen &&
@@ -3353,12 +3343,12 @@ List<LayerFoldRow> layerFoldRows({
               threeD: info.switches.threeD,
               twoNode: info.camera?.twoNode ?? false)
           .contains(LayerSetting.orient)) {
-    transformRows.add(FoldSettingRow(LayerSetting.orient, info, depth: transformDepth + 1));
+    rows.add(FoldSettingRow(LayerSetting.orient, info, depth: 2));
   }
   for (final group in groups) {
     if (group.section != TransformSection.transform) continue;
     if (transformOpen || picked(group)) {
-      transformRows.add(FoldTransformRow(group, info.transform, depth: transformDepth + 1));
+      rows.add(FoldTransformRow(group, info.transform, depth: 2));
     }
   }
 
@@ -3376,23 +3366,23 @@ List<LayerFoldRow> layerFoldRows({
     if (options.isEmpty) continue;
     final optionsOpen = open.contains(path);
     if (transformOpen) {
-      transformRows.add(FoldGroupRow(
+      rows.add(FoldGroupRow(
         path: path,
         label: label,
         open: optionsOpen,
-        depth: transformDepth + 1,
+        depth: 2,
       ));
     }
     if (optionsOpen) {
       for (final setting in settings) {
         if (setting.section == section) {
-          transformRows.add(FoldSettingRow(setting, info, depth: transformDepth + 2));
+          rows.add(FoldSettingRow(setting, info, depth: 3));
         }
       }
     }
     for (final group in options) {
       if (optionsOpen || picked(group)) {
-        transformRows.add(FoldTransformRow(group, info.transform, depth: transformDepth + 2));
+        rows.add(FoldTransformRow(group, info.transform, depth: 3));
       }
     }
   }
@@ -3892,35 +3882,37 @@ List<LayerFoldRow> layerFoldRows({
 
   final holdsClips = entry.cutInfo != null || info.kind == BridgeLayerKind.sequence ||
       info.kind == BridgeLayerKind.audio && info.clips.isNotEmpty;
-  if (info.effects.isNotEmpty || !audioOnly && (holdsClips || layerEffectsTransform)) {
+  if (info.effects.isNotEmpty || !inlineEffects && !audioOnly && holdsClips) {
+    final effectDepth = inlineEffects ? 1 : 2;
     List<LayerFoldRow> paramRows(
         BridgeEffectInstanceInfo fx, Set<String> opened) {
       final path = effectPath(id, fx.id.toString());
       final values = {for (final v in fx.values) v.id: v.value};
       return effectFoldRows(fx, values,
           path: path,
-          depth: 3,
+          depth: effectDepth + 1,
           open: opened,
           row: (param, depth) => FoldEffectParamRow(
               fx, param, values[param.id],
               depth: depth, driven: driven['${fx.id}/${param.id}']));
     }
 
-    final effectsOpen = open.contains(effectsPath(id));
-    rows.add(FoldGroupRow(
-      path: effectsPath(id),
-      label: holdsClips || layerEffectsTransform ? l10n.effectsLayerStack : l10n.workspaceEffects,
-      effectTarget: holdsClips || layerEffectsTransform ? (layer: entry.layer, clip: null) : null,
-      open: effectsOpen,
-      depth: 1,
-      inside: effectsOpen
-          ? const []
-          : [
-              for (final fx in info.effects) ...paramRows(fx, everyFoldPath),
-            ],
-    ));
+    final effectsOpen = inlineEffects || open.contains(effectsPath(id));
+    if (!inlineEffects) {
+      rows.add(FoldGroupRow(
+        path: effectsPath(id),
+        label: holdsClips ? l10n.effectsLayerStack : l10n.workspaceEffects,
+        effectTarget: holdsClips ? (layer: entry.layer, clip: null) : null,
+        open: effectsOpen,
+        depth: 1,
+        inside: effectsOpen
+            ? const []
+            : [
+                for (final fx in info.effects) ...paramRows(fx, everyFoldPath),
+              ],
+      ));
+    }
     if (effectsOpen) {
-      if (layerEffectsTransform) rows.addAll(transformRows);
       for (final fx in info.effects) {
         final path = effectPath(id, fx.id.toString());
         final effectOpen = open.contains(path);
@@ -3930,7 +3922,7 @@ List<LayerFoldRow> layerFoldRows({
           // and the Effect controls read the same.
           label: fx.customName ?? effectLabelOf(fx.name),
           open: effectOpen,
-          depth: 2,
+          depth: effectDepth,
           named: fx.customName != null,
           inside: effectOpen ? const [] : paramRows(fx, everyFoldPath),
         ));

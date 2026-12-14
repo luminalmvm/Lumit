@@ -1882,7 +1882,7 @@
   "flutter_ui/lib/panels/timeline_lane_bottom_bar_frb.dart": 63,
   "flutter_ui/lib/panels/timeline_layer_drag.dart": 221,
   "flutter_ui/lib/panels/timeline_layer_menu_frb.dart": 46,
-  "flutter_ui/lib/panels/timeline_layer_rows_frb.dart": 234,
+  "flutter_ui/lib/panels/timeline_layer_rows_frb.dart": 231,
   "flutter_ui/lib/panels/timeline_mask_rows_frb.dart": 131,
   "flutter_ui/lib/panels/timeline_metrics_frb.dart": 317,
   "flutter_ui/lib/panels/timeline_navigator.dart": 145,

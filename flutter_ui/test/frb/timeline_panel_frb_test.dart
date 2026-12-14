@@ -1475,8 +1475,6 @@ void main() {
       final id = layer.internallayerId;
 
       await openFold(tester, id);
-      await tester.tap(find.byKey(ValueKey('tl-twirl-$id/effects')));
-      await tester.pump();
       await tester.tap(find.byKey(ValueKey<String>(
           'tl-twirl-$id/effects/${layer.getEffects().single.id()}')));
       await tester.pump();
@@ -2235,12 +2233,6 @@ void main() {
 
       await openFold(tester, id);
       await settleFrb(tester, minRounds: 4);
-      final effects = find.byKey(ValueKey<String>('tl-group-$id/effects'));
-      await tester.tapAt(Offset(
-          tester.getRect(effects).left + 6, tester.getCenter(effects).dy));
-      await tester.pump();
-      await settleFrb(tester, minRounds: 4);
-
       final effect = layer.getEffects().single;
       expect(p.uiState.selectedEffects.value, isEmpty);
       await tester.tap(
@@ -2409,8 +2401,6 @@ void main() {
       await mount(tester, p);
 
       await openFold(tester, layer.internallayerId);
-      await tester.tap(find.byKey(ValueKey('tl-twirl-${layer.internallayerId}/effects')));
-      await tester.pump();
       expect(find.text('Gaussian blur'), findsOneWidget,
           reason: 'one row per effect, by label');
       expect(find.text('Radius'), findsNothing,

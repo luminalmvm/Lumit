@@ -491,6 +491,16 @@ List<LayerRow> layerRows({
           ];
     final artwork = <LayerFoldRow, ClipArtworkBinding>{};
     final built = <LayerFoldRow>[];
+    if (layerOpen) {
+      built.addAll(layerFoldRows(
+        entry: entry,
+        open: paths,
+        inlineEffects: true,
+        hasAudio: sounds,
+        driven: driven[id] ?? const {},
+        busNames: busNames,
+      ));
+    }
     for (final placement in clips) {
       final prefix = clipFoldPrefix(placement.id);
       if (cutClipReveal[prefix] case final clipReveal?) {
@@ -533,16 +543,6 @@ List<LayerRow> layerRows({
         built.addAll(placementRows.skip(1));
       }
     }
-    built.addAll([
-      if (layerOpen)
-        ...layerFoldRows(
-        entry: entry,
-        open: paths,
-        layerEffectsTransform: cutLayout,
-        hasAudio: sounds,
-        driven: driven[id] ?? const {},
-        busNames: busNames),
-    ]);
     final fold = filter == null
         ? built
         : withHeadingsShut(
