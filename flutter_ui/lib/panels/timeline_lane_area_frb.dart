@@ -895,10 +895,11 @@ class LayerArea extends StatelessWidget {
                                           null
                                       ? BoxDecoration(
                                           border: Border.all(
-                                            color: t.m.inkAt(0.5),
+                                            color: t.m.lineStrong,
+                                            width: t.m.edge,
                                           ),
                                           borderRadius:
-                                              BorderRadius.circular(t.tokens.rSm),
+                                              BorderRadius.circular(t.m.timeline.barRadius),
                                         )
                                       : null,
                                   child: Column(

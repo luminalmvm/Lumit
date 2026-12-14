@@ -64,7 +64,7 @@ Widget timelineLayerTwirl(
         onTap: onToggle,
         child: HoverMark(builder: (context, hover) {
           final foreground = open
-              ? theme.accent
+              ? theme.m.ink
               : Color.lerp(theme.textSecondary, theme.textPrimary, hover)!;
           return SizedBox(
             height: height ?? theme.density.laneRow,
@@ -73,9 +73,8 @@ Widget timelineLayerTwirl(
               widthFactor: 1,
               child: DecoratedBox(
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(4),
-                  color: (open ? theme.accent : theme.textPrimary)
-                      .withValues(alpha: (open ? 0.12 : 0.0) + hover * 0.08),
+                  borderRadius: BorderRadius.circular(theme.m.markRadius),
+                  color: theme.m.inkAt(hover * 0.08),
                 ),
                 child: Row(mainAxisSize: MainAxisSize.min, children: [
                   SizedBox.square(

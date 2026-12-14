@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'dart:ui';
 
 import 'package:flutter/foundation.dart' show mapEquals;
+import 'package:flutter/painting.dart' show BorderRadius;
 import 'package:flutter/scheduler.dart' show Ticker, TickerProvider;
 
 import '../theme/theme.dart' show LumitTheme;
@@ -803,7 +804,7 @@ class CutColorStrips {
 
   bool paint(Canvas canvas, LayerReference layer, BridgeClip clip, Rect box,
       Rect view, double pxPerSecond,
-      {double slip = 0}) {
+      {double slip = 0, BorderRadius? corners}) {
     if (clip.solid != null ||
         clip.sourceIsAdjustment ||
         pxPerSecond <= 0 ||
@@ -852,6 +853,7 @@ class CutColorStrips {
           view.height);
     }
     canvas.save();
+    if (corners != null) canvas.clipRRect(corners.toRRect(box));
     canvas.translate(view.left, view.top);
     final drawn = drawing.draw(canvas, _arrivals, _now);
     canvas.restore();

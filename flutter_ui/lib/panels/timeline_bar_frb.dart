@@ -269,6 +269,7 @@ class BarMarksPainter extends CustomPainter {
   final double ringWidth;
   final bool squareLeft;
   final bool squareRight;
+  final Paint? seam;
 
   const BarMarksPainter({
     required this.radius,
@@ -278,6 +279,7 @@ class BarMarksPainter extends CustomPainter {
     required this.ringWidth,
     this.squareLeft = false,
     this.squareRight = false,
+    this.seam,
   });
 
   @override
@@ -296,6 +298,9 @@ class BarMarksPainter extends CustomPainter {
       canvas.drawRect(Rect.fromLTWH(0, 0, edgeWidth, size.height),
           Paint()..color = edge);
       canvas.restore();
+    }
+    if (seam case final stripe? when size.height > 3) {
+      canvas.drawRect(Rect.fromLTRB(0, 2, 1, size.height - 1), stripe);
     }
     final ring = this.ring;
     if (ring != null) {
@@ -317,7 +322,8 @@ class BarMarksPainter extends CustomPainter {
       old.ring != ring ||
       old.ringWidth != ringWidth ||
       old.squareLeft != squareLeft ||
-      old.squareRight != squareRight;
+      old.squareRight != squareRight ||
+      old.seam != seam;
 }
 
 class BarEndMarksPainter extends CustomPainter {
@@ -477,9 +483,9 @@ class TimelineTrimSnapMark extends StatelessWidget {
   Widget build(BuildContext context) => IgnorePointer(
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: theme.accent,
-            border: Border.all(color: theme.surface0),
-            borderRadius: BorderRadius.circular(2),
+            color: theme.m.ink,
+            border: Border.all(color: theme.m.sunk, width: theme.m.edge),
+            borderRadius: BorderRadius.circular(theme.m.markRadius),
           ),
         ),
       );
@@ -1220,8 +1226,8 @@ class _BarState extends State<Bar> {
           if (_caught case final target? when _grab != null && _grab != BarGrab.move)
             Positioned(
               left: widget.axis.xOf(target.frame) - 2.5,
-              top: clipBarInsetOf(t),
-              height: clipBarHeightOf(t),
+              top: t.m.timeline.barInset,
+              height: t.m.timeline.barHeight,
               width: 5,
               child: TimelineTrimSnapMark(theme: t),
             ),

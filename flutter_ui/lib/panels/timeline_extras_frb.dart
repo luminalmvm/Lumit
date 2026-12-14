@@ -4400,9 +4400,6 @@ TextStyle markerLabelStyle(LumitTheme t) => t.small.copyWith(
     color: t.textPrimary,
     height: 1);
 
-const double linkedClipMarkMinWidth = 104;
-const double linkedClipMarkWidth = 14;
-
 Color timelineAudioTint(LumitTheme theme, int label) =>
     Color.lerp(theme.labelColour(label), theme.port.audio, 0.65)!;
 
@@ -4416,41 +4413,6 @@ WaveformColours clipWaveColours(Color label, Color text) => WaveformColours(
       mid: Color.lerp(label, text, 0.45)!,
       high: Color.lerp(label, text, 0.8)!,
     );
-
-const double sharpClipRadius = 0;
-
-/// The corner a layer bar or clip wears: the shape's content radius, except
-/// that Studio draws square ends on purpose, whatever its token says.
-double clipRadius(LumitTheme t) => switch (t.shape) {
-      ThemeShape.lantern => t.m.rSm,
-      ThemeShape.studio => sharpClipRadius,
-    };
-
-/// The rule between two rows of the table: Lantern draws none, the row pitch
-/// carries a gap instead, so its seams paint clear.
-Color rowSeamColour(LumitTheme t) => t.shape == ThemeShape.lantern
-    ? t.hairline.withValues(alpha: 0)
-    : t.hairline;
-
-/// The ground a row leaves above and below what it draws. Lantern's 28 pitch
-/// draws 26 of row with a pixel clear at each edge; the other shapes fill
-/// the pitch and rule it.
-double laneRowGap(LumitTheme t) => t.shape == ThemeShape.lantern ? 1 : 0;
-
-/// A bar's own height inside a lane row (§12A.6's table). A plain
-/// constant, because it is one of the rows the table gives the same height
-/// under both densities — only the ground around it changes.
-const double clipBarHeight = 16;
-
-double clipBarHeightOf(LumitTheme t) =>
-    t.shape == ThemeShape.lantern ? 18 : clipBarHeight;
-
-double clipBarInsetOf(LumitTheme t) =>
-    (t.density.laneRow - clipBarHeightOf(t)) / 2;
-
-/// The same fill on a selected bar. Brighter as well as lighter, so selection
-/// beats every label colour in the palette (§6.1).
-const double clipFillSelectedAlpha = 0.62;
 
 /// The solid mark at a bar's or a clip's start, in the label's full colour:
 /// what makes a desaturated fill still land with a snap.

@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import '../state/ui_state.dart';
 import '../widgets/controls.dart' show ThemeScope;
+import '../widgets/marquee.dart' show marqueeWashAlpha;
 import 'timeline_extras_frb.dart';
 
 class TimelineTimeSelection extends StatelessWidget {
@@ -37,8 +38,8 @@ class TimelineTimeSelection extends StatelessWidget {
           child: IgnorePointer(
             child: DecoratedBox(
               decoration: BoxDecoration(
-                color: t.accent.withValues(alpha: .12),
-                border: Border.symmetric(vertical: BorderSide(color: t.accent)),
+                color: t.m.inkAt(marqueeWashAlpha),
+                border: Border.symmetric(vertical: BorderSide(color: t.m.ink, width: t.m.edge)),
               ),
             ),
           ),

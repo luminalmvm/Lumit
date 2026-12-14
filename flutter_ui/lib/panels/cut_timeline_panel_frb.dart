@@ -407,7 +407,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   /// composition, made once per colour and shared by every painter.
   CutGlyph? _compGlyph;
   CutGlyph? _linkGlyph;
-  Color? _glyphColour;
+  (Color, String, String)? _glyphStyle;
 
   /// Alt was down when a Select drag took hold of a clip's body: the release
   /// puts copies down and leaves the clips where they were.
@@ -1620,20 +1620,22 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       text.dispose();
     }
     _names.clear();
-    if (style.color case final colour?) _makeGlyph(colour);
   }
 
   /// The composition glyph as a picture in the name colour, once per colour;
   /// its arrival rebuilds the lanes.
-  void _makeGlyph(Color colour) {
-    if (_glyphColour == colour) return;
-    _glyphColour = colour;
-    final t = ThemeScope.of(context).theme;
+  void _makeGlyph(LumitTheme t) {
+    final colour = t.textSecondary;
+    final comp = IconStyle.resolve(LumitIcons.composition, t, iconSize);
+    final link = IconStyle.resolve(LumitIcons.link, t, linkedClipMarkWidth);
+    final style = (colour, comp, link);
+    if (_glyphStyle == style) return;
+    _glyphStyle = style;
     Future.wait([
-      _readGlyph(LumitIcons.composition, colour, t),
-      _readGlyph(LumitIcons.link, colour, t),
+      _readGlyph(comp, colour, t),
+      _readGlyph(link, colour, t),
     ]).then((next) {
-      if (!mounted || _glyphColour != colour) {
+      if (!mounted || _glyphStyle != style) {
         for (final glyph in next) {
           glyph.picture.dispose();
         }
@@ -1652,8 +1654,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     });
   }
 
-  Future<CutGlyph> _readGlyph(String icon, Color colour, LumitTheme t) async {
-    final svg = IconStyle.resolve(icon, t);
+  Future<CutGlyph> _readGlyph(String svg, Color colour, LumitTheme t) async {
     final own = IconStyle.keepsColours(svg);
     final info = await vg.loadPicture(
         SvgStringLoader(own ? IconStyle.themed(svg, t) : svg,
@@ -3922,7 +3923,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     }
     _refreshTracks(ui.model, comp,
         anyOrder: ui.workspace.interface.cutTracksAnyOrder);
-    _setNameStyle(t.small.copyWith(fontSize: 10, color: t.textSecondary));
+    _makeGlyph(t);
+    _setNameStyle(t.small.copyWith(fontSize: clipNameSize, color: t.textSecondary));
     _trackHeight = t.density.laneRow * 2;
     rows.update(_tracks.where((r) => r.kind != CutTrackKind.layerSound).map((r) => r.entry),
         t.density.laneRow);
@@ -4068,29 +4070,19 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                         _outlineHalf(t, ui, comp,
                             heights: heights, width: outlineWidth),
                         Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              navigator,
-Expanded(
-                                // Only this half rebuilds when the zoom
-                                // moves.
-                                child: ListenableBuilder(
-                                  listenable: _zoomMotion,
-                                  builder: (context, _) => _laneHalf(
-                                    t,
-                                    ui,
-                                    comp,
-                                    axis: TimelineAxis(
-                                        frames: frames,
-                                        width: laneViewport * _zoom),
-                                    heights: heights,
-                                    frames: frames,
-                                    fps: fps,
-                                  ),
-                                ),
-                              ),
-                            ],
+                          child: ListenableBuilder(
+                            listenable: _zoomMotion,
+                            builder: (context, _) => _laneHalf(
+                              t,
+                              ui,
+                              comp,
+                              top: navigator,
+                              axis: TimelineAxis(
+                                  frames: frames, width: laneViewport * _zoom),
+                              heights: heights,
+                              frames: frames,
+                              fps: fps,
+                            ),
                           ),
                         ),
                       ],
@@ -4235,7 +4227,7 @@ Expanded(
       return Row(mainAxisSize: MainAxisSize.min, children: [
         if (seam) ...[
           const SizedBox(width: _stripSeamGap),
-          Container(width: 1, height: iconSize, color: t.hairline),
+          Container(width: t.m.edge, height: iconSize, color: t.m.line),
           const SizedBox(width: _stripSeamGap),
         ],
         pressable,
@@ -4262,7 +4254,7 @@ Expanded(
       onSecondaryTapDown: (d) => _stripMenu(ui, d.globalPosition),
       child: Container(
         height: t.density.timelineChromeRow,
-        color: t.surface1,
+        color: t.m.panel,
         padding: const EdgeInsets.symmetric(horizontal: 8),
         child: LayoutBuilder(builder: (context, bounds) {
           final leading = Row(mainAxisSize: MainAxisSize.min, children: [
@@ -4417,7 +4409,7 @@ Expanded(
           onSecondaryTapDown: (d) => _insertMenu(ui, d.globalPosition),
           child: Container(
             height: t.density.navigatorBand + t.density.ruler,
-            color: t.surface1,
+            color: t.m.panel,
           ),
         ),
         Expanded(child: _trackPanes(t, 'outline', (pane) {
@@ -4478,7 +4470,7 @@ Expanded(
                   ),
                   Positioned.fill(child: IgnorePointer(child: CustomPaint(
                     painter: _SeamsPainter(tops: _tops.sublist(pane.first, pane.end + 1),
-                        colour: rowSeamColour(t), scrolled: -pane.shift),
+                        colour: t.m.timeline.seam, scrolled: -pane.shift),
                   ))),
                   ValueListenableBuilder<int?>(
                     valueListenable: _reorderTo,
@@ -4490,7 +4482,7 @@ Expanded(
                       }
                       final y = to > from ? _tops[to + 1] : _tops[to];
                       return Positioned(left: 0, right: 0, top: y + pane.shift - 1,
-                          height: 2, child: IgnorePointer(child: ColoredBox(color: t.accent)));
+                          height: 2, child: IgnorePointer(child: ColoredBox(color: t.m.drop)));
                     },
                   ),
                 ]),
@@ -4499,7 +4491,7 @@ Expanded(
           );
         })),
         if (widget.audio) _master.outline(t, ui, comp),
-        SizedBox(height: t.density.secondaryRow),
+        SizedBox(height: t.density.secondaryRow + t.m.timeline.trayInset),
       ],
     );
   }
@@ -4622,12 +4614,18 @@ Expanded(
                 },
                 onVerticalDragCancel: _finishDivider,
                 onVerticalDragEnd: (_) => _finishDivider(),
-                child: ColoredBox(color: t.surface1, child: Stack(alignment: Alignment.center, children: [
-                  Container(height: 1, color: t.hairlineStrong),
-                  if (part == 'outline') Container(width: 24, height: 3,
-                      decoration: BoxDecoration(color: t.textSecondary,
-                          borderRadius: BorderRadius.circular(2))),
-                ])),
+                child: Stack(alignment: Alignment.center, children: [
+                  Container(height: t.m.edge, color: t.m.lineStrong),
+                  if (part == 'outline')
+                    Container(
+                      width: 24,
+                      height: 3,
+                      decoration: BoxDecoration(
+                        color: t.textSecondary,
+                        borderRadius: BorderRadius.circular(t.m.markRadius),
+                      ),
+                    ),
+                ]),
               ),
             )),
             Expanded(child: content(audio)),
@@ -4798,7 +4796,7 @@ Expanded(
       builder: (context, target, child) => DecoratedBox(
         position: DecorationPosition.foreground,
         decoration: target == track.id
-            ? BoxDecoration(border: Border.all(color: t.accent))
+            ? BoxDecoration(border: Border.all(color: t.m.drop, width: t.m.edge))
             : const BoxDecoration(),
         child: child,
       ),
@@ -5003,6 +5001,7 @@ Expanded(
     LumitTheme t,
     LumitUiState ui,
     CompositionReference comp, {
+    required Widget top,
     required TimelineAxis axis,
     required List<double> heights,
     required int frames,
@@ -5012,38 +5011,58 @@ Expanded(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Expanded(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    controller: _hLane,
-                    child: SizedBox(
-                      width: axis.width,
-                      child: _laneArea(t, ui, comp,
-                          axis: axis,
-                          heights: heights,
-                          frames: frames,
-                          fps: fps),
+            child: LaneTray(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  top,
+                  Expanded(
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: Stack(fit: StackFit.passthrough, children: [
+                            ClipRect(
+                              child: SingleChildScrollView(
+                                scrollDirection: Axis.horizontal,
+                                controller: _hLane,
+                                child: SizedBox(
+                                  width: axis.width,
+                                  child: _laneArea(t, ui, comp,
+                                      axis: axis,
+                                      heights: heights,
+                                      frames: frames,
+                                      fps: fps),
+                                ),
+                              ),
+                            ),
+                            LaneEdgeFades(
+                                scroll: _hLane,
+                                extent: axis.width,
+                                top: t.density.ruler),
+                          ]),
+                        ),
+                        SizedBox(
+                          width: scrollGutterWidth,
+                          child: Column(
+                            children: [
+                              SizedBox(height: t.density.ruler),
+                              Expanded(
+                                child: _trackPanes(t, 'gutter', (pane) =>
+                                    GutterScrollbar(controller:
+                                        pane.audio ? _audioLane : _vLane)),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
                     ),
                   ),
-                ),
-                SizedBox(
-                  width: scrollGutterWidth,
-                  child: Column(
-                    children: [
-                      Container(
-                          height: t.density.ruler, color: t.timelineOutOfRange),
-                      Expanded(child: _trackPanes(t, 'gutter', (pane) =>
-                          GutterScrollbar(controller: pane.audio ? _audioLane : _vLane))),
-                    ],
-                  ),
-                ),
-              ],
+                  if (widget.audio) ..._master.lanes(t, ui, comp, axis),
+                ],
+              ),
             ),
           ),
-          if (widget.audio) ..._master.lanes(t, ui, comp, axis),
           LaneBottomBar(
             zoom: _zoomMotion.target,
             maxZoom: _maxZoom,
@@ -5130,7 +5149,7 @@ Expanded(
     final razor = _toolOf(ui) == CutTool.razor;
     final m = t.m;
     final look = ClipLook(context, m);
-    final soundLook = ClipLook(context, m, strength: 0.7);
+    final soundLook = ClipLook(context, m, sound: true);
     final chip = m.raisedBox(context, const {}, radius: m.rSm);
     final repaint =
         Listenable.merge(
@@ -5187,7 +5206,7 @@ Expanded(
                           child: Stack(
                             children: [
                               Positioned.fill(
-                                child: ColoredBox(color: t.surface1),
+                                child: ColoredBox(color: m.timeline.ground),
                               ),
                               if (_tracks.isEmpty)
                                 Positioned.fill(
@@ -5218,7 +5237,10 @@ Expanded(
                                     key: ValueKey<String>(
                                         'ctl-lane-${_tracks[i].id}'),
                                     size: Size(axis.width, _heightOf(_tracks[i])),
-                                    painter: CutTrackPainter(look:look,soundLook:soundLook,chip:chip,
+                                    painter: CutTrackPainter(
+                                      look: look,
+                                      soundLook: soundLook,
+                                      chip: chip,
                                       track: track,
                                       spectral: spectral,
                                       openClips: _propertyRows!.openClipPaths,
@@ -5249,26 +5271,6 @@ Expanded(
                                       dropOn: _dropOn,
                                       gain: _gainLive,
                                       blendNames: blendNames,
-                                      colours: (
-                                        label: t.labelColour(
-                                            _tracks[i].entry.info.label),
-                                        soundLabel: timelineAudioTint(
-                                            t, _tracks[i].entry.info.label),
-                                        labels: t.labels,
-                                        edge: m.sunk, picked:t.accent,rising:t.curve.first,falling:t.curve.length>1?t.curve[1]:t.curve.first,
-                                        cross: m.inkAt(0.6),
-                                        lift: m.ink,
-                                        curve: m.inkAt(0.6),
-                                        wedge: m.sunk.withValues(alpha:0.35),
-                                        centre: m.line,
-                                        handle: m.ink,
-                                        handleFill: m.sunk,
-                                        plate: m.raised,
-                                        quiet: t.textDisabled,
-                                        drop: t.m.drop,
-                                        full: t.error,
-                                      ),
-                                      radius: clipRadius(t),
                                       repaint: Listenable.merge([
                                         repaint,
                                         _rowFeedback.putIfAbsent(_tracks[i].id, () => ValueNotifier(0)),
@@ -5289,7 +5291,7 @@ Expanded(
                                     painter: _SeamsPainter(
                                       tops: _tops.sublist(pane.first, pane.end + 1),
                                       scrolled: -pane.shift,
-                                      colour: rowSeamColour(t),
+                                      colour: t.m.timeline.seam,
                                     ),
                                   ),
                                 ),
@@ -5330,7 +5332,7 @@ Expanded(
                                     height: max(1.0, heights[row] - 2 * cutClipInset),
                                     width: 4,
                                     child: IgnorePointer(child: ColoredBox(
-                                      color: t.textPrimary.withValues(alpha: 0.48),
+                                      color: m.inkAt(0.48),
                                     )),
                                   );
                                 },
@@ -5360,7 +5362,7 @@ Expanded(
                                             width: 1,
                                             top: 0,
                                             bottom: 0,
-                                            child: ColoredBox(color: t.accent),
+                                            child: ColoredBox(color: m.accentLine),
                                           ),
                                           if (trimming)
                                             Positioned(

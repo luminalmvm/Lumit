@@ -37,9 +37,10 @@ import 'audio_timeline_clips_frb.dart' show audioClipHeader, clipHolds;
 import 'audio_timeline_zoom.dart' show waveBandsResolve, waveBuckets;
 import 'cut_timeline_panel_frb.dart' show CutClipMenu;
 import 'cut_timeline_tracks.dart'
-    show CutTrackIndex, CutTrack, cutClipsHeld, cutTimelineTracks;
+    show CutTrackIndex, CutTrack, cutClipsHeld, cutTimelineTracks, cutThroughEdit;
 import 'graph_maths.dart';
 import 'speed_envelope.dart';
+import 'timeline_clip.dart';
 import 'timeline_disclosure.dart';
 import 'timeline_extras_frb.dart';
 import 'timeline_source_wave.dart';
@@ -363,6 +364,18 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   Widget build(BuildContext context) {
     _queueWaves();
     final t = ThemeScope.of(context).theme;
+    final look = ClipLook(context, t.m,
+        sound: widget.entry.info.kind == BridgeLayerKind.audio);
+    final ordered = [..._clips]
+      ..sort((a, b) => a.startFrame.compareTo(b.startFrame));
+    final joinLeft = <UuidValue>{}, joinRight = <UuidValue>{};
+    for (var i = 1; i < ordered.length; i++) {
+      final a = ordered[i - 1], b = ordered[i];
+      if (cutThroughEdit(a, b) && _drawnSpan(a).$2 == _drawnSpan(b).$1) {
+        joinLeft.add(b.id);
+        joinRight.add(a.id);
+      }
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -391,7 +404,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
               children: [
                 Positioned.fill(
                   child: IgnorePointer(
-                    child: ColoredBox(color: t.surface1),
+                    child: ColoredBox(color: t.m.timeline.ground),
                   ),
                 ),
                 // Each clip's untrimmed reach, behind the clips (§12A.1):
@@ -400,18 +413,21 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                 // around its bar.
                 for (final c in _clips)
                   if (_clipGhost(t, c) case final ghost?) ghost,
-                for (final c in _clips) _clip(t, c),
+                for (final c in _clips)
+                  _clip(t, look, c,
+                      squareLeft: joinLeft.contains(c.id),
+                      squareRight: joinRight.contains(c.id)),
                 // Where two clips overlap, the join is a crossfade, and the
                 // overlap wears the board's opposed-fades pair, with
                 // a handle at either end — dragging one adjusts the fade by
                 // trimming the clip whose ramp it is.
-                ..._crossfades(t),
+                ..._crossfades(t, ordered),
                 Positioned(
                   left: 0,
                   right: 0,
                   bottom: 0,
                   child: IgnorePointer(
-                    child: Container(height: 1, color: t.hairline),
+                    child: Container(height: 1, color: t.m.timeline.seam),
                   ),
                 ),
               ],
@@ -474,9 +490,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   /// because it moves the overlap. A butt cut has no overlap and gets no
   /// ramps, which is what a hard cut on the beat is for; the fade is *made*
   /// by trimming an end past the join, which the edge grabs already do.
-  List<Widget> _crossfades(LumitTheme t) {
-    final ordered = [..._clips]
-      ..sort((a, b) => a.startFrame.compareTo(b.startFrame));
+  List<Widget> _crossfades(LumitTheme t, List<BridgeClip> ordered) {
     final out = <Widget>[];
     for (var i = 0; i + 1 < ordered.length; i++) {
       final outgoing = ordered[i];
@@ -493,7 +507,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
         top: 2,
         bottom: 2,
         child: IgnorePointer(
-          child: CustomPaint(painter: _CrossfadePainter(line: t.accent)),
+          child: CustomPaint(painter: _CrossfadePainter(line: t.m.inkAt(0.6))),
         ),
       ));
       // The two handles: each end of the fade is the end of one clip's ramp,
@@ -547,8 +561,8 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                   width: 5,
                   height: 5,
                   decoration: BoxDecoration(
-                    border: Border.all(color: t.textSecondary),
-                    color: t.surface1,
+                    border: Border.all(color: t.m.ink),
+                    color: t.m.sunk,
                   ),
                 ),
               ),
@@ -620,19 +634,14 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   }
 
   (double, double) _place(BridgeClip clip) {
-    final drag = _drag;
-    final moving = drag != null && drag.clip.id == clip.id;
-    final shift = moving ? _draggedFrames(drag.dx) : 0;
-    final start = clip.startFrame.toInt() +
-        (moving && drag.grab != _Grab.end ? shift : 0);
-    final end = clip.endFrame.toInt() +
-        (moving && drag.grab != _Grab.start ? shift : 0);
+    final (start, end) = _drawnSpan(clip);
     final left = _xOf(start);
     final width = (_xOf(end) - left).clamp(2.0, double.infinity);
     return (left, width);
   }
 
-  Widget _clip(LumitTheme t, BridgeClip clip) {
+  Widget _clip(LumitTheme t, ClipLook look, BridgeClip clip,
+      {required bool squareLeft, required bool squareRight}) {
     final drag = _drag;
     final moving = drag != null && drag.clip.id == clip.id;
     final shift = moving ? _draggedFrames(drag.dx) : 0;
@@ -651,11 +660,14 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
       null when sound => timelineAudioTint(t, widget.entry.info.label),
       null => t.labelColour(widget.entry.info.label),
     };
-    final edge = picked ? t.accent : label.withValues(alpha: 0.6);
+    final switches = widget.entry.info.switches;
+    final muted = !(sound ? switches.audible : switches.visible);
+    final ink = look.ink(label, muted);
     final name = shownClipStripName(clip);
     final header = sound ? audioClipHeader : t.density.laneRow - _clipInset * 2;
-    final showLink = clip.link != null && width >= linkedClipMarkMinWidth;
-    final withProperties = width >= 46 && !widget.razor && widget.onClipProperties != null;
+    final showLink = clip.link != null && showClipLink(width, header);
+    final withProperties = width >= clipChevronMinWidth &&
+        !widget.razor && widget.onClipProperties != null;
 
     return Positioned(
       key: ValueKey<String>('seq-clip-${clip.id}'),
@@ -683,35 +695,14 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
           onHorizontalDragEnd: (_) => _finishDrag(commit: true),
           onHorizontalDragCancel: _finishDrag,
           child: Container(
-            decoration: BoxDecoration(
-              color: Color.alphaBlend(label.withValues(alpha: 0.26), t.surface1),
-              border: Border.all(color: edge, width: picked ? 2 : 1),
-              // Stadium ends under Round (§12.1), clamped to half the
-              // clip's own height by the control radius sentinel. **The hit
-              // rect stays rectangular** — the gesture detector is outside
-              // this box and reads localPosition.dx across the full width, so
-              // the edge-grab zones are the ones they always were, curve or
-              // no curve. Deliberate: the ends are the smallest targets here.
-              borderRadius: BorderRadius.circular(clipRadius(t)),
-            ),
-            // The edge again over the content, which would otherwise cover it where
-            // the corner curves.
-            foregroundDecoration: BoxDecoration(
-              border: Border.all(color: edge, width: picked ? 2 : 1),
-              borderRadius: BorderRadius.circular(clipRadius(t)),
-            ),
-            alignment: Alignment.center,
+            decoration: look.decoration(label,
+                selected: picked,
+                muted: muted,
+                squareLeft: squareLeft,
+                squareRight: squareRight),
             clipBehavior: Clip.hardEdge,
             child: Stack(
               children: [
-                Positioned(
-                  key: ValueKey<String>('seq-clip-edge-${clip.id}'),
-                  left: 0,
-                  top: 0,
-                  bottom: 0,
-                  width: clipEdgeWidth,
-                  child: ColoredBox(color: label),
-                ),
                 if (sound)
                   Positioned.fill(
                   top: width >= 25 ? header : 0,
@@ -725,7 +716,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                           step: widget.axis.perFrame <= 0 || widget.fps <= 0
                               ? 0 : 1 / (widget.axis.perFrame * widget.fps),
                           shift: originSeconds - rationalSeconds(clip.placeStart),
-                          colour: label.withValues(alpha: .88), style: widget.style,
+                          colour: look.wave(label), style: widget.style,
                           full: t.error,
                           gainDb: clip.gainDb + widget.entry.info.audioGainDb,
                         )),
@@ -756,14 +747,16 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                 ),
                 if (width >= 25)
                   Positioned(
-                    left: clipEdgeWidth, right: 0, top: 0, height: header,
+                    left: 0, right: 0, top: 0, height: header,
                     child: ColoredBox(
-                      color: Color.alphaBlend(label.withValues(alpha: 0.46), t.surface2),
+                      color: look.header(label, selected: picked, muted: muted),
                       child: Padding(
-                        padding: EdgeInsets.only(left: withProperties ? 19 : 4, right: 4),
+                        padding: EdgeInsets.only(
+                            left: clipEdgeWidth + (withProperties ? timelineDisclosureSize + 4 : 4),
+                            right: 4),
                         child: Align(alignment: Alignment.centerLeft,
                           child: Row(children: [
-                            Expanded(child: Text(name, style: t.small.copyWith(color: t.textPrimary),
+                            Expanded(child: Text(name, style: t.small.copyWith(color: ink, fontSize: clipNameSize),
                               maxLines: 1, overflow: TextOverflow.ellipsis)),
                             if (showLink)
                               glyph.LumitIcon(LumitIcons.link,
@@ -777,6 +770,18 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                       child: timelineLayerTwirl(t, 'seq-${clip.id}',
                           widget.propertiesOpen?.call(clip.id) ?? false,
                           () => widget.onClipProperties!(clip.id), height: header)),
+                Positioned.fill(
+                  key: ValueKey<String>('seq-clip-edge-${clip.id}'),
+                  child: IgnorePointer(
+                    child: CustomPaint(
+                      painter: look.outline(label,
+                          selected: picked,
+                          muted: muted,
+                          squareLeft: squareLeft,
+                          squareRight: squareRight),
+                    ),
+                  ),
+                ),
               ],
             ),
           ),

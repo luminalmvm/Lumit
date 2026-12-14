@@ -363,7 +363,7 @@ class _MixBarState extends State<_MixBar> {
                 right: 0,
                 bottom: 0,
                 height: 1,
-                child: ColoredBox(color: t.hairline),
+                child: ColoredBox(color: t.m.line),
               ),
               Positioned(
                 left: math.min(from, to),

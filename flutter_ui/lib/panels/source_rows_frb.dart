@@ -807,7 +807,7 @@ Widget _sourceSwatch(
               borderRadius: BorderRadius.circular(t.m.rSm),
               border: Border.all(
                   color:
-                      Color.lerp(t.hairlineStrong, t.textPrimary, 0.7 * lit)!),
+                      Color.lerp(t.m.lineStrong, t.m.ink, 0.7 * lit)!),
             ),
           ),
         ),

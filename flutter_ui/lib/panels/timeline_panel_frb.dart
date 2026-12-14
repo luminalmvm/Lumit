@@ -5885,7 +5885,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                               child: Stack(
                                 children: [
                                   if (_editorial)
-                                    Positioned.fill(child: ColoredBox(color: t.surface1))
+                                    Positioned.fill(child: ColoredBox(color: t.m.timeline.ground))
                                   else WorkAreaGround(
                                     key: const ValueKey<String>(
                                         'tl-graph-ground'),

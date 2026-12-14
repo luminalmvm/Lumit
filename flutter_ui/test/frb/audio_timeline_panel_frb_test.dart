@@ -482,7 +482,7 @@ void main() {
       final canvas = Canvas(recorder)..translate(-target, 0);
       final box = Offset.zero & rect;
       current.sourceWaves.paint(canvas, id, box, target, target + 32,
-          1 / (current.axis.perFrame * current.fps), 0, 0, current.colours.lift);
+          1 / (current.axis.perFrame * current.fps), 0, 0, current.look.m.ink);
       final picture = recorder.endRecording();
       final image = await picture.toImage(32, rect.height.ceil());
       final data = await image.toByteData(format: ImageByteFormat.rawRgba);

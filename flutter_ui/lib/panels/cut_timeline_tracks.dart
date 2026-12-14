@@ -19,10 +19,12 @@ import 'package:uuid/uuid.dart' show UuidValue;
 
 import '../state/timeline_update.dart' show TimelinePlacements;
 import 'timeline_clip_window.dart';
+import 'audio_timeline_clips_frb.dart' show audioClipHeader;
 import 'clip_fades.dart' show clipFadeEdge;
 import 'keyframe_controls_frb.dart' show keysOfScalar;
 import 'layer_fold_frb.dart' show effectValueKeys;
 import 'timeline_bar_frb.dart' show BarGrab, barGrabAt, summaryFrames;
+import 'timeline_clip.dart' show clipChevronMinWidth, clipStripHeight;
 import 'timeline_extras_frb.dart' show TimelineAxis, clipEdgeWidth;
 import 'timeline_snap.dart' show SnapTarget;
 
@@ -764,7 +766,7 @@ int cutClampShift({
 enum CutBadge { properties, fx, panCrop }
 
 Rect? cutClipChevron(Rect box) {
-  if (box.width < 42 || box.height < 14) return null;
+  if (box.width < clipChevronMinWidth || box.height < 14) return null;
   final side = min(16.0, box.height - 2);
   return Rect.fromLTWH(box.left + clipEdgeWidth + 2, box.top + 1, side, side);
 }
@@ -775,7 +777,8 @@ Rect? cutClipChevron(Rect box) {
 List<(CutBadge, Rect)> cutBadges(Rect box, {required bool picture}) {
   // Below the band the fade handles are taken in, so a short fade-out's
   // handle and the fx button never share a pixel.
-  final top = box.top + cutFadeHandleHeight - 1;
+  final top = box.top +
+      max(cutFadeHandleHeight, picture ? clipStripHeight : audioClipHeader);
   final side = min(16.0, box.bottom - top - 2);
   if (side < 10 || box.width < side * 4 + 24) return const [];
   final fx = Rect.fromLTWH(box.right - 3 - side, top, side, side);

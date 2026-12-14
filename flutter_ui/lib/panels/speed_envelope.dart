@@ -27,6 +27,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 
 import '../l10n/strings.dart';
 import '../widgets/controls.dart';
+import '../widgets/marquee.dart' show MarqueeBox;
 import 'graph_key_fields.dart';
 import '../src/rust/api/cut/selection.dart';
 import 'clip_curve_clock.dart';
@@ -277,7 +278,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                       ],
                       xOfKey: _xOfKey,
                       y: (s) => _y(s, height),
-                      chosen: t.accent,
+                      chosen: t.m.ink,
                       selected: _selected,
                       typing: _typing ??
                           (dragged == null
@@ -296,13 +297,13 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                         _ => null,
                       },
                       range: _range,
-                      line: t.hairline,
+                      line: t.m.line,
                       curve: t.curve.first,
                       // A halo in the ground's colour, so the words keep
                       // their edge where the curve runs through them.
                       label: t.small.copyWith(color: t.textMuted, shadows: [
                         for (final blur in const [2.0, 4.0])
-                          Shadow(color: t.surface1, blurRadius: blur),
+                          Shadow(color: t.m.timeline.ground, blurRadius: blur),
                       ]),
                       scroll: widget.hScroll,
                       bare: widget.onClip,
@@ -322,7 +323,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                 left: _xOfKey(dragged.clip, draggedKeys[dragged.index]) - 0.5,
                 top: 0, bottom: 0, width: 1,
                 child: IgnorePointer(child: ColoredBox(
-                    color: t.textPrimary.withValues(alpha: 0.55))),
+                    color: t.m.accentLine)),
               ),
             if (dragged != null) _readout(dragged, draggedKeys!, height),
             if (_box case final box?)
@@ -332,14 +333,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                 top: box.top,
                 width: box.width,
                 height: box.height,
-                child: IgnorePointer(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      color: t.accent.withValues(alpha: 0.12),
-                      border: Border.all(color: t.accent),
-                    ),
-                  ),
-                ),
+                child: const MarqueeBox(),
               ),
             // Last, so it is on top, and keyed, so it keeps its element
             // however the children above it come and go.
