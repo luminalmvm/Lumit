@@ -22,9 +22,9 @@ fn memory_hints(adapter: &wgpu::Adapter) -> wgpu::MemoryHints {
     const SHARED_BLOCK: u64 = 64 << 20;
     let small = |budget: u64| budget > 0 && budget < SMALL_CARD_BUDGET;
     let (vram, ram) = lumit_budget::machine();
-    let kind = adapter.get_info().device_type;
-    let discrete = kind == wgpu::DeviceType::DiscreteGpu;
-    let shared = kind == wgpu::DeviceType::IntegratedGpu;
+    let info = adapter.get_info();
+    let discrete = info.device_type == wgpu::DeviceType::DiscreteGpu;
+    let shared = info.device_type == wgpu::DeviceType::IntegratedGpu;
     let budgets = lumit_budget::process::process_budgets()
         .or_else(|| (vram > 0 && ram > 0).then(|| lumit_budget::budgets_for(vram, ram, shared)));
     let block = match budgets {
@@ -37,6 +37,9 @@ fn memory_hints(adapter: &wgpu::Adapter) -> wgpu::MemoryHints {
     match block {
         Some(size) => wgpu::MemoryHints::Manual {
             suballocated_device_memory_block_size: size..size,
+        },
+        None if discrete && info.backend == wgpu::Backend::Vulkan => wgpu::MemoryHints::Manual {
+            suballocated_device_memory_block_size: SMALL_BLOCK..(128 << 20),
         },
         None => wgpu::MemoryHints::Performance,
     }
