@@ -1,0 +1,41 @@
+{
+  "format": 1,
+  "name": "Firefly meadow",
+  "effects": [
+    {"id": "7f51781d-405a-5352-8ed9-c431b0660ca2", "effect": {"namespace": "Builtin", "match_name": "particulate", "version": 2}, "enabled": true,
+      "params": [
+        {"id": "in_scene", "value": {"Bool": true}},
+        {"id": "material", "value": {"Choice": 0}},
+        {"id": "emitter_shape", "value": {"Choice": 2}},
+        {"id": "emitter_size", "value": {"Float": {"animation": {"Static": 1900.0}}}},
+        {"id": "box_height", "value": {"Float": {"animation": {"Static": 45.0}}}},
+        {"id": "box_depth", "value": {"Float": {"animation": {"Static": 80.0}}}},
+        {"id": "emitter_position_y", "value": {"Float": {"animation": {"Static": 640.0}}}},
+        {"id": "burst_mode", "value": {"Choice": 1}},
+        {"id": "emit_burst_count", "value": {"Float": {"animation": {"Static": 140.0}}}},
+        {"id": "particle_speed", "value": {"Float": {"animation": {"Static": 60.0}}}},
+        {"id": "launch_spread", "value": {"Float": {"animation": {"Static": 180.0}}}},
+        {"id": "particle_life", "value": {"Float": {"animation": {"Static": 30.0}}}},
+        {"id": "particle_life_jitter", "value": {"Float": {"animation": {"Static": 0.0}}}},
+        {"id": "particle_size", "value": {"Float": {"animation": {"Static": 6.0}}}},
+        {"id": "physical_separation", "value": {"Float": {"animation": {"Static": 60.0}}}},
+        {"id": "physical_alignment", "value": {"Float": {"animation": {"Static": 20.0}}}},
+        {"id": "physical_cohesion", "value": {"Float": {"animation": {"Static": 15.0}}}},
+        {"id": "physical_flock_radius", "value": {"Float": {"animation": {"Static": 120.0}}}},
+        {"id": "turbulence", "value": {"Float": {"animation": {"Static": 90.0}}}},
+        {"id": "turbulence_size", "value": {"Float": {"animation": {"Static": 300.0}}}},
+        {"id": "twinkle", "value": {"Float": {"animation": {"Static": 90.0}}}},
+        {"id": "twinkle_rate", "value": {"Float": {"animation": {"Static": 6.0}}}},
+        {"id": "lit_share", "value": {"Float": {"animation": {"Static": 35.0}}}},
+        {"id": "birth_colour", "value": {"Colour": [{"animation": {"Static": 0.75}}, {"animation": {"Static": 1.0}}, {"animation": {"Static": 0.3}}, {"animation": {"Static": 1.0}}]}},
+        {"id": "second_colour", "value": {"Colour": [{"animation": {"Static": 0.7}}, {"animation": {"Static": 1.0}}, {"animation": {"Static": 0.25}}, {"animation": {"Static": 1.0}}]}},
+        {"id": "third_colour", "value": {"Colour": [{"animation": {"Static": 0.65}}, {"animation": {"Static": 0.95}}, {"animation": {"Static": 0.2}}, {"animation": {"Static": 1.0}}]}},
+        {"id": "death_colour", "value": {"Colour": [{"animation": {"Static": 0.6}}, {"animation": {"Static": 0.9}}, {"animation": {"Static": 0.2}}, {"animation": {"Static": 1.0}}]}},
+        {"id": "brightness", "value": {"Float": {"animation": {"Static": 3.0}}}},
+        {"id": "physical_edge", "value": {"Choice": 2}},
+        {"id": "fade_out_time", "value": {"Float": {"animation": {"Static": 0.0}}}},
+        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 0.0}}}},
+        {"id": "seed", "value": {"Seed": 31}}
+      ]}
+  ]
+}

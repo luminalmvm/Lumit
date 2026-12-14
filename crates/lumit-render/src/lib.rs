@@ -84,6 +84,7 @@ mod gpufx_luma_fade;
 mod gpufx_minimax;
 mod gpufx_move;
 mod gpufx_particulate;
+mod gpufx_phys;
 mod gpufx_shatter_burst;
 mod gpufx_slices;
 mod gpufx_srgb_curve;

@@ -213,6 +213,14 @@ class LumitState extends ChangeNotifier {
   /// Held while Lumit is open and never written anywhere.
   final List<LumitNotice> recentNotices = [];
 
+  void _sayConverted(List<int> converted) {
+    if (converted.isEmpty || converted.first == 0) return;
+    final lost = converted.length > 1 ? converted[1] : 0;
+    postNotice(lost > 0
+        ? l10n.particulateConvertedLost(converted.first, lost)
+        : l10n.particulateConverted(converted.first));
+  }
+
   void postNotice(String message,
       {bool error = false,
       bool sticky = false,
@@ -335,13 +343,15 @@ class LumitState extends ChangeNotifier {
       try {
         final outcome = await LumitBridgeState.newProjectFrom(
             path: template, onChangeStream: sink);
-        if (outcome case BridgeOpened_Opened(project: final made)) {
+        if (outcome
+            case BridgeOpened_Opened(project: final made, :final converted)) {
           if (!identical(project, was) || opening.value) {
             if (identical(_pendingSink, sink)) _pendingSink = null;
             made.close();
             return;
           }
-          return _adopt(made);
+          _adopt(made);
+          return _sayConverted(converted);
         }
       } catch (_) {
       }
@@ -1141,6 +1151,7 @@ class LumitState extends ChangeNotifier {
     final opened = outcome.project;
     // Deliberately still `opening`: the document is in, the picture is not.
     _adopt(opened);
+    _sayConverted(outcome.converted);
     UsageData.took('open', clock.elapsed);
     // A guest's own copy, closed while its host was away, opens still a guest
     // and still looking. What it has found since comes down the events. A
@@ -1528,6 +1539,7 @@ class LumitState extends ChangeNotifier {
       _compsCache = null;
       itemsRevision++;
     }
+    if (event.converted case final converted?) _sayConverted(converted);
 
     _onChange.add(event);
 

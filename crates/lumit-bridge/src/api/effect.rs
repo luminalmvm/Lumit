@@ -2528,6 +2528,7 @@ pub struct BridgeEffectInstanceInfo {
     /// effect's label. `name` stays the `match_name` either way — it is the
     /// schema key, not a display string.
     pub custom_name: Option<String>,
+    pub part_of: Option<Uuid>,
     pub enabled: bool,
     /// Whether this instance is **sound** rather than picture: a built-in in
     /// the Audio category, or a hosted audio plugin.
@@ -2545,13 +2546,12 @@ pub struct BridgeEffectInstanceInfo {
     /// field here is: a chain glyph is drawn per point row per rebuild, and a
     /// call apiece is exactly the hover-hot traffic the budget test forbids.
     pub linked_pairs: Vec<String>,
-    /// Why this instance is not doing its own work, if it is not (docs/12 §1,
-    /// §2.3) — one of [`BADGE_REASONS`], or `None` for the ordinary case.
+    /// Why this instance is not doing its own work, or what it lost when it was
+    /// converted (docs/12 §1, §2.3): one of [`BADGE_REASONS`], or `None`.
     ///
     /// A **key**, not a sentence: the panel draws the calm badge in the user's
-    /// own language. Four things it can say — the plugin failed, the
-    /// plugin is switched off, the plugin is not installed on this machine, or
-    /// this build has never heard of the effect at all. The last two are the
+    /// own language. The plugin failed, is switched off or is not installed, or
+    /// this build has never heard of the effect. The last two are the
     /// placeholder docs/12 §1 requires: the instance is kept, values and all,
     /// so saving cannot lose it.
     pub badge_reason: Option<String>,
@@ -2578,6 +2578,7 @@ pub struct BridgeEffectInstanceInfo {
     pub hidden_rows: Vec<String>,
     /// The rows a plugin has greyed, by id. Drawn, and not editable.
     pub disabled_rows: Vec<String>,
+    pub hide_disabled_rows: bool,
     /// The choice rows whose list a plugin has replaced, with the list to
     /// draw in place of the schema's.
     pub row_options: Vec<BridgeRowOptions>,
@@ -2609,99 +2610,8 @@ pub const BADGE_REASONS: &[&str] = &[
     "lfx_missing",
     "lfx_struck_off",
     "too_long",
+    "classic_lost",
 ];
-
-/// Why this instance is not doing its own work, if it is not.
-///
-/// The order is the order of certainty. A failure recorded against *this
-/// instance* by the last render is the most specific thing anyone knows, so it
-/// is read first; only then does the question become the more general "is there
-/// anything in the catalogue by that name at all".
-#[frb(ignore)]
-fn badge_of(effect: &EffectInstance) -> (Option<String>, Option<String>) {
-    let name = effect.effect.match_name.as_str();
-    // A switched-off **audio** plugin, first: the answer is the session's own
-    // list rather than a recorded failure, and it outranks any stale note a
-    // bake filed before the switch was flicked (AP5). The identifier is the
-    // match name shorn of its prefix — exactly what `set_plugin_enabled`
-    // wrote into the list.
-    if let Some(identifier) = lumit_core::fx::builtins::audio_plugin_id(name) {
-        if lumit_aplug::ipc::broker::session_disabled()
-            .lock()
-            .is_ok_and(|list| list.contains(identifier))
-        {
-            return (Some("plugin_disabled".to_owned()), None);
-        }
-    }
-    if let Some(why) = lumit_render::gpufx::ofx::error_of(effect.id) {
-        // A switched-off plugin files the reason key itself, so the badge says
-        // "switched off" rather than reporting it as a failure.
-        return if why == lumit_ofx::discover::DISABLED_REASON {
-            (Some("plugin_disabled".to_owned()), None)
-        } else if why == lumit_render::voice::TOO_LONG {
-            // Voice isolation given more sound than it will take: not a
-            // failure of anything, and the headline says what to do.
-            (Some("too_long".to_owned()), None)
-        } else {
-            (Some("plugin_failed".to_owned()), Some(why))
-        };
-    }
-    // An LFX effect answers for itself: missing names the extension to
-    // install, a shader that is refused or will not compile says why as the
-    // Custom shader's does, and one the graphics device was lost under twice
-    // is switched off until Lumit restarts.
-    if effect.effect.namespace == lumit_core::model::EffectNamespace::Lfx {
-        use lumit_render::gpufx::lfx::{status, LfxStatus};
-        let badge = |key: &str, detail| (Some(key.to_owned()), detail);
-        return match status(name) {
-            LfxStatus::Draws => (None, None),
-            LfxStatus::Missing { extension } => badge("lfx_missing", Some(extension)),
-            LfxStatus::SwitchedOff => badge("lfx_struck_off", None),
-            LfxStatus::Refused(why) | LfxStatus::WontCompile(why) => {
-                badge("shader_failed", Some(why))
-            }
-        };
-    }
-    // A Custom shader that does not compile is the one built-in that can wear a
-    // badge (docs/impl/custom-shader.md §2.2). It is not a fault in Lumit and it
-    // is not modal: the effect renders as identity, the values below are still
-    // live and still saved, and the compiler's own sentence goes underneath.
-    if let Some(why) = shader_error(effect) {
-        return (Some("shader_failed".to_owned()), Some(why));
-    }
-    // An effect that asks a model for a plane, on a machine that has not got
-    // the model (docs/impl/addons.md §6.1, §9). Not a failure and not modal:
-    // the effect renders identity, its values are still live and still saved,
-    // and the detail names the addon to install. Read off the installed-packs
-    // snapshot, which is memory rather than a folder walk.
-    if let Some(addon) = lumit_render::planes::addon_missing(effect) {
-        return (Some("addon_missing".to_owned()), Some(addon));
-    }
-    // Voice isolation asks a model for the voice the same way, and passes its
-    // sound through untouched until the model is there.
-    if let Some(addon) = lumit_render::voice::addon_missing(effect) {
-        return (Some("addon_missing".to_owned()), Some(addon));
-    }
-    // `def`, so a **layer style** is an instance this build knows rather than
-    // one wearing the "never heard of it" badge.
-    if lumit_core::fx::builtins::def(name).is_some() {
-        return (None, None);
-    }
-    // Nothing answers to that name. An `ofx:` or `clap:` one is a plugin this
-    // machine has not got — uninstalled, switched off before the scan, or a
-    // project made on somebody else's machine; anything else is an effect from
-    // a newer Lumit. Both are inert placeholders and neither is an error
-    // (docs/12 §1, docs/08 §5) — an audio plugin's inertness being that its
-    // link is left out of the chain and the sound goes through dry.
-    if matches!(
-        effect.effect.namespace,
-        lumit_core::model::EffectNamespace::Ofx | lumit_core::model::EffectNamespace::Clap
-    ) {
-        (Some("plugin_missing".to_owned()), None)
-    } else {
-        (Some("unknown_effect".to_owned()), None)
-    }
-}
 
 /// What became of the shader one Custom shader instance holds
 /// (docs/impl/custom-shader.md §2.2).
@@ -3056,11 +2966,12 @@ pub(crate) fn read_instance_info(
     lumit_core::fx::builtins::backfill_builtin_params(std::slice::from_mut(&mut filled));
     fill_derived(&mut filled);
     let effect = &filled;
-    let (badge_reason, badge_detail) = badge_of(effect);
+    let (badge_reason, badge_detail) = badge::badge_of(effect);
     // What the instance's plugin has done to its own rows, or nothing for a
     // built-in. `picture`: the layer it is on has a picture of its own (not an
     // adjustment), which an LFX effect's `@enabled_if` rows read.
-    let rows = lumit_core::fx::builtins::def(effect.effect.match_name.as_str())
+    let def = lumit_core::fx::builtins::def(effect.effect.match_name.as_str());
+    let rows = def
         .map(|def| def.row_state_on(effect, picture))
         .unwrap_or_default();
     let owned = |ids: Vec<&'static str>| ids.into_iter().map(str::to_owned).collect();
@@ -3068,6 +2979,7 @@ pub(crate) fn read_instance_info(
         id: effect.id,
         name: effect.effect.match_name.clone(),
         custom_name: effect.custom_name.clone(),
+        part_of: lumit_core::fx::effects::particulate::systems::part_of(effect),
         enabled: effect.enabled,
         audio: is_audio_effect(&effect.effect.match_name),
         values: effect
@@ -3084,6 +2996,7 @@ pub(crate) fn read_instance_info(
         derived_params: derived_params_of(effect),
         hidden_rows: owned(rows.hidden),
         disabled_rows: owned(rows.disabled),
+        hide_disabled_rows: def.is_some_and(|def| def.hides_disabled_rows(effect)),
         row_options: rows
             .options
             .into_iter()
@@ -3715,6 +3628,7 @@ impl BridgeEffectInstance {
     }
 }
 
+mod badge;
 pub mod dynamic_side;
 
 #[cfg(test)]

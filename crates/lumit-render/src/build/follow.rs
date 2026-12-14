@@ -43,7 +43,7 @@ pub(super) struct Extras {
     pub mask_paths: Vec<lumit_core::mask::MaskPolyline>,
     pub roto_mattes: Vec<Option<RotoMatteDraw>>,
     pub planes: Vec<Option<PlaneDraw>>,
-    pub points_schedules: Vec<lumit_core::fx::points::PointsSchedule>,
+    pub points_schedules: Vec<lumit_core::fx::points::schedule::PointsSchedule>,
     pub flare_lens_files: Vec<Option<lumit_core::fx::lens::LensSource>>,
     pub graph_fx: Vec<GraphDraw>,
 }

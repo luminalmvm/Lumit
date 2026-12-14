@@ -2922,7 +2922,10 @@ impl LayerReference {
             .find(|l| l.id == self.layer_id)
             .ok_or(BridgeError::InvalidLayer)?;
         let size = (f64::from(comp.width), f64::from(comp.height));
-        migrate_in(effects, size, picture_size(&doc, comp, layer), wired);
+        let own = picture_size(&doc, comp, layer);
+        crate::api::state::change_callback::count_converted(effects, |e| {
+            migrate_in(e, size, own, wired)
+        });
         Ok(())
     }
 
@@ -3045,7 +3048,8 @@ impl LayerReference {
         let graph = layer.graph;
         let stack = crate::api::grade_shots::stack_holding(layer.effects, layer.kind, &effects);
         let full = stack.clone();
-        let taken: Vec<_> = if effects.is_empty() {
+        let effects = lumit_core::fx::effects::particulate::systems::with_members(&stack, &effects);
+        let mut taken: Vec<_> = if effects.is_empty() {
             stack
         } else {
             stack
@@ -3053,6 +3057,7 @@ impl LayerReference {
                 .filter(|e| effects.contains(&e.id))
                 .collect()
         };
+        lumit_core::fx::effects::particulate::systems::detach(&mut taken);
         if taken.is_empty() {
             return Err(BridgeError::InvalidEffect);
         }
@@ -3086,7 +3091,8 @@ impl LayerReference {
                 };
                 let on_clips = clips.iter().flat_map(|c| &c.effects);
                 let found = layer.effects.iter().chain(on_clips).find(|e| e.id == id);
-                vec![found.cloned().ok_or(BridgeError::InvalidEffect)?]
+                let found = found.cloned().ok_or(BridgeError::InvalidEffect)?;
+                lumit_core::fx::effects::particulate::systems::taken(&layer.effects, found)
             }
         };
         serde_json::to_string_pretty(&serde_json::json!({
@@ -5310,11 +5316,9 @@ impl LayerReference {
                 layer,
                 solo: on,
             },
-            BridgeLayerSwitch::ThreeD => lumit_core::ops::Op::SetLayerThreeD {
-                comp,
-                layer,
-                three_d: on,
-            },
+            BridgeLayerSwitch::ThreeD => {
+                lumit_core::fx::effects::particulate::rows::set_three_d(comp, &self.item()?, on)
+            }
             BridgeLayerSwitch::Fx => lumit_core::ops::Op::SetLayerFx {
                 comp,
                 layer,
@@ -6973,11 +6977,8 @@ impl LayerReference {
         {
             return Err(BridgeError::NotAStackEffect);
         }
-        let (w, h) = crate::api::denoise::seed_size(
-            &*self.document()?,
-            &*self.composition()?,
-            &self.item()?,
-        );
+        let (w, h) =
+            lumit_text::seed::seed_size(&*self.document()?, &*self.composition()?, &self.item()?);
         let mut instance =
             lumit_core::fx::builtins::instantiate_for_raster(&name, f64::from(w), f64::from(h))
                 .ok_or(BridgeError::UnknownEffectName)?;
@@ -7176,12 +7177,9 @@ impl LayerReference {
     pub fn remove_effect(&self, effect: &BridgeEffectInstance) -> Result<(), BridgeError> {
         let id = effect.id();
         self.with_instances(self.instance_home(&effect.get_effects())?, move |effects| {
-            let before = effects.len();
-            effects.retain(|e| e.id != id);
-            if effects.len() == before {
-                return Err(BridgeError::InvalidEffect);
-            }
-            Ok(())
+            lumit_core::fx::effects::particulate::systems::remove(effects, id)
+                .then_some(())
+                .ok_or(BridgeError::InvalidEffect)
         })
     }
 
@@ -7205,14 +7203,10 @@ impl LayerReference {
             home => home,
         };
         self.with_instances(home, move |effects| {
-            let from = effects
-                .iter()
-                .position(|e| e.id == id)
-                .ok_or(BridgeError::InvalidEffect)?;
-            let instance = effects.remove(from);
-            let to = usize::try_from(new_index).unwrap_or(0).min(effects.len());
-            effects.insert(to, instance);
-            Ok(())
+            let to = usize::try_from(new_index).unwrap_or(0);
+            lumit_core::fx::effects::particulate::systems::reorder(effects, id, to)
+                .then_some(())
+                .ok_or(BridgeError::InvalidEffect)
         })
     }
 
@@ -7701,7 +7695,7 @@ impl LayerReference {
         let none_added = added.effects.is_empty();
         let mut effects = layer.effects.clone();
         effects.extend(added.effects);
-        graph.prune_rows(&effects);
+        lumit_core::fx::effects::particulate::converted::prune(&mut graph, &mut effects);
         let graph = lumit_core::ops::Op::SetLayerGraph {
             comp: self.comp_id,
             layer: self.layer_id,

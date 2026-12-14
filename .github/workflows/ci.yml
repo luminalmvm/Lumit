@@ -113,6 +113,7 @@ jobs:
             test: --workspace --exclude lumit-render
             clippy: true
     env:
+      PARTICLE_REPLAY: fx::phys_sim::tests::a_jump_and_a_play_come_to_the_same_bytes
       # BtbN "shared, GPL" build: GPL matches Lumit's licence, shared gives the
       # import libs + DLLs rsmpeg links against, n8.1 matches the crate's
       # `ffmpeg8` feature. Pinned to a dated autobuild, not the rolling "latest"
@@ -169,7 +170,31 @@ jobs:
       # the desktop-dev setup unlocked (previously Windows built --no-default-features).
       - if: matrix.clippy
         run: cargo clippy --workspace --all-targets -- -D warnings
-      # Every GPU test borrows the process's one
+      - name: Install the DirectX Shader Compiler for particle kernels
+        shell: pwsh
+        run: |
+          $dest = New-Item -ItemType Directory -Force -Path "target/debug/deps/WARP"
+          $url = "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.dxc/1.10.2611.19/microsoft.direct3d.dxc.1.10.2611.19.nupkg"
+          $zip = Join-Path $env:RUNNER_TEMP "dxc.zip"
+          Invoke-WebRequest -MaximumRetryCount 5 -RetryIntervalSec 10 -Uri $url -OutFile $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+          if ($hash -ne "DF55C8830E00DBDA9B43331BC9FDED0C48F9429F5CA1A5349D8B5AAC4BB22A9D") { throw "Unexpected DXC package hash $hash" }
+          $out = Join-Path $env:RUNNER_TEMP "dxc"
+          Expand-Archive $zip -DestinationPath $out
+          Copy-Item -LiteralPath "$out/build/native/bin/x64/dxcompiler.dll", "$out/build/native/bin/x64/dxil.dll" -Destination $dest.FullName
+      - name: Install standalone WARP for simulation and replay
+        shell: pwsh
+        run: |
+          $url = "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.warp/1.0.23/microsoft.direct3d.warp.1.0.23.nupkg"
+          $zip = Join-Path $env:RUNNER_TEMP "warp.zip"
+          Invoke-WebRequest -MaximumRetryCount 5 -RetryIntervalSec 10 -Uri $url -OutFile $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+          if ($hash -ne "700769C2BEEEA43561F0A0E4337532FBD712BE37DB8A005AB72F17823F34F3F5") { throw "Unexpected WARP package hash $hash" }
+          $out = Join-Path $env:RUNNER_TEMP "warp"
+          Expand-Archive $zip -DestinationPath $out
+          $dest = New-Item -ItemType Directory -Force -Path "target/debug/deps/WARP"
+          Copy-Item -LiteralPath "$out/build/native/bin/x64/d3d10warp.dll" -Destination $dest.FullName
+      # Most GPU tests borrow the process's one
       # device and one set of compiled engines under a lock
       # (crates/lumit-gpu/src/test_support.rs), so the GPU tests run one at a
       # time by construction while the CPU tests around them run in parallel.
@@ -184,10 +209,28 @@ jobs:
       # dying rather than a test failing. Which adapter was picked, the first
       # question about a GPU failure on a runner with no graphics card, is
       # printed by every context as it opens.
-      - run: cargo test ${{ matrix.test }}
+      - name: Run the Windows suite
         shell: bash
         env:
           RUST_BACKTRACE: 1
+        run: |
+          if [[ '${{ matrix.part }}' == 'render' ]]; then
+            export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER="python $GITHUB_WORKSPACE/.github/windows-render-runner.py"
+            cargo test ${{ matrix.test }}
+          else
+            cargo test ${{ matrix.test }} -- --skip "$PARTICLE_REPLAY"
+          fi
+      - name: Verify particle replay with standalone WARP
+        if: matrix.part == 'everything else'
+        shell: bash
+        env:
+          LUMIT_USE_LOCAL_WARP: "1"
+          LUMIT_REQUIRE_GPU: "1"
+          RUST_BACKTRACE: 1
+        run: |
+          set -o pipefail
+          cargo test -p lumit-gpu --lib -- --color never --exact "$PARTICLE_REPLAY" | tee replay.log
+          grep -F "test result: ok. 1 passed; 0 failed" replay.log
 
   linux:
     name: tests (Linux, with media)

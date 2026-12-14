@@ -12,6 +12,8 @@ publish = false
 test-fixtures = []
 
 [dependencies]
+lumit-budget = { path = "../lumit-budget" }
+lumit-core = { path = "../lumit-core" }
 bincode = "1"
 lumit-ingress = { path = "../lumit-ingress" }
 blake3 = "1"

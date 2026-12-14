@@ -31,7 +31,7 @@ use uuid::Uuid;
 
 use algo::ALGO_VERSION;
 
-mod algo;
+pub mod algo;
 mod blend_tag;
 mod edge_key;
 pub mod epoch;
@@ -3949,7 +3949,7 @@ mod tests {
     }
 
     #[test]
-    fn particulate_keys_the_whole_of_its_emit_rate_track() {
+    fn particulate_keys_earlier_emission_and_camera_motion() {
         use lumit_core::graph::{Edge, InputRef, LayerGraph, NodeRef, OutputRef};
         use lumit_core::model::EffectValue;
         let doc = Document::new();
@@ -3957,15 +3957,12 @@ mod tests {
             EffectValue::Float(linear_retime(&[(0.0, 10.0), (1.0, middle), (2.0, 50.0)]))
         };
         let set = |e: &mut lumit_core::model::EffectInstance, id: &str, value: EffectValue| {
-            for p in &mut e.params {
-                if p.id == id {
-                    p.value = value.clone();
-                }
-            }
+            e.params.iter_mut().find(|p| p.id == id).unwrap().value = value;
         };
+        let set_rate = |e: &mut _, middle| set(e, "physical_rate", rate(middle));
         let particulate = || {
             let mut p = lumit_core::fx::builtins::instantiate("particulate").unwrap();
-            set(&mut p, "emit_rate", rate(30.0));
+            set_rate(&mut p, 30.0);
             p
         };
 
@@ -3973,7 +3970,7 @@ mod tests {
         own.effects = vec![particulate()];
         let own = comp_with(vec![own]);
         let mut edited = own.clone();
-        set(&mut edited.layers[0].effects[0], "emit_rate", rate(90.0));
+        set_rate(&mut edited.layers[0].effects[0], 90.0);
         assert_ne!(
             key(&doc, &own, 2.5),
             key(&doc, &edited, 2.5),
@@ -4004,11 +4001,11 @@ mod tests {
         near.effects = vec![clone];
         let tapped = comp_with(vec![near, far]);
         let mut edited = tapped.clone();
-        set(&mut edited.layers[1].effects[0], "emit_rate", rate(90.0));
+        set_rate(&mut edited.layers[1].effects[0], 90.0);
         assert_ne!(
             key(&doc, &tapped, 2.5),
             key(&doc, &edited, 2.5),
-            "a tap keys the far layer's whole Emit rate track"
+            "a tap keys the far layer's whole emission history"
         );
 
         let mut trail = text_layer("trail", 0.0, 10.0, 0.0);

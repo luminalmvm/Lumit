@@ -142,13 +142,8 @@ fn a_stop_leaves_a_particle_fed_walk_right() {
     parts.id = Uuid::now_v7();
     parts.switches.three_d = true;
     let mut p = instantiate("particulate").unwrap();
-    p.params
-        .iter_mut()
-        .find(|q| q.id == "simulate")
-        .unwrap()
-        .value = EffectValue::Bool(true);
-    float(&mut p, "emit_rate", 2000.0);
-    float(&mut p, "max_particles", 200_000.0);
+    float(&mut p, "physical_rate", 2000.0);
+    float(&mut p, "physical_max_particles", 200_000.0);
     parts.effects = vec![p];
     let source = parts.id;
     c.layers.push(parts);

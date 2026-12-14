@@ -15,7 +15,50 @@ Particulate is a **Generate** effect.
 
 ## What it does
 
-A particle system.
+An emitter gives birth to particles. Gravity, wind and forces move them through the scene.
+Particles have weight and heat. They can glow, catch light and move with the surrounding air.
+One effect holds up to eight [systems](#systems). [Older effects](#classic-effects-on-open)
+convert when you open the project.
+
+The **Points** output feeds the points effects below Particulate on the same layer and
+[Smoke and fire](/effects/generate/smoke-and-fire/). The systems share one stream containing every particle alive on the frame, the
+newest million, with its position, speed, age, life, size, colour and rotation.
+[Points sample](/effects/drivers/points-sample/) and
+[Layer points](/effects/drivers/layer-points/) need baked points. A
+[Bake points](/effects/points/bake-points/) below it makes its points readable.
+
+Each frame is worked out from the frame before, from the layer's start. Every
+eighth frame reached is kept on the graphics card, and a frame is worked out from the nearest
+one kept. While nothing else is being drawn, up to eight systems of the composition shown are
+worked out ahead of the frame shown, to the layer's out point, and the frames kept are
+written to the disk cache's folder, in the room its **Budget** has left. They are read back
+when the project opens again. Nothing is worked out ahead during an export, or while the
+graphics card's memory is tight. A first jump far ahead after a change to how particles
+move waits for the walk, and the Viewer reads *Simulating*. The first Physical frame after
+Lumit opens can wait too, while the engine's shaders are made ready. On Windows they are
+kept compiled between launches, and the installer brings them compiled.
+
+The effect in [Effect controls](/panels/effect-controls/) has a bar
+and a line for its [bake](#bake), and a line giving how many particles are alive at the
+frame shown and how many milliseconds each frame walked to reach it took. A row that a
+switch or a choice has turned off is left out of the panel, and a group with no row left is
+not drawn: the Arc rows while **Arc** is None, the Burning rows on Light. **Show all rows**
+on the panel's right-click menu brings them back greyed, and so does the filter. **Design**
+on the effect's heading opens the [particle designer](/use/particle-designer/).
+
+With **Composition camera** on, a Particulate layer that is selected or under the pointer shows
+wireframes in the 3D views and through the composition's camera: a box round a Box or Sphere
+emitter, a square round a Circle, a line along a Line, and a box round the atmosphere while
+its **Air** is Simulated, each at its size and place on that frame. A system picked in
+Effect controls draws its emitter, forces and air in the Viewer with handles to drag. See
+[Particle wires](/panels/viewer/#particle-wires).
+
+The 89 Particulate presets are under **Particles** in
+[Effects & presets](/panels/effects-presets/), in nine groups: **Arcs**, **Glow**,
+**Hearth**, **Impacts**, **Outdoors**, **Party**, **Titles**, **Winter** and **Workshop**. A
+preset of several systems adds one Particulate that holds them all. Its sizes and places
+scale to the composition's height, about its middle. Applying one turns on the layer's and
+the composition's motion blur in the same undo step. See also [Presets](#presets).
 
 ## Parameters
 
@@ -23,39 +66,20 @@ A particle system.
 
 | Parameter | Control | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
-| **Simulate** | Checkbox | On or off | Off | - |
-| **Sub-steps** | Slider, whole numbers | 1 to 8 | 2 | - |
+| **Composition camera** | Checkbox | On or off | Off | - |
+| **Overall amount** | Slider | 0 to 400; up to 10000 | 100 | Per cent |
+| **Overall speed** | Slider | 0 to 300; up to 1000 | 100 | Per cent |
+| **Overall life** | Slider | 10 to 400; down to 1 and up to 1000 | 100 | Per cent |
+| **Overall spread** | Slider | 0 to 300; up to 1000 | 100 | Per cent |
+| **Overall size** | Slider | 10 to 500; down to 1 and up to 10000 | 100 | Per cent |
+| **Overall colours** | Dropdown | As set · Ember · Ocean · Orchid · Lime · Gold leaf · Moonlight · Rose · Copper | As set | - |
+| **Overall hue** | Slider | -180 to 180 | 0 | Degrees |
+| **Overall heat** | Slider | -1000 to 1500; down to -3000 and up to 3000 | 0 | - |
+| **Overall brightness** | Slider | -4 to 4; down to -12 and up to 12 | 0 | - |
 | **Bake** | Button | - | - | - |
 | **Cancel** | Button | - | - | - |
-| **In the scene** | Checkbox | On or off | Off | - |
-| **Shape** | Dropdown | Point · Line · Ellipse · Rectangle · Mask path · Ellipse outline · Rectangle outline · Box · Sphere · Layer | Point | - |
-| **Position x** | Slider | 0 to 3840; any value by typing | 960 | Pixels at composition size |
-| **Position y** | Slider | 0 to 2160; any value by typing | 540 | Pixels at composition size |
-| **Position z** | Slider | -2000 to 2000; any value by typing | 0 | Pixels at composition size |
-| **Width** | Slider | 0 to 2000; higher | 400 | Pixels at composition size |
-| **Height** | Slider | 0 to 2000; higher | 400 | Pixels at composition size |
-| **Depth** | Slider | 0 to 2000; higher | 0 | Pixels at composition size |
-| **Emitter angle** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
 | **Follow** | Dropdown | Mask · Shape | Mask | - |
 | **Mask path** | Masks | This layer's masks | First mask | - |
-| **Emitter layer** | Layer | Any layer in the composition | None | - |
-| **Density layer** | Layer | Any layer in the composition | None | - |
-| **Map placement** | Dropdown | As placed in comp · Stretch to fit · Centre | As placed in comp | - |
-| **Emit rate** | Slider | 0 to 1000; higher | 150 | - |
-| **Direction** | Dial | Any angle; snaps every 15° while a modifier is held | -90° | Degrees |
-| **Direction z** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
-| **Spread** | Slider | 0 to 360 | 360 | Degrees |
-| **Spread z** | Slider | 0 to 180; up to 360 | 0 | Degrees |
-| **Initial speed** | Slider | 0 to 2000; higher | 90 | Pixels at composition size |
-| **Speed jitter** | Slider | 0 to 100 | 50 | Per cent |
-| **Burst** | Dropdown | Off · Once at start · Every N frames · On trigger | Off | - |
-| **Burst count** | Slider | 0 to 1000; up to 1000000 | 100 | - |
-| **Burst interval** | Slider | 1 to 120; higher | 24 | Frames |
-| **Trigger** | Slider | 0 to 1; any value by typing | 0 | - |
-| **Life** | Slider | 0.1 to 10; down to 0 and higher | 2 | Seconds |
-| **Life jitter** | Slider | 0 to 100 | 30 | Per cent |
-| **Size** | Slider | 0 to 200; higher | 4 | Pixels at composition size |
-| **Size jitter** | Slider | 0 to 100 | 40 | Per cent |
 | **Size over life** | Curve | 2 to 32 points in the unit square | The identity diagonal | - |
 | **Opacity over life** | Curve | 2 to 32 points in the unit square | The identity diagonal | - |
 | **Colour** | Colour | Each channel 0 to 4, scene-linear | 1, 1, 1, 1 | - |
@@ -71,54 +95,386 @@ A particle system.
 | **Colour by** | Dropdown | Age · Speed · Random | Age | - |
 | **Speed min** | Slider | 0 to 2000; higher | 0 | Pixels at composition size |
 | **Speed max** | Slider | 0 to 2000; higher | 200 | Pixels at composition size |
-| **Field x** | Slider | 0 to 3840; any value by typing | 960 | Pixels at composition size |
-| **Field y** | Slider | 0 to 2160; any value by typing | 540 | Pixels at composition size |
-| **Field z** | Slider | -2000 to 2000; any value by typing | 0 | Pixels at composition size |
-| **Field radius** | Slider | 1 to 2000; higher | 400 | Pixels at composition size |
-| **Attractor** | Slider | -5000 to 5000; any value by typing | 0 | Pixels at composition size |
-| **Vortex** | Slider | -2000 to 2000; any value by typing | 0 | Pixels at composition size |
-| **Vortex axis** | Dropdown | X · Y · Z | Y | - |
-| **Sphere** | Slider | 0 to 20000; higher | 0 | Pixels at composition size |
-| **Gravity** | Slider | -2000 to 2000; any value by typing | 0 | Pixels at composition size |
-| **Wind x** | Slider | -2000 to 2000; any value by typing | 0 | Pixels at composition size |
-| **Wind y** | Slider | -2000 to 2000; any value by typing | 0 | Pixels at composition size |
-| **Wind z** | Slider | -2000 to 2000; any value by typing | 0 | Pixels at composition size |
-| **Drag** | Slider | 0 to 10; higher | 0.5 | - |
-| **Turbulence amount** | Slider | 0 to 500; higher | 40 | Pixels at composition size |
-| **Turbulence scale** | Slider | 10 to 1000; higher | 200 | Pixels at composition size |
-| **Turbulence speed** | Slider | 0 to 5; higher | 0.3 | - |
-| **Edge** | Dropdown | None · Kill · Wrap | None | - |
-| **Edge margin** | Slider | 0 to 500; higher | 20 | Pixels at composition size |
-| **Collide with** | Layer | Any layer in the composition | None | - |
-| **All 3D layers** | Checkbox | On or off | Off | - |
-| **Ground** | Checkbox | On or off | Off | - |
-| **Ground height** | Slider | -2000 to 2000; any value by typing | 0 | Pixels at composition size |
-| **On contact** | Dropdown | Bounce · Slide · Stick · Kill | Bounce | - |
-| **Bounciness** | Slider | 0 to 100 | 60 | Per cent |
-| **Friction** | Slider | 0 to 100 | 10 | Per cent |
-| **Separation** | Slider | 0 to 100 | 0 | Per cent |
-| **Alignment** | Slider | 0 to 100 | 0 | Per cent |
-| **Cohesion** | Slider | 0 to 100 | 0 | Per cent |
-| **Flock radius** | Slider | 0 to 500; higher | 150 | Pixels at composition size |
-| **Sparks** | Slider | 0 to 50 | 0 | - |
-| **Sparks from** | Dropdown | Death · Bounce · Flight | Death | - |
-| **Spark speed** | Slider | 0 to 2000; higher | 200 | Pixels at composition size |
-| **Spark inherit** | Slider | 0 to 100 | 0 | Per cent |
-| **Spark life** | Slider | 0.1 to 5; down to 0 and higher | 0.5 | Seconds |
-| **Spark size** | Slider | 0 to 100; higher | 50 | Per cent |
-| **Persistence** | Slider | 0 to 100 | 0 | Per cent |
-| **Zoom** | Slider | -100 to 100; higher | 0 | Per cent |
-| **Turn** | Slider | -360 to 360; any value by typing | 0 | Degrees |
-| **Mode** | Dropdown | Disc · Sprite · Streak | Disc | - |
-| **Feather** | Slider | 0 to 100 | 100 | Per cent |
+| **Trail strength** | Slider | 0 to 100 | 0 | Per cent |
+| **Trail zoom** | Slider | -100 to 100; higher | 0 | Per cent |
+| **Trail turn** | Slider | -360 to 360; any value by typing | 0 | Degrees |
 | **Sprite shape** | Dropdown | Layer · Circle · Square · Triangle · Star · Cloudy | Layer | - |
 | **Star points** | Slider, whole numbers | 4 to 8 | 5 | - |
 | **Sprite layer** | Layer | Any layer in the composition | None | - |
 | **Sprite time** | Dropdown | Current time · Play once · Loop · Stretch · Random still · Random loop · Freeze frame | Current time | - |
 | **Sprite frame** | Slider, whole numbers | 0 to 100; higher | 0 | - |
-| **Streak length** | Slider | 0 to 0.1; higher | 0.02 | Seconds |
 | **Particle blend** | Dropdown | Normal · Darken · Multiply · Colour burn · Linear burn · Darker colour · Add · Lighten · Screen · Colour dodge · Lighter colour · Overlay · Soft light · Hard light · Linear light · Vivid light · Pin light · Hard mix · Difference · Exclusion · Subtract · Divide · Hue · Saturation · Colour · Luminosity | Normal | - |
-| **Max particles** | Slider, whole numbers | 1 to 200000; up to 1000000 | 20000 | - |
+| **Shape** | Dropdown | Point · Circle · Box · Sphere · Line · Layer · Shot · Mask path · Whole view | Point | - |
+| **Position x** | Slider | 0 to 3840; any value by typing | 960 | Pixels at composition size |
+| **Position y** | Slider | 0 to 2160; any value by typing | 540 | Pixels at composition size |
+| **Position z** | Slider | -2000 to 2000; any value by typing | 0 | Pixels at composition size |
+| **Emitter size** | Slider | 0 to 2000; up to 1000000 | 100 | Pixels at composition size |
+| **Circle width** | Slider | 0 to 100 | 100 | Per cent |
+| **Circle height** | Slider | 0 to 100 | 100 | Per cent |
+| **Box width** | Slider | 0 to 100 | 100 | Per cent |
+| **Box height** | Slider | 0 to 100 | 100 | Per cent |
+| **Box depth** | Slider | 0 to 100 | 100 | Per cent |
+| **Soft edges** | Slider | 0 to 1 | 0 | - |
+| **Emitter depth** | Slider | 0 to 2000; up to 1000000 | 0 | Pixels at composition size |
+| **Emitter angle** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
+| **Filled** | Checkbox | On or off | Off | - |
+| **Box outline** | Checkbox | On or off | Off | - |
+| **Layer sets density** | Checkbox | On or off | Off | - |
+| **Birth rate** | Slider | 0 to 2000; up to 10000000000 | 600 | - |
+| **Max particles** | Slider, whole numbers | 1000 to 10000000; up to 50000000 | 1000000 | - |
+| **Direction** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
+| **Tilt** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
+| **Spread** | Slider | 0 to 180 | 40 | Degrees |
+| **Fan depth** | Slider | 0 to 100; up to 1000 | 100 | Per cent |
+| **Speed** | Slider | 0 to 5000; up to 10000000 | 240 | Pixels at composition size |
+| **Speed jitter** | Slider | 0 to 100; up to 300 | 25 | Per cent |
+| **Target x** | Slider | 0 to 3840; any value by typing | 1560 | Pixels at composition size |
+| **Target y** | Slider | 0 to 2160; any value by typing | 540 | Pixels at composition size |
+| **Target z** | Slider | -2000 to 2000; any value by typing | 0 | Pixels at composition size |
+| **Start** | Slider | 0 to 10; down to -10000 and up to 10000 | 0 | Seconds |
+| **Duration** | Slider | 0 to 10; up to 100000 | 0 | Seconds |
+| **Warm-up** | Slider | 0 to 10; up to 60 | 0 | Seconds |
+| **Burst** | Dropdown | Off · Once at start · Every N frames · On trigger | Off | - |
+| **Burst count** | Slider | 0 to 1000; up to 1000000 | 100 | - |
+| **Burst interval** | Slider | 1 to 120; higher | 24 | Frames |
+| **Trigger** | Slider | 0 to 1; any value by typing | 0 | - |
+| **Emitter speed x** | Slider | -2000 to 2000; down to -1000000 and up to 1000000 | 0 | Pixels at composition size |
+| **Emitter speed y** | Slider | -2000 to 2000; down to -1000000 and up to 1000000 | 0 | Pixels at composition size |
+| **Emitter speed z** | Slider | -2000 to 2000; down to -1000000 and up to 1000000 | 0 | Pixels at composition size |
+| **Emitter orbit radius** | Slider | 0 to 1000; up to 1000000 | 0 | Pixels at composition size |
+| **Emitter orbit speed** | Slider | -5 to 5; down to -100 and up to 100 | 0 | - |
+| **Carry emitter motion** | Slider | 0 to 100; up to 300 | 0 | Per cent |
+| **Converge** | Checkbox | On or off | Off | - |
+| **Fly-in distance** | Slider | 0 to 2000; up to 1000000 | 900 | Pixels at composition size |
+| **Spiral** | Slider | -3 to 3; down to -10 and up to 10 | 0 | - |
+| **Orbit turns** | Slider | -20 to 20 | 0 | - |
+| **Orbit start width** | Slider | 0 to 500 | 100 | Per cent |
+| **Orbit turns jitter** | Slider | 0 to 1 | 0 | - |
+| **Converge wander** | Slider | 0 to 1000; higher | 0 | Pixels at composition size |
+| **Arrive in sheets** | Slider | 0 to 1 | 0 | - |
+| **Sheet size** | Slider | 0 to 1000; higher | 240 | Pixels at composition size |
+| **Patchy birth** | Slider | 0 to 0.98 | 0 | - |
+| **Birth patch size** | Slider | 0 to 1000; higher | 180 | Pixels at composition size |
+| **Births in lines** | Checkbox | On or off | Off | - |
+| **Birth patch drift** | Slider | 0 to 10 | 0.15 | - |
+| **Speed spikes** | Slider | 0 to 3 | 0 | - |
+| **Spike count** | Slider | 0.2 to 30 | 3 | - |
+| **Circle spin** | Slider | -5 to 5; down to -100 and up to 100 | 0 | - |
+| **Launch outward** | Slider | -100 to 100; down to -2000 and up to 2000 | 15 | Per cent |
+| **Launch forward** | Slider | -5 to 5; down to -20 and up to 20 | 0 | - |
+| **Opening time** | Slider | 0 to 3; up to 30 | 0 | Seconds |
+| **Opening turns** | Slider | 0 to 6; up to 50 | 2.5 | - |
+| **Bright points** | Slider, whole numbers | 0 to 16; up to 64 | 0 | - |
+| **Bright point width** | Slider | 0.01 to 1 | 0.15 | - |
+| **Launch along surface** | Slider | 0 to 1 | 0 | - |
+| **Dome** | Checkbox | On or off | Off | - |
+| **Sphere fill time** | Slider | 0 to 3; up to 30 | 0 | Seconds |
+| **Sphere grow time** | Slider | 0 to 3; up to 30 | 0 | Seconds |
+| **Shot time** | Slider | 0.01 to 3; up to 30 | 0.25 | Seconds |
+| **Shot wobble** | Slider | 0 to 1000; up to 100000 | 0 | Pixels at composition size |
+| **Burst at launch** | Slider | 0 to 2000; up to 1000000 | 0 | - |
+| **Burst at impact** | Slider | 0 to 2000; up to 1000000 | 0 | - |
+| **Shot burst speed** | Slider | 0 to 10000; up to 1000000 | 3600 | Pixels at composition size |
+| **Arc** | Dropdown | Off · Steady · Strike · Crackle | Off | - |
+| **Arc brightness** | Slider | -10 to 10; down to -20 and up to 20 | 0 | - |
+| **Core heat** | Slider | 2000 to 40000 | 9000 | - |
+| **Core width** | Slider | 0 to 20; up to 10000 | 2.4 | Pixels at composition size |
+| **Arc glow width** | Slider | 1 to 10; up to 200 | 2.5 | - |
+| **Arc glow brightness** | Slider | 0 to 4; up to 20 | 0.5 | - |
+| **Arc glow colour** | Colour | Each channel 0 to 1, scene-linear | 0.5, 0.35, 1, 1 | - |
+| **Strands** | Slider, whole numbers | 1 to 16; up to 64 | 1 | - |
+| **Tip wander** | Slider | 0 to 1000; up to 1000000 | 0 | Pixels at composition size |
+| **Bend** | Slider | 0 to 4 | 1 | - |
+| **Arc jaggedness** | Slider | 0 to 4 | 1 | - |
+| **Arc points** | Slider, whole numbers | 8 to 160 | 40 | - |
+| **Branching** | Slider | 0 to 100 | 40 | Per cent |
+| **Branches** | Slider, whole numbers | 0 to 16; up to 64 | 6 | - |
+| **Sub-branches** | Slider, whole numbers | 0 to 8 | 1 | - |
+| **Branch angle** | Slider | 0 to 180 | 60 | Degrees |
+| **Branch length** | Slider | 0 to 100; up to 300 | 35 | Per cent |
+| **Branch width** | Slider | 0 to 2 | 0.6 | - |
+| **Branch glow** | Slider | 0 to 2 | 0.08 | - |
+| **Writhe speed** | Slider | 0 to 5; up to 20 | 1 | - |
+| **Flicker** | Slider | 0 to 100 | 30 | Per cent |
+| **Arc climb** | Slider | 0 to 1000; up to 1000000 | 180 | Pixels at composition size |
+| **Pulse rate** | Slider | 0 to 120; up to 1000 | 0 | - |
+| **Strike rate** | Slider | 0 to 20; up to 100 | 4 | - |
+| **Flashes per strike** | Slider, whole numbers | 1 to 16 | 4 | - |
+| **Lead-in** | Slider | 0 to 1 | 0.12 | Seconds |
+| **Afterglow** | Slider | 0.001 to 0.5; up to 2 | 0.06 | Seconds |
+| **Crackle jitter** | Slider | 0 to 100 | 60 | Per cent |
+| **Arc motion blur** | Slider | 0 to 100; up to 400 | 0 | Per cent |
+| **Drift x** | Slider | -1000 to 1000; down to -1000000 and up to 1000000 | 0 | Pixels at composition size |
+| **Drift y** | Slider | -1000 to 1000; down to -1000000 and up to 1000000 | 0 | Pixels at composition size |
+| **Drift z** | Slider | -1000 to 1000; down to -1000000 and up to 1000000 | 0 | Pixels at composition size |
+| **Ends move apart** | Slider | -200 to 200; down to -100000 and up to 100000 | 0 | Pixels at composition size |
+| **Motion repeats every** | Slider | 0 to 10; up to 1000 | 0 | Seconds |
+| **Emitter layer** | Layer | Any layer in the composition | None | - |
+| **Map placement** | Dropdown | As placed in comp · Stretch to fit · Centre | As placed in comp | - |
+| **Emit from** | Dropdown | Alpha · Brightness · Dark | Alpha | - |
+| **Threshold** | Slider | 0 to 0.99 | 0 | - |
+| **Contrast** | Slider | 0.1 to 8 | 1 | - |
+| **Layer colour** | Slider | 0 to 1 | 0 | - |
+| **Show the layer** | Dropdown | Off · On · Wearing away | Off | - |
+| **Wear softness** | Slider | 0.01 to 1 | 0.15 | - |
+| **Sweep from** | Dropdown | Off · Left · Right · Top · Bottom | Off | - |
+| **Sweep width** | Slider | 0.01 to 1 | 0.25 | - |
+| **Material** | Dropdown | Light · Sparks · Embers · Wisp · Dust | Light | - |
+| **Life** | Slider | 0 to 10; up to 3600 | 2.5 | Seconds |
+| **Life jitter** | Slider | 0 to 100; up to 200 | 20 | Per cent |
+| **Size** | Slider | 0 to 50; up to 10000 | 3 | Pixels at composition size |
+| **Size jitter** | Slider | 0 to 100; up to 300 | 35 | Per cent |
+| **Particle edge style** | Dropdown | Sharp · Soft · Feather | Sharp | - |
+| **Feather** | Slider | 0 to 100 | 50 | Per cent |
+| **Size at birth** | Slider | 0 to 500; up to 100000 | 100 | Per cent |
+| **Size at death** | Slider | 0 to 500; up to 100000 | 100 | Per cent |
+| **Fade in** | Slider | 0 to 2; up to 30 | 0 | Seconds |
+| **Fade out** | Slider | 0 to 100 | 20 | Per cent |
+| **Grain size** | Slider | 0.005 to 50 | 0.25 | - |
+| **Big grains** | Slider | 0 to 10 | 0 | - |
+| **Grain weight** | Slider | 1 to 25000 | 7000 | - |
+| **Burning time** | Slider | 0 to 5; up to 60 | 0.35 | Seconds |
+| **Burning time jitter** | Slider | 0 to 3 | 0.4 | - |
+| **Goes dark below** | Slider | 300 to 5000 | 700 | - |
+| **Heat jitter** | Slider | 0 to 3000 | 120 | - |
+| **Holds heat** | Slider | 50 to 10000 | 750 | - |
+| **Glow strength** | Slider | 0.01 to 1 | 0.85 | - |
+| **Split chance** | Slider | 0 to 1 | 0.3 | - |
+| **Split pieces** | Slider | 1 to 64 | 4 | - |
+| **Split speed** | Slider | 0 to 6000; up to 1000000 | 3000 | Pixels at composition size |
+| **Split heat** | Slider | 0 to 3000 | 200 | - |
+| **Repeat splits** | Slider, whole numbers | 0 to 4 | 2 | - |
+| **Shed grain rate** | Slider | 0 to 1000; up to 100000 | 0 | - |
+| **Shed grain speed** | Slider | 0 to 600; up to 1000000 | 300 | Pixels at composition size |
+| **Shed grain size** | Slider | 0.01 to 1 | 0.4 | - |
+| **Shed grain carry** | Slider | 0 to 1 | 0.1 | - |
+| **Shed grain burn** | Slider | 0 to 2; up to 30 | 0.15 | Seconds |
+| **Shed grain life** | Slider | 0 to 10; higher | 0 | Seconds |
+| **Ribbon length** | Slider, whole numbers | 0 to 16; up to 32 | 0 | Frames |
+| **Ribbon brightness** | Slider | 0 to 200; up to 2000 | 60 | Per cent |
+| **Ribbon width** | Slider | 5 to 300; up to 2000 | 100 | Per cent |
+| **Ribbon narrowing** | Slider | 0 to 3; up to 6 | 1.2 | - |
+| **Patchy fade** | Slider | 0 to 1 | 0 | - |
+| **Fade patch size** | Slider | 0 to 1000; higher | 240 | Pixels at composition size |
+| **Patchy fade start** | Slider | 0 to 95 | 30 | Per cent |
+| **Particle shape** | Dropdown | Round · Flakes · Sprite | Round | - |
+| **Flake** | Dropdown | Cinders · Card · Petals · Leaves · Snow · Bubbles | Cinders | - |
+| **Flake turn speed** | Slider | 0 to 5; up to 20 | 0.7 | - |
+| **Flutter** | Slider | 0 to 1 | 0.7 | - |
+| **Tumbling** | Slider | 0 to 1 | 0.2 | - |
+| **Glide** | Slider | 0 to 600; up to 3000 | 240 | Pixels at composition size |
+| **Flight** | Dropdown | Simple · Lifted | Simple | - |
+| **Flake weight** | Slider | 1 to 300; up to 2000 | 40 | - |
+| **Flake facing** | Dropdown | Free · Along the path · Face on | Free | - |
+| **Event** | Dropdown | None · On contact · On death · At an age | None | - |
+| **Event age** | Slider | 0 to 3; up to 60 | 0.5 | Seconds |
+| **Event particles** | Slider | 0 to 16; up to 64 | 3 | - |
+| **Event speed** | Slider | 0 to 3000; up to 1000000 | 600 | Pixels at composition size |
+| **Event carry** | Slider | 0 to 100; up to 200 | 30 | Per cent |
+| **Event size** | Slider | 1 to 200; up to 1000 | 60 | Per cent |
+| **Event heat** | Slider | -1000 to 1000; down to -3000 and up to 3000 | 0 | - |
+| **Event life** | Slider | 0 to 5; up to 60 | 0 | Seconds |
+| **Second event** | Dropdown | None · On contact · On death · At an age | None | - |
+| **Second event age** | Slider | 0 to 3; up to 60 | 0.5 | Seconds |
+| **Second event particles** | Slider | 0 to 16; up to 64 | 3 | - |
+| **Second event speed** | Slider | 0 to 3000; up to 1000000 | 600 | Pixels at composition size |
+| **Second event carry** | Slider | 0 to 100; up to 200 | 30 | Per cent |
+| **Second event size** | Slider | 1 to 200; up to 1000 | 60 | Per cent |
+| **Second event heat** | Slider | -1000 to 1000; down to -3000 and up to 3000 | 0 | - |
+| **Second event life** | Slider | 0 to 5; up to 60 | 0 | Seconds |
+| **Weight** | Slider | 0 to 100; up to 150 | 60 | Per cent |
+| **Gravity** | Slider | -100 to 200; down to -1000 and up to 1000 | 0 | Per cent |
+| **Calm after** | Slider | 0 to 5; up to 60 | 0 | Seconds |
+| **Early stir** | Slider | 0 to 10; up to 50 | 3 | - |
+| **Early flash** | Slider | 0 to 10; up to 50 | 0 | - |
+| **Swirl round emitter** | Slider | -3000 to 3000; down to -1000000 and up to 1000000 | 0 | Pixels at composition size |
+| **Wind speed** | Slider | 0 to 3000; up to 1000000 | 0 | Pixels at composition size |
+| **Wind direction** | Dial | Any angle; snaps every 15° while a modifier is held | 90° | Degrees |
+| **Wind lean** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
+| **Gusts** | Slider | 0 to 100 | 0 | Per cent |
+| **Gust rate** | Slider | 0.01 to 10 | 0.35 | - |
+| **Rising air** | Slider | -3000 to 6000; down to -1000000 and up to 1000000 | 0 | Pixels at composition size |
+| **Rising air width** | Slider | 0 to 2000; up to 1000000 | 300 | Pixels at composition size |
+| **Turbulence strength** | Slider | 0 to 2000; up to 1000000 | 0 | Pixels at composition size |
+| **Turbulence swirl size** | Slider | 1 to 1500; up to 1000000 | 300 | Pixels at composition size |
+| **Turbulence change speed** | Slider | 0 to 5; up to 50 | 0.4 | - |
+| **Turbulence layers** | Slider, whole numbers | 1 to 6 | 2 | - |
+| **Swirliness** | Slider | 0 to 2; up to 4 | 0 | - |
+| **Turbulence build-up** | Slider | 0 to 3; up to 60 | 0 | Seconds |
+| **Fine layer strength** | Slider | 0 to 1 | 0.5 | - |
+| **Up and down** | Slider | 0 to 2 | 1 | - |
+| **Force** | Dropdown | None · Pull · Push · Vortex · Turbulence · Wind · Slow · Kill · Smoke ring · Funnel | None | - |
+| **Force offset x** | Slider | -2000 to 2000; any value by typing | 0 | Pixels at composition size |
+| **Force offset y** | Slider | -2000 to 2000; any value by typing | 0 | Pixels at composition size |
+| **Force offset z** | Slider | -2000 to 2000; any value by typing | 0 | Pixels at composition size |
+| **Force direction** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
+| **Force tilt** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
+| **Force strength** | Slider | 0 to 6000; up to 10000000 | 3000 | Pixels at composition size |
+| **Force radius** | Slider | 1 to 2000; up to 1000000 | 300 | Pixels at composition size |
+| **Force length** | Slider | 0 to 3000; up to 1000000 | 0 | Pixels at composition size |
+| **Force softness** | Slider | 0 to 100 | 100 | Per cent |
+| **Force grip** | Slider | 0 to 100 | 0 | Per cent |
+| **Force roughness** | Slider | 0 to 100; up to 200 | 0 | Per cent |
+| **Force calm centre** | Slider | 5 to 100; down to 2 | 30 | Per cent |
+| **Force draw in** | Slider | -100 to 100; down to -300 and up to 300 | 0 | Per cent |
+| **Force rise** | Slider | -100 to 100; down to -300 and up to 300 | 0 | Per cent |
+| **Force swirl size** | Slider | 5 to 100; down to 2 and up to 300 | 33.333332 | Per cent |
+| **Force wind spread** | Slider | -100 to 100; down to -300 and up to 300 | 0 | Per cent |
+| **Second force** | Dropdown | None · Pull · Push · Vortex · Turbulence · Wind · Slow · Kill · Smoke ring · Funnel | None | - |
+| **Second force direction** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
+| **Second force tilt** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
+| **Second force strength** | Slider | 0 to 6000; up to 10000000 | 3000 | Pixels at composition size |
+| **Second force softness** | Slider | 0 to 100 | 100 | Per cent |
+| **Third force** | Dropdown | None · Pull · Push · Vortex · Turbulence · Wind · Slow · Kill · Smoke ring · Funnel | None | - |
+| **Third force direction** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
+| **Third force tilt** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
+| **Third force strength** | Slider | 0 to 6000; up to 10000000 | 3000 | Pixels at composition size |
+| **Third force softness** | Slider | 0 to 100 | 100 | Per cent |
+| **Keep apart** | Slider | 0 to 100 | 0 | Per cent |
+| **Match direction** | Slider | 0 to 100 | 0 | Per cent |
+| **Stay together** | Slider | 0 to 100 | 0 | Per cent |
+| **Flock radius** | Slider | 0 to 500; higher | 150 | Pixels at composition size |
+| **At frame edge** | Dropdown | None · Kill · Wrap | None | - |
+| **Frame edge margin** | Slider | 0 to 500; higher | 20 | Pixels at composition size |
+| **Air** | Dropdown | Simple · Simulated | Simple | - |
+| **Lift** | Slider | 0 to 300; up to 1000 | 100 | Per cent |
+| **Stir** | Slider | 0 to 300; up to 1000 | 100 | Per cent |
+| **Calm** | Slider | 0 to 300; up to 1000 | 100 | Per cent |
+| **Particles affect air** | Slider | 0 to 300; up to 1000 | 100 | Per cent |
+| **Air swirl size** | Slider | 10 to 400; down to 5 and up to 2000 | 100 | Per cent |
+| **Air detail** | Dropdown | Low · Medium · High · Very high · Custom | Custom | - |
+| **Grid size** | Slider, whole numbers | 16 to 256; up to 320 | 96 | - |
+| **Accuracy** | Dropdown | Fast · Exact | Fast | - |
+| **Air step rate** | Slider | 10 to 480 | 60 | - |
+| **Fit air box** | Checkbox | On or off | On | - |
+| **Air follows emitter** | Checkbox | On or off | Off | - |
+| **Air width** | Slider | 1 to 6000; up to 1000000 | 2400 | Pixels at composition size |
+| **Air height** | Slider | 1 to 6000; up to 1000000 | 2400 | Pixels at composition size |
+| **Air depth** | Slider | 1 to 6000; up to 1000000 | 2400 | Pixels at composition size |
+| **Air offset x** | Slider | -3000 to 3000; down to -1000000 and up to 1000000 | 0 | Pixels at composition size |
+| **Air offset y** | Slider | -3000 to 3000; down to -1000000 and up to 1000000 | 0 | Pixels at composition size |
+| **Air offset z** | Slider | -3000 to 3000; down to -1000000 and up to 1000000 | 0 | Pixels at composition size |
+| **Small swirls** | Slider | 0 to 6; up to 20 | 0.35 | - |
+| **Churn** | Slider | 0 to 6000; up to 1000000 | 900 | Pixels at composition size |
+| **Churn size** | Slider | 1 to 600; up to 1000000 | 210 | Pixels at composition size |
+| **Churn fade** | Slider | 0 to 3; up to 60 | 0 | Seconds |
+| **Fine detail** | Slider | 0 to 1; up to 10 | 0 | - |
+| **Fine detail size** | Slider | 1 to 100; up to 100000 | 30 | Pixels at composition size |
+| **Air settles** | Slider | 0 to 5; up to 50 | 0.05 | - |
+| **Air cools** | Slider | 0 to 5; up to 100 | 0.4 | - |
+| **Heat source** | Slider | 0 to 100 | 0 | Per cent |
+| **Heat source size** | Slider | 1 to 500; up to 1000000 | 120 | Pixels at composition size |
+| **Heat source flicker** | Slider | 0 to 2 | 0.6 | - |
+| **Hot air lift** | Slider | 0 to 30; up to 100 | 1 | - |
+| **Heat rises** | Dropdown | Up · With the emitter | Up | - |
+| **Blast** | Slider | 0 to 9000; up to 1000000 | 0 | Pixels at composition size |
+| **Blast radius** | Slider | 1 to 1000; up to 1000000 | 300 | Pixels at composition size |
+| **Blast time** | Slider | 0.01 to 1; up to 10 | 0.15 | Seconds |
+| **Emitter drags air** | Slider | 0 to 20; up to 100 | 0 | - |
+| **Particles push air** | Slider | 0 to 10; up to 1000 | 1 | - |
+| **Particles warm air** | Slider | 0 to 10; up to 1000 | 1 | - |
+| **Forces move air** | Slider | 0 to 10; up to 100 | 0 | - |
+| **Layers move air** | Slider | 0 to 10 | 1 | - |
+| **Shared air** | Checkbox | On or off | Off | - |
+| **Show flow** | Dropdown | Off · With particles · Flow alone | Off | - |
+| **Flow length** | Slider | 0.02 to 2; up to 5 | 0.3 | Seconds |
+| **Flow lines** | Slider | 10 to 400 | 100 | Per cent |
+| **Floor** | Checkbox | On or off | Off | - |
+| **Floor height** | Slider | 0 to 2160; down to -1000000 and up to 1000000 | 1080 | Pixels at composition size |
+| **On contact** | Dropdown | Bounce · Slide · Stick · Kill | Bounce | - |
+| **Bounce** | Slider | 0 to 100 | 35 | Per cent |
+| **Bounce jitter** | Slider | 0 to 100 | 50 | Per cent |
+| **Friction** | Slider | 0 to 100 | 40 | Per cent |
+| **Bounce scatter** | Slider | 0 to 100; up to 200 | 30 | Per cent |
+| **Shatter chance** | Slider | 0 to 100 | 25 | Per cent |
+| **Shatter pieces** | Slider | 1 to 12; up to 32 | 3 | - |
+| **Cool on contact** | Slider | 0 to 10; up to 100 | 1.5 | - |
+| **Layer to hit** | Layer | Any layer in the composition | None | - |
+| **All 3D layers** | Checkbox | On or off | Off | - |
+| **Reflections** | Checkbox | On or off | Off | - |
+| **Reflect in** | Dropdown | Floor and layers · Floor only · Layers only | Floor and layers | - |
+| **Reflection strength** | Slider | 0 to 100 | 30 | Per cent |
+| **Shallow-angle boost** | Slider | 0 to 100 | 80 | Per cent |
+| **Reflection reach** | Slider | 0 to 3000; up to 1000000 | 900 | Pixels at composition size |
+| **Soft reflections** | Slider | 0 to 100; up to 200 | 10 | Per cent |
+| **Streaked reflections** | Slider | 0 to 3 | 1 | - |
+| **Hazy reflections** | Slider | 0 to 1 | 0.5 | - |
+| **Surface** | Dropdown | None · Damp slab · Rain-soaked road · Dry slab · Glossy floor · Tiled floor | None | - |
+| **Puddles** | Slider | 0 to 100 | 30 | Per cent |
+| **Surface size** | Slider | 60 to 6000; down to 1 and up to 6000000 | 900 | Pixels at composition size |
+| **Surface affects** | Dropdown | Sharpness · Sharpness and strength | Sharpness | - |
+| **Invert surface** | Checkbox | On or off | Off | - |
+| **Surface black** | Slider | 0 to 1 | 0 | - |
+| **Surface white** | Slider | 0 to 1 | 1 | - |
+| **Surface in glow** | Slider | 0 to 1 | 1 | - |
+| **Floor glow** | Slider | 0 to 10; up to 100 | 0 | - |
+| **Floor brightness** | Slider | 0 to 1 | 0.35 | - |
+| **Floor glow size** | Slider | 60 to 12000; up to 600000 | 3600 | Pixels at composition size |
+| **Floor glow softness** | Slider | 0 to 600; up to 60000 | 30 | Pixels at composition size |
+| **Floor glow smoothing** | Slider | 0 to 2 | 0 | Seconds |
+| **Glow on layers** | Slider | 0 to 10; up to 100 | 1 | - |
+| **Backlit brightness** | Slider | -0.95 to 0.95 | 0.6 | - |
+| **Grey jitter** | Slider | 0 to 1 | 0 | - |
+| **Light colour** | Colour | Each channel 0 to 1, scene-linear | 1, 1, 1, 1 | - |
+| **Composition lights** | Checkbox | On or off | Off | - |
+| **Shades itself** | Slider | 0 to 10; up to 100 | 0 | - |
+| **Sheen** | Slider | 0 to 10; up to 50 | 0 | - |
+| **Sheen sharpness** | Slider | 4 to 1000; up to 5000 | 300 | - |
+| **Beam width** | Slider | 0 to 1000; up to 600000 | 0 | Pixels at composition size |
+| **Beam edge softness** | Slider | 0 to 1 | 0.3 | - |
+| **Beam streaks** | Slider | 0 to 1 | 0 | - |
+| **Light distance** | Slider | 0 to 3000; up to 600000 | 0 | Pixels at composition size |
+| **Beam offset x** | Slider | -2000 to 2000; down to -1000000 and up to 1000000 | 0 | Pixels at composition size |
+| **Beam offset y** | Slider | -2000 to 2000; down to -1000000 and up to 1000000 | 0 | Pixels at composition size |
+| **Beam offset z** | Slider | -2000 to 2000; down to -1000000 and up to 1000000 | 0 | Pixels at composition size |
+| **Light direction x** | Slider | -1 to 1; any value by typing | -0.3 | - |
+| **Light direction y** | Slider | -1 to 1; any value by typing | 1 | - |
+| **Light direction z** | Slider | -1 to 1; any value by typing | 0.5 | - |
+| **Birth colour** | Colour | Each channel 0 to 4, scene-linear | 0.85, 1, 1, 1 | - |
+| **Second colour** | Colour | Each channel 0 to 4, scene-linear | 0.3, 0.85, 1, 1 | - |
+| **Third colour** | Colour | Each channel 0 to 4, scene-linear | 0.12, 0.42, 1, 1 | - |
+| **Death colour** | Colour | Each channel 0 to 4, scene-linear | 0.22, 0.1, 0.65, 1 | - |
+| **Second colour at** | Slider | 0 to 100 | 30 | Per cent |
+| **Third colour at** | Slider | 0 to 100 | 70 | Per cent |
+| **Brightness** | Slider | -6 to 6; down to -12 and up to 12 | 0 | - |
+| **Whiten** | Slider | 0 to 100 | 0 | Per cent |
+| **Automatic fade** | Checkbox | On or off | On | - |
+| **Heat** | Slider | 0 to 100 | 60 | Per cent |
+| **Hotter while burning** | Slider | -1000 to 1000; down to -3000 and up to 3000 | 300 | - |
+| **Cooling** | Slider | 0 to 100 | 50 | Per cent |
+| **Flame tint** | Colour | Each channel 0 to 4, scene-linear | 1, 0.08, 0.05, 1 | - |
+| **Flame tint amount** | Slider | 0 to 100 | 0 | Per cent |
+| **Twinkle** | Slider | 0 to 100 | 0 | Per cent |
+| **Twinkle rate** | Slider | 0 to 100; up to 1000 | 25 | - |
+| **Lit at once** | Slider | 0 to 100 | 0 | Per cent |
+| **Tumble flash** | Slider | 0 to 1 | 0 | - |
+| **Tumble rate** | Slider | 0 to 200 | 6 | - |
+| **Speed tint** | Slider | 0 to 100 | 0 | Per cent |
+| **Slow colour** | Colour | Each channel 0 to 4, scene-linear | 1, 0.22, 0.04, 1 | - |
+| **Fast colour** | Colour | Each channel 0 to 4, scene-linear | 0.55, 0.8, 1, 1 | - |
+| **Speed brightness** | Slider | -100 to 100 | 0 | Per cent |
+| **Slow speed** | Slider | 0 to 3000; up to 1000000 | 300 | Pixels at composition size |
+| **Fast speed** | Slider | 0 to 10000; up to 1000000 | 3000 | Pixels at composition size |
+| **Depth of field** | Dropdown | Camera · Own lens · Leave to lens effects | Camera | - |
+| **F-stop** | Slider | 1 to 22; down to 0.5 and up to 128 | 2.8 | - |
+| **Focus distance** | Slider | 10 to 300; down to 1 and up to 10000 | 100 | Per cent |
+| **Blades** | Slider, whole numbers | 0 to 12 | 0 | - |
+| **Blade rotation** | Slider | 0 to 180 | 15 | Degrees |
+| **Roundness** | Slider | 0 to 100 | 0 | Per cent |
+| **Squeeze** | Slider | 0.2 to 5 | 1 | - |
+| **Edge squash** | Slider | 0 to 100 | 0 | Per cent |
+| **Rim brightness** | Slider | 0 to 100 | 0 | Per cent |
+| **Rings** | Slider | 0 to 100 | 0 | Per cent |
+| **Colour fringing** | Slider | 0 to 100 | 0 | Per cent |
+| **Blur swirl** | Slider | 0 to 100 | 0 | Per cent |
+| **Display** | Dropdown | Final · Depth · Motion | Final | - |
+| **Simulation speed** | Slider | 0 to 300; up to 1000 | 100 | Per cent |
+| **Keep blur length** | Slider | 0 to 100 | 0 | Per cent |
+| **Shutter phase** | Slider | -360 to 360 | -90 | Degrees |
+| **Blur quality** | Dropdown | Low · Medium · High · Very high | High | - |
+| **Step rate** | Slider | 120 to 20000 | 1200 | - |
+| **Smart steps** | Checkbox | On or off | On | - |
+| **World scale** | Slider | 50 to 5000; down to 1 and up to 100000 | 600 | Pixels at composition size |
 | **Seed** | Seed | Any whole number | A fresh random seed per instance | - |
 | **Composite on original** | Checkbox | On or off | On | - |
 | **Mix** | Slider | 0 to 100 | 100 | Per cent |
@@ -129,295 +485,833 @@ A particle system.
 
 In the Effect Controls panel:
 
-- **Simulation** groups **Simulate**, **Sub-steps**, **Bake**, **Cancel**.
-- **Emitter** groups **In the scene**, **Shape**, **Position x**, **Position y**, **Position z**, **Width**, **Height**, **Depth**, **Emitter angle**, **Follow**, **Mask path**, **Emitter layer**, **Density layer**, **Map placement**, **Emit rate**, **Direction**, **Direction z**, **Spread**, **Spread z**, **Initial speed**, **Speed jitter**.
-- **Bursts** groups **Burst**, **Burst count**, **Burst interval**, **Trigger**.
-- **Particle** groups **Life**, **Life jitter**, **Size**, **Size jitter**, **Size over life**, **Opacity over life**, **Colour**, **End colour**, **Colour over life**, **Colour mixing**, **Rotation**, **Rotation jitter**, **Spin**, **Align to motion**.
-- **Variation** groups **Size by**, **Opacity by**, **Colour by**, **Speed min**, **Speed max**.
-- **Fields** groups **Field x**, **Field y**, **Field z**, **Field radius**, **Attractor**, **Vortex**, **Vortex axis**, **Sphere**.
-- **Forces** groups **Gravity**, **Wind x**, **Wind y**, **Wind z**, **Drag**, **Turbulence amount**, **Turbulence scale**, **Turbulence speed**.
-- **Edges** groups **Edge**, **Edge margin**.
-- **Collide** groups **Collide with**, **All 3D layers**, **Ground**, **Ground height**, **On contact**, **Bounciness**, **Friction**.
-- **Flock** groups **Separation**, **Alignment**, **Cohesion**, **Flock radius**.
-- **Sparks** groups **Sparks**, **Sparks from**, **Spark speed**, **Spark inherit**, **Spark life**, **Spark size**.
-- **Trails** groups **Persistence**, **Zoom**, **Turn**.
-- **Render** groups **Mode**, **Feather**, **Sprite shape**, **Star points**, **Sprite layer**, **Sprite time**, **Sprite frame**, **Streak length**, **Particle blend**, **Max particles**.
-- **Feather** is editable while **Mode** is set to Disc.
-- **Sprite layer** is editable while **Mode** is set to Sprite.
+- **Overall** groups **Overall amount**, **Overall speed**, **Overall life**, **Overall spread**, **Overall size**, **Overall colours**, **Overall hue**, **Overall heat**, **Overall brightness**.
+- **Bake** groups **Bake**, **Cancel**.
+- **Emitter** groups **Shape**, **Position x**, **Position y**, **Position z**, **Emitter size**, **Circle width**, **Circle height**, **Box width**, **Box height**, **Box depth**, **Soft edges**, **Emitter depth**, **Emitter angle**, **Filled**, **Box outline**, **Layer sets density**, **Birth rate**, **Max particles**, **Direction**, **Tilt**, **Spread**, **Fan depth**, **Speed**, **Speed jitter**, **Target x**, **Target y**, **Target z**.
+- **Timing** groups **Start**, **Duration**, **Warm-up**, **Burst**, **Burst count**, **Burst interval**, **Trigger**, and starts closed.
+- **Emitter motion** groups **Emitter speed x**, **Emitter speed y**, **Emitter speed z**, **Emitter orbit radius**, **Emitter orbit speed**, **Carry emitter motion**, and starts closed.
+- **Converge** groups **Converge**, **Fly-in distance**, **Spiral**, **Orbit turns**, **Orbit start width**, **Orbit turns jitter**, **Converge wander**, **Arrive in sheets**, **Sheet size**.
+- **Pattern** groups **Patchy birth**, **Birth patch size**, **Births in lines**, **Birth patch drift**, **Speed spikes**, **Spike count**, and starts closed.
+- **Circle and sphere** groups **Circle spin**, **Launch outward**, **Launch forward**, **Opening time**, **Opening turns**, **Bright points**, **Bright point width**, **Launch along surface**, **Dome**, **Sphere fill time**, **Sphere grow time**.
+- **Shot** groups **Shot time**, **Shot wobble**, **Burst at launch**, **Burst at impact**, **Shot burst speed**.
+- **Arc** groups **Arc**, **Arc brightness**, **Core heat**, **Core width**, **Arc glow width**, **Arc glow brightness**, **Arc glow colour**, **Strands**, **Tip wander**, **Bend**, **Arc jaggedness**, **Arc points**, **Branching**, **Branches**, **Sub-branches**, **Branch angle**, **Branch length**, **Branch width**, **Branch glow**, **Writhe speed**, **Flicker**, **Arc climb**, **Pulse rate**, **Strike rate**, **Flashes per strike**, **Lead-in**, **Afterglow**, **Crackle jitter**, **Arc motion blur**, **Drift x**, **Drift y**, **Drift z**, **Ends move apart**, **Motion repeats every**.
+- **Layer emission** groups **Emitter layer**, **Map placement**, **Emit from**, **Threshold**, **Contrast**, **Layer colour**, **Show the layer**, **Wear softness**, **Sweep from**, **Sweep width**.
+- **Particle** groups **Material**, **Life**, **Life jitter**, **Size**, **Size jitter**, **Particle edge style**, **Feather**, **Size at birth**, **Size at death**, **Fade in**, **Fade out**.
+- **Grain** groups **Grain size**, **Big grains**, **Grain weight**, and starts closed.
+- **Burning** groups **Burning time**, **Burning time jitter**, **Goes dark below**, **Heat jitter**, **Holds heat**, **Glow strength**, and starts closed.
+- **Splitting** groups **Split chance**, **Split pieces**, **Split speed**, **Split heat**, **Repeat splits**, and starts closed.
+- **Shed grains** groups **Shed grain rate**, **Shed grain speed**, **Shed grain size**, **Shed grain carry**, **Shed grain burn**, **Shed grain life**.
+- **Ribbons** groups **Ribbon length**, **Ribbon brightness**, **Ribbon width**, **Ribbon narrowing**.
+- **Patchy fade** groups **Patchy fade**, **Fade patch size**, **Patchy fade start**.
+- **Flakes** groups **Flake**, **Flake turn speed**, **Flutter**, **Tumbling**, **Glide**, **Flight**, **Flake weight**, **Flake facing**.
+- **Sprite** groups **Sprite shape**, **Star points**, **Sprite layer**, **Sprite time**, **Sprite frame**.
+- **Rotation** groups **Rotation**, **Rotation jitter**, **Spin**, **Align to motion**.
+- **Over life** groups **Size over life**, **Opacity over life**, **Colour**, **End colour**, **Colour over life**, and starts closed.
+- **Variation** groups **Size by**, **Opacity by**, **Colour by**, **Speed min**, **Speed max**, and starts closed.
+- **Trails** groups **Trail strength**, **Trail zoom**, **Trail turn**, and starts closed.
+- **Event** groups **Event**, **Event age**, **Event particles**, **Event speed**, **Event carry**, **Event size**, **Event heat**, **Event life**.
+- **Second event** groups **Second event**, **Second event age**, **Second event particles**, **Second event speed**, **Second event carry**, **Second event size**, **Second event heat**, **Second event life**.
+- **Motion** groups **Weight**, **Gravity**, **Calm after**, **Early stir**, **Early flash**, **Swirl round emitter**.
+- **Wind** groups **Wind speed**, **Wind direction**, **Wind lean**, **Gusts**, **Gust rate**, **Rising air**, **Rising air width**.
+- **Turbulence** groups **Turbulence strength**, **Turbulence swirl size**, **Turbulence change speed**, **Turbulence layers**, **Swirliness**, **Turbulence build-up**, **Fine layer strength**, **Up and down**.
+- **Force** groups **Force**, **Force offset x**, **Force offset y**, **Force offset z**, **Force direction**, **Force tilt**, **Force strength**, **Force radius**, **Force length**, **Force softness**, **Force grip**, **Force roughness**, **Force calm centre**, **Force draw in**, **Force rise**, **Force swirl size**, **Force wind spread**.
+- **Second force** groups **Second force**, **Second force direction**, **Second force tilt**, **Second force strength**, **Second force softness**.
+- **Third force** groups **Third force**, **Third force direction**, **Third force tilt**, **Third force strength**, **Third force softness**.
+- **Edges** groups **At frame edge**, **Frame edge margin**.
+- **Flock** groups **Keep apart**, **Match direction**, **Stay together**, **Flock radius**, and starts closed.
+- **Atmosphere** groups **Air**, **Lift**, **Stir**, **Calm**, **Particles affect air**, **Air swirl size**, **Air detail**, **Grid size**, **Accuracy**, **Air step rate**, **Fit air box**, **Air follows emitter**, **Air width**, **Air height**, **Air depth**, **Air offset x**, **Air offset y**, **Air offset z**, **Small swirls**, **Churn**, **Churn size**, **Churn fade**, **Fine detail**, **Fine detail size**, **Air settles**, **Air cools**, **Heat source**, **Heat source size**, **Heat source flicker**, **Hot air lift**, **Heat rises**, **Blast**, **Blast radius**, **Blast time**, **Emitter drags air**, **Particles push air**, **Particles warm air**, **Forces move air**, **Layers move air**, **Shared air**, **Show flow**, **Flow length**, **Flow lines**, and starts closed.
+- **Floor** groups **Floor**, **Floor height**, **On contact**, **Bounce**, **Bounce jitter**, **Friction**, **Bounce scatter**, **Shatter chance**, **Shatter pieces**, **Cool on contact**.
+- **Layers to hit** groups **Layer to hit**, **All 3D layers**, and starts closed.
+- **Reflections** groups **Reflections**, **Reflect in**, **Reflection strength**, **Shallow-angle boost**, **Reflection reach**, **Soft reflections**, **Streaked reflections**, **Hazy reflections**, **Surface**, **Puddles**, **Surface size**, **Surface affects**, **Invert surface**, **Surface black**, **Surface white**, **Surface in glow**.
+- **Floor glow** groups **Floor glow**, **Floor brightness**, **Floor glow size**, **Floor glow softness**, **Floor glow smoothing**, **Glow on layers**.
+- **Lit particles** groups **Backlit brightness**, **Grey jitter**, **Light colour**, **Composition lights**, **Shades itself**, **Sheen**, **Sheen sharpness**, **Beam width**, **Beam edge softness**, **Beam streaks**, **Light distance**, **Beam offset x**, **Beam offset y**, **Beam offset z**, **Light direction x**, **Light direction y**, **Light direction z**, and starts closed.
+- **Colour and light** groups **Birth colour**, **Second colour**, **Third colour**, **Death colour**, **Second colour at**, **Third colour at**, **Brightness**, **Whiten**, **Automatic fade**.
+- **Heat** groups **Heat**, **Hotter while burning**, **Cooling**, **Flame tint**, **Flame tint amount**, and starts closed.
+- **Twinkle** groups **Twinkle**, **Twinkle rate**, **Lit at once**, **Tumble flash**, **Tumble rate**, and starts closed.
+- **By speed** groups **Speed tint**, **Slow colour**, **Fast colour**, **Speed brightness**, **Slow speed**, **Fast speed**, and starts closed.
+- **Lens** groups **Depth of field**, **F-stop**, **Focus distance**, **Blades**, **Blade rotation**, **Roundness**, **Squeeze**, **Edge squash**, **Rim brightness**, **Rings**, **Colour fringing**, **Blur swirl**, **Display**, and starts closed.
+- **Time and quality** groups **Simulation speed**, **Keep blur length**, **Shutter phase**, **Blur quality**, **Step rate**, **Smart steps**, **World scale**, and starts closed.
+- **Force calm centre** is editable while **Force** is set to Vortex.
+- **Force draw in** is editable while **Force** is set to Vortex.
+- **Force rise** is editable while **Force** is set to Vortex.
+- **Force swirl size** is editable while **Force** is set to Turbulence.
+- **Force wind spread** is editable while **Force** is set to Wind.
 - **Sprite layer** is editable while **Sprite shape** is set to Layer.
-- **Sprite shape** is editable while **Mode** is set to Sprite.
-- **Star points** is editable while **Mode** is set to Sprite.
 - **Star points** is editable while **Sprite shape** is set to Star.
-- **Sprite time** is editable while **Mode** is set to Sprite.
 - **Sprite time** is editable while **Sprite shape** is set to Layer.
-- **Sprite frame** is editable while **Mode** is set to Sprite.
 - **Sprite frame** is editable while **Sprite shape** is set to Layer.
 - **Sprite frame** is editable while **Sprite time** is set to Freeze frame.
-- **Streak length** is editable while **Mode** is set to Streak.
-- **Emitter layer** is editable while **Shape** is set to Layer.
-- **Density layer** is editable while **Shape** is anything but Layer.
-- **Collide with** is editable while **Simulate** is on, or **In the scene** is off.
-- **Separation** is editable while **Simulate** is on, or **In the scene** is off.
-- **Alignment** is editable while **Simulate** is on, or **In the scene** is off.
-- **Cohesion** is editable while **Simulate** is on, or **In the scene** is off.
-- **Sparks** is editable while **Simulate** is on, or **In the scene** is off.
-- **Persistence** is editable while **In the scene** is off.
-- **Persistence** is editable while **Simulate** is off.
-- **Density layer** is editable while **Simulate** is off.
-- **Map placement** is editable while **Simulate** is off.
-- **Sub-steps** is editable while **Simulate** is on.
-- **Attractor** is editable while **Simulate** is on.
-- **Vortex** is editable while **Simulate** is on.
-- **Vortex axis** is editable while **Simulate** is on.
-- **Sphere** is editable while **Simulate** is on.
-- **Field x** is editable while **Simulate** is on.
-- **Field y** is editable while **Simulate** is on.
-- **Field z** is editable while **Simulate** is on.
-- **Field radius** is editable while **Simulate** is on.
-- **Bake** is editable while **Simulate** is on.
-- **Cancel** is editable while **Simulate** is on.
-- **All 3D layers** is editable while **Simulate** is on.
-- **Ground** is editable while **Simulate** is on.
-- **Ground height** is editable while **Simulate** is on.
-- **Sparks from** is editable while **Simulate** is on.
-- **Spark inherit** is editable while **Simulate** is on.
-- **Ground height** is editable while **Ground** is on.
+- **Trail strength** is editable while **Composition camera** is off.
+- **Bake** is editable while **Shape** is anything but Layer.
+- **Mask path** is editable while **Follow** is anything but Shape.
+- **Grid size** is editable while **Air detail** is set to Custom.
+- **Flow length** is editable while **Show flow** is anything but Off.
+- **Flow lines** is editable while **Show flow** is anything but Off.
+- **F-stop** is editable while **Depth of field** is set to Own lens.
+- **Focus distance** is editable while **Depth of field** is set to Own lens.
+- **Reflect in** is editable while **Reflections** is on.
+- **Reflection strength** is editable while **Reflections** is on.
+- **Shallow-angle boost** is editable while **Reflections** is on.
+- **Reflection reach** is editable while **Reflections** is on.
+- **Soft reflections** is editable while **Reflections** is on.
+- **Streaked reflections** is editable while **Reflections** is on.
+- **Hazy reflections** is editable while **Reflections** is on.
+- **Surface** is editable while **Reflections** is on.
+- **Puddles** is editable while **Surface** is anything but None.
+- **Surface size** is editable while **Surface** is anything but None.
+- **Surface affects** is editable while **Surface** is anything but None.
+- **Invert surface** is editable while **Surface** is anything but None.
+- **Surface black** is editable while **Surface** is anything but None.
+- **Surface white** is editable while **Surface** is anything but None.
+- **Surface in glow** is editable while **Surface** is anything but None.
+- **Arc** is editable while **Shape** is set to Line.
+- **Arc brightness** is editable while **Shape** is set to Line.
+- **Core heat** is editable while **Shape** is set to Line.
+- **Core width** is editable while **Shape** is set to Line.
+- **Arc glow width** is editable while **Shape** is set to Line.
+- **Arc glow brightness** is editable while **Shape** is set to Line.
+- **Arc glow colour** is editable while **Shape** is set to Line.
+- **Strands** is editable while **Shape** is set to Line.
+- **Tip wander** is editable while **Shape** is set to Line.
+- **Bend** is editable while **Shape** is set to Line.
+- **Arc jaggedness** is editable while **Shape** is set to Line.
+- **Arc points** is editable while **Shape** is set to Line.
+- **Branching** is editable while **Shape** is set to Line.
+- **Branches** is editable while **Shape** is set to Line.
+- **Sub-branches** is editable while **Shape** is set to Line.
+- **Branch angle** is editable while **Shape** is set to Line.
+- **Branch length** is editable while **Shape** is set to Line.
+- **Branch width** is editable while **Shape** is set to Line.
+- **Branch glow** is editable while **Shape** is set to Line.
+- **Writhe speed** is editable while **Shape** is set to Line.
+- **Flicker** is editable while **Shape** is set to Line.
+- **Arc climb** is editable while **Shape** is set to Line.
+- **Pulse rate** is editable while **Shape** is set to Line.
+- **Strike rate** is editable while **Shape** is set to Line.
+- **Flashes per strike** is editable while **Shape** is set to Line.
+- **Lead-in** is editable while **Shape** is set to Line.
+- **Afterglow** is editable while **Shape** is set to Line.
+- **Crackle jitter** is editable while **Shape** is set to Line.
+- **Arc motion blur** is editable while **Shape** is set to Line.
+- **Drift x** is editable while **Shape** is set to Line.
+- **Drift y** is editable while **Shape** is set to Line.
+- **Drift z** is editable while **Shape** is set to Line.
+- **Ends move apart** is editable while **Shape** is set to Line.
+- **Motion repeats every** is editable while **Shape** is set to Line.
 - **Burst count** is editable while **Burst** is anything but Off.
 - **Burst interval** is editable while **Burst** is set to Every N frames.
 - **Trigger** is editable while **Burst** is set to On trigger.
-- **Edge margin** is editable while **Edge** is anything but None.
-- **Mask path** is editable while **Follow** is anything but Shape.
-- **Particle blend** is editable while **Simulate** is on, or **Separation** is 0.
-- **Particle blend** is editable while **Simulate** is on, or **Alignment** is 0.
-- **Particle blend** is editable while **Simulate** is on, or **Cohesion** is 0.
-- **Particle blend** is editable while **Simulate** is on, or **Sparks** is 0.
-- **Particle blend** is editable while **Simulate** is on, or **Collide with** names no layer.
-- **Density layer** is editable while **Separation** is 0.
-- **Density layer** is editable while **Alignment** is 0.
-- **Density layer** is editable while **Cohesion** is 0.
-- **Density layer** is editable while **Sparks** is 0.
-- **Map placement** is editable while **Separation** is 0.
-- **Map placement** is editable while **Alignment** is 0.
-- **Map placement** is editable while **Cohesion** is 0.
-- **Map placement** is editable while **Sparks** is 0.
-- **Particle blend** is editable while **Simulate** is on, or **Persistence** is 0.
-- **Density layer** is editable while **Persistence** is 0.
-- **Map placement** is editable while **Persistence** is 0.
-- **Density layer** is editable while **Collide with** names no layer.
-- **Map placement** is editable while **Collide with** names no layer.
-- **On contact** is editable while **Ground** is on, or **All 3D layers** is on, or **Collide with** names a layer.
-- **Bounciness** is editable while **Ground** is on, or **All 3D layers** is on, or **Collide with** names a layer.
-- **Friction** is editable while **Ground** is on, or **All 3D layers** is on, or **Collide with** names a layer.
-- **Bounciness** is editable while **On contact** is set to Bounce.
-- **Friction** is editable while **On contact** is anything but Stick.
-- **Friction** is editable while **On contact** is anything but Kill.
+- **Event age** is editable while **Event** is set to At an age.
+- **Event particles** is editable while **Event** is anything but None.
+- **Event speed** is editable while **Event** is anything but None.
+- **Event carry** is editable while **Event** is anything but None.
+- **Event size** is editable while **Event** is anything but None.
+- **Event heat** is editable while **Event** is anything but None.
+- **Second event age** is editable while **Second event** is set to At an age.
+- **Second event particles** is editable while **Second event** is anything but None.
+- **Second event speed** is editable while **Second event** is anything but None.
+- **Second event carry** is editable while **Second event** is anything but None.
+- **Second event size** is editable while **Second event** is anything but None.
+- **Second event heat** is editable while **Second event** is anything but None.
+- **Second colour** is editable while **Material** is set to Light or Wisp.
+- **Third colour** is editable while **Material** is set to Light or Wisp.
+- **Death colour** is editable while **Material** is set to Light or Wisp.
+- **Second colour at** is editable while **Material** is set to Light or Wisp.
+- **Third colour at** is editable while **Material** is set to Light or Wisp.
+- **Whiten** is editable while **Material** is set to Light or Wisp.
+- **Automatic fade** is editable while **Material** is set to Light or Wisp.
+- **Converge** is editable while **Material** is set to Light or Wisp.
+- **Fly-in distance** is editable while **Material** is set to Light or Wisp.
+- **Spiral** is editable while **Material** is set to Light or Wisp.
+- **Orbit turns** is editable while **Material** is set to Light or Wisp.
+- **Orbit start width** is editable while **Material** is set to Light or Wisp.
+- **Orbit turns jitter** is editable while **Material** is set to Light or Wisp.
+- **Converge wander** is editable while **Material** is set to Light or Wisp.
+- **Arrive in sheets** is editable while **Material** is set to Light or Wisp.
+- **Sheet size** is editable while **Material** is set to Light or Wisp.
+- **Heat** is editable while **Material** is set to Sparks or Embers.
+- **Hotter while burning** is editable while **Material** is set to Sparks or Embers.
+- **Cooling** is editable while **Material** is set to Sparks or Embers.
+- **Flame tint** is editable while **Material** is set to Sparks or Embers.
+- **Flame tint amount** is editable while **Material** is set to Sparks or Embers.
+- **Burning time** is editable while **Material** is set to Sparks or Embers.
+- **Burning time jitter** is editable while **Material** is set to Sparks or Embers.
+- **Goes dark below** is editable while **Material** is set to Sparks or Embers.
+- **Heat jitter** is editable while **Material** is set to Sparks or Embers.
+- **Holds heat** is editable while **Material** is set to Sparks or Embers.
+- **Glow strength** is editable while **Material** is set to Sparks or Embers.
+- **Split chance** is editable while **Material** is set to Sparks or Embers.
+- **Split pieces** is editable while **Material** is set to Sparks or Embers.
+- **Split speed** is editable while **Material** is set to Sparks or Embers.
+- **Split heat** is editable while **Material** is set to Sparks or Embers.
+- **Repeat splits** is editable while **Material** is set to Sparks or Embers.
+- **Shed grain burn** is editable while **Material** is set to Sparks or Embers.
+- **Overall heat** is editable while **Material** is set to Sparks or Embers.
+- **Cool on contact** is editable while **Material** is set to Sparks or Embers.
+- **Life jitter** is editable while **Material** is set to Light, Wisp or Dust.
+- **Birth colour** is editable while **Material** is set to Light, Wisp or Dust.
+- **Light direction x** is editable while **Material** is set to Dust.
+- **Light direction y** is editable while **Material** is set to Dust.
+- **Light direction z** is editable while **Material** is set to Dust.
+- **Backlit brightness** is editable while **Material** is set to Dust.
+- **Grey jitter** is editable while **Material** is set to Dust.
+- **Light colour** is editable while **Material** is set to Dust.
+- **Composition lights** is editable while **Material** is set to Dust.
+- **Shades itself** is editable while **Material** is set to Dust.
+- **Beam width** is editable while **Material** is set to Dust.
+- **Beam edge softness** is editable while **Material** is set to Dust.
+- **Beam streaks** is editable while **Material** is set to Dust.
+- **Light distance** is editable while **Material** is set to Dust.
+- **Beam offset x** is editable while **Material** is set to Dust.
+- **Beam offset y** is editable while **Material** is set to Dust.
+- **Beam offset z** is editable while **Material** is set to Dust.
+- **Fly-in distance** is editable while **Converge** is on.
+- **Spiral** is editable while **Converge** is on.
+- **Orbit turns** is editable while **Converge** is on.
+- **Orbit start width** is editable while **Converge** is on.
+- **Orbit turns jitter** is editable while **Converge** is on.
+- **Converge wander** is editable while **Converge** is on.
+- **Arrive in sheets** is editable while **Converge** is on.
+- **Sheet size** is editable while **Converge** is on.
+- **Particles affect air** is editable while **Air** is set to Simulated.
+- **Air detail** is editable while **Air** is set to Simulated.
+- **Grid size** is editable while **Air** is set to Simulated.
+- **Accuracy** is editable while **Air** is set to Simulated.
+- **Air step rate** is editable while **Air** is set to Simulated.
+- **Fit air box** is editable while **Air** is set to Simulated.
+- **Air follows emitter** is editable while **Air** is set to Simulated.
+- **Air width** is editable while **Air** is set to Simulated.
+- **Air height** is editable while **Air** is set to Simulated.
+- **Air depth** is editable while **Air** is set to Simulated.
+- **Air offset x** is editable while **Air** is set to Simulated.
+- **Air offset y** is editable while **Air** is set to Simulated.
+- **Air offset z** is editable while **Air** is set to Simulated.
+- **Small swirls** is editable while **Air** is set to Simulated.
+- **Churn** is editable while **Air** is set to Simulated.
+- **Churn size** is editable while **Air** is set to Simulated.
+- **Churn fade** is editable while **Air** is set to Simulated.
+- **Fine detail** is editable while **Air** is set to Simulated.
+- **Fine detail size** is editable while **Air** is set to Simulated.
+- **Air settles** is editable while **Air** is set to Simulated.
+- **Air cools** is editable while **Air** is set to Simulated.
+- **Heat source** is editable while **Air** is set to Simulated.
+- **Heat source size** is editable while **Air** is set to Simulated.
+- **Heat source flicker** is editable while **Air** is set to Simulated.
+- **Hot air lift** is editable while **Air** is set to Simulated.
+- **Heat rises** is editable while **Air** is set to Simulated.
+- **Blast** is editable while **Air** is set to Simulated.
+- **Blast radius** is editable while **Air** is set to Simulated.
+- **Blast time** is editable while **Air** is set to Simulated.
+- **Emitter drags air** is editable while **Air** is set to Simulated.
+- **Particles push air** is editable while **Air** is set to Simulated.
+- **Particles warm air** is editable while **Air** is set to Simulated.
+- **Forces move air** is editable while **Air** is set to Simulated.
+- **Layers move air** is editable while **Air** is set to Simulated.
+- **Show flow** is editable while **Air** is set to Simulated.
+- **Flow length** is editable while **Air** is set to Simulated.
+- **Flow lines** is editable while **Air** is set to Simulated.
+- **Floor height** is editable while **Floor** is on.
+- **Bounce** is editable while **On contact** is set to Bounce.
+- **Bounce jitter** is editable while **On contact** is set to Bounce.
+- **Bounce scatter** is editable while **On contact** is set to Bounce.
+- **Shatter chance** is editable while **On contact** is set to Bounce.
+- **Shatter pieces** is editable while **On contact** is set to Bounce.
+- **Bounce** is editable while **Floor** is on.
+- **Bounce jitter** is editable while **Floor** is on.
+- **Friction** is editable while **Floor** is on.
+- **Bounce scatter** is editable while **Floor** is on.
+- **Shatter chance** is editable while **Floor** is on.
+- **Shatter pieces** is editable while **Floor** is on.
+- **Cool on contact** is editable while **Floor** is on.
+- **Floor glow** is editable while **Floor** is on.
+- **Floor brightness** is editable while **Floor** is on.
+- **Floor glow size** is editable while **Floor** is on.
+- **Floor glow softness** is editable while **Floor** is on.
+- **Floor glow smoothing** is editable while **Floor** is on.
+- **Flake** is editable while **Particle shape** is set to Flakes.
+- **Flake turn speed** is editable while **Particle shape** is set to Flakes.
+- **Flutter** is editable while **Particle shape** is set to Flakes.
+- **Tumbling** is editable while **Particle shape** is set to Flakes.
+- **Glide** is editable while **Particle shape** is set to Flakes.
+- **Flight** is editable while **Particle shape** is set to Flakes.
+- **Flake weight** is editable while **Particle shape** is set to Flakes.
+- **Flake facing** is editable while **Particle shape** is set to Flakes.
+- **Sprite shape** is editable while **Particle shape** is set to Sprite.
+- **Star points** is editable while **Particle shape** is set to Sprite.
+- **Sprite layer** is editable while **Particle shape** is set to Sprite.
+- **Sprite time** is editable while **Particle shape** is set to Sprite.
+- **Sprite frame** is editable while **Particle shape** is set to Sprite.
+- **Box width** is editable while **Shape** is set to Box.
+- **Box height** is editable while **Shape** is set to Box.
+- **Box depth** is editable while **Shape** is set to Box.
+- **Soft edges** is editable while **Shape** is set to Box.
+- **Circle spin** is editable while **Shape** is set to Circle.
+- **Launch outward** is editable while **Shape** is set to Circle.
+- **Launch forward** is editable while **Shape** is set to Circle.
+- **Opening time** is editable while **Shape** is set to Circle.
+- **Opening turns** is editable while **Shape** is set to Circle.
+- **Bright points** is editable while **Shape** is set to Circle.
+- **Bright point width** is editable while **Shape** is set to Circle.
+- **Launch along surface** is editable while **Shape** is set to Sphere.
+- **Dome** is editable while **Shape** is set to Sphere.
+- **Sphere fill time** is editable while **Shape** is set to Sphere.
+- **Sphere grow time** is editable while **Shape** is set to Sphere.
+- **Shot time** is editable while **Shape** is set to Shot.
+- **Shot wobble** is editable while **Shape** is set to Shot.
+- **Burst at launch** is editable while **Shape** is set to Shot.
+- **Burst at impact** is editable while **Shape** is set to Shot.
+- **Shot burst speed** is editable while **Shape** is set to Shot.
+- **Emitter layer** is editable while **Layer sets density** is on, or **Shape** is set to Layer.
+- **Map placement** is editable while **Layer sets density** is on.
+- **Map placement** is editable while **Shape** is anything but Layer.
+- **Feather** is editable while **Particle edge style** is set to Feather.
+- **Emit from** is editable while **Layer sets density** is on, or **Shape** is set to Layer.
+- **Threshold** is editable while **Layer sets density** is on, or **Shape** is set to Layer.
+- **Contrast** is editable while **Layer sets density** is on, or **Shape** is set to Layer.
+- **Layer colour** is editable while **Shape** is set to Layer.
+- **Show the layer** is editable while **Shape** is set to Layer.
+- **Wear softness** is editable while **Shape** is set to Layer.
+- **Sweep from** is editable while **Shape** is set to Layer.
+- **Sweep width** is editable while **Shape** is set to Layer.
+- **Target x** is editable while **Shape** is set to Line or Shot.
+- **Target y** is editable while **Shape** is set to Line or Shot.
+- **Target z** is editable while **Shape** is set to Line or Shot.
+- **Sheen** is editable while **Particle shape** is set to Flakes.
+- **Sheen sharpness** is editable while **Particle shape** is set to Flakes.
+- **Blades** is editable while **Depth of field** is anything but Leave to lens effects.
+- **Blade rotation** is editable while **Depth of field** is anything but Leave to lens effects.
+- **Roundness** is editable while **Depth of field** is anything but Leave to lens effects.
+- **Squeeze** is editable while **Depth of field** is anything but Leave to lens effects.
+- **Edge squash** is editable while **Depth of field** is anything but Leave to lens effects.
+- **Rim brightness** is editable while **Depth of field** is anything but Leave to lens effects.
+- **Rings** is editable while **Depth of field** is anything but Leave to lens effects.
+- **Colour fringing** is editable while **Depth of field** is anything but Leave to lens effects.
+- **Blur swirl** is editable while **Depth of field** is anything but Leave to lens effects.
+- **Glow on layers** is editable while **All 3D layers** is on, or **Layer to hit** names a layer.
+- **On contact** is editable while **Floor** is on, or **All 3D layers** is on, or **Layer to hit** names a layer.
+- **Friction** is editable while **On contact** is set to Bounce or Slide.
+- **Frame edge margin** is editable while **At frame edge** is anything but None.
+- **Second force direction** is editable while **Second force** is anything but None.
+- **Second force tilt** is editable while **Second force** is anything but None.
+- **Second force strength** is editable while **Second force** is anything but None.
+- **Second force softness** is editable while **Second force** is anything but None.
+- **Third force direction** is editable while **Third force** is anything but None.
+- **Third force tilt** is editable while **Third force** is anything but None.
+- **Third force strength** is editable while **Third force** is anything but None.
+- **Third force softness** is editable while **Third force** is anything but None.
+- **Event life** is editable while **Event** is anything but None.
+- **Second event life** is editable while **Second event** is anything but None.
+- **Force offset x** is editable while **Force** is anything but None.
+- **Force offset y** is editable while **Force** is anything but None.
+- **Force offset z** is editable while **Force** is anything but None.
+- **Force direction** is editable while **Force** is anything but None.
+- **Force tilt** is editable while **Force** is anything but None.
+- **Force strength** is editable while **Force** is anything but None.
+- **Force radius** is editable while **Force** is anything but None.
+- **Force length** is editable while **Force** is anything but None.
+- **Force softness** is editable while **Force** is anything but None.
+- **Force grip** is editable while **Force** is anything but None.
+- **Force roughness** is editable while **Force** is anything but None.
+- **Wind direction** is editable while **Wind speed** is not 0.
+- **Wind lean** is editable while **Wind speed** is not 0.
+- **Gusts** is editable while **Wind speed** is not 0.
+- **Gust rate** is editable while **Wind speed** is not 0.
+- **Turbulence swirl size** is editable while **Turbulence strength** is not 0.
+- **Turbulence change speed** is editable while **Turbulence strength** is not 0.
+- **Turbulence layers** is editable while **Turbulence strength** is not 0.
+- **Swirliness** is editable while **Turbulence strength** is not 0.
+- **Turbulence build-up** is editable while **Turbulence strength** is not 0.
+- **Fine layer strength** is editable while **Turbulence strength** is not 0.
+- **Up and down** is editable while **Turbulence strength** is not 0.
+- **Ribbon brightness** is editable while **Ribbon length** is not 0.
+- **Ribbon width** is editable while **Ribbon length** is not 0.
+- **Ribbon narrowing** is editable while **Ribbon length** is not 0.
+- **Birth patch size** is editable while **Patchy birth** is not 0.
+- **Births in lines** is editable while **Patchy birth** is not 0.
+- **Birth patch drift** is editable while **Patchy birth** is not 0.
+- **Floor brightness** is editable while **Floor glow** is not 0.
+- **Floor glow size** is editable while **Floor glow** is not 0.
+- **Floor glow softness** is editable while **Floor glow** is not 0.
+- **Floor glow smoothing** is editable while **Floor glow** is not 0.
+- **Shed grain speed** is editable while **Shed grain rate** is not 0.
+- **Shed grain size** is editable while **Shed grain rate** is not 0.
+- **Shed grain carry** is editable while **Shed grain rate** is not 0.
+- **Shed grain life** is editable while **Shed grain rate** is not 0.
+- **Shed grain burn** is editable while **Shed grain rate** is not 0.
+- **Arc brightness** is editable while **Arc** is anything but Off.
+- **Core heat** is editable while **Arc** is anything but Off.
+- **Core width** is editable while **Arc** is anything but Off.
+- **Arc glow width** is editable while **Arc** is anything but Off.
+- **Arc glow brightness** is editable while **Arc** is anything but Off.
+- **Arc glow colour** is editable while **Arc** is anything but Off.
+- **Strands** is editable while **Arc** is anything but Off.
+- **Tip wander** is editable while **Arc** is anything but Off.
+- **Bend** is editable while **Arc** is anything but Off.
+- **Arc jaggedness** is editable while **Arc** is anything but Off.
+- **Arc points** is editable while **Arc** is anything but Off.
+- **Branching** is editable while **Arc** is anything but Off.
+- **Branches** is editable while **Arc** is anything but Off.
+- **Sub-branches** is editable while **Arc** is set to Strike or Crackle.
+- **Branch angle** is editable while **Arc** is anything but Off.
+- **Branch length** is editable while **Arc** is anything but Off.
+- **Branch width** is editable while **Arc** is anything but Off.
+- **Branch glow** is editable while **Arc** is anything but Off.
+- **Writhe speed** is editable while **Arc** is anything but Off.
+- **Flicker** is editable while **Arc** is anything but Off.
+- **Arc climb** is editable while **Arc** is anything but Off.
+- **Pulse rate** is editable while **Arc** is anything but Off.
+- **Strike rate** is editable while **Arc** is anything but Off.
+- **Flashes per strike** is editable while **Arc** is anything but Off.
+- **Lead-in** is editable while **Arc** is anything but Off.
+- **Afterglow** is editable while **Arc** is anything but Off.
+- **Crackle jitter** is editable while **Arc** is anything but Off.
+- **Arc motion blur** is editable while **Arc** is anything but Off.
+- **Drift x** is editable while **Arc** is anything but Off.
+- **Drift y** is editable while **Arc** is anything but Off.
+- **Drift z** is editable while **Arc** is anything but Off.
+- **Ends move apart** is editable while **Arc** is anything but Off.
+- **Motion repeats every** is editable while **Arc** is anything but Off.
+- **Gust rate** is editable while **Gusts** is not 0.
+- **Rising air width** is editable while **Rising air** is not 0.
+- **Fade patch size** is editable while **Patchy fade** is not 0.
+- **Patchy fade start** is editable while **Patchy fade** is not 0.
+- **Spike count** is editable while **Speed spikes** is not 0.
+- **Emitter orbit speed** is editable while **Emitter orbit radius** is not 0.
+- **Twinkle rate** is editable while **Twinkle** is not 0.
+- **Tumble rate** is editable while **Tumble flash** is not 0.
+- **Slow colour** is editable while **Speed tint** is not 0.
+- **Fast colour** is editable while **Speed tint** is not 0.
+- **Blade rotation** is editable while **Blades** is not 0.
+- **Wear softness** is editable while **Show the layer** is set to Wearing away.
+- **Sweep width** is editable while **Sweep from** is anything but Off.
+- **Trail zoom** is editable while **Trail strength** is not 0.
+- **Trail turn** is editable while **Trail strength** is not 0.
+- **Trail zoom** is editable while **Composition camera** is off.
+- **Trail turn** is editable while **Composition camera** is off.
+- **Lit at once** is editable while **Twinkle** is not 0.
+- **Early stir** is editable while **Calm after** is not 0.
+- **Early flash** is editable while **Calm after** is not 0.
+- **Threshold** is editable while **Emit from** is anything but Alpha.
+- **Contrast** is editable while **Emit from** is anything but Alpha.
+- **Grey jitter** is editable while **Particle shape** is set to Flakes.
+- **Sheen** is editable while **Material** is set to Dust.
+- **Sheen sharpness** is editable while **Material** is set to Dust.
+- **Glow on layers** is editable while **Floor glow** is not 0.
+- **Slow speed** is editable while **Speed tint** is not 0.
+- **Fast speed** is editable while **Speed tint** is not 0.
+- **Flame tint** is editable while **Flame tint amount** is not 0.
+- **Branching** is editable while **Arc** is set to Strike.
+- **Flashes per strike** is editable while **Arc** is set to Strike.
+- **Lead-in** is editable while **Arc** is set to Strike.
+- **Afterglow** is editable while **Arc** is set to Strike.
+- **Pulse rate** is editable while **Arc** is set to Steady.
+- **Crackle jitter** is editable while **Arc** is set to Crackle.
+- **Shatter chance** is editable while **Material** is set to Sparks or Embers.
+- **Shatter pieces** is editable while **Material** is set to Sparks or Embers.
+- **Surface** is editable while **Floor** is on.
+- **Puddles** is editable while **Floor** is on.
+- **Surface size** is editable while **Floor** is on.
+- **Surface affects** is editable while **Floor** is on.
+- **Invert surface** is editable while **Floor** is on.
+- **Surface black** is editable while **Floor** is on.
+- **Surface white** is editable while **Floor** is on.
+- **Surface in glow** is editable while **Floor** is on.
+- **Emitter depth** is editable while **Shape** is set to Point or Circle.
+- **Emitter angle** is editable while **Shape** is set to Circle or Box.
+- **Filled** is editable while **Shape** is set to Circle or Sphere.
+- **Circle width** is editable while **Shape** is set to Circle.
+- **Circle height** is editable while **Shape** is set to Circle.
+- **Box outline** is editable while **Shape** is set to Box.
+- **Follow** is editable while **Shape** is set to Mask path.
+- **Mask path** is editable while **Shape** is set to Mask path.
+- **Layer sets density** is editable while **Shape** is anything but Layer.
 - **Matte** is an input to an effect, scaling the strength. **Invert** inverts the mattes for calculating strength.
 
 {/* END GENERATED */}
 
 ## What each control does
 
-The **Simulation** group, particles worked out step by step on the graphics card:
+- With **Composition camera** on, the particles live in the
+  composition's 3D space and are seen through its camera, or its default view when it has
+  none. They are drawn onto the whole
+  frame, each hidden behind the 3D layers in front of it and joined with them by its own
+  depth. Masks, the matte and the blend mode do not apply. Every Particulate on the layer is
+  drawn, each over the ones above it. Off, the particles are drawn on the layer and stop at
+  its edge, which on a shape or text layer is the edge of the art and on a 3D shape layer
+  its outline. A 3D layer moves the finished picture as a flat card. No camera
+  changes how they look. It is on for a new Particulate and every preset, and off on an
+  effect saved before it existed. Turning it on puts a 2D layer in 3D. Turning it off takes
+  the layer out of 3D again, unless its transform, its material or another effect needs 3D.
+  A layer that was in 3D before stays in 3D.
+  Switching the layer's 3D off turns it off. It is greyed on an adjustment layer.
+- **Colour mixing**: how colours chosen on the rows mix into one another: Colour to End
+  colour and the Colour over life stops as well as Birth colour
+  through Death colour and Slow colour to Fast colour. Project, OKLab, OKLCh or RGB, as on
+  the [Gradient](/effects/generate/gradient/) effect.
+- **Seed**: changes the randomness. Particles already alive change at a Seed keyframe.
+- **Composite on original**: on, the particles are drawn over the layer's own picture. Off,
+  the layer is clear wherever no particle is. With Composition camera on, the picture stays
+  where the layer sits in the scene, under the particles.
+- **Mix**: how much of the result replaces the picture underneath.
+- **Blend**: how the particles composite with the layer they are drawn over.
+- **Matte** and **Invert** drive the strength of the effect from another layer's brightness.
+  See [Effects](/use/effects/).
+- **Channel**: the channel of the Matte layer that is read.
 
-- **Simulate**: each frame's particles are worked out from the frame before, up to Max
-  particles. **Turbulence amount**, **Turbulence scale** and **Turbulence speed** become a
-  flow that pushes particles about wherever they are. Density layer and Trails are not read,
-  and a Layer emitter gives birth only on a model's surface. A flock steers by the cells round
-  a particle, up to 64 cells a side, rather than by each neighbour.
-- **Sub-steps**: how many times a frame the particles move.
-- **Bake**: writes the frames the layer shows to the folder the project caches in. A change
-  to anything the walk reads leaves the bake unread. A change to how particles look does not.
+## Particle controls
+
+Lengths and speeds are in pixels at composition size, and **World scale** says how many
+of them make a metre for the weight, the heat and the air. A jitter row is how much particles
+differ from one another in the row above it.
+
+Physical particles may differ slightly between graphics cards. On one machine a frame is the
+same however it is reached.
+
+### Systems
+
+One Particulate holds up to eight particle systems, listed under **Systems**. Each is drawn over the systems above it. Picking a system shows its own groups
+under the list. The rows above the list and the groups after the system's are shared by every
+system, and set from the first: **Composition camera**, **Bake**, **Floor** and
+**Floor height** in **Floor**, the surface rows in **Reflections**, **Atmosphere** for the systems in
+the shared air, **Lens**, **Time and quality** but **Step rate**, **Composite on original** and
+the Compositing rows.
+
+- **+**: **New system** adds one with the default rows, and **Presets** adds the systems of
+  a saved Particulate preset. It is greyed at eight.
+- The switch on a system turns it off.
+- **Design…** on a system's menu opens it in the
+  [particle designer](/use/particle-designer/).
+- A double-click on a system's name, or **Rename** on its menu, names it.
+- **Duplicate** on its menu adds a copy after it, on the next **Seed**.
+- The close mark, or **Delete** on its menu, takes the system out. Taking out the first makes
+  the next one first.
+- Dragging a system moves it in the list.
+
+Moving, copying, duplicating, saving as a preset and deleting the effect take all its systems
+with it. A preset of several systems applied to the effect takes the place of its systems. A
+preset of one sets the system it is applied to. The Timeline and the node graph list each
+system as **Particulate › System 2**, with its own keyframes and sockets. In a 3D view every
+system's emitter box is drawn, the shared air's box once, and the picked system's brighter.
+
+Systems in a shared Simulated air are not baked. While any system's **Shape** is Layer, no
+system joins the shared air.
+
+### Overall
+
+Scales the whole system, leaving its own rows as they are.
+
+- **Overall amount**: scales Birth rate, Shed grain rate and a Shot's two bursts.
+- **Overall speed**: scales the emitter's Speed, Split speed, Shed grain speed, Event speed,
+  Second event speed, Shot burst speed and the atmosphere's Blast.
+- **Overall life**: scales Life, Burning time, Shed grain life and Shed grain burn.
+- **Overall spread**: scales Spread, up to 180°.
+- **Overall size**: scales the size every particle is drawn at, at the same brightness.
+- **Overall colours**: **As set** leaves the colours alone. A palette takes the place of the
+  four colours of Light and Wisp, and gives Dust its hue. On Sparks and Embers, Ocean, Orchid,
+  Lime and Moonlight tint the flame, and the others take the tint off.
+- **Overall hue**: turns those colours round the colour wheel.
+- **Overall heat**: added to the temperatures Sparks and Embers start and burn at, in kelvin.
+- **Overall brightness**: in stops.
+
+### Bake
+
+- **Bake**: works each system out over the frames the layer shows and writes every eighth
+  frame's particles, and a Simulated atmosphere's air, to the folder the project caches in.
+  A frame is then worked out from the nearest one baked. One effect has one bake, and a new
+  one replaces it. A bake stops at 64 GB. A change to anything the walk reads leaves the
+  bake unread. A change to how particles look does not.
 - **Cancel**: stops a running bake. The frames it reached stay baked.
 
-A simulation may differ slightly between graphics cards. On one machine a frame is the same however it is reached.
+Bake is greyed while **Shape** is Layer.
 
-The **Emitter** group, where particles come from and travel:
+### Particle blend
 
-- **In the scene**: the particles live in the composition's 3D space, lit, focused and
-  scaled like a 3D layer, with 3D layers and models passing in front of and behind them.
-  Turning it on puts the layer in 3D. Masks, track matte and blend mode do not apply.
-- **Shape**: which emitter. **Point** gives birth at Position. **Line** gives birth along a
-  line as long as Width. **Ellipse** and **Rectangle** fill that shape, and **Ellipse
-  outline** and **Rectangle outline** give birth along its edge. **Mask path** gives birth
-  along the path Follow names. **Box** fills a box of Width, Height and Depth. **Sphere** fills a
-  ball as wide as Width. **Layer** gives birth over the whole frame where the Emitter
-  layer's picture is bright, and with no Emitter layer nothing is born. In the scene, a
-  Model layer as the Emitter layer gives birth all over its model's surface.
-- **Position x**, **Position y** and **Position z**: where the emitter sits.
-- **Width** and **Height**: how big the emitter is.
-- **Depth**: how far the emitter reaches through the plane. Line, Mask path, Sphere and
-  Layer do not read it.
-- **Emitter angle**: turns Line, Ellipse, Rectangle, their outlines and Box about Position.
+**Particle blend** is how a system's particles go over the picture under them, the systems
+above it included, by the [layer blend modes](/use/blend-modes/).
+
+### Emitter
+
+**Shape** picks where particles are born:
+
+| Shape | Where |
+| --- | --- |
+| Point | At the emitter's position. |
+| Circle | On a ring of radius **Emitter size** that faces Direction. Particles set off round it. See [Circle and sphere](#circle-and-sphere). |
+| Box | Through a box Emitter size across, by **Box width**, **Box height** and **Box depth** per cent of it. |
+| Sphere | On the surface of a ball of radius Emitter size, leaving outward. |
+| Line | Along the line from the position to the target, leaving along it. With an [arc](#arc) lit, along the arc's main channel. |
+| Layer | Across a layer's picture. See [Layer emission](#layer-emission). |
+| Shot | From a point that flies from the position to the target. See [Shot](#shot). |
+| Mask path | Along the path **Follow** and **Mask path** pick. Spread evenly by length, leaving along the path. |
+| Whole view | Through everything the camera sees, from 0.3 to 10 metres in front of it. |
+
 - **Follow**: what a Mask path emitter walks. **Mask** is one of the layer's masks. **Shape**
-  is the outline the Shape layer the effect is on draws, after any trim, offset or combine,
-  and dashes as drawn, one line after another, repeater copies included. On any other layer
-  Shape emits nothing.
-- **Mask path**: which of the layer's masks particles are emitted from.
-- **Emitter layer**: the layer a Layer emitter gives birth from.
-- **Density layer**: a layer whose brightness weights where particles are born inside the
-  emitter. A birth with nowhere bright enough to go is skipped. While it is set, the
-  points effects below Particulate on the same layer can read its particles, and
-  [Points sample](/effects/drivers/points-sample/) and
-  [Layer points](/effects/drivers/layer-points/) cannot. With Simulate and In the scene
-  off, those two can while Collide with names a layer, or Separation, Alignment, Cohesion,
-  Sparks or Persistence is above nought.
-- **Map placement**: where the Density layer's picture sits on this layer. **As placed in
-  comp** reads it where that layer sits in the composition. **Stretch to fit** stretches
-  it over this layer. **Centre** centres it at its own size.
-  An effect saved before this row existed stays on Stretch to fit.
-- **Emit rate**: new particles per second.
-- **Direction**: which way particles travel.
-- **Direction z**: how far they lean out of that plane.
-- **Spread**: the cone about Direction.
-- **Spread z**: the lean's own cone.
-- **Initial speed**: how fast a particle leaves.
-- **Speed jitter**: how much particles differ from each other in that speed.
+  is the outline the Shape layer the effect is on draws. On any other layer Shape emits
+  nothing.
+- **Mask path**: which of the layer's masks. With none picked it is the first.
+- **Position x**, **Position y** and **Position z**: where the emitter is.
+- **Emitter size**: how big a Circle, Box or Sphere is.
+- **Circle width** and **Circle height**: how wide and tall the Circle is, as a share of
+  Emitter size. Below 100 the ring is an ellipse.
+- **Soft edges**: how far births spill past a Box's faces.
+- **Emitter depth**: spreads the births of a Point or a Circle this far through the plane.
+- **Emitter angle**: turns a Circle or a Box in its plane, and a Circle's launch with it.
+- **Filled**: births fall all over the Circle's disc, or all through the Sphere.
+- **Box outline**: births fall on the outline of the Box's width and height.
+- **Layer sets density**: on any Shape but Layer, the picture of **Emitter layer** weights
+  where particles are born inside the emitter, read by **Emit from**, **Threshold** and
+  **Contrast** in [Layer emission](#layer-emission). A birth with nowhere to go is skipped.
+- **Birth rate**: births a second.
+- **Max particles**: the most particles that may be alive at once.
+- **Direction**: which way particles leave. 0° is up and 90° is right.
+- **Tilt**: leans Direction out of the layer's plane, towards the camera above nought.
+- **Spread**: the angle to either side of Direction that particles leave within. At 180 they
+  leave every way.
+- **Fan depth**: the spread across the fan, as a share of Spread. Below 100 the cone
+  flattens into a fan.
+- **Speed** and **Speed jitter**: how fast a particle leaves, in pixels a second.
+- **Target x**, **Target y** and **Target z**: the far end of a Line and of a Shot.
 
-The **Bursts** group, particles thrown out all at once beside the steady flow:
+### Timing
 
-- **Burst**: **Off**, **Once at start** on the layer's first frame, **Every N frames**, or
-  **On trigger**, once each time **Trigger** rises past 0.5.
-- **Burst count**: how many particles one burst throws out.
-- **Burst interval**: how many frames apart the bursts are.
-- **Trigger**: the number On trigger watches. Wire a beat driver to it, or keyframe it.
+- **Start**: when births begin, in seconds from the layer's start.
+- **Duration**: how long births go on. At 0 they never stop.
+- **Warm-up**: the seconds the system runs before the layer starts, at a Simulation speed of
+  100%.
+- **Burst**: throws **Burst count** particles at once from the emitter: at **Start**, every
+  **Burst interval** frames counted from Start, or each time **Trigger** rises past a half.
 
-The **Particle** group, how a particle looks:
+A preset applied to a layer moves the Start of each system that bursts once, or has a Start
+or a Duration, on to the playhead.
 
-- **Life** and **Life jitter**: how long a particle lasts, and how much that varies.
-- **Size** and **Size jitter**: how big it is at birth, and how much that varies.
-- **Size over life**: multiplies Size against the particle's age, from birth on the left to
-  death on the right. Flat by default, so a particle stays the size it was born.
-- **Opacity over life**: the same curve for opacity. It starts solid and ends invisible.
-- **Colour** and **End colour**: the colour at birth and at death, blended across the
-  particle's life. The [swap button](/panels/effect-controls/#parameter-rows) between them
-  swaps the two and turns Colour over life round with them.
-- **Colour over life**: the ramp between them. Click it to open its editor, the one a
-  shape's [Gradient stops](/use/shapes/#gradient-stops) has. The ends are Colour and End
-  colour, set on their own rows, and **Reverse** turns only the stops round. A stop's
-  **Opacity** multiplies the particle's opacity there. The stops are not animatable.
-- **Colour mixing**: how Colour mixes to End colour and through the Colour over life stops:
-  Project, OKLab, OKLCh or RGB, as on the [Gradient](/effects/generate/gradient/) effect.
-- **Rotation**: the rotation of particles. A disc does not show it.
-- **Rotation jitter**: how much particles differ from one another in that rotation.
-- **Spin**: how fast that rotation turns.
-- **Align to motion**: turns each particle to face the way it is travelling, with Spin added
-  on top.
+A [Beat trigger](/effects/drivers/beat-trigger/) wired to Trigger bursts on beat markers or on
+the beats in the sound. An [Audio level](/effects/drivers/audio-level/) wired to **Birth rate** makes
+the births follow the sound. [Time loop](/effects/temporal/time-loop/) below Particulate loops
+the particles, and [Timewarp](/effects/temporal/timewarp/) plays them backwards.
 
-The **Variation** group, what runs those changes:
+### Emitter motion
 
-- **Size by**, **Opacity by** and **Colour by**: what runs Size over life, Opacity over life
-  and Colour over life. **Age** runs from birth to death. **Speed** runs from Speed
-  min to Speed max. **Random** is a number of the particle's own that stays the same all
-  its life.
-- **Speed min** and **Speed max**: the speeds, in pixels per second, at the left and right
-  ends of the curve or ramp.
+- **Emitter speed x**, **Emitter speed y** and **Emitter speed z**: move the emitter and its
+  target at this speed from the layer's start.
+- **Emitter orbit radius** and **Emitter orbit speed**: circle the emitter about its axis at
+  this radius, this many turns a second.
+- **Carry emitter motion**: how much of the emitter's own speed a particle starts with.
 
-The **Fields** group, read with Simulate on:
+### Converge
 
-- **Attractor**: how hard particles are pulled to the field's middle. Below nought it pushes
-  them away.
-- **Vortex**: how fast particles are swept round the field's middle.
-- **Vortex axis**: the line the Vortex turns about.
-- **Sphere**: how hard particles are thrown out of a ball of Field radius.
-- **Field x**, **Field y** and **Field z**: where the field's middle is.
-- **Field radius**: how far the three reach.
+- **Converge**: particles are born away from the emitter and fly in to where the Shape would
+  have given birth to them, arriving as their life ends. Light and Wisp only. Gravity, the
+  atmosphere and forces do not move a converging particle.
+- **Fly-in distance**: how far out they are born.
+- **Spiral**: how many turns they wind about the upright on the way in.
+- **Orbit turns**: how many turns they make about the emitter's axis on the way in.
+- **Orbit start width**: how wide the orbit begins, as a share of the particle's distance.
+- **Orbit turns jitter**: how much Orbit turns differs from one part of the shape to another.
+- **Converge wander**: how far the Turbulence group's noise pushes them off the path in
+  mid-flight.
+- **Arrive in sheets**: gathers the directions they come from into sheets.
+- **Sheet size**: how big a sheet is.
 
-The **Forces** group, what moves them:
+### Pattern
 
-- **Gravity**: a constant pull down. Below nought it pulls up.
-- **Wind x**, **Wind y** and **Wind z**: the air's speed.
-- **Drag**: how quickly a particle's speed comes round to the wind's.
-- **Turbulence amount**: how far a rolling noise pushes a particle off its path.
-- **Turbulence scale**: how far apart two particles have to be before the noise pushes them
-  different ways.
-- **Turbulence speed**: how fast that noise evolves as a particle ages.
+- **Patchy birth**: leaves out births in patches of noise.
+- **Birth patch size**: how big a patch is.
+- **Births in lines**: keeps thin lines of births instead of patches.
+- **Birth patch drift**: how fast the patches drift.
+- **Speed spikes**: how much the launch speed differs from one direction to another.
+- **Spike count**: how many fast and slow directions there are.
 
-The **Edges** group, what happens at the edge of the layer's frame:
+### Circle and sphere
 
-- **Edge**: **None** lets particles carry on out of sight. **Kill** ends a particle the first
-  time it leaves the frame, and it does not come back. **Wrap** brings it back in on the
-  opposite side.
-- **Edge margin**: how far past the frame a particle goes before Edge acts.
+- **Circle spin**: how many turns a second the circle's opening and bright points turn. Below
+  nought they turn, and particles leave, the other way round.
+- **Launch outward**: how much of a particle's launch is outward from the circle's middle.
+- **Launch forward**: how much of it is along the circle's axis.
+- **Opening time**: the seconds the circle takes to draw itself, from Start.
+- **Opening turns**: how many turns it draws itself over.
+- **Bright points**: gathers births at this many points round the circle.
+- **Bright point width**: how wide each point is.
+- **Launch along surface**: at 0 particles leave a Sphere outward, at 1 along its surface.
+- **Dome**: cuts the Sphere off at the floor.
+- **Sphere fill time**: the seconds the Sphere takes to fill from the bottom up.
+- **Sphere grow time**: the seconds the Sphere takes to grow to Emitter size. Particles born
+  while it grows live shorter.
 
-The **Collide** group, what particles hit:
+### Shot
 
-- **Collide with**: a layer whose shapes and masks particles hit. A layer with neither is
-  hit at its rectangle. While it is set, each frame's particles are worked out from the
-  frame before. A particle keeps the place it was born when the emitter moves, and a
-  change of force acts from the frame it happens on. Without Simulate, Density layer and
-  Particle blend are not read, and at most 100,000 particles are alive at once.
-- **On contact**: **Bounce** sends a particle off the other way. **Slide** carries it on
-  along the surface. **Stick** holds it where it hit, moving with that layer. **Kill**
-  ends it.
-- **Bounciness**: how much of its speed a particle keeps as it bounces.
-- **Friction**: how much a particle slows along the surface.
-- **All 3D layers**: particles hit every 3D layer that is showing, up to 32. Simulate only.
-- **Ground**: particles hit the floor the 3D views draw. Simulate only.
-- **Ground height**: how far above that floor they hit it.
+The emitter flies from its position to its target, from **Start**, and gives birth only in
+flight.
 
-A layer facing the same way as this one is hit across and down, at every depth. One turned
-against it in 3D is hit where particles pass through its shapes.
+- **Shot time**: how long the flight takes.
+- **Shot wobble**: how far it strays from the straight line.
+- **Burst at launch**: how many particles leave in every direction as it sets off.
+- **Burst at impact**: how many spray back from the target as it lands.
+- **Shot burst speed**: how fast both bursts leave.
 
-With Simulate on, any 3D layer in Collide with is hit where particles pass through it,
-whichever way it faces. A layer moving into particles throws them. A Model layer is hit all
-over its surface, in the pose its take starts in. The hit doesn't follow the take from
-there, or a moved part.
+### Arc
 
-The **Flock** group, particles steering by their neighbours:
+With **Shape** at Line, **Arc** draws electric light from the emitter's position to its
+target.
 
-- **Separation**: how strongly a particle steers away from neighbours that are close.
-- **Alignment**: how strongly it steers to go the way its neighbours go.
-- **Cohesion**: how strongly it steers towards the middle of its neighbours.
-- **Flock radius**: how far away another particle can be and still count as a neighbour.
+- **Arc**: **Steady** is one channel that writhes and jumps to a new path. **Strike** grows a
+  branching bolt, a leader first and then flashes. **Crackle** pops forked arcs.
+- **Arc brightness**: in stops.
+- **Core heat** and **Core width**: the colour, as a temperature in kelvin, and the width of
+  the core.
+- **Arc glow width**, **Arc glow brightness** and **Arc glow colour**: the glow round the
+  core, this many times wider.
+- **Strands**: how many arcs are drawn at once.
+- **Tip wander**: how far each far end may wander.
+- **Bend**, **Arc jaggedness** and **Arc points**: the shape of the channel.
+- **Branching**, **Branches**, **Sub-branches**, **Branch angle**, **Branch length** and
+  **Branch width**: the shape of its forks, lit at **Branch glow**.
+- **Writhe speed**: how fast a Steady arc writhes.
+- **Flicker**: how much a Steady arc's light flickers.
+- **Arc climb**: how fast a Steady arc rises between jumps.
+- **Pulse rate**: how many times a second a Steady arc's light pulses.
+- **Strike rate**: how many times a second a Steady arc jumps, a Strike grows or a Crackle pops.
+- **Flashes per strike**: the most flashes in one Strike.
+- **Lead-in**: how long a Strike's leader takes to cross.
+- **Afterglow**: how long each flash glows.
+- **Crackle jitter**: how much each Crackle differs from the last.
+- **Arc motion blur**: draws the arc at several moments across the shutter.
+- **Drift x**, **Drift y** and **Drift z**: slide a Strike's bolt.
+- **Ends move apart**: moves the two ends apart at this speed.
+- **Motion repeats every**: starts the emitter's movement and the ends' again every this many
+  seconds.
 
-Steering turns a particle and leaves its speed as it was. A particle stuck to a layer
-neither steers nor is steered by.
+:::note[Arcs]
+A new Strike flash at the highest Arc points takes about two seconds to build.
+:::
 
-The **Sparks** group, small particles thrown out where one dies:
+### Layer emission
 
-- **Sparks**: how many sparks a particle throws out when its life ends, Edge kills it or
-  it is killed on contact. Sparks throw out none.
-- **Sparks from**: **Death** throws them as a particle dies. **Bounce** throws them each time
-  it hits something. **Flight** throws that many each second. Simulate only.
-- **Spark speed**: how fast they fly out, every way at once. From a hit, they fly off the side
-  the particle came from.
-- **Spark inherit**: how much of its parent's speed a spark starts with. Simulate only.
-- **Spark life**: how long a spark lasts.
-- **Spark size**: how big a spark is, against the particle it came from.
+When a layer sets the density within a shape, **Map placement** controls how its picture
+lines up with the particles. **As placed in comp** follows the layer's transform.
+**Stretch to fit** fills the frame. **Centre** keeps the picture's size and centres it.
 
-Sparks fade and change colour by the Particle group's rows, over their own life.
+With **Shape** at Layer, particles are born across a layer's picture, where that layer sits in
+the composition, with its own effects and masks.
 
-With Separation, Alignment, Cohesion or Sparks above nought, each frame's particles are
-worked out from the frame before, as with Collide with. Without Simulate, Density layer and
-Particle blend are not read. A row that is keyframed, has an expression or is wired counts as above
-nought.
+- **Emitter layer**: the layer. With none, the layer the effect is on is read, as it was under
+  the first Particulate, so every system in a stack shares one picture.
+- **Emit from**: the picture's alpha, its brightness or its darkness.
+- **Threshold**: with Brightness or Dark, leaves out what is below it.
+- **Contrast**: with Brightness or Dark, gathers births into the strongest parts.
+- **Layer colour**: how much of the picture's colour, where it was born, a particle takes.
+- **Show the layer**: **On** draws the picture under the particles, where the layer sits.
+  **Wearing away** also takes the picture away between Start and the end of Duration, a
+  pixel at a time, or behind the band of a sweep. It needs a Duration. Nothing is drawn with
+  **Composition camera** on.
+- **Wear softness**: how gradually a pixel goes.
+- **Sweep from**: keeps births to a band that crosses the picture from that side between
+  Start and the end of Duration.
+- **Sweep width**: how wide the band is.
 
-The **Trails** group, a picture kept from frame to frame:
+The picture is read at the frame shown, and the frames before it are worked out as if the
+layer had always looked that way. With a picture that changes from frame to frame, the
+system is worked out again from the start on every frame.
 
-- **Persistence**: how much of the kept picture is left after one second.
-- **Zoom**: how much the kept picture grows each second, about the emitter's position.
-- **Turn**: how far the kept picture turns each second, about the emitter's position.
+### Particle
 
-With Persistence above nought, each frame's particles are drawn over the picture kept from
-the frame before, after it is faded, zoomed and turned, and that picture goes over the layer.
-Every frame from the layer's in point goes into it. Density layer and Particle blend are
-not read, Streak draws its tail back along each particle's speed, and with Sprite time on
-Current time the Sprite layer's picture at the current frame is stamped on every earlier
-frame.
+- **Material**: what the particles are made of. **Light** and **Wisp** glow in the colours of
+  [Colour and light](#colour-and-light). **Sparks** and **Embers** glow by their temperature,
+  from [Heat](#heat) and [Burning](#burning). **Dust** gives off no light and is lit, by
+  [Lit particles](#lit-particles). Choosing a material leaves the Burning and Grain rows as
+  they are.
+- **Life**: how long a particle lasts. Sparks and Embers also die when they burn out.
+- **Life jitter**: Light, Wisp and Dust only.
+- **Size** and **Size jitter**: how big a particle is drawn.
+- **Particle edge style** offers **Sharp**, **Soft** and **Feather**. Choose **Feather** to
+  adjust the width of the edge or animate it over time.
+- **Size at birth** and **Size at death**: the drawn size at each end of the particle's life,
+  as a share of Size.
+- **Fade in**: the seconds a particle takes to reach its full light.
+- **Fade out**: the share of its life, at the end, a particle fades over.
 
-The **Render** group, how they are drawn:
+### Grain
 
-- **Mode**: Disc, Sprite or Streak. In the scene, motion blur draws a disc across the open
-  shutter. Sprites, model copies and the layer's and camera's own moves do not blur.
-- **Feather**: how soft a disc's edge is. Disc mode only.
-- **Sprite shape**: what is stamped at each particle. **Layer** is the Sprite layer's
-  picture. **Circle**, **Square**, **Triangle**, **Star** and **Cloudy** are ready-made
-  white pictures, tinted by the particle's colour as a layer's picture is. Cloudy is a soft
-  puff. Sprite mode only.
+The grain the physics works with. It is not the size a particle is drawn at.
+
+- **Grain size**: in millimetres. A smaller grain is carried more by the air and cools sooner.
+- **Big grains**: above 0, a few grains are much bigger than the rest, up to 30 times. A higher
+  number evens them out.
+- **Grain weight**: what the grain is made of weighs, in kilograms a cubic metre.
+
+### Burning
+
+Read by Sparks and Embers.
+
+- **Burning time**: how long a particle burns, holding its burning temperature, before it starts
+  to cool. A bigger grain burns longer. At 0 nothing burns.
+- **Burning time jitter**: how much particles differ in Burning time.
+- **Goes dark below**: a particle that has stopped burning dies when it cools below this, in
+  kelvin.
+- **Heat jitter**: how much particles differ in their starting temperature, in kelvin.
+- **Holds heat**: how much heat a grain holds. Higher cools more slowly.
+- **Glow strength**: how strongly a grain glows and radiates its heat away.
+
+### Splitting
+
+A burning particle splits into smaller ones. Needs a Burning time above 0.
+
+- **Split chance**: the share of burning particles that split.
+- **Split pieces**: about how many pieces one splits into.
+- **Split speed**: how fast the pieces fly apart.
+- **Split heat**: how much hotter the pieces are than their parent, in kelvin.
+- **Repeat splits**: how many times in a row pieces can split. At 0 nothing splits.
+
+### Shed grains
+
+- **Shed grain rate**: how many grains a particle sheds each second. Sparks and Embers shed
+  only while they burn. A grain sheds none.
+- **Shed grain speed**: how fast grains leave, at most.
+- **Shed grain size**: a grain's size against its parent's.
+- **Shed grain carry**: how much of its parent's speed a grain starts with.
+- **Shed grain life** sets how long a grain lives in seconds. At 0 it follows particle Life.
+- **Shed grain burn**: how long a grain burns.
+
+### Ribbons
+
+- **Ribbon length**: draws a ribbon behind each particle, curving through where it was over
+  this many frames.
+- **Ribbon brightness** and **Ribbon width**: its light and width against the particle's.
+- **Ribbon narrowing**: how fast it thins and fades towards the tail.
+
+### Patchy fade
+
+- **Patchy fade**: how much particles fade out in patches late in their lives.
+- **Fade patch size**: how big a patch is.
+- **Patchy fade start**: the share of its life a particle has lived before the patches begin.
+
+### Flakes
+
+- **Particle shape**: **Round** draws each particle as a disc, **Flakes** as a thin plate and
+  **Sprite** as a picture. See [Sprite](#sprite).
+- **Flake**: which of six kinds, each cut in sixteen shapes.
+- **Flake turn speed**: how fast a flake turns.
+- **Flutter**: how far it rocks.
+- **Tumbling**: the share of flakes that roll right over.
+- **Glide**: how fast a rocking flake slides sideways.
+- **Flight**: **Lifted** flies each Light, Wisp or Dust flake as a plate pushed by the air.
+- **Flake weight**: what a Lifted flake weighs, in grams a square metre.
+- **Flake facing**: flakes turn freely, lie along their motion or face the camera.
+
+A Dust flake is lit by its face.
+
+:::note[Flakes]
+A flake is blurred along a straight line through the shutter, not along its path.
+:::
+
+### Sprite
+
+With **Particle shape** at Sprite, a picture is stamped at each particle.
+
+- **Sprite shape**: **Layer** is the Sprite layer's picture. **Circle**, **Square**,
+  **Triangle**, **Star** and **Cloudy** are ready-made pictures.
 - **Star points**: how many points a Star has.
-- **Sprite layer**: the layer stamped at each particle while Sprite shape is Layer. Sprite
-  mode only, and discs are drawn until you set it. In the scene, a Model layer as the
-  Sprite layer draws its model at up to 20,000 particles, sized, turned and tinted by each.
+- **Sprite layer**: the layer stamped while Sprite shape is Layer. Round particles are drawn
+  until it is set.
 - **Sprite time**: which frame of the Sprite layer each particle shows. **Current time** is
   the composition's time for every particle, holding the layer's first frame before it
   starts and its last after it ends. **Play once** starts at the particle's birth and holds
@@ -431,26 +1325,445 @@ The **Render** group, how they are drawn:
   frames follow Seed. A Model layer as the Sprite layer does not read it.
 - **Sprite frame**: the frame Freeze frame holds, counted in composition frames from the
   Sprite layer's in point. 0 is its first.
-- **Streak length**: how long the tail is, in seconds.
-- **Particle blend**: how particles combine with each other where they overlap, by the layer
-  blend modes. They then go over the picture together, as Normal particles do. In the
-  scene every mode but Add and Screen draws as Normal, nearest last.
-- **Max particles**: the most particles that may be alive at once. Past it the oldest go
-  first.
 
-The remaining properties:
+### Rotation
 
-- **Seed**: changes the randomness. Particles already alive change at a Seed keyframe.
-- **Composite on original**: on, the particles are drawn over the layer's own picture. Off,
-  the layer is clear wherever no particle is.
-- **Mix**: how much of the result replaces the picture underneath.
-- **Blend**: how the particles composite with the layer they are drawn over.
-- **Matte** and **Invert** drive the strength of the effect from another layer's brightness.
-  See [Effects](/use/effects/).
-- **Channel**: the channel of the Matte layer that is read.
+The Rotation controls affect sprites and the rotation sent through the Points output.
+
+- **Rotation**: how far each sprite is turned.
+- **Rotation jitter**: how much sprites differ from one another in that rotation.
+- **Spin**: how fast that rotation turns.
+- **Align to motion**: lays each sprite along the way it is travelling. Off, it faces the
+  camera.
+
+### Over life
+
+Each multiplies what the [Particle](#particle) and [Colour and light](#colour-and-light)
+rows give, against the particle's age from birth on the left to death on the right.
+
+- **Size over life**: multiplies the size a particle is drawn at. Flat by default.
+- **Opacity over life**: multiplies its light. Flat by default.
+- **Colour** and **End colour**: tint its light at birth and at death, blended across its
+  life. White by default.
+- **Colour over life**: the ramp between them. A stop's
+  **Opacity** multiplies the particle's light there.
+
+### Variation
+
+- **Size by**, **Opacity by** and **Colour by**: what runs Size over life, Opacity over life
+  and Colour over life. **Age** runs from birth to death. **Speed** runs from Speed min to
+  Speed max. **Random** is a number of the particle's own that stays the same all its life.
+- **Speed min** and **Speed max**: the speeds, in pixels per second, at the left and right
+  ends of the curve or ramp.
+
+Each of these rows shows only while it changes something: a drive while its curve or colours
+change over life, and the speeds while a drive is on Speed.
+
+### Trails
+
+With **Trail strength** above nought and **Composition camera** off, each frame's particles
+are drawn over the picture kept from the frame before, after it is faded, zoomed and turned.
+
+- **Trail strength**: how much of the kept picture is left after one second.
+- **Trail zoom**: how much the kept picture grows each second, about the emitter's position.
+- **Trail turn**: how far the kept picture turns each second, about the emitter's position.
+
+Particle blend is not read while a picture is kept.
+
+### Event and Second event
+
+Each sheds particles from a particle. A particle shed by one event never fires that event
+itself.
+
+- **Event**: **On contact** fires each time the particle hits something, **On death** as it
+  dies and **At an age** once, at **Event age**.
+- **Event particles**: how many are shed. A fraction is a chance of one more.
+- **Event speed**: how fast they leave, every way at once.
+- **Event carry**: how much of the parent's speed they start with.
+- **Event size**: their size against the parent's.
+- **Event heat**: how much hotter they are than the parent, in kelvin.
+- **Event life**: how long they live. At 0 it is the system's Life.
+
+The second event's rows start with **Second event**.
+
+### Motion
+
+- **Weight**: how heavy a particle is against the air. A light one goes where the air goes,
+  and a heavy one flies through it.
+- **Gravity**: 100 is the Earth's. Below nought particles rise.
+- **Calm after**: how long the two rows below take to die away after births begin.
+- **Early stir**: how much stronger turbulence is as births begin.
+- **Early flash**: how much brighter particles are as births begin.
+- **Swirl round emitter**: how fast the air turns about the emitter's axis.
+
+### Wind
+
+- **Wind speed**: how fast the air moves.
+- **Wind direction** and **Wind lean**: which way it blows, and how far that leans out of the
+  layer's plane. 90° is to the right.
+- **Gusts**: how much the wind's speed comes and goes.
+- **Gust rate**: gusts a second.
+- **Rising air**: how fast the air rises through the emitter. Below nought it sinks.
+- **Rising air width**: how wide that column is.
+
+### Turbulence
+
+- **Turbulence strength**: how fast the noise moves the air.
+- **Turbulence swirl size**: how big its swirls are.
+- **Turbulence change speed**: how fast it changes.
+- **Turbulence layers**: how many finer layers of noise are added.
+- **Swirliness**: how much the noise folds over on itself.
+- **Turbulence build-up**: the seconds a newborn particle takes to feel it in full.
+- **Fine layer strength**: how strong each finer layer is against the one before.
+- **Up and down**: how much of it pushes up and down.
+
+### Force, Second force and Third force
+
+One force of the particle system's own. **Force** picks its type, and None switches it off.
+Its rows are those of the [Force](/effects/generate/force/) effect, each with Force in front:
+**Force strength** is that effect's Strength.
+
+- **Force offset x**, **Force offset y** and **Force offset z**: where it sits from the
+  emitter's position.
+- **Force direction** and **Force tilt**: its axis.
+
+**Second force** and **Third force** add two more at the same place and radius, each with its
+own direction, tilt, strength and softness.
+
+A Force effect on any layer adds more, up to eight in all. Pick the system to see their
+[arrows in the Viewer](/panels/viewer/#particle-wires). The offset and radius handles are
+shared by the system's own forces, even when only Second force or Third force is on.
+
+### Edges
+
+- **At frame edge**: **None** lets particles carry on out of sight. **Kill** ends a particle
+  the first time it leaves the layer's frame. **Wrap** brings it back in on the opposite side.
+- **Frame edge margin**: how far past the frame a particle goes before At frame edge acts.
+
+### Flock
+
+Particles steer by their neighbours. The steering acts as air round each particle: light
+particles follow it closely and heavy ones slowly.
+
+- **Keep apart**: how strongly a particle steers away from neighbours that are close.
+- **Match direction**: how strongly it steers to go the way its neighbours go.
+- **Stay together**: how strongly it steers towards the middle of its neighbours.
+- **Flock radius**: how far away another particle can be and still count as a neighbour.
+
+A resting particle neither steers nor is steered by.
+
+### Atmosphere
+
+The wind, its gusts, the turbulence, the rising air and the swirl round the emitter are the
+air of every Physical system. **Air** at **Simulated** adds a box of air round the emitter that is
+worked out step by step: it carries the particles, and the particles push it and warm it.
+
+The five rows under Air scale the air, Simple or Simulated:
+
+- **Lift**: scales Rising air and Heat source.
+- **Stir**: scales Turbulence strength and Swirl round emitter, and by less the Churn, Small
+  swirls and Fine detail.
+- **Calm**: scales Air cools and Turbulence build-up, slows Turbulence change speed, and
+  above 100 adds to Air settles.
+- **Particles affect air**: scales Particles push air and Particles warm air.
+- **Air swirl size**: scales Turbulence swirl size, Churn size and Fine detail size.
+
+The rest are read with Simulated:
+
+- **Air detail**: how many cells the box is cut into: 64, 128, 200 or 320. **Custom** reads
+  **Grid size**.
+- **Accuracy**: Fast or Exact. Exact solves the air's pressure in four times the steps.
+- **Air step rate**: how many times a second the air is stepped.
+- **Fit air box**: grows the box to hold the particles, to at most one and a half times its
+  set size along each axis. It never shrinks.
+- **Air follows emitter**: moves the box with the emitter, a whole cell at a time.
+- **Air width**, **Air height** and **Air depth**: the size of the box.
+- **Air offset x**, **Air offset y** and **Air offset z**: where its middle sits from the
+  emitter.
+- **Small swirls**: how strongly small swirls are kept alive.
+- **Churn** and **Churn size**: how fast noise stirs the air, and how big its swirls are.
+- **Churn fade**: the seconds the churn takes to die away after births begin. At 0 it stays.
+- **Fine detail** and **Fine detail size**: small eddies added to each particle's path, in
+  proportion to the air's speed where it is.
+- **Air settles**: how fast the air slows.
+- **Air cools**: how fast the air cools.
+- **Heat source**: how hot the air at the emitter is kept.
+- **Heat source size**: how far that reaches.
+- **Heat source flicker**: how much the source's heat comes and goes.
+- **Hot air lift**: how hard warm air rises.
+- **Heat rises**: Up, or along the emitter's Direction.
+- **Blast**: a burst of air out from the emitter as births begin, at this speed.
+- **Blast radius** and **Blast time**: how far it reaches and how long it lasts.
+- **Emitter drags air**: how much the emitter pulls the air along as it moves.
+- **Particles push air**: how much particles push the air they drag through.
+- **Particles warm air**: how much hot particles warm the air.
+- **Forces move air**: how much the system's forces move the air. Slow and Kill never do.
+- **Layers move air**: how much layers to hit carry the air beside them with them.
+- **Shared air**: puts this system into the air of its effect's first system, which
+  owns it. They step together and all of them push and warm that air. Off, the system keeps
+  an air of its own. On a Particulate of one system, it puts the system into the air of the
+  first Physical Particulate above it on the same layer whose Air is Simulated.
+- **Show flow**: draws the air's paths as lines, coloured from deep blue for still air to
+  near white for about 30 metres a second. **With particles** draws them with the particles,
+  **Flow alone** without.
+- **Flow length**: how many seconds of travel one line is.
+- **Flow lines**: how many lines.
+
+Particles inside the box move with its air, fading in over the two cells nearest its edge. The
+air takes the wind's gusts.
+
+:::note[Atmosphere]
+With **Shape** at Layer on any Physical Particulate on the layer, none of them shares an
+atmosphere. Systems that share one cannot be baked, and Bake says the bake could not be
+made.
+:::
+
+### Floor
+
+- **Floor**: a level surface particles land on, at **Floor height** down the composition.
+- **On contact**: what a particle does when it hits the floor or a layer. **Bounce** sends it
+  off the other way. **Slide** carries it on along the surface. **Stick** holds it where it
+  hit, moving with that layer. **Kill** ends it. Shattering is Bounce's alone.
+- **Bounce**: how much of its speed a particle keeps as it bounces.
+- **Bounce jitter**: how much bounces differ.
+- **Friction**: how much a particle slows along the floor.
+- **Bounce scatter**: how far a bounce is thrown off its line.
+- **Shatter chance**: the chance that a Spark or an Ember that lands hard breaks into pieces.
+- **Shatter pieces**: about how many pieces.
+- **Cool on contact**: how much heat a particle loses to what it touches.
+
+A particle that lands slowly rests where it lands and slides to a stop.
+
+### Layers to hit
+
+- **Layer to hit**: a layer particles bounce off, as they do off the floor.
+- **All 3D layers**: particles hit every 3D layer that is showing.
+
+A 3D layer is hit as a card. A 2D layer is hit along its shapes and masks, or its rectangle when
+it has neither, through every depth. A Model layer is hit all over its surface, in the pose its
+take starts in. At most eight cards are hit, and 32 models and 2D layers besides. A layer moving
+into particles throws them.
+
+### Reflections
+
+- **Reflections**: mirrors the particles and arcs in the floor, with **Floor** on, and in the
+  faces of layers to hit.
+- **Reflect in**: the floor, the layers or both.
+- **Reflection strength**: the share of light a surface sends back square on.
+- **Shallow-angle boost**: how much more it reflects seen at a low angle.
+- **Reflection reach**: fades a particle's reflection with its height above the surface.
+- **Soft reflections**: blurs each reflection in proportion to that height.
+- **Streaked reflections**: stretches blurred reflections along the surface's normal, more
+  at a low angle.
+- **Hazy reflections**: spreads part of each reflection into a wide glow.
+- **Surface**: lays a built-in pattern on the floor: Damp slab and Rain-soaked road, with
+  **Puddles** that reflect sharply, Dry slab, Glossy floor or Tiled floor. Where the pattern is
+  light, reflections are more blurred.
+- **Surface size**: how big the pattern is.
+- **Surface affects**: at Sharpness and strength, reflections are also weaker where the pattern
+  is light.
+- **Invert surface**, **Surface black** and **Surface white**: how the pattern is read.
+- **Surface in glow**: how much the pattern shows in the floor glow.
+
+:::note[Reflections]
+Layers to hit reflect without a surface pattern.
+:::
+
+### Floor glow
+
+With **Floor** on, the floor is lit by the particles and arcs above it.
+
+- **Floor glow**: how strong that light is.
+- **Floor brightness**: how much of the light the floor sends back.
+- **Floor glow size**: how wide the lit disc under the emitter is. It fades out towards its
+  edge.
+- **Floor glow softness**: the least height a particle's light is worked out from.
+- **Floor glow smoothing**: spreads each particle's light along its path over this many
+  seconds.
+- **Glow on layers**: lights the faces of layers to hit that turn towards the particles, as
+  a share of Floor glow. It works with Floor off.
+
+Layers to hit cast shadows on the lit floor.
+
+:::note[Floor glow]
+- Glow on layers is white whatever the layer's own colour.
+- A layer facing the camera is lit only when it and the particle system's layer are both 3D.
+:::
+
+### Lit particles
+
+Dust is lit by one light, of **Light colour**.
+
+- **Backlit brightness**: how much brighter dust looks with the light behind it. Below nought
+  it is brighter with the light in front.
+- **Grey jitter**: darkens each flake by its own amount.
+- **Composition lights**: lights dust with up to four of the composition's lights instead,
+  with no beam.
+- **Shades itself**: how much dust shades the dust behind it from each light.
+- **Sheen** and **Sheen sharpness**: a glint off a Dust flake's face, and how sharp it is.
+- **Beam width**: keeps the light to a beam this wide along its direction, through the
+  emitter.
+- **Beam edge softness**: how soft the beam's edge is.
+- **Beam streaks**: breaks the beam into streaks.
+- **Light distance**: spreads the beam from a lamp this far back and dims it with distance.
+- **Beam offset x**, **Beam offset y** and **Beam offset z**: move the beam off the emitter.
+- **Light direction x**, **Light direction y** and **Light direction z**: the way the light
+  shines.
+
+:::note[Lit particles]
+Composition lights are read where they sit in the composition. Area lights light as points,
+and falloff is not used.
+:::
+
+### Colour and light
+
+- **Birth colour**, **Second colour**, **Third colour** and **Death colour**: the colours of
+  Light and Wisp across a particle's life. Dust takes its colour from Birth colour.
+- **Second colour at** and **Third colour at**: where in the life the two middle colours sit.
+- **Brightness**: in stops.
+- **Whiten**: mixes Light and Wisp towards white.
+- **Automatic fade**: fades Light and Wisp in over their first 0.08 seconds and out over the
+  last 40% of their lives.
+
+### Heat
+
+Read by Sparks and Embers.
+
+- **Heat**: the temperature a particle starts at, from 800 kelvin at 0 to 3,000 at 100.
+- **Hotter while burning**: how much hotter it burns than it starts, in kelvin. Below nought
+  it burns cooler.
+- **Cooling**: how fast it cools. 50 is the grain's own rate, and each 25 doubles or halves it.
+- **Flame tint** and **Flame tint amount**: colours a particle while it burns.
+
+### Twinkle
+
+- **Twinkle**: how deeply a particle's light flickers. Light and Wisp always, Sparks and
+  Embers while they burn.
+- **Twinkle rate**: flickers a second.
+- **Lit at once**: above 0, a particle is lit for this share of each flicker and dark for the
+  rest.
+- **Tumble flash**: how deeply a particle's light pulses as it turns. Round particles only.
+- **Tumble rate**: how fast it turns.
+
+### By speed
+
+- **Speed tint**: how much of a particle's colour comes from its speed.
+- **Slow colour** and **Fast colour**: the colours at **Slow speed** and at **Fast speed**.
+- **Speed brightness**: above nought it dims slow particles, below nought fast ones.
+
+### Lens
+
+Particles off the focus plane are blurred, each by its own distance.
+
+- **Depth of field**: **Camera** reads the focus and aperture of the composition's camera,
+  with Composition camera on. **Own lens** reads the two rows below, on any layer. **Leave
+  to lens effects** draws every particle sharp.
+- **F-stop**: the aperture of Own lens.
+- **Focus distance**: where Own lens is focused, as a share of the distance to the emitter.
+- **Blades**: how many straight edges the blur has. 0 is round.
+- **Blade rotation**: turns them.
+- **Roundness**: rounds the edges.
+- **Squeeze**: stretches the blur sideways above 1 and upright below it.
+- **Edge squash**: clips the blur towards the edges of the frame.
+- **Rim brightness**: brightens the blur's edge.
+- **Rings**: draws rings inside the blur.
+- **Colour fringing**: colours the blur's edge.
+- **Blur swirl**: stretches the blur round the middle of the frame.
+- **Display**: **Depth** draws each pixel's distance from the camera in metres, the mean of
+  the particles there weighted by their light, and 10,000 where there are none. **Motion**
+  draws how far each pixel moves while the shutter is open, in composition pixels, x in red
+  and y in green.
+
+The shape rows act more strongly the further a particle is out of focus. A layer with a
+Physical Particulate is never blurred again by the camera's depth of field.
+
+In a [node graph](/use/node-graphs/#wires) Depth and Motion are sockets
+of their own, for a lens effect to read.
+
+### Time and quality
+
+- **Simulation speed**: how fast the particles move against the composition, births
+  included. It can be keyframed. At 0 they stop where they are.
+- **Keep blur length**: at 100%, each particle's motion blur stays as long as it is at a
+  Simulation speed of 100%, whatever Simulation speed is.
+- **Shutter phase**: where in the frame the particles are worked out to, as an angle.
+- **Blur quality**: how finely a blurred particle is drawn along its path.
+- **Step rate**: how many times a second the particles are stepped.
+- **Smart steps**: Light, Wisp and Dust take longer steps where nothing near them changes
+  quickly.
+- **World scale**: how many pixels a metre of the physics is drawn as.
+
+Motion blur is drawn while the composition's motion blur and the layer's switch are both on,
+over the composition's shutter. It follows each particle's path through the frame's steps,
+bounces and swirls included.
+
+## Classic effects on open
+
+A Particulate saved on Classic is converted to Physical when its project opens, and when a
+preset or a template that holds one is applied. Its keyframes are carried across, each key
+worked out again. The status line tells you how many effects were converted and how many
+need a check. The effect card lists the affected settings.
+
+| Classic | Physical |
+| --- | --- |
+| Point, Mask path, Sphere, Layer | The same Shape. A Sphere is Filled, and a Layer emits by Brightness. |
+| Line | A Box of no height or depth. |
+| Ellipse, Ellipse outline | A Circle that faces the camera, with Circle width and Circle height. An Ellipse is Filled. |
+| Rectangle, Rectangle outline, Box | A Box. A Rectangle outline has Box outline on. |
+| Emit rate, Initial speed, Life, Size and their jitters | Birth rate, Speed, Life, Size and their jitters. |
+| Direction, Direction z, Spread, Spread z | Direction, Tilt, Spread and Fan depth. |
+| The Bursts group | Burst and its rows in Timing. |
+| Gravity, Drag | Gravity, at 600 pixels to the metre, and a Weight that carries a particle as far. |
+| Wind x, Wind y and Wind z | Wind speed, Wind direction and Wind lean. |
+| The Turbulence rows | Turbulence strength, Turbulence swirl size and Turbulence change speed. |
+| Attractor, Vortex, Sphere | Force, Second force and Third force as Pull or Push, Vortex and Push, at the field's place. |
+| The Edges and Flock groups | The Edges and Flock groups. |
+| Collide with, All 3D layers, Ground | Layer to hit, All 3D layers and Floor, with On contact, Bounce and Friction. |
+| Sparks from Death or Bounce | Event, On death or On contact. |
+| Sparks from Flight | Shed grains, with Spark life carried over to Shed grain life. |
+| Density layer and Map placement | Emitter layer with density enabled and the same Map placement. |
+| Mode at Disc | Round particles with the original Feather value and animation. |
+| Mode at Sprite | Particle shape at Sprite. |
+| Mode at Streak | Round particles with animated Ribbon length, up to 32 frames. Projects use the composition frame rate. Standalone presets assume 30 fps. |
+
+These settings carry over unchanged, including the Sprite, Rotation, Over life, Variation
+and Trails groups, Follow, Mask path, Colour mixing, Particle blend, Composition camera,
+Seed and the Compositing rows. Physical's four colours are set to white, and its fades,
+Early stir, Bounce jitter, Bounce scatter and Shatter chance to 0. Its other rows start at
+their defaults.
+
+Renamed controls keep their wires. For Direction, Direction z, Gravity and Ground height,
+Lumit inserts a Math node to convert a wired value to the new units. A wire that needs
+several controls to work together, such as Wind x, can be lost. An expression on Direction
+such as `time * 10` becomes `(time * 10) + 90`. An expression that cannot be converted,
+such as one on Drag, stays as written. Check the effect card for affected controls.
+
+Keep a copy of the original project. The new simulation can change motion and appearance
+even when every control converts. Check key frames before saving. For **Points sample**
+and **Layer points**, add [Bake points](/effects/points/bake-points/) below Particulate
+and bake the stream. Older versions of Lumit cannot reproduce this simulation.
+
+## Presets
+
+On the effect's heading menu, under **Presets**. Each sets rows
+of the effect and leaves the rest of it as it is.
+
+| Presets | Set |
+| --- | --- |
+| **Stream**, **Spout**, **Burst**, **Shockwave**, **Downpour**, **Trace the mask** | How the emitter gives birth: its rate, duration, direction, spread and speed, and for the last two its shape. |
+| **Fine grain**, **Soft glow**, **Streaks**, **Comet tails**, **Twinklers** | A particle's size, life, edge, fades and ribbon, and for the last its Twinkle. |
+| **Ember**, **Ocean**, **Orchid**, **Lime**, **Gold leaf**, **Moonlight**, **Rose**, **Copper** | The four colours and where the middle two sit, Heat and the flame tint. |
+| **No forces**, **Heavy**, **Float**, **Gale**, **Spin**, **Pull in**, **Slowed burst** | Gravity, Wind speed and Wind lean, Turbulence strength, Swirliness and Turbulence build-up and the Force group go back to their defaults. The preset then sets its own rows, Weight among them. |
+| **Air blast**, **Heat column**, **Exhaust**, **Lazy eddies** | A Simulated atmosphere: its box, blast, heat source, churn and Weight. Particles push air and Particles warm air are set to 0. |
 
 ## Related
 
+- [Force](/effects/generate/force/)
+- [Sparks with heat and weight](/tutorials/particle-sparks/)
+- [Smoke in a simulated atmosphere](/tutorials/particle-smoke/)
+- [Particles through a camera](/tutorials/particle-camera/)
+- [The particle designer](/use/particle-designer/)
+- [Design a particle system](/tutorials/particle-designer/)
 - [Clone to points](/effects/points/clone-to-points/)
 - [Connect points](/effects/points/connect-points/)
 - [Trail](/effects/points/trail/)

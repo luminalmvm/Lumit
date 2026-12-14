@@ -249,10 +249,12 @@ pub fn slices(rgba: &mut [f32], w: u32, h: u32, p: &SlicesParams) {
 pub const SLICES_LOOKS: &[EffectPreset] = &[
     EffectPreset {
         name: "Slices",
+        scope: None,
         values: &[],
     },
     EffectPreset {
         name: "Slice glitch",
+        scope: None,
         values: &[
             ("count", Float(24.0)),
             ("random", Bool(true)),

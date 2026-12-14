@@ -81,42 +81,6 @@ struct Step {
     _f: f32,
 };
 
-const K_WALLS: u32 = 0u;
-const K_RECT: u32 = 1u;
-const K_SHAPES: u32 = 2u;
-const K_FLOOR: u32 = 3u;
-const K_MODEL: u32 = 4u;
-
-struct Collider {
-    // This layer's pixels to the collider's own, by rows, at the frame's end.
-    // For a model, to the cells of its box of distances.
-    from0: vec4<f32>,
-    from1: vec4<f32>,
-    from2: vec4<f32>,
-    to0: vec4<f32>,
-    to1: vec4<f32>,
-    to2: vec4<f32>,
-    // The same at the frame's start, so what moves sweeps through the frame.
-    was_from0: vec4<f32>,
-    was_from1: vec4<f32>,
-    was_from2: vec4<f32>,
-    was_to0: vec4<f32>,
-    was_to1: vec4<f32>,
-    was_to2: vec4<f32>,
-    // Its box, in the pixels its edges are in.
-    lo: vec2<f32>,
-    hi: vec2<f32>,
-    kind: u32,
-    first: u32,
-    n: u32,
-    // Walls: how wide a cell of their grid is.
-    cell: f32,
-    // A model's box of distances: where it starts in `sdf`, and its cells. For
-    // walls, where their grid's cell starts and items are in `edges`, and its
-    // cells across and down.
-    grid: vec4<u32>,
-};
-
 @group(3) @binding(0) var<uniform> st: Step;
 @group(3) @binding(1) var<storage, read_write> sa: State;
 @group(3) @binding(2) var<storage, read_write> sb: State;
@@ -190,16 +154,7 @@ fn sim_curl(at: vec3<f32>) -> vec3<f32> {
     return vec3<f32>(c.y - b.z, a.z - c.x, b.x - a.y);
 }
 
-const CELLS_SIDE: i32 = 64;
-const CELL_WORDS: u32 = 7u;
-// What one unit of a cell's sums stands for: of its side, and px@comp a second.
-const CELL_PLACE: f32 = 1023.0;
 const CELL_SPEED: f32 = 0.5;
-
-fn sim_cell(c: vec3<i32>) -> u32 {
-    let m = ((c % CELLS_SIDE) + CELLS_SIDE) % CELLS_SIDE;
-    return (u32(m.x) + u32(m.y) * 64u + u32(m.z) * 4096u) * CELL_WORDS;
-}
 
 @compute @workgroup_size(64)
 fn sim_flock_add(@builtin(global_invocation_id) gid: vec3<u32>) {
@@ -211,79 +166,7 @@ fn sim_flock_add(@builtin(global_invocation_id) gid: vec3<u32>) {
     if ((q.flags & F_HELD) != 0u) {
         return;
     }
-    let g = q.at.xyz / st.flock_radius;
-    let f = floor(g);
-    let c = sim_cell(vec3<i32>(f));
-    let place = vec3<i32>((g - f) * CELL_PLACE);
-    let speed = vec3<i32>(clamp(q.vel.xyz * CELL_SPEED, vec3<f32>(-1023.0), vec3<f32>(1023.0)));
-    atomicAdd(&cells[c], 1);
-    atomicAdd(&cells[c + 1u], place.x);
-    atomicAdd(&cells[c + 2u], place.y);
-    atomicAdd(&cells[c + 3u], place.z);
-    atomicAdd(&cells[c + 4u], speed.x);
-    atomicAdd(&cells[c + 5u], speed.y);
-    atomicAdd(&cells[c + 6u], speed.z);
-}
-
-// == the CPU's flock in stepped.rs, read from the cells around the particle
-// rather than from each neighbour. A particle's own cell leaves it out.
-fn sim_steer(at: vec3<f32>, vel: vec3<f32>) -> vec3<f32> {
-    let r = st.flock_radius;
-    let home = vec3<i32>(floor(at / r));
-    var push = vec3<f32>(0.0, 0.0, 0.0);
-    var speed = vec3<f32>(0.0, 0.0, 0.0);
-    var mid = vec3<f32>(0.0, 0.0, 0.0);
-    var total = 0.0;
-    for (var z = -1; z <= 1; z = z + 1) {
-        for (var y = -1; y <= 1; y = y + 1) {
-            for (var x = -1; x <= 1; x = x + 1) {
-                let c = home + vec3<i32>(x, y, z);
-                let w = sim_cell(c);
-                var n = f32(atomicLoad(&cells[w]));
-                var place = vec3<f32>(
-                    f32(atomicLoad(&cells[w + 1u])),
-                    f32(atomicLoad(&cells[w + 2u])),
-                    f32(atomicLoad(&cells[w + 3u])),
-                );
-                var moving = vec3<f32>(
-                    f32(atomicLoad(&cells[w + 4u])),
-                    f32(atomicLoad(&cells[w + 5u])),
-                    f32(atomicLoad(&cells[w + 6u])),
-                );
-                if (x == 0 && y == 0 && z == 0) {
-                    let g = at / r;
-                    let own = vec3<f32>(vec3<i32>((g - floor(g)) * CELL_PLACE));
-                    n = n - 1.0;
-                    place = place - own;
-                    moving = moving - vec3<f32>(vec3<i32>(clamp(vel * CELL_SPEED, vec3<f32>(-1023.0), vec3<f32>(1023.0))));
-                }
-                if (n <= 0.0) {
-                    continue;
-                }
-                let middle = (vec3<f32>(c) + place / (n * CELL_PLACE)) * r;
-                let d = at - middle;
-                let len = length(d);
-                if (len >= r * 1.5) {
-                    continue;
-                }
-                if (len > 1e-3) {
-                    push = push + d * n * max(1.0 - len / r, 0.0) / len;
-                }
-                speed = speed + moving / CELL_SPEED;
-                mid = mid + middle * n;
-                total = total + n;
-            }
-        }
-    }
-    if (total <= 0.0) {
-        return vec3<f32>(0.0, 0.0, 0.0);
-    }
-    // Away from close ones, towards their speed and towards their middle, each
-    // the mean, the pull to the middle gentle so a flock streams along.
-    const STEER: f32 = 4.0;
-    return st.apart * STEER * STEER * r / total * push
-        + st.along * 2.0 * STEER * (speed / total - vel)
-        + st.together * 0.1 * STEER * STEER * (mid / total - at);
+    sim_flock_put(q.at.xyz, q.vel.xyz, st.flock_radius, CELL_SPEED);
 }
 
 fn sim_push(at: vec3<f32>, vel: vec3<f32>) -> vec3<f32> {
@@ -319,45 +202,12 @@ fn sim_push(at: vec3<f32>, vel: vec3<f32>) -> vec3<f32> {
     return a;
 }
 
-// A model's distance at cell `g`, by its eight neighbours. Out of its box, far.
-fn sim_distance(c: u32, g: vec3<f32>) -> f32 {
-    let size = colliders[c].grid.yzw;
-    let top = vec3<f32>(size) - vec3<f32>(1.0, 1.0, 1.0);
-    if (any(g < vec3<f32>(0.0, 0.0, 0.0)) || any(g >= top)) {
-        return 1e9;
-    }
-    let f = floor(g);
-    let x = g - f;
-    let i = vec3<u32>(f);
-    let base = colliders[c].grid.x + i.x + i.y * size.x + i.z * size.x * size.y;
-    let dy = size.x;
-    let dz = size.x * size.y;
-    let y0 = mix(mix(sdf[base], sdf[base + 1u], x.x), mix(sdf[base + dy], sdf[base + dy + 1u], x.x), x.y);
-    let y1 = mix(mix(sdf[base + dz], sdf[base + dz + 1u], x.x), mix(sdf[base + dz + dy], sdf[base + dz + dy + 1u], x.x), x.y);
-    return mix(y0, y1, x.z);
+fn sim_word(i: u32) -> u32 {
+    return edges[i];
 }
 
-struct SimHit {
-    // How far along the move, nought when it started inside, above one for no hit.
-    s: f32,
-    // The normal on the side it came from.
-    n: vec3<f32>,
-    which: u32,
-    // Where it hit, on the collider where this step leaves it, and how fast the
-    // collider is going there.
-    at: vec3<f32>,
-    moving: vec3<f32>,
-    // How far out to go, when it started inside.
-    out: f32,
-};
-
-fn sim_edge(e: u32) -> vec4<f32> {
-    return vec4<f32>(
-        bitcast<f32>(edges[e * 4u]),
-        bitcast<f32>(edges[e * 4u + 1u]),
-        bitcast<f32>(edges[e * 4u + 2u]),
-        bitcast<f32>(edges[e * 4u + 3u]),
-    );
+fn sim_sdf(i: u32) -> f32 {
+    return sdf[i];
 }
 
 fn sim_inside(c: u32, x: f32, y: f32) -> bool {
@@ -379,91 +229,6 @@ fn sim_inside(c: u32, x: f32, y: f32) -> bool {
     return odd;
 }
 
-fn sim_own(c: u32, pose: f32, q: vec4<f32>) -> vec3<f32> {
-    return vec3<f32>(
-        dot(mix(colliders[c].was_from0, colliders[c].from0, pose), q),
-        dot(mix(colliders[c].was_from1, colliders[c].from1, pose), q),
-        dot(mix(colliders[c].was_from2, colliders[c].from2, pose), q),
-    );
-}
-
-fn sim_back(c: u32, pose: f32, own: vec3<f32>) -> vec3<f32> {
-    let q = vec4<f32>(own, 1.0);
-    return vec3<f32>(
-        dot(mix(colliders[c].was_to0, colliders[c].to0, pose), q),
-        dot(mix(colliders[c].was_to1, colliders[c].to1, pose), q),
-        dot(mix(colliders[c].was_to2, colliders[c].to2, pose), q),
-    );
-}
-
-fn sim_moving(c: u32, own: vec3<f32>) -> vec3<f32> {
-    if (st.h <= 0.0) {
-        return vec3<f32>(0.0, 0.0, 0.0);
-    }
-    return (sim_back(c, st.pose1, own) - sim_back(c, st.pose0, own)) / st.h;
-}
-
-// The first thing a move meets from a surface: `pose_a` is where the collider
-// was as the move began, which a later bounce of one step takes from its end.
-fn sim_model(c: u32, pose_a: f32, a1: vec4<f32>, b1: vec4<f32>, best: ptr<function, SimHit>) {
-    let ga = sim_own(c, pose_a, a1);
-    let gb = sim_own(c, st.pose1, b1);
-    let seg = gb - ga;
-    let size = vec3<f32>(colliders[c].grid.yzw) - vec3<f32>(1.0, 1.0, 1.0);
-    var t0 = 0.0;
-    var t1 = 1.0;
-    for (var k = 0u; k < 3u; k = k + 1u) {
-        if (abs(seg[k]) < 1e-9) {
-            if (ga[k] < 0.0 || ga[k] >= size[k]) {
-                return;
-            }
-        } else {
-            let p = (0.0 - ga[k]) / seg[k];
-            let q = (size[k] - ga[k]) / seg[k];
-            t0 = max(t0, min(p, q));
-            t1 = min(t1, max(p, q));
-        }
-    }
-    if (t0 > t1) {
-        return;
-    }
-    // Each step as long as the distance says is safe, so a thin wall stops a
-    // fast particle.
-    let len = max(length(seg), 1e-6);
-    var t = t0;
-    var d = 1.0;
-    for (var k = 0u; k < 8u; k = k + 1u) {
-        d = sim_distance(c, ga + seg * t);
-        if (d <= 0.0 || t >= t1) {
-            break;
-        }
-        t = min(t + max(d, 0.5) / len, t1);
-    }
-    if (d > 0.0 || t >= (*best).s) {
-        return;
-    }
-    let at = ga + seg * t;
-    let e = 0.5;
-    let g = vec3<f32>(
-        sim_distance(c, at + vec3<f32>(e, 0.0, 0.0)) - sim_distance(c, at - vec3<f32>(e, 0.0, 0.0)),
-        sim_distance(c, at + vec3<f32>(0.0, e, 0.0)) - sim_distance(c, at - vec3<f32>(0.0, e, 0.0)),
-        sim_distance(c, at + vec3<f32>(0.0, 0.0, e)) - sim_distance(c, at - vec3<f32>(0.0, 0.0, e)),
-    );
-    // A gradient in cells comes back through the transpose.
-    let n = colliders[c].from0.xyz * g.x + colliders[c].from1.xyz * g.y + colliders[c].from2.xyz * g.z;
-    let n_len = length(n);
-    if (n_len <= 1e-9 || n_len >= 1e6) {
-        return;
-    }
-    (*best).s = t;
-    (*best).n = n / n_len;
-    (*best).which = c;
-    (*best).at = sim_back(c, st.pose1, at);
-    (*best).moving = sim_moving(c, at);
-    // Started inside: out by as far as it had gone in.
-    (*best).out = select(0.0, -d * length(colliders[c].to0.xyz), t <= t0 && t0 == 0.0);
-}
-
 fn sim_first(a: vec3<f32>, b: vec3<f32>, pose_a: f32) -> SimHit {
     var best: SimHit;
     best.s = 2.0;
@@ -474,69 +239,15 @@ fn sim_first(a: vec3<f32>, b: vec3<f32>, pose_a: f32) -> SimHit {
     best.out = 0.0;
     let a1 = vec4<f32>(a, 1.0);
     let b1 = vec4<f32>(b, 1.0);
+    let span = vec3<f32>(st.pose0, st.pose1, st.h);
     for (var c = 0u; c < st.colliders; c = c + 1u) {
         let kind = colliders[c].kind;
         if (kind == K_MODEL) {
-            sim_model(c, pose_a, a1, b1, &best);
+            sim_model(c, pose_a, a1, b1, span, &best);
             continue;
         }
         if (kind == K_WALLS) {
-            // Walls are across and down only, and found through their grid, which
-            // sits where they end the frame. Walls that moved see the move from
-            // there, so they can't step past what they come up against.
-            let moved = any(colliders[c].was_from0 != colliders[c].from0)
-                || any(colliders[c].was_from1 != colliders[c].from1)
-                || any(colliders[c].was_from2 != colliders[c].from2);
-            var pa = a;
-            var pb = b;
-            if (moved) {
-                pa = sim_back(c, 1.0, sim_own(c, pose_a, a1));
-                pb = sim_back(c, 1.0, sim_own(c, st.pose1, b1));
-            }
-            let lo = min(pa.xy, pb.xy);
-            let hi = max(pa.xy, pb.xy);
-            if (hi.x < colliders[c].lo.x || lo.x > colliders[c].hi.x || hi.y < colliders[c].lo.y || lo.y > colliders[c].hi.y) {
-                continue;
-            }
-            let r = pb.xy - pa.xy;
-            let g = colliders[c].grid;
-            let last = vec2<i32>(i32(g.z) - 1, i32(g.w) - 1);
-            let from_cell = clamp(vec2<i32>(floor((lo - colliders[c].lo) / colliders[c].cell)), vec2<i32>(0, 0), last);
-            let to_cell = clamp(vec2<i32>(floor((hi - colliders[c].lo) / colliders[c].cell)), vec2<i32>(0, 0), last);
-            for (var cy = from_cell.y; cy <= to_cell.y; cy = cy + 1) {
-                for (var cx = from_cell.x; cx <= to_cell.x; cx = cx + 1) {
-                    let cell = u32(cy) * g.z + u32(cx);
-                    let end = edges[g.x + cell + 1u];
-                    for (var it = edges[g.x + cell]; it < end; it = it + 1u) {
-                        let v = sim_edge(colliders[c].first + edges[g.y + it]);
-                        let w = v.zw - v.xy;
-                        let den = r.x * w.y - r.y * w.x;
-                        if (abs(den) < 1e-12) {
-                            continue;
-                        }
-                        let qp = v.xy - pa.xy;
-                        let s = (qp.x * w.y - qp.y * w.x) / den;
-                        let u = (qp.x * r.y - qp.y * r.x) / den;
-                        if (s >= 0.0 && s <= 1.0 && u >= 0.0 && u <= 1.0 && s < best.s) {
-                            var n = normalize(vec2<f32>(-w.y, w.x));
-                            if (dot(pa.xy - v.xy, n) < 0.0) {
-                                n = -n;
-                            }
-                            best.s = s;
-                            best.n = vec3<f32>(n, 0.0);
-                            best.which = c;
-                            best.at = a + (b - a) * s;
-                            best.moving = vec3<f32>(0.0, 0.0, 0.0);
-                            best.out = 0.0;
-                            if (moved) {
-                                let own = mix(sim_own(c, pose_a, a1), sim_own(c, st.pose1, b1), s);
-                                best.at = sim_back(c, st.pose1, own);
-                                best.moving = sim_moving(c, own);
-                            }
-                        }
-                    }
-                }
-            }
+            sim_walls(c, a, b, pose_a, span, &best);
             continue;
         }
         // A surface: its card is where its own z is nought. The move starts
@@ -561,7 +272,7 @@ fn sim_first(a: vec3<f32>, b: vec3<f32>, pose_a: f32) -> SimHit {
         best.n = z / (length(z) * sign(pz));
         best.which = c;
         best.at = sim_back(c, st.pose1, on);
-        best.moving = sim_moving(c, on);
+        best.moving = sim_moving(c, on, span);
         best.out = 0.0;
     }
     return best;
@@ -593,7 +304,7 @@ fn sim_move(@builtin(global_invocation_id) gid: vec3<u32>) {
         if (st.flock_radius > 0.0) {
             // A flock turns a particle and leaves its speed as it was.
             let was = length(v0);
-            let turned = v0 + sim_steer(q.at.xyz, q.vel.xyz) * st.h;
+            let turned = v0 + sim_steer(q.at.xyz, q.vel.xyz, st.flock_radius, CELL_SPEED, vec3<f32>(st.apart, st.along, st.together)) * st.h;
             let now = length(turned);
             if (now > 1e-6) {
                 v0 = turned * (was / now);

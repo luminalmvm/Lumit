@@ -1,0 +1,40 @@
+{
+  "format": 1,
+  "name": "Bokeh drift",
+  "effects": [
+    {"id": "ee6cbd33-7b6f-528e-8da1-9764c03ab5a8", "effect": {"namespace": "Builtin", "match_name": "particulate", "version": 2}, "enabled": true,
+      "params": [
+        {"id": "in_scene", "value": {"Bool": true}},
+        {"id": "material", "value": {"Choice": 0}},
+        {"id": "emitter_shape", "value": {"Choice": 2}},
+        {"id": "emitter_size", "value": {"Float": {"animation": {"Static": 1900.0}}}},
+        {"id": "box_height", "value": {"Float": {"animation": {"Static": 55.0}}}},
+        {"id": "box_depth", "value": {"Float": {"animation": {"Static": 100.0}}}},
+        {"id": "emitter_depth", "value": {"Float": {"animation": {"Static": 1400.0}}}},
+        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 25.0}}}},
+        {"id": "warm_up", "value": {"Float": {"animation": {"Static": 6.0}}}},
+        {"id": "particle_speed", "value": {"Float": {"animation": {"Static": 40.0}}}},
+        {"id": "launch_spread", "value": {"Float": {"animation": {"Static": 180.0}}}},
+        {"id": "particle_life", "value": {"Float": {"animation": {"Static": 8.0}}}},
+        {"id": "particle_size", "value": {"Float": {"animation": {"Static": 1.3}}}},
+        {"id": "life_opacity", "value": {"Curve": [[0.0, 0.0], [0.15, 1.0], [0.7, 1.0], [1.0, 0.0]]}},
+        {"id": "turbulence", "value": {"Float": {"animation": {"Static": 60.0}}}},
+        {"id": "turbulence_size", "value": {"Float": {"animation": {"Static": 800.0}}}},
+        {"id": "depth_of_field", "value": {"Choice": 1}},
+        {"id": "lens_f_stop", "value": {"Float": {"animation": {"Static": 1.2}}}},
+        {"id": "lens_focus", "value": {"Float": {"animation": {"Static": 30.0}}}},
+        {"id": "disc_blades", "value": {"Float": {"animation": {"Static": 7.0}}}},
+        {"id": "disc_roundness", "value": {"Float": {"animation": {"Static": 60.0}}}},
+        {"id": "disc_rim", "value": {"Float": {"animation": {"Static": 35.0}}}},
+        {"id": "birth_colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 0.75}}, {"animation": {"Static": 0.45}}, {"animation": {"Static": 1.0}}]}},
+        {"id": "second_colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 0.55}}, {"animation": {"Static": 0.6}}, {"animation": {"Static": 1.0}}]}},
+        {"id": "third_colour", "value": {"Colour": [{"animation": {"Static": 0.6}}, {"animation": {"Static": 0.55}}, {"animation": {"Static": 1.0}}, {"animation": {"Static": 1.0}}]}},
+        {"id": "death_colour", "value": {"Colour": [{"animation": {"Static": 0.4}}, {"animation": {"Static": 0.7}}, {"animation": {"Static": 1.0}}, {"animation": {"Static": 1.0}}]}},
+        {"id": "second_colour_at", "value": {"Float": {"animation": {"Static": 30.0}}}},
+        {"id": "third_colour_at", "value": {"Float": {"animation": {"Static": 65.0}}}},
+        {"id": "brightness", "value": {"Float": {"animation": {"Static": 2.0}}}},
+        {"id": "particle_blend", "value": {"Choice": 6}},
+        {"id": "seed", "value": {"Seed": 28}}
+      ]}
+  ]
+}

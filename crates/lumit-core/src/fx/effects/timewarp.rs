@@ -516,10 +516,12 @@ impl EffectDef for TimewarpDef {
         &[
             EffectPreset {
                 name: "Half speed",
+                scope: None,
                 values: &[("speed", PresetValue::Float(50.0))],
             },
             EffectPreset {
                 name: "Quarter speed",
+                scope: None,
                 values: &[
                     ("speed", PresetValue::Float(25.0)),
                     ("quality", PresetValue::Choice(2)),
@@ -527,6 +529,7 @@ impl EffectDef for TimewarpDef {
             },
             EffectPreset {
                 name: "Slow motion with blur",
+                scope: None,
                 values: &[
                     ("speed", PresetValue::Float(30.0)),
                     ("motion_blur", PresetValue::Bool(true)),
@@ -534,6 +537,7 @@ impl EffectDef for TimewarpDef {
             },
             EffectPreset {
                 name: "Speed ramp",
+                scope: None,
                 values: &[(
                     "speed",
                     PresetValue::Keys(&[(0.0, 100.0), (0.5, 20.0), (1.5, 20.0), (2.0, 100.0)]),
@@ -541,6 +545,7 @@ impl EffectDef for TimewarpDef {
             },
             EffectPreset {
                 name: "Fast forward blur",
+                scope: None,
                 values: &[
                     ("speed", PresetValue::Float(400.0)),
                     ("method", PresetValue::Choice(0)),

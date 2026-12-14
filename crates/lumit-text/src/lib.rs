@@ -20,6 +20,7 @@ mod block_key;
 mod blur;
 pub mod fonts;
 pub mod restyle;
+pub mod seed;
 mod styled;
 pub mod vertical;
 
