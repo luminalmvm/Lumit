@@ -48,10 +48,12 @@ fn phys_trace_flush(t: ptr<function, PhysTrace>) {
         return;
     }
     if (q.hit < 0.0) {
-        phys_trail_step(&(*t).trail, q.pa, q.pb, q.ta, q.h, glow.xyz, glow.w);
+        var trail = q.trail;
+        phys_trail_step(&trail, q.pa, q.pb, q.ta, q.h, glow.xyz, glow.w);
+        (*t).trail = trail;
         return;
     }
-    phys_trail_cut(&(*t).trail);
+    phys_trace_close(t);
     let tc = q.h * q.hit + q.ta;
     phys_path(q.pa, q.pc, q.ta, tc, glow.xyz, glow.w);
     if (q.rest) {
@@ -60,5 +62,7 @@ fn phys_trace_flush(t: ptr<function, PhysTrace>) {
 }
 
 fn phys_trace_close(t: ptr<function, PhysTrace>) {
-    phys_trail_cut(&(*t).trail);
+    var trail = (*t).trail;
+    phys_trail_cut(&trail);
+    (*t).trail = trail;
 }
