@@ -33,6 +33,22 @@ const MAX_PICTURE: u64 = 2 << 20;
 const SCRIPT_TOOL: &str = "script_run";
 const SCRIPT_SCHEMA: &str = r#"{"type":"object","properties":{"source":{"type":"string","description":"The script, as lumit-cli run takes it, with the lumit object and After Effects' objects"},"name":{"type":"string","description":"What its undo step is called"}},"required":["source"],"additionalProperties":false}"#;
 
+const INSTRUCTIONS: &str = r#"Headless (lumit-cli mcp --project <file>) edits that .lum file with no Viewer. Live (lumit-cli mcp) edits the project open in Lumit, and the user sees each edit.
+
+Look first: project_info, comp_list, then comp_get and layer_read on what you will touch. Change only what was asked, and keep other layers, effects and ids.
+
+Saving: nothing is written until project_save, and project_info says whether there are unsaved changes. Save when the work is meant to be kept (new work, or an edit asked for), to the path they named if any, and tell them the path project_save answers. Do not save when they say not to. Headless, unsaved work is lost when the server stops.
+
+Ids: names can repeat, so use the layer ids comp_get gives. effect_add answers the effect's id; effect_get, effect_set and effect_remove take that id or the name it shows, not its kind. A menu takes an option's label or number from 0, and effect_get lists them. docs.lumitlab.com/effects/ explains each effect.
+
+Time: tool times are comp frames, or seconds as {num, den}. layer_keys and effect_set take keys in comp time and put them on the layer's own clock, so do not add start_offset yourself. layer_read and layer_write fields are on the layer's clock, in seconds as [num, den].
+
+Units: opacity is 0 to 100. Layer scale is per cent and can go past 100. comp_frame's scale is 0 to 1, and its out must be in the project's folder. A solid's colour in layer_add is picker RGB, 0 to 1. Other colours (fills, shape items, effects, comp backgrounds) are linear-light RGBA, 0 to 1.
+
+Text: layer_add with kind text takes text and size, and centres the words. After new words in layer_write, pass recentre: true, or they sit off centre. A font that is not installed falls back to the built-in one. Unknown fields are kept but do nothing. Warnings in the answer name both.
+
+Shapes: one item holds its path, fill and stroke; later items draw over earlier ones. Trim is an item after the art: {modifier: "trim", start, end} in per cent."#;
+
 type Failure = (i64, String, Option<Value>);
 
 /// The reply to one message, `line`, or `None` when it needs none, as a
@@ -125,11 +141,13 @@ fn outcome(method: &str, params: &Value, host: Result<&dyn Host, &str>) -> Resul
                 "protocolVersion": version,
                 "capabilities": capabilities,
                 "serverInfo": server_info(),
+                "instructions": INSTRUCTIONS,
             }))
         }
         "server/discover" => Ok(json!({
             "supportedVersions": supported(),
             "capabilities": capabilities,
+            "instructions": INSTRUCTIONS,
             "_meta": { "io.modelcontextprotocol/serverInfo": server_info() },
             "ttlMs": KEEP_MS,
             "cacheScope": "public",
