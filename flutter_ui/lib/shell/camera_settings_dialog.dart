@@ -22,7 +22,10 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
 
+import 'package:lumit_flutter/src/rust/api/lens.dart';
+
 import '../l10n/strings.dart';
+import '../panels/lens_window.dart';
 import '../state/staged_edit.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -105,7 +108,12 @@ class _CameraSettingsBodyState extends State<_CameraSettingsBody> {
   double _fStop = 0;
 
   /// The presets, read once: the list is the same for the life of the process.
-  late final List<double> _presets = cameraPresetsMm().toList();
+  late final List<double> _presets;
+  late final Map<int, String> _builtIn;
+
+  late final Map<int, String> _lensNames;
+
+  BridgeCameraLensChoice? _cameraLens;
 
   @override
   void initState() {
@@ -120,6 +128,10 @@ class _CameraSettingsBodyState extends State<_CameraSettingsBody> {
     _focus = staticCameraValue(widget.channels.focusDistance);
     _aperture = staticCameraValue(widget.channels.aperture);
     _blur = staticCameraValue(widget.channels.blurLevel);
+    _presets = cameraPresetsMm().toList();
+    _builtIn = libraryLensNames().asMap();
+    _lensNames = {for (final o in cameraLensOptions()) o.model: o.name};
+    _cameraLens = widget.layer.getCameraLens();
     _recompute();
   }
 
@@ -189,7 +201,7 @@ class _CameraSettingsBodyState extends State<_CameraSettingsBody> {
   /// only the still channels that actually moved - an animated one is never
   /// among them.
   void _write() {
-    widget.layer.setCameraSettings(
+    widget.layer.setCameraSettingsAndLens(
       settings: BridgeCameraSettings(
         twoNode: _twoNode,
         depthOfField: _depthOfField,
@@ -197,6 +209,7 @@ class _CameraSettingsBodyState extends State<_CameraSettingsBody> {
         filmSizeMm: _filmMm,
         pxPerMetre: _pxPerMetre,
       ),
+      lens: _cameraLens,
     );
     final props = <BridgeTransformProp>[];
     final values = <BridgeScalar>[];
@@ -229,44 +242,68 @@ class _CameraSettingsBodyState extends State<_CameraSettingsBody> {
           onClose: () => widget.onDone(false),
           keyPrefix: 'camera',
         ),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(
-              dialogPadding, dialogPadding, dialogPadding, 10),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _row(t, l10n.cameraType, _typeRow(t)),
-              _row(t, l10n.exportPreset, _presetRow(t)),
-              _row(t, l10n.cameraUnits, _unitsRow(t)),
-            ],
+        Flexible(
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(
+                      dialogPadding, dialogPadding, dialogPadding, 10),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      _row(t, l10n.cameraType, _typeRow(t)),
+                      _row(t, l10n.exportPreset, _presetRow(t)),
+                      _row(t, l10n.cameraUnits, _unitsRow(t)),
+                    ],
+                  ),
+                ),
+                dialogSection(t, l10n.cameraOptions, [
+                  _row(t, l10n.sourceZoom,
+                      _distanceRow(t, 'zoom', _zoom, _setZoom)),
+                  _row(t, l10n.cameraAngleOfView, _angleRow(t)),
+                  _row(t, l10n.cameraFilmSize, _filmRow(t)),
+                  _row(t, l10n.cameraFocalLength, _focalRow(t)),
+                  _row(t, l10n.cameraPixelsPerMetre, _metreRow(t)),
+                ]),
+                dialogSection(t, l10n.cameraDepthOfField, [
+                  _row(t, l10n.cameraDepthOfField, _depthRow(t)),
+                  _row(
+                      t,
+                      l10n.cameraFocusDistance,
+                      _distanceRow(t, 'focus', _focus,
+                          (v) => setState(() => _focus = v))),
+                  _row(t, l10n.cameraLockToZoom, _lockRow(t)),
+                  // A finer drag than the two distances above it: an aperture is a
+                  // fraction of their size, and the F-stop beside it swings on it.
+                  _row(
+                      t,
+                      l10n.cameraAperture,
+                      _distanceRow(t, 'aperture', _aperture, _setAperture,
+                          min: 0, speed: 0.5)),
+                  _row(t, l10n.cameraFStop, _fStopRow(t)),
+                  _row(t, l10n.cameraBlurLevel, _blurRow(t)),
+                ]),
+                dialogSection(t, l10n.cameraLens, [
+                  _row(t, l10n.cameraLens, _lensRow(t)),
+                  dialogRow(t, l10n.cameraLensDrives, _drivesRow(t),
+                      labelColumn: cameraLabelColumn,
+                      gap: cameraRowGap,
+                      minHeight: cameraRowHeight,
+                      dimmed: _cameraLens == null),
+                  dialogRow(t, l10n.cameraLensCharacter, _characterRow(t),
+                      labelColumn: cameraLabelColumn,
+                      gap: cameraRowGap,
+                      minHeight: cameraRowHeight,
+                      dimmed: _cameraLens == null),
+                ]),
+              ],
+            ),
           ),
         ),
-        dialogSection(t, l10n.cameraOptions, [
-          _row(t, l10n.sourceZoom, _distanceRow(t, 'zoom', _zoom, _setZoom)),
-          _row(t, l10n.cameraAngleOfView, _angleRow(t)),
-          _row(t, l10n.cameraFilmSize, _filmRow(t)),
-          _row(t, l10n.cameraFocalLength, _focalRow(t)),
-          _row(t, l10n.cameraPixelsPerMetre, _metreRow(t)),
-        ]),
-        dialogSection(t, l10n.cameraDepthOfField, [
-          _row(t, l10n.cameraDepthOfField, _depthRow(t)),
-          _row(
-              t,
-              l10n.cameraFocusDistance,
-              _distanceRow(
-                  t, 'focus', _focus, (v) => setState(() => _focus = v))),
-          _row(t, l10n.cameraLockToZoom, _lockRow(t)),
-          // A finer drag than the two distances above it: an aperture is a
-          // fraction of their size, and the F-stop beside it swings on it.
-          _row(
-              t,
-              l10n.cameraAperture,
-              _distanceRow(t, 'aperture', _aperture, _setAperture,
-                  min: 0, speed: 0.5)),
-          _row(t, l10n.cameraFStop, _fStopRow(t)),
-          _row(t, l10n.cameraBlurLevel, _blurRow(t)),
-        ]),
         dialogFooter(
           t,
           keyPrefix: 'camera',
@@ -531,6 +568,129 @@ class _CameraSettingsBodyState extends State<_CameraSettingsBody> {
             Text(l10n.unitSymbolPercent, style: dialogMono(t)),
           ],
         );
+
+  void _pickLens(int? index) => setState(() {
+        if (index == null) {
+          _cameraLens = null;
+        } else if (index >= 0) {
+          _cameraLens = BridgeCameraLensChoice(
+              drives: _cameraLens?.drives ?? true,
+              lensModel: index,
+              character: _cameraLens?.character ?? 1);
+        }
+      });
+
+  Future<void> _editLens() async {
+    final was = _cameraLens;
+    final chosen = await pickLens(
+      context: context,
+      kept: was?.kept,
+      model: was?.lensModel ?? 0,
+      fstop: _aperture == null || _zoom == null ? null : _fStop,
+      keptLabel: l10n.lensKeptCamera,
+    );
+    if (chosen == null || !mounted) return;
+    setState(() => _cameraLens = BridgeCameraLensChoice(
+          drives: was?.drives ?? true,
+          lensModel: chosen.library ?? was?.lensModel ?? 0,
+          kept: chosen.lens,
+          character: was?.character ?? 1,
+        ));
+    if (chosen.fstop case final f?) {
+      _setAperture(cameraApertureForFStop(fStop: f, zoom: _zoom ?? 0));
+    }
+  }
+
+  Widget _lensRow(LumitTheme t) {
+    final lens = _cameraLens;
+    final kept = lens?.kept;
+    final models = <int?>[null, if (kept != null) -1, ..._lensNames.keys];
+    final selected = kept != null ? -1 : lens?.lensModel;
+    return Row(
+      children: [
+        Expanded(
+          child: SizedBox(
+            height: dialogControlHeight,
+            child: BareSearchDropdown(
+              key: const ValueKey('camera-lens'),
+              value: models.indexOf(selected),
+              options: [
+                l10n.none,
+                if (kept != null) kept.name,
+                ..._lensNames.values
+              ],
+              group: (name) {
+                if (name == l10n.none) return null;
+                if (name == kept?.name) return l10n.lensKeptCamera;
+                return _builtIn.containsValue(name)
+                    ? l10n.lensBuiltIn
+                    : l10n.effectPresets;
+              },
+              onChanged: (i) => _pickLens(models[i]),
+            ),
+          ),
+        ),
+        const SizedBox(width: 6),
+        SizedBox(
+          height: dialogControlHeight,
+          child: HouseButton(
+            key: const ValueKey('camera-edit-lens'),
+            padding: const EdgeInsets.symmetric(horizontal: 10),
+            onPressed: kept == null &&
+                    lens != null &&
+                    !_builtIn.containsKey(lens.lensModel)
+                ? null
+                : _editLens,
+            child: Text(l10n.fxEditLens),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _drivesRow(LumitTheme t) => Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: HouseCheckbox(
+          key: const ValueKey('camera-lens-drives'),
+          value: _cameraLens?.drives ?? false,
+          onChanged: _cameraLens == null
+              ? null
+              : (on) => setState(() => _cameraLens = BridgeCameraLensChoice(
+                  drives: on,
+                  lensModel: _cameraLens!.lensModel,
+                  kept: _cameraLens!.kept,
+                  character: _cameraLens!.character)),
+        ),
+      );
+
+  Widget _characterRow(LumitTheme t) => Row(
+        children: [
+          SizedBox(
+            width: cameraWell,
+            height: dialogControlHeight,
+            child: DragValueField(
+              key: const ValueKey('camera-lens-character'),
+              value: (_cameraLens?.character ?? 1) * 100,
+              min: 0,
+              max: 200,
+              decimals: 0,
+              speed: 0.5,
+              fill: t.surface0,
+              onChanged: (v) {
+                final lens = _cameraLens;
+                if (lens == null) return;
+                setState(() => _cameraLens = BridgeCameraLensChoice(
+                    drives: lens.drives,
+                    lensModel: lens.lensModel,
+                    kept: lens.kept,
+                    character: v.toDouble() / 100));
+              },
+            ),
+          ),
+          const SizedBox(width: 6),
+          Text(l10n.unitSymbolPercent, style: dialogMono(t)),
+        ],
+      );
 
   void _setFocal(double mm) => _setZoom(cameraZoomForFocal(
       focalMm: mm, filmMm: _filmMm, compW: widget.compWidth));

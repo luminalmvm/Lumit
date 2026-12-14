@@ -450,6 +450,10 @@ pub trait EffectDef: Sync + Send + 'static {
         self.row_state(inst)
     }
 
+    fn follows_lens(&self) -> &'static [(&'static str, crate::fx::optics::state::LensRole)] {
+        &[]
+    }
+
     /// Let the effect react to an edit of its values, and hand back what it
     /// wrote in answer.
     ///
@@ -564,6 +568,14 @@ pub trait EffectDef: Sync + Send + 'static {
     /// The layer-reference rows that take a depth in metres rather than a
     /// picture. In a node graph they are depth sockets.
     fn depth_inputs(&self) -> &'static [&'static str] {
+        &[]
+    }
+
+    fn graph_layer_row(&self) -> Option<&'static str> {
+        self.schema().layer_input()
+    }
+
+    fn rows_without_socket(&self) -> &'static [&'static str] {
         &[]
     }
 

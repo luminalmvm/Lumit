@@ -2,6 +2,7 @@
 # Generated - do not edit. To refresh after a schema change:
 #   cargo test -p lumit-core regenerate_fx_label_fixture -- --ignored
 1 kHz
+1 over distance
 125 Hz
 128
 16 kHz
@@ -31,6 +32,7 @@ Across-stroke colour
 Across-stroke colour profile
 Across-stroke palette shift
 Across-stroke palette span
+Action camera
 Adaptive
 Add
 Add grain
@@ -100,6 +102,8 @@ As placed in comp
 As the lens file
 Aspect
 Aspect ratio
+Astigmatism
+Astigmatism axis
 Asymmetric
 Attack
 Attractor
@@ -152,6 +156,8 @@ Band 5 type
 Band contrast
 Bands
 Bandwidth (nm)
+Barrel
+Barrel type
 Bars
 Base colour
 Base colour layer
@@ -179,6 +185,7 @@ Bevel width (mm)
 Bezier warp
 BiRefNet
 Bias
+Bilinear
 Billow
 Black and white
 Black balance
@@ -199,6 +206,7 @@ Blocks
 Bloom
 Blue
 Blue amount
+Blue bias
 Blue blade
 Blue blur
 Blue from
@@ -212,6 +220,7 @@ Blur & sharpen
 Blur dissolve
 Blur radius
 Blur size
+Body
 Body opacity
 Boolean
 Boolean layer
@@ -239,6 +248,7 @@ Box
 Boxes x
 Boxes y
 Break apart
+Breathing
 Bright spots
 Brighter
 Brightness
@@ -266,11 +276,13 @@ CDL
 CRT
 Camera
 Camera kick
+Camera sensor
 Camera track
 Cancel
 Candle
 Card rainbow
 Card wipe
+Cat's eye
 Ceiling
 Cell height
 Cell width
@@ -303,13 +315,17 @@ Chroma coarse
 Chroma fine
 Chroma medium
 Chroma noise
+Chroma size
 Chromatic aberration
 Chrome
 Circle
 Circular
+City lights
 Clamp
 Clarity
+Classic
 Clean black
+Clean centre
 Clean white
 Clear
 Clearance
@@ -318,6 +334,8 @@ Clicks
 Clicks only
 Clip
 Clip black
+Clip centre
+Clip radius
 Clip rollback
 Clip to region
 Clip white
@@ -340,7 +358,9 @@ Coarse
 Coat
 Coat roughness
 Coating
+Coefficients
 Cohesion
+Cold mist
 Collide
 Collide with
 Collision
@@ -380,11 +400,14 @@ Colours
 Column mix
 Column widths
 Columns
+Coma
+Coma direction
 Combine
 Combine channels
 Combine with existing alpha
 Combined
 Comp
+Compact cinema
 Compact disc
 Completion
 Complexity
@@ -455,6 +478,7 @@ Crop bottom
 Crop left
 Crop right
 Crop top
+Cross screen
 Crossfade
 Crossfade Bastiuni
 Crosshatch
@@ -486,8 +510,12 @@ Dawn
 Daylight
 De-esser
 Death
+Debayer
+Debayer model
 Deboss
 Decay
+Decentring 1
+Decentring 2
 Decimals
 Deep backdrop
 Deep blue
@@ -509,15 +537,20 @@ Depth
 Depth (nm)
 Depth Anything V3
 Depth Pro 2
+Depth and colour
 Depth channel
+Depth is
 Depth layer
 Depth map
 Depth of field
 Depth of field pro
+Depth only
 Depth points
+Depth repair
 Depth scale (mm)
 Depth sort
 Desk
+Despeckle
 Despill amount
 Despill bias
 Despot black
@@ -529,6 +562,7 @@ Detector
 Diagonal
 Diamonds
 Difference
+Diffusion filter
 Digital
 Dip to black
 Direction
@@ -553,6 +587,7 @@ Display
 Dissipation
 Distance
 Distance (m)
+Distance (mm)
 Distortion
 Distribution
 Divide
@@ -567,6 +602,7 @@ Draft
 Drag
 Draw along
 Draw as
+Drawn
 Drift
 Drive
 Drivers
@@ -582,11 +618,13 @@ Dry brush profile
 Duration
 Dusk
 Dust
+Dust strength
 Dynamic
 Dynamic progressive
 Dynamic twist
 Each path
 Each point
+Early digital
 Ease
 Ease in
 Ease out
@@ -595,9 +633,12 @@ Echo operator
 Echo time (seconds)
 Edge
 Edge (nm)
+Edge bloom
 Edge colour
 Edge fade
+Edge fix
 Edge margin
+Edge mode
 Edge repeat
 Edge roughness
 Edge sampling
@@ -704,7 +745,9 @@ Feather
 Feature density
 Features
 Feedback
+Fibres
 Field
+Field curvature
 Field of view
 Field radius
 Field x
@@ -715,7 +758,9 @@ File
 Fill
 Fill cell
 Fill feather
+Fill frame
 Fill from
+Fill trim
 Film
 Film burn
 Film colour
@@ -734,6 +779,7 @@ Fire
 Fire brightness
 Fire colour
 Fire core
+Fireflies
 First guide
 First path
 Fish
@@ -742,7 +788,9 @@ Fit cell
 Fit piece
 Fit to size
 Five
+Five blades
 Five samples
+Fixed
 Flag
 Flake curve
 Flake layers
@@ -768,12 +816,14 @@ Flow resolution
 Flow smoothness
 Fluorescent
 Focal length
+Focal length (mm)
 Focus distance
 Focus distance (m)
 Focus map
 Focus point x
 Focus point y
 Focus range
+Focus range (m)
 Foil
 Foil mask
 Foil only
@@ -790,6 +840,7 @@ Format
 Forward
 Forwards
 Four
+Four-point star
 Fractal influence
 Fractal noise
 Fractal type
@@ -806,6 +857,7 @@ Frequency y
 Friction
 From
 From group
+From layer
 From map
 From x
 From y
@@ -814,11 +866,13 @@ Frosted glass
 Fuel
 Fujicolor C200
 Fujicolor Pro 400H
+Full
 Full body
 Full colour
 Full frame
 Full off
 Full on
+Full-frame mirrorless
 Gain
 Gamma
 Gap
@@ -827,12 +881,15 @@ Gate weave
 Gaussian
 Gaussian blur
 Generate
+Gentle bloom
 Geometry options
 Ghost
 Ghost intensity
 Ghost softness
+Ghost tint
 Gilded vortex
 Glare
+Glare and bloom
 Glass
 Glass curvature
 Glass dirt
@@ -858,6 +915,7 @@ Gradient 1
 Gradient 2
 Gradient 3
 Gradient 4
+Gradient corrected
 Gradient overlay
 Gradient stops
 Gradient type
@@ -896,7 +954,9 @@ HSL
 Hairs
 Halation
 Half
+Half diagonal
 Half speed
+Half width
 Halo
 Hama
 Hammered
@@ -910,6 +970,7 @@ Harmonics
 Haze
 Heading deviation
 Heading variation
+Headroom
 Heat
 Height
 Height map
@@ -944,20 +1005,24 @@ Hole bevel depth
 Hollow
 Hologram
 Holographic foil
+Hood
 Horizontal
 Horizontal amount
 Horizontal axis
 Horizontal blocks
 Horizontal channel
 Horizontal distortion
+Horizontal flare
 Horizontal phase shift
 Horizontal shift
 Horizontal step per stroke
 Horizontal stretch
+Hot core
 How to treat
 Hue
 Hue and saturation
 Hue curves
+Hue path
 Hue range
 Hue shift
 Hue softness
@@ -972,8 +1037,10 @@ Hum only
 Hum removal
 Hysteresis
 IOR
+ISO
 Ice
 Ice blue
+Ignore camera lens
 Image
 Image coordinates
 Image layer
@@ -984,6 +1051,7 @@ In the scene
 In turn
 Include spaces
 Incoming
+Independent vertical
 Index
 Inflate
 Inherit first guide style
@@ -1005,6 +1073,7 @@ Inside colour
 Inside layer
 Inside mask
 Intensity
+Interior dust
 Interlace offset
 Interlayer
 Interpolation
@@ -1016,6 +1085,7 @@ Invert
 Invert edges
 Invert noise
 Invert region
+Inward
 Iris
 Iris centre x
 Iris centre y
@@ -1051,6 +1121,8 @@ Label rotation
 Label scale
 Lacquer index
 Lagoon
+Large cinema
+Large cinema, new
 Laser
 Latitude
 Lattice
@@ -1080,11 +1152,15 @@ Left top tangent y
 Left trim
 Length
 Lens
+Lens aberrations
 Lens dirt
 Lens distort
 Lens file
 Lens flare
+Lens map
+Lens only
 Lens options
+Lens scatter
 Lens shapes
 Level
 Level crossing
@@ -1141,6 +1217,7 @@ Loop
 Low
 Low range
 Low soft clip
+Low-pass
 Lower left x
 Lower left y
 Lower right x
@@ -1170,8 +1247,10 @@ Major line width
 Makeup
 Manual
 Manual light
+Map
 Map black to
 Map channels
+Map layer
 Map placement
 Map slope
 Map softness
@@ -1195,16 +1274,19 @@ Math
 Math points
 Matte
 Matte finesse
+Matte hides lights
 Matte inverted
 Matte key
 Matte mode
 Max
 Max area
+Max blur
 Max clones
 Max connections
 Max distance
 Max ghosts
 Max labels
+Max lights
 Max particles
 Max points
 Max renders
@@ -1216,6 +1298,7 @@ Maximum signal
 Maximum span length
 Maximum then minimum
 Measure
+Measured from the camera point
 Median
 Medium
 Merge
@@ -1223,6 +1306,7 @@ Merge points
 Mesh warp
 Metallic
 Method
+Metres
 Micro Four Thirds
 Mid paint colour
 Mid-high
@@ -1236,6 +1320,7 @@ Midtones
 Min
 Min area
 Min width
+Miniature scale
 Minimax
 Minimum
 Minimum gap
@@ -1265,6 +1350,7 @@ NTSC
 Naki
 Name
 Native
+Natural
 Near blur
 Nearby
 Nearest
@@ -1275,6 +1361,7 @@ Negative
 Neon
 Neon tube
 Neutral
+Nine blades
 No motion
 Node
 Node graph
@@ -1292,6 +1379,7 @@ None
 Normal
 Normal layer
 Normal strength
+Normalise by
 Normalised
 Normals
 Not picked
@@ -1312,6 +1400,7 @@ OCIO look transform
 OKLCh
 OKLab
 Ober
+Obstruction
 Off
 Office
 Offset
@@ -1331,6 +1420,8 @@ Once at start
 One after another
 One colour
 One point
+Onion count
+Onion strength
 Opacity
 Opacity %
 Opacity by
@@ -1371,6 +1462,9 @@ Output width
 Outside
 Outside colour
 Outside mask
+Outward
+Oval
+Oval with streak
 Overlap mode
 Overlay
 PAL
@@ -1434,6 +1528,7 @@ Phase step per stroke
 Phase x
 Phase y
 Phaser
+Phone
 Photo filter
 Pick
 Pick points
@@ -1532,6 +1627,7 @@ Propagate
 Provia 100F
 Pull
 Pulse
+Purity
 Push down
 Push left
 Push or pull
@@ -1541,6 +1637,7 @@ Qualifier
 Quality
 Quarter
 Quarter speed
+Quartic
 RGB
 RGB split
 RGB whip
@@ -1571,6 +1668,7 @@ Ray length
 Ray traced
 Rays
 Rays opacity
+Reach
 Read
 Reading
 Rec. 709
@@ -1580,6 +1678,7 @@ Rectangle outline
 Rectangular to polar
 Red
 Red amount
+Red bias
 Red blade
 Red blur
 Red from
@@ -1594,6 +1693,7 @@ Reduce flicker
 Reduce saturation
 Reduction
 Reference
+Reference focus (m)
 Reference x
 Reference y
 Refine radius
@@ -1638,6 +1738,7 @@ Reset interval
 Reset mesh
 Resolution
 Resonance
+Response
 Result
 Reveal original
 Reverb
@@ -1656,12 +1757,14 @@ Right to left
 Right top tangent x
 Right top tangent y
 Right trim
+Rim
 Rim brightness
 Rim phase
 Rim wave
 Rim waves
 Rims
 Ring
+Ring size
 Ring wave
 Rings
 Ripple
@@ -1694,6 +1797,7 @@ Roughen edges
 Roughness
 Round
 Round corners
+Round for (stops)
 Rounded
 Roundness
 Row gap
@@ -1738,6 +1842,7 @@ Scale y
 Scale y %
 Scanlines
 Scatter
+Scatter only
 Scene pass
 Scramble rate
 Scratches
@@ -1768,6 +1873,8 @@ Sema
 Semicircle
 Sensitivity
 Sensor
+Sensor dust
+Sensor ghosts
 Separate timing
 Separation
 Sepia
@@ -1822,6 +1929,7 @@ Sibilance only
 Siceliot
 Side
 Sides
+Signage
 Silver glitter
 Silver shatter
 Simulate
@@ -1830,7 +1938,9 @@ Sine
 Single
 Single layer, straw
 Single sample
+Six blades
 Six hues
+Sixth order
 Size
 Size by
 Size from
@@ -1841,6 +1951,7 @@ Size over life
 Size with distance
 Skew
 Skew axis
+Skip core
 Sky sparkle
 Slice end
 Slice glitch
@@ -1866,8 +1977,10 @@ Smooth motion
 Smooth noise
 Smoothing
 Smoothness
+Smudged
 Smudges
 Soft colour
+Soft focus
 Soft iris
 Soft light
 Soft pastel satin
@@ -1928,6 +2041,8 @@ Speed ramp
 Speed spread
 Speed variance
 Sphere
+Spherical
+Spherical split
 Spherize
 Spiky
 Spin
@@ -1984,6 +2099,7 @@ Stick
 Sticker
 Stillness
 Stock
+Stopped down
 Stops
 Store
 Streak
@@ -2010,6 +2126,7 @@ Stroke variation
 Stroke width
 Strokes
 Strong
+Strong diffusion
 Stucci
 Stucci wall in
 Stucci wall out
@@ -2042,6 +2159,7 @@ Switch
 Symmetric
 Sync
 Take
+Tangential
 Taper
 Technique
 Tele lens width
@@ -2058,6 +2176,7 @@ Texture contrast
 Texture layer
 Textures
 Texturize
+The body's
 The stock's own
 Thermal
 Thickness
@@ -2108,6 +2227,7 @@ Top right tangent y
 Top to bottom
 Torch
 Toxic
+Traced
 Track points
 Trail
 Trailing tip
@@ -2137,6 +2257,7 @@ True peak
 Tumble
 Tumble variation
 Tungsten
+Tungsten spill
 Turbiniu
 Turbulence
 Turbulence amount
@@ -2275,6 +2396,7 @@ Waviness
 Wavy turbulence
 Weak
 Wear
+Webcam
 Wet
 Wheels
 Whip down
@@ -2282,9 +2404,12 @@ Whip left
 Whip right
 Whip up
 White clip
+White far
+White near
 Whole frame
 Whole frames
 Whole sound
+Wide wings
 Widen
 Widest pitch (nm)
 Width
@@ -2308,6 +2433,7 @@ Window 2
 Window 3
 Window 4
 Windy
+Wing
 Wipe
 Wipe angle
 Wipe centre x

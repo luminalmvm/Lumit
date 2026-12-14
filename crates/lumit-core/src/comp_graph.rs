@@ -404,6 +404,7 @@ fn fx_ports(
             if matches!(param.kind, ParamKind::Layer { .. })
                 && !is_matte
                 && !def.shape_inputs().contains(&param.id)
+                && !def.rows_without_socket().contains(&param.id)
             {
                 let ty = if def.depth_inputs().contains(&param.id) {
                     PortType::Depth

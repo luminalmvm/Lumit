@@ -2327,7 +2327,7 @@ pub fn fractal_noise(rgba: &mut [f32], w: u32, h: u32, p: &FractalNoiseParams) {
 /// exactly once, by [`matte_prepare`] at the seam, before any kernel
 /// sees the matte. A matte shorter than the picture leaves the remaining pixels
 /// at full strength: degrade, never fault (14-ENGINEERING-RULES §4).
-fn matte_strength(matte: &[f32], i: usize) -> f32 {
+pub(crate) fn matte_strength(matte: &[f32], i: usize) -> f32 {
     match matte.get(i..i + 3) {
         Some(m) => (m[0] * LUMA[0] + m[1] * LUMA[1] + m[2] * LUMA[2]).clamp(0.0, 1.0),
         None => 1.0,
@@ -2356,7 +2356,7 @@ fn matte_strength(matte: &[f32], i: usize) -> f32 {
 /// unmatted path. At `k = 0` it is `neutral` to the bit for the same
 /// reason.
 #[inline]
-fn matte_toward(value: f32, neutral: f32, k: f32) -> f32 {
+pub(crate) fn matte_toward(value: f32, neutral: f32, k: f32) -> f32 {
     neutral * (1.0 - k) + value * k
 }
 
@@ -5007,7 +5007,7 @@ fn soft_gate(d: f32, t: f32) -> f32 {
 /// Clamp-addressed bilinear sample at continuous pixel-centre
 /// coordinates (the texel at index x covers [x, x+1), centre x+0.5).
 /// Written with the exact arithmetic order the WGSL kernels use.
-fn bilinear(rgba: &[f32], w: u32, h: u32, sx: f32, sy: f32) -> [f32; 4] {
+pub(crate) fn bilinear(rgba: &[f32], w: u32, h: u32, sx: f32, sy: f32) -> [f32; 4] {
     let fx = sx - 0.5;
     let fy = sy - 0.5;
     let x0 = fx.floor();
@@ -5198,68 +5198,6 @@ pub fn spectral_split_matted(
                 let s = bilinear(&original, w, h, pos.0 + t * ox, pos.1 + t * oy);
                 for c in 0..3 {
                     acc[c] += tap[c] * s[c];
-                }
-            }
-            let split = [acc[0], acc[1], acc[2], original[i + 3]];
-            for c in 0..4 {
-                rgba[i + c] = original[i + c] * (1.0 - mix) + split[c] * mix;
-            }
-        }
-    }
-}
-
-/// Chromatic aberration (docs/08 §3.15): a dedicated, always-radial
-/// sibling of [`rgb_split`]'s own Radial mode — three tinted radial taps,
-/// always centred on the frame, no angle or linear mode of its own. The
-/// three taps sit at fractions −1 / 0 / +1 (toward centre / on the pixel /
-/// away), each sampled and multiplied component-wise by its `tints[i]`
-/// colour, then summed. Default tints red / green / blue keep only their
-/// own channel — tap −1 → R (reads outward), tap 0 → G (its own pixel),
-/// tap +1 → B (reads inward) — reproducing the classic split; G and alpha
-/// stay put. Premultiplied throughout; samples outside the frame clamp to
-/// the edge. Amount 0 is the bit-exact passthrough through the general
-/// formula (`k` is an exact `0.0`, so every tap lands on its own pixel and
-/// the tinted sum returns the input for the primary defaults) — no separate
-/// short-circuit, mirroring `rgb_split`'s own un-guarded style.
-pub fn chromatic_aberration(
-    rgba: &mut [f32],
-    w: u32,
-    h: u32,
-    amount_px: f32,
-    tints: [[f32; 3]; 3],
-    mix: f32,
-) {
-    chromatic_aberration_matted(rgba, w, h, amount_px, tints, mix, &[]);
-}
-
-/// [`chromatic_aberration`] driven by a matte: each pixel's
-/// matte strength scales **Amount** — the radial offset — before the three taps
-/// are read. An empty matte is the unmatted path to the byte.
-pub fn chromatic_aberration_matted(
-    rgba: &mut [f32],
-    w: u32,
-    h: u32,
-    amount_px: f32,
-    tints: [[f32; 3]; 3],
-    mix: f32,
-    matte: &[f32],
-) {
-    let original = rgba.to_vec();
-    let (fw, fh) = (w as f32, h as f32);
-    let diag = (fw * fw + fh * fh).sqrt();
-    let k = amount_px / (0.5 * diag);
-    let (cx, cy) = (fw * 0.5, fh * 0.5);
-    for y in 0..h {
-        for x in 0..w {
-            let i = ((y * w + x) * 4) as usize;
-            let pos = (x as f32 + 0.5, y as f32 + 0.5);
-            let m = matte_strength(matte, i);
-            let (ox, oy) = ((pos.0 - cx) * k * m, (pos.1 - cy) * k * m);
-            let mut acc = [0.0f32; 3];
-            for (tap, tint) in [-1.0f32, 0.0, 1.0].iter().zip(tints.iter()) {
-                let s = bilinear(&original, w, h, pos.0 + tap * ox, pos.1 + tap * oy);
-                for c in 0..3 {
-                    acc[c] += tint[c] * s[c];
                 }
             }
             let split = [acc[0], acc[1], acc[2], original[i + 3]];

@@ -108,6 +108,14 @@ fn every_wgsl_kernel_parses_and_validates() {
         } else {
             source
         };
+        let source = if name == "fx_lens_flare_barrel.wgsl" {
+            format!(
+                "{}{source}",
+                include_str!("../src/fx_lens_flare_trace.wgsl")
+            )
+        } else {
+            source
+        };
         let source = if source.contains("blend_pixel(") {
             format!("{BLEND_CORE}{source}")
         } else {

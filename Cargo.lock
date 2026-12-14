@@ -2734,6 +2734,7 @@ dependencies = [
  "lumit-track",
  "lz4_flex",
  "png",
+ "rayon",
  "serde",
  "serde_json",
  "tempfile",
@@ -2741,6 +2742,7 @@ dependencies = [
  "uuid",
  "web-time",
  "wgpu",
+ "wgpu-hal",
 ]
 
 [[package]]
@@ -4919,8 +4921,6 @@ dependencies = [
 [[package]]
 name = "wgpu-hal"
 version = "24.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f112f464674ca69f3533248508ee30cb84c67cf06c25ff6800685f5e0294e259"
 dependencies = [
  "android_system_properties",
  "arrayvec",

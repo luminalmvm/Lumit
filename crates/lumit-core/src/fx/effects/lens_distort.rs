@@ -9,8 +9,9 @@
 //! settings give the picture back.
 
 use crate::fx::{
-    cpu, params::Params, registry::EffectDef, registry::EffectMetadata, schema::EdgesMode,
-    schema::EffectSchema,
+    cpu, optics::warp, params::Params, registry::EffectDef, registry::EffectMetadata,
+    schema::EdgesMode, schema::EffectSchema, schema::EnabledCond, schema::EnabledWhen,
+    schema::ParamGroup,
 };
 use lumit_fx_macros::Effect;
 
@@ -20,6 +21,8 @@ use lumit_fx_macros::Effect;
     label = "Lens distort",
     version = 1,
     category = Distortion,
+    groups = LENS_DISTORT_GROUPS,
+    enabled_when = LENS_DISTORT_ENABLED_WHEN,
     // One tangent (or arc tangent) and one bilinear tap a pixel. §1.6 usually
     // forbids per-pixel trigonometry; §3.42 records why it cannot be lifted out
     // here and what the oracle does about it.
@@ -36,6 +39,12 @@ use lumit_fx_macros::Effect;
     ),
 )]
 pub struct LensDistort {
+    #[choice(label = "Model", options = ["Field of view", "Coefficients"], default = 0)]
+    pub model: u32,
+
+    #[toggle(label = "Ignore camera lens", default = false)]
+    pub ignore_camera: bool,
+
     /// Degrees: the frame's rectilinear field of view, spanning the half-extent
     /// [`orientation`](Self::orientation) picks. 0 is the exact identity (the
     /// kernel short-circuits rather than dividing by a zero tangent); the
@@ -51,12 +60,6 @@ pub struct LensDistort {
     )]
     pub fov: f32,
 
-    /// Off adds the fisheye (barrel — straight lines bow outward); on removes it
-    /// (pincushion). The two are exact inverses of one another, not a sign flip
-    /// (§3.42).
-    #[toggle(label = "Reverse", default = false)]
-    pub reverse: bool,
-
     /// Which half-extent the field of view spans, and so how much bend a given
     /// angle produces on a wide frame. Horizontal is AE's default and the one a
     /// lens specification means.
@@ -66,6 +69,12 @@ pub struct LensDistort {
         default = 0
     )]
     pub orientation: u32,
+
+    /// Off adds the fisheye (barrel — straight lines bow outward); on removes it
+    /// (pincushion). The two are exact inverses of one another, not a sign flip
+    /// (§3.42).
+    #[toggle(label = "Reverse", default = false)]
+    pub reverse: bool,
 
     /// px@comp: the optical centre the bend is about (point parameters are
     /// pixels). The schema default is nominal 1080p centre;
@@ -89,6 +98,140 @@ pub struct LensDistort {
     pub edge: u32,
 
     #[slider(
+        label = "Distortion",
+        min = -0.5,
+        max = 0.5,
+        default = 0.0,
+        hard_min = -2.0,
+        hard_max = 2.0,
+        unit = Raw
+    )]
+    pub k1: f32,
+
+    #[slider(
+        label = "Quartic",
+        min = -0.2,
+        max = 0.2,
+        default = 0.0,
+        hard_min = -2.0,
+        hard_max = 2.0,
+        unit = Raw
+    )]
+    pub k2: f32,
+
+    #[slider(
+        label = "Sixth order",
+        min = -0.1,
+        max = 0.1,
+        default = 0.0,
+        hard_min = -2.0,
+        hard_max = 2.0,
+        unit = Raw
+    )]
+    pub k3: f32,
+
+    #[slider(
+        label = "Decentring 1",
+        min = -0.02,
+        max = 0.02,
+        default = 0.0,
+        hard_min = -1.0,
+        hard_max = 1.0,
+        unit = Raw
+    )]
+    pub p1: f32,
+
+    #[slider(
+        label = "Decentring 2",
+        min = -0.02,
+        max = 0.02,
+        default = 0.0,
+        hard_min = -1.0,
+        hard_max = 1.0,
+        unit = Raw
+    )]
+    pub p2: f32,
+
+    #[choice(label = "Normalise by", options = ["Half width", "Half diagonal"], default = 0)]
+    pub normalise: u32,
+
+    #[slider(min = 1.0, max = 2.0, default = 1.0, hard_min = 1.0, hard_max = 4.0, unit = Raw)]
+    pub squeeze: f32,
+
+    #[toggle(label = "Independent vertical", default = false)]
+    pub independent_vertical: bool,
+
+    #[slider(
+        label = "Vertical distortion",
+        min = -0.5,
+        max = 0.5,
+        default = 0.0,
+        hard_min = -2.0,
+        hard_max = 2.0,
+        unit = Raw
+    )]
+    pub k1_vertical: f32,
+
+    #[toggle(label = "Fill frame", default = false)]
+    pub fill_frame: bool,
+
+    #[slider(
+        label = "Fill trim",
+        min = 0.5,
+        max = 2.0,
+        default = 1.0,
+        hard_min = 0.1,
+        hard_max = 10.0,
+        unit = Raw
+    )]
+    pub fill_trim: f32,
+
+    #[slider(
+        label = "Breathing",
+        min = -1.0,
+        max = 1.0,
+        default = 0.0,
+        hard_min = -10.0,
+        hard_max = 10.0,
+        unit = Raw
+    )]
+    pub breathing: f32,
+
+    #[slider(
+        label = "Focus distance (m)",
+        min = 0.3,
+        max = 100.0,
+        default = 3.0,
+        hard_min = 0.05,
+        unit = Raw
+    )]
+    pub focus_m: f32,
+
+    #[slider(
+        label = "Reference focus (m)",
+        min = 0.3,
+        max = 100.0,
+        default = 3.0,
+        hard_min = 0.05,
+        unit = Raw
+    )]
+    pub reference_m: f32,
+
+    #[slider(
+        label = "Focal length (mm)",
+        min = 8.0,
+        max = 300.0,
+        default = 50.0,
+        hard_min = 1.0,
+        hard_max = 2000.0,
+        unit = Raw
+    )]
+    pub focal_mm: f32,
+
+    #[toggle(label = "Stabilise", default = false)]
+    pub stabilise: bool,
+
+    #[slider(
         min = 0.0,
         max = 100.0,
         default = 100.0,
@@ -99,7 +242,135 @@ pub struct LensDistort {
     pub mix: f32,
 }
 
+pub const LENS_DISTORT_GROUPS: &[ParamGroup] = &[
+    ParamGroup {
+        label: "",
+        params: &["fov", "orientation"],
+        collapsed: false,
+        visible_when: Some(("model", &[0])),
+        visible_when_lens_elements: None,
+    },
+    ParamGroup {
+        label: "",
+        params: &[
+            "k1",
+            "k2",
+            "k3",
+            "p1",
+            "p2",
+            "normalise",
+            "squeeze",
+            "independent_vertical",
+            "k1_vertical",
+            "fill_frame",
+            "fill_trim",
+        ],
+        collapsed: false,
+        visible_when: Some(("model", &[1])),
+        visible_when_lens_elements: None,
+    },
+    ParamGroup {
+        label: "Breathing",
+        params: &[
+            "breathing",
+            "focus_m",
+            "reference_m",
+            "focal_mm",
+            "stabilise",
+        ],
+        collapsed: true,
+        visible_when: Some(("model", &[1])),
+        visible_when_lens_elements: None,
+    },
+];
+
+pub const LENS_DISTORT_ENABLED_WHEN: &[EnabledWhen] = &[
+    EnabledWhen {
+        param: "k1_vertical",
+        on: "independent_vertical",
+        cond: EnabledCond::BoolIs(true),
+    },
+    EnabledWhen {
+        param: "fill_trim",
+        on: "fill_frame",
+        cond: EnabledCond::BoolIs(true),
+    },
+];
+
 impl LensDistort {
+    #[must_use]
+    pub fn warp(self, fw: f32, fh: f32) -> warp::WarpParams {
+        let aspect = self.squeeze.clamp(1.0, 2.0);
+        let breathe = |focus_m| {
+            warp::breathing(
+                focus_m,
+                self.reference_m,
+                self.focal_mm,
+                self.breathing,
+                aspect,
+                self.stabilise,
+            )
+        };
+        let [cx, cy] = [self.centre_x, self.centre_y];
+        let mut p = warp::WarpParams {
+            lens: warp::Coefficients {
+                k1: self.k1,
+                k1_vertical: if self.independent_vertical {
+                    self.k1_vertical
+                } else {
+                    self.k1
+                },
+                k2: self.k2,
+                k3: self.k3,
+                p1: self.p1,
+                p2: self.p2,
+                squeeze: self.squeeze,
+            },
+            centre: [cx, cy],
+            norm: if self.normalise == 1 {
+                fw.hypot(fh) * 0.5
+            } else {
+                fw * 0.5
+            }
+            .max(1.0),
+            zoom: 1.0,
+            breathe: breathe(self.focus_m),
+            reverse: self.reverse,
+            edge: EdgesMode::from_code(self.edge.min(2))
+                .unwrap_or(EdgesMode::Transparent)
+                .code(),
+            mix: (self.mix / 100.0).clamp(0.0, 1.0),
+        };
+        if self.fill_frame {
+            let far = warp::breathing_at_far(
+                self.reference_m,
+                self.focal_mm,
+                self.breathing,
+                aspect,
+                self.stabilise,
+            );
+            let steady = warp::WarpParams {
+                breathe: [p.breathe[0].min(far[0]), p.breathe[1].min(far[1])],
+                ..p
+            };
+            p.zoom = steady.cover(fw, fh) / self.fill_trim.max(0.1);
+        }
+        p
+    }
+
+    #[must_use]
+    pub fn warp_in(p: Params<'_>, w: u32, h: u32) -> Option<warp::WarpParams> {
+        let l = Self::read(p);
+        if l.model != 1 {
+            return None;
+        }
+        let [fw, fh] = match crate::fx::schema::frame_rect(p) {
+            Some([_, _, fw, fh]) => [fw, fh],
+            None => [w as f32, h as f32],
+        };
+        Some(l.warp(fw, fh))
+    }
+
     /// Below this the effect is the exact identity: the focal length would be a
     /// division by (very nearly) zero, and the bend would be invisible anyway.
     pub const MIN_FOV_DEG: f32 = 0.01;
@@ -148,12 +419,32 @@ impl LensDistort {
 pub struct LensDistortDef;
 
 impl EffectDef for LensDistortDef {
+    fn follows_lens(&self) -> &'static [(&'static str, crate::fx::optics::state::LensRole)] {
+        use crate::fx::optics::state::LensRole as R;
+        &[
+            ("focus_m", R::FocusM),
+            ("focal_mm", R::FocalMm),
+            ("model", R::When(1.0)),
+            ("normalise", R::When(0.0)),
+            ("k1", R::K1),
+            ("k2", R::K2),
+            ("k3", R::K3),
+            ("k1_vertical", R::K1Vertical),
+            ("independent_vertical", R::Independent),
+            ("squeeze", R::Squeeze),
+            ("breathing", R::Breathing),
+        ]
+    }
+
     fn schema(&self) -> &'static EffectSchema {
         &<LensDistort as EffectMetadata>::SCHEMA
     }
 
     fn apply_cpu(&self, rgba: &mut [f32], w: u32, h: u32, p: Params<'_>) {
-        cpu::lens_distort(rgba, w, h, &LensDistort::packed_in(p));
+        match LensDistort::warp_in(p, w, h) {
+            Some(warp) => warp::apply_cpu(rgba, w, h, &warp, &[]),
+            None => cpu::lens_distort(rgba, w, h, &LensDistort::packed_in(p)),
+        }
     }
 
     /// Taking the bend away pushes the picture outward, so it can reach well
@@ -162,7 +453,8 @@ impl EffectDef for LensDistortDef {
     /// kept as well.
     fn bounds(&self, p: Params<'_>, rect: [f32; 4]) -> [f32; 4] {
         let l = LensDistort::packed_in(p);
-        if !l.active || !l.reverse || l.frame == [0.0, 0.0] {
+        let warp = LensDistort::warp_in(p, 0, 0);
+        if l.frame == [0.0, 0.0] || (warp.is_none() && (!l.active || !l.reverse)) {
             return rect;
         }
         let [fw, fh] = l.frame;
@@ -175,6 +467,10 @@ impl EffectDef for LensDistortDef {
         // Where a point of the picture lands: the kernel reads it through
         // `atan`, so it lands where `tan` puts it.
         let lands = |x: f32, y: f32| {
+            if let Some(warp) = warp {
+                let [lx, ly] = warp.lands(x, y);
+                return (lx, ly);
+            }
             let (dx, dy) = (x - l.centre[0], y - l.centre[1]);
             let r = (dx * dx + dy * dy).sqrt();
             if r <= 0.0 {
