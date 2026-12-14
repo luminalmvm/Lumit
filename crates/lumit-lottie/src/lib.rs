@@ -102,8 +102,10 @@ pub enum LottieError {
     Json(String),
     #[error("This file isn't a Lottie.")]
     NotLottie,
-    #[error("This Lottie is too large to open: {0}")]
+    #[error("This file is too large to open: {0}")]
     TooLarge(String),
+    #[error("This file isn't an SVG.")]
+    NotSvg,
 }
 
 pub fn export(

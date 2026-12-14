@@ -466,6 +466,11 @@ pub const COMMANDS: &[Command] = &[
         schema: r#"{"type":"object","properties":{"path":{"type":"string","description":"The .json or .lottie file"}},"required":["path"],"additionalProperties":false}"#,
     },
     Command {
+        name: "svg.import",
+        summary: "Import an SVG as a comp of Shape layers, one for each part of the drawing, and say what didn't come across",
+        schema: r#"{"type":"object","properties":{"path":{"type":"string","description":"The .svg file"},"layers":{"enum":["parts","paths"],"description":"A layer for each top-level part (the default) or for each path"}},"required":["path"],"additionalProperties":false}"#,
+    },
+    Command {
         name: "export.start",
         summary: "Start exporting a comp",
         schema: concat!(
@@ -604,6 +609,7 @@ pub(crate) fn run(
         "grade.groups" => grade::group_list(host, parse(args)?),
         "footage.import" => items::footage_import(host, reach, parse(args)?),
         "lottie.import" => items::lottie_import(host, reach, parse(args)?),
+        "svg.import" => items::svg_import(host, reach, parse(args)?),
         "export.start" => items::export_start(host, reach, parse(args)?),
         "export.vector" => items::export_vector(host, reach, parse(args)?),
         "export.status" => items::export_status(host, parse(args)?),

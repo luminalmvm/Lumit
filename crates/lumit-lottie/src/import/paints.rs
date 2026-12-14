@@ -137,7 +137,7 @@ fn channels(read: Option<&Read>, clock: &read::Clock) -> [Property; 4] {
 
 /// The area a path's points and handles enclose, signed by which way it
 /// winds.
-fn winding(path: &lumit_core::mask::BezierPath) -> f64 {
+pub(super) fn winding(path: &lumit_core::mask::BezierPath) -> f64 {
     let n = path.vertices.len();
     let mut points = Vec::with_capacity(n * 3);
     for (i, v) in path.vertices.iter().enumerate() {

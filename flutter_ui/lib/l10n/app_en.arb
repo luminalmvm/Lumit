@@ -2306,6 +2306,18 @@
   "@fileTypeAllFiles": {
     "description": "A file type in the system's Import dialogue, offered beside Footage so a file with an unlisted extension can still be chosen."
   },
+  "svgImportTitle": "Import SVG",
+  "@svgImportTitle": {
+    "description": "Title of the question asked when an SVG file is imported."
+  },
+  "svgImportParts": "Layer per group",
+  "@svgImportParts": {
+    "description": "Button: one shape layer for each top-level part (group or layer) of the SVG drawing."
+  },
+  "svgImportPaths": "Layer per path",
+  "@svgImportPaths": {
+    "description": "Button: one shape layer for each path of the SVG drawing."
+  },
   "fileTypeFootage": "Footage",
   "@fileTypeFootage": {
     "description": "A file type in the system's Import dialogue: video, images and sound."

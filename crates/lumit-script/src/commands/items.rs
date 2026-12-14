@@ -256,6 +256,48 @@ pub(super) fn lottie_import(
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(super) struct SvgArgs {
+    path: PathBuf,
+    layers: Option<String>,
+}
+
+pub(super) fn svg_import(
+    host: &dyn Host,
+    reach: Option<&Reach>,
+    a: SvgArgs,
+) -> Result<Value, ScriptError> {
+    use lumit_lottie::import::svg::SvgLayers;
+    let svg = a
+        .path
+        .extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case("svg"));
+    if !svg {
+        return Err(ScriptError::BadArgs(format!(
+            "{} is not an .svg file.",
+            a.path.display()
+        )));
+    }
+    let layers = match a.layers.as_deref() {
+        None | Some("parts") => SvgLayers::Parts,
+        Some("paths") => SvgLayers::Paths,
+        Some(other) => {
+            return Err(ScriptError::BadArgs(format!(
+                "layers is parts or paths, not \"{other}\"."
+            )))
+        }
+    };
+    let path = match (reach::plain(&a.path)?, reach) {
+        (path, Some(reach)) => reach.lottie(host, path)?,
+        (path, None) => path.to_path_buf(),
+    };
+    let (comp, left_out) = host.import_vector(&path, layers)?;
+    let doc = host.store().snapshot();
+    let name = doc.comp(comp).map(|c| c.name.clone());
+    Ok(json!({ "comp": comp, "name": name, "left_out": left_out }))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct VectorArgs {
     comp: String,
     out: PathBuf,

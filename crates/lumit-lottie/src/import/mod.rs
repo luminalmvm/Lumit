@@ -27,6 +27,7 @@ mod layers;
 mod paints;
 mod read;
 mod shapes;
+pub mod svg;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
