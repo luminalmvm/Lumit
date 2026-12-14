@@ -432,7 +432,7 @@ class InterfaceSettings {
   /// copy or stretches an edge, Alt slips, Ctrl+Alt slides, and Shift holds
 
   double cutHeadWidth;
-  double cutVideoFraction;
+  double? cutVideoFraction;
 
   /// The Frames switch on the Cut and Audio timelines: sound moves in whole
   /// frames. Off, a sound clip goes where the pointer puts it.
@@ -665,7 +665,7 @@ class InterfaceSettings {
     this.retimeRampEase = 'linear',
     this.cutFreezeKeepsSound = false,
     this.cutHeadWidth = 180,
-    this.cutVideoFraction = .55,
+    this.cutVideoFraction,
     this.quantiseSound = true,
     this.peakHoldSeconds = 3,
     this.streamsArrival = StreamsArrival.mixed,
@@ -741,7 +741,7 @@ class InterfaceSettings {
         'retime_ramp_ease': retimeRampEase,
         'cut_freeze_keeps_sound': cutFreezeKeepsSound,
         'cut_head_width': cutHeadWidth,
-        'cut_video_fraction': cutVideoFraction,
+        if (cutVideoFraction != null) 'cut_video_fraction': cutVideoFraction,
         'quantise_sound': quantiseSound,
         'peak_hold_seconds': peakHoldSeconds,
         'audio_streams_arrival': streamsArrival.name,
@@ -841,7 +841,7 @@ class InterfaceSettings {
         retimeRampEase: j['retime_ramp_ease'] as String? ?? 'linear',
         cutFreezeKeepsSound: j['cut_freeze_keeps_sound'] as bool? ?? false,
         cutHeadWidth: (j['cut_head_width'] as num?)?.toDouble() ?? 180,
-        cutVideoFraction: (j['cut_video_fraction'] as num?)?.toDouble().clamp(0, 1) ?? .55,
+        cutVideoFraction: (j['cut_video_fraction'] as num?)?.toDouble().clamp(0, 1),
         quantiseSound: j['quantise_sound'] as bool? ?? true,
         peakHoldSeconds: j['peak_hold_seconds'] as int? ?? 3,
         // 0.7.0 kept this under `streams_arrival` and wrote the first stream

@@ -22,8 +22,8 @@ class CutTrackPane {
 }
 
 List<CutTrackPane> cutTrackPanes(
-    List<double> tops, int split, double height, double fraction,
-    {double pictureLeading = 0}) {
+    List<double> tops, int split, double height, double? fraction,
+    {double pictureLeading = 0, ({double video, double audio})? trackHeights}) {
   final end = tops.length - 1;
   if (split <= 0 || split >= end) {
     return [CutTrackPane(0, end, 0, height, 0, tops.last)];
@@ -31,8 +31,13 @@ List<CutTrackPane> cutTrackPanes(
   final handle = min(8.0, height / 3);
   final free = height - handle;
   final margin = min(24.0, free / 2);
-  final video = (free * fraction).clamp(margin, free - margin);
   final boundary = tops[split];
+  final videoEnd = trackHeights?.video ?? boundary;
+  final audioStart = free - (trackHeights?.audio ?? tops.last - boundary);
+  final target = fraction == null
+      ? (free * .55).clamp(min(videoEnd, audioStart), max(videoEnd, audioStart))
+      : free * fraction;
+  final video = target.clamp(margin, free - margin).toDouble();
   return [
     CutTrackPane(0, split, 0, video, 0, boundary,
         fromBottom: true, leadingPad: pictureLeading),

@@ -274,6 +274,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   /// end.
   double _trackHeight = 0;
   List<double> _tops = const [0];
+  int _pictureCount = 0;
+  ({double video, double audio}) _trackHeights = (video: 0, audio: 0);
 
   late final AnimationController _settle;
   ({String track, double from})? _settling;
@@ -3906,8 +3908,19 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _trackHeight = t.density.laneRow * 2;
     rows.update(_tracks.where((r) => r.kind != CutTrackKind.layerSound).map((r) => r.entry),
         t.density.laneRow);
-    final heights = [for (final track in _tracks)
-      _heightOf(track) + rows.propertyHeight(track.id)];
+    _pictureCount = _anyOrder ? 0 : cutPictureCount(_tracks);
+    var video = 0.0, audio = 0.0;
+    final heights = <double>[];
+    for (final (i, track) in _tracks.indexed) {
+      final height = _heightOf(track);
+      heights.add(height + rows.propertyHeight(track.id));
+      if (i < _pictureCount) {
+        video += height;
+      } else {
+        audio += height;
+      }
+    }
+    _trackHeights = (video: video, audio: audio);
     _tops = cutTrackTops(heights);
     _restoreFoldHeader();
 
@@ -4482,8 +4495,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   }
 
   List<CutTrackPane> _panes(double height) => cutTrackPanes(
-      _tops, _anyOrder ? 0 : cutPictureCount(_tracks), height,
-      _settings.cutVideoFraction, pictureLeading: _pictureFoldLeading);
+      _tops, _pictureCount, height, _settings.cutVideoFraction,
+      pictureLeading: _pictureFoldLeading, trackHeights: _trackHeights);
 
   void _showLayer(UuidValue layer) {
     final id = layer.toString();
@@ -4580,6 +4593,14 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                 key: ValueKey('ctl-divider-$part'),
                 behavior: HitTestBehavior.opaque,
                 dragStartBehavior: DragStartBehavior.down,
+                onDoubleTap: () {
+                  setState(() {
+                    _settings.cutVideoFraction = null;
+                    _pictureFoldLeading = 0;
+                  });
+                  _finishDivider();
+                  _queueRefresh();
+                },
                 onVerticalDragStart: (d) => _dividerStart = (d.globalPosition.dy, video.viewport),
                 onVerticalDragUpdate: (d) {
                   final start = _dividerStart;
