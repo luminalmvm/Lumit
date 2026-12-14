@@ -6,6 +6,15 @@ import '../theme/theme.dart';
 import 'dynamic_ease.dart';
 import 'easing_curve.dart';
 
+Offset? dynamicHandle(DynamicEasingCurve curve, Rect box, int handle) {
+  final side = curve.side;
+  if (handle == 1) {
+    final x = side.horizontal;
+    return x == null ? null : Offset(box.left + x * box.width, box.bottom + 11);
+  }
+  return Offset(box.left - 7, box.bottom - side.vertical * box.height);
+}
+
 class EasingBoxPainter extends CustomPainter {
   final EasingCurve curve;
   final Rect box;
@@ -70,10 +79,19 @@ class EasingBoxPainter extends CustomPainter {
       canvas.drawLine(_at(1, 1), p2, stem);
     }
 
-    final path = Path()..moveTo(_at(0, 0).dx, _at(0, 0).dy);
+    final values = [for (var i = 0; i <= steps; i++) curve.yAt(i / steps)];
+    var plot = box;
+    if (!handles) {
+      final low = math.min(-easingHandleReach, values.reduce(math.min) - 0.06);
+      final high = math.max(1 + easingHandleReach, values.reduce(math.max) + 0.06);
+      final height = size.height / (high - low);
+      plot = Rect.fromLTWH(box.left, (high - 1) * height, box.width, height);
+    }
+    Offset point(double x, double y) =>
+        Offset(plot.left + x * plot.width, plot.bottom - y * plot.height);
+    final path = Path()..moveTo(plot.left, plot.bottom);
     for (var i = 1; i <= steps; i++) {
-      final u = i / steps;
-      final p = _at(curve.xAt(u), curve.yAt(u));
+      final p = point(curve.xAt(i / steps), values[i]);
       path.lineTo(p.dx, p.dy);
     }
     canvas.drawPath(
@@ -90,11 +108,11 @@ class EasingBoxPainter extends CustomPainter {
       canvas.drawLine(_at(time, -easingHandleReach),
           _at(time, 1 + easingHandleReach), faint);
       canvas.drawCircle(
-          _at(time, curve.valueAt(time)), 3.5, Paint()..color = t.textPrimary);
+          point(time, curve.valueAt(time)), 3.5, Paint()..color = t.textPrimary);
     }
 
     final end = Paint()..color = t.textSecondary;
-    for (final p in [_at(0, 0), _at(1, 1)]) {
+    for (final p in [plot.bottomLeft, plot.topRight]) {
       canvas.drawPath(
           Path()
             ..moveTo(p.dx, p.dy - 4)
@@ -105,8 +123,16 @@ class EasingBoxPainter extends CustomPainter {
           end);
     }
 
-    if (!handles) return;
-    for (final (handle, p) in [(1, p1), (2, p2)]) {
+    for (final (handle, control) in [(1, p1), (2, p2)]) {
+      var p = control;
+      if (curve case final DynamicEasingCurve dynamicCurve) {
+        final knob = dynamicHandle(dynamicCurve, box, handle);
+        if (knob == null) continue;
+        p = knob;
+        final colour = t.curve.first;
+        canvas.drawLine(p, handle == 1 ? Offset(p.dx, box.top) : Offset(box.right, p.dy),
+            stem..color = colour.withValues(alpha: lit == handle ? 0.8 : 0.32));
+      }
       final r = lit == handle ? 6.0 : 4.5;
       canvas.drawCircle(p, r + 1.5, Paint()..color = t.surface0);
       canvas.drawCircle(p, r, Paint()..color = t.textPrimary);
@@ -124,7 +150,7 @@ class EasingBoxPainter extends CustomPainter {
     final top = speeds
         .fold(2.0,
             (m, s) => math.max(m, math.max(s.dy, -s.dy / easingHandleReach)))
-        .clamp(2.0, 16.0);
+        .clamp(2.0, curve is DynamicEasingCurve ? double.infinity : 16.0);
     final points = [
       for (final s in speeds)
         _at(s.dx, (s.dy / top).clamp(-easingHandleReach, 1.0))

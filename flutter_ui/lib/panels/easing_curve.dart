@@ -176,9 +176,7 @@ class DynamicEasingCurve extends EasingCurve {
   double xAt(double u) => u;
 
   @override
-  double yAt(double u) => dynamicShape(side, u)
-      .clamp(-easingHandleReach, 1 + easingHandleReach)
-      .toDouble();
+  double yAt(double u) => dynamicShape(side, u);
 
   @override
   double valueAt(double x) => yAt(x);

@@ -2135,6 +2135,26 @@
   "@easingBackInOut": {
     "description": "Easing preset tile: the move pulls back, overshoots, and settles (the web's easeInOutBack)."
   },
+  "easingBezierFamily": "Bézier",
+  "@easingBezierFamily": {
+    "description": "Curve family with two direction handles"
+  },
+  "easingBounceFamily": "Bounce",
+  "@easingBounceFamily": {
+    "description": "Curve family with repeated rebounds"
+  },
+  "easingElasticFamily": "Elastic",
+  "@easingElasticFamily": {
+    "description": "Curve family with damped oscillations"
+  },
+  "easingBackFamily": "Back",
+  "@easingBackFamily": {
+    "description": "Curve family that overshoots its target"
+  },
+  "easingOscillations": "Oscillations",
+  "@easingOscillations": {
+    "description": "Number of oscillations per easing span"
+  },
   "easingDamping": "Damping",
   "@easingDamping": {
     "description": "How rapidly elastic oscillations fade"
@@ -2194,10 +2214,6 @@
   "easingBounces": "Bounces",
   "@easingBounces": {
     "description": "Field for a bounce keyframe shape: how many times it bounces before it settles."
-  },
-  "easingBounceAndElastic": "Bounce and elastic",
-  "@easingBounceAndElastic": {
-    "description": "Tooltip on the Easing panel toggle that shows the bounce, elastic and back shapes a keyframe's out side can take."
   },
   "easeLinear": "Linear",
   "@easeLinear": {

@@ -75,29 +75,22 @@ cubic-bezier** and **Save…**.
 
 ## Bounce and elastic
 
-**Bounce and elastic**, in the row of buttons under the box, swaps the drawn curve for the
-nine [bounce, elastic and back shapes](/use/keyframes/#bounce-and-elastic). Pressing it
-again brings the drawn curve back as it was.
+Choose **Bézier**, **Bounce**, **Elastic** or **Back** above the graph. Each keeps
+its last shape while the panel stays open. Choose a tile below the graph for the
+start, end or both ends of a move. A tile applies the shape to the selected spans.
 
-While it is on:
+- **Bounce**. Drag the bottom handle to change the number of bounces. Drag the
+  left handle up to keep more energy after each impact.
+- **Elastic**. Drag the bottom handle right for more oscillations. This shortens
+  **Period**. Drag the left handle up to increase **Damping** so the motion
+  settles sooner. Set **Amplitude** to change the size of the swing.
+- **Back**. Drag the left handle to change **Overshoot**.
 
-- The box draws the shape and has no handles.
-- In place of the four numbers are **Rebound** and **Bounces** for Bounce, **Amplitude** and
-  **Period** for Elastic, and **Overshoot** for Back, with **Period** greyed.
-- The tiles are the nine shapes. A click loads one and applies it to the selection.
-- **Apply** puts the shape on every selected span, on the side going out of its first
-  keyframe.
-- **Reverse** swaps in for out.
-- **Reset** puts the box back to **Bounce out**.
-- **Save…**, **Copy as cubic-bezier**, **Paste**, **Apply in only** and **Apply out only**
-  are greyed.
-
-<Shot file="easing-bounce.webp" caption="The Easing panel with Bounce and elastic on, holding Bounce out." />
-
-**Read from keyframes** on a span that holds one of the nine shapes turns the button on and
-loads the shape with its numbers.
-
-The popup has no **Bounce and elastic** button.
+Hold **Shift** to snap the handles to steps. **Escape** cancels a drag.
+**Reverse** swaps in and out. **Reset** restores the current shape's defaults.
+**Read from keyframes** loads the shape and its values. **Apply** writes the
+whole shape to the outgoing side of each selected span. Saving a custom curve,
+copying or pasting CSS and applying just one side are available in **Bézier**.
 
 ## Apply
 
@@ -140,8 +133,8 @@ eases, to type or drag:
 The first or last keyframe of a curve shows only the side it has.
 
 A keyframe whose side going out is a bounce, elastic or back shape shows **Out** in place
-of its speed and influence out, with **Rebound** and **Bounces** for Bounce, **Amplitude**
-and **Period** for Elastic, and **Overshoot** for Back. The keyframe that ends such a
+of its speed and influence out, with **Rebound** and **Bounces** for Bounce, **Amplitude**,
+**Period** and **Damping** for Elastic, and **Overshoot** for Back. The keyframe that ends such a
 stretch shows no speed or influence in.
 
 ## As a popup

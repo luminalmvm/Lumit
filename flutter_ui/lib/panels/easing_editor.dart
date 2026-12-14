@@ -35,6 +35,7 @@ import '../state/file_dialogs.dart'
     show pickEasingsSaveLocation, pickEasingsToOpen;
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
+import '../widgets/drag_escape.dart';
 import 'dynamic_ease.dart';
 import 'easing_curve.dart';
 import 'easing_painters.dart';
@@ -88,9 +89,6 @@ String dynamicShapeName(BridgeDynamicKind kind, BridgeEaseDirection direction) =
       (BridgeDynamicKind.back, BridgeEaseDirection.inOut) =>
         l10n.easingBackInOut,
     };
-
-final _bounceOut = DynamicEasingCurve(
-    defaultDynamicSide(BridgeDynamicKind.bounce, BridgeEaseDirection.out));
 
 const _basics = ['easy', 'slowStart', 'slowFinish', 'heavy', 'snap'];
 
@@ -207,12 +205,23 @@ class _EasingEditorState extends State<EasingEditor>
   /// change: the panel keeps this State for its whole life.
   EasingCurve _curve = easingPresets.first.curve;
 
-  EasingCurve _other = _bounceOut;
+  final _remembered = <BridgeDynamicKind?, EasingCurve>{};
+  final _escape = DragEscape();
+  EasingCurve? _before;
+  Offset _grabOffset = Offset.zero;
+
+  BridgeDynamicKind? get _family => switch (_curve) {
+    DynamicEasingCurve(:final side) => side.kind,
+    _ => null,
+  };
 
   bool get _dynamic => _curve is DynamicEasingCurve;
 
-  EasingCurve get _resetCurve =>
-      _dynamic ? _bounceOut : easingPresets.first.curve;
+  EasingCurve get _resetCurve => switch (_curve) {
+    DynamicEasingCurve(:final side) =>
+      DynamicEasingCurve(defaultDynamicSide(side.kind, side.direction)),
+    _ => easingPresets.first.curve,
+  };
 
   /// Which handle the pointer has hold of, or is over: 1, 2 or null.
   int? _dragging;
@@ -247,6 +256,14 @@ class _EasingEditorState extends State<EasingEditor>
 
   String? get _curveName {
     if (_curve case DynamicEasingCurve(:final side)) {
+      final handle = _dragging ?? _hovering;
+      if (handle != null) {
+        return switch (side.kind) {
+          BridgeDynamicKind.elastic => handle == 1 ? l10n.easingOscillations : l10n.easingDamping,
+          BridgeDynamicKind.bounce => handle == 1 ? l10n.easingBounces : l10n.easingRebound,
+          BridgeDynamicKind.back => l10n.easingOvershoot,
+        };
+      }
       return dynamicShapeName(side.kind, side.direction);
     }
     for (final id in [
@@ -264,6 +281,7 @@ class _EasingEditorState extends State<EasingEditor>
 
   @override
   void dispose() {
+    _escape.dispose();
     _play.dispose();
     _nameField.dispose();
     _hoveredTile.dispose();
@@ -272,7 +290,7 @@ class _EasingEditorState extends State<EasingEditor>
 
   void _show(EasingCurve curve) {
     setState(() {
-      if ((curve is DynamicEasingCurve) != _dynamic) _other = _curve;
+      _remembered[_family] = _curve;
       _curve = curve;
     });
     _play.value = 0;
@@ -317,17 +335,18 @@ class _EasingEditorState extends State<EasingEditor>
 
   /// A control point in the drawing's coordinates. y is flipped: the curve
   /// rises as the value completes, and screen y grows downward.
-  Offset _pointOf(int handle) {
+  Offset? _pointOf(int handle) {
     final b = _geom.box;
+    if (_curve case final DynamicEasingCurve c) return dynamicHandle(c, b, handle);
     final x = handle == 1 ? _curve.x1 : _curve.x2;
     final y = handle == 1 ? _curve.y1 : _curve.y2;
     return Offset(b.left + x * b.width, b.bottom - y * b.height);
   }
 
   int? _handleAt(Offset local) {
-    if (_dynamic) return null;
-    final d1 = (local - _pointOf(1)).distance;
-    final d2 = (local - _pointOf(2)).distance;
+    final first = _pointOf(1);
+    final d1 = first == null ? double.infinity : (local - first).distance;
+    final d2 = (local - _pointOf(2)!).distance;
     if (d1 > _grabRadius && d2 > _grabRadius) return null;
     return d1 <= d2 ? 1 : 2;
   }
@@ -335,8 +354,10 @@ class _EasingEditorState extends State<EasingEditor>
   void _grab(Offset local) {
     final handle = _handleAt(local);
     if (handle == null) return;
+    _before = _curve;
+    _grabOffset = local - _pointOf(handle)!;
+    _escape.begin(_cancel);
     setState(() => _dragging = handle);
-    _drag(local);
   }
 
   /// Shift snaps to twentieths, Alt mirrors the other handle round the
@@ -345,6 +366,15 @@ class _EasingEditorState extends State<EasingEditor>
     final handle = _dragging;
     if (handle == null) return;
     final b = _geom.box;
+    local -= _grabOffset;
+    if (_before case DynamicEasingCurve(:final side)) {
+      final unit = handle == 1
+          ? (local.dx - b.left) / b.width : (b.bottom - local.dy) / b.height;
+      final next = side.adjusted(handle, unit,
+          snap: HardwareKeyboard.instance.isShiftPressed);
+      setState(() => _curve = DynamicEasingCurve(next));
+      return;
+    }
     var x = (local.dx - b.left) / b.width;
     var y = (b.bottom - local.dy) / b.height;
     final keys = HardwareKeyboard.instance;
@@ -361,9 +391,22 @@ class _EasingEditorState extends State<EasingEditor>
     setState(() => _curve = c);
   }
 
+  void _cancel() {
+    if (_before case final original?) {
+      setState(() {
+        _curve = original;
+        _before = null;
+        _dragging = null;
+      });
+    }
+  }
+
   void _release() {
-    if (_dragging == null) return;
+    if (!_escape.end() || _dragging == null) return;
+    final changed = _before != _curve;
+    _before = null;
     setState(() => _dragging = null);
+    if (!changed) return;
     _show(_curve);
     _applyIfLive();
   }
@@ -493,10 +536,36 @@ class _EasingEditorState extends State<EasingEditor>
     });
   }
 
+  Widget _familiesBar(LumitTheme t) {
+    final choices = <BridgeDynamicKind?, String>{
+      null: l10n.easingBezierFamily,
+      BridgeDynamicKind.bounce: l10n.easingBounceFamily,
+      BridgeDynamicKind.elastic: l10n.easingElasticFamily,
+      BridgeDynamicKind.back: l10n.easingBackFamily,
+    };
+    return Row(children: [
+      for (final choice in choices.entries)
+        Expanded(child: HouseButton(
+          key: ValueKey('easing-family-${choice.key?.name ?? 'bezier'}'),
+          small: true, frameless: true, active: _family == choice.key,
+          padding: const EdgeInsets.symmetric(horizontal: 2),
+          onPressed: () {
+            final kind = choice.key;
+            if (kind == _family) return;
+            _show(_remembered[kind] ?? (kind == null ? easingPresets.first.curve :
+                DynamicEasingCurve(defaultDynamicSide(kind, BridgeEaseDirection.out))));
+          },
+          child: Text(choice.value, style: t.small, maxLines: 1, overflow: TextOverflow.ellipsis),
+        )),
+    ]);
+  }
+
   List<Widget> _editor(LumitTheme t, double width, double maxHeight) {
     final g = _geom = _Geometry.fit(width, maxHeight);
     final apply = widget.onApply;
     return [
+      _familiesBar(t),
+      const SizedBox(height: _gap),
       // The empty drag handlers put the box in the gesture arena, where it
       // beats a scroll view round it: a handle drag must shape the curve, not
       // scroll it away. The Listener does the work, from the first pointer-down.
@@ -586,7 +655,7 @@ class _EasingEditorState extends State<EasingEditor>
               },
               onPointerMove: (e) => _drag(e.localPosition),
               onPointerUp: (_) => _release(),
-              onPointerCancel: (_) => _release(),
+              onPointerCancel: (_) { _escape.end(); _cancel(); },
               child: AnimatedBuilder(
                 animation: _play,
                 builder: (context, _) => CustomPaint(
@@ -655,15 +724,6 @@ class _EasingEditorState extends State<EasingEditor>
             active: _live,
             onPressed: () => setState(() => _live = !_live),
           ),
-          if (widget.onClose == null)
-            _iconButton(
-              t,
-              key: 'easing-dynamic',
-              glyph: glyphFor(LumitIcons.graph, on: _dynamic),
-              tip: l10n.easingBounceAndElastic,
-              active: _dynamic,
-              onPressed: () => _show(_other),
-            ),
           _iconButton(
             t,
             key: 'easing-save',
@@ -940,33 +1000,17 @@ class _EasingEditorState extends State<EasingEditor>
   }
 
   Widget _dynamicTiles(LumitTheme t, double width) {
-    final thumb = ((width - 2 * 3) / 3 * 0.34).clamp(22.0, 38.0).toDouble();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (var row = 0; row < dynamicShapes.length; row += 3)
-          Padding(
-            padding: const EdgeInsets.only(bottom: 3),
-            child: Row(
-              children: [
-                for (final (kind, direction)
-                    in dynamicShapes.skip(row).take(3)) ...[
-                  if (direction != BridgeEaseDirection.in_)
-                    const SizedBox(width: 3),
-                  Expanded(
-                    child: _tile(
-                        t,
-                        'easing-dynamic-${kind.name}-${direction.name}',
-                        dynamicShapeName(kind, direction),
-                        DynamicEasingCurve(defaultDynamicSide(kind, direction)),
-                        height: thumb),
-                  ),
-                ],
-              ],
-            ),
-          ),
+    final side = (_curve as DynamicEasingCurve).side;
+    final thumb = (width * 0.12).clamp(22.0, 38.0);
+    return Row(children: [
+      for (final direction in BridgeEaseDirection.values) ...[
+        if (direction != BridgeEaseDirection.in_) const SizedBox(width: 3),
+        Expanded(child: _tile(t, 'easing-dynamic-${side.kind.name}-${direction.name}',
+            dynamicShapeName(side.kind, direction),
+            DynamicEasingCurve(side.withValues(direction: direction)),
+            height: thumb)),
       ],
-    );
+    ]);
   }
 
   Widget _saved(LumitTheme t, double width, List<SavedEasing> saved) {
