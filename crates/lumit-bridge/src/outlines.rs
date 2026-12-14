@@ -27,7 +27,14 @@ pub(crate) fn add_above(
         .position(|l| l.id == source.layer_id)
         .ok_or(BridgeError::InvalidLayer)?;
     let parts = if apart {
-        parts(&contents)
+        let mut at = contents.as_slice();
+        while let [ShapeEntry::Group(group)] = at {
+            if group.hidden || !matches!(layer.kind, LayerKind::Shape { .. }) {
+                break;
+            }
+            at = &group.entries;
+        }
+        parts(at)
     } else {
         vec![contents]
     };
@@ -40,6 +47,9 @@ pub(crate) fn add_above(
         copy.name = match (apart, part.first()) {
             (false, _) => format!("{} outlines", layer.name),
             (true, Some(ShapeEntry::Group(group))) => group.name.clone(),
+            (true, Some(ShapeEntry::Item(item))) if !item.name.trim().is_empty() => {
+                item.name.clone()
+            }
             (true, _) => format!("{} {}", layer.name, n + 1),
         };
         for effect in &mut copy.effects {

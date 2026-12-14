@@ -10,7 +10,7 @@ import 'layer.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:uuid/uuid.dart';
 
-// These functions are ignored because they are not marked as `pub`: `failed`, `file_name`, `from_saved`, `issue`, `to_engine`, `to_saved`
+// These functions are ignored because they are not marked as `pub`: `add_imported`, `failed`, `file_name`, `from_saved`, `issue`, `read_vector`, `to_engine`, `to_saved`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`
 
 /// The settings a fresh window opens on.
@@ -26,7 +26,7 @@ String vectorExtension({required String format}) =>
 Future<bool> isLottieFile({required String path}) =>
     BridgeLib.instance.api.crateApiVectorIsLottieFile(path: path);
 
-/// What a Lottie import made, and what didn't come across as it was.
+/// What a Lottie or SVG import made, and what didn't come across as it was.
 class BridgeLottieImport {
   final CompositionReference comp;
   final BridgeImportReport report;
