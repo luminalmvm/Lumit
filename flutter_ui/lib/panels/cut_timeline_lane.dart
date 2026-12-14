@@ -455,41 +455,45 @@ class CutTrackPainter extends CustomPainter {
         (!handles || track.longestClip * axis.perFrame < cutFadeHandleMinWidth)) {
       return;
     }
+    final picked = currentSelection();
+    final over = overClip.value;
     final corners = <(double, bool)>[];
     for (var i = lo; i < hi; i++) {
       final clip = track.clips[i];
       final span = spans[i - lo];
       if (span == null) continue;
-      final (start, end) = span;
       final id = clip.id.toString();
       final mine = held != null && held.clips.contains(id);
+      final lit = mark != null && mark.clips.contains(id);
+      final active = lit || mine || over == id || picked.contains(id);
+      if (!active && !track.hasFades) continue;
+      final (left, width) = cutPreviewBox(axis, clip, span, held,
+          sound: _isSound(track, clip));
+      final right = left + width;
       // The neighbours either side, by their dragged spans: the one before
       // overlaps the start when it ends after it, the one after overlaps
       // the end when it starts before it; a neighbour meeting an end makes
       // that end a dissolve's, with no fade handle.
       final before = i > lo ? spans[i - lo - 1]?.$2 : null;
       final after = i + 1 < hi ? spans[i - lo + 1]?.$1 : null;
-      final overBefore = before != null && before > start;
-      final overAfter = after != null && after < end;
-      final into = cutFadeFrames(clip, fps,
+      final overBefore = before != null && before > span.$1;
+      final overAfter = after != null && after < span.$2;
+      final into = cutFadeWidth(clip, axis, width, fps,
           into: true, shift: mine && held.fade == true ? held.shift : 0);
       if (!overBefore && into > 0) {
-        _paintFade(canvas, size.height, clip, start, start + into, rising: true);
+        _paintFade(canvas, size.height, clip, left, left + into, rising: true);
       }
-      final out = cutFadeFrames(clip, fps,
+      final out = cutFadeWidth(clip, axis, width, fps,
           into: false, shift: mine && held.fade == false ? held.shift : 0);
       if (!overAfter && out > 0) {
-        _paintFade(canvas, size.height, clip, end - out, end, rising: false);
+        _paintFade(canvas, size.height, clip, right - out, right, rising: false);
       }
-      if (!handles || axis.xOf(end) - axis.xOf(start) < cutFadeHandleMinWidth) {
-        continue;
+      if (!handles || width < cutFadeHandleMinWidth) continue;
+      if ((active || into > 0) && (before == null || before < span.$1)) {
+        corners.add((left + into, lit && mark.fade == true));
       }
-      final lit = mark != null && mark.clips.contains(id);
-      if (before == null || before < start) {
-        corners.add((axis.xOf(start + into), lit && mark.fade == true));
-      }
-      if (after == null || after > end) {
-        corners.add((axis.xOf(end - out), lit && mark.fade == false));
+      if ((active || out > 0) && (after == null || after > span.$2)) {
+        corners.add((right - out, lit && mark.fade == false));
       }
     }
     for (final (x, lit) in corners) {
@@ -498,9 +502,7 @@ class CutTrackPainter extends CustomPainter {
   }
 
   void _paintFade(Canvas canvas, double height, BridgeClip clip,
-      num from, num to, {required bool rising}) {
-    final left = axis.xOf(from);
-    final right = axis.xOf(to);
+      double left, double right, {required bool rising}) {
     if (right <= left) return;
     final bottom = max(cutClipInset, height - cutClipInset);
     final live = gain.value;
@@ -534,9 +536,6 @@ class CutTrackPainter extends CustomPainter {
     );
   }
 
-  /// A fade handle's mark, the Audio timeline's: a small square stood on its
-  /// corner, three pixels down from the handle's top. Hovered, its outline
-  /// is lifted to the text colour, as a hovered edge is lifted.
   void _handle(Canvas canvas, double x, {required bool lit}) {
     final side = lit ? 9.0 : 7.0;
     canvas.save();

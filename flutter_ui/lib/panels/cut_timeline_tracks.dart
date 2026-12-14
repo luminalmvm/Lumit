@@ -20,7 +20,6 @@ import 'package:uuid/uuid.dart' show UuidValue;
 import '../state/timeline_update.dart' show TimelinePlacements;
 import 'timeline_clip_window.dart';
 import 'audio_timeline_clips_frb.dart' show audioClipHeader;
-import 'clip_fades.dart' show clipFadeEdge;
 import 'keyframe_controls_frb.dart' show keysOfScalar;
 import 'layer_fold_frb.dart' show effectValueKeys;
 import 'timeline_bar_frb.dart' show BarGrab, barGrabAt, summaryFrames;
@@ -422,6 +421,10 @@ int cutFadeFrames(BridgeClip clip, double fps,
   return (now + (into ? shift : -shift)).clamp(0, max(0, length));
 }
 
+double cutFadeWidth(BridgeClip clip, TimelineAxis axis, double width, double fps,
+        {required bool into, int shift = 0}) =>
+    min(width, cutFadeFrames(clip, fps, into: into, shift: shift) * axis.perFrame);
+
 /// Which fade handle a press at [x], [y] down from the track's top, takes
 /// hold of, or null. A handle stands at each end nothing meets, since an end
 /// a neighbour meets or overlaps is a dissolve and its edge already drags
@@ -437,12 +440,12 @@ int cutFadeFrames(BridgeClip clip, double fps,
   final (lo, hi) = track.window(frame.floor() - slack, frame.ceil() + slack);
   for (var i = hi - 1; i >= lo; i--) {
     final clip = track.clips[i];
-    final (_, width) =
-        cutClipBox(axis, clip.startFrame.toInt(), clip.endFrame.toInt());
+    final (left, width) = cutPlacedBox(axis, clip, sound: track.sound);
     if (width < cutFadeHandleMinWidth) continue;
     for (final into in const [true, false]) {
       if (cutClipAcross(track, clip, endEdge: !into) != null) continue;
-      final at = axis.xOf(clipFadeEdge(clip, into: into, fps: fps));
+      final pixels = cutFadeWidth(clip, axis, width, fps, into: into);
+      final at = into ? left + pixels : left + width - pixels;
       if ((x - at).abs() <= cutFadeHandleWidth / 2) {
         return (clip: clip, into: into);
       }
