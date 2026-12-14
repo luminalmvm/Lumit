@@ -834,8 +834,7 @@ void main() {
       await tester.sendKeyDownEvent(LogicalKeyboardKey.keyU);
       await tester.sendKeyUpEvent(LogicalKeyboardKey.keyU);
       await tester.pumpAndSettle();
-      expect(find.text('Contents'), findsOneWidget,
-          reason: 'the heading over the keyed row');
+      expect(find.text('Contents'), findsNothing);
       expect(find.text('Opacity'), findsOneWidget,
           reason: 'the shape\'s keyed Opacity, and not the layer\'s');
       expect(find.text('Transform'), findsNothing);
@@ -1507,13 +1506,18 @@ void main() {
           reason: "and so does the property's layer");
     });
 
-    testWidgets('P reveals Position alone, and a second press shuts the layer',
+    testWidgets('P isolates Position and restores the previous controls',
         (tester) async {
       final p = withComp();
       final layer = p.comp.addSolidLayer();
       p.uiState.setSelection([layer]);
       p.uiState.model.refresh();
       await mount(tester, p);
+      await openFold(tester, layer.internallayerId);
+      await tester.tap(find.text('Transform'));
+      await tester.pump();
+      final before = {...p.uiState.folds.timelineOpen};
+      expect(find.text('Scale'), findsOneWidget);
 
       await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
       await tester.pump();
@@ -1524,8 +1528,9 @@ void main() {
 
       await tester.sendKeyEvent(LogicalKeyboardKey.keyP);
       await tester.pump();
-      expect(find.text('Position'), findsNothing,
-          reason: 'the key is a toggle, as AE\'s is');
+      expect(find.text('Position'), findsOneWidget);
+      expect(find.text('Scale'), findsOneWidget);
+      expect(p.uiState.folds.timelineOpen, before);
     });
 
     testWidgets('[ moves the layer to the playhead and Alt+] trims it there',

@@ -1582,10 +1582,20 @@ double? transformDefault(BridgeTransformProp prop, double w, double h) =>
           group: info.customName ?? effectLabelOf(info.name),
           label: engineLabel(param.label),
         ),
-      FoldMaskValueRow(:final mask, :final value) => (
+      FoldMaskValueRow(:final mask, :final value, :final vertex) => (
           group: mask.name,
-          label: maskValueLabel(value)
+          label: maskValueLabel(value, vertex)
         ),
+      FoldShapeValueRow(:final item, :final modifier, :final value, :final stop) => (
+          group: modifier?.name ?? item?.name, label: shapeValueLabel(value, stop: stop)),
+      FoldStrokeValueRow(:final stroke, :final value) => (
+          group: stroke.name, label: strokeValueLabel(value)),
+      FoldPuppetValueRow(:final pin, :final value) => (
+          group: pin.name, label: puppetValueLabel(value)),
+      FoldVolumeRow() => (group: null, label: l10n.volume),
+      FoldPanRow() => (group: null, label: l10n.audioPan),
+      FoldGainRow() => (group: null, label: l10n.audioGain),
+      FoldSendRow(:final bus) => (group: l10n.audioSends, label: bus),
       FoldAnimatorValueRow(:final animator, :final value) => (
           group: animator.name,
           label: textAnimatorValueLabel(value, animator)
@@ -3115,6 +3125,7 @@ List<LayerFoldRow> clipFoldRows({
 
 typedef ClipRevealRows = ({
   RevealFilter filter,
+  String? action,
   Set<String> picked,
   List<LayerFoldRow>? artwork,
 });

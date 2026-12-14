@@ -7,6 +7,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:uuid/uuid.dart';
 import '../state/timeline_media.dart';
+import '../state/copies.dart' show shownClipName;
 import '../l10n/strings.dart';
 import '../state/timeline_columns.dart';
 import '../widgets/zoom_anchored_scroll.dart';
@@ -18,6 +19,8 @@ import 'timeline_group_row_frb.dart';
 import 'timeline_layer_drag.dart';
 
 export 'timeline_layer_drag.dart';
+
+part 'timeline_property_list.dart';
 
 /// The layer-number column, shared by the column header's `#` and the muted
 /// mono number under it so the two stack. Three digits of the 10px mono, so a
@@ -254,6 +257,8 @@ class LayerRow {
   final List<LayerFoldRow> foldRows;
   final bool layerPropertiesOpen;
   final Map<LayerFoldRow, ClipArtworkBinding> artwork;
+  final Map<LayerFoldRow, TimelineProperty> presentation;
+  final Set<String> openClips;
 
   List<LayerFoldRow> get drawnRows => open ? foldRows : const [];
 
@@ -345,6 +350,8 @@ class LayerRow {
     required this.layerPropertiesOpen,
     required this.foldRows,
     this.artwork = const {},
+    this.presentation = const {},
+    this.openClips = const {},
     required this.rowHeight,
     this.summaryKeys = const [],
     required this.sequenceExtra,
@@ -452,13 +459,12 @@ List<LayerRow> layerRows({
   required Map<String, bool> hasAudio,
   Set<UuidValue> audioOnly = const {},
   Map<String, double> sequenceExtra = const {},
-  ({LayerReference layer, UuidValue clip})? selectedClip,
   Map<String, List<BridgeClip>> cutClips = const {},
   ClipArtworkBinding? Function(BridgeLayerEntry, BridgeClip)? clipArtwork,
   Map<String, ClipRevealRows> cutClipReveal = const {},
   bool cutLayout = false,
   BridgeEffectInstanceInfo? Function(BridgeLayerEntry, BridgeClip)? defaultClipTransform,
-  Map<String, UuidValue> revealedClips = const {},
+  Map<String, NamedReveal> namedReveals = const {},
   Set<String> captionLayers = const {},
   Map<String, Map<String, DrivenParam>> driven = const {},
   Map<String, String> busNames = const {},
@@ -475,93 +481,88 @@ List<LayerRow> layerRows({
     final filter = reveal[id];
     final sounds = entry.info.sourceSound ?? hasAudio[id] ??
         (entry.info.kind == BridgeLayerKind.audio || entry.info.kind == BridgeLayerKind.bus);
-    final clipId = cutLayout
-        ? (filter == null ? null : revealedClips[id])
-        : (selectedClip?.layer == entry.layer ? selectedClip?.clip : null);
-    final clip = clipId == null ? null
-        : (entry.cutInfo?.clips ?? entry.info.clips).where((c) => c.id == clipId).firstOrNull;
-    final paths = filter != null ? everyFoldPath : open;
-    final layerOpen = filter != null || open.contains(id);
-    final clips = !cutLayout && !sequenceExtra.containsKey(id)
-        ? const <BridgeClip>[]
-        : [
-            ...?cutClips[id],
-            if (cutLayout && filter != null && clip != null &&
-                !(cutClips[id]?.any((c) => c.id == clip.id) ?? false)) clip,
-          ];
-    final artwork = <LayerFoldRow, ClipArtworkBinding>{};
-    final built = <LayerFoldRow>[];
-    if (layerOpen) {
-      built.addAll(layerFoldRows(
+    final clips = cutLayout || sequenceExtra.containsKey(id)
+        ? cutClips[id] ?? const <BridgeClip>[] : const <BridgeClip>[];
+    final browseLayer = filter != null || open.contains(id);
+    final list = browseLayer || clips.isNotEmpty
+        ? _TimelinePropertyList() : const _TimelinePropertyList.empty();
+    if (browseLayer) {
+      final rows = layerFoldRows(
         entry: entry,
-        open: paths,
+        open: filter == null ? open : everyFoldPath,
         inlineEffects: true,
         hasAudio: sounds,
         driven: driven[id] ?? const {},
         busNames: busNames,
-      ));
+      );
+      final named = namedReveals[id];
+      final visible = filter == null ? rows : withHeadingsShut(
+          revealFoldRows(rows, filter,
+              compWidth: compWidth, compHeight: compHeight, layerId: id,
+              picked: named?.paths ?? revealPicked), revealShut);
+      list.append(visible, filter, entry.info.name, action: named?.action);
+    }
+    final layerOpen = filter == null ? open.contains(id) : list.rows.isNotEmpty;
+    final counts = clips.length > 1 ? <String, int>{} : const <String, int>{};
+    if (clips.length > 1) {
+      for (final clip in clips) {
+        counts.update(shownClipName(clip), (n) => n + 1, ifAbsent: () => 1);
+      }
     }
     for (final placement in clips) {
       final prefix = clipFoldPrefix(placement.id);
-      if (cutClipReveal[prefix] case final clipReveal?) {
-        final placementRows = revealedClipRows(entry, placement, clipReveal.filter,
-            shut: revealShut, width: compWidth, height: compHeight,
-            picked: clipReveal.picked,
-            defaultTransform: defaultClipTransform,
-            keepHeader: clipReveal.artwork != null);
-        if (placementRows.isEmpty) continue;
-        built.add(placementRows.first);
-        if (clipReveal.artwork case final sourceRows?) {
-          final binding = clipArtwork?.call(entry, placement);
-          if (binding != null && !revealShut.contains(prefix)) {
-            final root = binding.placement.propertyRoot;
-            final shut = binding.placement.toLayerPaths(
-                revealShut.where((path) => path.startsWith('$root/')).toList());
-            for (final row in withHeadingsShut(sourceRows, shut.toSet())) {
-              artwork[row] = binding;
-              built.add(row);
-            }
-          }
-        }
-        built.addAll(placementRows.skip(1));
+      final animated = identical(reveal, everyLayerKeyframed);
+      final binding = clipArtwork?.call(entry, placement);
+      final ClipRevealRows? query;
+      if (animated) {
+        final source = binding == null ? null : artworkTimelineRows(
+            binding.placement, open: const {}, reveal: RevealFilter.keyframed);
+        query = (filter: RevealFilter.keyframed, action: null, picked: const {},
+            artwork: source?.isNotEmpty == true ? source : null);
       } else {
-        final placementRows = clipFoldRows(
-            clip: placement, open: paths, programmeLayer: entry,
-            defaultTransform: filter == null ? defaultClipTransform : null);
-        built.add(placementRows.first);
-        final binding = filter == null && open.contains(prefix)
-            ? clipArtwork?.call(entry, placement) : null;
-        if (binding != null) {
-          final propertyRoot = binding.placement.propertyRoot;
-          final sourceOpen = binding.placement.toLayerPaths(
-              open.where((path) => path.startsWith('$propertyRoot/')).toList()).toSet();
-          for (final row in artworkTimelineRows(binding.placement, open: sourceOpen)) {
-            artwork[row] = binding;
-            built.add(row);
-          }
-        }
-        built.addAll(placementRows.skip(1));
+        query = cutClipReveal[prefix];
       }
+      final placementRows = query == null
+          ? clipFoldRows(clip: placement, open: open, programmeLayer: entry,
+              defaultTransform: defaultClipTransform)
+          : revealedClipRows(entry, placement, query.filter,
+              shut: revealShut, width: compWidth, height: compHeight,
+              picked: query.picked, defaultTransform: defaultClipTransform,
+              keepHeader: query.artwork != null);
+      if (placementRows.isEmpty) continue;
+      final heading = placementRows.first as FoldGroupRow;
+      final showHeading = query == null || clips.length > 1 || layerOpen;
+      if (showHeading) {
+        list.heading(heading, placement,
+            clips.length > 1 && counts[shownClipName(placement)]! > 1);
+      }
+      if (!heading.open) continue;
+      list.openClips.add(prefix);
+      if (binding != null && (query == null || query.artwork != null)) {
+        final root = binding.placement.propertyRoot;
+        final paths = binding.placement.toLayerPaths(
+            (query == null ? open : revealShut)
+                .where((path) => path.startsWith('$root/')).toList()).toSet();
+        final source = query == null
+            ? artworkTimelineRows(binding.placement, open: paths)
+            : withHeadingsShut(query.artwork!, paths);
+        list.append(source, query?.filter, heading.label, action: query?.action,
+            clip: placement, binding: binding, indented: showHeading);
+      }
+      list.append(placementRows.sublist(1), query?.filter, heading.label,
+          action: query?.action, clip: placement, indented: showHeading);
     }
-    final fold = filter == null
-        ? built
-        : withHeadingsShut(
-            revealFoldRows(built, filter,
-                compWidth: compWidth,
-                compHeight: compHeight,
-                layerId: id,
-                picked: revealPicked),
-            revealShut);
-    final isOpen = filter != null ? fold.isNotEmpty : layerOpen || built.isNotEmpty;
+    final isOpen = layerOpen || list.rows.isNotEmpty;
     out.add(LayerRow(
       entry: entry,
       id: id,
       open: isOpen,
-      layerPropertiesOpen: filter == null ? layerOpen : fold.any((row) =>
-          !foldRowPath(id, row).startsWith('c:')),
+      layerPropertiesOpen: layerOpen,
       rowHeight: rowHeight,
-      foldRows: fold,
-      artwork: artwork,
+      foldRows: list.rows,
+      artwork: list.artwork,
+      presentation: list.presentation,
+      openClips: list.openClips,
       // Only for a shut layer: an open one shows the real thing.
       summaryKeys: isOpen
           ? const []

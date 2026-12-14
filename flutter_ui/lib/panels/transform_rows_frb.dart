@@ -909,9 +909,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
       onTap: widget.onLabelTap,
       child: Row(
         children: [
-          ...flatGroupPrefix(t, widget.nameGroup),
-          Flexible(
-            child: Text(
+          propertyLabel(t, widget.nameGroup, Text(
               t.propertyCase(group.label),
               style: widget.graphColours?.isNotEmpty ?? false
                   ? t.body.copyWith(color: widget.graphColours!.first)
@@ -922,8 +920,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
                           t.textPrimary,
                           lit)),
               overflow: TextOverflow.ellipsis,
-            ),
-          ),
+            )),
           ControlMark(
               transformControlRow(widget.layer.internallayerId, group)),
           if ((widget.graphColours?.length ?? 0) > 1)

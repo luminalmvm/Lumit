@@ -17,6 +17,7 @@ import 'package:flutter/scheduler.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/composition/timeline_model.dart';
 import 'timeline_update.dart';
+import 'timecode.dart' show timecodeOfRateSigned;
 import 'timeline_media.dart';
 import 'comp_time.dart' show rememberRuler;
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -159,6 +160,12 @@ class CompModel extends ChangeNotifier {
   List<BridgeLayerEntry> get heldLayers => _model?.layers ?? const [];
   List<BridgeLayerEntry> get heldCutLayers => _cutLayers ?? heldLayers;
   int? get heldRevision => _revision;
+
+  String heldTimecode(int frame) {
+    final m = _model;
+    return timecodeOfRateSigned(frame + (m?.startFrame.toInt() ?? 0),
+        m?.fpsNum ?? 60, m?.fpsDen ?? 1);
+  }
 
   /// The comp's rate from the copy in hand, on the same terms — what turns a
   /// playhead frame into seconds while a paint is running, which is where a

@@ -9,7 +9,7 @@ class _ClipReveal {
 
   _ClipReveal(this.filter, {this.action, this.selected = const {}});
 
-  ClipRevealRows get rows => (filter: filter,
+  ClipRevealRows get rows => (filter: filter, action: action,
       picked: action == null ? selected : placementPaths,
       artwork: artwork);
 }
@@ -103,7 +103,7 @@ class TimelineProperties {
     _panel._graphKeySelection.removeWhere(stale);
   }
 
-  void Function(String layer, String? path)? holdHeader;
+  void Function(String layer, String? path, {bool reveal})? holdHeader;
   List<BridgeLayerEntry>? _clipLayers;
   Set<String> _clipPaths = {};
   Map<String, List<BridgeClip>> _openedClips = {};
@@ -139,13 +139,8 @@ class TimelineProperties {
   void revealPickedClips(RevealFilter? filter, {String? action}) {
     final ids = _pickedClipIds;
     final comp = _ui.selectedComp;
-    if (filter != null && !_panel._editorial) {
-      _panel._sequenceOpen.addAll([
-        for (final entry in _ui.model.heldLayers)
-          if (entry.info.clips.any((clip) => ids.contains(clip.id.toString())))
-            entry.layer.internallayerId.toString(),
-      ]);
-    }
+    final primary = _ui.cutClip.value;
+    if (primary != null) holdHeader?.call('${primary.layer.internallayerId}', null, reveal: true);
     if (filter == RevealFilter.modified && comp != null) {
       final size = comp.getSize();
       _panel._revealCompWidth = size.width.toDouble();
@@ -155,7 +150,6 @@ class TimelineProperties {
       final path = 'c:$id';
       _clipReveals.remove(path);
       _panel._revealShut.removeWhere((p) => p == path || isUnderPath(path, p));
-      _panel._open.remove(path);
       if (filter != RevealFilter.picked || action != null) {
         _panel._dropSelectionUnder(path);
       }
@@ -165,7 +159,14 @@ class TimelineProperties {
               ? _panel._revealPicked.where((p) => isUnderPath(path, p)).toSet()
               : const {});
     }
-    if (filter != null && comp != null) _readArtworkReveals(comp);
+    if (filter != null && comp != null) {
+      _readArtworkReveals(comp);
+      if (action == 'reveal.effects') {
+        for (final id in ids) {
+          _panel._revealShut.addAll(_clipReveals['c:$id']!.placementPaths);
+        }
+      }
+    }
   }
 
   void _readArtworkReveals(CompositionReference comp) {
@@ -190,8 +191,7 @@ class TimelineProperties {
           final source = artwork.layer.internallayerId.toString();
           final picked = action == null
               ? artwork.toLayerPaths(reveal.selected.toList()).toSet()
-              : _panel._revealPaths(source, artwork.entry, action,
-                    layerEffects: false).toSet();
+              : _panel._revealPaths(source, artwork.entry, action).toSet();
           final rows = artworkTimelineRows(artwork, open: const {},
               reveal: reveal.filter, picked: picked);
           if (rows.isNotEmpty) reveal.artwork = rows;
@@ -282,33 +282,29 @@ class TimelineProperties {
   String? ownerOf(String path) {
     if (!path.startsWith('c:')) return null;
     final id = path.split('/').first;
-    for (final entry in revealedClips.entries) {
-      if (clipFoldPrefix(entry.value) == id) return entry.key;
-    }
     for (final entry in _openedClips.entries) {
       if (entry.value.any((c) => clipFoldPrefix(c.id) == id)) return entry.key;
     }
     return null;
   }
 
-  final revealedClips = <String, UuidValue>{};
+  Set<String> get revealedSequences => {
+    if (_clipReveals.isNotEmpty)
+      for (final entry in openedClips.entries)
+        if (entry.value.any((c) => hasReveal(clipFoldPrefix(c.id)))) entry.key,
+  };
+
+  void dismissSequence(String id) {
+    for (final clip in _openedClips[id] ?? const <BridgeClip>[]) {
+      _clipReveals.remove(clipFoldPrefix(clip.id));
+    }
+  }
+
   Set<String> _shownClips = const {};
   Set<String> get openClipPaths => _shownClips;
   bool clipOpen(UuidValue id) => _shownClips.contains(clipFoldPrefix(id)) ||
       !_panel._editorial &&
           (_panel._isOpen(clipFoldPrefix(id)) || hasReveal(clipFoldPrefix(id)));
-
-  void captureReveal(Iterable<BridgeLayerEntry> layers) {
-    final pick = _ui.cutClip.value;
-    for (final entry in layers) {
-      final id = entry.layer.internallayerId.toString();
-      if (entry.layer == pick?.layer) {
-        revealedClips[id] = pick!.clip;
-      } else {
-        revealedClips.remove(id);
-      }
-    }
-  }
 
   String path(String id, LayerFoldRow row) => _rows[id]!.pathOf(row);
 
@@ -330,7 +326,7 @@ class TimelineProperties {
     final opening = !clipOpen(id);
     _clipReveals.remove(path);
     _panel._revealShut.removeWhere((p) => p == path || isUnderPath(path, p));
-    _panel._setCutClipOpen(layer, path, opening);
+    _panel._setCutClipOpen(path, opening);
     _inspect(_disclosed);
   }
 
@@ -451,16 +447,15 @@ class TimelineProperties {
         rowHeight: height,
         hasAudio: _ui.model.media.audioLayers,
       audioOnly: _ui.model.media.audioOnly,
-        selectedClip: _ui.cutClip.value,
         cutClips: clips,
       clipArtwork: _panel._clipBindingFor,
         cutClipReveal: clipReveal,
         cutLayout: true,
         defaultClipTransform: defaultTransform,
-        revealedClips: revealedClips,
         driven: _driven,
         reveal: _panel._animatedOnly ? everyLayerKeyframed : _panel._revealed,
         revealShut: _panel._revealShut,
+        namedReveals: _panel._namedReveals,
         revealPicked: _panel._revealPicked,
         compWidth: _panel._revealCompWidth,
         compHeight: _panel._revealCompHeight,
@@ -486,9 +481,7 @@ class TimelineProperties {
         if (layer.layerPropertiesOpen && canRetime(layer.entry))
           for (final clip in layer.entry.cutInfo?.clips ?? const <BridgeClip>[])
             clipFoldPrefix(clip.id),
-      for (final layer in _rows.values)
-        for (final row in layer.drawnRows)
-        if (row is FoldGroupRow && row.open && row.effectTarget?.clip != null) row.path,
+      for (final layer in _rows.values) ...layer.openClips,
     };
     if (!setEquals(shown, _shownClips)) _shownClips = shown;
     _panel._visibleKeyCounts = {
@@ -546,7 +539,7 @@ class TimelineProperties {
   }
 
   List<LayerFoldRow> properties(String id) => _rows[id]?.drawnRows ?? const [];
-  bool isOpen(String id) => _panel._isOpen(id) || _panel._animatedOnly && _rows.containsKey(id);
+  bool isOpen(String id) => _rows[id]?.layerPropertiesOpen ?? false;
 
   void toggleLayer(String id) {
     holdHeader?.call(id, null);

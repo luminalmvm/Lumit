@@ -215,23 +215,21 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// graph's own outline — both views that opened every layer by default, and
   /// neither of which exists now. Both remaining views are the Layers outline,
   /// where shut-by-default is the right answer.
-  bool _isOpen(String id) =>
-      _underReveal(id) ? !_revealShut.contains(id) : _open.contains(id);
+  bool _isOpen(String id) => _revealed.containsKey(id) ||
+      (_underReveal(id) ? !_revealShut.contains(id) : _open.contains(id));
 
   bool _underReveal(String path) {
-    if (path.startsWith('c:') && _properties.hasReveal(path.split('/').first)) {
-      return true;
-    }
-    if (_revealed.isEmpty) return false;
-    if (_editorial && path.startsWith('c:')) {
-      final owner = _properties.ownerOf(path);
-      if (owner != null) return _revealed.containsKey(owner);
-    }
-    final pick = _ui?.cutClip.value;
-    if (pick != null && (path == clipFoldPrefix(pick.clip) || path.startsWith('${clipFoldPrefix(pick.clip)}/'))) {
-      return _revealed.containsKey(pick.layer.internallayerId.toString());
-    }
-    return _revealed.containsKey(layerIdOfPath(path));
+    final owner = layerIdOfPath(path);
+    if (owner == null) return false;
+    return owner.startsWith('c:')
+        ? _properties.hasReveal(owner)
+        : _revealed.containsKey(owner);
+  }
+
+  void _clearLayerReveal(String id) {
+    _revealed.remove(id);
+    _namedReveals.remove(id);
+    _revealShut.removeWhere((p) => isUnderPath(id, p));
   }
 
   /// Open or shut one twirl. The paths reach below the layer
@@ -247,11 +245,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       open ? _revealShut.remove(path) : _revealShut.add(path);
       return;
     }
-    // The layer's own twirl, by hand or by another reveal, so it stops
-    // answering the last single `U`.
-    _revealed.remove(path);
-    _cycleOpened.remove(path);
-    _revealShut.removeWhere((p) => isUnderPath(path, p));
+    _clearLayerReveal(path);
     if (open) {
       _open.add(path);
     } else {
@@ -259,13 +253,8 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     }
   }
 
-  /// Shut [id] and forget everything opened inside it — what a reveal key does
-  /// before it opens the rows it names, so a reveal shows what it says rather
-  /// than adding to whatever the last one left open.
   void _shutLayerDeep(String id) {
-    _revealed.remove(id);
-    _cycleOpened.remove(id);
-    _revealShut.removeWhere((p) => isUnderPath(id, p));
+    _clearLayerReveal(id);
     _open.removeWhere((p) => p == id || isUnderPath(id, p));
   }
 
@@ -407,7 +396,9 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     final mediaRevision = context.read<LumitState>().itemsRevision;
     for (final entry in layers) {
       final id = entry.layer.internallayerId.toString();
-      if (!hasLayerWaveform(entry.info) || !_open.contains(waveformPath(id))) {
+      final waveOpen = _revealed.containsKey(id)
+          ? _revealed[id] == RevealFilter.waveform : _open.contains(waveformPath(id));
+      if (!hasLayerWaveform(entry.info) || !waveOpen) {
         // A shut lane keeps nothing: the window it was fetched for is stale by
         // the time it opens again, and the memory is a whole track's summary.
         _waveReads.forget(id);
@@ -664,9 +655,9 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         }
       });
 
-  void _setCutClipOpen(String layer, String path, bool opening) => setState(() {
+  void _setCutClipOpen(String path, bool opening) => setState(() {
         opening ? _open.add(path) : _open.remove(path);
-        if (_animatedOnly || _revealed.containsKey(layer)) {
+        if (_animatedOnly) {
           opening ? _revealShut.remove(path) : _revealShut.add(path);
         }
         if (!opening) _dropSelectionUnder(path);
@@ -708,7 +699,6 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
           _setOpen(id, true);
           _open.addAll([
             transformPath(id),
-            if (_editorial || entry.info.effects.isNotEmpty) effectsPath(id),
             if (entry.info.masks.isNotEmpty) masksPath(id),
           ]);
         }
@@ -1230,7 +1220,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     final theme = ThemeScope.of(context).theme;
     final captions = captionRowHeight(theme);
     return {
-      for (final id in _sequenceOpen)
+      for (final id in {..._sequenceOpen, ..._properties.revealedSequences})
         if (_captions.has(id))
           id: captions
         else if (sequences[id] case final entry?)
@@ -1310,7 +1300,12 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       return;
     }
     setState(() {
-      if (!_sequenceOpen.remove(id)) _sequenceOpen.add(id);
+      if (_properties.revealedSequences.contains(id)) {
+        _properties.dismissSequence(id);
+        _sequenceOpen.remove(id);
+      } else if (!_sequenceOpen.remove(id)) {
+        _sequenceOpen.add(id);
+      }
     });
   }
 
@@ -1515,9 +1510,6 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         final pick = _ui!.cutClip.value;
         if (path.startsWith('c:') && pick != null && !_editorial) {
           _sequenceOpen.add(pick.layer.internallayerId.toString());
-        }
-        if (_editorial && parts.elementAtOrNull(1) == 'transform') {
-          _setOpen(effectsPath(parts.first), true);
         }
         for (var i = 1; i < parts.length; i++) {
           _setOpen(parts.sublist(0, i).join('/'), true);
@@ -1840,14 +1832,8 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     return changed;
   }
 
-  /// One reveal key: the selected layers open showing exactly what the key
-  /// names, and pressing it again shuts them (docs/07 §4.3).
-  ///
-  /// AE's `P`, `S`, `R`, `T`, `A`, `E`, `M` and `Shift+L`. `U` is not one of
-  /// these — it asks the engine what qualifies and has its own cycle
-  /// ([_revealTap]); these know their row up front. `R` on a 3D layer reveals
-  /// all three rotation rows, because the engine lists them as three groups.
   bool _reveal(LumitUiState ui, String action) {
+    _lastReveal = null;
     if (_properties.hasPickedClips &&
         (revealTransformAxis(action) != null ||
             action == 'reveal.effects' ||
@@ -1855,27 +1841,11 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       setState(() => _properties.revealNamedClips(action));
       return true;
     }
-    final selected = ui.selectedLayerIds;
-    if (selected.isEmpty) return false;
-    setState(() {
-      for (final entry in ui.model.layers) {
-        if (!selected.contains(entry.layer.internallayerId)) continue;
-        final id = entry.layer.internallayerId.toString();
-        final wanted = _revealPaths(id, entry, action);
-        // Already showing this and nothing else: the key is a toggle, so the
-        // second press shuts the layer rather than reopening what is open.
-        final showing = _isOpen(id) &&
-            wanted.every(_open.contains) &&
-            !_open.any((p) => isUnderPath(id, p) && !wanted.contains(p));
-        // Every reveal starts from the layer closed, so it shows what it says
-        // rather than adding to whatever the last one left open.
-        _shutLayerDeep(id);
-        _dropSelectionUnder(id);
-        if (showing) continue;
-        _setOpen(id, true);
-        _open.addAll(wanted);
-      }
-    });
+    if (ui.selectedLayerIds.isEmpty) return false;
+    final entries = _foldTargets;
+    final closing = entries.every((e) =>
+        _namedReveals['${e.layer.internallayerId}']?.action == action);
+    _showLayers(entries, closing ? null : RevealFilter.picked, action: action);
     return true;
   }
 
@@ -1922,7 +1892,6 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       }
       _setOpen(id, true);
       _open.addAll(request.open);
-      if (_editorial && request.open.contains(transformPath(id))) _open.add(effectsPath(id));
       _foldToShow = row;
     });
     if (row != null) _ui!.requestSelectProperty(row);
@@ -2010,12 +1979,10 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// Which fold paths a reveal key opens under [id]. Empty means the layer's
   /// own row and nothing beneath it — what the Retime chord leaves behind, and
   /// what `E` or `M` come to on a layer with no effects or masks to show.
-  List<String> _revealPaths(String id, BridgeLayerEntry entry, String action,
-      {bool layerEffects = true}) {
+  List<String> _revealPaths(String id, BridgeLayerEntry entry, String action) {
     final axis = revealTransformAxis(action);
     if (axis != null) {
       return [
-        if (layerEffects && _editorial) effectsPath(id),
         for (final group in transformGroups(
           threeD: entry.info.switches.threeD,
           modes: entry.info.axisModes,
@@ -2029,10 +1996,11 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       ];
     }
     return switch (action) {
-      'reveal.effects' =>
-        entry.info.effects.isEmpty && !_editorial ? const [] : [effectsPath(id)],
+      'reveal.effects' => [effectsPath(id)],
+      'layer.retime.enable' => [retimePath(id)],
       'reveal.masks' => entry.info.masks.isEmpty ? const [] : [masksPath(id)],
-      'reveal.volume' || 'reveal.audio' => [audioPath(id)],
+      'reveal.volume' => ['${audioPath(id)}/volume'],
+      'reveal.audio' => [for (final field in ['volume', 'pan', 'gain']) '${audioPath(id)}/$field'],
       _ when action.startsWith('reveal.part/') => switch (entry.info.modelRows) {
           final rows? =>
             modelPartReveal(id, rows, action.substring('reveal.part/'.length)),
@@ -2252,6 +2220,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// twirl turns, by hand or by another reveal key. The headings inside it
   /// fold without ending it ([_revealShut]).
   final Map<String, RevealFilter> _revealed = {};
+  final _namedReveals = <String, NamedReveal>{};
 
   /// The headings twirled shut by hand inside a revealed layer. A reveal
   /// draws every heading it keeps as open, so these are the exceptions.
@@ -3701,260 +3670,86 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// is a fresh press rather than the next step of the cycle.
   static const Duration _revealWindow = Duration(milliseconds: 500);
 
-  /// Layers the last `U` or `UU` opened. A fresh `U` on them shuts them again,
-  /// as in After Effects. A layer leaves the set when its own twirl turns or
-  /// another reveal opens it. Held with the folds, as [_open] is, so a
-  /// workspace change between two presses does not forget it.
-  late final Set<String> _cycleOpened = _folds.revealCycle;
+  Set<String> _lastRevealTargets = const {};
 
-  /// One press of the reveal key: `U` opens the **keyed rows**, `UU` opens
-  /// every modified property whole, `UUU` shuts the layer again. A `U` after
-  /// the window shuts what the cycle opened, so a second press always closes
-  /// rather than depending on how quickly it came.
-  ///
-  /// The *counting* is ours, because a multi-tap is a gesture like a
-  /// double-click and gestures are the frontend's. Which groups qualify is the
-  /// engine's, and it is asked afresh on each tap — the answer depends on the
-  /// document, and the document may have changed between taps.
-  ///
-  /// **The first tap stops at the keys**. It used to open the *groups*
-  /// holding animation, and a group opens whole: one keyed Intensity unrolled
-  /// the whole of Glow, and one keyed Position unrolled every transform
-  /// property beside it, so "reveal animated properties" reliably showed rows
-  /// with nothing on them. It now filters to the keyed rows themselves, keeping
-  /// the headings above them — the Animated strip's own arithmetic
-  /// ([animatedFoldRows]), asked of these layers rather than of the comp.
-  /// `UU` is where everything still opens.
   bool _revealTap() {
-    final ui = Provider.of<LumitUiState>(context, listen: false);
-    // With nothing selected the reveal is the whole composition's:
-    // "show me what is animated" is a question about the comp as often as
-    // about one layer, and refusing to answer it unless something was selected
-    // made the commonest use of the key the one it did not serve.
-    //
-    // **The whole selection, not its primary**: reading `selectedLayer`
-    // meant `Ctrl+A` then `U` revealed the top layer alone, and looked like a
-    // dead key whenever that one layer carried no keys.
-    final selected = ui.selectedLayers.value;
-    final layers = selected.isNotEmpty
-        ? selected
-        : [for (final entry in ui.model.layers) entry.layer];
-    if (layers.isEmpty) return false;
-
+    final clips = _properties._pickedClipIds;
+    final entries = clips.isEmpty ? _foldTargets : const <BridgeLayerEntry>[];
+    final targets = clips.isNotEmpty ? clips :
+        {for (final e in entries) '${e.layer.internallayerId}'};
+    if (targets.isEmpty) return false;
     final now = clock.now();
     final last = _lastReveal;
-    _revealTaps = (last != null && now.difference(last) <= _revealWindow)
-        ? _revealTaps + 1
-        : 1;
+    final repeated = last != null && now.difference(last) <= _revealWindow &&
+        setEquals(_lastRevealTargets, targets);
+    _lastRevealTargets = targets;
     _lastReveal = now;
-    if (_properties.hasPickedClips) {
-      if (_revealTaps == 1 && _properties.pickedClipsRevealed) _revealTaps = 3;
-      setState(() {
-        _properties.revealPickedClips(switch (_revealTaps) {
-          1 => RevealFilter.keyframed,
-          2 => RevealFilter.modified,
-          _ => null,
-        });
-        if (_revealTaps >= 3) {
-          _revealTaps = 0;
-          _lastReveal = null;
-        }
-      });
-      return true;
+    _revealTaps = repeated ? _revealTaps + 1 : 1;
+    final active = clips.isNotEmpty ? _properties.pickedClipsRevealed :
+        targets.every((id) => _revealed[id] == RevealFilter.keyframed ||
+            _revealed[id] == RevealFilter.modified);
+    if (!repeated && active) _revealTaps = 3;
+    final filter = switch (_revealTaps) {
+      1 => RevealFilter.keyframed,
+      2 => RevealFilter.modified,
+      _ => null,
+    };
+    if (filter == null) _lastReveal = null;
+    if (clips.isNotEmpty) {
+      setState(() => _properties.revealPickedClips(filter));
+    } else {
+      _showLayers(entries, filter);
     }
-    // A fresh `U` on layers the cycle has open, with nothing else open beside
-    // them and nothing folded inside them, shuts them: the key toggles, as `P`
-    // and the other reveal keys do.
-    final open = [
-      for (final l in layers)
-        if (_isOpen(l.internallayerId.toString()))
-          l.internallayerId.toString()
-    ];
-    if (_revealTaps == 1 &&
-        open.isNotEmpty &&
-        open.every((id) =>
-            _cycleOpened.contains(id) &&
-            !_revealShut.any((p) => isUnderPath(id, p)))) {
-      _revealTaps = 3;
-    }
-
-    setState(() {
-      // Every tap starts from the layers closed, so a reveal shows exactly
-      // what it says rather than adding to whatever was already open.
-      for (final layer in layers) {
-        final id = layer.internallayerId.toString();
-        _shutLayerDeep(id);
-        _dropSelectionUnder(id);
-      }
-      if (_revealTaps >= 3) {
-        _revealTaps = 0;
-        _lastReveal = null;
-        return;
-      }
-      // `U`: the keyed rows and the headings over them, and nothing else. The
-      // rows decide which layers open, as the menu's reveal does: the engine's
-      // groups know nothing of a shape's or a mask's own keys, so a circle
-      // keyed on its Size left its layer shut.
-      if (_revealTaps == 1) {
-        final ids = {for (final l in layers) l.internallayerId.toString()};
-        final entries = [
-          for (final entry in ui.model.layers)
-            if (ids.contains(entry.layer.internallayerId.toString())) entry
-        ];
-        if (_editorial) _properties.captureReveal(entries);
-        final rows = layerRows(
-          layers: entries,
-          selectedClip: ui.cutClip.value,
-          cutClips: _properties.openedClips,
-          cutLayout: _editorial,
-          revealedClips: _properties.revealedClips,
-          open: _open,
-          rowHeight: 1,
-          hasAudio: ui.model.media.audioLayers,
-          audioOnly: ui.model.media.audioOnly,
-          sequenceExtra: _sequenceExtra,
-          driven: _driven,
-          reveal: {for (final id in ids) id: RevealFilter.keyframed},
-          revealPicked: _revealPicked,
-        );
-        for (final row in rows) {
-          if (row.foldRows.isEmpty) continue;
-          _setOpen(row.id, true);
-          _revealed[row.id] = RevealFilter.keyframed;
-          _cycleOpened.add(row.id);
-        }
-        return;
-      }
-      for (final layer in layers) {
-        final id = layer.internallayerId.toString();
-        final groups = layer.revealGroups(kind: BridgeRevealKind.modified);
-        // Nothing qualifies: leave the layer shut rather than opening it onto
-        // a list of headings the reveal just said were empty.
-        if (!groups.any) continue;
-        _setOpen(id, true);
-        _cycleOpened.add(id);
-        if (groups.transform) _open.add(transformPath(id));
-        if (groups.effects.isNotEmpty) {
-          final drivers = {
-            for (final d in layer.getGraphDrivers()) d.id().toString()
-          };
-          for (final fx in groups.effects) {
-            if (drivers.contains(fx)) {
-              _open
-                ..add(driversPath(id))
-                ..add(driverPath(id, fx));
-            } else {
-              _open
-                ..add(effectsPath(id))
-                ..add(effectPath(id, fx));
-            }
-          }
-        }
-        if (groups.audio) _open.add(audioPath(id));
-        if (groups.animators.isNotEmpty) {
-          _open.add(animatorsPath(id));
-          for (final i in groups.animators) {
-            _open.add(animatorPath(id, i));
-          }
-        }
-        // Retime needs no path of its own: the row sits above Transform on
-        // any open layer that has one, and `groups.any` already counts it, so
-        // a layer whose only animation is its Retime opens for `U` here.
-      }
-    });
     return true;
   }
 
-  /// **Animation ▸ Reveal properties with keyframes / with animation / all
-  /// modified properties**: the same filtered opening a single `U`
-  /// does, over the same layers, under a wider rule each.
-  ///
-  /// The menu is *not* the cycle. A menu row is chosen deliberately and names
-  /// what it does, so it says it once: no tap counting, and no third press that
-  /// shuts what the first two opened. Which layers is the `U` answer — the
-  /// selection, or the whole comp when nothing is selected.
-  ///
-  /// **The rows decide whether a layer opens**, not a separate question to the
-  /// engine: the reveal is built here, so asking the engine "does anything
-  /// qualify" could disagree with what the filter then keeps, and a layer
-  /// opened onto no rows is an empty fold-out.
+  void _showLayers(List<BridgeLayerEntry> entries, RevealFilter? filter,
+      {String? action}) {
+    if (entries.isEmpty) return;
+    if (filter == RevealFilter.modified) {
+      final settings = _ui!.selectedComp?.getSettings();
+      _revealCompWidth = settings?.width.toDouble() ?? 0;
+      _revealCompHeight = settings?.height.toDouble() ?? 0;
+    }
+    if (entries.length == 1) {
+      _properties.holdHeader?.call('${entries.first.layer.internallayerId}', null, reveal: true);
+    }
+    setState(() {
+      for (final entry in entries) {
+        final id = entry.layer.internallayerId.toString();
+        _clearLayerReveal(id);
+        if (filter != RevealFilter.picked || action != null) _dropSelectionUnder(id);
+        if (filter == null) continue;
+        _revealed[id] = filter;
+        if (action == 'reveal.effects') {
+          for (final effect in entry.info.effects) {
+            _revealShut.add(effectPath(id, '${effect.id}'));
+          }
+        }
+        if (action != null) {
+          _namedReveals[id] = (action: action, paths: _revealPaths(id, entry, action).toSet());
+        }
+      }
+    });
+  }
+
   void _revealFiltered(LumitUiState ui, RevealFilter filter) {
+    _lastReveal = null;
     final picked = filter == RevealFilter.picked;
     if (picked) {
       if (_selectedProperties.isEmpty) return;
       _revealPicked = {..._selectedProperties};
     }
-    final selected = ui.selectedLayers.value;
-    final ids = picked
-        ? {
-            for (final path in _revealPicked)
-              if (layerIdOfPath(path) case final id?) id,
-          }
-        : {for (final layer in selected) layer.internallayerId.toString()};
-    final entries = ids.isEmpty
-        ? ui.model.layers
-        : [
-            for (final entry in ui.model.layers)
-              if (ids.contains(entry.layer.internallayerId.toString())) entry
-          ];
-    if (entries.isEmpty) return;
     if (_properties.hasPickedClips &&
         (!picked || _revealPicked.any((p) => p.startsWith('c:')))) {
       setState(() => _properties.revealPickedClips(filter));
       return;
     }
-    // Where an unmoved layer sits, for the one filter that asks. Read here
-    // rather than in the build that follows, which may ask the engine nothing.
-    if (filter == RevealFilter.modified) {
-      final settings = ui.selectedComp?.getSettings();
-      _revealCompWidth = settings?.width.toDouble() ?? 0;
-      _revealCompHeight = settings?.height.toDouble() ?? 0;
-    }
-    setState(() {
-      for (final entry in entries) {
-        final id = entry.layer.internallayerId.toString();
-        // Every reveal starts from the layers closed, so it shows exactly what
-        // it says rather than adding to whatever was already open. The picked
-        // rows stay picked.
-        _shutLayerDeep(id);
-        if (!picked) _dropSelectionUnder(id);
-      }
-      // Built the way the panel is about to build them, so "does this layer
-      // show anything" is answered by the rows themselves. Heights are not
-      // read from this pass, only which rows survived the filter.
-      if (_editorial) _properties.captureReveal(entries);
-      final rows = layerRows(
-        layers: entries,
-        selectedClip: ui.cutClip.value,
-        cutClips: _properties.openedClips,
-        cutLayout: _editorial,
-        revealedClips: _properties.revealedClips,
-        open: _open,
-        rowHeight: 1,
-        hasAudio: ui.model.media.audioLayers,
-        audioOnly: ui.model.media.audioOnly,
-        sequenceExtra: _sequenceExtra,
-        captionLayers: _captions.ids,
-        driven: _driven,
-        reveal: {
-          for (final entry in entries)
-            entry.layer.internallayerId.toString(): filter
-        },
-        revealPicked: _revealPicked,
-        compWidth: _revealCompWidth,
-        compHeight: _revealCompHeight,
-      );
-      for (final row in rows) {
-        // Nothing qualifies: leave the layer shut rather than opening it onto
-        // a list of headings the reveal just said were empty.
-        if (row.foldRows.isEmpty) continue;
-        // In this order: `_setOpen` drops whatever reveal the layer was under,
-        // which is exactly what a hand on the twirl should do and exactly what
-        // this must not do to the reveal it is in the middle of setting.
-        _setOpen(row.id, true);
-        _revealed[row.id] = filter;
-      }
-    });
+    final entries = picked ? [
+      for (final entry in ui.model.layers)
+        if (_revealPicked.any((p) => isUnderPath('${entry.layer.internallayerId}', p))) entry,
+    ] : _foldTargets;
+    _showLayers(entries, filter);
   }
 
   void _onRevealFilterRequested() {
@@ -3965,14 +3760,6 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   DateTime? _lastAudioReveal;
   int _audioRevealTaps = 0;
 
-  /// One press of `L` on the selected layers: **L** opens their Audio group,
-  /// **LL** shows its waveform lane alone, **LLL** shuts them again
-  /// (docs/07 §4.3).
-  ///
-  /// A layer with no sound is left alone rather than opened onto an Audio
-  /// group it does not have — the same answer `M` gives a layer with no masks.
-  /// Whether a layer carries sound is the cached probe the outline already
-  /// uses, so this costs no bridge call.
   bool _revealAudioTap(LumitUiState ui) {
     final selected = ui.selectedLayerIds;
     if (selected.isEmpty) return false;
@@ -3983,27 +3770,17 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         : 1;
     _lastAudioReveal = now;
 
-    setState(() {
-      for (final entry in ui.model.layers) {
-        if (!selected.contains(entry.layer.internallayerId)) continue;
-        final id = entry.layer.internallayerId.toString();
-        // Every tap starts from the layer closed, so the cycle shows exactly
-        // what it says rather than adding to whatever was already open.
-        _shutLayerDeep(id);
-        _dropSelectionUnder(id);
-        if (_audioRevealTaps >= 3) continue;
-        if (!ui.model.media.hasAudio(entry)) continue;
-        _setOpen(id, true);
-        _open.add(audioPath(id));
-        if (_audioRevealTaps >= 2 && hasLayerWaveform(entry.info)) {
-          _open.add(waveformPath(id));
-        }
-      }
-      if (_audioRevealTaps >= 3) {
-        _audioRevealTaps = 0;
-        _lastAudioReveal = null;
-      }
-    });
+    final entries = _foldTargets.where(ui.model.media.hasAudio).toList();
+    if (_audioRevealTaps == 1 && entries.every((entry) =>
+        _namedReveals['${entry.layer.internallayerId}']?.action == 'reveal.audio')) {
+      _audioRevealTaps = 3;
+    }
+    _showLayers(entries, switch (_audioRevealTaps) {
+      1 => RevealFilter.picked,
+      2 => RevealFilter.waveform,
+      _ => null,
+    }, action: 'reveal.audio');
+    if (_audioRevealTaps >= 3) _lastAudioReveal = null;
     return true;
   }
 
@@ -4945,12 +4722,10 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     _properties.refreshArtworkReveals();
     final rows = layerRows(
         layers: layers,
-        selectedClip: ui.cutClip.value,
         cutClips: _properties.openedClips,
         clipArtwork: _clipBindingFor,
         cutClipReveal: _properties.clipReveal,
         cutLayout: _editorial,
-        revealedClips: _properties.revealedClips,
         open: _open,
         defaultClipTransform: _properties.defaultTransform,
         rowHeight: t.density.laneRow,
@@ -4966,6 +4741,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         },
         reveal: _animatedOnly ? everyLayerKeyframed : _revealed,
         revealShut: _revealShut,
+        namedReveals: _namedReveals,
         revealPicked: _revealPicked,
         groupHeaders: folds.headers,
         compWidth: _revealCompWidth,
@@ -5744,10 +5520,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
               hidden: _hiddenGroups,
               onToggle: _toggleGroup,
               animatedOnly: _animatedOnly,
-              onToggleAnimated: () => setState(() {
-                _animatedOnly = !_animatedOnly;
-                if (_animatedOnly && _editorial) _properties.captureReveal(layers);
-              }),
+              onToggleAnimated: () => setState(() => _animatedOnly = !_animatedOnly),
               comp: comp,
               model: ui.model,
               playhead: ui.playheadFrame,

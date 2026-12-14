@@ -97,14 +97,16 @@ Small diamonds on a clip strip show where its effects and Retime have keys. A co
 track also shows its layer keys. Clip keys travel with the clip. Layer keys stay at their
 position on the timeline.
 
-Open the chevron beside a track name for the track's **Transform** and effects.
-Open a clip's chevron for that shot's **Transform**, **Retime** and effects.
-Each effect opens directly from its own name. You can have both sets of controls
-open at once. Track properties come first, followed by each open clip under its
-own name. For a narrow clip, use
-**Properties** in its context menu. Several clips can stay open while you select
-others. Opening properties keeps the header you clicked in place.
-Use **Add effect** beside the track or clip name to choose which one receives the effect. Use the stopwatch to
+Open the chevron beside a track name to see its controls. On a video track,
+**Transform** moves, scales or rotates the entire track. Open a clip's chevron for
+that shot's controls. For a narrow clip, choose **Properties** from its context menu.
+
+Track properties come first, followed by each open clip under its own name. Clips
+with the same name show their start timecodes. Changing the selection leaves the
+other clips open. **Add effect** beside a name applies the effect to that track
+or clip. Use the arrow beside an effect to open its parameters.
+
+Use the stopwatch to
 animate a property, the diamond to add or remove a key at the playhead, and the arrows
 to move between keys. Drag a diamond in the lane to change its timing. Hold the middle
 mouse button and drag over an effect name or its lane to pan the timeline in both directions.
@@ -112,11 +114,15 @@ mouse button and drag over an effect name or its lane to pan the timeline in bot
 Select a property name and switch to **Graph** or press `Shift+F3` to shape its curve
 in the [graph editor](/use/graph-editor/). Ctrl-click more names to see their curves
 together. Switch to **Layers** to return to the same expanded track.
-Press `U` to reveal keyed placement and artwork properties
-on the selected clips. Press `U` twice quickly to reveal changed properties.
-The reveal updates as you add or remove keyframes. Reveal shortcuts follow the
-selection. For example, `P` opens a selected clip's Position. Select the track
-header to reveal the whole track's Position.
+
+Press `U` to see the selected clips' keyed properties, or press it twice quickly to
+see all changed properties. Each property has one row. When several clips are open,
+the rows stay grouped by clip. Hover over a property to see where it belongs.
+Press `U` again after half a second to restore the previous rows.
+
+The reveal updates as you add or remove keyframes. Shortcuts follow the selection.
+For example, `P` shows a selected clip's Position. Select the track header and press
+`P` for the whole track's Position.
 
 With **Settings ▸ Timeline ▸ Cut tracks in any order** on, the tracks stand in the
 composition's layer order and there is no line. Drag a track's name up or down to move it.

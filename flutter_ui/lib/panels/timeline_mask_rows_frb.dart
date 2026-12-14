@@ -524,7 +524,11 @@ class MaskValueRow extends StatefulWidget {
 
   final VoidCallback? onLabelTap;
 
-  const MaskValueRow({super.key, 
+  final String? nameGroup;
+
+  const MaskValueRow({
+    super.key,
+    this.nameGroup,
     required this.layer,
     this.artwork,
     required this.comp,
@@ -624,14 +628,12 @@ class _MaskValueRowState extends State<MaskValueRow> {
               behavior: HitTestBehavior.opaque,
               onTap: widget.onLabelTap,
               child: Row(children: [
-                Flexible(
-                  child: Text(
+                propertyLabel(t, widget.nameGroup, Text(
                       t.propertyCase(
                           maskValueLabel(widget.value, widget.vertex)),
                       style: t.body.copyWith(
                           color: Color.lerp(t.textMuted, t.textPrimary, lit)),
-                      overflow: TextOverflow.ellipsis),
-                ),
+                      overflow: TextOverflow.ellipsis)),
                 ControlMark(control),
               ]),
             ),

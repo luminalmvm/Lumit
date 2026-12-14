@@ -731,7 +731,11 @@ class StrokeValueRow extends StatefulWidget {
   final ValueChanged<int> onSeek;
   final VoidCallback onChanged;
 
-  const StrokeValueRow({super.key, 
+  final String? nameGroup;
+
+  const StrokeValueRow({
+    super.key,
+    this.nameGroup,
     required this.comp,
     required this.layer,
     required this.stroke,
@@ -794,8 +798,10 @@ class _StrokeValueRowState extends State<StrokeValueRow> {
           keys,
           const SizedBox(width: 4),
           Expanded(
-            child: Text(t.propertyCase(strokeValueLabel(widget.value)),
-                style: t.body.copyWith(color: t.textMuted), overflow: TextOverflow.ellipsis),
+            child: Row(children: [
+              propertyLabel(t, widget.nameGroup, Text(t.propertyCase(strokeValueLabel(widget.value)),
+                  style: t.body.copyWith(color: t.textMuted), overflow: TextOverflow.ellipsis)),
+            ]),
           ),
           if (keys.trailingNavigator case final nav?) nav,
           SizedBox(
@@ -869,7 +875,11 @@ class AnimatorValueRow extends StatefulWidget {
   final VoidCallback? onLabelTap;
   final ClipArtworkBinding? artwork;
 
-  const AnimatorValueRow({super.key, 
+  final String? nameGroup;
+
+  const AnimatorValueRow({
+    super.key,
+    this.nameGroup,
     required this.comp,
     required this.layer,
     required this.index,
@@ -980,11 +990,11 @@ class _AnimatorValueRowState extends State<AnimatorValueRow> {
               behavior: HitTestBehavior.opaque,
               key: ValueKey<String>('$_rowKey-label'),
               onTap: widget.onLabelTap,
-              child: Text(
-                  t.propertyCase(
-                      textAnimatorValueLabel(widget.value, widget.animator)),
-                  style: t.body.copyWith(color: t.textMuted),
-                  overflow: TextOverflow.ellipsis),
+              child: Row(children: [
+                propertyLabel(t, widget.nameGroup, Text(
+                    t.propertyCase(textAnimatorValueLabel(widget.value, widget.animator)),
+                    style: t.body.copyWith(color: t.textMuted), overflow: TextOverflow.ellipsis)),
+              ]),
             ),
           ),
           if (keys.trailingNavigator case final nav?) nav,
@@ -1076,7 +1086,11 @@ class ShapeValueRow extends StatefulWidget {
   final VoidCallback onChanged;
   final ClipArtworkBinding? artwork;
 
-  const ShapeValueRow({super.key, 
+  final String? nameGroup;
+
+  const ShapeValueRow({
+    super.key,
+    this.nameGroup,
     required this.comp,
     required this.layer,
     required this.item,
@@ -1363,12 +1377,10 @@ class _ShapeValueRowState extends State<ShapeValueRow> {
         const SizedBox(width: 4),
         Expanded(
           child: Row(children: [
-            Flexible(
-              child: Text(
+            propertyLabel(t, widget.nameGroup, Text(
                   t.propertyCase(
                       shapeValueLabel(widget.value, stop: widget.stop)),
-                  style: t.body.copyWith(color: t.textMuted), overflow: TextOverflow.ellipsis),
-            ),
+                  style: t.body.copyWith(color: t.textMuted), overflow: TextOverflow.ellipsis)),
             ControlMark(control),
           ]),
         ),

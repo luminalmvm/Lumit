@@ -180,26 +180,22 @@ Widget keyMark(LumitTheme t, {required bool on}) => Builder(builder: (context) {
       );
     });
 
-/// A property's name as a **flat sheet** writes it (§3.2 of
-/// `docs/impl/timeline-interaction.md`): the group it came out of, muted, a
-/// middle dot, then the property's own name — `Transform · Opacity`.
-///
-/// Returned as the widgets that go *before* the name **inside a row's own
-/// label**, rather than as a row of its own, so a property is one row wherever
-/// it is listed. The fold-out draws no prefix — its group is the twirl it sits
-/// under — and the dope sheet, which has no twirls to sit under, draws one.
-List<Widget> flatGroupPrefix(LumitTheme t, String? group) => group == null
-    ? const <Widget>[]
-    : [
-        Flexible(
-          child: Text(group,
-              style: t.body.copyWith(color: t.textMuted),
-              overflow: TextOverflow.ellipsis),
+Widget propertyLabel(LumitTheme t, String? group, Widget name) => Flexible(
+  child: group == null ? name : LayoutBuilder(
+    builder: (context, box) {
+      if (box.maxWidth < 60) return name;
+      return Row(mainAxisSize: MainAxisSize.min, children: [
+        ConstrainedBox(
+          constraints: BoxConstraints(maxWidth: box.maxWidth * 0.6),
+          child: name,
         ),
-        const SizedBox(width: 6),
-        Text('·', style: t.body.copyWith(color: t.textDisabled)),
-        const SizedBox(width: 6),
-      ];
+        Text(' · ', style: t.small.copyWith(color: t.textDisabled)),
+        Flexible(child: Text(group, style: t.small.copyWith(color: t.textMuted),
+            overflow: TextOverflow.ellipsis)),
+      ]);
+    },
+  ),
+);
 
 /// A value field for a scalar that is **keyframed**: it shows the value under
 /// the playhead and an edit writes the key sitting there (docs/07 §4.3).

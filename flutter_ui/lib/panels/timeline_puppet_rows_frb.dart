@@ -162,7 +162,10 @@ class PuppetPinValueRow extends StatefulWidget {
   final ValueChanged<int> onSeek;
   final VoidCallback onChanged;
 
+  final String? nameGroup;
+
   const PuppetPinValueRow({
+    this.nameGroup,
     super.key,
     required this.comp,
     required this.layer,
@@ -241,8 +244,10 @@ class _PuppetPinValueRowState extends State<PuppetPinValueRow> {
           keys,
           const SizedBox(width: 4),
           Expanded(
-            child: Text(t.propertyCase(puppetValueLabel(widget.value)),
-                style: t.body.copyWith(color: t.textMuted), overflow: TextOverflow.ellipsis),
+            child: Row(children: [
+              propertyLabel(t, widget.nameGroup, Text(t.propertyCase(puppetValueLabel(widget.value)),
+                  style: t.body.copyWith(color: t.textMuted), overflow: TextOverflow.ellipsis)),
+            ]),
           ),
           if (keys.trailingNavigator case final nav?) nav,
           SizedBox(

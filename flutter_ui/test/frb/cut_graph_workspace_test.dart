@@ -995,12 +995,20 @@ void main() {
     await tester.tap(key);
     await tester.pumpAndSettle();
     ui.activePane.value = Panel.cutTimeline.pane();
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.keyU);
+    final height = find.byKey(ValueKey('kf-stopwatch-artwork-tl-shape-shapeHeight-${after.id}'));
+    final folds = {...ui.folds.timelineOpen};
+    expect(height, findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyU);
     await tester.pumpAndSettle();
     expect(key, findsOneWidget);
-    expect(find.byKey(ValueKey('kf-stopwatch-artwork-tl-shape-shapeHeight-${after.id}')),
-        findsNothing);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyU);
+    expect(height, findsNothing);
+    expect(ui.folds.timelineOpen, folds);
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyU);
+    await tester.pumpAndSettle();
+    expect(key, findsOneWidget);
+    expect(height, findsOneWidget);
+    expect(ui.folds.timelineOpen, folds);
   });
 
   testWidgets('a Viewer point drag changes the clip effect on its own clock',

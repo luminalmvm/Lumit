@@ -152,7 +152,7 @@ part 'audio_nle_spectrum.dart';
 part 'cut_multicam.dart';
 
 const double cutTimelineOutlineWidth = 180;
-const double _propertyOutlineWidth = 360;
+const double _propertyOutlineWidth = 400;
 
 const double _laneFloor = 60;
 
@@ -266,7 +266,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
 
   double _laneViewport = 0;
   double _laneHeight = 0;
-  ({String layer, String? path, double y})? _foldAnchor;
+  ({String layer, String? path, double y, bool reveal})? _foldAnchor;
   double _pictureFoldLeading = 0;
   int _laneFrames = 1;
 
@@ -4524,14 +4524,14 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     return _tops[index] + _heightOf(track) + top;
   }
 
-  void _holdFoldHeader(String id, String? path) {
+  void _holdFoldHeader(String id, String? path, {bool reveal = false}) {
     final index = _tracks.indexWhere((track) => track.id == id);
     if (index < 0 || _laneHeight <= 0) return;
     final pane = _panes(_laneHeight).firstWhere((p) => p.first <= index && index < p.end);
     final controller = pane.audio ? _audioLane : _vLane;
     final pixels = positionOf(controller)?.pixels;
     if (pixels == null) return;
-    _foldAnchor = (layer: id, path: path,
+    _foldAnchor = (layer: id, path: path, reveal: reveal,
         y: _foldHeaderTop(index, path) - pane.contentTop(pixels));
   }
 
@@ -4543,7 +4543,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     if (index < 0) return;
     bool contains(CutTrackPane p) => p.first <= index && index < p.end;
     var pane = _panes(_laneHeight).firstWhere(contains);
-    final top = _foldHeaderTop(index, anchor.path) - anchor.y;
+    final room = pane.viewport - (_tops[index + 1] - _tops[index]);
+    final y = anchor.reveal ? anchor.y.clamp(0.0, max(0.0, room)) : anchor.y;
+    final top = _foldHeaderTop(index, anchor.path) - y;
     if (pane.fromBottom) {
       final needed = pane.origin - top;
       final leading =

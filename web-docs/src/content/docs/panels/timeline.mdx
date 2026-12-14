@@ -66,22 +66,24 @@ Beside it, the **shy filter** hides every layer with its shy switch on, and a ma
 
 ## Reveal keys
 
-A reveal key opens the selected layers showing only the rows it names. Pressing it again
-shuts them.
+Reveal keys temporarily show just the properties you ask for. Press the same key
+again to return to the controls you had open. A property and its keys share one row.
+The effect, shape or animator name appears beside the property. Hover over the row
+for its full path.
 
 | Key | Shows |
 | --- | --- |
 | `P`, `S`, `R`, `T`, `A` | Position, Scale, Rotation, Opacity, Anchor point. On a 3D layer `R` shows all three rotation rows. |
 | `E` | Effects. |
 | `M` | Masks. |
-| `L` | The Audio group. Twice shows its Waveform lane alone, and three times shuts the layers. See [Audio](/use/audio/). |
+| `L` | Audio controls. Twice shows the waveform alone where available. Three presses restore the previous rows. See [Audio](/use/audio/). |
 | `U` | The rows that have keyframes. |
-| `U` twice | Transform, each effect, each driver, each text animator and Audio, where one holds something a new layer would not have. Each opens whole. |
-| `U` three times | Shuts the layers. |
+| `U` twice | Properties changed from their original values, including those with keys. |
+| `U` three times | Restores the previous rows. |
 | `Shift+U` | The rows changed from what a new layer has, and nothing else. |
 
-`U` and `L` count presses made within half a second of each other. A `U` after that shuts
-the layers the last one opened. With no layer selected, `U` and `Shift+U` act on every
+`U` and `L` count presses made within half a second of each other. After that,
+press the same key once to return to your previous view. With no layer selected, `U` and `Shift+U` act on every
 layer in the composition.
 
 **Layer ▸ Reveal** carries the single reveals as commands. The **Animation** menu carries
@@ -247,8 +249,7 @@ contents appear beneath it, each on a lane of its own. An effect's parameter row
 value box without its slider. A click on an effect's name selects the effect, and the arrow
 beside it twirls it open. Its rows are laid out as
 [Effect controls](/panels/effect-controls/#parameter-rows) lays them out: groups under
-their headings, and **Compositing** at the foot. A shut heading, such as **Transform** or
-**Effects**, summarises the keys of the rows under it as diamonds on its lane, which are
+their headings, and **Compositing** at the foot. A shut heading, such as **Transform** or an effect, summarises the keys of the rows under it as diamonds on its lane, which are
 not dragged. `Tab` and `Shift+Tab` move between
 [value boxes](/panels/effect-controls/#parameter-rows).
 
@@ -266,7 +267,7 @@ on. A selector's **Advanced** rows are under a twirl of their own.
 
 <Shot file="timeline-text-animators.webp" caption="A text layer open to Animators: Add animator on the heading, and a keyed animator's heading under it." />
 
-A layer with [layer styles](/use/layer-styles/) has a **Styles** heading after **Effects**.
+A layer with [layer styles](/use/layer-styles/) has a **Styles** heading after its effects.
 One whose [node graph](/use/nodes/#drivers) holds drivers has a **Drivers** heading after
 that, with each driver's rows under its name. They take keyframes as an effect's rows do.
 
@@ -322,7 +323,7 @@ for hold.
 | **A composition tab** | **Composition settings…**, **Trim comp to work area**, **Flowchart**, **Close** and **Close other tabs**. |
 | **A group's header or bar** | **Rename group**, **Select all**, **Ungroup**, **Precompose group** and **Label colour…**. |
 | **Transform** | **Add keyframe** on every transform property, the Layer menu's Transform rows, then **Copy** and **Paste** for the whole transform. |
-| **Effects** | **Add effect ▸** and **Paste effect**. |
+| **Add effect** beside an expanded layer name | **Add effect ▸** and **Paste effect**. |
 | **An effect's heading** | The same menu as its heading in [Effect controls](/panels/effect-controls/), less **Compositing**. |
 | **An animator's heading** | Its **More** menu. See [Animators](/use/text/#animators). |
 | **Masks** | **Add mask**, a rectangle the size of the composition, **Paste** and **Delete all masks**. |

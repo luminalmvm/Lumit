@@ -33,7 +33,8 @@ import 'effect_param_row_frb.dart';
 import 'viewer_effect_points.dart' show pickForPoint;
 import 'keyframe_controls_frb.dart';
 import 'param_row_menu.dart';
-import 'timeline_metrics_frb.dart' show dimmedRowOpacity;
+import 'timeline_metrics_frb.dart' show dimmedRowOpacity, TimelineProperty;
+import '../state/copies.dart' show shownClipLabel;
 import 'layer_fold_frb.dart';
 import 'mixer_panel_frb.dart' show panLabel;
 import 'model_fold_rows.dart' show setModelPartShown;
@@ -198,6 +199,9 @@ class FoldRow extends StatelessWidget {
   final CompositionReference comp;
   final LayerReference layer;
   final LayerFoldRow row;
+  final TimelineProperty? presentation;
+  final int? layerLabel;
+  final bool sound;
 
   /// Where the value cells go, so they line up under the render-switch group
   /// whatever order the groups are dragged into (docs/07 §4.3).
@@ -268,6 +272,9 @@ class FoldRow extends StatelessWidget {
   final bool locked;
 
   const FoldRow({
+    this.presentation,
+    this.layerLabel,
+    this.sound = false,
     super.key,
     required this.comp,
     required this.layer,
@@ -298,11 +305,20 @@ class FoldRow extends StatelessWidget {
   Widget build(BuildContext context) {
     // Just inside the layer's twirl, then one step per level, so a parameter
     // sits under its effect and an effect under Effects.
-    final indent = baseIndent + 8.0 + (row.depth - 1) * 12.0;
+    final depth = presentation?.depth ?? row.depth;
+    final indent = baseIndent + 8.0 + (depth - 1) * 12.0;
 
     // No per-row change listener: the whole panel repaints from the read model
     // when anything commits, so the numbers shown are the document's.
     final t = ThemeScope.of(context).theme;
+    final tint = switch (presentation?.clip) {
+      final clip? => switch (shownClipLabel(clip)) {
+        final own? => t.labelColour(own),
+        null when sound => timelineAudioTint(t, layerLabel ?? 0),
+        null => t.labelColour(layerLabel ?? 0),
+      },
+      null => null,
+    };
     final selected = selectedProperties.contains(path);
     final contains =
         !selected && selectedProperties.any((p) => isUnderPath(path, p));
@@ -417,7 +433,9 @@ class FoldRow extends StatelessWidget {
                 ? t.m.fill
                 : contains
                     ? t.m.wash
-                    : theirs?.withValues(alpha: 0.16) ?? (_clipHeading ? t.m.wash : null),
+                    : theirs?.withValues(alpha: 0.16) ??
+                        tint?.withValues(alpha: _clipHeading ? 0.14 : 0.06) ??
+                        (_clipHeading ? t.m.wash : null),
             borderRadius: t.shape == ThemeShape.lantern
                 ? BorderRadius.circular(t.m.rSm)
                 : null,
@@ -464,13 +482,15 @@ class FoldRow extends StatelessWidget {
         ),
       ),
     );
-    return picks
+    final child = picks
         ? GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTap: () {},
             child: row_,
           )
         : row_;
+    final hint = presentation?.hint;
+    return hint == null ? child : LumitTooltip(message: hint, child: child);
   }
 
   bool get _clipHeading => row is FoldGroupRow && path.startsWith('c:') && !path.contains('/');
@@ -1220,9 +1240,15 @@ class FoldRow extends StatelessWidget {
                   ),
                   const SizedBox(width: 6),
                   SizedBox(width: valueColumn.width),
-                ] else if (_clipHeading)
-                  Expanded(child: _headingName(context, label, named, lit))
-                else
+                ] else if (_clipHeading) ...[
+                  Expanded(child: _headingName(context, label, named, lit)),
+                  if (presentation case TimelineProperty(repeated: true, clip: final clip?))
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Text(context.read<LumitUiState>().model
+                          .heldTimecode(clip.startFrame.toInt()), style: t.mono),
+                    ),
+                ] else
                   Flexible(
                       child: _effectDraggable(context, label,
                           _headingName(context, label, named, lit))),
@@ -1271,6 +1297,7 @@ class FoldRow extends StatelessWidget {
           onChanged: onChanged,
         ),
       FoldEffectParamRow() => _TimelineParamRow(
+          nameGroup: presentation?.group,
           artwork: artwork,
           comp: comp,
           layer: layer,
@@ -1417,6 +1444,7 @@ class FoldRow extends StatelessWidget {
         ),
       FoldMaskValueRow(:final mask, :final value, :final vertex) =>
         MaskValueRow(
+          nameGroup: presentation?.group,
           onLabelTap: () => onSelectProperty(path),
           comp: comp,
           layer: layer,
@@ -1475,6 +1503,7 @@ class FoldRow extends StatelessWidget {
         ),
       FoldShapeValueRow(:final item, :final modifier, :final value, :final stop) =>
         ShapeValueRow(
+          nameGroup: presentation?.group,
           artwork: artwork,
           comp: comp,
           layer: layer,
@@ -1534,6 +1563,7 @@ class FoldRow extends StatelessWidget {
         :final selector
       ) =>
         AnimatorValueRow(
+          nameGroup: presentation?.group,
           comp: comp,
           layer: layer,
           artwork: artwork,
@@ -1551,6 +1581,7 @@ class FoldRow extends StatelessWidget {
           onLabelTap: () => onSelectProperty(path),
         ),
       FoldStrokeValueRow(:final stroke, :final value) => StrokeValueRow(
+          nameGroup: presentation?.group,
           artwork: artwork,
           comp: comp,
           layer: layer,
@@ -1577,6 +1608,7 @@ class FoldRow extends StatelessWidget {
           onChanged: onChanged,
         ),
       FoldPuppetValueRow(:final pin, :final value) => PuppetPinValueRow(
+          nameGroup: presentation?.group,
           artwork: artwork,
           comp: comp,
           layer: layer,
@@ -1596,6 +1628,7 @@ class FoldRow extends StatelessWidget {
 /// the value rides in on the fold row from the read model, and a drag
 /// in flight overlays its staged value on top.
 class _TimelineParamRow extends StatefulWidget {
+  final String? nameGroup;
   final ClipArtworkBinding? artwork;
   final CompositionReference comp;
   final LayerReference layer;
@@ -1608,6 +1641,7 @@ class _TimelineParamRow extends StatefulWidget {
   final Color? graphColour;
 
   const _TimelineParamRow({
+    this.nameGroup,
     required this.comp,
     required this.layer,
     required this.row,
@@ -1711,6 +1745,7 @@ class _TimelineParamRowState extends State<_TimelineParamRow> {
       asTick: row.model && row.param.id == 'visible',
       onReset: row.material ? () => _resetMaterialRow(row) : null,
       effectId: row.info.id,
+      nameGroup: widget.nameGroup,
       param: row.param,
       valueColumn: widget.valueColumn,
       // One lane tall, like every other fold row: the card's own vertical

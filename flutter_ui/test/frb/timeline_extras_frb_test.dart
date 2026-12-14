@@ -533,8 +533,7 @@ void main() {
       await tester.tap(filter);
       await tester.pumpAndSettle();
 
-      expect(row('transform'), findsOneWidget,
-          reason: 'the heading that leads to the keyed row came with it');
+      expect(row('transform'), findsNothing);
       expect(row('transform/opacity'), findsOneWidget);
       expect(row('transform/position'), findsNothing,
           reason: 'a transform row with nothing keyed is not listed');

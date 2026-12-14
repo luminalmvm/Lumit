@@ -463,8 +463,7 @@ class EffectParamRowFrb extends StatelessWidget {
           child: nameGroup == null && controlRow == null
               ? labelText(lit)
               : Row(children: [
-                  ...flatGroupPrefix(t, nameGroup),
-                  Flexible(child: labelText(lit)),
+                  propertyLabel(t, nameGroup, labelText(lit)),
                   ControlMark(controlRow),
                 ]),
         );
