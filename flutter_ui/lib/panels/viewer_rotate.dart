@@ -212,7 +212,7 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
     final ids = widget.uiState.selectedLayerIds;
     return [
       for (final box in widget.boxes)
-        if (ids.contains(box.id) || box.placement != null) box,
+        if (ids.contains(box.id) || box.isClip) box,
     ];
   }
 
@@ -346,7 +346,7 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
       widget.uiState.clearSelection();
       return;
     }
-    if (hit.placement != null) return;
+    if (hit.isClip) return;
     if (HardwareKeyboard.instance.isShiftPressed) {
       widget.uiState.toggleSelected(hit.layer);
     } else {
@@ -417,10 +417,11 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
       try {
         widget.comp.renderFrameWithTransformPreview(
           occurrence: box.placement?.editTarget.occurrence,
+          clip: box.clipId,
           frame: widget.uiState.playheadFrame.value,
           scale: widget.uiState.viewerScale,
           layer: box.layer,
-          transform: transformWith(box.layer.getTransform(), rotation: degrees),
+          transform: transformWith(box.currentTransform, rotation: degrees),
         );
       } catch (_) {
         // A preview is a courtesy; the turn still lands.
@@ -441,9 +442,10 @@ class _ViewerRotateLayerState extends State<ViewerRotateLayer> {
                 box.transform?.rotation ?? BridgeScalar.static_(degrees),
                 degrees, box.compositionIn(widget.comp), box.frameIn(frame));
             box.edit(widget.uiState,
-                (layer) => layer.setTransform(
-              prop: BridgeTransformProp.rotation,
-              value: value,
+                (layer) => layer.setTransforms(
+              clip: box.clipId,
+              props: const [BridgeTransformProp.rotation],
+              values: [value],
             ));
           } catch (_) {
             // A layer deleted mid-drag. The rest still turn.

@@ -136,30 +136,10 @@ ViewerLayerMap? clipPlacementMap(
       viewScale: 1);
 }
 
-BridgeEffectInstanceInfo? _transformOf(BridgeLayerEntry entry, BridgeClip clip) {
+BridgeEffectInstanceInfo? _transformOf(BridgeClip clip) {
   final id = clip.transformEffect;
-  if (id == null || !entry.info.switches.fx || !clip.fx) return null;
+  if (id == null) return null;
   return clip.effects.where((fx) => fx.enabled && fx.id == id).firstOrNull;
-}
-
-ViewerLayerMap footagePlacementMap(
-    ViewerLayerMap row, BridgeLayerEntry entry, BridgeClip clip, double seconds) {
-  if (row.projected) return row;
-  final effect = _transformOf(entry, clip);
-  final transform = effect == null ? null : clipPlacementMap(effect, () => seconds);
-  if (transform == null) return row;
-  Offset mapped(double x, double y) {
-    final p = transform.toScreen(x, y);
-    return (row.toScreen(p.dx, p.dy) - row.origin) / row.viewScale;
-  }
-  final origin = mapped(0, 0);
-  final x = mapped(1, 0) - origin;
-  final y = mapped(0, 1) - origin;
-  return ViewerLayerMap(
-    px: 0, py: 0, ax: 0, ay: 0, sx: 1, sy: 1, sin: 0, cos: 1,
-    origin: row.origin, viewScale: row.viewScale,
-    parent: (a: x.dx, b: x.dy, c: y.dx, d: y.dy, e: origin.dx, f: origin.dy),
-  );
 }
 
 class ViewerArtworkReader extends StatefulWidget {
@@ -283,7 +263,7 @@ class _ViewerArtworkReaderState extends State<ViewerArtworkReader> {
     final placement = widget.ui.artworkTargets.read(widget.comp, widget.ui.model, target);
     if (placement == null || placement.owner.info.switches.locked) return null;
     final clip = placement.clip;
-    final transform = _transformOf(placement.owner, clip);
+    final transform = _transformOf(clip);
     final info = placement.info;
     if (info.switches.threeD ||
         !info.switches.visible ||

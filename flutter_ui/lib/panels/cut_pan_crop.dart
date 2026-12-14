@@ -17,13 +17,14 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/src/rust/api/layer/clip_transform.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:provider/provider.dart';
-import 'package:uuid/uuid.dart' show UuidValue;
 
 import '../l10n/strings.dart';
 import '../state/comp_time.dart';
@@ -32,6 +33,7 @@ import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'clip_picture.dart';
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
+import 'transform_rows_frb.dart' show read, writeScalar;
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'viewer_tool_cursor.dart' show paintTwoPassStroke;
 
@@ -45,7 +47,11 @@ Future<void> showCutPanCrop(
   final frame =
       Provider.of<LumitUiState>(context, listen: false).playheadFrame.value;
   final source = clipPictureSource(comp, clip);
-  final size = await clipPictureSize(comp, source);
+  final placement = clip.placementTransform ??
+      context.read<LumitUiState>().model.placement(clip.id.toString())?.clip.placementTransform ??
+      layer.getClips().where((item) => item.id == clip.id).firstOrNull?.placementTransform;
+  if (placement == null) return;
+  final canvas = comp.getSize();
   final still = await _still(layer, comp, clip, source, frame);
   if (!context.mounted) {
     still?.dispose();
@@ -56,9 +62,10 @@ Future<void> showCutPanCrop(
     builder: (close) => _PanCrop(
       comp: comp,
       layer: layer,
-      clip: clip.id,
+      clip: clip,
       frame: frame,
-      size: size,
+      placement: placement,
+      output: Size(canvas.width.toDouble(), canvas.height.toDouble()),
       still: still,
       onChanged: onChanged,
       onClose: () => close(null),
@@ -106,13 +113,13 @@ Future<ui.Image?> _still(LayerReference layer, CompositionReference comp,
 typedef _Fit = ({double cx, double cy, double sx, double sy, double rot});
 
 const _rows = [
-  'anchor_x',
-  'anchor_y',
-  'position_x',
-  'position_y',
-  'scale_x',
-  'scale_y',
-  'rotation',
+  BridgeTransformProp.anchorX,
+  BridgeTransformProp.anchorY,
+  BridgeTransformProp.positionX,
+  BridgeTransformProp.positionY,
+  BridgeTransformProp.scaleX,
+  BridgeTransformProp.scaleY,
+  BridgeTransformProp.rotation,
 ];
 
 enum _Grab { pan, scale, turn }
@@ -141,9 +148,11 @@ Offset _back(_Fit f, Offset h) {
 class _PanCrop extends StatefulWidget {
   final CompositionReference comp;
   final LayerReference layer;
-  final UuidValue clip;
+  final BridgeClip clip;
+  final BridgePlacementTransform placement;
+  final Size output;
   final int frame;
-  final Size size;
+  Size get size => Size(placement.width, placement.height);
   final ui.Image? still;
   final VoidCallback onChanged;
   final VoidCallback onClose;
@@ -153,7 +162,8 @@ class _PanCrop extends StatefulWidget {
     required this.layer,
     required this.clip,
     required this.frame,
-    required this.size,
+    required this.placement,
+    required this.output,
     required this.still,
     required this.onChanged,
     required this.onClose,
@@ -181,35 +191,24 @@ class _PanCropState extends State<_PanCrop> {
   double get _w => widget.size.width;
   double get _h => widget.size.height;
 
+  late BridgeTransform _transform;
+  double get _outW => widget.output.width;
+  double get _outH => widget.output.height;
+  Offset get _centre => Offset(widget.placement.centre.$1, widget.placement.centre.$2);
+
   @override
   void initState() {
     super.initState();
-    _fit = (cx: _w / 2, cy: _h / 2, sx: 1.0, sy: 1.0, rot: 0.0);
-    try {
-      final fx = _transform(widget.layer.getClipEffects(
-          clip: widget.clip, onCompClock: true, includeTransform: true));
-      if (fx == null) return;
-      final s = {for (final id in _rows) id: _scalar(fx, id)};
-      if (s.values.any((v) => v == null || v is BridgeScalar_Expression)) {
-        return;
-      }
-      double v(String id) => _at(s[id]!);
-      final sx = _nonZero(v('scale_x') / 100);
-      final sy = _nonZero(v('scale_y') / 100);
-      // The anchor and position as stored, put back as a centre: the source
-      // point the middle of the frame shows.
-      final c = _back((
-        cx: v('anchor_x'),
-        cy: v('anchor_y'),
-        sx: sx,
-        sy: sy,
-        rot: v('rotation')
-      ), Offset(_w / 2 - v('position_x'), _h / 2 - v('position_y')));
-      _fit = (cx: c.dx, cy: c.dy, sx: sx, sy: sy, rot: v('rotation'));
-      _live = true;
-    } catch (_) {
-      // The clip went away; the window shows the picture and edits nothing.
-    }
+    _transform = widget.placement.transform;
+    _live = _rows.every((p) => read(_transform, p) is! BridgeScalar_Expression);
+    final tf = _transform;
+    final initial = (
+      cx: _at(tf.anchorX), cy: _at(tf.anchorY),
+      sx: _nonZero(_at(tf.scaleX) / 100), sy: _nonZero(_at(tf.scaleY) / 100),
+      rot: _at(tf.rotation),
+    );
+    final c = _back(initial, _centre - Offset(_at(tf.positionX), _at(tf.positionY)));
+    _fit = (cx: c.dx, cy: c.dy, sx: initial.sx, sy: initial.sy, rot: initial.rot);
   }
 
   @override
@@ -221,19 +220,6 @@ class _PanCropState extends State<_PanCrop> {
   static double _nonZero(double v) =>
       v.abs() < 1e-4 ? (v.isNegative ? -1e-4 : 1e-4) : v;
 
-  static BridgeEffectInstance? _transform(List<BridgeEffectInstance> stack) {
-    for (final fx in stack) {
-      if (fx.name() == 'transform') return fx;
-    }
-    return null;
-  }
-
-  static BridgeScalar? _scalar(BridgeEffectInstance fx, String id) =>
-      switch (fx.getValue(id: id)) {
-        BridgeEffectValue_Float(:final field0) => field0,
-        _ => null,
-      };
-
   double _at(BridgeScalar s) => s is BridgeScalar_Static
       ? s.field0
       : sampledScalar(s, timeOfFrame(widget.comp, widget.frame));
@@ -243,34 +229,23 @@ class _PanCropState extends State<_PanCrop> {
   void _write() {
     if (!_live) return;
     final f = _fit;
-    final want = {
-      'anchor_x': f.cx,
-      'anchor_y': f.cy,
-      'position_x': _w / 2,
-      'position_y': _h / 2,
-      'scale_x': f.sx * 100,
-      'scale_y': f.sy * 100,
-      'rotation': f.rot,
-    };
+    final want = [f.cx, f.cy, _centre.dx, _centre.dy, f.sx * 100, f.sy * 100, f.rot];
+    final props = <BridgeTransformProp>[];
+    final values = <BridgeScalar>[];
+    var next = _transform;
+    for (final (i, prop) in _rows.indexed) {
+      final was = read(next, prop);
+      if ((_at(was) - want[i]).abs() < 1e-4) continue;
+      final value = scalarWithValueAt(was, want[i], widget.comp, widget.frame);
+      next = writeScalar(next, prop, value);
+      props.add(prop);
+      values.add(value);
+    }
+    if (props.isEmpty) return;
     try {
-      final stack = widget.layer.getClipEffects(
-          clip: widget.clip, onCompClock: true, includeTransform: true);
-      final fx = _transform(stack);
-      if (fx == null) return;
-      var moved = false;
-      for (final MapEntry(:key, :value) in want.entries) {
-        final was = _scalar(fx, key);
-        if (was == null || (_at(was) - value).abs() < 1e-4) continue;
-        fx.setValue(
-            id: key,
-            value: BridgeEffectValue.float(
-                scalarWithValueAt(was, value, widget.comp, widget.frame)));
-        moved = true;
-      }
-      if (!moved) return;
-      widget.layer.setEffects(effects: stack);
+      widget.layer.setTransforms(clip: widget.clip.id, props: props, values: values);
+      _transform = next;
     } catch (_) {
-      // A locked layer refuses, and quietly.
       return;
     }
     widget.onChanged();
@@ -298,11 +273,11 @@ class _PanCropState extends State<_PanCrop> {
       ];
 
   Offset _handleAt(_Fit f, (int, int) h) =>
-      _back(f, Offset(h.$1 * _w / 2, h.$2 * _h / 2));
+      _back(f, Offset(h.$1 * _outW / 2, h.$2 * _outH / 2));
 
   /// The turning knob, in view pixels: a little way out past the top edge.
   Offset _knob(_Fit f) {
-    final top = _toView(_back(f, Offset(0, -_h / 2)));
+    final top = _toView(_back(f, Offset(0, -_outH / 2)));
     final out = top - _toView(Offset(f.cx, f.cy));
     final d = out.distance;
     return top + (d < 1e-3 ? const Offset(0, -1) : out / d) * 18;
@@ -404,14 +379,14 @@ class _PanCropState extends State<_PanCrop> {
   }
 
   void _width(num w, bool write) {
-    final sx = _w / math.max(1, w.toDouble());
+    final sx = _outW / math.max(1, w.toDouble());
     final sy = _lock ? _fit.sy * sx / _fit.sx : _fit.sy;
     _set((cx: _fit.cx, cy: _fit.cy, sx: sx, sy: sy, rot: _fit.rot),
         write: write);
   }
 
   void _height(num h, bool write) {
-    final sy = _h / math.max(1, h.toDouble());
+    final sy = _outH / math.max(1, h.toDouble());
     final sx = _lock ? _fit.sx * sy / _fit.sy : _fit.sx;
     _set((cx: _fit.cx, cy: _fit.cy, sx: sx, sy: sy, rot: _fit.rot),
         write: write);
@@ -492,8 +467,10 @@ class _PanCropState extends State<_PanCrop> {
     );
   }
 
-  void _fill() =>
-      _set((cx: _w / 2, cy: _h / 2, sx: 1, sy: 1, rot: 0), write: true);
+  void _fill() {
+    final scale = math.max(_outW / _w, _outH / _h);
+    _set((cx: _w / 2, cy: _h / 2, sx: scale, sy: scale, rot: 0), write: true);
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -506,6 +483,7 @@ class _PanCropState extends State<_PanCrop> {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onSecondaryTapDown: _live ? (d) => _menu(d.globalPosition) : null,
+        dragStartBehavior: DragStartBehavior.down,
         onPanStart: (d) => _start(d.localPosition),
         onPanUpdate: (d) => _move(d.localPosition),
         onPanEnd: (_) => _end(),
@@ -525,7 +503,7 @@ class _PanCropState extends State<_PanCrop> {
                   _toView(Offset.zero), _toView(Offset(_w, _h))),
               outline: _outline(f),
               handles: [for (final h in _handles) _toView(_handleAt(f, h))],
-              top: _toView(_back(f, Offset(0, -_h / 2))),
+              top: _toView(_back(f, Offset(0, -_outH / 2))),
               knob: _knob(f),
             ),
           ),
@@ -549,8 +527,8 @@ class _PanCropState extends State<_PanCrop> {
           (v, w) => _set(
               (cx: f.cx, cy: v.toDouble(), sx: f.sx, sy: f.sy, rot: f.rot),
               write: w)),
-      _field(t, l10n.cutPanCropWidth, _w / f.sx, px, _width, min: 1),
-      _field(t, l10n.cutPanCropHeight, _h / f.sy, px, _height, min: 1),
+      _field(t, l10n.cutPanCropWidth, _outW / f.sx.abs(), px, _width, min: 1),
+      _field(t, l10n.cutPanCropHeight, _outH / f.sy.abs(), px, _height, min: 1),
       _field(
           t,
           l10n.cutPanCropRotation,

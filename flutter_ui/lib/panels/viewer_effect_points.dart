@@ -452,7 +452,8 @@ class _ViewerEffectPointsState extends State<ViewerEffectPoints> {
       if (entry != null && clip != null && frame >= clip.startFrame && frame < clip.endFrame &&
           clip.effects.isNotEmpty) {
         if (_rasterOf(clip) case final raster?) {
-          append(entry, target, _clipRead.read((entry: entry, clip: clip)),
+          append(entry, target, _clipRead.read((entry: entry, clip: clip))
+              .where((fx) => clip.isAppliedEffect(fx.id)).toList(),
               raster: raster);
         }
       }

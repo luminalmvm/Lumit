@@ -282,6 +282,41 @@ class ViewerStage extends StatelessWidget {
   /// camera. The one place the overlays read it.
   BridgeCameraPose? _viewPose() => uiState.viewPoseOf(viewId);
 
+  LayerBox? _pictureBox(ViewerClipTarget pick, List<LayerBox> boxes, int frame) {
+    final row = boxes.where((b) => b.layer == pick.layer).firstOrNull;
+    final clip = uiState.model.placement(pick.clip.toString())?.clip;
+    final content = clip?.placementTransform;
+    if (row == null || row.map.projected || content == null || clip == null ||
+        frame < clip.startFrame || frame >= clip.endFrame) {
+      return null;
+    }
+    final tf = uiState.liveTransforms.value[clip.id] ?? content.transform;
+    final time = timeOfFrame(comp, frame);
+    double at(BridgeScalar s) => s is BridgeScalar_Static
+        ? s.field0 : sampledScalar(s, time);
+    final m = row.map;
+    Offset project(double x, double y) => (m.toScreen(x,y) - m.origin) / m.viewScale;
+    final o = project(0,0);
+    final x = project(1,0) - o;
+    final y = project(0,1) - o;
+    final rotation = at(tf.rotation);
+    return LayerBox(
+      layer: row.layer, id: row.id, clipId: clip.id,
+      map: ViewerLayerMap.of(
+        positionX: at(tf.positionX), positionY: at(tf.positionY),
+        anchorX: at(tf.anchorX), anchorY: at(tf.anchorY),
+        scaleXPercent: at(tf.scaleX), scaleYPercent: at(tf.scaleY),
+        rotationDegrees: rotation, origin: m.origin, viewScale: m.viewScale,
+        parent: (a: x.dx, b: x.dy, c: y.dx, d: y.dy, e: o.dx, f: o.dy),
+      ),
+      bounds: Size(content.width, content.height),
+      draggable: tf.positionX is! BridgeScalar_Expression && tf.positionY is! BridgeScalar_Expression,
+      scalable: tf.scaleX is! BridgeScalar_Expression && tf.scaleY is! BridgeScalar_Expression &&
+          tf.rotation is! BridgeScalar_Expression,
+      rotationDegrees: rotation, transform: tf,
+    );
+  }
+
   /// Every layer of the comp with its box, top of the stack first — what the
   /// gizmo hit-tests, outlines and drags.
   ///
@@ -1007,7 +1042,8 @@ class ViewerStage extends StatelessWidget {
                   uiState.timelineClipIds,
                 ]),
                 builder: (context, _) {
-                  final clipRows = viewerEditsClips(uiState) || artwork != null
+                  final picked = selectedViewerClip(uiState);
+                  final clipRows = picked != null || viewerEditsClips(uiState) || artwork != null
                       ? selectedClipRows(uiState)
                       : const <UuidValue>{};
                   final allBoxes = _boxes();
@@ -1021,7 +1057,9 @@ class ViewerStage extends StatelessWidget {
                           frame < artwork.clip.startFrame || frame >= artwork.clip.endFrame
                       ? null
                       : artwork.placeBox(parent, _boxes(artwork: artwork).singleOrNull, frame);
-                  final editingBoxes = [if (box != null) box, ...boxes];
+                  final picture = artwork == null && picked != null
+                      ? _pictureBox(picked, allBoxes, frame) : null;
+                  final editingBoxes = [if (box != null) box, if (picture != null) picture, ...boxes];
                   final subject = artwork == null || box == null ? null : (scope: artwork, box: box);
                   final state = Provider.of<LumitState>(context, listen: false);
                   return Stack(
@@ -1162,8 +1200,7 @@ class ViewerStage extends StatelessWidget {
                             row = allBoxes.where((b) => b.layer == entry.layer).firstOrNull;
                             if (row != null) {
                               clip = placed;
-                              clipMap = footagePlacementMap(row.map, entry, placed,
-                                  (frame - placed.startExact) / uiState.model.heldFps);
+                              clipMap = picture?.clipId == placed.id ? picture!.map : row.map;
                             }
                           }
                           return ViewerRotoLayer(
@@ -1234,7 +1271,7 @@ class ViewerStage extends StatelessWidget {
                           comp: comp,
                           ui: uiState,
                           onChanged: onChanged,
-                          nativeTransform: box != null,
+                          nativeTransform: box != null || picture != null,
                         ),
                       ),
                     ],

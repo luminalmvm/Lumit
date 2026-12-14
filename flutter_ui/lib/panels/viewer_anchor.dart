@@ -134,7 +134,7 @@ Offset wantedAnchorAt(LayerBox box, Offset screen, {Offset? lockFrom}) {
 /// Asks the engine, so it is for a press and never for a build.
 bool panBehindHitsKeys(LayerBox box) {
   try {
-    final tf = box.layer.getTransform();
+    final tf = box.currentTransform;
     bool keyed(BridgeScalar s) => box.map.projected
         ? s is BridgeScalar_Expression
         : s is! BridgeScalar_Static;
@@ -155,7 +155,7 @@ bool panBehindHitsKeys(LayerBox box) {
 BridgeTransform setPannedBehind(LayerBox box, Offset anchor,
     {required CompositionReference comp, required int frame}) {
   final (:position, :z) = panBehindFor(box, anchor);
-  var tf = box.layer.getTransform();
+  var tf = box.currentTransform;
   BridgeScalar at(BridgeScalar was, double v) =>
       scalarWithValueAt(was, v, comp, frame);
   final props = [
@@ -172,7 +172,7 @@ BridgeTransform setPannedBehind(LayerBox box, Offset anchor,
     at(tf.positionY, position.dy),
     if (z != null) at(tf.positionZ, z),
   ];
-  box.layer.setTransforms(props: props, values: values);
+  box.layer.setTransforms(clip: box.clipId, props: props, values: values);
   for (var i = 0; i < props.length; i++) {
     tf = writeScalar(tf, props[i], values[i]);
   }
@@ -255,7 +255,7 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
       return under;
     }
     for (final box in widget.boxes) {
-      if (ids.contains(box.id) || box.placement != null) return box;
+      if (ids.contains(box.id) || box.isClip) return box;
     }
     return under;
   }
@@ -350,7 +350,7 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
     final target = _targetAt(at);
     // Dragging a layer's pivot is working on that layer, so it becomes the
     // selection — the same rule the Selection tool's body drag follows.
-    if (target != null && target.placement == null &&
+    if (target != null && !target.isClip &&
         !widget.uiState.selectedLayerIds.contains(target.id)) {
       widget.uiState.setSelection([target.layer]);
     }
@@ -386,11 +386,12 @@ class _ViewerAnchorLayerState extends State<ViewerAnchorLayer> {
       try {
         widget.comp.renderFrameWithTransformPreview(
           occurrence: box.placement?.editTarget.occurrence,
+          clip: box.clipId,
           frame: widget.uiState.playheadFrame.value,
           scale: widget.uiState.viewerScale,
           layer: box.layer,
           transform:
-              transformPannedBehind(box, box.layer.getTransform(), anchor),
+              transformPannedBehind(box, box.currentTransform, anchor),
         );
       } catch (_) {
         // A preview is a courtesy; the commit still lands.

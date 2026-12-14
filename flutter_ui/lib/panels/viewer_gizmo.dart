@@ -162,6 +162,10 @@ class LayerBox {
   final UuidValue id;
   final ViewerLayerMap map;
   final ViewerArtwork? placement;
+  final UuidValue? clipId;
+
+  bool get isClip => placement != null || clipId != null;
+  BridgeTransform get currentTransform => clipId == null ? layer.getTransform() : transform!;
 
   /// The content's size in layer pixels (see state/layer_bounds.dart).
   final Size bounds;
@@ -255,6 +259,7 @@ class LayerBox {
     required this.scalable,
     required this.rotationDegrees,
     this.placement,
+    this.clipId,
     this.orientDegrees = 0,
     this.masks = const [],
     this.shapeContents = const [],
@@ -341,6 +346,7 @@ class LayerBox {
       LayerBox(
         layer: layer ?? this.layer,
         placement: placement ?? this.placement,
+        clipId: clipId,
         id: id,
         map: map ?? this.map,
         bounds: bounds,
@@ -632,7 +638,7 @@ List<Offset> convexHull(List<Offset> points) {
 /// to iterate first.
 LayerBox? primarySelectedBox(List<LayerBox> boxes, Set<UuidValue> selectedIds) {
   for (final box in boxes) {
-    if (box.placement != null || selectedIds.contains(box.id)) return box;
+    if (box.isClip || selectedIds.contains(box.id)) return box;
   }
   return null;
 }
@@ -2552,7 +2558,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final ids = widget.uiState.selectedLayerIds;
     return [
       for (final box in widget.boxes)
-        if (ids.contains(box.id) || box.placement != null) box
+        if (ids.contains(box.id) || box.isClip) box
     ];
   }
 
@@ -2573,7 +2579,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final ids = widget.uiState.outlinedLayerIds;
     return [
       for (final box in widget.boxes)
-        if (ids.contains(box.id.toString()) || box.placement != null) box
+        if (ids.contains(box.id.toString()) || box.isClip) box
     ];
   }
 
@@ -3005,7 +3011,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       }
       return;
     }
-    if (hit.placement != null) {
+    if (hit.isClip) {
       if (_taps.tap(at: details.localPosition, slop: kDoubleTapSlop)) {
         _open(hit, details.localPosition);
       }
@@ -3111,7 +3117,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     // The layer on top is the one the click is about, and the menu acts on the
     // selection, so it joins it unless it's in it already.
     final top = layerAtPoint(widget.boxes, at, exact: true);
-    if (top != null && top.placement == null && !ui.selectedLayerIds.contains(top.id)) {
+    if (top != null && !top.isClip && !ui.selectedLayerIds.contains(top.id)) {
       ui.setSelection([top.layer]);
     }
     final names = {
@@ -3127,7 +3133,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       layerRows: (close) {
         final picked = ui.selectedLayerIds;
         return [
-          if (top?.placement == null && (top != null || picked.isNotEmpty))
+          if (top?.isClip != true && (top != null || picked.isNotEmpty))
             SubmenuRow(
               key: const ValueKey('viewer-menu-layer'),
               closeParent: close,
@@ -3142,7 +3148,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
               l10n.viewerMenuSelect,
               close,
               (dismiss) => [
-                for (final box in under.where((box) => box.placement == null))
+                for (final box in under.where((box) => !box.isClip))
                   viewerRow(names[box.id] ?? '',
                       () => ui.setSelection([box.layer]), dismiss,
                       id: 'viewer-select-${box.id}',
@@ -3444,8 +3450,9 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     }
 
     try {
-      final tf = box.layer.getTransform();
+      final tf = box.currentTransform;
       _editLayer(box, (layer) => layer.setTransforms(
+              clip: box.clipId,
         props: [
           if (key.xIndex != null) BridgeTransformProp.positionX,
           if (key.yIndex != null) BridgeTransformProp.positionY,
@@ -3833,6 +3840,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
             final deep =
                 z != null && tf?.positionZ is! BridgeScalar_Expression;
             _editLayer(box, (layer) => layer.setTransforms(
+              clip: box.clipId,
               props: [
                 BridgeTransformProp.positionX,
                 BridgeTransformProp.positionY,
@@ -4074,7 +4082,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final hit = layerToDragAt(widget.boxes, at, {
       ...widget.uiState.selectedLayerIds,
       for (final box in widget.boxes)
-        if (box.placement != null) box.id,
+        if (box.isClip) box.id,
     });
     if (hit == null || hit.id == _pathBeingEdited?.$1) {
       // The layer whose path is being edited sweeps its points rather than
@@ -4094,7 +4102,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     // Dragging a layer that is not selected selects it first — otherwise the
     // gesture would move something the user had not chosen. A layer already in
     // the selection leaves the selection alone, so a set can be dragged as one.
-    if (hit.placement == null && !widget.uiState.selectedLayerIds.contains(hit.id)) {
+    if (!hit.isClip && !widget.uiState.selectedLayerIds.contains(hit.id)) {
       widget.uiState.setSelection([hit.layer]);
     }
     // A keyed position has no one value for the drag to add to: the press
@@ -4485,7 +4493,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
             keyed(box,box.transform?.scaleX, sx),
             keyed(box,box.transform?.scaleY, sy),
           ];
-          _editLayer(box,(layer)=>layer.setTransforms(props: props, values: values));
+          _editLayer(box,(layer)=>layer.setTransforms(clip: box.clipId, props: props, values: values));
           _echoWrite(box, props, values);
         }
       },
@@ -4528,13 +4536,14 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final box = _acting;
     final rotation = _rotationNow();
     if (box == null || rotation == null || _delta == Offset.zero) return;
-    _editLayer(box, (layer) => layer.setTransform(
-        prop: BridgeTransformProp.rotation,
-        value: scalarWithValueAt(
+    _editLayer(box, (layer) => layer.setTransforms(
+        clip: box.clipId,
+        props: const [BridgeTransformProp.rotation],
+        values: [scalarWithValueAt(
             box.transform?.rotation ?? BridgeScalar.static_(rotation),
             rotation,
             _compositionOf(box),
-            _frameOf(box))));
+            _frameOf(box))]));
     _changed();
   }
 
@@ -4856,8 +4865,9 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     if (box == null || edit == null || _delta == Offset.zero) return;
     final (key, change) = edit;
     try {
-      final tf = change(box.layer.getTransform());
+      final tf = change(box.currentTransform);
       _editLayer(box, (layer) => layer.setTransforms(
+              clip: box.clipId,
         props: [
           if (key.xIndex != null) BridgeTransformProp.positionX,
           if (key.yIndex != null) BridgeTransformProp.positionY,
@@ -4900,13 +4910,13 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     final layers = <LayerReference>[
       if (_additive)
         for (final box in _selected)
-          if (box.placement == null) box.layer,
+          if (!box.isClip) box.layer,
       for (final box in caught)
-        if (box.placement == null &&
+        if (!box.isClip &&
             (!_additive || !widget.uiState.selectedLayerIds.contains(box.id)))
           box.layer,
     ];
-    if (layers.isEmpty && (_additive || caught.any((box) => box.placement != null))) {
+    if (layers.isEmpty && (_additive || caught.any((box) => box.isClip))) {
       return;
     }
     widget.uiState.setSelection(layers);
