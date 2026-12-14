@@ -1,0 +1,31 @@
+{
+  "format": 1,
+  "name": "Spun light",
+  "effects": [
+    {"id": "41538550-1075-5493-9865-2ed18103e05c", "effect": {"namespace": "Builtin", "match_name": "particulate", "version": 2}, "enabled": true,
+      "params": [
+        {"id": "in_scene", "value": {"Bool": true}},
+        {"id": "material", "value": {"Choice": 0}},
+        {"id": "emitter_shape", "value": {"Choice": 5}},
+        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 4000.0}}}},
+        {"id": "particle_speed", "value": {"Float": {"animation": {"Static": 0.0}}}},
+        {"id": "launch_spread", "value": {"Float": {"animation": {"Static": 180.0}}}},
+        {"id": "particle_life", "value": {"Float": {"animation": {"Static": 3.0}}}},
+        {"id": "particle_size", "value": {"Float": {"animation": {"Static": 0.6}}}},
+        {"id": "force_kind", "value": {"Choice": 3}},
+        {"id": "force_strength", "value": {"Float": {"animation": {"Static": 6000.0}}}},
+        {"id": "force_radius", "value": {"Float": {"animation": {"Static": 500.0}}}},
+        {"id": "force_offset_y", "value": {"Float": {"animation": {"Static": 0.0}}}},
+        {"id": "show_layer", "value": {"Choice": 1}},
+        {"id": "birth_colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 0.85}}, {"animation": {"Static": 0.5}}, {"animation": {"Static": 1.0}}]}},
+        {"id": "second_colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 0.7}}, {"animation": {"Static": 0.35}}, {"animation": {"Static": 1.0}}]}},
+        {"id": "third_colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 0.6}}, {"animation": {"Static": 0.3}}, {"animation": {"Static": 1.0}}]}},
+        {"id": "death_colour", "value": {"Colour": [{"animation": {"Static": 0.9}}, {"animation": {"Static": 0.4}}, {"animation": {"Static": 0.2}}, {"animation": {"Static": 1.0}}]}},
+        {"id": "brightness", "value": {"Float": {"animation": {"Static": 1.0}}}},
+        {"id": "composite_on_original", "value": {"Bool": false}},
+        {"id": "ribbon_length", "value": {"Float": {"animation": {"Static": 6.0}}}},
+        {"id": "force_tilt", "value": {"Float": {"animation": {"Static": 90.0}}}},
+        {"id": "seed", "value": {"Seed": 27}}
+      ]}
+  ]
+}

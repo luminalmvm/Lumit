@@ -367,18 +367,14 @@ fn showcase(match_name: &str) -> Vec<(&'static str, EffectValue)> {
             ("centre_y", f(f64::from(H) * 0.5)),
             ("shard_size", f(34.0)),
         ],
-        // Particulate's defaults are a working emitter, not a neutral one, so
-        // this is not a picture that would otherwise be the plate — it is one
-        // that would otherwise be unreadable. A second of a hundred and fifty
-        // four-pixel particles from a four-hundred-pixel emitter is a faint
-        // sprinkle at figure size. Bigger particles, more of them, and a wider
-        // mouth make a picture a reader can name.
         "particulate" => vec![
-            ("emit_rate", f(900.0)),
-            ("size", f(14.0)),
-            ("width", f(900.0)),
-            ("height", f(500.0)),
-            ("initial_speed", f(220.0)),
+            ("physical_rate", f(900.0)),
+            ("particle_size", f(14.0)),
+            ("emitter_shape", choice(2)),
+            ("emitter_size", f(900.0)),
+            ("box_height", f(500.0 / 9.0)),
+            ("box_depth", f(0.0)),
+            ("particle_speed", f(220.0)),
         ],
         "lens_flare" => vec![
             ("source_type", choice(0)),

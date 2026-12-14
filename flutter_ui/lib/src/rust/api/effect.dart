@@ -17,7 +17,7 @@ import 'shader_fault.dart';
 import 'shape.dart';
 part 'effect.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `animation_at`, `animation_of`, `badge_of`, `bridge_derived_param`, `bridge_param`, `bridge_shader_ty`, `bridge_unit`, `bundle_name`, `catalogue`, `clamp_animation`, `core_unit`, `core`, `derived_params_of`, `document_for`, `driven_value`, `drop_stale_offers`, `fill_derived`, `hard_bounds`, `is_audio_effect`, `is_audio_match_name`, `keys_of`, `keys_under_at`, `of`, `on_picture`, `own_slot`, `param`, `plugin_category_key`, `presets_in`, `put`, `read_at`, `read_at`, `read_at`, `read_instance_info`, `read`, `read`, `sample_at`, `scan_audio_plugins`, `seconds_of`, `shader_error`, `validated`, `with_live_inputs`, `write_at`, `write_at`, `write`
+// These functions are ignored because they are not marked as `pub`: `animation_at`, `animation_of`, `bridge_derived_param`, `bridge_param`, `bridge_shader_ty`, `bridge_unit`, `bundle_name`, `catalogue`, `clamp_animation`, `core_unit`, `core`, `derived_params_of`, `document_for`, `driven_value`, `drop_stale_offers`, `fill_derived`, `hard_bounds`, `is_audio_effect`, `is_audio_match_name`, `keys_of`, `keys_under_at`, `of`, `on_picture`, `own_slot`, `param`, `plugin_category_key`, `presets_in`, `put`, `read_at`, `read_at`, `read_at`, `read_instance_info`, `read`, `read`, `sample_at`, `scan_audio_plugins`, `seconds_of`, `shader_error`, `validated`, `with_live_inputs`, `write_at`, `write_at`, `write`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `get_effects`, `new`
 
@@ -354,6 +354,9 @@ abstract class BridgeEffectInstance implements RustOpaqueInterface {
   /// which is the word the expression reads it by. `None` when the box holds
   /// as many as it can. The graph's own commit writes it.
   String? addExpressionInput();
+
+  void copyParticleRows(
+      {required BridgeEffectInstance from, required List<String> rows});
 
   /// Detach the inner graph (§4.1): keep the compiled text, drop the `graph`
   /// key, and leave an ordinary hand-written shader behind. One staged edit,
@@ -872,6 +875,7 @@ class BridgeEffectInstanceInfo {
   /// effect's label. `name` stays the `match_name` either way — it is the
   /// schema key, not a display string.
   final String? customName;
+  final UuidValue? partOf;
   final bool enabled;
 
   /// Whether this instance is **sound** rather than picture: a built-in in
@@ -892,13 +896,12 @@ class BridgeEffectInstanceInfo {
   /// call apiece is exactly the hover-hot traffic the budget test forbids.
   final List<String> linkedPairs;
 
-  /// Why this instance is not doing its own work, if it is not (docs/12 §1,
-  /// §2.3) — one of [`BADGE_REASONS`], or `None` for the ordinary case.
+  /// Why this instance is not doing its own work, or what it lost when it was
+  /// converted (docs/12 §1, §2.3): one of [`BADGE_REASONS`], or `None`.
   ///
   /// A **key**, not a sentence: the panel draws the calm badge in the user's
-  /// own language. Four things it can say — the plugin failed, the
-  /// plugin is switched off, the plugin is not installed on this machine, or
-  /// this build has never heard of the effect at all. The last two are the
+  /// own language. The plugin failed, is switched off or is not installed, or
+  /// this build has never heard of the effect. The last two are the
   /// placeholder docs/12 §1 requires: the instance is kept, values and all,
   /// so saving cannot lose it.
   final String? badgeReason;
@@ -929,6 +932,7 @@ class BridgeEffectInstanceInfo {
 
   /// The rows a plugin has greyed, by id. Drawn, and not editable.
   final List<String> disabledRows;
+  final bool hideDisabledRows;
 
   /// The choice rows whose list a plugin has replaced, with the list to
   /// draw in place of the schema's.
@@ -950,6 +954,7 @@ class BridgeEffectInstanceInfo {
     required this.id,
     required this.name,
     this.customName,
+    this.partOf,
     required this.enabled,
     required this.audio,
     required this.values,
@@ -959,6 +964,7 @@ class BridgeEffectInstanceInfo {
     required this.derivedParams,
     required this.hiddenRows,
     required this.disabledRows,
+    required this.hideDisabledRows,
     required this.rowOptions,
     required this.rowLabels,
     this.nodeGraphComp,
@@ -969,6 +975,7 @@ class BridgeEffectInstanceInfo {
       id.hashCode ^
       name.hashCode ^
       customName.hashCode ^
+      partOf.hashCode ^
       enabled.hashCode ^
       audio.hashCode ^
       values.hashCode ^
@@ -978,6 +985,7 @@ class BridgeEffectInstanceInfo {
       derivedParams.hashCode ^
       hiddenRows.hashCode ^
       disabledRows.hashCode ^
+      hideDisabledRows.hashCode ^
       rowOptions.hashCode ^
       rowLabels.hashCode ^
       nodeGraphComp.hashCode;
@@ -990,6 +998,7 @@ class BridgeEffectInstanceInfo {
           id == other.id &&
           name == other.name &&
           customName == other.customName &&
+          partOf == other.partOf &&
           enabled == other.enabled &&
           audio == other.audio &&
           values == other.values &&
@@ -999,6 +1008,7 @@ class BridgeEffectInstanceInfo {
           derivedParams == other.derivedParams &&
           hiddenRows == other.hiddenRows &&
           disabledRows == other.disabledRows &&
+          hideDisabledRows == other.hideDisabledRows &&
           rowOptions == other.rowOptions &&
           rowLabels == other.rowLabels &&
           nodeGraphComp == other.nodeGraphComp;

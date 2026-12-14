@@ -47,6 +47,9 @@ use syn::{
     parse_macro_input, spanned::Spanned, Data, DeriveInput, Expr, ExprLit, Fields, Lit, Meta, Token,
 };
 
+mod rows;
+use rows::Piece;
+
 /// Derive an effect's declaration from its parameter struct.
 ///
 /// Generates `impl EffectMetadata`, one `ParamId` associated const per field, and
@@ -73,12 +76,44 @@ use syn::{
         curve,
         shape,
         gradient,
-        action
+        action,
+        rows
     )
 )]
 pub fn derive_effect(input: TokenStream) -> TokenStream {
     let input = parse_macro_input!(input as DeriveInput);
     match expand(input) {
+        Ok(ts) => ts.into(),
+        Err(e) => e.to_compile_error().into(),
+    }
+}
+
+#[proc_macro_derive(
+    Rows,
+    attributes(
+        slider,
+        bounded,
+        counter,
+        dial,
+        toggle,
+        choice,
+        colour,
+        seed,
+        file,
+        colour_name,
+        text,
+        layer,
+        clip,
+        mask_path,
+        curve,
+        shape,
+        gradient,
+        action
+    )
+)]
+pub fn derive_rows(input: TokenStream) -> TokenStream {
+    let input = parse_macro_input!(input as DeriveInput);
+    match rows::expand(input) {
         Ok(ts) => ts.into(),
         Err(e) => e.to_compile_error().into(),
     }
@@ -193,20 +228,17 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
         let Some(name) = field.ident.clone() else {
             continue;
         };
+        if rows::is_rows(field) {
+            let ty = &field.ty;
+            schemas.push(Piece::Rows(ty.clone()));
+            declared.push(String::new());
+            readers.push(quote! { #name: <#ty>::read(p) });
+            continue;
+        }
         let param = parse_param(field, &name)?;
         declared.push(param.id.clone());
         let id = &param.id;
-        let label = &param.label;
-        let kind = &param.kind;
-        let unit = &param.unit;
-        schemas.push(quote! {
-            ::lumit_core::fx::schema::ParamSchema {
-                id: #id,
-                label: #label,
-                kind: #kind,
-                unit: #unit,
-            }
-        });
+        schemas.push(Piece::Row(rows::row(&param)));
         let const_name = format_ident!("{}", name.to_string().to_uppercase());
         id_consts.push(quote! {
             pub const #const_name: ::lumit_core::fx::params::ParamId =
@@ -242,7 +274,7 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
         if !declared.iter().any(|d| d == BLEND_PARAM) {
             schemas.insert(
                 at + 1,
-                quote! {
+                Piece::Row(quote! {
                     ::lumit_core::fx::schema::ParamSchema {
                         id: ::lumit_core::fx::schema::BLEND_PARAM,
                         label: "Blend",
@@ -253,7 +285,7 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
                         },
                         unit: ::lumit_core::fx::params::Unit::Raw,
                     }
-                },
+                }),
             );
         }
     }
@@ -276,24 +308,24 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
     let matte_role = matte.tokens();
     let inject = matte.role() == Some(MATTE_PARAM) && !declared.iter().any(|d| d == MATTE_PARAM);
     if inject {
-        schemas.push(quote! {
+        schemas.push(Piece::Row(quote! {
             ::lumit_core::fx::schema::ParamSchema {
                 id: ::lumit_core::fx::schema::MATTE_PARAM,
                 label: "Matte",
                 kind: ::lumit_core::fx::schema::ParamKind::Layer { self_default: false },
                 unit: ::lumit_core::fx::params::Unit::Raw,
             }
-        });
-        schemas.push(quote! {
+        }));
+        schemas.push(Piece::Row(quote! {
             ::lumit_core::fx::schema::ParamSchema {
                 id: ::lumit_core::fx::schema::MATTE_INVERT_PARAM,
                 label: "Invert",
                 kind: ::lumit_core::fx::schema::ParamKind::Bool { default: false },
                 unit: ::lumit_core::fx::params::Unit::Raw,
             }
-        });
+        }));
         if matte_channel {
-            schemas.push(quote! {
+            schemas.push(Piece::Row(quote! {
                 ::lumit_core::fx::schema::ParamSchema {
                     id: ::lumit_core::fx::schema::MATTE_CHANNEL_PARAM,
                     label: "Channel",
@@ -304,10 +336,11 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
                     },
                     unit: ::lumit_core::fx::params::Unit::Raw,
                 }
-            });
+            }));
         }
     }
 
+    let params = rows::params(&schemas);
     let doc =
         format!("The `{match_name}` effect's declaration, generated from its parameter struct.");
 
@@ -331,7 +364,7 @@ fn expand(input: DeriveInput) -> syn::Result<TokenStream2> {
                     seeded: #seeded,
                     beat_input: #beat_input,
                 },
-                params: &[#(#schemas),*],
+                params: #params,
                 groups: #groups,
                 enabled_when: #enabled_when,
                 matte: #matte_role,

@@ -198,6 +198,15 @@ pub struct FrameProfiler {
     stage_ms: RefCell<[f32; 5]>,
     stage_mark: Cell<web_time::Instant>,
     open_stage: Cell<RenderStage>,
+    _walk: WalkSinkSet,
+}
+
+struct WalkSinkSet;
+
+impl Drop for WalkSinkSet {
+    fn drop(&mut self) {
+        WALK_SINK.with(|slot| *slot.borrow_mut() = None);
+    }
 }
 
 impl FrameProfiler {
@@ -222,6 +231,7 @@ impl FrameProfiler {
             stage_ms: RefCell::new([0.0; 5]),
             stage_mark: Cell::new(now),
             open_stage: Cell::new(RenderStage::Planning),
+            _walk: WalkSinkSet,
         }
     }
 

@@ -23,7 +23,7 @@ type Tex = wgpu::Texture;
 pub(crate) fn particulate_op<'a>(
     packed: &'a lumit_core::fx::points::PointsParams,
     style: lumit_core::fx::points::DrawStyle,
-    sched: &lumit_core::fx::points::PointsSchedule,
+    sched: &lumit_core::fx::points::schedule::PointsSchedule,
     frames: &'a [[u32; 4]],
     curves: &'a [f32],
     path: &'a [[f32; 4]],
@@ -123,7 +123,7 @@ pub(crate) fn sprite_atlas(
         Some((atlas, cols)) => (
             Some(atlas),
             SpriteFrames {
-                time: P::read(p).sprite_time,
+                time: P::read(p).render.sprite_time,
                 count: pictures.len() as u32,
                 cols,
                 rate: P::sprite_rate_of(p),
@@ -137,7 +137,9 @@ pub(crate) fn sprite_atlas(
 /// (t − that frame's start), the frame's first birth index low and high]`,
 /// the steady flow's frames oldest first and then the bursts', with a closing
 /// offset that is the candidate count.
-pub(crate) fn particulate_frames(sched: &lumit_core::fx::points::PointsSchedule) -> Vec<[u32; 4]> {
+pub(crate) fn particulate_frames(
+    sched: &lumit_core::fx::points::schedule::PointsSchedule,
+) -> Vec<[u32; 4]> {
     let s = &sched.schedule;
     let (dt, first) = (s.dt(), s.first_frame());
     let mut out: Vec<[u32; 4]> = Vec::with_capacity(s.counts().len() + s.bursts().len() + 1);
@@ -283,7 +285,7 @@ impl Particulate {
             RenderMode::Sprite => 0,
             RenderMode::Streak => 2,
         };
-        let default_schedule = lumit_core::fx::points::PointsSchedule::default();
+        let default_schedule = lumit_core::fx::points::schedule::PointsSchedule::default();
         let sched = aux.schedule().unwrap_or(&default_schedule);
         let frames = particulate_frames(sched);
         let curves = packed.particle.curves();
@@ -318,7 +320,7 @@ impl Particulate {
             mode,
             projection,
             density,
-            inst.particle_blend,
+            inst.render.particle_blend,
         );
         let op = lumit_gpu::fx::particulate::ParticulateOp {
             sprite_frames,
@@ -408,17 +410,6 @@ impl GpuEffect for Particulate {
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Tex {
-        // Composite on original off: every road below draws over a clear
-        // picture instead of the layer's, so the layer is clear where no
-        // particle is.
-        let clear;
-        let tex =
-            if lumit_core::fx::effects::particulate::Particulate::read(p).composite_on_original {
-                tex
-            } else {
-                clear = fx.particulate_clear(ctx, w, h);
-                &clear
-            };
         if let Some(trails) = aux.schedule().and_then(|s| s.trails.as_ref()) {
             return crate::trails::draw(fx, ctx, tex, w, h, p, aux, trails);
         }
@@ -438,68 +429,12 @@ impl GpuEffect for Particulate {
         &self,
         fx: &FxEngine,
         ctx: &GpuContext,
-        tex: &Tex,
+        _tex: &Tex,
         w: u32,
         h: u32,
         p: Params<'_>,
         aux: AuxSlot<'_>,
     ) -> Option<lumit_core::fx::points::PointsStream> {
-        use lumit_core::fx::effects::particulate::Particulate as P;
-        // A walked stream was made before the render, by the driver walk, and
-        // Trails draw from that walk too. A simulation's is only on the card.
-        let walked = crate::sim::for_stream(fx, ctx, aux);
-        if aux
-            .schedule()
-            .is_some_and(|s| s.stepped.is_some() || (s.trails.is_some() && walked.is_none()))
-        {
-            return None;
-        }
-        let px_scale = P::px_scale_of(p);
-        let (count, words, projection) = Particulate::with_op(None, p, aux, |op, _| {
-            let sim = walked.as_ref().map(|w| crate::sim::view(w, p));
-            let op = &lumit_gpu::fx::particulate::ParticulateOp { sim, ..*op };
-            sim.is_some().then_some(()).or(op.density.map(|_| ()))?;
-            let (count, words) = fx.particulate_stream(ctx, tex, w, h, op)?;
-            Some((count, words, op.projection))
-        })?;
-        let cap = P::read(p).points().cap as usize;
-        let word = |i: usize| words.get(i).copied().unwrap_or(0);
-        let f = |i: usize| f32::from_bits(word(i));
-        // Half precision, two to a word, as the colour region is written.
-        let half = |i: usize, hi: bool| {
-            lumit_gpu::fx::common::f16_to_f32(if hi {
-                (word(i) >> 16) as u16
-            } else {
-                word(i) as u16
-            })
-        };
-        let mut s = lumit_core::fx::points::PointsStream {
-            projection: projection.map_or(lumit_core::fx::points::Projection::FLAT, |m| {
-                lumit_core::fx::points::Projection { m }
-            }),
-            ..Default::default()
-        };
-        for i in 0..(count as usize).min(cap) {
-            s.position.push([f(i * 3), f(i * 3 + 1), f(i * 3 + 2)]);
-            s.speed.push([
-                f(3 * cap + i * 3),
-                f(3 * cap + i * 3 + 1),
-                f(3 * cap + i * 3 + 2),
-            ]);
-            s.age.push(f(6 * cap + i));
-            s.life.push(f(7 * cap + i));
-            s.size.push(f(8 * cap + i));
-            s.rotation.push(f(9 * cap + i));
-            let c = 10 * cap + i * 2;
-            s.colour.push([
-                half(c, false),
-                half(c, true),
-                half(c + 1, false),
-                half(c + 1, true),
-            ]);
-            let id = 12 * cap + i * 2;
-            s.id.push(u64::from(word(id)) | (u64::from(word(id + 1)) << 32));
-        }
-        Some(s.rescaled(1.0 / px_scale.max(1e-6)))
+        crate::sim::phys_points::stream(fx, ctx, (w, h), p, aux)
     }
 }

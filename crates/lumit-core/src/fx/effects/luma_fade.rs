@@ -225,6 +225,7 @@ impl EffectDef for LumaFadeDef {
         &[
             EffectPreset {
                 name: "Luma reveal",
+                scope: None,
                 values: &[
                     (
                         "completion",
@@ -235,6 +236,7 @@ impl EffectDef for LumaFadeDef {
             },
             EffectPreset {
                 name: "Luma hide",
+                scope: None,
                 values: &[
                     (
                         "completion",
@@ -245,6 +247,7 @@ impl EffectDef for LumaFadeDef {
             },
             EffectPreset {
                 name: "Hard hide",
+                scope: None,
                 values: &[
                     (
                         "completion",

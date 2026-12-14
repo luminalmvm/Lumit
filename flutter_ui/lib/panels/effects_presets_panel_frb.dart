@@ -77,6 +77,7 @@ import 'preset_save.dart';
 import 'template_place.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
 
+part 'effects_presets_pictures.dart';
 part 'effects_presets_templates.dart';
 
 class EffectsPresetsPanelFrb extends StatefulWidget {
@@ -110,7 +111,7 @@ class EffectsPresetsPanelFrb extends StatefulWidget {
 }
 
 class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
-    with _TemplateShelf {
+    with _TemplateShelf, _PresetPictures {
   final TextEditingController _search = TextEditingController();
 
   /// The search field's focus, owned here so `Ctrl+F` can put the cursor in it
@@ -126,6 +127,8 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
   List<BridgePresetInfo> _presets = const [];
 
   List<String> _groups = const [];
+
+  final Set<String> _seenGroups = <String>{};
 
   /// The headings the user has folded shut, by engine category name. Nothing
   /// here goes to the engine: which groups are open is how this panel is being
@@ -197,10 +200,15 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
   void _readLibrary() {
     _readTemplates();
     _presets = (widget.presetsLister ?? listPresets)();
+    _readPictures(_presets);
     _groups = (widget.groupsLister ??
         (widget.presetsLister == null
             ? listPresetGroups
             : () => const <String>[]))();
+    for (final g in _groups) {
+      final particles = g == 'Particles' || g.startsWith('Particles/');
+      if (_seenGroups.add(g) && particles) _shut.add('$_groupKey$g');
+    }
   }
 
   @override
@@ -211,6 +219,7 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
     _search.dispose();
     _searchFocus.dispose();
     _disposeTemplates();
+    _disposePictures();
     super.dispose();
   }
 
@@ -889,19 +898,41 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
         if (_isOpen('$_groupKey$group', needle))
           ..._groupRows(t, ui, needle, group, groups, shown),
       ],
-      for (final preset in shown)
-        if (preset.group == parent)
-          _PresetRow(
-            key: ValueKey<String>('preset-item-${_presetId(preset)}'),
+      if (shown.any((p) => p.group == parent && _pictured.contains(p.path)))
+        _presetGrid(
+          [
+            for (final p in shown)
+              if (p.group == parent) p,
+          ],
+          indent: depth * _indent,
+          tile: (preset, width) => _PresetTile(
+            key: ValueKey<String>('preset-tile-${_presetId(preset)}'),
             preset: preset,
-            indent: depth * _indent,
-            onMenu: (at) => _presetMenu(at, ui, preset),
-            onApply: () => _applyPreset(ui, preset),
+            width: width,
+            picture: _pictures[preset.path],
             favourite: ui.workspace
                 .isFavouriteEffect(_presetFavouriteKey(preset.name)),
+            onShown: () => _askPicture(preset),
+            onApply: () => _applyPreset(ui, preset),
+            onMenu: (at) => _presetMenu(at, ui, preset),
             onToggleFavourite: () =>
                 _star(ui, _presetFavouriteKey(preset.name)),
           ),
+        )
+      else
+        for (final preset in shown)
+          if (preset.group == parent)
+            _PresetRow(
+              key: ValueKey<String>('preset-item-${_presetId(preset)}'),
+              preset: preset,
+              indent: depth * _indent,
+              onMenu: (at) => _presetMenu(at, ui, preset),
+              onApply: () => _applyPreset(ui, preset),
+              favourite: ui.workspace
+                  .isFavouriteEffect(_presetFavouriteKey(preset.name)),
+              onToggleFavourite: () =>
+                  _star(ui, _presetFavouriteKey(preset.name)),
+            ),
     ];
   }
 

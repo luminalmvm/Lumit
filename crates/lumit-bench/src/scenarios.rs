@@ -360,7 +360,9 @@ pub mod particulate {
     use lumit_core::anim::Property;
     use lumit_core::expression::ExpressionContext;
     use lumit_core::fx::effects::particulate::Particulate;
-    use lumit_core::fx::points::{PointsSchedule, Schedule, CAP_DEFAULT, CAP_HARD};
+    use lumit_core::fx::points::{
+        schedule::PointsSchedule, schedule::Schedule, CAP_DEFAULT, CAP_HARD,
+    };
     use lumit_core::fx::{
         builtins::instantiate, markers::MarkerContext, registry::EffectMetadata,
         resolved::resolve_stack,

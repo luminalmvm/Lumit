@@ -2393,6 +2393,7 @@ dependencies = [
  "serde",
  "serde_json",
  "uuid",
+ "wgpu",
 ]
 
 [[package]]
@@ -2437,6 +2438,7 @@ version = "0.11.4"
 dependencies = [
  "arc-swap",
  "blake3",
+ "bytemuck",
  "getrandom 0.3.4",
  "half",
  "hex",
@@ -2522,6 +2524,7 @@ dependencies = [
  "naga",
  "objc",
  "pollster",
+ "range-alloc",
  "rayon",
  "serde_json",
  "thiserror 2.0.18",
@@ -2530,6 +2533,7 @@ dependencies = [
  "web-sys",
  "web-time",
  "wgpu",
+ "wgpu-hal",
  "windows 0.58.0",
 ]
 
