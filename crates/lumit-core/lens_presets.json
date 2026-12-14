@@ -1,0 +1,2634 @@
+[
+ {
+  "name": "Classic cine f/1.4",
+  "type": "spherical",
+  "wide_open_fstop": 1.4,
+  "finishing": {
+   "aperture": {
+    "blades": 9,
+    "roundness": 0.5,
+    "rotation": 0.0,
+    "wear": 0.5
+   },
+   "breathing": {
+    "amount": 0.05
+   }
+  },
+  "by_focal": {
+   "18": {
+    "distortion": {
+     "k1": -0.02,
+     "k2": 0.002,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 0.7,
+     "falloff": 1.0
+    },
+    "ca": {
+     "amount": 0.0009245003270420485
+    },
+    "defocus": {
+     "axial_ca": 0.015,
+     "field_curvature": 0.04,
+     "bokeh_coma": 0.02,
+     "bokeh_astig": 0.02
+    },
+    "aberration": {
+     "field_curvature": 0.04,
+     "astigmatism": 0.02,
+     "spherical": 0.05,
+     "coma": 0.02
+    }
+   },
+   "25": {
+    "distortion": {
+     "k1": -0.012,
+     "k2": 0.001,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 0.7,
+     "falloff": 0.72
+    },
+    "ca": {
+     "amount": 0.0006933752452815364
+    },
+    "defocus": {
+     "axial_ca": 0.018,
+     "field_curvature": 0.036,
+     "bokeh_coma": 0.017,
+     "bokeh_astig": 0.017
+    },
+    "aberration": {
+     "field_curvature": 0.036,
+     "astigmatism": 0.017,
+     "spherical": 0.048,
+     "coma": 0.017
+    }
+   },
+   "35": {
+    "distortion": {
+     "k1": -0.007,
+     "k2": 0.001,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 0.7,
+     "falloff": 0.5142857142857142
+    },
+    "ca": {
+     "amount": 0.00046225016352102424
+    },
+    "defocus": {
+     "axial_ca": 0.021,
+     "field_curvature": 0.032,
+     "bokeh_coma": 0.014,
+     "bokeh_astig": 0.014
+    },
+    "aberration": {
+     "field_curvature": 0.032,
+     "astigmatism": 0.014,
+     "spherical": 0.046,
+     "coma": 0.014
+    }
+   },
+   "50": {
+    "distortion": {
+     "k1": -0.003,
+     "k2": 0.0,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 0.7,
+     "falloff": 0.36
+    },
+    "ca": {
+     "amount": 0.00032357511446471694
+    },
+    "defocus": {
+     "axial_ca": 0.023,
+     "field_curvature": 0.028,
+     "bokeh_coma": 0.011,
+     "bokeh_astig": 0.011
+    },
+    "aberration": {
+     "field_curvature": 0.028,
+     "astigmatism": 0.011,
+     "spherical": 0.044,
+     "coma": 0.011
+    }
+   },
+   "75": {
+    "distortion": {
+     "k1": -0.0015,
+     "k2": 0.0,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 0.7,
+     "falloff": 0.24
+    },
+    "ca": {
+     "amount": 0.0001849000654084097
+    },
+    "defocus": {
+     "axial_ca": 0.027,
+     "field_curvature": 0.024,
+     "bokeh_coma": 0.008,
+     "bokeh_astig": 0.008
+    },
+    "aberration": {
+     "field_curvature": 0.024,
+     "astigmatism": 0.008,
+     "spherical": 0.042,
+     "coma": 0.008
+    }
+   },
+   "100": {
+    "distortion": {
+     "k1": -0.0008,
+     "k2": 0.0,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 0.7,
+     "falloff": 0.18
+    },
+    "ca": {
+     "amount": 9.245003270420485e-05
+    },
+    "defocus": {
+     "axial_ca": 0.03,
+     "field_curvature": 0.02,
+     "bokeh_coma": 0.005,
+     "bokeh_astig": 0.005
+    },
+    "aberration": {
+     "field_curvature": 0.02,
+     "astigmatism": 0.005,
+     "spherical": 0.04,
+     "coma": 0.005
+    }
+   }
+  }
+ },
+ {
+  "name": "Clean cine f/1.4",
+  "type": "spherical",
+  "wide_open_fstop": 1.4,
+  "reference_fstop": 1.4,
+  "finishing": {
+   "aperture": {
+    "blades": 9,
+    "roundness": 0.6,
+    "rotation": 0.0,
+    "wear": 0.1
+   },
+   "breathing": {
+    "amount": 0.05
+   }
+  },
+  "by_focal": {
+   "18": {
+    "distortion": {
+     "k1": -0.012,
+     "k2": 0.002,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 0.7,
+     "falloff": 1.0
+    },
+    "ca": {
+     "amount": 0.0009245003270420485
+    },
+    "defocus": {
+     "axial_ca": 0.015,
+     "field_curvature": 0.04,
+     "bokeh_coma": 0.02,
+     "bokeh_astig": 0.02
+    },
+    "aberration": {
+     "field_curvature": 0.04,
+     "astigmatism": 0.02,
+     "spherical": 0.04,
+     "coma": 0.02
+    }
+   },
+   "25": {
+    "distortion": {
+     "k1": -0.0072,
+     "k2": 0.001,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 0.7,
+     "falloff": 0.72
+    },
+    "ca": {
+     "amount": 0.0006933752452815364
+    },
+    "defocus": {
+     "axial_ca": 0.018,
+     "field_curvature": 0.036,
+     "bokeh_coma": 0.017,
+     "bokeh_astig": 0.017
+    },
+    "aberration": {
+     "field_curvature": 0.036,
+     "astigmatism": 0.017,
+     "spherical": 0.0384,
+     "coma": 0.017
+    }
+   },
+   "35": {
+    "distortion": {
+     "k1": -0.0042,
+     "k2": 0.001,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 0.7,
+     "falloff": 0.5142857142857142
+    },
+    "ca": {
+     "amount": 0.00046225016352102424
+    },
+    "defocus": {
+     "axial_ca": 0.021,
+     "field_curvature": 0.032,
+     "bokeh_coma": 0.014,
+     "bokeh_astig": 0.014
+    },
+    "aberration": {
+     "field_curvature": 0.032,
+     "astigmatism": 0.014,
+     "spherical": 0.0368,
+     "coma": 0.014
+    }
+   },
+   "50": {
+    "distortion": {
+     "k1": -0.0018,
+     "k2": 0.0,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 0.7,
+     "falloff": 0.36
+    },
+    "ca": {
+     "amount": 0.00032357511446471694
+    },
+    "defocus": {
+     "axial_ca": 0.023,
+     "field_curvature": 0.028,
+     "bokeh_coma": 0.011,
+     "bokeh_astig": 0.011
+    },
+    "aberration": {
+     "field_curvature": 0.028,
+     "astigmatism": 0.011,
+     "spherical": 0.0352,
+     "coma": 0.011
+    }
+   },
+   "75": {
+    "distortion": {
+     "k1": -0.0009,
+     "k2": 0.0,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 0.7,
+     "falloff": 0.24
+    },
+    "ca": {
+     "amount": 0.0001849000654084097
+    },
+    "defocus": {
+     "axial_ca": 0.027,
+     "field_curvature": 0.024,
+     "bokeh_coma": 0.008,
+     "bokeh_astig": 0.008
+    },
+    "aberration": {
+     "field_curvature": 0.024,
+     "astigmatism": 0.008,
+     "spherical": 0.0336,
+     "coma": 0.008
+    }
+   },
+   "100": {
+    "distortion": {
+     "k1": -0.00048,
+     "k2": 0.0,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 0.7,
+     "falloff": 0.18
+    },
+    "ca": {
+     "amount": 9.245003270420485e-05
+    },
+    "defocus": {
+     "axial_ca": 0.03,
+     "field_curvature": 0.02,
+     "bokeh_coma": 0.005,
+     "bokeh_astig": 0.005
+    },
+    "aberration": {
+     "field_curvature": 0.02,
+     "astigmatism": 0.005,
+     "spherical": 0.032,
+     "coma": 0.005
+    }
+   }
+  }
+ },
+ {
+  "name": "Balanced cine f/1.4",
+  "type": "spherical",
+  "wide_open_fstop": 1.4,
+  "reference_fstop": 1.4,
+  "finishing": {
+   "aperture": {
+    "blades": 9,
+    "roundness": 0.6,
+    "rotation": 0.0,
+    "wear": 0.1
+   },
+   "breathing": {
+    "amount": 0.05
+   }
+  },
+  "by_focal": {
+   "18": {
+    "distortion": {
+     "k1": -0.012,
+     "k2": 0.002,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 0.7,
+     "falloff": 1.0
+    },
+    "ca": {
+     "amount": 0.0009245003270420485
+    },
+    "defocus": {
+     "axial_ca": 0.015,
+     "field_curvature": 0.04,
+     "bokeh_coma": 0.02,
+     "bokeh_astig": 0.02
+    },
+    "aberration": {
+     "field_curvature": 0.04,
+     "astigmatism": 0.02,
+     "spherical": 0.0425,
+     "coma": 0.02
+    }
+   },
+   "25": {
+    "distortion": {
+     "k1": -0.0072,
+     "k2": 0.001,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 0.7,
+     "falloff": 0.72
+    },
+    "ca": {
+     "amount": 0.0006933752452815364
+    },
+    "defocus": {
+     "axial_ca": 0.018,
+     "field_curvature": 0.036,
+     "bokeh_coma": 0.017,
+     "bokeh_astig": 0.017
+    },
+    "aberration": {
+     "field_curvature": 0.036,
+     "astigmatism": 0.017,
+     "spherical": 0.0408,
+     "coma": 0.017
+    }
+   },
+   "35": {
+    "distortion": {
+     "k1": -0.0042,
+     "k2": 0.001,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 0.7,
+     "falloff": 0.5142857142857142
+    },
+    "ca": {
+     "amount": 0.00046225016352102424
+    },
+    "defocus": {
+     "axial_ca": 0.021,
+     "field_curvature": 0.032,
+     "bokeh_coma": 0.014,
+     "bokeh_astig": 0.014
+    },
+    "aberration": {
+     "field_curvature": 0.032,
+     "astigmatism": 0.014,
+     "spherical": 0.0391,
+     "coma": 0.014
+    }
+   },
+   "50": {
+    "distortion": {
+     "k1": -0.0018,
+     "k2": 0.0,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 0.7,
+     "falloff": 0.36
+    },
+    "ca": {
+     "amount": 0.00032357511446471694
+    },
+    "defocus": {
+     "axial_ca": 0.023,
+     "field_curvature": 0.028,
+     "bokeh_coma": 0.011,
+     "bokeh_astig": 0.011
+    },
+    "aberration": {
+     "field_curvature": 0.028,
+     "astigmatism": 0.011,
+     "spherical": 0.0374,
+     "coma": 0.011
+    }
+   },
+   "75": {
+    "distortion": {
+     "k1": -0.0009,
+     "k2": 0.0,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 0.7,
+     "falloff": 0.24
+    },
+    "ca": {
+     "amount": 0.0001849000654084097
+    },
+    "defocus": {
+     "axial_ca": 0.027,
+     "field_curvature": 0.024,
+     "bokeh_coma": 0.008,
+     "bokeh_astig": 0.008
+    },
+    "aberration": {
+     "field_curvature": 0.024,
+     "astigmatism": 0.008,
+     "spherical": 0.0357,
+     "coma": 0.008
+    }
+   },
+   "100": {
+    "distortion": {
+     "k1": -0.00048,
+     "k2": 0.0,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 0.7,
+     "falloff": 0.18
+    },
+    "ca": {
+     "amount": 9.245003270420485e-05
+    },
+    "defocus": {
+     "axial_ca": 0.03,
+     "field_curvature": 0.02,
+     "bokeh_coma": 0.005,
+     "bokeh_astig": 0.005
+    },
+    "aberration": {
+     "field_curvature": 0.02,
+     "astigmatism": 0.005,
+     "spherical": 0.034,
+     "coma": 0.005
+    }
+   }
+  }
+ },
+ {
+  "name": "Soft cine f/2",
+  "type": "spherical",
+  "wide_open_fstop": 2.0,
+  "reference_fstop": 2.0,
+  "finishing": {
+   "aperture": {
+    "blades": 11,
+    "roundness": 0.4,
+    "rotation": 0.0,
+    "wear": 0.5
+   },
+   "breathing": {
+    "amount": 0.05
+   }
+  },
+  "by_focal": {
+   "18": {
+    "distortion": {
+     "k1": -0.016,
+     "k2": 0.002,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 0.7,
+     "falloff": 1.0
+    },
+    "ca": {
+     "amount": 0.0009245003270420485
+    },
+    "defocus": {
+     "axial_ca": 0.015,
+     "field_curvature": 0.04,
+     "bokeh_coma": 0.02,
+     "bokeh_astig": 0.02
+    },
+    "aberration": {
+     "field_curvature": 0.04,
+     "astigmatism": 0.02,
+     "spherical": 0.06,
+     "coma": 0.024
+    }
+   },
+   "25": {
+    "distortion": {
+     "k1": -0.0096,
+     "k2": 0.001,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 0.7,
+     "falloff": 0.72
+    },
+    "ca": {
+     "amount": 0.0006933752452815364
+    },
+    "defocus": {
+     "axial_ca": 0.018,
+     "field_curvature": 0.036,
+     "bokeh_coma": 0.017,
+     "bokeh_astig": 0.017
+    },
+    "aberration": {
+     "field_curvature": 0.036,
+     "astigmatism": 0.017,
+     "spherical": 0.0576,
+     "coma": 0.0204
+    }
+   },
+   "35": {
+    "distortion": {
+     "k1": -0.0056,
+     "k2": 0.001,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 0.7,
+     "falloff": 0.5142857142857142
+    },
+    "ca": {
+     "amount": 0.00046225016352102424
+    },
+    "defocus": {
+     "axial_ca": 0.021,
+     "field_curvature": 0.032,
+     "bokeh_coma": 0.014,
+     "bokeh_astig": 0.014
+    },
+    "aberration": {
+     "field_curvature": 0.032,
+     "astigmatism": 0.014,
+     "spherical": 0.0552,
+     "coma": 0.0168
+    }
+   },
+   "50": {
+    "distortion": {
+     "k1": -0.0024,
+     "k2": 0.0,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 0.7,
+     "falloff": 0.36
+    },
+    "ca": {
+     "amount": 0.00032357511446471694
+    },
+    "defocus": {
+     "axial_ca": 0.023,
+     "field_curvature": 0.028,
+     "bokeh_coma": 0.011,
+     "bokeh_astig": 0.011
+    },
+    "aberration": {
+     "field_curvature": 0.028,
+     "astigmatism": 0.011,
+     "spherical": 0.0528,
+     "coma": 0.0132
+    }
+   },
+   "75": {
+    "distortion": {
+     "k1": -0.0012,
+     "k2": 0.0,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 0.7,
+     "falloff": 0.24
+    },
+    "ca": {
+     "amount": 0.0001849000654084097
+    },
+    "defocus": {
+     "axial_ca": 0.027,
+     "field_curvature": 0.024,
+     "bokeh_coma": 0.008,
+     "bokeh_astig": 0.008
+    },
+    "aberration": {
+     "field_curvature": 0.024,
+     "astigmatism": 0.008,
+     "spherical": 0.0504,
+     "coma": 0.0096
+    }
+   },
+   "100": {
+    "distortion": {
+     "k1": -0.00064,
+     "k2": 0.0,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 0.7,
+     "falloff": 0.18
+    },
+    "ca": {
+     "amount": 9.245003270420485e-05
+    },
+    "defocus": {
+     "axial_ca": 0.03,
+     "field_curvature": 0.02,
+     "bokeh_coma": 0.005,
+     "bokeh_astig": 0.005
+    },
+    "aberration": {
+     "field_curvature": 0.02,
+     "astigmatism": 0.005,
+     "spherical": 0.048,
+     "coma": 0.006
+    }
+   }
+  }
+ },
+ {
+  "name": "Standard zoom 24-70mm f/2.8",
+  "type": "spherical",
+  "wide_open_fstop": 2.8,
+  "finishing": {
+   "aperture": {
+    "blades": 8,
+    "roundness": 0.75,
+    "rotation": 0,
+    "wear": 0.5
+   },
+   "breathing": {
+    "amount": 0.3
+   }
+  },
+  "by_focal": {
+   "24": {
+    "distortion": {
+     "k1": -0.032,
+     "k2": 0.003,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 0.75,
+     "falloff": 0.75
+    },
+    "ca": {
+     "amount": 0.0011556254088025608
+    },
+    "defocus": {
+     "axial_ca": 0.018,
+     "field_curvature": 0.1,
+     "bokeh_coma": 0.05,
+     "bokeh_astig": 0.06
+    },
+    "aberration": {
+     "field_curvature": 0.1,
+     "astigmatism": 0.06,
+     "spherical": 0.06,
+     "coma": 0.05
+    }
+   },
+   "70": {
+    "distortion": {
+     "k1": 0.006,
+     "k2": -0.001,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 0.75,
+     "falloff": 0.2571428571428571
+    },
+    "ca": {
+     "amount": 0.0004622501635210243
+    },
+    "defocus": {
+     "axial_ca": 0.026,
+     "field_curvature": 0.07,
+     "bokeh_coma": 0.03,
+     "bokeh_astig": 0.04
+    },
+    "aberration": {
+     "field_curvature": 0.07,
+     "astigmatism": 0.04,
+     "spherical": 0.05,
+     "coma": 0.03
+    }
+   }
+  }
+ },
+ {
+  "name": "Warm 50mm f/2.3",
+  "type": "spherical",
+  "wide_open_fstop": 2.3,
+  "reference_fstop": 2.3,
+  "finishing": {
+   "aperture": {
+    "blades": 8,
+    "roundness": 0.3,
+    "rotation": 0.0,
+    "wear": 0.5
+   },
+   "breathing": {
+    "amount": 0.25
+   }
+  },
+  "by_focal": {
+   "50": {
+    "distortion": {
+     "k1": -0.008,
+     "k2": 0.0,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 0.8,
+     "falloff": 0.36
+    },
+    "ca": {
+     "amount": 0.0004160251471689218
+    },
+    "defocus": {
+     "axial_ca": 0.025,
+     "field_curvature": 0.1,
+     "bokeh_coma": 0.08,
+     "bokeh_astig": 0.06
+    },
+    "aberration": {
+     "field_curvature": 0.1,
+     "astigmatism": 0.06,
+     "spherical": 0.22,
+     "coma": 0.08,
+     "spherical_halo": 1.5,
+     "astig_sharpness": 1.2,
+     "glow_warmth": 0.4,
+     "spherochroma": 0.2
+    }
+   }
+  }
+ },
+ {
+  "name": "Vintage 35mm f/1.6",
+  "type": "spherical",
+  "wide_open_fstop": 1.6,
+  "reference_fstop": 1.6,
+  "finishing": {
+   "aperture": {
+    "blades": 8,
+    "roundness": 0.3,
+    "rotation": 0.0,
+    "wear": 0.5
+   },
+   "breathing": {
+    "amount": 0.5
+   }
+  },
+  "by_focal": {
+   "35": {
+    "distortion": {
+     "k1": -0.025,
+     "k2": 0.002,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.5142857142857142
+    },
+    "ca": {
+     "amount": 0.0009245003270420485
+    },
+    "defocus": {
+     "axial_ca": 0.04,
+     "cateye": 0.2,
+     "field_curvature": 0.16,
+     "bokeh_coma": 0.18,
+     "bokeh_astig": 0.1
+    },
+    "aberration": {
+     "field_curvature": 0.16,
+     "astigmatism": 0.1,
+     "spherical": 0.2,
+     "coma": 0.18,
+     "spherical_halo": 1.4,
+     "coma_profile": 1.2,
+     "fringe_hue": 0.2,
+     "glow_warmth": 0.35,
+     "spherochroma": 0.35
+    }
+   }
+  }
+ },
+ {
+  "name": "Fast wide 35mm f/1.4",
+  "type": "spherical",
+  "wide_open_fstop": 1.3999941442756347,
+  "reference_fstop": 1.3999941442756347,
+  "finishing": {
+   "breathing": {
+    "amount": 1.0
+   },
+   "aperture": {
+    "blades": 9,
+    "roundness": 0.0,
+    "rotation": 22.5,
+    "wear": 0.5
+   }
+  },
+  "by_focal": {
+   "34.99991726": {
+    "distortion": {
+     "k1": -0.034022788838815404,
+     "k2": 0.012082032154443124,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.5142869300260758,
+     "optical": 0.62
+    },
+    "ca": {
+     "amount": 0.0007664223514571986
+    },
+    "defocus": {
+     "axial_ca": 0.15842599022421086,
+     "field_curvature": 0.5063306360315469,
+     "bokeh_coma": 0.33960047156000767,
+     "bokeh_coma_dir": -1.0,
+     "bokeh_astig": 0.5225548008389772
+    },
+    "aberration": {
+     "spherical": 0.34534381687460697,
+     "coma": 0.33960047156000767,
+     "astigmatism": 0.5225548008389772,
+     "field_curvature": 0.5063306360315469
+    }
+   }
+  }
+ },
+ {
+  "name": "Classic wide 35mm f/2.5",
+  "type": "spherical",
+  "wide_open_fstop": 2.4262158425714646,
+  "reference_fstop": 2.4262158425714646,
+  "finishing": {
+   "aperture": {
+    "blades": 10,
+    "roundness": 0.05,
+    "rotation": 18,
+    "wear": 0.5
+   },
+   "breathing": {
+    "amount": 1.0
+   }
+  },
+  "by_focal": {
+   "35.32550248": {
+    "distortion": {
+     "k1": -0.011564817457599961,
+     "k2": 0.00423862427738311,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.5095468920767948,
+     "optical": 0.24
+    },
+    "ca": {
+     "amount": 0.00043780775874886156
+    },
+    "defocus": {
+     "axial_ca": 0.08103648284498806,
+     "field_curvature": 0.37418780435159404,
+     "bokeh_coma": 0.423447240477219,
+     "bokeh_coma_dir": 1.0,
+     "bokeh_astig": 0.22914157333305668
+    },
+    "aberration": {
+     "spherical": 0.1711830974371867,
+     "coma": 0.423447240477219,
+     "astigmatism": 0.22914157333305668,
+     "field_curvature": 0.37418780435159404
+    }
+   }
+  }
+ },
+ {
+  "name": "Standard 50mm f/2",
+  "type": "spherical",
+  "wide_open_fstop": 2.024369204774394,
+  "reference_fstop": 2.024369204774394,
+  "finishing": {
+   "aperture": {
+    "blades": 6,
+    "roundness": 0,
+    "rotation": 0,
+    "wear": 0.5
+   },
+   "breathing": {
+    "amount": 1.0
+   }
+  },
+  "by_focal": {
+   "50.08483843": {
+    "distortion": {
+     "k1": -0.0033462424515521443,
+     "k2": -0.0013493572567776259,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.3593901980197416,
+     "optical": 0.7
+    },
+    "ca": {
+     "amount": 2.6762962549780162e-05
+    },
+    "defocus": {
+     "axial_ca": 0.10250482644272739,
+     "field_curvature": 0.26780540522303586,
+     "bokeh_coma": 0.1404088859588006,
+     "bokeh_coma_dir": -1.0,
+     "bokeh_astig": 0.13009947155577456
+    },
+    "aberration": {
+     "spherical": 0.18659571850874085,
+     "coma": 0.1404088859588006,
+     "astigmatism": 0.13009947155577456,
+     "field_curvature": 0.26780540522303586
+    }
+   }
+  }
+ },
+ {
+  "name": "Fast normal 50mm f/1.2",
+  "type": "spherical",
+  "wide_open_fstop": 1.2559903300647624,
+  "reference_fstop": 1.2559903300647624,
+  "finishing": {
+   "aperture": {
+    "blades": 9,
+    "roundness": 0.45,
+    "rotation": 0,
+    "wear": 0.5
+   },
+   "breathing": {
+    "amount": 1.0
+   }
+  },
+  "by_focal": {
+   "51.96479715": {
+    "distortion": {
+     "k1": -0.018853742177810814,
+     "k2": 0.003683061672014026,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.34638834341026126,
+     "optical": 0.64
+    },
+    "ca": {
+     "amount": 0.0006467693586083872
+    },
+    "defocus": {
+     "axial_ca": 0.08151780642741495,
+     "field_curvature": 0.3596677853716888,
+     "bokeh_coma": 0.037991191653024343,
+     "bokeh_coma_dir": 1.0,
+     "bokeh_astig": 0.023813844901878826
+    },
+    "aberration": {
+     "spherical": 0.2936018877659275,
+     "coma": 0.037991191653024343,
+     "astigmatism": 0.023813844901878826,
+     "field_curvature": 0.3596677853716888
+    }
+   }
+  }
+ },
+ {
+  "name": "Triplet 50mm f/2.3",
+  "type": "spherical",
+  "wide_open_fstop": 2.300043856519968,
+  "reference_fstop": 2.300043856519968,
+  "finishing": {
+   "breathing": {
+    "amount": 1.0
+   },
+   "aperture": {
+    "blades": 8,
+    "roundness": 0.5,
+    "rotation": 0,
+    "wear": 0.5
+   }
+  },
+  "by_focal": {
+   "50.00004666": {
+    "distortion": {
+     "k1": -0.030944488915026967,
+     "k2": 0.002728206551994018,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.359999664061282,
+     "optical": 0.35
+    },
+    "ca": {
+     "amount": 0.001073355316286675
+    },
+    "defocus": {
+     "axial_ca": 0.19665823878894692,
+     "field_curvature": 0.175507458021019,
+     "bokeh_coma": 1.0,
+     "bokeh_coma_dir": 1.0,
+     "bokeh_astig": 1.0
+    },
+    "aberration": {
+     "spherical": 1.0,
+     "coma": 1.0,
+     "astigmatism": 1.0,
+     "field_curvature": 0.175507458021019
+    }
+   }
+  }
+ },
+ {
+  "name": "Swirl 58mm f/2",
+  "type": "spherical",
+  "wide_open_fstop": 2,
+  "reference_fstop": 2.0,
+  "finishing": {
+   "aperture": {
+    "blades": 8,
+    "roundness": -0.15,
+    "rotation": 22.5,
+    "wear": 0.5
+   },
+   "breathing": {
+    "amount": 1.0
+   }
+  },
+  "by_focal": {
+   "58": {
+    "distortion": {
+     "k1": -0.02,
+     "k2": 0.001,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.3103448275862069
+    },
+    "ca": {
+     "amount": 0.0008089377861617925
+    },
+    "defocus": {
+     "axial_ca": 0.03,
+     "cateye": 0.55,
+     "bokeh_astig": 0.5,
+     "bokeh_astig_bias": 1.0,
+     "field_curvature": 0.18,
+     "bokeh_coma": 0.22,
+     "bokeh_astig_balance": 0.35,
+     "bokeh_astig_purity": 0.45
+    },
+    "aberration": {
+     "field_curvature": 0.18,
+     "astigmatism": 0.12,
+     "spherical": 0.18,
+     "coma": 0.22,
+     "spherical_halo": 1.3,
+     "coma_profile": 1.15,
+     "swirl": 0.7,
+     "swirl_onset": 0.35,
+     "fringe_hue": 0.15,
+     "glow_warmth": 0.3,
+     "spherochroma": 0.3
+    }
+   }
+  }
+ },
+ {
+  "name": "Symmetric 70mm f/8",
+  "type": "spherical",
+  "wide_open_fstop": 7.943751962849102,
+  "reference_fstop": 7.943751962849102,
+  "finishing": {
+   "aperture": {
+    "blades": 7,
+    "roundness": 0,
+    "rotation": 18,
+    "wear": 0.5
+   },
+   "breathing": {
+    "amount": 1.0
+   }
+  },
+  "by_focal": {
+   "69.88376625": {
+    "distortion": {
+     "k1": 0.0001047307950677001,
+     "k2": -5.0209533741573155e-06,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.2575705484366685,
+     "optical": 0.0
+    },
+    "ca": {
+     "amount": 0.0013345465997742854
+    },
+    "defocus": {
+     "axial_ca": 0.19932782805959157,
+     "field_curvature": 0.02871516773622312,
+     "bokeh_coma": 0.05814432002420824,
+     "bokeh_coma_dir": 1.0,
+     "bokeh_astig": 0.03331037888798838
+    },
+    "aberration": {
+     "spherical": 0.20202379891620662,
+     "coma": 0.05814432002420824,
+     "astigmatism": 0.03331037888798838,
+     "field_curvature": 0.02871516773622312
+    }
+   }
+  }
+ },
+ {
+  "name": "Fast portrait 85mm f/1.4",
+  "type": "spherical",
+  "wide_open_fstop": 1.367277127555497,
+  "reference_fstop": 1.367277127555497,
+  "finishing": {
+   "breathing": {
+    "amount": 1.0
+   },
+   "aperture": {
+    "blades": 9,
+    "roundness": 0.5,
+    "rotation": 0,
+    "wear": 0.5
+   }
+  },
+  "by_focal": {
+   "85.00011812": {
+    "distortion": {
+     "k1": 0.0006513445603708234,
+     "k2": -0.0012670620056743553,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.21176441160641526,
+     "optical": 0.6
+    },
+    "ca": {
+     "amount": 0.000552409063820657
+    },
+    "defocus": {
+     "axial_ca": 0.09474690305793042,
+     "field_curvature": 0.22689142842898735,
+     "bokeh_coma": 0.031740454567240624,
+     "bokeh_coma_dir": 1.0,
+     "bokeh_astig": 0.13118599925873747
+    },
+    "aberration": {
+     "spherical": 0.17872955730960316,
+     "coma": 0.031740454567240624,
+     "astigmatism": 0.13118599925873747,
+     "field_curvature": 0.22689142842898735
+    }
+   }
+  }
+ },
+ {
+  "name": "Swirl 85mm f/2.2",
+  "type": "spherical",
+  "wide_open_fstop": 2.2,
+  "reference_fstop": 2.2,
+  "finishing": {
+   "aperture": {
+    "blades": 8,
+    "roundness": 1.0,
+    "rotation": 22.5,
+    "wear": 0.5
+   },
+   "breathing": {
+    "amount": 1.0
+   }
+  },
+  "by_focal": {
+   "85": {
+    "distortion": {
+     "k1": -0.015,
+     "k2": 0.001,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.21176470588235294
+    },
+    "ca": {
+     "amount": 0.0012711879496828168
+    },
+    "defocus": {
+     "axial_ca": 0.035,
+     "cateye": 0.7,
+     "bokeh_astig": 0.55,
+     "bokeh_astig_bias": 1.0,
+     "field_curvature": 0.22,
+     "bokeh_coma": 0.25,
+     "bokeh_astig_balance": 0.5,
+     "bokeh_astig_purity": 0.6
+    },
+    "aberration": {
+     "field_curvature": 0.22,
+     "astigmatism": 0.15,
+     "spherical": 0.25,
+     "coma": 0.25,
+     "spherical_halo": 1.5,
+     "coma_profile": 1.25,
+     "swirl": 0.9,
+     "swirl_onset": 0.3,
+     "glow_warmth": 0.3,
+     "spherochroma": 0.4
+    }
+   }
+  }
+ },
+ {
+  "name": "Portrait 85mm f/1.8",
+  "type": "spherical",
+  "wide_open_fstop": 1.8,
+  "reference_fstop": 1.8,
+  "finishing": {
+   "aperture": {
+    "blades": 9,
+    "roundness": 0.7,
+    "rotation": 0,
+    "wear": 0.5
+   },
+   "breathing": {
+    "amount": 0.3
+   }
+  },
+  "by_focal": {
+   "85": {
+    "distortion": {
+     "k1": -0.004,
+     "k2": 0.0,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 0.85,
+     "falloff": 0.21176470588235294
+    },
+    "ca": {
+     "amount": 0.00046225016352102424
+    },
+    "defocus": {
+     "axial_ca": 0.02,
+     "field_curvature": 0.08,
+     "bokeh_coma": 0.05,
+     "bokeh_astig": 0.05
+    },
+    "aberration": {
+     "field_curvature": 0.08,
+     "astigmatism": 0.05,
+     "spherical": 0.15,
+     "coma": 0.05,
+     "spherical_halo": 1.4
+    }
+   }
+  }
+ },
+ {
+  "name": "Soft portrait 100mm f/1.4",
+  "type": "spherical",
+  "wide_open_fstop": 1.4,
+  "reference_fstop": 1.4,
+  "finishing": {
+   "aperture": {
+    "blades": 9,
+    "roundness": 0.8,
+    "rotation": 0,
+    "wear": 0.5
+   },
+   "breathing": {
+    "amount": 0.35
+   }
+  },
+  "by_focal": {
+   "100": {
+    "distortion": {
+     "k1": -0.002,
+     "k2": 0.0,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 0.8,
+     "falloff": 0.18
+    },
+    "ca": {
+     "amount": 0.00027735009811261454
+    },
+    "defocus": {
+     "axial_ca": 0.018,
+     "field_curvature": 0.06,
+     "bokeh_coma": 0.04,
+     "bokeh_astig": 0.04
+    },
+    "aberration": {
+     "field_curvature": 0.06,
+     "astigmatism": 0.04,
+     "spherical": 0.2,
+     "coma": 0.04,
+     "spherical_halo": 1.6,
+     "glow_warmth": 0.3
+    }
+   }
+  }
+ },
+ {
+  "name": "Process 100mm f/10",
+  "type": "spherical",
+  "wide_open_fstop": 10.001565113380286,
+  "reference_fstop": 10.001565113380286,
+  "finishing": {
+   "aperture": {
+    "blades": 6,
+    "roundness": 0.35,
+    "rotation": 0,
+    "wear": 0.5
+   },
+   "breathing": {
+    "amount": 1.0
+   }
+  },
+  "by_focal": {
+   "99.97428395": {
+    "distortion": {
+     "k1": 0.00015406098302204763,
+     "k2": 2.138463702026753e-06,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.18004630080481407,
+     "optical": 0.16
+    },
+    "ca": {
+     "amount": 2.223795295750823e-05
+    },
+    "defocus": {
+     "axial_ca": 0.040976194291208544,
+     "field_curvature": 0.014988068409241648,
+     "bokeh_coma": 0.05629588789473182,
+     "bokeh_coma_dir": 1.0,
+     "bokeh_astig": 0.013367843346057815
+    },
+    "aberration": {
+     "spherical": 0.04075917948347347,
+     "coma": 0.05629588789473182,
+     "astigmatism": 0.013367843346057815,
+     "field_curvature": 0.014988068409241648
+    }
+   }
+  }
+ },
+ {
+  "name": "Rangefinder 100mm f/3.5",
+  "type": "spherical",
+  "wide_open_fstop": 3.3959902414148484,
+  "reference_fstop": 3.3959902414148484,
+  "finishing": {
+   "aperture": {
+    "blades": 15,
+    "roundness": 0.25,
+    "rotation": 0,
+    "wear": 0.5
+   },
+   "breathing": {
+    "amount": 1.0
+   }
+  },
+  "by_focal": {
+   "99.97896754": {
+    "distortion": {
+     "k1": 0.01762938297679384,
+     "k2": -0.0034569741722688336,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.18003786639530273,
+     "optical": 0.65
+    },
+    "ca": {
+     "amount": 0.0007161511509085148
+    },
+    "defocus": {
+     "axial_ca": 0.17193091419872922,
+     "field_curvature": 0.06369183872138606,
+     "bokeh_coma": 0.04646969352638006,
+     "bokeh_coma_dir": 1.0,
+     "bokeh_astig": 0.00789463666970848
+    },
+    "aberration": {
+     "spherical": 0.06919313038371724,
+     "coma": 0.04646969352638006,
+     "astigmatism": 0.00789463666970848,
+     "field_curvature": 0.06369183872138606
+    }
+   }
+  }
+ },
+ {
+  "name": "Long portrait 135mm f/2",
+  "type": "spherical",
+  "wide_open_fstop": 1.9513134179674045,
+  "reference_fstop": 1.9513134179674045,
+  "finishing": {
+   "aperture": {
+    "blades": 9,
+    "roundness": 0.6,
+    "rotation": 0,
+    "wear": 0.5
+   },
+   "breathing": {
+    "amount": 1.0
+   }
+  },
+  "by_focal": {
+   "134.9919046": {
+    "distortion": {
+     "k1": 0.01106395979446264,
+     "k2": -0.001006334304502883,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.13334132930064932,
+     "optical": 0.44
+    },
+    "ca": {
+     "amount": 0.0006411059138312113
+    },
+    "defocus": {
+     "axial_ca": 0.10039723521656653,
+     "field_curvature": 0.08590229902067024,
+     "bokeh_coma": 0.007606763589918484,
+     "bokeh_coma_dir": 1.0,
+     "bokeh_astig": 0.002476252956309525
+    },
+    "aberration": {
+     "spherical": 0.16536415817850614,
+     "coma": 0.007606763589918484,
+     "astigmatism": 0.002476252956309525,
+     "field_curvature": 0.08590229902067024
+    }
+   }
+  }
+ },
+ {
+  "name": "Telephoto 200mm f/2",
+  "type": "spherical",
+  "wide_open_fstop": 1.9438379092823714,
+  "reference_fstop": 1.9438379092823714,
+  "finishing": {
+   "aperture": {
+    "blades": 9,
+    "roundness": 0.5,
+    "rotation": 0,
+    "wear": 0.5
+   },
+   "breathing": {
+    "amount": 0.35
+   }
+  },
+  "by_focal": {
+   "199.9952626": {
+    "distortion": {
+     "k1": 0.0036634311265740533,
+     "k2": -0.0005003000346974096,
+     "norm_factor": 0.5
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.09000213189036442,
+     "optical": 0.59
+    },
+    "ca": {
+     "amount": 0.0010429290517751284
+    },
+    "defocus": {
+     "axial_ca": 0.03644574469863523,
+     "field_curvature": 0.08046338297347419,
+     "bokeh_coma": 0.02412052805405284,
+     "bokeh_coma_dir": 1.0,
+     "bokeh_astig": 0.0361295708189564
+    },
+    "aberration": {
+     "spherical": 0.0810216248686188,
+     "coma": 0.02412052805405284,
+     "astigmatism": 0.0361295708189564,
+     "field_curvature": 0.08046338297347419
+    }
+   }
+  }
+ },
+ {
+  "name": "Classic anamorphic 2x f/2",
+  "type": "anamorphic",
+  "squeeze": 2.0,
+  "wide_open_fstop": 2,
+  "reference_fstop": 2.0,
+  "finishing": {
+   "aperture": {
+    "blades": 9,
+    "roundness": 0.2,
+    "rotation": 0.0,
+    "wear": 0.5
+   },
+   "flare": {
+    "bloom_squeeze": 1.5
+   },
+   "breathing": {
+    "amount": 0.6
+   }
+  },
+  "by_focal": {
+   "40": {
+    "distortion": {
+     "k1": -0.075,
+     "k2": 0.01,
+     "norm_factor": 0.5,
+     "mustache": 0.045,
+     "k1_v": -0.03,
+     "squeeze": 2.0,
+     "independent_v": 1.0
+    },
+    "defocus": {
+     "aspect": 2.0,
+     "axial_ca": 0.05,
+     "cateye": 0.25,
+     "field_curvature": 0.3,
+     "bokeh_coma": 0.26,
+     "bokeh_astig": 0.22
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.45,
+     "aspect": 1.6,
+     "optical": 0.3
+    },
+    "ca": {
+     "amount": 0.0011094003924504582
+    },
+    "aberration": {
+     "field_curvature": 0.3,
+     "astigmatism": 0.22,
+     "spherical": 0.18,
+     "coma": 0.26,
+     "glow_aniso": 1.4,
+     "coma_aniso": 1.3,
+     "ca_aniso": 1.5,
+     "mumps": 0.22,
+     "anamorphic": 1.8
+    }
+   },
+   "50": {
+    "distortion": {
+     "k1": -0.055,
+     "k2": 0.006,
+     "norm_factor": 0.5,
+     "mustache": 0.035,
+     "k1_v": -0.022,
+     "squeeze": 2.0,
+     "independent_v": 1.0
+    },
+    "defocus": {
+     "aspect": 2.0,
+     "axial_ca": 0.06,
+     "cateye": 0.22,
+     "field_curvature": 0.25,
+     "bokeh_coma": 0.21,
+     "bokeh_astig": 0.18
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.36,
+     "aspect": 1.6,
+     "optical": 0.26
+    },
+    "ca": {
+     "amount": 0.0008875203139603665
+    },
+    "aberration": {
+     "field_curvature": 0.25,
+     "astigmatism": 0.18,
+     "spherical": 0.15,
+     "coma": 0.21,
+     "glow_aniso": 1.4,
+     "coma_aniso": 1.3,
+     "ca_aniso": 1.5,
+     "mumps": 0.22,
+     "anamorphic": 1.8
+    }
+   },
+   "75": {
+    "distortion": {
+     "k1": -0.034,
+     "k2": 0.003,
+     "norm_factor": 0.5,
+     "mustache": 0.022,
+     "k1_v": -0.014,
+     "squeeze": 2.0,
+     "independent_v": 1.0
+    },
+    "defocus": {
+     "aspect": 2.0,
+     "axial_ca": 0.07,
+     "cateye": 0.18,
+     "field_curvature": 0.2,
+     "bokeh_coma": 0.16,
+     "bokeh_astig": 0.15
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.24,
+     "aspect": 1.55,
+     "optical": 0.22
+    },
+    "ca": {
+     "amount": 0.0006656402354702749
+    },
+    "aberration": {
+     "field_curvature": 0.2,
+     "astigmatism": 0.15,
+     "spherical": 0.11,
+     "coma": 0.16,
+     "glow_aniso": 1.4,
+     "coma_aniso": 1.3,
+     "ca_aniso": 1.5,
+     "mumps": 0.22,
+     "anamorphic": 1.8
+    }
+   },
+   "100": {
+    "distortion": {
+     "k1": -0.02,
+     "k2": 0.002,
+     "norm_factor": 0.5,
+     "mustache": 0.014,
+     "k1_v": -0.009,
+     "squeeze": 2.0,
+     "independent_v": 1.0
+    },
+    "defocus": {
+     "aspect": 2.0,
+     "axial_ca": 0.08,
+     "cateye": 0.15,
+     "field_curvature": 0.16,
+     "bokeh_coma": 0.12,
+     "bokeh_astig": 0.12
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.18,
+     "aspect": 1.5,
+     "optical": 0.18
+    },
+    "ca": {
+     "amount": 0.00044376015698018327
+    },
+    "aberration": {
+     "field_curvature": 0.16,
+     "astigmatism": 0.12,
+     "spherical": 0.08,
+     "coma": 0.12,
+     "glow_aniso": 1.4,
+     "coma_aniso": 1.3,
+     "ca_aniso": 1.5,
+     "mumps": 0.22,
+     "anamorphic": 1.8
+    }
+   }
+  }
+ },
+ {
+  "name": "Five-blade anamorphic 2x f/1.9",
+  "type": "anamorphic",
+  "squeeze": 2.0,
+  "wide_open_fstop": 1.9,
+  "reference_fstop": 1.9,
+  "finishing": {
+   "aperture": {
+    "blades": 5,
+    "roundness": 0.6,
+    "rotation": 90.0,
+    "wear": 1.0
+   },
+   "flare": {
+    "bloom_squeeze": 1.5
+   },
+   "breathing": {
+    "amount": 0.6
+   }
+  },
+  "by_focal": {
+   "40": {
+    "distortion": {
+     "k1": -0.06,
+     "k2": 0.01,
+     "norm_factor": 0.5,
+     "mustache": 0.036,
+     "k1_v": -0.03,
+     "squeeze": 2.0,
+     "independent_v": 1.0
+    },
+    "defocus": {
+     "aspect": 2.0,
+     "axial_ca": 0.05,
+     "cateye": 0.25,
+     "field_curvature": 0.3,
+     "bokeh_coma": 0.26,
+     "bokeh_astig": 0.22
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.45,
+     "aspect": 1.6,
+     "optical": 0.3
+    },
+    "ca": {
+     "amount": 0.0011094003924504582
+    },
+    "aberration": {
+     "field_curvature": 0.3,
+     "astigmatism": 0.22,
+     "spherical": 0.153,
+     "coma": 0.221,
+     "glow_aniso": 1.4,
+     "coma_aniso": 1.3,
+     "ca_aniso": 1.5,
+     "mumps": 0.22,
+     "anamorphic": 1.8
+    }
+   },
+   "50": {
+    "distortion": {
+     "k1": -0.044,
+     "k2": 0.006,
+     "norm_factor": 0.5,
+     "mustache": 0.028,
+     "k1_v": -0.022,
+     "squeeze": 2.0,
+     "independent_v": 1.0
+    },
+    "defocus": {
+     "aspect": 2.0,
+     "axial_ca": 0.06,
+     "cateye": 0.22,
+     "field_curvature": 0.25,
+     "bokeh_coma": 0.21,
+     "bokeh_astig": 0.18
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.36,
+     "aspect": 1.6,
+     "optical": 0.26
+    },
+    "ca": {
+     "amount": 0.0008875203139603665
+    },
+    "aberration": {
+     "field_curvature": 0.25,
+     "astigmatism": 0.18,
+     "spherical": 0.1275,
+     "coma": 0.1785,
+     "glow_aniso": 1.4,
+     "coma_aniso": 1.3,
+     "ca_aniso": 1.5,
+     "mumps": 0.22,
+     "anamorphic": 1.8
+    }
+   },
+   "75": {
+    "distortion": {
+     "k1": -0.0272,
+     "k2": 0.003,
+     "norm_factor": 0.5,
+     "mustache": 0.0176,
+     "k1_v": -0.014,
+     "squeeze": 2.0,
+     "independent_v": 1.0
+    },
+    "defocus": {
+     "aspect": 2.0,
+     "axial_ca": 0.07,
+     "cateye": 0.18,
+     "field_curvature": 0.2,
+     "bokeh_coma": 0.16,
+     "bokeh_astig": 0.15
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.24,
+     "aspect": 1.55,
+     "optical": 0.22
+    },
+    "ca": {
+     "amount": 0.0006656402354702749
+    },
+    "aberration": {
+     "field_curvature": 0.2,
+     "astigmatism": 0.15,
+     "spherical": 0.0935,
+     "coma": 0.136,
+     "glow_aniso": 1.4,
+     "coma_aniso": 1.3,
+     "ca_aniso": 1.5,
+     "mumps": 0.22,
+     "anamorphic": 1.8
+    }
+   },
+   "100": {
+    "distortion": {
+     "k1": -0.016,
+     "k2": 0.002,
+     "norm_factor": 0.5,
+     "mustache": 0.0112,
+     "k1_v": -0.009,
+     "squeeze": 2.0,
+     "independent_v": 1.0
+    },
+    "defocus": {
+     "aspect": 2.0,
+     "axial_ca": 0.08,
+     "cateye": 0.15,
+     "field_curvature": 0.16,
+     "bokeh_coma": 0.12,
+     "bokeh_astig": 0.12
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.18,
+     "aspect": 1.5,
+     "optical": 0.18
+    },
+    "ca": {
+     "amount": 0.00044376015698018327
+    },
+    "aberration": {
+     "field_curvature": 0.16,
+     "astigmatism": 0.12,
+     "spherical": 0.068,
+     "coma": 0.102,
+     "glow_aniso": 1.4,
+     "coma_aniso": 1.3,
+     "ca_aniso": 1.5,
+     "mumps": 0.22,
+     "anamorphic": 1.8
+    }
+   }
+  }
+ },
+ {
+  "name": "Oval anamorphic 2x f/2",
+  "type": "anamorphic",
+  "squeeze": 2.0,
+  "wide_open_fstop": 2,
+  "reference_fstop": 2.0,
+  "finishing": {
+   "aperture": {
+    "blades": 11,
+    "roundness": 0.3,
+    "rotation": 0.0,
+    "wear": 0.5
+   },
+   "flare": {
+    "bloom_squeeze": 1.5
+   },
+   "breathing": {
+    "amount": 0.5
+   }
+  },
+  "by_focal": {
+   "40": {
+    "distortion": {
+     "k1": -0.075,
+     "k2": 0.01,
+     "norm_factor": 0.5,
+     "mustache": 0.045,
+     "k1_v": -0.03,
+     "squeeze": 2.0,
+     "independent_v": 1.0
+    },
+    "defocus": {
+     "aspect": 2.0,
+     "axial_ca": 0.05,
+     "cateye": 0.3,
+     "field_curvature": 0.3,
+     "bokeh_coma": 0.26,
+     "bokeh_astig": 0.22
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.45,
+     "aspect": 1.6,
+     "optical": 0.3
+    },
+    "ca": {
+     "amount": 0.0011094003924504582
+    },
+    "aberration": {
+     "field_curvature": 0.3,
+     "astigmatism": 0.22,
+     "spherical": 0.18,
+     "coma": 0.26,
+     "glow_aniso": 1.6,
+     "coma_aniso": 1.4,
+     "ca_aniso": 1.5,
+     "mumps": 0.25,
+     "anamorphic": 1.8
+    }
+   },
+   "75": {
+    "distortion": {
+     "k1": -0.034,
+     "k2": 0.003,
+     "norm_factor": 0.5,
+     "mustache": 0.022,
+     "k1_v": -0.014,
+     "squeeze": 2.0,
+     "independent_v": 1.0
+    },
+    "defocus": {
+     "aspect": 2.0,
+     "axial_ca": 0.07,
+     "cateye": 0.22,
+     "field_curvature": 0.2,
+     "bokeh_coma": 0.16,
+     "bokeh_astig": 0.15
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.24,
+     "aspect": 1.55,
+     "optical": 0.22
+    },
+    "ca": {
+     "amount": 0.0006656402354702749
+    },
+    "aberration": {
+     "field_curvature": 0.2,
+     "astigmatism": 0.15,
+     "spherical": 0.11,
+     "coma": 0.16,
+     "glow_aniso": 1.6,
+     "coma_aniso": 1.4,
+     "ca_aniso": 1.5,
+     "mumps": 0.25,
+     "anamorphic": 1.8
+    }
+   }
+  }
+ },
+ {
+  "name": "Balanced anamorphic 2x f/2.1",
+  "type": "anamorphic",
+  "squeeze": 2.0,
+  "wide_open_fstop": 2.1,
+  "reference_fstop": 2.1,
+  "finishing": {
+   "aperture": {
+    "blades": 11,
+    "roundness": 0.3,
+    "rotation": 0.0,
+    "wear": 0.5
+   },
+   "flare": {
+    "bloom_squeeze": 1.5
+   },
+   "breathing": {
+    "amount": 0.5
+   }
+  },
+  "by_focal": {
+   "40": {
+    "distortion": {
+     "k1": -0.0675,
+     "k2": 0.01,
+     "norm_factor": 0.5,
+     "mustache": 0.045,
+     "k1_v": -0.03,
+     "squeeze": 2.0,
+     "independent_v": 1.0
+    },
+    "defocus": {
+     "aspect": 2.0,
+     "axial_ca": 0.05,
+     "cateye": 0.3,
+     "field_curvature": 0.3,
+     "bokeh_coma": 0.26,
+     "bokeh_astig": 0.22
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.45,
+     "aspect": 1.6,
+     "optical": 0.3
+    },
+    "ca": {
+     "amount": 0.0011094003924504582
+    },
+    "aberration": {
+     "field_curvature": 0.3,
+     "astigmatism": 0.22,
+     "spherical": 0.18,
+     "coma": 0.234,
+     "glow_aniso": 1.6,
+     "coma_aniso": 1.4,
+     "ca_aniso": 1.5,
+     "mumps": 0.25,
+     "anamorphic": 1.8
+    }
+   },
+   "75": {
+    "distortion": {
+     "k1": -0.0306,
+     "k2": 0.003,
+     "norm_factor": 0.5,
+     "mustache": 0.022,
+     "k1_v": -0.014,
+     "squeeze": 2.0,
+     "independent_v": 1.0
+    },
+    "defocus": {
+     "aspect": 2.0,
+     "axial_ca": 0.07,
+     "cateye": 0.22,
+     "field_curvature": 0.2,
+     "bokeh_coma": 0.16,
+     "bokeh_astig": 0.15
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.24,
+     "aspect": 1.55,
+     "optical": 0.22
+    },
+    "ca": {
+     "amount": 0.0006656402354702749
+    },
+    "aberration": {
+     "field_curvature": 0.2,
+     "astigmatism": 0.15,
+     "spherical": 0.11,
+     "coma": 0.144,
+     "glow_aniso": 1.6,
+     "coma_aniso": 1.4,
+     "ca_aniso": 1.5,
+     "mumps": 0.25,
+     "anamorphic": 1.8
+    }
+   }
+  }
+ },
+ {
+  "name": "Soft anamorphic 2x f/2.2",
+  "type": "anamorphic",
+  "squeeze": 2.0,
+  "wide_open_fstop": 2.2,
+  "reference_fstop": 2.2,
+  "finishing": {
+   "aperture": {
+    "blades": 9,
+    "roundness": 0.3,
+    "rotation": 0.0,
+    "wear": 0.15
+   },
+   "flare": {
+    "bloom_squeeze": 1.5
+   },
+   "breathing": {
+    "amount": 0.5
+   }
+  },
+  "by_focal": {
+   "40": {
+    "distortion": {
+     "k1": -0.06,
+     "k2": 0.01,
+     "norm_factor": 0.5,
+     "mustache": 0.036,
+     "k1_v": -0.03,
+     "squeeze": 2.0,
+     "independent_v": 1.0
+    },
+    "defocus": {
+     "aspect": 2.0,
+     "axial_ca": 0.05,
+     "cateye": 0.3,
+     "field_curvature": 0.3,
+     "bokeh_coma": 0.26,
+     "bokeh_astig": 0.22
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.45,
+     "aspect": 1.6,
+     "optical": 0.3
+    },
+    "ca": {
+     "amount": 0.0011094003924504582
+    },
+    "aberration": {
+     "field_curvature": 0.3,
+     "astigmatism": 0.22,
+     "spherical": 0.207,
+     "coma": 0.26,
+     "glow_aniso": 1.6,
+     "coma_aniso": 1.4,
+     "ca_aniso": 1.5,
+     "mumps": 0.25,
+     "anamorphic": 1.8
+    }
+   },
+   "75": {
+    "distortion": {
+     "k1": -0.0272,
+     "k2": 0.003,
+     "norm_factor": 0.5,
+     "mustache": 0.0176,
+     "k1_v": -0.014,
+     "squeeze": 2.0,
+     "independent_v": 1.0
+    },
+    "defocus": {
+     "aspect": 2.0,
+     "axial_ca": 0.07,
+     "cateye": 0.22,
+     "field_curvature": 0.2,
+     "bokeh_coma": 0.16,
+     "bokeh_astig": 0.15
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.24,
+     "aspect": 1.55,
+     "optical": 0.22
+    },
+    "ca": {
+     "amount": 0.0006656402354702749
+    },
+    "aberration": {
+     "field_curvature": 0.2,
+     "astigmatism": 0.15,
+     "spherical": 0.1265,
+     "coma": 0.16,
+     "glow_aniso": 1.6,
+     "coma_aniso": 1.4,
+     "ca_aniso": 1.5,
+     "mumps": 0.25,
+     "anamorphic": 1.8
+    }
+   }
+  }
+ },
+ {
+  "name": "Clean anamorphic 2x f/1.8",
+  "type": "anamorphic",
+  "squeeze": 2.0,
+  "wide_open_fstop": 1.8,
+  "reference_fstop": 1.8,
+  "finishing": {
+   "aperture": {
+    "blades": 11,
+    "roundness": 0.2,
+    "rotation": 0.0,
+    "wear": 1.0
+   },
+   "flare": {
+    "bloom_squeeze": 1.5
+   },
+   "breathing": {
+    "amount": 0.5
+   }
+  },
+  "by_focal": {
+   "40": {
+    "distortion": {
+     "k1": -0.0375,
+     "k2": 0.01,
+     "norm_factor": 0.5,
+     "mustache": 0.0225,
+     "k1_v": -0.03,
+     "squeeze": 2.0,
+     "independent_v": 1.0
+    },
+    "defocus": {
+     "aspect": 2.0,
+     "axial_ca": 0.05,
+     "cateye": 0.3,
+     "field_curvature": 0.3,
+     "bokeh_coma": 0.26,
+     "bokeh_astig": 0.22
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.45,
+     "aspect": 1.6,
+     "optical": 0.3
+    },
+    "ca": {
+     "amount": 0.0011094003924504582
+    },
+    "aberration": {
+     "field_curvature": 0.3,
+     "astigmatism": 0.22,
+     "spherical": 0.108,
+     "coma": 0.156,
+     "glow_aniso": 1.6,
+     "coma_aniso": 1.4,
+     "ca_aniso": 1.5,
+     "mumps": 0.25,
+     "anamorphic": 1.8
+    }
+   },
+   "75": {
+    "distortion": {
+     "k1": -0.017,
+     "k2": 0.003,
+     "norm_factor": 0.5,
+     "mustache": 0.011,
+     "k1_v": -0.014,
+     "squeeze": 2.0,
+     "independent_v": 1.0
+    },
+    "defocus": {
+     "aspect": 2.0,
+     "axial_ca": 0.07,
+     "cateye": 0.22,
+     "field_curvature": 0.2,
+     "bokeh_coma": 0.16,
+     "bokeh_astig": 0.15
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.24,
+     "aspect": 1.55,
+     "optical": 0.22
+    },
+    "ca": {
+     "amount": 0.0006656402354702749
+    },
+    "aberration": {
+     "field_curvature": 0.2,
+     "astigmatism": 0.15,
+     "spherical": 0.066,
+     "coma": 0.096,
+     "glow_aniso": 1.6,
+     "coma_aniso": 1.4,
+     "ca_aniso": 1.5,
+     "mumps": 0.25,
+     "anamorphic": 1.8
+    }
+   }
+  }
+ },
+ {
+  "name": "Compact anamorphic 1.5x f/2.1",
+  "type": "anamorphic",
+  "squeeze": 1.5,
+  "wide_open_fstop": 2.1,
+  "reference_fstop": 2.1,
+  "finishing": {
+   "aperture": {
+    "blades": 9,
+    "roundness": 0.2,
+    "rotation": 0.0,
+    "wear": 0.5
+   },
+   "flare": {
+    "bloom_squeeze": 1.25
+   },
+   "breathing": {
+    "amount": 0.5
+   }
+  },
+  "by_focal": {
+   "40": {
+    "distortion": {
+     "k1": -0.075,
+     "k2": 0.01,
+     "norm_factor": 0.5,
+     "mustache": 0.045,
+     "k1_v": -0.03,
+     "squeeze": 1.5,
+     "independent_v": 1.0
+    },
+    "defocus": {
+     "aspect": 1.5,
+     "axial_ca": 0.05,
+     "cateye": 0.3,
+     "field_curvature": 0.3,
+     "bokeh_coma": 0.26,
+     "bokeh_astig": 0.22
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.45,
+     "aspect": 1.3,
+     "optical": 0.3
+    },
+    "ca": {
+     "amount": 0.0011094003924504582
+    },
+    "aberration": {
+     "field_curvature": 0.3,
+     "astigmatism": 0.22,
+     "spherical": 0.18,
+     "coma": 0.26,
+     "glow_aniso": 1.6,
+     "coma_aniso": 1.4,
+     "ca_aniso": 1.5,
+     "mumps": 0.25,
+     "anamorphic": 1.4
+    }
+   },
+   "75": {
+    "distortion": {
+     "k1": -0.034,
+     "k2": 0.003,
+     "norm_factor": 0.5,
+     "mustache": 0.022,
+     "k1_v": -0.014,
+     "squeeze": 1.5,
+     "independent_v": 1.0
+    },
+    "defocus": {
+     "aspect": 1.5,
+     "axial_ca": 0.07,
+     "cateye": 0.22,
+     "field_curvature": 0.2,
+     "bokeh_coma": 0.16,
+     "bokeh_astig": 0.15
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.24,
+     "aspect": 1.275,
+     "optical": 0.22
+    },
+    "ca": {
+     "amount": 0.0006656402354702749
+    },
+    "aberration": {
+     "field_curvature": 0.2,
+     "astigmatism": 0.15,
+     "spherical": 0.11,
+     "coma": 0.16,
+     "glow_aniso": 1.6,
+     "coma_aniso": 1.4,
+     "ca_aniso": 1.5,
+     "mumps": 0.25,
+     "anamorphic": 1.4
+    }
+   }
+  }
+ },
+ {
+  "name": "Subtle anamorphic 1.25x f/2.7",
+  "type": "anamorphic",
+  "squeeze": 1.25,
+  "wide_open_fstop": 2.7,
+  "reference_fstop": 2.7,
+  "finishing": {
+   "aperture": {
+    "blades": 11,
+    "roundness": 0.5,
+    "rotation": 0.0,
+    "wear": 0.5
+   },
+   "flare": {
+    "bloom_squeeze": 1.125
+   },
+   "breathing": {
+    "amount": 0.6
+   }
+  },
+  "by_focal": {
+   "40": {
+    "distortion": {
+     "k1": -0.075,
+     "k2": 0.01,
+     "norm_factor": 0.5,
+     "mustache": 0.045,
+     "k1_v": -0.03,
+     "squeeze": 1.25,
+     "independent_v": 1.0
+    },
+    "defocus": {
+     "aspect": 1.25,
+     "axial_ca": 0.05,
+     "cateye": 0.25,
+     "field_curvature": 0.3,
+     "bokeh_coma": 0.26,
+     "bokeh_astig": 0.22
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.45,
+     "aspect": 1.15,
+     "optical": 0.3
+    },
+    "ca": {
+     "amount": 0.0011094003924504582
+    },
+    "aberration": {
+     "field_curvature": 0.3,
+     "astigmatism": 0.22,
+     "spherical": 0.225,
+     "coma": 0.286,
+     "glow_aniso": 1.4,
+     "coma_aniso": 1.3,
+     "ca_aniso": 1.5,
+     "mumps": 0.22,
+     "anamorphic": 1.2
+    }
+   },
+   "50": {
+    "distortion": {
+     "k1": -0.055,
+     "k2": 0.006,
+     "norm_factor": 0.5,
+     "mustache": 0.035,
+     "k1_v": -0.022,
+     "squeeze": 1.25,
+     "independent_v": 1.0
+    },
+    "defocus": {
+     "aspect": 1.25,
+     "axial_ca": 0.06,
+     "cateye": 0.22,
+     "field_curvature": 0.25,
+     "bokeh_coma": 0.21,
+     "bokeh_astig": 0.18
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.36,
+     "aspect": 1.15,
+     "optical": 0.26
+    },
+    "ca": {
+     "amount": 0.0008875203139603665
+    },
+    "aberration": {
+     "field_curvature": 0.25,
+     "astigmatism": 0.18,
+     "spherical": 0.1875,
+     "coma": 0.231,
+     "glow_aniso": 1.4,
+     "coma_aniso": 1.3,
+     "ca_aniso": 1.5,
+     "mumps": 0.22,
+     "anamorphic": 1.2
+    }
+   },
+   "75": {
+    "distortion": {
+     "k1": -0.034,
+     "k2": 0.003,
+     "norm_factor": 0.5,
+     "mustache": 0.022,
+     "k1_v": -0.014,
+     "squeeze": 1.25,
+     "independent_v": 1.0
+    },
+    "defocus": {
+     "aspect": 1.25,
+     "axial_ca": 0.07,
+     "cateye": 0.18,
+     "field_curvature": 0.2,
+     "bokeh_coma": 0.16,
+     "bokeh_astig": 0.15
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.24,
+     "aspect": 1.1375,
+     "optical": 0.22
+    },
+    "ca": {
+     "amount": 0.0006656402354702749
+    },
+    "aberration": {
+     "field_curvature": 0.2,
+     "astigmatism": 0.15,
+     "spherical": 0.1375,
+     "coma": 0.176,
+     "glow_aniso": 1.4,
+     "coma_aniso": 1.3,
+     "ca_aniso": 1.5,
+     "mumps": 0.22,
+     "anamorphic": 1.2
+    }
+   },
+   "100": {
+    "distortion": {
+     "k1": -0.02,
+     "k2": 0.002,
+     "norm_factor": 0.5,
+     "mustache": 0.014,
+     "k1_v": -0.009,
+     "squeeze": 1.25,
+     "independent_v": 1.0
+    },
+    "defocus": {
+     "aspect": 1.25,
+     "axial_ca": 0.08,
+     "cateye": 0.15,
+     "field_curvature": 0.16,
+     "bokeh_coma": 0.12,
+     "bokeh_astig": 0.12
+    },
+    "vignette": {
+     "amount": 1.0,
+     "falloff": 0.18,
+     "aspect": 1.125,
+     "optical": 0.18
+    },
+    "ca": {
+     "amount": 0.00044376015698018327
+    },
+    "aberration": {
+     "field_curvature": 0.16,
+     "astigmatism": 0.12,
+     "spherical": 0.1,
+     "coma": 0.132,
+     "glow_aniso": 1.4,
+     "coma_aniso": 1.3,
+     "ca_aniso": 1.5,
+     "mumps": 0.22,
+     "anamorphic": 1.2
+    }
+   }
+  }
+ }
+]

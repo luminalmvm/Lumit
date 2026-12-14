@@ -169,40 +169,6 @@ fn matte_key_params(op: &MatteKeyOp) -> MatteKeyParams {
     }
 }
 
-/// One resolved vignette (docs/08 §3.14): darkens toward black away from
-/// the frame centre. Radius/Softness/Roundness are already-clamped
-/// fractions; the kernel derives the distance metric from its own
-/// `textureDimensions`, exactly like the CPU reference derives it from
-/// `w`/`h` — no raster conversion happens host-side.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct VignetteOp {
-    /// 0..1: darkening strength; 0 is the neutral point.
-    pub amount: f32,
-    /// 0..1: the clear centre's reach.
-    pub radius: f32,
-    /// 0..1: feather width beyond radius.
-    pub softness: f32,
-    /// 0..1: 1 = circular, 0 = follows the frame's aspect.
-    pub roundness: f32,
-    /// Gamma on the falloff (T16): 1 = plain smoothstep.
-    pub ramp: f32,
-    /// 0..1, blended against the unprocessed input.
-    pub mix: f32,
-}
-
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct VignetteParams {
-    amount: f32,
-    radius: f32,
-    softness: f32,
-    roundness: f32,
-    ramp: f32,
-    mix_amt: f32,
-    _pad1: f32,
-    _pad2: f32,
-}
-
 /// One resolved transform (docs/08 §3.5): the inverse affine arrives
 /// host-computed (`lumit_core::fx::maths::transform_op`) so the kernel never runs
 /// its own trigonometry and the CPU reference consumes bit-identical
@@ -670,41 +636,6 @@ impl FxEngine {
 
         let out = work_texture(ctx, w, h, "fx-matte-key-out");
         self.dispatch(ctx, &self.matte_key_combine, src, &matte, &out, w, h, bytes);
-        out
-    }
-
-    /// Apply one vignette (docs/08 §3.14) to a linear working texture,
-    /// returning a new texture of the same size. One pointwise pass; the
-    /// kernel derives the distance metric from its own texture size, and
-    /// Amount 0 short-circuits inside it.
-    pub fn vignette(
-        &self,
-        ctx: &GpuContext,
-        src: &wgpu::Texture,
-        w: u32,
-        h: u32,
-        op: &VignetteOp,
-    ) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-vignette-out");
-        self.dispatch(
-            ctx,
-            &self.vignette,
-            src,
-            src,
-            &out,
-            w,
-            h,
-            bytemuck::bytes_of(&VignetteParams {
-                amount: op.amount,
-                radius: op.radius,
-                softness: op.softness,
-                roundness: op.roundness,
-                ramp: op.ramp,
-                mix_amt: op.mix,
-                _pad1: 0.0,
-                _pad2: 0.0,
-            }),
-        );
         out
     }
 

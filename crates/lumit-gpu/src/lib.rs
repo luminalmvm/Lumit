@@ -90,9 +90,9 @@ pub struct GpuContext {
     /// puts one here and `fx::work_texture` takes it back.
     ///
     /// A `RefCell` beside the frame batch and for the batch's own reason: a
-    /// context is used by one thread at a time. Emptied at the outermost
-    /// [`Self::end_frame`], so nothing outlives the frame that ordered it.
-    pool: std::cell::RefCell<Vec<wgpu::Texture>>,
+    /// context is used by one thread at a time. What is left at the outermost
+    /// [`Self::end_frame`] is kept briefly, charged, while the card is easy.
+    pool: work_pool::WorkPool,
     work_made: std::cell::Cell<u64>,
     /// The governor's ledger: what this renderer is holding, across every
     /// context that shares it (docs/13 §3).
@@ -660,7 +660,7 @@ impl GpuContext {
             depth_sample_flags: wgpu::TextureFormatFeatureFlags::empty(),
             frame: std::cell::RefCell::new(None),
             frame_depth: std::cell::Cell::new(0),
-            pool: std::cell::RefCell::new(Vec::new()),
+            pool: work_pool::WorkPool::default(),
             work_made: std::cell::Cell::new(0),
             ledger: lumit_budget::Ledger::new(),
             frame_charge: std::cell::RefCell::new(None),
@@ -767,7 +767,7 @@ impl GpuContext {
             depth_sample_flags: self.depth_sample_flags,
             frame: std::cell::RefCell::new(None),
             frame_depth: std::cell::Cell::new(0),
-            pool: std::cell::RefCell::new(Vec::new()),
+            pool: self.pool.handle(),
             work_made: std::cell::Cell::new(0),
             // The ledger is shared, not copied: two contexts drawing one frame
             // are spending one card's memory.
@@ -911,6 +911,7 @@ impl GpuContext {
     pub fn reclaim(&self) {
         let done = self.device.poll(wgpu::Maintain::Poll);
         self.forget_finished(done);
+        self.pool.expire_idle();
     }
 
     /// Note that work tagged `tag` was recorded on this handle, for
@@ -981,21 +982,17 @@ impl GpuContext {
     /// Let go of everything the frame was holding: the work-texture pool, and
     /// the ledger charge that accounts for it.
     ///
-    /// **The two must always go together.** The pool is only safe because one
-    /// command buffer orders it, so it ends with that command buffer; the charge
-    /// is what the ledger believes about that pool, so it has to end at exactly
-    /// the same moment. Two `clear()` calls in two places would eventually
-    /// disagree, and a ledger that disagrees with the pool is a ledger that
-    /// grants memory which is gone — so there is one function and both callers
-    /// use it.
+    /// **The two must always go together.** The charge is what the ledger
+    /// believes about the pool, so what the pool keeps keeps that much of the
+    /// charge and the rest ends here. A ledger that disagrees with the pool is
+    /// a ledger that grants memory which is gone, so there is one function and
+    /// both callers use it.
     ///
     /// What is dropped here the driver hands back on the next `reclaim`
     /// (§7.0.2).
     fn release_frame_memory(&self) {
-        self.pool.borrow_mut().clear();
-        // Dropping the reservation is the whole release: nothing to remember to
-        // call, and no way to call it twice.
-        self.frame_charge.borrow_mut().take();
+        let charge = self.frame_charge.borrow_mut().take();
+        self.pool.close_frame(charge, self);
         // Latched before it is cleared: the live figure belongs to the next
         // frame's grant, the latched one to whoever asks after this one.
         self.last_overdrawn.set(self.overdrawn.get());
@@ -1048,7 +1045,7 @@ impl GpuContext {
     pub fn try_begin_frame(&self, estimate: u64) -> Result<(), lumit_budget::BudgetError> {
         if self.frame_depth.get() == 0 {
             self.note_frame_asked(estimate);
-            let held = self.ledger.reserve(lumit_budget::Tier::Vram, estimate)?;
+            let held = self.pool.reserve_frame(&self.ledger, estimate)?;
             // Folded in rather than put in place: a texture made between two
             // frames (a source upload, a LUT bake) charged into this same
             // value, and it is still on the card. Replacing would hand those
@@ -1095,7 +1092,7 @@ impl GpuContext {
     /// readout. The place that can say no is [`Self::try_begin_frame`], and the
     /// place that acts on the pressure before it gets here is the effect walk.
     pub(crate) fn charge_vram(&self, bytes: u64) {
-        match self.ledger.reserve(lumit_budget::Tier::Vram, bytes) {
+        match self.pool.reserve(&self.ledger, bytes) {
             Ok(more) => self.hold_vram(more),
             Err(_) => self
                 .overdrawn
@@ -1236,7 +1233,7 @@ impl GpuContext {
             occlusion_query_set: None,
         });
         drop(enc);
-        self.pool.borrow_mut().push(tex);
+        self.pool.put(tex);
     }
 
     #[must_use]
@@ -1506,7 +1503,7 @@ impl GpuContext {
             depth_sample_flags,
             frame: std::cell::RefCell::new(None),
             frame_depth: std::cell::Cell::new(0),
-            pool: std::cell::RefCell::new(Vec::new()),
+            pool: work_pool::WorkPool::default(),
             work_made: std::cell::Cell::new(0),
             ledger,
             frame_charge: std::cell::RefCell::new(None),
@@ -3328,6 +3325,7 @@ impl SharedGpu {
         // one a card the ledger believes is already half full, which is a
         // failure that moves about as tests are added.
         self.ctx.release_frame_memory();
+        self.ctx.pool.let_go();
         self.compositor.drop_attachment();
         // `release_frame_memory` latches the abandoned frame's overdraft as
         // "the last frame's"; the next test did not draw that frame.
@@ -3561,4 +3559,5 @@ pub mod shared_linux;
 pub mod shared_metal;
 #[cfg(any(test, feature = "test-fixtures"))]
 pub mod test_support;
+mod work_pool;
 use composite::Compositor;

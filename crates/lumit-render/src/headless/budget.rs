@@ -5,6 +5,12 @@ use super::HeadlessRenderer;
 pub(super) const YIELDED: &str = "yielded for room on the card";
 
 impl HeadlessRenderer {
+    pub fn warm_shaders(&mut self) {
+        if self.warm.is_none() {
+            self.warm = crate::shader_cache::warm(&self.gpu);
+        }
+    }
+
     /// What the resource governor is holding, across both tiers
     /// (docs/13 §3) — every store on this renderer that has registered with it,
     /// plus whatever frame is in flight.

@@ -2131,7 +2131,7 @@ mod tests {
         doc: serde_json::Value,
     ) -> (
         lumit_core::model::TransformGroup,
-        lumit_core::model::CameraOptions,
+        lumit_core::camera_options::CameraOptions,
     ) {
         let out = run_migrations(MIGRATIONS, doc, (0, 2, 0));
         let layer = &out["comps"][0]["layers"][0];

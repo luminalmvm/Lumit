@@ -3725,6 +3725,8 @@ bool _ruleHolds(
         v == null,
       (BridgeEnabledCond_Nought(), BridgeEffectValue_Float(field0: final v)) =>
         v is BridgeScalar_Static && v.field0 == 0,
+      (BridgeEnabledCond_NotNought(), BridgeEffectValue_Float(field0: final v)) =>
+        !(v is BridgeScalar_Static && v.field0 == 0),
       // A rule pointed at the wrong kind of parameter is a schema mistake the
       // Rust-side test fails the build for; here it leaves the row live rather
       // than locking one the owner can never reach.
@@ -3763,6 +3765,7 @@ Map<String, String> disabledReasons(
       BridgeEnabledCond_LayerSet() => l10n.tipGreyedLayerSet(control),
       BridgeEnabledCond_LayerUnset() => l10n.tipGreyedLayerUnset(control),
       BridgeEnabledCond_Nought() => l10n.tipGreyedNought(control),
+      BridgeEnabledCond_NotNought() => l10n.tipGreyedNotNought(control),
     };
     out[rule.param] = why(rule.cond);
   }

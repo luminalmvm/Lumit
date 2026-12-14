@@ -102,6 +102,7 @@ fn placed<'a>(
 /// which only ever makes the count smaller, so the largest of three counts
 /// is the real one. Seen on CI as one texture short.
 fn made(ctx: &lumit_gpu::GpuContext, f: impl Fn() -> wgpu::Texture) -> (Vec<f32>, u64) {
+    made_once(ctx, &f);
     let mut most = (Vec::new(), 0);
     for _ in 0..3 {
         let (px, count) = made_once(ctx, &f);

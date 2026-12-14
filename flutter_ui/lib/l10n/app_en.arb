@@ -36271,5 +36271,635 @@
   "portfolioErrorPicture": "That picture can't be used",
   "@portfolioErrorPicture": {
     "description": "Portfolio window: refused picture."
+  },
+  "cameraLens": "Lens",
+  "@cameraLens": {
+    "description": "Camera settings: heading and row for the lens the camera carries, or None."
+  },
+  "cameraLensDrives": "Drives lens effects",
+  "@cameraLensDrives": {
+    "description": "Camera settings tick: the lens effects in the comp follow this camera's lens, f-stop, focus and focal length."
+  },
+  "cameraLensCharacter": "Character",
+  "@cameraLensCharacter": {
+    "description": "Camera settings: how much of the lens's own distortion, vignette, colour fringe, aberrations and breathing the lens effects take, as a percentage. 100% is the lens as made, 0% a clean lens."
+  },
+  "lensKeptCamera": "In this camera",
+  "@lensKeptCamera": {
+    "description": "Lens window opened from Camera settings, list heading: the lens kept inside this camera, saved with the project."
+  },
+  "styleChoice": "Style's choice",
+  "@styleChoice": {
+    "description": "Settings window, Appearance: the option in the Viewer bars and Toolbar position dropdowns that leaves the arrangement to the chosen interface style."
+  },
+  "shapeDesk": "Desk",
+  "@shapeDesk": {
+    "description": "Settings window: the Desk choice for the Shape setting, flush panels on a four-pixel module."
+  },
+  "typeVerticalNotBuilt": "Vertical type is not built yet",
+  "@typeVerticalNotBuilt": {
+    "description": "Notice when the vertical type tool is used."
+  },
+  "statusShiftSelect": "Add to selection · One axis · Proportional",
+  "@statusShiftSelect": {
+    "description": "Right-hand end of the status bar while the Selection tool is armed and the Shift key is held: what the key does to a click and a drag in the Viewer. The key's own name is drawn before it. The parts are separated by a middle dot."
+  },
+  "statusAltSelect": "Moves a 3D layer across the view",
+  "@statusAltSelect": {
+    "description": "Right-hand end of the status bar while the Selection tool is armed and the Alt key is held: what the key does to a drag in the Viewer. The key's own name is drawn before it."
+  },
+  "statusModSelect": "Suspends snapping",
+  "@statusModSelect": {
+    "description": "Right-hand end of the status bar while the Selection tool is armed and the platform's main modifier key (Ctrl, or the command key on a Mac) is held: what the key does to a drag in the Viewer. The key's own name is drawn before it."
+  },
+  "statusAltZoom": "Zooms out",
+  "@statusAltZoom": {
+    "description": "Right-hand end of the status bar while the Zoom tool is armed and the Alt key is held: what a click does then. The key's own name is drawn before it."
+  },
+  "statusShiftRotate": "45° steps · Add to selection",
+  "@statusShiftRotate": {
+    "description": "Right-hand end of the status bar while the Rotation tool is armed and the Shift key is held: what the key does to a drag and a click in the Viewer. The key's own name is drawn before it. The parts are separated by a middle dot."
+  },
+  "statusShiftAnchor": "Keeps the drag to one axis",
+  "@statusShiftAnchor": {
+    "description": "Right-hand end of the status bar while the Anchor point tool is armed and the Shift key is held: what the key does to a drag in the Viewer. The key's own name is drawn before it."
+  },
+  "statusModAnchor": "Snaps to corners, edges and centre",
+  "@statusModAnchor": {
+    "description": "Right-hand end of the status bar while the Anchor point tool is armed and the platform's main modifier key (Ctrl, or the command key on a Mac) is held: what the key does to a drag in the Viewer. The key's own name is drawn before it."
+  },
+  "statusShiftRazor": "Cuts every layer at that frame",
+  "@statusShiftRazor": {
+    "description": "Right-hand end of the status bar while the Razor tool is armed and the Shift key is held: what a click in the Timeline does then. The key's own name is drawn before it."
+  },
+  "statusAltShape": "Draws a mask",
+  "@statusAltShape": {
+    "description": "Right-hand end of the status bar while one of the five shape tools is armed and the Alt key is held: what a drag in the Viewer makes then. The key's own name is drawn before it."
+  },
+  "statusShiftShape": "Keeps the width and height equal",
+  "@statusShiftShape": {
+    "description": "Right-hand end of the status bar while one of the five shape tools is armed and the Shift key is held: what the key does to a drag in the Viewer. The key's own name is drawn before it."
+  },
+  "statusAltPen": "Pulls out one handle only",
+  "@statusAltPen": {
+    "description": "Right-hand end of the status bar while the Pen tool is armed and the Alt key is held: what a drag from a path point does then. The key's own name is drawn before it."
+  },
+  "statusAltCloneStamp": "A click sets the source",
+  "@statusAltCloneStamp": {
+    "description": "Right-hand end of the status bar while the Clone stamp is armed and the Alt key is held: what a click in the Viewer does then. The key's own name is drawn before it."
+  },
+  "statusAltRotoBrush": "Marks the background",
+  "@statusAltRotoBrush": {
+    "description": "Right-hand end of the status bar while the Roto brush is armed and the Alt key is held: what a stroke in the Viewer does then. The key's own name is drawn before it."
+  },
+  "statusAltPuppetBend": "Scales the bend instead of turning it",
+  "@statusAltPuppetBend": {
+    "description": "Right-hand end of the status bar while the Puppet bend pin tool is armed and the Alt key is held: what a drag on a pin does then. The key's own name is drawn before it."
+  },
+  "statusShiftCameraUnified": "Keeps orbiting and tracking to one axis",
+  "@statusShiftCameraUnified": {
+    "description": "Right-hand end of the status bar while the Unified camera tool is armed and the Shift key is held: what the key does to a drag in the Viewer. Tracking is the camera move the Track camera tool makes. The key's own name is drawn before it."
+  },
+  "statusShiftCameraOrbit": "Keeps the orbit to one axis",
+  "@statusShiftCameraOrbit": {
+    "description": "Right-hand end of the status bar while the Orbit camera tool is armed and the Shift key is held: what the key does to a drag in the Viewer. The key's own name is drawn before it."
+  },
+  "statusShiftCameraPan": "Keeps the move to one axis",
+  "@statusShiftCameraPan": {
+    "description": "Right-hand end of the status bar while the Track camera tool is armed and the Shift key is held: what the key does to a drag in the Viewer. The key's own name is drawn before it."
+  },
+  "timelineTickReadout": "1 tick = {frames} f",
+  "@timelineTickReadout": {
+    "description": "Timeline: the zoom dial's reading in the lane bottom bar, how many frames one ruler tick spans.",
+    "placeholders": {
+      "frames": {
+        "type": "String"
+      }
+    }
+  },
+  "firstRunRecommended": "Recommended",
+  "@firstRunRecommended": {
+    "description": "First-run screen: a quiet word after Lumit's own default in a row of choices, such as the Lumit shortcuts or the Studio style. It is the one to keep unless you want another. One word."
+  },
+  "proWaitingCancel": "Not now",
+  "@proWaitingCancel": {
+    "description": "Link in the Lumit Pro window that stops waiting for the shop."
+  },
+  "backupProHeadline": "Part of Lumit Pro",
+  "@backupProHeadline": {
+    "description": "Headline shown in the Project history and Open from backup windows to an account without Lumit Pro, over the one button that opens the Lumit Pro window."
+  },
+  "settingsSyncNeedsPro": "Sync is part of Lumit Pro.",
+  "@settingsSyncNeedsPro": {
+    "description": "Line in the Sync group of Settings for an account without Pro."
+  },
+  "reviewProHeadline": "Part of Lumit Pro",
+  "@reviewProHeadline": {
+    "description": "Heading in the Previews window for someone without Lumit Pro, over a button that opens the Lumit Pro window."
+  },
+  "reviewNeedsPro": "Previews are part of Lumit Pro.",
+  "@reviewNeedsPro": {
+    "description": "Settings, Account: under the switch for emails about new comments, for an account without Lumit Pro."
+  },
+  "fxRoundForStops": "Round for (stops)",
+  "@fxRoundForStops": {
+    "description": "Effect controls — a control on Depth of field pro and Lens flare: how many stops below wide open the iris stays round before its blades show."
+  },
+  "tipGreyedNotNought": "Raise {control}",
+  "@tipGreyedNotNought": {
+    "description": "Tooltip on a greyed effect control: it only works while another number is above nought.",
+    "placeholders": {
+      "control": {
+        "type": "String"
+      }
+    }
+  },
+  "fxDepthIs": "Depth is",
+  "@fxDepthIs": {
+    "description": "Effect controls — a choice on Depth of field pro: how the Depth layer holds distance. Auto reads metres from a 3D precomp or a Depth wire and any other layer as a grey pass between Nearest and Farthest."
+  },
+  "fxMetres": "Metres",
+  "@fxMetres": {
+    "description": "Effect controls — a Depth is option on Depth of field pro: the Depth layer holds distance in metres."
+  },
+  "fxWhiteFar": "White far",
+  "@fxWhiteFar": {
+    "description": "Effect controls — a Depth is option on Depth of field pro: a grey depth pass where black is the nearest distance and white the farthest."
+  },
+  "fxWhiteNear": "White near",
+  "@fxWhiteNear": {
+    "description": "Effect controls — a Depth is option on Depth of field pro: a grey depth pass where white is the nearest distance and black the farthest."
+  },
+  "fx1OverDistance": "1 over distance",
+  "@fx1OverDistance": {
+    "description": "Effect controls — a Depth is option on Depth of field pro: the Depth layer holds one over the distance in metres."
+  },
+  "fxMeasuredFromTheCameraPoint": "Measured from the camera point",
+  "@fxMeasuredFromTheCameraPoint": {
+    "description": "Effect controls — a switch on Depth of field pro: the depth pass holds the straight-line distance from the camera rather than the distance along its view."
+  },
+  "fxFocusRangeM": "Focus range (m)",
+  "@fxFocusRangeM": {
+    "description": "Effect controls — a control on Depth of field pro: a band of distance in metres around the focus distance that stays sharp."
+  },
+  "fxMaxBlur": "Max blur",
+  "@fxMaxBlur": {
+    "description": "Effect controls — a control on Depth of field pro: the widest the blur can grow, in pixels."
+  },
+  "fxFieldCurvature": "Field curvature",
+  "@fxFieldCurvature": {
+    "description": "Effect controls — a control on Depth of field pro: bends the plane of focus so the corners focus nearer or farther than the middle."
+  },
+  "fxMiniatureScale": "Miniature scale",
+  "@fxMiniatureScale": {
+    "description": "Effect controls — a control on Depth of field pro: blurs as if the scene were a model this many times smaller."
+  },
+  "fxDepthRepair": "Depth repair",
+  "@fxDepthRepair": {
+    "description": "Effect controls — a group on Depth of field pro: fixes for depth passes with soft edges or stray pixels."
+  },
+  "fxEdgeFix": "Edge fix",
+  "@fxEdgeFix": {
+    "description": "Effect controls — a control on Depth of field pro: how many pixels wide a soft edge in the depth pass can be. Edge pixels are moved onto the surface they belong to."
+  },
+  "fxEdgeMode": "Edge mode",
+  "@fxEdgeMode": {
+    "description": "Effect controls — a choice on Depth of field pro: how Edge fix decides which surface an edge pixel belongs to."
+  },
+  "fxDepthAndColour": "Depth and colour",
+  "@fxDepthAndColour": {
+    "description": "Effect controls — an Edge mode option on Depth of field pro: edge pixels are placed by their depth and by which side their colour matches."
+  },
+  "fxDepthOnly": "Depth only",
+  "@fxDepthOnly": {
+    "description": "Effect controls — an Edge mode option on Depth of field pro: edge pixels are placed by their depth alone."
+  },
+  "fxDespeckle": "Despeckle",
+  "@fxDespeckle": {
+    "description": "Effect controls — a switch on Depth of field pro: single stray pixels in the depth pass are brought in line with their neighbours."
+  },
+  "fxIgnoreCameraLens": "Ignore camera lens",
+  "@fxIgnoreCameraLens": {
+    "description": "Effect controls — a switch on each lens effect: its lens, f-stop, focus, focal length and sensor rows keep their own values instead of following the comp's camera."
+  },
+  "fxLensScatter": "Lens scatter",
+  "@fxLensScatter": {
+    "description": "Effect controls — the name of an effect: light that leaves its pixel in the lens and lands nearby, as a long glow round each light and a filter's haze over every pixel."
+  },
+  "fxFireflies": "Fireflies",
+  "@fxFireflies": {
+    "description": "Effect controls — a switch on Lens scatter: stops a lone hot pixel far brighter than its neighbours from spreading a glow across the frame."
+  },
+  "fxScatterOnly": "Scatter only",
+  "@fxScatterOnly": {
+    "description": "Effect controls — a Display option on Lens scatter: shows only the light the effect moves, for layering, without the picture under it."
+  },
+  "fxWing": "Wing",
+  "@fxWing": {
+    "description": "Effect controls — a colour on Lens scatter: the glow's colour far from the light. Core is its colour near the light."
+  },
+  "fxFixed": "Fixed",
+  "@fxFixed": {
+    "description": "Effect controls — a Direction option on Lens scatter's Streaks: every streak keeps the same angle across the frame, set by Angle."
+  },
+  "fxTangential": "Tangential",
+  "@fxTangential": {
+    "description": "Effect controls — a Direction option on Lens scatter's Streaks: each streak runs across the line to the frame's centre, so streaks circle the centre."
+  },
+  "fxLensMap": "Lens map",
+  "@fxLensMap": {
+    "description": "Effect controls — a group on Lens scatter: spreads every highlight through a picture of a lens's response to a point of light."
+  },
+  "fxMap": "Map",
+  "@fxMap": {
+    "description": "Effect controls — a choice on Lens scatter's Lens map: which response to spread the highlights through, one of the built-in maps or a layer."
+  },
+  "fxFromLayer": "From layer",
+  "@fxFromLayer": {
+    "description": "Effect controls — a Map option on Lens scatter: use the picture in Map layer, centred on the frame, as the response."
+  },
+  "fxMapLayer": "Map layer",
+  "@fxMapLayer": {
+    "description": "Effect controls — a layer row on Lens scatter: the layer whose picture is used as the lens map when Map is From layer."
+  },
+  "fxSkipCore": "Skip core",
+  "@fxSkipCore": {
+    "description": "Effect controls — a control on Lens scatter's Lens map: a radius in pixels round the map's centre that is left out, so the highlight itself is not stamped twice."
+  },
+  "fxFiveBlades": "Five blades",
+  "@fxFiveBlades": {
+    "description": "Effect controls — a Map option on Lens scatter: the response of an iris with five straight blades, a ten-point star."
+  },
+  "fxSixBlades": "Six blades",
+  "@fxSixBlades": {
+    "description": "Effect controls — a Map option on Lens scatter: the response of an iris with six straight blades, a six-point star."
+  },
+  "fxNineBlades": "Nine blades",
+  "@fxNineBlades": {
+    "description": "Effect controls — a Map option on Lens scatter: the response of a rounded nine-blade iris, soft rays and rings."
+  },
+  "fxSmudged": "Smudged",
+  "@fxSmudged": {
+    "description": "Effect controls — a Map option on Lens scatter: the response of front glass with smears on it, an uneven halo."
+  },
+  "fxDiffusionFilter": "Diffusion filter",
+  "@fxDiffusionFilter": {
+    "description": "Effect controls — a Map option on Lens scatter: the response of a diffusion filter in front of the lens, a wide soft halo round a bright core."
+  },
+  "fxCrossScreen": "Cross screen",
+  "@fxCrossScreen": {
+    "description": "Effect controls — a Map option on Lens scatter: the response of a filter scored with fine lines, a four-point star."
+  },
+  "fxOval": "Oval",
+  "@fxOval": {
+    "description": "Effect controls — a Map option on Lens scatter: the response of an anamorphic lens's oval iris, stretched sideways."
+  },
+  "fxOvalWithStreak": "Oval with streak",
+  "@fxOvalWithStreak": {
+    "description": "Effect controls — a Map option on Lens scatter: the oval anamorphic response with a long sideways streak."
+  },
+  "fxGentleBloom": "Gentle bloom",
+  "@fxGentleBloom": {
+    "description": "Effect controls — a preset on Lens scatter: a light, even glow."
+  },
+  "fxHotCore": "Hot core",
+  "@fxHotCore": {
+    "description": "Effect controls — a preset on Lens scatter: a tight bright glow round only the brightest lights."
+  },
+  "fxWideWings": "Wide wings",
+  "@fxWideWings": {
+    "description": "Effect controls — a preset on Lens scatter: a glow that reaches far across the frame, cooler as it spreads."
+  },
+  "fxSignage": "Signage",
+  "@fxSignage": {
+    "description": "Effect controls — a preset on Lens scatter: a strong coloured glow for lit signs and neon."
+  },
+  "fxCityLights": "City lights",
+  "@fxCityLights": {
+    "description": "Effect controls — a preset on Lens scatter: brightens lights at night and gives each a small six-point star."
+  },
+  "fxTungstenSpill": "Tungsten spill",
+  "@fxTungstenSpill": {
+    "description": "Effect controls — a preset on Lens scatter: a warm orange glow and a slight warm diffusion."
+  },
+  "fxColdMist": "Cold mist",
+  "@fxColdMist": {
+    "description": "Effect controls — a preset on Lens scatter: a cool blue glow and diffusion, as through mist."
+  },
+  "fxSoftFocus": "Soft focus",
+  "@fxSoftFocus": {
+    "description": "Effect controls — a preset on Lens scatter: a diffusion filter that softens the whole picture."
+  },
+  "fxHorizontalFlare": "Horizontal flare",
+  "@fxHorizontalFlare": {
+    "description": "Effect controls — a preset on Lens scatter: one long blue streak across each light, as an anamorphic lens draws."
+  },
+  "fxFourPointStar": "Four-point star",
+  "@fxFourPointStar": {
+    "description": "Effect controls — a preset on Lens scatter: two short crossed streaks on each light."
+  },
+  "fxStoppedDown": "Stopped down",
+  "@fxStoppedDown": {
+    "description": "Effect controls — a preset on Lens scatter: the long sharp rays a lens gives at a small aperture."
+  },
+  "fxStrongDiffusion": "Strong diffusion",
+  "@fxStrongDiffusion": {
+    "description": "Effect controls — a preset on Lens scatter: heavy diffusion with a wide halo on every light."
+  },
+  "fxCoefficients": "Coefficients",
+  "@fxCoefficients": {
+    "description": "Effect controls — a Model option on Lens distort: bend the picture by lens distortion coefficients rather than by a field of view."
+  },
+  "fxQuartic": "Quartic",
+  "@fxQuartic": {
+    "description": "Effect controls — a slider on Lens distort's Coefficients model: the fourth-order radial term, which bends the picture further towards the corners."
+  },
+  "fxSixthOrder": "Sixth order",
+  "@fxSixthOrder": {
+    "description": "Effect controls — a slider on Lens distort's Coefficients model: the sixth-order radial term that, against a Distortion of the opposite sign, gives the wave that turns back at the corners."
+  },
+  "fxDecentring1": "Decentring 1",
+  "@fxDecentring1": {
+    "description": "Effect controls — a slider on Lens distort's Coefficients model: the first tangential term, for lens elements that are slightly off centre."
+  },
+  "fxDecentring2": "Decentring 2",
+  "@fxDecentring2": {
+    "description": "Effect controls — a slider on Lens distort's Coefficients model: the second tangential term, for lens elements that are slightly off centre."
+  },
+  "fxNormaliseBy": "Normalise by",
+  "@fxNormaliseBy": {
+    "description": "Effect controls — a choice on Lens distort's Coefficients model: which radius a coefficient of 1 refers to."
+  },
+  "fxHalfWidth": "Half width",
+  "@fxHalfWidth": {
+    "description": "Effect controls — a Normalise by option on Lens distort: a coefficient of 1 refers to half the frame's width."
+  },
+  "fxHalfDiagonal": "Half diagonal",
+  "@fxHalfDiagonal": {
+    "description": "Effect controls — a Normalise by option on Lens distort: a coefficient of 1 refers to half the frame's diagonal."
+  },
+  "fxIndependentVertical": "Independent vertical",
+  "@fxIndependentVertical": {
+    "description": "Effect controls — a switch on Lens distort's Coefficients model: the vertical axis takes its own Vertical distortion instead of following Distortion, as an anamorphic lens does."
+  },
+  "fxFillFrame": "Fill frame",
+  "@fxFillFrame": {
+    "description": "Effect controls — a switch on Lens distort's Coefficients model: zoom in just enough that no empty edge shows."
+  },
+  "fxFillTrim": "Fill trim",
+  "@fxFillTrim": {
+    "description": "Effect controls — a slider on Lens distort: multiplies the Fill frame zoom; 1 is exactly enough to cover the frame."
+  },
+  "fxBreathing": "Breathing",
+  "@fxBreathing": {
+    "description": "Effect controls group and slider on Lens distort: how much the framing changes as focus moves, as a real lens does when it focuses. 1 is the physics of a unit-focusing lens, 0 is off."
+  },
+  "fxReferenceFocusM": "Reference focus (m)",
+  "@fxReferenceFocusM": {
+    "description": "Effect controls — a slider on Lens distort's Breathing group: the focus distance in metres at which the framing is left unchanged."
+  },
+  "fxFocalLengthMm": "Focal length (mm)",
+  "@fxFocalLengthMm": {
+    "description": "Effect controls — a slider on Lens distort's Breathing group: the lens's focal length in millimetres, which sets how strongly it breathes."
+  },
+  "fxClassic": "Classic",
+  "@fxClassic": {
+    "description": "Effect controls — a Model option on Vignette: the original darkening, set by a radius and a feather."
+  },
+  "fxNatural": "Natural",
+  "@fxNatural": {
+    "description": "Effect controls — a slider on Vignette's Lens model: how much of a lens's natural falloff towards the edges to apply."
+  },
+  "fxClipRadius": "Clip radius",
+  "@fxClipRadius": {
+    "description": "Effect controls — a slider on Vignette's Lens model: how far out the lens barrel starts to cut off light; about 0.9 reaches the corners."
+  },
+  "fxClipCentre": "Clip centre",
+  "@fxClipCentre": {
+    "description": "Effect controls — a slider on Vignette's Lens model: the width of the bright centre the barrel's cut leaves untouched."
+  },
+  "fxRedBias": "Red bias",
+  "@fxRedBias": {
+    "description": "Effect controls — a slider on Chromatic aberration: how far the first colour's fringe reaches, as a share of Amount."
+  },
+  "fxBlueBias": "Blue bias",
+  "@fxBlueBias": {
+    "description": "Effect controls — a slider on Chromatic aberration: how far the third colour's fringe reaches, as a share of Amount."
+  },
+  "fxCleanCentre": "Clean centre",
+  "@fxCleanCentre": {
+    "description": "Effect controls — a slider on Chromatic aberration: the share of the way to the corner that stays free of fringing."
+  },
+  "fxLensAberrations": "Lens aberrations",
+  "@fxLensAberrations": {
+    "description": "Effect controls — the name of an effect: the blur a lens adds to a picture in focus, from spherical aberration, coma and astigmatism."
+  },
+  "fxSpherical": "Spherical",
+  "@fxSpherical": {
+    "description": "Effect controls — a slider on Lens aberrations: how much soft glow the lens's spherical aberration spreads round every pixel."
+  },
+  "fxSphericalSplit": "Spherical split",
+  "@fxSphericalSplit": {
+    "description": "Effect controls — a slider on Lens aberrations: spreads the spherical glow wider in blue than in red, or the other way round."
+  },
+  "fxComa": "Coma",
+  "@fxComa": {
+    "description": "Effect controls — a slider on Lens aberrations: how long the comet-shaped tails grow towards the edges of the frame."
+  },
+  "fxComaDirection": "Coma direction",
+  "@fxComaDirection": {
+    "description": "Effect controls — a choice on Lens aberrations: whether the comet tails point away from the centre or towards it."
+  },
+  "fxOutward": "Outward",
+  "@fxOutward": {
+    "description": "Effect controls — an option of Coma direction on Lens aberrations: tails point away from the centre."
+  },
+  "fxInward": "Inward",
+  "@fxInward": {
+    "description": "Effect controls — an option of Coma direction on Lens aberrations: tails point towards the centre."
+  },
+  "fxAstigmatism": "Astigmatism",
+  "@fxAstigmatism": {
+    "description": "Effect controls — a slider on Lens aberrations: how far points smear into short lines towards the edges of the frame."
+  },
+  "fxAstigmatismAxis": "Astigmatism axis",
+  "@fxAstigmatismAxis": {
+    "description": "Effect controls — a choice on Lens aberrations: whether astigmatism smears along lines out from the centre or across them."
+  },
+  "fxCameraSensor": "Camera sensor",
+  "@fxCameraSensor": {
+    "description": "Effect controls — the name of an effect: the look of a digital camera's sensor, with its highlight clip and its noise."
+  },
+  "fxBody": "Body",
+  "@fxBody": {
+    "description": "Effect controls — a choice on Camera sensor: which kind of camera the sensor's clip and noise are taken from."
+  },
+  "fxLargeCinema": "Large cinema",
+  "@fxLargeCinema": {
+    "description": "Effect controls — an option of Body on Camera sensor: a large-sensor cinema camera."
+  },
+  "fxLargeCinemaNew": "Large cinema, new",
+  "@fxLargeCinemaNew": {
+    "description": "Effect controls — an option of Body on Camera sensor: the newest generation of large-sensor cinema camera, with more highlight range."
+  },
+  "fxCompactCinema": "Compact cinema",
+  "@fxCompactCinema": {
+    "description": "Effect controls — an option of Body on Camera sensor: a small cinema camera."
+  },
+  "fxFullFrameMirrorless": "Full-frame mirrorless",
+  "@fxFullFrameMirrorless": {
+    "description": "Effect controls — an option of Body on Camera sensor: a full-frame mirrorless stills camera shooting video."
+  },
+  "fxPhone": "Phone",
+  "@fxPhone": {
+    "description": "Effect controls — an option of Body on Camera sensor: a phone's camera."
+  },
+  "fxActionCamera": "Action camera",
+  "@fxActionCamera": {
+    "description": "Effect controls — an option of Body on Camera sensor: a small action camera."
+  },
+  "fxEarlyDigital": "Early digital",
+  "@fxEarlyDigital": {
+    "description": "Effect controls — an option of Body on Camera sensor: an early digital camera that clips soon above grey."
+  },
+  "fxWebcam": "Webcam",
+  "@fxWebcam": {
+    "description": "Effect controls — an option of Body on Camera sensor: a cheap webcam."
+  },
+  "fxIso": "ISO",
+  "@fxIso": {
+    "description": "Effect controls — a slider on Camera sensor: the sensor's ISO. Higher gives more noise."
+  },
+  "fxHeadroom": "Headroom",
+  "@fxHeadroom": {
+    "description": "Effect controls — a slider on Camera sensor: how many stops above mid grey the sensor clips when Clip is Custom."
+  },
+  "fxHuePath": "Hue path",
+  "@fxHuePath": {
+    "description": "Effect controls — a slider on Camera sensor: at 0 each colour channel clips on its own, so bright colours shift hue; at 100 the hue is kept."
+  },
+  "fxPurity": "Purity",
+  "@fxPurity": {
+    "description": "Effect controls — a slider on Camera sensor: how much colour drains to white as a pixel nears the clip."
+  },
+  "fxTheBodys": "The body's",
+  "@fxTheBodys": {
+    "description": "Effect controls — an option of Clip on Camera sensor: clip where the chosen Body clips."
+  },
+  "fxChromaSize": "Chroma size",
+  "@fxChromaSize": {
+    "description": "Effect controls — a slider on Camera sensor: the size of the coloured noise's blotches, in pixels."
+  },
+  "fxLowPass": "Low-pass",
+  "@fxLowPass": {
+    "description": "Effect controls — a slider on Camera sensor: how strongly the filter in front of the sensor softens fine detail, as a share of the chosen Body's own filter."
+  },
+  "fxDebayer": "Debayer",
+  "@fxDebayer": {
+    "description": "Effect controls — a slider on Camera sensor: how much of the colour error from rebuilding a full-colour picture out of the sensor's red, green and blue sites is shown."
+  },
+  "fxDebayerModel": "Debayer model",
+  "@fxDebayerModel": {
+    "description": "Effect controls — a choice on Camera sensor: how the full-colour picture is rebuilt from the sensor's colour sites."
+  },
+  "fxGradientCorrected": "Gradient corrected",
+  "@fxGradientCorrected": {
+    "description": "Effect controls — an option of Debayer model on Camera sensor: a careful rebuild that follows edges, as modern cameras do."
+  },
+  "fxBilinear": "Bilinear",
+  "@fxBilinear": {
+    "description": "Effect controls — an option of Debayer model on Camera sensor: a plain average of the nearest sites, which leaves coloured fringes on edges."
+  },
+  "fxObstruction": "Obstruction",
+  "@fxObstruction": {
+    "description": "Effect controls — a slider on Depth of field pro: how much of the middle of the aperture is blocked, as in a mirror lens. Out-of-focus highlights become rings."
+  },
+  "fxRim": "Rim",
+  "@fxRim": {
+    "description": "Effect controls — a slider on Depth of field pro: how much brighter the edge of each out-of-focus highlight is than its middle. Below zero the middle is brighter."
+  },
+  "fxOnionStrength": "Onion strength",
+  "@fxOnionStrength": {
+    "description": "Effect controls — a slider on Depth of field pro: how strongly fine rings show inside each out-of-focus highlight, as from moulded aspheric glass."
+  },
+  "fxOnionCount": "Onion count",
+  "@fxOnionCount": {
+    "description": "Effect controls — a number on Depth of field pro: how many fine rings show inside each out-of-focus highlight."
+  },
+  "fxInteriorDust": "Interior dust",
+  "@fxInteriorDust": {
+    "description": "Effect controls — a slider on Depth of field pro: specks of dust inside the lens, seen as dark spots in every out-of-focus highlight."
+  },
+  "fxFibres": "Fibres",
+  "@fxFibres": {
+    "description": "Effect controls — a slider on Depth of field pro: fine threads inside the lens, seen as dark lines in every out-of-focus highlight."
+  },
+  "fxCatsEye": "Cat's eye",
+  "@fxCatsEye": {
+    "description": "Effect controls — a slider on Depth of field pro: how strongly out-of-focus highlights are clipped into a cat's eye shape towards the frame's edges. 1 is the lens as it is."
+  },
+  "fxHood": "Hood",
+  "@fxHood": {
+    "description": "Effect controls — a slider on Depth of field pro: how long the lens hood is. A longer hood clips out-of-focus highlights near the frame's edges."
+  },
+  "fxMaxLights": "Max lights",
+  "@fxMaxLights": {
+    "description": "Effect controls — a number on Lens flare: the most lights that flare at once, the brightest first."
+  },
+  "fxMatteHidesLights": "Matte hides lights",
+  "@fxMatteHidesLights": {
+    "description": "Effect controls — a switch on Lens flare: where the matte is solid over a placed light or a comp light, that light makes no flare."
+  },
+  "fxGhostTint": "Ghost tint",
+  "@fxGhostTint": {
+    "description": "Effect controls — a colour on Lens flare: multiplies the colour of every ghost, leaving the starburst and glare as they are."
+  },
+  "fxRingSize": "Ring size",
+  "@fxRingSize": {
+    "description": "Effect controls — a slider on Lens flare, in degrees: how wide the coloured rings round each light are."
+  },
+  "fxBarrel": "Barrel",
+  "@fxBarrel": {
+    "description": "Effect controls — a slider on Lens flare: soft arcs thrown into the picture by the inside of the lens barrel when a light sits near or just past the frame edge."
+  },
+  "fxBarrelType": "Barrel type",
+  "@fxBarrelType": {
+    "description": "Effect controls — a menu on Lens flare: whether the barrel arcs are drawn as a shape or traced off the inside walls of the lens."
+  },
+  "fxDrawn": "Drawn",
+  "@fxDrawn": {
+    "description": "Effect controls — the Barrel type option on Lens flare that draws the barrel arcs as soft shapes near the frame edge."
+  },
+  "fxTraced": "Traced",
+  "@fxTraced": {
+    "description": "Effect controls — the Barrel type option on Lens flare that traces light off the inside walls of the chosen lens."
+  },
+  "fxEdgeBloom": "Edge bloom",
+  "@fxEdgeBloom": {
+    "description": "Effect controls — a slider on Lens flare: a glow along the frame's edge as a light crosses it."
+  },
+  "fxGlareAndBloom": "Glare and bloom",
+  "@fxGlareAndBloom": {
+    "description": "Effect controls — a group heading on Lens flare holding the haze, rings and edge glow round each light."
+  },
+  "fxLensOnly": "Lens only",
+  "@fxLensOnly": {
+    "description": "Effect controls — an option of Body on Lens flare: no camera behind the lens, so only the lens's own glass makes ghosts."
+  },
+  "fxSensorGhosts": "Sensor ghosts",
+  "@fxSensorGhosts": {
+    "description": "Effect controls — a slider on Lens flare: how strongly the camera's sensor and the glass in front of it reflect ghosts of their own. 0 leaves only the lens."
+  },
+  "fxSensorDust": "Sensor dust",
+  "@fxSensorDust": {
+    "description": "Effect controls — a slider on Lens flare: dust on the sensor's glass, seen as soft spots in the ghosts that darken as the lens stops down."
+  },
+  "fxDustStrength": "Dust strength",
+  "@fxDustStrength": {
+    "description": "Effect controls — a slider on Lens flare: keeps every speck of dust and makes it fainter."
+  },
+  "fxDistanceMm": "Distance (mm)",
+  "@fxDistanceMm": {
+    "description": "Effect controls — a slider on Lens dirt, in millimetres: how far in front of the lens the dirty glass sits. 0 is the front glass, 50 to 150 a filter in a matte box. Further away, the dirt is sharper."
   }
 }

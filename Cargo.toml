@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/lumit-*"]
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.11.4"
@@ -130,3 +131,10 @@ opt-level = 3
 
 [profile.web.package.half]
 opt-level = 3
+
+# wgpu-hal 24.0.4 as published, plus a disk cache of FXC output in its DX12
+# backend (vendor/wgpu-hal/src/dx12/fxc_cache.rs), so a shader compiled once
+# is not compiled again. Only Windows builds reach the change. It goes when
+# the engine leaves DX12 or moves off wgpu 24.
+[patch.crates-io]
+wgpu-hal = { path = "vendor/wgpu-hal" }

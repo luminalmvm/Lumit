@@ -54,6 +54,7 @@ pub mod baseline;
 pub mod comp;
 pub mod denoise_play;
 pub mod extruded;
+pub mod lens;
 pub mod long;
 pub mod long_comp;
 pub mod long_sound;

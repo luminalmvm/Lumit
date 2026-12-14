@@ -1098,9 +1098,8 @@ sealed class BridgeEnabledCond with _$BridgeEnabledCond {
 
   /// Editable while the named layer reference names no layer.
   const factory BridgeEnabledCond.layerUnset() = BridgeEnabledCond_LayerUnset;
-
-  /// Editable while the named number is a still nought.
   const factory BridgeEnabledCond.nought() = BridgeEnabledCond_Nought;
+  const factory BridgeEnabledCond.notNought() = BridgeEnabledCond_NotNought;
 
   /// Editable while this other bool is on, or while the condition holds.
   const factory BridgeEnabledCond.or(

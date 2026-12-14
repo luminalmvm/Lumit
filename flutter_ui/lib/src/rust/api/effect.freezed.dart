@@ -1446,6 +1446,7 @@ extension BridgeEnabledCondPatterns on BridgeEnabledCond {
     TResult Function(BridgeEnabledCond_LayerSet value)? layerSet,
     TResult Function(BridgeEnabledCond_LayerUnset value)? layerUnset,
     TResult Function(BridgeEnabledCond_Nought value)? nought,
+    TResult Function(BridgeEnabledCond_NotNought value)? notNought,
     TResult Function(BridgeEnabledCond_Or value)? or,
     required TResult orElse(),
   }) {
@@ -1463,6 +1464,8 @@ extension BridgeEnabledCondPatterns on BridgeEnabledCond {
         return layerUnset(_that);
       case BridgeEnabledCond_Nought() when nought != null:
         return nought(_that);
+      case BridgeEnabledCond_NotNought() when notNought != null:
+        return notNought(_that);
       case BridgeEnabledCond_Or() when or != null:
         return or(_that);
       case _:
@@ -1491,6 +1494,7 @@ extension BridgeEnabledCondPatterns on BridgeEnabledCond {
     required TResult Function(BridgeEnabledCond_LayerSet value) layerSet,
     required TResult Function(BridgeEnabledCond_LayerUnset value) layerUnset,
     required TResult Function(BridgeEnabledCond_Nought value) nought,
+    required TResult Function(BridgeEnabledCond_NotNought value) notNought,
     required TResult Function(BridgeEnabledCond_Or value) or,
   }) {
     final _that = this;
@@ -1507,6 +1511,8 @@ extension BridgeEnabledCondPatterns on BridgeEnabledCond {
         return layerUnset(_that);
       case BridgeEnabledCond_Nought():
         return nought(_that);
+      case BridgeEnabledCond_NotNought():
+        return notNought(_that);
       case BridgeEnabledCond_Or():
         return or(_that);
     }
@@ -1532,6 +1538,7 @@ extension BridgeEnabledCondPatterns on BridgeEnabledCond {
     TResult? Function(BridgeEnabledCond_LayerSet value)? layerSet,
     TResult? Function(BridgeEnabledCond_LayerUnset value)? layerUnset,
     TResult? Function(BridgeEnabledCond_Nought value)? nought,
+    TResult? Function(BridgeEnabledCond_NotNought value)? notNought,
     TResult? Function(BridgeEnabledCond_Or value)? or,
   }) {
     final _that = this;
@@ -1548,6 +1555,8 @@ extension BridgeEnabledCondPatterns on BridgeEnabledCond {
         return layerUnset(_that);
       case BridgeEnabledCond_Nought() when nought != null:
         return nought(_that);
+      case BridgeEnabledCond_NotNought() when notNought != null:
+        return notNought(_that);
       case BridgeEnabledCond_Or() when or != null:
         return or(_that);
       case _:
@@ -1575,6 +1584,7 @@ extension BridgeEnabledCondPatterns on BridgeEnabledCond {
     TResult Function()? layerSet,
     TResult Function()? layerUnset,
     TResult Function()? nought,
+    TResult Function()? notNought,
     TResult Function(String field0, BridgeEnabledCond field1)? or,
     required TResult orElse(),
   }) {
@@ -1592,6 +1602,8 @@ extension BridgeEnabledCondPatterns on BridgeEnabledCond {
         return layerUnset();
       case BridgeEnabledCond_Nought() when nought != null:
         return nought();
+      case BridgeEnabledCond_NotNought() when notNought != null:
+        return notNought();
       case BridgeEnabledCond_Or() when or != null:
         return or(_that.field0, _that.field1);
       case _:
@@ -1620,6 +1632,7 @@ extension BridgeEnabledCondPatterns on BridgeEnabledCond {
     required TResult Function() layerSet,
     required TResult Function() layerUnset,
     required TResult Function() nought,
+    required TResult Function() notNought,
     required TResult Function(String field0, BridgeEnabledCond field1) or,
   }) {
     final _that = this;
@@ -1636,6 +1649,8 @@ extension BridgeEnabledCondPatterns on BridgeEnabledCond {
         return layerUnset();
       case BridgeEnabledCond_Nought():
         return nought();
+      case BridgeEnabledCond_NotNought():
+        return notNought();
       case BridgeEnabledCond_Or():
         return or(_that.field0, _that.field1);
     }
@@ -1661,6 +1676,7 @@ extension BridgeEnabledCondPatterns on BridgeEnabledCond {
     TResult? Function()? layerSet,
     TResult? Function()? layerUnset,
     TResult? Function()? nought,
+    TResult? Function()? notNought,
     TResult? Function(String field0, BridgeEnabledCond field1)? or,
   }) {
     final _that = this;
@@ -1677,6 +1693,8 @@ extension BridgeEnabledCondPatterns on BridgeEnabledCond {
         return layerUnset();
       case BridgeEnabledCond_Nought() when nought != null:
         return nought();
+      case BridgeEnabledCond_NotNought() when notNought != null:
+        return notNought();
       case BridgeEnabledCond_Or() when or != null:
         return or(_that.field0, _that.field1);
       case _:
@@ -1941,6 +1959,27 @@ class BridgeEnabledCond_Nought extends BridgeEnabledCond {
   @override
   String toString() {
     return 'BridgeEnabledCond.nought()';
+  }
+}
+
+/// @nodoc
+
+class BridgeEnabledCond_NotNought extends BridgeEnabledCond {
+  const BridgeEnabledCond_NotNought() : super._();
+
+  @override
+  bool operator ==(Object other) {
+    return identical(this, other) ||
+        (other.runtimeType == runtimeType &&
+            other is BridgeEnabledCond_NotNought);
+  }
+
+  @override
+  int get hashCode => runtimeType.hashCode;
+
+  @override
+  String toString() {
+    return 'BridgeEnabledCond.notNought()';
   }
 }
 
