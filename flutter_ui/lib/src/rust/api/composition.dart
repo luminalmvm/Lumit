@@ -2403,15 +2403,13 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceGraphRotoStatus(
               that: this, effect: effect);
 
-  static bool groupEffectSupportsPassThrough({required String name}) =>
-      BridgeLib.instance.api
-          .crateApiCompositionCompositionReferenceGroupEffectSupportsPassThrough(
-              name: name);
-
   UuidValue groupLayers(
           {required List<UuidValue> layerIds, required String name}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceGroupLayers(
           that: this, layerIds: layerIds, name: name);
+
+  static List<String> groupPassThroughEffects() => BridgeLib.instance.api
+      .crateApiCompositionCompositionReferenceGroupPassThroughEffects();
 
   /// Whether this composition has a caption layer of its own, which is
   /// when the export dialogue asks what to do with captions.

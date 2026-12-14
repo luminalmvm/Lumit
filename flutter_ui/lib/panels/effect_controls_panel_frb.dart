@@ -227,6 +227,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final app = Provider.of<LumitState>(context, listen: false);
     final ws = ui.workspace;
+    final catalogue = listEffects();
     final pastable = ui.clipboard.kind == ClipboardKind.effects;
     void changed() {
       app.notifyDocumentChanged();
@@ -264,7 +265,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: _addEffectRows(done, onAdd, accepts: effectFilter),
+                      children: _addEffectRows(done, onAdd, catalogue, accepts: effectFilter),
                     ),
                   ),
                   child: Padding(
@@ -451,9 +452,12 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     if (mounted) setState(() {});
   }
 
+  late final Set<String> _passThroughEffects;
+
   @override
   void initState() {
     super.initState();
+    _passThroughEffects = CompositionReference.groupPassThroughEffects().toSet();
     _filter.addListener(_onFilter);
     // `Enter` renames the selected effect — registered on the
     // hardware keyboard like every panel command; stands down for modals,
@@ -1438,7 +1442,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         _effects.groupStack = () => comp.getGroupEffects(group: gid);
         _effects.clipStack = null;
         final bool Function(String)? filter = g.passThrough
-            ? (name) => CompositionReference.groupEffectSupportsPassThrough(name: name)
+            ? _passThroughEffects.contains
             : null;
         void addToGroup(String name) {
           try {
@@ -2638,6 +2642,7 @@ Future<void> showAddEffectMenu(BuildContext context, ValueChanged<String> onAdd,
   // Dropped from the button's left edge so a wide menu opens back across the
   // panel rather than off its right side.
   final origin = box.localToGlobal(Offset(0, box.size.height + 4));
+  final catalogue = listEffects();
   await showLumitPopup<void>(
     context: context,
     position: origin,
@@ -2646,19 +2651,20 @@ Future<void> showAddEffectMenu(BuildContext context, ValueChanged<String> onAdd,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: _addEffectRows(() => close(null), onAdd, category: category, accepts: accepts),
+        children: _addEffectRows(() => close(null), onAdd, catalogue, category: category, accepts: accepts),
       ),
     ),
   );
 }
 
 List<Widget> _addEffectRows(VoidCallback close, ValueChanged<String> onAdd,
+    List<BridgeEffectInfo> catalogue,
     {String? category, bool Function(String)? accepts}) {
   // Grouped in schema order, so the headings come out in the order the engine
   // declares. Within a heading the effects are sorted by name below.
   final grouped = <String, List<BridgeEffectInfo>>{};
   final headings = <String, String>{};
-  for (final e in listEffects()) {
+  for (final e in catalogue) {
     if (category != null && e.category != category) continue;
     if (accepts != null && !accepts(e.name)) continue;
     grouped.putIfAbsent(e.category, () => []).add(e);

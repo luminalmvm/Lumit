@@ -165,7 +165,7 @@ class BridgeLib
   String get codegenVersion => '2.12.0';
 
   @override
-  int get rustContentHash => 587430229;
+  int get rustContentHash => -851087810;
 
   static const kDefaultExternalLibraryLoaderConfig =
       ExternalLibraryLoaderConfig(
@@ -1151,13 +1151,12 @@ abstract class BridgeLibApi extends BaseApi {
   BridgeRotoStatus crateApiCompositionCompositionReferenceGraphRotoStatus(
       {required CompositionReference that, required UuidValue effect});
 
-  bool crateApiCompositionCompositionReferenceGroupEffectSupportsPassThrough(
-      {required String name});
-
   UuidValue crateApiCompositionCompositionReferenceGroupLayers(
       {required CompositionReference that,
       required List<UuidValue> layerIds,
       required String name});
+
+  List<String> crateApiCompositionCompositionReferenceGroupPassThroughEffects();
 
   bool crateApiCompositionCompositionReferenceHasCaptions(
       {required CompositionReference that});
@@ -11555,34 +11554,6 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
           );
 
   @override
-  bool crateApiCompositionCompositionReferenceGroupEffectSupportsPassThrough(
-      {required String name}) {
-    return handler.executeSync(SyncTask(
-      callFfi: () {
-        final serializer = SseSerializer(generalizedFrbRustBinding);
-        sse_encode_String(name, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 241)!;
-      },
-      codec: SseCodec(
-        decodeSuccessData: sse_decode_bool,
-        decodeErrorData: null,
-      ),
-      constMeta:
-          kCrateApiCompositionCompositionReferenceGroupEffectSupportsPassThroughConstMeta,
-      argValues: [name],
-      apiImpl: this,
-    ));
-  }
-
-  TaskConstMeta
-      get kCrateApiCompositionCompositionReferenceGroupEffectSupportsPassThroughConstMeta =>
-          const TaskConstMeta(
-            debugName:
-                "composition_reference_group_effect_supports_pass_through",
-            argNames: ["name"],
-          );
-
-  @override
   UuidValue crateApiCompositionCompositionReferenceGroupLayers(
       {required CompositionReference that,
       required List<UuidValue> layerIds,
@@ -11593,7 +11564,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_encode_box_autoadd_composition_reference(that, serializer);
         sse_encode_list_Uuid(layerIds, serializer);
         sse_encode_String(name, serializer);
-        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 242)!;
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 241)!;
       },
       codec: SseCodec(
         decodeSuccessData: sse_decode_Uuid,
@@ -11611,6 +11582,32 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
           const TaskConstMeta(
             debugName: "composition_reference_group_layers",
             argNames: ["that", "layerIds", "name"],
+          );
+
+  @override
+  List<String>
+      crateApiCompositionCompositionReferenceGroupPassThroughEffects() {
+    return handler.executeSync(SyncTask(
+      callFfi: () {
+        final serializer = SseSerializer(generalizedFrbRustBinding);
+        return pdeCallFfi(generalizedFrbRustBinding, serializer, funcId: 242)!;
+      },
+      codec: SseCodec(
+        decodeSuccessData: sse_decode_list_String,
+        decodeErrorData: null,
+      ),
+      constMeta:
+          kCrateApiCompositionCompositionReferenceGroupPassThroughEffectsConstMeta,
+      argValues: [],
+      apiImpl: this,
+    ));
+  }
+
+  TaskConstMeta
+      get kCrateApiCompositionCompositionReferenceGroupPassThroughEffectsConstMeta =>
+          const TaskConstMeta(
+            debugName: "composition_reference_group_pass_through_effects",
+            argNames: [],
           );
 
   @override

@@ -250,8 +250,14 @@ impl CompositionReference {
     }
 
     #[frb(sync)]
-    pub fn group_effect_supports_pass_through(name: String) -> bool {
-        lumit_core::group::supports_pass_through(&name)
+    pub fn group_pass_through_effects() -> Vec<String> {
+        lumit_core::fx::catalogue::BUILTIN_DEFS
+            .builtins()
+            .chain(lumit_core::fx::styles::offered())
+            .map(|def| def.schema().match_name)
+            .filter(|name| lumit_core::group::supports_pass_through(name))
+            .map(str::to_owned)
+            .collect()
     }
 
     #[frb(sync)]
