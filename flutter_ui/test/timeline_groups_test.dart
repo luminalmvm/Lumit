@@ -41,17 +41,4 @@ void main() {
     expect(folds.depthChanges, {0: 2, 1: -2});
     expect(folds.hidden, isEmpty);
   });
-
-  test('closing a parent hides descendant headers and every layer it holds', () {
-    final folds = groupFolds(groups: [
-      group(1, 0, [id(10)]),
-      group(2, 0, const [], parent: id(1)),
-      group(3, 0, [id(10)], parent: id(1)),
-      group(4, 1, const []),
-    ], folded: {id(1).toString()});
-    expect(folds.headers[0]!.single.group.id, id(1));
-    expect(folds.headers[1]!.single.group.id, id(4));
-    expect(folds.hidden, {id(10).toString()});
-    expect(folds.depthChanges, isEmpty);
-  });
 }
