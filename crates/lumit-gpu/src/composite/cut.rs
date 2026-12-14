@@ -450,24 +450,7 @@ impl Compositor {
         // Snapshot of the accumulation for shader-computed blends: one
         // per-frame scratch, copied into just before each such layer draws.
         // A holdout's plate is another, copied as its run starts.
-        let blend_at = |i: usize| {
-            let blend = layers[i].blend;
-            if i == 0
-                && seed.is_none()
-                && background == [0.0; 4]
-                && cut_of(i).is_none()
-                && matches!(blend, Blend::Multiply | Blend::Screen | Blend::Overlay)
-            {
-                Blend::Normal
-            } else {
-                blend
-            }
-        };
-        let snapshot_at = |i: usize| {
-            let blend = blend_at(i);
-            blend.uses_snapshot() || (blend == Blend::Multiply && background[3] < 1.0)
-        };
-        let needs_snapshot = (0..layers.len()).any(snapshot_at);
+        let needs_snapshot = layers.iter().any(|l| l.blend.uses_snapshot());
         let holdouts = models.iter().any(|m| m.holdout);
         let [snapshot, plate] = [needs_snapshot, holdouts].map(|needed| {
             needed.then(|| {
@@ -511,10 +494,7 @@ impl Compositor {
                 target: [
                     tw as f32,
                     th as f32,
-                    match blend_at(i) {
-                        Blend::Multiply => 23.0,
-                        other => other.snapshot_mode(),
-                    },
+                    layer.blend.snapshot_mode(),
                     f32::from(layer.premultiplied),
                 ],
                 cut: match cut_of(i) {
@@ -554,13 +534,12 @@ impl Compositor {
         let mut groups: Vec<wgpu::BindGroup> = Vec::new();
         let picture_of: Vec<usize> = layers
             .iter()
-            .enumerate()
-            .map(|(i, layer)| {
+            .map(|layer| {
                 let key = (
                     layer.texture.clone(),
                     layer.matte.as_ref().map(|m| m.texture.clone()),
                     layer.layer_mask.cloned(),
-                    snapshot_at(i),
+                    layer.blend.uses_snapshot(),
                 );
                 *pictures.entry(key).or_insert_with(|| {
                     groups.push(
@@ -609,7 +588,7 @@ impl Compositor {
                                 wgpu::BindGroupEntry {
                                     binding: 4,
                                     resource: wgpu::BindingResource::TextureView(
-                                        &if snapshot_at(i) {
+                                        &if layer.blend.uses_snapshot() {
                                             snapshot.as_ref().unwrap_or(&self.black)
                                         } else {
                                             &self.black
@@ -750,7 +729,7 @@ impl Compositor {
         let snaps = |k: usize| {
             let (idx, go, _) = draws[k];
             go != Go::Depth
-                && snapshot_at(idx)
+                && layers[idx].blend.uses_snapshot()
                 && !(k > 0 && piece(idx) && piece(draws[k - 1].0) && {
                     let before = draws[k - 1].0;
                     picture_of[before] == picture_of[idx] && before != idx
@@ -856,11 +835,11 @@ impl Compositor {
                         (Go::Depth | Go::Front, Some((_, front, _))) => front,
                         _ => &pipelines,
                     };
-                    let pipeline = match (go, blend_at(idx)) {
+                    let pipeline = match (go, layers[idx].blend) {
                         (Go::Depth, _) => set.depth.as_ref(),
                         (_, Blend::Normal) => Some(&set.normal),
                         (_, Blend::Add) => Some(&set.add),
-                        (_, Blend::Multiply) if !snapshot_at(idx) => Some(&set.multiply),
+                        (_, Blend::Multiply) => Some(&set.multiply),
                         (_, Blend::Plus) => Some(&set.plus),
                         _ => Some(&set.snapshot),
                     };
