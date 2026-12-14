@@ -847,10 +847,14 @@ pub fn stack_of<'a>(
     clip: &'a Clip,
 ) -> std::borrow::Cow<'a, [EffectInstance]> {
     use std::borrow::Cow;
-    if !clip.fx || clip.effects.is_empty() {
+    if clip.effects.is_empty() {
         return Cow::Borrowed(&[]);
     }
-    let mut stack = Cow::Borrowed(clip.effects.as_slice());
+    let mut stack = if clip.fx && layer.switches.fx {
+        Cow::Borrowed(clip.effects.as_slice())
+    } else {
+        Cow::Owned(clip.picture_effects(layer.switches.fx).cloned().collect())
+    };
     if !clip.place_start.is_zero() {
         crate::preset::shift_keys(stack.to_mut(), clip.place_start);
     }

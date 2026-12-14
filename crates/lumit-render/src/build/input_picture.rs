@@ -44,7 +44,10 @@ impl<'a> Sources<'a> {
         });
         let source = layers.get(&id)?;
         let base = source.layer;
-        if !mode.folds_effects() || !base.switches.fx {
+        if !mode.folds_effects()
+            || (!base.switches.fx
+                && !matches!(base.kind, lumit_core::model::LayerKind::Sequence { .. }))
+        {
             return Some(base);
         }
         let effective = source.active.get_or_init(|| {

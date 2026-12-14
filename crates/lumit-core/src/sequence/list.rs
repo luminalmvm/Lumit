@@ -87,6 +87,7 @@ impl Clips {
             let mut clip = original.clone();
             if !effects {
                 clip.fx = false;
+                clip.effects.clear();
             }
             clip.blend = None;
             if self

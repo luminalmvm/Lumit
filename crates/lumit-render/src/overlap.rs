@@ -321,8 +321,7 @@ fn canvas(
     size: (f32, f32),
 ) -> (f32, f32) {
     if [outgoing, incoming].iter().any(|c| {
-        c.fx && c
-            .effects
+        c.effects
             .iter()
             .any(|e| e.enabled && lumit_core::sequence::effect_stack::is_intrinsic(e))
     }) {

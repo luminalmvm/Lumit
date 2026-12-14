@@ -81,7 +81,9 @@ pub fn collapsed(layer: &Layer, lt: f64) -> Option<&Clip> {
                 && clip.angle.is_none()
                 && clip.opacity == 1.0
                 && clip.blend.is_none()
-                && (!clip.fx || !clip.effects.iter().any(|effect| effect.enabled))
+                && !clip
+                    .picture_effects(layer.switches.fx)
+                    .any(|effect| effect.enabled)
                 && clip.grade_versions.is_none()
                 && !matches!(clip.interpolation, crate::retime::Interpolation::Flow(_))
                 && matches!(clip.source, ClipSource::Comp(_)) =>

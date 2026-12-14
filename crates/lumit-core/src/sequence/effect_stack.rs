@@ -13,6 +13,12 @@ pub fn is_intrinsic(effect: &EffectInstance) -> bool {
 }
 
 impl Clip {
+    pub fn picture_effects(&self, enabled: bool) -> impl Iterator<Item = &EffectInstance> {
+        self.effects
+            .iter()
+            .filter(move |fx| (self.fx && enabled) || is_intrinsic(fx))
+    }
+
     pub fn artwork_source(&self) -> Option<uuid::Uuid> {
         match self.source {
             ClipSource::Comp(source) => Some(source),
@@ -78,7 +84,7 @@ pub(crate) fn worn_for_picture(
             if gain >= 0.5 { incoming } else { outgoing },
         ),
     };
-    let stacked = |clip: &Clip| clip.fx && !clip.effects.is_empty();
+    let stacked = |clip: &Clip| clip.picture_effects(layer.switches.fx).next().is_some();
     let adjustment = lead.source == ClipSource::Adjustment;
     if !adjustment
         && !shares.iter().flatten().any(|(clip, _)| stacked(clip))
@@ -94,7 +100,7 @@ pub(crate) fn worn_for_picture(
             continue;
         }
         let from = effects.len();
-        effects.extend_from_slice(&clip.effects);
+        effects.extend(clip.picture_effects(layer.switches.fx).cloned());
         let stack = &mut effects[from..];
         if !clip.place_start.is_zero() {
             crate::preset::shift_keys(stack, clip.place_start);
@@ -104,7 +110,10 @@ pub(crate) fn worn_for_picture(
         }
     }
     if !effects.is_empty() {
-        effects.append(&mut worn.effects);
+        if layer.switches.fx {
+            effects.append(&mut worn.effects);
+        }
+        worn.switches.fx = true;
         worn.effects = effects;
     }
     if let Some(blend) = lead.blend {

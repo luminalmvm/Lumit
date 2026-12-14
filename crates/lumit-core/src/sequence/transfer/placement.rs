@@ -42,8 +42,10 @@ impl Placement {
             constant(&t.scale_x)?,
             constant(&t.scale_y)?,
         )?;
-        if clip.fx && layer.switches.fx {
-            let mut active = clip.effects.iter().filter(|e| e.enabled);
+        {
+            let mut active = clip
+                .picture_effects(layer.switches.fx)
+                .filter(|e| e.enabled);
             if let Some(effect) = active.next() {
                 if active.next().is_some() || !super::super::effect_stack::is_intrinsic(effect) {
                     return None;

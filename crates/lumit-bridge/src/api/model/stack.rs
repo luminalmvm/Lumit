@@ -44,6 +44,23 @@ impl LayerReference {
         let before = sequence.map_or(&layer.effects, |(clips, index)| &clips[index].effects);
         let mut list = before.clone();
         edit(&mut list)?;
+        if sequence.is_some() {
+            use lumit_core::sequence::effect_stack::is_intrinsic;
+            if let Some(built_in) = before.iter().find(|fx| is_intrinsic(fx)) {
+                if !list
+                    .iter()
+                    .any(|fx| fx.id == built_in.id && is_intrinsic(fx) && fx.enabled)
+                {
+                    return Err(BridgeError::InvalidEffect);
+                }
+            }
+            if let Some(index) = list.iter().position(is_intrinsic) {
+                if index != 0 {
+                    let transform = list.remove(index);
+                    list.insert(0, transform);
+                }
+            }
+        }
         lumit_core::fx::settle::settle(before, &mut list);
         if &list == before {
             return Ok(None);
