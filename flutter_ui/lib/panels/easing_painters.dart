@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/widgets.dart';
 
+import '../src/rust/api/effect/dynamic_side.dart';
 import '../theme/theme.dart';
 import 'dynamic_ease.dart';
 import 'easing_curve.dart';
@@ -24,32 +25,57 @@ Offset? dynamicHandle(DynamicEasingCurve curve, Rect box, int handle) {
   return Offset(bounds.left - easingRailWidth / 2, bounds.bottom - curve.side.vertical * bounds.height);
 }
 
-const _overshootShoulder = easingHandleReach * 2 / 3;
-
-double _graphValue(double value, double compression) {
-  if (value >= 0 && value <= 1) return value;
-  final distance = value < 0 ? -value : value - 1;
-  final excess = distance < _overshootShoulder
-      ? distance * distance / (2 * _overshootShoulder)
-      : distance - _overshootShoulder / 2;
-  final shown = math.min(easingHandleReach, distance - compression * excess);
-  return value < 0 ? -shown : 1 + shown;
+({double low, double high}) _travelRange(EasingCurve curve) {
+  if (curve is! DynamicEasingCurve) {
+    return (
+      low: math.min(0.0, math.min(curve.y1, curve.y2)),
+      high: math.max(1.0, math.max(curve.y1, curve.y2)),
+    );
+  }
+  final side = curve.side;
+  final a = math.max(1.0, side.amplitude);
+  final both = side.direction == BridgeEaseDirection.inOut;
+  final (before, after) = switch (side.kind) {
+    BridgeDynamicKind.bounce => (0.0, 0.0),
+    BridgeDynamicKind.back => both ? (2.0, 2.0) : (0.0, 2.5),
+    BridgeDynamicKind.elastic => both
+        ? (a / 2, a / 2)
+        : (math.max(0.0, a - 1), a),
+  };
+  return side.direction == BridgeEaseDirection.in_
+      ? (low: -after, high: 1 + before)
+      : (low: -before, high: 1 + after);
 }
 
-({Path path, double compression}) _curvePlot(
-    EasingCurve curve, Rect box, int steps) {
-  final values = [for (var i = 0; i <= steps; i++) curve.yAt(i / steps)];
-  var peak = _overshootShoulder;
-  for (final y in values) {
-    peak = math.max(peak, math.max(-y, y - 1));
+Rect _keyframeBox(EasingCurve curve, Rect bounds) {
+  final range = _travelRange(curve);
+  final low = math.min(-easingHandleReach, range.low);
+  final high = math.max(1 + easingHandleReach, range.high);
+  final height = bounds.height / (high - low);
+  return Rect.fromLTWH(bounds.left, bounds.top + (high - 1) * height,
+      bounds.width, height);
+}
+
+extension on Rect {
+  Offset point(double x, double y) => Offset(left + x * width, bottom - y * height);
+}
+
+int _curveSteps(EasingCurve curve, int steps) {
+  if (curve is! DynamicEasingCurve ||
+      curve.side.kind != BridgeDynamicKind.elastic) {
+    return steps;
   }
-  final compression = 1 - _overshootShoulder / peak;
+  return math.max(steps, (16 / curve.side.period.clamp(0.02, 2.0)).ceil());
+}
+
+Path _curvePath(EasingCurve curve, Rect box, int steps) {
   final path = Path()..moveTo(box.left, box.bottom);
   for (var i = 1; i <= steps; i++) {
-    path.lineTo(box.left + curve.xAt(i / steps) * box.width,
-        box.bottom - _graphValue(values[i], compression) * box.height);
+    final u = i / steps;
+    final p = box.point(curve.xAt(u), curve.yAt(u));
+    path.lineTo(p.dx, p.dy);
   }
-  return (path: path, compression: compression);
+  return path;
 }
 
 class EasingBoxPainter extends CustomPainter {
@@ -69,12 +95,14 @@ class EasingBoxPainter extends CustomPainter {
     required this.playhead,
   });
 
-  Offset _at(double x, double y) =>
-      Offset(box.left + x * box.width, box.bottom - y * box.height);
-
   @override
   void paint(Canvas canvas, Size size) {
     final t = theme;
+    final bounds = dynamicHandleBounds(box);
+    final plot = curve is DynamicEasingCurve ? _keyframeBox(curve, bounds) : box;
+    void vertical(double x, Paint ink) => canvas.drawLine(
+        Offset(x, bounds.top), Offset(x, bounds.bottom), ink);
+
     canvas.drawRRect(
       RRect.fromRectAndRadius(
           Offset.zero & size, Radius.circular(t.tokens.rSm)),
@@ -85,38 +113,45 @@ class EasingBoxPainter extends CustomPainter {
       ..color = t.hairline.withValues(alpha: t.hairline.a * 0.5)
       ..strokeWidth = 1;
     for (final q in const [0.25, 0.5, 0.75]) {
-      canvas.drawLine(
-          _at(q, -easingHandleReach), _at(q, 1 + easingHandleReach), faint);
-      canvas.drawLine(_at(0, q), _at(1, q), faint);
+      vertical(plot.point(q, 0).dx, faint);
+    }
+    final interval = switch (plot.height) {
+      >= 60 => 0.25,
+      >= 30 => 0.5,
+      >= 15 => 1.0,
+      _ => (15 / plot.height).ceilToDouble(),
+    };
+    final first = ((plot.bottom - bounds.bottom) / plot.height / interval).ceil();
+    final last = ((plot.bottom - bounds.top) / plot.height / interval).floor();
+    for (var i = first; i <= last; i++) {
+      final v = i * interval;
+      if (v != 0 && v != 1) canvas.drawLine(plot.point(0, v), plot.point(1, v), faint);
     }
     final line = Paint()
       ..color = t.hairline
       ..strokeWidth = 1;
-    canvas.drawLine(box.bottomLeft, box.bottomRight, line);
-    canvas.drawLine(box.topLeft, box.topRight, line);
-    canvas.drawLine(
-        _at(0, -easingHandleReach), _at(0, 1 + easingHandleReach), line);
-    canvas.drawLine(
-        _at(1, -easingHandleReach), _at(1, 1 + easingHandleReach), line);
+    canvas.drawLine(plot.bottomLeft, plot.bottomRight, line);
+    canvas.drawLine(plot.topLeft, plot.topRight, line);
+    vertical(plot.left, line);
+    vertical(plot.right, line);
 
     final handles = curve is! DynamicEasingCurve;
-    if (handles) _dashed(canvas, box.bottomLeft, box.topRight, line);
-    final steps = handles ? 64 : box.width.ceil();
-    _speed(canvas, steps);
+    if (handles) _dashed(canvas, plot.bottomLeft, plot.topRight, line);
+    final steps = _curveSteps(curve, handles ? 64 : box.width.ceil());
+    _speed(canvas, steps, plot, bounds);
 
-    final p1 = _at(curve.x1, curve.y1);
-    final p2 = _at(curve.x2, curve.y2);
+    final p1 = plot.point(curve.x1, curve.y1);
+    final p2 = plot.point(curve.x2, curve.y2);
     final stem = Paint()
       ..color = t.textMuted
       ..strokeWidth = 1;
     if (handles) {
-      canvas.drawLine(_at(0, 0), p1, stem);
-      canvas.drawLine(_at(1, 1), p2, stem);
+      canvas.drawLine(plot.bottomLeft, p1, stem);
+      canvas.drawLine(plot.topRight, p2, stem);
     }
 
-    final plot = _curvePlot(curve, box, steps);
     canvas.drawPath(
-      plot.path,
+      _curvePath(curve, plot, steps),
       Paint()
         ..color = t.curve.first
         ..strokeWidth = 2
@@ -126,16 +161,13 @@ class EasingBoxPainter extends CustomPainter {
 
     final time = playhead;
     if (time != null) {
-      canvas.drawLine(_at(time, -easingHandleReach),
-          _at(time, 1 + easingHandleReach), faint);
-      canvas.drawCircle(
-          _at(time, _graphValue(curve.valueAt(time), plot.compression)),
-          3.5,
+      vertical(plot.point(time, 0).dx, faint);
+      canvas.drawCircle(plot.point(time, curve.valueAt(time)), 3.5,
           Paint()..color = t.textPrimary);
     }
 
     final end = Paint()..color = t.textSecondary;
-    for (final p in [box.bottomLeft, box.topRight]) {
+    for (final p in [plot.bottomLeft, plot.topRight]) {
       canvas.drawPath(
           Path()
             ..moveTo(p.dx, p.dy - 4)
@@ -191,18 +223,22 @@ class EasingBoxPainter extends CustomPainter {
         (curve.yAt(b) - curve.yAt(a)) / (curve.xAt(b) - curve.xAt(a)));
   }
 
-  void _speed(Canvas canvas, int steps) {
+  void _speed(Canvas canvas, int steps, Rect plot, Rect bounds) {
+    final below = (bounds.bottom - plot.bottom) / plot.height;
+    final above = curve is DynamicEasingCurve
+        ? (plot.bottom - bounds.top) / plot.height
+        : 1.0;
     final speeds = [for (var i = 0; i <= steps; i++) _speedAt(i / steps)];
     final top = speeds
         .fold(2.0,
-            (m, s) => math.max(m, math.max(s.dy, -s.dy / easingHandleReach)))
+            (m, s) => math.max(m, math.max(s.dy / above, -s.dy / below)))
         .clamp(2.0, curve is DynamicEasingCurve ? double.infinity : 16.0);
     final points = [
       for (final s in speeds)
-        _at(s.dx, (s.dy / top).clamp(-easingHandleReach, 1.0))
+        plot.point(s.dx, (s.dy / top).clamp(-below, above))
     ];
     final outline = Path()..addPolygon(points, false);
-    final area = Path()..addPolygon([_at(0, 0), ...points, _at(1, 0)], true);
+    final area = Path()..addPolygon([plot.bottomLeft, ...points, plot.bottomRight], true);
     final colour = theme.curve[1];
     final dynamicCurve = curve is DynamicEasingCurve;
     canvas.drawPath(area, Paint()..color = colour.withValues(alpha: dynamicCurve ? 0.08 : 0.16));
@@ -250,23 +286,29 @@ class EasingPreviewPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final y = size.height / 2;
-    double at(double v) => box.left + v * box.width;
+    final range = _travelRange(curve);
+    final unit = box.width / (range.high - range.low);
+    double at(double v) => box.left + (v - range.low) * unit;
     final line = Paint()
       ..color = theme.hairline
       ..strokeWidth = 1;
-    canvas.drawLine(Offset(at(0), y), Offset(at(1), y), line);
+    canvas.drawLine(Offset(box.left, y), Offset(box.right, y), line);
+    if (range.low < 0 || range.high > 1) {
+      canvas.drawLine(Offset(at(0), y), Offset(at(1), y),
+          line..color = theme.hairlineStrong);
+    }
     final tick = Paint()
       ..color = theme.textMuted
       ..strokeWidth = 1;
     for (var i = 0; i <= _spacingSteps; i++) {
-      final x = at(curve.valueAt(i / _spacingSteps)).clamp(1.0, size.width - 1);
+      final x = at(curve.valueAt(i / _spacingSteps));
       canvas.drawLine(Offset(x, y - 4), Offset(x, y + 4), tick);
     }
     if (time > 0 && time < 1) {
       canvas.drawCircle(
           Offset(at(time), y), 3, Paint()..color = theme.textDisabled);
     }
-    final x = at(curve.valueAt(time)).clamp(3.0, size.width - 3).toDouble();
+    final x = at(curve.valueAt(time));
     canvas.drawCircle(Offset(x, y), 4.5, Paint()..color = theme.textPrimary);
   }
 
@@ -299,20 +341,20 @@ class EasingTilePainter extends CustomPainter {
     final box = Rect.fromCenter(
       center: size.center(Offset.zero),
       width: w,
-      height: dynamicCurve ? (size.height - 2) / (1 + 2 * easingHandleReach) : h,
+      height: dynamicCurve ? size.height - 2 : h,
     );
-    final steps = dynamicCurve ? w.ceil().clamp(32, 400) : 32;
+    final steps = _curveSteps(curve, dynamicCurve ? w.ceil().clamp(32, 400) : 32);
 
+    final plot = dynamicCurve ? _keyframeBox(curve, box) : box;
     canvas.drawLine(
-      box.bottomLeft,
-      box.topRight,
+      plot.bottomLeft,
+      plot.topRight,
       Paint()
         ..color = theme.hairline
         ..strokeWidth = 1,
     );
-    final plot = _curvePlot(curve, box, steps);
     canvas.drawPath(
-      plot.path,
+      _curvePath(curve, plot, steps),
       Paint()
         ..color = current ? theme.textPrimary : theme.curve.first
         ..strokeWidth = 1.5
