@@ -80,7 +80,7 @@ fn phys_held(pos: vec3<f32>, on: u32, tau: f32, h: f32) -> PhysHeld {
     if (on == 0u || on > min(phys_hits.count, 8u)) {
         return PhysHeld(pos, vec3<f32>(0.0));
     }
-    let c = phys_hits.list[on - 1u];
+    let c = phys_collider(on - 1u);
     if (c.moving == 0u) {
         return PhysHeld(pos, vec3<f32>(0.0));
     }

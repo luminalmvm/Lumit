@@ -105,6 +105,20 @@ const PHYS_MASK_ROW: u32 = 4096u;
 @group(0) @binding(11) var<storage, read_write> phys_kid_keys: array<vec2<u32>>;
 @group(0) @binding(12) var<storage, read_write> phys_head: array<atomic<u32>>;
 
+fn phys_collider(i: u32) -> PhysCollider {
+    switch i {
+        case 0u: { return phys_hits.list[0u]; }
+        case 1u: { return phys_hits.list[1u]; }
+        case 2u: { return phys_hits.list[2u]; }
+        case 3u: { return phys_hits.list[3u]; }
+        case 4u: { return phys_hits.list[4u]; }
+        case 5u: { return phys_hits.list[5u]; }
+        case 6u: { return phys_hits.list[6u]; }
+        case 7u: { return phys_hits.list[7u]; }
+        default: { return PhysCollider(); }
+    }
+}
+
 fn phys_su(i: u32) -> u32 {
     return phys_s[i >> 2u][i & 3u];
 }
@@ -680,7 +694,7 @@ fn phys_step(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_in
                 let valid = on != 0u && on <= phys_hits.count;
                 var n = up;
                 if (valid) {
-                    n = phys_hits.list[on - 1u].n;
+                    n = phys_collider(on - 1u).n;
                     if (phys_dot(n, up) < 0.0) {
                         n = -n;
                     }
@@ -693,7 +707,7 @@ fn phys_step(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_in
                 }
                 x1 = h * v1 + pos;
                 if (valid) {
-                    let c = phys_hits.list[on - 1u];
+                    let c = phys_collider(on - 1u);
                     x1 = x1 - n * phys_dot(x1 - c.o, n);
                     if (!phys_inside(c, phys_on(c, x1, c.o, c.u, c.v))) {
                         flags = flags & PHYS_LEAVE_REST;
@@ -728,7 +742,7 @@ fn phys_step(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_in
                 }
                 let tau = clock - 0.5 * ps.dt;
                 for (var i = 0u; i < min(phys_hits.count, 8u); i++) {
-                    let c = phys_hits.list[i];
+                    let c = phys_collider(i);
                     if ((c.flags & 1u) == 0u) {
                         continue;
                     }
@@ -854,10 +868,10 @@ fn phys_step(@builtin(workgroup_id) wid: vec3<u32>, @builtin(local_invocation_in
                     var eps = 0.0;
                     if (idx != 0u) {
                         eps = 1e-4;
-                        if (phys_hits.moving != 0u) {
+                        if (idx > phys_hits.count || phys_hits.moving != 0u) {
                             sd = phys_dot((x1 - hit.at) - hit.w * rest_of, n);
                         } else {
-                            sd = phys_dot(x1 - phys_hits.list[idx - 1u].o, n);
+                            sd = phys_dot(x1 - phys_collider(idx - 1u).o, n);
                         }
                     }
                     if (sd < eps || (flags & PHYS_RESTING) != 0u) {
