@@ -352,19 +352,20 @@ impl GroupOrder {
         }
     }
 
-    pub fn migrate(comp: &mut Composition) -> Result<(), OpError> {
-        if comp.groups.is_empty() {
-            return Ok(());
+    pub fn migrate(comp: &mut Composition) {
+        if comp.groups.is_empty()
+            || comp.groups.iter().all(|g| g.position.is_some()) && Self::read(comp).is_ok()
+        {
+            return;
         }
-        let order = Self::read(comp)?;
-        if comp.groups.iter().any(|group| group.position.is_none()) {
-            let (stack, _) = order.flatten(comp)?;
-            if !comp.layers.iter().map(|layer| layer.id).eq(stack) {
-                return Err(OpError::InvalidGroup);
+        let stack: Vec<_> = comp.layers.iter().map(|layer| layer.id).collect();
+        let mut used: HashSet<_> = stack.iter().copied().collect();
+        for group in &mut comp.groups {
+            while !used.insert(group.id) {
+                group.id = Uuid::now_v7();
             }
-            order.write_groups(&mut comp.groups);
         }
-        Ok(())
+        Self::legacy(&stack, &comp.groups).write_groups(&mut comp.groups);
     }
 
     fn siblings_mut(&mut self, parent: Option<Uuid>) -> Option<&mut Vec<Uuid>> {

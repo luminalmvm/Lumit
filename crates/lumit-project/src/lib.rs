@@ -58,12 +58,6 @@ pub enum ProjectError {
     Cancelled,
     #[error("that composition is not in the project file")]
     UnknownComposition,
-    #[error("invalid layer group order in composition {comp}: {source}")]
-    InvalidGroupOrder {
-        comp: Uuid,
-        #[source]
-        source: lumit_core::ops::OpError,
-    },
 }
 
 /// manifest.json — MUST be the archive's first entry and parse standalone.
@@ -648,11 +642,7 @@ pub fn forward_migrate(doc: &mut Document) -> Result<(), ProjectError> {
                 });
             }
             if !comp.groups.is_empty() {
-                lumit_core::group::order::GroupOrder::migrate(std::sync::Arc::make_mut(comp))
-                    .map_err(|source| ProjectError::InvalidGroupOrder {
-                        comp: comp.id,
-                        source,
-                    })?;
+                lumit_core::group::order::GroupOrder::migrate(std::sync::Arc::make_mut(comp));
             }
         }
     }
