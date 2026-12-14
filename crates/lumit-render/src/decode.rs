@@ -1407,6 +1407,8 @@ fn decode_comp(
     progress: &dyn Fn(usize),
 ) -> Result<CompFrame, String> {
     let decode_started = web_time::Instant::now();
+    #[cfg(not(target_arch = "wasm32"))]
+    read_ahead::read_ahead(cache, jobs);
     let mut layers = Vec::with_capacity(jobs.len());
     for (i, job) in jobs.iter().enumerate() {
         let stood_in = lumit_media::stand_ins();
@@ -1434,13 +1436,7 @@ fn decode_comp(
         } else {
             // The last layer this frame that reads these pixels may take
             // them, and any before it copies.
-            let last = !jobs.get(i + 1..).unwrap_or_default().iter().any(|j| {
-                !j.slate
-                    && j.item == job.item
-                    && j.source_frame == job.source_frame
-                    && j.target_width == job.target_width
-                    && j.channels == job.channels
-            });
+            let last = job.last_read(jobs.get(i + 1..).unwrap_or_default());
             decode(decoders, cache, &req, last)?
         };
         // Neighbour frames for a temporal effect, and the motion fields the
@@ -1640,6 +1636,7 @@ mod held;
 mod neighbour_fields;
 mod neighbour_frames;
 pub(crate) mod on_card;
+mod read_ahead;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

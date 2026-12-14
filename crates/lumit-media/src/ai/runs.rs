@@ -7,7 +7,21 @@ pub(super) struct Op {
     name: (usize, usize),
     from: usize,
     to: usize,
-    last_name: Option<(usize, usize)>,
+    pub(super) last_name: Option<(usize, usize)>,
+}
+
+impl Op {
+    pub(super) fn name<'a>(&self, data: &'a [u8]) -> &'a [u8] {
+        data.get(self.name.0..self.name.1).unwrap_or_default()
+    }
+
+    pub(super) fn numbers(&self, data: &[u8]) -> Vec<f64> {
+        let operands = data.get(self.from..self.name.0).unwrap_or_default();
+        operands
+            .split(|b| b.is_ascii_whitespace())
+            .filter_map(|word| std::str::from_utf8(word).ok()?.parse::<f64>().ok())
+            .collect()
+    }
 }
 
 pub(super) fn ops(data: &[u8]) -> Option<Vec<Op>> {
@@ -159,7 +173,7 @@ fn picture_end(data: &[u8], at: usize) -> Option<usize> {
     None
 }
 
-fn paints(name: &[u8]) -> bool {
+pub(super) fn paints(name: &[u8]) -> bool {
     matches!(
         name,
         b"f" | b"F"

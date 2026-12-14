@@ -41,6 +41,10 @@ use lumit_media::ai::{AiArtboard, AiDocument};
 use lumit_media::psd::{PsdDocument, PsdLayer, Section};
 use uuid::Uuid;
 
+use crate::api::project::BridgeAiImport;
+use illustrator::AiShapes;
+
+mod illustrator;
 mod place;
 mod styles;
 
@@ -403,25 +407,50 @@ fn adjustment(record: &PsdLayer) -> Option<(Vec<EffectInstance>, bool)> {
 
 pub(crate) enum Layered {
     Psd(PsdDocument),
-    Ai(AiDocument),
+    Ai(AiDocument, BridgeAiImport, AiShapes),
 }
 
 impl Layered {
     /// `None` unless `path` is a layered file of a kind that is read, holding
-    /// two or more layers with a picture, or two or more artboards.
-    pub(crate) fn open(path: &Path) -> Option<Self> {
+    /// two or more layers with a picture, two or more artboards, or pieces.
+    pub(crate) fn open(path: &Path, how: BridgeAiImport) -> Option<Self> {
         if lumit_media::psd::is_psd(path) {
             let psd = lumit_media::psd::open(path).ok()?;
             let pictures = psd.layers.iter().filter(|l| l.has_pixels()).count();
             return (pictures >= 2).then_some(Self::Psd(psd));
         }
         if lumit_media::ai::is_ai(path) {
-            let ai = lumit_media::ai::open(path).ok()?;
+            let ai = match how {
+                BridgeAiImport::Layers => lumit_media::ai::open(path),
+                BridgeAiImport::LayersAndSublayers => lumit_media::ai::open_sublayers(path, false),
+                _ => lumit_media::ai::open_sublayers(path, true),
+            }
+            .ok()?;
             let layered = match ai.artboards.as_slice() {
-                [one] => one.layers.len() >= 2,
+                [one] => match how {
+                    BridgeAiImport::Layers => one.layers.len() >= 2,
+                    BridgeAiImport::Shapes => !one.layers.is_empty(),
+                    _ => one.layers.len() >= 2 || one.layers.iter().any(|l| !l.pieces.is_empty()),
+                },
                 many => many.len() >= 2,
             };
-            return layered.then_some(Self::Ai(ai));
+            if !layered {
+                return None;
+            }
+            let mut shapes = AiShapes::new();
+            if how == BridgeAiImport::Shapes {
+                for (artboard, board) in (0u32..).zip(&ai.artboards) {
+                    for index in 0..board.layers.len() {
+                        let place = u32::try_from(index).ok();
+                        let objects = Some(lumit_media::ai::OBJECTS);
+                        let read = lumit_media::ai::read_paths(path, artboard, place, objects);
+                        if let Ok(paths) = read {
+                            shapes.insert((artboard, index), paths);
+                        }
+                    }
+                }
+            }
+            return Some(Self::Ai(ai, how, shapes));
         }
         None
     }
@@ -532,88 +561,6 @@ fn filed(
         });
     }
     ops
-}
-
-fn ai_ops(
-    (ai, artboard): (&AiArtboard, u32),
-    (path, name): (&Path, &str),
-    comp: Uuid,
-    comp_size: (u32, u32),
-    out: Rational,
-    first_index: usize,
-) -> Vec<Op> {
-    let mut items = Vec::new();
-    let mut layers = Vec::new();
-    let (width, height) = (f64::from(ai.width), f64::from(ai.height));
-    let mut records: Vec<(&str, bool, &[String])> = ai
-        .layers
-        .iter()
-        .map(|l| (l.name.as_str(), l.visible, l.blends.as_slice()))
-        .collect();
-    if records.is_empty() {
-        records.push((name, true, &[]));
-    }
-    // The file lists its layers bottom first, and a comp lists them top first.
-    for (index, (record, visible, blends)) in records.into_iter().enumerate().rev() {
-        let pieces: Vec<(Option<u32>, String, BlendMode)> = if blends.len() < 2 {
-            let blend = blends.first().map_or(BlendMode::Normal, |b| ai_blend(b));
-            vec![(None, record.to_owned(), blend)]
-        } else {
-            blends
-                .iter()
-                .enumerate()
-                .rev()
-                .map(|(run, blend)| {
-                    let name = format!("{record} {}", run + 1);
-                    (u32::try_from(run).ok(), name, ai_blend(blend))
-                })
-                .collect()
-        };
-        for (run, name, blend) in pieces {
-            let id = Uuid::now_v7();
-            items.push(layer_item(
-                path,
-                id,
-                (index, artboard),
-                &name,
-                FileLayer {
-                    run,
-                    ..Default::default()
-                },
-            ));
-            let mut layer = crate::edits::base_layer(
-                name,
-                LayerKind::Footage { item: id },
-                out,
-                crate::edits::centred_transform(width, height, comp_size.0, comp_size.1),
-            );
-            layer.switches.visible = visible;
-            layer.blend = blend;
-            layers.push(layer);
-        }
-    }
-    filed(name, items, layers, Vec::new(), comp, first_index)
-}
-
-fn ai_blend(name: &str) -> BlendMode {
-    match name {
-        "Multiply" => BlendMode::Multiply,
-        "Screen" => BlendMode::Screen,
-        "Overlay" => BlendMode::Overlay,
-        "Darken" => BlendMode::Darken,
-        "Lighten" => BlendMode::Lighten,
-        "ColorDodge" => BlendMode::ColourDodge,
-        "ColorBurn" => BlendMode::ColourBurn,
-        "HardLight" => BlendMode::HardLight,
-        "SoftLight" => BlendMode::SoftLight,
-        "Difference" => BlendMode::Difference,
-        "Exclusion" => BlendMode::Exclusion,
-        "Hue" => BlendMode::Hue,
-        "Saturation" => BlendMode::Saturation,
-        "Color" => BlendMode::Colour,
-        "Luminosity" => BlendMode::Luminosity,
-        _ => BlendMode::Normal,
-    }
 }
 
 struct Scope<'a> {

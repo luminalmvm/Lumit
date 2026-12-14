@@ -14,6 +14,7 @@ use crate::api::{
 };
 use crate::frb_generated::StreamSink;
 
+mod import;
 mod swatch;
 
 /// Whether undo and redo have anything to do, for greying the menu items.
@@ -95,6 +96,16 @@ pub struct BridgeUnpackResult {
 
 /// The fraction of a pack or an unpack that is done, 0..=1.
 pub type PackProgressStream = StreamSink<f64>;
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BridgeAiImport {
+    #[default]
+    Layers,
+    LayersAndSublayers,
+    LayersSublayersAndGroups,
+    Shapes,
+}
 
 /// How an import of files ended.
 #[frb(non_opaque)]
@@ -449,7 +460,7 @@ impl ProjectReference {
         #[cfg(feature = "media")]
         {
             let file = std::path::PathBuf::from(&path);
-            let Some(layered) = crate::layered::Layered::open(&file) else {
+            let Some(layered) = crate::layered::Layered::open(&file, BridgeAiImport::Layers) else {
                 return Ok(None);
             };
             self.place_layers(file, &layered).map(Some)
@@ -499,136 +510,20 @@ impl ProjectReference {
         &self,
         paths: Vec<String>,
         bins: Vec<String>,
+        ai_import: Option<BridgeAiImport>,
         on_progress: Option<StreamSink<f64>>,
     ) -> Result<BridgeImported, BridgeError> {
         crate::packing::begin();
         self.import_while(
             paths,
             bins,
+            ai_import.unwrap_or_default(),
             &mut crate::packing::progress(|fraction| {
                 if let Some(sink) = &on_progress {
                     let _ = sink.add(fraction);
                 }
             }),
         )
-    }
-
-    /// [`Self::import_files`], which stops when `carry_on` says no. It is
-    /// asked before each file is read, with how many have been and how many
-    /// there are, and once more before the project is touched.
-    ///
-    /// Everything that reads the disk happens in that first pass, so the bar
-    /// moves and Cancel works however slow the drive is. Filing what was read
-    /// afterwards is quick.
-    #[frb(ignore)]
-    pub(crate) fn import_while(
-        &self,
-        paths: Vec<String>,
-        bins: Vec<String>,
-        carry_on: &mut dyn FnMut(u64, u64) -> bool,
-    ) -> Result<BridgeImported, BridgeError> {
-        let total = paths.len() as u64;
-        #[cfg(feature = "media")]
-        let mut read = Vec::new();
-        let mut footage = Vec::new();
-        let mut stopped = false;
-        for (at, path) in paths.iter().enumerate() {
-            stopped = !carry_on(at as u64, total);
-            if stopped {
-                break;
-            }
-            #[cfg(feature = "media")]
-            let layered = crate::layered::Layered::open(std::path::Path::new(path));
-            #[cfg(feature = "media")]
-            let flat = layered.is_none();
-            #[cfg(not(feature = "media"))]
-            let flat = true;
-            footage.push(flat.then(|| Self::footage_from_disk(path)));
-            #[cfg(feature = "media")]
-            read.push(layered);
-        }
-        if stopped || !carry_on(total, total) {
-            return Ok(BridgeImported {
-                cancelled: true,
-                left_out: 0,
-            });
-        }
-
-        let group = paths.len() > 1 || bins.iter().any(|b| !b.is_empty());
-        if group {
-            self.begin_undo_group()?;
-        }
-        let mut made = std::collections::HashMap::new();
-        let mut placed = paths.into_iter().zip(footage).enumerate();
-        let left_out = placed.try_fold(0_u32, |left_out, (at, (path, item))| {
-            #[cfg(feature = "media")]
-            if let Some(Some(layered)) = read.get(at) {
-                return Ok(left_out + self.place_layers(path.into(), layered)?);
-            }
-            #[cfg(not(feature = "media"))]
-            let _ = (at, path);
-            let Some(item) = item else {
-                return Ok(left_out);
-            };
-            let footage = self.file_footage(item?)?;
-            if let Some(bin) = bins.get(at).filter(|b| !b.is_empty()) {
-                let folder = self.bin_folder(bin, &mut made)?;
-                self.file_into(footage.id, folder)?;
-            }
-            Ok(left_out)
-        });
-        // A group left open records nothing, so it closes whatever happened.
-        if group {
-            self.end_undo_group()?;
-        }
-        Ok(BridgeImported {
-            cancelled: false,
-            left_out: left_out?,
-        })
-    }
-
-    /// The folder `bin` names, made along with any folder above it the first
-    /// time this import asks for it. `made` remembers them by their bin.
-    #[frb(ignore)]
-    fn bin_folder(
-        &self,
-        bin: &str,
-        made: &mut std::collections::HashMap<String, Uuid>,
-    ) -> Result<Uuid, BridgeError> {
-        let mut parent = None;
-        let mut key = String::new();
-        for name in bin.split('/') {
-            key.push_str(name);
-            key.push('/');
-            let id = match made.get(&key) {
-                Some(id) => *id,
-                None => {
-                    let id = self.new_folder(name.into(), parent)?.id;
-                    made.insert(key.clone(), id);
-                    id
-                }
-            };
-            parent = Some(id);
-        }
-        parent.ok_or(BridgeError::InvalidItem)
-    }
-
-    /// File `item` into `folder`. A run of stills the import found again is
-    /// already there, and that changes nothing.
-    #[frb(ignore)]
-    fn file_into(&self, item: Uuid, folder: Uuid) -> Result<(), BridgeError> {
-        let state = self.state()?;
-        let state = state.write().map_err(|_| BridgeError::WriteFailed)?;
-        let ops = lumit_core::ops::move_to_folder_ops(&state.store.snapshot(), item, folder)
-            .ok_or(BridgeError::InvalidItem)?;
-        if ops.is_empty() {
-            return Ok(());
-        }
-        state
-            .store
-            .commit(Op::Batch { ops })
-            .map(|_| ())
-            .map_err(BridgeError::OpError)
     }
 
     /// Record `path` as a footage item, as one undo step.

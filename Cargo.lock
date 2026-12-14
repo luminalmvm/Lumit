@@ -2623,6 +2623,7 @@ dependencies = [
  "miniz_oxide",
  "png",
  "rsmpeg",
+ "ruzstd",
  "serde",
  "tempfile",
  "thiserror 2.0.18",

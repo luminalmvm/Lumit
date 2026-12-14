@@ -33,8 +33,8 @@ import 'template/library.dart';
 import 'transcript.dart';
 import 'vector.dart';
 
-// These functions are ignored because they are not marked as `pub`: `bin_folder`, `file_footage`, `file_into`, `footage_from_disk`, `import_while`, `new_comp_ops`, `new_comp_with`, `next_comp_name_in`, `place_layers`, `save_with`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These functions are ignored because they are not marked as `pub`: `file_footage`, `footage_from_disk`, `new_comp_ops`, `new_comp_with`, `next_comp_name_in`, `place_layers`, `save_with`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `new`, `state`
 
 /// The compositions in the project file at `path`, in the file's own order,
@@ -44,6 +44,17 @@ import 'vector.dart';
 /// Not `#[frb(sync)]`: it reads and parses a whole file.
 Future<List<BridgeFileComp>?> compsInFile({required String path}) =>
     BridgeLib.instance.api.crateApiProjectCompsInFile(path: path);
+
+enum BridgeAiImport {
+  layers,
+  layersAndSublayers,
+  layersSublayersAndGroups,
+  shapes,
+  ;
+
+  static Future<BridgeAiImport> default_() =>
+      BridgeLib.instance.api.crateApiProjectBridgeAiImportDefault();
+}
 
 /// One composition in a project file that is not the open project, as the
 /// picker that brings one in lists it.
@@ -676,9 +687,14 @@ class ProjectReference {
   Future<BridgeImported> importFiles(
           {required List<String> paths,
           required List<String> bins,
+          BridgeAiImport? aiImport,
           RustStreamSink<double>? onProgress}) =>
       BridgeLib.instance.api.crateApiProjectProjectReferenceImportFiles(
-          that: this, paths: paths, bins: bins, onProgress: onProgress);
+          that: this,
+          paths: paths,
+          bins: bins,
+          aiImport: aiImport,
+          onProgress: onProgress);
 
   /// Record `path` as a footage item, as one undo step.
   ///
