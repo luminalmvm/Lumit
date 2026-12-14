@@ -283,7 +283,7 @@ class ToolPointer extends StatelessWidget {
                         margin: const EdgeInsetsDirectional.only(start: 4),
                         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),
                         decoration: BoxDecoration(
-                          color: theme!.surface0,
+                          color: theme!.m.overlay,
                           borderRadius: BorderRadius.circular(theme.m.rSm),
                         ),
                         child: Text(label, style: theme.small.copyWith(color: mark)),

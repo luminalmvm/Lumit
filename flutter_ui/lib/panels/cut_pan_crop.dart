@@ -33,6 +33,7 @@ import '../widgets/controls.dart';
 import 'clip_picture.dart';
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'timeline_extras_frb.dart' show showMenuAt;
+import 'viewer_tool_cursor.dart' show paintTwoPassStroke;
 
 Future<void> showCutPanCrop(
   BuildContext context, {
@@ -645,10 +646,10 @@ class _BoxPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final t = theme;
-    canvas.drawRect(Offset.zero & size, Paint()..color = t.viewerSurround);
+    canvas.drawRect(Offset.zero & size, Paint()..color = t.m.surround);
     final image = still;
     if (image == null) {
-      canvas.drawRect(source, Paint()..color = t.surface2);
+      canvas.drawRect(source, Paint()..color = t.m.raised);
     } else {
       canvas.drawImageRect(
         image,
@@ -661,18 +662,15 @@ class _BoxPainter extends CustomPainter {
         source,
         Paint()
           ..style = PaintingStyle.stroke
-          ..color = t.hairlineStrong);
-    final line = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5
-      ..color = t.accent;
-    canvas.drawPath(outline, line);
-    canvas.drawLine(top, knob, line);
-    final fill = Paint()..color = t.accent;
-    canvas.drawCircle(knob, 4, fill);
-    for (final h in handles) {
-      canvas.drawRect(Rect.fromCenter(center: h, width: 7, height: 7), fill);
-    }
+          ..color = t.m.lineStrong);
+    paintTwoPassStroke(t.m.sunk, t.m.ink, (paint) {
+      canvas.drawPath(outline, paint);
+      canvas.drawLine(top, knob, paint);
+      canvas.drawCircle(knob, 4, paint);
+      for (final h in handles) {
+        canvas.drawRect(Rect.fromCenter(center: h, width: 7, height: 7), paint);
+      }
+    });
   }
 
   @override

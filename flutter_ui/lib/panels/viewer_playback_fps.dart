@@ -138,19 +138,12 @@ class _ReadingState extends State<_Reading> {
     final (tenths, peak) = reading;
     final t = ThemeScope.of(context).theme;
     return IgnorePointer(
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          color: t.surface0.withValues(alpha: 0.85),
-          borderRadius: BorderRadius.circular(t.m.rSm),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-          child: Text(
-            peak == null
-                ? l10n.viewerPlaybackFps(tenths / 10)
-                : l10n.viewerPlaybackFpsAndGap(tenths / 10, peak / 10),
-            style: t.mono.copyWith(color: t.textPrimary),
-          ),
+      child: GlassChip(
+        child: Text(
+          peak == null
+              ? l10n.viewerPlaybackFps(tenths / 10)
+              : l10n.viewerPlaybackFpsAndGap(tenths / 10, peak / 10),
+          style: t.mono.copyWith(color: t.m.ink),
         ),
       ),
     );
