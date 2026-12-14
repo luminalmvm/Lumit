@@ -259,6 +259,7 @@ Widget keyFieldRow(
   String? suffix,
   double labelWidth = _keyFieldsLabel,
   double? resetTo,
+  Color? labelColour,
   bool keyed = true,
   bool autofocus = false,
   VoidCallback? submitted,
@@ -266,7 +267,7 @@ Widget keyFieldRow(
   required ValueChanged<double> set,
 }) {
   final caption = Text(label,
-      style: t.body,
+      style: labelColour == null ? t.body : t.body.copyWith(color: labelColour),
       maxLines: 1, overflow: TextOverflow.ellipsis);
   final row = Padding(
     padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),

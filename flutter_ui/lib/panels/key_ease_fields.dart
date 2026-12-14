@@ -17,6 +17,7 @@ import 'package:lumit_flutter/src/rust/api/effect/dynamic_side.dart';
 import '../l10n/strings.dart';
 import '../widgets/controls.dart';
 import 'dynamic_ease.dart' show backStrength, defaultDynamicSide, DynamicControls;
+import 'easing_painters.dart' show handleColour;
 import 'graph_key_fields.dart';
 import 'graph_maths.dart';
 
@@ -276,12 +277,14 @@ class DynamicSideWells extends StatefulWidget {
   final BridgeDynamicSide side;
   final String keyPrefix;
   final ValueChanged<BridgeDynamicSide> onChanged;
+  final bool showHandles;
 
   const DynamicSideWells({
     super.key,
     required this.side,
     required this.keyPrefix,
     required this.onChanged,
+    this.showHandles = false,
   });
 
   @override
@@ -305,7 +308,7 @@ class _DynamicSideWellsState extends State<DynamicSideWells> {
     final defaults = defaultDynamicSide(_shown.kind, _shown.direction);
     Widget well(String label, String name, double value, double initial, num min, num max,
             BridgeDynamicSide Function(double v) next,
-            {double scale = 1, int decimals = 2}) =>
+            {int? handle, double scale = 1, int decimals = 2}) =>
         keyFieldRow(
           t, label, '${widget.keyPrefix}-$name',
           (value * scale).clamp(min, max).toDouble(),
@@ -313,6 +316,7 @@ class _DynamicSideWellsState extends State<DynamicSideWells> {
           max: max,
           decimals: decimals,
           labelWidth: _labelWidth,
+          labelColour: widget.showHandles && handle != null ? handleColour(t, handle) : null,
           resetTo: initial * scale,
           live: (v) => setState(() => _shown = next(v / scale)),
           set: (v) {
@@ -331,15 +335,15 @@ class _DynamicSideWellsState extends State<DynamicSideWells> {
       children: [
         well(_shown.swingLabel, 'amplitude', _shown.amplitude, defaults.amplitude,
             min, max, (v) => _shown.withValues(amplitude: v),
-            scale: scale),
+            scale: scale, handle: elastic ? null : 2),
         if (bounce)
           well(_shown.handleLabel(1), 'period', _shown.period, defaults.period, 1, 12,
-              (v) => _shown.withValues(period: v), scale: 10, decimals: 0)
+              (v) => _shown.withValues(period: v), scale: 10, decimals: 0, handle: 1)
         else if (elastic) ...[
           well(_shown.handleLabel(1), 'period', _shown.period, defaults.period, 0.02, 2,
-              (v) => _shown.withValues(period: v)),
+              (v) => _shown.withValues(period: v), handle: 1),
           well(_shown.handleLabel(2), 'damping', _shown.damping, defaults.damping, 0.1, 30,
-              (v) => _shown.withValues(damping: v)),
+              (v) => _shown.withValues(damping: v), handle: 2),
         ],
       ],
     );

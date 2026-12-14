@@ -82,12 +82,15 @@ cubic-bezier** and **Save…**.
 Choose **Bézier**, **Bounce**, **Elastic** or **Back** above the graph. Each keeps
 its last shape while the panel stays open. Choose a tile below the graph for the
 start, end or both ends of a move. A tile applies the shape to the selected spans.
+Each handle carries the first letter of the setting it changes and matches its
+colour below the graph.
 
 - **Bounce**. Drag the bottom handle to change the number of bounces. Drag the
   left handle up to keep more energy after each impact.
-- **Elastic**. Drag the bottom handle right for more oscillations. This shortens
-  **Period**. Drag the left handle up to increase **Damping** so the motion
-  settles sooner. Set **Amplitude** to change the size of the swing.
+- **Elastic**. Drag **P** right to shorten **Period** and fit more swings between
+  the keyframes. A period of 0.25 gives four cycles on an outgoing curve. Drag
+  **D** up to increase **Damping** so the motion settles sooner. **Amplitude**
+  changes the size of the swing. The move still lands on the end keyframe.
 - **Back**. Drag the left handle to change **Overshoot**.
 
 Hold **Shift** to snap the handles to steps. **Escape** cancels a drag.

@@ -6,13 +6,16 @@ import '../theme/theme.dart';
 import 'dynamic_ease.dart';
 import 'easing_curve.dart';
 
+Color handleColour(LumitTheme theme, int handle) =>
+    theme.curve[(handle == 1 ? 3 : 2) % theme.curve.length];
+
 Offset? dynamicHandle(DynamicEasingCurve curve, Rect box, int handle) {
   final side = curve.side;
   if (handle == 1) {
     final x = side.horizontal;
-    return x == null ? null : Offset(box.left + x * box.width, box.bottom + 11);
+    return x == null ? null : Offset(box.left + x * box.width, box.bottom + 16);
   }
-  return Offset(box.left - 7, box.bottom - side.vertical * box.height);
+  return Offset(box.left - 14, box.bottom - side.vertical * box.height);
 }
 
 class EasingBoxPainter extends CustomPainter {
@@ -125,17 +128,18 @@ class EasingBoxPainter extends CustomPainter {
 
     for (final (handle, control) in [(1, p1), (2, p2)]) {
       var p = control;
+      var ink = t.textPrimary;
       if (curve case final DynamicEasingCurve dynamicCurve) {
         final knob = dynamicHandle(dynamicCurve, box, handle);
         if (knob == null) continue;
         p = knob;
-        final colour = t.curve.first;
+        ink = handleColour(t, handle);
         canvas.drawLine(p, handle == 1 ? Offset(p.dx, box.top) : Offset(box.right, p.dy),
-            stem..color = colour.withValues(alpha: lit == handle ? 0.8 : 0.32));
+            stem..color = ink.withValues(alpha: lit == handle ? 0.8 : 0.32));
       }
-      final r = lit == handle ? 6.0 : 4.5;
+      final r = (handles ? 4.5 : 8.0) + (lit == handle ? 1.5 : 0.0);
       canvas.drawCircle(p, r + 1.5, Paint()..color = t.surface0);
-      canvas.drawCircle(p, r, Paint()..color = t.textPrimary);
+      canvas.drawCircle(p, r, Paint()..color = ink);
     }
   }
 

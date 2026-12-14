@@ -40,7 +40,7 @@ import 'dynamic_ease.dart';
 import 'easing_curve.dart';
 import 'easing_painters.dart';
 import 'graph_maths.dart' show minTangentReach;
-import 'key_ease_fields.dart' show DynamicSideWells;
+import 'key_ease_fields.dart' show DynamicLabels, DynamicSideWells;
 import 'timeline_extras_frb.dart' show showMenuAt;
 
 /// A preset's shown name. Kept beside the editor rather than in
@@ -128,15 +128,16 @@ class _Geometry {
 
   const _Geometry._(this.width, this.box);
 
-  factory _Geometry.fit(double width, double maxHeight) {
-    final across = width - 2 * _marginX;
+  factory _Geometry.fit(double width, double maxHeight, {bool labelled = false}) {
+    final left = labelled ? 25.0 : _marginX;
+    final across = width - left - _marginX;
     final tallest = maxHeight / (1 + 2 * easingHandleReach);
     final h = (across * _boxAspect)
         .clamp(_boxMinHeight, tallest < _boxMinHeight ? _boxMinHeight : tallest)
         .toDouble();
     return _Geometry._(
       width,
-      Rect.fromLTWH(_marginX, h * easingHandleReach, across, h),
+      Rect.fromLTWH(left, h * easingHandleReach, across, h),
     );
   }
 
@@ -257,13 +258,7 @@ class _EasingEditorState extends State<EasingEditor>
   String? get _curveName {
     if (_curve case DynamicEasingCurve(:final side)) {
       final handle = _dragging ?? _hovering;
-      if (handle != null) {
-        return switch (side.kind) {
-          BridgeDynamicKind.elastic => handle == 1 ? l10n.easingOscillations : l10n.easingDamping,
-          BridgeDynamicKind.bounce => handle == 1 ? l10n.easingBounces : l10n.easingRebound,
-          BridgeDynamicKind.back => l10n.easingOvershoot,
-        };
-      }
+      if (handle != null) return side.handleLabel(handle);
       return dynamicShapeName(side.kind, side.direction);
     }
     for (final id in [
@@ -561,7 +556,7 @@ class _EasingEditorState extends State<EasingEditor>
   }
 
   List<Widget> _editor(LumitTheme t, double width, double maxHeight) {
-    final g = _geom = _Geometry.fit(width, maxHeight);
+    final g = _geom = _Geometry.fit(width, maxHeight, labelled: _dynamic);
     final apply = widget.onApply;
     return [
       _familiesBar(t),
@@ -656,19 +651,33 @@ class _EasingEditorState extends State<EasingEditor>
               onPointerMove: (e) => _drag(e.localPosition),
               onPointerUp: (_) => _release(),
               onPointerCancel: (_) { _escape.end(); _cancel(); },
-              child: AnimatedBuilder(
-                animation: _play,
-                builder: (context, _) => CustomPaint(
-                  size: Size(g.width, g.height),
-                  painter: EasingBoxPainter(
-                    curve: _curve,
-                    box: g.box,
-                    theme: t,
-                    lit: _dragging ?? _hovering,
-                    playhead: _play.isAnimating ? _time : null,
+              child: Stack(children: [
+                AnimatedBuilder(
+                  animation: _play,
+                  builder: (context, _) => CustomPaint(
+                    size: Size(g.width, g.height),
+                    painter: EasingBoxPainter(
+                      curve: _curve,
+                      box: g.box,
+                      theme: t,
+                      lit: _dragging ?? _hovering,
+                      playhead: _play.isAnimating ? _time : null,
+                    ),
                   ),
                 ),
-              ),
+                if (_curve case final DynamicEasingCurve curve)
+                  for (final handle in [1, 2])
+                    if (dynamicHandle(curve, g.box, handle) case final point?)
+                      Positioned.fromRect(
+                        rect: Rect.fromCenter(center: point, width: 13, height: 13),
+                        child: IgnorePointer(child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: Text(curve.side.handleLabel(handle).characters.first.toUpperCase(),
+                              style: t.mono.copyWith(color: t.surface0, fontSize: 11,
+                                  fontWeight: FontWeight.w700, height: 1)),
+                        )),
+                      ),
+              ]),
             ),
           ),
         ),
@@ -867,6 +876,7 @@ class _EasingEditorState extends State<EasingEditor>
       return DynamicSideWells(
         side: side,
         keyPrefix: 'easing',
+        showHandles: true,
         onChanged: (next) {
           _show(DynamicEasingCurve(next));
           _applyIfLive();

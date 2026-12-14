@@ -2159,10 +2159,6 @@
       "value": { "type": "String" }
     }
   },
-  "easingOscillations": "Oscillations",
-  "@easingOscillations": {
-    "description": "Number of oscillations per easing span"
-  },
   "easingDamping": "Damping",
   "@easingDamping": {
     "description": "How rapidly elastic oscillations fade"
