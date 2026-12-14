@@ -67,9 +67,7 @@ void main() {
   final ids = <String, String>{'byName': 'the name map'};
   final entries = <String, String>{};
   for (final section in sections) {
-    out
-      ..writeln()
-      ..writeln('  // --- ${section['name']} ---');
+    out.writeln();
     for (final glyph in (section['glyphs'] as List).cast<Map<String, dynamic>>()) {
       final name = glyph['name'] as String;
       final id = glyph['id'] as String? ?? _camel(name);
@@ -84,8 +82,6 @@ void main() {
       }
       ids[id] = name;
       entries[name] = id;
-      final comment = glyph['comment'] as String?;
-      if (comment != null) out.writeln('  /// $comment');
       out.writeln(
           '  static const String $id =\n      ${_dartString(_document(glyph['body'] as String))};');
     }
