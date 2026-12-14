@@ -453,6 +453,30 @@ fn a_layer_in_the_scene_keeps_its_own_picture_under_the_particles() {
         cleared < 20,
         "with Composite on original off only the particles draw ({cleared})"
     );
+
+    let mut fx = lumit_core::fx::builtins::instantiate_for_raster("particulate", 1920.0, 1080.0)
+        .expect("particulate is a built-in");
+    for (id, v) in [
+        ("in_scene", EffectValue::Bool(true)),
+        ("composite_on_original", EffectValue::Bool(true)),
+        ("emitter_position_z", f(400.0)),
+        ("particle_speed", f(0.0)),
+        ("particle_size", f(12.0)),
+        ("seed", EffectValue::Seed(7)),
+    ] {
+        set(&mut fx, id, v);
+    }
+    let (mut doc, comp) = project(vec![fx]);
+    let c = Arc::make_mut(&mut doc).comp_mut(comp).expect("the comp");
+    c.layers[0].switches.three_d = true;
+    let (px, w, _) = r
+        .render_rgba(&doc, comp, 30, 1.0)
+        .expect("the scene renders");
+    let middle = ((H / 2 * w + W / 2) * 4) as usize;
+    assert!(
+        px[middle] > 200,
+        "the layer's own solid hid particles beyond its plane"
+    );
 }
 
 #[test]

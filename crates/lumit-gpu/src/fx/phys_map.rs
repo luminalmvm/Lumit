@@ -50,6 +50,12 @@ pub fn map_size(w: u32, h: u32) -> (u32, u32) {
     (side(w), side(h))
 }
 
+pub enum StackBase<'a> {
+    Original([f32; 3]),
+    Plane([f32; 3]),
+    Scene(&'a wgpu::Texture),
+}
+
 impl PhysMap {
     #[must_use]
     pub fn new(ctx: &GpuContext) -> Self {
@@ -227,10 +233,15 @@ impl PhysMap {
     pub fn stack(
         &self,
         ctx: &GpuContext,
-        (under, under_depth): (&wgpu::Texture, Option<&wgpu::Texture>),
-        (plane, mode): ([f32; 3], u32),
+        (under, base): (&wgpu::Texture, StackBase<'_>),
+        mode: u32,
         (over, over_depth): (&wgpu::Texture, &wgpu::Texture),
     ) -> Option<(wgpu::Texture, wgpu::Texture)> {
+        let (plane, under_depth, original) = match base {
+            StackBase::Original(plane) => (plane, None, true),
+            StackBase::Plane(plane) => (plane, None, false),
+            StackBase::Scene(depth) => ([0.0; 3], Some(depth), false),
+        };
         let (w, h) = (over.width(), over.height());
         let size = |t: &wgpu::Texture| (t.width(), t.height()) == (w, h);
         if ctx.working() != self.format
@@ -250,7 +261,7 @@ impl PhysMap {
                 plane[2].to_bits(),
                 f32::to_bits(flat),
                 mode,
-                0,
+                u32::from(original),
                 0,
                 0,
             ]),
