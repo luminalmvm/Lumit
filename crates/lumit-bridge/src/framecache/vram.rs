@@ -64,7 +64,7 @@ mod windows_usage;
 
 #[derive(Default)]
 pub(crate) struct CardCache {
-    pub(crate) applied: Option<usize>,
+    pub(crate) applied: Option<(usize, usize)>,
     #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
     pressure: Pressure,
 }
@@ -73,9 +73,11 @@ impl CardCache {
     pub(crate) fn sync(
         &mut self,
         renderer: &mut HeadlessRenderer,
-        playing: bool,
+        playback: Option<crate::api::composition::BridgePlaybackMode>,
         since_request: std::time::Duration,
     ) -> bool {
+        use crate::api::composition::BridgePlaybackMode;
+        let playing = playback.is_some();
         let ceiling = if renderer.refuses_frames_over_budget() {
             usize::try_from(renderer.governor().vram.budget / 2).unwrap_or(usize::MAX)
         } else {
@@ -97,13 +99,18 @@ impl CardCache {
             let _ = (playing, since_request);
             request
         };
-        if self.applied == Some(budget) {
+        let frames = budget - budget / 4;
+        let intermediates = if playback == Some(BridgePlaybackMode::EveryFrame) {
+            0
+        } else {
+            budget / 4
+        };
+        if self.applied == Some((frames, intermediates)) {
             return false;
         }
-        let intermediates = budget / 4;
         renderer.set_effect_cache_budget(intermediates);
-        renderer.set_frame_texture_budget(budget - intermediates);
-        self.applied = Some(budget);
+        renderer.set_frame_texture_budget(frames);
+        self.applied = Some((frames, intermediates));
         let applied = renderer.frame_texture_stats().1 + renderer.effect_cache_stats().0 .1;
         publish_applied(applied);
         frame_trace::mark(
@@ -183,11 +190,13 @@ impl Pressure {
         frame_trace::mark("card_memory", card.capacity, free, held as u64);
         if active {
             let vram = renderer.governor().vram;
+            frame_trace::mark("card_budget", vram.budget, vram.used, vram.denials);
             let allowance = (card.capacity / 12).min(vram.budget / 4).min(1 << 30);
-            let headroom = free.min(vram.budget.saturating_sub(vram.used));
-            if headroom < card.capacity / 8 || self.reserve > allowance {
+            if free < card.capacity / 8 || vram.pressure.should_trim() || self.reserve > allowance {
                 self.reserve(renderer, 0);
-            } else if headroom >= card.capacity / 8 + allowance {
+            } else if free >= card.capacity / 8 + allowance
+                && vram.budget.saturating_sub(vram.used) >= allowance
+            {
                 self.reserve(renderer, allowance);
             }
         }

@@ -56,7 +56,7 @@ pub(super) fn sync_caches(state: &mut WorkerState) {
     // bar green through a rename, and what makes an undo instantly valid.
     if state.card_cache.sync(
         &mut state.renderer,
-        state.playback.is_some(),
+        state.playback.as_ref().map(|playback| playback.mode),
         state.last_request.elapsed(),
     ) {
         state.fill_exhausted = false;
