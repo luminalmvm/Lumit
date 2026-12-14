@@ -150,6 +150,7 @@ pub struct BridgeGraphNode {
     /// The user's own name for this instance, shown in place of
     /// `label`. Always `None` for the derived boxes.
     pub custom_name: Option<String>,
+    pub part_of: Option<Uuid>,
     /// False draws the border dashed — the `B` badge. Always true for the
     /// derived boxes, which cannot be bypassed.
     pub enabled: bool,
@@ -372,6 +373,7 @@ pub(crate) fn read_layer_graph(layer: &Layer) -> BridgeLayerGraph {
         match_name: String::new(),
         label: graph::SOURCE_LABEL.to_owned(),
         custom_name: None,
+        part_of: None,
         enabled: true,
         // A Text layer's animators are what its Source makes of the words, so
         // their keyable numbers are sockets here, for a driver to move.
@@ -468,6 +470,7 @@ pub(crate) fn read_layer_graph(layer: &Layer) -> BridgeLayerGraph {
             // not installed) draws under its own key rather than under nothing.
             label: schema.map_or_else(|| effect.effect.match_name.clone(), |s| s.label.to_owned()),
             custom_name: effect.custom_name.clone(),
+            part_of: lumit_core::fx::effects::particulate::systems::part_of(effect),
             enabled: effect.enabled,
             inputs,
             // The picture, always — plus whatever **data** outputs the effect's
@@ -500,6 +503,7 @@ pub(crate) fn read_layer_graph(layer: &Layer) -> BridgeLayerGraph {
         match_name: String::new(),
         label: graph::OUT_LABEL.to_owned(),
         custom_name: None,
+        part_of: None,
         enabled: true,
         inputs: vec![
             // Unplugged, the layer draws nothing - the one
@@ -529,6 +533,7 @@ pub(crate) fn read_layer_graph(layer: &Layer) -> BridgeLayerGraph {
             match_name: driver.effect.match_name.clone(),
             label: schema.map_or_else(|| driver.effect.match_name.clone(), |s| s.label.to_owned()),
             custom_name: driver.custom_name.clone(),
+            part_of: None,
             enabled: driver.enabled,
             // The parameter sockets, then the signature's **data inputs** — the
             // wire-only ones with no stored value and no panel row, of

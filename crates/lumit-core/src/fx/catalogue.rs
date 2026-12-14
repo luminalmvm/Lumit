@@ -86,6 +86,7 @@ use super::effects::{
     blur::{Blur, BlurDef},
     brightness::{Brightness, BrightnessDef},
     broadcast_safe::{BroadcastSafe, BroadcastSafeDef},
+    camera_sensor::{CameraSensor, CameraSensorDef},
     camera_track::{CameraTrack, CameraTrackDef},
     card_wipe::{CardWipe, CardWipeDef},
     cdl::{Cdl, CdlDef},
@@ -128,6 +129,7 @@ use super::effects::{
     flash::{Flash, FlashDef},
     flicker::{Flicker, FlickerDef},
     flow_points::{FlowPoints, FlowPointsDef},
+    force::{Force, ForceDef},
     fractal_noise::{FractalNoise, FractalNoiseDef},
     gamma::{Gamma, GammaDef},
     glow::{Glow, GlowDef},
@@ -143,9 +145,11 @@ use super::effects::{
     iris_wipe::{IrisWipe, IrisWipeDef},
     jolt::{Jolt, JoltDef},
     label_points::{LabelPoints, LabelPointsDef},
+    lens_aberrations::{LensAberrations, LensAberrationsDef},
     lens_dirt::{LensDirt, LensDirtDef},
     lens_distort::{LensDistort, LensDistortDef},
     lens_flare::{LensFlare, LensFlareDef},
+    lens_scatter::{LensScatter, LensScatterDef},
     levels::{Levels, LevelsDef},
     light_leak::{LightLeak, LightLeakDef},
     light_rays::{LightRays, LightRaysDef},
@@ -281,6 +285,9 @@ crate::catalogue![
     // Crop, beside Transform: the two halves of Vegas's Pan/Crop.
     CropDef => Crop,
     GlowDef => Glow,
+    LensScatterDef => LensScatter,
+    LensAberrationsDef => LensAberrations,
+    CameraSensorDef => CameraSensor,
     LightLeakDef => LightLeak,
     FlickerDef => Flicker,
     ShakeDef => Shake,
@@ -332,6 +339,7 @@ crate::catalogue![
     // family is for, and it is the first entry to declare a data output
     // beside its picture.
     ParticulateDef => Particulate,
+    ForceDef => Force,
     ShatterBurstDef => ShatterBurst,
     // The generators, beside it and for the same reason:
     // they make points rather than pixels, and declare the same Points output.

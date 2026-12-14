@@ -14,7 +14,7 @@ impl Realiser<'_> {
     pub fn realise_scene_depth(
         &self,
         n: &crate::draw::NestedInputDraw,
-        capture: Option<&mut Option<lumit_gpu::fx::lens_blur::SceneLayers>>,
+        capture: Option<&mut Option<lumit_gpu::fx::lens_blur_rays::SceneLayers>>,
     ) -> wgpu::Texture {
         if let Some(fitted) = self.within_limit(n.width, n.height) {
             return fitted.realise_scene_depth(n, capture);

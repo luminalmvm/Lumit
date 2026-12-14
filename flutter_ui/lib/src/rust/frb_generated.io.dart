@@ -62,6 +62,10 @@ import 'api/multicam/grid.dart';
 import 'api/multicam/make.dart';
 import 'api/new_keys.dart';
 import 'api/orient.dart';
+import 'api/particle_design.dart';
+import 'api/particle_systems.dart';
+import 'api/particle_wires.dart';
+import 'api/particles.dart';
 import 'api/planes.dart';
 import 'api/plugin_questions.dart';
 import 'api/presets.dart';
@@ -299,6 +303,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dynamic raw);
 
   @protected
+  BridgeCameraLensChoice dco_decode_box_autoadd_bridge_camera_lens_choice(
+      dynamic raw);
+
+  @protected
   BridgeCameraPose dco_decode_box_autoadd_bridge_camera_pose(dynamic raw);
 
   @protected
@@ -499,6 +507,15 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   BridgeParagraphStyle dco_decode_box_autoadd_bridge_paragraph_style(
       dynamic raw);
+
+  @protected
+  BridgeParticleCount dco_decode_box_autoadd_bridge_particle_count(dynamic raw);
+
+  @protected
+  BridgeParticleDrag dco_decode_box_autoadd_bridge_particle_drag(dynamic raw);
+
+  @protected
+  BridgeParticleWires dco_decode_box_autoadd_bridge_particle_wires(dynamic raw);
 
   @protected
   BridgePlaneFailure dco_decode_box_autoadd_bridge_plane_failure(dynamic raw);
@@ -862,6 +879,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeCameraLens dco_decode_bridge_camera_lens(dynamic raw);
+
+  @protected
+  BridgeCameraLensChoice dco_decode_bridge_camera_lens_choice(dynamic raw);
 
   @protected
   BridgeCameraLink dco_decode_bridge_camera_link(dynamic raw);
@@ -1374,6 +1394,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeLensLine dco_decode_bridge_lens_line(dynamic raw);
 
   @protected
+  BridgeLensOption dco_decode_bridge_lens_option(dynamic raw);
+
+  @protected
   BridgeLensRay dco_decode_bridge_lens_ray(dynamic raw);
 
   @protected
@@ -1600,6 +1623,27 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeParamValue dco_decode_bridge_param_value(dynamic raw);
+
+  @protected
+  BridgeParticleCount dco_decode_bridge_particle_count(dynamic raw);
+
+  @protected
+  BridgeParticleDrag dco_decode_bridge_particle_drag(dynamic raw);
+
+  @protected
+  BridgeParticleHandle dco_decode_bridge_particle_handle(dynamic raw);
+
+  @protected
+  BridgeParticlePreset dco_decode_bridge_particle_preset(dynamic raw);
+
+  @protected
+  BridgeParticlePreview dco_decode_bridge_particle_preview(dynamic raw);
+
+  @protected
+  BridgeParticleValue dco_decode_bridge_particle_value(dynamic raw);
+
+  @protected
+  BridgeParticleWires dco_decode_bridge_particle_wires(dynamic raw);
 
   @protected
   BridgePickMode dco_decode_bridge_pick_mode(dynamic raw);
@@ -2517,6 +2561,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   List<BridgeLensLine> dco_decode_list_bridge_lens_line(dynamic raw);
 
   @protected
+  List<BridgeLensOption> dco_decode_list_bridge_lens_option(dynamic raw);
+
+  @protected
   List<BridgeLensRay> dco_decode_list_bridge_lens_ray(dynamic raw);
 
   @protected
@@ -2577,6 +2624,17 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeParamValue> dco_decode_list_bridge_param_value(dynamic raw);
+
+  @protected
+  List<BridgeParticleHandle> dco_decode_list_bridge_particle_handle(
+      dynamic raw);
+
+  @protected
+  List<BridgeParticlePreset> dco_decode_list_bridge_particle_preset(
+      dynamic raw);
+
+  @protected
+  List<BridgeParticleValue> dco_decode_list_bridge_particle_value(dynamic raw);
 
   @protected
   List<BridgePort> dco_decode_list_bridge_port(dynamic raw);
@@ -2792,6 +2850,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   List<Float32List> dco_decode_list_list_prim_f_32_strict(dynamic raw);
 
   @protected
+  List<Float64List> dco_decode_list_list_prim_f_64_strict(dynamic raw);
+
+  @protected
   List<Uint8List> dco_decode_list_list_prim_u_8_strict(dynamic raw);
 
   @protected
@@ -2913,6 +2974,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dynamic raw);
 
   @protected
+  BridgeCameraLensChoice? dco_decode_opt_box_autoadd_bridge_camera_lens_choice(
+      dynamic raw);
+
+  @protected
   BridgeCameraPose? dco_decode_opt_box_autoadd_bridge_camera_pose(dynamic raw);
 
   @protected
@@ -2971,6 +3036,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeExpressionRow? dco_decode_opt_box_autoadd_bridge_expression_row(
+      dynamic raw);
+
+  @protected
+  BridgeFrameOverBudget? dco_decode_opt_box_autoadd_bridge_frame_over_budget(
       dynamic raw);
 
   @protected
@@ -3044,6 +3113,18 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeOrientTurn? dco_decode_opt_box_autoadd_bridge_orient_turn(dynamic raw);
+
+  @protected
+  BridgeParticleCount? dco_decode_opt_box_autoadd_bridge_particle_count(
+      dynamic raw);
+
+  @protected
+  BridgeParticleDrag? dco_decode_opt_box_autoadd_bridge_particle_drag(
+      dynamic raw);
+
+  @protected
+  BridgeParticleWires? dco_decode_opt_box_autoadd_bridge_particle_wires(
+      dynamic raw);
 
   @protected
   BridgePlaneFailure? dco_decode_opt_box_autoadd_bridge_plane_failure(
@@ -3222,6 +3303,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   Float64List? dco_decode_opt_list_prim_f_64_strict(dynamic raw);
+
+  @protected
+  Uint32List? dco_decode_opt_list_prim_u_32_strict(dynamic raw);
 
   @protected
   Uint8List? dco_decode_opt_list_prim_u_8_strict(dynamic raw);
@@ -3450,6 +3534,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeCameraChannels sse_decode_box_autoadd_bridge_camera_channels(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeCameraLensChoice sse_decode_box_autoadd_bridge_camera_lens_choice(
       SseDeserializer deserializer);
 
   @protected
@@ -3696,6 +3784,18 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeParagraphStyle sse_decode_box_autoadd_bridge_paragraph_style(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeParticleCount sse_decode_box_autoadd_bridge_particle_count(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeParticleDrag sse_decode_box_autoadd_bridge_particle_drag(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeParticleWires sse_decode_box_autoadd_bridge_particle_wires(
       SseDeserializer deserializer);
 
   @protected
@@ -4133,6 +4233,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeCameraLens sse_decode_bridge_camera_lens(SseDeserializer deserializer);
+
+  @protected
+  BridgeCameraLensChoice sse_decode_bridge_camera_lens_choice(
+      SseDeserializer deserializer);
 
   @protected
   BridgeCameraLink sse_decode_bridge_camera_link(SseDeserializer deserializer);
@@ -4727,6 +4831,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeLensLine sse_decode_bridge_lens_line(SseDeserializer deserializer);
 
   @protected
+  BridgeLensOption sse_decode_bridge_lens_option(SseDeserializer deserializer);
+
+  @protected
   BridgeLensRay sse_decode_bridge_lens_ray(SseDeserializer deserializer);
 
   @protected
@@ -4985,6 +5092,34 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeParamValue sse_decode_bridge_param_value(SseDeserializer deserializer);
+
+  @protected
+  BridgeParticleCount sse_decode_bridge_particle_count(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeParticleDrag sse_decode_bridge_particle_drag(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeParticleHandle sse_decode_bridge_particle_handle(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeParticlePreset sse_decode_bridge_particle_preset(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeParticlePreview sse_decode_bridge_particle_preview(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeParticleValue sse_decode_bridge_particle_value(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeParticleWires sse_decode_bridge_particle_wires(
+      SseDeserializer deserializer);
 
   @protected
   BridgePickMode sse_decode_bridge_pick_mode(SseDeserializer deserializer);
@@ -6073,6 +6208,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  List<BridgeLensOption> sse_decode_list_bridge_lens_option(
+      SseDeserializer deserializer);
+
+  @protected
   List<BridgeLensRay> sse_decode_list_bridge_lens_ray(
       SseDeserializer deserializer);
 
@@ -6149,6 +6288,18 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeParamValue> sse_decode_list_bridge_param_value(
+      SseDeserializer deserializer);
+
+  @protected
+  List<BridgeParticleHandle> sse_decode_list_bridge_particle_handle(
+      SseDeserializer deserializer);
+
+  @protected
+  List<BridgeParticlePreset> sse_decode_list_bridge_particle_preset(
+      SseDeserializer deserializer);
+
+  @protected
+  List<BridgeParticleValue> sse_decode_list_bridge_particle_value(
       SseDeserializer deserializer);
 
   @protected
@@ -6423,6 +6574,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  List<Float64List> sse_decode_list_list_prim_f_64_strict(
+      SseDeserializer deserializer);
+
+  @protected
   List<Uint8List> sse_decode_list_list_prim_u_8_strict(
       SseDeserializer deserializer);
 
@@ -6558,6 +6713,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeCameraLensChoice? sse_decode_opt_box_autoadd_bridge_camera_lens_choice(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeCameraPose? sse_decode_opt_box_autoadd_bridge_camera_pose(
       SseDeserializer deserializer);
 
@@ -6628,6 +6787,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeExpressionRow? sse_decode_opt_box_autoadd_bridge_expression_row(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeFrameOverBudget? sse_decode_opt_box_autoadd_bridge_frame_over_budget(
       SseDeserializer deserializer);
 
   @protected
@@ -6712,6 +6875,18 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeOrientTurn? sse_decode_opt_box_autoadd_bridge_orient_turn(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeParticleCount? sse_decode_opt_box_autoadd_bridge_particle_count(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeParticleDrag? sse_decode_opt_box_autoadd_bridge_particle_drag(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeParticleWires? sse_decode_opt_box_autoadd_bridge_particle_wires(
       SseDeserializer deserializer);
 
   @protected
@@ -6914,6 +7089,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   Float64List? sse_decode_opt_list_prim_f_64_strict(
+      SseDeserializer deserializer);
+
+  @protected
+  Uint32List? sse_decode_opt_list_prim_u_32_strict(
       SseDeserializer deserializer);
 
   @protected
@@ -7141,6 +7320,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_camera_channels(
       BridgeCameraChannels self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_camera_lens_choice(
+      BridgeCameraLensChoice self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_camera_pose(
@@ -7393,6 +7576,18 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_paragraph_style(
       BridgeParagraphStyle self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_particle_count(
+      BridgeParticleCount self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_particle_drag(
+      BridgeParticleDrag self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_particle_wires(
+      BridgeParticleWires self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_plane_failure(
@@ -7850,6 +8045,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_camera_lens(
       BridgeCameraLens self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_camera_lens_choice(
+      BridgeCameraLensChoice self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_camera_link(
@@ -8512,6 +8711,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeLensLine self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_lens_option(
+      BridgeLensOption self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_lens_ray(BridgeLensRay self, SseSerializer serializer);
 
   @protected
@@ -8806,6 +9009,34 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_param_value(
       BridgeParamValue self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_particle_count(
+      BridgeParticleCount self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_particle_drag(
+      BridgeParticleDrag self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_particle_handle(
+      BridgeParticleHandle self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_particle_preset(
+      BridgeParticlePreset self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_particle_preview(
+      BridgeParticlePreview self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_particle_value(
+      BridgeParticleValue self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_particle_wires(
+      BridgeParticleWires self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_pick_mode(
@@ -9976,6 +10207,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       List<BridgeLensLine> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_bridge_lens_option(
+      List<BridgeLensOption> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_bridge_lens_ray(
       List<BridgeLensRay> self, SseSerializer serializer);
 
@@ -10054,6 +10289,18 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_list_bridge_param_value(
       List<BridgeParamValue> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_bridge_particle_handle(
+      List<BridgeParticleHandle> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_bridge_particle_preset(
+      List<BridgeParticlePreset> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_bridge_particle_value(
+      List<BridgeParticleValue> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_bridge_port(
@@ -10332,6 +10579,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       List<Float32List> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_list_prim_f_64_strict(
+      List<Float64List> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_list_prim_u_8_strict(
       List<Uint8List> self, SseSerializer serializer);
 
@@ -10469,6 +10720,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeCameraChannels? self, SseSerializer serializer);
 
   @protected
+  void sse_encode_opt_box_autoadd_bridge_camera_lens_choice(
+      BridgeCameraLensChoice? self, SseSerializer serializer);
+
+  @protected
   void sse_encode_opt_box_autoadd_bridge_camera_pose(
       BridgeCameraPose? self, SseSerializer serializer);
 
@@ -10539,6 +10794,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_expression_row(
       BridgeExpressionRow? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_frame_over_budget(
+      BridgeFrameOverBudget? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_graph_point(
@@ -10623,6 +10882,18 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_orient_turn(
       BridgeOrientTurn? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_particle_count(
+      BridgeParticleCount? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_particle_drag(
+      BridgeParticleDrag? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_particle_wires(
+      BridgeParticleWires? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_plane_failure(
@@ -10824,6 +11095,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_list_prim_f_64_strict(
       Float64List? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_list_prim_u_32_strict(
+      Uint32List? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_list_prim_u_8_strict(

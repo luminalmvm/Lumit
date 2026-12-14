@@ -64,6 +64,7 @@ import '../state/comp_time.dart' show timeOfFrame;
 import '../state/dock.dart';
 import '../state/drag_payloads.dart';
 import '../state/external_links.dart' show effectManualUrl, openExternalLink;
+import 'particulate_systems.dart' show graphSystemTitle;
 import 'timeline_outline_row_frb.dart' show showLayerRowMenu;
 import '../state/staged_edit.dart';
 import '../state/settings.dart' show InterfaceSettings;
@@ -688,8 +689,8 @@ GraphLayout _layoutOf(
         key: key,
         title: node.node is BridgeNodeRef_Source
             ? layerName
-            : engineLabel(node.label),
-        customName: node.customName,
+            : graphSystemTitle(node, graph.nodes) ?? engineLabel(node.label),
+        customName: node.partOf == null ? node.customName : null,
         kicker: null,
         enabled: node.enabled,
         tick: !derived,

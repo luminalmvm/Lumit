@@ -31,10 +31,13 @@ shows the same dirt.
 | Parameter | Control | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
 | **Intensity** | Slider | 0 to 2; higher | 0.35 | - |
+| **Ignore camera lens** | Checkbox | On or off | Off | - |
 | **F-stop** | Slider | 0.95 to 22; down to 0.7 and up to 32 | 2.8 | - |
 | **Focus distance (m)** | Slider | 0.3 to 100; down to 0.05 and higher | 100 | - |
 | **Dirt scale** | Slider | 25 to 400; down to 5 and up to 2000 | 100 | Per cent |
 | **Glass curvature** | Slider | -1 to 1; down to -2 and up to 2 | 0.3 | - |
+| **Distance (mm)** | Slider | 0 to 150; up to 1000 | 0 | - |
+| **Pattern** | Layer | Any layer in the composition | None | - |
 | **Dust** | Slider | 0 to 1 | 0.35 | - |
 | **Grit** | Slider | 0 to 1 | 0.2 | - |
 | **Hairs** | Slider | 0 to 1 | 0 | - |
@@ -63,7 +66,7 @@ shows the same dirt.
 
 In the Effect Controls panel:
 
-- **Dirt** groups **Dust**, **Grit**, **Hairs**, **Smudges**, **Haze**, **Scratches**, **Droplets**, **Refraction**.
+- **Dirt** groups **Pattern**, **Dust**, **Grit**, **Hairs**, **Smudges**, **Haze**, **Scratches**, **Droplets**, **Refraction**.
 - **Iris** groups **Blades**, **Roundness**, **Rotation**, and starts closed.
 - **Light** groups **Threshold**, **Spread**, **Ambient**, and starts closed.
 - **Colour** groups **Colour**, **Tint**, **Second tint**, **Colour variation**, and starts closed.
@@ -75,6 +78,8 @@ In the Effect Controls panel:
 ## What each control does
 
 - **Intensity**: how bright the lit dirt is.
+- **Ignore camera lens**: F-stop and Focus distance (m) keep their own values. See
+  [The camera's lens](/use/camera/#the-cameras-lens).
 - **F-stop**: how far out of focus the glass is. In a [node graph](/use/node-graphs/), wire
   Depth of field pro's **F-stop** here to follow it.
 - **Focus distance (m)**: where the lens is focused. Focusing close brings the dirt a little
@@ -84,9 +89,14 @@ In the Effect Controls panel:
   as the glass turns away, and spreads out on dished glass below 0. Type up to 2 for the hard
   bend of a fisheye's front glass. Wire Depth of field pro's
   **Glass curvature** here to follow its lens.
+- **Distance (mm)**: how far in front of the lens the dirty glass sits. 0 is the front
+  glass, 50 to 150 a filter in a matte box. Farther away, the dirt is sharper.
 
 The **Dirt** group:
 
+- **Pattern**: a layer whose picture is the dirt, in place of the dust, grit, hairs,
+  smudges, haze and scratches. It is centred on the frame, sized by **Dirt scale** and
+  tinted by **Tint**.
 - **Dust**, **Grit**, **Hairs**, **Smudges**, **Haze**, **Scratches** and **Droplets**: how
   much of each is on the glass. Dust sits on several surfaces, so its discs come in many
   sizes and turn into cat's eyes towards the frame's edge. Grit and hairs sit near the

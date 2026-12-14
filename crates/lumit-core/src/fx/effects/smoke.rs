@@ -348,6 +348,7 @@ impl EffectDef for SmokeDef {
         &[
             EffectPreset {
                 name: "Fire",
+                scope: None,
                 values: &[
                     ("emit_size", V::Float(40.0)),
                     ("density", V::Float(30.0)),
@@ -359,6 +360,7 @@ impl EffectDef for SmokeDef {
             },
             EffectPreset {
                 name: "Candle",
+                scope: None,
                 values: &[
                     ("emit_size", V::Float(12.0)),
                     ("density", V::Float(0.0)),
@@ -373,6 +375,7 @@ impl EffectDef for SmokeDef {
             },
             EffectPreset {
                 name: "Torch",
+                scope: None,
                 values: &[
                     ("emit_size", V::Float(14.0)),
                     ("density", V::Float(20.0)),
@@ -385,6 +388,7 @@ impl EffectDef for SmokeDef {
             },
             EffectPreset {
                 name: "Explosion",
+                scope: None,
                 values: &[
                     ("emit_size", V::Float(35.0)),
                     (
@@ -410,6 +414,7 @@ impl EffectDef for SmokeDef {
             },
             EffectPreset {
                 name: "Smoke",
+                scope: None,
                 values: &[
                     ("emit_size", V::Float(35.0)),
                     ("density", V::Float(120.0)),
@@ -602,7 +607,7 @@ pub fn definition(
         for e in source
             .effects
             .iter()
-            .filter(|e| e.effect.match_name == "particulate")
+            .filter(|e| e.enabled && e.effect.match_name == "particulate")
         {
             h.update(&crate::fx::points::stepped::sim::definition(
                 doc, comp, source, e,
@@ -806,6 +811,20 @@ mod tests {
         let mut scaled = layer.clone();
         scaled.transform.scale_x = crate::anim::Property::fixed(50.0);
         assert_ne!(walk, name(&e, &scaled), "a different shape of grid");
+        let mut source = layer.clone();
+        source.id = uuid::Uuid::now_v7();
+        source.effects = vec![crate::fx::builtins::instantiate("particulate").unwrap()];
+        let mut fed = e.clone();
+        for (id, v) in [
+            ("emit_from", EffectValue::Choice(1)),
+            ("emit_layer", EffectValue::Layer(Some(source.id))),
+        ] {
+            fed.params.iter_mut().find(|p| p.id == id).unwrap().value = v;
+        }
+        c.layers.push(source);
+        let lit = definition(&doc, &c, &layer, &fed);
+        c.layers[1].effects[0].enabled = false;
+        assert_ne!(lit, definition(&doc, &c, &layer, &fed), "a muted source");
     }
 
     #[test]

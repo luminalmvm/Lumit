@@ -160,6 +160,7 @@ impl EffectDef for BlockGlitchDef {
         use crate::fx::presets::PresetValue::Keys;
         &[crate::fx::presets::EffectPreset {
             name: "Hit",
+            scope: None,
             values: &[("intensity", Keys(&[(0.0, 0.0), (0.1, 1.0), (0.35, 0.0)]))],
         }]
     }

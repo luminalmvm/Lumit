@@ -509,11 +509,9 @@ pub(super) fn layer_set(host: &dyn Host, a: SetArgs) -> Result<Value, ScriptErro
         });
     }
     if let Some(three_d) = a.three_d {
-        ops.push(Op::SetLayerThreeD {
-            comp: c,
-            layer,
-            three_d,
-        });
+        ops.push(lumit_core::fx::effects::particulate::rows::set_three_d(
+            c, found, three_d,
+        ));
     }
     if let Some(index) = a.index {
         ops.push(Op::ReorderLayer {
@@ -529,7 +527,7 @@ pub(super) fn layer_set(host: &dyn Host, a: SetArgs) -> Result<Value, ScriptErro
         ops.push(Op::SetCameraSettings {
             comp: c,
             layer,
-            settings: lumit_core::model::CameraSettings {
+            settings: lumit_core::camera_options::CameraSettings {
                 two_node,
                 ..options.settings()
             },

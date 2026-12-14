@@ -22,6 +22,7 @@ use views::{close_view, ground_of, set_view, viewed_kept, viewed_through, Viewed
 #[cfg(target_arch = "wasm32")]
 use web::{sample_pixels, trace_scope};
 
+mod ahead;
 mod cut;
 mod dropper;
 mod frame_watch;
@@ -207,6 +208,8 @@ pub struct WorkerState {
     /// backup has nothing to copy ([`idle_backup`]). Cleared whenever a frame
     /// is banked or the disk tier is re-opened, since either can make work.
     backup_exhausted: bool,
+    ahead_done: bool,
+    ahead_turn: bool,
     /// When to ask again whether the graphics card is back, while a rebuild
     /// has left the renderer on a CPU rasteriser; `None` on a card, or when
     /// the session began on the rasteriser ([`return_to_hardware`]).
@@ -690,6 +693,7 @@ fn sync_disk(state: &mut WorkerState) {
     if clears != state.seen_disk_clears {
         state.seen_disk_clears = clears;
         _ = state.disk.tx.send(lumit_render::diskio::Cmd::Clear);
+        lumit_render::sim::spill::clear();
     }
     let (disk_used, disk_entries) = state.disk.stats();
     crate::framecache::disk::publish(disk_used, disk_entries);
@@ -3066,12 +3070,12 @@ fn build_viewer_renderer(
             .unwrap_or_else(|e| e.into_inner())
             .0;
     }
-    // No renderer means no Viewer, but the editor itself stays usable — the
-    // worker just stops instead of taking the process down with it.
     crate::framecache::real::note_floor();
     if lumit_budget::machine().0 == 0 {
         crate::framecache::governor::publish_machine();
     }
+    lumit_render::shader_cache::open();
+    let _ = std::thread::Builder::new().spawn(crate::api::presets::shipped_dir);
     let mut renderer = match pool.parked.take() {
         Some(set) => HeadlessRenderer::reusing(set),
         None => {
@@ -3415,6 +3419,8 @@ fn worker_loop(
         bar_published_at: crate::turns::long_ago(BAR_MIN_INTERVAL),
         fill_exhausted: true,
         backup_exhausted: true,
+        ahead_done: true,
+        ahead_turn: false,
         hardware_check: None,
         last_request: web_time::Instant::now(),
         bakes_seen: 0,
@@ -3588,7 +3594,7 @@ fn one_turn(
     } else {
         // Idle work of any kind means come back soon; with none left, wait
         // long enough that an idle editor costs nothing.
-        let wait = if state.fill_exhausted && state.backup_exhausted {
+        let wait = if state.fill_exhausted && state.backup_exhausted && state.ahead_done {
             std::time::Duration::from_millis(200)
         } else {
             std::time::Duration::from_millis(2)
@@ -3611,6 +3617,7 @@ fn one_turn(
                 let rest = after.unwrap_or(std::time::Duration::from_millis(200));
                 let lull = state.last_request.elapsed() >= rest;
                 if lull {
+                    state.renderer.warm_shaders();
                     // The numbers for the frame on screen, if a tier served
                     // it unmeasured — before the fill, so the column
                     // fills one idle turn after the picture.
@@ -3627,6 +3634,10 @@ fn one_turn(
                     // tier stayed empty.
                     if !state.backup_exhausted {
                         idle_backup(state);
+                    }
+                    state.ahead_turn = !state.ahead_turn;
+                    if !state.ahead_done && (state.fill_exhausted || state.ahead_turn) {
+                        ahead::read_sims_ahead(state);
                     }
                     // Nothing left to draw, so nothing needs the compositor's
                     // multisample attachment either.
@@ -3650,6 +3661,7 @@ fn one_turn(
     };
     if let Some(request) = request {
         state.last_request = web_time::Instant::now();
+        state.ahead_done = false;
         // No second sync before serving. There used to be one, and it
         // mattered: a commit landing while the worker was parked in `recv`
         // retired every held frame, and the sync at the top of the turn had
@@ -5837,6 +5849,8 @@ mod tests {
             bar_published_at: std::time::Instant::now() - super::BAR_MIN_INTERVAL,
             fill_exhausted: true,
             backup_exhausted: true,
+            ahead_done: true,
+            ahead_turn: false,
             hardware_check: None,
             last_request: std::time::Instant::now(),
             bakes_seen: 0,

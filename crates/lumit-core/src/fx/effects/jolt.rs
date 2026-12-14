@@ -516,6 +516,7 @@ impl EffectDef for JoltDef {
         &[
             EffectPreset {
                 name: "Camera kick",
+                scope: None,
                 values: &[
                     ("rate", PresetValue::Float(1.0)),
                     ("ease_out", PresetValue::Float(8.0)),
@@ -530,6 +531,7 @@ impl EffectDef for JoltDef {
             },
             EffectPreset {
                 name: "Glitch hit",
+                scope: None,
                 values: &[
                     ("rate", PresetValue::Float(4.0)),
                     ("ease_out", PresetValue::Float(2.0)),
@@ -545,6 +547,7 @@ impl EffectDef for JoltDef {
             },
             EffectPreset {
                 name: "Light flicker",
+                scope: None,
                 values: &[
                     ("rate", PresetValue::Float(6.0)),
                     ("ease_out", PresetValue::Float(3.0)),
@@ -557,6 +560,7 @@ impl EffectDef for JoltDef {
             },
             EffectPreset {
                 name: "Time stutter",
+                scope: None,
                 values: &[
                     ("rate", PresetValue::Float(3.0)),
                     ("ease_out", PresetValue::Float(3.0)),
@@ -570,6 +574,7 @@ impl EffectDef for JoltDef {
             },
             EffectPreset {
                 name: "Beat pulse",
+                scope: None,
                 values: &[
                     ("trigger", PresetValue::Choice(2)),
                     ("ease_out", PresetValue::Float(8.0)),

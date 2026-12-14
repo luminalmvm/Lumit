@@ -1,5 +1,5 @@
 // Lens flare ghost blur (docs/08 §3.27): one direction of a
-// separable box blur over the flare buffer — FlareSim's Ghost Blur, run
+// separable box blur over the flare buffer, run
 // horizontal + vertical × 3 passes to approximate a Gaussian. A touch of
 // out-of-focus softness that also hides quad-grid facets at low qualities.
 //

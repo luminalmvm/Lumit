@@ -4,9 +4,9 @@
 //! one is a line beside the controls it sets.
 //!
 //! Applying one sets the effect it is picked on. Every control goes back to
-//! its default first, so a preset looks the same whatever was there before,
-//! except the layers it reads, which the preset knows nothing about. Keyframes
-//! are laid from the playhead, so a reveal or a hide lands where it is wanted.
+//! its default first, or only the ones in its scope, so it looks the same
+//! whatever was there before, except the layers it reads. Keyframes are laid
+//! from the playhead, so a reveal or a hide lands where it is wanted.
 
 use crate::anim::{Animation, Keyframe, Property, SideInterp, EASY_EASE};
 use crate::model::{EffectInstance, EffectValue};
@@ -18,6 +18,7 @@ pub struct EffectPreset {
     pub name: &'static str,
     /// The controls it sets, by id. Anything left out is at its default.
     pub values: &'static [(&'static str, PresetValue)],
+    pub scope: Option<&'static [&'static str]>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -35,11 +36,10 @@ pub enum PresetValue {
     KeysOut(&'static [(f64, f64)]),
 }
 
-/// The presets `match_name` ships with. Empty for an effect with none, and
-/// for one this build does not know.
 #[must_use]
-pub fn presets(match_name: &str) -> &'static [EffectPreset] {
-    crate::fx::builtins::def(match_name).map_or(&[], |d| d.presets())
+pub fn presets(inst: &EffectInstance) -> &'static [EffectPreset] {
+    let name = inst.effect.match_name.as_str();
+    crate::fx::builtins::def(name).map_or(&[], |d| d.presets())
 }
 
 /// Set `inst` to `preset`, with any keyframes starting at layer time `at`, on
@@ -71,8 +71,9 @@ pub fn apply_over(
             || id == crate::fx::schema::MATTE_CHANNEL_PARAM
             || kept.contains(&id)
     };
+    let owned = |id: &str| preset.scope.is_none_or(|rows| rows.contains(&id));
     for p in &mut inst.params {
-        if keeps(&p.id, &p.value) {
+        if keeps(&p.id, &p.value) || !owned(&p.id) {
             continue;
         }
         if let Some(d) = fresh.params.iter().find(|d| d.id == p.id) {
@@ -152,6 +153,14 @@ mod tests {
         for (def, presets) in defs.map(|d| (d, d.presets())).chain(looks) {
             let schema = def.schema();
             for preset in presets {
+                for id in preset.scope.unwrap_or_default() {
+                    assert!(
+                        schema.params.iter().any(|p| p.id == *id),
+                        "{} preset {:?} owns {id}",
+                        schema.match_name,
+                        preset.name
+                    );
+                }
                 for (id, value) in preset.values {
                     let row = schema.params.iter().find(|p| p.id == *id);
                     let fits = match (row.map(|r| &r.kind), value) {
@@ -196,5 +205,43 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn a_scoped_preset_leaves_other_rows_alone() {
+        let set = |inst: &mut EffectInstance, id: &str, v: f64| {
+            let p = inst.params.iter_mut().find(|p| p.id == id).unwrap();
+            p.value = EffectValue::Float(Property::fixed(v));
+        };
+        let get = |inst: &EffectInstance, id: &str| match &inst
+            .params
+            .iter()
+            .find(|p| p.id == id)
+            .unwrap()
+            .value
+        {
+            EffectValue::Float(p) => p.value_at(0.0),
+            _ => f64::NAN,
+        };
+        let mut inst = crate::fx::builtins::instantiate("particulate").unwrap();
+        for (id, v) in [
+            ("emitter_position_x", 123.0),
+            ("particle_size", 9.0),
+            ("force_strength", 77.0),
+            ("weight", 5.0),
+        ] {
+            set(&mut inst, id, v);
+        }
+        assert!(!presets(&inst).is_empty());
+        let physical =
+            crate::fx::builtins::instantiate_for_raster("particulate", 1.0, 1.0).unwrap();
+        let pick = |name| *presets(&physical).iter().find(|p| p.name == name).unwrap();
+        apply(&mut inst, &pick("Burst"), Rational::ZERO, (1920.0, 1080.0));
+        apply(&mut inst, &pick("Float"), Rational::ZERO, (1920.0, 1080.0));
+        assert_eq!(get(&inst, "emitter_position_x"), 123.0);
+        assert_eq!(get(&inst, "particle_size"), 9.0);
+        assert_eq!(get(&inst, "physical_rate"), 260_000.0);
+        assert_eq!(get(&inst, "weight"), 25.0);
+        assert_eq!(get(&inst, "force_strength"), 3000.0);
     }
 }

@@ -166,7 +166,7 @@ impl Pattern {
             }
             PatternKind::Random => {
                 let id = s.id.get(i).copied().unwrap_or(0);
-                points::draw(self.seed, id, RANDOM_ATTR + axis)
+                points::closed::draw(self.seed, id, RANDOM_ATTR + axis)
             }
             PatternKind::Noise => {
                 let k = 1.0 / self.noise_scale.max(1e-3);

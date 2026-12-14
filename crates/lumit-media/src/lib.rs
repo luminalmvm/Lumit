@@ -30,6 +30,8 @@ use sequence::MediaSource;
 
 #[derive(Debug, thiserror::Error)]
 pub enum MediaError {
+    #[error("cancelled")]
+    Cancelled,
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
     #[error("ffmpeg: {0}")]
@@ -136,8 +138,7 @@ pub fn read_own(
             .map_or((0, None, None), |l| (l.artboard, Some(l.place), l.run));
         ai::read_layer(path, artboard, layer, run, target_width)
     } else if let Some(layer) = src.source_layer {
-        psd::read_layer(path, (layer.place, layer.id, layer.matted))
-            .map(|frame| psd::downsample(frame, target_width))
+        psd::read_layer(path, (layer.place, layer.id, layer.matted), target_width)
     } else if reads_still(path) {
         read_still(path).map(|frame| psd::downsample(frame, target_width))
     } else {

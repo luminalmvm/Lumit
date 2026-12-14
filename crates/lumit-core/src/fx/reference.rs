@@ -342,6 +342,10 @@ fn param(schema: &'static super::schema::ParamSchema) -> Param {
 }
 
 fn effect(schema: &'static EffectSchema) -> Effect {
+    let current = |id: &str| {
+        schema.match_name != "particulate"
+            || super::effects::particulate::convert::rule(id).is_none()
+    };
     Effect {
         slug: slug(schema.label),
         match_name: schema.match_name,
@@ -357,6 +361,7 @@ fn effect(schema: &'static EffectSchema) -> Effect {
                 use super::effects::audio_spectrum::{LEVELS_ROW, MATCH_NAME};
                 schema.match_name != MATCH_NAME || p.id != LEVELS_ROW
             })
+            .filter(|p| current(p.id))
             .map(param)
             .collect(),
         groups: schema
@@ -364,7 +369,7 @@ fn effect(schema: &'static EffectSchema) -> Effect {
             .iter()
             .map(|g| Group {
                 label: g.label,
-                params: g.params.to_vec(),
+                params: g.params.iter().copied().filter(|id| current(id)).collect(),
                 collapsed: g.collapsed,
                 visible_when: g.visible_when.map(|(param, values)| VisibleWhen {
                     param,
@@ -385,6 +390,7 @@ fn effect(schema: &'static EffectSchema) -> Effect {
         enabled_when: schema
             .enabled_when
             .iter()
+            .filter(|e| current(e.param) && current(e.on))
             .map(|e| {
                 let (cond, value) = cond_row(e.cond);
                 EnabledWhen {
@@ -435,6 +441,7 @@ fn cond_row(cond: EnabledCond) -> (&'static str, Option<serde_json::Value>) {
         EnabledCond::LayerSet => ("layer_set", None),
         EnabledCond::LayerUnset => ("layer_unset", None),
         EnabledCond::Nought => ("nought", None),
+        EnabledCond::NotNought => ("not_nought", None),
         EnabledCond::Or(other, then) => {
             let (cond, value) = cond_row(*then);
             let value = serde_json::json!({"or": other, "cond": cond, "value": value});

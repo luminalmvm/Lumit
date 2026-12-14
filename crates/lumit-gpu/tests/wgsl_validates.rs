@@ -81,6 +81,10 @@ fn every_wgsl_kernel_parses_and_validates() {
             || name == "fx_holo_shatter.wgsl"
             || name == "fx_holo_glitter.wgsl"
             || name == "fx_holo_sparkle.wgsl"
+            || name == "fx_phys_untraced.wgsl"
+            || name == "fx_sim_flock.wgsl"
+            || name == "fx_sim_hits.wgsl"
+            || name == "fx_phys_behaviours.wgsl"
         {
             continue;
         }
@@ -103,8 +107,128 @@ fn every_wgsl_kernel_parses_and_validates() {
         } else {
             source
         };
+        let source = if name == "fx_phys_resolve.wgsl" || name == "fx_phys_flow.wgsl" {
+            format!("{}{source}", include_str!("../src/fx_phys_splat.wgsl"))
+        } else {
+            source
+        };
+        let source = if name == "fx_phys_light.wgsl" {
+            format!("{source}{}", include_str!("../src/fx_phys_lit.wgsl"))
+        } else if name == "fx_phys_lit.wgsl" {
+            format!("{}{source}", include_str!("../src/fx_phys_light.wgsl"))
+        } else {
+            source
+        };
+        let source = if name == "fx_phys_state.wgsl" {
+            format!(
+                "{}{}{}{source}",
+                include_str!("../src/fx_phys_light.wgsl"),
+                include_str!("../src/fx_phys_lit.wgsl"),
+                include_str!("../src/fx_phys_splat.wgsl")
+            )
+        } else if name == "fx_phys_flake.wgsl"
+            || name == "fx_phys_ribbon.wgsl"
+            || name == "fx_phys_points.wgsl"
+        {
+            format!(
+                "{}{}{}{}{source}",
+                include_str!("../src/fx_phys_light.wgsl"),
+                include_str!("../src/fx_phys_lit.wgsl"),
+                include_str!("../src/fx_phys_splat.wgsl"),
+                include_str!("../src/fx_phys_state.wgsl")
+            )
+        } else if name == "fx_phys_floor.wgsl" {
+            format!(
+                "{}{}{}{}{}{source}",
+                include_str!("../src/fx_phys_light.wgsl"),
+                include_str!("../src/fx_phys_lit.wgsl"),
+                include_str!("../src/fx_phys_splat.wgsl"),
+                include_str!("../src/fx_phys_state.wgsl"),
+                include_str!("../src/fx_phys_surface.wgsl")
+            )
+        } else if name == "fx_phys_mirror.wgsl" {
+            format!(
+                "{}{}{}{}{}{}{source}",
+                include_str!("../src/fx_phys_light.wgsl"),
+                include_str!("../src/fx_phys_lit.wgsl"),
+                include_str!("../src/fx_phys_splat.wgsl"),
+                include_str!("../src/fx_phys_state.wgsl"),
+                include_str!("../src/fx_phys_surface.wgsl"),
+                include_str!("../src/fx_phys_floor.wgsl")
+            )
+        } else {
+            source
+        };
+        let source = if name == "fx_phys_trace.wgsl" {
+            lumit_gpu::fx::phys_trace::source(
+                &lumit_core::fx::phys::emit_plan::kernel_words(),
+                lumit_gpu::fx::phys_pipes::STEP_ALL,
+            )
+        } else if name == "fx_phys_step.wgsl" {
+            format!(
+                "{}{}{}",
+                include_str!("../src/fx_phys_common.wgsl"),
+                lumit_gpu::fx::phys_pipes::step_source(lumit_gpu::fx::phys_pipes::STEP_ALL),
+                include_str!("../src/fx_phys_untraced.wgsl")
+            )
+        } else if name.starts_with("fx_phys_") && name != "fx_phys_common.wgsl" {
+            format!("{}{source}", include_str!("../src/fx_phys_common.wgsl"))
+        } else {
+            source
+        };
+        let source = if name == "fx_phys_air.wgsl" {
+            format!("{source}var<private> phys_forces: PhysForces;\n")
+        } else {
+            source
+        };
+        let source = if name == "fx_phys_step.wgsl"
+            || name == "fx_phys_grid.wgsl"
+            || name == "fx_phys_flow.wgsl"
+        {
+            format!("{}{source}", include_str!("../src/fx_phys_air.wgsl"))
+        } else {
+            source
+        };
+        let source = if name == "fx_phys_step.wgsl" || name == "fx_phys_grid.wgsl" {
+            format!("{}{source}", include_str!("../src/fx_phys_limbs.wgsl"))
+        } else if name == "fx_phys_limbs.wgsl" {
+            format!("{source}@group(0) @binding(0) var<storage, read_write> phys_deposit: array<atomic<u32>>;\n")
+        } else {
+            source
+        };
+        let source = if name == "fx_phys_emit.wgsl"
+            || name == "fx_phys_step.wgsl"
+            || name == "fx_phys_flock.wgsl"
+        {
+            format!(
+                "{}{source}",
+                lumit_core::fx::phys::emit_plan::kernel_words()
+            )
+        } else {
+            source
+        };
+        let source = if source.contains("sim_walls(") && !source.contains("fn sim_walls(") {
+            format!("{}{source}", include_str!("../src/fx_sim_hits.wgsl"))
+        } else {
+            source
+        };
+        let source = if source.contains("sim_flock_put(") && !source.contains("fn sim_flock_put(")
+            || source.contains("sim_steer(") && !source.contains("fn sim_steer(")
+        {
+            format!("{}{source}", include_str!("../src/fx_sim_flock.wgsl"))
+        } else {
+            source
+        };
         let source = if name == "fx_volumetric.wgsl" {
             format!("{LIGHTING}{source}")
+        } else {
+            source
+        };
+        let source = if name == "fx_lens_flare_barrel.wgsl" {
+            format!(
+                "{}{source}",
+                include_str!("../src/fx_lens_flare_trace.wgsl")
+            )
         } else {
             source
         };
@@ -163,6 +287,13 @@ fn every_wgsl_kernel_parses_and_validates() {
         } else {
             source
         };
+        let source = if name == "fx_phys_emit_shape.wgsl" {
+            lumit_gpu::fx::phys_pipes::shaped_emit_source(
+                &lumit_core::fx::phys::emit_plan::kernel_words(),
+            )
+        } else {
+            source
+        };
         let module = match naga::front::wgsl::parse_str(&source) {
             Ok(module) => module,
             Err(e) => {
@@ -179,6 +310,26 @@ fn every_wgsl_kernel_parses_and_validates() {
         );
         if let Err(e) = validator.validate(&module) {
             failures.push(format!("{name}: validate: {}", e.emit_to_string(&source)));
+            continue;
+        }
+        let array = |ty| {
+            module
+                .types
+                .get_handle(ty)
+                .is_ok_and(|t| matches!(t.inner, naga::TypeInner::Array { .. }))
+        };
+        let functions = module.functions.iter().map(|(_, f)| f);
+        let held = module
+            .global_variables
+            .iter()
+            .any(|(_, g)| g.space == naga::AddressSpace::Private && array(g.ty))
+            || functions
+                .chain(module.entry_points.iter().map(|e| &e.function))
+                .any(|f| f.local_variables.iter().any(|(_, v)| array(v.ty)));
+        if held && (name == "fx_phys_step.wgsl" || name == "fx_phys_trace.wgsl") {
+            failures.push(format!(
+                "{name}: an array in private or function memory, which the card's own compiler refuses in a kernel this size"
+            ));
             continue;
         }
         checked += 1;

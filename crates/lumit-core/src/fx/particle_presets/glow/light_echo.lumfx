@@ -1,0 +1,28 @@
+{
+  "format": 1,
+  "name": "Light echo",
+  "effects": [
+    {"id": "35ee1970-f985-5ba1-bd9d-8871ee1031cf", "effect": {"namespace": "Builtin", "match_name": "particulate", "version": 2}, "enabled": true,
+      "params": [
+        {"id": "in_scene", "value": {"Bool": false}},
+        {"id": "material", "value": {"Choice": 0}},
+        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 400.0}}}},
+        {"id": "particle_speed", "value": {"Float": {"animation": {"Static": 180.0}}}},
+        {"id": "launch_spread", "value": {"Float": {"animation": {"Static": 180.0}}}},
+        {"id": "particle_life", "value": {"Float": {"animation": {"Static": 1.4}}}},
+        {"id": "particle_size", "value": {"Float": {"animation": {"Static": 1.0}}}},
+        {"id": "emitter_orbit_radius", "value": {"Float": {"animation": {"Static": 360.0}}}},
+        {"id": "emitter_orbit_speed", "value": {"Float": {"animation": {"Static": 0.45}}}},
+        {"id": "persistence", "value": {"Float": {"animation": {"Static": 90.0}}}},
+        {"id": "zoom", "value": {"Float": {"animation": {"Static": 6.0}}}},
+        {"id": "turn", "value": {"Float": {"animation": {"Static": 12.0}}}},
+        {"id": "birth_colour", "value": {"Colour": [{"animation": {"Static": 1.0}}, {"animation": {"Static": 0.55}}, {"animation": {"Static": 0.9}}, {"animation": {"Static": 1.0}}]}},
+        {"id": "second_colour", "value": {"Colour": [{"animation": {"Static": 0.8}}, {"animation": {"Static": 0.4}}, {"animation": {"Static": 1.0}}, {"animation": {"Static": 1.0}}]}},
+        {"id": "third_colour", "value": {"Colour": [{"animation": {"Static": 0.45}}, {"animation": {"Static": 0.45}}, {"animation": {"Static": 1.0}}, {"animation": {"Static": 1.0}}]}},
+        {"id": "death_colour", "value": {"Colour": [{"animation": {"Static": 0.25}}, {"animation": {"Static": 0.35}}, {"animation": {"Static": 0.9}}, {"animation": {"Static": 1.0}}]}},
+        {"id": "brightness", "value": {"Float": {"animation": {"Static": 2.2}}}},
+        {"id": "particle_blend", "value": {"Choice": 8}},
+        {"id": "seed", "value": {"Seed": 27}}
+      ]}
+  ]
+}

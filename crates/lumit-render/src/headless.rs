@@ -153,9 +153,6 @@ pub struct HeadlessRenderer {
     /// borrows it for longer than one question.
     probes: RefCell<Probes>,
     probe_ahead: Option<ProbeAhead>,
-    /// The audio-jobs walk with its has-audio probe cache, so building the
-    /// export audio jobs probes each file at most once (export path only).
-    audio_jobs: AudioJobsBuilder,
     pool: DecodePool,
     /// The last interactive frame's decoded per-layer pixels, kept with the
     /// plan that produced them — what makes a live value drag cost no decoding
@@ -192,16 +189,12 @@ pub struct HeadlessRenderer {
     demotions_dropped: u64,
     upload_pool: Vec<std::sync::Arc<wgpu::Texture>>,
     frame_texture_hits: u64,
-    /// The reach of the last node graph composition walked, read by the call
-    /// that walked it.
     reach_seen: Option<crate::realise::Reach>,
-    /// Each named frame's reach, so a frame served from a cache keeps its
-    /// outline without being walked again. Only frames that reach past the
-    /// frame are in it.
     reach_by_frame: HashMap<u128, crate::realise::Reach>,
     /// The named frames that were cut to the largest picture, so a frame
     /// served from a cache still says so.
     cut_frames: std::collections::HashSet<u128>,
+    warm: Option<crate::shader_cache::Warm>,
     frame_texture_version: u64,
     /// Where "this frame is such-and-such far along" reports go, when the owner
     /// has asked for them ([`Self::watch_frames`]). `None` — the default — is a
@@ -769,7 +762,6 @@ impl HeadlessRenderer {
             scope,
             probes: RefCell::default(),
             probe_ahead: None,
-            audio_jobs: AudioJobsBuilder::new(),
             pool,
             retained: None,
             frame_textures: {
@@ -791,6 +783,7 @@ impl HeadlessRenderer {
             reach_seen: None,
             reach_by_frame: HashMap::new(),
             cut_frames: std::collections::HashSet::new(),
+            warm: None,
             progress: None,
             profile: None,
             watching: false,
@@ -899,20 +892,6 @@ impl HeadlessRenderer {
                 measuring,
             )
         })
-    }
-
-    /// Build the inputs one export of `comp_id` needs (the bridge's v0.4 export
-    /// path): the comp's audio jobs. `None` when `comp_id` is unknown.
-    /// The exporter (`crate::export::start`) takes these and spawns its own
-    /// encode thread, so this call is cheap and holds no GPU work.
-    pub fn export_inputs(&mut self, doc: &Arc<Document>, comp_id: Uuid) -> Option<ExportInputs> {
-        let comp = doc.comp(comp_id)?;
-        let audio = self.collect_audio(doc, comp);
-        Some(ExportInputs { audio })
-    }
-
-    fn collect_audio(&mut self, doc: &Arc<Document>, comp: &Composition) -> Vec<AudioJob> {
-        self.audio_jobs.audio_jobs(doc, comp)
     }
 
     /// Set the Viewer's exposure and tone map for every frame this renderer
@@ -1517,7 +1496,7 @@ impl HeadlessRenderer {
             // everything downstream sees one shape.
             let roi = self.region_px(cw, ch);
             let _ = crate::cancel::drawn_short();
-            let over_before = self.gpu.frames_over_budget();
+            let over_before = (self.gpu.frames_over_budget(), self.gpu.frames_undrawable());
             let linear = realiser.realise_region(
                 Some(crate::track::camera_pose(doc, comp, t)),
                 cw,
@@ -1527,8 +1506,8 @@ impl HeadlessRenderer {
                 roi,
                 self.ground,
             );
-            if let Some(over) = self.skipped_over_budget(over_before) {
-                break 'frame Err(over.to_string());
+            if let Some(why) = self.skipped_over_budget(over_before) {
+                break 'frame Err(why);
             }
             if self.gpu.frames_yielded() != yields {
                 break 'frame Err(budget::YIELDED.into());
@@ -6389,21 +6368,7 @@ pub(crate) mod tests {
             ("particulate draws its particles", |w, h, red, blue| {
                 let (mut doc, comp_id, _) = matrix_base(w, h, red);
                 let (_, top) = matrix_top(&mut doc, comp_id, blue);
-                let mut fx = lumit_core::fx::builtins::instantiate("particulate").unwrap();
-                for p in &mut fx.params {
-                    let v = match p.id.as_str() {
-                        // In the middle of this small comp, and large enough to
-                        // cover ground: an emitter at a 1080p centre would draw
-                        // nothing at all here, and a matrix row that compares
-                        // two empty pictures proves nothing.
-                        "position_x" => f64::from(w) * 0.5,
-                        "position_y" => f64::from(h) * 0.5,
-                        "size" => 6.0,
-                        "emit_rate" => 400.0,
-                        _ => continue,
-                    };
-                    p.value = lumit_core::model::EffectValue::Float(Property::fixed(v));
-                }
+                let fx = particle_field(w, h, 400.0, 6.0, 2000.0);
                 let comp = doc.comp_mut(comp_id).unwrap();
                 let l = comp.layers.iter_mut().find(|l| l.id == top).unwrap();
                 l.effects = vec![fx];
@@ -6459,12 +6424,6 @@ pub(crate) mod tests {
                 };
                 (doc, comp_id, 7)
             }),
-            // A **points-driven parameter**: the blur radius
-            // comes off a Points sample reading Particulate's stream, so both
-            // walks have to evaluate the same particles at the same layer time
-            // — the stream is arithmetic over the document rather than history,
-            // and a walk that got that wrong would show up here as two
-            // different pictures.
             ("a points-driven exposure", |w, h, red, blue| {
                 let (mut doc, comp_id, _) = matrix_base(w, h, red);
                 let (_, top) = matrix_top(&mut doc, comp_id, blue);
@@ -6730,10 +6689,10 @@ pub(crate) mod tests {
                 zoom: Property::fixed(ZOOM),
                 solve_link: None,
                 correction_base: None,
-                options: Box::new(lumit_core::model::CameraOptions {
+                options: Box::new(lumit_core::camera_options::CameraOptions {
                     depth_of_field: true,
                     aperture: Property::fixed(105.0),
-                    ..lumit_core::model::CameraOptions::fresh(
+                    ..lumit_core::camera_options::CameraOptions::fresh(
                         ZOOM,
                         (f64::from(cw) * 0.5, f64::from(ch) * 0.5, 0.0),
                     )
@@ -7119,7 +7078,7 @@ pub(crate) mod tests {
             zoom: Property::fixed(zoom),
             solve_link: None,
             correction_base: None,
-            options: Box::new(lumit_core::model::CameraOptions::fresh(
+            options: Box::new(lumit_core::camera_options::CameraOptions::fresh(
                 zoom,
                 (32.0, 32.0, 0.0),
             )),
@@ -7148,7 +7107,10 @@ pub(crate) mod tests {
     /// reading another layer, as a null linked to a scene marker is.
     #[test]
     fn a_camera_and_a_light_on_a_turned_null_see_what_their_poses_say() {
-        use lumit_core::model::{CameraOptions, LightDef, LightKind};
+        use lumit_core::{
+            camera_options::CameraOptions,
+            model::{LightDef, LightKind},
+        };
         let mut r = match HeadlessRenderer::shared() {
             Ok(r) => r,
             Err(_) => {
@@ -8357,14 +8319,36 @@ pub(crate) mod tests {
         inst
     }
 
-    /// A stack and a graph whose Exposure is **driven by how far the nearest
-    /// particle is** from a chosen point (points-stream.md §2.2).
-    ///
-    /// The particles are pinned: a point emitter at the middle of the frame, no
-    /// initial speed, no turbulence, no jitter — so every one of them sits on
-    /// the emitter and Nearest distance is exactly the distance from the query
-    /// point to it. The Exposure's own stored Stops is nought, so cutting the
-    /// wire is visibly a different picture rather than a slightly different one.
+    fn particle_field(
+        w: u32,
+        h: u32,
+        rate: f64,
+        size: f64,
+        cap: f64,
+    ) -> lumit_core::model::EffectInstance {
+        use lumit_core::model::EffectValue;
+        let mut fx = lumit_core::fx::builtins::instantiate("particulate").unwrap();
+        for p in &mut fx.params {
+            let v = match p.id.as_str() {
+                "emitter_position_x" => f64::from(w) * 0.5,
+                "emitter_position_y" => f64::from(h) * 0.5,
+                "particle_size" => size,
+                "physical_rate" => rate,
+                "particle_life" => 2.0,
+                "particle_speed" => 60.0,
+                "motion_gravity" | "turbulence" => 0.0,
+                "physical_max_particles" => cap,
+                "seed" => {
+                    p.value = EffectValue::Seed(37);
+                    continue;
+                }
+                _ => continue,
+            };
+            p.value = EffectValue::Float(Property::fixed(v));
+        }
+        fx
+    }
+
     fn points_driven_exposure(
         w: u32,
         h: u32,
@@ -8385,19 +8369,14 @@ pub(crate) mod tests {
         };
 
         let (cx, cy) = (f64::from(w) * 0.5, f64::from(h) * 0.5);
-        let mut producer = lumit_core::fx::builtins::instantiate("particulate").unwrap();
+        let mut producer = lumit_core::fx::builtins::instantiate("grid").unwrap();
         for (id, v) in [
             ("position_x", cx),
             ("position_y", cy),
-            ("width", 0.0),
-            ("height", 0.0),
-            ("emit_rate", 300.0),
-            ("life", 2.0),
-            ("life_jitter", 0.0),
-            ("initial_speed", 0.0),
-            ("speed_jitter", 0.0),
-            ("turbulence_amount", 0.0),
-            ("size", 1.0),
+            ("columns", 1.0),
+            ("rows", 1.0),
+            ("planes", 1.0),
+            ("mix", 0.0),
         ] {
             set(&mut producer, id, v);
         }
@@ -8545,23 +8524,9 @@ pub(crate) mod tests {
                 panic!("no parameter {id}");
             };
 
-            let mut producer = lumit_core::fx::builtins::instantiate("particulate").unwrap();
-            for (id, v) in [
-                ("position_x", f64::from(cw) * 0.5),
-                ("position_y", f64::from(ch) * 0.5),
-                ("width", 0.0),
-                ("height", 0.0),
-                ("emit_rate", 120.0),
-                ("life", 2.0),
-                ("life_jitter", 0.0),
-                ("initial_speed", 20.0),
-                ("speed_jitter", 0.0),
-                ("turbulence_amount", 0.0),
-                ("size", 2.0),
-                ("mix", 0.0),
-            ] {
-                set(&mut producer, id, v);
-            }
+            let mut producer = particle_field(cw, ch, 120.0, 2.0, 2000.0);
+            set(&mut producer, "particle_speed", 20.0);
+            set(&mut producer, "mix", 0.0);
             let producer_id = producer.id;
 
             let mut consumer = lumit_core::fx::builtins::instantiate("trail").unwrap();
@@ -8822,16 +8787,7 @@ pub(crate) mod tests {
         // In the middle of this small comp, large and many: an emitter at a
         // 1080p centre would draw nothing here. One instance for both comps,
         // so both draw from the same seed.
-        let mut particles = lumit_core::fx::builtins::instantiate("particulate").unwrap();
-        for p in &mut particles.params {
-            let v = match p.id.as_str() {
-                "position_x" | "position_y" => 32.0,
-                "size" => 6.0,
-                "emit_rate" => 400.0,
-                _ => continue,
-            };
-            p.value = EffectValue::Float(Property::fixed(v));
-        }
+        let particles = particle_field(64, 64, 400.0, 6.0, 2000.0);
         let build = |looped: bool| {
             let (mut doc, comp_id, _) = matrix_base(64, 64, LinearColour([0.0, 0.0, 0.0, 1.0]));
             matrix_top(&mut doc, comp_id, LinearColour([0.0, 0.0, 0.0, 0.0]));
@@ -9161,28 +9117,14 @@ pub(crate) mod tests {
         let build = |cap: f64| {
             let (mut doc, comp_id, _) = matrix_base(cw, ch, red);
             let (_, top) = matrix_top(&mut doc, comp_id, blue);
-            let mut fx = lumit_core::fx::builtins::instantiate("particulate").unwrap();
-            for p in &mut fx.params {
-                let v = match p.id.as_str() {
-                    "position_x" => f64::from(cw) * 0.5,
-                    "position_y" => f64::from(ch) * 0.5,
-                    "width" => f64::from(cw),
-                    "height" => f64::from(ch),
-                    "emit_rate" => 600.0,
-                    "life" => 2.0,
-                    "size" => 3.0,
-                    "max_particles" => cap,
-                    _ => continue,
-                };
-                p.value = lumit_core::model::EffectValue::Float(Property::fixed(v));
-            }
+            let fx = particle_field(cw, ch, 12_000.0, 1.0, cap);
             let comp = doc.comp_mut(comp_id).unwrap();
             let l = comp.layers.iter_mut().find(|l| l.id == top).unwrap();
             l.effects = vec![fx];
             (DocumentStore::new(doc).snapshot(), comp_id)
         };
 
-        let declared = 200.0;
+        let declared = 2000.0;
         let (doc, comp_id) = build(declared);
         let (export, _, _) = r
             .render_rgba(&doc, comp_id, 7, 1.0)
