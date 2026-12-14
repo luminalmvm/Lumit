@@ -256,10 +256,9 @@ class _PrecomposeBodyState extends State<_PrecomposeBody> {
                     onChanged: (v) => setState(() => _adjustDuration = v),
                     label: l10n.precomposeAdjustDuration,
                   ),
-                ] else ...[
+                ] else if (_refusal != null) ...[
                   const SizedBox(height: 8),
-                  Text(_refusal ?? l10n.precomposeGroupKeepsTiming,
-                      style: t.body),
+                  Text(_refusal!, style: t.body),
                 ],
                 const SizedBox(height: 8),
                 _check(

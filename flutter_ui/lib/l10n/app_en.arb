@@ -10164,15 +10164,11 @@
     "description": "Pre-compose option: make the new composition exactly as long as what went into it."
   },
   "precomposeFailed": "Those layers could not be precomposed.",
-  "precomposeGroupFailed": "This group cannot be precomposed safely. Check blend modes, 3D and adjustment layers, and links across the group.",
+  "precomposeGroupFailed": "The group could not be precomposed.",
   "@precomposeGroupFailed": {
     "description": "Reason summary when preserving a group through precompose is unsupported"
   },
-  "precomposeGroupKeepsTiming": "The group and its settings move into a comp with the same duration.",
-  "@precomposeGroupKeepsTiming": {
-    "description": "Precompose group behaviour in the dialog"
-  },
-  "precomposeGroupLinksQuestion": "Duplicate the linked layers? The copies keep their current settings and can be edited independently.",
+  "precomposeGroupLinksQuestion": "Duplicate the linked layers?",
   "@precomposeGroupLinksQuestion": {
     "description": "Confirmation before copying layers linked across a group precompose boundary"
   },
@@ -21371,7 +21367,7 @@
     "description": "Notice after a group copy fails"
   },
   "groupMoveRefused": "The selection cannot be moved there.",
-  "groupPassThrough": "Pass Through",
+  "groupPassThrough": "Pass through",
   "groupRetimeRefused": "The group Retime could not be updated.",
   "@groupRetimeRefused": {
     "description": "Notice after a group Retime curve is rejected"
@@ -21379,21 +21375,21 @@
   "@groupPassThrough": {
     "description": "Group compositing mode that applies effects to each layer"
   },
-  "groupParameters": "Group Parameters",
+  "groupParameters": "Group parameters",
   "@groupParameters": {
     "description": "Timeline: the heading under a layer group that holds its own settings (mode, Retime), its effects and its styles."
   },
   "groupMode": "Mode",
   "@groupMode": {
-    "description": "Effect controls: the label of a group's Pass Through or Composite choice"
+    "description": "Effect controls: the label of a group's Pass through or Composite choice"
   },
   "groupComposite": "Composite",
   "@groupComposite": {
     "description": "Group compositing mode that applies effects to the combined picture"
   },
-  "groupEffectRefused": "This effect requires Composite mode.",
+  "groupEffectRefused": "This effect needs Composite mode.",
   "@groupEffectRefused": {
-    "description": "Notice after attempting to add an unsupported effect to a Pass Through group"
+    "description": "Notice after attempting to add an unsupported effect to a Pass through group"
   },
   "@groupMoveRefused": {
     "description": "Notice after the engine refuses a layer group move."
@@ -21432,7 +21428,7 @@
   },
   "histChangeGroupCompositing": "Change group compositing",
   "@histChangeGroupCompositing": {
-    "description": "A row of the Edit > History window: the name of one edit that was made (switching a layer group between Pass Through and Composite). Sent by the engine as English and looked up here."
+    "description": "A row of the Edit > History window: the name of one edit that was made (switching a layer group between Pass through and Composite). Sent by the engine as English and looked up here."
   },
   "histRenameGroup": "Rename group",
   "@histRenameGroup": {
