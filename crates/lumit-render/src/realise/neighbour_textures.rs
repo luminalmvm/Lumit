@@ -156,6 +156,7 @@ impl super::Realiser<'_> {
             flow.neighbours = NeighbourTextures::default();
         }
         lumit_gpu::fx::denoise::DenoiseKernels::let_go(self.fx);
+        self.fx.let_go_of_lens_scatter();
     }
 }
 

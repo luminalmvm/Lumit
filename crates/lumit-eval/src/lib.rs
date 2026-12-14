@@ -3310,8 +3310,8 @@ mod tests {
     /// frame of it is served from the first.
     #[test]
     fn a_layer_on_a_hidden_solved_camera_is_named_by_the_solve() {
-        use lumit_core::model::{CameraOptions, CameraPose};
         use lumit_core::track::{CameraSolveStore, SolvedRange};
+        use lumit_core::{camera_options::CameraOptions, model::CameraPose};
         struct Drifting;
         impl CameraSolveStore for Drifting {
             fn solved_range(&self, _media: Uuid) -> Option<SolvedRange> {
@@ -4085,7 +4085,7 @@ mod tests {
             zoom: Property::fixed(1000.0),
             solve_link: None,
             correction_base: None,
-            options: Box::new(lumit_core::model::CameraOptions::fresh(
+            options: Box::new(lumit_core::camera_options::CameraOptions::fresh(
                 1000.0,
                 (0.0, 0.0, 0.0),
             )),
@@ -4572,12 +4572,12 @@ mod tests {
         let clip_a = Clip::new(ClipSource::Footage(a), r(0), r(3), r(0), r(3));
         let clip_b = Clip::new(ClipSource::Footage(b), r(0), r(3), r(2), r(3));
         let cut = row(vec![clip_a.clone(), clip_b.clone()]);
-        // Pinned under ALGO_VERSION 48, which renamed every frame.
+        // Pinned under ALGO_VERSION 49, which renamed every frame.
         assert_eq!(
             (key(&doc, &cut, 1.0).0, key(&doc, &cut, 4.0).0),
             (
-                188_969_859_634_673_546_536_327_862_196_949_003_499,
-                23_075_383_244_133_937_967_559_151_621_446_138_600
+                161_314_943_863_288_259_879_365_599_407_763_586_437,
+                259_870_271_432_622_157_380_270_070_025_580_408_000
             )
         );
 
