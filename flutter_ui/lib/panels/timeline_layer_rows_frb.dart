@@ -436,7 +436,7 @@ class FoldRow extends StatelessWidget {
                     : theirs?.withValues(alpha: 0.16) ??
                         tint?.withValues(alpha: _clipHeading ? 0.14 : 0.06) ??
                         (_clipHeading ? t.m.wash : null),
-            borderRadius: t.shape == ThemeShape.lantern
+            borderRadius: t.tokens.roomed
                 ? BorderRadius.circular(t.m.rSm)
                 : null,
           ),

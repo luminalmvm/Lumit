@@ -3887,7 +3887,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
           showLayerFocus: true,
           mode: TimelineMode.layers, onMode: rows.setMode,
         ),
-        if (t.shape == ThemeShape.lantern) _strip(t, ui)
+        if (t.tokens.roomed) _strip(t, ui)
         else Row(children: [Expanded(child: _strip(t, ui)), Toolbar.modeTabs(context, TimelineMode.layers, rows.setMode)]),
         Expanded(
           child: _filesTarget(comp, DragTarget<Object>(

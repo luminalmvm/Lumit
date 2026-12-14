@@ -7,7 +7,7 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter/scheduler.dart' show Ticker, TickerProvider;
 
-import '../theme/theme.dart' show LumitTheme;
+import '../theme/theme.dart' show LumitTheme, documentColour;
 import 'clip_source_time.dart';
 import '../src/rust/api/footage.dart';
 import '../src/rust/api/layer.dart';
@@ -121,7 +121,7 @@ class CutFrameColors {
     }
     if (weight <= 0) return null;
     int channel(int i) => (acc[i] / weight).round().clamp(0, 255);
-    return Color.fromARGB(channel(3), channel(2), channel(1), channel(0));
+    return documentColour(channel(2), channel(1), channel(0), channel(3));
   }
 
   Color? _at(int n) {

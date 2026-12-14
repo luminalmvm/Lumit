@@ -1366,7 +1366,7 @@ class KeySummary extends StatelessWidget {
 
 typedef SummaryInk = ({Color colour, bool outlined});
 
-SummaryInk summaryInk(LumitTheme t) => t.shape == ThemeShape.lantern
+SummaryInk summaryInk(LumitTheme t) => t.tokens.roomed
     ? (colour: t.textSecondary, outlined: true)
     : (colour: t.animated, outlined: false);
 
