@@ -28,6 +28,11 @@ runs from Colour 1 through Colour 2 to Colour 3.
 | Parameter | Control | Range | Default | Unit |
 | --- | --- | --- | --- | --- |
 | **Amount** | Slider | 0 to 20; higher | 4 | Pixels at composition size |
+| **Red bias** | Slider | 0 to 200; any value by typing | 100 | Per cent |
+| **Blue bias** | Slider | 0 to 200; any value by typing | 100 | Per cent |
+| **Falloff** | Slider | 0.25 to 4; down to 0.1 and up to 8 | 1 | - |
+| **Clean centre** | Slider | 0 to 90; up to 95 | 0 | Per cent |
+| **Ignore camera lens** | Checkbox | On or off | Off | - |
 | **Colour 1** | Colour | Each channel 0 to 1, scene-linear | 1, 0, 0, 1 | - |
 | **Colour 2** | Colour | Each channel 0 to 1, scene-linear | 0, 1, 0, 1 | - |
 | **Colour 3** | Colour | Each channel 0 to 1, scene-linear | 0, 0, 1, 1 | - |
@@ -47,12 +52,18 @@ In the Effect Controls panel:
 
 ## What each control does
 
-- **Amount** is how far, in pixels, the outermost copy is offset at the frame's corners.
-- **Colour 1**, **Colour 2** and **Colour 3** tint the outward, centred and
-  inward copies.
-- **Wavelength** swaps the three copies for **Samples** copies spread evenly across the
-  offset.
-- **Samples** is how many copies fill the offset while Wavelength is on.
+- **Amount** is the amount to scale the offset at the frame's edge.
+- **Red bias** and **Blue bias** are how far the first and third colours' fringes reach, per
+  cent of Amount.
+- **Falloff** is how the fringe grows from the middle to the corner. 1 grows evenly, higher
+  keeps it to the corners.
+- **Clean centre** is the share of the way to the corner that stays free of fringing.
+- **Ignore camera lens**: Amount keeps its own value. See
+  [The camera's lens](/use/camera/#the-cameras-lens).
+- **Colour 1**, **Colour 2** and **Colour 3** tint the inward, centred and
+  outward taps.
+- **Wavelength** changes the RGB-stepped aberration for a smooth wavelength-based dispersion.
+- **Samples** is how many taps fill the offset while Wavelength is on.
 - **Mix**: how much of the result replaces the original.
 - **Blend**: the blend mode the result is laid over the original with.
 - **Matte** and **Invert** drive the strength of the effect from another layer's brightness; see [Effects](/use/effects/).
@@ -60,6 +71,7 @@ In the Effect Controls panel:
 
 ## Related
 
+- [The lens](/use/lens/)
 - [RGB split](/effects/distortion/rgb-split/)
 - [Lens flare](/effects/stylise/lens-flare/)
 - [Depth of field](/effects/blur-sharpen/depth-of-field/)

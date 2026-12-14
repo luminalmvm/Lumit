@@ -601,7 +601,7 @@ pub enum Op {
     SetCameraSettings {
         comp: Uuid,
         layer: Uuid,
-        settings: crate::model::CameraSettings,
+        settings: crate::camera_options::CameraSettings,
     },
     /// Replace the non-animatable part of a Light layer: its kind, its
     /// falloff, whether it is aimed at its point of interest and whether it
@@ -2301,7 +2301,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 return Err(OpError::PropNotOnLayer);
             };
             let previous = options.settings();
-            options.set_settings(*settings);
+            options.set_settings(settings.clone());
             Ok(Op::SetCameraSettings {
                 comp: *comp,
                 layer: *layer,

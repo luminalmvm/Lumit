@@ -33,6 +33,10 @@ pub(crate) fn feed_lights(
             feed_f64(h, layer.source_time_at(lt));
         }
     }
+    if let Some(lens) = lumit_core::fx::optics::state::LensState::at(doc, comp, t) {
+        let text = lumit_core::fx::optics::state::camera_lens_text(comp, t);
+        h.update(format!("lens/{lens:?}{text:?}").as_bytes());
+    }
     let context = lumit_core::model::comp_context(doc, comp, t);
     let read = lumit_core::model::context_reader(&context, t);
     let lights = comp.lights_at(
@@ -107,4 +111,81 @@ pub(crate) fn feed_lights(
         }
     }
     Some(())
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod tests {
+    use lumit_core::camera_lens::CameraLens;
+    use lumit_core::camera_options::CameraOptions;
+    use lumit_core::model::{Document, LayerKind};
+    use std::sync::Arc;
+
+    struct NoFootage;
+    impl crate::SourceStamper for NoFootage {
+        fn stamp(&self, _: uuid::Uuid, _: f64, _: bool) -> Option<(String, u64)> {
+            None
+        }
+    }
+
+    fn lens(o: &mut CameraOptions) -> &mut CameraLens {
+        o.lens.get_or_insert_with(|| {
+            Box::new(CameraLens {
+                drives: true,
+                lens_model: 17,
+                kept: None,
+                character: 1.0,
+            })
+        })
+    }
+
+    #[test]
+    fn each_lens_setting_renames_the_frame_it_drives() {
+        let mut doc = Document::new();
+        let (id, ops) = lumit_core::edits::new_comp_ops(&doc, Default::default(), None);
+        for op in &ops {
+            lumit_core::ops::apply(&mut doc, op).unwrap();
+        }
+        let comp = doc.comp_mut(id).unwrap();
+        let camera = lumit_core::edits::fresh_camera(comp, "Camera".into(), None);
+        comp.layers.push(camera);
+        let key = |edit: &dyn Fn(&mut CameraOptions)| {
+            let mut doc = doc.clone();
+            let comp = doc.comp_mut(id).unwrap();
+            if let LayerKind::Camera { options, .. } = &mut comp.layers[0].kind {
+                edit(options);
+            }
+            let comp = comp.clone();
+            crate::comp_frame_key(
+                &Arc::new(doc),
+                &comp,
+                0.5,
+                crate::Quality::default(),
+                &NoFootage,
+            )
+            .unwrap()
+        };
+        let none = key(&|_| {});
+        let driving = key(&|o| {
+            lens(o);
+        });
+        assert_eq!(none, key(&|o| lens(o).drives = false));
+        let changed = [
+            key(&|o| lens(o).lens_model = 18),
+            key(&|o| lens(o).lens_model = lumit_core::fx::optics::profile::TABLE_BASE),
+            key(&|o| lens(o).character = 0.5),
+            key(&|o| {
+                lens(o);
+                o.aperture = lumit_core::anim::Property::fixed(o.aperture.value_at(0.0) * 2.0);
+            }),
+            key(&|o| {
+                lens(o);
+                o.film_size_mm *= 0.5;
+            }),
+        ];
+        assert_ne!(none, driving);
+        for k in changed {
+            assert_ne!(driving, k);
+        }
+    }
 }

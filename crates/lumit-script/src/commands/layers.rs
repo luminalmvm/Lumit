@@ -529,7 +529,7 @@ pub(super) fn layer_set(host: &dyn Host, a: SetArgs) -> Result<Value, ScriptErro
         ops.push(Op::SetCameraSettings {
             comp: c,
             layer,
-            settings: lumit_core::model::CameraSettings {
+            settings: lumit_core::camera_options::CameraSettings {
                 two_node,
                 ..options.settings()
             },

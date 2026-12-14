@@ -435,6 +435,7 @@ fn cond_row(cond: EnabledCond) -> (&'static str, Option<serde_json::Value>) {
         EnabledCond::LayerSet => ("layer_set", None),
         EnabledCond::LayerUnset => ("layer_unset", None),
         EnabledCond::Nought => ("nought", None),
+        EnabledCond::NotNought => ("not_nought", None),
         EnabledCond::Or(other, then) => {
             let (cond, value) = cond_row(*then);
             let value = serde_json::json!({"or": other, "cond": cond, "value": value});

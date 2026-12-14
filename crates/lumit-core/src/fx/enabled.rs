@@ -37,6 +37,9 @@ fn holds(inst: &EffectInstance, cond: EnabledCond, value: &EffectValue) -> bool 
         (EnabledCond::Nought, EffectValue::Float(p)) => {
             matches!(p.animation, crate::anim::Animation::Static(v) if v == 0.0)
         }
+        (EnabledCond::NotNought, EffectValue::Float(p)) => {
+            !matches!(p.animation, crate::anim::Animation::Static(v) if v == 0.0)
+        }
         // A rule pointed at the wrong kind of parameter is a schema
         // mistake, not a reason to grey a row the owner can then never
         // reach. `every_enablement_rule_names_a_parameter_of_its_kind`

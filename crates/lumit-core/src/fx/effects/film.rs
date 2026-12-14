@@ -1,7 +1,7 @@
 use crate::fx::{
-    film, film::tables, film::Spread, film::Stage, params::ParamId, params::Params, params::Value,
-    registry::EffectDef, registry::EffectMetadata, registry::ResolveCx, schema::EffectSchema,
-    schema::EnabledCond, schema::EnabledWhen, schema::ParamGroup,
+    film, film::tables, film::Spread, film::Stage, optics::sensor, params::ParamId, params::Params,
+    params::Value, registry::EffectDef, registry::EffectMetadata, registry::ResolveCx,
+    schema::EffectSchema, schema::EnabledCond, schema::EnabledWhen, schema::ParamGroup,
 };
 use lumit_fx_macros::Effect;
 
@@ -129,6 +129,9 @@ pub struct Film {
     )]
     pub stock: u32,
 
+    #[toggle(label = "Ignore camera lens", default = false)]
+    pub ignore_camera: bool,
+
     /// How big the frame is on the film. A smaller frame is enlarged more, so
     /// its grain and halation look bigger.
     #[choice(
@@ -136,6 +139,9 @@ pub struct Film {
         default = 3
     )]
     pub format: u32,
+
+    #[slider(min = 1.0, max = 2.0, default = 1.0, hard_min = 1.0, hard_max = 2.0, unit = Raw)]
+    pub squeeze: f32,
 
     /// Stops of light on the negative.
     #[slider(min = -4.0, max = 4.0, default = 0.0, hard_min = -10.0, hard_max = 10.0, unit = Raw)]
@@ -145,6 +151,9 @@ pub struct Film {
     /// white, so light a camera clipped reaches the film as bright as it was.
     #[slider(label = "Highlights", min = 0.0, max = 6.0, default = 0.0, hard_min = 0.0, hard_max = 12.0, unit = Raw)]
     pub highlights: f32,
+
+    #[slider(min = 0.0, max = 100.0, default = 0.0, hard_min = 0.0, hard_max = 100.0, unit = Percent)]
+    pub dust: f32,
 
     // ---- Negative ----
     /// Off keeps the picture's own colour and tone, and adds only the parts
@@ -319,8 +328,11 @@ pub struct FilmKernel {
     /// Zero is no grain.
     pub grain: f32,
     pub grain_colour: f32,
+    pub grain_x: f32,
     pub seed: u32,
     pub tick: i32,
+    pub dust: [[f32; 4]; sensor::DUST],
+    pub dust_depth: [f32; sensor::DUST],
     /// log10 of the printer lights.
     pub print_gain: [f32; 3],
     pub print_gamma: f32,
@@ -351,6 +363,7 @@ impl Film {
         let pixel_um = format * 1000.0 / w.max(h).max(1) as f32;
         let tick = p.int(Self::DERIVED_TICK, 0);
         let t = f64::from(tick) / 1000.0;
+        let seed_tick = if self.animate { tick } else { 0 };
         let flicker = if self.flicker {
             film::flicker(self.seed, t, self.flicker_amount.max(0.0) / 100.0)
         } else {
@@ -373,6 +386,13 @@ impl Film {
             let k = 1.0 / 0.184;
             [[k, 0.0, 0.0], [0.0, k, 0.0], [0.0, 0.0, k]]
         };
+        let (dust, dust_depth) = sensor::dust(
+            crate::fx::maths::splitmix32(self.seed ^ seed_tick as u32),
+            self.dust.clamp(0.0, 100.0) / 100.0,
+            64.0,
+            w,
+            h,
+        );
         let interlayer = self.interlayer.max(0.0) / 100.0;
         let couplers_on = colour && interlayer > 0.0;
         let couplers = stock.couplers.map(|r| r.map(|v| v * interlayer));
@@ -413,8 +433,11 @@ impl Film {
                 0.0
             },
             grain_colour: (self.grain_colour / 100.0).clamp(0.0, 1.0),
+            grain_x: 1.0 / self.squeeze.clamp(1.0, 2.0),
             seed: self.seed,
-            tick: if self.animate { tick } else { 0 },
+            tick: seed_tick,
+            dust,
+            dust_depth,
             print_gain,
             print_gamma: (self.contrast / 100.0).max(0.01),
             scan_low: pair.scan_low,
@@ -538,6 +561,14 @@ fn invert(m: &[[f32; 3]; 3]) -> [[f32; 3]; 3] {
 pub struct FilmDef;
 
 impl EffectDef for FilmDef {
+    fn follows_lens(&self) -> &'static [(&'static str, crate::fx::optics::state::LensRole)] {
+        use crate::fx::optics::state::LensRole as R;
+        &[
+            ("format", R::Sensor(&crate::fx::film::FORMATS_MM)),
+            ("squeeze", R::Squeeze),
+        ]
+    }
+
     fn schema(&self) -> &'static EffectSchema {
         &<Film as EffectMetadata>::SCHEMA
     }

@@ -309,7 +309,7 @@ fn layer_kind(
             let zoom = scalar(conv, path, props, "ADBE Camera Zoom", 0, 1000.0);
             let zoom_now = zoom.value_at(0.0);
             LayerKind::Camera {
-                options: Box::new(lumit_core::model::CameraOptions {
+                options: Box::new(lumit_core::camera_options::CameraOptions {
                     two_node,
                     point_of_interest: [
                         scalar(conv, path, group, "ADBE Anchor Point", 0, 0.0),
@@ -337,7 +337,8 @@ fn layer_kind(
                     blur_level: scalar(conv, path, props, "ADBE Camera Blur Level", 0, 100.0),
                     lock_to_zoom: false,
                     film_size_mm: lumit_core::camera::FILM_MM,
-                    px_per_metre: lumit_core::model::CameraOptions::DEFAULT_PX_PER_METRE,
+                    px_per_metre: lumit_core::camera_options::CameraOptions::DEFAULT_PX_PER_METRE,
+                    lens: None,
                 }),
                 zoom,
                 // An imported camera is the file's own; nothing has been solved,
