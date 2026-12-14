@@ -12,3 +12,6 @@ pub mod settings;
 pub mod timeline;
 pub mod twin;
 pub mod wires;
+
+#[cfg(test)]
+mod tests;
