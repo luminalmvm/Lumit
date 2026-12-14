@@ -89,8 +89,6 @@ class CutTrack {
   late final int longestClip =
       clips.fold(0, (n, c) => max(n, (c.endFrame - c.startFrame).toInt()));
   bool get hasOverlaps => _window.hasOverlaps;
-  late final List<bool> throughAt = List.generate(clips.length,
-      (i) => i > 0 && cutThroughEdit(clips[i - 1], clips[i]));
   late final _clipKeyFrames = <(UuidValue, double), List<double>>{};
 
   List<double> clipKeyFrames(BridgeClip clip, double fps) {

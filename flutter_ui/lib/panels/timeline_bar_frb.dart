@@ -40,6 +40,8 @@ const double _summaryKeyHalf = 4;
 
 const double _trimGrab = 8;
 
+double barTrimWidth(double width) => min(_trimGrab, width / 3);
+
 /// Which part of a bar [width] pixels wide a press at [dx] takes hold of.
 ///
 /// Each trim zone is [_trimGrab] wide but never more than a third of the bar,
@@ -47,7 +49,7 @@ const double _trimGrab = 8;
 /// the cap, a short bar was all edge and could not be dragged along the
 /// timeline at all.
 BarGrab barGrabAt(double dx, double width) {
-  final edge = min(_trimGrab, width / 3);
+  final edge = barTrimWidth(width);
   if (dx < edge) return BarGrab.trimIn;
   if (dx > width - edge) return BarGrab.trimOut;
   return BarGrab.move;
@@ -1165,7 +1167,7 @@ class _BarState extends State<Bar> {
   }
 
   Widget _trimCursor(double width, {required bool left}) {
-    final edge = min(_trimGrab, width / 3);
+    final edge = barTrimWidth(width);
     return Positioned(
       left: left ? 0 : null,
       right: left ? null : 0,

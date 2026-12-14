@@ -16,6 +16,7 @@ import '../state/timeline_selection.dart' show ClipSelectionScope;
 import 'timeline_snap.dart' show SnapTarget;
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
@@ -37,9 +38,10 @@ import 'audio_timeline_clips_frb.dart' show audioClipHeader, clipHolds;
 import 'audio_timeline_zoom.dart' show waveBandsResolve, waveBuckets;
 import 'cut_timeline_panel_frb.dart' show CutClipMenu;
 import 'cut_timeline_tracks.dart'
-    show CutTrackIndex, CutTrack, cutClipsHeld, cutTimelineTracks, cutThroughEdit;
+    show CutTrackIndex, CutTrack, cutClipsHeld, cutTimelineTracks;
 import 'graph_maths.dart';
 import 'speed_envelope.dart';
+import 'timeline_bar_frb.dart' show BarGrab, barGrabAt, barTrimWidth;
 import 'timeline_clip.dart';
 import 'timeline_disclosure.dart';
 import 'timeline_extras_frb.dart';
@@ -73,7 +75,6 @@ const double sequenceGraphMax = sequenceRow * 16;
 /// of it, and survives a row being closed and another opened.
 String? sequenceShapeClipboard;
 
-const double _edgeGrab = 7;
 const double _clipInset = 2;
 
 class SequenceViewFrb extends StatefulWidget {
@@ -368,14 +369,6 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
         sound: widget.entry.info.kind == BridgeLayerKind.audio);
     final ordered = [..._clips]
       ..sort((a, b) => a.startFrame.compareTo(b.startFrame));
-    final joinLeft = <UuidValue>{}, joinRight = <UuidValue>{};
-    for (var i = 1; i < ordered.length; i++) {
-      final a = ordered[i - 1], b = ordered[i];
-      if (cutThroughEdit(a, b) && _drawnSpan(a).$2 == _drawnSpan(b).$1) {
-        joinLeft.add(b.id);
-        joinRight.add(a.id);
-      }
-    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -390,7 +383,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
             // view is open — the same command on the same layer, aimed at
             // where it was clicked (docs/07 §4.4).
             onTapUp: (d) {
-              if (widget.razor) {
+              if (widget.razor && !widget.entry.info.switches.locked) {
                 widget.onRazor?.call(
                   widget.razorFrameAt?.call(d.localPosition.dx).round() ??
                       widget.axis.frameAt(d.localPosition.dx),
@@ -414,9 +407,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                 for (final c in _clips)
                   if (_clipGhost(t, c) case final ghost?) ghost,
                 for (final c in _clips)
-                  _clip(t, look, c,
-                      squareLeft: joinLeft.contains(c.id),
-                      squareRight: joinRight.contains(c.id)),
+                  _clip(t, look, c),
                 // Where two clips overlap, the join is a crossfade, and the
                 // overlap wears the board's opposed-fades pair, with
                 // a handle at either end — dragging one adjusts the fade by
@@ -468,8 +459,8 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     final moving = drag != null && drag.clip.id == clip.id;
     final shift = moving ? _draggedFrames(drag.dx) : 0;
     return (
-      clip.startFrame.toInt() + (moving && drag.grab != _Grab.end ? shift : 0),
-      clip.endFrame.toInt() + (moving && drag.grab != _Grab.start ? shift : 0),
+      clip.startFrame.toInt() + (moving && drag.grab != BarGrab.trimOut ? shift : 0),
+      clip.endFrame.toInt() + (moving && drag.grab != BarGrab.trimIn ? shift : 0),
     );
   }
 
@@ -502,6 +493,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
           child: CustomPaint(painter: _CrossfadePainter(line: t.m.inkAt(0.6))),
         ),
       ));
+      if (widget.razor || widget.entry.info.switches.locked) continue;
       // The two handles: each end of the fade is the end of one clip's ramp,
       // so each drags that clip's own edge — the same trim the clip's edge
       // grab commits, aimed by a target that stays grabbable when the two
@@ -510,14 +502,14 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
         t,
         key: 'seq-fade-in-${incoming.id}',
         clip: incoming,
-        grab: _Grab.start,
+        grab: BarGrab.trimIn,
         x: left,
       ));
       out.add(_fadeHandle(
         t,
         key: 'seq-fade-out-${outgoing.id}',
         clip: outgoing,
-        grab: _Grab.end,
+        grab: BarGrab.trimOut,
         x: left + width,
       ));
     }
@@ -528,7 +520,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     LumitTheme t, {
     required String key,
     required BridgeClip clip,
-    required _Grab grab,
+    required BarGrab grab,
     required double x,
   }) =>
       Positioned(
@@ -589,13 +581,13 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     // moves the box over material that stays put, which is the whole point of
     // the outline.
     final shift =
-        drag.grab == _Grab.body ? _draggedFrames(drag.dx) : 0;
+        drag.grab == BarGrab.move ? _draggedFrames(drag.dx) : 0;
     final start = reachStart.toInt() + shift;
     final end = reachEnd.toInt() + shift;
     final clipStart = clip.startFrame.toInt() +
-        (drag.grab != _Grab.end ? _draggedFrames(drag.dx) : 0);
+        (drag.grab != BarGrab.trimOut ? _draggedFrames(drag.dx) : 0);
     final clipEnd = clip.endFrame.toInt() +
-        (drag.grab != _Grab.start ? _draggedFrames(drag.dx) : 0);
+        (drag.grab != BarGrab.trimIn ? _draggedFrames(drag.dx) : 0);
     if (clipStart <= start && clipEnd >= end) return null;
 
     final left = _xOf(start);
@@ -632,8 +624,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     return (left, width);
   }
 
-  Widget _clip(LumitTheme t, ClipLook look, BridgeClip clip,
-      {required bool squareLeft, required bool squareRight}) {
+  Widget _clip(LumitTheme t, ClipLook look, BridgeClip clip) {
     final drag = _drag;
     final moving = drag != null && drag.clip.id == clip.id;
     final shift = moving ? _draggedFrames(drag.dx) : 0;
@@ -644,7 +635,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     // stays put, so the origin travels with it and the wave holds still until
     // the trim commits and the peaks are asked for again.
     final originSeconds = rationalSeconds(clip.placeStart) +
-        (moving && drag.grab == _Grab.start ? shift / widget.fps : 0);
+        (moving && drag.grab == BarGrab.trimIn ? shift / widget.fps : 0);
     final picked = cutPicked.contains(clip.id.toString());
     final sound = widget.entry.info.kind == BridgeLayerKind.audio;
     final label = switch (shownClipLabel(clip)) {
@@ -661,38 +652,38 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     final withProperties = width >= clipChevronMinWidth &&
         !widget.razor && widget.onClipProperties != null;
 
+    final canDrag = !switches.locked && !widget.razor;
+    final inset = barTrimWidth(width);
     return Positioned(
       key: ValueKey<String>('seq-clip-${clip.id}'),
       left: left,
       width: width,
       top: _clipInset,
       bottom: _clipInset,
-      child: MouseRegion(
-        cursor: SystemMouseCursors.grab,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onSecondaryTapDown: (d) =>
-              _clipMenu(clip, d.globalPosition, d.localPosition.dx),
-          onTapUp: widget.razor ? null : (_) => _pickClip(clip, extend: true),
-          supportedDevices: dragDevices,
-          onHorizontalDragStart: (d) {
-            final where = d.localPosition.dx;
-            _beginDrag(clip, where < _edgeGrab
-                ? _Grab.start
-                : where > width - _edgeGrab
-                ? _Grab.end
-                : _Grab.body);
-          },
-          onHorizontalDragUpdate: (d) => _shiftDrag(d.delta.dx),
-          onHorizontalDragEnd: (_) => _finishDrag(commit: true),
-          onHorizontalDragCancel: _finishDrag,
-          child: look.frame(
-            key: ValueKey<String>('seq-clip-edge-${clip.id}'),
-            label: label,
-            selected: picked,
-            muted: muted,
-            squareLeft: squareLeft,
-            squareRight: squareRight,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onSecondaryTapDown: (d) =>
+            _clipMenu(clip, d.globalPosition, d.localPosition.dx),
+        onTapUp: widget.razor ? null : (_) => _pickClip(clip, extend: true),
+        supportedDevices: dragDevices,
+        dragStartBehavior: DragStartBehavior.down,
+        onHorizontalDragStart: !canDrag ? null : (d) =>
+            _beginDrag(clip, barGrabAt(d.localPosition.dx, width)),
+        onHorizontalDragUpdate: !canDrag ? null : (d) => _shiftDrag(d.delta.dx),
+        onHorizontalDragEnd: !canDrag ? null : (_) => _finishDrag(commit: true),
+        onHorizontalDragCancel: !canDrag ? null : _finishDrag,
+        child: _InlineFace(
+            width: width,
+            enabled: canDrag,
+            active: moving ? drag.grab : null,
+            frame: (trimEnd, child) => look.frame(
+              key: ValueKey<String>('seq-clip-edge-${clip.id}'),
+              label: label,
+              selected: picked,
+              muted: muted,
+              trimEnd: trimEnd,
+              child: child,
+            ),
             child: Stack(
               children: [
                 if (sound)
@@ -744,7 +735,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                       color: look.header(label, selected: picked, muted: muted),
                       child: Padding(
                         padding: EdgeInsets.only(
-                            left: clipEdgeWidth + (withProperties ? timelineDisclosureSize + 4 : 4),
+                            left: withProperties ? inset + timelineDisclosureSize + 3 : clipEdgeWidth + 4,
                             right: 4),
                         child: Align(alignment: Alignment.centerLeft,
                           child: Row(children: [
@@ -758,13 +749,12 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                     ),
                   ),
                 if (withProperties)
-                  Positioned(left: clipEdgeWidth + 1, top: 0,
+                  Positioned(left: inset, top: 0,
                       child: timelineLayerTwirl(t, 'seq-${clip.id}',
                           widget.propertiesOpen?.call(clip.id) ?? false,
                           () => widget.onClipProperties!(clip.id), height: header)),
               ],
             ),
-          ),
         ),
       ),
     );
@@ -977,7 +967,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     }
   }
 
-  void _beginDrag(BridgeClip clip, _Grab grab) {
+  void _beginDrag(BridgeClip clip, BarGrab grab) {
     final ui = _ui;
     final revision = ui?.model.heldRevision;
     if (ui == null || revision == null || widget.comp != ui.selectedComp) return;
@@ -1016,7 +1006,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
 
 class _InlineDrag {
   final BridgeClip clip;
-  final _Grab grab;
+  final BarGrab grab;
   final int revision;
   final bool linked;
   final List<UuidValue> ids;
@@ -1024,7 +1014,7 @@ class _InlineDrag {
 
   _InlineDrag(this.clip, this.grab, this.revision, this.linked, this.ids);
 
-  BridgeSelectionEdit motion(int shift) => grab == _Grab.body
+  BridgeSelectionEdit motion(int shift) => grab == BarGrab.move
       ? BridgeSelectionEdit.move(
           clips: ids,
           grabbed: clip.id,
@@ -1034,14 +1024,54 @@ class _InlineDrag {
           how: const BridgeCutMove(overlap: false, ripple: false, nudgeTicks: 0))
       : BridgeSelectionEdit.trim(
           clip: clip.id,
-          startFrame: clip.startFrame + (grab == _Grab.start ? shift : 0),
-          endFrame: clip.endFrame + (grab == _Grab.end ? shift : 0),
+          startFrame: clip.startFrame + (grab == BarGrab.trimIn ? shift : 0),
+          endFrame: clip.endFrame + (grab == BarGrab.trimOut ? shift : 0),
           linked: linked,
           ripple: false,
           overlap: false);
 }
 
-enum _Grab { body, start, end }
+class _InlineFace extends StatefulWidget {
+  final double width;
+  final bool enabled;
+  final BarGrab? active;
+  final Widget Function(bool?, Widget) frame;
+  final Widget child;
+
+  const _InlineFace({required this.width, required this.enabled,
+    required this.active, required this.frame, required this.child});
+
+  @override
+  State<_InlineFace> createState() => _InlineFaceState();
+}
+
+class _InlineFaceState extends State<_InlineFace> {
+  BarGrab? _over;
+
+  void _point(double? x) {
+    final hit = x == null ? null : barGrabAt(x, widget.width);
+    if (_over != hit) setState(() => _over = hit);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final grab = widget.enabled ? widget.active ?? _over : null;
+    final edge = switch (grab) {
+      BarGrab.trimIn => false,
+      BarGrab.trimOut => true,
+      _ => null,
+    };
+    return MouseRegion(
+      cursor: !widget.enabled ? MouseCursor.defer
+          : edge != null ? SystemMouseCursors.resizeLeftRight
+          : widget.active == null ? SystemMouseCursors.grab : SystemMouseCursors.grabbing,
+      onEnter: (e) => _point(e.localPosition.dx),
+      onHover: (e) => _point(e.localPosition.dx),
+      onExit: (_) => _point(null),
+      child: widget.frame(edge, widget.child),
+    );
+  }
+}
 
 /// The opposed-fades pair over one overlap: the outgoing clip's ramp falls,
 /// the incoming one's rises — the board's own X across the join. Straight

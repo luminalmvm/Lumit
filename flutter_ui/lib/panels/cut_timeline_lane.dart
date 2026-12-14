@@ -10,7 +10,6 @@
 // testing, through the same pure functions this draws from.
 
 import 'dart:math' show max, min;
-import 'dart:typed_data' show Float32List;
 import 'dart:ui' as ui;
 
 import 'package:flutter/foundation.dart' show ValueListenable, listEquals, setEquals;
@@ -29,7 +28,6 @@ import 'timeline_clip.dart';
 import 'timeline_extras_frb.dart'
     show
         TimelineAxis,
-        clipEdgeHoverLift,
         clipEdgeWidth,
         timelineAudioTint;
 import 'audio_timeline_clips_frb.dart'
@@ -241,19 +239,6 @@ class CutTrackPainter extends CustomPainter {
               ? null
               : cutDraggedSpan(track.clips[i], held, locked: rippleHeld),
       ];
-      // Where the right clip carries straight on from the left in the same
-      // source, the join is a through edit, a cut with nothing changed
-      // across it: a seam, with no corners rounded at it. While a drag has
-      // parted them there is no seam.
-      bool seam(int i) {
-        if (i < lo || i + 1 >= hi) return false;
-        final (a, b) = (spans[i - lo], spans[i - lo + 1]);
-        return a != null &&
-            b != null &&
-            a.$2 == b.$1 &&
-            track.throughAt[i + 1];
-      }
-
       // Copies being laid: the originals stay where they were.
       if (held != null && held.copy && held.grab == BarGrab.move) {
         for (var i = lo; i < hi; i++) {
@@ -294,9 +279,7 @@ class CutTrackPainter extends CustomPainter {
         if (overwrite && held.clips.contains(clip.id.toString())) {
           canvas.drawRect(box, Paint()..color = look.m.sunk);
         }
-        final seamLeft = seam(i - 1);
-        _clipBox(canvas, clip, box, held, mark,
-            sound: sound, seamLeft: seamLeft, seamRight: seam(i));
+        _clipBox(canvas, clip, box, held, mark, sound: sound);
       }
       // Where two clips overlap the overlap is the transition, a dissolve
       // on a picture track and a crossfade on a sound track: the join,
@@ -400,15 +383,11 @@ class CutTrackPainter extends CustomPainter {
   };
 
   /// At this scale an idle picture clip consists entirely of its colour edge.
-  /// Join touching rectangles of the same colour, preserving gaps, selected
-  /// clips and through-edit marks. Audio bands use the ordinary painter.
   void _paintColourEdges(Canvas canvas, double height, int lo, int hi, double viewLeft) {
     if (lo == hi) return;
     canvas.save();
     canvas.translate(viewLeft, 0);
     final paint = Paint();
-    final seams = Float32List((hi - lo) * 4);
-    var count = 0;
     Color? colour;
     var left = 0.0, right = 0.0;
     for (var i = lo; i < hi; i++) {
@@ -425,19 +404,9 @@ class CutTrackPainter extends CustomPainter {
         left = x;
       }
       right = x + clipEdgeWidth;
-      if (i > lo && track.throughAt[i]) {
-        seams[count++] = x;
-        seams[count++] = cutClipInset + 2;
-        seams[count++] = x;
-        seams[count++] = height - cutClipInset - 1;
-      }
     }
     canvas.drawRect(Rect.fromLTRB(left, cutClipInset, right, height - cutClipInset),
         paint..color = colour!);
-    if (count > 0 && height > 2 * cutClipInset + 3) {
-      canvas.drawRawPoints(ui.PointMode.lines,
-          Float32List.sublistView(seams, 0, count), look.seam);
-    }
     canvas.restore();
   }
 
@@ -579,11 +548,13 @@ class CutTrackPainter extends CustomPainter {
       _drawWave(canvas, track.id, box, label, gainDb: bus ? 0 : info.audioGainDb);
     }
     final header = own || bus ? _soundHeader(box) : 0.0;
-    _name(canvas, info.name, box,
-        ink: face.ink(label, quiet),
-        gainDb: 0,
-        from: clipEdgeWidth + 4,
-        band: header > 0 ? header : null);
+    if (header > 0 || !(own || bus)) {
+      _name(canvas, info.name, box,
+          ink: face.ink(label, quiet),
+          gainDb: 0,
+          from: clipEdgeWidth + 4,
+          band: header > 0 ? header : null);
+    }
     paintSummaryFrames(canvas, box, axis, layerKeyFrames, keyInk,
         shift: bus ? 0 : (start - info.inFrame).toDouble());
     canvas.restore();
@@ -624,8 +595,7 @@ class CutTrackPainter extends CustomPainter {
       required Color ink,
       required double gainDb,
       double? band,
-      double room = 0,
-      bool ground = false}) {
+      double room = 0}) {
     final end = box.right - 1 - room;
     if (name.isEmpty || end - box.left - from < 12) return;
     final level =
@@ -640,15 +610,6 @@ class CutTrackPainter extends CustomPainter {
     canvas.save();
     canvas.clipRect(
         Rect.fromLTRB(box.left + 1, box.top + 1, nameEnd, box.bottom - 1));
-    // A sound clip on a track too short for a header has its name over its
-    // wave, so the name stands on a ground of its own.
-    if (ground) {
-      canvas.drawRRect(
-          RRect.fromRectAndRadius(
-              Rect.fromLTWH(at.dx - 3, at.dy, text.width + 6, text.height),
-              Radius.circular(radius)),
-          Paint()..color = look.m.raised.withValues(alpha: 0.75));
-    }
     text.paint(canvas, at);
     canvas.restore();
     if (!shows) return;
@@ -669,10 +630,8 @@ class CutTrackPainter extends CustomPainter {
 
   void _clipBox(Canvas canvas, BridgeClip clip, Rect box, CutDrag? held,
       CutHover? mark,
-      {required bool sound, bool seamLeft = false, bool seamRight = false,
-      CutTrack? owner}) {
-    _clipBody(canvas, clip, box, held, mark,
-        sound: sound, seamLeft: seamLeft, seamRight: seamRight);
+      {required bool sound, CutTrack? owner}) {
+    _clipBody(canvas, clip, box, held, mark, sound: sound);
     _clipKeys(canvas, owner ?? track, clip, box, sound: sound);
   }
 
@@ -691,7 +650,7 @@ class CutTrackPainter extends CustomPainter {
 
   void _clipBody(Canvas canvas, BridgeClip clip, Rect box, CutDrag? held,
       CutHover? mark,
-      {required bool sound, required bool seamLeft, required bool seamRight}) {
+      {required bool sound}) {
     final id = clip.id.toString();
     // The clip's own colour where it has one, else its angle's, else its
     // track's.
@@ -713,9 +672,6 @@ class CutTrackPainter extends CustomPainter {
       }
       return;
     }
-    // A copy of a graphics template goes by what its first text control
-    // says, so twenty lower thirds read as twenty names.
-    final name = shownClipStripName(clip);
     if (held != null) _reach(canvas, clip, box, held);
     final picked = currentSelection().contains(id);
     final quiet = _quiet(sound: sound);
@@ -723,11 +679,7 @@ class CutTrackPainter extends CustomPainter {
     final face = sound ? soundLook : look;
     final strip =
         sound ? _soundHeader(box) : min(clipStripHeight, box.height);
-    final shape = face.fill(canvas, box, label,
-        selected: picked,
-        muted: quiet,
-        squareLeft: seamLeft,
-        squareRight: seamRight);
+    final shape = face.fill(canvas, box, label, selected: picked, muted: quiet);
     canvas.save();
     canvas.clipRRect(shape);
     if (strip > 0) {
@@ -745,11 +697,11 @@ class CutTrackPainter extends CustomPainter {
         ? cutBadgesOf(track, clip, box, axis, picture: !sound)
         : const <(CutBadge, Rect)>[];
     final header = strip > 0 ? strip : null;
-    final bool ground;
+    final bool compact;
     if (sound) {
       if (!spectral || held != null) _wave(canvas, clip, box, held, label);
       _gainLine(canvas, clip, box);
-      ground = header == null;
+      compact = header == null;
     } else {
       final band = _bandOf(clip, box);
       if (band > 0) {
@@ -766,29 +718,25 @@ class CutTrackPainter extends CustomPainter {
           view, above.top + (fullHeader ? strip : 0), end, above.bottom));
       final painted = strips.paint(canvas, track.entry.layer, clip, above, visible,
           axis.perFrame * fps, slip: cutSourceShift(clip, held) / fps);
-      ground = painted && !fullHeader;
+      compact = !fullHeader && (painted || clip.solid == null && !clip.sourceIsAdjustment && !clip.sourceIsComp);
       _opacityLine(canvas, clip, box);
     }
     final from = _glyph(canvas, clip, box, sound: sound,
-        ink: ink, from: clipEdgeWidth + 4, band: header, ground: ground);
-    final chips = _chips(canvas, clip, box,
-        from: from, band: header, badges: badges);
-    _name(canvas, name, box,
-        ink: ink, gainDb: clip.gainDb, band: header,
-        ground: ground, room: chips, from: from);
+        ink: ink, from: clipEdgeWidth + 4, band: header);
+    if (!compact) {
+      final chips = _chips(canvas, clip, box,
+          from: from, band: header, badges: badges);
+      _name(canvas, shownClipStripName(clip), box,
+          ink: ink, gainDb: clip.gainDb, band: header, room: chips, from: from);
+    }
     _badges(canvas, clip, badges);
     canvas.restore();
 
     face.marks(canvas, box, label,
         selected: picked,
         muted: quiet,
-        squareLeft: seamLeft,
-        squareRight: seamRight);
-    if (mark != null && mark.fade == null && mark.clips.contains(id)) {
-      paintBarEdge(canvas, shape,
-          Color.lerp(label, look.m.ink, clipEdgeHoverLift)!, clipEdgeWidth,
-          trailing: mark.grab != BarGrab.trimIn);
-    }
+        trimEnd: mark != null && mark.fade == null && mark.clips.contains(id)
+            ? mark.grab != BarGrab.trimIn : null);
     if (dropOn.value == id) {
       paintBarRing(canvas, shape, look.m.drop, 2);
     }
@@ -940,18 +888,18 @@ class CutTrackPainter extends CustomPainter {
   /// then starts.
   double _glyph(Canvas canvas, BridgeClip clip, Rect box,
       {required Color ink, required double from, required bool sound,
-      double? band, bool ground = false}) {
+      double? band}) {
     if (cutClipChevron(box, sound: sound) case final rect? when handles) {
       _badges(canvas, clip, [(CutBadge.properties, rect)]);
       from = rect.right - box.left + 3;
     }
     if (clipHolds(clip)) {
       return _mark(canvas, clip, box, from, band,
-          ink: ink, ground: ground, draw: _bars);
+          ink: ink, draw: _bars);
     }
     if (clip.angle != null) {
       return _mark(canvas, clip, box, from, band,
-          ink: ink, ground: ground, draw: _squares);
+          ink: ink, draw: _squares);
     }
     final glyph = compGlyph;
     if (!clip.sourceIsComp || clip.artworkLabel != null || glyph == null || glyph.size.isEmpty) return from;
@@ -975,29 +923,14 @@ class CutTrackPainter extends CustomPainter {
     canvas.restore();
   }
 
-  /// A mark before the name, drawn by [draw] on a 16-unit grid in the name's
-  /// colour, on the name's ground where it has one: a hold's pause bars, a
-  /// multicam clip's squares. Answers where the name then starts.
   double _mark(
       Canvas canvas, BridgeClip clip, Rect box, double from, double? band,
-      {required bool ground,
-      required Color ink,
+      {required Color ink,
       required void Function(Canvas canvas, double side, Paint paint) draw}) {
     final tall = band ?? box.height;
     final side = min(iconSize, tall - 4);
     if (box.width - from < side + 12) return from;
-    final name = nameOf(clip.sourceName);
     final top = box.top + (tall - side) / 2;
-    if (ground) {
-      final y = box.top + (tall - name.height) / 2;
-      canvas.drawRRect(
-          // Square on the right, where the name's own ground carries on.
-          RRect.fromRectAndCorners(
-              Rect.fromLTWH(box.left + from - 3, y, side + 3, name.height),
-              topLeft: Radius.circular(radius),
-              bottomLeft: Radius.circular(radius)),
-          Paint()..color = look.m.raised.withValues(alpha: 0.75));
-    }
     final paint = Paint()
       ..color = ink
       ..strokeWidth = side * 1.5 / 16

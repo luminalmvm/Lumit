@@ -30,7 +30,6 @@ extension _AudioNleSpectrum on _CutTimelinePanelFrbState {
               required double origin,
               required Object content,
               required Future<BridgeSpectrogram> Function(WaveformRequest) read,
-              int? index,
             }) {
               final a = max(from, left);
               final b = min(to, left + width);
@@ -44,7 +43,6 @@ extension _AudioNleSpectrum on _CutTimelinePanelFrbState {
               );
               if (request == null) return const SizedBox.shrink();
               final round = Radius.circular(look.m.timeline.barRadius);
-              final seams = track.throughAt;
               return Positioned(
                 key: ValueKey('ctl-spectral-$id'),
                 left: left,
@@ -52,11 +50,7 @@ extension _AudioNleSpectrum on _CutTimelinePanelFrbState {
                 width: width,
                 height: bottom - top,
                 child: ClipRRect(
-                  borderRadius: BorderRadius.only(
-                    bottomLeft: index != null && seams[index] ? Radius.zero : round,
-                    bottomRight: index != null && index + 1 < seams.length && seams[index + 1]
-                        ? Radius.zero : round,
-                  ),
+                  borderRadius: BorderRadius.vertical(bottom: round),
                   child: _TrackSpectrogram(
                     id: id,
                     reads: _spectralReads,
@@ -77,7 +71,6 @@ extension _AudioNleSpectrum on _CutTimelinePanelFrbState {
               final (left, width) = cutPlacedBox(axis, clip, sound: true);
               return lane(
                 id: clip.id.toString(),
-                index: index,
                 left: left,
                 width: width,
                 origin: rationalSeconds(clip.placeStart),
