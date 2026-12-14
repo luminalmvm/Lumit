@@ -92,6 +92,9 @@ fn a_reverse_run_counts_down_and_ends_after_frame_zero() {
     }
     assert_eq!(p.advance(), None, "after frame zero, the leg is over");
     assert!(!p.has_more(), "and it stays over");
+    p.retry_frame(0);
+    assert_eq!(p.advance(), Some(0));
+    assert_eq!(p.advance(), None);
 
     // A shuttle strides over frames and still shows the end of its leg,
     // backwards and forwards.
@@ -103,6 +106,9 @@ fn a_reverse_run_counts_down_and_ends_after_frame_zero() {
     p.speed = 4;
     let forward: Vec<_> = std::iter::from_fn(|| p.advance()).collect();
     assert_eq!(forward, [0, 4, 8, 10]);
+    p.retry_frame(10);
+    assert_eq!(p.advance(), Some(10));
+    assert_eq!(p.advance(), None);
 }
 
 /// **The cached-playback regression, on the present side.** Every-frame is

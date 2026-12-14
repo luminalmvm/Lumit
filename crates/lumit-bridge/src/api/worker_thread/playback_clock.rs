@@ -225,6 +225,11 @@ impl Playback {
         Some(frame)
     }
 
+    pub(super) fn retry_frame(&mut self, frame: u64) {
+        self.next = frame;
+        self.ended = false;
+    }
+
     /// Whether the leg has frames left to render.
     pub(super) fn has_more(&self) -> bool {
         !self.ended && self.next <= self.last

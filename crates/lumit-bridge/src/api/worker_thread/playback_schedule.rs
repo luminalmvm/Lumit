@@ -339,6 +339,7 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                 }
                 let started = web_time::Instant::now();
                 let before = over_budget::mark(state);
+                let yields = state.renderer.frames_yielded();
                 let rendered = prepare_frame(
                     state,
                     &document,
@@ -373,6 +374,14 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
                                 crate::realtime::tier_scale(tier),
                             );
                         }
+                    }
+                    Err(_)
+                        if state.renderer.frames_yielded() != yields
+                            && state.renderer.frames_over_budget() == before.0 =>
+                    {
+                        playback.retry_frame(frame);
+                        frame_trace::mark("play_retry", playback.session, frame, 0);
+                        crate::turns::pause(std::time::Duration::from_millis(2));
                     }
                     Err(err) => {
                         note!("Playback stopped: {err}");
