@@ -258,37 +258,57 @@ Widget keyFieldRow(
   required int decimals,
   String? suffix,
   double labelWidth = _keyFieldsLabel,
+  double? resetTo,
   bool keyed = true,
   bool autofocus = false,
   VoidCallback? submitted,
   ValueChanged<double>? live,
   required ValueChanged<double> set,
-}) =>
-    Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-      child: Row(
-        children: [
-          SizedBox(
-            width: labelWidth,
-            child: Text(label,
-                style: t.body, maxLines: 1, overflow: TextOverflow.ellipsis),
+}) {
+  final caption = Text(label,
+      style: t.body,
+      maxLines: 1, overflow: TextOverflow.ellipsis);
+  final row = Padding(
+    padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+    child: Row(
+      children: [
+        SizedBox(
+          width: labelWidth,
+          child: resetTo == null
+              ? caption
+              : GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onDoubleTap: () {
+                    if (value != resetTo) set(resetTo);
+                  },
+                  child: caption,
+                ),
+        ),
+        const SizedBox(width: 6),
+        Expanded(
+          child: DragValueField(
+            key: ValueKey<String>(key),
+            value: value,
+            min: min,
+            max: max,
+            decimals: decimals,
+            suffix: suffix,
+            resetTo: resetTo,
+            doubleTapReset: resetTo != null,
+            keyed: keyed,
+            autofocus: autofocus,
+            onSubmitted: submitted,
+            onChangeLive: live == null ? null : (v) => live(v.toDouble()),
+            onChanged: (v) => set(v.toDouble()),
           ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: DragValueField(
-              key: ValueKey<String>(key),
-              value: value,
-              min: min,
-              max: max,
-              decimals: decimals,
-              suffix: suffix,
-              keyed: keyed,
-              autofocus: autofocus,
-              onSubmitted: submitted,
-              onChangeLive: live == null ? null : (v) => live(v.toDouble()),
-              onChanged: (v) => set(v.toDouble()),
-            ),
-          ),
-        ],
-      ),
-    );
+        ),
+      ],
+    ),
+  );
+  if (resetTo == null) return row;
+  final reading = resetTo.toStringAsFixed(decimals) + (suffix ?? '');
+  return LumitTooltip(
+    message: l10n.easingResetValue(label, reading),
+    child: row,
+  );
+}

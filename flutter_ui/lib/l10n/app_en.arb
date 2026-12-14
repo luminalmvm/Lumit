@@ -2151,6 +2151,14 @@
   "@easingBackFamily": {
     "description": "Curve family that overshoots its target"
   },
+  "easingResetValue": "{parameter} · Double-click to reset to {value}",
+  "@easingResetValue": {
+    "description": "Tooltip on a single easing value with its default in the displayed units",
+    "placeholders": {
+      "parameter": { "type": "String" },
+      "value": { "type": "String" }
+    }
+  },
   "easingOscillations": "Oscillations",
   "@easingOscillations": {
     "description": "Number of oscillations per easing span"

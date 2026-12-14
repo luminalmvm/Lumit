@@ -873,11 +873,12 @@ class _EasingEditorState extends State<EasingEditor>
         },
       );
     }
-    Widget field(String key, String tip, double value, double min, double max,
+    final defaults = _resetCurve;
+    Widget field(String key, String tip, double value, double initial, double min, double max,
             EasingCurve Function(double v) next) =>
         Expanded(
           child: LumitTooltip(
-            message: tip,
+            message: l10n.easingResetValue(tip, initial.toStringAsFixed(2)),
             child: DragValueField(
               key: ValueKey(key),
               value: value,
@@ -885,6 +886,8 @@ class _EasingEditorState extends State<EasingEditor>
               max: max,
               decimals: 2,
               speed: 0.01,
+              resetTo: initial,
+              doubleTapReset: true,
               onChanged: (v) {
                 _show(next(v.toDouble()));
                 _applyIfLive();
@@ -896,16 +899,16 @@ class _EasingEditorState extends State<EasingEditor>
     const reach = easingHandleReach;
     return Row(
       children: [
-        field('easing-x1', l10n.graphEaseOut, c.x1, minTangentReach, 1,
+        field('easing-x1', l10n.graphEaseOut, c.x1, defaults.x1, minTangentReach, 1,
             (v) => EasingCurve(v, c.y1, c.x2, c.y2)),
         const SizedBox(width: 2),
-        field('easing-y1', l10n.graphEaseOut, c.y1, -reach, 1 + reach,
+        field('easing-y1', l10n.graphEaseOut, c.y1, defaults.y1, -reach, 1 + reach,
             (v) => EasingCurve(c.x1, v, c.x2, c.y2)),
         const SizedBox(width: _gap + 4),
-        field('easing-x2', l10n.graphEaseIn, c.x2, 0, 1 - minTangentReach,
+        field('easing-x2', l10n.graphEaseIn, c.x2, defaults.x2, 0, 1 - minTangentReach,
             (v) => EasingCurve(c.x1, c.y1, v, c.y2)),
         const SizedBox(width: 2),
-        field('easing-y2', l10n.graphEaseIn, c.y2, -reach, 1 + reach,
+        field('easing-y2', l10n.graphEaseIn, c.y2, defaults.y2, -reach, 1 + reach,
             (v) => EasingCurve(c.x1, c.y1, c.x2, v)),
       ],
     );
