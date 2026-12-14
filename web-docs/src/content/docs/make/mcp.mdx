@@ -98,6 +98,8 @@ while the program is connected. See
 There is a tool for each command, and `script_run`. Lumit offers tools alone: no resources
 and no prompts.
 
+`effect_remove` removes an effect from a layer's stack in one undo step.
+
 `script_run` runs JavaScript as one undo step, with the `lumit` object of
 [Scripts](/make/scripts/#the-lumit-object) and the After Effects objects.
 
@@ -119,14 +121,14 @@ printed.
 
 | Method | Answers |
 | --- | --- |
-| `initialize` | `protocolVersion`, `capabilities` and `serverInfo`. The version is the one the program asked for when it is `2025-11-25`, `2025-06-18`, `2025-03-26` or `2024-11-05`, and `2025-11-25` otherwise. |
-| `server/discover` | `supportedVersions`, `capabilities`, `ttlMs`, `cacheScope`, and `serverInfo` under `_meta`. |
+| `initialize` | `protocolVersion`, `capabilities`, `serverInfo` and `instructions`. The version is the one the program asked for when it is `2025-11-25`, `2025-06-18`, `2025-03-26` or `2024-11-05`, and `2025-11-25` otherwise. |
+| `server/discover` | `supportedVersions`, `capabilities`, `instructions`, `ttlMs`, `cacheScope`, and `serverInfo` under `_meta`. |
 | `ping` | `{}`. |
 | `tools/list` | `tools`, each with `name`, `description` and `inputSchema`, `ttlMs` of an hour, and `cacheScope`. |
 | `tools/call` | `content` and `isError`. Takes `name` and `arguments`. |
 
 `serverInfo` is `{ "name": "lumit", "version": "..." }`, and `capabilities` is
-`{ "tools": {} }`.
+`{ "tools": {} }`. `instructions` tells the program how to edit and save the project.
 
 A request can also name revision `2026-07-28` in its `_meta`, as
 `io.modelcontextprotocol/protocolVersion`, with no `initialize` first. It has to carry

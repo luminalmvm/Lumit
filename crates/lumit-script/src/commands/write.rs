@@ -133,16 +133,121 @@ pub(super) fn fresh(comp: &Composition, kind: AddKind) -> Option<Layer> {
 pub(super) fn with_fields(
     layer: Layer,
     fields: Option<Map<String, Value>>,
-) -> Result<Layer, ScriptError> {
+) -> Result<(Layer, Vec<String>), ScriptError> {
     let Some(fields) = fields else {
-        return Ok(centred(layer, false));
+        let warnings = font_warning(&layer).into_iter().collect();
+        return Ok((centred(layer, false), warnings));
     };
     if fields.contains_key("id") {
         return Err(bad("A layer keeps its id."));
     }
     let anchored = sets_anchor(&fields);
-    let layer = patched(&layer, Value::Object(fields), "Fields")?;
-    Ok(centred(layer, anchored))
+    let (layer, warnings) = checked(&layer, fields)?;
+    Ok((centred(layer, anchored), warnings))
+}
+
+fn checked(old: &Layer, fields: Map<String, Value>) -> Result<(Layer, Vec<String>), ScriptError> {
+    let before = serde_json::to_value(old).map_err(|e| ScriptError::Failed(e.to_string()))?;
+    let mut after = before.clone();
+    merge(&mut after, Value::Object(fields.clone()));
+    let layer: Layer =
+        serde_json::from_value(after.clone()).map_err(|e| bad(format!("Fields: {e}.")))?;
+    let mut warnings = Vec::new();
+    unknown(
+        Some(&before),
+        &fields,
+        &after,
+        &mut Vec::new(),
+        &mut warnings,
+    );
+    warnings.extend(font_warning(&layer));
+    Ok((layer, warnings))
+}
+
+fn unknown(
+    before: Option<&Value>,
+    patch: &Map<String, Value>,
+    after: &Value,
+    path: &mut Vec<String>,
+    out: &mut Vec<String>,
+) {
+    for (key, value) in patch.iter().filter(|(_, v)| !v.is_null()) {
+        let had = before.and_then(|b| b.get(key));
+        path.push(key.clone());
+        if had.is_none() && kept_as_unknown(after, path) {
+            let mut line = format!(
+                "{} is not a field Lumit knows, so it was kept but does nothing.",
+                path.join(".")
+            );
+            if let Some(near) = near(path, value) {
+                line.push_str(&format!(" The likely one is {near}."));
+            }
+            out.push(line);
+        } else if let Value::Object(inner) = value {
+            unknown(had, inner, after, path, out);
+        }
+        path.pop();
+    }
+}
+
+fn kept_as_unknown(after: &Value, path: &[String]) -> bool {
+    let pointer: String = path
+        .iter()
+        .map(|k| format!("/{}", k.replace('~', "~0").replace('/', "~1")))
+        .collect();
+    [json!("?"), json!({ "?": null })].into_iter().all(|probe| {
+        let mut v = after.clone();
+        if let Some(slot) = v.pointer_mut(&pointer) {
+            *slot = probe;
+        }
+        serde_json::from_value::<Layer>(v).is_ok()
+    })
+}
+
+fn near(path: &[String], value: &Value) -> Option<String> {
+    let (key, parent) = path.split_last()?;
+    let at = |name: &str| {
+        let mut p = parent.to_vec();
+        p.push(name.to_owned());
+        p.join(".")
+    };
+    match key.as_str() {
+        "font" | "font_family" | "fontFamily" => {
+            Some(format!("{} and {}", at("family"), at("face")))
+        }
+        "font_style" | "fontStyle" | "weight" => Some(at("face")),
+        "font_size" | "fontSize" => Some(at("size")),
+        "size" | "fill" | "text" if parent.last().is_some_and(|p| p == "style") => {
+            let mut p = parent[..parent.len() - 1].to_vec();
+            p.push(key.clone());
+            Some(p.join("."))
+        }
+        _ if parent.last().is_some_and(|p| p == "document") => {
+            serde_json::from_value::<lumit_core::text::TextStyle>(json!({ key.as_str(): value }))
+                .ok()
+                .filter(|style| !style.extra.contains_key(key.as_str()))
+                .map(|_| format!("{}.{key}", at("style")))
+        }
+        _ => None,
+    }
+}
+
+fn font_warning(layer: &Layer) -> Option<String> {
+    let LayerKind::Text { document } = &layer.kind else {
+        return None;
+    };
+    let (family, face) = (&document.style.family, &document.style.face);
+    if !lumit_text::fonts::installed(family, "") {
+        Some(format!(
+            "The font {family} is not installed here, so the words are drawn in Inter."
+        ))
+    } else if !lumit_text::fonts::installed(family, face) {
+        Some(format!(
+            "{family} has no face called {face} here, so another of its faces is drawn."
+        ))
+    } else {
+        None
+    }
 }
 
 /// Whether `fields` set the anchor themselves.
@@ -209,6 +314,8 @@ pub(super) struct LayerWriteArgs {
     comp: String,
     layer: String,
     fields: Map<String, Value>,
+    #[serde(default)]
+    recentre: bool,
 }
 
 /// The layer taken out and put back changed, in its own place and with its
@@ -222,8 +329,15 @@ pub(super) fn layer_write(host: &dyn Host, a: LayerWriteArgs) -> Result<Value, S
         return Err(bad("A layer keeps its id."));
     }
     let anchored = sets_anchor(&a.fields);
-    let layer = patched(old, Value::Object(a.fields), "Fields")?;
-    let (layer, children) = if anchored {
+    if a.recentre && (anchored || !matches!(old.kind, LayerKind::Text { .. })) {
+        return Err(bad(
+            "recentre is for a text layer whose fields leave its anchor alone.",
+        ));
+    }
+    let (layer, warnings) = checked(old, a.fields)?;
+    let (layer, children) = if a.recentre {
+        (centred(layer, false), Vec::new())
+    } else if anchored {
         (layer, Vec::new())
     } else {
         kept_in_place(comp, old, layer)
@@ -242,7 +356,11 @@ pub(super) fn layer_write(host: &dyn Host, a: LayerWriteArgs) -> Result<Value, S
     ];
     ops.extend(children);
     commit(store, ops)?;
-    layer_now(store, comp.id, old.id)
+    let mut answer = layer_now(store, comp.id, old.id)?;
+    if !warnings.is_empty() {
+        answer["warnings"] = json!(warnings);
+    }
+    Ok(answer)
 }
 
 #[derive(Deserialize)]

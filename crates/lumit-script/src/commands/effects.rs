@@ -6,7 +6,7 @@
 //! Gaussian Blur lands as the same effect does in an imported project.
 
 use lumit_core::anim::{Animation, Property};
-use lumit_core::fx::{self, schema::FxCategory, schema::ParamSchema};
+use lumit_core::fx::{self, schema::FxCategory, schema::ParamKind, schema::ParamSchema};
 use lumit_core::model::{
     Composition, EffectInstance, EffectNamespace, EffectParam, EffectValue, Layer,
 };
@@ -44,6 +44,13 @@ fn label_of<'a>(e: &EffectInstance, id: &'a str) -> &'a str {
         .into_iter()
         .find(|p| p.id == id)
         .map_or(id, |p| p.label)
+}
+
+fn options_of(e: &EffectInstance, id: &str) -> &'static [&'static str] {
+    match rows_of(e).into_iter().find(|p| p.id == id).map(|p| &p.kind) {
+        Some(ParamKind::Choice { options, .. }) => options,
+        _ => &[],
+    }
 }
 
 /// Store `row` on `e` at its default, as the panel does when a declared row
@@ -84,7 +91,12 @@ fn effect_json(index: usize, e: &EffectInstance, offset: Rational) -> Value {
                 EffectValue::Shape(points) => ("shape", json!(points)),
                 _ => ("other", Value::Null),
             };
-            json!({ "id": p.id, "label": label_of(e, &p.id), "kind": kind, "value": value })
+            let mut row =
+                json!({ "id": p.id, "label": label_of(e, &p.id), "kind": kind, "value": value });
+            if let (EffectValue::Choice(_), options @ [_, ..]) = (&p.value, options_of(e, &p.id)) {
+                row["options"] = json!(options);
+            }
+            row
         })
         .collect();
     json!({
@@ -136,17 +148,41 @@ pub(super) fn get(host: &dyn Host, a: GetArgs) -> Result<Value, ScriptError> {
     ))
 }
 
-pub(super) fn list(host: &dyn Host, a: LayerArgs) -> Result<Value, ScriptError> {
-    let doc = host.store().snapshot();
+pub(super) fn remove(host: &dyn Host, a: GetArgs) -> Result<Value, ScriptError> {
+    let store = host.store();
+    let doc = store.snapshot();
     let comp = find_comp(&doc, &a.comp)?;
     let layer = find_layer(comp, &a.layer)?;
-    let effects: Vec<Value> = layer
+    let mut effects = layer.effects.clone();
+    effects.remove(find_effect(layer, &a.effect)?);
+    fx::settle::settle(&layer.effects, &mut effects);
+    commit(
+        store,
+        vec![fx::effects::particulate::rows::set_effects(
+            comp.id, layer, effects,
+        )],
+    )?;
+    let doc = store.snapshot();
+    let layer = doc
+        .comp(comp.id)
+        .and_then(|c| c.layers.iter().find(|l| l.id == layer.id))
+        .ok_or_else(|| ScriptError::Failed("The layer went away.".into()))?;
+    Ok(json!({ "effects": stack_json(layer) }))
+}
+
+fn stack_json(layer: &Layer) -> Vec<Value> {
+    layer
         .effects
         .iter()
         .enumerate()
         .map(|(n, e)| effect_json(n, e, layer.start_offset.0))
-        .collect();
-    Ok(json!({ "effects": effects }))
+        .collect()
+}
+
+pub(super) fn list(host: &dyn Host, a: LayerArgs) -> Result<Value, ScriptError> {
+    let doc = host.store().snapshot();
+    let comp = find_comp(&doc, &a.comp)?;
+    Ok(json!({ "effects": stack_json(find_layer(comp, &a.layer)?) }))
 }
 
 /// The Lumit effect After Effects' effect `ae` imports as, with `controls`
@@ -360,7 +396,8 @@ pub(super) fn set_param(
         Some(n) => {
             let was = e.params[n].clone();
             let what = label_of(e, &was.id).to_owned();
-            set_own(comp, layer, &mut e.params[n].value, &what, change)?;
+            let options = options_of(e, &was.id);
+            set_own(comp, layer, &mut e.params[n].value, &what, options, change)?;
             e.params[n].seed_keys = None;
             let height = f64::from(comp.height);
             match fx::effects::particulate::convert::alias(e, &was.id, &was, height) {
@@ -378,6 +415,7 @@ fn set_own(
     layer: &Layer,
     value: &mut EffectValue,
     what: &str,
+    options: &[&str],
     change: Change,
 ) -> Result<(), ScriptError> {
     let channels: Vec<&mut Property> = match value {
@@ -393,11 +431,26 @@ fn set_own(
             return Ok(());
         }
         EffectValue::Choice(n) | EffectValue::Seed(n) => {
-            *n = match change {
-                Change::Value(v) => v.as_u64().and_then(|n| u32::try_from(n).ok()),
+            let picked = match change {
+                Change::Value(Value::String(label)) => options
+                    .iter()
+                    .position(|o| *o == label)
+                    .or_else(|| options.iter().position(|o| o.eq_ignore_ascii_case(&label))),
+                Change::Value(v) => v
+                    .as_u64()
+                    .and_then(|n| usize::try_from(n).ok())
+                    .filter(|n| options.is_empty() || *n < options.len()),
                 _ => None,
-            }
-            .ok_or_else(|| bad(format!("{what} takes a whole number.")))?;
+            };
+            *n = picked
+                .and_then(|n| u32::try_from(n).ok())
+                .ok_or_else(|| match options {
+                    [] => bad(format!("{what} takes a whole number.")),
+                    _ => bad(format!(
+                        "{what} takes one of {}, or its number from 0.",
+                        options.join(", ")
+                    )),
+                })?;
             return Ok(());
         }
         // An outline: `[[x, y], ...]` in -1..1 of its box, read as the
