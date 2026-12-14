@@ -17,6 +17,21 @@ const MOST_BYTES: u64 = 256 << 20;
 
 static DIRS: RwLock<(Option<PathBuf>, Option<PathBuf>)> = RwLock::new((None, None));
 
+thread_local! {
+    static FAILED: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Why the last compute pipeline made on this thread failed, if it did. Taking
+/// it clears it. Its error goes to wgpu's error scopes as ever, but those are
+/// shared by every thread, so the thread that made it can't tell from them.
+pub fn take_failure() -> Option<String> {
+    FAILED.with(|f| f.borrow_mut().take())
+}
+
+pub(super) fn failed(why: &crate::PipelineError) {
+    FAILED.with(|f| *f.borrow_mut() = Some(why.to_string()));
+}
+
 /// Where entries are read from (`shipped`, then `own`) and written to (`own`).
 pub fn set_dirs(shipped: Option<PathBuf>, own: Option<PathBuf>) {
     if let Ok(mut dirs) = DIRS.write() {

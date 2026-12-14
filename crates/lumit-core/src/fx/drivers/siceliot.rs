@@ -243,7 +243,7 @@ pub fn random(p: &Random, index: u32, lt: f64) -> f32 {
     } else {
         0
     };
-    let u = points::draw(p.seed, u64::from(index), RANDOM_ATTR.wrapping_add(step));
+    let u = points::closed::draw(p.seed, u64::from(index), RANDOM_ATTR.wrapping_add(step));
     // Bias as a power: 0 is even, +100 crowds towards Maximum, -100 towards
     // Minimum, each by a factor of four.
     let shaped = u.powf(2f32.powf(-p.bias / 50.0));

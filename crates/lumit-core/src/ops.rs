@@ -3,6 +3,7 @@
 //! of (op, inverse) pairs is the undo/redo stack and the crash-recovery log.
 
 use crate::anim::Animation;
+use crate::fx::effects::particulate::systems;
 use crate::model::{
     AxisMode, BlendMode, Document, Layer, LinearColour, MatteRef, ProjectItem, TransformPair,
     TransformProp,
@@ -1317,7 +1318,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             if layer.out_point <= layer.in_point {
                 return Err(OpError::InvalidSpan);
             }
-            c.layers.insert(*index, (**layer).clone());
+            c.layers.insert(*index, systems::settled(layer));
             Ok(Op::RemoveLayer {
                 comp: *comp,
                 layer: layer.id,
@@ -1471,6 +1472,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 .find(|l| l.id == *layer)
                 .ok_or(OpError::UnknownLayer)?;
             let previous = std::mem::replace(&mut l.effects, effects.clone());
+            systems::settle(&mut l.effects);
             let inverse = Op::SetLayerEffects {
                 comp: *comp,
                 layer: *layer,

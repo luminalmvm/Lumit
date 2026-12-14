@@ -152,7 +152,7 @@ impl EffectDef for CloneIndexDef {
         push(NORMALISED_PORT, Value::Float(index as f32 / last as f32));
         push(
             RANDOM_PORT,
-            Value::Float(points::draw(seed, u64::from(index), RANDOM_ATTR)),
+            Value::Float(points::closed::draw(seed, u64::from(index), RANDOM_ATTR)),
         );
     }
 }

@@ -1,0 +1,31 @@
+{
+  "format": 1,
+  "name": "Sparks on a wall",
+  "effects": [
+    {"id": "86c8ed64-4222-5cf6-ad1b-5ad7ea084722", "effect": {"namespace": "Builtin", "match_name": "particulate", "version": 2}, "enabled": true,
+      "params": [
+        {"id": "in_scene", "value": {"Bool": true}},
+        {"id": "material", "value": {"Choice": 1}},
+        {"id": "emitter_position_x", "value": {"Float": {"animation": {"Static": 420.0}}}},
+        {"id": "emitter_position_y", "value": {"Float": {"animation": {"Static": 620.0}}}},
+        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 2600.0}}}},
+        {"id": "emitter_direction", "value": {"Float": {"animation": {"Static": 88.0}}}},
+        {"id": "launch_spread", "value": {"Float": {"animation": {"Static": 9.0}}}},
+        {"id": "particle_speed", "value": {"Float": {"animation": {"Static": 2400.0}}}},
+        {"id": "particle_speed_jitter", "value": {"Float": {"animation": {"Static": 35.0}}}},
+        {"id": "particle_life", "value": {"Float": {"animation": {"Static": 2.2}}}},
+        {"id": "particle_size", "value": {"Float": {"animation": {"Static": 0.35}}}},
+        {"id": "motion_gravity", "value": {"Float": {"animation": {"Static": 100.0}}}},
+        {"id": "temperature", "value": {"Float": {"animation": {"Static": 80.0}}}},
+        {"id": "physical_collide_all", "value": {"Bool": true}},
+        {"id": "floor_on", "value": {"Bool": true}},
+        {"id": "floor_height", "value": {"Float": {"animation": {"Static": 1000.0}}}},
+        {"id": "floor_bounce", "value": {"Float": {"animation": {"Static": 40.0}}}},
+        {"id": "floor_friction", "value": {"Float": {"animation": {"Static": 30.0}}}},
+        {"id": "shatter", "value": {"Float": {"animation": {"Static": 35.0}}}},
+        {"id": "brightness", "value": {"Float": {"animation": {"Static": 0.6}}}},
+        {"id": "emitter_tilt", "value": {"Float": {"animation": {"Static": 20.0}}}},
+        {"id": "seed", "value": {"Seed": 33}}
+      ]}
+  ]
+}

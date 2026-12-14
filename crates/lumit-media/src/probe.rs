@@ -68,7 +68,7 @@ impl MediaProbe {
         self.audio.iter().chain(&self.more_audio)
     }
 
-    /// Whether this file carries a picture at all â€” a video stream, still image
+    /// Whether this file carries a picture at all — a video stream, still image
     /// or otherwise. A music file answers false.
     #[must_use]
     pub fn has_picture(&self) -> bool {
@@ -81,21 +81,21 @@ impl MediaProbe {
     /// # In plain terms
     ///
     /// "Is this a video, or a still?" A still image probes with a video stream
-    /// too â€” one frame of it â€” so the question cannot be whether the stream is
+    /// too — one frame of it — so the question cannot be whether the stream is
     /// there; it is whether the stream lasts. That is the distinction the
     /// Project panel needs to say *still* rather than infer sound from a
     /// picture no pixels wide, and the same one that decides whether dropping
     /// the file into a composition makes a Sequence layer to cut or a plain
     /// Footage layer (`add_footage_layer`).
     ///
-    /// Both askers go through here so they cannot disagree â€” a panel calling a
+    /// Both askers go through here so they cannot disagree — a panel calling a
     /// file a still while the timeline cut it as a clip is exactly the kind of
     /// split two copies of this rule would produce.
     ///
     /// Half a frame's slack, so a one-frame still cannot creep over the line on
     /// a rounded duration. Audio-only answers false. A container that declares
     /// no rate leaves no frame length to measure against, so the test falls
-    /// back to "does it last at all" â€” which still calls a single still image
+    /// back to "does it last at all" — which still calls a single still image
     /// (duration 0) a still, and still calls a stream that plays for a minute a
     /// video.
     #[must_use]
@@ -328,7 +328,7 @@ fn codec_name(id: ffi::AVCodecID) -> String {
 /// Open whatever `src` names: one media file, or the numbered run of stills one
 /// file belongs to (`crate::sequence`). A sequence is handed to FFmpeg's
 /// `image2` demuxer as a pattern, so from here down the two are the same thing
-/// â€” a container with a video stream.
+/// — a container with a video stream.
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) fn open_input(src: &MediaSource) -> Result<AVFormatContextInput, MediaError> {
     if let Some((run, fps)) = src.run() {
@@ -363,11 +363,36 @@ fn probe_file(src: &MediaSource) -> Result<MediaProbe, MediaError> {
         let artboard = layer.map_or(0, |l| l.artboard);
         return crate::ai::probe(src.on_disk(), artboard, layer.map(|l| (l.place, l.ai)));
     }
+    if crate::psd::is_psd(src.on_disk())
+        && (!cfg!(target_arch = "wasm32") || src.source_layer.is_some())
+    {
+        if let Ok(probe) = psd_header(src.on_disk()) {
+            return Ok(probe);
+        }
+    }
     probe_container(src)
 }
 
+fn psd_header(path: &std::path::Path) -> Result<MediaProbe, MediaError> {
+    let doc = crate::psd::open(path)?;
+    Ok(MediaProbe {
+        duration_seconds: 0.0,
+        container: "psd_pipe".into(),
+        video: Some(VideoInfo {
+            width: doc.width,
+            height: doc.height,
+            fps_num: 25,
+            fps_den: 1,
+            codec: "psd".into(),
+        }),
+        audio: None,
+        more_audio: Vec::new(),
+        timecode: None,
+    })
+}
+
 #[cfg(target_arch = "wasm32")]
-fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
+pub(crate) fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
     if let Some(probe) = crate::web::probe(src.on_disk()) {
         return Ok(probe);
     }
@@ -393,7 +418,7 @@ fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
+pub(crate) fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
     let input = open_input(src)?;
 
     let duration_seconds = if input.duration > 0 {
@@ -418,11 +443,11 @@ fn probe_container(src: &MediaSource) -> Result<MediaProbe, MediaError> {
             t if t == ffi::AVMEDIA_TYPE_VIDEO && video.is_none() => {
                 // Album artwork embedded in an audio file (mp3 / flac / m4a)
                 // arrives as a video stream carrying the attached-picture
-                // disposition â€” a single still, not footage. Treating it as
+                // disposition — a single still, not footage. Treating it as
                 // video sent the preview chasing motion frames that do not
                 // exist: the failed decode job failed the whole comp frame,
                 // wedging every comp holding the audio layer (tester report).
-                // Skip it, and the file probes audio-only â€” the path that
+                // Skip it, and the file probes audio-only — the path that
                 // needs no frame index and decodes nothing.
                 if stream.disposition & ffi::AV_DISPOSITION_ATTACHED_PIC as i32 != 0 {
                     continue;
@@ -528,7 +553,7 @@ mod tests {
 
     /// **A still is a still, not a sound with no width**. The Project
     /// panel's second fact line asks the probe result what the file is, and it
-    /// has to answer honestly for all three shapes of media â€” a still image
+    /// has to answer honestly for all three shapes of media — a still image
     /// probes with a video stream of exactly one frame, so the question is
     /// whether the picture *lasts*, never whether the stream is there.
     #[test]
@@ -576,6 +601,31 @@ mod tests {
         assert_eq!(
             named,
             [(Some("Game"), None), (Some("Microphone"), Some("eng"))]
+        );
+    }
+
+    #[test]
+    fn a_photoshop_document_probes_from_its_header_as_ffmpeg_probes_it() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("art.psd");
+        let layer = crate::psd::fixture::Layer::solid("a", [0, 0, 3, 4], [255, 0, 0, 255]);
+        std::fs::write(&path, crate::psd::fixture::document(4, 3, 8, &[layer])).unwrap();
+        let src = MediaSource::file(&path);
+        let header = probe(src.clone()).unwrap();
+        let ffmpeg = probe_container(&src).unwrap();
+        assert_eq!(format!("{header:?}"), format!("{ffmpeg:?}"));
+
+        let mut layer = src.clone();
+        layer.source_layer = Some(Default::default());
+        let index = crate::index::build_frame_index(layer).unwrap();
+        let scanned = crate::index::build_frame_index(src).unwrap();
+        assert_eq!(
+            format!("{:?}", index.entries),
+            format!("{:?}", scanned.entries)
+        );
+        assert_eq!(
+            (index.timebase_num, index.timebase_den),
+            (scanned.timebase_num, scanned.timebase_den)
         );
     }
 

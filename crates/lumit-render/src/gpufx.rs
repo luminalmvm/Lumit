@@ -89,7 +89,7 @@ pub struct AuxSlot<'a> {
     matte_all: Option<&'a Tex>,
     layers: &'a [Option<crate::fxops::LayerPicture>],
     paths: &'a [lumit_core::mask::MaskPolyline],
-    schedule: Option<&'a lumit_core::fx::points::PointsSchedule>,
+    schedule: Option<&'a lumit_core::fx::points::schedule::PointsSchedule>,
     /// Which effect instance this op is, and the layer time its
     /// parameters were evaluated at.
     op: (uuid::Uuid, f64),
@@ -137,7 +137,7 @@ impl<'a> AuxSlot<'a> {
         matte_all: Option<&'a Tex>,
         layers: &'a [Option<crate::fxops::LayerPicture>],
         paths: &'a [lumit_core::mask::MaskPolyline],
-        schedule: Option<&'a lumit_core::fx::points::PointsSchedule>,
+        schedule: Option<&'a lumit_core::fx::points::schedule::PointsSchedule>,
         instance: uuid::Uuid,
         lt: f64,
     ) -> Self {
@@ -176,7 +176,7 @@ impl<'a> AuxSlot<'a> {
     ///
     ///  for every effect but Particulate, and a default schedule — no
     /// births, time zero — is the documented passthrough.
-    pub fn schedule(self) -> Option<&'a lumit_core::fx::points::PointsSchedule> {
+    pub fn schedule(self) -> Option<&'a lumit_core::fx::points::schedule::PointsSchedule> {
         self.schedule
     }
 
@@ -5820,136 +5820,7 @@ mod tests {
     use super::*;
     use crate::gpufx_particulate::{particulate_frames, particulate_op};
     use lumit_core::fx::catalogue::BUILTIN_DEFS;
-
-    /// One Particulate fixture: a busy, non-degenerate parameter set with every
-    /// force on, so a kernel that quietly skipped the drag terms or the
-    /// turbulence could not pass.
-    ///
-    /// The numbers go through the effect's own `points`/`draw_style`, which is
-    /// the whole point of the §1.6 arrangement: the CPU reference and the
-    /// kernel read one expression's output, not two.
-    fn particulate_fixture(
-        mode: u32,
-        cap: i32,
-    ) -> (
-        lumit_core::fx::effects::particulate::Particulate,
-        lumit_core::fx::points::Schedule,
-        lumit_core::fx::points::PointsSchedule,
-    ) {
-        particulate_fixture_3d(mode, cap, None)
-    }
-
-    /// The same fixture, with the third axis alive: every new row set
-    /// to something that matters, and the camera the stream is seen through.
-    /// `None` is the flat fixture above, which is the one every test written
-    /// before the third axis existed reads, and the one whose picture must
-    /// not have moved.
-    fn particulate_fixture_3d(
-        mode: u32,
-        cap: i32,
-        projection: Option<lumit_core::fx::points::Projection>,
-    ) -> (
-        lumit_core::fx::effects::particulate::Particulate,
-        lumit_core::fx::points::Schedule,
-        lumit_core::fx::points::PointsSchedule,
-    ) {
-        use lumit_core::fx::effects::particulate::Particulate as P;
-        let deep = projection.is_some();
-        let inst = P {
-            shape: 2,
-            position_x: 64.0,
-            position_y: 48.0,
-            position_z: if deep { -30.0 } else { 0.0 },
-            depth: if deep { 90.0 } else { 0.0 },
-            direction_z: if deep { 25.0 } else { 0.0 },
-            spread_z: if deep { 70.0 } else { 0.0 },
-            wind_z: if deep { 35.0 } else { 0.0 },
-            width: 60.0,
-            height: 40.0,
-            emitter_angle: 20.0,
-            path_from: 0,
-            mask_path: false,
-            emitter_layer: false,
-            emit_rate: 220.0,
-            burst: 0,
-            burst_count: 100.0,
-            burst_interval: 24.0,
-            trigger: 0.0,
-            edge: 0,
-            edge_margin: 20.0,
-            collide_with: false,
-            on_contact: 0,
-            bounciness: 60.0,
-            friction: 10.0,
-            separation: 0.0,
-            alignment: 0.0,
-            cohesion: 0.0,
-            flock_radius: 50.0,
-            sparks: 0.0,
-            spark_speed: 200.0,
-            spark_life: 0.5,
-            spark_size: 50.0,
-            persistence: 0.0,
-            zoom: 0.0,
-            turn: 0.0,
-            direction: -90.0,
-            spread: 200.0,
-            initial_speed: 70.0,
-            speed_jitter: 40.0,
-            life: 1.5,
-            life_jitter: 35.0,
-            size: 9.0,
-            size_jitter: 45.0,
-            size_over_life: lumit_core::fx::params::CurvePoints::default(),
-            opacity_over_life: lumit_core::fx::params::CurvePoints::default(),
-            colour: [0.9, 0.6, 0.3, 1.0],
-            end_colour: [0.2, 0.4, 1.0, 1.0],
-            rotation: 15.0,
-            rotation_jitter: 240.0,
-            spin: 90.0,
-            align_to_motion: false,
-            size_by: 0,
-            opacity_by: 0,
-            colour_by: 0,
-            speed_min: 0.0,
-            speed_max: 200.0,
-            gravity: 120.0,
-            wind_x: 40.0,
-            wind_y: -10.0,
-            drag: 0.8,
-            turbulence_amount: 18.0,
-            turbulence_scale: 70.0,
-            turbulence_speed: 0.4,
-            in_scene: false,
-            mode,
-            feather: 60.0,
-            sprite_layer: false,
-            density_layer: false,
-            density_layer_placement: 0,
-            streak_length: 0.05,
-            particle_blend: 0,
-            max_particles: cap,
-            seed: 7,
-            mix: 100.0,
-            ..P::read(Params::EMPTY)
-        };
-        let dt = 1.0 / 24.0;
-        let t = 24.0 * dt;
-        let rate = f64::from(inst.emit_rate);
-        let sched = lumit_core::fx::points::Schedule::scan(
-            dt,
-            (t / dt).floor() as i64,
-            inst.window_frames(dt),
-            &|_| rate,
-        );
-        let carriage = lumit_core::fx::points::PointsSchedule {
-            schedule: sched.clone(),
-            t,
-            projection,
-            ..Default::default()
-        };
-        (inst, sched, carriage)
-    }
+    use particulate_fixture::{particulate_fixture, particulate_fixture_3d};
 
     /// The GPU op for a fixture, through the very function the shipping pass
     /// uses — so a drift between the two conversions is impossible rather than
@@ -5957,7 +5828,7 @@ mod tests {
     #[allow(clippy::type_complexity)]
     fn particulate_pieces(
         inst: lumit_core::fx::effects::particulate::Particulate,
-        carriage: &lumit_core::fx::points::PointsSchedule,
+        carriage: &lumit_core::fx::points::schedule::PointsSchedule,
     ) -> (
         lumit_core::fx::points::PointsParams,
         lumit_core::fx::points::DrawStyle,
@@ -6005,11 +5876,11 @@ mod tests {
         carriage.schedule = sched.clone();
         // Killed at the frame's edge, so the two have to agree about which
         // particles left as well as where the rest are.
-        inst.edge = 1;
-        inst.edge_margin = 0.0;
+        inst.motion.edge = 1;
+        inst.motion.edge_margin = 0.0;
         // Size run by speed, so the speed's length is held to the CPU's too.
-        inst.size_by = 1;
-        inst.shape = shape;
+        inst.particle.size_by = 1;
+        inst.emitter.shape = shape;
         if lumit_core::fx::points::emitter::EmitterShape::from_code(shape).is_outline() {
             // **Turbulence off for the outline twin, on purpose.** What this
             // run measures is that the two paths walk the polyline to the same
@@ -6020,7 +5891,7 @@ mod tests {
             // tolerance (the test above measures it at a part in 10⁶ and passes
             // on it), and letting it ride here would answer a question about
             // the noise rather than the one this test asks.
-            inst.turbulence_amount = 0.0;
+            inst.motion.turbulence_amount = 0.0;
         }
         let (packed, style, frames, curves) = particulate_pieces(inst, &carriage);
         let packed = packed.framed(w as f32, h as f32);
@@ -6043,13 +5914,13 @@ mod tests {
             })
             .collect();
         let density_tex = lumit_gpu::fx::common::upload_linear_f32(&ctx, &density, w, h);
-        let cpu = lumit_core::fx::points::evaluate_dense(
+        let cpu = lumit_core::fx::points::closed::evaluate_dense(
             &packed,
             &sched,
             carriage.t,
             &lumit_core::mask::MaskPolyline::default(),
             0.0,
-            Some(lumit_core::fx::points::Density {
+            Some(lumit_core::fx::points::closed::Density {
                 rgba: &density,
                 w,
                 h,
@@ -6167,10 +6038,10 @@ mod tests {
         let sprite_tex = lumit_gpu::fx::common::upload_linear_f32(&ctx, &sprite_px, 8, 8);
         for mode in [0u32, 1, 2] {
             let (mut inst, sched, carriage) = particulate_fixture_3d(mode, 4_000, projection);
-            inst.edge = 2;
-            inst.edge_margin = 0.0;
-            inst.opacity_by = 2;
-            inst.colour_by = 1;
+            inst.motion.edge = 2;
+            inst.motion.edge_margin = 0.0;
+            inst.particle.opacity_by = 2;
+            inst.particle.colour_by = 1;
             // Through Colour over life, one stop faded, so the card reads the
             // ramp the CPU bakes.
             let stop = |at: f64, c: [f32; 4], opacity: f64| lumit_core::shape::GradientStop {
@@ -6178,7 +6049,7 @@ mod tests {
                 colour: lumit_core::shape::colour::still(lumit_core::model::LinearColour(c)),
                 opacity: lumit_core::anim::Property::fixed(opacity),
             };
-            inst.colour_over_life = lumit_core::fx::colour_stops::ColourStops::sanitised(
+            inst.particle.colour_over_life = lumit_core::fx::colour_stops::ColourStops::sanitised(
                 &[
                     stop(35.0, [0.1, 0.9, 0.2, 1.0], 100.0),
                     stop(70.0, [1.0; 4], 30.0),
@@ -6188,7 +6059,7 @@ mod tests {
             );
             let (packed, style, frames, curves) = particulate_pieces(inst, &carriage);
             let packed = packed.framed(w as f32, h as f32);
-            let (cpu_stream, tails) = lumit_core::fx::points::evaluate_with_tail(
+            let (cpu_stream, tails) = lumit_core::fx::points::closed::evaluate_with_tail(
                 &packed,
                 &sched,
                 carriage.t,
@@ -6196,14 +6067,14 @@ mod tests {
                 style.streak_seconds,
             );
             let mut cpu = vec![0.0f32; (w * h * 4) as usize];
-            lumit_core::fx::points::draw_stream(
+            lumit_core::fx::points::raster::draw_stream(
                 &mut cpu,
                 w,
                 h,
                 &cpu_stream,
                 &tails,
                 &style,
-                (mode == 1).then_some(lumit_core::fx::points::Sprite {
+                (mode == 1).then_some(lumit_core::fx::points::raster::Sprite {
                     rgba: &sprite_px,
                     w: 8,
                     h: 8,
@@ -6216,14 +6087,14 @@ mod tests {
                 let mut flat_stream = cpu_stream.clone();
                 flat_stream.projection = lumit_core::fx::points::Projection::FLAT;
                 let mut flat = vec![0.0f32; (w * h * 4) as usize];
-                lumit_core::fx::points::draw_stream(
+                lumit_core::fx::points::raster::draw_stream(
                     &mut flat,
                     w,
                     h,
                     &flat_stream,
                     &tails,
                     &style,
-                    (mode == 1).then_some(lumit_core::fx::points::Sprite {
+                    (mode == 1).then_some(lumit_core::fx::points::raster::Sprite {
                         rgba: &sprite_px,
                         w: 8,
                         h: 8,
@@ -6275,9 +6146,9 @@ mod tests {
         let ground: Vec<f32> = (0..w * h).flat_map(|_| [0.2, 0.1, 0.05, 1.0]).collect();
         let tex = lumit_gpu::fx::common::upload_linear_f32(&ctx, &ground, w, h);
         for blend in [6u32, 2, 8, 11, 1, 25] {
-            inst.particle_blend = blend;
+            inst.render.particle_blend = blend;
             let (packed, style, frames, curves) = particulate_pieces(inst, &carriage);
-            let (stream, tails) = lumit_core::fx::points::evaluate_with_tail(
+            let (stream, tails) = lumit_core::fx::points::closed::evaluate_with_tail(
                 &packed,
                 &sched,
                 carriage.t,
@@ -6285,7 +6156,7 @@ mod tests {
                 style.streak_seconds,
             );
             let mut cpu = ground.clone();
-            lumit_core::fx::points::draw_stream_blended(
+            lumit_core::fx::points::raster::draw_stream_blended(
                 &mut cpu, w, h, &stream, &tails, &style, None, blend,
             );
             let op = particulate_op(
@@ -6378,14 +6249,22 @@ mod tests {
         );
 
         let mut cpu = vec![0.0f32; (w * h * 4) as usize];
-        lumit_core::fx::points::draw_stream(&mut cpu, w, h, &stream, &[], &style, None);
+        lumit_core::fx::points::raster::draw_stream(&mut cpu, w, h, &stream, &[], &style, None);
         // A camera that changed nothing would make the comparison pass by
         // comparing two identical flat pictures.
         if projection.is_some() {
             let mut flat_stream = stream.clone();
             flat_stream.projection = lumit_core::fx::points::Projection::FLAT;
             let mut flat = vec![0.0f32; (w * h * 4) as usize];
-            lumit_core::fx::points::draw_stream(&mut flat, w, h, &flat_stream, &[], &style, None);
+            lumit_core::fx::points::raster::draw_stream(
+                &mut flat,
+                w,
+                h,
+                &flat_stream,
+                &[],
+                &style,
+                None,
+            );
             assert_ne!(cpu, flat, "the camera moved nothing at all");
         }
 
@@ -6464,7 +6343,7 @@ mod tests {
             // compositing onto and the comparison is of the discs alone.
             let mut cpu =
                 lumit_gpu::fx::common::readback_linear_f32(&ctx, &tex, w, h).expect("readback");
-            lumit_core::fx::points::draw_stream(&mut cpu, w, h, &kept, &[], &style, None);
+            lumit_core::fx::points::raster::draw_stream(&mut cpu, w, h, &kept, &[], &style, None);
 
             let points = draw_points_of(&all);
             let out = fx.points_draw(
@@ -6558,7 +6437,7 @@ mod tests {
         let tex = lumit_gpu::fx::common::upload_linear_f32(&ctx, &field, w, h);
         let mut cpu =
             lumit_gpu::fx::common::readback_linear_f32(&ctx, &tex, w, h).expect("readback");
-        lumit_core::fx::points::draw_stream(&mut cpu, w, h, &kept, &[], &style, None);
+        lumit_core::fx::points::raster::draw_stream(&mut cpu, w, h, &kept, &[], &style, None);
 
         let points = draw_points_of(&all);
         let out = fx.points_draw(
@@ -6683,14 +6562,14 @@ mod tests {
         assert!(fit.uv[1] > 1.5, "the layer does not fit short of the cell");
 
         let mut cpu = vec![0.0f32; (w * h * 4) as usize];
-        lumit_core::fx::points::draw_stream_fit(
+        lumit_core::fx::points::raster::draw_stream_fit(
             &mut cpu,
             w,
             h,
             &stamps,
             &[],
             &style,
-            Some(lumit_core::fx::points::Sprite {
+            Some(lumit_core::fx::points::raster::Sprite {
                 rgba: &sprite_px,
                 w: 8,
                 h: 8,
@@ -6703,14 +6582,14 @@ mod tests {
             let mut flat_stamps = stamps.clone();
             flat_stamps.projection = lumit_core::fx::points::Projection::FLAT;
             let mut flat = vec![0.0f32; (w * h * 4) as usize];
-            lumit_core::fx::points::draw_stream_fit(
+            lumit_core::fx::points::raster::draw_stream_fit(
                 &mut flat,
                 w,
                 h,
                 &flat_stamps,
                 &[],
                 &style,
-                Some(lumit_core::fx::points::Sprite {
+                Some(lumit_core::fx::points::raster::Sprite {
                     rgba: &sprite_px,
                     w: 8,
                     h: 8,
@@ -6782,14 +6661,14 @@ mod tests {
         ];
         for blend in [6u32, 2, 8, 18] {
             let mut cpu = ground.clone();
-            lumit_core::fx::points::draw_stream_fit_blended(
+            lumit_core::fx::points::raster::draw_stream_fit_blended(
                 &mut cpu,
                 w,
                 h,
                 &stamps,
                 &[],
                 &style,
-                Some(lumit_core::fx::points::Sprite {
+                Some(lumit_core::fx::points::raster::Sprite {
                     rgba: &sprite_px,
                     w: 8,
                     h: 8,
@@ -6883,14 +6762,14 @@ mod tests {
             .map(|k| {
                 let t = carriage.t - f64::from(k) * 0.05;
                 let dt = carriage.schedule.dt();
-                let rate = f64::from(inst.emit_rate);
-                let sched = lumit_core::fx::points::Schedule::scan(
+                let rate = f64::from(inst.emitter.emit_rate);
+                let sched = lumit_core::fx::points::schedule::Schedule::scan(
                     dt,
                     (t / dt).floor() as i64,
                     inst.window_frames(dt),
                     &|_| rate,
                 );
-                lumit_core::fx::points::evaluate(
+                lumit_core::fx::points::closed::evaluate(
                     &inst.points(),
                     &sched,
                     t,
@@ -6918,7 +6797,7 @@ mod tests {
         let style = trail.draw_style();
 
         let mut bare = vec![0.0f32; (w * h * 4) as usize];
-        lumit_core::fx::points::draw_stream(&mut bare, w, h, &stream, &tails, &style, None);
+        lumit_core::fx::points::raster::draw_stream(&mut bare, w, h, &stream, &tails, &style, None);
         // One more capsule, 1 px wide, lying along the join between pixel
         // rows 89 and 90. It is half a pixel from both, and used to draw
         // nothing at all.
@@ -6937,7 +6816,7 @@ mod tests {
         tails.push([28.0, 90.0, 0.0]);
 
         let mut cpu = vec![0.0f32; (w * h * 4) as usize];
-        lumit_core::fx::points::draw_stream(&mut cpu, w, h, &stream, &tails, &style, None);
+        lumit_core::fx::points::raster::draw_stream(&mut cpu, w, h, &stream, &tails, &style, None);
         for y in [89u32, 90] {
             let at = ((y * w + 64) * 4 + 3) as usize;
             let added = cpu[at] - bare[at];
@@ -7018,34 +6897,34 @@ mod tests {
     ) -> (
         lumit_core::fx::points::PointsParams,
         lumit_core::fx::points::DrawStyle,
-        lumit_core::fx::points::Schedule,
-        lumit_core::fx::points::PointsSchedule,
+        lumit_core::fx::points::schedule::Schedule,
+        lumit_core::fx::points::schedule::PointsSchedule,
     ) {
         let (mut inst, _, _) = particulate_fixture(mode, 20_000);
-        inst.position_x = 16.0;
-        inst.position_y = 12.0;
-        inst.width = 18.0;
-        inst.height = 12.0;
-        inst.emit_rate = 30.0;
-        inst.life = 0.9;
-        inst.size = 4.0;
-        inst.initial_speed = 14.0;
-        inst.gravity = 20.0;
-        inst.wind_x = 6.0;
-        inst.wind_y = -2.0;
-        inst.turbulence_amount = 4.0;
-        inst.streak_length = 0.08;
-        inst.colour_mixing = lumit_core::oklab::CHOSEN_RGB;
+        inst.emitter.position_x = 16.0;
+        inst.emitter.position_y = 12.0;
+        inst.emitter.width = 18.0;
+        inst.emitter.height = 12.0;
+        inst.emitter.emit_rate = 30.0;
+        inst.particle.life = 0.9;
+        inst.particle.size = 4.0;
+        inst.emitter.initial_speed = 14.0;
+        inst.motion.gravity = 20.0;
+        inst.motion.wind_x = 6.0;
+        inst.motion.wind_y = -2.0;
+        inst.motion.turbulence_amount = 4.0;
+        inst.render.streak_length = 0.08;
+        inst.particle.colour_mixing = lumit_core::oklab::CHOSEN_RGB;
         let dt = 1.0 / 24.0;
         let t = 24.0 * dt;
-        let rate = f64::from(inst.emit_rate);
-        let sched = lumit_core::fx::points::Schedule::scan(
+        let rate = f64::from(inst.emitter.emit_rate);
+        let sched = lumit_core::fx::points::schedule::Schedule::scan(
             dt,
             (t / dt).floor() as i64,
             inst.window_frames(dt),
             &|_| rate,
         );
-        let carriage = lumit_core::fx::points::PointsSchedule {
+        let carriage = lumit_core::fx::points::schedule::PointsSchedule {
             schedule: sched.clone(),
             t,
             projection: None,
@@ -7087,7 +6966,7 @@ mod tests {
 
     fn golden_stream() -> lumit_core::fx::points::PointsStream {
         let (packed, _, sched, carriage) = particulate_golden_fixture(0);
-        lumit_core::fx::points::evaluate(
+        lumit_core::fx::points::closed::evaluate(
             &packed,
             &sched,
             carriage.t,
@@ -7097,7 +6976,7 @@ mod tests {
 
     fn golden_frame(mode: u32, sprite: &[f32]) -> Vec<f32> {
         let (packed, style, sched, carriage) = particulate_golden_fixture(mode);
-        let (stream, tails) = lumit_core::fx::points::evaluate_with_tail(
+        let (stream, tails) = lumit_core::fx::points::closed::evaluate_with_tail(
             &packed,
             &sched,
             carriage.t,
@@ -7105,14 +6984,14 @@ mod tests {
             style.streak_seconds,
         );
         let mut px = vec![0.0f32; (GOLDEN_W * GOLDEN_H * 4) as usize];
-        lumit_core::fx::points::draw_stream(
+        lumit_core::fx::points::raster::draw_stream(
             &mut px,
             GOLDEN_W,
             GOLDEN_H,
             &stream,
             &tails,
             &style,
-            (mode == 1).then_some(lumit_core::fx::points::Sprite {
+            (mode == 1).then_some(lumit_core::fx::points::raster::Sprite {
                 rgba: sprite,
                 w: 8,
                 h: 8,
@@ -8039,4 +7918,5 @@ mod tests {
     }
 
     mod matte_slots;
+    mod particulate_fixture;
 }

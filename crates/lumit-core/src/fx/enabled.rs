@@ -1,4 +1,4 @@
-use super::builtins::schema;
+use super::builtins::{param_visible, schema};
 use super::schema::EnabledCond;
 use crate::model::{EffectInstance, EffectValue};
 
@@ -17,7 +17,7 @@ pub fn param_enabled(inst: &EffectInstance, id: &str) -> bool {
             // predates the deciding parameter stays fully editable rather than
             // locking a row it can never unlock (the `fill_missing_params`
             // trap, from the other side).
-            let Some(value) = inst.param(rule.on) else {
+            let Some(value) = inst.param(rule.on).filter(|_| param_visible(inst, rule.on)) else {
                 return true;
             };
             holds(inst, rule.cond, value)

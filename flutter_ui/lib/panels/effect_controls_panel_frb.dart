@@ -73,6 +73,9 @@ import 'graph_panel.dart' show DrivenParam, drivenParamsIn, graphCompById;
 import 'node_panel.dart' show NodePanelFrb;
 import 'camera_track_display_frb.dart';
 import 'denoise_display_frb.dart';
+import 'particle_count_line_frb.dart';
+import 'particle_designer.dart' show showParticleDesigner;
+import 'particulate_systems.dart';
 import 'repair_display_frb.dart';
 import 'plane_display_frb.dart';
 import 'planar_track_display_frb.dart';
@@ -118,6 +121,8 @@ import 'source_rows_frb.dart';
 import 'text_animator_rows_frb.dart';
 import 'timeline_timings.dart';
 
+bool showAllEffectRows = false;
+
 class EffectControlsPanelFrb extends StatefulWidget {
   const EffectControlsPanelFrb({super.key});
 
@@ -139,6 +144,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
   /// The cards that start closed and have been opened since, which keep their
   /// rows from then on.
   final Set<UuidValue> _everOpen = {};
+  final Map<UuidValue, UuidValue> _systemOf = {};
 
   /// The last layer this panel drew. Deselecting does not empty the panel: the
   /// stack you were just editing stays up, because clicking away in the
@@ -305,6 +311,14 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                         action: 'panel.search.focus', ticked: false),
                     _filter.show,
                   ),
+                if (effects.any((e) => e.hideDisabledRows))
+                  row(
+                    'all-rows',
+                    MenuLabel(l10n.fxMenuShowAllRows,
+                        ticked: showAllEffectRows),
+                    () => setState(
+                        () => showAllEffectRows = !showAllEffectRows),
+                  ),
                 row(
                   'strip',
                   MenuLabel(l10n.fxMenuKeyStrip, ticked: ws.fxKeyStrip),
@@ -397,6 +411,21 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       if (comp.internalid == bound) return name;
     }
     return null;
+  }
+
+  void _openDesigner(LayerReference layer, UuidValue head, UuidValue system) {
+    final ui = context.read<LumitUiState>();
+    final comp = ui.selectedComp;
+    if (comp == null) return;
+    unawaited(showParticleDesigner(
+      context: context,
+      home: _shaderHome(layer),
+      layer: layer,
+      comp: comp,
+      head: head,
+      system: system,
+      frame: ui.playheadFrame.value,
+    ).whenComplete(ui.model.refresh));
   }
 
   /// The layer's stack as a Custom shader's home (docs/impl/custom-shader.md
@@ -1839,7 +1868,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
           {required bool audio}) =>
       [
         for (var i = 0; i < effects.length; i++)
-          if (effects[i].audio == audio) i,
+          if (effects[i].audio == audio && effects[i].partOf == null) i,
       ];
 
   /// One twirling heading over a group of cards — the Audio rack's and the
@@ -2054,6 +2083,13 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     }
     final interface =
         !fixed && (ui.extensions.carrying(fx.name)?.$2.interface_ ?? false);
+    final systems = fixed || material || fx.name != 'particulate'
+        ? const <BridgeEffectInstanceInfo>[]
+        : [fx, ...info.effects.where((e) => e.partOf == fx.id)];
+    final system = systems
+            .where((e) => e.id == _systemOf[fx.id])
+            .firstOrNull ??
+        systems.firstOrNull;
     return SameCard(
       effect: fx.id,
       key: ValueKey<String>(
@@ -2077,6 +2113,18 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
           for (final r in fx.rowOptions) [r.id, r.options],
         ],
         fx.nodeGraphComp,
+        [
+          for (final e in systems.skip(1)) ...[
+            e.id,
+            e.customName,
+            e.enabled,
+            e.values,
+            e.hiddenRows,
+            e.disabledRows,
+            [for (final p in instanceParameters(e)) _effects.stagedValue(e.id, p.id)],
+          ],
+        ],
+        system?.id,
         info.trackCorrected,
         vectorReason,
         graphName,
@@ -2094,6 +2142,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         _points,
         _cameraRows,
         filter,
+        fx.hideDisabledRows && showAllEffectRows,
         layer.internallayerId,
         comp.internalid,
         ui.workspace.themedEffectGraphs,
@@ -2109,6 +2158,28 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       ],
       card: () => _EffectSection(
         info: fx,
+        system: systems.isEmpty ? null : system,
+        systemList: systems.isEmpty
+            ? null
+            : ParticulateSystems(
+                key: ValueKey<String>('fx-systems-${fx.id}'),
+                systems: systems,
+                selected: system!.id,
+                layer: layer,
+                atFrame: () => ui.playheadFrame.value,
+                onSelect: (id) {
+                  setState(() => _systemOf[fx.id] = id);
+                  final stack =
+                      ui.model.byId(layer.internallayerId)?.info.effects ??
+                          info.effects;
+                  ui.pickEffect(layer, id, order: [for (final e in stack) e.id]);
+                },
+                onChanged: ui.model.refresh,
+                onDesign: (id) => _openDesigner(layer, fx.id, id),
+              ),
+        onDesign: systems.isEmpty
+            ? null
+            : () => _openDesigner(layer, fx.id, system!.id),
         vectorReason: vectorReason,
         graphName: graphName,
         style: style,
@@ -2765,6 +2836,9 @@ class _EffectSection extends StatelessWidget {
   final Set<String> hideRows;
   final Map<String, BridgeEffectValue> cameraRows;
 
+  final BridgeEffectInstanceInfo? system;
+  final Widget? systemList;
+
   final List<BridgeLayerEntry> allLayers;
   final CompositionReference comp;
   final int playheadFrame;
@@ -2795,6 +2869,9 @@ class _EffectSection extends StatelessWidget {
   final void Function(UuidValue effect, Map<String, BridgeEffectValue> values)?
       onWritePair;
 
+  final void Function(UuidValue effect, String stem)? onTogglePair;
+  final void Function(UuidValue effect, String first)? onSwapColours;
+
   /// Whether a parameter group's twirl is open, and toggling it. Held by the
   /// panel rather than here because this card is rebuilt from the read model on
   /// every change, and a fold that reset itself each time would be unusable.
@@ -2808,6 +2885,8 @@ class _EffectSection extends StatelessWidget {
   final VoidCallback? onOpenShaderGraph;
 
   final VoidCallback? onOpenInterface;
+
+  final VoidCallback? onDesign;
 
   final bool trackCorrected;
 
@@ -2845,6 +2924,8 @@ class _EffectSection extends StatelessWidget {
     this.group,
     this.clip,
     this.hideRows = const {},
+    this.system,
+    this.systemList,
     required this.layer,
     required this.allLayers,
     this.vectorReason,
@@ -2855,6 +2936,8 @@ class _EffectSection extends StatelessWidget {
     required this.onWrite,
     required this.onLive,
     this.onWritePair,
+    this.onTogglePair,
+    this.onSwapColours,
     this.renaming = false,
     this.onRenamed,
     this.onRenameCancelled,
@@ -2865,11 +2948,70 @@ class _EffectSection extends StatelessWidget {
     required this.pressed,
     this.onOpenShaderGraph,
     this.onOpenInterface,
+    this.onDesign,
     this.trackCorrected = false,
     this.themedGraphs = false,
     this.curvePlotSize = curvePlotSizeDefault,
     this.onCurvePlotSize,
   });
+
+  _EffectSection _as(BridgeEffectInstanceInfo other) => _EffectSection(
+        info: other,
+        graphName: graphName,
+        filter: filter,
+        open: open,
+        drawsRows: drawsRows,
+        onToggle: onToggle,
+        onSelect: onSelect,
+        driven: driven,
+        points: points,
+        stagedValue: stagedValue,
+        layer: layer,
+        allLayers: allLayers,
+        comp: comp,
+        playheadFrame: playheadFrame,
+        onSeek: onSeek,
+        onStackChanged: onStackChanged,
+        onWrite: onWrite,
+        onLive: onLive,
+        onWritePair: onWritePair,
+        isGroupOpen: isGroupOpen,
+        onToggleGroup: onToggleGroup,
+        onAction: onAction,
+        pressed: pressed,
+        trackCorrected: trackCorrected,
+        themedGraphs: themedGraphs,
+        curvePlotSize: curvePlotSize,
+        onCurvePlotSize: onCurvePlotSize,
+      );
+
+  List<Widget> _systemRows(ShareRows? named, String base, UuidValue id,
+      Map<String, BridgeEffectValue> values) {
+    final groups = cachedListParameterGroups(info.name);
+    final top = {
+      for (final g in groups.takeWhile((g) => g.label.isEmpty)) ...g.params,
+    };
+    final every = {for (final p in _rows) p.id};
+    final scene = {...particulateShared, ...particulateAir}..removeAll(top);
+    final sys = system ?? info;
+    final own = {for (final v in sys.values) v.id: v.value};
+    final head = sys.id == info.id;
+    final inAir = head || own['atmosphere_shared'] == const BridgeEffectValue.bool(true);
+    final owner = layer.internallayerId.toString();
+    return [
+      ..._paramRows(named, base, id, values, hide: every.difference(top)),
+      systemList!,
+      ..._as(sys)._paramRows(
+          named, named == null ? '' : effectPath(owner, '${sys.id}'), sys.id, own,
+          hide: {
+            ...top,
+            ...particulateShared,
+            if (inAir) ...particulateAir,
+            if (head) 'atmosphere_shared',
+          }),
+      ..._paramRows(named, base, id, values, hide: every.difference(scene)),
+    ];
+  }
 
   EffectCommands get _commands => EffectCommands(
         info: info,
@@ -2921,6 +3063,7 @@ class _EffectSection extends StatelessWidget {
   /// arithmetic the row does while a gesture is live, and the document's
   /// business is only which pairs are tied together.
   void _togglePairLink(String stem) {
+    if (onTogglePair case final staged?) return staged(info.id, stem);
     final stack = _instances();
     for (final instance in stack) {
       if (instance.id() != info.id) continue;
@@ -2941,6 +3084,7 @@ class _EffectSection extends StatelessWidget {
   }
 
   void _swapColours(String first) {
+    if (onSwapColours case final staged?) return staged(info.id, first);
     final stack = _instances();
     for (final instance in stack) {
       if (instance.id() != info.id) continue;
@@ -3047,6 +3191,14 @@ class _EffectSection extends StatelessWidget {
               onChanged: (on) => _commands.setEnabled(context, on),
             ),
       actions: [
+        if (onDesign case final open?)
+          fxTextAction(
+            context,
+            label: l10n.particleDesign,
+            tip: l10n.particleDesignerTitle,
+            keyName: 'fx-design-$id',
+            onPressed: open,
+          ),
         if (onOpenInterface case final open?)
           fxTextAction(
             context,
@@ -3141,7 +3293,10 @@ class _EffectSection extends StatelessWidget {
           if (input.key.startsWith('$id/'))
             _pointsRow(context, input.key.substring('$id/'.length),
                 input.value.label, input.value.from),
-        if (drawsRows) ..._paramRows(named, base, id, values),
+        if (drawsRows)
+          ...(systemList == null
+              ? _paramRows(named, base, id, values)
+              : _systemRows(named, base, id, values)),
       ],
     );
   }
@@ -3252,7 +3407,7 @@ class _EffectSection extends StatelessWidget {
   /// - two adjacent Float params `foo_x`, `foo_y` fold into one point row
   ///   (with the position dropper for the declared %-of-frame pairs).
   List<Widget> _paramRows(ShareRows? named, String base, UuidValue id,
-      Map<String, BridgeEffectValue> values) {
+      Map<String, BridgeEffectValue> values, {Set<String> hide = const {}}) {
     Widget marked(String param, String? other, Widget row) => named == null
         ? row
         : named.row('$base/$param', row,
@@ -3260,7 +3415,19 @@ class _EffectSection extends StatelessWidget {
 
     // A plugin hides and shows its own rows, and the instance says which
     // are hidden right now. A group with nothing left to show is not drawn.
-    final hidden = {...info.hiddenRows, ...hideRows};
+    final hidden = {...info.hiddenRows, ...hideRows, ...hide};
+    final hiding =
+        info.hideDisabledRows && filter.isEmpty && !showAllEffectRows;
+    if (hiding) {
+      final off = disabledParams(info.name, {
+        for (final p in _rows)
+          if ((stagedValue(id, p.id) ?? values[p.id]) case final v?) p.id: v,
+      });
+      hidden.addAll([
+        for (final p in _rows)
+          if (off.contains(p.id) && p.kind is! BridgeParamKind_Action) p.id,
+      ]);
+    }
     final params = [
       for (final p in _rows)
         if (!hidden.contains(p.id) &&
@@ -3273,19 +3440,21 @@ class _EffectSection extends StatelessWidget {
           p,
     ];
     final groups = cachedListParameterGroups(info.name);
-    final byFirstMember = <String, BridgeParamGroup>{};
+    final byFirstMember = <String, List<BridgeParamGroup>>{};
     final memberOf = <String, BridgeParamGroup>{};
     for (final g in groups) {
       final members = [
         for (final m in g.params)
           if (!hidden.contains(m)) m,
       ];
-      if (members.isNotEmpty) byFirstMember[members.first] = g;
+      if (members.isNotEmpty) (byFirstMember[members.first] ??= []).add(g);
       for (final m in members) {
         memberOf[m] = g;
       }
     }
     bool groupVisible(BridgeParamGroup g) => paramGroupVisible(g, values);
+    bool shownIn(String id) =>
+        groups.any((g) => g.params.contains(id) && groupVisible(g));
 
     // Which rows another parameter has taken over (`EnabledWhen`).
     // Judged on what the panel is SHOWING, staged drag included, so ticking a
@@ -3310,7 +3479,10 @@ class _EffectSection extends StatelessWidget {
     List<BridgeParamInfo> ridersFor(BridgeParamInfo p) =>
         paramRidersFor(params, p);
 
-    final compositing = _compositingRows;
+    final compositing = [
+      for (final p in _compositingRows)
+        if (!hide.contains(p.id)) p,
+    ];
 
     final folded = <String>{
       for (final p in params)
@@ -3521,7 +3693,8 @@ class _EffectSection extends StatelessWidget {
     while (i < params.length) {
       final param = params[i];
 
-      if (param.kind is BridgeParamKind_Curve) {
+      if (param.kind is BridgeParamKind_Curve &&
+          !byFirstMember.containsKey(param.id)) {
         final run = <BridgeParamInfo>[];
         while (i < params.length && params[i].kind is BridgeParamKind_Curve) {
           run.add(params[i]);
@@ -3531,16 +3704,33 @@ class _EffectSection extends StatelessWidget {
         continue;
       }
 
-      final group = byFirstMember[param.id];
+      final starting = byFirstMember[param.id] ?? const [];
+      final group =
+          starting.where(groupVisible).firstOrNull ?? starting.firstOrNull;
       if (group != null) {
+        final open = groupVisible(group);
         final run = <BridgeParamInfo>[];
-        while (i < params.length && group.params.contains(params[i].id)) {
+        while (i < params.length &&
+            group.params.contains(params[i].id) &&
+            (open || !shownIn(params[i].id))) {
           run.add(params[i]);
           i += 1;
         }
         if (!groupVisible(group)) continue;
         if (group.label.isEmpty) {
           rows.addAll(foldRows(run));
+        } else if (hiding &&
+            run.length == 1 &&
+            run.single.id == group.params.first) {
+          final p = run.single;
+          (group.collapsed ? tucked : rows).addAll(foldRows([
+            BridgeParamInfo(
+                id: p.id,
+                label: group.label,
+                unit: p.unit,
+                derived: p.derived,
+                kind: p.kind),
+          ]));
         } else {
           final path = 'fx-group-$id-${group.label}';
           (group.collapsed ? tucked : rows).add(_ParamGroupSection(
@@ -3556,7 +3746,9 @@ class _EffectSection extends StatelessWidget {
         // A group member reached out of order (a schema whose group is not
         // contiguous): render it plainly rather than losing it — unless it is
         // a rider already drawn on its picker's or slider's row.
-        if (!folded.contains(param.id)) rows.add(rowFor(param));
+        if (!folded.contains(param.id) && shownIn(param.id)) {
+          rows.add(rowFor(param));
+        }
         i += 1;
       } else {
         final flat = <BridgeParamInfo>[param];
@@ -3664,6 +3856,49 @@ class _EffectSection extends StatelessWidget {
 /// One collapsible parameter group inside an effect's card (docs/08 §1.2):
 /// a small twirl header, its member rows indented under it. Whether it is
 /// open is the panel's, so it survives the card being rebuilt.
+List<Widget> effectRowsFor({
+  required BridgeEffectInstanceInfo info,
+  required Map<String, BridgeEffectValue> values,
+  required Set<String> hide,
+  required LayerReference layer,
+  required CompositionReference comp,
+  required List<BridgeLayerEntry> allLayers,
+  required int frame,
+  required ValueChanged<int> onSeek,
+  required void Function(UuidValue effect, String param, BridgeEffectValue value)
+      onWrite,
+  required void Function(UuidValue effect, String param, BridgeEffectValue value)
+      onLive,
+  required void Function(UuidValue effect, Map<String, BridgeEffectValue> values)
+      onWritePair,
+  void Function(UuidValue effect, String stem)? onTogglePair,
+  void Function(UuidValue effect, String first)? onSwapColours,
+  required bool Function(String path, bool collapsedByDefault) isGroupOpen,
+  required void Function(String path, bool collapsedByDefault) onToggleGroup,
+}) =>
+    _EffectSection(
+      info: info,
+      open: true,
+      onToggle: () {},
+      onSelect: () {},
+      stagedValue: (_, param) => values[param],
+      layer: layer,
+      allLayers: allLayers,
+      comp: comp,
+      playheadFrame: frame,
+      onSeek: onSeek,
+      onStackChanged: () {},
+      onWrite: onWrite,
+      onLive: onLive,
+      onWritePair: onWritePair,
+      onTogglePair: onTogglePair,
+      onSwapColours: onSwapColours,
+      isGroupOpen: isGroupOpen,
+      onToggleGroup: onToggleGroup,
+      onAction: (_, __) {},
+      pressed: 0,
+    )._paramRows(null, '', info.id, values, hide: hide);
+
 class _ParamGroupSection extends StatelessWidget {
   final String label;
   final bool open;
@@ -4046,6 +4281,24 @@ Widget? customEffectDisplay(
           pressed: pressed,
           bake: true,
         ),
+      'particulate' => Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            PlanarTrackDisplayFrb(
+              key: ValueKey<String>('fx-planar-track-display-$effectId'),
+              layer: layer,
+              effectId: effectId,
+              onChanged: onChanged,
+              pressed: pressed,
+              bake: true,
+            ),
+            ParticleCountLine(
+              key: ValueKey<String>('fx-particle-count-$effectId'),
+              effectId: effectId,
+              frame: playheadFrame,
+            ),
+          ],
+        ),
       'particulate' || 'smoke' when _simulating(values) => PlanarTrackDisplayFrb(
           key: ValueKey<String>('fx-planar-track-display-$effectId'),
           layer: layer,
@@ -4156,7 +4409,9 @@ Widget? effectBadgeRow(
         ),
         if (detail != null && detail.isNotEmpty && reason != 'lfx_missing')
           Text(
-            detail,
+            reason == 'classic_lost'
+                ? detail.split(', ').map((label) => engineLabel(label)).join(', ')
+                : detail,
             key: ValueKey<String>('fx-badge-detail-$id'),
             style: t.small.copyWith(color: t.textMuted),
           ),
