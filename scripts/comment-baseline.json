@@ -1958,7 +1958,7 @@
   "flutter_ui/lib/shell/cache_confirm_frb.dart": 15,
   "flutter_ui/lib/shell/camera_settings_dialog.dart": 42,
   "flutter_ui/lib/shell/command_palette_frb.dart": 65,
-  "flutter_ui/lib/shell/comp_settings_frb.dart": 135,
+  "flutter_ui/lib/shell/comp_settings_frb.dart": 132,
   "flutter_ui/lib/shell/create_captions_dialog_frb.dart": 7,
   "flutter_ui/lib/shell/dialog_frame.dart": 139,
   "flutter_ui/lib/shell/dock_widget.dart": 456,

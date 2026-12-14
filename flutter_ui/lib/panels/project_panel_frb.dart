@@ -1150,11 +1150,6 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
                       onPressed: () => _newComposition(const []),
                       child: Text(l10n.newComposition),
                     ),
-                    HouseButton(
-                      key: const ValueKey('project-empty-new-timeline'),
-                      onPressed: () => state.newComposition(context, timeline: true),
-                      child: Text(l10n.newTimeline),
-                    ),
                   ],
                 ),
               ),
@@ -1625,7 +1620,6 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
       context: context,
       position: at,
       onNewComposition: hasProject ? _newComposition : null,
-      onNewTimeline: hasProject ? () => context.read<LumitState>().newComposition(context, timeline: true) : null,
       onNewNodeGraph: hasProject
           ? () async {
               // The one funnel every route to a node graph goes through: it

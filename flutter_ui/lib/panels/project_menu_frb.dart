@@ -933,7 +933,6 @@ void showProjectGroundMenu({
   required BuildContext context,
   required Offset position,
   required VoidCallback? onNewComposition,
-  required VoidCallback? onNewTimeline,
   required VoidCallback? onNewNodeGraph,
   required VoidCallback? onNewFolder,
   required VoidCallback? onImport,
@@ -974,7 +973,6 @@ void showProjectGroundMenu({
           children: [
             row('new-comp', l10n.newComposition, onNewComposition,
                 chord: 'comp.new'),
-            row('new-timeline', l10n.newTimeline, onNewTimeline),
             row('new-node-graph', l10n.newNodeGraph, onNewNodeGraph),
             row('new-folder', l10n.newFolder, onNewFolder),
             const MenuDivider(),

@@ -676,9 +676,9 @@ class EmptyStageFrb extends StatelessWidget {
     if (app.hasFootage) {
       return Center(
         child: HouseButton(
-          child: Text(l10n.newTimeline),
+          child: Text(l10n.newComposition),
           onPressed: () async {
-            await app.newComposition(context, timeline: true);
+            await app.newComposition(context);
           },
         ),
       );

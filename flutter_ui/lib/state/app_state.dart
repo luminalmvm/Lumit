@@ -1503,7 +1503,6 @@ class LumitState extends ChangeNotifier {
     BuildContext context, {
     List<FootageReference> footage = const [],
     bool endToEnd = false,
-    bool timeline = false,
   }) async {
     final project = this.project;
     if (project == null) return null;
@@ -1513,7 +1512,7 @@ class LumitState extends ChangeNotifier {
       project: project,
       footage: footage,
       endToEnd: endToEnd,
-      timeline: timeline,
+      startInCut: ui.workspace.activePreset == WorkspacePreset.cut,
       asSequence: ui.workspace.interface.videoAsSequenceLayer,
       arrival: ui.streamsArrival,
       remembered: compSettingsFromJson(ui.workspace.lastCompSettings),
@@ -1523,6 +1522,7 @@ class LumitState extends ChangeNotifier {
       _compsCache = null;
       refreshCompositionKinds();
       _rememberCompSettings(ui, comp);
+      final timeline = compositionKinds[comp.internalid.toString()]?.timeline ?? false;
       final preset = timeline ? WorkspacePreset.cut : WorkspacePreset.edit;
       if (ui.workspace.activePreset != preset) ui.workspace.applyWorkspacePreset(preset);
       ui.setSelectedComp(comp);

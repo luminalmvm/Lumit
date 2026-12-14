@@ -159,7 +159,7 @@ Future<bool> showCompSettingsFrb({
       onStart: (s) => start = s,
       project: project,
       onLive: write,
-      onConfirm: (settings, likeAfterEffects, display) {
+      onConfirm: (settings, likeAfterEffects, display, _) {
         // **The playhead keeps its moment, not its number.** A frame count
         // means nothing without the rate it was counted at, so the time under
         // the playhead is read *before* the rate is written and the nearest
@@ -258,7 +258,7 @@ Future<CompositionReference?> showNewCompositionFrb({
   /// a node graph is sized and timed like any comp, and only the door it goes
   /// through differs, because a comp is born one or the other.
   bool nodeGraph = false,
-  bool timeline = false,
+  bool startInCut = false,
   BridgeCompSettings? remembered,
 }) async {
   // Probed before the dialog opens rather than inside it: `mediaInfo` reads the
@@ -295,18 +295,15 @@ Future<CompositionReference?> showNewCompositionFrb({
   }
   if (!context.mounted) return null;
 
-  // Asked once, here, rather than in a build: both doors show the name the
-  // engine would have chosen, counted over their own kind. A field cleared by
-  // hand falls back to it, which is the same name either way.
-  final name = timeline ? project.nextTimelineName()
-      : nodeGraph ? project.nextNodeGraphName() : project.nextCompName();
+  final name = nodeGraph ? project.nextNodeGraphName() : project.nextCompName();
   var placed = const <LayerReference>[];
   BridgeRational? start;
   final made = await showLumitModal<CompositionReference>(
     context: context,
     id: 'new-comp',
     builder: (close) => _CompSettingsBody(
-      title: timeline ? l10n.newTimeline : nodeGraph ? l10n.newNodeGraph : l10n.newComposition,
+      title: nodeGraph ? l10n.newNodeGraph : l10n.newComposition,
+      startInCut: nodeGraph || footage.isNotEmpty ? null : startInCut,
       confirm: l10n.create,
       initial: BridgeCompSettings(
         name: name,
@@ -324,10 +321,10 @@ Future<CompositionReference?> showNewCompositionFrb({
       onStart: (s) => start = s,
       lightsLikeAfterEffects: nodeGraph ? null : false,
       blendsInDisplay: nodeGraph ? null : false,
-      onConfirm: (settings, likeAfterEffects, display) {
+      onConfirm: (settings, likeAfterEffects, display, withTracks) {
         late CompositionReference comp;
         asOneUndoStep(project, () {
-          comp = timeline
+          comp = withTracks
               ? project.newTimeline(name: settings.name, settings: settings)
               : nodeGraph
               ? project.newNodeGraph(name: settings.name, settings: settings)
@@ -380,7 +377,8 @@ class _CompSettingsBody extends StatefulWidget {
   final String title;
   final String confirm;
   final BridgeCompSettings initial;
-  final void Function(BridgeCompSettings, bool?, bool?) onConfirm;
+  final bool? startInCut;
+  final void Function(BridgeCompSettings, bool?, bool?, bool) onConfirm;
   final VoidCallback onCancel;
 
   /// The comp's Start timecode, and where the one typed goes before
@@ -403,6 +401,7 @@ class _CompSettingsBody extends StatefulWidget {
     required this.initial,
     required this.onConfirm,
     required this.onCancel,
+    this.startInCut,
     this.lightsLikeAfterEffects,
     this.blendsInDisplay,
     this.initialStart,
@@ -428,6 +427,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
   late int _limit;
   late bool? _likeAfterEffects = widget.lightsLikeAfterEffects;
   late bool? _display = widget.blendsInDisplay;
+  late bool? _startInCut = widget.startInCut;
 
   /// Keep the shape when one side is edited. On by default, because resizing a
   /// comp to a shape it was never meant to be is nearly always a slip.
@@ -546,7 +546,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
               widget.initialStart ??
               const BridgeRational(num: 0, den: 1));
     }
-    widget.onConfirm(settings, _likeAfterEffects, _display);
+    widget.onConfirm(settings, _likeAfterEffects, _display, _startInCut ?? false);
   }
 
   void _setSize({int? width, int? height}) {
@@ -599,6 +599,16 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
                 ),
               ),
               _row(t, l10n.exportPreset, _presetRow(t)),
+              if (_startInCut case final on?)
+                _row(t, '', Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: HouseCheckbox(
+                    key: const ValueKey('comp-start-in-cut'),
+                    value: on,
+                    label: l10n.compStartInCut,
+                    onChanged: (v) => setState(() => _startInCut = v),
+                  ),
+                )),
             ],
           ),
         ),

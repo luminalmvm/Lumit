@@ -1745,8 +1745,6 @@ List<MenuSection> lumitMenus(
             MenuEntry(l10n.menuNewComposition,
                 project == null ? null : () => newCompositionFrb(context, app),
                 action: 'comp.new'),
-            MenuEntry(l10n.menuNewTimeline,
-                project == null ? null : () => app.newComposition(context, timeline: true)),
             // Beside it, because the two make the same kind of thing by the
             // same dialogue and differ only in what is inside
             // (docs/impl/node-graph-comp.md §4.4). No chord: the keymap has

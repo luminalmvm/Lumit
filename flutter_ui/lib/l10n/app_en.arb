@@ -9632,13 +9632,9 @@
     "description": "Field label."
   },
   "menuNewComposition": "New composition…",
-  "newTimeline": "New timeline",
-  "@newTimeline": {
-    "description": "Create a composition with empty picture and sound layers in the Cut workspace."
-  },
-  "menuNewTimeline": "New timeline…",
-  "@menuNewTimeline": {
-    "description": "Menu command that opens the new timeline dialogue."
+  "compStartInCut": "Start in Cut with video and audio tracks",
+  "@compStartInCut": {
+    "description": "Choice in New composition to create a Video track and an Audio track and open the composition in Cut."
   },
   "showAsTimeline": "Show as timeline",
   "timelineReturnTo": "Return to {name}",
