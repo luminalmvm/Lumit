@@ -32,11 +32,12 @@ impl EditPreview {
 #[cfg(test)]
 #[test]
 fn preview_matches_the_committed_edit_and_does_not_survive_a_revision() -> Result<(), BridgeError> {
-    let (_project, comp, track, length) = crate::api::tests::cut_row(2);
+    let (project, comp, track, length) = crate::api::tests::cut_row(2);
     let grabbed = track.get_clips()?[1].id;
-    let move_it = || BridgeSelectionEdit::Move {
+    let move_to = |new_layer| BridgeSelectionEdit::Move {
         clips: vec![grabbed],
         grabbed,
+        new_layer,
         by_frames: -length / 2,
         target: None,
         linked: false,
@@ -48,6 +49,7 @@ fn preview_matches_the_committed_edit_and_does_not_survive_a_revision() -> Resul
             nudge_ticks: 0,
         },
     };
+    let move_it = || move_to(false);
     let snapshot = || -> Result<_, BridgeError> {
         Ok(comp
             .project()?
@@ -63,7 +65,7 @@ fn preview_matches_the_committed_edit_and_does_not_survive_a_revision() -> Resul
         revision,
         action: FrameEdit::Selection(action),
     };
-    let (base, rev) = snapshot()?;
+    let (_, rev) = snapshot()?;
     let compare = |revision, action: &dyn Fn() -> BridgeSelectionEdit| -> Result<(), BridgeError> {
         let (base, current) = snapshot()?;
         let before = track.get_clips()?;
@@ -77,6 +79,15 @@ fn preview_matches_the_committed_edit_and_does_not_survive_a_revision() -> Resul
         assert_eq!(*staged_kind, comp.composition()?.layers[0].kind);
         Ok(())
     };
+    let original = track.get_clips()?;
+    compare(rev, &|| move_to(true))?;
+    assert_eq!(comp.get_layers()?.len(), 2);
+    assert_eq!(comp.get_layers()?[0].get_clips()?[0].id, grabbed);
+    assert_eq!(track.get_clips()?.len(), 1);
+    project.undo()?;
+    assert_eq!(comp.get_layers()?.len(), 1);
+    assert_eq!(track.get_clips()?, original);
+    let (base, rev) = snapshot()?;
     compare(rev, &move_it)?;
     let (next, rev2) = snapshot()?;
     assert!(!Arc::ptr_eq(&base, &next));

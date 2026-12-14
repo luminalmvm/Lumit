@@ -9632,6 +9632,14 @@
     "description": "Field label."
   },
   "menuNewComposition": "New composition…",
+  "cutNewVideoDestination": "New video track",
+  "@cutNewVideoDestination": {
+    "description": "Drop preview when releasing makes a video track above the picture."
+  },
+  "cutNewAudioDestination": "New audio track",
+  "@cutNewAudioDestination": {
+    "description": "Drop preview when releasing makes an audio track below the sound."
+  },
   "compStartInCut": "Start in Cut with video and audio tracks",
   "@compStartInCut": {
     "description": "Choice in New composition to create a Video track and an Audio track and open the composition in Cut."

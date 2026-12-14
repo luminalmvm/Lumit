@@ -430,6 +430,7 @@ impl CompositionReference {
         self.cut_action(BridgeSelectionEdit::Move {
             clips,
             grabbed,
+            new_layer: false,
             by_frames,
             target,
             linked,
@@ -455,6 +456,7 @@ impl CompositionReference {
         self.cut_action(BridgeSelectionEdit::Move {
             clips,
             grabbed,
+            new_layer: false,
             by_frames,
             target,
             linked,

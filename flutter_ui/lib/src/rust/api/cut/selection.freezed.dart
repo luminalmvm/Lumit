@@ -363,8 +363,15 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
     TResult Function(UuidValue clip, bool into, bool linked,
             BridgeClipFadeShape? outgoing, BridgeClipFadeShape? incoming)?
         fadeCurve,
-    TResult Function(List<UuidValue> clips, UuidValue grabbed, int byFrames,
-            LayerReference? target, bool linked, bool copy, BridgeCutMove how)?
+    TResult Function(
+            List<UuidValue> clips,
+            UuidValue grabbed,
+            bool newLayer,
+            int byFrames,
+            LayerReference? target,
+            bool linked,
+            bool copy,
+            BridgeCutMove how)?
         move,
     TResult Function(UuidValue clip, int startFrame, int endFrame, bool ripple,
             bool linked, bool overlap, String? transition)?
@@ -418,8 +425,8 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
         return fadeCurve(_that.clip, _that.into, _that.linked, _that.outgoing,
             _that.incoming);
       case BridgeSelectionEdit_Move() when move != null:
-        return move(_that.clips, _that.grabbed, _that.byFrames, _that.target,
-            _that.linked, _that.copy, _that.how);
+        return move(_that.clips, _that.grabbed, _that.newLayer, _that.byFrames,
+            _that.target, _that.linked, _that.copy, _that.how);
       case BridgeSelectionEdit_Trim() when trim != null:
         return trim(_that.clip, _that.startFrame, _that.endFrame, _that.ripple,
             _that.linked, _that.overlap, _that.transition);
@@ -501,6 +508,7 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
     required TResult Function(
             List<UuidValue> clips,
             UuidValue grabbed,
+            bool newLayer,
             int byFrames,
             LayerReference? target,
             bool linked,
@@ -561,8 +569,8 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
         return fadeCurve(_that.clip, _that.into, _that.linked, _that.outgoing,
             _that.incoming);
       case BridgeSelectionEdit_Move():
-        return move(_that.clips, _that.grabbed, _that.byFrames, _that.target,
-            _that.linked, _that.copy, _that.how);
+        return move(_that.clips, _that.grabbed, _that.newLayer, _that.byFrames,
+            _that.target, _that.linked, _that.copy, _that.how);
       case BridgeSelectionEdit_Trim():
         return trim(_that.clip, _that.startFrame, _that.endFrame, _that.ripple,
             _that.linked, _that.overlap, _that.transition);
@@ -635,8 +643,15 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
     TResult? Function(UuidValue clip, bool into, bool linked,
             BridgeClipFadeShape? outgoing, BridgeClipFadeShape? incoming)?
         fadeCurve,
-    TResult? Function(List<UuidValue> clips, UuidValue grabbed, int byFrames,
-            LayerReference? target, bool linked, bool copy, BridgeCutMove how)?
+    TResult? Function(
+            List<UuidValue> clips,
+            UuidValue grabbed,
+            bool newLayer,
+            int byFrames,
+            LayerReference? target,
+            bool linked,
+            bool copy,
+            BridgeCutMove how)?
         move,
     TResult? Function(UuidValue clip, int startFrame, int endFrame, bool ripple,
             bool linked, bool overlap, String? transition)?
@@ -689,8 +704,8 @@ extension BridgeSelectionEditPatterns on BridgeSelectionEdit {
         return fadeCurve(_that.clip, _that.into, _that.linked, _that.outgoing,
             _that.incoming);
       case BridgeSelectionEdit_Move() when move != null:
-        return move(_that.clips, _that.grabbed, _that.byFrames, _that.target,
-            _that.linked, _that.copy, _that.how);
+        return move(_that.clips, _that.grabbed, _that.newLayer, _that.byFrames,
+            _that.target, _that.linked, _that.copy, _that.how);
       case BridgeSelectionEdit_Trim() when trim != null:
         return trim(_that.clip, _that.startFrame, _that.endFrame, _that.ripple,
             _that.linked, _that.overlap, _that.transition);
@@ -1674,6 +1689,7 @@ class BridgeSelectionEdit_Move extends BridgeSelectionEdit {
   const BridgeSelectionEdit_Move(
       {required final List<UuidValue> clips,
       required this.grabbed,
+      required this.newLayer,
       required this.byFrames,
       this.target,
       required this.linked,
@@ -1690,6 +1706,7 @@ class BridgeSelectionEdit_Move extends BridgeSelectionEdit {
   }
 
   final UuidValue grabbed;
+  final bool newLayer;
   final int byFrames;
   final LayerReference? target;
   final bool linked;
@@ -1711,6 +1728,8 @@ class BridgeSelectionEdit_Move extends BridgeSelectionEdit {
             other is BridgeSelectionEdit_Move &&
             const DeepCollectionEquality().equals(other._clips, _clips) &&
             (identical(other.grabbed, grabbed) || other.grabbed == grabbed) &&
+            (identical(other.newLayer, newLayer) ||
+                other.newLayer == newLayer) &&
             (identical(other.byFrames, byFrames) ||
                 other.byFrames == byFrames) &&
             (identical(other.target, target) || other.target == target) &&
@@ -1724,6 +1743,7 @@ class BridgeSelectionEdit_Move extends BridgeSelectionEdit {
       runtimeType,
       const DeepCollectionEquality().hash(_clips),
       grabbed,
+      newLayer,
       byFrames,
       target,
       linked,
@@ -1732,7 +1752,7 @@ class BridgeSelectionEdit_Move extends BridgeSelectionEdit {
 
   @override
   String toString() {
-    return 'BridgeSelectionEdit.move(clips: $clips, grabbed: $grabbed, byFrames: $byFrames, target: $target, linked: $linked, copy: $copy, how: $how)';
+    return 'BridgeSelectionEdit.move(clips: $clips, grabbed: $grabbed, newLayer: $newLayer, byFrames: $byFrames, target: $target, linked: $linked, copy: $copy, how: $how)';
   }
 }
 
@@ -1746,6 +1766,7 @@ abstract mixin class $BridgeSelectionEdit_MoveCopyWith<$Res>
   $Res call(
       {List<UuidValue> clips,
       UuidValue grabbed,
+      bool newLayer,
       int byFrames,
       LayerReference? target,
       bool linked,
@@ -1767,6 +1788,7 @@ class _$BridgeSelectionEdit_MoveCopyWithImpl<$Res>
   $Res call({
     Object? clips = null,
     Object? grabbed = null,
+    Object? newLayer = null,
     Object? byFrames = null,
     Object? target = freezed,
     Object? linked = null,
@@ -1782,6 +1804,10 @@ class _$BridgeSelectionEdit_MoveCopyWithImpl<$Res>
           ? _self.grabbed
           : grabbed // ignore: cast_nullable_to_non_nullable
               as UuidValue,
+      newLayer: null == newLayer
+          ? _self.newLayer
+          : newLayer // ignore: cast_nullable_to_non_nullable
+              as bool,
       byFrames: null == byFrames
           ? _self.byFrames
           : byFrames // ignore: cast_nullable_to_non_nullable

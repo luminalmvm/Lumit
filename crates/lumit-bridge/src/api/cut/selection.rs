@@ -66,6 +66,7 @@ pub enum BridgeSelectionEdit {
     Move {
         clips: Vec<Uuid>,
         grabbed: Uuid,
+        new_layer: bool,
         by_frames: i64,
         target: Option<LayerReference>,
         linked: bool,
@@ -404,12 +405,15 @@ impl Edit<'_> {
             Move {
                 clips,
                 grabbed,
+                new_layer,
                 by_frames,
                 target,
                 linked,
                 copy,
                 how,
-            } => self.move_by(&clips, grabbed, by_frames, target, linked, copy, how)?,
+            } => self.move_by(
+                &clips, grabbed, by_frames, target, new_layer, linked, copy, how,
+            )?,
             Trim {
                 clip,
                 start_frame,

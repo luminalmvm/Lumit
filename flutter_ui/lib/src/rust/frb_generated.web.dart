@@ -28,6 +28,7 @@ import 'api/composition/timeline_model.dart';
 import 'api/cut.dart';
 import 'api/cut/fold.dart';
 import 'api/cut/multicam.dart';
+import 'api/cut/place.dart';
 import 'api/cut/place/graphics.dart';
 import 'api/cut/place/graphics/native.dart';
 import 'api/cut/place/timeline.dart';
@@ -1315,6 +1316,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeClipFadeShape dco_decode_bridge_clip_fade_shape(dynamic raw);
+
+  @protected
+  BridgeClipLanding dco_decode_bridge_clip_landing(dynamic raw);
 
   @protected
   BridgeClipLevel dco_decode_bridge_clip_level(dynamic raw);
@@ -2822,6 +2826,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   List<BridgeClipCurve> dco_decode_list_bridge_clip_curve(dynamic raw);
 
   @protected
+  List<BridgeClipLanding> dco_decode_list_bridge_clip_landing(dynamic raw);
+
+  @protected
   List<BridgeClipLevel> dco_decode_list_bridge_clip_level(dynamic raw);
 
   @protected
@@ -3393,6 +3400,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   int? dco_decode_opt_CastedPrimitive_u_64(dynamic raw);
+
+  @protected
+  int? dco_decode_opt_CastedPrimitive_usize(dynamic raw);
 
   @protected
   RustStreamSink<BridgeLiveEvent>?
@@ -5339,6 +5349,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeClipLanding sse_decode_bridge_clip_landing(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeClipLevel sse_decode_bridge_clip_level(SseDeserializer deserializer);
 
   @protected
@@ -7090,6 +7104,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  List<BridgeClipLanding> sse_decode_list_bridge_clip_landing(
+      SseDeserializer deserializer);
+
+  @protected
   List<BridgeClipLevel> sse_decode_list_bridge_clip_level(
       SseDeserializer deserializer);
 
@@ -7802,6 +7820,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   int? sse_decode_opt_CastedPrimitive_u_64(SseDeserializer deserializer);
+
+  @protected
+  int? sse_decode_opt_CastedPrimitive_usize(SseDeserializer deserializer);
 
   @protected
   RustStreamSink<BridgeLiveEvent>?
@@ -9857,6 +9878,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeClipFadeShape self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_clip_landing(
+      BridgeClipLanding self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_clip_level(
       BridgeClipLevel self, SseSerializer serializer);
 
@@ -11795,6 +11820,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       List<BridgeClipCurve> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_bridge_clip_landing(
+      List<BridgeClipLanding> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_bridge_clip_level(
       List<BridgeClipLevel> self, SseSerializer serializer);
 
@@ -12520,6 +12549,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   void sse_encode_opt_CastedPrimitive_u_64(int? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_CastedPrimitive_usize(
+      int? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_StreamSink_bridge_live_event_Sse(

@@ -66,8 +66,52 @@ pub(super) enum Arrival {
     Take,
 }
 
+#[frb(non_opaque)]
+pub struct BridgeClipLanding {
+    pub layer: Uuid,
+    pub fresh: Option<usize>,
+    pub audio_only: bool,
+    pub start_frame: i64,
+    pub end_frame: i64,
+}
+
+impl CompositionReference {
+    pub fn footage_landings(
+        &self,
+        action: BridgeSelectionEdit,
+        revision: u64,
+    ) -> Result<Vec<BridgeClipLanding>, BridgeError> {
+        let BridgeSelectionEdit::Place {
+            footage,
+            target,
+            at_frame,
+            across,
+            sound_only,
+            linked,
+            arrival,
+        } = action
+        else {
+            return Err(BridgeError::InvalidItem);
+        };
+        let plan = Edit::open(self).and_then(|mut edit| {
+            if edit.revision != revision {
+                return Err(BridgeCutResult::Stale.into());
+            }
+            edit.place_selection(
+                &footage, target, at_frame, across, sound_only, linked, arrival,
+            )
+        });
+        match plan {
+            Ok(rows) => Ok(rows),
+            Err(Stop::Refused(_) | Stop::Locked(_)) => Ok(Vec::new()),
+            Err(Stop::Failed(error)) => Err(error),
+        }
+    }
+}
+
 struct FootagePlacement {
     target: Option<Uuid>,
+    sound_target: Option<Uuid>,
     item: Uuid,
     source_in: Rational,
     source_out: Rational,
@@ -211,13 +255,25 @@ impl Edit<'_> {
         insert: bool,
         reserved: &[Option<usize>],
     ) -> Option<usize> {
-        let links: HashSet<_> = picture
+        self.companion_landing(picture, true, at, end, insert, reserved)
+    }
+
+    fn companion_landing(
+        &self,
+        primary: Option<usize>,
+        sound: bool,
+        at: Rational,
+        end: Rational,
+        insert: bool,
+        reserved: &[Option<usize>],
+    ) -> Option<usize> {
+        let links: HashSet<_> = primary
             .into_iter()
             .flat_map(|r| self.rows[r].clips.iter().filter_map(Clip::component_link))
             .collect();
         let open = || {
             self.rows.iter().enumerate().filter(|(index, row)| {
-                row.audio_only && row.ripples() && !reserved.contains(&Some(*index))
+                row.audio_only == sound && row.ripples() && !reserved.contains(&Some(*index))
             })
         };
         let paired = open().find(|(_, row)| {
@@ -297,6 +353,7 @@ impl Edit<'_> {
         self.land_footage(
             FootagePlacement {
                 target,
+                sound_target: None,
                 item: footage.id(),
                 source_in,
                 source_out,
@@ -336,7 +393,7 @@ impl Edit<'_> {
         sound_only: bool,
         linked: bool,
         arrival: BridgeStreamsArrival,
-    ) -> Cut {
+    ) -> Cut<Vec<BridgeClipLanding>> {
         if items.is_empty() {
             return Err(BridgeCutResult::Nothing.into());
         }
@@ -362,7 +419,7 @@ impl Edit<'_> {
                 picture = Some(layer.id());
             }
         }
-        let sound_only = sound_only || sound.is_some();
+        let mut result = Vec::new();
         for footage in items {
             let source = self.footage_source(&doc, file.as_deref(), footage)?;
             let item = footage.id();
@@ -381,6 +438,14 @@ impl Edit<'_> {
             if !video && !source.sound() {
                 return Err(BridgeCutResult::MissingStreams.into());
             }
+            let sound_target = sound.filter(|_| video && source.sound());
+            if video && picture.is_none() {
+                if let Some(r) = sound_target.and_then(|id| self.row_of(id)) {
+                    picture = self
+                        .companion_landing(Some(r), false, at, end, false, &[])
+                        .map(|r| self.rows[r].id);
+                }
+            }
             let onto = if video { &mut picture } else { &mut sound };
             if !video && onto.is_none() && (sound_only || across) {
                 let r = self.add_row(
@@ -394,6 +459,7 @@ impl Edit<'_> {
             let placed = self.land_footage(
                 FootagePlacement {
                     target: *onto,
+                    sound_target,
                     item,
                     source_in,
                     source_out,
@@ -405,19 +471,40 @@ impl Edit<'_> {
                 },
                 &source,
             )?;
+            for &r in &placed {
+                let row = &self.rows[r];
+                let fresh = row.fresh.as_ref().map(|_| {
+                    self.rows[..r]
+                        .iter()
+                        .filter(|s| s.fresh.is_some() && s.audio_only == row.audio_only)
+                        .count()
+                });
+                result.push(BridgeClipLanding {
+                    layer: row.id,
+                    fresh,
+                    audio_only: row.audio_only,
+                    start_frame: self.comp.frame_rate.nearest_frame_at(CompTime(at)),
+                    end_frame: self.comp.frame_rate.nearest_frame_at(CompTime(end)),
+                });
+            }
             if across {
                 *onto = None;
             } else {
-                *onto = Some(placed);
+                *onto = placed.first().map(|&r| self.rows[r].id);
                 at = end;
             }
         }
-        Ok(())
+        Ok(result)
     }
 
-    fn land_footage(&mut self, placement: FootagePlacement, source: &Source<'_>) -> Cut<Uuid> {
+    fn land_footage(
+        &mut self,
+        placement: FootagePlacement,
+        source: &Source<'_>,
+    ) -> Cut<Vec<usize>> {
         let FootagePlacement {
             target,
+            sound_target,
             item,
             source_in,
             source_out,
@@ -460,8 +547,11 @@ impl Edit<'_> {
         // one has to be made.
         let mut landings: Vec<Option<usize>> = Vec::with_capacity(on_sound_rows.len());
         for n in 0..on_sound_rows.len() {
-            if n == 0 && onto_sound {
-                landings.push(target);
+            if n == 0 && (onto_sound || sound_target.is_some()) {
+                landings.push(match sound_target {
+                    Some(id) => Some(self.row_of(id).ok_or(BridgeCutResult::Stale)?),
+                    None => target,
+                });
                 continue;
             }
             landings.push(self.sound_landing(
@@ -492,7 +582,9 @@ impl Edit<'_> {
             .into_iter()
             .chain(sound_rows.iter().copied())
             .collect();
-        let landed = self.rows[*rows.first().ok_or(BridgeCutResult::WrongLayer)?].id;
+        if rows.is_empty() {
+            return Err(BridgeCutResult::WrongLayer.into());
+        }
         if let Some(&r) = rows.iter().find(|&&r| self.rows[r].locked) {
             return Err(Stop::Locked(self.rows[r].id));
         }
@@ -512,7 +604,7 @@ impl Edit<'_> {
         let plays = picture_plays
             .into_iter()
             .chain(on_sound_rows.iter().cloned());
-        for (r, plays) in rows.into_iter().zip(plays) {
+        for (r, plays) in rows.iter().copied().zip(plays) {
             let mut clip = Clip::new(ClipSource::Footage(item), source_in, source_out, at, length);
             if fills != length {
                 clip = clip.stretched(at, end).ok_or(BridgeCutResult::Limit)?;
@@ -528,7 +620,7 @@ impl Edit<'_> {
             row.clips.push(clip);
             row.clips = self.divisions.overwrite(&row.clips, dropped).into();
         }
-        Ok(landed)
+        Ok(rows)
     }
 
     pub(super) fn place_comp(

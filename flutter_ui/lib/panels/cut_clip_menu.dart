@@ -1100,6 +1100,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     ];
     if (picked.isEmpty) return;
     _editSelection(BridgeSelectionEdit.move(
+          newLayer: false,
           clips: [for (final p in picked) p.$2.id],
           grabbed: picked.first.$2.id,
           byFrames: cutDuplicateFrames(

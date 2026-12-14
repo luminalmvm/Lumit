@@ -51,6 +51,7 @@ enum CutTrackKind {
 }
 
 class CutTrackIndex {
+  int? layer(UuidValue id) => _byLayer[id];
   CutTrackIndex(this._placements, List<CutTrack> tracks) : _byLayer = {
     for (final (i, track) in tracks.indexed)
       if (track.takesClips) track.entry.layer.internallayerId: i,
@@ -197,6 +198,8 @@ bool cutSameSide(CutTrack from, CutTrack to) =>
 
 /// Row displacement is counted among tracks of the grabbed kind. Plain
 /// layers and audio tracks interleaved with video do not consume a step.
+typedef CutDestination = ({int from, int? track, int delta});
+
 class CutMoveRows {
   final List<CutTrack> tracks;
   final _lanes = <CutTrackKind, List<int?>>{};
@@ -213,27 +216,38 @@ class CutMoveRows {
     }
   }
 
-  int? moved(int from, int to, int row) {
-    final kind = tracks[from].kind;
-    if (tracks[to].kind != kind) return null;
+  int? moved(CutDestination target, int row, {bool reverse = false}) {
+    final kind = tracks[target.from].kind;
     if (tracks[row].kind != kind) return row;
     final lanes = _lanes[kind]!;
-    final at = _position[row]! + _position[to]! - _position[from]!;
+    final at = _position[row]! + (reverse ? -target.delta : target.delta);
     return at < 0 || at >= lanes.length ? null : lanes[at];
   }
 
-  int target(int from, int over, Set<int> rows) {
+  CutDestination? target(int from, int over, Set<int> rows, {required bool create}) {
+    final kind = tracks[from].kind;
+    final lanes = _lanes[kind];
+    if (lanes == null || !_position.containsKey(from)) return null;
+    bool valid(CutDestination destination) => rows.every((row) {
+      if (destination.track == null && row == destination.from) return true;
+      final dest = moved(destination, row);
+      return dest != null && !tracks[dest].entry.info.switches.locked;
+    });
+    if (create) {
+      final audio = tracks[from].sound;
+      final outer = rows.where((r) => tracks[r].kind == kind)
+          .fold<int>(from, (a, b) => audio ? max(a, b) : min(a, b));
+      final fresh = (from: outer, track: null,
+          delta: (audio ? lanes.length : -1) - _position[outer]!);
+      if (valid(fresh)) return fresh;
+    }
     final step = (over - from).sign;
     for (var to = over; to != from; to -= step) {
-      if (!tracks[to].takesClips || tracks[from].kind != tracks[to].kind) continue;
-      if (rows.every((row) {
-        final dest = moved(from, to, row);
-        return dest != null && !tracks[dest].entry.info.switches.locked;
-      })) {
-        return to;
-      }
+      if (tracks[to].kind != kind || !_position.containsKey(to)) continue;
+      final destination = (from: from, track: to, delta: _position[to]! - _position[from]!);
+      if (valid(destination)) return destination;
     }
-    return from;
+    return null;
   }
 }
 
@@ -318,6 +332,8 @@ List<double> cutTrackTops(List<double> heights) {
 /// drawn with, and what its start or end caught.
 typedef CutLanding = ({
   int? track,
+  bool sound,
+  int fresh,
   int frame,
   int length,
   String label,
@@ -483,7 +499,7 @@ typedef CutDrag = ({
   BarGrab grab,
   int shift,
   int? track,
-  int trackShift,
+  CutDestination? destination,
   int? editPoint,
   int? rippleFrom,
   Map<String, (int, int)> others,

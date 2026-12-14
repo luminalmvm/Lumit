@@ -16,6 +16,7 @@ import 'composition/timeline_model.dart';
 import 'cut.dart';
 import 'cut/fold.dart';
 import 'cut/multicam.dart';
+import 'cut/place.dart';
 import 'cut/place/graphics.dart';
 import 'cut/place/graphics/native.dart';
 import 'cut/place/timeline.dart';
@@ -2171,6 +2172,12 @@ class CompositionReference {
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceFireGraphAction(
               that: this, effect: effect, param: param);
+
+  Future<List<BridgeClipLanding>> footageLandings(
+          {required BridgeSelectionEdit action, required int revision}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceFootageLandings(
+              that: this, action: action, revision: revision);
 
   /// This composition's rate as a plain number, for turning frames into
   /// seconds. Falls back to 60 for a comp with a nonsense rate rather than

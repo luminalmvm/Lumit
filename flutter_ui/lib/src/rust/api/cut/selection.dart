@@ -165,6 +165,7 @@ sealed class BridgeSelectionEdit with _$BridgeSelectionEdit {
   const factory BridgeSelectionEdit.move({
     required List<UuidValue> clips,
     required UuidValue grabbed,
+    required bool newLayer,
     required int byFrames,
     LayerReference? target,
     required bool linked,

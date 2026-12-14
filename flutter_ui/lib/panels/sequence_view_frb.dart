@@ -1016,6 +1016,7 @@ class _InlineDrag {
 
   BridgeSelectionEdit motion(int shift) => grab == BarGrab.move
       ? BridgeSelectionEdit.move(
+          newLayer: false,
           clips: ids,
           grabbed: clip.id,
           byFrames: shift,

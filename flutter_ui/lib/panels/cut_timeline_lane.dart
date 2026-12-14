@@ -187,7 +187,7 @@ class CutTrackPainter extends CustomPainter {
         held.grab == BarGrab.move &&
         held.tool != CutTool.slip &&
         held.tool != CutTool.slide &&
-        (held.shift != 0 || held.sub != 0 || held.trackShift != 0);
+        (held.shift != 0 || held.sub != 0 || held.destination != null);
     // A dragged clip may be entering from outside the window, so the window
     // is widened by the travel.
     final slack = held == null ? 0 : held.shift.abs();
@@ -195,19 +195,9 @@ class CutTrackPainter extends CustomPainter {
     final to = axis.frameAtExact(viewLeft + viewWidth).ceil() + slack;
     // A move across tracks: the travelling clips of the grabbed clip's kind
     // leave their own track and are drawn on the one they will land on.
-    // Sound crossing between a sound track and a picture track takes the
-    // grabbed clip's track alone.
-    final moving = held != null &&
-        held.trackShift != 0 &&
-        held.grab == BarGrab.move &&
-        held.tool != CutTool.slide &&
-        held.track != null;
-    final origin = held?.track ?? index;
-    final target = moving ? origin + held.trackShift : origin;
-    final crossing = moving && moveRows.moved(origin, target, index) != index;
-    final incoming = !moving ? null : tracks[origin].kind == tracks[target].kind
-        ? (crossing ? moveRows.moved(target, origin, index) : null)
-        : (index == target ? origin : null);
+    final target = held?.destination;
+    final crossing = target != null && moveRows.moved(target, index) != index;
+    final incoming = crossing ? moveRows.moved(target, index, reverse: true) : null;
     final mark = hover.value;
     if (track.clips.isEmpty && (!track.takesClips || track.layerWave)) {
       _plainBar(canvas, size, held, rippleHeld);
@@ -235,7 +225,7 @@ class CutTrackPainter extends CustomPainter {
       // track, which has left this one.
       final spans = <(int, int)?>[
         for (var i = lo; i < hi; i++)
-          crossing && held.clips.contains(track.clips[i].id.toString())
+          crossing && held!.clips.contains(track.clips[i].id.toString())
               ? null
               : cutDraggedSpan(track.clips[i], held, locked: rippleHeld),
       ];
@@ -301,7 +291,7 @@ class CutTrackPainter extends CustomPainter {
         if (held != null &&
             held.grab == BarGrab.move &&
             held.tool != CutTool.slip &&
-            (held.shift != 0 || held.trackShift != 0) &&
+            (held.shift != 0 || held.destination != null) &&
             !held.overlap &&
             held.clips.contains(track.clips[i].id.toString()) !=
                 held.clips.contains(track.clips[i + 1].id.toString())) {

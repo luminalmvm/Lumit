@@ -295,6 +295,7 @@ impl<'a> Edit<'a> {
         grabbed: Uuid,
         by_frames: i64,
         target: Option<LayerReference>,
+        new_layer: bool,
         linked: bool,
         copy: bool,
         how: BridgeCutMove,
@@ -319,19 +320,49 @@ impl<'a> Edit<'a> {
             .filter(|c| moving.contains(&c.id))
             .map(|c| c.place_start)
             .min();
-        let (from, _) = self.find(grabbed)?;
-        let to = match target {
-            Some(layer) => self.row_of(layer.id()).ok_or(BridgeError::NotSequence)?,
-            None => from,
-        };
-
-        let sound = self.rows[from].audio_only;
-        if self.rows[to].audio_only != sound {
-            return Err(BridgeCutResult::WrongLayer.into());
-        }
-        let lane: Vec<usize> = (0..self.rows.len())
+        let (origin, _) = self.find(grabbed)?;
+        let sound = self.rows[origin].audio_only;
+        let mut lane: Vec<usize> = (0..self.rows.len())
             .filter(|r| self.rows[*r].audio_only == sound)
             .collect();
+        let (from, to) = if new_layer {
+            if target.is_some() {
+                return Err(BridgeCutResult::WrongLayer.into());
+            }
+            let mut selected = lane.iter().copied().filter(|&r| {
+                self.rows[r]
+                    .clips
+                    .iter()
+                    .any(|clip| moving.contains(&clip.id))
+            });
+            let outer = if sound {
+                selected.next_back()
+            } else {
+                selected.next()
+            }
+            .ok_or(BridgeCutResult::Stale)?;
+            let fresh = self.add_row(
+                None,
+                sound,
+                f64::from(self.comp.width),
+                f64::from(self.comp.height),
+            );
+            if sound {
+                lane.push(fresh);
+            } else {
+                lane.insert(0, fresh);
+            }
+            (outer, fresh)
+        } else {
+            let to = match target {
+                Some(layer) => self.row_of(layer.id()).ok_or(BridgeError::NotSequence)?,
+                None => origin,
+            };
+            if self.rows[to].audio_only != sound {
+                return Err(BridgeCutResult::WrongLayer.into());
+            }
+            (origin, to)
+        };
         let place = |r: usize| lane.iter().position(|l| *l == r);
 
         let mut lifted: Vec<(usize, Clip)> = Vec::new();

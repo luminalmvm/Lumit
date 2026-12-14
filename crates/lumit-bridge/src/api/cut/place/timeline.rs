@@ -15,14 +15,7 @@ impl CompositionReference {
             if !edit.rows[r].audio_only {
                 return Err(BridgeCutResult::WrongLayer.into());
             }
-            let row = edit.add_row(
-                None,
-                true,
-                f64::from(edit.comp.width),
-                f64::from(edit.comp.height),
-            );
-            let target = LayerReference::new(self.project_id(), edit.comp.id, edit.rows[row].id);
-            edit.move_by(&[], clip, by_frames, Some(target), linked, false, how)?;
+            edit.move_by(&[], clip, by_frames, None, true, linked, false, how)?;
             edit.commit()
         })
     }

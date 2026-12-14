@@ -26,7 +26,9 @@ import 'package:lumit_flutter/src/rust/api/clip_edits.dart'
     show BridgeTransitionKind;
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
+import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/cut.dart';
+import 'package:lumit_flutter/src/rust/api/cut/place.dart';
 import 'package:lumit_flutter/src/rust/api/cut/selection.dart';
 import 'package:lumit_flutter/src/rust/api/cut/multicam.dart';
 import 'package:lumit_flutter/src/rust/api/multicam.dart';
@@ -146,6 +148,7 @@ import 'volume_band_frb.dart'
 
 part 'cut_clip_menu.dart';
 part 'clip_edit_preview.dart';
+part 'cut_landings.dart';
 part 'cut_microphone.dart';
 part 'audio_nle_master.dart';
 part 'audio_nle_spectrum.dart';
@@ -351,7 +354,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
 
   /// Where something dragged from the Project panel would land, drawn as a
   /// clip that is not there yet. The drop puts it down exactly there.
-  final ValueNotifier<CutLanding?> _landing = ValueNotifier<CutLanding?>(null);
+  final _landing = ValueNotifier<List<CutLanding>>(const []);
+  final _footagePreview = _FootagePreview();
   final ValueNotifier<({Offset at, int row, String text})?> _hint =
       ValueNotifier<({Offset at, int row, String text})?>(null);
   final ValueNotifier<CutHover?> _hover = ValueNotifier<CutHover?>(null);
@@ -542,6 +546,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _layerPreview.dispose();
     _caught.dispose();
     _playheadCaught.dispose();
+    _footagePreview.clear();
     _landing.dispose();
     _hint.dispose();
     _hover.dispose();
@@ -1368,6 +1373,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       target = _tracks[to].entry.layer;
     }
     _editSelection(BridgeSelectionEdit.move(
+          newLayer: false,
           clips: ids,
           grabbed: grabbed.id,
           byFrames: frames,
@@ -2332,6 +2338,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _press = null;
     clipPreview.finish();
     _drag.value = null;
+    _landing.value = const [];
     _caught.value = null;
     _hint.value = null;
     _marquee.value = null;
@@ -2387,9 +2394,10 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final was = _drag.value;
     if (was == null || !_sameDrag(was, drag)) {
       _drag.value = drag;
+      _landing.value = _newLayerClips(drag);
       if (held.fade == null) _queueRefresh();
       final revision = _tracksRevision;
-      if (revision == null || (drag.shift == 0 && drag.trackShift == 0 && drag.sub == 0)) {
+      if (revision == null || (drag.shift == 0 && drag.destination == null && drag.sub == 0)) {
         clipPreview.finish();
       } else {
         clipPreview.update(_ui!, revision, held.clip!, _dragEdit(drag, held));
@@ -2718,7 +2726,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         grab: held.grab,
         shift: shift,
         track: held.track,
-        trackShift: 0,
+        destination: null,
         editPoint: null,
         rippleFrom: null,
         others: const {},
@@ -2793,17 +2801,18 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         if (moveRipple == null || start < moveRipple) moveRipple = start;
       }
     }
-    var trackShift = 0;
-    if (move && tool != CutTool.slide && held.track != null) {
-      final over = cutTrackAt(_tracks, held.at.dy, _tops);
-      // The preview and commit both use the nearest valid destination.
+    CutDestination? destination;
+    if (plainMove && held.track != null) {
       final from = held.track!;
-      final target = over ?? from;
-      trackShift = _moveRows.target(from, target, _bounds.rows) - from;
+      final over = cutTrackAt(_tracks, held.at.dy, _tops);
+      final sound = _tracks[from].sound;
+      final outside = sound ? held.at.dy >= _tops.last : held.at.dy < 0;
+      final dy = held.at.dy - held.from.dy;
+      final atEdge = sound ? dy > 8 && held.at.dy >= _tops.last - 5
+          : dy < -8 && held.at.dy < 5;
+      destination = _moveRows.target(from, over ?? from, _bounds.rows,
+          create: outside || atEdge);
     }
-    // A slide's neighbours trim and extend to stay against each sliding
-    // clip: the one ending where it starts by its end, the one starting
-    // where it ends by its start.
     final others = <String, (int, int)>{};
     if (tool == CutTool.slide) {
       for (final each in clips) {
@@ -2824,7 +2833,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       grab: held.grab,
       shift: whole,
       track: held.track,
-      trackShift: trackShift,
+      destination: destination,
       editPoint: tool != CutTool.roll
           ? null
           : held.grab == BarGrab.trimOut
@@ -2849,7 +2858,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       a.shift == b.shift &&
       a.sub == b.sub &&
       a.track == b.track &&
-      a.trackShift == b.trackShift &&
+      a.destination == b.destination &&
       a.editPoint == b.editPoint &&
       a.rippleFrom == b.rippleFrom &&
       a.fade == b.fade &&
@@ -2910,10 +2919,14 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       (CutTool.slide, _) => BridgeSelectionEdit.slide(
           clip: clip.id, byFrames: shift, linked: linked),
       (_, BarGrab.move) => BridgeSelectionEdit.move(
+          newLayer: drag.destination != null && drag.destination!.track == null,
           clips: _moveClipIds(drag),
           grabbed: clip.id,
           byFrames: shift,
-          target: _moveTarget(clip, drag.trackShift),
+          target: switch (drag.destination?.track) {
+            final int at => _tracks[at].entry.layer,
+            null => null,
+          },
           linked: linked,
           copy: drag.copy,
           how: _how(sub: drag.sub, copy: drag.copy),
@@ -2938,18 +2951,6 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
 
   String? _lastPressed;
 
-  /// The layer a moved clip was dropped on, or null to stay on its own.
-  LayerReference? _moveTarget(BridgeClip grabbed, int trackShift) {
-    if (trackShift == 0) return null;
-    final at = _trackOfClip[grabbed.id.toString()];
-    if (at == null) return null;
-    final target = at + trackShift;
-    if (target < 0 || target >= _tracks.length) return null;
-    return _tracks[target].entry.layer;
-  }
-
-  /// The razor, aimed at the track that was clicked, or with Shift at every
-  /// unlocked track, which an empty list means to the engine.
   void _razorCut(BridgeLayerEntry clicked, int frame, {required bool isolated}) {
     final comp = _ui?.selectedComp;
     if (comp == null) return;
@@ -3534,12 +3535,13 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     ));
   }
 
-  Offset? _pointOnLanes(Offset global) {
+  Offset? _pointOnLanes(Offset global, {bool dropping = false}) {
     final box = _laneContent.currentContext?.findRenderObject();
     if (box is! RenderBox || !box.hasSize) return null;
     final at = box.globalToLocal(global);
     final panes = _panes(box.size.height);
     final pane = at.dy < panes.last.top ? panes.first : panes.last;
+    if (dropping && (at.dy < pane.top || at.dy >= pane.top + pane.viewport)) return null;
     return _pointInTrackPane(at, pane);
   }
 
@@ -3549,26 +3551,22 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     return Offset(at.dx, at.dy - pane.top + top);
   }
 
-  /// Where [data] held at [global] would land: on the track under the
-  /// pointer when it can go there and on a new one below the rest when it
-  /// cannot, at the frame under the pointer, its start or its end caught by
-  /// what a clip move catches. Null for anything else.
   final _landingSnap = TimelineDragSnap()..reset(from: null);
 
   CutLanding? _landingOf(Object? data, Offset global) {
     final ui = _ui;
-    final at = _pointOnLanes(global);
+    final at = _pointOnLanes(global, dropping: true);
     if (ui == null || at == null) return null;
-    final row = cutTrackAt(_tracks, at.dy, _tops);
-    if (row != null && at.dy >= _tops[row] + _heightOf(_tracks[row])) return null;
+    final index = cutTrackAt(_tracks, at.dy, _tops);
+    if (index != null && at.dy >= _tops[index] + _heightOf(_tracks[index])) return null;
     final fps = ui.model.fps;
     // A still or a file not yet probed has no length of its own, so it is
     // drawn as long as a still lands.
     final still = (5 * fps).round();
     int footageFrames(FootageReference f) {
       final facts = ui.itemFacts(f);
-      final frames = facts == null ? 0 : LumitUiState.framesOf(facts);
-      return frames > 1 ? frames : still;
+      if (facts == null || facts.duration.den <= 0 || facts.duration.num <= 0) return still;
+      return max(1, (rationalSeconds(facts.duration) * fps).round());
     }
 
     final (length, label, picture) = switch (data) {
@@ -3593,7 +3591,6 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       _ => (-1, '', false),
     };
     if (length < 0 || cutOverBus(_tracks, _tops, at)) return null;
-    final index = cutTrackAt(_tracks, at.dy, _tops);
     final kind = index == null ? null : _tracks[index].kind;
     final fits = picture
         ? kind == CutTrackKind.picture
@@ -3611,6 +3608,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     );
     return (
       track: fits ? index : null,
+      sound: widget.audio || !picture && kind == CutTrackKind.sound,
+      fresh: 0,
       frame: max(0, snapped.delta),
       length: length,
       label: label,
@@ -3629,11 +3628,12 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   bool _filesOver = false;
 
   Future<void> _dropFiles(
-      CompositionReference comp, List<String> paths, Offset global,
-      {int? atFrame}) async {
+      CompositionReference comp, List<String> paths, Offset global, CutLanding landing) async {
     final state = Provider.of<LumitState>(context, listen: false);
     final project = state.project;
-    if (project == null) return;
+    final ui = _ui;
+    if (project == null || ui == null) return;
+    final place = _planFootage(ui, landing, global);
     Iterable<FootageReference> footage() => [
           for (final item in project.getItems())
             if (item case ItemReference_Footage(:final field0)) field0,
@@ -3641,13 +3641,13 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final known = {for (final f in footage()) f.internalid};
     final imported = await importDroppedPaths(
         state, paths.where((path) => !isScriptFile(path)).toList());
-    if (!imported || !mounted) return;
+    if (!imported || !mounted || state.project != project || ui.selectedComp != comp) return;
     final fresh = [
       for (final f in footage())
         if (!known.contains(f.internalid)) f,
     ];
     if (fresh.isNotEmpty) {
-      await _dropFootage(comp, fresh, global, atFrame: atFrame);
+      await _dropFootage(comp, fresh, place);
     }
   }
 
@@ -3658,67 +3658,36 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         onDragEntered: (_) => setState(() => _filesOver = true),
         onDragUpdated: (details) {
           final landing = _landingOf(const _Files(), details.globalPosition);
-          _landing.value = landing;
+          _landing.value = [if (landing != null) landing];
           _caught.value = landing?.caught;
         },
         onDragExited: (_) {
           setState(() => _filesOver = false);
           _landingSnap.reset(from: null);
-          _landing.value = null;
+          _landing.value = const [];
           _caught.value = null;
         },
         onDragDone: (details) {
-          final frame =
-              _landingOf(const _Files(), details.globalPosition)?.frame;
+          final landing = _landingOf(const _Files(), details.globalPosition);
           setState(() => _filesOver = false);
           _landingSnap.reset(from: null);
-          _landing.value = null;
+          _landing.value = const [];
           _caught.value = null;
           if (_busRefuses(details.globalPosition)) return;
-          _dropFiles(comp, [for (final f in details.files) f.path],
-              details.globalPosition,
-              atFrame: frame);
+          if (landing != null) {
+            _dropFiles(comp, [for (final f in details.files) f.path],
+                details.globalPosition, landing);
+          }
         },
         child: child,
       );
 
-  /// Footage let go on the table: the whole of it put down on the track it
-  /// landed on at the frame under the pointer, overwriting what is there, or
-  /// on a new track when it landed on none. Each item is one Cut call; the
-  /// first refusal is said and stops the rest.
   Future<void> _dropFootage(CompositionReference comp,
-      List<FootageReference> footage, Offset global, {int? atFrame}) async {
+      List<FootageReference> footage, _FootagePlan place) async {
     final ui = _ui;
     if (ui == null) return;
-    final at = _pointOnLanes(global);
-    final index = at == null ? null : cutTrackAt(_tracks, at.dy, _tops);
-    final track = index == null ? null : _tracks[index];
-    final target = track == null ||
-            track.kind == CutTrackKind.plain ||
-            track.kind == CutTrackKind.layerSound
-        ? null
-        : track.entry.layer;
-    // Alt held over a clip: the footage becomes takes of it, as Vegas's Add
-    // as takes, the last one showing.
-    final under = track == null || at == null
-        ? null
-        : cutClipGrabAt(track, _laneAxis, at.dx)?.clip;
-    final takes = under != null && HardwareKeyboard.instance.isAltPressed;
-    final across = HardwareKeyboard.instance.isShiftPressed;
-    final frame = atFrame ??
-        (at == null ? ui.playheadFrame.value : _laneAxis.frameAt(at.dx));
     final revision = comp.documentRevision();
-    final action = takes
-        ? BridgeSelectionEdit.takes(clip: under.id, footage: footage)
-        : BridgeSelectionEdit.place(
-            footage: footage,
-            target: target,
-            atFrame: frame,
-            across: across,
-            soundOnly: widget.audio,
-            linked: _linked,
-            arrival: ui.streamsArrival,
-          );
+    final action = place(footage);
     for (final item in footage) {
       if (!mounted || ui.selectedComp != comp) return;
       try {
@@ -3779,46 +3748,6 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         (at == null ? ui.playheadFrame.value : _laneAxis.frameAt(at.dx));
     _afterCut(_cut(() =>
         comp.cutPlaceSolid(target: target, solid: solid, atFrame: frame)));
-  }
-
-  Widget _landingBox(LumitTheme t, TimelineAxis axis, CutLanding landing, double shift) {
-    final track = landing.track;
-    final top = (track == null ? _tops.last : _tops[track]) + shift;
-    final height = track == null
-        ? _trackHeight
-        : _heightOf(_tracks[track]);
-    if (landing.length == 0) {
-      return Positioned(
-        key: const ValueKey<String>('ctl-landing'),
-        left: axis.xOf(landing.frame.toDouble()) - 1,
-        top: top + 1,
-        width: 2,
-        height: max(2.0, height - 2),
-        child: IgnorePointer(child: ColoredBox(color: t.m.drop)),
-      );
-    }
-    return Positioned(
-      key: const ValueKey<String>('ctl-landing'),
-      left: axis.xOf(landing.frame.toDouble()),
-      top: top + 1,
-      width: max(2.0, landing.length * axis.perFrame),
-      height: max(2.0, height - 2),
-      child: IgnorePointer(
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
-          alignment: Alignment.centerLeft,
-          decoration: BoxDecoration(
-            color: t.m.drop.withValues(alpha: 0.16),
-            border: Border.all(color: t.m.drop, width: 1.5),
-            borderRadius: BorderRadius.circular(t.m.timeline.barRadius),
-          ),
-          child: Text(landing.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: t.small.copyWith(color: t.textPrimary)),
-        ),
-      ),
-    );
   }
 
   ({CutTrack track, BridgeClip? clip})? _effectTargetAt(
@@ -3974,29 +3903,33 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                 _dropOn.value = target?.clip?.id.toString() ?? target?.track.id;
               } else {
                 final landing = _landingOf(details.data, details.offset);
-                _landing.value = landing;
+                _previewDrop(comp, details.data, landing, details.offset);
                 _caught.value = landing?.caught;
               }
             },
             onLeave: (_) {
+              _footagePreview.clear();
               _landingSnap.reset(from: null);
               _dropOn.value = null;
-              _landing.value = null;
+              _landing.value = const [];
               _caught.value = null;
             },
             onAcceptWithDetails: (details) async {
-              final frame = _landingOf(details.data, details.offset)?.frame;
+              final landing = _landingOf(details.data, details.offset);
+              final frame = landing?.frame;
+              _footagePreview.clear();
               _landingSnap.reset(from: null);
-              _landing.value = null;
+              _landing.value = const [];
               _caught.value = null;
               if (details.data is! EffectDragData &&
-                  _busRefuses(details.offset)) {
+                  (_busRefuses(details.offset) || landing == null)) {
                 return;
               }
               switch (details.data) {
                 case FootageDragData(:final footage):
-                  await _dropFootage(comp, footage, details.offset,
-                      atFrame: frame);
+                  if (landing != null) {
+                    await _dropFootage(comp, footage, _planFootage(ui, landing, details.offset));
+                  }
                 case CompDragData(comp: final dropped):
                   _dropComp(comp, dropped, details.offset, atFrame: frame);
                 case SolidDragData(:final solid):
@@ -5326,16 +5259,14 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                         rect: rect.shift(Offset(0, pane.shift)), child: const MarqueeBox()),
                               ),
                               TimelineTimeSelection(axis: axis, ui: ui, preview: _rangePreview),
-                              ValueListenableBuilder<CutLanding?>(
-                                valueListenable: _landing,
-                                builder: (context, landing, _) =>
-                                    landing == null ||
-                                        (landing.track ?? _tracks.length) < pane.first ||
-                                        (landing.track != null && landing.track! >= pane.end) ||
-                                        (landing.track == null && pane.end != _tracks.length)
-                                        ? const SizedBox.shrink()
-                                        : _landingBox(t, axis, landing, pane.shift),
-                              ),
+                              Positioned.fill(child: IgnorePointer(
+                                child: ValueListenableBuilder<List<CutLanding>>(
+                                  valueListenable: _landing,
+                                  builder: (context, boxes, _) => boxes.isEmpty
+                                      ? const SizedBox.shrink()
+                                      : _landingBoxes(t, axis, pane, boxes),
+                                ),
+                              )),
                               ValueListenableBuilder<SnapTarget?>(
                                 valueListenable: _playheadCaught,
                                 builder: (context, target, _) {
