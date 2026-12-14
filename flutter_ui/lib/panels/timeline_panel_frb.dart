@@ -1254,17 +1254,14 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     setState(() {});
   }
 
-  /// Where each open sequence view sits down the table, as (top, bottom) in
-  /// the rows' own coordinates — what the row seams skip over, so an open view
-  /// reads as one cell rather than six ruled rows.
   List<(double, double)> _selectedSpans(List<LayerRow> rows) {
     final picked = _rowSelection.value.layers;
     final shifts = _layerDrag.seams.value;
     final out = <(double, double)>[];
     var y = 0.0;
     for (final (i, row) in rows.indexed) {
-      if (picked.contains('${row.entry.layer.internallayerId}')) {
-        final top = y + (shifts[i] ?? 0);
+      if (row.bodyDrawn && picked.contains(row.id)) {
+        final top = y + row.groupHeight + (shifts[i] ?? 0);
         out.add((top, top + row.rowHeight));
       }
       y += row.height;
@@ -1272,19 +1269,20 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     return out;
   }
 
-  List<(double, double)> _sequenceBlanks(List<LayerRow> rows) {
-    final out = <(double, double)>[];
+  List<double> _rowDividers(List<LayerRow> rows) {
+    final edges = <double>[];
     var y = 0.0;
     for (final row in rows) {
-      final extra = row.sequenceExtra;
-      if (extra != null && extra > 0) {
-        out.add((y + row.rowHeight, y + row.rowHeight + extra));
+      if (row.groupHeader != null) edges.add(y + row.rowHeight);
+      if (row.bodyDrawn) {
+        if (row.captions && (row.sequenceExtra ?? 0) > 0) {
+          edges.add(y + row.groupHeight + row.rowHeight);
+        }
+        edges.add(y + row.propertiesTop);
       }
-      final folded = y + row.rowHeight + (extra ?? 0);
-      if (row.height > folded - y + 0.5) out.add((folded, y + row.height + 1));
       y += row.height;
     }
-    return out..add((y, 1e7));
+    return edges;
   }
 
   /// What a double-click on a layer opens: a Sequence layer's view,
@@ -1959,8 +1957,8 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   void _scrollToFold(List<LayerRow> rows, String path) {
     var y = 0.0;
     for (final row in rows) {
-      var at = y + row.rowHeight + (row.sequenceExtra ?? 0);
-      for (final fold in row.foldRows) {
+      var at = y + row.propertiesTop;
+      for (final fold in row.drawnRows) {
         if (row.pathOf(fold) == path) {
           if (!_vOutline.hasClients) return;
           final view = _vOutline.position;
@@ -1991,10 +1989,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     var y = 0.0;
     for (final row in _shownRows) {
       if (row.id == id) {
-        final top = y +
-            (row.groupHeader == null
-                ? 0
-                : row.rowHeight * (1 + row.drawnGroupRows.length));
+        final top = y + row.groupHeight;
         final view = _vOutline.position;
         final bottom = view.pixels + view.viewportDimension;
         final to = top < view.pixels
@@ -5020,6 +5015,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     // ([layerDropSlot]) and [LayerDragSlide] slides one block by the ones it
     // passes — all three want every height, not this row's.
     final blockHeights = [for (final row in rows) row.height];
+    final dividers = _rowDividers(rows);
     final graphColours = _colourOfChannels(channels);
     // The rows read the selection off the notifier, so it has to be current
     // before they build. Marking a descendant dirty from here is legal — it is
@@ -5269,6 +5265,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                                 rows: rows,
                                 layers: layers,
                                 blockHeights: blockHeights,
+                                dividers: dividers,
                                 groupOrder: groupOrder,
                                 groupWidths: widths,
                                 matteToggles: anyMatte,
@@ -5308,6 +5305,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                                             rows: rows,
                                             layers: layers,
                                             blockHeights: blockHeights,
+                                            dividers: dividers,
                                             work: work,
                                             frames: frames,
                                             fpsNum: fpsNum,
@@ -5363,6 +5361,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     required List<LayerRow> rows,
     required List<BridgeLayerEntry> layers,
     required List<double> blockHeights,
+    required List<double> dividers,
     required List<TimelineGroup> groupOrder,
     required Map<TimelineGroup, double> groupWidths,
 
@@ -5616,37 +5615,11 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                         null => null,
                       },
                       painter: RowDividerPainter(
-                        step: rows.isEmpty ? 0 : t.density.laneRow,
+                        stops: dividers,
                         colour: t.m.timeline.seam,
-                        phase: -((positionOf(_vOutline)?.pixels ?? 0) %
-                            t.density.laneRow),
-                        // The grid here repeats from the
-                        // panel's edge, so the blanks are
-                        // carried up by however far the rows
-                        // have scrolled.
-                        blanks: [
-                          for (final b in _sequenceBlanks(rows))
-                            (
-                              b.$1 - (positionOf(_vOutline)?.pixels ?? 0),
-                              b.$2 - (positionOf(_vOutline)?.pixels ?? 0),
-                            ),
-                        ],
-                        moves: [
-                          for (final m in _layerDrag.seamMoves(blockHeights))
-                            (
-                              m.$1 - (positionOf(_vOutline)?.pixels ?? 0),
-                              m.$2 - (positionOf(_vOutline)?.pixels ?? 0),
-                              m.$3,
-                            ),
-                        ],
-                        lifted: switch (_layerDrag.band.value) {
-                          final band? => (
-                              band.top - (positionOf(_vOutline)?.pixels ?? 0),
-                              band.bottom -
-                                  (positionOf(_vOutline)?.pixels ?? 0),
-                            ),
-                          null => null,
-                        },
+                        phase: -(positionOf(_vOutline)?.pixels ?? 0),
+                        moves: _layerDrag.seamMoves(blockHeights),
+                        lifted: _layerDrag.band.value?.blank,
                       ),
                     ),
                   ),
@@ -6110,6 +6083,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     required List<LayerRow> rows,
     required List<BridgeLayerEntry> layers,
     required List<double> blockHeights,
+    required List<double> dividers,
     required ({int start, int end, bool whole}) work,
     required int frames,
     required int fpsNum,
@@ -6172,7 +6146,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                       onGraphHeight: (entry, h) => setState(() =>
                           _sequenceGraph[
                               entry.layer.internallayerId.toString()] = h),
-                      sequenceBlanks: _sequenceBlanks(rows),
+                      dividers: dividers,
                       hScroll: _hLane,
                       summaries: _summaries,
                       sourceWaves: _sourceWaves,

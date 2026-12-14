@@ -236,7 +236,7 @@ class LayerArea extends StatelessWidget {
   /// the window's edge rather than at the start of time.
   final ScrollController? hScroll;
 
-  final List<(double, double)> sequenceBlanks;
+  final List<double> dividers;
 
   /// Every open lane's peaks and spectrograms, listened to by the lanes
   /// themselves: a summary arriving repaints the lanes and rebuilds no part of
@@ -395,7 +395,7 @@ class LayerArea extends StatelessWidget {
     this.onClipProperties,
     this.captions,
     this.onGraphHeight,
-    this.sequenceBlanks = const [],
+    this.dividers = const [],
     this.hScroll,
     required this.summaries,
     this.sourceWaves,
@@ -440,58 +440,47 @@ class LayerArea extends StatelessWidget {
     this.snapInto,
   });
 
-  /// Every keyframe the box caught, walking the same rows the lanes draw —
-  /// y from the row stack, x from the key's frame on the axis.
-  ///
-  /// The height comes off the row itself rather than from a theme lookup: this
-  /// runs from a drag, outside any build, and a row already knows what it
-  /// measures.
-  Set<String> _keysIn(Rect rect) {
-    final caught = <String>{};
+  Iterable<(LayerRow, LayerFoldRow, double)> get _propertyRows sync* {
     var y = 0.0;
     for (final layer in rows) {
-      final step = layer.rowHeight;
-      y += step;
-      // **And the room an open Sequence view took** (§4.4). The view
-      // sits between the layer's own row and its fold-out, so a walk that
-      // stepped only by row heights put every row below one adrift by the
-      // view's extra height — the box caught keys the user had not drawn it
-      // round, and the block box that reads the same walk drew itself over
-      // the wrong rows.
-      y += layer.sequenceExtra ?? 0;
-      for (final row in layer.drawnRows) {
-        final rowTop = y;
-        y += step;
-        if (rowTop + step < rect.top || rowTop > rect.bottom) continue;
-        final keys = layer.keysOf(row);
-        for (var i = 0; i < keys.length; i++) {
-          final x = axis.xOf(laneKeyFrame(keys[i], fps));
-          if (x >= rect.left && x <= rect.right) {
-            caught.add('${layer.pathOf(row)}#$i');
-          }
+      var top = y + layer.rowHeight;
+      for (final row in layer.drawnGroupRows) {
+        yield (layer, row, top);
+        top += layer.rowHeight;
+      }
+      if (layer.bodyDrawn) {
+        top = y + layer.propertiesTop;
+        for (final row in layer.drawnRows) {
+          yield (layer, row, top);
+          top += layer.rowHeight;
+        }
+      }
+      y += layer.height;
+    }
+  }
+
+  Set<String> _keysIn(Rect rect) {
+    final caught = <String>{};
+    for (final (layer, row, top) in _propertyRows) {
+      if (top > rect.bottom) break;
+      if (top + layer.rowHeight < rect.top) continue;
+      final keys = layer.keysOf(row);
+      for (var i = 0; i < keys.length; i++) {
+        final x = axis.xOf(laneKeyFrame(keys[i], fps));
+        if (x >= rect.left && x <= rect.right) {
+          caught.add('${layer.pathOf(row)}#$i');
         }
       }
     }
     return caught;
   }
 
-  /// The keyed lane row [y] pixels down the area, and its path.
-  ///
-  /// Null over a layer's own row, over an open Sequence view, over a row with
-  /// nothing keyed, and over the ground below the last layer — everywhere, in
-  /// other words, that has no property to plant a key on.
   ({LayerRow layer, LayerFoldRow row, String rowId})? _rowAt(double y) {
-    var top = 0.0;
-    for (final layer in rows) {
-      final step = layer.rowHeight;
-      top += step;
-      top += layer.sequenceExtra ?? 0;
-      for (final row in layer.drawnRows) {
-        if (y >= top && y < top + step) {
-          if (layer.keysOf(row).isEmpty) return null;
-          return (layer: layer, row: row, rowId: layer.pathOf(row));
-        }
-        top += step;
+    for (final (layer, row, top) in _propertyRows) {
+      if (y < top) break;
+      if (y < top + layer.rowHeight) {
+        if (layer.keysOf(row).isEmpty) return null;
+        return (layer: layer, row: row, rowId: layer.pathOf(row));
       }
     }
     return null;
@@ -615,8 +604,7 @@ class LayerArea extends StatelessWidget {
 
   List<SelectedKey> _keyPlaces(bool Function(String id) held) {
     final out = <SelectedKey>[];
-    var y = 0.0;
-    void placesOf(LayerRow layer, LayerFoldRow row, double step, double top) {
+    for (final (layer, row, top) in _propertyRows) {
       final rowId = layer.pathOf(row);
       final keys = layer.keysOf(row);
       final artwork = layer.artwork[row]?.placement;
@@ -630,32 +618,8 @@ class LayerArea extends StatelessWidget {
           index: i,
           frame: laneKeyFrame(keys[i], fps),
           top: top,
-          height: step,
+          height: layer.rowHeight,
         ));
-      }
-    }
-
-    for (final layer in rows) {
-      final step = layer.rowHeight;
-      // The same walk [LayerRow.height] describes, or the block's box drifts
-      // off the diamonds below any group header: the header row and its own
-      // lanes first, then — only while the fold shows a body — the
-      // bar, the view's room, and the fold-out.
-      if (layer.groupHeader != null) {
-        y += step;
-        for (final row in layer.drawnGroupRows) {
-          final rowTop = y;
-          y += step;
-          placesOf(layer, row, step, rowTop);
-        }
-      }
-      if (!layer.bodyDrawn) continue;
-      y += step;
-      y += layer.sequenceExtra ?? 0;
-      for (final row in layer.drawnRows) {
-        final rowTop = y;
-        y += step;
-        placesOf(layer, row, step, rowTop);
       }
     }
     return out;
@@ -876,32 +840,8 @@ class LayerArea extends StatelessWidget {
                                 heights: blockHeights,
                                 index: i,
                                 side: LiftSide.trailing,
-                                child: Container(
-                                  // One outline around the layer's own
-                                  // bar row and everything its open
-                                  // view added, so it reads as one
-                                  // region belonging to one layer
-                                  // rather than as loose strips that
-                                  // happen to sit under it.
-                                  // A *foreground* decoration: a
-                                  // border in the ordinary one insets
-                                  // its child, which made the lane's
-                                  // block two pixels taller than the
-                                  // outline reserved and put the two
-                                  // halves back out of step. This
-                                  // paints over the content and
-                                  // occupies no layout at all.
-                                  foregroundDecoration: rows[i].sequenceExtra !=
-                                          null
-                                      ? BoxDecoration(
-                                          border: Border.all(
-                                            color: t.m.lineStrong,
-                                            width: t.m.edge,
-                                          ),
-                                          borderRadius:
-                                              BorderRadius.circular(t.m.timeline.barRadius),
-                                        )
-                                      : null,
+                                child: SizedBox(
+                                  height: blockHeights[i],
                                   child: Column(
                                     crossAxisAlignment:
                                         CrossAxisAlignment.stretch,
@@ -1026,7 +966,8 @@ class LayerArea extends StatelessWidget {
                                       // the same `sequenceExtra` the
                                       // outline left the gap for, so the
                                       // view and its room are one answer.
-                                      if (rows[i].sequenceExtra != null &&
+                                      if (rows[i].bodyDrawn &&
+                                          rows[i].sequenceExtra != null &&
                                           rows[i].captions)
                                         if (captions?.track(rows[i].id)
                                             case final track?)
@@ -1056,7 +997,8 @@ class LayerArea extends StatelessWidget {
                                               },
                                             ),
                                           ),
-                                      if (rows[i].sequenceExtra != null &&
+                                      if (rows[i].bodyDrawn &&
+                                          rows[i].sequenceExtra != null &&
                                           !rows[i].captions)
                                         SequenceViewFrb(
                                           snapTargets: snap,
@@ -1099,7 +1041,7 @@ class LayerArea extends StatelessWidget {
                                       // the seam that keeps a click on a
                                       // property's name off the layers it
                                       // did not touch.
-                                      if (rows[i].open)
+                                      if (rows[i].bodyDrawn && rows[i].open)
                                         _LayerKeys(
                                           keys: selectedKeys,
                                           layerId: rows[i].id,
@@ -1186,9 +1128,7 @@ class LayerArea extends StatelessWidget {
                                       null => null,
                                     },
                                     painter: RowDividerPainter(
-                                      step: rows.isEmpty
-                                          ? 0
-                                          : t.density.laneRow,
+                                      stops: dividers,
                                       colour: t.m.timeline.seam,
                                       // Only the fraction: rounding is
                                       // invariant under whole-pixel shifts,
@@ -1197,7 +1137,6 @@ class LayerArea extends StatelessWidget {
                                       origin:
                                           -((positionOf(vScroll)?.pixels ?? 0) %
                                               1.0),
-                                      blanks: sequenceBlanks,
                                       moves: layerDrag.seamMoves(blockHeights),
                                       lifted: layerDrag.band.value?.blank,
                                     ),

@@ -711,37 +711,20 @@ class _RenderKeyStripHit extends RenderBox {
 /// by the half-pixel a 1px stroke needs to sit inside one row of pixels rather
 /// than straddle two, gives both halves the identical crisp line.
 ///
-/// [blanks] are stretches to leave unruled, as (top, bottom) pairs: an open
-/// sequence view is one table cell, not six rows of one.
-///
 /// [moves] are the stretches a layer drag has slid, as (top, bottom, shift)
 /// ([LayerDragState.seamMoves]). A seam is the foot of the row above it, so
 /// it goes wherever that row has gone. [lifted] is the card in hand, which
 /// the seams stand clear of wherever they are.
 List<double> rowSeamOffsets({
-  required double step,
+  required List<double> stops,
   required double height,
   double phase = 0,
   double origin = 0,
-  List<(double, double)> blanks = const [],
   List<(double, double, double)> moves = const [],
   (double, double)? lifted,
 }) {
-  if (step <= 0) return const [];
-  // A seam slid into view started outside it, so look that much further.
-  var reach = 0.0;
-  for (final m in moves) {
-    if (m.$3.abs() > reach) reach = m.$3.abs();
-  }
   final ys = <double>[];
-  final first = phase + step;
-  for (var base = first - (reach / step).ceil() * step;
-      base <= height + reach;
-      base += step) {
-    // Strictly inside a blank, so the seams that *bound* an open view stay:
-    // the row still has a top and a bottom, it simply has no rules through
-    // its middle.
-    if (blanks.any((b) => base > b.$1 + 0.5 && base < b.$2 - 0.5)) continue;
+  for (final base in stops) {
     var y = base;
     for (final m in moves) {
       if (base > m.$1 + 0.5 && base < m.$2 + 0.5) {
@@ -749,9 +732,13 @@ List<double> rowSeamOffsets({
         break;
       }
     }
-    if (y == base && (base < first - 0.5 || base > height)) continue;
-    if (y < 0 || y > height) continue;
     if (lifted != null && y > lifted.$1 + 0.5 && y < lifted.$2 - 0.5) continue;
+    y += phase;
+    if (y < 0) continue;
+    if (y > height) {
+      if (moves.isEmpty) break;
+      continue;
+    }
     // Rounded **where the seam will be seen**, not where it is drawn.
     // [origin] is the painter's own top edge in the panel's pixels — the
     // negated scroll offset for a painter riding the scrolled content, zero
@@ -774,15 +761,8 @@ List<double> rowSeamOffsets({
 /// keyframe marquee under it — and because the bars fill their whole row, so
 /// the seam has to land on top of them to be seen at all.
 class RowDividerPainter extends CustomPainter {
-  final double step;
+  final List<double> stops;
   final Color colour;
-
-  /// Vertical stretches to leave alone, as (top, bottom) pairs.
-  ///
-  /// An open sequence view is one table cell, not six rows of one — ruling it
-  /// into rows drew lines through the clips and straight across the middle of
-  /// the speed envelope, which read as the graph having been chopped up.
-  final List<(double, double)> blanks;
 
   /// How far the first seam sits above the top edge — the outline's overlay
   /// is pinned to the panel rather than to the scrolled rows, so it carries
@@ -800,45 +780,38 @@ class RowDividerPainter extends CustomPainter {
   final (double, double)? lifted;
 
   const RowDividerPainter({
-    required this.step,
+    required this.stops,
     required this.colour,
     this.phase = 0,
     this.origin = 0,
-    this.blanks = const [],
     this.moves = const [],
     this.lifted,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (step <= 0) return;
+    if (stops.isEmpty || colour.a == 0) return;
     final paint = Paint()
       ..color = colour
       ..strokeWidth = 1;
     for (final y in rowSeamOffsets(
-        step: step,
+        stops: stops,
         height: size.height,
         phase: phase,
         origin: origin,
-        blanks: blanks,
         moves: moves,
         lifted: lifted)) {
       canvas.drawLine(Offset(0, y), Offset(size.width, y), paint);
     }
   }
 
-  /// The blanks are compared **by value**, not by identity: they are rebuilt
-  /// fresh on every build, so an identity test said "changed" every time and
-  /// both overlays repainted whatever had actually moved. The list is
-  /// one entry per open sequence view, so comparing it is nothing.
   @override
   bool shouldRepaint(RowDividerPainter old) =>
-      old.step != step ||
       old.colour != colour ||
       old.phase != phase ||
       old.origin != origin ||
       old.lifted != lifted ||
-      !listEquals(old.blanks, blanks) ||
+      !listEquals(old.stops, stops) ||
       !listEquals(old.moves, moves);
 
   /// Never absorbs a pointer: a background painter's default would eat the

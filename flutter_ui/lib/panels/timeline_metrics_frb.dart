@@ -360,11 +360,14 @@ class LayerRow {
   /// fold-out are what the fold hid, along with the members below it.
   bool get bodyDrawn => !(groupHeader?.folded ?? false);
 
+  double get groupHeight =>
+      groupHeader == null ? 0 : rowHeight * (1 + drawnGroupRows.length);
+
+  double get propertiesTop =>
+      groupHeight + (bodyDrawn ? rowHeight + (sequenceExtra ?? 0) : 0);
+
   double get height =>
-      (groupHeader == null ? 0 : rowHeight * (1 + drawnGroupRows.length)) +
-      (bodyDrawn
-          ? rowHeight * (1 + drawnRows.length) + (sequenceExtra ?? 0)
-          : 0);
+      propertiesTop + (bodyDrawn ? rowHeight * drawnRows.length : 0);
 }
 
 /// Where a comp's groups land on its rows: the header each carrier layer

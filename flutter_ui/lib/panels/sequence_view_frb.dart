@@ -422,14 +422,6 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                 // a handle at either end — dragging one adjusts the fade by
                 // trimming the clip whose ramp it is.
                 ..._crossfades(t, ordered),
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: 0,
-                  child: IgnorePointer(
-                    child: Container(height: 1, color: t.m.timeline.seam),
-                  ),
-                ),
               ],
             ),
           ),

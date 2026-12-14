@@ -681,10 +681,11 @@ void main() {
     /// the phase.
     test('the outline and the lanes rule their rows on the same pixel', () {
       const step = 23.0;
+      final stops = [for (var i = 1; i <= 24; i++) i * step];
       // The lane side: no phase, because it draws inside the scrolled
       // content. Every seam is a whole pixel plus the half a 1px stroke needs
       // to fill one row of pixels rather than straddle two.
-      final lanes = rowSeamOffsets(step: step, height: 200);
+      final lanes = rowSeamOffsets(stops: stops, height: 200);
       expect(lanes, isNotEmpty);
       for (final y in lanes) {
         expect(y + 0.5, closeTo((y + 0.5).roundToDouble(), 1e-9),
@@ -692,17 +693,16 @@ void main() {
       }
       for (final scroll in [0.0, 0.3, 7.5, 11.9, 22.4]) {
         final outline =
-            rowSeamOffsets(step: step, height: 200, phase: -(scroll % step));
+            rowSeamOffsets(stops: stops, height: 200, phase: -scroll);
         expect(outline, isNotEmpty);
         for (final y in outline) {
           expect(y + 0.5, closeTo((y + 0.5).roundToDouble(), 1e-9),
               reason: 'a seam at scroll $scroll must not land on a fraction');
         }
       }
-      final blanked =
-          rowSeamOffsets(step: step, height: 200, blanks: [(23, 92)]);
-      expect(blanked.where((y) => (y - 45.5).abs() < 0.01), isEmpty);
-      expect(blanked.where((y) => (y - 22.5).abs() < 0.01), isNotEmpty);
+      final expanded = rowSeamOffsets(
+          stops: const [23, 58, 81, 104], height: 200);
+      expect(expanded, [22.5, 57.5, 80.5, 103.5]);
     });
 
     /// 10b-ter. **Both halves rule the same physical pixel at any scroll
@@ -719,12 +719,13 @@ void main() {
     /// halves round where the line will be seen.
     test('the two halves rule the same pixel at any scroll offset', () {
       const step = 23.0;
+      final stops = [for (var i = 1; i <= 24; i++) i * step + (i >= 2 ? 12 : 0)];
       for (final scroll in [0.0, 7.5, 10.4, 22.9, 61.37, 287.3]) {
         final outline = rowSeamOffsets(
-            step: step, height: 200, phase: -(scroll % step));
+            stops: stops, height: 200, phase: -scroll);
         final lanes = [
           for (final y in rowSeamOffsets(
-              step: step, height: 200 + scroll, origin: -(scroll % 1.0)))
+              stops: stops, height: 200 + scroll, origin: -(scroll % 1.0)))
             y - scroll,
         ];
         for (final y in lanes.where((y) => y > 0 && y <= 200 - step)) {
