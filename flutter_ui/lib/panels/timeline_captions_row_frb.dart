@@ -25,6 +25,7 @@ import '../widgets/controls.dart';
 import '../widgets/drag_escape.dart';
 import '../widgets/escape_ladder.dart';
 import 'timeline_captions_frb.dart';
+import 'timeline_clip.dart';
 import 'timeline_extras_frb.dart';
 import 'timeline_outline_row_frb.dart' show showLayerRowMenu;
 import 'timeline_snap.dart';
@@ -102,8 +103,7 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
 
   int? _anchor;
 
-  final Map<int, (String, TextPainter)> _words = {};
-  TextStyle? _wordsStyle;
+  final _words = TimelineLabels(lines: 2);
 
   ({
     int at,
@@ -145,9 +145,7 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
     _ui.selectedLayers.removeListener(_onLayersPicked);
     _escapeRelease?.call();
     _escape.dispose();
-    for (final held in _words.values) {
-      held.$2.dispose();
-    }
+    _words.clear();
     super.dispose();
   }
 
@@ -161,27 +159,6 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
     widget.onSelect();
     _picking = false;
     captionRowPick.value = widget.entry.layer;
-  }
-
-  TextPainter _wordsOf(int at, TextStyle style) {
-    final cue = widget.track.cues[at];
-    if (_wordsStyle != style) {
-      for (final held in _words.values) {
-        held.$2.dispose();
-      }
-      _words.clear();
-      _wordsStyle = style;
-    }
-    final held = _words[cue.index];
-    if (held != null && held.$1 == cue.text) return held.$2;
-    held?.$2.dispose();
-    final painter = TextPainter(
-      text: TextSpan(text: cue.text, style: style),
-      textDirection: TextDirection.ltr,
-      maxLines: 2,
-    )..layout();
-    _words[cue.index] = (cue.text, painter);
-    return painter;
   }
 
   /// The caption under screen x, by its place in the track, allowing a few
@@ -497,6 +474,8 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
     final t = ThemeScope.of(context).theme;
     final drag = _drag;
     final label = t.labelColour(widget.entry.info.label);
+    final text = t.small.copyWith(color: t.m.barLabel(label), height: 1.2);
+    _words.update(text, Directionality.of(context));
     return MouseRegion(
       cursor: drag == null ? _cursor : SystemMouseCursors.grabbing,
       onHover: _hover,
@@ -534,14 +513,10 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
                     drag: drag == null
                         ? null
                         : (at: drag.at, start: drag.start, end: drag.end),
-                    words: _wordsOf,
-                    ground: t.surface1,
-                    fill: t.m.barColour(label),
-                    edge: label,
-                    pickedFill: t.m.barColour(label, selected: true),
-                    seam: t.surface0,
-                    text: t.small.copyWith(color: t.textPrimary, height: 1.2),
-                    radius: t.m.timeline.barRadius,
+                    words: _words,
+                    look: ClipLook(context, t.m),
+                    label: label,
+                    text: text,
                     repaint: _blocksRepaint,
                   ),
                 ),
@@ -559,8 +534,9 @@ class _CaptionsRowFrbState extends State<CaptionsRowFrb> {
                     drag: drag == null
                         ? null
                         : (at: drag.at, start: drag.start, end: drag.end),
-                    accent: t.accent,
+                    accent: t.m.accentLine,
                     radius: t.m.timeline.barRadius,
+                    width: t.m.timeline.barRing,
                   ),
                 ),
               ),
@@ -613,13 +589,9 @@ class _BlocksPainter extends CustomPainter {
     required this.picked,
     required this.drag,
     required this.words,
-    required this.ground,
-    required this.fill,
-    required this.edge,
-    required this.pickedFill,
-    required this.seam,
+    required this.look,
+    required this.label,
     required this.text,
-    required this.radius,
     super.repaint,
   });
 
@@ -628,27 +600,26 @@ class _BlocksPainter extends CustomPainter {
   final (double, double) Function() inView;
   final Set<int> Function() picked;
   final _Dragged? drag;
-  final TextPainter Function(int at, TextStyle style) words;
-  final Color ground;
-  final Color fill;
-  final Color edge;
-  final Color pickedFill;
-  final Color seam;
+  final TimelineLabels words;
+  final ClipLook look;
+  final Color label;
   final TextStyle text;
-  final double radius;
 
   static const double _wordsFrom = 18;
 
   @override
   void paint(Canvas canvas, Size size) {
+    final ground = look.m.timeline.ground;
     canvas.drawRect(Offset.zero & size, Paint()..color = ground);
     final (from, to) = inView();
     final chosen = picked();
     const top = 2.0;
     final bottom = size.height - 2;
     final body = Paint();
-    final lead = Paint()..color = edge;
-    final line = Paint()..color = seam;
+    final lead = Paint()..color = label;
+    final line = Paint()..color = ground;
+    final fill = look.m.barColour(label);
+    final pickedFill = look.m.barColour(label, selected: true);
     // How far right the blocks drawn so far reach. Zoomed out, captions
     // thinner than a pixel are drawn as one run rather than piled up.
     var reach = double.negativeInfinity;
@@ -662,8 +633,9 @@ class _BlocksPainter extends CustomPainter {
       final end = moving ? held.end : track.ends[i];
       final left = axis.xOf(start);
       final right = axis.xOf(end);
-      body.color = chosen.contains(track.cues[i].index) ? pickedFill : fill;
+      final selected = chosen.contains(track.cues[i].index);
       if (right - left < 3 && !moving) {
+        body.color = selected ? pickedFill : fill;
         final l = math.max(left, reach);
         final r = math.max(right, left + 1);
         if (r > l) canvas.drawRect(Rect.fromLTRB(l, top, r, bottom), body);
@@ -672,8 +644,8 @@ class _BlocksPainter extends CustomPainter {
         continue;
       }
       final box = Rect.fromLTRB(left, top, right, bottom);
-      final shape = RRect.fromRectAndRadius(box, Radius.circular(radius));
-      canvas.drawRRect(shape, body);
+      if (box.isEmpty) continue;
+      final shape = look.fill(canvas, box, label, selected: selected);
       reach = math.max(reach, right);
       if (!moving &&
           i > 0 &&
@@ -684,16 +656,16 @@ class _BlocksPainter extends CustomPainter {
       before = left;
       canvas.save();
       canvas.clipRRect(shape);
-      canvas.drawRect(
-          Rect.fromLTWH(left, top, clipEdgeWidth, box.height), lead);
       if (track.raised(i)) {
         canvas.drawRect(Rect.fromLTWH(left, top, box.width, 2), lead);
       }
       if (box.width >= _wordsFrom) {
-        canvas.clipRect(Rect.fromLTRB(left, top, right - 3, bottom));
-        words(i, text).paint(canvas, Offset(left + clipEdgeWidth + 4, top + 3));
+        final x = left + look.m.timeline.barEdge + 4;
+        words(track.cues[i].text, null, right - x - 4)
+            .paint(canvas, Offset(x, top + 3));
       }
       canvas.restore();
+      look.marks(canvas, box, label, selected: selected);
     }
   }
 
@@ -703,8 +675,8 @@ class _BlocksPainter extends CustomPainter {
       old.drag != drag ||
       old.axis.perFrame != axis.perFrame ||
       old.axis.inset != axis.inset ||
-      old.fill != fill ||
-      old.ground != ground ||
+      old.look != look ||
+      old.label != label ||
       old.text != text;
 
   @override
@@ -719,6 +691,7 @@ class _NowPainter extends CustomPainter {
     required this.drag,
     required this.accent,
     required this.radius,
+    required this.width,
   }) : super(repaint: playhead);
 
   final CaptionTrack track;
@@ -727,6 +700,7 @@ class _NowPainter extends CustomPainter {
   final _Dragged? drag;
   final Color accent;
   final double radius;
+  final double width;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -738,15 +712,12 @@ class _NowPainter extends CustomPainter {
     final right =
         math.max(left + 1, axis.xOf(moving ? held.end : track.ends[i]));
     final box = Rect.fromLTRB(left, 2, right, size.height - 2);
-    final paint = Paint()..color = accent;
-    canvas.drawRect(
-        Rect.fromLTWH(left, box.top, clipEdgeWidth, box.height), paint);
-    if (box.width < 4) return;
-    canvas.drawRRect(
-        RRect.fromRectAndRadius(box.deflate(1), Radius.circular(radius)),
-        paint
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2);
+    final shape = RRect.fromRectAndRadius(box, Radius.circular(radius));
+    if (box.width <= width * 2) {
+      canvas.drawRRect(shape, Paint()..color = accent);
+    } else {
+      paintBarRing(canvas, shape, accent, width);
+    }
   }
 
   @override
@@ -754,6 +725,10 @@ class _NowPainter extends CustomPainter {
       old.track != track ||
       old.drag != drag ||
       old.accent != accent ||
+      old.radius != radius ||
+      old.width != width ||
+      old.playhead != playhead ||
+      old.axis.inset != axis.inset ||
       old.axis.perFrame != axis.perFrame;
 
   @override

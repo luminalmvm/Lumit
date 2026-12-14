@@ -19,6 +19,7 @@ import '../widgets/share_marks.dart';
 import '../state/caption_tracks.dart';
 import 'copy_ends.dart';
 import 'timeline_captions_frb.dart' show CaptionMarksPainter;
+import 'timeline_clip.dart' show BarMarksPainter;
 import 'timeline_extras_frb.dart';
 import 'layer_fold_frb.dart';
 import 'timeline_snap.dart';
@@ -261,71 +262,6 @@ int frameOfTime(BridgeRational time, int fpsNum, int fpsDen) {
 /// allows, and one in the top-right when the tail is as late. Drawn only on the
 /// kinds that have a source to run out of, and never on a retimed layer, whose
 /// ends are free.
-class BarMarksPainter extends CustomPainter {
-  final double radius;
-  final Color? edge;
-  final double edgeWidth;
-  final Color? ring;
-  final double ringWidth;
-  final bool squareLeft;
-  final bool squareRight;
-  final Paint? seam;
-
-  const BarMarksPainter({
-    required this.radius,
-    required this.edge,
-    required this.edgeWidth,
-    required this.ring,
-    required this.ringWidth,
-    this.squareLeft = false,
-    this.squareRight = false,
-    this.seam,
-  });
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final shape = RRect.fromRectAndCorners(
-      Offset.zero & size,
-      topLeft: Radius.circular(squareLeft ? 0 : radius),
-      bottomLeft: Radius.circular(squareLeft ? 0 : radius),
-      topRight: Radius.circular(squareRight ? 0 : radius),
-      bottomRight: Radius.circular(squareRight ? 0 : radius),
-    );
-    final edge = this.edge;
-    if (edge != null && edgeWidth > 0) {
-      canvas.save();
-      canvas.clipRRect(shape);
-      canvas.drawRect(Rect.fromLTWH(0, 0, edgeWidth, size.height),
-          Paint()..color = edge);
-      canvas.restore();
-    }
-    if (seam case final stripe? when size.height > 3) {
-      canvas.drawRect(Rect.fromLTRB(0, 2, 1, size.height - 1), stripe);
-    }
-    final ring = this.ring;
-    if (ring != null) {
-      canvas.drawRRect(
-        shape.deflate(ringWidth / 2),
-        Paint()
-          ..color = ring
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = ringWidth,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(BarMarksPainter old) =>
-      old.radius != radius ||
-      old.edge != edge ||
-      old.edgeWidth != edgeWidth ||
-      old.ring != ring ||
-      old.ringWidth != ringWidth ||
-      old.squareLeft != squareLeft ||
-      old.squareRight != squareRight ||
-      old.seam != seam;
-}
-
 class BarEndMarksPainter extends CustomPainter {
   final bool atIn;
   final bool atOut;
@@ -1002,50 +938,6 @@ class _BarState extends State<Bar> {
                         style: barStyle),
                     child: Stack(
                       children: [
-                        // The leading edge (§12A.1): 2px of the full colour at
-                        // the bar's start, so a desaturated fill still lands with
-                        // a snap and a row of bars reads as a row of beginnings.
-                        Positioned(
-                          key: ValueKey<String>(
-                              'tl-bar-edge-${widget.entry.layer.internallayerId}'),
-                          left: 0,
-                          top: 0,
-                          bottom: 0,
-                          width: clipEdgeWidth,
-                          child: IgnorePointer(
-                            // Hover lifts it a step toward `text_primary`
-                            // (§4.1): the edge already rests at the label's full
-                            // strength, so there is nothing to firm — what a
-                            // hovered bar can do is stand one step nearer the
-                            // colour selection speaks in, under the pointer and
-                            // nowhere else (P1). A selected bar is already
-                            // saying more than that through its fill, and does
-                            // not say it twice.
-                            child: ColoredBox(
-                              color: _hover && !widget.selected
-                                  ? Color.lerp(label,
-                                      t.textPrimary, clipEdgeHoverLift)!
-                                  : label,
-                            ),
-                          ),
-                        ),
-                        // The layer's name, on its bar (§6.1, §7.1): **Hanken at
-                        // 10**, the mockup's own size, set clear of the
-                        // leading edge. It was mono at 11 — but a layer's name is
-                        // something the *user* named, and §7.1 sets those in
-                        // sentence-case Hanken; the mono row keeps the axis
-                        // numbers and units, which are numbers.
-                        //
-                        // Full `text_primary`, no alpha: the mockup draws the
-                        // name opaque. Quieting it only made a name over a pale
-                        // label colour harder to read than the bar it sits on.
-                        //
-                        // **Only when asked for**: the mockups draw
-                        // the name on every bar and so did the editor, and the
-                        // owner's ruling from desktop testing is that it reads
-                        // as the outline's own column of names said twice.
-                        // Off by default, unchanged when on, and the same
-                        // in every style. Lantern sets it at 11 semibold.
                         if (widget.showName)
                           Positioned(
                             left: look.barEdge + 6,
@@ -1145,22 +1037,13 @@ class _BarState extends State<Bar> {
                               key: ValueKey<String>(
                                   'tl-bar-edge-${widget.entry.layer.internallayerId}'),
                               painter: BarMarksPainter(
-                                radius: barStyle.radius ?? look.barRadius,
-                                edgeWidth: look.barEdge,
-                                edge: widget.selected
-                                    ? null
-                                    : muted
-                                        ? label.withValues(alpha: 0.45)
-                                        : Color.lerp(label, t.textPrimary,
-                                                _hover ? clipEdgeHoverLift : 0)!
-                                            .withValues(alpha: 0.85),
-                                ringWidth:
-                                    widget.selected ? look.barRing : t.m.edge,
-                                ring: widget.selected
-                                    ? t.m.inkAt(0.75)
-                                    : muted
-                                        ? t.m.lineStrong
-                                        : null,
+                                t.m,
+                                _hover && !muted && !widget.selected
+                                    ? Color.lerp(label, t.textPrimary, clipEdgeHoverLift)!
+                                    : label,
+                                radius: barStyle.radius,
+                                selected: widget.selected,
+                                muted: muted,
                               ),
                             ),
                           ),

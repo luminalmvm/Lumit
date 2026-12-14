@@ -400,8 +400,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   final ValueNotifier<int> _pictures = ValueNotifier<int>(0);
   bool _refreshQueued = false;
 
-  final Map<String, TextPainter> _names = {};
-  TextStyle? _nameStyle;
+  final _names = TimelineLabels();
 
   /// The composition glyph in the name colour, for the clips that play a
   /// composition, made once per colour and shared by every painter.
@@ -553,9 +552,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       signal.dispose();
     }
     _rangePreview.dispose();
-    for (final text in _names.values) {
-      text.dispose();
-    }
+    _names.clear();
     _compGlyph?.picture.dispose();
     _linkGlyph?.picture.dispose();
     super.dispose();
@@ -1602,26 +1599,6 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     }
   }
 
-  /// A laid-out name, kept across paints. The cache empties when the style
-  /// changes, which is a theme change.
-  TextPainter _nameOf(String name, [Color? ink]) => _names.putIfAbsent(
-        ink == null ? name : '$name\x00${ink.toARGB32()}',
-        () => TextPainter(
-          text: TextSpan(text: name, style: _nameStyle?.copyWith(color: ink)),
-          textDirection: TextDirection.ltr,
-          maxLines: 1,
-        )..layout(),
-      );
-
-  void _setNameStyle(TextStyle style) {
-    if (_nameStyle == style) return;
-    _nameStyle = style;
-    for (final text in _names.values) {
-      text.dispose();
-    }
-    _names.clear();
-  }
-
   /// The composition glyph as a picture in the name colour, once per colour;
   /// its arrival rebuilds the lanes.
   void _makeGlyph(LumitTheme t) {
@@ -2331,15 +2308,15 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   }
 
   CutBadge? _badgeAt(CutTrack track, int index, BridgeClip clip, Offset at) {
-    final (left, width) = cutClipBox(
-        _laneAxis, clip.startFrame.toInt(), clip.endFrame.toInt());
+    final sound = _heard(track, clip);
+    final (left, width) = cutPlacedBox(_laneAxis, clip, sound: sound);
     final box = Rect.fromLTWH(left, _tops[index] + cutClipInset, width,
         _heightOf(track) - cutClipInset * 2);
-    if (cutClipChevron(box)?.contains(at) == true) return CutBadge.properties;
-    final picture =
-        !(track.sound || _soundOnPicture.contains(clip.id.toString()));
+    if (cutClipChevron(box, sound: sound)?.contains(at) == true) {
+      return CutBadge.properties;
+    }
     for (final (kind, rect)
-        in cutBadgesOf(track, clip, box, _laneAxis, picture: picture && !clip.sourceIsAdjustment)) {
+        in cutBadgesOf(track, clip, box, _laneAxis, picture: !sound)) {
       if (rect.inflate(1).contains(at)) return kind;
     }
     return null;
@@ -3924,7 +3901,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _refreshTracks(ui.model, comp,
         anyOrder: ui.workspace.interface.cutTracksAnyOrder);
     _makeGlyph(t);
-    _setNameStyle(t.small.copyWith(fontSize: clipNameSize, color: t.textSecondary));
+    _names.update(t.small.copyWith(fontSize: clipNameSize, color: t.textSecondary),
+        Directionality.of(context));
     _trackHeight = t.density.laneRow * 2;
     rows.update(_tracks.where((r) => r.kind != CutTrackKind.layerSound).map((r) => r.entry),
         t.density.laneRow);
@@ -5265,7 +5243,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                       soundOnPicture: _soundOnPicture,
                                       compGlyph: _compGlyph,
                                       linkGlyph: _linkGlyph,
-                                      nameOf: _nameOf,
+                                      nameOf: _names,
                                       transitionNames: _transitionNames,
                                       handles: _toolOf(ui) == CutTool.select,
                                       dropOn: _dropOn,
@@ -5329,10 +5307,13 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                     key: const ValueKey('ctl-latched-edge'),
                                     left: axis.xOf(target.frame) + (atEnd ? -5 : 1),
                                     top: _tops[row] + pane.shift + cutClipInset,
-                                    height: max(1.0, heights[row] - 2 * cutClipInset),
+                                    height: max(1.0, _heightOf(_tracks[row]) - 2 * cutClipInset),
                                     width: 4,
-                                    child: IgnorePointer(child: ColoredBox(
-                                      color: m.inkAt(0.48),
+                                    child: IgnorePointer(child: DecoratedBox(
+                                      decoration: BoxDecoration(
+                                        color: m.inkAt(0.48),
+                                        borderRadius: BorderRadius.circular(m.markRadius),
+                                      ),
                                     )),
                                   );
                                 },
@@ -5369,7 +5350,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                               left: 0,
                                               right: 0,
                                               top: _tops[row] + pane.shift + cutClipInset,
-                                              height: max(1.0, heights[row] - 2 * cutClipInset),
+                                              height: max(1.0, _heightOf(_tracks[row]) - 2 * cutClipInset),
                                               child: TimelineTrimSnapMark(theme: t),
                                             ),
                                         ],

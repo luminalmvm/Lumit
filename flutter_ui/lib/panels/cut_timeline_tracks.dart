@@ -25,6 +25,7 @@ import 'keyframe_controls_frb.dart' show keysOfScalar;
 import 'layer_fold_frb.dart' show effectValueKeys;
 import 'timeline_bar_frb.dart' show BarGrab, barGrabAt, summaryFrames;
 import 'timeline_clip.dart' show clipChevronMinWidth, clipStripHeight;
+import 'timeline_disclosure.dart' show timelineDisclosureSize;
 import 'timeline_extras_frb.dart' show TimelineAxis, clipEdgeWidth;
 import 'timeline_snap.dart' show SnapTarget;
 
@@ -370,6 +371,12 @@ const double cutTrackMaxScale = 4;
   return (left, (axis.xOf(end) - left).clamp(2.0, double.infinity));
 }
 
+(double, double) cutPlacedBox(TimelineAxis axis, BridgeClip clip,
+        {required bool sound}) =>
+    sound
+        ? cutClipBox(axis, clip.startExact, clip.endExact)
+        : cutClipBox(axis, clip.startFrame, clip.endFrame);
+
 /// Which clip a press at [x] takes hold of, and what of it, or null on empty
 /// ground. Every clip's edges are hit before any clip's body, which is what
 /// keeps the earlier clip's tail reachable under the later clip of a
@@ -381,16 +388,14 @@ const double cutTrackMaxScale = 4;
   final (lo, hi) = track.window(frame.floor() - slack, frame.ceil() + slack);
   for (var i = hi - 1; i >= lo; i--) {
     final clip = track.clips[i];
-    final (left, width) =
-        cutClipBox(axis, clip.startFrame.toInt(), clip.endFrame.toInt());
+    final (left, width) = cutPlacedBox(axis, clip, sound: track.sound);
     if (x < left || x > left + width) continue;
     final grab = barGrabAt(x - left, width);
     if (grab != BarGrab.move) return (clip: clip, grab: grab);
   }
   for (var i = hi - 1; i >= lo; i--) {
     final clip = track.clips[i];
-    final (left, width) =
-        cutClipBox(axis, clip.startFrame.toInt(), clip.endFrame.toInt());
+    final (left, width) = cutPlacedBox(axis, clip, sound: track.sound);
     if (x >= left && x <= left + width) return (clip: clip, grab: BarGrab.move);
   }
   return null;
@@ -699,9 +704,9 @@ List<(CutBadge, Rect)> cutBadgesOf(
       ? cutClipAcross(track, clip, endEdge: true)
       : null;
   final into =
-      next == null ? double.infinity : axis.xOf(next.startFrame.toInt());
+      next == null ? double.infinity : cutPlacedBox(axis, next, sound: track.sound).$1;
   return [
-    for (final badge in cutBadges(box, picture: picture))
+    for (final badge in cutBadges(box, picture: picture && !clip.sourceIsAdjustment))
       if (badge.$2.right <= into) badge,
   ];
 }
@@ -765,10 +770,13 @@ int cutClampShift({
 
 enum CutBadge { properties, fx, panCrop }
 
-Rect? cutClipChevron(Rect box) {
-  if (box.width < clipChevronMinWidth || box.height < 14) return null;
-  final side = min(16.0, box.height - 2);
-  return Rect.fromLTWH(box.left + clipEdgeWidth + 2, box.top + 1, side, side);
+Rect? cutClipChevron(Rect box, {bool sound = false}) {
+  if (box.width < clipChevronMinWidth || box.height < clipStripHeight) return null;
+  final band = !sound
+      ? clipStripHeight
+      : box.height >= audioClipHeader * 2 ? audioClipHeader : box.height;
+  return Rect.fromLTWH(box.left + clipEdgeWidth + 1, box.top,
+      timelineDisclosureSize, band);
 }
 
 /// Where a clip's buttons sit in its [box]: fx at the top right of every

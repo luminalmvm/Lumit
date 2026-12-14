@@ -686,13 +686,13 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
           onHorizontalDragUpdate: (d) => _shiftDrag(d.delta.dx),
           onHorizontalDragEnd: (_) => _finishDrag(commit: true),
           onHorizontalDragCancel: _finishDrag,
-          child: Container(
-            decoration: look.decoration(label,
-                selected: picked,
-                muted: muted,
-                squareLeft: squareLeft,
-                squareRight: squareRight),
-            clipBehavior: Clip.hardEdge,
+          child: look.frame(
+            key: ValueKey<String>('seq-clip-edge-${clip.id}'),
+            label: label,
+            selected: picked,
+            muted: muted,
+            squareLeft: squareLeft,
+            squareRight: squareRight,
             child: Stack(
               children: [
                 if (sound)
@@ -762,18 +762,6 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                       child: timelineLayerTwirl(t, 'seq-${clip.id}',
                           widget.propertiesOpen?.call(clip.id) ?? false,
                           () => widget.onClipProperties!(clip.id), height: header)),
-                Positioned.fill(
-                  key: ValueKey<String>('seq-clip-edge-${clip.id}'),
-                  child: IgnorePointer(
-                    child: CustomPaint(
-                      painter: look.outline(label,
-                          selected: picked,
-                          muted: muted,
-                          squareLeft: squareLeft,
-                          squareRight: squareRight),
-                    ),
-                  ),
-                ),
               ],
             ),
           ),

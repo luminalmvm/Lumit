@@ -96,7 +96,7 @@ class CutTrackPainter extends CustomPainter {
   final CutGlyph? linkGlyph;
 
   /// A laid-out name, cached by the panel across every track.
-  final TextPainter Function(String name, [Color? ink]) nameOf;
+  final TimelineLabels nameOf;
 
   final Map<String, String> transitionNames;
 
@@ -569,8 +569,9 @@ class CutTrackPainter extends CustomPainter {
     final label = track.below ? _soundLabel : _label;
     final quiet = _quiet(sound: track.below);
     final face = track.below ? soundLook : look;
-    face.fill(canvas, box, label, muted: quiet);
-    face.marks(canvas, box, label, muted: quiet);
+    final shape = face.fill(canvas, box, label, muted: quiet);
+    canvas.save();
+    canvas.clipRRect(shape);
     // A layer's own sound row: its wave under its name. The peaks are on the
     // layer's clock, which starts where its source does. A bus's mix is on
     // the comp's.
@@ -586,6 +587,8 @@ class CutTrackPainter extends CustomPainter {
         band: header > 0 ? header : null);
     paintSummaryFrames(canvas, box, axis, layerKeyFrames, keyInk,
         shift: bus ? 0 : (start - info.inFrame).toDouble());
+    canvas.restore();
+    face.marks(canvas, box, label, muted: quiet);
   }
 
   bool _quiet({required bool sound}) {
@@ -612,19 +615,6 @@ class CutTrackPainter extends CustomPainter {
     );
   }
 
-  /// The edge under the pointer, and the same edge of the clips linked to
-  /// it: the leading edge lifted a step toward the text colour, as a hovered
-  /// bar's is in the Timeline, and the trailing edge given the same strip.
-  void _hoverEdge(Canvas canvas, Rect box, CutHover mark, Color label) {
-    final left =
-        mark.grab == BarGrab.trimIn ? box.left : box.right - clipEdgeWidth;
-    canvas.drawRect(
-      Rect.fromLTWH(left, box.top, clipEdgeWidth, box.height),
-      Paint()
-        ..color = Color.lerp(label, look.m.ink, clipEdgeHoverLift)!,
-    );
-  }
-
   /// [band] is how much of the box's height the name line has, from its top:
   /// all of it for a picture clip, and the header a sound clip keeps above its
   /// wave.
@@ -639,15 +629,15 @@ class CutTrackPainter extends CustomPainter {
       bool ground = false}) {
     final end = box.right - 1 - room;
     if (name.isEmpty || end - box.left - from < 12) return;
-    final text = nameOf(name, ink);
     final level =
         gainDb.abs() >= 0.05 ? nameOf(clipGainWords(gainDb)) : null;
     const pad = 4.0;
     final chipWide = level == null ? 0.0 : level.width + pad * 2;
     final shows = level != null && end - box.left - from >= chipWide + 16;
+    final nameEnd = shows ? end - chipWide - 3 : end;
+    final text = nameOf(name, ink, nameEnd - box.left - from);
     final at = Offset(
         box.left + from, box.top + ((band ?? box.height) - text.height) / 2);
-    final nameEnd = shows ? end - chipWide - 3 : end;
     canvas.save();
     canvas.clipRect(
         Rect.fromLTRB(box.left + 1, box.top + 1, nameEnd, box.bottom - 1));
@@ -734,12 +724,19 @@ class CutTrackPainter extends CustomPainter {
     final face = sound ? soundLook : look;
     final strip =
         sound ? _soundHeader(box) : min(clipStripHeight, box.height);
-    final corners = face.fill(canvas, box, label,
+    final shape = face.fill(canvas, box, label,
         selected: picked,
         muted: quiet,
         squareLeft: seamLeft,
-        squareRight: seamRight,
-        strip: strip);
+        squareRight: seamRight);
+    canvas.save();
+    canvas.clipRRect(shape);
+    if (strip > 0) {
+      canvas.drawRect(
+        Rect.fromLTWH(box.left, box.top, box.width, strip),
+        Paint()..color = face.header(label, selected: picked, muted: quiet),
+      );
+    }
     paintCopyEnds(canvas, box, clip.copy,
         pxPerSecond: fps > 0 ? axis.xOf(fps.round()) - axis.xOf(0) : 0,
         ink: look.m.sunk);
@@ -748,83 +745,54 @@ class CutTrackPainter extends CustomPainter {
     final badges = overClip.value == id || picked
         ? cutBadgesOf(track, clip, box, axis, picture: !sound)
         : const <(CutBadge, Rect)>[];
-    void over() {
-      face.marks(canvas, box, label,
-          selected: picked,
-          muted: quiet,
-          squareLeft: seamLeft,
-          squareRight: seamRight);
-      if (mark != null && mark.fade == null && mark.clips.contains(id)) {
-        _hoverEdge(canvas, box, mark, label);
-      }
-      if (dropOn.value == id) {
-        canvas.drawRRect(
-            RRect.fromRectAndRadius(box.deflate(1), Radius.circular(radius)),
-            Paint()
-              ..style = PaintingStyle.stroke
-              ..strokeWidth = 2
-              ..color = look.m.drop);
-      }
-    }
-
+    final header = strip > 0 ? strip : null;
+    final bool ground;
     if (sound) {
-      final header = _soundHeader(box);
       if (!spectral || held != null) _wave(canvas, clip, box, held, label);
       _gainLine(canvas, clip, box);
-      over();
-      final chips = _chips(canvas, clip, box,
-          band: header > 0 ? header : null, badges: badges);
-      _name(canvas, name, box,
-          ink: ink,
-          gainDb: clip.gainDb,
-          band: header > 0 ? header : null,
-          ground: header == 0,
-          room: chips,
-          from: _glyph(canvas, clip, box,
-              ink: ink,
-              from: clipEdgeWidth + 4,
-              band: header > 0 ? header : null,
-              ground: header == 0));
-      _badges(canvas, clip, badges);
-      return;
+      ground = header == null;
+    } else {
+      final band = _bandOf(clip, box);
+      if (band > 0) {
+        _wave(canvas, clip,
+            Rect.fromLTRB(box.left, box.bottom - band, box.right, box.bottom),
+            held, label, header: false);
+      }
+      final above = Rect.fromLTRB(box.left, box.top, box.right, box.bottom - band);
+      final view = hScroll.hasClients ? hScroll.offset : above.left;
+      final end = hScroll.hasClients
+          ? view + hScroll.position.viewportDimension : above.right;
+      final fullHeader = above.height >= strip * 2;
+      final visible = above.deflate(1).intersect(Rect.fromLTRB(
+          view, above.top + (fullHeader ? strip : 0), end, above.bottom));
+      final painted = strips.paint(canvas, track.entry.layer, clip, above, visible,
+          axis.perFrame * fps, slip: cutSourceShift(clip, held) / fps);
+      ground = painted && !fullHeader;
+      _opacityLine(canvas, clip, box);
     }
-    // A picture clip that is heard has its sound in a band along the foot
-    // of the box, and its picture above it, under the name's strip.
-    final band = _bandOf(clip, box);
-    if (band > 0) {
-      _wave(
-          canvas,
-          clip,
-          Rect.fromLTRB(box.left, box.bottom - band, box.right, box.bottom),
-          held,
-          label,
-          header: false);
-    }
-    final above =
-        Rect.fromLTRB(box.left, box.top, box.right, box.bottom - band);
-    final view = hScroll.hasClients ? hScroll.offset : above.left;
-    final end = hScroll.hasClients ? view + hScroll.position.viewportDimension : above.right;
-    final fullHeader = above.height >= strip * 2;
-    final visible = above.deflate(1).intersect(Rect.fromLTRB(
-        view, above.top + (fullHeader ? strip : 0), end, above.bottom));
-    final painted = strips.paint(canvas, track.entry.layer, clip, above, visible,
-        axis.perFrame * fps,
-        corners: corners, slip: cutSourceShift(clip, held) / fps);
-    final ground = painted && !fullHeader;
-    // The name keeps to the top band whether the buttons show or not, so it
-    // stays put as the pointer comes and goes.
-    over();
-    final chips = _chips(canvas, clip, box, band: strip, badges: badges);
+    final from = _glyph(canvas, clip, box, sound: sound,
+        ink: ink, from: clipEdgeWidth + 4, band: header, ground: ground);
+    final chips = _chips(canvas, clip, box,
+        from: from, band: header, badges: badges);
     _name(canvas, name, box,
-        ink: ink,
-        gainDb: clip.gainDb,
-        band: strip,
-        ground: ground,
-        room: chips,
-        from: _glyph(canvas, clip, box,
-            ink: ink, from: clipEdgeWidth + 4, band: strip, ground: ground));
+        ink: ink, gainDb: clip.gainDb, band: header,
+        ground: ground, room: chips, from: from);
     _badges(canvas, clip, badges);
-    _opacityLine(canvas, clip, box);
+    canvas.restore();
+
+    face.marks(canvas, box, label,
+        selected: picked,
+        muted: quiet,
+        squareLeft: seamLeft,
+        squareRight: seamRight);
+    if (mark != null && mark.fade == null && mark.clips.contains(id)) {
+      paintBarEdge(canvas, shape,
+          Color.lerp(label, look.m.ink, clipEdgeHoverLift)!, clipEdgeWidth,
+          trailing: mark.grab != BarGrab.trimIn);
+    }
+    if (dropOn.value == id) {
+      paintBarRing(canvas, shape, look.m.drop, 2);
+    }
   }
 
   /// A picture clip's opacity as a line across it, once it is below full or
@@ -919,7 +887,7 @@ class CutTrackPainter extends CustomPainter {
   /// and nothing else shows it. Answers the width they took, which the name
   /// gives up.
   double _chips(Canvas canvas, BridgeClip clip, Rect box,
-      {double? band, List<(CutBadge, Rect)> badges = const []}) {
+      {required double from, double? band, List<(CutBadge, Rect)> badges = const []}) {
     final past = clip.startExact - clip.startFrame.toInt();
     final words = <(TextPainter, bool)>[
       if (past.abs() >= 0.005)
@@ -949,7 +917,7 @@ class CutTrackPainter extends CustomPainter {
       // Over the thumbnail where the box is short, since what a clip
       // carries matters more than the far side of its picture. None on a
       // box too short even for that.
-      if (right - wide < box.left + clipEdgeWidth + 4) break;
+      if (right - wide < box.left + from + 12) break;
       final high = min(text.height + 2, tall - 2);
       final chip = Rect.fromLTWH(
           right - wide, box.top + (tall - high) / 2, wide, high);
@@ -972,10 +940,11 @@ class CutTrackPainter extends CustomPainter {
   /// head of the name line of a clip that plays one. Answers where the name
   /// then starts.
   double _glyph(Canvas canvas, BridgeClip clip, Rect box,
-      {required Color ink, required double from, double? band, bool ground = false}) {
-    if (cutClipChevron(box) case final rect? when handles) {
+      {required Color ink, required double from, required bool sound,
+      double? band, bool ground = false}) {
+    if (cutClipChevron(box, sound: sound) case final rect? when handles) {
       _badges(canvas, clip, [(CutBadge.properties, rect)]);
-      from = rect.right - box.left + 2;
+      from = rect.right - box.left + 3;
     }
     if (clipHolds(clip)) {
       return _mark(canvas, clip, box, from, band,

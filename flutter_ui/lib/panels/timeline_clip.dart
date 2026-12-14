@@ -5,7 +5,6 @@ import 'package:flutter/widgets.dart';
 import '../theme/materials.dart';
 import '../theme/style_sheet.dart' show PartStyle;
 import '../widgets/controls.dart' show ThemeScope;
-import 'timeline_bar_frb.dart' show BarMarksPainter;
 
 const double clipStripHeight = 14;
 const double clipNameSize = 10;
@@ -14,6 +13,48 @@ const double clipChevronMinWidth = 42;
 
 bool showClipLink(double width, double height) =>
     width >= 104 && height >= linkedClipMarkWidth;
+
+class TimelineLabels {
+  TimelineLabels({this.lines = 1});
+
+  final int lines;
+  final _cache = <(String, Color?, int?), TextPainter>{};
+  TextStyle? _style;
+  TextDirection _direction = TextDirection.ltr;
+
+  void update(TextStyle style, TextDirection direction) {
+    if (_style == style && _direction == direction) return;
+    clear();
+    _style = style;
+    _direction = direction;
+  }
+
+  TextPainter call(String text, [Color? ink, double? room]) {
+    final full = _layout(text, ink, null);
+    if (room == null || full.width <= room) return full;
+    return _layout(text, ink, room.floor());
+  }
+
+  TextPainter _layout(String text, Color? ink, int? width) {
+    final key = (text, ink, width);
+    final hit = _cache.remove(key);
+    if (_cache.length >= 512) _cache.remove(_cache.keys.first)?.dispose();
+    return _cache[key] = hit ??
+        (TextPainter(
+          text: TextSpan(text: text, style: _style?.copyWith(color: ink)),
+          textDirection: _direction,
+          maxLines: lines,
+          ellipsis: '…',
+        )..layout(maxWidth: width?.toDouble() ?? double.infinity));
+  }
+
+  void clear() {
+    for (final painter in _cache.values) {
+      painter.dispose();
+    }
+    _cache.clear();
+  }
+}
 
 class ClipLook {
   final Materials m;
@@ -74,17 +115,44 @@ class ClipLook {
           bool squareLeft = false,
           bool squareRight = false}) =>
       BarMarksPainter(
-        radius: _style(selected, muted).radius ?? m.timeline.barRadius,
-        edgeWidth: squareLeft ? 0 : m.timeline.barEdge,
-        edge: selected ? null : label.withValues(alpha: muted ? 0.45 : 0.85),
-        ringWidth: selected ? m.timeline.barRing : m.edge,
-        ring: selected || muted ? m.barRing(selected: selected) : null,
+        m,
+        label,
+        radius: _style(selected, muted).radius,
+        selected: selected,
+        muted: muted,
         squareLeft: squareLeft,
         squareRight: squareRight,
         seam: squareLeft ? seam : null,
       );
 
-  BorderRadius fill(
+  Widget frame({
+    required Key key,
+    required Color label,
+    required bool selected,
+    required bool muted,
+    required bool squareLeft,
+    required bool squareRight,
+    required Widget child,
+  }) =>
+      CustomPaint(
+        key: key,
+        foregroundPainter: outline(label,
+            selected: selected,
+            muted: muted,
+            squareLeft: squareLeft,
+            squareRight: squareRight),
+        child: Container(
+          decoration: decoration(label,
+              selected: selected,
+              muted: muted,
+              squareLeft: squareLeft,
+              squareRight: squareRight),
+          clipBehavior: Clip.antiAlias,
+          child: child,
+        ),
+      );
+
+  RRect fill(
     Canvas canvas,
     Rect box,
     Color label, {
@@ -92,7 +160,6 @@ class ClipLook {
     bool muted = false,
     bool squareLeft = false,
     bool squareRight = false,
-    double strip = 0,
   }) {
     final face = decoration(label,
         selected: selected,
@@ -104,15 +171,7 @@ class ClipLook {
     painter.dispose();
     final corners =
         face.borderRadius?.resolve(TextDirection.ltr) ?? BorderRadius.zero;
-    if (strip <= 0) return corners;
-    canvas.save();
-    canvas.clipRRect(corners.toRRect(box));
-    canvas.drawRect(
-      Rect.fromLTWH(box.left, box.top, box.width, strip),
-      Paint()..color = header(label, selected: selected, muted: muted),
-    );
-    canvas.restore();
-    return corners;
+    return corners.toRRect(box);
   }
 
   void marks(
@@ -165,4 +224,87 @@ class TrackEdge extends StatelessWidget {
       ),
     );
   }
+}
+
+class BarMarksPainter extends CustomPainter {
+  final double radius;
+  final Color? edge;
+  final double edgeWidth;
+  final Color? ring;
+  final double ringWidth;
+  final bool squareLeft;
+  final bool squareRight;
+  final Paint? seam;
+
+  BarMarksPainter(
+    Materials m,
+    Color label, {
+    double? radius,
+    required bool selected,
+    required bool muted,
+    this.squareLeft = false,
+    this.squareRight = false,
+    this.seam,
+  })  : radius = radius ?? m.timeline.barRadius,
+        edgeWidth = squareLeft ? 0 : m.timeline.barEdge,
+        edge = selected || squareLeft || m.timeline.barEdge == 0
+            ? null
+            : label.withValues(alpha: muted ? 0.45 : 0.85),
+        ringWidth = selected ? m.timeline.barRing : m.edge,
+        ring = selected || muted ? m.barRing(selected: selected) : null;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (size.isEmpty || (edge == null && seam == null && ring == null)) return;
+    final shape = RRect.fromRectAndCorners(
+      Offset.zero & size,
+      topLeft: Radius.circular(squareLeft ? 0 : radius),
+      bottomLeft: Radius.circular(squareLeft ? 0 : radius),
+      topRight: Radius.circular(squareRight ? 0 : radius),
+      bottomRight: Radius.circular(squareRight ? 0 : radius),
+    );
+    if (edge case final colour?) {
+      paintBarEdge(canvas, shape, colour, edgeWidth);
+    }
+    if (seam case final stripe? when size.height > 3) {
+      canvas.drawRect(Rect.fromLTRB(0, 2, 1, size.height - 1), stripe);
+    }
+    if (ring case final colour?) {
+      paintBarRing(canvas, shape, colour, ringWidth);
+    }
+  }
+
+  @override
+  bool shouldRepaint(BarMarksPainter old) =>
+      old.radius != radius ||
+      old.edge != edge ||
+      old.edgeWidth != edgeWidth ||
+      old.ring != ring ||
+      old.ringWidth != ringWidth ||
+      old.squareLeft != squareLeft ||
+      old.squareRight != squareRight ||
+      old.seam != seam;
+}
+
+void paintBarEdge(Canvas canvas, RRect shape, Color colour, double width,
+    {bool trailing = false}) {
+  if (width <= 0 || shape.isEmpty) return;
+  canvas.save();
+  canvas.clipRRect(shape);
+  canvas.drawRect(
+      Rect.fromLTWH(trailing ? shape.right - width : shape.left,
+          shape.top, width, shape.height),
+      Paint()..color = colour);
+  canvas.restore();
+}
+
+void paintBarRing(Canvas canvas, RRect shape, Color colour, double width) {
+  if (shape.width <= width || shape.height <= width || width <= 0) return;
+  canvas.drawRRect(
+    shape.deflate(width / 2),
+    Paint()
+      ..color = colour
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = width,
+  );
 }
