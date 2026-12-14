@@ -1,26 +1,22 @@
 ---
 title: Layer groups
-description: Fold a run of layers under one header row in the Timeline.
+description: Group layers in the Timeline and edit their effects, styles and Retime together.
 sidebar:
   order: 3.5
 ---
 
 import Shot from "../../../components/Shot.astro";
 
-A **layer group** is a header row in the Timeline over a run of layers. It folds them away
-and switches them together. It does not change the picture unless effects are put on it.
+A **layer group** holds layers and other groups under one header in the Timeline.
 
 ## Make a group
 
-Select layers that sit next to one another in the stack and choose **Layer ▸ Group
-layers**, or press `Ctrl+G` in the Timeline. **Group layers** is also on a layer's
-right-click menu. The group is named **Group**.
+Select adjacent layers outside any group and choose **Layer ▸ Group layers** or press
+`Ctrl+G`. **Group layers** is also on the layer's right-click menu.
 
-A selection that is not one unbroken run of the stack is **refused**, and so is one holding
-a layer that is already in a group.
-
-Choose **Layer ▸ New ▸ Group** to make an empty group. It appears above the selected
-row at the same level, or at the top of the Timeline when no row is selected.
+**Layer ▸ New ▸ Group** groups the selected layers. With no layers selected, either
+command makes an empty group at the top of the Timeline or above the selected empty
+group.
 
 ## The header row
 
@@ -34,87 +30,73 @@ row at the same level, or at the top of the Timeline when no row is selected.
 | **Count** | How many layers the group holds. |
 | **Visible**, **Audible**, **Solo**, **Lock** | Sets that switch on every layer in the group, as one undo step. A switch reads on only when it is on for every layer. |
 
-Clicking the header selects every layer in the group, so a command or a drag on the
-selection acts on all of them.
+Click the header to select the group and its layers. A group with layers has a
+**Group parameters** row for **Mode**, **Retime**, **Effects** and **Styles**.
 
-In the lanes the group draws one bar, from its earliest layer's in point to its latest
-layer's out point. Drag the bar to move every layer in the group together. It has no ends
-to trim. The bar stops where its earliest layer meets the composition's start, and a group
-holding a locked layer does not move.
+The group bar runs from the earliest in point to the latest out point. Drag the bar
+to move the layers together. The earliest in point stops at the start of the comp.
+A group containing a locked layer cannot move.
 
-Right-click the header for **Rename group**, **Select all**, **Ungroup**, **Duplicate**,
-**Precompose group** and **Label colour…**. The bar's right-click menu is the same without
-**Rename group**.
+## Move and ungroup
 
-**Duplicate** copies the entire group above the original, including nested groups,
-empty folders, effects, styles and Retime. Links within the copy follow the copied
-layers. Links to layers outside the group keep their original targets. Undo removes
-the copy in one step.
+Drag a group by its name. Drag a selected layer by its name to move the selection
+in stack order.
 
-An empty group has no switches to operate. Select its header and press Delete to
-remove it. **Ungroup** removes a header while preserving its contents.
+- Drop on the centre of a header to move inside the group, even when folded.
+- Drop on the top or bottom edge to place the selection above or below the group.
+- **Move to group** on the row menu lists the available groups. **Move out of group**
+  places the selection just below its group, one level up.
 
-## Take layers out
+**Ungroup** on a header or bar removes that group and leaves its contents in place.
+**Layer ▸ Ungroup** (`Ctrl+Shift+G`) removes the groups that directly hold the selected
+layers. An empty group stays in the Timeline. Select its header and press `Delete`
+to remove it.
 
-- **Layer ▸ Ungroup**, `Ctrl+Shift+G`, removes every group the selection touches. So does
-  **Ungroup** on a grouped layer's right-click menu, where it stands in place of **Group
-  layers**. **Ungroup** on the header's or the bar's menu removes that group. The layers
-  stay where they are.
-- Select several layers and drag any selected name to move them together, in stack order.
-- Drag a layer or a group to the centre of a group header to put it inside, including
-  when the target is closed. Drop at a header's top or bottom edge to place it beside
-  that group. A group's name is its drag handle.
-- **Move to group** and **Move out of group** on the row menu give the same edit without
-  dragging. Moving out places the entry just below its former group, at the enclosing
-  level. Each move is one undo step.
-- An empty group stays in the Timeline and can receive layers or other groups later.
+## Duplicate and precompose
 
-## Precompose a group
+Right-click the header or bar and choose **Duplicate** to copy the group above the
+original, including nested and empty groups, effects, styles and Retime. Links inside
+the group point to the copies. Links outside keep their targets.
 
-**Precompose group** moves the group, any nested groups and their layers into a comp
-with the same duration. Open the Precomp to edit the same Retime curves, effects and
-layer styles. The conversion is one undo step.
+**Precompose group** moves the group and its contents into a [comp](/use/compositions/#nest-one-composition-in-another)
+of the same duration. For parent and matte links across the group boundary, Lumit
+asks before making hidden copies. The copies can be edited separately.
 
-For supported parent and matte links that cross the boundary, Lumit asks before making
-hidden copies on the side that needs them. Each copy keeps the source's settings at the
-time of conversion and can be edited independently. Lumit declines conversions that
-would change the result, for example when a Pass Through member uses Multiply against
-layers outside, or a copied matte would lose an active group Retime.
+Precompose needs at least one layer. It excludes 3D layers and adjustment layers. A layer with a
+blend mode other than Normal needs a group in **Composite** with an enabled effect
+or style. Some links cannot be copied, including a matte that would lose its group
+Retime.
 
-See [Compositions](/use/compositions/#nest-one-composition-in-another).
+## Effects and styles
 
-## Effects on a group
+Select the header to open the group's stack in [Effect controls](/panels/effect-controls/).
+Add an effect there or drag one from Effects & presets. **Styles** lists the
+[layer styles](/use/layer-styles/).
 
-Click a group's header and [Effect controls](/panels/effect-controls/) shows the group's
-own effect stack. Add an effect there, or drag one onto the panel from Effects & presets.
+Set **Mode** in the Timeline, in Effect controls or on the group's right-click menu.
 
-Choose **Pass Through** or **Composite** in Effect controls or the group row's menu.
-New groups start in **Pass Through**. Its effects and styles apply to each member's
-picture while the members still blend with layers outside the group. The effect menu
-shows the compatible effects. **Composite** blends the members together and applies
-the stack to their combined picture. A member using Multiply, Screen or Overlay keeps
-its own colour wherever the group is transparent beneath it. Only the covered part
-blends with the layers below it inside the group. Existing groups retain their composite behaviour.
+- **Pass through** applies effects and styles to each layer. The layers still blend
+  with layers outside the group. New groups start in this mode. The effect menu
+  lists the effects it supports.
+- **Composite** applies the stack to the combined picture. With an active stack,
+  the layers blend against a transparent background inside the group. **Stroke**
+  follows their combined outline.
 
-Open **Styles** in Effect controls to add a [layer style](/use/layer-styles/). In
-**Composite**, **Stroke** follows the joined outline of the members. Layers can still
-reference a matte in either direction across the group boundary.
+A matte can be inside or outside the group in either mode.
 
-The header carries an **fx** mark while the group has effects. Press it to open the
-effects' rows and keyframes under the header.
-
-<Shot file="layer-groups-folded.webp" caption="A folded group with its fx mark pressed, and its Glow under the header." />
+<Shot file="layer-groups-folded.webp" caption="Glow on a layer group." />
 
 ## Retime a group
 
-Choose **Retime** on the group row or in its Effect controls. The curve starts
-at normal speed. Edit the source time in seconds and use the key controls at
-the playhead, or select the group and open **Graph** to edit the Value or Speed
-curve. Matching source times on consecutive keys hold the picture.
-Decreasing source times play it backwards. The same curve drives the group's sound.
+Turn on **Retime** in **Group parameters**, in Effect controls or on the group's
+right-click menu. The curve starts at normal speed. Set source time in seconds
+at the playhead, or edit the Value or Speed curve in **Graph**.
 
-Nested groups read their parent's time before applying their own curve. A matte
-outside the group follows its own timeline. Choose **Retime** again to restore normal speed.
+Equal source times on consecutive keys hold the picture. Decreasing source times
+play it backwards. The curve also controls the group's sound.
+
+A nested group reads its parent's time before applying its own curve. A matte
+outside the group keeps its own time. Turning off **Retime** removes the curve.
 
 ## Related
 
