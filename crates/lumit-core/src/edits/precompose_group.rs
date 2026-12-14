@@ -130,7 +130,9 @@ impl GroupPack {
         }
         for group in &comp.groups {
             let moving = self.groups.iter().any(|held| held.id == group.id);
-            if crosses(&group.effects, |id| self.contains(&id) != moving) {
+            if crosses(&group.effects, |id| {
+                id != group.id && self.contains(&id) != moving
+            }) {
                 return Err(OpError::InvalidGroup);
             }
         }
