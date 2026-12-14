@@ -140,11 +140,12 @@ void main() {
 
     final lane = keyed('ctl-lane-$layerId');
     final header = keyed('tl-twirl-$layerId');
-    final initialY = tester.getCenter(header).dy;
+    final boundary = tester.getBottomLeft(lane).dy;
     expect(tester.widget<LazyBlocks>(keyed('ctl-lane-blocks')).controller.position.axisDirection, AxisDirection.up);
     await tester.tap(header);
     await tester.pumpAndSettle();
-    expect(tester.getCenter(header).dy, closeTo(initialY, 0.01));
+    expect(tester.getBottomLeft(keyed('tl-twirl-$layerId/transform')).dy,
+        lessThanOrEqualTo(boundary + 0.01));
     final zoom = tester.widget<TimelineNavigator>(find.byType(TimelineNavigator).first);
     zoom.onWindow(0, 120, pan: false);
     zoom.onWindowEnd?.call();
@@ -165,10 +166,10 @@ void main() {
     expect(keyed(clipRack), findsNothing);
     expect(keyed('tl-twirl-$layerId/effects'), findsNothing);
     expect(keyed('tl-twirl-$layerId/transform'), findsOneWidget);
-    final headerY = tester.getTopLeft(lane).dy;
     await tapClipChevron(tester, layer, last);
-    expect(tester.getTopLeft(lane).dy, closeTo(headerY, 0.01));
+    expect(tester.getBottomLeft(keyed(clipRack)).dy, lessThanOrEqualTo(boundary + 0.01));
     Future<void> selectBody(LayerReference owner, BridgeClip clip) async {
+      final headerY = tester.getTopLeft(lane).dy;
       final item = keyed('ctl-lane-${owner.internallayerId}');
       final r = tester.getRect(item);
       final x = (tester.widget<CustomPaint>(item).painter! as CutTrackPainter).axis.xOf(clip.startFrame + 18);

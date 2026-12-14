@@ -266,7 +266,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
 
   double _laneViewport = 0;
   double _laneHeight = 0;
-  ({String layer, String? path, double y, bool reveal})? _foldAnchor;
+  ({String layer, String? path, double y, double height, bool reveal})? _foldAnchor;
   double _pictureFoldLeading = 0;
   int _laneFrames = 1;
 
@@ -4532,6 +4532,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final pixels = positionOf(controller)?.pixels;
     if (pixels == null) return;
     _foldAnchor = (layer: id, path: path, reveal: reveal,
+        height: _tops[index + 1] - _tops[index],
         y: _foldHeaderTop(index, path) - pane.contentTop(pixels));
   }
 
@@ -4543,9 +4544,14 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     if (index < 0) return;
     bool contains(CutTrackPane p) => p.first <= index && index < p.end;
     var pane = _panes(_laneHeight).firstWhere(contains);
-    final room = pane.viewport - (_tops[index + 1] - _tops[index]);
-    final y = anchor.reveal ? anchor.y.clamp(0.0, max(0.0, room)) : anchor.y;
-    final top = _foldHeaderTop(index, anchor.path) - y;
+    final height = _tops[index + 1] - _tops[index];
+    final header = _foldHeaderTop(index, anchor.path);
+    var top = header - anchor.y;
+    if (anchor.reveal || anchor.path == null && height > anchor.height) {
+      final bottom = _tops[index + 1];
+      final focus = height <= pane.viewport ? _tops[index] : header;
+      top = top.clamp(min(focus, bottom - pane.viewport), focus);
+    }
     if (pane.fromBottom) {
       final needed = pane.origin - top;
       final leading =
