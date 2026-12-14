@@ -26,16 +26,16 @@ pub(super) struct Copies {
 #[cfg(windows)]
 struct Job {
     pixels: MappedReadback,
-    answer: std::sync::mpsc::Sender<Pixels>,
+    answer: std::sync::mpsc::SyncSender<Pixels>,
 }
 
 impl Copies {
     #[cfg(windows)]
     fn start(&mut self) {
-        let (send, receive) = std::sync::mpsc::sync_channel::<Job>(super::MAX_DEMOTIONS_IN_FLIGHT);
         if self.worker.is_some() {
             return;
         }
+        let (send, receive) = std::sync::mpsc::sync_channel::<Job>(super::MAX_DEMOTIONS_IN_FLIGHT);
         if let Ok(worker) = std::thread::Builder::new()
             .name("lumit-viewer-readback".into())
             .spawn(move || {
@@ -51,7 +51,7 @@ impl Copies {
     fn poll(&self, demotion: &mut Demotion) -> Option<Pixels> {
         #[cfg(windows)]
         if let Some((queue, _)) = &self.worker {
-            use std::sync::mpsc::{channel, TryRecvError, TrySendError};
+            use std::sync::mpsc::{sync_channel, TryRecvError, TrySendError};
             if let Some(copying) = &demotion.copying {
                 return match copying.try_recv() {
                     Ok(pixels) => Some(pixels),
@@ -65,7 +65,7 @@ impl Copies {
                 Ok(pixels) => pixels,
                 Err(error) => return Some(Err(error)),
             };
-            let (answer, copying) = channel();
+            let (answer, copying) = sync_channel(1);
             return match queue.try_send(Job { pixels, answer }) {
                 Ok(()) => {
                     demotion.copying = Some(copying);
