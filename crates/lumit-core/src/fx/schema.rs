@@ -643,7 +643,6 @@ pub enum EnabledCond {
     ChoiceIs(u32),
     ChoiceIsNot(u32),
     /// Editable while the named [`ParamKind::Layer`] actually names a layer.
-    /// An unset or dangling reference greys the dependent row.
     LayerSet,
     LayerUnset,
     /// Editable while the named number is a still nought. A keyed or an

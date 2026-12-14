@@ -360,12 +360,12 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &SpriteFlare,
     &LightWrap,
     &RgbSplit,
-    &ChromaticAberration,
+    &crate::gpufx_lens::ChromaticAberration,
     &Flash,
     &ColourBalance,
     &Saturation,
     &Vibrancy,
-    &Vignette,
+    &crate::gpufx_lens::Vignette,
     &Exposure,
     &HueShift,
     &Contrast,
@@ -376,14 +376,15 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &OcioDisplay,
     &OcioLook,
     &OcioFile,
-    &Dof,
-    &DofPro,
-    &LensDirt,
+    &crate::gpufx_dof::Dof,
+    &crate::gpufx_dof::DofPro,
+    &crate::gpufx_lens_flare::LensDirt,
     &ChannelBlur,
     &Transform,
     &Shake,
     &crate::gpufx_jolt::JoltFx,
     &Glow,
+    &crate::gpufx_lens_scatter::LensScatterFx,
     &BlockGlitch,
     &Scanlines,
     &Datamosh,
@@ -391,7 +392,9 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &Tile,
     &Offset,
     &Mirror,
-    &LensDistort,
+    &crate::gpufx_lens::LensDistort,
+    &crate::gpufx_lens::LensAberrations,
+    &crate::gpufx_camera_sensor::CameraSensor,
     &CornerPin,
     &DisplacementMap,
     &PolarCoordinates,
@@ -438,7 +441,7 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &PhotoFilter,
     &BlackAndWhite,
     &ShadowHighlight,
-    &LensFlare,
+    &crate::gpufx_lens_flare::LensFlare,
     &DropShadow,
     &LinearWipe,
     &crate::gpufx_crop::Crop,
@@ -1121,67 +1124,6 @@ impl GpuEffect for RgbSplit {
     }
 }
 
-struct ChromaticAberration;
-impl GpuEffect for ChromaticAberration {
-    fn match_name(&self) -> &'static str {
-        "chromatic_aberration"
-    }
-    fn run(
-        &self,
-        fx: &FxEngine,
-        ctx: &GpuContext,
-        tex: &Tex,
-        w: u32,
-        h: u32,
-        p: Params<'_>,
-        aux: AuxSlot<'_>,
-    ) -> Tex {
-        match effects::chromatic_aberration::ChromaticAberration::read(p).packed() {
-            effects::chromatic_aberration::Fringe::Classic {
-                amount_px,
-                tints,
-                mix,
-            } => fx.chromatic_aberration(
-                ctx,
-                tex,
-                w,
-                h,
-                aux.matte(),
-                &lumit_gpu::fx::split::ChromaticAberrationOp {
-                    amount_px,
-                    tints,
-                    mix,
-                },
-            ),
-            effects::chromatic_aberration::Fringe::Spectral {
-                amount_px,
-                samples,
-                tints,
-                mix,
-            } => {
-                let (dx, dy) = lumit_core::fx::maths::rgb_split_offset(amount_px, 0.0);
-                let (basis, count) = lumit_core::fx::maths::spectral_basis_uniform(samples, tints);
-                fx.spectral_split(
-                    ctx,
-                    tex,
-                    w,
-                    h,
-                    aux.matte(),
-                    &lumit_gpu::fx::split::SpectralSplitOp {
-                        dx,
-                        dy,
-                        amount_px,
-                        radial: true,
-                        basis,
-                        count,
-                        mix,
-                    },
-                )
-            }
-        }
-    }
-}
-
 struct ColourBalance;
 impl GpuEffect for ColourBalance {
     fn match_name(&self) -> &'static str {
@@ -1296,40 +1238,6 @@ impl GpuEffect for Flash {
             &lumit_gpu::fx::colour::FlashOp {
                 strength,
                 colour,
-                mix,
-            },
-        )
-    }
-}
-
-struct Vignette;
-impl GpuEffect for Vignette {
-    fn match_name(&self) -> &'static str {
-        "vignette"
-    }
-    fn run(
-        &self,
-        fx: &FxEngine,
-        ctx: &GpuContext,
-        tex: &Tex,
-        w: u32,
-        h: u32,
-        p: Params<'_>,
-        _aux: AuxSlot<'_>,
-    ) -> Tex {
-        let (amount, radius, softness, roundness, ramp, mix) =
-            effects::vignette::Vignette::read(p).packed();
-        fx.vignette(
-            ctx,
-            tex,
-            w,
-            h,
-            &lumit_gpu::fx::stylise::VignetteOp {
-                amount,
-                radius,
-                softness,
-                roundness,
-                ramp,
                 mix,
             },
         )
@@ -1730,42 +1638,6 @@ impl GpuEffect for Mirror {
     ) -> Tex {
         let (centre, normal, mix) = effects::mirror::Mirror::read(p).packed();
         fx.mirror(ctx, tex, w, h, centre, normal, mix)
-    }
-}
-
-struct LensDistort;
-impl GpuEffect for LensDistort {
-    fn match_name(&self) -> &'static str {
-        "lens_distort"
-    }
-    fn run(
-        &self,
-        fx: &FxEngine,
-        ctx: &GpuContext,
-        tex: &Tex,
-        w: u32,
-        h: u32,
-        p: Params<'_>,
-        aux: AuxSlot<'_>,
-    ) -> Tex {
-        let l = effects::lens_distort::LensDistort::packed_in(p);
-        fx.lens_distort(
-            ctx,
-            tex,
-            w,
-            h,
-            aux.matte(),
-            &lumit_gpu::fx::distort::LensDistortOp {
-                active: l.active,
-                tan_half_fov: l.tan_half_fov,
-                reverse: l.reverse,
-                half_kind: l.half_kind,
-                centre: l.centre,
-                edge: l.edge,
-                mix: l.mix,
-                frame: l.frame,
-            },
-        )
     }
 }
 
@@ -2667,224 +2539,6 @@ impl GpuEffect for OcioFile {
             h,
             aux,
             effects::ocio::OcioFile::read(p).packed(),
-        )
-    }
-}
-
-struct Dof;
-impl GpuEffect for Dof {
-    fn match_name(&self) -> &'static str {
-        "dof"
-    }
-    /// **Depth of field's matte is its depth pass**: the referenced
-    /// layer rendered alone at this raster, arriving on the one matte carriage
-    /// every effect's matte uses. It declares no other aux, so this stays
-    /// [`AuxKind::None`] — the matte is not an aux kind, it rides beside
-    /// whatever kind an effect asks for.
-    fn run(
-        &self,
-        fx: &FxEngine,
-        ctx: &GpuContext,
-        tex: &Tex,
-        w: u32,
-        h: u32,
-        p: Params<'_>,
-        aux: AuxSlot<'_>,
-    ) -> Tex {
-        let Some(depth) = aux.matte() else {
-            return tex.clone();
-        };
-        // A slot only ever arrives for an op whose matte row names something
-        // (`build.rs`'s `mattes_for` predicate), so a depth pass being *here* is
-        // precisely what "a depth layer is bound" meant in the old resolve arm —
-        // the fact the bag cannot carry, since a Layer row never reaches it.
-        let e = effects::dof::Dof::read(p);
-        let d = e.packed(true, effects::dof::Dof::blades_of(p));
-        fx.dof(
-            ctx,
-            tex,
-            w,
-            h,
-            depth,
-            &lumit_gpu::fx::dof::DofOp {
-                focus: d.focus,
-                range: d.range,
-                near_aperture: d.near_aperture,
-                far_aperture: d.far_aperture,
-                blade_normals: d.blade_normals,
-                blade_count: d.blade_count,
-                apothem2: d.apothem2,
-                roundness: d.roundness,
-                rim: d.rim,
-                aspect_scale: d.aspect_scale,
-                threshold: d.threshold,
-                bokeh_power: d.bokeh_power,
-                repeat_edge: d.repeat_edge,
-                depth_bound: true,
-                depth_channel: d.depth_channel,
-                depth_invert: d.depth_invert,
-                use_focus_point: d.use_focus_point,
-                focus_point: d.focus_point,
-                gamma: d.gamma,
-                remove_edge_leak: d.remove_edge_leak,
-                detect_edge_threshold: d.detect_edge_threshold,
-                display: d.display,
-                mix: d.mix,
-                zebra: e.zebra,
-            },
-        )
-    }
-}
-
-struct DofPro;
-impl GpuEffect for DofPro {
-    fn match_name(&self) -> &'static str {
-        "dof_pro"
-    }
-    /// A lens kept in the effect, on the flare's lens carriage.
-    fn aux(&self) -> AuxKind {
-        AuxKind::LensFile
-    }
-    /// The depth is the Depth row: metres from a 3D precomp or a Depth wire,
-    /// otherwise a 0..1 pass. Unset, the whole frame sits at the far distance.
-    /// The Matte is the generic dissolve, run beside this. The lens is traced
-    /// in lumit-core only when no table for these optics is kept.
-    fn run(
-        &self,
-        fx: &FxEngine,
-        ctx: &GpuContext,
-        tex: &Tex,
-        w: u32,
-        h: u32,
-        p: Params<'_>,
-        aux: AuxSlot<'_>,
-    ) -> Tex {
-        use lumit_core::fx::lens_blur;
-        let e = effects::dof_pro::DofPro::read(p);
-        let custom = aux.lens_file();
-        let optics = e.bake_inputs(w, h);
-        let text = custom.map(|(_, text)| text.clone());
-        let ray_text = text.clone();
-        let picture = aux.layer_inputs().first().and_then(Option::as_ref);
-        let depth = picture.map(|p| &p.tex);
-        fx.lens_blur(
-            ctx,
-            tex,
-            w,
-            h,
-            depth,
-            &lumit_gpu::fx::lens_blur::LensBlurOp {
-                bake_key: lens_blur::bake_key(&optics, custom.map(|(hash, _)| *hash)),
-                depth_bound: depth.is_some(),
-                depth_metres: picture.is_some_and(|p| p.depth),
-                display_depth: e.display == 1,
-                depth_channel: e
-                    .depth_channel
-                    .min(lumit_core::fx::builtins::CHANNEL_OPTIONS.len() as u32 - 1),
-                depth_invert: e.depth_invert,
-                focus_m: e.focus_m.max(0.01),
-                use_focus_point: e.use_focus_point,
-                focus_point: [e.focus_point_x, e.focus_point_y],
-                near_m: e.near_m.max(0.01),
-                far_m: e.far_m.max(0.01),
-                sensor_w_mm: e.sensor_w_mm(),
-                size: e.size.max(0.0),
-                blades: optics.blades,
-                rotation_deg: e.rotation,
-                threshold: e.threshold.max(0.0),
-                boost: e.boost.max(0.0),
-                mix: (e.mix / 100.0).clamp(0.0, 1.0),
-                max_span_px: lens_blur::MAX_SPAN_PX,
-                zebra: e.zebra,
-                rays: if e.method == effects::dof_pro::METHOD_RAYS {
-                    e.rays.clamp(3, 16384) as u32
-                } else {
-                    0
-                },
-            },
-            &(std::sync::Arc::new(move || {
-                let b = lens_blur::bake(&optics, text.as_deref())?;
-                Some(lumit_gpu::fx::lens_blur::LensBlurBakeData {
-                    kernels: b.kernels,
-                    span_mm: b.span_mm,
-                    dz_max_mm: b.dz_max_mm,
-                    field_max_mm: b.field_max_mm,
-                    focal_mm: b.focal_mm,
-                    field_bins: lens_blur::FIELD_BINS as u32,
-                    defocus_bins: lens_blur::DEFOCUS_BINS as u32,
-                    azimuth_bins: lens_blur::AZIMUTH_BINS as u32,
-                    kernel_res: lens_blur::KERNEL_RES as u32,
-                })
-            }) as lumit_gpu::fx::lens_blur::LensBlurBake),
-            &move || {
-                let r = lens_blur::ray_lens(&optics, ray_text.as_deref())?;
-                Some(lumit_gpu::fx::lens_blur::RayLensData {
-                    surfaces: r.surfaces,
-                    stop_r: r.stop_r,
-                    sensor_z: r.sensor_z,
-                    focal: r.focal,
-                    ep_r: r.ep_r,
-                    ep_z: r.ep_z,
-                    roundness: r.roundness,
-                    inf_cross_z: r.inf_cross_z,
-                    focus_h: r.focus_h,
-                    fringing: r.fringing,
-                    glass: r.glass,
-                })
-            },
-            picture.and_then(|p| p.scene.as_deref()),
-        )
-    }
-}
-
-struct LensDirt;
-impl GpuEffect for LensDirt {
-    fn match_name(&self) -> &'static str {
-        "lens_dirt"
-    }
-    fn run(
-        &self,
-        fx: &FxEngine,
-        ctx: &GpuContext,
-        tex: &Tex,
-        w: u32,
-        h: u32,
-        p: Params<'_>,
-        _aux: AuxSlot<'_>,
-    ) -> Tex {
-        let e = effects::lens_dirt::LensDirt::read(p);
-        fx.lens_dirt(
-            ctx,
-            tex,
-            w,
-            h,
-            &lumit_gpu::fx::lens_dirt::LensDirtOp {
-                seed: e.seed,
-                intensity: e.intensity.max(0.0),
-                defocus: e.defocus(),
-                scale: (e.scale / 100.0).max(0.01),
-                dust: e.dust.clamp(0.0, 1.0),
-                smudges: e.smudges.clamp(0.0, 1.0),
-                haze: e.haze.clamp(0.0, 1.0),
-                scratches: e.scratches.clamp(0.0, 1.0),
-                droplets: e.droplets.clamp(0.0, 1.0),
-                refraction: e.refraction.max(0.0),
-                grit: e.grit.clamp(0.0, 1.0),
-                hairs: e.hairs.clamp(0.0, 1.0),
-                ambient: e.ambient.max(0.0),
-                alone: e.display == 1,
-                blades: e.blades.clamp(3, 16) as u32,
-                roundness: e.roundness.clamp(0.0, 1.0),
-                rotation_deg: e.rotation,
-                threshold: e.threshold.max(0.0),
-                spread: e.spread.max(0.0),
-                tint: [e.tint[0], e.tint[1], e.tint[2]],
-                tint_2: [e.tint_2[0], e.tint_2[1], e.tint_2[2]],
-                gradient: e.colour == 1,
-                variation: e.variation.clamp(0.0, 1.0),
-                curvature: e.curvature.clamp(-2.0, 2.0),
-                mix: (e.mix / 100.0).clamp(0.0, 1.0),
-            },
         )
     }
 }
@@ -4011,195 +3665,6 @@ impl GpuEffect for Tint {
             w,
             h,
             &lumit_gpu::fx::colour::TintOp { black, white, mix },
-        )
-    }
-}
-
-struct LensFlare;
-impl GpuEffect for LensFlare {
-    fn match_name(&self) -> &'static str {
-        "lens_flare"
-    }
-    /// The custom `.lens` prescription: the k-th flare op binds the k-th entry.
-    ///
-    /// **The Matte source is no longer counted here**. It used to ride
-    /// beside the prescription off one index, because both were the flare's
-    /// private business; it is now the generic matte every effect can take, and
-    /// the flare is simply one of the four that claim it inside their own maths
-    /// — it reaches [`AuxSlot::matte`] off the one carriage, not a list of the
-    /// flare's own.
-    fn aux(&self) -> AuxKind {
-        AuxKind::LensFile
-    }
-    /// The one wrapper that is not thin, and could not be: the flare needs a
-    /// **bake** — the prescription parsed, every ghost path ray-probed and ranked,
-    /// the starburst transformed — which is far too heavy to redo per frame, so it
-    /// is handed over as a closure the GPU side runs only when its parameter-hash
-    /// cache misses, and may run beside the frame rather than inside it
-    /// (`FxEngine::set_deferred_flare_bakes`).
-    ///
-    /// Everything below the bake is still the registry's rule: no arithmetic of
-    /// its own. Every frame-time number comes out of the one `lumit-core` module
-    /// that owns the formulas (the CPU reference and the kernels read
-    /// identical values), through the effect's `packed`.
-    fn run(
-        &self,
-        fx: &FxEngine,
-        ctx: &GpuContext,
-        tex: &Tex,
-        w: u32,
-        h: u32,
-        p: Params<'_>,
-        aux: AuxSlot<'_>,
-    ) -> Tex {
-        use lumit_core::fx::lens_flare as lf;
-        let (matte, custom) = (aux.matte(), aux.lens_file());
-        // The Depth row's metres, with a placed light's own distance.
-        let depth = aux.layer_input().map(|d| {
-            let e = effects::lens_flare::LensFlare::read(p);
-            (d, e.light_distance_m.max(0.01))
-        });
-        let (lights, light_count) = effects::lens_flare::LensFlare::lights_of(p);
-        let params = effects::lens_flare::LensFlare::read(p).packed(lights, light_count);
-        let p = &params;
-
-        let (tier_base, tier_lambda, flare_div) = lf::quality_ladder(p.quality);
-        // The Detail dial scales the tier's base and wavelength count —
-        // through the shared helpers, so this equals the CPU reference.
-        let grid = lf::detail_base(tier_base, p.detail);
-        let lambda_count = lf::detail_lambda(tier_lambda, p.detail);
-        let energy = p.ghost_intensity;
-        // The traced bands with their eight radiometric sub-samples,
-        // Ghost intensity folded into every sub-weight — the bake's
-        // auto-exposure gain joins it GPU-side.
-        let bands: Vec<lumit_gpu::fx::lens_flare::FlareBand> =
-            lf::spectral_bands(lambda_count, p.dispersion)
-                .into_iter()
-                .map(|b| lumit_gpu::fx::lens_flare::FlareBand {
-                    traced_nm: b.traced_nm,
-                    sub_idx: b.sub_idx,
-                    sub_rgb: b
-                        .sub_rgb
-                        .map(|c| [c[0] * energy, c[1] * energy, c[2] * energy]),
-                })
-                .collect();
-        let op = lumit_gpu::fx::lens_flare::LensFlareOp {
-            // Raster pixels → fraction here, where the raster is known (the
-            // parameter is px@comp).
-            light_frac: [p.light[0] / w.max(1) as f32, p.light[1] / h.max(1) as f32],
-            // Manual mode's lights: ONE entry per light, size and all. An
-            // area source is no longer replicated into point samples — every ray
-            // integrates the extent itself, so the extent travels with the light.
-            manual_lights: lf::manual_light(p, w, h)
-                .iter()
-                .map(|l| {
-                    [
-                        l.pos[0],
-                        l.pos[1],
-                        l.rgb[0],
-                        l.rgb[1],
-                        l.rgb[2],
-                        l.extent[0],
-                        l.extent[1],
-                    ]
-                })
-                .collect(),
-            intensity: p.intensity,
-            bands,
-            max_ghosts: p.max_ghosts,
-            coating: p.coating,
-            focus_m: p.focus_m,
-            fstop: p.fstop,
-            blades: p.blades,
-            aperture_rotation_deg: p.aperture_rotation_deg,
-            roundness: p.roundness,
-            aperture_softness: p.aperture_softness,
-            ghost_softness: p.ghost_softness,
-            grid,
-            flare_div,
-            screen_transform: lf::screen_transform(w),
-            starburst_intensity: p.starburst_intensity,
-            scale: p.scale,
-            anamorphic: p.anamorphic,
-            source: p.source,
-            threshold: p.threshold,
-            threshold_softness: p.threshold_softness,
-            light_tint: p.light_tint,
-            use_source_colour: p.use_source_colour,
-            matte_invert: p.matte_invert,
-            blend: p.blend,
-            mix: p.mix,
-            bake_key: lf::bake_key_with(p, custom.map(|(h, _)| *h)),
-        };
-        let custom_text = custom.map(|(_, text)| text.clone());
-        // Manual mode's frame-time grid probe: the GPU hands back its
-        // cached bake's tables and this closure runs the one lumit-core probe
-        // both twins share, at the frame's actual light direction.
-        let light_frac = op.light_frac;
-        let aspect = h as f32 / w.max(1) as f32;
-        let probe = move |pb: &lumit_gpu::fx::lens_flare::FlareProbeBake| {
-            let needs = lf::frame_grid_needs_from_rows(
-                pb.surfaces,
-                pb.ghosts,
-                pb.sensor_z_mm,
-                pb.focal_mm,
-                pb.pupil_mm,
-                pb.start_z_mm,
-                pb.pair_count,
-                lf::light_direction(light_frac, aspect, pb.focal_mm),
-                params.coating,
-                lf::fstop_scale(pb.native_fstop, params.fstop),
-                lf::focus_shift_mm(params.focus_m, pb.focal_mm),
-            );
-            lf::plan_frame_grids(grid, pb.spreads, &needs)
-        };
-        fx.lens_flare_at_depth(
-            ctx,
-            tex,
-            w,
-            h,
-            &op,
-            matte,
-            depth,
-            // The bake as something the bake thread can own and run: one
-            // small `Arc` a flare a frame, beside a pass that traces hundreds of
-            // thousands of rays. Whether it is actually run beside the frame or
-            // inside it is the engine's policy, not this call's — see
-            // `FxEngine::set_deferred_flare_bakes`.
-            &(std::sync::Arc::new(move || {
-                let b = lf::bake_with(&params, custom_text.as_deref());
-                lumit_gpu::fx::lens_flare::FlareBakeData {
-                    surfaces: b
-                        .surfaces
-                        .iter()
-                        .map(|s| {
-                            [
-                                s.radius_mm,
-                                s.z_mm,
-                                s.semi_ap_mm,
-                                s.cauchy_a,
-                                s.cauchy_b,
-                                s.coating_layers,
-                                s.is_stop,
-                                0.0,
-                            ]
-                        })
-                        .collect(),
-                    ghosts: b.pairs.clone(),
-                    spreads: b.spreads.clone(),
-                    sensor_z_mm: b.sensor_z_mm,
-                    focal_mm: b.focal_mm,
-                    native_fstop: b.native_fstop,
-                    pupil_mm: b.pupil_mm,
-                    start_z_mm: b.start_z_mm,
-                    energy_gain: b.energy_gain,
-                    reflectance: b.reflectance.clone(),
-                    starburst: b.starburst,
-                    sb_res: lf::STARBURST_RES,
-                    sb_fields: lf::STARBURST_FIELDS as u32,
-                }
-            }) as lumit_gpu::fx::lens_flare::FlareBake),
-            &probe,
         )
     }
 }

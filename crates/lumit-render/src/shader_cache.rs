@@ -12,9 +12,12 @@ pub fn open() {
         static OPENED: std::sync::Once = std::sync::Once::new();
         OPENED.call_once(|| {
             let shipped = std::env::current_exe().ok().and_then(|exe| {
-                exe.ancestors()
-                    .skip(1)
-                    .take(2)
+                let dir = exe.parent()?;
+                let lib = dir
+                    .file_name()
+                    .is_some_and(|n| n.eq_ignore_ascii_case("lib"));
+                dir.ancestors()
+                    .take(1 + usize::from(lib))
                     .map(|dir| dir.join("data").join("shaders"))
                     .find(|dir| dir.is_dir())
             });
@@ -33,25 +36,26 @@ impl Drop for Warm {
     }
 }
 
-pub(crate) fn warm(ctx: &GpuContext) -> Warm {
+pub(crate) fn warm(ctx: &GpuContext) -> Option<Warm> {
     let stop = Arc::new(AtomicBool::new(false));
     #[cfg(windows)]
-    if SHIPPED.load(Ordering::Relaxed) {
-        start(ctx, Arc::clone(&stop));
-    }
+    let started = SHIPPED.load(Ordering::Relaxed) && start(ctx, Arc::clone(&stop));
     #[cfg(not(windows))]
-    let _ = ctx;
-    Warm(stop)
+    let started = {
+        let _ = ctx;
+        false
+    };
+    started.then(|| Warm(stop))
 }
 
 #[cfg(windows)]
-fn start(ctx: &GpuContext, stop: Arc<AtomicBool>) {
+fn start(ctx: &GpuContext, stop: Arc<AtomicBool>) -> bool {
     static DONE: AtomicBool = AtomicBool::new(false);
     static RUNNING: AtomicBool = AtomicBool::new(false);
     if DONE.load(Ordering::Relaxed) || RUNNING.swap(true, Ordering::Relaxed) {
-        return;
+        return false;
     }
-    let kernels = particle_kernels(ctx);
+    let kernels = kernels(ctx);
     let ctx = ctx.clone_handle();
     let pool = rayon::ThreadPoolBuilder::new()
         .num_threads(2)
@@ -75,16 +79,18 @@ fn start(ctx: &GpuContext, stop: Arc<AtomicBool>) {
                 RUNNING.store(false, Ordering::Relaxed);
             })
     });
-    if !matches!(started, Ok(Ok(_))) {
+    let ok = matches!(started, Ok(Ok(_)));
+    if !ok {
         RUNNING.store(false, Ordering::Relaxed);
     }
+    ok
 }
 
 pub type Kernel = Box<dyn FnOnce(&dyn Fn() -> bool) + Send>;
 
 #[cfg(windows)]
 #[must_use]
-pub fn particle_kernels(ctx: &GpuContext) -> Vec<Kernel> {
+pub fn kernels(ctx: &GpuContext) -> Vec<Kernel> {
     use lumit_gpu::fx::phys_pipes::{PhysPipes, STEP_BEHAVIOURS};
     use lumit_gpu::fx::{
         phys_draw, phys_flake, phys_floor, phys_grid, phys_lit, phys_map, phys_mirror, phys_points,
@@ -107,12 +113,16 @@ pub fn particle_kernels(ctx: &GpuContext) -> Vec<Kernel> {
         let ctx = ctx.clone_handle();
         Box::new(move |_| make(&ctx))
     };
-    let mut kernels = vec![
+    let mut kernels = vec![one(|ctx| {
+        drop(lumit_gpu::fx::denoise::DenoiseKernels::new(ctx))
+    })];
+    kernels.extend(lumit_gpu::fx::lens_kernels().map(one));
+    kernels.extend([
         parts(0),
         one(|ctx| drop(phys_draw::DrawPipelines::new(ctx))),
         one(|ctx| drop(phys_map::PhysMap::new(ctx))),
         one(|ctx| drop(phys_points::PhysPoints::new(ctx))),
-    ];
+    ]);
     kernels.extend([1, 2, 4, 8, STEP_BEHAVIOURS].map(parts));
     kernels.extend([
         one(|ctx| drop(phys_floor::FloorGlow::new(ctx))),

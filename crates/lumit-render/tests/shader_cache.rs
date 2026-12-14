@@ -77,7 +77,7 @@ fn bake_the_shipped_shader_cache() {
     let ctx = GpuContext::headless().unwrap();
     ctx.watch_faults();
     std::thread::scope(|s| {
-        for kernel in lumit_render::shader_cache::particle_kernels(&ctx) {
+        for kernel in lumit_render::shader_cache::kernels(&ctx) {
             s.spawn(move || kernel(&|| false));
         }
         let ctx = ctx.clone_handle();

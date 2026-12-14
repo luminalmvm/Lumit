@@ -26,6 +26,7 @@ use crate::draw::{
 use crate::export::mask_rgba;
 use crate::placement::{drawn, own_placement, parent_world_placement, world_placement};
 use crate::realise::Realiser;
+use lens_files::flare_lens_files;
 use lumit_core::expression::ExpressionContext;
 use lumit_core::pixels::{px_tile, solid_rgba};
 use std::collections::HashMap;
@@ -36,6 +37,7 @@ use walk::Walk;
 mod clone_deformer;
 pub(crate) mod fx_key;
 pub(crate) mod kept_raster;
+mod lens_files;
 pub(crate) mod raster_scale;
 pub(crate) mod shading;
 
@@ -2642,7 +2644,7 @@ fn comp_walk(
                     )
                     .1,
                     colour_tables(&src.effects, slt),
-                    flare_lens_files(&src.effects, slt),
+                    flare_lens_files(&src.effects, slt, comp, t_comp),
                 )
             } else {
                 Default::default()
@@ -3000,7 +3002,7 @@ fn comp_walk(
             .1;
             let src_frame = pixels_by_layer.get(&src.id).map_or(0, |px| px.source_frame);
             input.colour_tables = colour_tables(&shape.effects, slt);
-            input.flare_lens_files = flare_lens_files(&shape.effects, slt);
+            input.flare_lens_files = flare_lens_files(&shape.effects, slt, comp, t_comp);
             input.roto_mattes = roto_mattes_for(&shape.effects, src_frame);
             input.planes = planes_for(
                 &shape.effects,
@@ -3552,7 +3554,7 @@ fn comp_walk(
                 roto_mattes: roto_mattes_for(&group.effects, 0),
                 planes: planes_for(&group.effects, 0, None),
                 points_schedules: points_schedules_for(None, &group.effects, t_comp, frame_t, None),
-                flare_lens_files: flare_lens_files(&group.effects, t_comp),
+                flare_lens_files: flare_lens_files(&group.effects, t_comp, comp, t_comp),
                 graph_fx: graph_fx_for(None, &group.effects, t_comp, frame_t),
                 // The stack resolved at comp scale but runs on the render
                 // target — realise rescales, exactly the adjustment
@@ -3731,7 +3733,7 @@ fn comp_walk(
                     )
                     .1,
                     colour_tables(&src.effects, mlt),
-                    flare_lens_files(&src.effects, mlt),
+                    flare_lens_files(&src.effects, mlt, comp, t_comp),
                 )
             } else {
                 Default::default()
@@ -3828,7 +3830,7 @@ fn comp_walk(
                 roto_mattes: roto_mattes_for(&tail.effects, frame),
                 planes: planes_for(&tail.effects, frame, blend),
                 points_schedules: points_schedules_for(owner, &tail.effects, at, frame_lt, None),
-                flare_lens_files: flare_lens_files(&tail.effects, at),
+                flare_lens_files: flare_lens_files(&tail.effects, at, comp, t_comp),
                 graph_fx: graph_fx_for(Some(tail), &tail.effects, at, frame_lt),
             };
         // **Time effects follow the layer's motion.** Echo's ghosts, Motion
@@ -4660,7 +4662,7 @@ fn comp_walk(
                         frame_lt,
                         None,
                     ),
-                    flare_lens_files: flare_lens_files(&layer.effects, lt),
+                    flare_lens_files: flare_lens_files(&layer.effects, lt, comp, t_comp),
                     // A Node graph effect on an adjustment layer runs on the
                     // composite below, which is the picture it is handed.
                     graph_fx: graph_fx_for(Some(layer), &layer.effects, effect_lt, frame_lt),
@@ -4936,7 +4938,7 @@ fn comp_walk(
                 plane_blend(pixels_by_layer, layer.id),
             ),
             points_schedules: points_schedules_for(Some(layer), &layer.effects, lt, frame_lt, room),
-            flare_lens_files: flare_lens_files(&layer.effects, lt),
+            flare_lens_files: flare_lens_files(&layer.effects, lt, comp, t_comp),
             // The graphs this layer's Node graph effects apply, lowered
             // (docs/impl/node-graph-comp.md §2.4); empty on every layer that
             // applies none. At `effect_lt`, so a Posterize time on this layer
@@ -5059,33 +5061,6 @@ pub(crate) fn colour_tables(
                 _ => return None,
             };
             Some(TableRequest::Ocio(OcioRequest::Config(edge)))
-        })
-        .collect()
-}
-
-/// The lens each enabled built-in lens effect reads other than its Lens row,
-/// 1:1 and in order with the stack's lens ops, as the LUT files are. A
-/// Sprite flare's kept design rides the same list as text.
-fn flare_lens_files(
-    effects: &[lumit_core::model::EffectInstance],
-    lt: f64,
-) -> Vec<Option<lumit_core::fx::lens::LensSource>> {
-    use lumit_core::fx::lens;
-    use lumit_core::model::EffectNamespace;
-    let flare = |e: &lumit_core::model::EffectInstance| e.effect.match_name == "sprite_flare";
-    effects
-        .iter()
-        .filter(|e| {
-            e.enabled
-                && e.effect.namespace == EffectNamespace::Builtin
-                && (lens::takes_a_lens(&e.effect.match_name) || flare(e))
-        })
-        .map(|e| {
-            if flare(e) {
-                lumit_core::fx::flare::design::embedded_text(e).map(lens::LensSource::Text)
-            } else {
-                lens::source_at(e, lt)
-            }
         })
         .collect()
 }
@@ -5731,7 +5706,7 @@ impl GraphLower<'_> {
                                     return input;
                                 }
                                 let param = lumit_core::fx::builtins::def(&inst.effect.match_name)
-                                    .and_then(|d| d.schema().layer_input());
+                                    .and_then(|d| d.graph_layer_row());
                                 let picture = param.and_then(|param| wired(&steps, id, param));
                                 // Whether that wire carries metres, from the
                                 // socket it leaves.
@@ -5764,6 +5739,8 @@ impl GraphLower<'_> {
                                     ),
                                     flare_lens_files: flare_lens_files(
                                         std::slice::from_ref(inst),
+                                        self.t,
+                                        graph_comp,
                                         self.t,
                                     ),
                                     roto: roto.clone(),

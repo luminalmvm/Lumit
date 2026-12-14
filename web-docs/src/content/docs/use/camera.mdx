@@ -95,6 +95,9 @@ written on **Apply**. **Cancel** puts it back.
 | **Aperture** | The same value as the Aperture row. |
 | **F-stop** | The aperture as an f-number. |
 | **Blur level** | The same value as the Blur level row. |
+| **Lens** | The lens the camera carries, or **None**. **Edit lens…** beside it opens the lens window. See [The camera's lens](#the-cameras-lens). |
+| **Drives lens effects** | The lens effects in the composition follow this camera. |
+| **Character** | How much of the lens's own distortion, vignette, colour fringe, aberrations and breathing the effects take, from 0 to 200%. 100% is the lens as made, 0% a clean lens. |
 
 Zoom, Angle of view and Focal length are one value read three ways, and Aperture and F-stop
 one value read two ways: changing one moves the others. A row whose value is keyframed
@@ -115,6 +118,64 @@ f/5.6.
 :::note[Partly built]
 The camera's depth of field is a soft round blur, with no iris settings.
 :::
+
+## The camera's lens
+
+A camera can carry a lens. With **Drives lens effects** ticked, the lens effects on every
+layer of the composition follow the active camera: a driven row shows the camera's value
+and is not edited. The camera's own picture does not change.
+
+Open **Lens** and type part of a name, focal length or aperture. Try `85mm` for portraits,
+`cine` for sets of primes or `2x` for anamorphics. Choosing a preset leaves the camera's
+framing alone. **Built in** groups the editable lenses and **Presets** groups the profiles.
+
+<Shot file="camera-search.png" caption="Searching for 85mm shows one editable lens and three presets."/>
+
+The list holds two kinds of lens:
+
+- The bundled lenses of [Depth of field pro](/effects/blur-sharpen/depth-of-field-pro/),
+  each a real lens's glass, which its character is traced from. **Edit lens…** opens the
+  [lens window](/effects/blur-sharpen/depth-of-field-pro/#the-lens-window) to edit one,
+  import one or pick one of your own. A lens chosen there is kept in the camera and saved
+  with the project, and its **F-stop**, if moved, is written to the camera's Aperture.
+- The preset lenses, from **Classic cine f/1.4** to **Subtle anamorphic 1.25x f/2.7**: sets of primes, a zoom,
+  single lenses and anamorphics. Each holds a lens's character at one or more focal
+  lengths, read at the camera's **Focal length**, and its iris. They have no glass to
+  edit: **Edit lens…** is greyed, and Depth of field pro and Lens flare keep their own
+  **Lens**.
+
+The camera gives the effects:
+
+| From the camera | Goes to |
+| --- | --- |
+| **F-stop** | Every **F-stop** row. It never opens wider than the lens. |
+| **Focus distance**, over **Pixels per metre** | Every **Focus distance (m)** row. |
+| **Focal length** | Lens distort's **Focal length (mm)**. |
+| **Film size** | The nearest **Sensor** on Depth of field pro and **Format** on Film. Lens flare is traced onto film that wide, and narrower film shows the flare larger. |
+| A bundled or edited lens | **Lens** on Depth of field pro and Lens flare. |
+| A preset lens's iris | **Blades**, **Round for (stops)**, **Rotation** and **Wear** on Depth of field pro and Lens flare. **Roundness** is set to 0. |
+| The lens's character | The rows below. |
+
+| Effect | Rows the camera drives |
+| --- | --- |
+| [Lens distort](/effects/distortion/lens-distort/) | **Model**, set to Coefficients, **Normalise by**, **Distortion**, **Quartic**, **Sixth order**, **Independent vertical**, **Vertical distortion**, **Squeeze**, **Breathing**, **Focus distance (m)**, **Focal length (mm)** |
+| [Depth of field pro](/effects/blur-sharpen/depth-of-field-pro/) | **Lens**, **F-stop**, **Focus distance (m)**, **Sensor**, **Blades**, **Roundness**, **Round for (stops)**, **Rotation**, **Wear**, **Squeeze** |
+| [Lens aberrations](/effects/blur-sharpen/lens-aberrations/) | **Spherical**, **Coma**, **Astigmatism**, **Field curvature**, **F-stop**, **Squeeze** |
+| [Chromatic aberration](/effects/distortion/chromatic-aberration/) | **Amount** |
+| [Vignette](/effects/colour/vignette/) | **Model**, set to Lens, **Natural**, **Falloff**, **Aspect**, **Clip**, **F-stop** |
+| [Lens flare](/effects/stylise/lens-flare/) | **Lens**, **F-stop**, **Focus distance (m)**, **Blades**, **Roundness**, **Round for (stops)**, **Rotation**, **Wear** |
+| [Lens dirt](/effects/stylise/lens-dirt/) | **F-stop**, **Focus distance (m)** |
+| [Lens scatter](/effects/stylise/lens-scatter/) | **Squeeze** |
+| [Camera sensor](/effects/stylise/camera-sensor/) | **F-stop** |
+| [Film](/effects/stylise/film/) | **Format**, **Squeeze** |
+
+**Character** scales the distortion, the breathing, the vignette's Natural and Clip, the
+colour fringe and the aberrations. Squeeze, the iris, F-stop and focus are not scaled.
+
+Each of these effects has an **Ignore camera lens** switch. On, every row of that effect
+keeps its own value.
+
+See [The lens](/use/lens/).
 
 ## In the Viewer
 
@@ -304,6 +365,8 @@ positions, parts and distance from the camera, and
 ## Related
 
 - [Moving a camera through layers](/tutorials/camera-move/)
+- [A lens for the composition](/tutorials/a-lens-for-the-comp/)
+- [The lens](/use/lens/)
 - [Transforming layers](/use/transform/)
 - [Depth of field pro](/effects/blur-sharpen/depth-of-field-pro/)
 - [Layers](/use/layers/)

@@ -38,8 +38,8 @@ pub fn list_preset_groups() -> Vec<String> {
     groups
 }
 
-/// The group the presets that come with Lumit are listed under.
-const SHIPPED_GROUP: &str = "Film";
+/// The groups the presets that come with Lumit are listed under.
+const SHIPPED_GROUPS: [&str; 2] = ["Film", "Lens"];
 
 /// The presets that come with Lumit, written as files into the cache so the
 /// panel lists, drags and applies them as it does the user's own. Kept out of
@@ -54,18 +54,24 @@ pub(crate) fn shipped_dir() -> Option<PathBuf> {
 }
 
 fn write_shipped(root: &std::path::Path) {
-    let folder = root.join(SHIPPED_GROUP);
-    if std::fs::create_dir_all(&folder).is_err() {
-        return;
-    }
-    for (name, inst) in lumit_core::fx::film::presets::presets() {
-        let Ok(text) = lumit_core::preset::to_json(name, std::slice::from_ref(&inst)) else {
+    let film = lumit_core::fx::film::presets::presets()
+        .into_iter()
+        .map(|(name, inst)| (name, vec![inst]));
+    let lens = lumit_core::fx::optics::stack::presets();
+    for (group, presets) in SHIPPED_GROUPS.into_iter().zip([film.collect(), lens]) {
+        let folder = root.join(group);
+        if std::fs::create_dir_all(&folder).is_err() {
             continue;
-        };
-        let path = folder.join(format!("{name}.{}", lumit_core::preset::PRESET_EXTENSION));
-        // The ids are fresh each time, so compare what the preset does.
-        if !same_effects(&path, &text) {
-            let _ = std::fs::write(&path, text);
+        }
+        for (name, effects) in presets {
+            let Ok(text) = lumit_core::preset::to_json(name, &effects) else {
+                continue;
+            };
+            let path = folder.join(format!("{name}.{}", lumit_core::preset::PRESET_EXTENSION));
+            // The ids are fresh each time, so compare what the preset does.
+            if !same_effects(&path, &text) {
+                let _ = std::fs::write(&path, text);
+            }
         }
     }
     for (family, name, text, picture) in lumit_core::fx::particle_presets::PRESETS {

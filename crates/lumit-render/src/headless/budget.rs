@@ -12,7 +12,7 @@ impl HeadlessRenderer {
 
     pub fn warm_shaders(&mut self) {
         if self.warm.is_none() {
-            self.warm = Some(crate::shader_cache::warm(&self.gpu));
+            self.warm = crate::shader_cache::warm(&self.gpu);
         }
     }
 

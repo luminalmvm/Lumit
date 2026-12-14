@@ -3774,7 +3774,7 @@ Map<String, String> disabledReasons(
       BridgeEnabledCond_LayerSet() => l10n.tipGreyedLayerSet(control),
       BridgeEnabledCond_LayerUnset() => l10n.tipGreyedLayerUnset(control),
       BridgeEnabledCond_Nought() => l10n.tipGreyedNought(control),
-      BridgeEnabledCond_NotNought() => l10n.tipGreyedWhenOn(control),
+      BridgeEnabledCond_NotNought() => l10n.tipGreyedNotNought(control),
     };
     out[rule.param] = why(rule.cond);
   }

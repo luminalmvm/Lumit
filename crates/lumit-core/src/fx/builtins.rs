@@ -487,7 +487,9 @@ pub fn backfill_builtin_params(effects: &mut [EffectInstance]) {
             let Some(mut value) = default_param_value(&p.kind) else {
                 continue;
             };
-            if stretched.contains(&p.id) {
+            if p.id == crate::fx::optics::state::IGNORE_ROW {
+                value = EffectValue::Bool(true);
+            } else if stretched.contains(&p.id) {
                 value = EffectValue::Choice(MapPlacement::Stretch as u32);
             }
             if !e.params.iter().any(|have| have.id == p.id) {
@@ -719,9 +721,9 @@ fn migrate_lens_flare_background(e: &mut EffectInstance) {
     e.params.push(EffectParam {
         id: "blend".to_owned(),
         value: EffectValue::Choice(if was_black {
-            crate::fx::lens_flare::BLEND_NORMAL
+            crate::fx::lens_flare::params::BLEND_NORMAL
         } else {
-            crate::fx::lens_flare::BLEND_ADD
+            crate::fx::lens_flare::params::BLEND_ADD
         }),
         seed_keys: None,
         extra: serde_json::Map::new(),

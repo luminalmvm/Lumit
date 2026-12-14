@@ -494,7 +494,7 @@ pub enum LayerInput {
     /// them.
     Depth(
         Tex,
-        Option<std::sync::Arc<lumit_gpu::fx::lens_blur::SceneLayers>>,
+        Option<std::sync::Arc<lumit_gpu::fx::lens_blur_rays::SceneLayers>>,
     ),
     /// One op's whole list of layers, for an effect with more than one layer
     /// row. Each entry has the layer's own size beside it, px at composition
@@ -548,7 +548,7 @@ pub struct LayerPicture {
     pub size: Option<[f32; 2]>,
     /// Metres rather than a picture.
     pub depth: bool,
-    pub scene: Option<std::sync::Arc<lumit_gpu::fx::lens_blur::SceneLayers>>,
+    pub scene: Option<std::sync::Arc<lumit_gpu::fx::lens_blur_rays::SceneLayers>>,
 }
 
 /// The pictures a **background analysis** baked, carried into the op walk

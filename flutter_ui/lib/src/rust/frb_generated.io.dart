@@ -303,6 +303,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dynamic raw);
 
   @protected
+  BridgeCameraLensChoice dco_decode_box_autoadd_bridge_camera_lens_choice(
+      dynamic raw);
+
+  @protected
   BridgeCameraPose dco_decode_box_autoadd_bridge_camera_pose(dynamic raw);
 
   @protected
@@ -877,6 +881,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeCameraLens dco_decode_bridge_camera_lens(dynamic raw);
 
   @protected
+  BridgeCameraLensChoice dco_decode_bridge_camera_lens_choice(dynamic raw);
+
+  @protected
   BridgeCameraLink dco_decode_bridge_camera_link(dynamic raw);
 
   @protected
@@ -1385,6 +1392,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeLensLine dco_decode_bridge_lens_line(dynamic raw);
+
+  @protected
+  BridgeLensOption dco_decode_bridge_lens_option(dynamic raw);
 
   @protected
   BridgeLensRay dco_decode_bridge_lens_ray(dynamic raw);
@@ -2551,6 +2561,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   List<BridgeLensLine> dco_decode_list_bridge_lens_line(dynamic raw);
 
   @protected
+  List<BridgeLensOption> dco_decode_list_bridge_lens_option(dynamic raw);
+
+  @protected
   List<BridgeLensRay> dco_decode_list_bridge_lens_ray(dynamic raw);
 
   @protected
@@ -2958,6 +2971,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeCameraChannels? dco_decode_opt_box_autoadd_bridge_camera_channels(
+      dynamic raw);
+
+  @protected
+  BridgeCameraLensChoice? dco_decode_opt_box_autoadd_bridge_camera_lens_choice(
       dynamic raw);
 
   @protected
@@ -3517,6 +3534,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeCameraChannels sse_decode_box_autoadd_bridge_camera_channels(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeCameraLensChoice sse_decode_box_autoadd_bridge_camera_lens_choice(
       SseDeserializer deserializer);
 
   @protected
@@ -4214,6 +4235,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeCameraLens sse_decode_bridge_camera_lens(SseDeserializer deserializer);
 
   @protected
+  BridgeCameraLensChoice sse_decode_bridge_camera_lens_choice(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeCameraLink sse_decode_bridge_camera_link(SseDeserializer deserializer);
 
   @protected
@@ -4804,6 +4829,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeLensLine sse_decode_bridge_lens_line(SseDeserializer deserializer);
+
+  @protected
+  BridgeLensOption sse_decode_bridge_lens_option(SseDeserializer deserializer);
 
   @protected
   BridgeLensRay sse_decode_bridge_lens_ray(SseDeserializer deserializer);
@@ -6180,6 +6208,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  List<BridgeLensOption> sse_decode_list_bridge_lens_option(
+      SseDeserializer deserializer);
+
+  @protected
   List<BridgeLensRay> sse_decode_list_bridge_lens_ray(
       SseDeserializer deserializer);
 
@@ -6678,6 +6710,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeCameraChannels? sse_decode_opt_box_autoadd_bridge_camera_channels(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeCameraLensChoice? sse_decode_opt_box_autoadd_bridge_camera_lens_choice(
       SseDeserializer deserializer);
 
   @protected
@@ -7284,6 +7320,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_camera_channels(
       BridgeCameraChannels self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_camera_lens_choice(
+      BridgeCameraLensChoice self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_camera_pose(
@@ -8007,6 +8047,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeCameraLens self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_camera_lens_choice(
+      BridgeCameraLensChoice self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_camera_link(
       BridgeCameraLink self, SseSerializer serializer);
 
@@ -8665,6 +8709,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_lens_line(
       BridgeLensLine self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_lens_option(
+      BridgeLensOption self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_lens_ray(BridgeLensRay self, SseSerializer serializer);
@@ -10159,6 +10207,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       List<BridgeLensLine> self, SseSerializer serializer);
 
   @protected
+  void sse_encode_list_bridge_lens_option(
+      List<BridgeLensOption> self, SseSerializer serializer);
+
+  @protected
   void sse_encode_list_bridge_lens_ray(
       List<BridgeLensRay> self, SseSerializer serializer);
 
@@ -10666,6 +10718,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_camera_channels(
       BridgeCameraChannels? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_camera_lens_choice(
+      BridgeCameraLensChoice? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_camera_pose(

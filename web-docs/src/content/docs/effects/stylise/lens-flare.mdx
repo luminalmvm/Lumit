@@ -32,6 +32,7 @@ aperture.
 | **Source width** | Slider | 0 to 400; higher | 0 | Pixels at composition size |
 | **Source height** | Slider | 0 to 400; higher | 0 | Pixels at composition size |
 | **Intensity** | Slider | 0 to 4; higher | 1 | - |
+| **Ignore camera lens** | Checkbox | On or off | Off | - |
 | **Lens** | Dropdown | 7Artisans · 50mm F0.95 · Angenieux · DEM 180mm F2.3 APO · Canon · 50mm f1.2 (1956) · Canon · 85mm f1.5 (1952) · Canon · EF 100mm f2.8 Macro · Canon · EF 400mm f2.8L IS II · Canon · EF 70-200mm f2.8L · Canon · FD 300mm f2.8 SSC Fluorite · Leica · Elmarit 90mm F2.8 · Leica · Summilux 35mm f1.4 · Leica · Summilux-C 100mm T1.4 · Meyer Görlitz · Kino Plasmat 100mm F2 · Meyer Görlitz · Orestor 135mm F2.8 · Ross · F10 APO Process Xpres · Voigtländer · Nokton 35mm F1.2 Asph · Voigtländer · Nokton 50mm F1.0 Asph · Zeiss · Arri Master Prime T1.3 50mm · Zeiss · Biotar 50mm F1.4 · Zeiss · Tessar 100mm F4.5 · Zeiss · Ultra Prime Sonnar 135mm T1.9 | Zeiss · Arri Master Prime T1.3 50mm | - |
 | **Lens file** | File | `.lens` | None | - |
 | **Edit lens…** | Button | - | - | - |
@@ -42,35 +43,65 @@ aperture.
 | **Rotation** | Dial | Any angle; snaps every 15° while a modifier is held | 0° | Degrees |
 | **Coating** | Slider | 0 to 1 | 0.75 | - |
 | **Roundness** | Slider | 0 to 1 | 0.15 | - |
+| **Round for (stops)** | Slider | 0 to 8; up to 16 | 0 | - |
 | **Softness** | Slider | 0 to 1 | 0.05 | - |
+| **Shape** | Dropdown | Iris · Round · Star | Iris | - |
+| **Aperture** | Layer | Any layer in the composition | None | - |
+| **Wear** | Slider | 0 to 1 | 0 | - |
+| **Body** | Dropdown | Lens only · Digital · Film | Lens only | - |
+| **Sensor ghosts** | Slider | 0 to 1; up to 2 | 1 | - |
+| **Interior dust** | Slider | 0 to 1 | 0 | - |
+| **Fibres** | Slider | 0 to 1 | 0 | - |
+| **Sensor dust** | Slider | 0 to 1 | 0 | - |
+| **Dust strength** | Slider | 0 to 1 | 1 | - |
 | **Element 1** | Dropdown | As the lens file · Uncoated · Single layer, straw · Two layer, magenta · Broadband, green · Broadband, amber · Broadband, blue | As the lens file | - |
 | **Element ...** | Dropdown | As the lens file · Uncoated · Single layer, straw · Two layer, magenta · Broadband, green · Broadband, amber · Broadband, blue | As the lens file | - |
 | **Element 20** | Dropdown | As the lens file · Uncoated · Single layer, straw · Two layer, magenta · Broadband, green · Broadband, amber · Broadband, blue | As the lens file | - |
 | **Ghost intensity** | Slider | 0 to 4; higher | 1 | - |
+| **Ghost tint** | Colour | Each channel 0 to 4, scene-linear | 1, 1, 1, 1 | - |
 | **Ghost softness** | Slider | 0 to 22; up to 44 | 0.44 | Pixels at composition size |
 | **Max ghosts** | Slider, whole numbers | 0 to 150; up to 200 | 60 | - |
 | **Detail** | Slider | 0.25 to 2; up to 4 | 1 | - |
 | **Dispersion** | Slider | 0 to 2; higher | 1 | - |
 | **Starburst intensity** | Slider | 0 to 4; higher | 1 | - |
 | **Scale** | Slider | 0.1 to 4; down to 0.05 and up to 20 | 1 | - |
+| **Glare** | Slider | 0 to 4; higher | 0 | - |
+| **Rings** | Slider | 0 to 4; higher | 0 | - |
+| **Ring size** | Slider | 0.5 to 10; down to 0.05 and up to 45 | 2 | Degrees |
+| **Barrel** | Slider | 0 to 4; higher | 0 | - |
+| **Barrel type** | Dropdown | Drawn · Traced | Drawn | - |
+| **Edge bloom** | Slider | 0 to 4; higher | 0 | - |
+| **Left edge** | Checkbox | On or off | On | - |
+| **Right edge** | Checkbox | On or off | On | - |
+| **Top edge** | Checkbox | On or off | On | - |
+| **Bottom edge** | Checkbox | On or off | On | - |
 | **Source** | Dropdown | Manual light · Matte · Lights | Manual light | - |
-| **Light tint** | Colour | Each channel 0 to 4, scene-linear | 1, 1, 1, 1 | - |
-| **Use source colour** | Checkbox | On or off | On | - |
 | **Matte** | Layer | Any layer in the composition | This layer | - |
 | **Invert** | Checkbox | On or off | Off | - |
+| **Light tint** | Colour | Each channel 0 to 4, scene-linear | 1, 1, 1, 1 | - |
+| **Use source colour** | Checkbox | On or off | On | - |
+| **Max lights** | Slider, whole numbers | 1 to 16 | 16 | - |
 | **Threshold** | Slider | 0 to 1; higher | 1 | - |
 | **Threshold softness** | Slider | 0 to 1; higher | 0.25 | - |
 | **Depth** | Layer | Any layer in the composition | None | - |
 | **Light distance (m)** | Slider | 1 to 1000; down to 0.01 and higher | 1000 | - |
+| **Hood** | Slider | 0 to 1 | 0 | - |
+| **Matte hides lights** | Checkbox | On or off | Off | - |
 | **Quality** | Dropdown | Draft · Normal · High · Ultra | Normal | - |
 | **Blend** | Dropdown | Normal · Add · Screen · Multiply · Overlay · Soft light · Hard light · Lighten · Darken · Difference · Exclusion · Subtract · Divide | Add | - |
 | **Mix** | Slider | 0 to 100 | 100 | Per cent |
 
 In the Effect Controls panel:
 
-- **Lens options** groups **Anamorphic squeeze**, **Blades**, **Rotation**, **Coating**, **Roundness**, **Softness**, and starts closed.
-- **Flare options** groups **Ghost intensity**, **Ghost softness**, **Max ghosts**, **Detail**, **Dispersion**, **Starburst intensity**, **Scale**, and starts closed.
+- **Lens options** groups **Anamorphic squeeze**, **Blades**, **Rotation**, **Coating**, **Roundness**, **Round for (stops)**, **Softness**, **Shape**, **Aperture**, **Wear**, **Body**, **Sensor ghosts**, and starts closed.
+- **Flare options** groups **Ghost intensity**, **Ghost tint**, **Ghost softness**, **Max ghosts**, **Detail**, **Dispersion**, **Starburst intensity**, **Scale**, and starts closed.
+- **Dust** groups **Interior dust**, **Fibres**, **Sensor dust**, **Dust strength**, and starts closed.
+- **Glare and bloom** groups **Glare**, **Rings**, **Ring size**, **Barrel**, **Barrel type**, **Edge bloom**, **Left edge**, **Right edge**, **Top edge**, **Bottom edge**, and starts closed.
 - **Light distance (m)** is editable while **Depth** names a layer.
+- **Matte** is editable while **Matte hides lights** is on, or **Source** is set to Matte.
+- **Sensor ghosts** is editable while **Body** is anything but Lens only.
+- **Barrel type** is editable while **Barrel** names a layer.
+- **Invert** is editable while **Matte hides lights** is on, or **Source** is set to Matte.
 - **Matte** where the flare looks for its light sources, in Matte source mode: the parts of the matte brighter than Detect threshold are the lights, and everything else contributes nothing. **Invert** reads that matte inverted.
 
 {/* END GENERATED */}
@@ -82,6 +113,8 @@ The light, and how strong the whole thing is:
 - **Light x** and **Light y**: position where the light originates.
 - **Source width** and **Source height**: the half-size of the emitting area.
 - **Intensity**: the master gain on the effect.
+- **Ignore camera lens**: the rows the camera drives keep their own values, and the flare
+  is traced onto 36 mm film. See [The camera's lens](/use/camera/#the-cameras-lens).
 - **Lens**: the prescription being traced. Changing it changes the flare's character.
 - **Lens file**: your own lens prescription, in the same format the optical bench tools
   use. When set it overrides the Lens choice.
@@ -100,12 +133,30 @@ The **Lens options** group:
 - **Coating**: how well the elements are anti-reflection coated overall.
 - **Roundness** and **Softness**: the iris opening's shape and the softness of its
   edge.
-- **Element 1** through **Element 20**, below the group: the coating on each individual
-  piece of glass. Only as many rows appear as the chosen lens actually has elements.
+- **Round for (stops)**: how many stops down from wide open the iris stays round. From there
+  the blades show over about three more stops, as far as **Roundness** allows. At 0 the
+  iris is round only wide open.
+- **Shape**: **Iris** is the blades, **Round** a circle, and **Star** a star with a point
+  for each blade.
+- **Aperture**: a layer's picture as the shape of the opening, in place of **Blades**,
+  **Roundness**, **Round for (stops)**, **Softness**, **Shape** and **Wear**. White is open
+  and black is closed, and the less of it is open the fainter the ghosts. Its middle square
+  spans the iris, and **Rotation** turns it. The ghosts take its shape and the starburst is
+  its diffraction pattern. The flare is worked out afresh on every frame the picture
+  changes. In a node graph it has no socket.
+- **Wear**: makes the blades uneven and their edges ragged.
+- **Body**: the camera behind the lens. **Lens only** has none. **Digital** adds a sensor
+  and the glass in front of it, **Film** the film's surface, and each reflects ghosts of
+  its own.
+- **Sensor ghosts**: how strongly the Body reflects.
+- **Element 1** through **Element 20**: the coating on each individual piece of
+  glass. Only as many rows appear as the chosen lens actually has elements.
 
 The **Flare options** group:
 
 - **Ghost intensity**: the gain on the ghost train.
+- **Ghost tint**: multiplies the colour of every ghost. The starburst and the glare keep
+  theirs.
 - **Ghost softness**: blurs the ghosts, by that many pixels at composition size.
 - **Max ghosts**: how many ghosts render.
 - **Detail**: multiplies the rays and the wavelengths that **Quality** traces.
@@ -114,17 +165,44 @@ The **Flare options** group:
 - **Scale**: scales the whole flare about the optical centre, ghosts and starburst
   together.
 
-The source rows:
+The **Dust** group:
+
+- **Interior dust** and **Fibres**: specks and threads inside the lens, seen in the ghosts.
+- **Sensor dust**: dust on the sensor's glass, soft spots in the ghosts that darken as the
+  lens stops down.
+- **Dust strength**: below 1, every speck stays and is fainter.
+
+The **Glare and bloom** group:
+
+- **Glare**: a haze round each light.
+- **Rings**: coloured rings round each light. **Ring size** is how wide they are.
+- **Barrel**: soft arcs inside the frame's edge nearest a light, as off the inside of the
+  lens barrel. They are brightest with the light just past the edge, and fade as it moves
+  farther out or back into the frame. **Coating** tints them.
+- **Barrel type**: Drawn gives the arcs above on every lens. Traced follows light off the
+  inside walls of the chosen lens instead, so it shows only where that lens really throws
+  it: a wide coloured crescent, mostly from long telephoto lenses
+  wide open, with the light near or just past the frame's edge.
+  Most lenses show little or nothing, and stopping down to about f/8 clears it.
+- **Edge bloom**: a glow along the frame's edge as a light crosses it.
+- **Left edge**, **Right edge**, **Top edge** and **Bottom edge**: which edges bloom.
+
+The **Source** group:
 
 - **Source**: Manual light is set by the effect's position. 
   Matte finds a flare's sources from thresholding a layer. 
   Lights uses the composition's own light layers as sources, placed as the active camera sees them.
-  An ambient light makes no flare. Matte and Lights flare from 16 sources at most.
-- **Light tint**: multiplies the colour of every light.
-- **Use source colour**: in Matte mode, whether each source flares in its own colour or in
-  **Light tint** alone. The row appears while **Source** is Matte or Lights.
 - **Matte**: in Matte mode, the layer the sources are found from. **Invert** reads it
   inverted.
+- **Light tint**: multiplies the colour of every light.
+- **Use source colour**: in Matte and Lights modes, whether each source flares in
+  its own colour or uses the set flare colour.
+- **Max lights**: in Matte and Lights modes, the most lights that flare at once, the
+  brightest first.
+- **Matte hides lights**: in Manual light and Lights modes, a light under a solid part of
+  the Matte makes no flare.
+- **Hood**: in Manual light and Lights modes, dims a light outside the frame, more the
+  farther out it is.
 - **Threshold**: how bright a pixel must be to count as a light.
 - **Threshold softness**: how gradually sources fade in as they cross the
   threshold.
@@ -147,6 +225,7 @@ The remaining properties:
 
 ## Related
 
+- [The lens](/use/lens/)
 - [Sprite flare](/effects/stylise/sprite-flare/)
 - [Glow](/effects/stylise/glow/)
 - [Chromatic aberration](/effects/distortion/chromatic-aberration/)

@@ -376,7 +376,7 @@ pub enum GraphStep {
         matte: Option<usize>,
         /// The step wired into the effect's first non-matte layer-reference
         /// socket - Light wrap's Background, Texturize's Texture. A second
-        /// such row on one effect is not carried: `EffectSchema::layer_input`
+        /// such row on one effect is not carried: `EffectDef::graph_layer_row`
         /// answers with one parameter, and that is the one the walk binds.
         picture: Option<usize>,
         /// The picture comes down a Depth wire, so it is metres rather than a

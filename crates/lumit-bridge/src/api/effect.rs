@@ -1747,7 +1747,7 @@ pub fn list_parameter_groups(effect: String) -> Vec<BridgeParamGroup> {
             visible_when_values: match (g.visible_when, g.visible_when_lens_elements) {
                 (Some((_, vs)), _) => vs.to_vec(),
                 (None, Some(n)) => {
-                    let lenses = lumit_core::fx::lens_flare::lenses_with_at_least(n);
+                    let lenses = lumit_core::fx::lens_flare::coating::lenses_with_at_least(n);
                     // **An empty set means "always visible"** (see
                     // `BridgeParamGroup`), which is the opposite of what an
                     // unreachable threshold wants: no bundled lens has
@@ -1794,7 +1794,6 @@ pub enum BridgeEnabledCond {
     LayerSet,
     /// Editable while the named layer reference names no layer.
     LayerUnset,
-    /// Editable while the named number is a still nought.
     Nought,
     NotNought,
     /// Editable while this other bool is on, or while the condition holds.

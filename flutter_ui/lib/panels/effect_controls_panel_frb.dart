@@ -83,6 +83,7 @@ import 'stabilise_display_frb.dart';
 import 'levels_display_frb.dart';
 import 'roto_display_frb.dart';
 import 'flare_window.dart';
+import '../state/preview_throttle.dart';
 import 'lens_window.dart';
 import 'lfx_interface_panel.dart';
 import 'shader_editor.dart';
@@ -296,7 +297,9 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                 if (effects.isNotEmpty) ...[
                   row('expand', MenuLabel(l10n.fxMenuExpandAll, ticked: false),
                       () => _foldAll(effects, true)),
-                  row('collapse', MenuLabel(l10n.fxMenuCollapseAll, ticked: false),
+                  row(
+                      'collapse',
+                      MenuLabel(l10n.fxMenuCollapseAll, ticked: false),
                       () => _foldAll(effects, false)),
                 ],
                 // The filter reaches Transform too, so it is there with no
@@ -389,8 +392,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         if (graph != null) ui.setSelectedComp(graph);
         return;
       }
-    } catch (_) {
-    }
+    } catch (_) {}
   }
 
   /// The name of the graph a **Node graph** instance applies, which its card
@@ -459,6 +461,9 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
   /// the port's label and the output it is wired from. Taken from the same
   /// read as [_driven].
   Map<String, ({String label, BridgeOutputRef? from})> _points = const {};
+  final _lensThrottle = PreviewThrottle();
+  LayerReference? _lensLayer;
+  Map<String, BridgeEffectValue> _cameraRows = const {};
   LumitUiState? _boundUi;
 
   final RowFilter _filter = RowFilter();
@@ -560,6 +565,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     _boundUi = ui;
     ui.selectedLayer.addListener(_readDriven);
     ui.model.addListener(_readDriven);
+    ui.playheadFrame.addListener(_onLensFrame);
     ui.revealEffect.addListener(_onReveal);
     ui.panelSearchRequest.addListener(_onSearchRequested);
     // `Ctrl+A` here means every effect on the layer, not every layer
@@ -602,6 +608,9 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
   void _unbindDriven() {
     _boundUi?.selectedLayer.removeListener(_readDriven);
     _boundUi?.model.removeListener(_readDriven);
+    _boundUi?.playheadFrame.removeListener(_onLensFrame);
+    _lensThrottle.cancel();
+    _lensLayer = null;
     _boundUi?.revealEffect.removeListener(_onReveal);
     _boundUi?.panelSearchRequest.removeListener(_onSearchRequested);
     _boundUi?.selectAllRequest.removeListener(_onSelectAllRequested);
@@ -667,8 +676,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
           }
         }
       }, name: deleteStepName(names));
-    } catch (_) {
-    }
+    } catch (_) {}
     ui.clearEffectSelection();
     Provider.of<LumitState>(context, listen: false).notifyDocumentChanged();
     ui.model.refresh();
@@ -690,6 +698,28 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
 
   /// The one read behind the *driven* rows. A wire's colour is its **source**
   /// port's type, which is what the parameter is now following.
+  Map<String, BridgeEffectValue> _readCameraRows() {
+    final layer = _lensLayer;
+    if (layer == null) return const {};
+    try {
+      final at = _boundUi?.playheadFrame.value ?? 0;
+      return {for (final v in layer.cameraLensRows(atFrame: at)) v.id: v.value};
+    } catch (_) {
+      return const {};
+    }
+  }
+
+  void _onLensFrame() {
+    if (_lensLayer == null) return;
+    _lensThrottle.request(() {
+      if (!mounted) return;
+      final camera = _readCameraRows();
+      if (!mapEquals(camera, _cameraRows)) {
+        setState(() => _cameraRows = camera);
+      }
+    });
+  }
+
   void _readDriven() {
     if (!mounted) return;
     final picked = _boundUi?.selectedLayer.value;
@@ -727,10 +757,21 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                 from: into[BridgeInputRef.param(node: n.node, port: p.id)],
               ),
     };
-    if (!mapEquals(next, _driven) || !mapEquals(points, _points)) {
+    final effects = layer == null
+        ? null
+        : _boundUi?.model.byId(layer.internallayerId)?.info.effects;
+    _lensLayer = effects == null ||
+            effects.any((fx) => fx.values.any((p) => p.id == 'ignore_camera'))
+        ? layer
+        : null;
+    final camera = _readCameraRows();
+    if (!mapEquals(next, _driven) ||
+        !mapEquals(points, _points) ||
+        !mapEquals(camera, _cameraRows)) {
       setState(() {
         _driven = next;
         _points = points;
+        _cameraRows = camera;
       });
     }
   }
@@ -2099,6 +2140,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         _folds,
         _driven,
         _points,
+        _cameraRows,
         filter,
         fx.hideDisabledRows && showAllEffectRows,
         layer.internallayerId,
@@ -2163,6 +2205,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
               ),
         driven: _driven,
         points: _points,
+        cameraRows: _cameraRows,
         renaming: renaming,
         onRenamed: (name) {
           setState(() => _renamingEffect = null);
@@ -2791,6 +2834,7 @@ class _EffectSection extends StatelessWidget {
   final ({String tip, String why})? vectorReason;
 
   final Set<String> hideRows;
+  final Map<String, BridgeEffectValue> cameraRows;
 
   final BridgeEffectInstanceInfo? system;
   final Widget? systemList;
@@ -2872,6 +2916,7 @@ class _EffectSection extends StatelessWidget {
     required this.onSelect,
     this.driven = const {},
     this.points = const {},
+    this.cameraRows = const {},
     required this.stagedValue,
     this.style = false,
     this.inputs = false,
@@ -3056,7 +3101,11 @@ class _EffectSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final id = info.id;
-    final values = {for (final v in info.values) v.id: v.value};
+    final values = {
+      for (final v in info.values) v.id: v.value,
+      for (final v in info.values)
+        if (cameraRows['$id/${v.id}'] case final camera?) v.id: camera,
+    };
     // What this effect and its rows are called in a shared project: the path
     // the Timeline gives them, so a row taken in hand in either panel is
     // marked in both. Null while the project is not shared.
@@ -3418,6 +3467,8 @@ class _EffectSection extends StatelessWidget {
     final disabled = {
       ...disabledParams(info.name, shown),
       ...info.disabledRows,
+      for (final p in params)
+        if (cameraRows.containsKey('$id/${p.id}')) p.id,
     };
     final whyDisabled = disabledReasons(info.name, shown);
 

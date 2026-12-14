@@ -2197,7 +2197,7 @@ pub struct BridgeCameraChannels {
 }
 
 /// The non-animatable part of a camera, what the settings dialog edits as one
-/// op ([`lumit_core::model::CameraSettings`]).
+/// op ([`lumit_core::camera_options::CameraSettings`]).
 #[frb(non_opaque)]
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct BridgeCameraSettings {
@@ -2206,30 +2206,6 @@ pub struct BridgeCameraSettings {
     pub lock_to_zoom: bool,
     pub film_size_mm: f64,
     pub px_per_metre: f64,
-}
-
-impl BridgeCameraSettings {
-    #[frb(ignore)]
-    pub(crate) fn of(s: lumit_core::model::CameraSettings) -> Self {
-        Self {
-            two_node: s.two_node,
-            depth_of_field: s.depth_of_field,
-            lock_to_zoom: s.lock_to_zoom,
-            film_size_mm: s.film_size_mm,
-            px_per_metre: s.px_per_metre,
-        }
-    }
-
-    #[frb(ignore)]
-    pub(crate) fn core(self) -> lumit_core::model::CameraSettings {
-        lumit_core::model::CameraSettings {
-            two_node: self.two_node,
-            depth_of_field: self.depth_of_field,
-            lock_to_zoom: self.lock_to_zoom,
-            film_size_mm: self.film_size_mm,
-            px_per_metre: self.px_per_metre,
-        }
-    }
 }
 
 /// A camera placement the frontend holds or asks about: the Viewer's 3D views

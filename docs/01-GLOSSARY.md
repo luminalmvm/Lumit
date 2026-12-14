@@ -178,6 +178,10 @@ Not interchangeable.
 | **Simulate** | Particulate worked out step by step on the graphics card, up to its Max particles, under fields and what it hits. Saved as kept states, or baked to the project's cache |
 | **Trails** | Particulate drawing each frame's particles over the picture it kept from the frame before, faded, zoomed and turned, so they leave smears |
 | **Volumetric light** | A light seen in the air it shines through: its beam, the shafts 3D layers cut in it, its glow |
+| **Lens scatter** | Light that leaves its pixel in the lens and lands nearby: a long glow round each light, and a filter's haze over every pixel |
+| **Lens aberrations** | The blur a lens adds to a picture in focus: a soft glow from spherical, comet tails from coma and smears from astigmatism towards the edges, all stronger as the f-stop opens |
+| **Camera sensor** | What a digital camera's sensor does to the light that reaches it: a clip a set number of stops above mid grey, and noise that grows with the signal and the ISO |
+| **Camera lens** | The lens a Camera layer carries. Lens effects in the comp follow it unless they ignore it. Never *lens state* |
 | **Environment light** | A light from a picture of everything round the scene, an HDRI, that lights 3D layers and models and can show behind them. Its picture is its **Source** layer |
 | **Working space** | Scene-linear, premultiplied, fp16 (fp32 opt-in) |
 | **OCIO config** | An OpenColorIO config a project can name |

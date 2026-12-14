@@ -189,12 +189,7 @@ pub struct HeadlessRenderer {
     demotions_dropped: u64,
     upload_pool: Vec<std::sync::Arc<wgpu::Texture>>,
     frame_texture_hits: u64,
-    /// The reach of the last node graph composition walked, read by the call
-    /// that walked it.
     reach_seen: Option<crate::realise::Reach>,
-    /// Each named frame's reach, so a frame served from a cache keeps its
-    /// outline without being walked again. Only frames that reach past the
-    /// frame are in it.
     reach_by_frame: HashMap<u128, crate::realise::Reach>,
     /// The named frames that were cut to the largest picture, so a frame
     /// served from a cache still says so.
@@ -6694,10 +6689,10 @@ pub(crate) mod tests {
                 zoom: Property::fixed(ZOOM),
                 solve_link: None,
                 correction_base: None,
-                options: Box::new(lumit_core::model::CameraOptions {
+                options: Box::new(lumit_core::camera_options::CameraOptions {
                     depth_of_field: true,
                     aperture: Property::fixed(105.0),
-                    ..lumit_core::model::CameraOptions::fresh(
+                    ..lumit_core::camera_options::CameraOptions::fresh(
                         ZOOM,
                         (f64::from(cw) * 0.5, f64::from(ch) * 0.5, 0.0),
                     )
@@ -7083,7 +7078,7 @@ pub(crate) mod tests {
             zoom: Property::fixed(zoom),
             solve_link: None,
             correction_base: None,
-            options: Box::new(lumit_core::model::CameraOptions::fresh(
+            options: Box::new(lumit_core::camera_options::CameraOptions::fresh(
                 zoom,
                 (32.0, 32.0, 0.0),
             )),
@@ -7112,7 +7107,10 @@ pub(crate) mod tests {
     /// reading another layer, as a null linked to a scene marker is.
     #[test]
     fn a_camera_and_a_light_on_a_turned_null_see_what_their_poses_say() {
-        use lumit_core::model::{CameraOptions, LightDef, LightKind};
+        use lumit_core::{
+            camera_options::CameraOptions,
+            model::{LightDef, LightKind},
+        };
         let mut r = match HeadlessRenderer::shared() {
             Ok(r) => r,
             Err(_) => {

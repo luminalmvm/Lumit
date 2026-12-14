@@ -3070,8 +3070,6 @@ fn build_viewer_renderer(
             .unwrap_or_else(|e| e.into_inner())
             .0;
     }
-    // No renderer means no Viewer, but the editor itself stays usable — the
-    // worker just stops instead of taking the process down with it.
     crate::framecache::real::note_floor();
     if lumit_budget::machine().0 == 0 {
         crate::framecache::governor::publish_machine();

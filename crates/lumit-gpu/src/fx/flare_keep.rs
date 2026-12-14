@@ -1,7 +1,7 @@
 use std::hash::{Hash, Hasher};
 use std::sync::Mutex;
 
-use super::lens_flare::LensFlareOp;
+use super::lens_flare::tables::LensFlareOp;
 use crate::GpuContext;
 
 const KEPT: usize = 4;
@@ -12,16 +12,48 @@ type Kept = (u64, wgpu::Texture, lumit_budget::Reservation);
 pub(super) struct KeptFlares(Mutex<Vec<Kept>>);
 
 pub(super) fn traced_key(op: &LensFlareOp, w: u32, h: u32, ghosts: u32) -> u64 {
-    let traced = LensFlareOp {
-        intensity: 0.0,
-        starburst_intensity: 0.0,
-        mix: 0.0,
-        blend: 0,
-        ..op.clone()
-    };
     let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    format!("{traced:?}").hash(&mut hasher);
-    (w, h, ghosts).hash(&mut hasher);
+    (
+        w,
+        h,
+        ghosts,
+        op.bake_key,
+        op.grid,
+        op.flare_div,
+        op.blades,
+        op.source,
+    )
+        .hash(&mut hasher);
+    [
+        op.coating,
+        op.focus_m,
+        op.fstop,
+        op.aperture_rotation_deg,
+        op.roundness,
+        op.round_stops,
+        op.aperture_softness,
+        op.ghost_softness,
+        op.screen_transform,
+        op.sensor_w_mm,
+        op.scale,
+        op.anamorphic,
+        op.barrel_traced,
+    ]
+    .map(f32::to_bits)
+    .hash(&mut hasher);
+    op.light_frac.map(f32::to_bits).hash(&mut hasher);
+    op.light_tint.map(f32::to_bits).hash(&mut hasher);
+    op.manual_lights.len().hash(&mut hasher);
+    for light in &op.manual_lights {
+        light.map(f32::to_bits).hash(&mut hasher);
+    }
+    for band in &op.bands {
+        band.traced_nm.to_bits().hash(&mut hasher);
+        band.sub_idx.hash(&mut hasher);
+        for rgb in band.sub_rgb {
+            rgb.map(f32::to_bits).hash(&mut hasher);
+        }
+    }
     hasher.finish()
 }
 

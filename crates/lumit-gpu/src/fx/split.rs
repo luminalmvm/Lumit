@@ -77,31 +77,27 @@ struct SpectralSplitParams {
     _pad1: f32,
 }
 
-/// One resolved chromatic aberration (docs/08 §3.15): a dedicated,
-/// always-radial sibling of [`RgbSplitOp`]'s own radial mode — three tinted
-/// radial taps, no linear offset or wavelength dispersion of its own (the
-/// Wavelength mode resolves to [`SpectralSplitOp`] instead).
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ChromaticAberrationOp {
-    /// Peak channel offset, raster pixels (reached at the corner distance).
     pub amount_px: f32,
-    /// The three radial taps' tints `[[r, g, b]; 3]` (P2), at fractions
-    /// −1 / 0 / +1. Defaults red / green / blue reproduce the classic split.
-    pub tints: [[f32; 3]; 3],
-    /// 0..1, blended against the unprocessed input.
+    pub taps: [[f32; 4]; 64],
+    pub count: u32,
+    pub falloff: f32,
+    pub centre: f32,
     pub mix: f32,
 }
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
 struct ChromaticAberrationParams {
-    /// Row-major vec4 tints (w unused), one per tap.
-    tints: [[f32; 4]; 3],
+    taps: [[f32; 4]; 64],
+    count: u32,
     amount: f32,
     mix_amt: f32,
-    /// 1 = scale Amount by the matte.
     matte_on: f32,
-    _pad1: f32,
+    falloff: f32,
+    centre: f32,
+    _pad: [f32; 2],
 }
 
 impl FxEngine {
@@ -184,7 +180,7 @@ impl FxEngine {
         w: u32,
         h: u32,
         matte: Option<&wgpu::Texture>,
-        op: &ChromaticAberrationOp,
+        f: &ChromaticAberrationOp,
     ) -> wgpu::Texture {
         let out = work_texture(ctx, w, h, "fx-chromatic-aberration-out");
         self.dispatch_matted(
@@ -197,15 +193,14 @@ impl FxEngine {
             w,
             h,
             bytemuck::bytes_of(&ChromaticAberrationParams {
-                tints: [
-                    [op.tints[0][0], op.tints[0][1], op.tints[0][2], 0.0],
-                    [op.tints[1][0], op.tints[1][1], op.tints[1][2], 0.0],
-                    [op.tints[2][0], op.tints[2][1], op.tints[2][2], 0.0],
-                ],
-                amount: op.amount_px,
-                mix_amt: op.mix,
+                taps: f.taps,
+                count: f.count,
+                amount: f.amount_px,
+                mix_amt: f.mix,
                 matte_on: f32::from(matte.is_some()),
-                _pad1: 0.0,
+                falloff: f.falloff,
+                centre: f.centre,
+                _pad: [0.0; 2],
             }),
         );
         out
