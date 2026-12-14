@@ -4,6 +4,7 @@ mod dirs;
 pub mod fixtures;
 mod journal_queue;
 pub mod library_home;
+mod manifest;
 mod open_claim;
 pub mod pack;
 pub mod plugins;
@@ -22,7 +23,7 @@ use zip::write::SimpleFileOptions;
 use zip::{ZipArchive, ZipWriter};
 
 pub const FORMAT: &str = "lumit-project";
-pub const SCHEMA_VERSION: &str = "0.3.0";
+pub const SCHEMA_VERSION: &str = "0.5.0";
 pub const MIN_READER: &str = "0.1.0";
 
 #[derive(Debug, thiserror::Error)]
@@ -69,18 +70,6 @@ pub struct Manifest {
     pub min_reader: String,
     #[serde(flatten, default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
-}
-
-impl Manifest {
-    fn current() -> Self {
-        Self {
-            format: FORMAT.into(),
-            schema_version: SCHEMA_VERSION.into(),
-            written_by: format!("lumit {}", env!("CARGO_PKG_VERSION")),
-            min_reader: MIN_READER.into(),
-            extra: serde_json::Map::new(),
-        }
-    }
 }
 
 /// A version as its three numbers, so that two are held against each other as
@@ -418,7 +407,7 @@ pub fn save(doc: &Document, path: &Path) -> Result<(), ProjectError> {
             SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
         // Manifest MUST be the first entry.
         zip.start_file("manifest.json", opts)?;
-        zip.write_all(serde_json::to_string_pretty(&Manifest::current())?.as_bytes())?;
+        zip.write_all(serde_json::to_string_pretty(&Manifest::for_document(doc))?.as_bytes())?;
         zip.start_file("project.json", opts)?;
         zip.write_all(serde_json::to_string_pretty(doc)?.as_bytes())?;
         let file = zip.finish()?;
@@ -571,7 +560,11 @@ fn read_project<R: Read + Seek>(
         // §1). A current-schema file takes the direct path unchanged, so nothing
         // routes through `Value` needlessly.
         match semver_triple(&manifest.schema_version) {
-            Some(_) if manifest.schema_version != SCHEMA_VERSION && !MIGRATIONS.is_empty() => {
+            Some(version)
+                if MIGRATIONS
+                    .iter()
+                    .any(|entry| semver_triple(entry.from) == Some(version)) =>
+            {
                 let value = migrate(serde_json::from_str(&s)?, &manifest.schema_version);
                 serde_json::from_value(value)?
             }
@@ -599,7 +592,7 @@ pub fn migrate(value: serde_json::Value, schema_version: &str) -> serde_json::Va
 /// What every document from outside is put through once it is typed, whatever
 /// schema it was written at. Doing it again changes nothing.
 pub fn forward_migrate(doc: &mut Document) -> Result<(), ProjectError> {
-    for item in &doc.items {
+    for item in &mut doc.items {
         if let lumit_core::model::ProjectItem::Composition(comp) = item {
             // A composition's size decides every raster allocation made for it,
             // and it arrives as two plain integers out of the file's JSON. A
@@ -617,6 +610,9 @@ pub fn forward_migrate(doc: &mut Document) -> Result<(), ProjectError> {
                     height: comp.height,
                     limit: MAX_COMP_SIDE,
                 });
+            }
+            if !comp.groups.is_empty() {
+                lumit_core::group::order::GroupOrder::migrate(std::sync::Arc::make_mut(comp));
             }
         }
     }

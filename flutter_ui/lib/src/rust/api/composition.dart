@@ -60,7 +60,7 @@ import 'wire_tie.dart';
 import 'wireframes.dart';
 
 // These functions are ignored because they are not marked as `pub`: `add_at`, `add_graph_group`, `bridge_marker`, `colour_view_pair`, `commit_slide`, `commit_travels`, `commit`, `composition`, `core_marker`, `core_markers`, `dispatch`, `document`, `footage_layers`, `footage_span_and_size`, `graph_of`, `has_picture`, `insert_row`, `place_footage`, `project`, `runs_as_video`, `to_engine`
-// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
+// These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `id`, `new`, `project_id`
 
 /// Every blend mode, in the order the Timeline's dropdown shows them. The index
@@ -369,6 +369,14 @@ class BridgeCompSize {
           height == other.height;
 }
 
+enum BridgeGroupDrop {
+  before,
+  inside,
+  after,
+  outside,
+  ;
+}
+
 /// Which of the four broadcast switches a group header press moves
 /// ([`CompositionReference::set_group_switch`]). The same four switches
 /// a layer row already carries — a group press just sets them on every member
@@ -418,6 +426,12 @@ class BridgeLayerEntry {
 class BridgeLayerGroup {
   final UuidValue id;
   final String name;
+  final UuidValue? parent;
+  final int stackIndex;
+  final int depth;
+  final bool passThrough;
+  final bool canPassThrough;
+  final BridgeScalar? retime;
 
   /// Index into the theme's label palette, like a layer's own.
   final int label;
@@ -449,6 +463,12 @@ class BridgeLayerGroup {
   const BridgeLayerGroup({
     required this.id,
     required this.name,
+    this.parent,
+    required this.stackIndex,
+    required this.depth,
+    required this.passThrough,
+    required this.canPassThrough,
+    this.retime,
     required this.label,
     required this.members,
     required this.inFrame,
@@ -464,6 +484,12 @@ class BridgeLayerGroup {
   int get hashCode =>
       id.hashCode ^
       name.hashCode ^
+      parent.hashCode ^
+      stackIndex.hashCode ^
+      depth.hashCode ^
+      passThrough.hashCode ^
+      canPassThrough.hashCode ^
+      retime.hashCode ^
       label.hashCode ^
       members.hashCode ^
       inFrame.hashCode ^
@@ -481,6 +507,12 @@ class BridgeLayerGroup {
           runtimeType == other.runtimeType &&
           id == other.id &&
           name == other.name &&
+          parent == other.parent &&
+          stackIndex == other.stackIndex &&
+          depth == other.depth &&
+          passThrough == other.passThrough &&
+          canPassThrough == other.canPassThrough &&
+          retime == other.retime &&
           label == other.label &&
           members == other.members &&
           inFrame == other.inFrame &&
@@ -1110,6 +1142,11 @@ class CompositionReference {
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceCreateCaptions(
               that: this, source: source, options: options, look: look);
+
+  UuidValue createLayerGroup({required String name, UuidValue? before}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCreateLayerGroup(
+              that: this, name: name, before: before);
 
   /// **Crop comp to region of interest**: the comp's frame becomes
   /// `region`, and every unparented layer moves back by its corner so the
@@ -1945,6 +1982,11 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceDuplicate(
           that: this, separate: separate);
 
+  UuidValue duplicateLayerGroup({required UuidValue group}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceDuplicateLayerGroup(
+              that: this, group: group);
+
   /// How many frames the comp is long at its own rate — the Timeline's axis,
   /// and one past the last frame the transport can reach.
   ///
@@ -2363,20 +2405,13 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceGraphRotoStatus(
               that: this, effect: effect);
 
-  /// Fold the given layers into a new group and answer its id.
-  ///
-  /// Refused with [`BridgeError::OpError`] when they are not an unbroken run
-  /// of the stack, or when one of them is already in a group — see
-  /// [`lumit_core::group`] for why a scattered group cannot be drawn
-  /// honestly. The Timeline says so rather than rearranging the stack: a
-  /// group must never move a layer.
-  ///
-  /// The name is the caller's, so the one place that decides what an untitled
-  /// group is called is the interface, in the reader's own language.
   UuidValue groupLayers(
           {required List<UuidValue> layerIds, required String name}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceGroupLayers(
           that: this, layerIds: layerIds, name: name);
+
+  static List<String> groupPassThroughEffects() => BridgeLib.instance.api
+      .crateApiCompositionCompositionReferenceGroupPassThroughEffects();
 
   /// Whether this composition has a caption layer of its own, which is
   /// when the export dialogue asks what to do with captions.
@@ -2558,6 +2593,14 @@ class CompositionReference {
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceMoveControls(
               that: this, ids: ids, before: before, group: group);
+
+  void moveGroupEntries(
+          {required List<UuidValue> entries,
+          required UuidValue target,
+          required BridgeGroupDrop drop}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceMoveGroupEntries(
+              that: this, entries: entries, target: target, drop: drop);
 
   /// This comp's angles, when it is a multicam comp.
   BridgeMulticam? multicam() =>
@@ -2777,9 +2820,7 @@ class CompositionReference {
   /// 1 for its own: the Viewer's playback speed. Every frame is shown, and
   /// the sound is slowed with its pitch kept.
   ///
-  /// `until` is the frame the leg ends on, the end of the work area going
-  /// forwards and its start going back. Nothing past it is composited.
-  /// `None` runs to the end of the composition.
+  /// `until` ends the leg at the work area's boundary.
   void play(
           {required int from,
           required double scale,
@@ -2788,7 +2829,8 @@ class CompositionReference {
           required bool reverse,
           required int speed,
           required int slow,
-          int? until}) =>
+          int? until,
+          int? loopFrom}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferencePlay(
           that: this,
           from: from,
@@ -2798,7 +2840,8 @@ class CompositionReference {
           reverse: reverse,
           speed: speed,
           slow: slow,
-          until: until);
+          until: until,
+          loopFrom: loopFrom);
 
   /// The preview tier adaptive playback has settled on: 1 Full, 2 Half,
   /// 3 Third, 4 Quarter. Shown beside the mode so "why is it soft?" has an
@@ -2841,12 +2884,8 @@ class CompositionReference {
   /// its parent chain ([`crate::edits::link_copies`]), so the picture does
   /// not change. [`Self::precompose_splits_links`] says beforehand whether
   /// there will be any.
-  /// `group` names the layer group being pre-composed, when the command came
-  /// from a group header's *Pre-compose group*: the header's
-  /// effect stack moves onto the new Precomp layer — where it means exactly
-  /// what it meant, because a live group renders as that precompose already —
-  /// and the emptied band is ungrouped in the same batch, so one undo puts
-  /// the band, its wardrobe and the layers all back.
+  /// `group` moves the group and its descendants with their settings
+  /// into a composition of the same duration.
   LayerReference precompose(
           {required List<UuidValue> layerIds,
           required String name,
@@ -3264,6 +3303,19 @@ class CompositionReference {
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceSetGroupName(
               that: this, group: group, name: name);
+
+  void setGroupPassThrough({required UuidValue group, required bool enabled}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceSetGroupPassThrough(
+              that: this, group: group, enabled: enabled);
+
+  void setGroupRetime(
+          {required UuidValue group,
+          required bool enabled,
+          BridgeScalar? value}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceSetGroupRetime(
+              that: this, group: group, enabled: enabled, value: value);
 
   /// Set one switch on **every member** of a group, as one undo step.
   ///

@@ -102,6 +102,7 @@ import 'layer_fold_frb.dart'
         transformPath;
 import '../widgets/share_marks.dart';
 import 'timeline_extras_frb.dart' show DoubleTap, showMenuAt;
+import 'group_retime_controls_frb.dart';
 import 'timeline_metrics_frb.dart' show dimmedIf;
 import 'transform_rows_frb.dart';
 import '../state/clipboard.dart';
@@ -227,10 +228,12 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     required List<BridgeEffectInstanceInfo> effects,
     required ValueChanged<String> onAdd,
     LayerReference? layer,
+    bool Function(String)? effectFilter,
   }) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final app = Provider.of<LumitState>(context, listen: false);
     final ws = ui.workspace;
+    final catalogue = listEffects();
     final pastable = ui.clipboard.kind == ClipboardKind.effects;
     void changed() {
       app.notifyDocumentChanged();
@@ -268,7 +271,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: _addEffectRows(done, onAdd),
+                      children: _addEffectRows(done, onAdd, catalogue, accepts: effectFilter),
                     ),
                   ),
                   child: Padding(
@@ -478,9 +481,12 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     if (mounted) setState(() {});
   }
 
+  late final Set<String> _passThroughEffects;
+
   @override
   void initState() {
     super.initState();
+    _passThroughEffects = CompositionReference.groupPassThroughEffects().toSet();
     _filter.addListener(_onFilter);
     // `Enter` renames the selected effect — registered on the
     // hardware keyboard like every panel command; stands down for modals,
@@ -1447,12 +1453,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         for (final g in ui.model.groups) {
           if (g.id == groupId) group = g;
         }
-        // The carrier member is the write road: the engine's shared instance
-        // lookup routes a group instance from any of the comp's layers.
-        final carrier = group == null || group.members.isEmpty
-            ? null
-            : ui.model.byId(group.members.first);
-        if (group == null || carrier == null) {
+        if (group == null) {
           // Fall back to the layer subject on the next frame — clearing here
           // inside build would notify mid-build.
           return _lastLayer == null
@@ -1463,17 +1464,35 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                 )
               : _body(context, comp, _lastLayer!);
         }
-        final layer = carrier.layer;
         final g = group;
         final gid = g.id;
+        final layer = (g.members.isEmpty ? ui.model.layers.firstOrNull
+            : ui.model.byId(g.members.first))?.layer;
         _effects.groupStack = () => comp.getGroupEffects(group: gid);
         _effects.clipStack = null;
+        final bool Function(String)? filter = g.passThrough
+            ? _passThroughEffects.contains
+            : null;
         void addToGroup(String name) {
           try {
             comp.addGroupEffect(group: gid, name: name);
           } catch (_) {
+            context.read<LumitState>().postNotice(l10n.groupEffectRefused);
           }
-          ui.model.refresh();
+          ui.model.refreshIfMoved();
+        }
+        final styles = {for (final style in offeredStyles()) style.name: engineLabel(style.label)};
+        final worn = {for (final fx in g.effects) if (styles.containsKey(fx.name)) fx.name};
+        final effects = g.effects.where((fx) => !worn.contains(fx.name)).toList();
+
+        Widget card(int index) {
+          final fx = g.effects[index];
+          if (layer != null) return _groupEffectCard(context, ui, comp, layer, g, index);
+          return Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+            child: Text(styles[fx.name] ?? effectLabelOf(fx.name),
+                style: ThemeScope.of(context).theme.body),
+          );
         }
 
         return Column(
@@ -1482,17 +1501,14 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
             _Header(
               layerName: g.name,
               onAdd: addToGroup,
+              effectFilter: filter,
               onMenu: (at) => _showStackMenu(context, at,
-                  effects: g.effects, onAdd: addToGroup),
+                  effects: g.effects, onAdd: addToGroup, effectFilter: filter),
             ),
             Expanded(
               child: DragTarget<EffectDragData>(
-                onAcceptWithDetails: (details) {
-                  try {
-                    comp.addGroupEffect(group: gid, name: details.data.name);
-                  } catch (_) {}
-                  ui.model.refresh();
-                },
+                onWillAcceptWithDetails: (details) => filter?.call(details.data.name) ?? true,
+                onAcceptWithDetails: (details) => addToGroup(details.data.name),
                 builder: (context, candidate, _) => DropZone(
                   weight: 1,
                   wash: 0.06,
@@ -1503,13 +1519,28 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                     onTap: ui.clearEffectSelection,
                     onSecondaryTapUp: (d) => _showStackMenu(
                         context, d.globalPosition,
-                        effects: g.effects, onAdd: addToGroup),
+                        effects: g.effects, onAdd: addToGroup, effectFilter: filter),
                     child: ListView(
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       children: [
-                        if (g.effects.isEmpty) _EmptyStack(onAdd: addToGroup),
+                        GroupHeaderControls(comp: comp, group: g),
+                        if (effects.isEmpty) _EmptyStack(onAdd: addToGroup, effectFilter: filter),
                         for (var i = 0; i < g.effects.length; i++)
-                          _groupEffectCard(context, ui, comp, layer, g, i),
+                          if (!worn.contains(g.effects[i].name)) card(i),
+                        _groupHeading(context, 'group-styles-$gid', l10n.foldStyles,
+                          trailing: Builder(builder: (button) => HouseButton(
+                            small: true,
+                            frameless: true,
+                            onPressed: worn.length == styles.length ? null
+                                : () => _addStyleMenu(button, worn, addToGroup),
+                            child: LumitTooltip(message: l10n.tipAddLayerStyle,
+                              child: glyph.LumitIcon(LumitIcons.addEffect, size: 12,
+                                colour: ThemeScope.of(button).theme.textMuted)),
+                          )),
+                        ),
+                        if (_isOpen('group-styles-$gid'))
+                          for (var i = 0; i < g.effects.length; i++)
+                            if (worn.contains(g.effects[i].name)) card(i),
                       ],
                     ),
                   ),
@@ -1893,7 +1924,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
           behavior: HitTestBehavior.opaque,
           onTap: () => _toggle(storageKey),
           child: Padding(
-            padding: const EdgeInsetsDirectional.fromSTEB(4, 8, 10, 2),
+            padding: EdgeInsetsDirectional.fromSTEB(
+                10 + (fxStopwatchColumn - iconSize) / 2, 8, 10, 2),
             child: Row(
               children: [
                 TwirlTurn(
@@ -1949,7 +1981,13 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
           small: true,
           padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
           onPressed: worn.length < offeredStyles().length
-              ? () => _addStyleMenu(context, ui, layer, worn)
+              ? () => _addStyleMenu(context, worn, (name) {
+                    try {
+                      layer.addStyle(name: name);
+                    } catch (_) {}
+                    context.read<LumitState>().notifyDocumentChanged();
+                    ui.model.refresh();
+                  })
               : null,
           child: glyph.LumitIcon(LumitIcons.addEffect,
               size: 12,
@@ -1961,8 +1999,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     );
   }
 
-  void _addStyleMenu(BuildContext context, LumitUiState ui,
-      LayerReference layer, Set<String> worn) {
+  void _addStyleMenu(BuildContext context, Set<String> worn,
+      ValueChanged<String> add) {
     final box = context.findRenderObject() as RenderBox?;
     final at = box == null
         ? Offset.zero
@@ -1986,16 +2024,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                   key: ValueKey<String>('fx-add-style-${style.name}'),
                   onPressed: () {
                     close(null);
-                    try {
-                      layer.addStyle(name: style.name);
-                    } catch (_) {
-                      // The style arrived from somewhere else between the menu
-                      // opening and the row being chosen; a thrown error about
-                      // a style the layer now has helps nobody.
-                    }
-                    Provider.of<LumitState>(context, listen: false)
-                        .notifyDocumentChanged();
-                    ui.model.refresh();
+                    add(style.name);
                   },
                   child: Text(engineLabel(style.label)),
                 ),
@@ -2548,6 +2577,7 @@ class _Header extends StatelessWidget {
 
   /// Where the add button adds to. An overlap has no stack to add to.
   final ValueChanged<String>? onAdd;
+  final bool Function(String)? effectFilter;
 
   final ValueChanged<Offset> onMenu;
 
@@ -2559,6 +2589,7 @@ class _Header extends StatelessWidget {
     this.clipOn,
     this.mark,
     this.onAdd,
+    this.effectFilter,
     required this.onMenu,
     this.filter,
     this.onFilter,
@@ -2625,7 +2656,7 @@ class _Header extends StatelessWidget {
                 small: true,
                 frameless: true,
                 padding: const EdgeInsets.all(1),
-                onPressed: () => showAddEffectMenu(buttonContext, add),
+                onPressed: () => showAddEffectMenu(buttonContext, add, accepts: effectFilter),
                 child: glyph.LumitIcon(LumitIcons.addEffect,
                     size: iconSize, colour: t.textSecondary),
               ),
@@ -2638,7 +2669,8 @@ class _Header extends StatelessWidget {
 
 class _EmptyStack extends StatelessWidget {
   final ValueChanged<String> onAdd;
-  const _EmptyStack({required this.onAdd});
+  final bool Function(String)? effectFilter;
+  const _EmptyStack({required this.onAdd, this.effectFilter});
 
   @override
   Widget build(BuildContext context) {
@@ -2652,7 +2684,7 @@ class _EmptyStack extends StatelessWidget {
           builder: (button) => HouseButton(
             key: const ValueKey('fx-empty-add'),
             small: true,
-            onPressed: () => showAddEffectMenu(button, onAdd),
+            onPressed: () => showAddEffectMenu(button, onAdd, accepts: effectFilter),
             child: Text(t.propertyCase(l10n.addEffect)),
           ),
         ),
@@ -2675,12 +2707,13 @@ class _EmptyStack extends StatelessWidget {
 /// one Audio key, and a menu that asked where an entry came from would offer
 /// half of them.
 Future<void> showAddEffectMenu(BuildContext context, ValueChanged<String> onAdd,
-    {String? category}) async {
+    {String? category, bool Function(String)? accepts}) async {
   final box = context.findRenderObject();
   if (box is! RenderBox) return;
   // Dropped from the button's left edge so a wide menu opens back across the
   // panel rather than off its right side.
   final origin = box.localToGlobal(Offset(0, box.size.height + 4));
+  final catalogue = listEffects();
   await showLumitPopup<void>(
     context: context,
     position: origin,
@@ -2689,20 +2722,22 @@ Future<void> showAddEffectMenu(BuildContext context, ValueChanged<String> onAdd,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: _addEffectRows(() => close(null), onAdd, category: category),
+        children: _addEffectRows(() => close(null), onAdd, catalogue, category: category, accepts: accepts),
       ),
     ),
   );
 }
 
 List<Widget> _addEffectRows(VoidCallback close, ValueChanged<String> onAdd,
-    {String? category}) {
+    List<BridgeEffectInfo> catalogue,
+    {String? category, bool Function(String)? accepts}) {
   // Grouped in schema order, so the headings come out in the order the engine
   // declares. Within a heading the effects are sorted by name below.
   final grouped = <String, List<BridgeEffectInfo>>{};
   final headings = <String, String>{};
-  for (final e in listEffects()) {
+  for (final e in catalogue) {
     if (category != null && e.category != category) continue;
+    if (accepts != null && !accepts(e.name)) continue;
     grouped.putIfAbsent(e.category, () => []).add(e);
     // A plugin group can arrive unheaded — audio plugins always do, an OFX
     // one that declared no grouping can — and a submenu with a blank name is

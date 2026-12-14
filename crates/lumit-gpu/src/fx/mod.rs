@@ -488,9 +488,10 @@ impl FxEngine {
             .store(deferred, std::sync::atomic::Ordering::Relaxed);
     }
 
-    /// Forget everything this engine remembers between frames — flare bakes,
-    /// compiled custom shaders, their counts — so an engine handed on
-    /// ([`crate::SharedGpu`]) gives the next renderer what a new engine would.
+    pub fn drop_project_textures(&mut self) {
+        self.haze.drop_textures();
+    }
+
     pub fn reset(&self) {
         self.lens_flare.reset();
         self.lens_blur_bakes.reset();

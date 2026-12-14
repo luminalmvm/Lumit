@@ -1241,6 +1241,8 @@ class _LumitAppViewState extends State<LumitAppView> {
       case 'layer.group':
         if (comp == null) {
           handled = false;
+        } else if (ui.selectedLayers.value.isEmpty) {
+          newLayerFrb(context, ui, comp, 'layer.new.group');
         } else if (groupSelectedLayers(
           comp: comp,
           layerIds: [
@@ -1512,7 +1514,7 @@ class _LumitAppViewState extends State<LumitAppView> {
         // layers boxed in the Viewer, Delete taking one of them would be a
         // surprise every time.
         final layers = ui.selectedLayers.value;
-        if (layers.isEmpty) {
+        if (layers.isEmpty && !emptyGroupSelected(ui)) {
           handled = false;
         } else {
           deleteLayersFrb(state, ui, layers);

@@ -1,43 +1,16 @@
-//! **Layer groups** (docs/03-DATA-MODEL.md §5.4): a named fold in the
-//! Timeline's outline that gathers a run of layers under one row.
-//!
-//! In plain terms: a comp with forty layers in it is a comp nobody can read.
-//! A group is a labelled band you drop over a handful of them — "the lower
-//! third", "the background plates" — with a triangle on it. Twirl it shut and
-//! those layers fold away behind a single row; twirl it open and they are back
-//! exactly where they were. That is the whole of it. **Nothing about the
-//! picture changes while the header carries no effects**: the layers render in
-//! the same order, with the same blends and the same mattes, whether the group
-//! is open, shut, or never made. Drop effects on the header
-//! ([`LayerGroup::effects`], docs/impl/group-effects.md) and the group
-//! renders as an implicit per-frame precompose — the members composited alone,
-//! the header's stack run on that one picture — which is the only frame on
-//! which grouping is allowed to change anything.
-//! Lumit already has a tool that *does* change the picture by collapsing
-//! layers — Precompose, which packs them into a comp of their own — and the
-//! two sit side by side deliberately: the group is the cheap organisational
-//! fold, Precompose is the render-level one, and the group's own menu offers
-//! Precompose so the second is one click from the first.
-//!
-//! **Membership is a list on the composition, not a mark on each layer.** A
-//! group names the layers it holds; a layer knows nothing about it. That is
-//! the shape the project already uses for a project item's label colour
-//! (`Project::item_labels`) and for its proxies, and it is what keeps grouping
-//! out of every path that reads a layer for the picture: no render walk, no
-//! frame key and no import mapping had to learn a new field.
-//!
-//! **Nothing is policed.** A named layer that has since been deleted, or
-//! dragged out of the middle of its group's run, is not an error to repair —
-//! it is read as no longer in the group, the same degrade-not-fault rule
-//! [`crate::model::Layer::matte`] and `parent` already follow. See
-//! [`drawn_members`] for exactly what "still in the group" means.
-//!
-//! Everything here works on the **stack's ids** rather than on `Layer`s: the
-//! only thing a group cares about is which layer sits where, and taking ids
-//! keeps this module out of the layer's business entirely.
+//! Layer groups keep their position and direct membership beside the composition's layer stack.
 
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
+
+pub mod order;
+pub mod retime;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GroupPosition {
+    pub parent: Option<Uuid>,
+    pub index: usize,
+}
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct LayerGroup {
@@ -49,9 +22,13 @@ pub struct LayerGroup {
     /// be given one colour between them. 0 by default; purely organisational.
     #[serde(default)]
     pub label: u8,
-    /// The layers this group holds, in no required order — [`drawn_members`]
-    /// puts them in stack order, because the stack is the only order that
-    /// means anything here.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<GroupPosition>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub pass_through: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub retime: Option<crate::anim::Property>,
+    /// Direct layer members in stack order.
     pub members: Vec<Uuid>,
     /// The header's effect stack (docs/impl/group-effects.md). Same shape as
     /// `Layer::effects`. Empty = the organisational group: invisible to the
@@ -68,6 +45,11 @@ pub struct LayerGroup {
 #[must_use]
 pub fn header_live(group: &LayerGroup) -> bool {
     group.effects.iter().any(|e| e.enabled)
+}
+
+pub fn supports_pass_through(name: &str) -> bool {
+    matches!(name, "blur" | "exposure" | "fill" | "glow" | "invert")
+        || crate::fx::styles::style_index(name).is_some()
 }
 
 /// The members a group **actually draws over**: the longest unbroken run of
@@ -112,7 +94,13 @@ pub fn drawn_members(stack: &[Uuid], group: &LayerGroup) -> Vec<Uuid> {
 pub fn group_of(stack: &[Uuid], groups: &[LayerGroup], layer: Uuid) -> Option<Uuid> {
     groups
         .iter()
-        .find(|g| drawn_members(stack, g).contains(&layer))
+        .find(|g| {
+            if g.position.is_some() {
+                g.members.contains(&layer)
+            } else {
+                drawn_members(stack, g).contains(&layer)
+            }
+        })
         .map(|g| g.id)
 }
 
@@ -157,6 +145,9 @@ mod tests {
             id: Uuid::from_u128(999),
             name: "G".into(),
             label: 0,
+            position: None,
+            pass_through: false,
+            retime: None,
             members: ids(members),
             effects: Vec::new(),
         }

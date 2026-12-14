@@ -164,7 +164,9 @@ void commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     final next =
         replace ? edited : keptUnderExpression(channel.scalar, edited);
     final layerId = channel.entry.layer.internallayerId.toString();
-    if (channel.prop != null) {
+    if (channel.groupRetime case (final comp, final id)) {
+      comp.setGroupRetime(group: id, enabled: true, value: next);
+    } else if (channel.prop != null) {
       final slot = transforms[layerId] ??= (channel.entry.layer, [], []);
       slot.$2.add(channel.prop!);
       slot.$3.add(next);

@@ -1,25 +1,22 @@
-// Where a comp's layer groups land on its rows.
-//
-// `groupFolds` is the whole of the Timeline's own grouping logic: which layer
-// carries a group's header row, and which layers a shut fold takes off the
-// list. Everything else about a group is the engine's — the run it draws over,
-// its combined span, its switch faces — so this is what there is to check, and
-// it is pure, which is why it is checked here rather than by clicking in a
-// widget tree (the rule timeline_rows_test.dart follows).
-
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/panels/timeline_metrics_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:uuid/uuid.dart';
 
-final _layers = [
-  for (var i = 1; i <= 4; i++)
-    UuidValue.fromString('0000000$i-0000-4000-8000-000000000000'),
-];
+UuidValue id(int n) =>
+    UuidValue.fromString('${n.toString().padLeft(8, '0')}-0000-4000-8000-000000000000');
 
-BridgeLayerGroup _group(String id, List<UuidValue> members) => BridgeLayerGroup(
-      id: UuidValue.fromString(id),
-      name: 'Titles',
+BridgeLayerGroup group(int number, int start, List<UuidValue> members,
+    {UuidValue? parent}) =>
+    BridgeLayerGroup(
+      id: id(number),
+      name: 'Group',
+      parent: parent,
+      stackIndex: start,
+      depth: parent == null ? 0 : 1,
+      passThrough: true,
+      canPassThrough: true,
+      retime: null,
       label: 0,
       members: members,
       inFrame: 0,
@@ -31,35 +28,17 @@ BridgeLayerGroup _group(String id, List<UuidValue> members) => BridgeLayerGroup(
       effects: const [],
     );
 
-const _gid = 'aaaaaaaa-0000-4000-8000-000000000000';
-
 void main() {
-  group('A group hangs its header on its topmost member', () {
-    test('a shut group hides every member but the one carrying the header', () {
-      final folds = groupFolds(
-        groups: [
-          _group(_gid, [_layers[1], _layers[2], _layers[3]])
-        ],
-        folded: {_gid},
-      );
-      // The carrier stays in the row list — it is what the header is drawn on —
-      // and its own body stands down instead.
-      expect(folds.headers.keys, [_layers[1].toString()]);
-      expect(folds.headers[_layers[1].toString()]!.folded, isTrue);
-      expect(folds.hidden,
-          {_layers[2].toString(), _layers[3].toString()});
-      expect(folds.hidden, isNot(contains(_layers[1].toString())));
-    });
-
-    test('a group whose layers are all gone draws no row at all', () {
-      // The engine answers an empty member list for a group nothing resolves
-      // to; there is no row to hang a header on, and nothing to hide.
-      final folds = groupFolds(
-        groups: [_group(_gid, const [])],
-        folded: {_gid},
-      );
-      expect(folds.headers, isEmpty);
-      expect(folds.hidden, isEmpty);
-    });
+  test('nesting and empty groups preserve the engine order at one stack index', () {
+    final folds = groupFolds(groups: [
+      group(1, 0, [id(10)]),
+      group(2, 0, const [], parent: id(1)),
+      group(3, 0, [id(10)], parent: id(1)),
+      group(4, 1, const []),
+    ], folded: {});
+    expect(folds.headers[0]!.map((header) => header.group.id), [id(1), id(2), id(3)]);
+    expect(folds.headers[1]!.single.group.id, id(4));
+    expect(folds.depthChanges, {0: 2, 1: -2});
+    expect(folds.hidden, isEmpty);
   });
 }

@@ -272,6 +272,7 @@ impl Pull {
 /// the builder hands an unchanged rack again ([`Self::adopt`]).
 pub struct RackPuller {
     rate: u32,
+    pub(crate) looping: Option<Arc<crate::looping::Span>>,
     offline: bool,
     racks: Vec<Pull>,
     seen: u64,
@@ -286,6 +287,7 @@ impl RackPuller {
         Self {
             rate,
             offline,
+            looping: None,
             racks: Vec::new(),
             seen: 0,
             missed: 0,
@@ -423,8 +425,25 @@ impl RackPuller {
         if let Some(rest) = input.get_mut(before * 2..) {
             if !rest.is_empty() {
                 let from = (at + before as i64) as usize;
-                let missed = plan.mix_block(from, rest, &mut work, self, None, Some(node));
-                self.missed += missed;
+                let looping = self.looping.clone();
+                let mut logical = from;
+                let mut remaining = rest;
+                while !remaining.is_empty() {
+                    let (source, available) = looping
+                        .as_ref()
+                        .map_or((logical, remaining.len() / 2), |span| span.block(logical));
+                    let len = remaining.len().min(available * 2);
+                    let (output, tail) = remaining.split_at_mut(len);
+                    let mut racks = LoopRacks {
+                        puller: self,
+                        offset: logical - source,
+                    };
+                    let missed =
+                        plan.mix_block(source, output, &mut work, &mut racks, None, Some(node));
+                    self.missed += missed;
+                    remaining = tail;
+                    logical += len / 2;
+                }
             }
         }
         let processed = stream
@@ -444,6 +463,25 @@ impl RackPuller {
         pull.work = Some(work);
         pull.input = input;
         pull.output = output;
+    }
+}
+
+struct LoopRacks<'a> {
+    puller: &'a mut RackPuller,
+    offset: usize,
+}
+
+impl RackSource for LoopRacks<'_> {
+    fn output(
+        &mut self,
+        plan: &MixPlan,
+        rack: u16,
+        start: usize,
+        input: &[f32],
+        out: &mut [f32],
+    ) -> bool {
+        self.puller
+            .output(plan, rack, start.saturating_add(self.offset), input, out)
     }
 }
 
@@ -664,6 +702,18 @@ mod tests {
                     plan.racks.len(),
                     s[0]
                 );
+            }
+            let mut looped = RackPuller::new(rate, false);
+            looped.looping = Some(Arc::new(crate::looping::Span {
+                first: 1_000,
+                end: 2_000,
+            }));
+            let mut out = vec![0.0; 2_000 * 2];
+            let last = (plan.racks.len() - 1) as u16;
+            assert!(looped.output(&plan, last, 1_800, &[], &mut out));
+            for (f, sample) in out.chunks_exact(2).enumerate() {
+                let want = if f == 200 || f == 1_200 { 0.5 } else { 0.0 };
+                assert!((sample[0] - want).abs() < 1e-6, "looped rack frame {f}");
             }
         }
     }

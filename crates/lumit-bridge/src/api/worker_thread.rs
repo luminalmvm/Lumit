@@ -22,6 +22,8 @@ use views::{close_view, ground_of, set_view, viewed_kept, viewed_through, Viewed
 #[cfg(target_arch = "wasm32")]
 use web::{sample_pixels, trace_scope};
 
+#[cfg(not(target_arch = "wasm32"))]
+mod adaptive_preview;
 mod ahead;
 mod cut;
 mod dropper;
@@ -29,6 +31,7 @@ mod frame_watch;
 mod item;
 mod over_budget;
 mod panics;
+mod playback_clock;
 #[cfg(any(windows, target_os = "macos"))]
 mod resolve;
 mod scope;
@@ -809,12 +812,17 @@ const MAX_UNPARKED: usize = 32;
 /// disk→RAM→VRAM ahead of the playhead").
 #[frb(ignore)]
 fn collect_disk_loads(state: &mut WorkerState) {
-    // While playing, one a turn. A queue of them taken in one go was tens of
-    // milliseconds of uploads between two pictures, and the rest are collected
-    // a turn later all the same.
-    let most = if card_backed_up(&state.renderer) {
-        // Left in the queue until the card can take them without losing
-        // what they push off it.
+    let present_due = state.playback.as_ref().is_some_and(|playback| {
+        matches!(playback.mode, BridgePlaybackMode::Adaptive)
+            && playback.pre_rolled
+            && playback.ring.front().is_some_and(|(frame, _)| {
+                let room = std::time::Duration::from_secs_f64(0.75 / playback.fps);
+                playback
+                    .wait_until_present(&[*frame])
+                    .is_none_or(|wait| wait < room)
+            })
+    });
+    let most = if present_due || card_backed_up(&state.renderer) {
         0
     } else if state.playback.is_some() {
         1
@@ -1386,7 +1394,6 @@ fn card_backed_up(renderer: &lumit_render::headless::HeadlessRenderer) -> bool {
     !renderer.frame_texture_fits(one) && renderer.demotions_saturated()
 }
 
-/// Whether any tier holds the frame named `key`: the card, memory or disk.
 #[frb(ignore)]
 fn held_in_a_tier(
     renderer: &lumit_render::headless::HeadlessRenderer,
@@ -1423,12 +1430,6 @@ fn still_quality(scale: f32) -> lumit_render::plan::Quality {
     quality_for(scale)
 }
 
-/// The quality one **playback** frame is made and named under: the run's scale,
-/// coarsened by the adaptive tier when the run is Adaptive.
-///
-/// `tier` is passed rather than read so the trade is visible at the call site,
-/// where the cost it explains is measured — and so the distinction from
-/// [`still_quality`] can be tested without a global.
 #[frb(ignore)]
 fn playback_quality(
     scale: f32,
@@ -2166,6 +2167,7 @@ pub struct PlayRequest {
     /// Without it the frames past the end of a loop were composited every
     /// time round and never shown.
     pub until: Option<u64>,
+    pub loop_from: Option<u64>,
     /// The document the mix is to be built from, snapshotted where play was
     /// asked for rather than read on this thread — the mix must be of the comp
     /// as it was when the button was pressed. The sound itself is started here,
@@ -2259,6 +2261,7 @@ struct Playback {
     /// and ends where the leg before it did. Nobody says a run loops, the
     /// frontend simply asks for the same leg again.
     loops_to: Option<u64>,
+    loop_from: Option<u64>,
     /// How far into the next lap the tiers have been climbed for.
     turn_lined_to: Option<u64>,
     /// The mix waiting for the sound to be started, once the picture has
@@ -2299,20 +2302,11 @@ struct Playback {
 }
 
 impl Playback {
-    /// The sound has just been moved: leave its clock alone for a moment.
     fn settle_audio(&mut self) {
         const SETTLE: std::time::Duration = std::time::Duration::from_millis(100);
         self.audio_settles = Some(web_time::Instant::now() + SETTLE);
     }
 
-    /// Print where a playback frame's time is going, at most every couple of
-    /// seconds — the stopwatch docs/TODO.md's "measure first" asks for before
-    /// the shared-texture present is rebuilt around GPU-side sync. The present
-    /// number is the one that decides it: it is the copy PLUS the full-queue
-    /// wait (`Maintain::Wait`) plus the D3D11 hop, so a present p95 of a
-    /// fraction of a millisecond says the rebuild would buy nothing, and one
-    /// of several says it is the next job. One line per interval is far below
-    /// the console traffic the worker already allows itself for errors.
     fn report_pace(&mut self) {
         const PACE_REPORT_EVERY: std::time::Duration = std::time::Duration::from_secs(2);
         if self.pace_reported.elapsed() < PACE_REPORT_EVERY {
@@ -2331,9 +2325,6 @@ impl Playback {
 
     /// Where playback has actually got to, in seconds.
     ///
-    /// The audio clock is master once a mix is loaded; until then — while it is
-    /// still decoding, or on a machine with no sound device — the wall clock
-    /// stands in, so silence never stops the picture.
     fn elapsed_seconds(&self) -> f64 {
         // The sound is this run's own only once the run has started it and
         // the start has landed. Before that the clock may still be reading
@@ -2343,7 +2334,11 @@ impl Playback {
             && self
                 .audio_settles
                 .is_none_or(|at| web_time::Instant::now() >= at);
-        match clock_seconds() {
+        match if self.loop_from.is_some() {
+            playback_clock::seconds(true)
+        } else {
+            clock_seconds()
+        } {
             Some(seconds) if ours => seconds * f64::from(self.slow),
             _ => self.started.elapsed().as_secs_f64() + self.from as f64 / self.fps,
         }
@@ -2423,28 +2418,6 @@ impl Playback {
             || self.started.elapsed() >= PRE_ROLL_BUDGET
     }
 
-    /// Which queued frame to present now — an index into `queued` (the ring's
-    /// frame numbers, oldest first) — or `None` while nothing is due yet.
-    ///
-    /// **This is what keeps playback at the composition's rate.** Renders are
-    /// free to run ahead into the ring; the PRESENT is what the user sees, so
-    /// the present is what paces. Without this gate a comp cheaper than
-    /// realtime would play as fast as the renderer managed — the frontend's
-    /// `Ticker` used to supply the pacing for free by only asking once per
-    /// vsync, and losing it made a 60 fps comp play at several hundred.
-    ///
-    /// * **Every-frame** shows every frame in order (the mode's promise), so it
-    ///   is always the front — but no sooner than its due time on the present
-    ///   grid ([`crate::playback::next_present_due`]). It may fall behind (a
-    ///   heavy comp plays slow); it is never allowed to run ahead, however
-    ///   full the cache fills the ring ("replays at full speed" means the
-    ///   comp's own rate). The grid, not a stopwatch from the last actual
-    ///   present: a stopwatch added every scrap of loop lateness to every
-    ///   frame, so a 60 fps comp could never actually play at 60.
-    /// * **Adaptive** keeps time: the NEWEST queued frame the clock has
-    ///   reached (docs/impl/playback-scheduler.md §4). The caller drops the
-    ///   older entries — the clock has passed them, and showing them would
-    ///   mean playing late pictures instead of the current one.
     fn present_choice(&self, queued: &[u64]) -> Option<usize> {
         if queued.is_empty() {
             return None;
@@ -2488,17 +2461,6 @@ impl Playback {
         }
     }
 
-    /// The next frame to render, or `None` when playback has run off the end.
-    ///
-    /// The mode difference, and the policy that used to live in Dart:
-    ///
-    /// * **Every-frame** never skips — that is the mode's entire promise, since
-    ///   the point of it is to render and cache every frame at full quality
-    ///   however long that takes. It simply counts.
-    /// * **Adaptive** keeps time, so it never schedules a frame the clock has
-    ///   already passed — it jumps to where playback actually is. Running
-    ///   *ahead* of the clock is fine now (that is what the ring is for);
-    ///   how far ahead is [`Self::capacity`]'s business, not this one's.
     fn advance(&mut self) -> Option<u64> {
         if !self.has_more() {
             return None;
@@ -2531,6 +2493,10 @@ impl Playback {
         // A shuttle strides over frames and a clock can run past them, and
         // either would end the leg without showing its last frame. The
         // frontend's loop turns on seeing the end, so every leg is held to it.
+        if self.loop_from.is_some() {
+            self.next = frame.saturating_add(1);
+            return Some(frame);
+        }
         let frame = frame.min(self.last);
         self.next = if frame < self.last {
             (frame + self.speed).min(self.last)
@@ -2542,19 +2508,23 @@ impl Playback {
 
     /// Whether the leg has frames left to render.
     fn has_more(&self) -> bool {
-        !self.ended && self.next <= self.last
+        !self.ended && (self.loop_from.is_some() || self.next <= self.last)
     }
 
-    /// What the last frame really cost, for the realtime controller.
-    ///
-    /// `busy` is what the worker itself measured — render plus hand-off. When
-    /// playback is keeping up that is the honest number and lets the tier climb
-    /// back. When frames are being skipped it is an *under*-estimate by
-    /// definition: the skip proves the round trip took longer than its budget,
-    /// and the part the worker cannot see is exactly the part that made it so.
-    /// One skipped frame means the last one took about two budgets, two means
-    /// about three, and so on — which is the cost to report if the tier is ever
-    /// to come down over work the worker is blind to.
+    fn audio_span(&self) -> Option<(f64, f64)> {
+        self.loop_from
+            .map(|first| (first as f64 / self.fps, (self.last + 1) as f64 / self.fps))
+    }
+
+    fn source_frame(&self, frame: u64) -> u64 {
+        match self.loop_from {
+            Some(first) if frame > self.last => {
+                first + (frame - self.last - 1) % (self.last - first + 1)
+            }
+            _ => frame,
+        }
+    }
+
     fn observed_cost(&self, busy: f64) -> f64 {
         let budget = 1.0 / self.fps;
         if self.skipped == 0 {
@@ -2565,22 +2535,21 @@ impl Playback {
     }
 }
 
-/// Start the sound for `comp` at `start` seconds, from the snapshot playback
-/// captured. A build with no media support has nothing to start.
 #[frb(ignore)]
 fn start_audio(
     comp: Uuid,
     start: f64,
     document: Option<std::sync::Arc<lumit_core::model::Document>>,
     slow: u32,
+    looping: Option<(f64, f64)>,
 ) {
     let Some(document) = document else {
         return;
     };
     #[cfg(feature = "media")]
-    crate::audio::play(comp, start, document, slow);
+    crate::audio::play_in(comp, start, document, slow, looping);
     #[cfg(not(feature = "media"))]
-    let _ = (comp, start, document, slow);
+    let _ = (comp, start, document, slow, looping);
 }
 
 /// Bring the sound up to date with an edit that landed while `playback` runs:
@@ -2613,7 +2582,7 @@ fn refresh_audio(playback: &mut Playback, document: &std::sync::Arc<lumit_core::
                 .front()
                 .map_or(playback.next, |(frame, _)| *frame);
             let start = playback.sound_at(frame as f64 / playback.fps + heard_late());
-            crate::audio::play(comp, start, document, playback.slow);
+            crate::audio::play_in(comp, start, document, playback.slow, playback.audio_span());
             playback.settle_audio();
         }
     }
@@ -2621,18 +2590,9 @@ fn refresh_audio(playback: &mut Playback, document: &std::sync::Arc<lumit_core::
     let _ = document;
 }
 
-/// Where the sound has got to, in seconds, or `None` when there is no mix to
-/// follow. The audio module's own clock — read here rather than in Dart so the
-/// frame it implies is chosen next to the renderer that has to make it.
 #[frb(ignore)]
 fn clock_seconds() -> Option<f64> {
-    #[cfg(feature = "media")]
-    {
-        let (seconds, playing, loaded) = crate::audio::clock();
-        (loaded && playing).then_some(seconds)
-    }
-    #[cfg(not(feature = "media"))]
-    None
+    playback_clock::seconds(false)
 }
 
 /// Keep the sound level with the picture, in every-frame playback.
@@ -3130,9 +3090,9 @@ fn build_viewer_renderer(
     // the frame rather than inside it: picking a lens shows the lens
     // before it and swaps the new one in when the optics are done, instead of
     // stopping the picture for about half a second. The exporter builds its
-    // own renderer and never asks for this, so an export still bakes exactly
-    // and is bit-for-bit what it was.
+    // own renderer and keeps its synchronous bake.
     renderer.set_deferred_flare_bakes(true);
+    renderer.copy_viewer_readbacks_in_background();
     renderer.file_repeated_effect_outputs(true);
     // A frame that can never fit the memory budget is not drawn here but
     // said ([`over_budget::tell`]). An export draws it anyway.
@@ -3517,9 +3477,30 @@ fn worker_loop(
                 return true;
             }
         }
-        // The device and engines outlive the project, and the next worker takes
-        // them rather than building its own.
         if let Some(set) = state.take().and_then(|state| state.renderer.into_engines()) {
+            #[cfg(windows)]
+            {
+                set.ctx.settle();
+                if std::env::var_os("LUMIT_DIAG_PARKED_GPU").is_some() {
+                    let report = set.ctx.device.generate_allocator_report();
+                    note!(
+                        "Parked GPU: {:?} bytes, {:?} objects",
+                        set.ctx.allocator_bytes(),
+                        set.ctx.live_objects()
+                    );
+                    if let Some(report) = report {
+                        note!(
+                            "Parked blocks: {:?}",
+                            report
+                                .blocks
+                                .iter()
+                                .map(|b| (b.size, b.allocations.clone()))
+                                .collect::<Vec<_>>()
+                        );
+                        note!("Parked allocations: {:?}", report.allocations);
+                    }
+                }
+            }
             ENGINES.lock().unwrap_or_else(|e| e.into_inner()).parked = Some(set);
         }
         false
@@ -3689,16 +3670,6 @@ fn one_turn(
     Turn::Continue
 }
 
-/// One turn of the playback scheduler, if playback is running
-/// (docs/impl/playback-scheduler.md §5).
-///
-/// Each turn does at most one piece of work — present a due frame, or render
-/// one frame ahead into the ring, or sleep a short bounded slice — so a stop
-/// or a seek arriving mid-playback is seen between pieces rather than after
-/// the whole run. Renders and presents are decoupled: renders fill the ring as
-/// fast as the machine allows (up to `capacity()` frames ahead), presents pace
-/// against the clock, and the ring between them is the slack that lets one
-/// expensive frame spend what the cheap frames before it banked.
 #[frb(ignore)]
 fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
     // File whatever the decode-ahead thread has finished into the renderer's
@@ -3719,7 +3690,13 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
             // them would have adaptive skip straight over the frames just
             // banked. A silent leg needs the baseline too.
             playback.started = web_time::Instant::now();
-            start_audio(playback.comp.id, start, document, playback.slow);
+            start_audio(
+                playback.comp.id,
+                start,
+                document,
+                playback.slow,
+                playback.audio_span(),
+            );
             playback.settle_audio();
         }
         shuttle::follow(playback);
@@ -3775,6 +3752,7 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
                 .then(|| period * 1.5 - late.map_or(0.0, |l| l.as_secs_f64()))
                 .filter(|room| *room > period);
             let program = playback.comp.id;
+            let frame = playback.source_frame(frame);
             present_ring_frame(&mut state.renderer, frame, &prepared, stream, playback.view);
             // What the hand-off cost, and the sparse pace line it feeds — the
             // number that says whether the present's full-queue wait is worth
@@ -3858,21 +3836,12 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
             // BGRA on the Windows shared-texture path (ANGLE only opens BGRA
             // surfaces); RGBA everywhere else.
             let bgra = zero_copy_wants_bgra();
-            // The config the document names, before a single frame is named under
-            // it: the colour choice folds into every frame's key (§5.5), so a
-            // name worked out against a stale config would be one the render is
-            // about to disagree with. Cheap when nothing changed — one file read
-            // and a hash comparison — and the reason a config edited on disk
-            // retires the frames it made.
             state.renderer.sync_colour(&document);
-            // Adaptive steps down so that a frame costs less to composite. One
-            // already held at the Viewer's own size costs nothing at all, so it
-            // is shown as it is. Without this a span cached at Full was
-            // composited again, smaller, whenever the tier had stepped down.
+            #[cfg(target_arch = "wasm32")]
             let quality = if matches!(playback.mode, BridgePlaybackMode::Adaptive) && tier > 1 {
                 let own = quality_for(playback.scale);
                 let (next, view) = (
-                    playback.next,
+                    playback.source_frame(playback.next),
                     state.view_id.load(std::sync::atomic::Ordering::Relaxed),
                 );
                 let name =
@@ -3948,7 +3917,27 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
                     }
                 }
             }
-            if let Some(frame) = playback.advance() {
+            if let Some(position) = playback.advance() {
+                let frame = playback.source_frame(position);
+                #[cfg(not(target_arch = "wasm32"))]
+                let (quality, observed_tier) =
+                    if matches!(playback.mode, BridgePlaybackMode::Adaptive) {
+                        adaptive_preview::ready_quality(
+                            state, &document, frame, quality, tier, bgra,
+                        )
+                    } else {
+                        (quality, tier)
+                    };
+                #[cfg(target_arch = "wasm32")]
+                let observed_tier = tier;
+                let Some(playback) = &mut state.playback else {
+                    return;
+                };
+                if position > playback.last && playback.source_frame(position - 1) >= frame {
+                    playback.prefetched_to = None;
+                    playback.cut_ahead_to = None;
+                    playback.turn_lined_to = None;
+                }
                 // Post the COMING frames' source decodes to the decode-ahead
                 // thread before this frame's render occupies the loop, so those
                 // decodes and this composite run at the same time. The watermark
@@ -4004,11 +3993,6 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
                             .prefetch_wants(&document, comp_id, future, quality);
                         state.prefetcher.request(wants);
                     }
-                    // And climb the tiers for the coming frames at the same
-                    // time: a frame held in memory goes up to the card now, a
-                    // parked one is asked for now — a read off disk takes a
-                    // turn or two of the loop, thus a frame asked for when it
-                    // is shown always comes too late and is composited again.
                     if let Some(key) = name {
                         let provenance = lumit_render::headless::FrameProvenance {
                             comp: comp_id,
@@ -4137,7 +4121,7 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
                 };
                 match rendered {
                     Ok(prepared) => {
-                        playback.ring.push_back((frame, prepared));
+                        playback.ring.push_back((position, prepared));
                         playback.costs.push(cost);
                         // Tell the realtime controller what that frame cost, so
                         // playback can drop to a coarser preview when this machine
@@ -4149,7 +4133,7 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
                             crate::realtime::observe(
                                 playback.observed_cost(cost),
                                 playback.fps,
-                                crate::realtime::tier_scale(tier),
+                                crate::realtime::tier_scale(observed_tier),
                             );
                         }
                     }
@@ -4356,7 +4340,20 @@ fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Result<(), Bridg
     let slow = req.slow.clamp(1, 8);
     // The same leg twice running is a loop, and a third is on its way.
     let leg = (comp_id, from, last);
+    let loop_from = req.loop_from.filter(|&first| {
+        first < last
+            && !req.reverse
+            && speed == 1
+            && slow == 1
+            && matches!(req.mode, BridgePlaybackMode::Adaptive)
+    });
+    let from = if req.from == last {
+        loop_from.unwrap_or(from)
+    } else {
+        from
+    };
     let loops_to = (state.last_leg == Some(leg) && !req.reverse && speed == 1).then_some(from);
+    let loops_to = loop_from.or(loops_to);
     state.last_leg = Some(leg);
     // The stretch the leg is about to play, nearest first.
     let asks: Vec<u64> = if req.reverse {
@@ -4438,6 +4435,7 @@ fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Result<(), Bridg
         prefetched_to: None,
         cut_ahead_to: None,
         loops_to,
+        loop_from,
         turn_lined_to: None,
         audio_held_for_picture: false,
         on_time_run: 0,
@@ -6195,6 +6193,7 @@ mod tests {
             prefetched_to: None,
             cut_ahead_to: None,
             loops_to: None,
+            loop_from: None,
             turn_lined_to: None,
             audio_held_for_picture: false,
             on_time_run: 0,

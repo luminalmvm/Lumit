@@ -1291,6 +1291,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeGraphWiring dco_decode_bridge_graph_wiring(dynamic raw);
 
   @protected
+  BridgeGroupDrop dco_decode_bridge_group_drop(dynamic raw);
+
+  @protected
   BridgeGroupSwitch dco_decode_bridge_group_switch(dynamic raw);
 
   @protected
@@ -4721,6 +4724,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   BridgeGraphWiring sse_decode_bridge_graph_wiring(
       SseDeserializer deserializer);
+
+  @protected
+  BridgeGroupDrop sse_decode_bridge_group_drop(SseDeserializer deserializer);
 
   @protected
   BridgeGroupSwitch sse_decode_bridge_group_switch(
@@ -8594,6 +8600,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_bridge_graph_wiring(
       BridgeGraphWiring self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_bridge_group_drop(
+      BridgeGroupDrop self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_group_switch(

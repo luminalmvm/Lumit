@@ -255,12 +255,8 @@ fn duplicating_a_comp_gives_its_layers_fresh_ids() {
     assert!(comp.document().expect("document").comp(copy.id).is_none());
 }
 
-/// *Pre-compose group* carries the header's stack onto the new Precomp
-/// layer — where it means exactly what it meant — and ungroups the emptied
-/// band in the same batch, so one undo restores band, wardrobe and layers
-/// together.
 #[test]
-fn precomposing_a_group_moves_the_headers_stack_onto_the_precomp_layer() {
+fn precomposing_a_group_keeps_the_headers_stack_and_restores_it_on_undo() {
     let (project, comp, layers) = comp_with_four();
     let all = ids(&layers);
     let group = comp
@@ -278,18 +274,21 @@ fn precomposing_a_group_moves_the_headers_stack_onto_the_precomp_layer() {
             Some(group),
         )
         .expect("precomposed");
-    let model = comp.get_model().expect("model");
-    assert!(model.groups.is_empty(), "the emptied band went with them");
-    let packed = model
+    let before = comp.composition().expect("converted parent");
+    assert!(before.groups.is_empty());
+    let packed = before
         .layers
         .iter()
-        .find(|e| e.layer.layer_id == pre.layer_id)
+        .find(|layer| layer.id == pre.layer_id)
         .expect("the Precomp layer");
-    assert_eq!(packed.info.effects.len(), 1);
-    assert_eq!(
-        packed.info.effects[0].name, "blur",
-        "the header's stack rode across"
-    );
+    let lumit_core::model::LayerKind::Precomp { comp: inner } = packed.kind else {
+        panic!("expected a Precomp");
+    };
+    let doc = comp.document().expect("converted document");
+    let packed_group = &doc.comp(inner).expect("new comp").groups[0];
+    assert_eq!(packed_group.id, group);
+    assert_eq!(packed_group.effects.len(), 1);
+    assert_eq!(packed_group.members, all[1..3]);
 
     // One undo puts the band back, wardrobe included, and the layers too.
     project.undo().expect("undo");
@@ -297,6 +296,9 @@ fn precomposing_a_group_moves_the_headers_stack_onto_the_precomp_layer() {
     assert_eq!(back.groups.len(), 1);
     assert_eq!(back.groups[0].effects.len(), 1);
     assert_eq!(back.groups[0].members, all[1..3].to_vec());
+
+    project.redo().expect("redo");
+    assert_eq!(*comp.composition().expect("redone"), *before);
 
     // A dangling group id refuses before anything commits.
     assert!(comp

@@ -41,7 +41,10 @@ pub(crate) fn preview(item: Uuid, sound: lumit_media::audio::SoundSource, start_
                 .loaded_plan
                 .as_ref()
                 .map(|l| l.plan.total_frames as f64 / f64::from(l.rate));
-            send(&st, Cmd::Start(length.map_or(start_s, |l| start_s.min(l))));
+            send(
+                &st,
+                Cmd::Start(length.map_or(start_s, |l| start_s.min(l)), None),
+            );
             return;
         }
     }
@@ -99,6 +102,7 @@ pub(crate) fn preview(item: Uuid, sound: lumit_media::audio::SoundSource, start_
             forget(&mut st);
         }
         let _ = tx.send(Cmd::Load {
+            looping: None,
             plan: Arc::clone(&plan),
             start: Some(start_s),
             play: true,

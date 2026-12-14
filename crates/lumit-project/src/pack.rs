@@ -273,7 +273,7 @@ pub fn save_packed(
     sources: &[PackSource],
     progress: Progress<'_>,
 ) -> Result<Packed, ProjectError> {
-    let manifest = Manifest::current();
+    let manifest = Manifest::for_document(doc);
     save_packed_with(
         doc,
         path,

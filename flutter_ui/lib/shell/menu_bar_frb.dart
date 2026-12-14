@@ -1675,7 +1675,7 @@ List<MenuSection> lumitMenus(
                 action: 'edit.paste'),
             MenuEntry(
                 l10n.delete,
-                layers.isEmpty
+                layers.isEmpty && !emptyGroupSelected(ui)
                     ? null
                     : () => deleteLayersFrb(app, ui, layers),
                 action: 'edit.delete.selection'),
@@ -1690,7 +1690,7 @@ List<MenuSection> lumitMenus(
             MenuEntry.divider(),
             MenuEntry(
                 l10n.menuDuplicate,
-                layers.isEmpty && ui.selectedEffects.value.isEmpty
+                layers.isEmpty && ui.selectedEffects.value.isEmpty && ui.selectedGroupHeader.value == null
                     ? null
                     : () => duplicateSelectionFrb(app, ui),
                 action: 'layer.duplicate'),
@@ -1851,6 +1851,9 @@ List<MenuSection> lumitMenus(
               ]),
               newRow(l10n.menuAdjustment, 'layer.new.adjustment'),
               newRow(l10n.menuNull, 'layer.new.null'),
+              MenuEntry(l10n.groupDefaultName, ui.model.heldIsNodeGraph
+                  ? null : onComp((c) => newLayerFrb(context, ui, c, 'layer.new.group')),
+                  action: 'layer.group'),
               newRow(l10n.menuCard, 'layer.new.card'),
               newRow(l10n.menuSequence, 'layer.new.sequence'),
               newRow(l10n.menuAudio, 'layer.new.audio'),
@@ -2896,6 +2899,33 @@ LayerReference? insertEmptyLayer(
 Future<void> newLayerFrb(BuildContext context, LumitUiState ui,
     CompositionReference comp, String action) async {
   final app = context.read<LumitState>();
+  if (action == 'layer.new.group') {
+    if (ui.model.heldIsNodeGraph) return;
+    final layers = ui.selectedLayers.value;
+    if (layers.isNotEmpty) {
+      if (groupSelectedLayers(
+        comp: comp,
+        layerIds: [for (final l in layers) l.internallayerId],
+        name: l10n.groupDefaultName,
+      )) {
+        app.notifyDocumentChanged();
+      }
+      return;
+    }
+    final selected = ui.selectedGroupHeader.value;
+    final before = ui.model.groups.any((group) => group.id == selected)
+        ? selected : ui.selectedLayer.value?.internallayerId;
+    final UuidValue id;
+    try {
+      id = comp.createLayerGroup(name: l10n.groupDefaultName, before: before);
+    } catch (_) {
+      return;
+    }
+    ui.model.refresh();
+    ui.clearSelection();
+    ui.selectedGroupHeader.value = id;
+    return;
+  }
   final row = newLayerRow(ui, comp);
   final asks = action == 'layer.new.solid' || action == 'layer.new.light.point';
   final made = asks
@@ -3203,10 +3233,20 @@ void redoFrb(LumitState app) {
   }
 }
 
+bool emptyGroupSelected(LumitUiState ui) => ui.model.groups.any(
+    (g) => g.id == ui.selectedGroupHeader.value && g.members.isEmpty);
+
 /// Delete every layer in [layers] as one undo step, for the Edit menu and the
 /// Delete key alike.
 void deleteLayersFrb(
     LumitState app, LumitUiState ui, Iterable<LayerReference> layers) {
+  if (layers.isEmpty && emptyGroupSelected(ui)) {
+    ui.selectedComp?.ungroup(group: ui.selectedGroupHeader.value!);
+    ui.clearSelection();
+    ui.model.refresh();
+    app.notifyDocumentChanged();
+    return;
+  }
   final names = [
     for (final layer in layers)
       ui.model.byId(layer.internallayerId)?.info.name ?? '',
@@ -3237,6 +3277,27 @@ void duplicateLayersFrb(
   app.notifyDocumentChanged();
 }
 
+bool duplicateGroupFrb(LumitState app, LumitUiState ui, UuidValue group) {
+  final comp = ui.selectedComp;
+  if (comp == null) return false;
+  final UuidValue id;
+  try {
+    id = comp.duplicateLayerGroup(group: group);
+  } catch (_) {
+    app.postNotice(l10n.groupDuplicateRefused);
+    return false;
+  }
+  ui.model.refresh();
+  final members = ui.model.groups.firstWhere((g) => g.id == id).members.toSet();
+  ui.setSelection([
+    for (final entry in ui.model.layers)
+      if (members.contains(entry.layer.internallayerId)) entry.layer,
+  ]);
+  ui.selectedGroupHeader.value = id;
+  app.notifyDocumentChanged();
+  return true;
+}
+
 /// What Duplicate takes, finest selection first as Copy does: the picked
 /// effects, each copy after its original and picked in its place, else the
 /// selected layers. False when there was nothing to duplicate.
@@ -3250,6 +3311,9 @@ bool duplicateSelectionFrb(LumitState app, LumitUiState ui) {
     } catch (_) {
       return false;
     }
+  } else if (ui.selectedGroupHeader.value case final id?
+      when ui.model.groups.any((g) => g.id == id)) {
+    return duplicateGroupFrb(app, ui, id);
   } else if (ui.selectedLayers.value.isNotEmpty) {
     duplicateLayersFrb(app, ui, ui.selectedLayers.value);
   } else {

@@ -111,12 +111,16 @@ pub(crate) fn op_scope(op: &lumit_core::ops::Op) -> (Option<Uuid>, Option<Uuid>,
         // recolouring the header row it draws.
         | Op::GroupLayers { comp, .. }
         | Op::UngroupLayers { comp, .. }
+        | Op::MoveGroupEntries { comp, .. }
+        | Op::SetGroupOrder { comp, .. }
         | Op::SetGroupName { comp, .. }
         | Op::SetGroupLabel { comp, .. }
         // A header's effect stack scopes to the whole run of members it acts
         // on, so the comp is the honest scope, as for the adjustment
         // switch below.
         | Op::SetGroupEffects { comp, .. }
+        | Op::SetGroupPassThrough { comp, .. }
+        | Op::SetGroupRetime { comp, .. }
         // A node graph's whole graph, beside the group header's stack: a
         // comp-wide change with no layer in it, so the comp model refreshes and
         // no layer builder does.

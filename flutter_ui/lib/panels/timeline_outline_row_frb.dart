@@ -26,6 +26,7 @@ import 'layer_fold_frb.dart' show asOneUndoStep, hasFlow;
 import 'light_rows_frb.dart' show feedsEnvironment;
 import 'property_link.dart' show LinkDrop;
 import 'timeline_extras_frb.dart';
+import 'timeline_group_row_frb.dart' show TimelineEntryDrag, groupIndent;
 import 'timeline_layer_menu_frb.dart';
 import 'timeline_timings.dart';
 import 'timeline_metrics_frb.dart';
@@ -105,6 +106,8 @@ class OutlineRow extends StatefulWidget {
   final bool matteToggles;
   final int index;
   final int count;
+  final bool groupDrag;
+  final int depth;
   final bool selected;
 
   /// A sub-item of this layer was last touched — drawn a shade dimmer than
@@ -152,6 +155,8 @@ class OutlineRow extends StatefulWidget {
     required this.matteToggles,
     required this.index,
     required this.count,
+    this.groupDrag = false,
+    this.depth = 0,
     required this.selected,
     required this.highlighted,
     this.others = const [],
@@ -422,6 +427,22 @@ class _OutlineRowState extends State<OutlineRow> {
   /// one — Flutter hands a pointer to the innermost target first, so the
   /// control always sets this before the row reads it.
   bool _claimed = false;
+  bool _selectOnNameTap = false;
+
+  void _namePointerDown(PointerDownEvent event) {
+    final keys = HardwareKeyboard.instance;
+    _selectOnNameTap = event.buttons == kPrimaryButton &&
+        widget.selected &&
+        !keys.isControlPressed && !keys.isMetaPressed && !keys.isShiftPressed &&
+        context.read<LumitUiState>().selectedLayers.value.length > 1;
+    if (_selectOnNameTap) _claimed = true;
+  }
+
+  void _finishNameSelection() {
+    if (!_selectOnNameTap) return;
+    _selectOnNameTap = false;
+    widget.onSelect();
+  }
 
   /// Whether the pointer is over this row, and whether one of its controls
   /// has the keyboard. At rest, with neither, an off switch draws dim.
@@ -619,6 +640,8 @@ class _OutlineRowState extends State<OutlineRow> {
     final id = layer.internallayerId.toString();
     return Row(
       children: [
+        if (widget.depth != 0)
+          SizedBox(width: widget.depth.clamp(0, 6).toDouble() * groupIndent),
         // The twirl: the layer's properties, where AE puts them. Its own
         // gesture, so opening a layer does not also select it — you often
         // want to look at one layer's values while another is selected.
@@ -687,6 +710,15 @@ class _OutlineRowState extends State<OutlineRow> {
         Expanded(
           child: info.switches.locked
               ? _name(t, id, info)
+              : widget.groupDrag
+              ? Listener(
+                  onPointerDown: _namePointerDown,
+                  child: TimelineEntryDrag(
+                    entry: (id: layer.internallayerId, group: false),
+                    label: shownLayerName(info),
+                    child: _name(t, id, info),
+                  ),
+                )
               : GestureDetector(
                   behavior: HitTestBehavior.opaque,
                   supportedDevices: dragDevices,
@@ -941,7 +973,11 @@ class _OutlineRowState extends State<OutlineRow> {
       child: GestureDetector(
       key: ValueKey<String>('tl-name-$id'),
       behavior: HitTestBehavior.opaque,
-      onDoubleTap: _openLayer,
+      onTap: widget.groupDrag ? _finishNameSelection : null,
+      onDoubleTap: () {
+        _finishNameSelection();
+        _openLayer();
+      },
       child: SizedBox(
         height: t.density.laneRow,
         child: Align(

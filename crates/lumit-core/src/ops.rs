@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 mod folders;
+mod groups;
 mod guards;
 mod locks;
 mod mixer;
@@ -28,12 +29,8 @@ pub enum OpError {
     UnknownLayer,
     #[error("unknown layer group")]
     UnknownGroup,
-    /// [`Op::GroupLayers`] was handed something that cannot be a group:
-    /// layers that are not a contiguous run of the stack, a layer already in a
-    /// group, or a group id this comp already has. A refusal rather than a
-    /// degradation, for [`Self::InvalidGraph`]'s reason: none of the three can
-    /// arise from deleting some other thing.
-    #[error("invalid group: the layers are not an unbroken run, or one is already grouped")]
+    /// The group order contains invalid, repeated or cyclic entries.
+    #[error("invalid layer group order")]
     InvalidGroup,
     #[error("index out of range")]
     BadIndex,
@@ -436,6 +433,15 @@ pub enum Op {
         comp: Uuid,
         group: Uuid,
     },
+    MoveGroupEntries {
+        comp: Uuid,
+        entries: Vec<Uuid>,
+        position: crate::group::GroupPosition,
+    },
+    SetGroupOrder {
+        comp: Uuid,
+        order: Box<crate::group::order::GroupOrder>,
+    },
     SetGroupName {
         comp: Uuid,
         group: Uuid,
@@ -459,6 +465,16 @@ pub enum Op {
         comp: Uuid,
         group: Uuid,
         effects: Vec<crate::model::EffectInstance>,
+    },
+    SetGroupPassThrough {
+        comp: Uuid,
+        group: Uuid,
+        enabled: bool,
+    },
+    SetGroupRetime {
+        comp: Uuid,
+        group: Uuid,
+        retime: Option<crate::anim::Property>,
     },
     /// Replace a **node graph composition's** whole graph: its boxes, its
     /// wires, where they sit, which are twirled open and how they are grouped
@@ -1029,12 +1045,15 @@ impl Op {
             Op::SetLayerLabel { .. } => "Set layer colour",
             Op::GroupLayers { .. } => "Group layers",
             Op::UngroupLayers { .. } => "Ungroup layers",
+            Op::MoveGroupEntries { .. } | Op::SetGroupOrder { .. } => "Move layer",
             Op::SetGroupName { .. } => "Rename group",
             Op::SetGroupLabel { .. } => "Set group colour",
             // The same undo label the layer's stack edit wears: what was
             // edited is an effect stack either way, and one string is one
             // translation.
             Op::SetGroupEffects { .. } => "Edit effects",
+            Op::SetGroupPassThrough { .. } => "Change group compositing",
+            Op::SetGroupRetime { .. } => "Edit Retime",
             Op::SetCompGraph { .. } => "Edit node graph",
             Op::SetLayerCollapse { .. } => "Collapse switch",
             Op::SetCompMotionBlur { .. } => "Composition motion blur",
@@ -1318,7 +1337,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             if layer.out_point <= layer.in_point {
                 return Err(OpError::InvalidSpan);
             }
-            c.layers.insert(*index, systems::settled(layer));
+            groups::add_layer(c, *index, &systems::settled(layer))?;
             Ok(Op::RemoveLayer {
                 comp: *comp,
                 layer: layer.id,
@@ -1331,12 +1350,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 .iter()
                 .position(|l| l.id == *layer)
                 .ok_or(OpError::UnknownLayer)?;
-            let removed = c.layers.remove(index);
-            Ok(Op::AddLayer {
-                comp: *comp,
-                index,
-                layer: Box::new(removed),
-            })
+            groups::remove_layer(c, index)
         }
         Op::ReorderLayer {
             comp,
@@ -1349,14 +1363,7 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 .iter()
                 .position(|l| l.id == *layer)
                 .ok_or(OpError::UnknownLayer)?;
-            let lifted = c.layers.remove(old);
-            let idx = (*new_index).min(c.layers.len());
-            c.layers.insert(idx, lifted);
-            Ok(Op::ReorderLayer {
-                comp: *comp,
-                layer: *layer,
-                new_index: old,
-            })
+            groups::reorder_layer(c, old, (*new_index).min(c.layers.len() - 1))
         }
         Op::SetLayerSpan {
             comp,
@@ -1842,42 +1849,23 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
         }
         Op::GroupLayers { comp, index, group } => {
             let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            if *index > c.groups.len() {
-                return Err(OpError::BadIndex);
-            }
-            let stack: Vec<Uuid> = c.layers.iter().map(|l| l.id).collect();
-            if !crate::group::is_contiguous(&stack, &group.members) {
-                return Err(OpError::InvalidGroup);
-            }
-            if group
-                .members
-                .iter()
-                .any(|m| c.groups.iter().any(|g| g.members.contains(m)))
-            {
-                return Err(OpError::InvalidGroup);
-            }
-            if c.groups.iter().any(|g| g.id == group.id) {
-                return Err(OpError::InvalidGroup);
-            }
-            c.groups.insert(*index, (**group).clone());
-            Ok(Op::UngroupLayers {
-                comp: *comp,
-                group: group.id,
-            })
+            groups::create(c, *index, group)
         }
         Op::UngroupLayers { comp, group } => {
             let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let index = c
-                .groups
-                .iter()
-                .position(|g| g.id == *group)
-                .ok_or(OpError::UnknownGroup)?;
-            let removed = c.groups.remove(index);
-            Ok(Op::GroupLayers {
-                comp: *comp,
-                index,
-                group: Box::new(removed),
-            })
+            groups::dissolve(c, *group)
+        }
+        Op::MoveGroupEntries {
+            comp,
+            entries,
+            position,
+        } => {
+            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
+            groups::move_entries(c, entries, *position)
+        }
+        Op::SetGroupOrder { comp, order } => {
+            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
+            groups::set_order(c, order)
         }
         Op::SetGroupName { comp, group, name } => {
             let g = doc
@@ -1909,24 +1897,8 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 label: previous,
             })
         }
-        Op::SetGroupEffects {
-            comp,
-            group,
-            effects,
-        } => {
-            let g = doc
-                .comp_mut(*comp)
-                .ok_or(OpError::UnknownComp)?
-                .groups
-                .iter_mut()
-                .find(|g| g.id == *group)
-                .ok_or(OpError::UnknownGroup)?;
-            let previous = std::mem::replace(&mut g.effects, effects.clone());
-            Ok(Op::SetGroupEffects {
-                comp: *comp,
-                group: *group,
-                effects: previous,
-            })
+        Op::SetGroupEffects { .. } | Op::SetGroupPassThrough { .. } | Op::SetGroupRetime { .. } => {
+            groups::update(doc, op)
         }
         Op::SetCompGraph { comp, graph } => {
             // Checked before anything is swapped, exactly as the layer graph's
@@ -2578,6 +2550,9 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
             })
         }
         Op::Batch { ops } => {
+            if let Some(inverse) = groups::tail_batch(doc, ops) {
+                return Ok(inverse);
+            }
             let mut inverses = Vec::with_capacity(ops.len());
             for member in ops {
                 match apply(doc, member) {

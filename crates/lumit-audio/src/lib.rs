@@ -60,6 +60,8 @@ pub enum AudioError {
     Device(String),
 }
 
+mod looping;
+
 struct Shared {
     /// The live mix plan (a plain buffer loads as a one-clip plan). Swapped on
     /// load and on audio edits without a lock; the callback fades from the plan
@@ -70,6 +72,7 @@ struct Shared {
     buried: Mutex<std::sync::mpsc::Receiver<Arc<plan::MixPlan>>>,
     /// Frames consumed since load/seek — the clock.
     playhead: AtomicUsize,
+    looping: arc_swap::ArcSwapOption<looping::Span>,
     /// How many frames the last callback moved the playhead by, and when it
     /// did ([`nanos`]). A sound card takes its samples a buffer at a time, so
     /// the playhead alone moves in steps of ten milliseconds or more, and a
@@ -121,6 +124,7 @@ impl Shared {
             graves,
             buried: Mutex::new(buried),
             playhead: AtomicUsize::new(0),
+            looping: arc_swap::ArcSwapOption::empty(),
             step: AtomicUsize::new(0),
             stepped_at: AtomicU64::new(0),
             playing: AtomicBool::new(false),
@@ -144,22 +148,20 @@ impl Shared {
         while buried.try_recv().is_ok() {}
     }
 
+    fn mix_position(&self) -> usize {
+        let position = self.playhead.load(Ordering::Relaxed);
+        self.looping
+            .load()
+            .as_ref()
+            .map_or(position, |span| span.frame(position))
+    }
+
     fn latency_frames(&self) -> u32 {
         self.device_latency
             .load(Ordering::Relaxed)
             .saturating_add(self.lookahead.load(Ordering::Relaxed))
     }
 
-    /// Where the clock stands, in frames.
-    ///
-    /// The callback hands the card a buffer and counts all of it at once.
-    /// While playing, that buffer is counted in here as time passes, so the
-    /// clock runs smoothly from the start of the buffer to its end, and
-    /// waits there if the next callback is late. Playing, it is also held
-    /// back by how late the sound is heard, so it reads what is heard now.
-    /// Stopped, it is the playhead.
-    // The reads are not one read. One that lands across a callback is out by
-    // a buffer at most, for that one reading.
     fn clock_frames(&self, rate: u32) -> f64 {
         let playhead = self.playhead.load(Ordering::Relaxed) as f64;
         if !self.playing.load(Ordering::Relaxed) {
@@ -185,16 +187,11 @@ const GRAVES: usize = 16;
 #[cfg(not(target_arch = "wasm32"))]
 const LATENCY_SMOOTHING: f64 = 0.05;
 
-/// How far ahead of the playhead the filling thread keeps the sound decoded,
-/// in seconds: while playing, and while stopped (when what matters is that
-/// the next press of play starts with sound).
 pub const PLAY_AHEAD_SECONDS: usize = 8;
 pub const STOPPED_AHEAD_SECONDS: usize = 4;
 
 pub const START_WAIT: std::time::Duration = std::time::Duration::from_millis(250);
 
-/// How long the filling thread rests when there is nothing to decode. A seek,
-/// a new plan or a scrub wakes it at once.
 #[cfg(not(target_arch = "wasm32"))]
 const FILL_REST: std::time::Duration = std::time::Duration::from_millis(40);
 
@@ -516,7 +513,6 @@ impl AudioEngine {
         self.racks.unpark();
     }
 
-    /// The rate media should be decoded at so no runtime resampling happens.
     pub fn device_rate(&self) -> u32 {
         self.device_rate
     }
@@ -532,15 +528,13 @@ impl AudioEngine {
     pub fn load_plan(&self, plan: Arc<plan::MixPlan>) {
         self.shared.playing.store(false, Ordering::Relaxed);
         self.shared.plan.store(Some(plan));
+        self.shared.looping.store(None);
         self.shared.playhead.store(0, Ordering::Relaxed);
         self.shared.meters.reset_loudness();
         self.shared.bury();
         self.wake();
     }
 
-    /// Replace the plan **without touching the clock or play state** — the
-    /// instant-edit path: solo, mute, move and trim swap the plan mid-playback
-    /// and are heard on the next callback (~10 ms), no re-bake, no seek.
     pub fn swap_plan(&self, plan: Arc<plan::MixPlan>) {
         self.shared.plan.store(Some(plan));
         self.shared.bury();
@@ -550,6 +544,7 @@ impl AudioEngine {
     pub fn unload(&self) {
         self.shared.playing.store(false, Ordering::Relaxed);
         self.shared.plan.store(None);
+        self.shared.looping.store(None);
         self.shared.playhead.store(0, Ordering::Relaxed);
     }
 
@@ -581,13 +576,23 @@ impl AudioEngine {
         self.wake();
     }
 
-    /// Play from `t` seconds, heard from its first frame: where the sound
-    /// there is not decoded yet, or a rack has not run in, the transport
-    /// stands stopped at `t` until it is, for up to [`START_WAIT`]. Waits on
-    /// the caller's thread, never the callback's; the page cannot wait, so
-    /// there it starts at once.
     pub fn start_at(&self, t: f64) {
-        let frame = (t.max(0.0) * f64::from(self.device_rate)) as usize;
+        self.start_in(t, None);
+    }
+
+    pub fn start_in(&self, t: f64, looping: Option<(f64, f64)>) {
+        let rate = f64::from(self.device_rate);
+        let sample = |seconds: f64| (seconds.max(0.0) * rate).round() as usize;
+        let looping =
+            looping.and_then(|(first, end)| looping::Span::new(sample(first), sample(end)));
+        let position = (t.max(0.0) * rate) as usize;
+        let frame = looping
+            .as_ref()
+            .map_or(position, |span| span.frame(position));
+        if looping.is_some() || self.shared.looping.load().is_some() {
+            self.pause();
+            self.shared.looping.store(looping.map(Arc::new));
+        }
         let want = self.device_rate as usize / 20;
         let ready = || {
             let plan = self.shared.plan.load();
@@ -607,16 +612,6 @@ impl AudioEngine {
         self.play();
     }
 
-    /// Sound `len` seconds of the mix from `t`, once, while the transport is
-    /// stopped: what dragging the playhead with Ctrl held is heard through.
-    ///
-    /// The clock does not move and nothing starts playing. A burst asked for
-    /// while another is sounding fades in over it, so a drag is one run of
-    /// sound and not a click per frame. Asked for during playback it is
-    /// dropped, since the mix is already being heard.
-    ///
-    /// The burst goes by way of the filling thread, which decodes what it
-    /// will sound before the callback is handed it.
     pub fn scrub(&self, t: f64, len: f64) {
         let rate = f64::from(self.device_rate);
         let at = (t.max(0.0) * rate) as usize;
@@ -630,7 +625,13 @@ impl AudioEngine {
     /// The playback clock (docs/06-RENDER-PIPELINE.md §A/V sync: audio is
     /// master), less how late the sound is heard while playing.
     pub fn clock_seconds(&self) -> f64 {
-        self.shared.clock_frames(self.device_rate) / f64::from(self.device_rate)
+        let rate = f64::from(self.device_rate);
+        let position = self.shared.clock_frames(self.device_rate);
+        self.shared
+            .looping
+            .load()
+            .as_ref()
+            .map_or(position / rate, |span| span.audible(position) / rate)
     }
 
     /// A cheap, cloneable, thread-safe read-only view of the playback clock.
@@ -665,57 +666,10 @@ pub struct ClockHandle {
     device_rate: u32,
 }
 
-impl ClockHandle {
-    #[must_use]
-    pub fn seconds(&self) -> f64 {
-        self.shared.clock_frames(self.device_rate) / f64::from(self.device_rate)
-    }
-
-    #[must_use]
-    pub fn is_playing(&self) -> bool {
-        self.shared.playing.load(Ordering::Relaxed)
-    }
-
-    /// How many frames of sound have been played as silence because their
-    /// block was not decoded in time, since the engine opened. It only grows,
-    /// so a reader that remembers the last figure sees each shortfall once.
-    #[must_use]
-    pub fn starved_frames(&self) -> u64 {
-        self.shared.starved.load(Ordering::Relaxed)
-    }
-
-    /// The frame the mix has got to, with no allowance for how late it is
-    /// heard: where a rack thread fills its rings from.
-    #[must_use]
-    pub fn playhead_frames(&self) -> usize {
-        self.shared.playhead.load(Ordering::Relaxed)
-    }
-
-    #[must_use]
-    pub fn device_rate(&self) -> u32 {
-        self.device_rate
-    }
-
-    /// How late what is mixed is heard, in seconds: the device's own delay
-    /// and the master limiter's look ahead. The clock already takes it off.
-    #[must_use]
-    pub fn output_latency_seconds(&self) -> f64 {
-        f64::from(self.shared.latency_frames()) / f64::from(self.device_rate.max(1))
-    }
-
-    #[must_use]
-    pub fn device_lost(&self) -> bool {
-        self.shared.device_lost.load(Ordering::Relaxed)
-    }
-}
-
 /// **One step of the filling thread**: make a waiting scrub ready, then decode
 /// the block the playhead will need soonest. `true` when it decoded one, which
 /// means there may be another and it should be called again at once.
 ///
-/// Takes the plan without a lock, as the callback does. Everything that
-/// waits happens here: file access, decoding, the
-/// pool's lock.
 fn fill_ahead(shared: &Shared, rate: u32) -> bool {
     let plan = shared.plan.load_full();
     let Some(plan) = plan else {
@@ -734,14 +688,22 @@ fn fill_ahead(shared: &Shared, rate: u32) -> bool {
         let (at, half) = (target as usize, rate as usize / 2);
         plan.warm(at.saturating_sub(half), at.saturating_add(half));
     }
-    let playhead = shared.playhead.load(Ordering::Relaxed);
+    let playhead = shared.mix_position();
     let ahead = if shared.playing.load(Ordering::Relaxed) {
         PLAY_AHEAD_SECONDS
     } else {
         STOPPED_AHEAD_SECONDS
     } * rate as usize;
     let until = stream::now().saturating_add(FILL_HOLD_MS);
-    if plan.fill_step(playhead, playhead.saturating_add(ahead), until) {
+    let looping = shared.looping.load();
+    let end = looping.as_ref().map_or(plan.total_frames, |span| span.end);
+    if plan.fill_step(playhead, playhead.saturating_add(ahead).min(end), until)
+        || looping.as_ref().is_some_and(|span| {
+            let spill = playhead.saturating_add(ahead).saturating_sub(end);
+            spill > 0
+                && plan.fill_step(span.first, span.first.saturating_add(spill).min(end), until)
+        })
+    {
         return true;
     }
     // A plan whose every file fits in half the budget is simply decoded, as
@@ -828,12 +790,6 @@ fn fill_smooth(
     }
 }
 
-/// The realtime callback: lock-free reads, no allocation, silence on any miss.
-/// Each buffer is mixed live from the plan ([`plan::MixPlan::mix_block`]),
-/// which is what lets an edit swap the plan and be heard immediately. A clip
-/// whose block is not in memory yet is silence for those frames, and so is a
-/// rack's output not yet in its ring; both are counted. The master's loudness
-/// is measured into `loudness` when one is given.
 fn fill(
     shared: &Shared,
     plans: &mut held::Plans,
@@ -880,12 +836,25 @@ fn fill(
     let mut scratch = [0.0f32; SCRATCH_FRAMES * 2];
     let mut rings = block::RingSource::default();
     let mut missed = 0usize;
-    for chunk in out.chunks_mut(SCRATCH_FRAMES * channels) {
-        let wanted = chunk.len() / channels;
-        let frames = wanted.min(total.saturating_sub(playhead));
+    let looping = shared.looping.load();
+    let mut at = 0;
+    while at < out.len() / channels {
+        let wanted = (out.len() / channels - at).min(SCRATCH_FRAMES);
+        let (source, available) = looping
+            .as_ref()
+            .map_or((playhead, total.saturating_sub(playhead)), |span| {
+                span.block(playhead)
+            });
+        let frames = wanted.min(available);
+        if frames == 0 {
+            shared.playing.store(false, Ordering::Relaxed);
+            break;
+        }
+        let chunk = &mut out[at * channels..(at + frames) * channels];
         let mixed = &mut scratch[..frames * 2];
-        missed += plan.mix_block(playhead, mixed, work, &mut rings, Some(&mut acc), None);
-        plans.fade_into(playhead, mixed);
+        rings.timeline_offset = playhead - source;
+        missed += plan.mix_block(source, mixed, work, &mut rings, Some(&mut acc), None);
+        plans.fade_into(source, mixed);
         if let Some(loudness) = loudness.as_deref_mut() {
             loudness.add(mixed);
         }
@@ -893,10 +862,7 @@ fn fill(
             put(frame, s[0], s[1], None);
         }
         playhead += frames;
-        if frames < wanted {
-            shared.playing.store(false, Ordering::Relaxed);
-            break;
-        }
+        at += frames;
     }
     // Only if nothing moved the playhead meanwhile. A seek that landed while
     // this buffer was being mixed used to be written over here, and the
@@ -922,10 +888,6 @@ fn fill(
     }
 }
 
-/// The stopped transport's half of the callback: sound whatever scrub burst
-/// is in flight, and nothing otherwise. Under the same rules as [`fill`], and
-/// the clock is left where it is. Racks are heard dry: their streams run
-/// ahead of the playhead, not of a scrub. The meters read what it sounds.
 fn fill_scrub(
     shared: &Shared,
     plan: Option<&plan::MixPlan>,

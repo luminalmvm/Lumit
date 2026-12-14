@@ -185,6 +185,12 @@ pub struct BridgeLayerEntry {
 pub struct BridgeLayerGroup {
     pub id: Uuid,
     pub name: String,
+    pub parent: Option<Uuid>,
+    pub stack_index: u32,
+    pub depth: u32,
+    pub pass_through: bool,
+    pub can_pass_through: bool,
+    pub retime: Option<crate::api::effect::BridgeScalar>,
     /// Index into the theme's label palette, like a layer's own.
     pub label: u8,
     /// The layers the header actually spans, topmost first. Empty for a group
@@ -220,6 +226,15 @@ pub enum BridgeGroupSwitch {
     Audible,
     Solo,
     Locked,
+}
+
+#[frb(non_opaque)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BridgeGroupDrop {
+    Before,
+    Inside,
+    After,
+    Outside,
 }
 
 /// The comp read model: what one `get_model` crossing carries. Dart
@@ -1289,12 +1304,8 @@ impl CompositionReference {
     /// its parent chain ([`crate::edits::link_copies`]), so the picture does
     /// not change. [`Self::precompose_splits_links`] says beforehand whether
     /// there will be any.
-    /// `group` names the layer group being pre-composed, when the command came
-    /// from a group header's *Pre-compose group*: the header's
-    /// effect stack moves onto the new Precomp layer — where it means exactly
-    /// what it meant, because a live group renders as that precompose already —
-    /// and the emptied band is ungrouped in the same batch, so one undo puts
-    /// the band, its wardrobe and the layers all back.
+    /// `group` moves the group and its descendants with their settings
+    /// into a composition of the same duration.
     #[frb(sync)]
     pub fn precompose(
         &self,
@@ -2453,9 +2464,7 @@ impl CompositionReference {
     /// 1 for its own: the Viewer's playback speed. Every frame is shown, and
     /// the sound is slowed with its pitch kept.
     ///
-    /// `until` is the frame the leg ends on, the end of the work area going
-    /// forwards and its start going back. Nothing past it is composited.
-    /// `None` runs to the end of the composition.
+    /// `until` ends the leg at the work area's boundary.
     #[allow(clippy::too_many_arguments)]
     #[frb(sync)]
     pub fn play(
@@ -2468,6 +2477,7 @@ impl CompositionReference {
         speed: u32,
         slow: u32,
         until: Option<u64>,
+        loop_from: Option<u64>,
     ) -> Result<(), BridgeError> {
         // The mix plays forwards at the comp's rate only. A reversed or fast
         // leg is heard through the jog instead, its pitch following, and the
@@ -2509,6 +2519,7 @@ impl CompositionReference {
                 speed,
                 slow,
                 until,
+                loop_from,
                 audio,
                 view,
             },
@@ -2862,39 +2873,6 @@ impl CompositionReference {
                 },
             ),
         )
-    }
-
-    /// Fold the given layers into a new group and answer its id.
-    ///
-    /// Refused with [`BridgeError::OpError`] when they are not an unbroken run
-    /// of the stack, or when one of them is already in a group — see
-    /// [`lumit_core::group`] for why a scattered group cannot be drawn
-    /// honestly. The Timeline says so rather than rearranging the stack: a
-    /// group must never move a layer.
-    ///
-    /// The name is the caller's, so the one place that decides what an untitled
-    /// group is called is the interface, in the reader's own language.
-    #[frb(sync)]
-    pub fn group_layers(&self, layer_ids: Vec<Uuid>, name: String) -> Result<Uuid, BridgeError> {
-        let comp = self.composition()?;
-        let group = lumit_core::group::LayerGroup {
-            id: Uuid::now_v7(),
-            name,
-            label: 0,
-            members: layer_ids,
-            effects: Vec::new(),
-        };
-        let id = group.id;
-        let proj = self.project()?;
-        let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
-        proj.store
-            .commit(lumit_core::ops::Op::GroupLayers {
-                comp: self.id,
-                index: comp.groups.len(),
-                group: Box::new(group),
-            })
-            .map_err(BridgeError::OpError)?;
-        Ok(id)
     }
 
     /// Take a group's fold away. Every layer it held stays exactly where and
@@ -3284,6 +3262,15 @@ impl CompositionReference {
         {
             return Err(BridgeError::UnknownEffectName);
         }
+        let is_style = lumit_core::fx::styles::style_index(&name).is_some();
+        if is_style
+            && (lumit_core::fx::styles::UNRENDERED.contains(&name.as_str())
+                || g.effects
+                    .iter()
+                    .any(|effect| effect.effect.match_name == name))
+        {
+            return Err(BridgeError::UnknownEffectName);
+        }
         let mut instance = lumit_core::fx::builtins::instantiate_for_raster(
             &name,
             f64::from(comp.width),
@@ -3323,21 +3310,16 @@ impl CompositionReference {
         on: bool,
     ) -> Result<(), BridgeError> {
         let comp = self.composition()?;
-        let stack: Vec<Uuid> = comp.layers.iter().map(|l| l.id).collect();
-        let Some(g) = comp.groups.iter().find(|g| g.id == group) else {
-            return Err(BridgeError::OpError(lumit_core::ops::OpError::UnknownGroup));
-        };
-        let members = lumit_core::group::drawn_members(&stack, g);
+        let members = lumit_core::group::order::GroupOrder::layer_members(&comp, group)
+            .map_err(BridgeError::OpError)?;
         let switch = match switch {
             BridgeGroupSwitch::Visible => BridgeLayerSwitch::Visible,
             BridgeGroupSwitch::Audible => BridgeLayerSwitch::Audible,
             BridgeGroupSwitch::Solo => BridgeLayerSwitch::Solo,
             BridgeGroupSwitch::Locked => BridgeLayerSwitch::Locked,
         };
-        let ops: Vec<lumit_core::ops::Op> = comp
-            .layers
+        let ops: Vec<lumit_core::ops::Op> = members
             .iter()
-            .filter(|l| members.contains(&l.id))
             .filter_map(|l| switches::layer_switch_op(self.id, l, switch, on))
             .collect();
         if ops.is_empty() {
@@ -3491,16 +3473,9 @@ impl CompositionReference {
     #[frb(sync)]
     pub fn shift_group(&self, group: Uuid, delta: i64) -> Result<(), BridgeError> {
         let comp = self.composition()?;
-        let stack: Vec<Uuid> = comp.layers.iter().map(|l| l.id).collect();
-        let Some(g) = comp.groups.iter().find(|g| g.id == group) else {
-            return Err(BridgeError::OpError(lumit_core::ops::OpError::UnknownGroup));
-        };
-        let members = lumit_core::group::drawn_members(&stack, g);
-        let moving: Vec<&lumit_core::model::Layer> = comp
-            .layers
-            .iter()
-            .filter(|l| members.contains(&l.id))
-            .collect();
+        let members = lumit_core::group::order::GroupOrder::layer_members(&comp, group)
+            .map_err(BridgeError::OpError)?;
+        let moving: Vec<_> = members.iter().collect();
         self.commit_slide(&comp, &moving, delta, 0)
     }
 
