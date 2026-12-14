@@ -35,6 +35,7 @@ import 'package:lumit_flutter/icons/lumit_icon.dart' as glyph;
 import 'package:lumit_flutter/icons/lumit_icons.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
+import 'package:lumit_flutter/panels/viewer_noise_sample.dart' show noiseMeasures;
 import 'package:lumit_flutter/panels/viewer_gizmo.dart';
 import 'package:lumit_flutter/panels/viewer_camera.dart' show CameraPose;
 import 'package:lumit_flutter/panels/viewer_panel_frb.dart';
@@ -1018,8 +1019,8 @@ void main() {
       }
 
       final perPixel = onScreen(x + 1, y).dx - onScreen(x, y).dx;
-      Future<void> drag(Offset from, Offset step, String watched) async {
-        final was = row(watched);
+      Future<void> drag(Offset from, Offset step) async {
+        final before = noiseMeasures.value;
         final mouse =
             await tester.createGesture(kind: PointerDeviceKind.mouse);
         addTearDown(mouse.removePointer);
@@ -1030,7 +1031,11 @@ void main() {
           await tester.pump();
         }
         await mouse.up();
-        for (var i = 0; i < 100 && row(watched) == was; i++) {
+        final waiting = Stopwatch()..start();
+        while (noiseMeasures.value == before) {
+          if (waiting.elapsed > const Duration(minutes: 1)) {
+            fail('The noise measurement did not finish after the drag');
+          }
           await tester.runAsync(
               () => Future<void>.delayed(const Duration(milliseconds: 100)));
           await tester.pump();
@@ -1038,14 +1043,13 @@ void main() {
         await tester.pump();
       }
 
-      await drag(onScreen(x, y), const Offset(6, 4), 'sample_x');
+      await drag(onScreen(x, y), const Offset(6, 4));
       expect(row('sample_x'), closeTo(x + 48 / perPixel, 0.5),
           reason: 'the move is the whole of the pointer travel');
       expect(row('sample_y'), closeTo(y + 32 / perPixel, 0.5));
       expect(row('sample_size'), side);
 
-      await drag(tester.getCenter(grip('bottomRight')), const Offset(3, 3),
-          'sample_size');
+      await drag(tester.getCenter(grip('bottomRight')), const Offset(3, 3));
       expect(row('sample_size'), closeTo(side + 2 * 24 / perPixel, 0.5),
           reason: 'the corner is the whole of the pointer travel');
       expect(row('sample_x'), closeTo(x + 48 / perPixel, 0.5));
