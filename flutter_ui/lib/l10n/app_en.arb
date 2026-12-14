@@ -2135,6 +2135,10 @@
   "@easingBackInOut": {
     "description": "Easing preset tile: the move pulls back, overshoots, and settles (the web's easeInOutBack)."
   },
+  "easingDamping": "Damping",
+  "@easingDamping": {
+    "description": "How rapidly elastic oscillations fade"
+  },
   "easingBounceIn": "Bounce in",
   "@easingBounceIn": {
     "description": "Bounce, elastic or back shape on a keyframe's out side: the move bounces off its start before it sets off (the web's easeInBounce)."

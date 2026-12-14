@@ -43392,13 +43392,14 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeDynamicSide dco_decode_bridge_dynamic_side(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
+    if (arr.length != 5)
+      throw Exception('unexpected arr length: expect 5 but see ${arr.length}');
     return BridgeDynamicSide(
       kind: dco_decode_bridge_dynamic_kind(arr[0]),
       direction: dco_decode_bridge_ease_direction(arr[1]),
       amplitude: dco_decode_f_64(arr[2]),
       period: dco_decode_f_64(arr[3]),
+      damping: dco_decode_f_64(arr[4]),
     );
   }
 
@@ -56482,11 +56483,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_direction = sse_decode_bridge_ease_direction(deserializer);
     var var_amplitude = sse_decode_f_64(deserializer);
     var var_period = sse_decode_f_64(deserializer);
+    var var_damping = sse_decode_f_64(deserializer);
     return BridgeDynamicSide(
         kind: var_kind,
         direction: var_direction,
         amplitude: var_amplitude,
-        period: var_period);
+        period: var_period,
+        damping: var_damping);
   }
 
   @protected
@@ -71554,6 +71557,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_bridge_ease_direction(self.direction, serializer);
     sse_encode_f_64(self.amplitude, serializer);
     sse_encode_f_64(self.period, serializer);
+    sse_encode_f_64(self.damping, serializer);
   }
 
   @protected

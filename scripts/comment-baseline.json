@@ -1550,7 +1550,7 @@
   "crates/lumit-render/src/stabilise/mod.rs": 113,
   "crates/lumit-render/src/stabilise/tests.rs": 4,
   "crates/lumit-render/src/standin.rs": 66,
-  "crates/lumit-render/src/track.rs": 811,
+  "crates/lumit-render/src/track.rs": 807,
   "crates/lumit-render/src/track/analysis_settings.rs": 15,
   "crates/lumit-render/src/track/rescale.rs": 19,
   "crates/lumit-render/src/track/tests/baked_scatter.rs": 4,

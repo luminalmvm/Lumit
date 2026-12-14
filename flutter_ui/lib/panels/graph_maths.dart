@@ -1154,7 +1154,8 @@ String easeToText(BridgeSideInterp side) => switch (side) {
             '(${_number(field0.speed)},${_number(field0.influence)})',
       BridgeSideInterp_Dynamic(:final field0) => '${field0.kind.name}'
           '(${_directionText[field0.direction]},'
-          '${_number(field0.amplitude)},${_number(field0.period)})',
+          '${_number(field0.amplitude)},${_number(field0.period)}'
+          '${field0.damping == 10 ? '' : ',${_number(field0.damping)}'})',
       _ => 'linear',
     };
 
@@ -1188,16 +1189,17 @@ BridgeSideInterp easeFromText(String text) {
     if (!cell.startsWith('${kind.name}(') || !cell.endsWith(')')) continue;
     final parts =
         cell.substring(kind.name.length + 1, cell.length - 1).split(',');
-    if (parts.length != 3) break;
+    if (parts.length != 3 && parts.length != 4) break;
     final direction = _directionText.entries
         .where((e) => e.value == parts[0])
         .firstOrNull
         ?.key;
     final amplitude = double.tryParse(parts[1]);
     final period = double.tryParse(parts[2]);
-    if (direction == null || amplitude == null || period == null) break;
+    final damping = parts.length == 4 ? double.tryParse(parts[3]) : 10.0;
+    if (direction == null || amplitude == null || period == null || damping == null || !damping.isFinite) break;
     return BridgeSideInterp.dynamic_(BridgeDynamicSide(
-        kind: kind, direction: direction, amplitude: amplitude, period: period));
+        kind: kind, direction: direction, amplitude: amplitude, period: period, damping: damping));
   }
   return const BridgeSideInterp.linear();
 }

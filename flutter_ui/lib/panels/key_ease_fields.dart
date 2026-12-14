@@ -16,7 +16,7 @@ import 'package:lumit_flutter/src/rust/api/effect/dynamic_side.dart';
 
 import '../l10n/strings.dart';
 import '../widgets/controls.dart';
-import 'dynamic_ease.dart' show backStrength;
+import 'dynamic_ease.dart' show backStrength, DynamicControls;
 import 'graph_key_fields.dart';
 import 'graph_maths.dart';
 
@@ -285,13 +285,6 @@ class _DynamicSideWellsState extends State<DynamicSideWells> {
     if (old.side != widget.side) _shown = widget.side;
   }
 
-  BridgeDynamicSide _with({double? amplitude, double? period}) =>
-      BridgeDynamicSide(
-          kind: _shown.kind,
-          direction: _shown.direction,
-          amplitude: amplitude ?? _shown.amplitude,
-          period: period ?? _shown.period);
-
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
@@ -338,14 +331,17 @@ class _DynamicSideWellsState extends State<DynamicSideWells> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         well(label, 'amplitude', _shown.amplitude, min, max, true,
-            (v) => _with(amplitude: v),
+            (v) => _shown.withValues(amplitude: v),
             scale: scale),
         if (bounce)
           well(l10n.easingBounces, 'period', _shown.period, 1, 12, true,
-              (v) => _with(period: v), scale: 10, decimals: 0)
-        else
-          well(l10n.easingPeriod, 'period', _shown.period, 0.02, 2, elastic,
-              (v) => _with(period: v)),
+              (v) => _shown.withValues(period: v), scale: 10, decimals: 0)
+        else if (elastic) ...[
+          well(l10n.easingPeriod, 'period', _shown.period, 0.02, 2, true,
+              (v) => _shown.withValues(period: v)),
+          well(l10n.easingDamping, 'damping', _shown.damping, 0.1, 30, true,
+              (v) => _shown.withValues(damping: v)),
+        ],
       ],
     );
   }

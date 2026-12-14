@@ -45930,11 +45930,13 @@ impl SseDecode for crate::api::effect::dynamic_side::BridgeDynamicSide {
             <crate::api::effect::dynamic_side::BridgeEaseDirection>::sse_decode(deserializer);
         let mut var_amplitude = <f64>::sse_decode(deserializer);
         let mut var_period = <f64>::sse_decode(deserializer);
+        let mut var_damping = <f64>::sse_decode(deserializer);
         return crate::api::effect::dynamic_side::BridgeDynamicSide {
             kind: var_kind,
             direction: var_direction,
             amplitude: var_amplitude,
             period: var_period,
+            damping: var_damping,
         };
     }
 }
@@ -65290,6 +65292,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::effect::dynamic_side::BridgeD
             self.direction.into_into_dart().into_dart(),
             self.amplitude.into_into_dart().into_dart(),
             self.period.into_into_dart().into_dart(),
+            self.damping.into_into_dart().into_dart(),
         ]
         .into_dart()
     }
@@ -78924,6 +78927,7 @@ impl SseEncode for crate::api::effect::dynamic_side::BridgeDynamicSide {
         );
         <f64>::sse_encode(self.amplitude, serializer);
         <f64>::sse_encode(self.period, serializer);
+        <f64>::sse_encode(self.damping, serializer);
     }
 }
 

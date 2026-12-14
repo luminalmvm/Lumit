@@ -24,6 +24,7 @@ pub struct BridgeDynamicSide {
     pub direction: BridgeEaseDirection,
     pub amplitude: f64,
     pub period: f64,
+    pub damping: f64,
 }
 
 impl BridgeDynamicSide {
@@ -42,6 +43,7 @@ impl BridgeDynamicSide {
             },
             amplitude: ease.amplitude,
             period: ease.period,
+            damping: ease.damping,
         }
     }
 
@@ -60,6 +62,7 @@ impl BridgeDynamicSide {
             },
             amplitude: self.amplitude,
             period: self.period,
+            damping: self.damping,
         }
     }
 }
