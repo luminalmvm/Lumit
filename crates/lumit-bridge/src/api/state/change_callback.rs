@@ -1,5 +1,9 @@
 //! How a committed op reaches the journal and the interface.
 
+use std::sync::atomic::{AtomicU32, Ordering};
+
+use lumit_core::fx::effects::particulate::converted;
+use lumit_core::model::{Document, EffectInstance};
 use lumit_core::store::DocumentChange;
 use uuid::Uuid;
 
@@ -72,6 +76,7 @@ impl LumitBridgeState {
                 .map(|(c, l)| LayerReference::new(project_id, c, l)),
             items,
             local: document_change.local,
+            converted: taken(),
         };
 
         let Ok(streams) = STREAMS.read() else {
@@ -83,4 +88,31 @@ impl LumitBridgeState {
             _ = stream.add(change);
         }
     }
+}
+
+static CONVERTED: [AtomicU32; 2] = [AtomicU32::new(0), AtomicU32::new(0)];
+
+fn add(tally: &[u32]) {
+    for (sum, n) in CONVERTED.iter().zip(tally) {
+        sum.fetch_add(*n, Ordering::Relaxed);
+    }
+}
+
+fn taken() -> Option<Vec<u32>> {
+    let tally: Vec<u32> = CONVERTED
+        .iter()
+        .map(|n| n.swap(0, Ordering::Relaxed))
+        .collect();
+    tally.first().is_some_and(|n| *n > 0).then_some(tally)
+}
+
+pub(crate) fn count_converted(
+    effects: &mut [EffectInstance],
+    migrate: impl FnOnce(&mut [EffectInstance]),
+) {
+    add(&converted::counted(effects, migrate));
+}
+
+pub(crate) fn note_converted(doc: &mut Document) {
+    add(&converted::take_note(doc));
 }

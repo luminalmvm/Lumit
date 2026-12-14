@@ -28,6 +28,7 @@ pub(super) struct Frame {
     near: f32,
     carried: Carried,
     natural: (f32, f32),
+    place: Option<glam::Mat4>,
     /// Its anti-aliasing, lights and Material options, which a model drawn as
     /// its particles takes.
     samples: u32,
@@ -40,7 +41,10 @@ struct Joined {
     depth: wgpu::Texture,
     /// The emitter in comp pixels, where the run is sorted by.
     middle: glam::Vec3,
+    plane: Option<Plane>,
 }
+
+pub(crate) type Plane = ([[f32; 4]; 3], (u32, u32));
 
 /// The picture a layer's source and effects came to, how much they grew it,
 /// and a model's depth ([`Realiser::layer_picture`]).
@@ -251,7 +255,14 @@ pub(crate) fn placement(
         Some(((src, (ow, oh)), (sw, sh))) if ow > 0.0 && oh > 0.0 => {
             world(src) * glam::Mat4::from_scale(glam::vec3(sw / ow, sh / oh, 1.0))
         }
-        _ => world(model.unwrap_or(owner)),
+        _ => match model {
+            Some(model) => world(model),
+            None if matches!(owner.kind, lumit_core::model::LayerKind::Mesh { .. }) => {
+                let half = glam::vec3(comp.width as f32, comp.height as f32, 0.0) * -0.5;
+                world(owner) * glam::Mat4::from_translation(half)
+            }
+            None => world(owner),
+        },
     };
     let r = place.transpose().to_cols_array_2d();
     Some(lumit_core::fx::points::Projection {
@@ -336,7 +347,17 @@ pub(crate) fn draw(
         ..*op
     };
     let middle = place.transform_point3(glam::Vec3::from(at) / s);
-    let joined = |depth| PENDING.with(|p| *p.borrow_mut() = Some(Joined { depth, middle }));
+    let to_frame = [m[0].map(|v| v * r), m[1].map(|v| v * r), m[3]];
+    let keep = Particulate::read(p).composite_on_original;
+    let size = (src.width(), src.height());
+    let picture = layer_plane(size, s).unwrap_or(to_frame);
+    let joined = |colour: wgpu::Texture, depth: wgpu::Texture| {
+        let plane = earlier().map_or(Some((picture, size)), |b| b.2);
+        let (colour, depth) =
+            crate::gpufx_phys::stacked(fx, ctx, src, (picture, keep, 0), (colour, depth));
+        join(depth, middle, plane);
+        colour
+    };
     if let Some(picture) = shapes(
         fx,
         ctx,
@@ -346,8 +367,7 @@ pub(crate) fn draw(
         &frame,
         place * glam::Mat4::from_scale(glam::Vec3::splat(1.0 / s)),
     ) {
-        joined(picture.depth);
-        return Some(picture.colour);
+        return Some(joined(picture.colour, picture.depth));
     }
     let (colour, depth) = fx.particulate_scene(
         ctx,
@@ -367,8 +387,99 @@ pub(crate) fn draw(
             blur,
         },
     );
-    joined(depth);
-    Some(colour)
+    Some(joined(colour, depth))
+}
+
+pub(crate) struct Physical {
+    pub target: (u32, u32),
+    pub to_frame: [[f32; 4]; 3],
+    pub camera: CameraPose,
+    pub occluder: Option<wgpu::Texture>,
+    pub near: f32,
+    pub middle: glam::Vec3,
+    pub fallback: f32,
+}
+
+fn own_place(l: &CompLayerDraw) -> glam::Mat4 {
+    let place = lumit_gpu::composite::place_matrix(
+        l.position,
+        l.anchor,
+        l.scale,
+        l.rotation_deg,
+        l.z,
+        l.rotation_x_deg,
+        l.rotation_y_deg,
+    );
+    let place = l
+        .pre
+        .map_or(place, |pre| lumit_gpu::composite::concat_place(pre, place));
+    glam::Mat4::from_cols_array_2d(&place)
+}
+
+pub(crate) fn layer_plane((pw, ph): (u32, u32), s: f32) -> Option<[[f32; 4]; 3]> {
+    let frame = FRAMES.with(|f| f.borrow().last().cloned())?;
+    let place = frame.place?;
+    let (s, r) = (s.max(1e-6), frame.render_scale.max(1e-6));
+    let (qw, qh) = (pw as f32 / s, ph as f32 / s);
+    let grown = glam::vec3(
+        (frame.natural.0 - qw) * 0.5,
+        (frame.natural.1 - qh) * 0.5,
+        0.0,
+    );
+    let cam = crate::export::camera_mat(frame.comp.0, frame.comp.1, frame.camera);
+    let m = cam
+        * frame.carried.outer.unwrap_or(glam::Mat4::IDENTITY)
+        * place
+        * glam::Mat4::from_translation(grown)
+        * glam::Mat4::from_scale(glam::vec3(1.0 / s, 1.0 / s, 1.0));
+    let m = m.transpose().to_cols_array_2d();
+    Some([m[0].map(|v| v * r), m[1].map(|v| v * r), m[3]])
+}
+
+pub(crate) fn physical(projection: [[f32; 4]; 3], s: f32, emitter: [f32; 3]) -> Option<Physical> {
+    let [x, y, z] = projection;
+    let frame = FRAMES.with(|f| f.borrow().last().cloned())?;
+    let (cw, ch) = frame.comp;
+    let r = frame.render_scale.max(1e-6);
+    let s = s.max(1e-6);
+    let x = [x[0], x[1], x[2], x[3] / s];
+    let y = [y[0], y[1], y[2], y[3] / s];
+    let z = [z[0] * s, z[1] * s, z[2] * s, z[3]];
+    let cam = crate::export::camera_mat(cw, ch, frame.camera);
+    let place = glam::Mat4::from_cols_array_2d(&[x, y, z, [0.0, 0.0, 0.0, 1.0]]).transpose();
+    let raster = frame.carried.outer.unwrap_or(glam::Mat4::IDENTITY)
+        * place
+        * glam::Mat4::from_scale(glam::Vec3::splat(1.0 / s));
+    let m = (cam * raster).transpose().to_cols_array_2d();
+    let at = glam::Vec3::from(emitter);
+    let w_middle = glam::Vec4::from(m[3]).dot(at.extend(1.0));
+    Some(Physical {
+        target: lumit_gpu::composite::scaled_size(cw, ch, r),
+        to_frame: [m[0].map(|v| v * r), m[1].map(|v| v * r), m[3]],
+        camera: frame.camera,
+        occluder: frame.occluder,
+        near: frame.near,
+        middle: raster.transform_point3(at),
+        fallback: if w_middle > 0.0 { 1.0 / w_middle } else { 0.0 },
+    })
+}
+
+pub(crate) fn earlier() -> Option<(wgpu::Texture, glam::Vec3, Option<Plane>)> {
+    PENDING.with(|p| {
+        p.borrow()
+            .as_ref()
+            .map(|j| (j.depth.clone(), j.middle, j.plane))
+    })
+}
+
+pub(crate) fn join(depth: wgpu::Texture, middle: glam::Vec3, plane: Option<Plane>) {
+    PENDING.with(|p| {
+        *p.borrow_mut() = Some(Joined {
+            depth,
+            middle,
+            plane,
+        })
+    });
 }
 
 const MAX_SHAPES: usize = 20_000;
@@ -463,6 +574,7 @@ impl Seen {
         let frame = Frame {
             carried: l.in_scene.clone().unwrap_or_default(),
             natural: l.natural_size,
+            place: Some(own_place(l)),
             lights: l.lights.clone(),
             material: l.material,
             ..frame.clone()
@@ -557,6 +669,7 @@ impl Realiser<'_> {
             near,
             carried: Carried::default(),
             natural: (0.0, 0.0),
+            place: None,
             samples: self.samples,
             lights: Vec::new(),
             material: Default::default(),

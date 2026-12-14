@@ -545,6 +545,7 @@ fn emit_from_image_reads_its_source_where_the_source_sits() {
         }
     }
     let mut dense = lumit_core::fx::builtins::instantiate("particulate").expect("a built-in");
+    dense.effect.version = 1;
     for p in &mut dense.params {
         let f = |v: f64| EffectValue::Float(Property::fixed(v));
         match p.id.as_str() {
@@ -553,12 +554,14 @@ fn emit_from_image_reads_its_source_where_the_source_sits() {
             "position_x" | "position_y" => p.value = f(32.0),
             "width" | "height" => p.value = f(64.0),
             "emit_rate" => p.value = f(1000.0),
-            "initial_speed" | "turbulence_amount" => p.value = f(0.0),
-            "size" => p.value = f(2.0),
+            "initial_speed" | "turbulence_amount" | "size_jitter" => p.value = f(0.0),
+            "size" => p.value = f(1.0),
+            "seed" => p.value = EffectValue::Seed(7),
             _ => {}
         }
     }
 
+    lumit_core::fx::effects::particulate::convert::to_physical(&mut dense, 64.0);
     for (effect, frame) in [(emit, 0), (dense, 60)] {
         let mut base = base.clone();
         let name = effect.effect.match_name.clone();
@@ -571,8 +574,6 @@ fn emit_from_image_reads_its_source_where_the_source_sits() {
             .render_rgba(&Arc::new(doc), comp_id, frame, 1.0)
             .expect("the render");
 
-        // A point is a disc two pixels wide, so it may reach a pixel past the
-        // square's edge.
         let (mut inside, mut outside) = (0, 0);
         for (i, px) in rgba.chunks_exact(4).enumerate() {
             let (x, y) = (i as u32 % w, i as u32 / w);

@@ -31,6 +31,7 @@ import 'orient.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 import 'package:freezed_annotation/freezed_annotation.dart' hide protected;
 import 'package:uuid/uuid.dart';
+import 'particle_wires.dart';
 import 'project_item.dart';
 import 'retime.dart';
 import 'roto.dart';
@@ -3106,6 +3107,11 @@ class LayerReference {
   void addStyle({required String name}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceAddStyle(that: this, name: name);
 
+  void addSystems(
+          {required UuidValue head, String? text, required int atFrame}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceAddSystems(
+          that: this, head: head, text: text, atFrame: atFrame);
+
   /// Set `effect` to the `preset`-th of its built-in presets, as one undo
   /// step. Any keyframes start at comp frame `at_frame`, the playhead.
   void applyEffectPreset(
@@ -3632,6 +3638,20 @@ class LayerReference {
         that: this,
       );
 
+  BridgeParticleDrag? dragParticleHandle(
+          {required UuidValue effect,
+          required int atFrame,
+          required int handle,
+          required List<double> to,
+          required List<BridgeEffectInstance> staged}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceDragParticleHandle(
+          that: this,
+          effect: effect,
+          atFrame: atFrame,
+          handle: handle,
+          to: to,
+          staged: staged);
+
   /// Copy this layer, inserting the copy directly above the original.
   ///
   /// The copy is a fresh layer with fresh effect ids, not a second reference
@@ -3656,6 +3676,9 @@ class LayerReference {
   List<UuidValue> duplicateMasks({required List<UuidValue> masks}) =>
       BridgeLib.instance.api
           .crateApiLayerLayerReferenceDuplicateMasks(that: this, masks: masks);
+
+  void duplicateSystem({required UuidValue effect}) => BridgeLib.instance.api
+      .crateApiLayerLayerReferenceDuplicateSystem(that: this, effect: effect);
 
   bool equals({required LayerReference layer}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceEquals(that: this, layer: layer);
@@ -4027,10 +4050,14 @@ class LayerReference {
 
   /// The corners of a Model layer's box in its own pixels at comp frame
   /// `at_frame`, three numbers each, once its file has been read, a 3D
-  /// shape's, a solid Text or Shape layer's once it has been drawn, or a box
-  /// of smoke's. Empty before that and on any other kind of layer.
+  /// shape's, a solid Text or Shape layer's once drawn, a box of smoke's, or
+  /// physical particles' boxes. Empty before that and on any other layer.
   Float64List getModelBox({required int atFrame}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceGetModelBox(that: this, atFrame: atFrame);
+
+  List<UuidValue> getModelBoxOwners({required int atFrame}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceGetModelBoxOwners(
+          that: this, atFrame: atFrame);
 
   /// The comp pixels a metre Fit to comp gives a Model layer's model with
   /// `up_axis` up, once its file has been read. `None` before that and on
@@ -4107,6 +4134,13 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceGetParent(
         that: this,
       );
+
+  BridgeParticleWires? getParticleWires(
+          {required UuidValue effect,
+          required int atFrame,
+          required List<BridgeEffectInstance> staged}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceGetParticleWires(
+          that: this, effect: effect, atFrame: atFrame, staged: staged);
 
   /// This layer's puppet, or `None` on a layer nobody has pinned — which is
   /// most layers (docs/impl/puppet.md §4).
@@ -4386,6 +4420,10 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceMoveShapePathKey(
           that: this, id: id, from: from, to: to);
 
+  void moveSystem({required UuidValue effect, required int to}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceMoveSystem(
+          that: this, effect: effect, to: to);
+
   /// The frame to open this layer's nested composition on, entering it from
   /// `outer_frame` on this comp's ruler.
   ///
@@ -4436,6 +4474,27 @@ class LayerReference {
   /// The turn at comp frame `frame`, `None` with Orient off.
   BridgeOrientTurn? orientTurnAt({required int frame}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceOrientTurnAt(that: this, frame: frame);
+
+  List<BridgeEffectInstance> particlePresetSystems(
+          {required String text, required int atFrame}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceParticlePresetSystems(
+          that: this, text: text, atFrame: atFrame);
+
+  List<BridgeEffectInstance> particleVariants(
+          {required BridgeEffectInstance of,
+          required List<String> rows,
+          required List<String> locked,
+          required int seed,
+          required int count,
+          required bool wide}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceParticleVariants(
+          that: this,
+          of: of,
+          rows: rows,
+          locked: locked,
+          seed: seed,
+          count: count,
+          wide: wide);
 
   /// Lay a copied stack or a preset onto this layer, **timed to the playhead**:
   /// whatever its earliest keyframe was, it lands at `at_frame` and the rest
@@ -4525,6 +4584,9 @@ class LayerReference {
   void removeEffect({required BridgeEffectInstance effect}) =>
       BridgeLib.instance.api
           .crateApiLayerLayerReferenceRemoveEffect(that: this, effect: effect);
+
+  void removeSystem({required UuidValue effect}) => BridgeLib.instance.api
+      .crateApiLayerLayerReferenceRemoveSystem(that: this, effect: effect);
 
   void rename({required String name}) => BridgeLib.instance.api
       .crateApiLayerLayerReferenceRename(that: this, name: name);
@@ -4627,6 +4689,12 @@ class LayerReference {
           {required BridgeEffectInstance material, required String param}) =>
       BridgeLib.instance.api.crateApiLayerLayerReferenceResetMaterialRow(
           that: this, material: material, param: param);
+
+  void restoreSystems(
+          {required List<UuidValue> current,
+          required List<BridgeEffectInstance> systems}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferenceRestoreSystems(
+          that: this, current: current, systems: systems);
 
   /// Which of this layer's property groups the reveal shortcuts should open
   /// (docs/07 §4.3's `U` / `UU`).

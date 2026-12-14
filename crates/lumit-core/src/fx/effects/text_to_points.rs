@@ -15,7 +15,9 @@
 //! a frame is drawn, as Scatter's is: an effect below it in the stack gets
 //! it, and a driver or another layer reads an empty stream.
 
-use crate::fx::points::{self, DrawStyle, PointsStream, Projection, RenderMode, TextGlyph};
+use crate::fx::points::{
+    self, schedule::TextGlyph, DrawStyle, PointsStream, Projection, RenderMode,
+};
 use crate::fx::{
     params::ParamId, params::Params, params::Value, registry::EffectDef, registry::EffectMetadata,
     registry::ResolveCx, registry::Signature, schema::EffectSchema, schema::EnabledCond,

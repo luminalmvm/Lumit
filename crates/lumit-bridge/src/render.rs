@@ -121,9 +121,9 @@ pub(crate) fn preview_rung(scale: f32) -> f32 {
 /// first use. `None` when the machine has no GPU adapter (the renderer resolves
 /// to `Failed` and stays there — a calm, permanent "no frame"). The renderer's
 /// own lock serialises the call, separate from the document lock, so a slow
-/// render or export prep never blocks an edit. Shared by the Viewer render path
-/// and the export-input builder ([`with_export_inputs`]) so both drive the one
-/// renderer and share its probe cache.
+/// render never blocks an edit. Shared by the Viewer render path and the
+/// thumbnails ([`thumbnail`]), so both drive the one renderer and share its
+/// probe cache.
 pub(crate) fn with_ready<R>(
     f: impl FnOnce(&mut lumit_render::headless::HeadlessRenderer) -> R,
 ) -> Option<R> {
@@ -322,16 +322,18 @@ pub(crate) fn save_frame(
     Ok((width, height))
 }
 
-/// Build the footage/audio inputs and a GPU export context for `comp` through
-/// the headless seam, so the export driver can hand them to the exact
-/// egui exporter (`lumit_render::export::start`). `None` when the machine has no GPU
-/// adapter or the comp is unknown. Reuses the same renderer instance the Viewer
-/// path uses, so probes are shared and warm.
+/// Build the audio inputs for `comp`, so the export driver can hand them to
+/// the exporter (`lumit_render::export::start`). `None` when the comp is
+/// unknown. No graphics card is opened here: this runs on the interface's
+/// thread, and the exporter opens its own on its own thread, so a first export
+/// never waits for a renderer to be built.
 pub(crate) fn with_export_inputs(
     doc: &std::sync::Arc<lumit_core::model::Document>,
     comp: Uuid,
 ) -> Option<lumit_render::headless::ExportInputs> {
-    with_ready(|renderer| renderer.export_inputs(doc, comp)).flatten()
+    let comp = doc.comp(comp)?;
+    let audio = lumit_render::headless::AudioJobsBuilder::new().audio_jobs(doc, comp);
+    Some(lumit_render::headless::ExportInputs { audio })
 }
 
 #[cfg(test)]

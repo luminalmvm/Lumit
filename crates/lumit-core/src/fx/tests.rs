@@ -5721,7 +5721,7 @@ fn a_migrated_spatial_parameter_rescales_as_the_old_op_did() {
 /// a spatial parameter being declared `Raw` and quietly skipping the rescale.
 #[test]
 fn every_parameter_declares_a_unit() {
-    let spatial: Vec<(&str, &str)> = BUILTIN_DEFS
+    let (physical, spatial): (Vec<(&str, &str)>, Vec<_>) = BUILTIN_DEFS
         .iter()
         .flat_map(|d| {
             d.schema()
@@ -5729,9 +5729,9 @@ fn every_parameter_declares_a_unit() {
                 .iter()
                 .map(move |p| (d.schema().match_name, p))
         })
-        .filter(|(_, p)| p.unit.is_spatial())
-        .map(|(name, p)| (name, p.id))
-        .collect();
+        .filter_map(|(name, p)| p.unit.is_spatial().then_some((name, p.id)))
+        .partition(|row| PX_ROWS.contains(row));
+    assert_eq!(physical, PX_ROWS);
     // (The history below names some entries "% diag": that was their unit
     // when they joined the list. Every one of them is px@comp now; the
     // list of *which* parameters follow the raster has not changed.)
@@ -6808,7 +6808,7 @@ fn every_effect_carries_a_matte_row() {
         ) || s.category.is_driver()
             || matches!(
                 s.match_name,
-                "camera_track" | "planar_track" | "smoke" | "grade_group"
+                "camera_track" | "planar_track" | "smoke" | "force" | "grade_group"
             )
         {
             assert_eq!(
@@ -7873,8 +7873,8 @@ fn a_vector_pair_link_is_off_by_default_and_survives_the_file() {
     );
 }
 
-use crate::fx::effects::particulate::Particulate;
-use crate::fx::points::{self, emitter::EmitterShape, PointsStream, Schedule};
+use crate::fx::effects::particulate::{rows::PX_ROWS, Particulate};
+use crate::fx::points::{self, emitter::EmitterShape, raster, schedule::Schedule, PointsStream};
 use crate::mask::MaskPolyline;
 
 pub(crate) fn particulate(edits: &[(&str, EffectValue)]) -> EffectInstance {
@@ -7922,7 +7922,7 @@ fn particulate_stream(e: &EffectInstance, t: f64) -> PointsStream {
             .unwrap_or(0.0)
     };
     let sched = Schedule::scan(dt, (t / dt).floor() as i64, p.window_frames(dt), &rate_at);
-    points::evaluate(&p.points(), &sched, t, &MaskPolyline::default())
+    points::closed::evaluate(&p.points(), &sched, t, &MaskPolyline::default())
 }
 
 /// **Random access** (§9 item 2): frames evaluated out of order equal the same
@@ -7972,10 +7972,10 @@ fn a_layer_carried_absurdly_far_forward_does_not_hang_the_scan() {
     let s = Schedule::scan(dt, absurd, 60, &rate);
 
     assert!(
-        calls.get() <= points::MAX_SCAN_FRAMES as u64 + 1,
+        calls.get() <= points::schedule::MAX_SCAN_FRAMES as u64 + 1,
         "the walk visited {} frames, past the ceiling of {}",
         calls.get(),
-        points::MAX_SCAN_FRAMES
+        points::schedule::MAX_SCAN_FRAMES
     );
     assert!(
         !s.is_exact(),
@@ -8048,7 +8048,7 @@ fn the_birth_schedule_is_the_rate_curves_integral() {
     let s = Schedule::scan(dt, 59, 60, &ramp);
     assert_eq!(s.total(), want, "the ramp's schedule is its own integral");
 
-    let mut cache = points::ScheduleCache::default();
+    let mut cache = points::schedule::ScheduleCache::default();
     let cold = Schedule::scan(dt, 59, 60, &|_| 150.0);
     let mut scans = 0;
     let hit = cache
@@ -8099,7 +8099,7 @@ fn the_closed_forms_match_the_analytic_solutions() {
         ..base
     };
     for age in [0.0f32, 0.25, 1.0, 3.0] {
-        let (pos, vel) = points::integrate(p0, v0, &f, age);
+        let (pos, vel) = points::closed::integrate(p0, v0, &f, age);
         let want = [
             p0[0] + v0[0] * age,
             p0[1] + v0[1] * age + 0.5 * 400.0 * age * age,
@@ -8120,7 +8120,7 @@ fn the_closed_forms_match_the_analytic_solutions() {
     };
     for age in [0.1f32, 1.0, 4.0] {
         let k = 0.5f32;
-        let (pos, vel) = points::integrate(p0, v0, &f, age);
+        let (pos, vel) = points::closed::integrate(p0, v0, &f, age);
         for i in 0..3 {
             let g = if i == 1 { 400.0f32 } else { 0.0 };
             let w = f.wind[i];
@@ -8146,9 +8146,9 @@ fn the_closed_forms_match_the_analytic_solutions() {
         drag: 0.1,
         ..base
     };
-    let below = points::integrate(p0, v0, &f, 0.999).0;
-    let above = points::integrate(p0, v0, &f, 1.001).0;
-    let at = points::integrate(p0, v0, &f, 1.0).0;
+    let below = points::closed::integrate(p0, v0, &f, 0.999).0;
+    let above = points::closed::integrate(p0, v0, &f, 1.001).0;
+    let at = points::closed::integrate(p0, v0, &f, 1.0).0;
     for i in 0..3 {
         assert!(
             (at[i] - (below[i] + above[i]) * 0.5).abs() < 1e-3,
@@ -8164,8 +8164,8 @@ fn the_closed_forms_match_the_analytic_solutions() {
         wind: [500.0, -500.0, 250.0],
         ..base
     };
-    let (still, _) = points::integrate(p0, v0, &base, 2.0);
-    let (blown, _) = points::integrate(p0, v0, &windy, 2.0);
+    let (still, _) = points::closed::integrate(p0, v0, &base, 2.0);
+    let (blown, _) = points::closed::integrate(p0, v0, &windy, 2.0);
     assert_eq!(still, blown, "wind with no drag moved a particle");
 }
 
@@ -8216,7 +8216,7 @@ fn a_mask_path_emitter_with_no_path_emits_nothing() {
 
     let mut rgba = vec![0.25f32; 16 * 16 * 4];
     let before = rgba.clone();
-    points::draw_discs(&mut rgba, 16, 16, &s, 1.0);
+    raster::draw_discs(&mut rgba, 16, 16, &s, 1.0);
     assert_eq!(rgba, before, "the input did not pass through untouched");
 
     let path = MaskPolyline {
@@ -8232,7 +8232,7 @@ fn a_mask_path_emitter_with_no_path_emits_nothing() {
     let mut still = p.clone();
     still.emitter.speed = 0.0;
     still.forces.turbulence = 0.0;
-    let walked = points::evaluate(&still, &sched, 2.0, &path);
+    let walked = points::closed::evaluate(&still, &sched, 2.0, &path);
     assert!(!walked.is_empty(), "a path with length emitted nothing");
     for at in &walked.position {
         assert!(
@@ -8265,7 +8265,7 @@ fn lone_particle(p: &points::PointsParams, t: f64, tail: f32) -> (PointsStream, 
     let dt = 1.0 / 60.0;
     let mut s = Schedule::scan(dt, (t / dt).floor() as i64, 600, &|_| 0.0);
     s.add_bursts(points::Burst::Once, &|_| 1.0, &|_| 1.0, &|_| 0.0);
-    points::evaluate_with_tail(p, &s, t, &MaskPolyline::default(), tail)
+    points::closed::evaluate_with_tail(p, &s, t, &MaskPolyline::default(), tail)
 }
 
 #[test]
@@ -8306,8 +8306,8 @@ fn bursts_go_off_when_asked_and_leave_the_steady_flow_alone() {
 
     let t = 59.5 * dt;
     let p = plain_particles();
-    let plain = points::evaluate(&p, &steady, t, &MaskPolyline::default());
-    let both = points::evaluate(&p, &s, t, &MaskPolyline::default());
+    let plain = points::closed::evaluate(&p, &steady, t, &MaskPolyline::default());
+    let both = points::closed::evaluate(&p, &s, t, &MaskPolyline::default());
     let thrown = both.id.iter().filter(|&&id| id >= points::BURST_ID).count();
     assert_eq!(thrown, 300, "every burst particle is drawn");
     for (i, id) in plain.id.iter().enumerate() {
@@ -8362,7 +8362,7 @@ fn speed_and_random_drives_map_as_they_say() {
     p.emitter.speed_jitter = 1.0;
     let stream = |p: &points::PointsParams, t: f64| {
         let s = Schedule::scan(dt, (t / dt).floor() as i64, 600, &|_| 60.0);
-        points::evaluate(p, &s, t, &MaskPolyline::default())
+        points::closed::evaluate(p, &s, t, &MaskPolyline::default())
     };
     let toward = |s: &PointsStream| -> Vec<(u64, f32, f32)> {
         (0..s.len())
@@ -8421,8 +8421,8 @@ fn density_births_land_only_on_light() {
         }
     }
     let dense = |rgba: &[f32]| {
-        let d = points::Density { rgba, w, h };
-        points::evaluate_dense(&p, &sched, 1.0, &MaskPolyline::default(), 0.0, Some(d)).0
+        let d = points::closed::Density { rgba, w, h };
+        points::closed::evaluate_dense(&p, &sched, 1.0, &MaskPolyline::default(), 0.0, Some(d)).0
     };
     let s = dense(&rgba);
     assert!(s.len() > 100, "only {} born", s.len());
@@ -8445,8 +8445,8 @@ fn particle_blend_mixes_only_where_particles_meet() {
     let draw = |blend: Option<u32>| {
         let mut rgba = vec![0.0f32; (w * h * 4) as usize];
         match blend {
-            None => points::draw_stream(&mut rgba, w, h, &s, &[], &style, None),
-            Some(b) => points::draw_stream_blended(&mut rgba, w, h, &s, &[], &style, None, b),
+            None => raster::draw_stream(&mut rgba, w, h, &s, &[], &style, None),
+            Some(b) => raster::draw_stream_blended(&mut rgba, w, h, &s, &[], &style, None, b),
         }
         rgba
     };
@@ -8902,14 +8902,14 @@ fn clone_to_points_lays_its_stamps_in_id_order() {
     };
     let draw = |s: &PointsStream| {
         let mut rgba = vec![0.0f32; (w * h * 4) as usize];
-        points::draw_stream(
+        raster::draw_stream(
             &mut rgba,
             w,
             h,
             s,
             &[],
             &style,
-            Some(points::Sprite {
+            Some(raster::Sprite {
                 rgba: &sprite,
                 w: 4,
                 h: 4,
@@ -9302,8 +9302,8 @@ fn two_dimensional_defaults_draw_the_picture_they_always_drew() {
 
     let mut a = vec![0.0f32; 64 * 64 * 4];
     let mut b = vec![0.0f32; 64 * 64 * 4];
-    points::draw_discs(&mut a, 64, 64, &fresh, 1.0);
-    points::draw_discs(&mut b, 64, 64, &loaded, 1.0);
+    raster::draw_discs(&mut a, 64, 64, &fresh, 1.0);
+    raster::draw_discs(&mut b, 64, 64, &loaded, 1.0);
     assert!(a.iter().any(|v| *v > 0.0), "nothing was drawn");
     assert_eq!(a, b, "an old file's picture moved");
 }

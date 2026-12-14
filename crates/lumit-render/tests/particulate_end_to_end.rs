@@ -82,7 +82,13 @@ fn solid_layer(def: Uuid) -> Layer {
     }
 }
 
-fn project(effects: Vec<lumit_core::model::EffectInstance>) -> (Arc<Document>, Uuid) {
+fn project(mut effects: Vec<lumit_core::model::EffectInstance>) -> (Arc<Document>, Uuid) {
+    for e in effects
+        .iter_mut()
+        .filter(|e| e.effect.match_name == "particulate")
+    {
+        lumit_core::fx::effects::particulate::convert::to_physical(e, f64::from(H));
+    }
     let def = Uuid::now_v7();
     let mut doc = Document::new();
     doc.items.push(ProjectItem::Solid(SolidDef {
@@ -131,7 +137,10 @@ fn project(effects: Vec<lumit_core::model::EffectInstance>) -> (Arc<Document>, U
 }
 
 fn default_particulate() -> lumit_core::model::EffectInstance {
-    lumit_core::fx::builtins::instantiate("particulate").expect("particulate is a built-in")
+    let mut e =
+        lumit_core::fx::builtins::instantiate("particulate").expect("particulate is a built-in");
+    e.effect.version = 1;
+    e
 }
 
 fn set(inst: &mut lumit_core::model::EffectInstance, id: &str, v: EffectValue) {
@@ -175,7 +184,10 @@ fn a_default_particulate_on_a_solid_draws_particles() {
     };
 
     let (bare_doc, bare_comp) = project(Vec::new());
-    let (fx_doc, fx_comp) = project(vec![default_particulate()]);
+    let fresh =
+        lumit_core::fx::builtins::instantiate_for_raster("particulate", f64::from(W), f64::from(H))
+            .unwrap();
+    let (fx_doc, fx_comp) = project(vec![fresh]);
 
     let (bare, w, h) = r
         .render_rgba(&bare_doc, bare_comp, 60, 1.0)
@@ -332,6 +344,7 @@ fn a_3d_solid_hides_the_particles_in_the_scene_behind_it() {
         ("life", f(10.0)),
         ("size", f(12.0)),
         ("in_scene", EffectValue::Bool(true)),
+        ("seed", EffectValue::Seed(7)),
     ] {
         set(&mut fx, id, v);
     }
@@ -369,6 +382,112 @@ fn a_3d_solid_hides_the_particles_in_the_scene_behind_it() {
         behind * 50 < front,
         "the particles behind the solid are hidden ({behind} px against {front})"
     );
+    let mut fx = lumit_core::fx::builtins::instantiate_for_raster("particulate", 1920.0, 1080.0)
+        .expect("particulate is a built-in");
+    set(&mut fx, "seed", EffectValue::Seed(7));
+    let (doc, comp) = project(vec![fx]);
+    let mut doc = Arc::unwrap_or_clone(doc);
+    let c = doc.comp_mut(comp).expect("the comp");
+    c.layers[0].switches.three_d = true;
+    let mut card = c.layers[0].clone();
+    card.id = Uuid::now_v7();
+    card.effects.clear();
+    card.transform.position_x = lumit_core::anim::Property::fixed(f64::from(W));
+    card.transform.position_z = lumit_core::anim::Property::fixed(-300.0);
+    c.layers.push(card);
+    let (px, w, _) = r
+        .render_rgba(&Arc::new(doc), comp, 60, 1.0)
+        .expect("the scene renders");
+    let bright = |x0: u32, x1: u32| {
+        (0..H)
+            .flat_map(|y| (x0..x1).map(move |x| ((y * w + x) * 4) as usize))
+            .filter(|&i| px[i] > 160)
+            .count()
+    };
+    let (open, covered) = (bright(0, W / 2 - 20), bright(W / 2 + 20, W));
+    assert!(open > 100, "Physical particles show ({open} px)");
+    assert!(
+        covered * 50 < open,
+        "a 3D layer in front hides them with no camera ({covered} px against {open})"
+    );
+}
+
+#[test]
+fn a_layer_in_the_scene_keeps_its_own_picture_under_the_particles() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let mut centre = |composite: bool| {
+        let mut fx = default_particulate();
+        for (id, v) in [
+            ("position_x", f(40.0)),
+            ("position_y", f(40.0)),
+            ("emit_rate", f(20.0)),
+            ("initial_speed", f(0.0)),
+            ("turbulence_amount", f(0.0)),
+            ("in_scene", EffectValue::Bool(true)),
+            ("composite_on_original", EffectValue::Bool(composite)),
+        ] {
+            set(&mut fx, id, v);
+        }
+        let (doc, comp) = project(vec![fx]);
+        let mut doc = Arc::unwrap_or_clone(doc);
+        for item in &mut doc.items {
+            if let ProjectItem::Solid(s) = item {
+                (s.width, s.height) = (600, 400);
+            }
+        }
+        let c = doc.comp_mut(comp).expect("the comp");
+        c.layers[0].switches.three_d = true;
+        c.layers[0].transform.anchor_x = lumit_core::anim::Property::fixed(300.0);
+        c.layers[0].transform.anchor_y = lumit_core::anim::Property::fixed(200.0);
+        let (px, w, _) = r
+            .render_rgba(&Arc::new(doc), comp, 60, 1.0)
+            .expect("the scene renders");
+        px[((H / 2 * w + W / 2) * 4) as usize]
+    };
+    let (kept, cleared) = (centre(true), centre(false));
+    assert!(kept > 60, "the solid shows where the layer is ({kept})");
+    assert!(
+        cleared < 20,
+        "with Composite on original off only the particles draw ({cleared})"
+    );
+}
+
+#[test]
+fn a_mesh_in_the_scene_draws_its_shape_and_its_particles() {
+    let Ok(mut r) = HeadlessRenderer::shared() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let mut shot = |on: bool| {
+        let (doc, comp) = project(Vec::new());
+        let mut doc = Arc::unwrap_or_clone(doc);
+        let c = doc.comp_mut(comp).expect("the comp");
+        let mut mesh = lumit_core::mesh_shape::mesh_layer(c, 0).expect("a sphere");
+        let mut fx = lumit_core::fx::builtins::instantiate_for_raster(
+            "particulate",
+            f64::from(W),
+            f64::from(H),
+        )
+        .expect("particulate");
+        fx.enabled = on;
+        mesh.effects = vec![fx];
+        c.layers.insert(0, mesh);
+        let (px, w, _) = r
+            .render_rgba(&Arc::new(doc), comp, 60, 0.5)
+            .expect("the scene renders");
+        (px, w)
+    };
+    let ((on, w), (off, _)) = (shot(true), shot(false));
+    let centre = ((H / 4 * w + W / 4) * 4) as usize;
+    assert!(on[centre] > 120, "the mesh shows ({})", on[centre]);
+    let ground = off[0];
+    let particles = (on.chunks_exact(4).zip(off.chunks_exact(4)))
+        .filter(|(a, b)| b[0].abs_diff(ground) < 4 && a[0] > ground.saturating_add(40))
+        .count();
+    assert!(particles > 50, "particles draw round it ({particles})");
 }
 
 #[test]
@@ -457,6 +576,8 @@ fn sprite_time_picks_the_frame_each_particle_shows() {
         let mut fx = default_particulate();
         for (id, v) in [
             ("mode", EffectValue::Choice(1)),
+            ("seed", EffectValue::Seed(7)),
+            ("rotation_jitter", f(0.0)),
             ("sprite_time", EffectValue::Choice(time)),
             ("sprite_frame", f(frame)),
             ("composite_on_original", EffectValue::Bool(false)),
@@ -493,16 +614,63 @@ fn sprite_time_picks_the_frame_each_particle_shows() {
         particles.params.push(source);
         c.layers.push(sprite);
         let (px, w, _) = r.render_rgba(&Arc::new(doc), comp, 60, 1.0).unwrap();
-        let at = |x: u32| {
-            let i = ((540 * w + x) * 4) as usize;
-            (px[i], px[i + 2])
+        let colours = |start: u32| {
+            let mut red = 0;
+            let mut blue = 0;
+            for x in start..start + 40 {
+                let i = ((540 * w + x) * 4) as usize;
+                let (r, b) = (px[i], px[i + 2]);
+                red += usize::from(r > b.saturating_add(20));
+                blue += usize::from(b > r.saturating_add(20));
+            }
+            (red, blue)
         };
-        let red = |(r, b): (u8, u8)| r > b.saturating_add(20);
-        let blue = |(r, b): (u8, u8)| b > r.saturating_add(20);
-        let (young, old) = (at(1000), at(1120));
-        (red(young), blue(young), red(old), blue(old))
+        let (young, old) = (colours(980), colours(1100));
+        assert!(
+            young.0 + young.1 > 10 && old.0 + old.1 > 10,
+            "time {time}, young {young:?}, old {old:?}"
+        );
+        (young.0 > 0, young.1 > 0, old.0 > 0, old.1 > 0)
     };
     assert_eq!(render(0, 0.0), (false, true, false, true), "Current time");
     assert_eq!(render(1, 0.0), (true, false, false, true), "Play once");
     assert_eq!(render(6, 0.0), (true, false, true, false), "Freeze frame");
+}
+
+#[test]
+fn another_colour_depth_draws_the_scene_as_a_fresh_renderer_does() {
+    let Ok(mut r) = HeadlessRenderer::new() else {
+        lumit_gpu::no_adapter();
+        return;
+    };
+    let mut fx = lumit_core::fx::builtins::instantiate_for_raster("particulate", 1920.0, 1080.0)
+        .expect("particulate is a built-in");
+    set(&mut fx, "particle_size", f(30.0));
+    set(&mut fx, "in_scene", EffectValue::Bool(true));
+    let (doc, comp) = project(vec![fx]);
+    let mut doc = Arc::unwrap_or_clone(doc);
+    let c = doc.comp_mut(comp).expect("the comp");
+    c.motion_blur.enabled = true;
+    c.layers[0].switches.motion_blur = true;
+    c.layers[0].switches.three_d = true;
+    let at = |depth| {
+        let mut doc = doc.clone();
+        doc.colour_depth = depth;
+        Arc::new(doc)
+    };
+    let eight = at(lumit_core::model::ColourDepth::Eight);
+    r.render_rgba(&at(lumit_core::model::ColourDepth::Sixteen), comp, 45, 0.5)
+        .expect("the scene renders at sixteen bits");
+    let (switched, ..) = r
+        .render_rgba(&eight, comp, 45, 0.5)
+        .expect("the scene renders at eight bits");
+    let (fresh, ..) = HeadlessRenderer::new()
+        .expect("a second renderer")
+        .render_rgba(&eight, comp, 45, 0.5)
+        .expect("the scene renders on a fresh renderer");
+    let (n, worst) = diff(&switched, &fresh);
+    assert!(
+        n == 0,
+        "after a change of depth {n} values differ by up to {worst}/255"
+    );
 }

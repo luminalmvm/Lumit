@@ -64,6 +64,12 @@ impl Models {
             .clone()
     }
 
+    fn values(&self) -> impl Iterator<Item = u32> + '_ {
+        self.list
+            .iter()
+            .flat_map(|(.., d, _)| d.values.iter().map(|v| v.to_bits()))
+    }
+
     pub(super) fn distances(&self) -> Option<&wgpu::Buffer> {
         self.buffer.as_ref()
     }
@@ -179,8 +185,8 @@ impl Models {
             }
             out.push(flat(&c, &mut edges, &mut grids));
         }
-        if rows_now.ground && rows_now.ground_height.is_finite() {
-            let floor = f64::from(comp.height) * 0.5 - f64::from(rows_now.ground_height);
+        if rows_now.motion.ground && rows_now.motion.ground_height.is_finite() {
+            let floor = f64::from(comp.height) * 0.5 - f64::from(rows_now.motion.ground_height);
             let c = Collider::ground(comp, owner, tc, context, floor);
             out.push(SimCollider {
                 kind: ColliderKind::Floor as u32,
@@ -252,4 +258,196 @@ fn flat(c: &Collider, edges: &mut Vec<[f32; 4]>, grids: &mut Vec<u32>) -> SimCol
         made.n = 0;
     }
     made
+}
+
+pub(crate) fn has_solids(src: &Source<'_>) -> bool {
+    let flat = !src.layer.switches.three_d;
+    lumit_core::fx::points::stepped::sim::hit_layers(src.comp, src.inst, src.layer.id)
+        .any(|l| flat || !l.switches.three_d || matches!(l.kind, LayerKind::Model { .. }))
+}
+
+pub(crate) fn solids(
+    ctx: &GpuContext,
+    src: &Source<'_>,
+    from: f64,
+    to: f64,
+) -> (Vec<SimCollider>, Vec<u32>) {
+    let Some(now) = src.inputs(to).filter(|_| has_solids(src)) else {
+        return (Vec::new(), Vec::new());
+    };
+    let mut models = Models::default();
+    let (all, edges) = models.at(ctx, src, from, to, &now.rows);
+    let solid = |c: &SimCollider| {
+        c.kind == ColliderKind::Walls as u32 || c.kind == ColliderKind::Model as u32
+    };
+    let list: Vec<SimCollider> = all
+        .into_iter()
+        .filter(solid)
+        .take(lumit_gpu::fx::phys_sim::MOST_SOLIDS)
+        .collect();
+    if list.is_empty() {
+        return (list, Vec::new());
+    }
+    let words = std::iter::once(1 + edges.len() as u32)
+        .chain(edges)
+        .chain(models.values())
+        .collect();
+    (list, words)
+}
+
+type Card = ([f64; 3], [f64; 3], [f64; 3], [f32; 2], [f32; 2]);
+
+fn card(c: &Collider, ppm: f64) -> Option<Card> {
+    if !c.is_surface() || c.edges().is_empty() {
+        return None;
+    }
+    let mut lo = [f32::INFINITY; 2];
+    let mut hi = [f32::NEG_INFINITY; 2];
+    for e in c.edges().iter().flatten() {
+        for k in 0..2 {
+            lo[k] = lo[k].min(e[k]);
+            hi[k] = hi[k].max(e[k]);
+        }
+    }
+    let at = |x: f32, y: f32| {
+        let p = c.to_layer().point((f64::from(x), f64::from(y), 0.0));
+        [p.0 / ppm, -p.1 / ppm, -p.2 / ppm]
+    };
+    let o = at(lo[0], lo[1]);
+    let u = at(hi[0], lo[1]);
+    let v = at(lo[0], hi[1]);
+    let edge = |p: [f64; 3]| [p[0] - o[0], p[1] - o[1], p[2] - o[2]];
+    Some((o, edge(u), edge(v), lo, hi))
+}
+
+fn length(v: [f64; 3]) -> f64 {
+    (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
+}
+
+fn unit(v: [f64; 3]) -> [f64; 3] {
+    let l = length(v);
+    if l > 0.0 {
+        v.map(|c| c / l)
+    } else {
+        [0.0; 3]
+    }
+}
+
+fn odd(edges: &[[[f32; 2]; 2]], p: [f32; 2]) -> bool {
+    let mut odd = false;
+    for [c, d] in edges {
+        if (c[1] > p[1]) != (d[1] > p[1])
+            && p[0] < c[0] + (p[1] - c[1]) / (d[1] - c[1]) * (d[0] - c[0])
+        {
+            odd = !odd;
+        }
+    }
+    odd
+}
+
+const MASK_SIDE: f64 = 128.0;
+
+pub(crate) fn cards(
+    src: &Source<'_>,
+    from: f64,
+    to: f64,
+    span: f64,
+) -> (Vec<lumit_gpu::fx::phys_pipes::PhysCollider>, Vec<u8>) {
+    use lumit_gpu::fx::phys_pipes::{PhysCollider, MOST_COLLIDERS};
+    let ppm = src
+        .inputs(from)
+        .map_or(600.0, |i| f64::from(i.rows.physical_time.pixels_per_metre))
+        .max(0.001);
+    let offset = src.layer.start_offset.0.to_f64();
+    let (doc, comp) = (src.doc.as_ref(), src.comp);
+    let hits: Vec<&Layer> =
+        lumit_core::fx::points::stepped::sim::hit_layers(comp, src.inst, src.layer.id)
+            .filter(|l| !matches!(l.kind, LayerKind::Model { .. }))
+            .take(MOST_COLLIDERS)
+            .collect();
+    let seen = |lt: f64| {
+        let tc = lt + offset;
+        let context = src.context(tc);
+        hits.iter()
+            .map(|l| Collider::of_in_3d(doc, comp, src.layer, l, tc, &context))
+            .collect::<Vec<_>>()
+    };
+    let rate = if span > 0.0 { 1.0 / span } else { 0.0 };
+    let mut out = Vec::new();
+    let mut masks = Vec::new();
+    for (ca, cb) in seen(from).iter().zip(seen(to).iter()) {
+        let (Some(a), Some(b)) = (card(ca, ppm), card(cb, ppm)) else {
+            continue;
+        };
+        let half = |x: [f64; 3], y: [f64; 3]| {
+            [
+                (x[0] + y[0]) * 0.5,
+                (x[1] + y[1]) * 0.5,
+                (x[2] + y[2]) * 0.5,
+            ]
+        };
+        let per = |x: [f64; 3], y: [f64; 3]| {
+            [
+                (y[0] - x[0]) * rate,
+                (y[1] - x[1]) * rate,
+                (y[2] - x[2]) * rate,
+            ]
+        };
+        let (ua, ub, va, vb) = (unit(a.1), unit(b.1), unit(a.2), unit(b.2));
+        let u = unit(half(ua, ub));
+        let v = unit(half(va, vb));
+        let n = unit([
+            u[1] * v[2] - u[2] * v[1],
+            u[2] * v[0] - u[0] * v[2],
+            u[0] * v[1] - u[1] * v[0],
+        ]);
+        let (d_o, d_u, d_v) = (per(a.0, b.0), per(ua, ub), per(va, vb));
+        let w = (length(a.1) + length(b.1)) * 0.5;
+        let h = (length(a.2) + length(b.2)) * 0.5;
+        if w <= 0.0 || h <= 0.0 {
+            continue;
+        }
+        let moving = [d_o, d_u, d_v].iter().flatten().any(|r| r.abs() > 1e-9);
+        let f3 = |p: [f64; 3]| p.map(|c| c as f32);
+        let mut made = PhysCollider {
+            o: f3(half(a.0, b.0)),
+            w: w as f32,
+            u: f3(u),
+            h: h as f32,
+            v: f3(v),
+            flags: 1,
+            n: f3(n),
+            moving: u32::from(moving),
+            d_o: f3(d_o),
+            d_u: f3(d_u),
+            d_v: f3(d_v),
+            ..PhysCollider::default()
+        };
+        let edges = ca.edges();
+        let square = edges.len() == 4
+            && edges
+                .iter()
+                .all(|e| e[0][0] == e[1][0] || e[0][1] == e[1][1]);
+        if !square {
+            let (lo, hi) = (a.3, a.4);
+            let (mw, mh) = if w >= h {
+                (MASK_SIDE, (MASK_SIDE * h / w).round().max(1.0))
+            } else {
+                ((MASK_SIDE * w / h).round().max(1.0), MASK_SIDE)
+            };
+            made.mask_at = masks.len() as u32;
+            made.mask_w = mw as u32;
+            made.mask_h = mh as u32;
+            for j in 0..made.mask_h {
+                for i in 0..made.mask_w {
+                    let s = (i as f32 + 0.5) / mw as f32;
+                    let t = (j as f32 + 0.5) / mh as f32;
+                    let p = [lo[0] + s * (hi[0] - lo[0]), lo[1] + t * (hi[1] - lo[1])];
+                    masks.push(if odd(edges, p) { 255 } else { 0 });
+                }
+            }
+        }
+        out.push(made);
+    }
+    (out, masks)
 }

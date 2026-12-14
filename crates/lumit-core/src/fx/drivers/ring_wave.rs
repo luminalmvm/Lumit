@@ -233,9 +233,9 @@ fn ring(
     frame: [f32; 2],
     thin: f32,
     thick: f32,
-    cloud: Option<&points::Cloud>,
+    cloud: Option<&points::schedule::Cloud>,
 ) -> Ring {
-    let roll = |n: u32| points::draw(p.seed, k, RING_WAVE_ATTR + n);
+    let roll = |n: u32| points::closed::draw(p.seed, k, RING_WAVE_ATTR + n);
     let [w, h] = frame;
     let origin = match p.origin {
         // A place along the frame's edge, clockwise from the top left.
@@ -286,7 +286,7 @@ pub fn ring_wave(
     at: [f32; 2],
     frame: [f32; 2],
     lt: f64,
-    cloud: Option<&points::Cloud>,
+    cloud: Option<&points::schedule::Cloud>,
 ) -> RingWaveAt {
     let interval = f64::from(p.interval.max(0.01));
     let lt = lt.max(0.0);
@@ -414,7 +414,7 @@ mod tests {
         let block: Vec<[f32; 2]> = (0..25)
             .flat_map(|x| (0..50).map(move |y| [x as f32 * 20.0, y as f32 * 20.0]))
             .collect();
-        let cloud = points::Cloud::new(block);
+        let cloud = points::schedule::Cloud::new(block);
         let away = RingWave {
             origin: 3,
             clearance: 30.0,

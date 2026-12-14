@@ -1,0 +1,103 @@
+---
+title: Force
+description: "A force placed in the composition that moves the particles of a Physical Particulate."
+---
+
+Force is a **Generate** effect.
+
+{/* GENERATED:example - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+
+
+{/* END GENERATED */}
+
+## What it does
+
+Puts a force in the composition for [Particulate](/effects/generate/particulate/) to read. It draws nothing on its own layer. Pick the particle system in Effect controls to
+see the force's [outline and direction](/panels/viewer/#particle-wires).
+
+The force sits at the layer's anchor point, where the layer is in the composition, in 3D. Its
+axis is the layer's up direction. It is read while the layer is visible and between its in and
+out points.
+
+A Particulate reads up to eight forces: the three in its own force groups first, then the
+Force effects in the composition, from the top layer down.
+
+## Parameters
+
+{/* GENERATED:parameters - rewritten by `npm run docs:effects`. Edit the prose, not this block. */}
+
+| Parameter | Control | Range | Default | Unit |
+| --- | --- | --- | --- | --- |
+| **Type** | Dropdown | Pull · Push · Vortex · Turbulence · Wind · Slow · Kill · Smoke ring · Funnel | Pull | - |
+| **Strength** | Slider | 0 to 6000; up to 10000000 | 3000 | Pixels at composition size |
+| **Radius** | Slider | 1 to 2000; up to 1000000 | 300 | Pixels at composition size |
+| **Length** | Slider | 0 to 3000; up to 1000000 | 0 | Pixels at composition size |
+| **Softness** | Slider | 0 to 100 | 100 | Per cent |
+| **Grip** | Slider | 0 to 100 | 0 | Per cent |
+| **Roughness** | Slider | 0 to 100; up to 200 | 0 | Per cent |
+| **Calm centre** | Slider | 5 to 100; down to 2 | 30 | Per cent |
+| **Draw in** | Slider | -100 to 100; down to -300 and up to 300 | 0 | Per cent |
+| **Rise** | Slider | -100 to 100; down to -300 and up to 300 | 0 | Per cent |
+| **Swirl size** | Slider | 5 to 100; down to 2 and up to 300 | 33.333332 | Per cent |
+| **Wind spread** | Slider | -100 to 100; down to -300 and up to 300 | 0 | Per cent |
+
+In the Effect Controls panel:
+
+- **Calm centre** is editable while **Type** is set to Vortex.
+- **Draw in** is editable while **Type** is set to Vortex.
+- **Rise** is editable while **Type** is set to Vortex.
+- **Swirl size** is editable while **Type** is set to Turbulence.
+- **Wind spread** is editable while **Type** is set to Wind.
+
+{/* END GENERATED */}
+
+## What each control does
+
+**Type** picks what the force does:
+
+| Type | What it does |
+| --- | --- |
+| Pull | Pulls particles towards the force. |
+| Push | Pushes them away from it. |
+| Vortex | Swirls the air round the axis. |
+| Turbulence | Swirling noise inside the **Radius**. |
+| Wind | Blows along the axis. |
+| Slow | Takes speed away from particles. |
+| Kill | Removes particles inside the Radius. |
+| Smoke ring | Rolls the air round a ring of the Radius about the axis. It reaches three radii from the ring. |
+| Funnel | A twisting column of the Radius that swirls and lifts along the axis. |
+
+- **Strength**: how fast the force moves the air, in pixels per second. On Pull and Push, a
+  particle moving at Strength orbits at the Radius, before **Softness** weakens the pull. On
+  Slow it is a per cent, and 100 takes about a third of a particle's speed each second. Kill
+  does not read it.
+- **Radius**: how far the force reaches from its middle.
+- **Length**: stretches the force's middle into a line this long along the axis. On Funnel it
+  is the column's height, and 0 is endless. Smoke ring does not read it.
+- **Softness**: how soft the edge is. At 100 the force fades from its middle out. At 0 it is
+  full to a hard edge. Kill, Smoke ring and Funnel do not read it.
+- **Grip**: how firmly particles are held to the air the force moves. On Pull and Push,
+  raising it turns the pull into air moving towards or away from the force, at full Strength
+  from 50. Slow and Kill do not read it.
+- **Roughness**: roughens the flow with noise. Turbulence, Slow and Kill do not read it, and
+  Pull and Push read it only with Grip above 0.
+- **Calm centre**: the calm middle of a Vortex, as a share of Radius. The swirl is fastest at its
+  edge.
+- **Draw in**: how hard a Vortex pulls inward as it swirls. Below nought it pushes outward.
+- **Rise**: how hard a Vortex lifts along the axis. Below nought it pushes the other way.
+- **Swirl size**: the size of Turbulence's swirls, as a share of Radius.
+- **Wind spread**: how far Wind spreads outward from the axis. Below nought it draws in towards it.
+
+Calm centre, Draw in and Rise show on Vortex, Swirl size on Turbulence and Wind spread on
+Wind. **Show all rows** on [Effect controls](/panels/effect-controls/#parameter-rows)'
+right-click menu shows them all.
+
+With Particulate's **Forces move air** above nought, every type but Slow and Kill also moves a
+Simulated atmosphere.
+
+## Related
+
+- [Particulate](/effects/generate/particulate/)
+- [Generate](/effects/#generate)
+- [Effects](/use/effects/)

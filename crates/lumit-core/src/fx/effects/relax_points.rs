@@ -294,7 +294,8 @@ impl RelaxPoints {
 fn part(ids: &[u64], i: usize, j: usize) -> [f32; 2] {
     let id = |k: usize| ids.get(k).copied().unwrap_or(0);
     let (low, high) = (id(i).min(id(j)), id(i).max(id(j)));
-    let angle = points::draw(0, low ^ high.rotate_left(32), PART_ATTR) * std::f32::consts::TAU;
+    let angle =
+        points::closed::draw(0, low ^ high.rotate_left(32), PART_ATTR) * std::f32::consts::TAU;
     let (sin, cos) = angle.sin_cos();
     if (id(i), i) < (id(j), j) {
         [cos, sin]

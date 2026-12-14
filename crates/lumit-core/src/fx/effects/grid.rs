@@ -724,7 +724,7 @@ impl Grid {
     /// one costs, and `id` is the index for ever, which is what lets a
     /// consumer follow one cell while the lattice grows around it.
     ///
-    /// **Units are the caller's**, as [`points::evaluate`]'s are: hand it a
+    /// **Units are the caller's**, as [`points::closed::evaluate`]'s are: hand it a
     /// px@comp bag and the stream is px@comp, which is what a wire reads; hand
     /// it the raster-scaled bag and the stream is in the pixels being drawn.
     ///
@@ -887,7 +887,7 @@ impl Grid {
                         let (across, down) = cell(c, j);
                         (across, down, 0.0)
                     };
-                    let die = |attr| points::draw(self.seed, i, attr) - 0.5;
+                    let die = |attr| points::closed::draw(self.seed, i, attr) - 0.5;
                     out.position.push([
                         self.position_x + across + die(attr::JITTER_X) * self.jitter_x,
                         self.position_y + down + die(attr::JITTER_Y) * self.jitter_y,
@@ -931,7 +931,7 @@ impl Grid {
 /// depends on the composition's camera, which is not a parameter and so
 /// is not in the bag [`apply_cpu`](EffectDef::apply_cpu) is handed. It rides
 /// beside the op instead, on the carriage the birth schedule already uses. The
-/// §1.6 oracle is [`Grid::stream`] with [`points::draw_stream`], exercised
+/// §1.6 oracle is [`Grid::stream`] with [`points::raster::draw_stream`], exercised
 /// directly from the test suite — and it is the very stream the GPU draw is
 /// handed, so the two paths cannot describe different lattices.
 ///

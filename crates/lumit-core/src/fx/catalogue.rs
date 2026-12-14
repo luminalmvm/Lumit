@@ -129,6 +129,7 @@ use super::effects::{
     flash::{Flash, FlashDef},
     flicker::{Flicker, FlickerDef},
     flow_points::{FlowPoints, FlowPointsDef},
+    force::{Force, ForceDef},
     fractal_noise::{FractalNoise, FractalNoiseDef},
     gamma::{Gamma, GammaDef},
     glow::{Glow, GlowDef},
@@ -338,6 +339,7 @@ crate::catalogue![
     // family is for, and it is the first entry to declare a data output
     // beside its picture.
     ParticulateDef => Particulate,
+    ForceDef => Force,
     ShatterBurstDef => ShatterBurst,
     // The generators, beside it and for the same reason:
     // they make points rather than pixels, and declare the same Points output.

@@ -70,7 +70,11 @@ pub struct Kind {
 }
 
 const fn look(name: &'static str, values: &'static [(&'static str, PresetValue)]) -> EffectPreset {
-    EffectPreset { name, values }
+    EffectPreset {
+        name,
+        values,
+        scope: None,
+    }
 }
 
 const fn wipe(name: &'static str, sweep: Sweep, looks: &'static [EffectPreset]) -> Kind {

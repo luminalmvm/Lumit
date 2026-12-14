@@ -515,6 +515,7 @@ impl EffectDef for LensScatterDef {
 
 pub const LENS_SCATTER_PRESETS: &[EffectPreset] = &[
     EffectPreset {
+        scope: None,
         name: "Gentle bloom",
         values: &[
             ("glow", Float(0.15)),
@@ -524,6 +525,7 @@ pub const LENS_SCATTER_PRESETS: &[EffectPreset] = &[
         ],
     },
     EffectPreset {
+        scope: None,
         name: "Hot core",
         values: &[
             ("threshold", Float(1.5)),
@@ -534,6 +536,7 @@ pub const LENS_SCATTER_PRESETS: &[EffectPreset] = &[
         ],
     },
     EffectPreset {
+        scope: None,
         name: "Wide wings",
         values: &[
             ("glow", Float(0.3)),
@@ -544,6 +547,7 @@ pub const LENS_SCATTER_PRESETS: &[EffectPreset] = &[
         ],
     },
     EffectPreset {
+        scope: None,
         name: "Signage",
         values: &[
             ("light_stops", Float(1.0)),
@@ -556,6 +560,7 @@ pub const LENS_SCATTER_PRESETS: &[EffectPreset] = &[
         ],
     },
     EffectPreset {
+        scope: None,
         name: "City lights",
         values: &[
             ("light_stops", Float(2.0)),
@@ -570,6 +575,7 @@ pub const LENS_SCATTER_PRESETS: &[EffectPreset] = &[
         ],
     },
     EffectPreset {
+        scope: None,
         name: "Tungsten spill",
         values: &[
             ("glow", Float(0.35)),
@@ -583,6 +589,7 @@ pub const LENS_SCATTER_PRESETS: &[EffectPreset] = &[
         ],
     },
     EffectPreset {
+        scope: None,
         name: "Cold mist",
         values: &[
             ("glow", Float(0.25)),
@@ -598,6 +605,7 @@ pub const LENS_SCATTER_PRESETS: &[EffectPreset] = &[
         ],
     },
     EffectPreset {
+        scope: None,
         name: "Soft focus",
         values: &[
             ("glow", Float(0.2)),
@@ -607,6 +615,7 @@ pub const LENS_SCATTER_PRESETS: &[EffectPreset] = &[
         ],
     },
     EffectPreset {
+        scope: None,
         name: "Horizontal flare",
         values: &[
             ("glow", Float(0.15)),
@@ -620,6 +629,7 @@ pub const LENS_SCATTER_PRESETS: &[EffectPreset] = &[
         ],
     },
     EffectPreset {
+        scope: None,
         name: "Four-point star",
         values: &[
             ("glow", Float(0.15)),
@@ -631,6 +641,7 @@ pub const LENS_SCATTER_PRESETS: &[EffectPreset] = &[
         ],
     },
     EffectPreset {
+        scope: None,
         name: "Stopped down",
         values: &[
             ("glow", Float(0.12)),
@@ -641,6 +652,7 @@ pub const LENS_SCATTER_PRESETS: &[EffectPreset] = &[
         ],
     },
     EffectPreset {
+        scope: None,
         name: "Strong diffusion",
         values: &[
             ("glow", Float(0.3)),

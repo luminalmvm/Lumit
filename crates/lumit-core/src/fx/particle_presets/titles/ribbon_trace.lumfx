@@ -1,0 +1,32 @@
+{
+  "format": 1,
+  "name": "Ribbon trace",
+  "effects": [
+    {"id": "117a06d3-46a2-59e4-af84-1d5f864da22f", "effect": {"namespace": "Builtin", "match_name": "particulate", "version": 2}, "enabled": true,
+      "params": [
+        {"id": "in_scene", "value": {"Bool": true}},
+        {"id": "material", "value": {"Choice": 0}},
+        {"id": "emitter_shape", "value": {"Choice": 5}},
+        {"id": "physical_rate", "value": {"Float": {"animation": {"Static": 700.0}}}},
+        {"id": "particle_speed", "value": {"Float": {"animation": {"Static": 40.0}}}},
+        {"id": "launch_spread", "value": {"Float": {"animation": {"Static": 180.0}}}},
+        {"id": "particle_life", "value": {"Float": {"animation": {"Static": 1.8}}}},
+        {"id": "particle_size", "value": {"Float": {"animation": {"Static": 0.2}}}},
+        {"id": "ribbon_length", "value": {"Float": {"animation": {"Static": 12.0}}}},
+        {"id": "ribbon_brightness", "value": {"Float": {"animation": {"Static": 70.0}}}},
+        {"id": "ribbon_breadth", "value": {"Float": {"animation": {"Static": 40.0}}}},
+        {"id": "breeze_speed", "value": {"Float": {"animation": {"Static": 260.0}}}},
+        {"id": "breeze_direction", "value": {"Float": {"animation": {"Static": 60.0}}}},
+        {"id": "turbulence", "value": {"Float": {"animation": {"Static": 280.0}}}},
+        {"id": "turbulence_size", "value": {"Float": {"animation": {"Static": 180.0}}}},
+        {"id": "show_layer", "value": {"Choice": 1}},
+        {"id": "birth_colour", "value": {"Colour": [{"animation": {"Static": 0.7}}, {"animation": {"Static": 0.9}}, {"animation": {"Static": 1.0}}, {"animation": {"Static": 1.0}}]}},
+        {"id": "second_colour", "value": {"Colour": [{"animation": {"Static": 0.55}}, {"animation": {"Static": 0.75}}, {"animation": {"Static": 1.0}}, {"animation": {"Static": 1.0}}]}},
+        {"id": "third_colour", "value": {"Colour": [{"animation": {"Static": 0.6}}, {"animation": {"Static": 0.5}}, {"animation": {"Static": 1.0}}, {"animation": {"Static": 1.0}}]}},
+        {"id": "death_colour", "value": {"Colour": [{"animation": {"Static": 0.5}}, {"animation": {"Static": 0.3}}, {"animation": {"Static": 0.9}}, {"animation": {"Static": 1.0}}]}},
+        {"id": "brightness", "value": {"Float": {"animation": {"Static": 0.8}}}},
+        {"id": "composite_on_original", "value": {"Bool": false}},
+        {"id": "seed", "value": {"Seed": 29}}
+      ]}
+  ]
+}
