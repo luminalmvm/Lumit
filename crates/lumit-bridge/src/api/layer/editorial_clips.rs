@@ -59,7 +59,7 @@ impl LayerReference {
             .iter()
             .find(|l| l.id == self.layer_id)
             .ok_or(BridgeError::InvalidLayer)?;
-        lumit_core::sequence::edit::row_ops(comp.id, layer, clips, start_offset).map_err(|why| {
+        lumit_core::sequence::edit::row_ops(comp, layer, clips, start_offset).map_err(|why| {
             match why {
                 lumit_core::sequence::edit::EditError::Time(_) => BridgeError::InvalidTime,
                 _ => BridgeError::NotSequence,

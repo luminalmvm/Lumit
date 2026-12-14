@@ -438,7 +438,7 @@ fn feed_comp(
         if layer.audio_only {
             continue;
         }
-        let in_span = t >= layer.in_point.0.to_f64() && t < layer.out_point.0.to_f64();
+        let in_span = layer.occupies_time(t);
         // `out_unwired` sits with the visibility switch on purpose: a
         // layer whose Layer out is unplugged draws nothing, so like a hidden one
         // it is fed to this key not at all - which is what makes unplugging it

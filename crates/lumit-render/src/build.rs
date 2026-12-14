@@ -1504,9 +1504,7 @@ fn comp_walk(
     let fetched = pixels_by_layer;
     let shown = without_gaps(comp, fetched);
     let pixels_by_layer = shown.as_ref().unwrap_or(fetched);
-    let in_span = |l: &lumit_core::model::Layer| {
-        t_comp >= l.in_point.0.to_f64() && t_comp < l.out_point.0.to_f64()
-    };
+    let in_span = |l: &lumit_core::model::Layer| l.occupies_time(t_comp);
     // Occlusion cull (docs/06 §1.1): the same question the decode
     // planner asks, so a layer skipped here was never decoded either.
     let occluder = (!spliced)
@@ -6783,7 +6781,7 @@ fn rebuilt_as_itself(
     let any_solo = comp.layers.iter().any(|l| l.switches.solo);
     let occluder = lumit_core::occlusion::occluder_index(doc, comp, t);
     comp.layers.iter().enumerate().all(|(idx, layer)| {
-        if layer.audio_only || t < layer.in_point.0.to_f64() || t >= layer.out_point.0.to_f64() {
+        if layer.audio_only || !layer.occupies_time(t) {
             return true;
         }
         let drawn = layer.switches.visible

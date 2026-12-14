@@ -1,5 +1,6 @@
 use super::picture_index::PictureIndex;
 use super::Clip;
+use crate::time::Rational;
 use serde::{Deserialize, Serialize};
 use std::sync::{Arc, OnceLock, Weak};
 
@@ -15,12 +16,18 @@ struct Row {
     order: OnceLock<PictureIndex>,
     #[serde(skip)]
     listeners: OnceLock<Arc<[usize]>>,
+    #[serde(skip)]
+    span: OnceLock<Option<(Rational, Rational)>>,
 }
 
 #[derive(Clone, Default)]
 pub struct Revision(Weak<Row>);
 
 impl Clips {
+    pub fn span(&self) -> Option<(Rational, Rational)> {
+        *self.0.span.get_or_init(|| super::clips_span(self))
+    }
+
     pub(super) fn index(&self) -> &PictureIndex {
         self.0
             .order
@@ -71,6 +78,7 @@ impl Clips {
             row.order.take();
         }
         row.listeners.take();
+        row.span.take();
         Some(row.items.splice(range, insert.iter().cloned()).collect())
     }
 
@@ -133,6 +141,7 @@ impl From<Vec<Clip>> for Clips {
             items: clips,
             order: OnceLock::new(),
             listeners: OnceLock::new(),
+            span: OnceLock::new(),
         }))
     }
 }
@@ -155,6 +164,7 @@ impl std::ops::DerefMut for Clips {
         let row = Arc::make_mut(&mut self.0);
         row.order.take();
         row.listeners.take();
+        row.span.take();
         &mut row.items
     }
 }

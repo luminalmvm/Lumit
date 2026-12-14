@@ -65,12 +65,40 @@ impl From<TimeError> for EditError {
     }
 }
 
+impl Layer {
+    pub fn occupied_span(&self) -> Option<(CompTime, CompTime)> {
+        let LayerKind::Sequence { clips } = &self.kind else {
+            return Some((self.in_point, self.out_point));
+        };
+        let (start, end) = clips.span()?;
+        let start = self
+            .start_offset
+            .0
+            .checked_add(start)
+            .ok()?
+            .max(self.in_point.0);
+        let end = self
+            .start_offset
+            .0
+            .checked_add(end)
+            .ok()?
+            .min(self.out_point.0);
+        (start < end).then_some((CompTime(start), CompTime(end)))
+    }
+
+    pub fn occupies_time(&self, time: f64) -> bool {
+        self.occupied_span()
+            .is_some_and(|(start, end)| time >= start.0.to_f64() && time < end.0.to_f64())
+    }
+}
+
 pub fn row_ops(
-    comp: Uuid,
+    composition: &Composition,
     layer: &Layer,
     clips: Vec<Clip>,
     start_offset: CompTime,
 ) -> Result<Vec<Op>, EditError> {
+    let comp = composition.id;
     let was = (layer.in_point.0, layer.out_point.0, layer.start_offset);
     let span = super::clips_span(&clips);
     let mut ops = Vec::new();
@@ -115,18 +143,21 @@ pub fn row_ops(
             }),
         });
     }
-    if let Some((start, end)) = span {
-        let at = |t| start_offset.0.checked_add(t);
-        let (start, end) = (at(start)?, at(end)?);
-        if (start, end, start_offset) != was {
-            ops.push(Op::SetLayerSpan {
-                comp,
-                layer: layer.id,
-                in_point: CompTime(start),
-                out_point: CompTime(end),
-                start_offset,
-            });
-        }
+    let (start, end) = match span {
+        Some((start, end)) => (
+            start_offset.0.checked_add(start)?,
+            start_offset.0.checked_add(end)?,
+        ),
+        None => (Rational::ZERO, composition.duration.0),
+    };
+    if (start, end, start_offset) != was {
+        ops.push(Op::SetLayerSpan {
+            comp,
+            layer: layer.id,
+            in_point: CompTime(start),
+            out_point: CompTime(end),
+            start_offset,
+        });
     }
     Ok(ops)
 }
@@ -254,7 +285,12 @@ impl Plan {
                 .iter()
                 .find(|l| l.id == row.id)
                 .ok_or(EditError::MissingLayer)?;
-            ops.extend(row_ops(comp, layer, clips.into_vec(), CompTime(offset))?);
+            ops.extend(row_ops(
+                original,
+                layer,
+                clips.into_vec(),
+                CompTime(offset),
+            )?);
         }
         for layer in &self.comp.layers {
             if self.carried.contains(&layer.id) {
