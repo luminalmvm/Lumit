@@ -62,7 +62,7 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
         final rows = <Widget>[];
         _openable.clear();
         _groupIds.clear();
-        _walkEntries(context, ui.model.layers, ui.model.groups, ui, rows, 0);
+        _walkEntries(context, ui.model.layers, ui.model.groups, ui, rows, 0, 0);
         return GestureDetector(
           behavior: HitTestBehavior.opaque,
           onSecondaryTapDown: (d) =>
@@ -146,8 +146,9 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
     LumitUiState ui,
     List<Widget> rows,
     int depth,
+    int compDepth,
   ) {
-    if (depth >= _maxDepth) return;
+    if (compDepth >= _maxDepth) return;
 
     final folds = groupFolds(groups: groups, folded: _closedGroups);
     var groupDepth = 0;
@@ -229,7 +230,8 @@ class _HierarchyPanelFrbState extends State<HierarchyPanelFrb> {
         // Inside a precomp: not the fronted comp, so not in the model — one
         // getModel read per expanded precomp per rebuild is the honest cost.
         final model = nested.getModel();
-        _walkEntries(context, model.layers, model.groups, ui, rows, depth + groupDepth + 1);
+        _walkEntries(context, model.layers, model.groups, ui, rows,
+            depth + groupDepth + 1, compDepth + 1);
       }
     }
   }
