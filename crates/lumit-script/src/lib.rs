@@ -44,6 +44,10 @@ pub trait Host {
 
     fn path(&self) -> Option<PathBuf>;
 
+    fn unsaved(&self) -> Option<bool> {
+        None
+    }
+
     fn new_key_side(&self) -> SideInterp {
         SideInterp::Linear
     }
@@ -194,11 +198,11 @@ pub trait Host {
         ))
     }
 
-    /// Show `comp` in the Viewer. Where there is no Viewer, as on the command
-    /// line, this does nothing.
-    fn open_comp(&self, comp: Uuid) -> Result<(), ScriptError> {
+    /// Show `comp` in the Viewer, and answer whether it is shown. Where there
+    /// is no Viewer, as on the command line, this does nothing.
+    fn open_comp(&self, comp: Uuid) -> Result<bool, ScriptError> {
         let _ = comp;
-        Ok(())
+        Ok(false)
     }
 
     /// The comp open in the Viewer, which After Effects calls the active

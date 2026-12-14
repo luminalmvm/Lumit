@@ -40,6 +40,8 @@ pub(super) struct AddArgs {
     colour: Option<[f64; 3]>,
     width: Option<u32>,
     height: Option<u32>,
+    text: Option<String>,
+    size: Option<f64>,
     fields: Option<serde_json::Map<String, Value>>,
 }
 
@@ -65,6 +67,12 @@ pub(super) fn layer_add(host: &dyn Host, a: AddArgs) -> Result<Value, ScriptErro
         && (a.colour.is_some() || a.width.is_some() || a.height.is_some())
     {
         return Err(bad("Only a solid takes a colour and a size."));
+    }
+    if !matches!(a.kind, AddKind::Text) && (a.text.is_some() || a.size.is_some()) {
+        return Err(bad("Only a text layer takes text and a size."));
+    }
+    if a.size.is_some_and(|s| s.is_nan() || s <= 0.0) {
+        return Err(bad("A text size is above 0."));
     }
     let (mut layers, mut ops) = match a.kind {
         AddKind::Null => (vec![edits::null_layer(comp)], Vec::new()),
@@ -142,7 +150,16 @@ pub(super) fn layer_add(host: &dyn Host, a: AddArgs) -> Result<Value, ScriptErro
     if let Some(name) = a.name {
         first.name = name;
     }
-    *first = write::with_fields(first.clone(), a.fields)?;
+    if let LayerKind::Text { document } = &mut first.kind {
+        if let Some(text) = a.text {
+            document.text = text;
+        }
+        if let Some(size) = a.size {
+            document.size = size;
+        }
+    }
+    let (layer, warnings) = write::with_fields(first.clone(), a.fields)?;
+    *first = layer;
     let id = first.id;
     let index = a.index.unwrap_or(0).min(comp.layers.len());
     for (n, mut layer) in layers.into_iter().enumerate() {
@@ -154,7 +171,11 @@ pub(super) fn layer_add(host: &dyn Host, a: AddArgs) -> Result<Value, ScriptErro
         });
     }
     commit(store, ops)?;
-    layer_now(store, comp.id, id)
+    let mut answer = layer_now(store, comp.id, id)?;
+    if !warnings.is_empty() {
+        answer["warnings"] = json!(warnings);
+    }
+    Ok(answer)
 }
 
 #[derive(Deserialize)]
