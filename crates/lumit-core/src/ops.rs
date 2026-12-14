@@ -1895,83 +1895,8 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 label: previous,
             })
         }
-        Op::SetGroupEffects {
-            comp,
-            group,
-            effects,
-        } => {
-            let g = doc
-                .comp_mut(*comp)
-                .ok_or(OpError::UnknownComp)?
-                .groups
-                .iter_mut()
-                .find(|g| g.id == *group)
-                .ok_or(OpError::UnknownGroup)?;
-            if g.pass_through
-                && !effects
-                    .iter()
-                    .all(|effect| crate::group::supports_pass_through(&effect.effect.match_name))
-            {
-                return Err(OpError::InvalidGroup);
-            }
-            let previous = std::mem::replace(&mut g.effects, effects.clone());
-            Ok(Op::SetGroupEffects {
-                comp: *comp,
-                group: *group,
-                effects: previous,
-            })
-        }
-        Op::SetGroupPassThrough {
-            comp,
-            group,
-            enabled,
-        } => {
-            let g = doc
-                .comp_mut(*comp)
-                .ok_or(OpError::UnknownComp)?
-                .groups
-                .iter_mut()
-                .find(|g| g.id == *group)
-                .ok_or(OpError::UnknownGroup)?;
-            if *enabled
-                && !g
-                    .effects
-                    .iter()
-                    .all(|effect| crate::group::supports_pass_through(&effect.effect.match_name))
-            {
-                return Err(OpError::InvalidGroup);
-            }
-            let previous = std::mem::replace(&mut g.pass_through, *enabled);
-            Ok(Op::SetGroupPassThrough {
-                comp: *comp,
-                group: *group,
-                enabled: previous,
-            })
-        }
-        Op::SetGroupRetime {
-            comp,
-            group,
-            retime,
-        } => {
-            if retime
-                .as_ref()
-                .is_some_and(|curve| !crate::group::retime::valid(curve))
-            {
-                return Err(OpError::InvalidGroup);
-            }
-            let g = doc
-                .comp_mut(*comp)
-                .ok_or(OpError::UnknownComp)?
-                .groups
-                .iter_mut()
-                .find(|g| g.id == *group)
-                .ok_or(OpError::UnknownGroup)?;
-            let previous = std::mem::replace(&mut g.retime, retime.clone());
-            Ok(Op::SetGroupRetime {
-                comp: *comp,
-                group: *group,
-                retime: previous,
-            })
+        Op::SetGroupEffects { .. } | Op::SetGroupPassThrough { .. } | Op::SetGroupRetime { .. } => {
+            groups::update(doc, op)
         }
         Op::SetCompGraph { comp, graph } => {
             // Checked before anything is swapped, exactly as the layer graph's
