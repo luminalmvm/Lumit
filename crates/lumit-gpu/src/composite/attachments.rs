@@ -20,6 +20,15 @@ impl std::ops::Deref for Attachment {
 }
 
 impl Attachments {
+    pub(crate) fn available(&self) -> u64 {
+        self.0.lock().map_or(0, |kept| {
+            kept.iter()
+                .filter_map(|a| a.held.as_ref())
+                .map(Reservation::bytes)
+                .sum()
+        })
+    }
+
     pub(crate) fn clear(&self) {
         let released = self
             .0
@@ -71,7 +80,7 @@ impl Attachments {
         });
         found.unwrap_or_else(|| {
             let bytes = Self::bytes(desc);
-            let held = ctx.ledger().try_reserve(Tier::Vram, bytes);
+            let held = ctx.take_frame_credit(bytes);
             if held.is_none() {
                 ctx.charge_vram(bytes);
             }
@@ -83,10 +92,6 @@ impl Attachments {
     }
 
     pub(crate) fn put(&self, ctx: &GpuContext, texture: Attachment) {
-        if ctx.vram_pressure().should_trim() {
-            self.clear();
-            return;
-        }
         let Some(held) = texture.held.as_ref() else {
             return;
         };

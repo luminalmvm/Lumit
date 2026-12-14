@@ -63,7 +63,10 @@ impl crate::GpuContext {
     #[must_use]
     pub fn child_composite(&self) -> Self {
         let mut child = self.clone_handle();
-        child.subcomposite = true;
+        if self.in_frame() {
+            child.subcomposite = true;
+            self.pass_frame_credit(&child);
+        }
         child
     }
 

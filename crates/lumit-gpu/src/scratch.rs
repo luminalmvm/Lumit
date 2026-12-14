@@ -15,6 +15,13 @@ struct StoredTexture {
 }
 
 impl ScratchTextures {
+    pub(super) fn available(&self) -> u64 {
+        let work = self.work.lock().map_or(0, |kept| {
+            kept.iter().map(|t| t.reservation.bytes()).sum::<u64>()
+        });
+        work.saturating_add(self.attachments.available())
+    }
+
     pub(super) fn clear(&self) {
         self.attachments.clear();
         let held = self
@@ -93,10 +100,7 @@ impl GpuContext {
     }
 
     pub(super) fn keep_work_textures(&self) {
-        if self.pool.borrow().is_empty()
-            || self.vram_pressure().should_trim()
-            || self.vram_overdrawn() != 0
-        {
+        if self.pool.borrow().is_empty() || self.vram_overdrawn() != 0 {
             return;
         }
         let mut charge = self.frame_charge.borrow_mut();

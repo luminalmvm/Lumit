@@ -44,7 +44,9 @@ fn recycled_work_textures_stay_charged_and_clear_across_frames() {
     assert_eq!(ctx.ledger().used(Tier::Vram), before + one);
 
     let next = ctx.clone_handle();
-    next.begin_frame();
+    next.try_begin_frame(one)
+        .expect("reuse the reserved work texture");
+    assert_eq!(ctx.ledger().used(Tier::Vram), before + one);
     let kept = work_texture(&next, 64, 36, "next-frame");
     assert_eq!(kept, original);
     assert_eq!(ctx.ledger().used(Tier::Vram), before + one);
@@ -77,6 +79,27 @@ fn a_frame_that_will_not_fit_is_refused_before_it_starts() {
     ctx.end_frame();
 
     let held = ctx.ledger().used(Tier::Vram);
+    ctx.try_begin_frame(3072).expect("nested frame fits");
+    ctx.charge_vram(512);
+    let child = ctx.child_composite();
+    child.try_begin_frame(2560).expect("already reserved");
+    assert_eq!(ctx.ledger().used(Tier::Vram), held + 3072);
+    child.charge_vram(1024);
+    let inner = child.child_composite();
+    inner.try_begin_frame(2048).expect("only the difference");
+    assert_eq!(ctx.ledger().used(Tier::Vram), held + 3584);
+    let msaa = inner.take_frame_credit(1024).expect("included in the peak");
+    assert_eq!(ctx.ledger().used(Tier::Vram), held + 3584);
+    inner.give_way(2048);
+    assert_eq!(inner.given_way(), 1024 - inner.ledger().free(Tier::Vram));
+    inner.end_frame();
+    child.end_frame();
+    assert_eq!(ctx.ledger().used(Tier::Vram), held + 1536);
+    drop(msaa);
+    assert_eq!(ctx.ledger().used(Tier::Vram), held + 512);
+    ctx.end_frame();
+    assert_eq!(ctx.ledger().used(Tier::Vram), held);
+
     let refused = ctx.try_begin_frame(1 << 30);
     assert!(
         matches!(refused, Err(BudgetError::Denied { .. })),

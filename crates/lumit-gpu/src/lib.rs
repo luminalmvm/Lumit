@@ -1008,7 +1008,9 @@ impl GpuContext {
     /// about which level it is on.
     pub fn begin_frame(&self) {
         if self.frame_depth.get() == 0 {
-            self.note_frame_start();
+            if !self.subcomposite {
+                self.note_frame_start();
+            }
             self.ledger.begin_drawing();
         }
         self.frame_depth.set(self.frame_depth.get() + 1);
@@ -1072,18 +1074,7 @@ impl GpuContext {
     /// was free.
     pub fn try_begin_frame(&self, estimate: u64) -> Result<(), lumit_budget::BudgetError> {
         if self.frame_depth.get() == 0 {
-            if self.ledger.free(lumit_budget::Tier::Vram) < estimate {
-                self.scratch.clear();
-            }
-            self.note_frame_asked(estimate);
-            let held = self.ledger.reserve(lumit_budget::Tier::Vram, estimate)?;
-            // Folded in rather than put in place: a texture made between two
-            // frames (a source upload, a LUT bake) charged into this same
-            // value, and it is still on the card. Replacing would hand those
-            // bytes back to a ledger that would then lend them to somebody
-            // else.
-            self.hold_vram(held);
-            self.frame_credit.set(estimate);
+            self.reserve_frame_peak(estimate)?;
             self.overdrawn.set(0);
         }
         self.begin_frame();
@@ -1128,7 +1119,7 @@ impl GpuContext {
         if bytes == 0 {
             return;
         }
-        match self.ledger.reserve(lumit_budget::Tier::Vram, bytes) {
+        match self.reserve_fresh(bytes) {
             Ok(more) => self.hold_vram(more),
             Err(_) => self
                 .overdrawn
@@ -1176,18 +1167,18 @@ impl GpuContext {
         self.frame_depth.set(depth);
         if depth == 0 {
             self.flush();
-            let frame_boundary =
-                !self.subcomposite || self.vram_pressure() != lumit_budget::Pressure::Easy;
             self.release_uniforms();
             self.keep_work_textures();
-            self.note_frame_end();
+            if !self.subcomposite {
+                self.note_frame_end();
+            }
             self.release_frame_memory();
             self.ledger.end_drawing();
             // The frame's last submission comes after every batch it paced.
             if let Ok(mut batches) = self.batches_in_flight.lock() {
                 batches.clear();
             }
-            if frame_boundary {
+            if !self.subcomposite || self.vram_pressure().should_trim() {
                 self.wait_for_frames_behind();
             } else {
                 self.last_submission.borrow_mut().take();
