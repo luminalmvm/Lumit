@@ -86,15 +86,11 @@ impl Manifest {
         let mut manifest = Self::current();
         if doc.items.iter().any(|item| {
             matches!(item, ProjectItem::Composition(comp) if comp.groups.iter().any(|group|
-                group.pass_through && !group.effects.is_empty()
-                    || group.position.is_some_and(|position| position.parent.is_some() || group.members.is_empty())
+                group.retime.is_some()
+                    || group.pass_through && !group.effects.is_empty()
+                    || group.members.is_empty()
+                    || group.position.is_some_and(|position| position.parent.is_some())
             ))
-        }) {
-            manifest.min_reader = "0.4.0".into();
-        }
-        if doc.items.iter().any(|item| {
-            matches!(item, ProjectItem::Composition(comp)
-            if comp.groups.iter().any(|group| group.retime.is_some()))
         }) {
             manifest.min_reader = SCHEMA_VERSION.into();
         }
