@@ -5229,59 +5229,70 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                     return SizedBox(height: heights[i]);
                                   }
                                   final track = _tracks[i];
+                                  final height = _heightOf(track);
                                   final spectral = _spectralTracks.contains(track.id) &&
-                                      _heightOf(track) >= audioClipHeader * 2 + cutClipInset * 2;
-                                  return SizedBox(height: heights[i], child: Align(alignment: Alignment.topLeft, child: RepaintBoundary(
-                                  child: CustomPaint(
-                                    key: ValueKey<String>(
-                                        'ctl-lane-${_tracks[i].id}'),
-                                    size: Size(axis.width, _heightOf(_tracks[i])),
-                                    painter: CutTrackPainter(
-                                      look: look,
-                                      soundLook: soundLook,
-                                      chip: chip,
-                                      track: track,
-                                      spectral: spectral,
-                                      openClips: _propertyRows!.openClipPaths,
-                                      layerKeyFrames: _propertyRows!.isOpen(_tracks[i].id) ||
-                                          _tracks[i].kind == CutTrackKind.layerSound
-                                          ? const [] : _propertyRows!.summary(_tracks[i].entry).frames,
-                                      keyInk: summaryInk(t),
-                                      index: i,
-                                      tracks: _tracks,
-                                      moveRows: _moveRows,
-                                      axis: axis,
-                                      fps: fps,
-                                      hScroll: _hLane,
-                                      selected: _selected,
-                                      currentSelection: () => _selected,
-                                      drag: _drag,
-                                      hover: _hover,
-                                      overClip: _overClip,
-                                      strips: _strips,
-                                      sourceWaves: _sourceWaves,
-                  busWave:track.bus?_mix.lane(track.entry.layer.internallayerId).columns:null,
-                                      soundOnPicture: _soundOnPicture,
-                                      compGlyph: _compGlyph,
-                                      linkGlyph: _linkGlyph,
-                                      nameOf: _names,
-                                      transitionNames: _transitionNames,
-                                      handles: _toolOf(ui) == CutTool.select,
-                                      dropOn: _dropOn,
-                                      gain: _gainLive,
-                                      blendNames: blendNames,
-                                      repaint: Listenable.merge([
-                                        repaint,
-                                        _rowFeedback.putIfAbsent(_tracks[i].id, () => ValueNotifier(0)),
-                                        _sourceWaves.animationFor(_tracks[i].id),
-                  if(track.bus)_mix.lane(track.entry.layer.internallayerId).columns,
-                                      ]),
-                                    ),
-                                    child: spectral
-                                        ? _spectrum(track, axis, fps, _heightOf(track))
+                                      height >= audioClipHeader * 2 + cutClipInset * 2;
+                                  final painter = CutTrackPainter(
+                                    look: look,
+                                    soundLook: soundLook,
+                                    chip: chip,
+                                    track: track,
+                                    spectral: spectral,
+                                    openClips: _propertyRows!.openClipPaths,
+                                    layerKeyFrames: _propertyRows!.isOpen(_tracks[i].id) ||
+                                        _tracks[i].kind == CutTrackKind.layerSound
+                                        ? const [] : _propertyRows!.summary(_tracks[i].entry).frames,
+                                    keyInk: summaryInk(t),
+                                    index: i,
+                                    tracks: _tracks,
+                                    moveRows: _moveRows,
+                                    axis: axis,
+                                    fps: fps,
+                                    hScroll: _hLane,
+                                    selected: _selected,
+                                    currentSelection: () => _selected,
+                                    drag: _drag,
+                                    hover: _hover,
+                                    overClip: _overClip,
+                                    strips: _strips,
+                                    sourceWaves: _sourceWaves,
+                                    busWave: track.bus
+                                        ? _mix.lane(track.entry.layer.internallayerId).columns
                                         : null,
-                                  ),
-                                )));
+                                    soundOnPicture: _soundOnPicture,
+                                    compGlyph: _compGlyph,
+                                    linkGlyph: _linkGlyph,
+                                    nameOf: _names,
+                                    transitionNames: _transitionNames,
+                                    handles: _toolOf(ui) == CutTool.select,
+                                    dropOn: _dropOn,
+                                    gain: _gainLive,
+                                    blendNames: blendNames,
+                                    repaint: Listenable.merge([
+                                      repaint,
+                                      _rowFeedback.putIfAbsent(_tracks[i].id, () => ValueNotifier(0)),
+                                      _sourceWaves.animationFor(_tracks[i].id),
+                                      if (track.bus)
+                                        _mix.lane(track.entry.layer.internallayerId).columns,
+                                    ]),
+                                  );
+                                  return SizedBox(
+                                    height: heights[i],
+                                    child: Align(
+                                      alignment: Alignment.topLeft,
+                                      child: RepaintBoundary(
+                                        child: CustomPaint(
+                                          key: ValueKey<String>('ctl-lane-${track.id}'),
+                                          size: Size(axis.width, height),
+                                          painter: spectral ? null : painter,
+                                          foregroundPainter: spectral ? painter : null,
+                                          child: spectral
+                                              ? _spectrum(track, axis, fps, height, soundLook)
+                                              : null,
+                                        ),
+                                      ),
+                                    ),
+                                  );
                                 },
                               )),
                               Positioned.fill(

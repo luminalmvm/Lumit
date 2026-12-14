@@ -82,6 +82,7 @@ class SpectralLane extends StatefulWidget {
   final double right;
 
   final double height;
+  final double captionInset;
 
   const SpectralLane({
     super.key,
@@ -91,6 +92,7 @@ class SpectralLane extends StatefulWidget {
     required this.left,
     required this.right,
     required this.height,
+    this.captionInset = 6,
   });
 
   @override
@@ -177,7 +179,10 @@ class _SpectralLaneState extends State<SpectralLane> {
         right: widget.right,
         height: widget.height,
         caption: l10n.spectralRange,
-        captionStyle: t.mono.copyWith(fontSize: 9, color: t.textMuted),
+        captionInset: widget.captionInset,
+        captionStyle: t.mono.copyWith(fontSize: 9, color: t.textSecondary),
+        captionBox: t.m.badgeBox(context).copyWith(
+            color: t.m.sunk.withValues(alpha: 0.88)),
       ),
     );
   }
@@ -192,7 +197,9 @@ class _SpectralPainter extends CustomPainter {
   final double right;
   final double height;
   final String caption;
+  final double captionInset;
   final TextStyle captionStyle;
+  final BoxDecoration captionBox;
 
   const _SpectralPainter({
     required this.image,
@@ -203,7 +210,9 @@ class _SpectralPainter extends CustomPainter {
     required this.right,
     required this.height,
     required this.caption,
+    required this.captionInset,
     required this.captionStyle,
+    required this.captionBox,
   });
 
   @override
@@ -233,8 +242,16 @@ class _SpectralPainter extends CustomPainter {
         text: TextSpan(text: caption, style: captionStyle),
         textDirection: TextDirection.ltr,
       )..layout();
-      painter.paint(
-          canvas, Offset(to - painter.width - 6, size.height - height + 1));
+      if (painter.width + captionInset + 4 <= to - from &&
+          painter.height + 5 <= height) {
+        final at = Offset(to - painter.width - captionInset, size.height - height + 2);
+        final badge = captionBox.createBoxPainter();
+        badge.paint(canvas, at - const Offset(3, 1),
+            ImageConfiguration(size: Size(painter.width + 6, painter.height + 2)));
+        badge.dispose();
+        painter.paint(canvas, at);
+      }
+      painter.dispose();
     }
   }
 
@@ -248,6 +265,8 @@ class _SpectralPainter extends CustomPainter {
       old.right != right ||
       old.height != height ||
       old.caption != caption ||
+      old.captionInset != captionInset ||
+      old.captionBox != captionBox ||
       old.captionStyle != captionStyle;
 
   /// A picture, not a control — the volume band above keeps its gestures.
