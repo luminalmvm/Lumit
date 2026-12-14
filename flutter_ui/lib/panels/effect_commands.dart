@@ -82,10 +82,10 @@ class EffectCommands {
     if (!canOpenNativeEditor) return;
     final theme = ThemeScope.of(context).theme;
     final chrome = BridgeAudioEditorChrome(
-      surface: theme.surface1.toARGB32(),
-      text: theme.textPrimary.toARGB32(),
-      border: theme.hairlineStrong.toARGB32(),
-      pressed: theme.surface3.toARGB32(),
+      surface: theme.m.panel.toARGB32(),
+      text: theme.m.ink.toARGB32(),
+      border: theme.m.lineStrong.toARGB32(),
+      pressed: theme.m.over(theme.m.panel, theme.m.press.a).toARGB32(),
       closeLabel: l10n.close,
     );
     context.read<LumitUiState>().audioPluginEditors.open(comp, layer, info.id, clip, chrome);

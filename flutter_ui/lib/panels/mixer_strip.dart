@@ -467,7 +467,7 @@ class _MixerStripState extends State<MixerStrip> {
             valueListenable: ui.selectedLayers,
             builder: (context, picked, child) {
               final ground =
-                  info.kind == BridgeLayerKind.bus ? t.surface1 : t.surface0;
+                  info.kind == BridgeLayerKind.bus ? t.m.panel : t.m.sunk;
               final on =
                   picked.any((l) => l.internallayerId == layer.internallayerId);
               return AnimatedContainer(
@@ -477,7 +477,7 @@ class _MixerStripState extends State<MixerStrip> {
                   color: on
                       ? Color.alphaBlend(t.m.fill, ground)
                       : ground,
-                  border: Border(right: BorderSide(color: t.hairline)),
+                  border: Border(right: BorderSide(color: t.m.line, width: t.m.edge)),
                 ),
                 padding: const EdgeInsets.symmetric(vertical: 6),
                 child: child,

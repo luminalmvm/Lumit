@@ -35,7 +35,7 @@ Widget microphoneStatus(MicrophoneRecording recording, LumitTheme t,
               width: 26,
               height: 3,
               child: ColoredBox(
-                color: t.hairline,
+                color: t.m.line,
                 child: Align(
                     alignment: Alignment.centerLeft,
                     child: FractionallySizedBox(

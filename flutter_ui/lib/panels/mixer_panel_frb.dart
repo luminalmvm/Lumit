@@ -558,7 +558,7 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
               ],
             );
             return Container(
-              color: t.surface0,
+              color: t.m.sunk,
               child: box.maxHeight >= _deskFloor
                   ? row
                   : ClipRect(
@@ -655,7 +655,7 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
                       Container(
                         width: gap,
                         decoration: BoxDecoration(
-                          border: Border(right: BorderSide(color: t.hairline)),
+                          border: Border(right: BorderSide(color: t.m.line, width: t.m.edge)),
                         ),
                       ),
                     for (final entry in desk.skip(layerCount))

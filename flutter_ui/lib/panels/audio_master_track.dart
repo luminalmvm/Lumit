@@ -29,6 +29,7 @@ import 'loudness_commands.dart' show loudnessMenuRows;
 import 'graph_maths.dart' show evaluateScalar;
 import 'mixer_live.dart' show mixerRelease, mixerTouch;
 import 'mixer_meter.dart' show DbWell, MeterBand;
+import 'timeline_disclosure.dart';
 import 'timeline_extras_frb.dart' show TimelineAxis, showMenuAt;
 import 'volume_band_frb.dart';
 import 'timeline_snap.dart' show SnapTarget;
@@ -237,37 +238,15 @@ class MasterOutlineRow extends StatelessWidget {
       key: const ValueKey<String>('atl-master-row'),
       height: t.density.laneRow,
       decoration: BoxDecoration(
-        color: t.surface1,
-        border: Border(top: BorderSide(color: t.hairlineStrong)),
+        color: t.m.panel,
+        border: Border(top: BorderSide(color: t.m.lineStrong, width: t.m.edge)),
       ),
       padding: const EdgeInsets.only(left: outlineGap, right: 6),
       child: Row(
         children: [
-          LumitTooltip(
-            message: open ? l10n.tipHideProperties : l10n.tipProperties,
-            child: HoverMark(
-              builder: (context, lit) => GestureDetector(
-                key: const ValueKey<String>('atl-master-twirl'),
-                behavior: HitTestBehavior.opaque,
-                onTap: onToggleOpen,
-                child: SizedBox(
-                  width: 16,
-                  height: t.density.laneRow,
-                  child: Center(
-                    child: TwirlTurn(
-                      open: open,
-                      child: glyph.LumitIcon(
-                        open ? LumitIcons.collapse : LumitIcons.expand,
-                        size: iconSize,
-                        colour: open
-                            ? t.textPrimary
-                            : Color.lerp(t.textMuted, t.textPrimary, lit),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
+          KeyedSubtree(
+            key: const ValueKey<String>('atl-master-twirl'),
+            child: timelineLayerTwirl(t, 'master', open, onToggleOpen),
           ),
           const SizedBox(width: 4),
           Expanded(
@@ -324,8 +303,8 @@ class MasterMonitor extends StatelessWidget {
       height: t.density.laneRow,
       padding: const EdgeInsets.symmetric(horizontal: 8),
       decoration: BoxDecoration(
-        color: t.surface1,
-        border: Border(top: BorderSide(color: t.hairlineStrong)),
+        color: t.m.panel,
+        border: Border(top: BorderSide(color: t.m.lineStrong, width: t.m.edge)),
       ),
       child: LayoutBuilder(builder: (context, box) => Row(
         children: [

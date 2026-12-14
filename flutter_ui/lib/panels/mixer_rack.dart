@@ -156,7 +156,7 @@ class _RackRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    final radius = BorderRadius.circular(t.tokens.rSm);
+    final radius = BorderRadius.circular(t.m.rSm);
     final row = HoverMark(
       cursor: onTap == null ? MouseCursor.defer : SystemMouseCursors.click,
       builder: (context, lit) => GestureDetector(
@@ -176,8 +176,8 @@ class _RackRow extends StatelessWidget {
                     color: t.m.over(t.m.sunk, 0.045 * lit),
                     // Strong enough to stand on a picked strip's fill too.
                     border: Border.all(
-                        color: t.hairlineStrong
-                            .withValues(alpha: t.hairlineStrong.a * (0.55 + 0.45 * lit))),
+                        color: t.m.lineStrong
+                            .withValues(alpha: t.m.lineStrong.a * (0.55 + 0.45 * lit))),
                     borderRadius: radius,
                   )
                 : BoxDecoration(
@@ -333,7 +333,7 @@ class InsertRows extends StatelessWidget {
             onMenu: (at) => _menu(context, at, effect, rack),
             child: Row(children: [
               if (scope.sidechains.containsKey(effect.id)) ...[
-                lumitIcon(LumitIcon.link, size: 9, color: t.accent),
+                lumitIcon(LumitIcon.link, size: 12, color: t.m.ink),
                 const SizedBox(width: 3),
               ],
               Expanded(child: Text(
@@ -618,7 +618,7 @@ class _SendLineState extends State<_SendLine> {
                   const SizedBox(height: 1),
                   Container(
                     height: 2,
-                    color: t.surface0,
+                    color: t.m.sunk,
                     alignment: Alignment.centerLeft,
                     child: FractionallySizedBox(
                       widthFactor: faderFraction(db),

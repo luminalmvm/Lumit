@@ -831,10 +831,7 @@ class _SidechainMarkState extends State<_SidechainMark> {
         ),
         maxWidth: 360,
         child: DecoratedBox(
-          decoration: BoxDecoration(
-            color: t.accent.withValues(alpha: 0.16),
-            borderRadius: BorderRadius.circular(t.tokens.rAction),
-          ),
+          decoration: t.m.badgeBox(context, hue: t.warning),
           child: Padding(
             padding: const EdgeInsetsDirectional.only(start: 7),
             child: Row(
