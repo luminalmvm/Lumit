@@ -182,7 +182,19 @@ jobs:
           $out = Join-Path $env:RUNNER_TEMP "dxc"
           Expand-Archive $zip -DestinationPath $out
           Copy-Item -LiteralPath "$out/build/native/bin/x64/dxcompiler.dll", "$out/build/native/bin/x64/dxil.dll" -Destination $dest.FullName
-      # Every GPU test borrows the process's one
+      - name: Install standalone WARP for simulation and replay
+        shell: pwsh
+        run: |
+          $url = "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.warp/1.0.23/microsoft.direct3d.warp.1.0.23.nupkg"
+          $zip = Join-Path $env:RUNNER_TEMP "warp.zip"
+          Invoke-WebRequest -MaximumRetryCount 5 -RetryIntervalSec 10 -Uri $url -OutFile $zip
+          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
+          if ($hash -ne "700769C2BEEEA43561F0A0E4337532FBD712BE37DB8A005AB72F17823F34F3F5") { throw "Unexpected WARP package hash $hash" }
+          $out = Join-Path $env:RUNNER_TEMP "warp"
+          Expand-Archive $zip -DestinationPath $out
+          $dest = New-Item -ItemType Directory -Force -Path "target/debug/deps/WARP"
+          Copy-Item -LiteralPath "$out/build/native/bin/x64/d3d10warp.dll" -Destination $dest.FullName
+      # Most GPU tests borrow the process's one
       # device and one set of compiled engines under a lock
       # (crates/lumit-gpu/src/test_support.rs), so the GPU tests run one at a
       # time by construction while the CPU tests around them run in parallel.
@@ -197,29 +209,17 @@ jobs:
       # dying rather than a test failing. Which adapter was picked, the first
       # question about a GPU failure on a runner with no graphics card, is
       # printed by every context as it opens.
-      - name: Run the Windows suite with system WARP
+      - name: Run the Windows suite
         shell: bash
         env:
           RUST_BACKTRACE: 1
         run: |
           if [[ '${{ matrix.part }}' == 'render' ]]; then
+            export CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_RUNNER="python $GITHUB_WORKSPACE/.github/windows-render-runner.py"
             cargo test ${{ matrix.test }}
           else
             cargo test ${{ matrix.test }} -- --skip "$PARTICLE_REPLAY"
           fi
-      - name: Install standalone WARP for particle replay
-        if: matrix.part == 'everything else'
-        shell: pwsh
-        run: |
-          $url = "https://api.nuget.org/v3-flatcontainer/microsoft.direct3d.warp/1.0.23/microsoft.direct3d.warp.1.0.23.nupkg"
-          $zip = Join-Path $env:RUNNER_TEMP "warp.zip"
-          Invoke-WebRequest -MaximumRetryCount 5 -RetryIntervalSec 10 -Uri $url -OutFile $zip
-          $hash = (Get-FileHash $zip -Algorithm SHA256).Hash
-          if ($hash -ne "700769C2BEEEA43561F0A0E4337532FBD712BE37DB8A005AB72F17823F34F3F5") { throw "Unexpected WARP package hash $hash" }
-          $out = Join-Path $env:RUNNER_TEMP "warp"
-          Expand-Archive $zip -DestinationPath $out
-          $dest = New-Item -ItemType Directory -Force -Path "target/debug/deps/WARP"
-          Copy-Item -LiteralPath "$out/build/native/bin/x64/d3d10warp.dll" -Destination $dest.FullName
       - name: Verify particle replay with standalone WARP
         if: matrix.part == 'everything else'
         shell: bash
