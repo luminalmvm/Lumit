@@ -20,7 +20,7 @@
 //!
 //! An Illustrator document comes in the same way, a comp for each artboard
 //! in a folder when there are several, with a Footage layer for each top-level
-//! layer. Its opacity and blend mode are in its picture, so it arrives plain.
+//! layer, or for each run of its objects in one blend mode.
 //!
 //! Pure, like `edits`: it returns ops and commits nothing.
 
@@ -460,8 +460,7 @@ fn layer_item(
     id: Uuid,
     (index, artboard): (usize, u32),
     name: &str,
-    file_id: Option<u32>,
-    matted: bool,
+    layer: FileLayer,
 ) -> ProjectItem {
     let file_name = path
         .file_name()
@@ -483,9 +482,8 @@ fn layer_item(
         sequence: None,
         source_layer: u32::try_from(index).ok().map(|place| FileLayer {
             place,
-            id: file_id,
-            matted,
             artboard,
+            ..layer
         }),
         interpretation: Default::default(),
         extra: serde_json::Map::new(),
@@ -546,29 +544,76 @@ fn ai_ops(
 ) -> Vec<Op> {
     let mut items = Vec::new();
     let mut layers = Vec::new();
-    let mut records: Vec<(&str, bool)> = ai
+    let (width, height) = (f64::from(ai.width), f64::from(ai.height));
+    let mut records: Vec<(&str, bool, &[String])> = ai
         .layers
         .iter()
-        .map(|l| (l.name.as_str(), l.visible))
+        .map(|l| (l.name.as_str(), l.visible, l.blends.as_slice()))
         .collect();
     if records.is_empty() {
-        records.push((name, true));
+        records.push((name, true, &[]));
     }
     // The file lists its layers bottom first, and a comp lists them top first.
-    for (index, (record, visible)) in records.into_iter().enumerate().rev() {
-        let id = Uuid::now_v7();
-        items.push(layer_item(path, id, (index, artboard), record, None, false));
-        let (width, height) = (f64::from(ai.width), f64::from(ai.height));
-        let mut layer = crate::edits::base_layer(
-            record.to_owned(),
-            LayerKind::Footage { item: id },
-            out,
-            crate::edits::centred_transform(width, height, comp_size.0, comp_size.1),
-        );
-        layer.switches.visible = visible;
-        layers.push(layer);
+    for (index, (record, visible, blends)) in records.into_iter().enumerate().rev() {
+        let pieces: Vec<(Option<u32>, String, BlendMode)> = if blends.len() < 2 {
+            let blend = blends.first().map_or(BlendMode::Normal, |b| ai_blend(b));
+            vec![(None, record.to_owned(), blend)]
+        } else {
+            blends
+                .iter()
+                .enumerate()
+                .rev()
+                .map(|(run, blend)| {
+                    let name = format!("{record} {}", run + 1);
+                    (u32::try_from(run).ok(), name, ai_blend(blend))
+                })
+                .collect()
+        };
+        for (run, name, blend) in pieces {
+            let id = Uuid::now_v7();
+            items.push(layer_item(
+                path,
+                id,
+                (index, artboard),
+                &name,
+                FileLayer {
+                    run,
+                    ..Default::default()
+                },
+            ));
+            let mut layer = crate::edits::base_layer(
+                name,
+                LayerKind::Footage { item: id },
+                out,
+                crate::edits::centred_transform(width, height, comp_size.0, comp_size.1),
+            );
+            layer.switches.visible = visible;
+            layer.blend = blend;
+            layers.push(layer);
+        }
     }
     filed(name, items, layers, Vec::new(), comp, first_index)
+}
+
+fn ai_blend(name: &str) -> BlendMode {
+    match name {
+        "Multiply" => BlendMode::Multiply,
+        "Screen" => BlendMode::Screen,
+        "Overlay" => BlendMode::Overlay,
+        "Darken" => BlendMode::Darken,
+        "Lighten" => BlendMode::Lighten,
+        "ColorDodge" => BlendMode::ColourDodge,
+        "ColorBurn" => BlendMode::ColourBurn,
+        "HardLight" => BlendMode::HardLight,
+        "SoftLight" => BlendMode::SoftLight,
+        "Difference" => BlendMode::Difference,
+        "Exclusion" => BlendMode::Exclusion,
+        "Hue" => BlendMode::Hue,
+        "Saturation" => BlendMode::Saturation,
+        "Color" => BlendMode::Colour,
+        "Luminosity" => BlendMode::Luminosity,
+        _ => BlendMode::Normal,
+    }
 }
 
 struct Scope<'a> {
@@ -682,7 +727,17 @@ fn psd_ops(
     first_index: usize,
 ) -> (Vec<Op>, u32) {
     let footage = |id: Uuid, index: usize, record: &PsdLayer, matted: bool| {
-        layer_item(path, id, (index, 0), &record.name, record.id(), matted)
+        layer_item(
+            path,
+            id,
+            (index, 0),
+            &record.name,
+            FileLayer {
+                id: record.id(),
+                matted,
+                ..Default::default()
+            },
+        )
     };
     let centred = |width: u32, height: u32| {
         let (width, height) = (f64::from(width), f64::from(height));

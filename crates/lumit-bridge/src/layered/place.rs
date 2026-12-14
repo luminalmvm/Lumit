@@ -138,7 +138,10 @@ impl Layered {
             .take(boards)
             .map(|at| MediaSource {
                 path: path.to_path_buf(),
-                source_layer: Some((0, None, false, at)),
+                source_layer: Some(lumit_core::file_layer::FileLayer {
+                    artboard: at,
+                    ..Default::default()
+                }),
                 ..MediaSource::default()
             })
             .collect()

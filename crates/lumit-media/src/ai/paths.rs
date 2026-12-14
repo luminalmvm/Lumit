@@ -58,8 +58,9 @@ pub(super) fn paths(
     bytes: Vec<u8>,
     artboard: u32,
     index: Option<u32>,
+    run: Option<u32>,
 ) -> Result<Vec<AiPath>, MediaError> {
-    let (pdf, doc) = picked(bytes, artboard, index)?;
+    let (pdf, doc) = picked(bytes, artboard, index, run)?;
     let page = page(&pdf, artboard)?;
     // The same fit the picture is drawn with, so the paths land on it.
     let (wide, high) = page.render_dimensions();
@@ -289,7 +290,7 @@ mod tests {
             Layer::solid("Back", [0, 0, 6, 8], [255, 0, 0]),
             Layer::solid("Square", [1, 2, 3, 6], [0, 0, 255]),
         ];
-        let paths = paths(document(8, 6, &layers), 0, Some(1)).unwrap();
+        let paths = paths(document(8, 6, &layers), 0, Some(1), None).unwrap();
         assert_eq!(paths.len(), 1);
         assert_eq!(paths[0].fill, Some([0, 0, 255, 255]));
         let run = &paths[0].contours[0];

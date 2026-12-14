@@ -424,9 +424,9 @@ fn a_clipped_layer_takes_its_base_as_its_matte_and_reads_whole() {
     };
     let saved = serde_json::to_string(item).expect("the item saves");
     let back: FootageItem = serde_json::from_str(&saved).expect("the item loads");
-    let (place, id, matted, _) = back.file_layer().expect("a file layer");
-    let frame =
-        lumit_media::psd::read_layer(&path, (place, id, matted), None).expect("the layer reads");
+    let layer = back.source_layer.expect("a file layer");
+    let frame = lumit_media::psd::read_layer(&path, (layer.place, layer.id, layer.matted), None)
+        .expect("the layer reads");
     assert_eq!(frame.rgba[3], 255, "the matte clips it, not its picture");
 }
 
@@ -555,10 +555,69 @@ fn an_illustrator_document_imports_as_a_comp_of_its_layers() {
     }));
     let second = lumit_media::sequence::MediaSource {
         path: cards,
-        source_layer: Some((0, None, false, 1)),
+        source_layer: Some(lumit_core::file_layer::FileLayer {
+            artboard: 1,
+            ..Default::default()
+        }),
         ..Default::default()
     };
     let probe = crate::probe::ensure_probed(&second).expect("the artboard probes");
     let video = probe.video.as_ref().expect("a picture");
     assert_eq!((video.width, video.height), (16, 24));
+}
+
+#[cfg(feature = "media")]
+#[test]
+fn an_illustrator_layer_of_two_blend_modes_comes_in_as_a_layer_for_each() {
+    use lumit_core::model::{BlendMode, LayerKind};
+    use lumit_media::ai::fixture::{document, Layer};
+
+    let dir = tempfile::tempdir().expect("temp dir");
+    let path = dir.path().join("badge.ai");
+    let mut shine = Layer::solid("Shine", [8, 8, 16, 16], [0, 0, 255]);
+    shine.screen = true;
+    let layers = [
+        Layer::solid("Background", [0, 0, 32, 48], [255, 0, 0]),
+        shine,
+    ];
+    std::fs::write(&path, document(48, 32, &layers)).expect("the fixture writes");
+
+    let project = LumitBridgeState::new_project(None).expect("a new project");
+    project
+        .import_layers(path.to_string_lossy().into_owned())
+        .expect("the document imports");
+    let state = project.state().expect("state");
+    let state = state.read().expect("read");
+    let doc = state.store.snapshot();
+    let comp = doc
+        .items
+        .iter()
+        .find_map(|i| match i {
+            ProjectItem::Composition(c) if c.name == "badge" => Some(c),
+            _ => None,
+        })
+        .expect("a comp named for the file");
+    type Read<'a> = (&'a str, BlendMode, Option<(u32, Option<u32>)>);
+    let layers: Vec<Read> = comp
+        .layers
+        .iter()
+        .map(|l| {
+            let pick = match &l.kind {
+                LayerKind::Footage { item } => match doc.item(*item) {
+                    Some(ProjectItem::Footage(f)) => f.source_layer.map(|l| (l.place, l.run)),
+                    _ => None,
+                },
+                _ => None,
+            };
+            (l.name.as_str(), l.blend, pick)
+        })
+        .collect();
+    assert_eq!(
+        layers,
+        [
+            ("Shine 2", BlendMode::Screen, Some((1, Some(1)))),
+            ("Shine 1", BlendMode::Normal, Some((1, Some(0)))),
+            ("Background", BlendMode::Normal, Some((0, None))),
+        ]
+    );
 }

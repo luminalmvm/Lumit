@@ -299,13 +299,16 @@ fn unqueue(src: &MediaSource) {
 #[cfg(feature = "media")]
 fn whole_file(mut src: MediaSource) -> MediaSource {
     if cfg!(target_arch = "wasm32") && lumit_media::psd::is_psd(src.on_disk()) {
-        src.source_layer = src.source_layer.map(|_| (0, None, false, 0));
+        src.source_layer = src.source_layer.map(|_| Default::default());
         return src;
     }
-    src.source_layer = src
-        .source_layer
-        .filter(|l| l.3 != 0)
-        .map(|l| (0, None, false, l.3));
+    src.source_layer =
+        src.source_layer
+            .filter(|l| l.artboard != 0)
+            .map(|l| lumit_core::file_layer::FileLayer {
+                artboard: l.artboard,
+                ..Default::default()
+            });
     src
 }
 

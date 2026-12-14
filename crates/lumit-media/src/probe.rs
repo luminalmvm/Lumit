@@ -359,7 +359,7 @@ pub fn probe(src: impl Into<MediaSource>) -> Result<MediaProbe, MediaError> {
 fn probe_file(src: &MediaSource) -> Result<MediaProbe, MediaError> {
     // ffmpeg opens neither half of an Illustrator document.
     if crate::ai::is_ai(src.on_disk()) {
-        return crate::ai::probe(src.on_disk(), src.source_layer.map_or(0, |l| l.3));
+        return crate::ai::probe(src.on_disk(), src.source_layer.map_or(0, |l| l.artboard));
     }
     if crate::psd::is_psd(src.on_disk())
         && (!cfg!(target_arch = "wasm32") || src.source_layer.is_some())
@@ -614,7 +614,7 @@ mod tests {
         assert_eq!(format!("{header:?}"), format!("{ffmpeg:?}"));
 
         let mut layer = src.clone();
-        layer.source_layer = Some((0, None, false, 0));
+        layer.source_layer = Some(Default::default());
         let index = crate::index::build_frame_index(layer).unwrap();
         let scanned = crate::index::build_frame_index(src).unwrap();
         assert_eq!(

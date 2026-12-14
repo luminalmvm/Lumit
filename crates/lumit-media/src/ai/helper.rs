@@ -106,14 +106,15 @@ pub(super) fn read_layer(
     path: &Path,
     artboard: u32,
     index: Option<u32>,
+    run: Option<u32>,
     target_width: Option<u32>,
     deadline: Duration,
 ) -> Result<DecodedFrame, MediaError> {
     let Some(exe) = broker_exe() else {
-        return without_helper(|| read_layer_here(path, artboard, index, target_width));
+        return without_helper(|| read_layer_here(path, artboard, index, run, target_width));
     };
     let number = |n: Option<u32>| n.map_or_else(|| "-".to_owned(), |n| n.to_string());
-    let (index, target_width) = (number(index), number(target_width));
+    let (index, run, target_width) = (number(index), number(run), number(target_width));
     let artboard = artboard.to_string();
     let args = [
         OsStr::new("ai-read"),
@@ -121,6 +122,7 @@ pub(super) fn read_layer(
         OsStr::new(&index),
         OsStr::new(&target_width),
         OsStr::new(&artboard),
+        OsStr::new(&run),
     ];
     ask(&exe, &args, deadline, read_frame)
 }
@@ -129,25 +131,27 @@ pub(super) fn read_paths(
     path: &Path,
     artboard: u32,
     index: Option<u32>,
+    run: Option<u32>,
 ) -> Result<Vec<AiPath>, MediaError> {
     let Some(exe) = broker_exe() else {
-        return without_helper(|| read_paths_here(path, artboard, index));
+        return without_helper(|| read_paths_here(path, artboard, index, run));
     };
-    let index = index.map_or_else(|| "-".to_owned(), |n| n.to_string());
-    let artboard = artboard.to_string();
+    let number = |n: Option<u32>| n.map_or_else(|| "-".to_owned(), |n| n.to_string());
+    let (index, run, artboard) = (number(index), number(run), artboard.to_string());
     let args = [
         OsStr::new("ai-paths"),
         path.as_os_str(),
         OsStr::new(&index),
         OsStr::new(&artboard),
+        OsStr::new(&run),
     ];
     ask(&exe, &args, DEADLINE, |from| listed(from, MAX_PATHS))
 }
 
 /// All the helper does: read what `args` ask for and write the answer to
 /// `out`. The arguments are `ai-open <path>`, `ai-paths <path>` with a layer
-/// index and an artboard after it, or `ai-read <path>` with a layer index, a
-/// target width and an artboard after it, each a number or `-` for none.
+/// index, an artboard and a run after it, or `ai-read <path>` with a layer index, a
+/// target width, an artboard and a run after it, each a number or `-` for none.
 pub fn serve(args: &[OsString], out: &mut dyn Write) -> Result<(), MediaError> {
     cap_own_memory();
     let text = |at: usize| args.get(at).and_then(|arg| arg.to_str());
@@ -155,12 +159,14 @@ pub fn serve(args: &[OsString], out: &mut dyn Write) -> Result<(), MediaError> {
     match (text(0), args.get(1)) {
         (Some("ai-open"), Some(path)) => list(out, &open_here(Path::new(path))?)?,
         (Some("ai-paths"), Some(path)) => {
-            let paths = read_paths_here(Path::new(path), number(3).unwrap_or(0), number(2))?;
+            let artboard = number(3).unwrap_or(0);
+            let paths = read_paths_here(Path::new(path), artboard, number(2), number(4))?;
             list(out, &paths)?;
         }
         (Some("ai-read"), Some(path)) => {
             let artboard = number(4).unwrap_or(0);
-            let frame = read_layer_here(Path::new(path), artboard, number(2), number(3))?;
+            let frame =
+                read_layer_here(Path::new(path), artboard, number(2), number(5), number(3))?;
             out.write_all(&frame.width.to_le_bytes())?;
             out.write_all(&frame.height.to_le_bytes())?;
             out.write_all(&frame.rgba)?;

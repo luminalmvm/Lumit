@@ -51,6 +51,7 @@ use crate::MediaError;
 
 pub mod helper;
 pub mod paths;
+mod runs;
 
 const LIMITS: Limits = Limits::IMAGE;
 
@@ -69,6 +70,8 @@ pub struct AiLayer {
     pub visible: bool,
     /// The object in the PDF that switches this layer on and off.
     switch: (i32, i32),
+    #[serde(default)]
+    pub blends: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -154,14 +157,15 @@ pub fn probe(path: &Path, artboard: u32) -> Result<MediaProbe, MediaError> {
 ///
 /// `index` counts through [`AiArtboard::layers`]. The layer is drawn whether
 /// or not it is switched on in the file. `target_width` draws the frame that
-/// much narrower, keeping its shape. It never draws it wider.
+/// much narrower, never wider. `run` draws one run of [`AiLayer::blends`].
 pub fn read_layer(
     path: &Path,
     artboard: u32,
     index: Option<u32>,
+    run: Option<u32>,
     target_width: Option<u32>,
 ) -> Result<DecodedFrame, MediaError> {
-    helper::read_layer(path, artboard, index, target_width, helper::DEADLINE)
+    helper::read_layer(path, artboard, index, run, target_width, helper::DEADLINE)
 }
 
 #[cfg(any(test, feature = "test-fixtures"))]
@@ -169,10 +173,11 @@ pub fn read_layer_within(
     path: &Path,
     artboard: u32,
     index: Option<u32>,
+    run: Option<u32>,
     target_width: Option<u32>,
     deadline: std::time::Duration,
 ) -> Result<DecodedFrame, MediaError> {
-    helper::read_layer(path, artboard, index, target_width, deadline)
+    helper::read_layer(path, artboard, index, run, target_width, deadline)
 }
 
 /// [`read_layer`], in this process. Only the helper does this to a file it is
@@ -181,18 +186,20 @@ fn read_layer_here(
     path: &Path,
     artboard: u32,
     index: Option<u32>,
+    run: Option<u32>,
     target_width: Option<u32>,
 ) -> Result<DecodedFrame, MediaError> {
     let bytes = lumit_ingress::read_capped(path, MAX_FILE)?;
-    guarded(move || draw(bytes, artboard, index, target_width))
+    guarded(move || draw(bytes, artboard, index, run, target_width))
 }
 
 pub fn read_paths(
     path: &Path,
     artboard: u32,
     index: Option<u32>,
+    run: Option<u32>,
 ) -> Result<Vec<paths::AiPath>, MediaError> {
-    helper::read_paths(path, artboard, index)
+    helper::read_paths(path, artboard, index, run)
 }
 
 /// [`read_paths`], in this process. Only the helper does this to a file it
@@ -201,9 +208,10 @@ fn read_paths_here(
     path: &Path,
     artboard: u32,
     index: Option<u32>,
+    run: Option<u32>,
 ) -> Result<Vec<paths::AiPath>, MediaError> {
     let bytes = lumit_ingress::read_capped(path, MAX_FILE)?;
-    guarded(move || paths::paths(bytes, artboard, index))
+    guarded(move || paths::paths(bytes, artboard, index, run))
 }
 
 /// Run `read`, turning a panic inside the PDF reader into an error. The
@@ -318,11 +326,25 @@ fn describe(pdf: &Pdf, page: &Page<'_>) -> Result<AiArtboard, MediaError> {
                     name,
                     visible,
                     switch,
+                    blends: Vec::new(),
                 });
             }
             TypedInstruction::BeginMarkedContent(_) => depth += 1,
             TypedInstruction::EndMarkedContent(_) => depth = depth.saturating_sub(1),
             _ => {}
+        }
+    }
+    if let Some(data) = page.page_stream() {
+        if let Some(ops) = runs::ops(data) {
+            let paints = layer_paints(page, data, &ops);
+            for layer in &mut doc.layers {
+                let list = paints
+                    .get(&layer.switch)
+                    .map(Vec::as_slice)
+                    .unwrap_or_default();
+                let refs: Vec<&runs::Paint> = list.iter().collect();
+                layer.blends = runs::runs(&refs).0;
+            }
         }
     }
     Ok(doc)
@@ -365,7 +387,13 @@ fn startxref(data: &[u8]) -> Option<usize> {
 /// The file's bytes with every layer but `keep` switched off: the same file,
 /// and after it a new catalog and the table that names it, the way a PDF
 /// editor saves a change without rewriting what was there.
-fn only(pdf: &Pdf, doc: &AiArtboard, keep: usize) -> Result<Vec<u8>, MediaError> {
+fn only(
+    pdf: &Pdf,
+    page: &Page<'_>,
+    doc: &AiArtboard,
+    keep: usize,
+    content: Option<Vec<u8>>,
+) -> Result<Vec<u8>, MediaError> {
     let data = pdf.data().as_ref();
     let root = pdf.xref().root_id();
     let catalog: Dict<'_> = pdf.xref().get(root).unwrap_or_default();
@@ -388,34 +416,106 @@ fn only(pdf: &Pdf, doc: &AiArtboard, keep: usize) -> Result<Vec<u8>, MediaError>
             .filter_map(|(i, l)| (i != keep).then_some(l)),
     );
 
-    let mut budget = Budget::new(LIMITS);
-    let mut out = budget.vec_with_capacity::<u8>(data.len() + all.len() * 2 + 512)?;
-    out.extend_from_slice(data);
-    out.push(b'\n');
-    let object = out.len();
     let ObjectIdentifier {
         obj_number: number,
         gen_number: generation,
     } = root;
-    out.extend_from_slice(
+    let mut objects = vec![(
+        number,
+        generation,
         format!(
-            "{number} {generation} obj\n<</Type/Catalog/Pages {} {} R\
-             /OCProperties<</OCGs[{all}]/D<</ON[{on}]/OFF[{off}]>>>>>>\nendobj\n",
+            "<</Type/Catalog/Pages {} {} R\
+             /OCProperties<</OCGs[{all}]/D<</ON[{on}]/OFF[{off}]>>>>>>",
             pages.obj_number, pages.gen_number,
         )
-        .as_bytes(),
-    );
-    let table = out.len();
+        .into_bytes(),
+    )];
+    if let Some(content) = content {
+        for (at, (n, g)) in contents(page).into_iter().enumerate() {
+            let body: &[u8] = if at == 0 { &content } else { &[] };
+            let mut object = format!("<</Length {}>>\nstream\n", body.len()).into_bytes();
+            object.extend_from_slice(body);
+            object.extend_from_slice(b"\nendstream");
+            objects.push((n, g, object));
+        }
+    }
+
+    let mut budget = Budget::new(LIMITS);
+    let more: usize = objects.iter().map(|(.., body)| body.len() + 64).sum();
+    let mut out = budget.vec_with_capacity::<u8>(data.len() + more + 512)?;
+    out.extend_from_slice(data);
+    out.push(b'\n');
+    let mut table = String::from("xref\n");
+    for (n, g, body) in &objects {
+        table.push_str(&format!("{n} 1\n{:010} {g:05} n \n", out.len()));
+        out.extend_from_slice(format!("{n} {g} obj\n").as_bytes());
+        out.extend_from_slice(body);
+        out.extend_from_slice(b"\nendobj\n");
+    }
+    let size = objects
+        .iter()
+        .map(|(n, ..)| i64::from(*n) + 1)
+        .max()
+        .unwrap_or(1);
+    let at = out.len();
     out.extend_from_slice(
         format!(
-            "xref\n{number} 1\n{object:010} {generation:05} n \n\
-             trailer\n<</Size {}/Root {number} {generation} R/Prev {previous}>>\n\
-             startxref\n{table}\n%%EOF\n",
-            i64::from(number) + 1,
+            "{table}trailer\n<</Size {size}/Root {number} {generation} R/Prev {previous}>>\n\
+             startxref\n{at}\n%%EOF\n",
         )
         .as_bytes(),
     );
     Ok(out)
+}
+
+fn contents(page: &Page<'_>) -> Vec<(i32, i32)> {
+    let raw = page.raw();
+    if let Some(one) = raw.get_ref("Contents") {
+        return vec![(one.obj_number, one.gen_number)];
+    }
+    raw.get::<Array<'_>>("Contents")
+        .map(|list| {
+            list.raw_iter()
+                .filter_map(|item| item.as_obj_ref())
+                .map(|r| (r.obj_number, r.gen_number))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn one_run(page: &Page<'_>, doc: &AiArtboard, keep: usize, run: u32) -> Option<Vec<u8>> {
+    let layer = doc.layers.get(keep)?;
+    if layer.blends.len() < 2 || usize::try_from(run).ok()? >= layer.blends.len() {
+        return None;
+    }
+    let data = page.page_stream()?;
+    let ops = runs::ops(data)?;
+    let paints = layer_paints(page, data, &ops)
+        .remove(&layer.switch)
+        .unwrap_or_default();
+    let refs: Vec<&runs::Paint> = paints.iter().collect();
+    let (_, of) = runs::runs(&refs);
+    let drop: Vec<usize> = paints
+        .iter()
+        .zip(&of)
+        .filter(|(_, r)| u32::try_from(**r).ok() != Some(run))
+        .map(|(paint, _)| paint.op)
+        .collect();
+    Some(runs::without(data, &ops, &drop))
+}
+
+type LayerPaints = std::collections::HashMap<(i32, i32), Vec<runs::Paint>>;
+
+fn layer_paints(page: &Page<'_>, data: &[u8], ops: &[runs::Op]) -> LayerPaints {
+    let properties = &page.resources().properties;
+    let mut by_switch = LayerPaints::new();
+    for (key, list) in runs::sections(data, ops, &page.resources().ext_g_states) {
+        if let Some(switch) = properties.get_ref(key.as_bytes()) {
+            let switch = (switch.obj_number, switch.gen_number);
+            by_switch.entry(switch).or_default().extend(list);
+        }
+    }
+    by_switch
 }
 
 /// Whether `pdf` is a file [`only`] made, read the way it was meant: its
@@ -433,6 +533,7 @@ fn picked(
     bytes: Vec<u8>,
     artboard: u32,
     index: Option<u32>,
+    run: Option<u32>,
 ) -> Result<(Pdf, AiArtboard), MediaError> {
     let mut pdf = load(bytes)?;
     let doc = describe(&pdf, page(&pdf, artboard)?)?;
@@ -441,8 +542,13 @@ fn picked(
             .ok()
             .filter(|keep| *keep < doc.layers.len())
             .ok_or_else(|| bad("no such layer"))?;
-        pdf =
-            Pdf::new(only(&pdf, &doc, keep)?).map_err(|_| bad("the layers can't be told apart"))?;
+        let page = page(&pdf, artboard)?;
+        let gone = || bad("no such layer");
+        let content = run
+            .map(|run| one_run(page, &doc, keep, run).ok_or_else(gone))
+            .transpose()?;
+        pdf = Pdf::new(only(&pdf, page, &doc, keep, content)?)
+            .map_err(|_| bad("the layers can't be told apart"))?;
         if !took(&pdf, doc.layers.len()) {
             return Err(bad("the layers can't be told apart"));
         }
@@ -454,9 +560,10 @@ fn draw(
     bytes: Vec<u8>,
     artboard: u32,
     index: Option<u32>,
+    run: Option<u32>,
     target_width: Option<u32>,
 ) -> Result<DecodedFrame, MediaError> {
-    let (pdf, doc) = picked(bytes, artboard, index)?;
+    let (pdf, doc) = picked(bytes, artboard, index, run)?;
     let page = page(&pdf, artboard)?;
 
     let width = target_width
@@ -524,6 +631,7 @@ pub mod fixture {
         /// Red, green and blue from 0 to 255.
         pub colour: [u8; 3],
         pub visible: bool,
+        pub screen: bool,
     }
 
     impl Layer {
@@ -534,6 +642,7 @@ pub mod fixture {
                 rect,
                 colour,
                 visible: true,
+                screen: false,
             }
         }
     }
@@ -581,7 +690,7 @@ pub mod fixture {
                 .collect();
             objects.push(format!(
                 "<</Type/Page/Parent 2 0 R/MediaBox[0 0 {width} {height}]/Contents {} 0 R\
-                 /Resources<</Properties<<{}>>>>>>",
+                 /Resources<</ExtGState<</GS9<</BM/Screen>>>>/Properties<<{}>>>>>>",
                 objects.len() + 2,
                 properties.join(""),
             ));
@@ -590,11 +699,23 @@ pub mod fixture {
                 let [top, left, bottom, right] = layer.rect;
                 let [red, green, blue] = layer.colour.map(|c| f64::from(c) / 255.0);
                 // A PDF measures up from the bottom left.
-                content.push_str(&format!(
-                    "/OC /MC{i} BDC\n{red} {green} {blue} rg\n{left} {} {} {} re\nf\nEMC\n",
+                let (low, wide, high) = (
                     height.saturating_sub(bottom),
                     right.saturating_sub(left),
                     bottom.saturating_sub(top),
+                );
+                let (square, end) = if layer.screen {
+                    let row = height.saturating_sub(top + 1);
+                    (
+                        format!("0 1 0 rg\n{left} {row} 1 1 re\nf\nq /GS9 gs\n"),
+                        "Q\n",
+                    )
+                } else {
+                    (String::new(), "")
+                };
+                content.push_str(&format!(
+                    "/OC /MC{i} BDC\n{square}{red} {green} {blue} rg\n\
+                     {left} {low} {wide} {high} re\nf\n{end}EMC\n",
                 ));
             }
             objects.push(format!(
@@ -687,32 +808,76 @@ mod tests {
 
     #[test]
     fn a_layer_is_drawn_alone_where_it_sat() {
-        let frame = draw(sample(), 0, Some(1), None).unwrap();
+        let frame = draw(sample(), 0, Some(1), None, None).unwrap();
         assert_eq!((frame.width, frame.height), (8, 6));
         assert_eq!(px(&frame, 2, 1), [0, 0, 255, 255]);
         assert_eq!(px(&frame, 5, 2), [0, 0, 255, 255]);
         assert_eq!(px(&frame, 0, 0), [0; 4], "the background is another layer");
         assert_eq!(px(&frame, 2, 3), [0; 4], "below the square is empty");
 
-        let hidden = draw(sample(), 0, Some(2), None).unwrap();
+        let hidden = draw(sample(), 0, Some(2), None, None).unwrap();
         assert_eq!(px(&hidden, 1, 1), [0, 255, 0, 255]);
         assert_eq!(px(&hidden, 4, 4), [0; 4]);
 
         assert!(matches!(
-            draw(sample(), 0, Some(3), None),
+            draw(sample(), 0, Some(3), None, None),
             Err(MediaError::Ai(_))
         ));
     }
 
     #[test]
     fn the_whole_artboard_is_drawn_as_the_file_has_it() {
-        let frame = draw(sample(), 0, None, None).unwrap();
+        let frame = draw(sample(), 0, None, None, None).unwrap();
         assert_eq!(px(&frame, 2, 1), [0, 0, 255, 255]);
         assert_eq!(
             px(&frame, 0, 0),
             [255, 0, 0, 255],
             "the hidden layer stays hidden"
         );
+    }
+
+    #[test]
+    fn a_layer_of_two_blend_modes_is_drawn_a_run_at_a_time() {
+        let mut hat = Layer::solid("Hat", [1, 2, 3, 6], BLUE);
+        hat.screen = true;
+        let layers = [Layer::solid("Background", [0, 0, 6, 8], RED), hat];
+        let bytes = document(8, 6, &layers);
+        let (_, doc) = parse(bytes.clone()).unwrap();
+        let blends: Vec<&[String]> = doc.artboards[0]
+            .layers
+            .iter()
+            .map(|l| l.blends.as_slice())
+            .collect();
+        assert_eq!(
+            blends,
+            [
+                &["Normal".to_owned()][..],
+                &["Normal".to_owned(), "Screen".to_owned()]
+            ]
+        );
+
+        let normal = draw(bytes.clone(), 0, Some(1), Some(0), None).unwrap();
+        assert_eq!(
+            px(&normal, 2, 1),
+            [0, 255, 0, 255],
+            "the square is the first run"
+        );
+        assert_eq!(px(&normal, 4, 2), [0; 4], "the Screen run is left out");
+
+        let screen = draw(bytes.clone(), 0, Some(1), Some(1), None).unwrap();
+        assert_eq!(
+            px(&screen, 4, 2),
+            [0, 0, 255, 255],
+            "on its own it is its own colour"
+        );
+        assert_eq!(
+            px(&screen, 2, 1),
+            [0, 0, 255, 255],
+            "and the square is left out"
+        );
+
+        let whole = draw(bytes, 0, Some(1), None, None).unwrap();
+        assert_eq!(px(&whole, 4, 2), [0, 0, 255, 255]);
     }
 
     #[test]
@@ -728,19 +893,22 @@ mod tests {
             .collect();
         assert_eq!(boards, [(8, 6, "Sky"), (4, 4, "Dot")]);
 
-        let frame = draw(bytes.clone(), 1, Some(0), None).unwrap();
+        let frame = draw(bytes.clone(), 1, Some(0), None, None).unwrap();
         assert_eq!((frame.width, frame.height), (4, 4));
         assert_eq!(px(&frame, 1, 1), [0, 0, 255, 255]);
         assert_eq!(px(&frame, 0, 0), [0; 4]);
-        assert!(matches!(draw(bytes, 2, None, None), Err(MediaError::Ai(_))));
+        assert!(matches!(
+            draw(bytes, 2, None, None, None),
+            Err(MediaError::Ai(_))
+        ));
     }
 
     #[test]
     fn a_narrower_frame_is_drawn_small_and_keeps_its_shape() {
-        let frame = draw(sample(), 0, Some(0), Some(4)).unwrap();
+        let frame = draw(sample(), 0, Some(0), None, Some(4)).unwrap();
         assert_eq!((frame.width, frame.height), (4, 3));
         assert_eq!(px(&frame, 3, 2), [255, 0, 0, 255]);
-        assert_eq!(draw(sample(), 0, Some(0), Some(64)).unwrap().width, 8);
+        assert_eq!(draw(sample(), 0, Some(0), None, Some(64)).unwrap().width, 8);
     }
 
     #[test]
@@ -750,7 +918,7 @@ mod tests {
             .replace("/Properties", "/Propertiez");
         let (_, doc) = parse(bytes.clone().into_bytes()).unwrap();
         assert!(doc.artboards[0].layers.is_empty());
-        let frame = draw(bytes.into_bytes(), 0, Some(0), None).unwrap();
+        let frame = draw(bytes.into_bytes(), 0, Some(0), None, None).unwrap();
         assert_eq!(px(&frame, 0, 5), [255, 0, 0, 255]);
     }
 
@@ -771,7 +939,7 @@ mod tests {
         let good = sample();
         let read_all = |bytes: &[u8]| {
             for index in [None, Some(0), Some(2)] {
-                let _ = guarded(|| draw(bytes.to_vec(), 0, index, None));
+                let _ = guarded(|| draw(bytes.to_vec(), 0, index, None, None));
             }
         };
         for cut in (0..good.len()).step_by(7) {

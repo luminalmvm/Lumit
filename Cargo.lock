@@ -2597,6 +2597,7 @@ dependencies = [
  "hayro",
  "libloading 0.8.9",
  "lumit-budget",
+ "lumit-core",
  "lumit-ingress",
  "miniz_oxide",
  "png",
