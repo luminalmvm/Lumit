@@ -2408,16 +2408,6 @@ class CompositionReference {
           .crateApiCompositionCompositionReferenceGroupEffectSupportsPassThrough(
               name: name);
 
-  /// Fold the given layers into a new group and answer its id.
-  ///
-  /// Refused with [`BridgeError::OpError`] when they are not an unbroken run
-  /// of the stack, or when one of them is already in a group — see
-  /// [`lumit_core::group`] for why a scattered group cannot be drawn
-  /// honestly. The Timeline says so rather than rearranging the stack: a
-  /// group must never move a layer.
-  ///
-  /// The name is the caller's, so the one place that decides what an untitled
-  /// group is called is the interface, in the reader's own language.
   UuidValue groupLayers(
           {required List<UuidValue> layerIds, required String name}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceGroupLayers(
