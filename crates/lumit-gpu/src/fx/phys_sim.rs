@@ -557,11 +557,16 @@ impl PhysPipes {
             usage: wgpu::BufferUsages::STORAGE,
             mapped_at_creation: false,
         });
-        let mut map_words = f.map.to_vec();
-        map_words.resize(map_words.len().max(MAP_HEAD), 0);
+        let mut padded = [0u32; MAP_HEAD];
+        let map_words = if let Some(prefix) = padded.get_mut(..f.map.len()) {
+            prefix.copy_from_slice(f.map);
+            &padded[..]
+        } else {
+            f.map
+        };
         let map = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("fx-phys-map"),
-            contents: bytemuck::cast_slice(&map_words),
+            contents: bytemuck::cast_slice(map_words),
             usage: wgpu::BufferUsages::STORAGE,
         });
         let pass = || {

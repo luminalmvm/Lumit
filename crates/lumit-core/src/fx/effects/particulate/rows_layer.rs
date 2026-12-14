@@ -8,6 +8,9 @@ pub struct PhysicalLayer {
     #[choice(label = "Map placement", options = *crate::fx::builtins::MAP_PLACEMENT_OPTIONS, default = 0)]
     pub density_placement: u32,
 
+    #[choice(label = "Resolution", options = ["Standard", "High", "Very high"], default = 0)]
+    pub emitter_resolution: u32,
+
     #[choice(label = "Emit from", options = ["Alpha", "Brightness", "Dark"], default = 0)]
     pub layer_reads: u32,
 
@@ -76,6 +79,7 @@ pub struct PhysicalLayer {
 pub const LAYER_ROWS: &[&str] = &[
     "physical_emitter_layer",
     "density_placement",
+    "emitter_resolution",
     "layer_reads",
     "emit_threshold",
     "emit_contrast",

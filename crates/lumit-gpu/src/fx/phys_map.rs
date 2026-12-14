@@ -44,8 +44,9 @@ pub struct PhysMap {
 }
 
 #[must_use]
-pub fn map_size(w: u32, h: u32) -> (u32, u32) {
-    let k = (f64::from(MAP_SIDE) / f64::from(w.max(h).max(1))).min(1.0);
+pub fn map_size(w: u32, h: u32, resolution: u32) -> (u32, u32) {
+    let limit = MAP_SIDE << resolution.min(2);
+    let k = (f64::from(limit) / f64::from(w.max(h).max(1))).min(1.0);
     let side = |n: u32| ((f64::from(n) * k) as u32).max(1);
     (side(w), side(h))
 }
@@ -313,13 +314,18 @@ impl PhysMap {
         &self,
         ctx: &GpuContext,
         picture: &wgpu::Texture,
+        resolution: u32,
         from: u32,
         contrast: f32,
         threshold: f32,
     ) -> Option<MapCells> {
         use wgpu::BufferUsages as U;
-        let (w, h) = map_size(picture.width(), picture.height());
+        let (w, h) = map_size(picture.width(), picture.height(), resolution);
         let bytes = u64::from(w) * u64::from(h) * 4;
+        let _buffers = ctx
+            .ledger()
+            .reserve(lumit_budget::Tier::Vram, bytes * 2)
+            .ok()?;
         let device = &ctx.device;
         let pass = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
             label: Some("fx-phys-map-pass"),

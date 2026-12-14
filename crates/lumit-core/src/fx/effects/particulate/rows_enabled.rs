@@ -794,6 +794,7 @@ pub const PARTICULATE_ENABLED_WHEN: &[EnabledWhen] = &[
     on_bool("density_placement", "emitter_density"),
     not_shape("density_placement", 5),
     on("particle_feather", "particle_edge", 2),
+    super::rows_enabled_emitter::or_density("emitter_resolution"),
     super::rows_enabled_emitter::or_density("layer_reads"),
     super::rows_enabled_emitter::or_density("emit_threshold"),
     super::rows_enabled_emitter::or_density("emit_contrast"),
