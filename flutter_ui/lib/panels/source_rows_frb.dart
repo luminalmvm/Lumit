@@ -693,7 +693,7 @@ Widget clipSourceControl(BuildContext context, CompositionReference comp,
   }
   final solid = SolidReference(internalproject: comp.internalproject, internalid: clip.source);
   final fields = _solidRows(context, ThemeScope.of(context).theme,
-      solid, clip.solid!.definition, onChanged);
+      solid, clip.solid!, onChanged);
   return fields[field == ClipSourceField.colour ? 0 : 1];
 }
 

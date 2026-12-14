@@ -171,7 +171,7 @@ pub(super) fn bridge_clip<'a>(
         reach_end_frame: reach.map(|(_, end)| at(end)),
         fade_in: clip.fade_in.into(),
         fade_out: clip.fade_out.into(),
-        controls_loaded: controls || clip.effects.is_empty(),
+        controls_loaded: controls || (layer.audio_only && clip.effects.is_empty()),
         effects: clip
             .effects
             .iter()
@@ -205,7 +205,13 @@ pub(super) fn bridge_clip<'a>(
         source_in: rational_of(clip.source_in),
         source_out: rational_of(clip.source_out),
         source_is_comp: matches!(clip.source, lumit_core::sequence::ClipSource::Comp(_)),
-        solid: clip_transform::solid(doc, layer, clip),
+        solid: match clip.source {
+            lumit_core::sequence::ClipSource::Solid(id) => {
+                doc.solid(id).map(crate::api::assets::BridgeSolidDef::read)
+            }
+            _ => None,
+        },
+        placement_transform: clip_transform::placement(doc, comp, layer, clip, source, controls),
         source_is_adjustment: clip.source == lumit_core::sequence::ClipSource::Adjustment,
         transform_effect: clip
             .effects

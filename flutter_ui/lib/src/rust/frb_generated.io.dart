@@ -799,7 +799,8 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dynamic raw);
 
   @protected
-  BridgePlacedSolid dco_decode_box_autoadd_bridge_placed_solid(dynamic raw);
+  BridgePlacementTransform dco_decode_box_autoadd_bridge_placement_transform(
+      dynamic raw);
 
   @protected
   BridgePlaneFailure dco_decode_box_autoadd_bridge_plane_failure(dynamic raw);
@@ -2057,7 +2058,7 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgePickMode dco_decode_bridge_pick_mode(dynamic raw);
 
   @protected
-  BridgePlacedSolid dco_decode_bridge_placed_solid(dynamic raw);
+  BridgePlacementTransform dco_decode_bridge_placement_transform(dynamic raw);
 
   @protected
   BridgePlanarStatus dco_decode_bridge_planar_status(dynamic raw);
@@ -3652,8 +3653,8 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeOtioImport? dco_decode_opt_box_autoadd_bridge_otio_import(dynamic raw);
 
   @protected
-  BridgePlacedSolid? dco_decode_opt_box_autoadd_bridge_placed_solid(
-      dynamic raw);
+  BridgePlacementTransform?
+      dco_decode_opt_box_autoadd_bridge_placement_transform(dynamic raw);
 
   @protected
   BridgePlaneFailure? dco_decode_opt_box_autoadd_bridge_plane_failure(
@@ -4732,7 +4733,7 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
-  BridgePlacedSolid sse_decode_box_autoadd_bridge_placed_solid(
+  BridgePlacementTransform sse_decode_box_autoadd_bridge_placement_transform(
       SseDeserializer deserializer);
 
   @protected
@@ -6203,7 +6204,7 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgePickMode sse_decode_bridge_pick_mode(SseDeserializer deserializer);
 
   @protected
-  BridgePlacedSolid sse_decode_bridge_placed_solid(
+  BridgePlacementTransform sse_decode_bridge_placement_transform(
       SseDeserializer deserializer);
 
   @protected
@@ -8115,8 +8116,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
-  BridgePlacedSolid? sse_decode_opt_box_autoadd_bridge_placed_solid(
-      SseDeserializer deserializer);
+  BridgePlacementTransform?
+      sse_decode_opt_box_autoadd_bridge_placement_transform(
+          SseDeserializer deserializer);
 
   @protected
   BridgePlaneFailure? sse_decode_opt_box_autoadd_bridge_plane_failure(
@@ -9236,8 +9238,8 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeParagraphStyle self, SseSerializer serializer);
 
   @protected
-  void sse_encode_box_autoadd_bridge_placed_solid(
-      BridgePlacedSolid self, SseSerializer serializer);
+  void sse_encode_box_autoadd_bridge_placement_transform(
+      BridgePlacementTransform self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_plane_failure(
@@ -10838,8 +10840,8 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgePickMode self, SseSerializer serializer);
 
   @protected
-  void sse_encode_bridge_placed_solid(
-      BridgePlacedSolid self, SseSerializer serializer);
+  void sse_encode_bridge_placement_transform(
+      BridgePlacementTransform self, SseSerializer serializer);
 
   @protected
   void sse_encode_bridge_planar_status(
@@ -12837,8 +12839,8 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeOtioImport? self, SseSerializer serializer);
 
   @protected
-  void sse_encode_opt_box_autoadd_bridge_placed_solid(
-      BridgePlacedSolid? self, SseSerializer serializer);
+  void sse_encode_opt_box_autoadd_bridge_placement_transform(
+      BridgePlacementTransform? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_plane_failure(

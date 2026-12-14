@@ -1058,7 +1058,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
             ),
             child: MenuLabel(l10n.clipColour, ticked: false),
           ),
-          if (clip.effects.isNotEmpty)
+          if (clip.hasAppliedEffects)
             _cell(
                 close,
                 'ctl-menu-bypass-fx',

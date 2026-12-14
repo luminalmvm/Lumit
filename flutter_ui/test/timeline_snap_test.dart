@@ -24,6 +24,7 @@ void main() {
           internallayerId: id,
         ),
         info: BridgeLayerInfo(
+          hasTimelineSpan: !empty,
           pitchFollowsSpeed: false,
           sends: const [],
           audioGainDb: 0,

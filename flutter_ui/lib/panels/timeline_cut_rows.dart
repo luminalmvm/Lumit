@@ -330,33 +330,6 @@ class TimelineProperties {
     _inspect(_disclosed);
   }
 
-  final _defaultTransforms = <UuidValue, BridgeEffectInstanceInfo?>{};
-  (CompositionReference?, int?)? _defaultTransformRevision;
-
-  BridgeEffectInstanceInfo? defaultTransform(BridgeLayerEntry entry, BridgeClip clip) {
-    final revision = (_ui.selectedComp, _ui.model.heldRevision);
-    if (_defaultTransformRevision != revision) {
-      _defaultTransformRevision = revision;
-      _defaultTransforms.clear();
-    }
-    if (!_defaultTransforms.containsKey(clip.id)) {
-      _defaultTransforms[clip.id] = null;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!_panel.mounted || revision != _defaultTransformRevision) return;
-        try {
-          final effect = entry.layer.getClipEffects(
-              clip: clip.id, onCompClock: false, includeTransform: true)
-              .map((effect) => effect.getInfo())
-              .where((effect) => effect.id == clip.id).firstOrNull;
-          if (effect == null) return;
-          _defaultTransforms[clip.id] = effect;
-          _panel._foldExtrasReady();
-        } catch (_) {}
-      });
-    }
-    return _defaultTransforms[clip.id];
-  }
-
   final _driven = <String, Map<String, DrivenParam>>{};
   final _loaded = <String>{};
   final _summaries = Map<BridgeLayerEntry, ({List<BridgeKeyframe> keys, List<double> frames})>.identity();
@@ -451,7 +424,6 @@ class TimelineProperties {
       clipArtwork: _panel._clipBindingFor,
         cutClipReveal: clipReveal,
         cutLayout: true,
-        defaultClipTransform: defaultTransform,
         driven: _driven,
         reveal: _panel._animatedOnly ? everyLayerKeyframed : _panel._revealed,
         revealShut: _panel._revealShut,

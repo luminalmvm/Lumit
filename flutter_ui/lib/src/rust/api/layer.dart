@@ -50,7 +50,7 @@ import 'transcript.dart';
 import 'wire_tie.dart';
 part 'layer.freezed.dart';
 
-// These functions are ignored because they are not marked as `pub`: `bands_of`, `bridge_kind`, `bridge_switches`, `clamped_property`, `clip_picture_size`, `clip_under`, `commit_clips_with_offset`, `commit_clips`, `commit_masks`, `commit_paint`, `commit_puppet`, `commit_shape_items`, `commit`, `comp_time`, `composition`, `core`, `core`, `core`, `core`, `core`, `core`, `document`, `edit_shape_item`, `empty`, `empty`, `exr_path`, `instance_home`, `is_graph_inputs`, `item`, `layer_time_of_frame`, `leaving`, `migrate_in`, `of`, `of`, `of`, `of`, `of`, `placed_graph_of`, `placed`, `project`, `rational_of`, `read_at`, `read_at`, `read_at`, `read_layer`, `read`, `read`, `reload_extract_channels`, `seed_extract_channels`, `sequenced`, `shape_ops`, `transform_ops`, `trimmed`, `with_effects`, `with_instances`, `write_at`, `write_at`, `write_fade`, `write_layer`, `write_over`, `write`, `write`, `write`
+// These functions are ignored because they are not marked as `pub`: `bands_of`, `bridge_kind`, `bridge_switches`, `clamped_property`, `clip_under`, `commit_clips_with_offset`, `commit_clips`, `commit_masks`, `commit_paint`, `commit_puppet`, `commit_shape_items`, `commit`, `comp_time`, `composition`, `core`, `core`, `core`, `core`, `core`, `core`, `document`, `edit_shape_item`, `empty`, `empty`, `exr_path`, `instance_home`, `is_graph_inputs`, `item`, `layer_time_of_frame`, `leaving`, `migrate_in`, `of`, `of`, `of`, `of`, `of`, `placed_graph_of`, `placed`, `project`, `rational_of`, `read_at`, `read_at`, `read_at`, `read_layer`, `read`, `read`, `reload_extract_channels`, `seed_extract_channels`, `sequenced`, `shape_ops`, `transform_ops`, `trimmed`, `with_effects`, `with_instances`, `write_at`, `write_at`, `write_fade`, `write_layer`, `write_over`, `write`, `write`, `write`
 // These types are ignored because they are neither used by any `pub` functions nor (for structs and enums) marked `#[frb(unignore)]`: `InstanceHome`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `assert_fields_are_eq`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `clone`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `eq`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `fmt`, `from`, `from`, `from`, `from`, `try_from`
 // These functions are ignored (category: IgnoreBecauseExplicitAttribute): `comp_id`, `id`, `new`, `project_id`
@@ -525,7 +525,8 @@ class BridgeClip {
 
   /// Whether the clip plays a composition and not a footage item.
   final bool sourceIsComp;
-  final BridgePlacedSolid? solid;
+  final BridgeSolidDef? solid;
+  final BridgePlacementTransform? placementTransform;
   final bool sourceIsAdjustment;
   final UuidValue? transformEffect;
 
@@ -590,6 +591,7 @@ class BridgeClip {
     required this.sourceOut,
     required this.sourceIsComp,
     this.solid,
+    this.placementTransform,
     this.sourceIsAdjustment = false,
     this.transformEffect,
     required this.source,
@@ -635,6 +637,7 @@ class BridgeClip {
       sourceOut.hashCode ^
       sourceIsComp.hashCode ^
       solid.hashCode ^
+      placementTransform.hashCode ^
       sourceIsAdjustment.hashCode ^
       transformEffect.hashCode ^
       source.hashCode ^
@@ -682,6 +685,7 @@ class BridgeClip {
           sourceOut == other.sourceOut &&
           sourceIsComp == other.sourceIsComp &&
           solid == other.solid &&
+          placementTransform == other.placementTransform &&
           sourceIsAdjustment == other.sourceIsAdjustment &&
           transformEffect == other.transformEffect &&
           source == other.source &&
@@ -812,6 +816,7 @@ enum BridgeFadeShape {
 /// seven-plus bridge calls per row per rebuild — each cloning the composition
 /// out of the snapshot — plus two time↔frame trips per bar.
 class BridgeLayerInfo {
+  final bool hasTimelineSpan;
   final String name;
   final BridgeLayerKind kind;
   final bool? sourceSound;
@@ -1031,6 +1036,7 @@ class BridgeLayerInfo {
   final Uint32List? waveformStreams;
 
   const BridgeLayerInfo({
+    required this.hasTimelineSpan,
     required this.name,
     required this.kind,
     this.sourceSound,
@@ -1087,6 +1093,7 @@ class BridgeLayerInfo {
 
   @override
   int get hashCode =>
+      hasTimelineSpan.hashCode ^
       name.hashCode ^
       kind.hashCode ^
       sourceSound.hashCode ^
@@ -1145,6 +1152,7 @@ class BridgeLayerInfo {
       identical(this, other) ||
       other is BridgeLayerInfo &&
           runtimeType == other.runtimeType &&
+          hasTimelineSpan == other.hasTimelineSpan &&
           name == other.name &&
           kind == other.kind &&
           sourceSound == other.sourceSound &&

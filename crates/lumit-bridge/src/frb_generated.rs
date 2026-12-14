@@ -44763,10 +44763,10 @@ impl SseDecode for crate::api::layer::BridgeClip {
         let mut var_sourceIn = <crate::api::effect::BridgeRational>::sse_decode(deserializer);
         let mut var_sourceOut = <crate::api::effect::BridgeRational>::sse_decode(deserializer);
         let mut var_sourceIsComp = <bool>::sse_decode(deserializer);
-        let mut var_solid =
-            <Option<crate::api::layer::clip_transform::BridgePlacedSolid>>::sse_decode(
-                deserializer,
-            );
+        let mut var_solid = <Option<crate::api::assets::BridgeSolidDef>>::sse_decode(deserializer);
+        let mut var_placementTransform = <Option<
+            crate::api::layer::clip_transform::BridgePlacementTransform,
+        >>::sse_decode(deserializer);
         let mut var_sourceIsAdjustment = <bool>::sse_decode(deserializer);
         let mut var_transformEffect = <Option<uuid::Uuid>>::sse_decode(deserializer);
         let mut var_source = <uuid::Uuid>::sse_decode(deserializer);
@@ -44811,6 +44811,7 @@ impl SseDecode for crate::api::layer::BridgeClip {
             source_out: var_sourceOut,
             source_is_comp: var_sourceIsComp,
             solid: var_solid,
+            placement_transform: var_placementTransform,
             source_is_adjustment: var_sourceIsAdjustment,
             transform_effect: var_transformEffect,
             source: var_source,
@@ -48132,6 +48133,7 @@ impl SseDecode for crate::api::composition::BridgeLayerGroup {
 impl SseDecode for crate::api::layer::BridgeLayerInfo {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_hasTimelineSpan = <bool>::sse_decode(deserializer);
         let mut var_name = <String>::sse_decode(deserializer);
         let mut var_kind = <crate::api::layer::BridgeLayerKind>::sse_decode(deserializer);
         let mut var_sourceSound = <Option<bool>>::sse_decode(deserializer);
@@ -48202,6 +48204,7 @@ impl SseDecode for crate::api::layer::BridgeLayerInfo {
             <Option<crate::api::layer::BridgeMaterialSettings>>::sse_decode(deserializer);
         let mut var_waveformStreams = <Option<Vec<u32>>>::sse_decode(deserializer);
         return crate::api::layer::BridgeLayerInfo {
+            has_timeline_span: var_hasTimelineSpan,
             name: var_name,
             kind: var_kind,
             source_sound: var_sourceSound,
@@ -50085,16 +50088,22 @@ impl SseDecode for crate::api::grade_solve::BridgePickMode {
     }
 }
 
-impl SseDecode for crate::api::layer::clip_transform::BridgePlacedSolid {
+impl SseDecode for crate::api::layer::clip_transform::BridgePlacementTransform {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
-        let mut var_definition = <crate::api::assets::BridgeSolidDef>::sse_decode(deserializer);
+        let mut var_width = <f64>::sse_decode(deserializer);
+        let mut var_height = <f64>::sse_decode(deserializer);
+        let mut var_centre = <(f64, f64)>::sse_decode(deserializer);
+        let mut var_fit = <f64>::sse_decode(deserializer);
         let mut var_transform = <crate::api::layer::BridgeTransform>::sse_decode(deserializer);
         let mut var_modes = <crate::api::layer::BridgeAxisModes>::sse_decode(deserializer);
         let mut var_bindings =
             <Vec<(crate::api::layer::BridgeTransformProp, String)>>::sse_decode(deserializer);
-        return crate::api::layer::clip_transform::BridgePlacedSolid {
-            definition: var_definition,
+        return crate::api::layer::clip_transform::BridgePlacementTransform {
+            width: var_width,
+            height: var_height,
+            centre: var_centre,
+            fit: var_fit,
             transform: var_transform,
             modes: var_modes,
             bindings: var_bindings,
@@ -58751,12 +58760,14 @@ impl SseDecode for Option<crate::api::otio::BridgeOtioImport> {
     }
 }
 
-impl SseDecode for Option<crate::api::layer::clip_transform::BridgePlacedSolid> {
+impl SseDecode for Option<crate::api::layer::clip_transform::BridgePlacementTransform> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(
-                <crate::api::layer::clip_transform::BridgePlacedSolid>::sse_decode(deserializer),
+                <crate::api::layer::clip_transform::BridgePlacementTransform>::sse_decode(
+                    deserializer,
+                ),
             );
         } else {
             return None;
@@ -63856,6 +63867,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::layer::BridgeClip {
             self.source_out.into_into_dart().into_dart(),
             self.source_is_comp.into_into_dart().into_dart(),
             self.solid.into_into_dart().into_dart(),
+            self.placement_transform.into_into_dart().into_dart(),
             self.source_is_adjustment.into_into_dart().into_dart(),
             self.transform_effect.into_into_dart().into_dart(),
             self.source.into_into_dart().into_dart(),
@@ -68030,6 +68042,7 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::composition::BridgeLayerGroup
 impl flutter_rust_bridge::IntoDart for crate::api::layer::BridgeLayerInfo {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
+            self.has_timeline_span.into_into_dart().into_dart(),
             self.name.into_into_dart().into_dart(),
             self.kind.into_into_dart().into_dart(),
             self.source_sound.into_into_dart().into_dart(),
@@ -70433,10 +70446,13 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::grade_solve::BridgePickMode>
     }
 }
 // Codec=Dco (DartCObject based), see doc to use other codecs
-impl flutter_rust_bridge::IntoDart for crate::api::layer::clip_transform::BridgePlacedSolid {
+impl flutter_rust_bridge::IntoDart for crate::api::layer::clip_transform::BridgePlacementTransform {
     fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
         [
-            self.definition.into_into_dart().into_dart(),
+            self.width.into_into_dart().into_dart(),
+            self.height.into_into_dart().into_dart(),
+            self.centre.into_into_dart().into_dart(),
+            self.fit.into_into_dart().into_dart(),
             self.transform.into_into_dart().into_dart(),
             self.modes.into_into_dart().into_dart(),
             self.bindings.into_into_dart().into_dart(),
@@ -70445,13 +70461,13 @@ impl flutter_rust_bridge::IntoDart for crate::api::layer::clip_transform::Bridge
     }
 }
 impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
-    for crate::api::layer::clip_transform::BridgePlacedSolid
+    for crate::api::layer::clip_transform::BridgePlacementTransform
 {
 }
-impl flutter_rust_bridge::IntoIntoDart<crate::api::layer::clip_transform::BridgePlacedSolid>
-    for crate::api::layer::clip_transform::BridgePlacedSolid
+impl flutter_rust_bridge::IntoIntoDart<crate::api::layer::clip_transform::BridgePlacementTransform>
+    for crate::api::layer::clip_transform::BridgePlacementTransform
 {
-    fn into_into_dart(self) -> crate::api::layer::clip_transform::BridgePlacedSolid {
+    fn into_into_dart(self) -> crate::api::layer::clip_transform::BridgePlacementTransform {
         self
     }
 }
@@ -78134,8 +78150,10 @@ impl SseEncode for crate::api::layer::BridgeClip {
         <crate::api::effect::BridgeRational>::sse_encode(self.source_in, serializer);
         <crate::api::effect::BridgeRational>::sse_encode(self.source_out, serializer);
         <bool>::sse_encode(self.source_is_comp, serializer);
-        <Option<crate::api::layer::clip_transform::BridgePlacedSolid>>::sse_encode(
-            self.solid, serializer,
+        <Option<crate::api::assets::BridgeSolidDef>>::sse_encode(self.solid, serializer);
+        <Option<crate::api::layer::clip_transform::BridgePlacementTransform>>::sse_encode(
+            self.placement_transform,
+            serializer,
         );
         <bool>::sse_encode(self.source_is_adjustment, serializer);
         <Option<uuid::Uuid>>::sse_encode(self.transform_effect, serializer);
@@ -80564,6 +80582,7 @@ impl SseEncode for crate::api::composition::BridgeLayerGroup {
 impl SseEncode for crate::api::layer::BridgeLayerInfo {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.has_timeline_span, serializer);
         <String>::sse_encode(self.name, serializer);
         <crate::api::layer::BridgeLayerKind>::sse_encode(self.kind, serializer);
         <Option<bool>>::sse_encode(self.source_sound, serializer);
@@ -82047,10 +82066,13 @@ impl SseEncode for crate::api::grade_solve::BridgePickMode {
     }
 }
 
-impl SseEncode for crate::api::layer::clip_transform::BridgePlacedSolid {
+impl SseEncode for crate::api::layer::clip_transform::BridgePlacementTransform {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
-        <crate::api::assets::BridgeSolidDef>::sse_encode(self.definition, serializer);
+        <f64>::sse_encode(self.width, serializer);
+        <f64>::sse_encode(self.height, serializer);
+        <(f64, f64)>::sse_encode(self.centre, serializer);
+        <f64>::sse_encode(self.fit, serializer);
         <crate::api::layer::BridgeTransform>::sse_encode(self.transform, serializer);
         <crate::api::layer::BridgeAxisModes>::sse_encode(self.modes, serializer);
         <Vec<(crate::api::layer::BridgeTransformProp, String)>>::sse_encode(
@@ -88680,12 +88702,14 @@ impl SseEncode for Option<crate::api::otio::BridgeOtioImport> {
     }
 }
 
-impl SseEncode for Option<crate::api::layer::clip_transform::BridgePlacedSolid> {
+impl SseEncode for Option<crate::api::layer::clip_transform::BridgePlacementTransform> {
     // Codec=Sse (Serialization based), see doc to use other codecs
     fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
-            <crate::api::layer::clip_transform::BridgePlacedSolid>::sse_encode(value, serializer);
+            <crate::api::layer::clip_transform::BridgePlacementTransform>::sse_encode(
+                value, serializer,
+            );
         }
     }
 }

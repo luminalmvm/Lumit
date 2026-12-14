@@ -19,6 +19,7 @@ import 'package:lumit_flutter/panels/timeline_extras_frb.dart' show CompTabsFrb;
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart'
     show TimelinePanelFrb;
 import 'package:lumit_flutter/theme/theme.dart' show ThemeShape;
+import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/cut.dart';
 import 'package:lumit_flutter/src/rust/api/cut/selection.dart';
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
@@ -1147,10 +1148,24 @@ void main() {
                 layer: row.internallayerId, clip: halves.last.id, frame: frame),
             20);
       }
+      final halves = fromProject.getClips();
+      final parent = fromProject.getTransform();
+      fromProject.setTransforms(clip: halves.last.id,
+          props: const [BridgeTransformProp.scaleX, BridgeTransformProp.scaleY],
+          values: const [BridgeScalar.static_(85), BridgeScalar.static_(85)]);
+      final placement = fromProject.getClipEffects(
+          clip: halves.last.id, onCompClock: true).single;
+      expect(() => fromProject.removeEffect(effect: placement), throwsA(isA<BridgeError>()));
+      expect(fromProject.getTransform(), parent);
       project = await reopen(project);
       comp = programmeOf(project);
       for (final row in comp.getLayers()) {
         expect(row.getClips().map((c) => c.source), [sharedId, sharedId]);
+        if (row.internallayerId == droppedId) {
+          final clips = row.getClips();
+          expect(clips.first.placementTransform!.transform.scaleX, const BridgeScalar.static_(100));
+          expect(clips.last.placementTransform!.transform.scaleX, const BridgeScalar.static_(85));
+        }
         final child = comp.cutClipToComposition(clip: row.getClips().last.id)!;
         expect(child.getLayers().single.getEffects(), hasLength(1));
       }

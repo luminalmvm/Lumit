@@ -461,7 +461,6 @@ List<LayerRow> layerRows({
   ClipArtworkBinding? Function(BridgeLayerEntry, BridgeClip)? clipArtwork,
   Map<String, ClipRevealRows> cutClipReveal = const {},
   bool cutLayout = false,
-  BridgeEffectInstanceInfo? Function(BridgeLayerEntry, BridgeClip)? defaultClipTransform,
   Map<String, NamedReveal> namedReveals = const {},
   Set<String> captionLayers = const {},
   Map<String, Map<String, DrivenParam>> driven = const {},
@@ -521,11 +520,10 @@ List<LayerRow> layerRows({
         query = cutClipReveal[prefix];
       }
       final placementRows = query == null
-          ? clipFoldRows(clip: placement, open: open, programmeLayer: entry,
-              defaultTransform: defaultClipTransform)
+          ? clipFoldRows(clip: placement, open: open, programmeLayer: entry)
           : revealedClipRows(entry, placement, query.filter,
               shut: revealShut, width: compWidth, height: compHeight,
-              picked: query.picked, defaultTransform: defaultClipTransform,
+              picked: query.picked,
               keepHeader: query.artwork != null);
       if (placementRows.isEmpty) continue;
       final heading = placementRows.first as FoldGroupRow;

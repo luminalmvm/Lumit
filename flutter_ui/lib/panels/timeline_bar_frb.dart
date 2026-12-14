@@ -13,7 +13,6 @@ import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
 import '../state/staged_edit.dart';
-import '../state/timeline_media.dart' show TimelineContent;
 import '../widgets/controls.dart';
 import '../widgets/drag_escape.dart';
 import '../widgets/share_marks.dart';

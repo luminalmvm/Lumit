@@ -1060,6 +1060,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         final clip = entry?.info.clips.where((c) => c.id == clipId).firstOrNull;
         if (entry == null || clip == null) return const SizedBox.shrink();
         final stack = _clipRead.read((entry: entry, clip: clip));
+        final applied = stack.where((fx) => clip.isAppliedEffect(fx.id)).toList();
         final first = clip.startFrame.toInt();
         final length = clip.endFrame.toInt() - first;
         final span = (first, length < 1 ? 1 : length);
@@ -1074,7 +1075,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
         }
         final target = (layer: layer, clip: clipId);
         void stackMenu(Offset at) => _showStackMenu(context, at,
-            effects: stack, onAdd: addToClip, clipTarget: target);
+            effects: applied, onAdd: addToClip, clipTarget: target);
 
         _effects.clipInputs = null;
         final copy = clip.copy;
@@ -1136,21 +1137,21 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                       padding: const EdgeInsets.symmetric(vertical: 4),
                       children: [
                         if (copyCard != null) copyCard,
-                        if ((clip.solid != null || clip.artworkLabel != null) && copy == null)
+                        if ((clip.placementTransform != null || clip.artworkLabel != null) && copy == null)
                           ClipArtworkControls(
                             key: ValueKey(('clip-artwork', clipId)),
                             comp: comp,
                             row: entry,
                             clip: clip,
                             onChanged: changed,
-                            effectFilter: clip.solid != null ? null : _filter.needle,
+                            effectFilter: _filter.needle,
                           ),
-                        if (stack.isEmpty) _EmptyStack(onAdd: addToClip)
+                        if (applied.isEmpty) _EmptyStack(onAdd: addToClip)
                         else ...[
                           _groupHeading(context, 'clip-effects', l10n.clipEffectsHeading),
                           if (_isOpen('clip-effects'))
                             for (var i = 0; i < stack.length; i++)
-                              if (clip.solid == null || stack[i].id != clip.transformEffect)
+                              if (clip.isAppliedEffect(stack[i].id))
                               _clipEffectCard(context, ui, comp, layer, clipId, stack[i], i,
                                   changed, stack: stack),
                         ],
@@ -3930,6 +3931,12 @@ class TransformCard extends StatelessWidget {
         // sits beside the badge — it is the one command that ends the link,
         // and it belongs next to the thing it ends.
         actions: [
+          if (placement case final clip?)
+            HouseButton(
+              small: true,
+              onPressed: () => resetPlacement(layer, clip, onChanged),
+              child: Text(l10n.reset),
+            ),
           // Expanded, as the render-time cell beside an effect's Reset is, and
           // for the same reason: a heading's action row lays its children out
           // unbounded, so a badge that carries a sentence has to be told how

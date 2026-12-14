@@ -73,7 +73,6 @@ import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
 
-import '../state/timeline_media.dart' show TimelineContent;
 import 'timeline_metrics_frb.dart';
 import 'timeline_layer_rows_frb.dart';
 import 'timeline_bar_frb.dart';
@@ -4728,7 +4727,6 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         cutClipReveal: _properties.clipReveal,
         cutLayout: _editorial,
         open: _open,
-        defaultClipTransform: _properties.defaultTransform,
         rowHeight: t.density.laneRow,
         hasAudio: ui.model.media.audioLayers,
         audioOnly: ui.model.media.audioOnly,

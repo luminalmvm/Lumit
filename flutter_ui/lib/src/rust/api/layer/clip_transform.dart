@@ -4,24 +4,29 @@
 // ignore_for_file: invalid_use_of_internal_member, unused_import, unnecessary_import
 
 import '../../frb_generated.dart';
-import '../assets.dart';
 import '../effect.dart';
 import '../effect/dynamic_side.dart';
 import '../layer.dart';
 import '../orient.dart';
 import 'package:flutter_rust_bridge/flutter_rust_bridge_for_generated.dart';
 
-// These functions are ignored because they are not marked as `pub`: `default_clip_transform`, `edit_placement_transform`, `for_edit`, `is_intrinsic`, `new_intrinsic`, `placed_solid`, `placement_preview`, `read_group`, `solid`, `write_group`, `write_placement_axes`, `write_placement_values`
+// These functions are ignored because they are not marked as `pub`: `clip_picture_size`, `default_clip_transform`, `edit_placement_transform`, `fit_scale`, `for_edit`, `is_intrinsic`, `new_intrinsic`, `picture_fit`, `placed_picture`, `placement_preview`, `placement`, `read_group`, `write_group`, `write_placement_axes`, `write_placement_values`
 // These function are ignored because they are on traits that is not defined in current crate (put an empty `#[frb]` on it to unignore): `clone`, `eq`, `fmt`
 
-class BridgePlacedSolid {
-  final BridgeSolidDef definition;
+class BridgePlacementTransform {
+  final double width;
+  final double height;
+  final (double, double) centre;
+  final double fit;
   final BridgeTransform transform;
   final BridgeAxisModes modes;
   final List<(BridgeTransformProp, String)> bindings;
 
-  const BridgePlacedSolid({
-    required this.definition,
+  const BridgePlacementTransform({
+    required this.width,
+    required this.height,
+    required this.centre,
+    required this.fit,
     required this.transform,
     required this.modes,
     required this.bindings,
@@ -29,7 +34,10 @@ class BridgePlacedSolid {
 
   @override
   int get hashCode =>
-      definition.hashCode ^
+      width.hashCode ^
+      height.hashCode ^
+      centre.hashCode ^
+      fit.hashCode ^
       transform.hashCode ^
       modes.hashCode ^
       bindings.hashCode;
@@ -37,9 +45,12 @@ class BridgePlacedSolid {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is BridgePlacedSolid &&
+      other is BridgePlacementTransform &&
           runtimeType == other.runtimeType &&
-          definition == other.definition &&
+          width == other.width &&
+          height == other.height &&
+          centre == other.centre &&
+          fit == other.fit &&
           transform == other.transform &&
           modes == other.modes &&
           bindings == other.bindings;

@@ -1169,7 +1169,8 @@ pub struct BridgeClip {
     pub source_out: BridgeRational,
     /// Whether the clip plays a composition and not a footage item.
     pub source_is_comp: bool,
-    pub solid: Option<clip_transform::BridgePlacedSolid>,
+    pub solid: Option<crate::api::assets::BridgeSolidDef>,
+    pub placement_transform: Option<clip_transform::BridgePlacementTransform>,
     #[frb(default = false)]
     pub source_is_adjustment: bool,
     pub transform_effect: Option<Uuid>,
@@ -1213,6 +1214,7 @@ pub struct BridgeSourceMap {
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq)]
 pub struct BridgeLayerInfo {
+    pub has_timeline_span: bool,
     pub name: String,
     pub kind: BridgeLayerKind,
     pub source_sound: Option<bool>,
@@ -6126,37 +6128,6 @@ impl LayerReference {
         self.with_instances(InstanceHome::Clip(clip), move |effects| {
             effects.push(instance);
             Ok(())
-        })
-    }
-
-    /// How big clip `clip`'s picture is in its own pixels: its file's, its
-    /// composition's or its solid's size, and the composition's when that
-    /// cannot be told.
-    #[frb(ignore)]
-    pub(crate) fn clip_picture_size(&self, clip: Uuid) -> Result<(f64, f64), BridgeError> {
-        use lumit_core::sequence::ClipSource;
-        let proj = self.project()?;
-        let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-        let doc = state.store.snapshot();
-        let file = state.path.clone();
-        drop(state);
-        let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidComp)?;
-        let own = (f64::from(comp.width), f64::from(comp.height));
-        Ok(match self.clip_in(&doc, clip)?.source {
-            ClipSource::Footage(item) => match doc.item(item) {
-                Some(lumit_core::model::ProjectItem::Footage(f)) => {
-                    let (_, w, h) = Source::footage(file.as_deref(), f).span_and_size(comp);
-                    (w, h)
-                }
-                _ => own,
-            },
-            ClipSource::Comp(id) => doc
-                .comp(id)
-                .map_or(own, |c| (f64::from(c.width), f64::from(c.height))),
-            ClipSource::Solid(id) => doc
-                .solid(id)
-                .map_or(own, |s| (f64::from(s.width), f64::from(s.height))),
-            ClipSource::Adjustment => own,
         })
     }
 

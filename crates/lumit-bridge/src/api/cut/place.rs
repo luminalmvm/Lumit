@@ -4,37 +4,11 @@ pub mod nodes;
 pub mod timeline;
 
 use super::*;
+use crate::api::layer::clip_transform::picture_fit;
 use crate::api::layer::BridgeSpan;
-use lumit_core::anim::Property;
-use lumit_core::model::{EffectInstance, EffectValue};
+#[cfg(test)]
+use lumit_core::{anim::Property, model::EffectValue};
 use std::collections::HashSet;
-
-fn picture_fit(
-    clip: Uuid,
-    source: (f64, f64),
-    canvas: (f64, f64),
-    row_anchor: (f64, f64),
-) -> Option<EffectInstance> {
-    let centre = (source.0 * 0.5, source.1 * 0.5);
-    let scale = (canvas.0 / source.0).min(canvas.1 / source.1) * 100.0;
-    if (scale - 100.0).abs() < f64::EPSILON && centre == row_anchor {
-        return None;
-    }
-    let mut effect = crate::api::layer::clip_transform::new_intrinsic(clip, source.0, source.1)?;
-    for (id, value) in [
-        ("anchor_x", centre.0),
-        ("anchor_y", centre.1),
-        ("position_x", row_anchor.0),
-        ("position_y", row_anchor.1),
-        ("scale_x", scale),
-        ("scale_y", scale),
-    ] {
-        if let Some(param) = effect.params.iter_mut().find(|param| param.id == id) {
-            param.value = EffectValue::Float(Property::fixed(value));
-        }
-    }
-    Some(effect)
-}
 
 #[cfg(test)]
 #[test]

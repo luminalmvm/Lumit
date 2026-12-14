@@ -68,6 +68,7 @@ import '../shell/number_dialog_frb.dart' show askNumberFrb;
 import '../shell/stretch_dialog_frb.dart';
 import '../state/comp_model.dart';
 import '../state/comp_time.dart';
+import '../state/effect_target.dart' show ClipEffects;
 import '../state/copies.dart';
 import '../state/dock.dart';
 import '../state/drag_payloads.dart';

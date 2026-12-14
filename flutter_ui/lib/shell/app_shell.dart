@@ -82,7 +82,6 @@ import 'package:lumit_flutter/state/settings.dart'
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/state/viewer_view.dart';
 import 'package:lumit_flutter/state/app_state.dart';
-import 'package:lumit_flutter/state/timeline_media.dart' show TimelineContent;
 import 'package:lumit_flutter/state/share.dart';
 import 'package:lumit_flutter/state/template_library.dart'
     show TemplateUpdates;

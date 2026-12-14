@@ -41093,9 +41093,10 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
-  BridgePlacedSolid dco_decode_box_autoadd_bridge_placed_solid(dynamic raw) {
+  BridgePlacementTransform dco_decode_box_autoadd_bridge_placement_transform(
+      dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
-    return dco_decode_bridge_placed_solid(raw);
+    return dco_decode_bridge_placement_transform(raw);
   }
 
   @protected
@@ -42504,8 +42505,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeClip dco_decode_bridge_clip(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 41)
-      throw Exception('unexpected arr length: expect 41 but see ${arr.length}');
+    if (arr.length != 42)
+      throw Exception('unexpected arr length: expect 42 but see ${arr.length}');
     return BridgeClip(
       id: dco_decode_Uuid(arr[0]),
       sourceMap: dco_decode_opt_box_autoadd_bridge_source_map(arr[1]),
@@ -42535,19 +42536,21 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       sourceIn: dco_decode_bridge_rational(arr[25]),
       sourceOut: dco_decode_bridge_rational(arr[26]),
       sourceIsComp: dco_decode_bool(arr[27]),
-      solid: dco_decode_opt_box_autoadd_bridge_placed_solid(arr[28]),
-      sourceIsAdjustment: dco_decode_bool(arr[29]),
-      transformEffect: dco_decode_opt_Uuid(arr[30]),
-      source: dco_decode_Uuid(arr[31]),
-      blend: dco_decode_opt_box_autoadd_u_32(arr[32]),
-      label: dco_decode_opt_box_autoadd_u_8(arr[33]),
-      artworkLabel: dco_decode_opt_box_autoadd_u_8(arr[34]),
-      group: dco_decode_opt_Uuid(arr[35]),
-      startExact: dco_decode_f_64(arr[36]),
-      endExact: dco_decode_f_64(arr[37]),
-      angle: dco_decode_opt_box_autoadd_bridge_clip_angle(arr[38]),
-      copy: dco_decode_opt_box_autoadd_bridge_copy(arr[39]),
-      waveformStreams: dco_decode_opt_list_prim_u_32_strict(arr[40]),
+      solid: dco_decode_opt_box_autoadd_bridge_solid_def(arr[28]),
+      placementTransform:
+          dco_decode_opt_box_autoadd_bridge_placement_transform(arr[29]),
+      sourceIsAdjustment: dco_decode_bool(arr[30]),
+      transformEffect: dco_decode_opt_Uuid(arr[31]),
+      source: dco_decode_Uuid(arr[32]),
+      blend: dco_decode_opt_box_autoadd_u_32(arr[33]),
+      label: dco_decode_opt_box_autoadd_u_8(arr[34]),
+      artworkLabel: dco_decode_opt_box_autoadd_u_8(arr[35]),
+      group: dco_decode_opt_Uuid(arr[36]),
+      startExact: dco_decode_f_64(arr[37]),
+      endExact: dco_decode_f_64(arr[38]),
+      angle: dco_decode_opt_box_autoadd_bridge_clip_angle(arr[39]),
+      copy: dco_decode_opt_box_autoadd_bridge_copy(arr[40]),
+      waveformStreams: dco_decode_opt_list_prim_u_32_strict(arr[41]),
     );
   }
 
@@ -45014,62 +45017,63 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeLayerInfo dco_decode_bridge_layer_info(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 52)
-      throw Exception('unexpected arr length: expect 52 but see ${arr.length}');
+    if (arr.length != 53)
+      throw Exception('unexpected arr length: expect 53 but see ${arr.length}');
     return BridgeLayerInfo(
-      name: dco_decode_String(arr[0]),
-      kind: dco_decode_bridge_layer_kind(arr[1]),
-      sourceSound: dco_decode_opt_box_autoadd_bool(arr[2]),
-      switches: dco_decode_bridge_layer_switches(arr[3]),
-      blend: dco_decode_u_32(arr[4]),
-      span: dco_decode_bridge_span(arr[5]),
-      inFrame: dco_decode_CastedPrimitive_i_64(arr[6]),
-      outFrame: dco_decode_CastedPrimitive_i_64(arr[7]),
-      clips: dco_decode_list_bridge_clip(arr[8]),
-      parent: dco_decode_opt_Uuid(arr[9]),
-      parentName: dco_decode_opt_String(arr[10]),
-      transform: dco_decode_bridge_transform(arr[11]),
-      axisModes: dco_decode_bridge_axis_modes(arr[12]),
-      effects: dco_decode_list_bridge_effect_instance_info(arr[13]),
-      styles: dco_decode_list_bridge_effect_instance_info(arr[14]),
-      drivers: dco_decode_list_bridge_effect_instance_info(arr[15]),
+      hasTimelineSpan: dco_decode_bool(arr[0]),
+      name: dco_decode_String(arr[1]),
+      kind: dco_decode_bridge_layer_kind(arr[2]),
+      sourceSound: dco_decode_opt_box_autoadd_bool(arr[3]),
+      switches: dco_decode_bridge_layer_switches(arr[4]),
+      blend: dco_decode_u_32(arr[5]),
+      span: dco_decode_bridge_span(arr[6]),
+      inFrame: dco_decode_CastedPrimitive_i_64(arr[7]),
+      outFrame: dco_decode_CastedPrimitive_i_64(arr[8]),
+      clips: dco_decode_list_bridge_clip(arr[9]),
+      parent: dco_decode_opt_Uuid(arr[10]),
+      parentName: dco_decode_opt_String(arr[11]),
+      transform: dco_decode_bridge_transform(arr[12]),
+      axisModes: dco_decode_bridge_axis_modes(arr[13]),
+      effects: dco_decode_list_bridge_effect_instance_info(arr[14]),
+      styles: dco_decode_list_bridge_effect_instance_info(arr[15]),
+      drivers: dco_decode_list_bridge_effect_instance_info(arr[16]),
       graphInputs:
-          dco_decode_opt_box_autoadd_bridge_effect_instance_info(arr[16]),
-      copy: dco_decode_opt_box_autoadd_bridge_copy(arr[17]),
-      materials: dco_decode_opt_list_bridge_effect_instance_info(arr[18]),
-      modelRows: dco_decode_opt_box_autoadd_bridge_model_rows(arr[19]),
-      collapseForced: dco_decode_bool(arr[20]),
-      label: dco_decode_u_8(arr[21]),
-      matte: dco_decode_opt_box_autoadd_bridge_matte(arr[22]),
-      retime: dco_decode_opt_box_autoadd_bridge_scalar(arr[23]),
-      pitchFollowsSpeed: dco_decode_bool(arr[24]),
-      output: dco_decode_opt_Uuid(arr[25]),
-      sends: dco_decode_list_bridge_send(arr[26]),
-      audioGainDb: dco_decode_f_64(arr[27]),
-      automationMode: dco_decode_bridge_automation_mode(arr[28]),
-      soloSafe: dco_decode_bool(arr[29]),
-      duck: dco_decode_opt_box_autoadd_bridge_duck(arr[30]),
-      masks: dco_decode_list_bridge_mask(arr[31]),
-      paint: dco_decode_list_bridge_stroke(arr[32]),
-      puppet: dco_decode_opt_box_autoadd_bridge_puppet(arr[33]),
-      shapeContents: dco_decode_list_bridge_shape_entry(arr[34]),
-      markers: dco_decode_list_bridge_layer_marker(arr[35]),
-      interpolation: dco_decode_opt_box_autoadd_bridge_retime_interp(arr[36]),
-      flow: dco_decode_opt_box_autoadd_bridge_flow_params(arr[37]),
-      flowInputRate: dco_decode_bridge_scalar(arr[38]),
-      trackCorrected: dco_decode_bool(arr[39]),
-      textSource: dco_decode_opt_box_autoadd_bridge_text_document(arr[40]),
-      solidSource: dco_decode_opt_box_autoadd_bridge_solid_def(arr[41]),
-      source: dco_decode_opt_box_autoadd_item_reference(arr[42]),
-      sourceSize: dco_decode_opt_box_autoadd_bridge_comp_size(arr[43]),
-      sourceFrames: dco_decode_opt_CastedPrimitive_i_64(arr[44]),
-      volumeDb: dco_decode_bridge_scalar(arr[45]),
-      pan: dco_decode_bridge_scalar(arr[46]),
-      wired: dco_decode_bool(arr[47]),
-      camera: dco_decode_opt_box_autoadd_bridge_camera_settings(arr[48]),
-      light: dco_decode_opt_box_autoadd_bridge_light_settings(arr[49]),
-      material: dco_decode_opt_box_autoadd_bridge_material_settings(arr[50]),
-      waveformStreams: dco_decode_opt_list_prim_u_32_strict(arr[51]),
+          dco_decode_opt_box_autoadd_bridge_effect_instance_info(arr[17]),
+      copy: dco_decode_opt_box_autoadd_bridge_copy(arr[18]),
+      materials: dco_decode_opt_list_bridge_effect_instance_info(arr[19]),
+      modelRows: dco_decode_opt_box_autoadd_bridge_model_rows(arr[20]),
+      collapseForced: dco_decode_bool(arr[21]),
+      label: dco_decode_u_8(arr[22]),
+      matte: dco_decode_opt_box_autoadd_bridge_matte(arr[23]),
+      retime: dco_decode_opt_box_autoadd_bridge_scalar(arr[24]),
+      pitchFollowsSpeed: dco_decode_bool(arr[25]),
+      output: dco_decode_opt_Uuid(arr[26]),
+      sends: dco_decode_list_bridge_send(arr[27]),
+      audioGainDb: dco_decode_f_64(arr[28]),
+      automationMode: dco_decode_bridge_automation_mode(arr[29]),
+      soloSafe: dco_decode_bool(arr[30]),
+      duck: dco_decode_opt_box_autoadd_bridge_duck(arr[31]),
+      masks: dco_decode_list_bridge_mask(arr[32]),
+      paint: dco_decode_list_bridge_stroke(arr[33]),
+      puppet: dco_decode_opt_box_autoadd_bridge_puppet(arr[34]),
+      shapeContents: dco_decode_list_bridge_shape_entry(arr[35]),
+      markers: dco_decode_list_bridge_layer_marker(arr[36]),
+      interpolation: dco_decode_opt_box_autoadd_bridge_retime_interp(arr[37]),
+      flow: dco_decode_opt_box_autoadd_bridge_flow_params(arr[38]),
+      flowInputRate: dco_decode_bridge_scalar(arr[39]),
+      trackCorrected: dco_decode_bool(arr[40]),
+      textSource: dco_decode_opt_box_autoadd_bridge_text_document(arr[41]),
+      solidSource: dco_decode_opt_box_autoadd_bridge_solid_def(arr[42]),
+      source: dco_decode_opt_box_autoadd_item_reference(arr[43]),
+      sourceSize: dco_decode_opt_box_autoadd_bridge_comp_size(arr[44]),
+      sourceFrames: dco_decode_opt_CastedPrimitive_i_64(arr[45]),
+      volumeDb: dco_decode_bridge_scalar(arr[46]),
+      pan: dco_decode_bridge_scalar(arr[47]),
+      wired: dco_decode_bool(arr[48]),
+      camera: dco_decode_opt_box_autoadd_bridge_camera_settings(arr[49]),
+      light: dco_decode_opt_box_autoadd_bridge_light_settings(arr[50]),
+      material: dco_decode_opt_box_autoadd_bridge_material_settings(arr[51]),
+      waveformStreams: dco_decode_opt_list_prim_u_32_strict(arr[52]),
     );
   }
 
@@ -46401,16 +46405,19 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
-  BridgePlacedSolid dco_decode_bridge_placed_solid(dynamic raw) {
+  BridgePlacementTransform dco_decode_bridge_placement_transform(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 4)
-      throw Exception('unexpected arr length: expect 4 but see ${arr.length}');
-    return BridgePlacedSolid(
-      definition: dco_decode_bridge_solid_def(arr[0]),
-      transform: dco_decode_bridge_transform(arr[1]),
-      modes: dco_decode_bridge_axis_modes(arr[2]),
-      bindings: dco_decode_list_record_bridge_transform_prop_string(arr[3]),
+    if (arr.length != 7)
+      throw Exception('unexpected arr length: expect 7 but see ${arr.length}');
+    return BridgePlacementTransform(
+      width: dco_decode_f_64(arr[0]),
+      height: dco_decode_f_64(arr[1]),
+      centre: dco_decode_record_f_64_f_64(arr[2]),
+      fit: dco_decode_f_64(arr[3]),
+      transform: dco_decode_bridge_transform(arr[4]),
+      modes: dco_decode_bridge_axis_modes(arr[5]),
+      bindings: dco_decode_list_record_bridge_transform_prop_string(arr[6]),
     );
   }
 
@@ -51806,10 +51813,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
-  BridgePlacedSolid? dco_decode_opt_box_autoadd_bridge_placed_solid(
-      dynamic raw) {
+  BridgePlacementTransform?
+      dco_decode_opt_box_autoadd_bridge_placement_transform(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
-    return raw == null ? null : dco_decode_box_autoadd_bridge_placed_solid(raw);
+    return raw == null
+        ? null
+        : dco_decode_box_autoadd_bridge_placement_transform(raw);
   }
 
   @protected
@@ -54034,10 +54043,10 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
-  BridgePlacedSolid sse_decode_box_autoadd_bridge_placed_solid(
+  BridgePlacementTransform sse_decode_box_autoadd_bridge_placement_transform(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    return (sse_decode_bridge_placed_solid(deserializer));
+    return (sse_decode_bridge_placement_transform(deserializer));
   }
 
   @protected
@@ -55544,8 +55553,9 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_sourceIn = sse_decode_bridge_rational(deserializer);
     var var_sourceOut = sse_decode_bridge_rational(deserializer);
     var var_sourceIsComp = sse_decode_bool(deserializer);
-    var var_solid =
-        sse_decode_opt_box_autoadd_bridge_placed_solid(deserializer);
+    var var_solid = sse_decode_opt_box_autoadd_bridge_solid_def(deserializer);
+    var var_placementTransform =
+        sse_decode_opt_box_autoadd_bridge_placement_transform(deserializer);
     var var_sourceIsAdjustment = sse_decode_bool(deserializer);
     var var_transformEffect = sse_decode_opt_Uuid(deserializer);
     var var_source = sse_decode_Uuid(deserializer);
@@ -55589,6 +55599,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sourceOut: var_sourceOut,
         sourceIsComp: var_sourceIsComp,
         solid: var_solid,
+        placementTransform: var_placementTransform,
         sourceIsAdjustment: var_sourceIsAdjustment,
         transformEffect: var_transformEffect,
         source: var_source,
@@ -58164,6 +58175,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   @protected
   BridgeLayerInfo sse_decode_bridge_layer_info(SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_hasTimelineSpan = sse_decode_bool(deserializer);
     var var_name = sse_decode_String(deserializer);
     var var_kind = sse_decode_bridge_layer_kind(deserializer);
     var var_sourceSound = sse_decode_opt_box_autoadd_bool(deserializer);
@@ -58228,6 +58240,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_waveformStreams =
         sse_decode_opt_list_prim_u_32_strict(deserializer);
     return BridgeLayerInfo(
+        hasTimelineSpan: var_hasTimelineSpan,
         name: var_name,
         kind: var_kind,
         sourceSound: var_sourceSound,
@@ -59679,16 +59692,22 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
-  BridgePlacedSolid sse_decode_bridge_placed_solid(
+  BridgePlacementTransform sse_decode_bridge_placement_transform(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    var var_definition = sse_decode_bridge_solid_def(deserializer);
+    var var_width = sse_decode_f_64(deserializer);
+    var var_height = sse_decode_f_64(deserializer);
+    var var_centre = sse_decode_record_f_64_f_64(deserializer);
+    var var_fit = sse_decode_f_64(deserializer);
     var var_transform = sse_decode_bridge_transform(deserializer);
     var var_modes = sse_decode_bridge_axis_modes(deserializer);
     var var_bindings =
         sse_decode_list_record_bridge_transform_prop_string(deserializer);
-    return BridgePlacedSolid(
-        definition: var_definition,
+    return BridgePlacementTransform(
+        width: var_width,
+        height: var_height,
+        centre: var_centre,
+        fit: var_fit,
         transform: var_transform,
         modes: var_modes,
         bindings: var_bindings);
@@ -66973,12 +66992,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
-  BridgePlacedSolid? sse_decode_opt_box_autoadd_bridge_placed_solid(
-      SseDeserializer deserializer) {
+  BridgePlacementTransform?
+      sse_decode_opt_box_autoadd_bridge_placement_transform(
+          SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
     if (sse_decode_bool(deserializer)) {
-      return (sse_decode_box_autoadd_bridge_placed_solid(deserializer));
+      return (sse_decode_box_autoadd_bridge_placement_transform(deserializer));
     } else {
       return null;
     }
@@ -69573,10 +69593,10 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
-  void sse_encode_box_autoadd_bridge_placed_solid(
-      BridgePlacedSolid self, SseSerializer serializer) {
+  void sse_encode_box_autoadd_bridge_placement_transform(
+      BridgePlacementTransform self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_bridge_placed_solid(self, serializer);
+    sse_encode_bridge_placement_transform(self, serializer);
   }
 
   @protected
@@ -70873,7 +70893,9 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_bridge_rational(self.sourceIn, serializer);
     sse_encode_bridge_rational(self.sourceOut, serializer);
     sse_encode_bool(self.sourceIsComp, serializer);
-    sse_encode_opt_box_autoadd_bridge_placed_solid(self.solid, serializer);
+    sse_encode_opt_box_autoadd_bridge_solid_def(self.solid, serializer);
+    sse_encode_opt_box_autoadd_bridge_placement_transform(
+        self.placementTransform, serializer);
     sse_encode_bool(self.sourceIsAdjustment, serializer);
     sse_encode_opt_Uuid(self.transformEffect, serializer);
     sse_encode_Uuid(self.source, serializer);
@@ -72833,6 +72855,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   void sse_encode_bridge_layer_info(
       BridgeLayerInfo self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bool(self.hasTimelineSpan, serializer);
     sse_encode_String(self.name, serializer);
     sse_encode_bridge_layer_kind(self.kind, serializer);
     sse_encode_opt_box_autoadd_bool(self.sourceSound, serializer);
@@ -73984,10 +74007,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
-  void sse_encode_bridge_placed_solid(
-      BridgePlacedSolid self, SseSerializer serializer) {
+  void sse_encode_bridge_placement_transform(
+      BridgePlacementTransform self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
-    sse_encode_bridge_solid_def(self.definition, serializer);
+    sse_encode_f_64(self.width, serializer);
+    sse_encode_f_64(self.height, serializer);
+    sse_encode_record_f_64_f_64(self.centre, serializer);
+    sse_encode_f_64(self.fit, serializer);
     sse_encode_bridge_transform(self.transform, serializer);
     sse_encode_bridge_axis_modes(self.modes, serializer);
     sse_encode_list_record_bridge_transform_prop_string(
@@ -79733,13 +79759,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
-  void sse_encode_opt_box_autoadd_bridge_placed_solid(
-      BridgePlacedSolid? self, SseSerializer serializer) {
+  void sse_encode_opt_box_autoadd_bridge_placement_transform(
+      BridgePlacementTransform? self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
 
     sse_encode_bool(self != null, serializer);
     if (self != null) {
-      sse_encode_box_autoadd_bridge_placed_solid(self, serializer);
+      sse_encode_box_autoadd_bridge_placement_transform(self, serializer);
     }
   }
 

@@ -549,6 +549,7 @@ class TransformRowsFrb extends StatelessWidget {
         TransformSection.material => l10n.materialOptions,
       };
       if (twoColumn && heading != null) out.add(_OptionsHeading(heading));
+      if (placement != null) return;
       for (final setting in settings) {
         if (setting.section != section || !kept(setting)) continue;
         out.add(LayerSettingRowFrb(
@@ -811,8 +812,7 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
   /// previewed at `staged`; without this the wireframe drawn from the document
   /// sits still until the drag is let go (see [LumitUiState.liveTransforms]).
   void _publishLive(BridgeTransform staged) {
-    if (widget.placement != null) return;
-    _ui.liveTransforms.value = {widget.layer.internallayerId: staged};
+    _ui.liveTransforms.value = {widget.placement?.id ?? widget.layer.internallayerId: staged};
   }
 
   void _clearLive() {
@@ -1681,7 +1681,8 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
 
   /// What [prop] goes back to, where there is one value for every layer: the
   /// rest depend on the layer's source.
-  double? _defaultOf(BridgeTransformProp prop) => switch (prop) {
+  double? _defaultOf(BridgeTransformProp prop) =>
+      placementDefault(widget.placement, prop) ?? switch (prop) {
         BridgeTransformProp.scaleX ||
         BridgeTransformProp.scaleY ||
         BridgeTransformProp.scaleZ ||
@@ -1885,6 +1886,29 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
 }
 
 Map<BridgeTransformProp, BridgeScalar>? _copiedTransform;
+
+double? placementDefault(BridgeClip? clip, BridgeTransformProp prop) {
+  final content = clip?.placementTransform;
+  if (content == null) return null;
+  return switch (prop) {
+    BridgeTransformProp.anchorX => content.width / 2,
+    BridgeTransformProp.anchorY => content.height / 2,
+    BridgeTransformProp.positionX => content.centre.$1,
+    BridgeTransformProp.positionY => content.centre.$2,
+    BridgeTransformProp.scaleX || BridgeTransformProp.scaleY => content.fit,
+    BridgeTransformProp.rotation => 0,
+    BridgeTransformProp.opacity => 100,
+    _ => null,
+  };
+}
+
+void resetPlacement(LayerReference layer, BridgeClip clip, VoidCallback changed) {
+  final props = [for (final p in BridgeTransformProp.values)
+    if (placementDefault(clip, p) != null) p];
+  layer.setTransforms(clip: clip.id, props: props,
+      values: [for (final p in props) BridgeScalar.static_(placementDefault(clip, p)!)]);
+  changed();
+}
 
 /// The Transform heading's menu, in Effect controls and in the Timeline: a
 /// keyframe on every transform property at the playhead, the Layer menu's own

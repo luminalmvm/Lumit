@@ -37,7 +37,9 @@ pub(crate) fn info<'a>(
         _ => Vec::new(),
     };
 
+    let occupied = layer.occupied_span();
     BridgeLayerInfo {
+        has_timeline_span: occupied.is_some(),
         name: layer.name.clone(),
         kind: bridge_kind(layer),
         source_sound: match &layer.kind {
@@ -56,8 +58,8 @@ pub(crate) fn info<'a>(
             out_point: rational_of(layer.out_point.0),
             start_offset: rational_of(layer.start_offset.0),
         },
-        in_frame: comp.frame_rate.frame_at(layer.in_point),
-        out_frame: comp.frame_rate.frame_at(layer.out_point),
+        in_frame: occupied.map_or(0, |(start, _)| comp.frame_rate.frame_at(start)),
+        out_frame: occupied.map_or(0, |(_, end)| comp.frame_rate.frame_at(end)),
         clips,
         parent: layer.parent,
         parent_name: layer.parent.and_then(|p| {

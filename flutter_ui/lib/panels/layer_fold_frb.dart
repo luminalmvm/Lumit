@@ -109,8 +109,12 @@ final class FoldTransformRow extends LayerFoldRow {
 }
 
 extension PlacementTransform on BridgeClip {
+  BridgeLayerKind get pictureKind => solid != null
+      ? BridgeLayerKind.solid
+      : sourceIsComp ? BridgeLayerKind.precomp : BridgeLayerKind.footage;
+
   String? parameterOf(BridgeTransformProp property) =>
-      solid?.bindings.where((binding) => binding.$1 == property).firstOrNull?.$2;
+      placementTransform?.bindings.where((binding) => binding.$1 == property).firstOrNull?.$2;
 
   String transformPath(BridgeTransformProp property) =>
       '${effectPath(clipFoldPrefix(id), '${transformEffect ?? id}')}/${parameterOf(property)}';
@@ -3036,7 +3040,6 @@ List<LayerFoldRow> clipFoldRows({
   required BridgeClip clip,
   required Set<String> open,
   BridgeLayerEntry? programmeLayer,
-  BridgeEffectInstanceInfo? Function(BridgeLayerEntry, BridgeClip)? defaultTransform,
 }) {
   final cid = clipFoldPrefix(clip.id);
   final nativeArtwork = clipHasAuthoredLayer(clip);
@@ -3100,17 +3103,16 @@ List<LayerFoldRow> clipFoldRows({
       && (placement.entry.cutInfo ?? placement.entry.info).kind != BridgeLayerKind.audio) {
     final transformPath = effectPath(cid, (clip.transformEffect ?? clip.id).toString());
     final openTransform = open.contains(transformPath);
-    if (clip.solid case final content?) {
+    if (clip.placementTransform case final content? when !nativeArtwork) {
       rows.add(FoldGroupRow(path: transformPath, label: l10n.transformSection,
         open: openTransform, depth: 2));
       if (openTransform) {
         for (final group in transformGroups(threeD: false,
-            modes: content.modes, kind: BridgeLayerKind.solid)) {
+            modes: content.modes, kind: clip.pictureKind)) {
           rows.add(FoldTransformRow(group, content.transform, depth: 3, placement: clip));
         }
       }
     } else if (clip.effects.where((effect) => effect.id == clip.transformEffect).firstOrNull
-        ?? (openTransform ? defaultTransform?.call(placement.entry, clip) : null)
         case final transform?) {
       appendEffect(transform, 2, label: nativeArtwork ? l10n.cutPanCropTitle : null);
     } else {
@@ -3134,14 +3136,9 @@ List<LayerFoldRow> revealedClipRows(
     BridgeLayerEntry entry, BridgeClip clip, RevealFilter filter,
     {required Set<String> shut, required double width, required double height,
     Set<String> picked = const {},
-    BridgeEffectInstanceInfo? Function(BridgeLayerEntry, BridgeClip)? defaultTransform,
     bool keepHeader = false}) {
-  final intrinsic = effectPath(clipFoldPrefix(clip.id), '${clip.id}');
-  final needsDefault = filter == RevealFilter.picked &&
-      picked.any((path) => path == intrinsic || isUnderPath(intrinsic, path));
   final rows = clipFoldRows(
-      clip: clip, open: everyFoldPath, programmeLayer: entry,
-      defaultTransform: needsDefault ? defaultTransform : null);
+      clip: clip, open: everyFoldPath, programmeLayer: entry);
   final revealed = revealFoldRows(
       rows,
       filter,

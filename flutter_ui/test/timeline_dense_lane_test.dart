@@ -48,6 +48,7 @@ BridgeLayerEntry _entry({BridgeTransform? transform}) {
       internallayerId: id,
     ),
     info: BridgeLayerInfo(
+      hasTimelineSpan: true,
       pitchFollowsSpeed: false,
       sends: const [],
       audioGainDb: 0,

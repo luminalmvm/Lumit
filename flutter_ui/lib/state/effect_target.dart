@@ -29,6 +29,11 @@ List<EffectTarget> selectedEffectTargets(
   ];
 }
 
+extension ClipEffects on BridgeClip {
+  bool isAppliedEffect(UuidValue key) => key != id && key != transformEffect;
+  bool get hasAppliedEffects => effects.any((fx) => isAppliedEffect(fx.id));
+}
+
 extension EffectTargetStack on EffectTarget {
   String get path => clip == null ? '${layer.internallayerId}' : 'c:$clip';
 
@@ -54,7 +59,7 @@ extension EffectTargetStack on EffectTarget {
   bool hasEffects(LumitUiState ui) {
     final entry = ui.model.byId(layer.internallayerId, placement: clip != null);
     if (clip == null) return entry?.info.effects.isNotEmpty ?? false;
-    return entry?.info.clips.any((c) => c.id == clip && c.effects.isNotEmpty) ??
+    return entry?.info.clips.any((c) => c.id == clip && c.hasAppliedEffects) ??
         false;
   }
 }

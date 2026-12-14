@@ -5,8 +5,8 @@ pub(crate) fn is_intrinsic(effect: &EffectInstance) -> bool {
     lumit_core::sequence::effect_stack::is_intrinsic(effect)
 }
 
-use crate::api::assets::BridgeSolidDef;
-use lumit_core::model::{AxisMode, Document, EffectValue, LayerKind, SolidDef, TransformGroup};
+use lumit_core::anim::Property;
+use lumit_core::model::{AxisMode, Document, EffectValue, TransformGroup};
 use lumit_core::sequence::Clip;
 
 const AXES: &str = "clip_transform_axes";
@@ -26,8 +26,11 @@ const FIELDS: [(BridgeTransformProp, &str); 8] = {
 
 #[frb(non_opaque)]
 #[derive(Debug, Clone, PartialEq)]
-pub struct BridgePlacedSolid {
-    pub definition: BridgeSolidDef,
+pub struct BridgePlacementTransform {
+    pub width: f64,
+    pub height: f64,
+    pub centre: (f64, f64),
+    pub fit: f64,
     pub transform: BridgeTransform,
     pub modes: BridgeAxisModes,
     pub bindings: Vec<(BridgeTransformProp, String)>,
@@ -84,25 +87,86 @@ fn write_group(effect: &mut EffectInstance, group: &TransformGroup) -> Result<()
     Ok(())
 }
 
-pub(super) fn solid(doc: &Document, layer: &Layer, clip: &Clip) -> Option<BridgePlacedSolid> {
-    let ClipSource::Solid(id) = clip.source else {
+fn fit_scale(size: (f64, f64), canvas: (f64, f64)) -> f64 {
+    (canvas.0 / size.0).min(canvas.1 / size.1) * 100.0
+}
+
+pub(crate) fn picture_fit(
+    clip: Uuid,
+    source: (f64, f64),
+    canvas: (f64, f64),
+    row_anchor: (f64, f64),
+) -> Option<EffectInstance> {
+    let centre = (source.0 * 0.5, source.1 * 0.5);
+    let scale = fit_scale(source, canvas);
+    if (scale - 100.0).abs() < f64::EPSILON && centre == row_anchor {
         return None;
+    }
+    let mut effect = new_intrinsic(clip, source.0, source.1)?;
+    for (id, value) in [
+        ("anchor_x", centre.0),
+        ("anchor_y", centre.1),
+        ("position_x", row_anchor.0),
+        ("position_y", row_anchor.1),
+        ("scale_x", scale),
+        ("scale_y", scale),
+    ] {
+        if let Some(param) = effect.params.iter_mut().find(|param| param.id == id) {
+            param.value = EffectValue::Float(Property::fixed(value));
+        }
+    }
+    Some(effect)
+}
+
+pub(super) fn placement(
+    doc: &Document,
+    comp: &lumit_core::model::Composition,
+    layer: &Layer,
+    clip: &Clip,
+    source: &Source<'_>,
+    controls: bool,
+) -> Option<BridgePlacementTransform> {
+    if layer.audio_only || clip.source == ClipSource::Adjustment {
+        return None;
+    }
+    let intrinsic = clip.effects.iter().find(|fx| is_intrinsic(fx));
+    if !controls && intrinsic.is_none() && !matches!(clip.source, ClipSource::Solid(_)) {
+        return None;
+    }
+    let size = |w: u32, h: u32| (f64::from(w), f64::from(h));
+    let (width, height) = match clip.source {
+        ClipSource::Solid(id) => doc.solid(id).map(|d| size(d.width, d.height))?,
+        ClipSource::Comp(id) => {
+            let nested = doc.comp(id)?;
+            size(nested.width, nested.height)
+        }
+        _ => {
+            let (_, w, h) = source.span_and_size(comp);
+            (w, h)
+        }
     };
-    let d = doc.solid(id)?;
-    let group = clip.effects.iter().find(|fx| is_intrinsic(fx)).map_or_else(
-        || {
-            lumit_core::edits::centred_transform(
-                f64::from(d.width),
-                f64::from(d.height),
-                d.width,
-                d.height,
-            )
-        },
+    let group = intrinsic.map_or_else(
+        || lumit_core::edits::centred_transform(width, height, width as u32, height as u32),
         read_group,
     );
     let offset = layer.start_offset.0.checked_add(clip.place_start).ok()?;
-    Some(BridgePlacedSolid {
-        definition: BridgeSolidDef::read(d),
+    let t = clip.place_start.to_f64();
+    let (centre, fit) = if matches!(clip.source, ClipSource::Solid(_)) {
+        ((width * 0.5, height * 0.5), 100.0)
+    } else {
+        (
+            (
+                layer.transform.anchor_x.value_at(t),
+                layer.transform.anchor_y.value_at(t),
+            ),
+            fit_scale((width, height), size(comp.width, comp.height)),
+        )
+    };
+    Some(BridgePlacementTransform {
+        width,
+        height,
+        centre,
+        fit,
         transform: BridgeTransform::read_at(&group, offset),
         modes: BridgeAxisModes::of(group.axis_modes),
         bindings: FIELDS
@@ -122,16 +186,14 @@ pub(crate) fn new_intrinsic(clip: Uuid, width: f64, height: f64) -> Option<Effec
     Some(effect)
 }
 
-fn for_edit<'a>(
-    stack: &'a mut Vec<EffectInstance>,
-    id: Uuid,
-    d: &SolidDef,
-) -> Result<&'a mut EffectInstance, BridgeError> {
+fn for_edit(
+    stack: &mut Vec<EffectInstance>,
+    initial: impl FnOnce() -> Result<Option<EffectInstance>, BridgeError>,
+) -> Result<&mut EffectInstance, BridgeError> {
     let at = if let Some(i) = stack.iter().position(is_intrinsic) {
         i
     } else {
-        let effect = new_intrinsic(id, f64::from(d.width), f64::from(d.height))
-            .ok_or(BridgeError::InvalidEffect)?;
+        let effect = initial()?.ok_or(BridgeError::InvalidEffect)?;
         stack.insert(0, effect);
         0
     };
@@ -139,6 +201,34 @@ fn for_edit<'a>(
 }
 
 impl LayerReference {
+    #[frb(ignore)]
+    pub(crate) fn clip_picture_size(&self, clip: Uuid) -> Result<(f64, f64), BridgeError> {
+        use lumit_core::sequence::ClipSource;
+        let proj = self.project()?;
+        let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
+        let doc = state.store.snapshot();
+        let file = state.path.clone();
+        drop(state);
+        let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidComp)?;
+        let own = (f64::from(comp.width), f64::from(comp.height));
+        Ok(match self.clip_in(&doc, clip)?.source {
+            ClipSource::Footage(item) => match doc.item(item) {
+                Some(lumit_core::model::ProjectItem::Footage(f)) => {
+                    let (_, w, h) = Source::footage(file.as_deref(), f).span_and_size(comp);
+                    (w, h)
+                }
+                _ => own,
+            },
+            ClipSource::Comp(id) => doc
+                .comp(id)
+                .map_or(own, |c| (f64::from(c.width), f64::from(c.height))),
+            ClipSource::Solid(id) => doc
+                .solid(id)
+                .map_or(own, |s| (f64::from(s.width), f64::from(s.height))),
+            ClipSource::Adjustment => own,
+        })
+    }
+
     #[frb(ignore)]
     pub(super) fn default_clip_transform(
         &self,
@@ -154,32 +244,25 @@ impl LayerReference {
     }
 
     #[frb(ignore)]
-    fn placed_solid<'a>(
+    fn placed_picture<'a>(
         &self,
         doc: &'a Document,
         id: Uuid,
-    ) -> Result<(&'a Clip, &'a SolidDef, Rational), BridgeError> {
+    ) -> Result<(std::borrow::Cow<'a, Clip>, Rational), BridgeError> {
         let row = doc
             .comp(self.comp_id)
             .and_then(|comp| comp.layers.iter().find(|item| item.id == self.layer_id))
             .ok_or(BridgeError::InvalidLayer)?;
-        let LayerKind::Sequence { clips } = &row.kind else {
-            return Err(BridgeError::NotSequence);
-        };
-        let clip = clips
-            .iter()
-            .find(|c| c.id == id)
-            .ok_or(BridgeError::InvalidLayer)?;
-        let ClipSource::Solid(source) = clip.source else {
+        let clip = self.clip_in(doc, id)?;
+        if row.audio_only || clip.source == ClipSource::Adjustment {
             return Err(BridgeError::InvalidItem);
-        };
-        let solid = doc.solid(source).ok_or(BridgeError::InvalidItem)?;
+        }
         let offset = row
             .start_offset
             .0
             .checked_add(clip.place_start)
             .map_err(|_| BridgeError::InvalidTime)?;
-        Ok((clip, solid, offset))
+        Ok((clip, offset))
     }
 
     #[frb(ignore)]
@@ -189,9 +272,9 @@ impl LayerReference {
         edit: impl FnOnce(&mut TransformGroup, Rational) -> Result<(), BridgeError>,
     ) -> Result<(), BridgeError> {
         let doc = self.document()?;
-        let (_, d, offset) = self.placed_solid(&doc, id)?;
+        let (_, offset) = self.placed_picture(&doc, id)?;
         let op = self.stack_op(&doc, InstanceHome::Clip(id), |stack| {
-            let fx = for_edit(stack, id, d)?;
+            let fx = for_edit(stack, || self.default_clip_transform(id))?;
             let mut group = read_group(fx);
             edit(&mut group, offset)?;
             write_group(fx, &group)
@@ -209,9 +292,9 @@ impl LayerReference {
         value: &BridgeTransform,
     ) -> Result<Vec<BridgeEffectInstance>, BridgeError> {
         let doc = self.document()?;
-        let (clip, d, offset) = self.placed_solid(&doc, id)?;
+        let (clip, offset) = self.placed_picture(&doc, id)?;
         let mut stack = clip.effects.clone();
-        let effect = for_edit(&mut stack, id, d)?;
+        let effect = for_edit(&mut stack, || self.default_clip_transform(id))?;
         let mut group = read_group(effect);
         value.write_at(&mut group, offset)?;
         write_group(effect, &group)?;

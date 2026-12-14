@@ -17,6 +17,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 
 import '../icons/icons.dart' show iconSize;
+import '../state/effect_target.dart' show ClipEffects;
 import '../state/copies.dart' show shownClipLabel, shownClipStripName;
 import 'clip_fades.dart' show clipFadeGain;
 import 'copy_ends.dart';
@@ -784,7 +785,7 @@ class CutTrackPainter extends CustomPainter {
           paintTimelineChevron(canvas, c, open,
               open ? look.m.ink : look.m.t.textSecondary);
         case CutBadge.fx:
-          final lit = clip.effects.isNotEmpty && clip.fx;
+          final lit = clip.hasAppliedEffects && clip.fx;
           final text = nameOf('fx', lit ? look.m.ink : look.m.t.textDisabled);
           text.paint(canvas, at.center - text.size.center(Offset.zero));
         case CutBadge.panCrop:
@@ -831,7 +832,7 @@ class CutTrackPainter extends CustomPainter {
         (nameOf('${past > 0 ? '+' : ''}${past.toStringAsFixed(2)}'), true),
       if (clip.blend case final blend? when blend < blendNames.length)
         (nameOf(blendNames[blend]), true),
-      if (clip.effects.isNotEmpty && badges.isEmpty) (nameOf('fx'), clip.fx),
+      if (clip.hasAppliedEffects && badges.isEmpty) (nameOf('fx'), clip.fx),
     ];
     const pad = 4.0;
     const gap = 3.0;

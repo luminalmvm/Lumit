@@ -566,13 +566,13 @@ List<GraphChannel> graphChannels({
         // The rows an instance derives are rows like any other: a Custom
         // controls slider is keyed and eased as a declared one is.
         final rows = instanceParameters(fx);
-        final solid = placement?.solid;
-        if (solid != null && fx.id == placement?.transformEffect) {
-          final group = transformGroups(threeD: false, modes: solid.modes,
+        final content = placement?.placementTransform;
+        if (content != null && fx.id == placement?.transformEffect) {
+          final group = transformGroups(threeD: false, modes: content.modes,
               kind: BridgeLayerKind.solid).where((group) =>
                   placement!.parameterOf(group.axes.first.prop) == paramId).firstOrNull;
           if (group != null) {
-            final transform = solid.transform;
+            final transform = content.transform;
             final keys = rowKeysOf(group.axes.map((axis) => asKeyed(read(transform, axis.prop))));
             for (final (index, axis) in group.axes.indexed) {
               if (group.isLinked && index > 0) break;

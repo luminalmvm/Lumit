@@ -19,7 +19,6 @@
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 
-import '../state/timeline_media.dart' show TimelineContent;
 import '../icons/icons.dart';
 import 'layer_fold_frb.dart' show asOneUndoStep;
 import 'timeline_extras_frb.dart' show TimelineAxis;

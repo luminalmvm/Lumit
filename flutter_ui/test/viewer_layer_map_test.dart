@@ -111,6 +111,7 @@ void main() {
         layer: LayerReference(
             internalprojectId: id, internalcompId: id, internallayerId: id),
         info: BridgeLayerInfo(
+          hasTimelineSpan: true,
           pitchFollowsSpeed: false,
           sends: const [],
           audioGainDb: 0,

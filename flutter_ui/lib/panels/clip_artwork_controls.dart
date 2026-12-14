@@ -5,8 +5,8 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/solid.dart';
 import 'package:provider/provider.dart';
 
-import '../state/copies.dart' show clipNeedsCoverage;
-import 'layer_fold_frb.dart' show ClipSourceField;
+import '../state/copies.dart' show clipHasAuthoredLayer, clipNeedsCoverage;
+import 'layer_fold_frb.dart' show ClipSourceField, PlacementTransform;
 import 'clip_artwork_binding.dart';
 import 'effect_controls_panel_frb.dart' show TransformCard;
 import 'properties_panel_frb.dart' show LayerPropertySections;
@@ -81,7 +81,7 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _queued = false;
       if (!mounted) return;
-      if (widget.clip.solid != null) return;
+      if (!clipHasAuthoredLayer(widget.clip)) return;
       ClipArtworkBinding? next;
       try {
         next = _read();
@@ -114,21 +114,20 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
       _schedule();
     }
 
-    if (widget.clip.solid case final content?) {
-      final solid = SolidReference(internalproject: widget.comp.internalproject,
-          internalid: widget.clip.source);
+    if (widget.clip.placementTransform case final content? when !clipHasAuthoredLayer(widget.clip)) {
       final ui = context.read<LumitUiState>();
       return IgnorePointer(
         ignoring: widget.row.info.switches.locked,
         child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
           TransformCard(
             placement: widget.clip,
+            filter: widget.effectFilter ?? '',
             layer: widget.row.layer,
             comp: widget.comp,
             transform: content.transform,
             threeD: false,
             axisModes: content.modes,
-            kind: BridgeLayerKind.solid,
+            kind: widget.clip.pictureKind,
             twoNode: false,
             light: null,
             acceptsLights: false,
@@ -140,9 +139,13 @@ class _ClipArtworkControlsState extends State<ClipArtworkControls> {
             open: _transformOpen,
             onToggle: () => setState(() => _transformOpen = !_transformOpen),
           ),
-          SolidSourceSection(solid: solid, definition: content.definition,
-            scope: 'c:${widget.clip.id}/source', onChanged: changed,
-            open: _solidOpen, onToggle: () => setState(() => _solidOpen = !_solidOpen)),
+          if (widget.clip.solid case final definition?)
+            SolidSourceSection(
+              solid: SolidReference(internalproject: widget.comp.internalproject,
+                  internalid: widget.clip.source),
+              definition: definition,
+              scope: 'c:${widget.clip.id}/source', onChanged: changed,
+              open: _solidOpen, onToggle: () => setState(() => _solidOpen = !_solidOpen)),
         ]),
       );
     }

@@ -27,7 +27,6 @@ import 'dart:collection';
 import 'package:flutter/foundation.dart';
 
 import '../src/rust/api/composition.dart';
-import '../state/timeline_media.dart' show TimelineContent;
 import 'timeline_clip_window.dart';
 import 'graph_maths.dart' show rationalSeconds;
 

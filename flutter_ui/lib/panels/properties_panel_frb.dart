@@ -89,7 +89,7 @@ class _PropertiesPanelFrbState extends State<PropertiesPanelFrb> {
     if (pick != null) {
       final owner = ui.model.byId(pick.layer.internallayerId, placement: true);
       final clip = owner?.info.clips.where((clip) => clip.id == pick.clip).firstOrNull;
-      if (owner != null && clip != null && (clip.solid != null || clip.artworkLabel != null)) {
+      if (owner != null && clip != null && (clip.placementTransform != null || clip.artworkLabel != null)) {
         final placement = clip;
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
