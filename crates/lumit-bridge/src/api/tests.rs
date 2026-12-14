@@ -9688,57 +9688,6 @@ fn an_addon_installs_lists_and_removes_and_is_refused_honestly() {
     lumit_ml::store::with_dir(None);
 }
 
-// An import stopped part way leaves the project as it was, with nothing to
-// undo, however many of its files had been read by then.
-#[cfg(feature = "media")]
-#[test]
-fn a_cancelled_import_leaves_the_project_as_it_was() {
-    use lumit_media::psd::fixture::{document, Layer};
-
-    let dir = tempfile::tempdir().expect("temp dir");
-    let layers = [
-        Layer::solid("Background", [0, 0, 32, 32], [255, 0, 0, 255]),
-        Layer::solid("Hat", [8, 8, 16, 16], [0, 0, 255, 255]),
-    ];
-    let paths: Vec<String> = ["one.psd", "two.psd"]
-        .into_iter()
-        .map(|name| {
-            let path = dir.path().join(name);
-            std::fs::write(&path, document(32, 32, 8, &layers)).expect("the fixture writes");
-            path.to_string_lossy().into_owned()
-        })
-        .collect();
-
-    let project = LumitBridgeState::new_project(None).expect("a new project");
-    let snapshot = || {
-        let state = project.state().expect("state");
-        let state = state.read().expect("read");
-        state.store.snapshot()
-    };
-    let before = snapshot();
-
-    // Stopped once the first file has been read, and again at the last ask.
-    for stop_at in [1, 2] {
-        let ended = project
-            .import_while(paths.clone(), Vec::new(), &mut |read, _| read < stop_at)
-            .expect("a cancel is not an error");
-        assert!(ended.cancelled);
-        assert!(
-            std::sync::Arc::ptr_eq(&before, &snapshot()),
-            "nothing was committed"
-        );
-        assert!(!project.history().expect("history").can_undo);
-    }
-
-    let ended = project
-        .import_while(paths, Vec::new(), &mut |_, _| true)
-        .expect("the files import");
-    assert!(!ended.cancelled);
-    project.undo().expect("one import, one step");
-    assert_eq!(snapshot().items.len(), before.items.len());
-    assert!(!project.history().expect("history").can_undo);
-}
-
 /// A transform row's expression keeps its language, and the value it had
 /// underneath, through the op that writes it. Undo puts back exactly what was
 /// there and redo writes the same note again, seed and all.

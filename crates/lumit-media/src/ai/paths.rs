@@ -16,7 +16,7 @@ use hayro::hayro_interpret::{
 };
 use hayro::kurbo::{Affine, BezPath, PathEl, Point, Rect, Shape, Vec2};
 
-use super::{bad, page, picked};
+use super::{bad, load, page, picked, sublayers, AiPart, OBJECTS};
 use crate::MediaError;
 
 /// The most points a layer's paths may hold. A detailed logo is a few
@@ -35,6 +35,10 @@ pub struct AiPath {
     pub even_odd: bool,
     #[serde(default)]
     pub gradient: Option<AiGradient>,
+    #[serde(default)]
+    pub owner: Option<u32>,
+    #[serde(default)]
+    pub blend: String,
 }
 
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
@@ -58,8 +62,21 @@ pub(super) fn paths(
     bytes: Vec<u8>,
     artboard: u32,
     index: Option<u32>,
-    run: Option<u32>,
+    run: Option<AiPart>,
 ) -> Result<Vec<AiPath>, MediaError> {
+    let whole = run == Some(OBJECTS);
+    let held = match (whole, index) {
+        (true, Some(keep)) => {
+            let pdf = load(bytes.clone())?;
+            let page = page(&pdf, artboard)?;
+            let doc = super::describe(&pdf, page)?;
+            usize::try_from(keep)
+                .ok()
+                .and_then(|keep| super::pieces::objects(&pdf, page, &doc, keep))
+        }
+        _ => None,
+    };
+    let run = run.filter(|_| !whole);
     let (pdf, doc) = picked(bytes, artboard, index, run)?;
     let page = page(&pdf, artboard)?;
     // The same fit the picture is drawn with, so the paths land on it.
@@ -76,17 +93,48 @@ pub(super) fn paths(
         page.xref(),
         InterpreterSettings::default(),
     );
-    let mut kept = Kept::default();
+    let mut kept = Kept {
+        to_page: (fit * page.initial_transform(true).to_kurbo()).inverse(),
+        ..Kept::default()
+    };
     interpret_page(page, &mut context, &mut kept);
     if kept.points > MAX_POINTS {
         return Err(bad("the layer holds too many points"));
     }
+    if let Some((b, owners, blends)) = held {
+        told(&mut kept.paths, &kept.starts, &b, &owners, &blends);
+    }
     Ok(kept.paths)
+}
+
+fn told(
+    paths: &mut [AiPath],
+    starts: &[Option<Point>],
+    b: &[Option<Point>],
+    owners: &[Option<u32>],
+    blends: &[String],
+) {
+    let mut on: Vec<Option<usize>> = vec![None; paths.len()];
+    for (k, j) in sublayers::align(starts, b) {
+        if let Some(slot) = on.get_mut(k) {
+            *slot = Some(j);
+        }
+    }
+    let mut last = on.iter().flatten().next().copied();
+    for (path, j) in paths.iter_mut().zip(on) {
+        last = j.or(last);
+        if let Some(j) = last {
+            path.owner = owners.get(j).copied().flatten();
+            path.blend = blends.get(j).cloned().unwrap_or_default();
+        }
+    }
 }
 
 #[derive(Default)]
 struct Kept {
     paths: Vec<AiPath>,
+    starts: Vec<Option<Point>>,
+    to_page: Affine,
     last: Option<BezPath>,
     points: usize,
 }
@@ -138,7 +186,14 @@ impl<'a> Device<'a> for Kept {
             stroke_width,
             even_odd,
             gradient,
+            owner: None,
+            blend: String::new(),
         });
+        let start = placed.elements().iter().find_map(|e| match e {
+            PathEl::MoveTo(p) => Some(self.to_page * *p),
+            _ => None,
+        });
+        self.starts.push(start);
         self.last = Some(placed);
     }
     fn push_clip_path(&mut self, _: &ClipPath) {}
