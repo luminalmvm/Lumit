@@ -73,6 +73,7 @@ import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
 
+import '../state/timeline_media.dart' show TimelineContent;
 import 'timeline_metrics_frb.dart';
 import 'timeline_layer_rows_frb.dart';
 import 'timeline_bar_frb.dart';
@@ -6027,10 +6028,8 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
             height: 10,
             bars: [
               for (final row in rows)
-                (
-                  row.entry.info.inFrame.toInt(),
-                  row.entry.info.outFrame.toInt()
-                ),
+                if (row.entry.info.hasTimelineSpan)
+                  (row.entry.info.inFrame, row.entry.info.outFrame),
             ],
           ),
           ],

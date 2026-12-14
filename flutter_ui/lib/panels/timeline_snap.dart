@@ -27,6 +27,7 @@ import 'dart:collection';
 import 'package:flutter/foundation.dart';
 
 import '../src/rust/api/composition.dart';
+import '../state/timeline_media.dart' show TimelineContent;
 import 'timeline_clip_window.dart';
 import 'graph_maths.dart' show rationalSeconds;
 
@@ -286,8 +287,10 @@ List<SnapTarget> snapTargetsOf({
     final info = entry.info;
     final layerId = entry.layer.internallayerId.toString();
     final layerTargets = [
-      SnapTarget(info.inFrame.toDouble(), SnapKind.layerIn, layerId: layerId),
-      SnapTarget(info.outFrame.toDouble(), SnapKind.layerOut, layerId: layerId),
+      if (info.hasTimelineSpan && (!cutTargets || info.clips.isEmpty)) ...[
+        SnapTarget(info.inFrame.toDouble(), SnapKind.layerIn, layerId: layerId),
+        SnapTarget(info.outFrame.toDouble(), SnapKind.layerOut, layerId: layerId),
+      ],
       for (final m in info.markers)
         SnapTarget(m.frame.toDouble(), SnapKind.marker, layerId: layerId),
     ];

@@ -7,6 +7,14 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:uuid/uuid.dart';
 
+extension TimelineContent on BridgeLayerInfo {
+  bool get hasTimelineSpan => clips.isNotEmpty || switch (kind) {
+    BridgeLayerKind.sequence => false,
+    BridgeLayerKind.audio => source != null,
+    _ => true,
+  };
+}
+
 class TimelineMedia {
   Map<String, bool> _layers = const {};
   Map<UuidValue, Object> _queries = const {};

@@ -37,6 +37,7 @@ import '../widgets/drag_escape.dart';
 import '../widgets/edge_fade.dart';
 import '../widgets/layer_picker.dart';
 import '../widgets/name_direction.dart';
+import 'timeline_clip_window.dart';
 import 'timeline_metrics_frb.dart'
     show TimelineMode, laneKeyHalf, positionOf;
 import 'timeline_snap.dart';
@@ -4995,33 +4996,24 @@ class SequenceGapsPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (clips.isEmpty) return;
-    final spans = [
-      for (final c in clips)
-        (
-          axis.xOf(c.startFrame.toInt()) - left,
-          axis.xOf(c.endFrame.toInt()) - left
-        ),
-    ]..sort((a, b) => a.$1.compareTo(b.$1));
-
     final paint = Paint()..color = ink;
     var x = 0.0;
-    for (final (start, end) in spans) {
+    for (final clip in TimelineClipWindow.of(clips).clips) {
+      final start = axis.xOf(clip.startFrame) - left;
+      if (start >= size.width) break;
       if (start > x) {
-        canvas.drawRect(
-            Rect.fromLTRB(x, 0, start.clamp(0.0, size.width), size.height),
-            paint);
+        canvas.drawRect(Rect.fromLTRB(x, 0, start, size.height), paint);
       }
+      if (start > 0) {
+        canvas.drawLine(Offset(start, 0), Offset(start, size.height), paint);
+      }
+      final end = axis.xOf(clip.endFrame) - left;
       if (end > x) x = end;
     }
     if (x < size.width) {
       canvas.drawRect(
           Rect.fromLTRB(x.clamp(0.0, size.width), 0, size.width, size.height),
           paint);
-    }
-    for (final (start, _) in spans) {
-      if (start > 0 && start < size.width) {
-        canvas.drawLine(Offset(start, 0), Offset(start, size.height), paint);
-      }
     }
   }
 

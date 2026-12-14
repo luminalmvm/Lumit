@@ -82,6 +82,7 @@ import 'package:lumit_flutter/state/settings.dart'
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
 import 'package:lumit_flutter/state/viewer_view.dart';
 import 'package:lumit_flutter/state/app_state.dart';
+import 'package:lumit_flutter/state/timeline_media.dart' show TimelineContent;
 import 'package:lumit_flutter/state/share.dart';
 import 'package:lumit_flutter/state/template_library.dart'
     show TemplateUpdates;
@@ -1000,7 +1001,7 @@ class _LumitAppViewState extends State<LumitAppView> {
         final entry = ids.isEmpty
             ? null
             : ui.model.layers
-                .where((e) => ids.contains(e.layer.internallayerId))
+                .where((e) => ids.contains(e.layer.internallayerId) && e.info.hasTimelineSpan)
                 .firstOrNull;
         if (entry == null) {
           handled = false;

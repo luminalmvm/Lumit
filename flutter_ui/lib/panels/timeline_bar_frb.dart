@@ -13,6 +13,7 @@ import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
 import '../state/staged_edit.dart';
+import '../state/timeline_media.dart' show TimelineContent;
 import '../widgets/controls.dart';
 import '../widgets/drag_escape.dart';
 import '../widgets/share_marks.dart';
@@ -593,6 +594,7 @@ class _BarState extends State<Bar> {
     // ZERO bridge calls: the span already mapped to comp frames, the
     // kind, and the clip split positions all ride in on the read model.
     final info = widget.entry.info;
+    final hasBar = info.hasTimelineSpan;
     final label = info.kind == BridgeLayerKind.audio || info.kind == BridgeLayerKind.bus
         ? timelineAudioTint(t, info.label)
         : t.labelColour(info.label);
@@ -694,7 +696,7 @@ class _BarState extends State<Bar> {
               width: 1,
               child: IgnorePointer(child: ColoredBox(color: t.m.accentLine)),
             ),
-          if (ghost != null)
+          if (hasBar && ghost != null)
             Positioned(
               key: ValueKey<String>(
                   'tl-bar-ghost-${widget.entry.layer.internallayerId}'),
@@ -721,7 +723,7 @@ class _BarState extends State<Bar> {
                 ),
               ),
             ),
-          Positioned(
+          if (hasBar) Positioned(
             key: ValueKey<String>(
                 'tl-bar-body-${widget.entry.layer.internallayerId}'),
             left: left,
@@ -971,14 +973,14 @@ class _BarState extends State<Bar> {
                         // What the bar does show is where its clips are
                         // *not* — the gaps, faint, the way a trimmed footage
                         // layer shows the source it is not using.
-                        if (info.kind == BridgeLayerKind.sequence)
+                        if (info.clips.isNotEmpty)
                           Positioned.fill(
                             child: IgnorePointer(
                               child: CustomPaint(
                                 painter: SequenceGapsPainter(
                                   clips: info.clips,
                                   axis: widget.axis,
-                                  left: left,
+                                  left: left - shift * widget.axis.perFrame,
                                   ink: t.surface0,
                                 ),
                               ),
@@ -1074,7 +1076,7 @@ class _BarState extends State<Bar> {
             ),
           // Someone else in a shared project is changing this layer: its
           // bar is theirs, dimmed under their name, and takes no press.
-          Positioned(
+          if (hasBar) Positioned(
             left: left,
             width: width,
             top: t.m.timeline.barInset,

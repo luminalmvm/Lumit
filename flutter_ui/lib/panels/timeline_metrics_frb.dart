@@ -436,6 +436,8 @@ String columnGroupLabel(TimelineGroup group) => switch (group) {
       TimelineGroup.timings => l10n.tipRenderTime,
     };
 
+bool hasTimelineClips(BridgeLayerEntry entry) => entry.info.clips.isNotEmpty;
+
 /// [reveal] names the layers drawn **filtered**, and by which rule: each builds
 /// its fold-out as though every twirl in it were down, and then keeps only the
 /// rows that answer ([revealFoldRows]). A layer with nothing qualifying comes
@@ -448,10 +450,6 @@ String columnGroupLabel(TimelineGroup group) => switch (group) {
 /// **Animation ▸ Reveal** rows ask the same of the selection, with the
 /// wider filters. [compWidth]/[compHeight] ride along for the widest of them,
 /// which is the only one that needs to know where an unmoved layer sits.
-bool hasTimelineClips(BridgeLayerEntry entry) =>
-    entry.info.kind == BridgeLayerKind.sequence ||
-    entry.info.kind == BridgeLayerKind.audio && entry.info.clips.isNotEmpty;
-
 List<LayerRow> layerRows({
   required List<BridgeLayerEntry> layers,
   required Set<String> open,

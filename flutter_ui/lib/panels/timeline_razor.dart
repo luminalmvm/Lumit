@@ -19,6 +19,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 
+import '../state/timeline_media.dart' show TimelineContent;
 import '../icons/icons.dart';
 import 'layer_fold_frb.dart' show asOneUndoStep;
 import 'timeline_extras_frb.dart' show TimelineAxis;
@@ -48,7 +49,7 @@ List<BridgeLayerEntry> razorTargets(
   required bool allLayers,
 }) {
   bool spans(BridgeLayerEntry entry) =>
-      frame > entry.info.inFrame.toInt() && frame < entry.info.outFrame.toInt();
+      entry.info.hasTimelineSpan && frame > entry.info.inFrame && frame < entry.info.outFrame;
 
   if (allLayers) {
     return [

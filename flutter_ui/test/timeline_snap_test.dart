@@ -15,7 +15,7 @@ void main() {
     // before the frame it first shows, and its one clip sits a second into the
     // row. The clip's box is therefore drawn at frame 90, and the row's own in
     // point is frame 60.
-    BridgeLayerEntry rowWithAClip() {
+    BridgeLayerEntry sequence({bool empty = false, BridgeLayerKind kind = BridgeLayerKind.sequence}) {
       final id = UuidValue.fromString(const Uuid().v4());
       return BridgeLayerEntry(
         layer: LayerReference(
@@ -34,7 +34,7 @@ void main() {
           pan: const BridgeScalar.static_(0),
           wired: false,
           name: 'Music',
-          kind: BridgeLayerKind.sequence,
+          kind: kind,
           switches: const BridgeLayerSwitches(
             visible: true,
             audible: true,
@@ -55,7 +55,7 @@ void main() {
           ),
           inFrame: 60,
           outFrame: 180,
-          clips: [
+          clips: empty ? const [] : [
             BridgeClip(
               id: id,
               audible: true,
@@ -138,12 +138,13 @@ void main() {
     });
 
     test('indexed Cut snapping preserves ties, exclusions and live scrubbing', () {
-      final a = rowWithAClip(), b = rowWithAClip();
+      final a = sequence(), b = sequence();
+      final empty = [sequence(empty: true), sequence(empty: true, kind: BridgeLayerKind.audio)];
       final moving = a.info.clips.single.id.toString();
       final playhead = ValueNotifier<int>(90);
       addTearDown(playhead.dispose);
       final indexed = snapTargetsOf(
-        layers: [a, b],
+        layers: [a, ...empty, b],
         compMarkers: const [],
         keyRows: const [(rowId: 'keys', frames: [89.6, 90.4, 149.5])],
         playheadFrame: 90,
@@ -151,6 +152,7 @@ void main() {
         fps: 60,
         cutTargets: true,
       );
+      expect(indexed.where((t) => t.layerId != null).map((t) => t.frame), [90, 150, 90, 150]);
       for (final head in [90, 150, 500]) {
         playhead.value = head;
         final linear = indexed.toList();
@@ -169,15 +171,16 @@ void main() {
     });
 
     test('are the frames the clips are drawn at, offset and all', () {
-      final row = rowWithAClip();
+      final row = sequence();
       final targets = snapTargetsOf(
-        layers: [row],
+        layers: [row, sequence(empty: true), sequence(empty: true, kind: BridgeLayerKind.audio)],
         compMarkers: const [],
         keyRows: const [],
         playheadFrame: 0,
         work: (start: 0, end: 180, whole: true),
         fps: 60,
       );
+      expect(targets.where((t) => t.layerId != null).map((t) => t.frame), [60, 180, 90, 150]);
       expect(
         targets
             .where((t) => t.kind == SnapKind.editPoint)
