@@ -373,7 +373,13 @@ impl Compositor {
             None => scaled_size(width, height, render_scale),
         };
         let target = crate::fx::overwrite_texture(ctx, tw, th, "comp-frame");
-        let view = ctx.image_view(&target);
+        let copy_seed = |encoder: &mut wgpu::CommandEncoder, texture: &wgpu::Texture| {
+            encoder.copy_texture_to_texture(
+                texture.as_image_copy(),
+                target.as_image_copy(),
+                target.size(),
+            );
+        };
         // The multisample colour attachment, when anti-aliasing is on: one
         // texture for the whole composite, whose contents persist between the
         // pass segments below (docs/impl/anti-aliasing.md §3). It is never read
@@ -392,6 +398,13 @@ impl Compositor {
                     && l.scale == (100.0, 100.0)
                     && l.rotation_deg == 0.0
             });
+        if layers.is_empty() && full_canvas && !display {
+            if let Some(texture) = seed {
+                copy_seed(&mut ctx.encoder("composite-seed"), texture);
+                return target;
+            }
+        }
+        let view = ctx.image_view(&target);
         let samples = if full_canvas {
             1
         } else if cuts.iter().any(|c| matches!(c, Some(Cut::Depth(_)))) {
@@ -586,15 +599,7 @@ impl Compositor {
         let mut seed_keep: Option<(wgpu::Buffer, wgpu::BindGroup)> = None;
         if let Some(s) = seed {
             match (&msaa_view, display) {
-                (None, false) => encoder.copy_texture_to_texture(
-                    s.as_image_copy(),
-                    target.as_image_copy(),
-                    wgpu::Extent3d {
-                        width: tw,
-                        height: th,
-                        depth_or_array_layers: 1,
-                    },
-                ),
+                (None, false) => copy_seed(&mut encoder, s),
                 _ => {
                     seed_keep = Some(self.seed_draw(
                         ctx,
