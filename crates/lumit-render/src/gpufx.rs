@@ -35,6 +35,7 @@ pub mod lfx;
 pub mod ofx;
 mod stabilise;
 mod turbiniu;
+pub(crate) mod word;
 
 type Tex = wgpu::Texture;
 
@@ -5712,37 +5713,14 @@ impl GpuEffect for LabelPoints {
             (scale > 1e-3).then(|| ((scale.log2() * 2.0).ceil() as i32).clamp(-12, 8))
         };
         let octave_size = |k: i32| 2f32.powf(k as f32 / 2.0);
-        // The text engine's pixels are sRGB bytes with plain alpha. The frame
-        // is linear and premultiplied, so each drawing is made so once.
-        let linear: [f32; 256] = std::array::from_fn(|v| lumit_core::pixels::srgb_decode(v as u8));
-        // Labels that read the same at the same octave share one drawing.
-        // Only ever looked up, so the map's order decides nothing.
-        let mut drawn: std::collections::HashMap<(&str, i32), LabelDrawing> =
+        let mut drawn: std::collections::HashMap<(&str, i32), std::sync::Arc<LabelDrawing>> =
             std::collections::HashMap::new();
         for label in &labels {
             let Some(k) = octave(label.scale) else {
                 continue;
             };
             drawn.entry((label.text.as_str(), k)).or_insert_with(|| {
-                let sized = label_document(doc, px_scale * octave_size(k));
-                let r = lumit_text::rasterise(&lumit_text::TextBlock::of(&sized, &label.text), &[]);
-                LabelDrawing {
-                    width: r.width as usize,
-                    height: r.height as usize,
-                    px: r
-                        .rgba
-                        .chunks_exact(4)
-                        .map(|t| {
-                            let a = f32::from(t[3]) / 255.0;
-                            [
-                                linear[usize::from(t[0])] * a,
-                                linear[usize::from(t[1])] * a,
-                                linear[usize::from(t[2])] * a,
-                                a,
-                            ]
-                        })
-                        .collect(),
-                }
+                word::drawing(doc, px_scale * octave_size(k), 1.0, &label.text, false)
             });
         }
         let anchor = [inst.anchor_along(), inst.anchor_down()];
@@ -5828,37 +5806,6 @@ fn stamp_box(
     )
 }
 
-/// A word laid out by the text engine at `doc`'s look, `k` times its size and
-/// `wide` times its width, as scene-linear premultiplied texels.
-fn word_drawing(
-    doc: &lumit_core::model::TextDocument,
-    k: f32,
-    wide: f32,
-    text: &str,
-) -> lumit_core::fx::effects::label_drawing::LabelDrawing {
-    let linear: [f32; 256] = std::array::from_fn(|v| lumit_core::pixels::srgb_decode(v as u8));
-    let mut sized = label_document(doc, k);
-    sized.style.scale_x *= f64::from(wide);
-    let r = lumit_text::rasterise(&lumit_text::TextBlock::of(&sized, text), &[]);
-    lumit_core::fx::effects::label_drawing::LabelDrawing {
-        width: r.width as usize,
-        height: r.height as usize,
-        px: r
-            .rgba
-            .chunks_exact(4)
-            .map(|t| {
-                let a = f32::from(t[3]) / 255.0;
-                [
-                    linear[usize::from(t[0])] * a,
-                    linear[usize::from(t[1])] * a,
-                    linear[usize::from(t[2])] * a,
-                    a,
-                ]
-            })
-            .collect(),
-    }
-}
-
 /// Type fill: rows of words, each stretched to fill a free
 /// stretch of the Region layer.
 ///
@@ -5909,27 +5856,15 @@ impl GpuEffect for TypeFill {
             .map(|l| &l.tex)
             .filter(|t| t.width() == w && t.height() == h)
             .and_then(|t| lumit_gpu::fx::common::readback_linear_f32(ctx, t, w, h).ok());
-        // The region as the layout reads it: turned on its side for Columns.
-        let laid: Option<Vec<f32>> = region.as_ref().map(|px| {
-            if !down {
-                return px.clone();
-            }
-            let (w, h) = (w as usize, h as usize);
-            let mut out = vec![0.0f32; w * h * 4];
-            for y in 0..w {
-                for x in 0..h {
-                    let from = (x * w + y) * 4;
-                    let to = (y * h + x) * 4;
-                    out[to..to + 4].copy_from_slice(&px[from..from + 4]);
-                }
-            }
-            out
-        });
-        // From here to the boxes, `w`, `h` and `region` are the layout's.
-        let (ow, oh, picture_region) = (w, h, region);
-        let (w, h, region) = (lw, lh, laid);
+        let (ow, oh) = (w, h);
+        let (w, h) = (lw, lh);
         let luminance = inst.region_from == 1;
-        let read = |px: &[f32], at: usize| -> f32 {
+        let read = |px: &[f32], x: usize, y: usize| -> f32 {
+            let at = if down {
+                x * ow as usize + y
+            } else {
+                y * ow as usize + x
+            } * 4;
             let t = px.get(at..at + 4).unwrap_or(&[0.0; 4]);
             if luminance {
                 (0.2126 * t[0] + 0.7152 * t[1] + 0.0722 * t[2]).clamp(0.0, 1.0)
@@ -5954,9 +5889,7 @@ impl GpuEffect for TypeFill {
                             let Some(px) = &region else {
                                 return Some(*band);
                             };
-                            let inside = |y: &usize| {
-                                inst.coverage(read(px, (y * w as usize + x) * 4)) >= 0.5
-                            };
+                            let inside = |y: &usize| inst.coverage(read(px, x, *y)) >= 0.5;
                             let top = rows.clone().find(inside)?;
                             let bottom = rows.clone().rev().find(inside)?;
                             Some([top as f32, bottom as f32 + 1.0])
@@ -5973,17 +5906,7 @@ impl GpuEffect for TypeFill {
             .map(|band| {
                 let y = (((band[0] + band[1]) * 0.5) as u32).min(h - 1) as usize;
                 let samples: Vec<f32> = match &region {
-                    Some(px) => (0..w as usize)
-                        .map(|x| {
-                            let at = (y * w as usize + x) * 4;
-                            let t = px.get(at..at + 4).unwrap_or(&[0.0; 4]);
-                            if luminance {
-                                (0.2126 * t[0] + 0.7152 * t[1] + 0.0722 * t[2]).clamp(0.0, 1.0)
-                            } else {
-                                t[3].clamp(0.0, 1.0)
-                            }
-                        })
-                        .collect(),
+                    Some(px) => (0..w as usize).map(|x| read(px, x, y)).collect(),
                     None => vec![1.0; w as usize],
                 };
                 inst.free_spans(&samples)
@@ -6001,7 +5924,7 @@ impl GpuEffect for TypeFill {
         let sizes: Vec<f32> = words
             .iter()
             .map(|word| {
-                let probe = word_drawing(doc, px_scale, 1.0, word).trimmed();
+                let probe = word::drawing(doc, px_scale, 1.0, word, true);
                 // A row holds a word as tall as it; a column as wide as it.
                 let across = if down { probe.width } else { probe.height };
                 let k = if across > 0 {
@@ -6015,7 +5938,7 @@ impl GpuEffect for TypeFill {
         let drawings: Vec<_> = words
             .iter()
             .zip(&sizes)
-            .map(|(word, k)| word_drawing(doc, *k, 1.0, word).trimmed())
+            .map(|(word, k)| word::drawing(doc, *k, 1.0, word, true))
             .collect();
         let natural: Vec<f32> = drawings
             .iter()
@@ -6039,7 +5962,7 @@ impl GpuEffect for TypeFill {
                 piece.rect = [y0, x0, y1, x1];
             }
         }
-        let (w, h, region) = (ow, oh, picture_region);
+        let (w, h) = (ow, oh);
         // Each word is set again as wide as its boxes want it, in quarter
         // octaves, so a wide column gets wide letters instead of a smear.
         let step = |piece: &lumit_core::fx::effects::type_fill::Piece| -> i32 {
@@ -6054,7 +5977,7 @@ impl GpuEffect for TypeFill {
                 continue;
             };
             wide.entry((piece.word, step(piece))).or_insert_with(|| {
-                word_drawing(doc, *k, 2f32.powf(step(piece) as f32 / 4.0), word).trimmed()
+                word::drawing(doc, *k, 2f32.powf(step(piece) as f32 / 4.0), word, true)
             });
         }
         let placed: Vec<Placed<'_>> = pieces

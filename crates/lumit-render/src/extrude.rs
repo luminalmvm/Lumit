@@ -92,6 +92,8 @@ pub(crate) fn account_against(ledger: &Arc<lumit_budget::Ledger>) {
     set(&SCENES, SCENE_BYTES, ledger);
     use crate::build::kept_raster::{RASTERS, RASTER_BYTES};
     set(&RASTERS, RASTER_BYTES, ledger);
+    use crate::gpufx::word::{WORDS, WORD_BYTES};
+    set(&WORDS, WORD_BYTES, ledger);
 }
 
 /// One letter, or one run of a shape's art at one of its copies.

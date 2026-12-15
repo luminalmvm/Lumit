@@ -27,7 +27,7 @@ use super::SHAPE_RASTER_PIXELS;
 
 pub(super) type LayerRaster = (Arc<Vec<u8>>, u32, u32, (f32, f32));
 
-pub(crate) const RASTER_BYTES: usize = 256 << 20;
+pub(crate) const RASTER_BYTES: usize = (256 << 20) - crate::gpufx::word::WORD_BYTES;
 
 pub(crate) static RASTERS: Shelf<KeptRaster> = std::sync::Mutex::new(None);
 
