@@ -63,8 +63,10 @@
              array: Vec::new(),
 +            reserved: 0,
              counter: 0,
-@@ -56,12 +58,9 @@
-     pub fn get_block(&mut self, align_mask: u64, size: u64) -> Option<FreeListBlock<M>> {
+@@ -54,14 +56,20 @@
+     }
+-
+-    pub fn get_block(&mut self, align_mask: u64, size: u64) -> Option<FreeListBlock<M>> {
 -        let (index, _) = self.array.iter().enumerate().rev().find(|(_, region)| {
 -            match region.end.checked_sub(size) {
 -                Some(start) => {
@@ -75,13 +77,24 @@
 -            }
 -        })?;
 -
-+        let (index, _) = self.array.iter().enumerate()
++
++    pub fn get_block(
++        &mut self,
++        align_mask: u64,
++        size: u64,
++        chunk_size: u64,
++    ) -> Option<FreeListBlock<M>> {
++        let mut fits = self.array.iter().enumerate()
 +            .filter(|(_, region)| {
 +                region.end.checked_sub(size).is_some_and(|start| {
 +                    align_down(start, align_mask) >= region.start
 +                })
-+            })
-+            .min_by_key(|(_, region)| region.end - region.start)?;
++            });
++        let (index, _) = if size > chunk_size / 2 {
++            fits.next_back()
++        } else {
++            fits.min_by_key(|(_, region)| region.end - region.start)
++        }?;
          Some(self.get_block_at(index, align_mask, size))
 @@ -144,3 +146,3 @@
 
@@ -104,10 +117,31 @@
 +                }
 +                if del > 0 {
                      regions.swap(i - del, i);
+@@ -393,3 +408,3 @@
+             // Otherwise there can't be any sufficiently large free blocks
+-            if let Some(block) = self.freelist.get_block(align_mask, size) {
++            if let Some(block) = self.freelist.get_block(align_mask, size, self.chunk_size) {
+                 self.total_allocations += 1;
+@@ -443,7 +458,5 @@
+                 .get_block_from_new_memory(memory, self.chunk_size, ptr, align_mask, size);
+-
+-        if self.chunk_size < self.final_chunk_size {
+-            // Double next chunk size
+-            // Limit to final value.
+-            self.chunk_size = (self.chunk_size * 2).min(self.final_chunk_size);
++
++        if self.chunk_size <= self.final_chunk_size / 2 {
++            self.chunk_size *= 2;
+         }
 @@ -458,2 +466,3 @@
          block: FreeListBlock<M>,
 +        reserve: u64,
          heap: &mut Heap,
+@@ -463,3 +476,3 @@
+     ) {
+-        debug_assert!(block.size < self.chunk_size);
++        debug_assert!(block.size <= self.chunk_size);
+         debug_assert_ne!(block.size, 0);
 @@ -466,3 +475,3 @@
 
 -        if let Some(memory) = self.freelist.drain(true) {
