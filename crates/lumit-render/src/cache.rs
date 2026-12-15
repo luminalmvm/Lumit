@@ -373,6 +373,33 @@ pub(crate) fn folded(tag: &[u8], key: u128, extra: &[u8]) -> u128 {
     u128::from_le_bytes(k)
 }
 
+#[derive(PartialEq, Eq, Hash)]
+pub(crate) struct InputPlan {
+    pub picture: u128,
+    pub path: Vec<Uuid>,
+    pub time: u64,
+    pub frame: u64,
+    pub scale: u32,
+    pub rebuild: bool,
+    pub own_moment: bool,
+}
+
+type Plan = std::sync::Arc<Vec<crate::draw::CompLayerDraw>>;
+
+#[derive(Default)]
+pub struct InputPlans(std::cell::RefCell<std::collections::HashMap<InputPlan, Plan>>);
+
+impl InputPlans {
+    pub(crate) fn prepare(&self, key: InputPlan, build: impl FnOnce() -> Plan) -> Plan {
+        if let Some(known) = self.0.borrow().get(&key) {
+            return known.clone();
+        }
+        let draws = build();
+        self.0.borrow_mut().insert(key, draws.clone());
+        draws
+    }
+}
+
 /// Names a nested comp's frame for the draw builder and the decode planner
 /// (docs/06 §5.2): the key [`frame_key_at`] gives that comp at that
 /// layer time, the same whichever parent asks for it. `None` when the frame
@@ -383,6 +410,10 @@ pub(crate) fn folded(tag: &[u8], key: u128, extra: &[u8]) -> u128 {
 /// a graphics template the document its values make. The name is made from
 /// it, so two copies with two values are two names.
 pub trait NestedKeyer {
+    fn input_plans(&self, _doc: &std::sync::Arc<Document>) -> Option<&InputPlans> {
+        None
+    }
+
     fn next_group(&self, _parent: &Composition, _own_moment: bool) -> Option<u64> {
         Some(0)
     }
@@ -434,6 +465,7 @@ pub trait NestedKeyer {
 /// The renderer's [`NestedKeyer`]: the probes a render already gathered, and
 /// the quality it renders at.
 pub struct NestedKeys<'a> {
+    plans: InputPlans,
     colour: u64,
     document: &'a std::sync::Arc<Document>,
     probes: &'a dyn SourceProbes,
@@ -448,6 +480,7 @@ impl<'a> NestedKeys<'a> {
     const OWN_MOMENT: u64 = 0;
 
     pub(crate) fn take_uses(&self) -> std::collections::HashMap<u128, usize> {
+        self.plans.0.borrow_mut().clear();
         self.uses.take()
     }
 
@@ -459,6 +492,7 @@ impl<'a> NestedKeys<'a> {
         colour: u64,
     ) -> Self {
         Self {
+            plans: InputPlans::default(),
             colour,
             document,
             probes,
@@ -472,6 +506,10 @@ impl<'a> NestedKeys<'a> {
 }
 
 impl NestedKeyer for NestedKeys<'_> {
+    fn input_plans(&self, doc: &std::sync::Arc<Document>) -> Option<&InputPlans> {
+        std::sync::Arc::ptr_eq(doc, self.document).then_some(&self.plans)
+    }
+
     fn next_group(&self, parent: &Composition, own_moment: bool) -> Option<u64> {
         if own_moment {
             return Some(Self::OWN_MOMENT);

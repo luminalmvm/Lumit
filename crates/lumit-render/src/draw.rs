@@ -305,7 +305,7 @@ pub struct NestedInputDraw {
     pub width: u32,
     pub height: u32,
     pub background: [f64; 4],
-    pub draws: Vec<CompLayerDraw>,
+    pub draws: Arc<Vec<CompLayerDraw>>,
     pub camera: Option<lumit_core::model::CameraPose>,
     /// The nested frame's own content name, as for
     /// [`DrawSource::Nested::key`]; `None` realises it every time.

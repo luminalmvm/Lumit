@@ -1829,15 +1829,6 @@ fn comp_walk(
         lumit_core::fx::effects::node_graph::overrides_of(inst, graph, drivers.as_ref())
     };
 
-    let driven_inputs = |src: &lumit_core::model::Layer| -> bool {
-        use lumit_core::graph::{InputRef, NodeRef};
-        src.graph_inputs.as_ref().is_some_and(|inst| {
-            src.graph.edges.iter().any(|e| {
-                matches!(&e.to, InputRef::Param { node: NodeRef::Effect(id), .. } if *id == inst.id)
-            })
-        })
-    };
-
     let sources = input_picture::Sources::new(doc, comp, t_comp);
     let clip_source_draw =
         |src: &lumit_core::model::Layer, mode| -> Option<Box<crate::draw::NestedInputDraw>> {
@@ -1867,7 +1858,7 @@ fn comp_walk(
                 width,
                 height,
                 background: [0.0, 0.0, 0.0, 0.0],
-                draws,
+                draws: Arc::new(draws),
                 camera: None,
                 key: None,
                 px_per_metre: within.px_per_metre(t_comp),
@@ -1910,8 +1901,6 @@ fn comp_walk(
                 nested,
                 lumit_core::time::layer_time(frame_t, src.start_offset.0),
             );
-            let mut path = visited_path.clone();
-            path.push(*nested_id);
             // A placed node graph is walked with its own Input values
             // (§5.3). It goes through the nested comp's own walk like any
             // other, so its Reads of footage are found at this moment too.
@@ -1920,25 +1909,17 @@ fn comp_walk(
                 .as_ref()
                 .filter(|_| src.graph_inputs.is_some())
                 .map_or_else(Vec::new, |graph| graph_values(src, graph, slt));
-            let named = rebuild_keys.filter(|k| {
-                !with.rebuild
-                    || ((with.own_moment || !k.stores_pictures())
-                        && rebuilt_as_itself(doc, nested, slt, frame_slt, pixels_by_layer, 0))
-            });
-            let draws = comp_walk(
+            let (draws, key) = nested::input(
                 doc,
-                nested,
-                slt,
-                frame_slt,
+                (src, nested),
+                (slt, frame_slt),
                 pixels_by_layer,
-                &mut path,
-                named,
-                false,
+                &visited_path,
+                (rebuild_keys, group),
                 Walk {
                     values: &values,
                     ..inner
                 },
-                None,
             );
             Some(Box::new(crate::draw::NestedInputDraw {
                 width: nested.width,
@@ -1946,20 +1927,7 @@ fn comp_walk(
                 background: [0.0, 0.0, 0.0, 0.0],
                 draws,
                 camera: Some(crate::track::camera_pose(doc, nested, slt)),
-                key: named.filter(|_| !driven_inputs(src)).and_then(|k| {
-                    // A template's copy is named by its document alone.
-                    let inputs = src
-                        .graph_inputs
-                        .as_ref()
-                        .filter(|i| lumit_core::fx::effects::template::comp_of(i).is_none());
-                    k.draw_key(
-                        doc,
-                        nested,
-                        slt,
-                        inputs,
-                        (group?, frame_slt, with.magnified),
-                    )
-                }),
+                key,
                 px_per_metre: nested.px_per_metre(slt),
                 read: None,
                 trace_layers: false,
@@ -4169,7 +4137,7 @@ fn comp_walk(
                 let crosses =
                     |o| lumit_core::fx::temporal::cut_between(&nested.layers, st, nested_at(o));
                 let mut offsets = crate::plan::moments::rebuild_offsets(layer, lt, dt, crosses);
-                let names = keys.filter(|_| !driven_inputs(layer));
+                let names = keys.filter(|_| !nested::driven_inputs(layer));
                 repeats::in_nested(doc, &mut offsets, names, layer, nested, |o| {
                     Some(nested_at(o))
                 });
@@ -4283,13 +4251,15 @@ fn comp_walk(
                         // layer moved by whole frames keeps its names, and a
                         // placed graph's own Input values are folded in so
                         // two hosts of one graph name two pictures (§5.3).
-                        key: named.filter(|_| !driven_inputs(layer)).and_then(|k| {
-                            // A template's copy is named by its document alone.
-                            let inputs = layer.graph_inputs.as_ref().filter(|i| {
-                                lumit_core::fx::effects::template::comp_of(i).is_none()
-                            });
-                            k.draw_key(doc, nested, st, inputs, (group?, frame_st, gain))
-                        }),
+                        key: named
+                            .filter(|_| !nested::driven_inputs(layer))
+                            .and_then(|k| {
+                                // A template's copy is named by its document alone.
+                                let inputs = layer.graph_inputs.as_ref().filter(|i| {
+                                    lumit_core::fx::effects::template::comp_of(i).is_none()
+                                });
+                                k.draw_key(doc, nested, st, inputs, (group?, frame_st, gain))
+                            }),
                         // Paint on a Precomp: stamped into the nested
                         // picture by the realiser, because a comp has no
                         // pixels until it is rendered. Collapse is already
@@ -5880,7 +5850,7 @@ impl GraphLower<'_> {
                 width: nested.width,
                 height: nested.height,
                 background: [0.0, 0.0, 0.0, 0.0],
-                draws,
+                draws: Arc::new(draws),
                 camera: Some(crate::track::camera_pose(self.doc, nested, self.t)),
                 key: None,
                 px_per_metre: nested.px_per_metre(self.t),
@@ -6850,6 +6820,7 @@ pub(crate) mod graph_boxes;
 mod matte_inputs;
 mod moments;
 pub(crate) mod motion_blur;
+mod nested;
 mod puppet_warp;
 mod reparent_position;
 mod repeats;

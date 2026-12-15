@@ -54,7 +54,7 @@ pub(super) fn picture_of(
             width: comp.width,
             height: comp.height,
             background: [0.0, 0.0, 0.0, 0.0],
-            draws,
+            draws: Arc::new(draws),
             camera,
             key: None,
             px_per_metre: comp.px_per_metre(t),
