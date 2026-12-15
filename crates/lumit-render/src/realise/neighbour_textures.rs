@@ -56,6 +56,50 @@ pub(super) fn one_at_a_time(l: &CompLayerDraw) -> bool {
 }
 
 impl super::Realiser<'_> {
+    pub(super) fn prepare_sources(&self, layers: &[CompLayerDraw]) {
+        use rayon::prelude::*;
+
+        if layers.len() < 2
+            || self
+                .profiler
+                .is_some_and(crate::profile::FrameProfiler::timing)
+            || crate::cancel::requested()
+        {
+            return;
+        }
+        let Some(flow) = self.flow.and_then(|f| f.try_borrow().ok()) else {
+            return;
+        };
+        let mut pending = Vec::new();
+        let mut names = std::collections::HashSet::new();
+        for layer in layers {
+            let DrawSource::Pixels { rgba, .. } = &layer.source else {
+                continue;
+            };
+            let Some(name) = rgba.name() else { continue };
+            if names.insert(name) && !flow.neighbours.kept.iter().any(|k| k.name == Some(name)) {
+                pending.push(rgba);
+            }
+        }
+        drop(flow);
+        if pending.len() < 2 {
+            return;
+        }
+        let _phase = lumit_gpu::GpuContext::trace_cpu_phase("shape batch");
+        for batch in pending.chunks(4) {
+            if crate::cancel::requested()
+                || self
+                    .ctx
+                    .ledger()
+                    .pressure(lumit_budget::Tier::Ram)
+                    .should_trim()
+            {
+                return;
+            }
+            batch.par_iter().for_each(|pixels| pixels.prepare());
+        }
+    }
+
     pub(super) fn raw_picture(&self, rgba: &Arc<Vec<u8>>, w: u32, h: u32) -> wgpu::Texture {
         self.kept_source(
             &Arc::clone(rgba).into(),
@@ -432,7 +476,14 @@ impl NeighbourTextures {
             return k.picture.clone();
         }
         let (w, h) = (read.0, read.1);
-        let picture = upload(pixels, w, h);
+        let picture = {
+            let bytes: &[u8] = {
+                let _raster = lumit_gpu::GpuContext::trace_cpu_phase("source pixels");
+                pixels
+            };
+            let _upload = lumit_gpu::GpuContext::trace_cpu_phase("source upload");
+            upload(bytes, w, h)
+        };
         // A frame nobody holds any more will never be asked for again.
         self.kept
             .retain(|k| k.name.is_some() || k.pixels.strong_count() > 0);

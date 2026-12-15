@@ -466,6 +466,12 @@ enum PictureData {
 }
 
 impl PicturePixels {
+    pub(crate) fn prepare(&self) {
+        if let PictureData::Generated(_, bytes) = &self.0 {
+            std::sync::LazyLock::force(bytes);
+        }
+    }
+
     pub(crate) fn generated(key: u128, make: MakePixels) -> Self {
         Self(PictureData::Generated(key, std::sync::LazyLock::new(make)))
     }

@@ -1530,10 +1530,6 @@ impl Realiser<'_> {
         }
     }
 
-    /// The adjustment layer's comp-space coverage (docs/06 §1.5): its mask
-    /// raster — white where the effects apply — placed by its transform,
-    // One more argument than clippy likes. The alternative is a struct that
-    // exists only to be unpacked at the single call site.
     #[allow(clippy::too_many_arguments)]
     /// Composite one adjustment-free run of draws; `seed` (a previous
     /// stage's output) replaces the cleared background when present.
@@ -1553,6 +1549,7 @@ impl Realiser<'_> {
         environment: Option<&lumit_gpu::fx::environment::EnvironmentLight>,
     ) -> wgpu::Texture {
         let (haze, layers) = crate::haze::peel(layers);
+        self.prepare_sources(layers);
         let in_space =
             camera.is_some_and(|c| c.dof.is_some()) || capture.is_some() || environment.is_some();
         let mut linear_textures: Vec<wgpu::Texture> = Vec::with_capacity(layers.len());

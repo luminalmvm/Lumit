@@ -2725,6 +2725,7 @@ dependencies = [
  "lumit-track",
  "lz4_flex",
  "png",
+ "rayon",
  "serde",
  "serde_json",
  "tempfile",
