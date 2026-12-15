@@ -96,7 +96,7 @@ pub(crate) fn allow_foreground(_broker: Option<u32>) {}
 ///
 /// It holds no lock and takes none, which is what lets the host wait on a
 /// deadline rather than on the plugin (docs/14 §1).
-pub(crate) fn read_loop(listener: Listener, tx: &mpsc::Sender<Incoming>) {
+pub(crate) fn read_loop(listener: Listener, tx: &mpsc::SyncSender<Incoming>) {
     let Ok(stream) = pipe::accept(&listener) else {
         let _ = tx.send(Incoming::Gone);
         return;
