@@ -525,13 +525,7 @@ fn one_turn(
                 // the frame the user is looking at keeps its old flare and
                 // is replaced the moment the new optics are ready.
                 republish_after_bake(state, stream);
-                let after = sharpen::fill_lull(state);
-                if after.is_none() {
-                    state.fill_exhausted = true;
-                }
-                let lull = state.last_request.elapsed()
-                    >= after.unwrap_or(std::time::Duration::from_millis(200));
-                if lull {
+                if state.last_request.elapsed() >= sharpen::fill_lull(state) {
                     // The numbers for the frame on screen, if a tier served
                     // it unmeasured — before the fill, so the column
                     // fills one idle turn after the picture.

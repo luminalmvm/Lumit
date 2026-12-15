@@ -319,12 +319,12 @@ pub(super) fn measure(state: &mut WorkerState) {
 }
 
 #[frb(ignore)]
-pub(super) fn fill_lull(state: &WorkerState) -> Option<Duration> {
+pub(super) fn fill_lull(state: &WorkerState) -> Duration {
     match &state.last_shown {
         Some((view, comp, _, scale)) => {
             crate::preview_size::fill_lull(comp.id, *view, *scale, revision(state).0)
         }
-        None => Some(Duration::from_millis(200)),
+        None => Duration::from_millis(200),
     }
 }
 

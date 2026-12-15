@@ -460,7 +460,7 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
             bgra,
             Some(revision),
         );
-        if !matches!(&outcome, Err(e) if *e != lumit_render::cancel::CANCELLED) {
+        if outcome.is_ok() {
             let cost = started.elapsed().as_secs_f64();
             crate::preview_size::observe_fill(comp_ref.id, state.view_id(), scale, revision, cost);
         }
