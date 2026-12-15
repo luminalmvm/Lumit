@@ -56,6 +56,18 @@ pub(super) fn one_at_a_time(l: &CompLayerDraw) -> bool {
 }
 
 impl super::Realiser<'_> {
+    pub(super) fn raw_picture(&self, rgba: &Arc<Vec<u8>>, w: u32, h: u32) -> wgpu::Texture {
+        self.kept_source(
+            rgba,
+            w,
+            h,
+            lumit_media::decode::PixelFormat::Srgb8,
+            &None,
+            true,
+            |bytes, w, h| self.engine.upload_srgb8(&self.ctx, bytes, w, h),
+        )
+    }
+
     pub(super) fn measure_below_flow(
         &self,
         l: &CompLayerDraw,

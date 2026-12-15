@@ -23,7 +23,6 @@ use crate::draw::{
     AccumulationBelow, CompLayerDraw, DofInputDraw, DrawSource, GraphDraw, GraphStep,
     LayerInputDraw, MatteDraw, TemporalBelow,
 };
-use crate::export::mask_rgba;
 use crate::placement::{drawn, own_placement, parent_world_placement, world_placement};
 use crate::realise::Realiser;
 use lumit_core::expression::ExpressionContext;
@@ -1585,6 +1584,9 @@ fn comp_walk(
             return None;
         }
 
+        let masked_solid = matches!(layer.kind, LayerKind::Solid { .. })
+            && layer.paint.is_empty()
+            && !outlines_only();
         let raw = match &layer.kind {
             // Neither kind has pixels of its own. An Adjustment layer is a
             // pass-through until its effect stack exists; a Null never draws at
@@ -1657,7 +1659,13 @@ fn comp_walk(
                     && shading::shading_lights(comp, layer, t_comp, &context).is_empty();
                 let (tw, th) = if plain { (8, 8) } else { (sd.width, sd.height) };
                 (
-                    kept_raster::solid(sd.colour, tw, th),
+                    kept_raster::solid(
+                        sd.colour,
+                        tw,
+                        th,
+                        if masked_solid { &layer.masks } else { &[] },
+                        lt,
+                    ),
                     tw,
                     th,
                     (sd.width as f32, sd.height as f32),
@@ -1716,7 +1724,7 @@ fn comp_walk(
                 }
                 lumit_media::decode::PixelFormat::LinearF32 => !layer.masks.is_empty(),
             };
-            if !layer.paint.is_empty() || gated {
+            if !masked_solid && (!layer.paint.is_empty() || gated) {
                 let (masks, paint) = kept_raster::moved_art(layer, origin_of(layer.id, lt));
                 let rgba = Arc::make_mut(&mut rgba);
                 // Paint first, masks second: a stroke is part of the layer's
@@ -4521,17 +4529,11 @@ fn comp_walk(
                     display_blend: false,
                     blend,
                     mask_cov: (native && !coverage_layer.masks.is_empty()).then(|| {
-                        (
-                            mask_rgba(&lumit_core::mask::combined_coverage(
-                                &coverage_layer.masks,
-                                coverage_comp.width,
-                                coverage_comp.height,
-                                f64::from(coverage_comp.width),
-                                f64::from(coverage_comp.height),
-                                coverage_time,
-                            )),
+                        kept_raster::coverage(
+                            &coverage_layer.masks,
                             coverage_comp.width,
                             coverage_comp.height,
+                            coverage_time,
                         )
                     }),
                     pre: if native {
@@ -4826,18 +4828,7 @@ fn comp_walk(
                             || matches!(layer.kind, LayerKind::Precomp { .. })) =>
                 {
                     let (w, h) = (natural.0 as u32, natural.1 as u32);
-                    Some((
-                        mask_rgba(&lumit_core::mask::combined_coverage(
-                            &layer.masks,
-                            w,
-                            h,
-                            f64::from(w),
-                            f64::from(h),
-                            lt,
-                        )),
-                        w,
-                        h,
-                    ))
+                    Some(kept_raster::coverage(&layer.masks, w, h, lt))
                 }
                 _ => None,
             },

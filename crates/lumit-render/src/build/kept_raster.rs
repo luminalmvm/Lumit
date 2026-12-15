@@ -57,7 +57,17 @@ fn kept(name: u128, make: impl FnOnce() -> KeptRaster) -> Arc<KeptRaster> {
     crate::extrude::kept(&RASTERS, RASTER_BYTES, name, make)
 }
 
-pub(super) fn solid(colour: LinearColour, tw: u32, th: u32) -> Arc<Vec<u8>> {
+pub(super) fn coverage(masks: &[Mask], w: u32, h: u32, t: f64) -> (Arc<Vec<u8>>, u32, u32) {
+    (solid(LinearColour([1.0; 4]), w, h, masks, t), w, h)
+}
+
+pub(super) fn solid(
+    colour: LinearColour,
+    tw: u32,
+    th: u32,
+    masks: &[Mask],
+    t: f64,
+) -> Arc<Vec<u8>> {
     let mut h = blake3::Hasher::new();
     h.update(b"solid/1/");
     for ch in colour.0 {
@@ -65,12 +75,16 @@ pub(super) fn solid(colour: LinearColour, tw: u32, th: u32) -> Arc<Vec<u8>> {
     }
     h.update(&tw.to_le_bytes());
     h.update(&th.to_le_bytes());
+    if !masks.is_empty() {
+        h.update(&lumit_core::mask::coverage_key(masks, tw, th, 1.0, 1.0, t).to_le_bytes());
+    }
     let raster = kept(name_of(&h), || KeptRaster {
-        rgba: Arc::new(lumit_core::pixels::px_tile(
-            &lumit_core::pixels::solid_rgba(colour),
-            tw,
-            th,
-        )),
+        rgba: {
+            let mut px =
+                lumit_core::pixels::px_tile(&lumit_core::pixels::solid_rgba(colour), tw, th);
+            lumit_core::mask::apply_masks(&mut px, tw, th, f64::from(tw), f64::from(th), masks, t);
+            Arc::new(px)
+        },
         w: tw,
         h: th,
         natural: (tw as f32, th as f32),

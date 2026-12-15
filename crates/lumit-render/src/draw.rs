@@ -616,7 +616,7 @@ pub struct CompLayerDraw {
     pub display_blend: bool,
     /// Layer-space mask coverage (white RGBA, alpha = coverage) for
     /// GPU-sourced layers — Precomps, whose pixels never exist CPU-side.
-    pub mask_cov: Option<(Vec<u8>, u32, u32)>,
+    pub mask_cov: Option<(std::sync::Arc<Vec<u8>>, u32, u32)>,
     /// Parent placement for layers spliced out of a collapsed Precomp
     /// (docs/06 §1.4): multiplied in front of this draw's own placement so
     /// content is resampled once, never twice. From lumit_gpu::composite::place_matrix.

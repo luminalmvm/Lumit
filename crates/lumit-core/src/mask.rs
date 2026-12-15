@@ -1042,7 +1042,7 @@ static COVERAGE_MEMO: std::sync::Mutex<Vec<(u128, Vec<u8>)>> = std::sync::Mutex:
 /// evaluated at `t` — so two times where nothing about the masks differs name
 /// the same bytes, and any moved vertex, feather, opacity, order or size names
 /// different ones.
-fn coverage_key(masks: &[Mask], w: u32, h: u32, sx: f64, sy: f64, t: f64) -> u128 {
+pub fn coverage_key(masks: &[Mask], w: u32, h: u32, sx: f64, sy: f64, t: f64) -> u128 {
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"maskcov/1");
     hasher.update(&w.to_le_bytes());

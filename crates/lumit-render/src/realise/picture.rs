@@ -96,12 +96,10 @@ impl Realiser<'_> {
         height: u32,
         l: &CompLayerDraw,
     ) -> wgpu::Texture {
-        let white = [255u8, 255, 255, 255];
-        let (rgba, w, h): (&[u8], u32, u32) = match &l.mask_cov {
-            Some((rgba, w, h)) => (rgba, *w, *h),
-            None => (&white, 1, 1),
+        let src = match &l.mask_cov {
+            Some((rgba, w, h)) => self.raw_picture(rgba, *w, *h),
+            None => self.engine.upload_srgb8(&self.ctx, &[255; 4], 1, 1),
         };
-        let src = self.engine.upload_srgb8(&self.ctx, rgba, w, h);
         let linear = self.engine.linearise(&self.ctx, &src);
         let cam_mat = camera.map(|pose| crate::export::camera_mat(width, height, pose));
         let matte_tex = l
@@ -358,8 +356,7 @@ impl Realiser<'_> {
                 // linearise pass was asking it for anyway, so the picture
                 // is the same one and the working-format copy is never
                 // made.
-                let upload = |rgba: &[u8], w, h| self.engine.upload_srgb8(&self.ctx, rgba, w, h);
-                self.kept_source(rgba, *tex_w, *tex_h, *format, colour_space, true, upload)
+                self.raw_picture(rgba, *tex_w, *tex_h)
             }
             DrawSource::Pixels {
                 rgba,
