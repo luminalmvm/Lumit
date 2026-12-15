@@ -802,7 +802,7 @@
   "crates/lumit-core/src/shape/modifier.rs": 171,
   "crates/lumit-core/src/shape/modifier_tests.rs": 10,
   "crates/lumit-core/src/shape/primitive.rs": 21,
-  "crates/lumit-core/src/shape/raster.rs": 150,
+  "crates/lumit-core/src/shape/raster.rs": 149,
   "crates/lumit-core/src/shape/solid.rs": 10,
   "crates/lumit-core/src/shared.rs": 122,
   "crates/lumit-core/src/shown_size.rs": 36,

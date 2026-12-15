@@ -649,8 +649,8 @@ impl Ramp {
         self.shape == RampShape::Along
     }
 
-    /// The colour at a pixel centre, `[r, g, b]` encoded and the alpha 0..1.
-    pub(super) fn at(&self, x: f64, y: f64) -> ([u8; 3], f32) {
+    #[inline]
+    pub(super) fn at(&self, x: f64, y: f64) -> [u8; 4] {
         let (dx, dy) = (x - self.start.0, y - self.start.1);
         // The Gradient effect's two readings (docs/08 §3.35): linear projects
         // onto the axis, radial measures how far out you are with the end
@@ -683,10 +683,12 @@ impl Ramp {
     }
 
     /// The colour `u` of the way along the ramp, 0..1.
-    pub(super) fn at_place(&self, u: f64) -> ([u8; 3], f32) {
-        let i = (u.clamp(0.0, 1.0) * (RAMP_STEPS - 1) as f64).round() as usize;
-        let c = self.lut[i.min(RAMP_STEPS - 1)];
-        ([c[0], c[1], c[2]], f32::from(c[3]) / 255.0)
+    #[inline]
+    pub(super) fn at_place(&self, u: f64) -> [u8; 4] {
+        let v = u.clamp(0.0, 1.0) * (RAMP_STEPS - 1) as f64;
+        let whole = v as u32;
+        let i = whole + u32::from(v - f64::from(whole) >= 0.5);
+        self.lut[(i as usize).min(RAMP_STEPS - 1)]
     }
 }
 

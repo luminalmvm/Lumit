@@ -142,11 +142,15 @@ pub(super) fn paint_ramped(
             continue;
         }
         let (x, y) = (i % w, i / w);
-        let (colour, alpha) = match &field {
+        let [r, g, b, a] = match &field {
             Some(field) => ramp.at_place(field.place(x, y)),
             None => ramp.at(x as f64 + 0.5, y as f64 + 0.5),
         };
-        over(px, colour, f32::from(m[3]) / 255.0 * alpha);
+        over(
+            px,
+            [r, g, b],
+            f32::from(m[3]) / 255.0 * (f32::from(a) / 255.0),
+        );
     }
 }
 

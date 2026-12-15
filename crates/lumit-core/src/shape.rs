@@ -724,8 +724,7 @@ pub fn rasterise_contents_in(
                     &joined
                 };
                 let ramp = item.ramp_at(t, &to_box, (sx, sy), (display, project), &fill_table);
-                let [r, g, b, a] = crate::pixels::solid_rgba(fill);
-                let solid = ([r, g, b], f32::from(a) / 255.0);
+                let solid = crate::pixels::solid_rgba(fill);
                 crate::mask::scan::paint::<4>(
                     filled,
                     (w, h),
@@ -733,10 +732,15 @@ pub fn rasterise_contents_in(
                     true,
                     &mut rgba,
                     |px, x, y, c| {
-                        let (colour, alpha) = ramp
+                        let [r, g, b, a] = ramp
                             .as_ref()
                             .map_or(solid, |ramp| ramp.at(x as f64 + 0.5, y as f64 + 0.5));
-                        over(px, colour, (f32::from(c) / 255.0) * opacity * alpha);
+                        if c == 255 && opacity == 1.0 && a != 0 && (a == 255 || px[3] == 0) {
+                            px.copy_from_slice(&[r, g, b, a]);
+                        } else {
+                            let alpha = (f32::from(c) / 255.0) * opacity * (f32::from(a) / 255.0);
+                            over(px, [r, g, b], alpha);
+                        }
                     },
                 );
             }
