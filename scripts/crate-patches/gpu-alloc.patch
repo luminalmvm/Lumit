@@ -63,6 +63,26 @@
              array: Vec::new(),
 +            reserved: 0,
              counter: 0,
+@@ -56,12 +58,9 @@
+     pub fn get_block(&mut self, align_mask: u64, size: u64) -> Option<FreeListBlock<M>> {
+-        let (index, _) = self.array.iter().enumerate().rev().find(|(_, region)| {
+-            match region.end.checked_sub(size) {
+-                Some(start) => {
+-                    let aligned_start = align_down(start, align_mask);
+-                    aligned_start >= region.start
+-                }
+-                None => false,
+-            }
+-        })?;
+-
++        let (index, _) = self.array.iter().enumerate()
++            .filter(|(_, region)| {
++                region.end.checked_sub(size).is_some_and(|start| {
++                    align_down(start, align_mask) >= region.start
++                })
++            })
++            .min_by_key(|(_, region)| region.end - region.start)?;
+         Some(self.get_block_at(index, align_mask, size))
 @@ -144,3 +146,3 @@
 
 -    pub fn drain(&mut self, keep_last: bool) -> Option<impl Iterator<Item = (M, u64)> + '_> {
