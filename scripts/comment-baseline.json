@@ -1445,7 +1445,7 @@
   "crates/lumit-render/src/export_presets.rs": 43,
   "crates/lumit-render/src/extrude.rs": 62,
   "crates/lumit-render/src/frames.rs": 18,
-  "crates/lumit-render/src/fxops.rs": 608,
+  "crates/lumit-render/src/fxops.rs": 594,
   "crates/lumit-render/src/fxops/combine.rs": 17,
   "crates/lumit-render/src/fxops/layer_input.rs": 29,
   "crates/lumit-render/src/fxops/nested.rs": 6,

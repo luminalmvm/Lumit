@@ -33,12 +33,23 @@ impl AuxiliaryTextures {
     }
 }
 
+pub(super) struct Keys {
+    pub(super) full: u128,
+    first: Option<u128>,
+}
+
+fn digest(hash: &blake3::Hasher) -> u128 {
+    let mut bytes = [0; 16];
+    bytes.copy_from_slice(&hash.finalize().as_bytes()[..16]);
+    u128::from_le_bytes(bytes)
+}
+
 pub(super) fn key(
     stack: &ResolvedStack,
     raster: (u32, u32),
     premultiplied: bool,
     self_contained: bool,
-) -> Option<u128> {
+) -> Option<Keys> {
     if !self_contained {
         return None;
     }
@@ -46,7 +57,8 @@ pub(super) fn key(
     hash.update(&raster.0.to_le_bytes());
     hash.update(&raster.1.to_le_bytes());
     hash.update(&[u8::from(premultiplied)]);
-    for op in stack.iter() {
+    let mut first = None;
+    for (i, op) in stack.iter().enumerate() {
         let name = op.def.schema().match_name;
         if name.starts_with(OFX_MATCH_PREFIX) || name == "custom_shader" {
             return None;
@@ -64,57 +76,85 @@ pub(super) fn key(
         op.feed_hash(&mut |bytes| {
             hash.update(bytes);
         });
+        if i == 0 && stack.len() > 1 && matches!(name, "blur" | "directional_blur" | "radial_blur")
+        {
+            first = Some(digest(&hash));
+        }
     }
-    let mut bytes = [0; 16];
-    bytes.copy_from_slice(&hash.finalize().as_bytes()[..16]);
-    Some(u128::from_le_bytes(bytes))
+    Some(Keys {
+        full: digest(&hash),
+        first,
+    })
+}
+
+pub(crate) struct Picture<'a> {
+    flow: &'a std::cell::RefCell<super::CompositeFlow>,
+    source: &'a wgpu::Texture,
+    key: u128,
+}
+
+impl Picture<'_> {
+    pub(crate) fn held(&self) -> Option<wgpu::Texture> {
+        let mut state = self.flow.try_borrow_mut().ok()?;
+        let held = &mut state.auxiliary_textures;
+        let entry = held
+            .entries
+            .iter_mut()
+            .find(|e| e.source == *self.source && e.key == self.key)?;
+        entry.used = held.frame;
+        Some(entry.picture.clone())
+    }
+
+    pub(crate) fn keep(&self, ctx: &lumit_gpu::GpuContext, result: &wgpu::Texture) -> bool {
+        if ctx.vram_pressure().should_trim() || crate::cancel::requested() || result == self.source
+        {
+            return false;
+        }
+        let Ok(mut state) = self.flow.try_borrow_mut() else {
+            return false;
+        };
+        let held = &mut state.auxiliary_textures;
+        let bytes = lumit_gpu::texture_bytes(result.format(), result.width(), result.height());
+        if held.bytes.saturating_add(bytes) > MAX_BYTES {
+            return false;
+        }
+        let Some(room) = ctx.ledger().try_reserve(lumit_budget::Tier::Vram, bytes) else {
+            return false;
+        };
+        held.bytes += bytes;
+        held.entries.push(Kept {
+            source: self.source.clone(),
+            key: self.key,
+            picture: result.clone(),
+            room,
+            used: held.frame,
+        });
+        true
+    }
 }
 
 impl Realiser<'_> {
     pub(super) fn fold_auxiliary(
         &self,
-        key: Option<u128>,
+        key: Option<Keys>,
         source: wgpu::Texture,
-        make: impl FnOnce(wgpu::Texture) -> wgpu::Texture,
+        make: impl FnOnce(wgpu::Texture, Option<&Picture<'_>>) -> wgpu::Texture,
     ) -> wgpu::Texture {
         let Some((flow, key)) = self.flow.zip(key).filter(|_| self.profiler.is_none()) else {
-            return make(source);
+            return make(source, None);
         };
-        if let Ok(mut state) = flow.try_borrow_mut() {
-            let held = &mut state.auxiliary_textures;
-            if let Some(entry) = held
-                .entries
-                .iter_mut()
-                .find(|entry| entry.source == source && entry.key == key)
-            {
-                entry.used = held.frame;
-                return entry.picture.clone();
-            }
+        let picture = |key| Picture {
+            flow,
+            source: &source,
+            key,
+        };
+        let output = picture(key.full);
+        if let Some(held) = output.held() {
+            return held;
         }
-        let result = make(source.clone());
-        if self.ctx.vram_pressure().should_trim() || crate::cancel::requested() {
-            return result;
-        }
-        if let Ok(mut state) = flow.try_borrow_mut() {
-            let held = &mut state.auxiliary_textures;
-            let bytes = lumit_gpu::texture_bytes(result.format(), result.width(), result.height());
-            if held.bytes.saturating_add(bytes) <= MAX_BYTES {
-                if let Some(room) = self
-                    .ctx
-                    .ledger()
-                    .try_reserve(lumit_budget::Tier::Vram, bytes)
-                {
-                    held.bytes += bytes;
-                    held.entries.push(Kept {
-                        source,
-                        key,
-                        picture: result.clone(),
-                        room,
-                        used: held.frame,
-                    });
-                }
-            }
-        }
+        let first = key.first.map(picture);
+        let result = make(source.clone(), first.as_ref());
+        output.keep(&self.ctx, &result);
         result
     }
 }

@@ -33,6 +33,7 @@ fn reusable_matte(matte: &MatteDraw) -> Option<u128> {
             && matte.mask_paths.is_empty()
             && matte.points_schedules.is_empty(),
     )
+    .map(|key| key.full)
 }
 
 fn same_matte_raster(a: &MatteDraw, b: &MatteDraw) -> bool {
@@ -221,7 +222,7 @@ impl Realiser<'_> {
                     && d.mask_paths.is_empty()
                     && d.points_schedules.is_empty(),
             );
-            self.fold_auxiliary(key, linear, |linear| {
+            self.fold_auxiliary(key, linear, |linear, auxiliary| {
                 let linear = if premultiplied {
                     linear
                 } else {
@@ -242,6 +243,7 @@ impl Realiser<'_> {
                     })
                     .collect();
                 let side = crate::fxops::Side {
+                    auxiliary,
                     roto: &roto,
                     planes: &planes,
                     late: None,
@@ -335,7 +337,7 @@ impl Realiser<'_> {
                     && m.mask_paths.is_empty()
                     && m.points_schedules.is_empty(),
             );
-            self.fold_auxiliary(key, linear, |linear| {
+            self.fold_auxiliary(key, linear, |linear, auxiliary| {
                 let linear = if premultiplied {
                     linear
                 } else {
@@ -356,6 +358,7 @@ impl Realiser<'_> {
                     })
                     .collect();
                 let side = crate::fxops::Side {
+                    auxiliary,
                     roto: &roto,
                     planes: &planes,
                     late: None,

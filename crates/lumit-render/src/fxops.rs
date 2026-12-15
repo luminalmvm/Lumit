@@ -571,6 +571,7 @@ pub struct LayerPicture {
 /// second such list wanted the same treatment, and the planes tier is it.
 #[derive(Default, Clone, Copy)]
 pub struct Side<'a> {
+    pub(crate) auxiliary: Option<&'a crate::realise::auxiliary_cache::Picture<'a>>,
     /// One slot per `roto_brush` op, holding the matte its propagation filed
     /// for this layer's source frame.
     pub roto: &'a [Option<Tex>],
@@ -586,6 +587,7 @@ pub struct Side<'a> {
 
 impl Side<'static> {
     pub const NONE: Side<'static> = Side {
+        auxiliary: None,
         roto: &[],
         planes: &[],
         late: None,
@@ -876,20 +878,14 @@ pub fn run_ops(
             }
         }
     }
-    // Whether the pictures this walk makes are going into the cache. One that
-    // is filed is read again on a later frame, so it is never handed back to
-    // the frame's texture pool; one that is not is dead the moment the op after
-    // it has read it.
-    //
-    // **Under pressure it is nobody's**: the first rung of the degradation
-    // ladder (docs/13 §4) is "pause background cache fill", and an
-    // intermediate is kept for the seconds between two edits of the same
-    // stack — worth having, never worth the last of the card. Lookups are
-    // untouched, because what is already held is free to read. The picture
-    // that comes out is the same either way, which is what lets this be
-    // decided on the memory the machine happens to have: a cache is invisible
-    // by construction, and steps that are *not* (the resolution tier, the flow
-    // swap) stay off this path and out of export entirely.
+    if start == 0 && held_limit != 0 {
+        if let Some(held) = side.auxiliary.and_then(|picture| picture.held()) {
+            w = held.width();
+            h = held.height();
+            tex = held;
+            start = 1;
+        }
+    }
     let filing = cache.is_some_and(|(store, _)| store.borrow().files())
         && !ctx.vram_pressure().should_trim();
     let wanted: Vec<bool> = match cache {
@@ -1633,7 +1629,11 @@ pub fn run_ops(
         // is ever offered: never the layer's source, never one the cache gave us
         // or is about to take, and never one an op passed straight through.
         let done_with = spent.take();
-        if !queueing && tex != given && !keep {
+        if !queueing
+            && tex != given
+            && !keep
+            && !(i == 0 && side.auxiliary.is_some_and(|p| p.keep(ctx, &tex)))
+        {
             spent = Some(tex.clone());
         }
         if let Some(done_with) = done_with {

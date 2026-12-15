@@ -522,7 +522,7 @@ impl Realiser<'_> {
                         .chain(&l.dof_inputs)
                         .all(|slot| matches!(slot, crate::draw::LayerInputDraw::Absent)),
             );
-            self.fold_auxiliary(key, tex, |tex| {
+            self.fold_auxiliary(key, tex, |tex, _| {
                 let tex = if l.premultiplied() {
                     tex
                 } else {
@@ -679,6 +679,7 @@ impl Realiser<'_> {
                     self.late_clones(l.dof_inputs.get(slot), points, w, h, l.natural_size)
                 };
                 let side = crate::fxops::Side {
+                    auxiliary: None,
                     neighbour: one_by_one
                         .then_some(&fetch as &dyn Fn(i32) -> Option<wgpu::Texture>),
                     roto: &roto_mattes,
