@@ -162,11 +162,7 @@ impl Playback {
             let pending = self.pending_pictures();
             if let Some(due) = self.next_present_due {
                 for (frame, picture) in self.ring.iter_mut().skip(pending) {
-                    if !picture
-                        .staged
-                        .as_ref()
-                        .is_some_and(|image| image.is_ready())
-                    {
+                    if picture.staged.is_none() {
                         break;
                     }
                     if self.presenter.is_none() {

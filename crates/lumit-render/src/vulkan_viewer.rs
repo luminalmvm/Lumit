@@ -4,7 +4,7 @@ use lumit_gpu::pipeline_cache::DevicePipelines as _;
 use lumit_gpu::GpuContext;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Condvar, LazyLock, Mutex, Weak};
+use std::sync::{Arc, Condvar, LazyLock, Mutex, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
 static NEXT_TOKEN: AtomicU64 = AtomicU64::new(1);
@@ -32,15 +32,33 @@ struct Published {
     ready: u64,
 }
 
+#[derive(Default)]
+struct Completion {
+    done: AtomicBool,
+    presenter: OnceLock<std::thread::Thread>,
+}
+
 pub struct StagedFrame {
     mailbox: Weak<Mailbox>,
     token: u64,
     frame: Arc<Published>,
-    complete: Arc<AtomicBool>,
+    complete: Arc<Completion>,
 }
 
 impl StagedFrame {
     pub fn wait_for_viewer(&self, timeout: Duration, cancelled: impl Fn() -> bool) -> bool {
+        if !self.is_ready() {
+            self.complete.presenter.get_or_init(std::thread::current);
+            while !self.is_ready() {
+                if cancelled() {
+                    return false;
+                }
+                std::thread::park_timeout(Duration::from_millis(5));
+            }
+            if cancelled() {
+                return false;
+            }
+        }
         let Some(mailbox) = self.mailbox.upgrade() else {
             return true;
         };
@@ -100,7 +118,7 @@ impl StagedFrame {
     }
 
     pub fn is_ready(&self) -> bool {
-        self.complete.load(Ordering::Acquire)
+        self.complete.done.load(Ordering::Acquire)
     }
 }
 struct Mailbox {
@@ -429,10 +447,13 @@ impl Viewer {
         mark("submit", self.token, ready, 0);
         self.value = ready;
         let submitted = Arc::clone(&self.timeline);
-        let complete = Arc::new(AtomicBool::new(false));
+        let complete = Arc::new(Completion::default());
         let signalled = Arc::clone(&complete);
         ctx.queue.on_submitted_work_done(move || {
-            signalled.store(true, Ordering::Release);
+            signalled.done.store(true, Ordering::Release);
+            if let Some(presenter) = signalled.presenter.get() {
+                presenter.unpark();
+            }
             drop(submitted);
         });
         let frame = Arc::new(Published {
