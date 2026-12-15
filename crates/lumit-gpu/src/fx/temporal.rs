@@ -450,9 +450,33 @@ impl FxEngine {
         h: u32,
         scale: f32,
     ) -> wgpu::Texture {
+        let params = MbTileParams {
+            tile: MB_TILE as i32,
+            vector_scale: scale,
+            _pad: [0; 2],
+        };
+        self.dispatch_field(
+            ctx,
+            vectors,
+            [w, h],
+            &self.mb_vectors,
+            bytemuck::bytes_of(&params),
+            "fx-mb-vectors-field",
+        )
+    }
+
+    pub(super) fn dispatch_field(
+        &self,
+        ctx: &GpuContext,
+        source: &wgpu::Texture,
+        [w, h]: [u32; 2],
+        pipeline: &wgpu::ComputePipeline,
+        params: &[u8],
+        name: &str,
+    ) -> wgpu::Texture {
         use wgpu::util::DeviceExt;
         let field = ctx.device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("fx-mb-vectors-field"),
+            label: Some(name),
             size: wgpu::Extent3d {
                 width: w.max(1),
                 height: h.max(1),
@@ -470,22 +494,18 @@ impl FxEngine {
         let ubuf = ctx
             .device
             .create_buffer_init(&wgpu::util::BufferInitDescriptor {
-                label: Some("fx-mb-vectors-params"),
-                contents: bytemuck::bytes_of(&MbTileParams {
-                    tile: MB_TILE as i32,
-                    vector_scale: scale,
-                    _pad: [0; 2],
-                }),
+                label: Some(name),
+                contents: params,
                 usage: wgpu::BufferUsages::UNIFORM,
             });
         let view = |t: &wgpu::Texture| t.create_view(&Default::default());
         let bind = ctx.device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("fx-mb-vectors-bind"),
+            label: Some(name),
             layout: &self.mb_tile_layout,
             entries: &[
                 wgpu::BindGroupEntry {
                     binding: 0,
-                    resource: wgpu::BindingResource::TextureView(&view(vectors)),
+                    resource: wgpu::BindingResource::TextureView(&view(source)),
                 },
                 wgpu::BindGroupEntry {
                     binding: 1,
@@ -497,13 +517,13 @@ impl FxEngine {
                 },
             ],
         });
-        let mut enc = ctx.encoder("fx-mb-vectors-enc");
+        let mut enc = ctx.encoder(name);
         {
             let mut cpass = enc.begin_compute_pass(&wgpu::ComputePassDescriptor {
-                label: Some("fx-mb-vectors-pass"),
+                label: Some(name),
                 timestamp_writes: None,
             });
-            cpass.set_pipeline(&self.mb_vectors);
+            cpass.set_pipeline(pipeline);
             cpass.set_bind_group(0, &bind, &[]);
             cpass.dispatch_workgroups(w.div_ceil(8), h.div_ceil(8), 1);
         }

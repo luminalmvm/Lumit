@@ -428,7 +428,20 @@ impl FxEngine {
         let ripple_mod = module(include_str!("../fx_ripple.wgsl"), "fx-ripple");
         let wave_warp_mod = module(include_str!("../fx_wavewarp.wgsl"), "fx-wave-warp");
         let bezier_warp_mod = module(include_str!("../fx_bezierwarp.wgsl"), "fx-bezier-warp");
-        let mesh_warp_mod = module(include_str!("../fx_meshwarp.wgsl"), "fx-mesh-warp");
+        let mesh_warp_mod = module(
+            concat!(
+                include_str!("../fx_meshwarp.wgsl"),
+                include_str!("../fx_mesh_sample.wgsl")
+            ),
+            "fx-mesh-warp",
+        );
+        let mesh_field_mod = module(
+            concat!(
+                include_str!("../fx_meshwarp.wgsl"),
+                include_str!("../fx_mesh_field.wgsl")
+            ),
+            "fx-mesh-field",
+        );
         let warp_mod = module(include_str!("../fx_warp.wgsl"), "fx-warp");
         let roughen_edges_mod = module(
             concat!(
@@ -787,6 +800,9 @@ impl FxEngine {
             wave_warp,
             bezier_warp,
             mesh_warp,
+            mesh_field: pipeline_on(&mb_tile_pl, &mesh_field_mod, "fx-mesh-field", "mesh_field"),
+            mesh_sample: pipeline(&mesh_warp_mod, "fx-mesh-sample", "mesh_sample"),
+            mesh_fields: Default::default(),
             warp,
             roughen_edges,
             median,

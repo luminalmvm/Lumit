@@ -10558,24 +10558,23 @@ fn wgsl_mesh_warp_matches_the_cpu_oracle() {
     ] {
         let mut cpu = img.clone();
         mesh_warp(&mut cpu, w, h, &m);
-        let out = fx.mesh_warp(
-            &ctx,
-            &tex,
-            w,
-            h,
-            None,
-            &MeshWarpOp {
-                rows: m.rows,
-                columns: m.columns,
-                pts: m.pts.clone(),
-                hs: m.hs.clone(),
-                vs: m.vs.clone(),
-                steps: m.steps,
-                mix: m.mix,
-                frame: m.frame,
-            },
-        );
-        let gpu = readback_linear_f32(&ctx, &out, w, h).unwrap();
+        let op = MeshWarpOp {
+            rows: m.rows,
+            columns: m.columns,
+            pts: m.pts,
+            hs: m.hs,
+            vs: m.vs,
+            steps: m.steps,
+            mix: m.mix,
+            frame: m.frame,
+        };
+        let draw = || {
+            let out = fx.mesh_warp(&ctx, &tex, w, h, None, &op);
+            readback_linear_f32(&ctx, &out, w, h).unwrap()
+        };
+        let gpu = draw();
+        assert_eq!(gpu, draw(), "{name} first field");
+        assert_eq!(gpu, draw(), "{name} reused field");
         let worst = worst_diff(&cpu, &gpu);
         eprintln!("mesh_warp {name}: worst {worst}");
         assert!(worst < 2e-2, "{name}: worst diff {worst}");
