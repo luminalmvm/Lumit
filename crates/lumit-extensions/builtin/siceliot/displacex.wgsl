@@ -178,6 +178,9 @@ fn dx_sigma() -> f32 {
 }
 
 fn map_h(uv: vec2<f32>) -> vec4<f32> {
+    if (p.softness <= 0.0) {
+        return vec4<f32>(0.0);
+    }
     let size = lumit_size() * 0.5;
     let sigma = dx_sigma();
     let reach = sigma * 3.0;
@@ -193,6 +196,9 @@ fn map_h(uv: vec2<f32>) -> vec4<f32> {
 }
 
 fn map_v(uv: vec2<f32>) -> vec4<f32> {
+    if (p.softness <= 0.0) {
+        return vec4<f32>(0.0);
+    }
     let size = lumit_size() * 0.5;
     let sigma = dx_sigma();
     let reach = sigma * 3.0;
