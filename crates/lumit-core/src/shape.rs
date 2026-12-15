@@ -766,31 +766,22 @@ pub fn rasterise_contents_in(
                         .collect();
                     &joined
                 };
-                let coverage = crate::mask::rasterise_paths(filled, w, h, sx, sy, true);
-                match item.ramp_at(t, &to_box, (sx, sy), (display, project)) {
-                    None => {
-                        let colour = crate::pixels::solid_rgba(fill);
-                        let alpha = f32::from(colour[3]) / 255.0;
-                        for (px, c) in rgba.chunks_exact_mut(4).zip(coverage) {
-                            over(
-                                px,
-                                [colour[0], colour[1], colour[2]],
-                                (f32::from(c) / 255.0) * opacity * alpha,
-                            );
-                        }
-                    }
-                    Some(ramp) => {
-                        for (i, (px, c)) in rgba.chunks_exact_mut(4).zip(coverage).enumerate() {
-                            if c == 0 {
-                                continue;
-                            }
-                            let (x, y) =
-                                ((i % w as usize) as f64 + 0.5, (i / w as usize) as f64 + 0.5);
-                            let (colour, alpha) = ramp.at(x, y);
-                            over(px, colour, (f32::from(c) / 255.0) * opacity * alpha);
-                        }
-                    }
-                }
+                let ramp = item.ramp_at(t, &to_box, (sx, sy), (display, project));
+                let [r, g, b, a] = crate::pixels::solid_rgba(fill);
+                let solid = ([r, g, b], f32::from(a) / 255.0);
+                crate::mask::scan::paint::<4>(
+                    filled,
+                    (w, h),
+                    (sx, sy),
+                    true,
+                    &mut rgba,
+                    |px, x, y, c| {
+                        let (colour, alpha) = ramp
+                            .as_ref()
+                            .map_or(solid, |ramp| ramp.at(x as f64 + 0.5, y as f64 + 0.5));
+                        over(px, colour, (f32::from(c) / 255.0) * opacity * alpha);
+                    },
+                );
             }
 
             let width = item.stroke_width.value_at(t);

@@ -748,7 +748,7 @@
   "crates/lumit-core/src/linalg.rs": 13,
   "crates/lumit-core/src/lut.rs": 107,
   "crates/lumit-core/src/markers.rs": 56,
-  "crates/lumit-core/src/mask.rs": 427,
+  "crates/lumit-core/src/mask.rs": 420,
   "crates/lumit-core/src/mesh_shape.rs": 11,
   "crates/lumit-core/src/mesh_shape/build.rs": 35,
   "crates/lumit-core/src/mixer.rs": 15,

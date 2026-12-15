@@ -340,6 +340,15 @@ pub(crate) fn over(px: &mut [u8], rgb: [u8; 3], a: f32) {
     if a <= 0.0 {
         return;
     }
+    if a == 1.0 || (px[3] == 0 && a >= f32::MIN_POSITIVE * 255.0) {
+        px[..3].copy_from_slice(&rgb);
+        px[3] = if a == 1.0 {
+            255
+        } else {
+            (a * 255.0).round() as u8
+        };
+        return;
+    }
     let dst_a = f32::from(px[3]) / 255.0;
     let out_a = a + dst_a * (1.0 - a);
     if out_a <= 0.0 {
