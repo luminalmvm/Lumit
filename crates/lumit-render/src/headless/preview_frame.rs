@@ -342,6 +342,9 @@ impl HeadlessRenderer {
             let _ = crate::cancel::drawn_short();
             let over_before = self.gpu.frames_over_budget();
             let compositing = lumit_gpu::GpuContext::trace_cpu_phase("composite");
+            if !stores_pictures {
+                parts.fx_cache.borrow_mut().share_nested(keys.repeated());
+            }
             let linear = realiser.realise_region(
                 Some(crate::track::camera_pose(doc, comp, t)),
                 cw,
@@ -351,6 +354,7 @@ impl HeadlessRenderer {
                 roi,
                 self.ground,
             );
+            parts.fx_cache.borrow_mut().finish_nested();
             drop(compositing);
             if let Some(over) = self.skipped_over_budget(over_before) {
                 break 'frame Err(over.to_string());

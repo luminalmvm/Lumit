@@ -288,6 +288,7 @@ pub struct FxCache {
     carried: std::collections::HashMap<u128, Tex>,
     ahead: std::collections::HashMap<u128, Tex>,
     ahead_bytes: usize,
+    in_frame: Option<nested::InFrame>,
     /// The planes tier's uploaded textures, by (effect instance, source
     /// frame, run) (docs/impl/addons.md §6.1).
     ///
@@ -327,6 +328,7 @@ impl FxCache {
             carried: std::collections::HashMap::new(),
             ahead: std::collections::HashMap::new(),
             ahead_bytes: 0,
+            in_frame: None,
             planes: std::collections::HashMap::new(),
             runs: 0,
             hits: 0,

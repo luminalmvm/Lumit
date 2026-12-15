@@ -234,7 +234,7 @@ pub(super) fn own_moments_pictures(
     (t, frame_t): (f64, f64),
     frame_pixels: &HashMap<Uuid, &CompLayerPixels>,
     visited: &[Uuid],
-    clone: (u32, u32),
+    (clone, keys): ((u32, u32), Option<&dyn crate::cache::NestedKeyer>),
     (owner, e): (Uuid, &EffectInstance),
 ) -> LayerInputDraw {
     let Some(layer) = comp.layers.iter().find(|l| l.id == owner) else {
@@ -265,7 +265,7 @@ pub(super) fn own_moments_pictures(
             frame_t,
             frame_pixels,
             &mut visited.to_vec(),
-            None,
+            keys,
             true,
             Walk {
                 clone,

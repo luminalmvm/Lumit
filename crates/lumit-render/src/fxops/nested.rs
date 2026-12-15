@@ -1,7 +1,47 @@
 use super::{intermediate_bytes, FxCache, Tex};
 
+pub(super) struct InFrame {
+    repeated: std::collections::HashSet<u128>,
+    held: std::collections::HashMap<u128, (Tex, lumit_budget::Reservation)>,
+}
+
 impl FxCache {
+    pub(crate) fn share_nested(&mut self, repeated: std::collections::HashSet<u128>) {
+        self.in_frame = Some(InFrame {
+            repeated,
+            held: Default::default(),
+        });
+    }
+
+    pub(crate) fn finish_nested(&mut self) {
+        self.in_frame = None;
+    }
+
+    pub(crate) fn needs_nested(&self, key: u128) -> bool {
+        self.in_frame
+            .as_ref()
+            .is_none_or(|frame| frame.repeated.contains(&key))
+    }
+
+    pub(crate) fn finish_picture(&mut self, ctx: &lumit_gpu::GpuContext, key: u128, tex: &Tex) {
+        let Some(frame) = &mut self.in_frame else {
+            self.put_nested(key, tex.clone());
+            return;
+        };
+        if ctx.vram_pressure().should_trim() {
+            frame.held.clear();
+            return;
+        }
+        let bytes = lumit_gpu::texture_bytes(tex.format(), tex.width(), tex.height());
+        if let Some(room) = ctx.ledger().try_reserve(lumit_budget::Tier::Vram, bytes) {
+            frame.held.insert(key, (tex.clone(), room));
+        }
+    }
+
     pub fn nested(&mut self, key: u128) -> Option<Tex> {
+        if let Some(frame) = &self.in_frame {
+            return frame.held.get(&key).map(|(tex, _)| tex.clone());
+        }
         let held = self
             .pins
             .get(&key)

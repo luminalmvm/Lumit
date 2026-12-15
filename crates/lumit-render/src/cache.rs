@@ -383,6 +383,21 @@ pub(crate) fn folded(tag: &[u8], key: u128, extra: &[u8]) -> u128 {
 /// a graphics template the document its values make. The name is made from
 /// it, so two copies with two values are two names.
 pub trait NestedKeyer {
+    fn next_group(&self) -> u64 {
+        0
+    }
+
+    fn draw_key(
+        &self,
+        doc: &std::sync::Arc<Document>,
+        nested: &Composition,
+        lt: f64,
+        inputs: Option<&lumit_core::model::EffectInstance>,
+        _placement: (u64, f64, f32),
+    ) -> Option<u128> {
+        self.nested_key_with(doc, nested, lt, inputs)
+    }
+
     fn stores_pictures(&self) -> bool {
         true
     }
@@ -424,10 +439,20 @@ pub struct NestedKeys<'a> {
     probes: &'a dyn SourceProbes,
     quality: Quality,
     stores_pictures: bool,
+    group: std::cell::Cell<u64>,
+    uses: std::cell::RefCell<std::collections::HashMap<u128, usize>>,
     names: std::cell::RefCell<std::collections::HashMap<(Uuid, u64), Option<u128>>>,
 }
 
 impl<'a> NestedKeys<'a> {
+    pub(crate) fn repeated(&self) -> std::collections::HashSet<u128> {
+        self.uses
+            .borrow()
+            .iter()
+            .filter_map(|(&k, &n)| (n > 1).then_some(k))
+            .collect()
+    }
+
     pub(crate) fn new(
         document: &'a std::sync::Arc<Document>,
         probes: &'a dyn SourceProbes,
@@ -441,12 +466,47 @@ impl<'a> NestedKeys<'a> {
             probes,
             quality,
             stores_pictures,
+            group: Default::default(),
+            uses: Default::default(),
             names: Default::default(),
         }
     }
 }
 
 impl NestedKeyer for NestedKeys<'_> {
+    fn next_group(&self) -> u64 {
+        let group = self.group.get();
+        self.group.set(group + 1);
+        group
+    }
+
+    fn draw_key(
+        &self,
+        doc: &std::sync::Arc<Document>,
+        nested: &Composition,
+        lt: f64,
+        inputs: Option<&lumit_core::model::EffectInstance>,
+        (group, frame, gain): (u64, f64, f32),
+    ) -> Option<u128> {
+        let content = self.nested_key_with(doc, nested, lt, inputs)?;
+        if self.stores_pictures {
+            return Some(content);
+        }
+        let mut h = blake3::Hasher::new();
+        h.update(b"sibling/");
+        h.update(&group.to_le_bytes());
+        h.update(nested.id.as_bytes());
+        h.update(&lt.to_le_bytes());
+        h.update(&frame.to_le_bytes());
+        h.update(&gain.to_le_bytes());
+        h.update(&content.to_le_bytes());
+        let mut bytes = [0; 16];
+        bytes.copy_from_slice(&h.finalize().as_bytes()[..16]);
+        let key = u128::from_le_bytes(bytes);
+        *self.uses.borrow_mut().entry(key).or_default() += 1;
+        Some(key)
+    }
+
     fn stores_pictures(&self) -> bool {
         self.stores_pictures
     }

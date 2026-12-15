@@ -572,7 +572,7 @@ impl Realiser<'_> {
         background: [f64; 4],
         layers: &[CompLayerDraw],
     ) -> wgpu::Texture {
-        let Some(key) = key else {
+        let Some(key) = key.filter(|k| self.fx_cache.borrow().needs_nested(*k)) else {
             let made = self.realise(camera, width, height, background, layers);
             // Unnamed, so made again every time it is asked for (a rebuild at
             // another moment, as Time loop's next lap): what it made on the way
@@ -603,7 +603,9 @@ impl Realiser<'_> {
         self.ctx.flush_paced();
         // A frame asked to stop may have drawn this short.
         if !crate::cancel::requested() && self.nested_marks() == marks {
-            self.fx_cache.borrow_mut().put_nested(key, made.clone());
+            self.fx_cache
+                .borrow_mut()
+                .finish_picture(&self.ctx, key, &made);
         }
         made
     }

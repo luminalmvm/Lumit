@@ -1489,6 +1489,7 @@ fn comp_walk(
     // A rebuild at another moment names one thing only: a Precomp layer's
     // frame that comes out as that frame itself would ([`rebuilt_as_itself`]).
     // Nothing else in it is named, which is how every rebuild used to be.
+    let group = keys.map_or(0, |k| k.next_group());
     let rebuild_keys = keys;
     let keys = keys.filter(|_| !with.rebuild);
     // A comp shown at two times in the frame has pixels for each of them.
@@ -1965,6 +1966,11 @@ fn comp_walk(
                 .as_ref()
                 .filter(|_| src.graph_inputs.is_some())
                 .map_or_else(Vec::new, |graph| graph_values(src, graph, slt));
+            let named = rebuild_keys.filter(|k| {
+                !with.rebuild
+                    || (!k.stores_pictures()
+                        && rebuilt_as_itself(doc, nested, slt, frame_slt, pixels_by_layer, 0))
+            });
             let draws = comp_walk(
                 doc,
                 nested,
@@ -1972,7 +1978,7 @@ fn comp_walk(
                 frame_slt,
                 pixels_by_layer,
                 &mut path,
-                keys,
+                named,
                 false,
                 Walk {
                     values: &values,
@@ -3178,7 +3184,7 @@ fn comp_walk(
                             (t_comp, frame_t),
                             frame_pixels,
                             &visited_path,
-                            clone_number,
+                            (clone_number, keys.filter(|k| !k.stores_pictures())),
                             (owner, e),
                         );
                     }
@@ -3866,8 +3872,7 @@ fn comp_walk(
                             draws: nested_draws,
                             camera: Some(crate::track::camera_pose(doc, nested, st)),
                             key: keys
-                                .filter(|k| k.stores_pictures())
-                                .and_then(|k| k.nested_key_with(doc, nested, st, None)),
+                                .and_then(|k| k.draw_key(doc, nested, st, None, (group, st, 1.0))),
                             paint: Vec::new(),
                             paint_time: lt,
                             flow: None,
@@ -4320,15 +4325,13 @@ fn comp_walk(
                         // layer moved by whole frames keeps its names, and a
                         // placed graph's own Input values are folded in so
                         // two hosts of one graph name two pictures (§5.3).
-                        key: named
-                            .filter(|k| k.stores_pictures() && !driven_inputs(layer))
-                            .and_then(|k| {
-                                // A template's copy is named by its document alone.
-                                let inputs = layer.graph_inputs.as_ref().filter(|i| {
-                                    lumit_core::fx::effects::template::comp_of(i).is_none()
-                                });
-                                k.nested_key_with(doc, nested, st, inputs)
-                            }),
+                        key: named.filter(|_| !driven_inputs(layer)).and_then(|k| {
+                            // A template's copy is named by its document alone.
+                            let inputs = layer.graph_inputs.as_ref().filter(|i| {
+                                lumit_core::fx::effects::template::comp_of(i).is_none()
+                            });
+                            k.draw_key(doc, nested, st, inputs, (group, frame_st, gain))
+                        }),
                         // Paint on a Precomp: stamped into the nested
                         // picture by the realiser, because a comp has no
                         // pixels until it is rendered. Collapse is already
