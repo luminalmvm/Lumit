@@ -305,6 +305,62 @@ impl Realiser<'_> {
         Ok(texture)
     }
 
+    fn replacing_loop(
+        &self,
+        l: &CompLayerDraw,
+    ) -> Option<(wgpu::Texture, Vec<crate::fxops::LayerInput>)> {
+        use crate::draw::LayerInputDraw;
+        use crate::fxops::LayerInput;
+        use lumit_core::fx::effects::time_loop::TimeLoop;
+        use lumit_core::fx::schema::MIX_ID;
+
+        let DrawSource::Nested {
+            width,
+            height,
+            scale,
+            flow: None,
+            paint,
+            ..
+        } = &l.source
+        else {
+            return None;
+        };
+        let op = l.fx.iter().next()?;
+        if op.def.schema().match_name != "time_loop"
+            || op.params.float(TimeLoop::DERIVED_OWN, 0.0) <= 0.5
+            || op.params.float(MIX_ID, 100.0) != 100.0
+            || lumit_core::fx::cpu::blend_seam(op.def.schema(), op.params).is_some()
+            || !matches!(l.mattes.first(), None | Some(LayerInputDraw::Absent))
+            || !paint.is_empty()
+            || !l.flow_below.is_empty()
+            || self
+                .profiler
+                .is_some_and(crate::profile::FrameProfiler::timing)
+        {
+            return None;
+        }
+        let LayerInputDraw::Several(slots) = l.dof_inputs.first()? else {
+            return None;
+        };
+        if !matches!(slots.first(), Some(LayerInputDraw::Layer(d)) if d.nested.is_some()) {
+            return None;
+        }
+        let k = (self.render_scale * scale)
+            .min(crate::build::raster_scale::most(*width, *height) as f32);
+        let (w, h) = lumit_gpu::composite::scaled_size(*width, *height, k);
+        let inputs = self.render_layer_inputs(&l.dof_inputs, w, h, l.natural_size, None);
+        let LayerInput::Several(pictures) = inputs.first()? else {
+            return None;
+        };
+        let (LayerInput::Texture(first), _) = pictures.first()? else {
+            return None;
+        };
+        if (first.width(), first.height()) != (w, h) {
+            return None;
+        }
+        Some((first.clone(), inputs))
+    }
+
     /// `l`'s picture before it is lit or placed, how much its effects grew
     /// it, and the depth the mesh pass drew beside it when it is a model,
     /// which takes `shadows` and the comp's environment. `fx_ms` gathers each effect's own time when the
@@ -322,6 +378,7 @@ impl Realiser<'_> {
         fx_ms: &mut Option<Vec<f32>>,
     ) -> (wgpu::Texture, (f32, f32), Option<wgpu::Texture>) {
         let mut model_depth = None;
+        let mut prepared = None;
         let tex = match &l.source {
             DrawSource::Resident {
                 texture,
@@ -381,20 +438,25 @@ impl Realiser<'_> {
                 flow,
                 scale,
             } => {
-                let at = self.magnified(*scale);
-                let mut nested =
-                    at.realise_nested(*key, *camera, *width, *height, *background, draws);
-                if let Some(f) = flow {
-                    let then = at.realise(f.camera, *width, *height, *background, &f.draws);
-                    nested = self.flow_between(l.layer, &nested, &then, f.phase, &f.params);
+                if let Some((source, inputs)) = self.replacing_loop(l) {
+                    prepared = Some(inputs);
+                    source
+                } else {
+                    let at = self.magnified(*scale);
+                    let mut nested =
+                        at.realise_nested(*key, *camera, *width, *height, *background, draws);
+                    if let Some(f) = flow {
+                        let then = at.realise(f.camera, *width, *height, *background, &f.draws);
+                        nested = self.flow_between(l.layer, &nested, &then, f.phase, &f.params);
+                    }
+                    self.paint_over(
+                        nested,
+                        f64::from(*width),
+                        f64::from(*height),
+                        paint,
+                        *paint_time,
+                    )
                 }
-                self.paint_over(
-                    nested,
-                    f64::from(*width),
-                    f64::from(*height),
-                    paint,
-                    *paint_time,
-                )
             }
             // **A node graph composition** (docs/impl/node-graph-comp.md
             // §2.3). Its frame is allocated at the render scale like every
@@ -562,8 +624,9 @@ impl Realiser<'_> {
                 // resampled to this layer's working raster (w, h), 1:1 with the
                 // stack's consuming ops (§3.22, §3.28); the same render export
                 // runs.
-                let layer_inputs =
-                    self.render_layer_inputs(&l.dof_inputs, w, h, l.natural_size, None);
+                let layer_inputs = prepared.unwrap_or_else(|| {
+                    self.render_layer_inputs(&l.dof_inputs, w, h, l.natural_size, None)
+                });
                 let mattes = self.render_layer_inputs(&l.mattes, w, h, l.natural_size, None);
                 let flare_lens = self.load_flare_lens(&l.flare_lens_files);
                 // A stack resolved against a raster wider than the one it is

@@ -1488,7 +1488,7 @@ fn comp_walk(
     // A rebuild at another moment names one thing only: a Precomp layer's
     // frame that comes out as that frame itself would ([`rebuilt_as_itself`]).
     // Nothing else in it is named, which is how every rebuild used to be.
-    let group = keys.and_then(|k| k.next_group(comp));
+    let group = keys.and_then(|k| k.next_group(comp, with.rebuild));
     let rebuild_keys = keys;
     let keys = keys.filter(|_| !with.rebuild);
     // A comp shown at two times in the frame has pixels for each of them.
@@ -2000,16 +2000,20 @@ fn comp_walk(
                 background: [0.0, 0.0, 0.0, 0.0],
                 draws,
                 camera: Some(crate::track::camera_pose(doc, nested, slt)),
-                key: keys
-                    .filter(|k| k.stores_pictures() && !driven_inputs(src))
-                    .and_then(|k| {
-                        // A template's copy is named by its document alone.
-                        let inputs = src
-                            .graph_inputs
-                            .as_ref()
-                            .filter(|i| lumit_core::fx::effects::template::comp_of(i).is_none());
-                        k.nested_key_with(doc, nested, slt, inputs)
-                    }),
+                key: named.filter(|_| !driven_inputs(src)).and_then(|k| {
+                    // A template's copy is named by its document alone.
+                    let inputs = src
+                        .graph_inputs
+                        .as_ref()
+                        .filter(|i| lumit_core::fx::effects::template::comp_of(i).is_none());
+                    k.draw_key(
+                        doc,
+                        nested,
+                        slt,
+                        inputs,
+                        (group?, frame_slt, with.magnified),
+                    )
+                }),
                 px_per_metre: nested.px_per_metre(slt),
                 read: None,
                 trace_layers: false,
