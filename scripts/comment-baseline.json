@@ -771,7 +771,7 @@
   "crates/lumit-core/src/ops/mixer.rs": 3,
   "crates/lumit-core/src/ops/reshape.rs": 49,
   "crates/lumit-core/src/orient.rs": 28,
-  "crates/lumit-core/src/paint.rs": 309,
+  "crates/lumit-core/src/paint.rs": 287,
   "crates/lumit-core/src/pixels.rs": 143,
   "crates/lumit-core/src/planes.rs": 84,
   "crates/lumit-core/src/precomp_flow.rs": 19,
