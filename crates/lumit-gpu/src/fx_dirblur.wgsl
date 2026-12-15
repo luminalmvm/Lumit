@@ -107,7 +107,15 @@ fn dir_blur(@builtin(global_invocation_id) gid: vec3<u32>) {
     textureStore(dst, xy, mix(o, v, p.mix_amt));
 }
 
-var<workgroup> streak: array<vec4<f32>, 1024>;
+var<workgroup> streak: array<vec4<f32>, 1022>;
+var<workgroup> fractional: atomic<u32>;
+
+fn line_pixel(index: i32, end: i32, row: i32, vertical: bool) -> vec4<f32> {
+    let q = edge_idx(index, end);
+    let at = vec2<i32>(max(q, 0), row);
+    let value = textureLoad(src, select(at, at.yx, vertical), 0);
+    return select(value, vec4<f32>(0.0), q < 0);
+}
 
 @compute @workgroup_size(256)
 fn dir_line(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) lane: u32) {
@@ -118,21 +126,45 @@ fn dir_line(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_i
     let offset = i32(lane);
     let index = first + offset;
     let row = i32(group.y);
-    let halo = i32(ceil(p.length * 0.5)) + 1;
+    let halo = i32(ceil(p.length * 0.5));
+    let direction = select(p.dx, p.dy, vertical);
+    let nf = f32(p.taps);
+    let point = vec2<i32>(index, row);
+    let xy = select(point, point.yx, vertical);
+    let unit_step = p.matte_on == 0.0 && p.length == nf && direction == 1.0 && first >= halo;
+    if (lane == 0u) { atomicStore(&fractional, 0u); }
+    workgroupBarrier();
+    if (unit_step) {
+        for (var k = offset; k < p.taps; k += 256) {
+            let t = ((f32(k) + 0.5) / nf - 0.5) * p.length;
+            if (f32(first) + 0.5 + t != f32(first + k + 1) - 0.5 * nf) {
+                atomicStore(&fractional, 1u);
+            }
+        }
+    }
+    workgroupBarrier();
+    let aligned = unit_step && atomicLoad(&fractional) == 0u;
+    let left = select(halo, p.taps / 2, aligned);
     for (var i = offset; i < 256 + halo * 2; i += 256) {
-        let q = edge_idx(first + i - halo, end);
-        let at = vec2<i32>(max(q, 0), row);
-        let value = textureLoad(src, select(at, at.yx, vertical), 0);
-        streak[i] = select(value, vec4<f32>(0.0), q < 0);
+        let start = first + i - left;
+        var sample = line_pixel(start, end, row, vertical);
+        if (aligned && p.taps % 2 == 0) {
+            sample = sample * 0.5 + line_pixel(start + 1, end, row, vertical) * 0.5;
+        }
+        streak[i] = sample;
     }
     workgroupBarrier();
     if (index >= end) { return; }
-    let point = vec2<i32>(index, row);
-    let xy = select(point, point.yx, vertical);
-    let nf = f32(p.taps);
+    if (aligned) {
+        var sum = vec4<f32>(0.0);
+        for (var i = offset; i < offset + p.taps; i++) {
+            sum += streak[i];
+        }
+        textureStore(dst, xy, mix(textureLoad(src, xy, 0), sum / nf, p.mix_amt));
+        return;
+    }
     var length = p.length;
     if (p.matte_on != 0.0) { length *= matte_k(xy); }
-    let direction = select(p.dx, p.dy, vertical);
     let pos = f32(index) + 0.5;
     var acc = vec4<f32>(0.0);
     for (var k = 0; k < p.taps; k++) {
