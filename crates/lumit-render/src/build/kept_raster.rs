@@ -169,26 +169,6 @@ fn shape_name(
     Some(name_of(&hasher))
 }
 
-/// Whether art that `contents_at` handed back as it was still moves: a keyed
-/// path, or a number keyed or driven by an expression, which it leaves when
-/// the frozen art will not read back (an expression giving NaN).
-fn still_moves(contents: &[ShapeEntry]) -> bool {
-    use serde_json::Value;
-    fn moves(v: &Value) -> bool {
-        match v {
-            Value::Object(map) => map.iter().any(|(k, v)| match k.as_str() {
-                "animation" => v.as_object().is_some_and(|a| !a.contains_key("Static")),
-                _ => moves(v),
-            }),
-            Value::Array(list) => list.iter().any(moves),
-            _ => false,
-        }
-    }
-    let items = lumit_core::shape::modifier::items(contents);
-    items.iter().any(|item| item.path_is_animated())
-        || serde_json::to_value(contents).map_or(true, |v| moves(&v))
-}
-
 pub(super) fn text(
     doc: &Arc<Document>,
     comp: &Composition,
@@ -444,7 +424,7 @@ pub(super) fn shape(
     let h = (natural_h * k).round().max(1.0) as u32;
     let display = comp.blending == lumit_core::model::blending::CompBlending::Display;
     let project = doc.colour_mixing;
-    let at = (matches!(contents, Cow::Borrowed(_)) && still_moves(&contents)).then_some(lt);
+    let at = matches!(contents, Cow::Borrowed(_)).then_some(lt);
     let name = shape_name(&contents, (w, h), [x0, y0, x1, y1], at, (display, project));
     let natural = (natural_w as f32, natural_h as f32);
     let contents = contents.into_owned();

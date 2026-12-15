@@ -533,58 +533,21 @@ pub fn masks_on_art(
 /// reads numbers without the layer's context, so an expression had no `time`.
 /// Art with nothing moving comes back as it was, so a still shape keeps its
 /// name and its pixels.
-///
-/// Walked as the file writes it, so no new field can be missed.
 #[must_use]
 pub fn contents_at<'a>(
     contents: &'a [ShapeEntry],
     t: f64,
     context: &std::sync::Arc<crate::expression::ExpressionContext>,
 ) -> std::borrow::Cow<'a, [ShapeEntry]> {
-    use serde_json::Value;
-    fn freeze(
-        v: &mut Value,
-        t: f64,
-        context: &std::sync::Arc<crate::expression::ExpressionContext>,
-    ) -> bool {
-        let moves = v
-            .get("animation")
-            .and_then(Value::as_object)
-            .is_some_and(|a| !a.contains_key("Static"));
-        if moves {
-            if let Ok(p) = serde_json::from_value::<Property>(v.clone()) {
-                *v = Value::from(p.value_at_with_context(t, context.clone()));
-                return true;
-            }
-        }
-        match v {
-            Value::Object(map) => map
-                .values_mut()
-                .fold(false, |moved, v| freeze(v, t, context) | moved),
-            Value::Array(list) => list
-                .iter_mut()
-                .fold(false, |moved, v| freeze(v, t, context) | moved),
-            _ => false,
-        }
-    }
-    // Keyed paths are settled first and their keys dropped, so the walk below
-    // never carries them. They hold nothing it changes, and a drawn morph can
-    // be megabytes of keys, which every frame then sent through JSON and back.
-    let paths_move = modifier::items(contents)
-        .iter()
-        .any(|item| item.path_is_animated());
+    use animation::Visitor;
     let mixing = context.document.colour_mixing;
-    let colours_move = mixing < crate::oklab::RGB
-        && modifier::items(contents)
-            .into_iter()
-            .any(|item| item.has_keyed_colour());
-    let settled: std::borrow::Cow<'a, [ShapeEntry]> = if paths_move || colours_move {
-        let mut entries = contents.to_vec();
-        modifier::items_mut(&mut entries, &mut |item| {
-            if item.path_is_animated() {
-                item.path = item.path_at(t).into_owned();
-                item.path_keys.clear();
-            }
+    let mut entries = contents.to_vec();
+    modifier::items_mut(&mut entries, &mut |item| {
+        if item.path_is_animated() {
+            item.path = item.path_at(t).into_owned();
+            item.path_keys.clear();
+        }
+        if mixing < crate::oklab::RGB && item.has_keyed_colour() {
             for c in item.colours_mut() {
                 let mut v = c.each_ref().map(|p| p.value_at(t));
                 if crate::oklab::mix_keys(c, &mut v, t, mixing) {
@@ -593,22 +556,13 @@ pub fn contents_at<'a>(
                     }
                 }
             }
-        });
-        entries.into()
-    } else {
-        contents.into()
-    };
-    let mut value = match serde_json::to_value(&*settled) {
-        Ok(value) => value,
-        Err(_) => return contents.into(),
-    };
-    if !freeze(&mut value, t, context) {
-        return settled;
-    }
-    let Ok(frozen) = serde_json::from_value::<Vec<ShapeEntry>>(value) else {
+        }
+    });
+    let sample = animation::Sample { time: t, context };
+    if sample.visit(&mut entries).is_none() {
         return contents.into();
-    };
-    frozen.into()
+    }
+    entries.into()
 }
 
 /// The outlines a layer's art draws at `t`, as one run for an effect to walk
@@ -869,6 +823,7 @@ pub fn rasterise_contents_in(
     rgba
 }
 
+pub(crate) mod animation;
 mod bend;
 pub mod colour;
 pub mod expand;
