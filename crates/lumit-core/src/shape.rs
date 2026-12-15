@@ -648,9 +648,28 @@ pub fn rasterise_contents_in(
     t: f64,
     (display, project): (bool, u32),
 ) -> Vec<u8> {
-    let mut rgba = vec![0u8; (w as usize) * (h as usize) * 4];
+    let mut target = surface::Surface::dense(w, h);
+    draw_contents(
+        contents,
+        (w, h),
+        (min_x, min_y, max_x, max_y),
+        t,
+        (display, project),
+        &mut target,
+    );
+    target.into_bytes(w, h)
+}
+
+fn draw_contents(
+    contents: &[ShapeEntry],
+    (w, h): (u32, u32),
+    (min_x, min_y, max_x, max_y): (f64, f64, f64, f64),
+    t: f64,
+    (display, project): (bool, u32),
+    target: &mut surface::Surface,
+) {
     if w == 0 || h == 0 {
-        return rgba;
+        return;
     }
     let sx = f64::from(w) / (max_x - min_x).max(1e-9);
     let sy = f64::from(h) / (max_y - min_y).max(1e-9);
@@ -725,12 +744,13 @@ pub fn rasterise_contents_in(
                 };
                 let ramp = item.ramp_at(t, &to_box, (sx, sy), (display, project), &fill_table);
                 let solid = crate::pixels::solid_rgba(fill);
-                crate::mask::scan::paint::<4>(
+                let opaque = (ramp.is_none() && solid[3] == 255 && opacity == 1.0).then_some(solid);
+                target.fill(
                     filled,
                     (w, h),
                     (sx, sy),
-                    true,
-                    &mut rgba,
+                    ramp.is_some(),
+                    opaque,
                     |px, x, y, c| {
                         let [r, g, b, a] = ramp
                             .as_ref()
@@ -802,7 +822,7 @@ pub fn rasterise_contents_in(
                     .collect();
                 let natural = (max_x - min_x, max_y - min_y);
                 match outline_ramp {
-                    None => strokes.paint(&mut rgba, (w, h), natural, &brushes, 0.0),
+                    None => target.stroke(&mut strokes, (w, h), natural, &brushes),
                     Some(outline_ramp) => {
                         // Along the line is measured on the lines before the
                         // dashes cut them, so the colours run on across a gap.
@@ -813,7 +833,7 @@ pub fn rasterise_contents_in(
                         };
                         let reach = width * copy.scale() * sx.max(sy) / 2.0;
                         gradient::paint_ramped(
-                            &mut rgba,
+                            target.bytes(w, h),
                             (w, h),
                             natural,
                             &brushes,
@@ -826,7 +846,6 @@ pub fn rasterise_contents_in(
             }
         }
     }
-    rgba
 }
 
 pub(crate) mod animation;
@@ -843,6 +862,7 @@ pub mod morph;
 pub mod primitive;
 mod raster;
 pub mod solid;
+pub mod surface;
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests;

@@ -8,6 +8,43 @@ pub(crate) fn paint<const N: usize>(
     target: &mut [u8],
     pixel: impl Fn(&mut [u8], usize, usize, u8) + Sync,
 ) {
+    rows(
+        paths,
+        (w, h),
+        (sx, sy),
+        nonzero,
+        (target, w as usize * N),
+        |row, x, y, values| {
+            let end = x + values.len();
+            for ((px, v), i) in row[x * N..end * N].chunks_exact_mut(N).zip(values).zip(x..) {
+                let c = coverage(std::mem::take(v));
+                if c != 0 {
+                    pixel(px, i, y, c);
+                }
+            }
+        },
+    );
+}
+
+#[inline]
+pub(crate) fn coverage(v: f32) -> u8 {
+    if v >= 1.0 {
+        255
+    } else if v <= 0.0 {
+        0
+    } else {
+        (v * 255.0).round() as u8
+    }
+}
+
+pub(crate) fn rows<T: Send>(
+    paths: &[BezierPath],
+    (w, h): (u32, u32),
+    (sx, sy): (f64, f64),
+    nonzero: bool,
+    (target, stride): (&mut [T], usize),
+    paint_row: impl Fn(&mut [T], usize, usize, &mut [f32]) + Sync,
+) {
     if w == 0 || h == 0 {
         return;
     }
@@ -74,9 +111,8 @@ pub(crate) fn paint<const N: usize>(
     if y0 >= y1 || left >= right {
         return;
     }
-    let stride = w as usize * N;
     let target = &mut target[y0 * stride..y1 * stride];
-    let draw = |start_row: usize, band: &mut [u8]| {
+    let draw = |start_row: usize, band: &mut [T]| {
         let mut next = 0;
         let mut active: Vec<usize> = Vec::new();
 
@@ -143,24 +179,7 @@ pub(crate) fn paint<const N: usize>(
                 continue;
             }
             let cells = &mut row_cov[lo - left..hi - left];
-            for (i, (px, c)) in dest[lo * N..hi * N]
-                .chunks_exact_mut(N)
-                .zip(cells)
-                .enumerate()
-            {
-                let v = std::mem::take(c);
-                if v <= 0.0 {
-                    continue;
-                }
-                let byte = if v >= 1.0 {
-                    255
-                } else {
-                    (v * 255.0).round() as u8
-                };
-                if byte != 0 {
-                    pixel(px, lo + i, row as usize, byte);
-                }
-            }
+            paint_row(dest, lo, row as usize, cells);
         }
     };
     let rows = y1 - y0;
