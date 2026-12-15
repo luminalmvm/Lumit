@@ -1102,7 +1102,7 @@
   "crates/lumit-gpu/src/fx_pointsfield.wgsl": 33,
   "crates/lumit-gpu/src/fx_polar.wgsl": 30,
   "crates/lumit-gpu/src/fx_posterize.wgsl": 24,
-  "crates/lumit-gpu/src/fx_radialblur.wgsl": 31,
+  "crates/lumit-gpu/src/fx_radialblur.wgsl": 29,
   "crates/lumit-gpu/src/fx_radialwipe.wgsl": 39,
   "crates/lumit-gpu/src/fx_radiowaves.wgsl": 35,
   "crates/lumit-gpu/src/fx_rgbsplit.wgsl": 25,

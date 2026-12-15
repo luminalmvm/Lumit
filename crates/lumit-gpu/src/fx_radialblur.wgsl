@@ -56,15 +56,6 @@ fn edge_idx(i: i32, len: i32) -> i32 {
     return -1;
 }
 
-// One integer tap under the edge policy; transparent corners contribute 0
-// while keeping their bilinear weight (== the cpu::bilinear_edge rule).
-fn tap(x: i32, y: i32, size: vec2<i32>) -> vec4<f32> {
-    let xi = edge_idx(x, size.x);
-    let yi = edge_idx(y, size.y);
-    let c = clamp(vec2<i32>(xi, yi), vec2<i32>(0, 0), size - vec2<i32>(1, 1));
-    return select(textureLoad(src, c, 0), vec4<f32>(0.0), xi < 0 || yi < 0);
-}
-
 // Edge-policy bilinear at continuous pixel-centre coordinates
 // (== cpu::bilinear_edge, same arithmetic order).
 fn bilinear_edge(sx: f32, sy: f32, size: vec2<i32>) -> vec4<f32> {
@@ -76,10 +67,22 @@ fn bilinear_edge(sx: f32, sy: f32, size: vec2<i32>) -> vec4<f32> {
     let ty = fy - y0;
     let x0i = i32(x0);
     let y0i = i32(y0);
-    let c00 = tap(x0i, y0i, size);
-    let c10 = tap(x0i + 1, y0i, size);
-    let c01 = tap(x0i, y0i + 1, size);
-    let c11 = tap(x0i + 1, y0i + 1, size);
+    var a = vec2<i32>(x0i, y0i);
+    var b = a + 1;
+    if (p.edge == 1u) {
+        a = clamp(a, vec2<i32>(0), size - 1);
+        b = clamp(b, vec2<i32>(0), size - 1);
+    } else {
+        a = vec2<i32>(edge_idx(a.x, size.x), edge_idx(a.y, size.y));
+        b = vec2<i32>(edge_idx(b.x, size.x), edge_idx(b.y, size.y));
+    }
+    let lo = max(a, vec2<i32>(0));
+    let hi = max(b, vec2<i32>(0));
+    let zero = vec4<f32>(0.0);
+    let c00 = select(textureLoad(src, lo, 0), zero, a.x < 0 || a.y < 0);
+    let c10 = select(textureLoad(src, vec2<i32>(hi.x, lo.y), 0), zero, b.x < 0 || a.y < 0);
+    let c01 = select(textureLoad(src, vec2<i32>(lo.x, hi.y), 0), zero, a.x < 0 || b.y < 0);
+    let c11 = select(textureLoad(src, hi, 0), zero, b.x < 0 || b.y < 0);
     let top = c00 * (1.0 - tx) + c10 * tx;
     let bottom = c01 * (1.0 - tx) + c11 * tx;
     return top * (1.0 - ty) + bottom * ty;
