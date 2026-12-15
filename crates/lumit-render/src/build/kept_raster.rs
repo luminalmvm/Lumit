@@ -19,6 +19,7 @@ use lumit_core::shape::modifier::ShapeEntry;
 use lumit_core::text::GlyphXform;
 use lumit_gpu::composite::MbSample;
 
+use crate::draw::pixels::Raster;
 use crate::extrude::{name_of, Kept, Shelf};
 use crate::placement::world_placement;
 
@@ -34,7 +35,7 @@ pub(crate) static RASTERS: Shelf<KeptRaster> = std::sync::Mutex::new(None);
 /// One kept raster. A mask or a stroke copies it before writing, so the kept
 /// bytes are never changed.
 pub(crate) struct KeptRaster {
-    rgba: Arc<Vec<u8>>,
+    rgba: Raster,
     w: u32,
     h: u32,
     natural: (f32, f32),
@@ -45,7 +46,7 @@ pub(crate) struct KeptRaster {
 
 impl ByteSized for Kept<KeptRaster> {
     fn byte_size(&self) -> usize {
-        self.0.rgba.len() + 24
+        self.0.rgba.size() + 24
     }
 }
 
@@ -83,14 +84,14 @@ pub(super) fn solid(
             let mut px =
                 lumit_core::pixels::px_tile(&lumit_core::pixels::solid_rgba(colour), tw, th);
             lumit_core::mask::apply_masks(&mut px, tw, th, f64::from(tw), f64::from(th), masks, t);
-            Arc::new(px)
+            Raster::Bytes(Arc::new(px))
         },
         w: tw,
         h: th,
         natural: (tw as f32, th as f32),
         origin: (0.0, 0.0),
     });
-    Arc::clone(&raster.rgba)
+    raster.rgba.bytes()
 }
 
 /// The name of a Text layer's raster: what the block holds, what each letter
@@ -218,7 +219,7 @@ pub(super) fn text(
             let drawn = draw(&words, spine, offset, words.zoom, words.grow);
             kept_of(drawn, words.grow)
         });
-        let raster = (Arc::clone(&r.rgba).into(), r.w, r.h, r.natural);
+        let raster = (r.rgba.bytes().into(), r.w, r.h, r.natural);
         return ((raster, Some(name)), r.origin);
     };
     // **A fade between keyed words**: each word laid out and drawn on its
@@ -260,7 +261,7 @@ pub(super) fn text(
         let natural = (a_natural.0.max(b_natural.0), a_natural.1.max(b_natural.1));
         kept_of((mixed, natural), grows[0])
     });
-    let raster = (Arc::clone(&r.rgba).into(), r.w, r.h, r.natural);
+    let raster = (r.rgba.bytes().into(), r.w, r.h, r.natural);
     let miss = (apart.round() - apart) as f32 * w;
     ((raster, Some(name)), (r.origin.0 + miss, r.origin.1))
 }
@@ -379,7 +380,7 @@ fn draw(
 
 fn kept_of((r, natural): (lumit_text::RasterText, (u32, u32)), grow: [u32; 4]) -> KeptRaster {
     KeptRaster {
-        rgba: Arc::new(r.rgba),
+        rgba: Raster::Bytes(Arc::new(r.rgba)),
         w: r.width,
         h: r.height,
         natural: (natural.0 as f32, natural.1 as f32),
@@ -430,27 +431,27 @@ pub(super) fn shape(
     let contents = contents.into_owned();
     let make = move || {
         let raster = || KeptRaster {
-            rgba: Arc::new(lumit_core::shape::rasterise_contents_in(
+            rgba: lumit_core::shape::surface::rasterise(
                 &contents,
-                w,
-                h,
+                (w, h),
                 (x0, y0, x1, y1),
                 lt,
                 (display, project),
-            )),
+            )
+            .into(),
             w,
             h,
             natural,
             origin: (0.0, 0.0),
         };
         match name {
-            Some(key) => Arc::clone(&kept(key, raster).rgba),
+            Some(key) => kept(key, raster).rgba.clone(),
             None => raster().rgba,
         }
     };
     let rgba = match name {
         Some(key) => crate::draw::PicturePixels::generated(key, Box::new(make)),
-        None => make().into(),
+        None => make().bytes().into(),
     };
     Some(((rgba, w, h, natural), name))
 }

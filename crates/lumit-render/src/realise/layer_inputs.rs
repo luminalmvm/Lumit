@@ -37,7 +37,7 @@ fn reusable_matte(matte: &MatteDraw) -> Option<u128> {
 }
 
 fn same_matte_raster(a: &MatteDraw, b: &MatteDraw) -> bool {
-    (std::sync::Arc::ptr_eq(&a.rgba, &b.rgba) || (a.rgba.len() <= 16 && a.rgba == b.rgba))
+    a.rgba.same_raster(&b.rgba)
         && (a.tex_w, a.tex_h, a.format) == (b.tex_w, b.tex_h, b.format)
         && a.colour_space == b.colour_space
         && a.natural_size == b.natural_size
@@ -194,7 +194,7 @@ impl Realiser<'_> {
             let upload =
                 |rgba: &[u8], w, h| self.upload_source(rgba, w, h, d.format, &d.colour_space);
             self.kept_source(
-                &std::sync::Arc::clone(&d.rgba).into(),
+                &d.rgba,
                 d.tex_w,
                 d.tex_h,
                 d.format,
@@ -311,7 +311,7 @@ impl Realiser<'_> {
             let upload =
                 |rgba: &[u8], w, h| self.upload_source(rgba, w, h, m.format, &m.colour_space);
             self.kept_source(
-                &std::sync::Arc::clone(&m.rgba).into(),
+                &m.rgba,
                 m.tex_w,
                 m.tex_h,
                 m.format,

@@ -126,7 +126,10 @@ fn sprite_name(d: &DofInputDraw) -> Option<u128> {
             h.update(&input.source_key.to_le_bytes());
             h.update(input.coverage.as_deref().unwrap_or_default())
         }
-        (None, None) => h.update(&d.rgba),
+        (None, None) => match d.rgba.name() {
+            Some(key) => h.update(&key.to_le_bytes()),
+            None => h.update(&d.rgba),
+        },
     };
     h.update(&d.tex_w.to_le_bytes());
     h.update(&d.tex_h.to_le_bytes());

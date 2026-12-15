@@ -241,13 +241,35 @@ impl super::Realiser<'_> {
         raw: bool,
         upload: impl Fn(&[u8], u32, u32) -> wgpu::Texture,
     ) -> wgpu::Texture {
+        let make = || {
+            {
+                let _raster = lumit_gpu::GpuContext::trace_cpu_phase("source pixels");
+                pixels.prepare();
+            }
+            let _upload = lumit_gpu::GpuContext::trace_cpu_phase("source upload");
+            if matches!(format, lumit_media::decode::PixelFormat::Srgb8) {
+                if let Some(spans) = pixels.spans() {
+                    let src = self.engine.draw_spans(&self.ctx, spans, w, h);
+                    return if raw {
+                        src
+                    } else {
+                        self.engine.linearise_through(
+                            &self.ctx,
+                            &src,
+                            self.input_transform(colour_space),
+                        )
+                    };
+                }
+            }
+            upload(pixels, w, h)
+        };
         match self.flow.map(|f| f.try_borrow_mut()) {
             Some(Ok(mut flow)) => {
                 let read = (w, h, format, colour_space.clone(), raw);
                 flow.neighbours
-                    .picture(&self.ctx, self.colour_config, pixels, read, &upload)
+                    .picture(&self.ctx, self.colour_config, pixels, read, make)
             }
-            _ => upload(pixels, w, h),
+            _ => make(),
         }
     }
 
@@ -448,7 +470,9 @@ impl NeighbourTextures {
                 let read = (*w, *h, format, colour_space.clone(), false);
                 (
                     *offset,
-                    self.picture(ctx, config, &Arc::clone(pixels).into(), read, &upload),
+                    self.picture(ctx, config, &Arc::clone(pixels).into(), read, || {
+                        upload(pixels, *w, *h)
+                    }),
                 )
             })
             .collect()
@@ -463,7 +487,7 @@ impl NeighbourTextures {
         config: Option<&Arc<crate::colour::Loaded>>,
         pixels: &PicturePixels,
         read: Read,
-        upload: &impl Fn(&[u8], u32, u32) -> wgpu::Texture,
+        upload: impl FnOnce() -> wgpu::Texture,
     ) -> wgpu::Texture {
         self.sync_config(ctx, config);
         let found = self.kept.iter_mut().find(|k| {
@@ -476,14 +500,7 @@ impl NeighbourTextures {
             return k.picture.clone();
         }
         let (w, h) = (read.0, read.1);
-        let picture = {
-            let bytes: &[u8] = {
-                let _raster = lumit_gpu::GpuContext::trace_cpu_phase("source pixels");
-                pixels
-            };
-            let _upload = lumit_gpu::GpuContext::trace_cpu_phase("source upload");
-            upload(bytes, w, h)
-        };
+        let picture = upload();
         // A frame nobody holds any more will never be asked for again.
         self.kept
             .retain(|k| k.name.is_some() || k.pixels.strong_count() > 0);
@@ -495,7 +512,11 @@ impl NeighbourTextures {
         };
         if let Some(held) = held {
             self.kept.push(Kept {
-                pixels: Arc::downgrade(pixels),
+                pixels: if pixels.name().is_some() {
+                    Weak::new()
+                } else {
+                    Arc::downgrade(pixels)
+                },
                 name: pixels.name(),
                 read,
                 picture: picture.clone(),

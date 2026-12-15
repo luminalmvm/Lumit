@@ -75,8 +75,22 @@ pub(super) fn input(
     layer: &Layer,
     lt: f64,
     masks: bool,
-) -> Option<(LayerPixels, ResidentInput)> {
-    let lp = resident(pixels, layer.id)?;
+    picture: impl FnOnce(&Layer) -> Option<LayerPixels<crate::draw::PicturePixels>>,
+) -> Option<(
+    LayerPixels<crate::draw::PicturePixels>,
+    Option<ResidentInput>,
+)> {
+    let Some(lp) = resident(pixels, layer.id) else {
+        let mut bare;
+        let src = if masks || layer.masks.is_empty() {
+            layer
+        } else {
+            bare = layer.clone();
+            bare.masks.clear();
+            &bare
+        };
+        return Some((picture(src)?, None));
+    };
     let input = ResidentInput {
         texture: lp.source.texture()?.clone(),
         coverage: masks.then(|| mask_coverage(lp, layer, lt)).flatten(),
@@ -84,13 +98,13 @@ pub(super) fn input(
     };
     Some((
         (
-            Arc::default(),
+            Default::default(),
             lp.width,
             lp.height,
             (lp.natural_w as f32, lp.natural_h as f32),
             lp.format,
         ),
-        input,
+        Some(input),
     ))
 }
 pub(super) fn shutter_average(

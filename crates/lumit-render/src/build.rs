@@ -1741,19 +1741,16 @@ fn comp_walk(
         }
         Some(pixels)
     };
+    let picture_at = |layer: &lumit_core::model::Layer, lt| {
+        if layer.puppet.is_none() && crate::puppet::previewing(layer.id).is_none() {
+            source_at(layer, lt)
+        } else {
+            pixels_for(layer).map(|(bytes, w, h, n, f)| (bytes.into(), w, h, n, f))
+        }
+    };
     let input_pixels = |layer: &lumit_core::model::Layer, masks: bool| {
         let lt = lumit_core::time::layer_time(t_comp, layer.start_offset.0);
-        if let Some((pixels, input)) = decoded::input(pixels_by_layer, layer, lt, masks) {
-            return Some((pixels, Some(input)));
-        }
-        let pixels = if masks {
-            pixels_for(layer)
-        } else {
-            let mut bare = layer.clone();
-            bare.masks.clear();
-            pixels_for(&bare)
-        };
-        pixels.map(|pixels| (pixels, None))
+        decoded::input(pixels_by_layer, layer, lt, masks, |l| picture_at(l, lt))
     };
 
     // The layer inputs of a stack's enabled built-in `dof` and `light_wrap`
@@ -1939,7 +1936,7 @@ fn comp_walk(
         let nested = nested_comp_draw(src, mode)?;
         Some(DofInputDraw {
             natural: [nested.width as f32, nested.height as f32],
-            rgba: Arc::default(),
+            rgba: Default::default(),
             resident: None,
             tex_w: nested.width,
             tex_h: nested.height,
@@ -3524,7 +3521,7 @@ fn comp_walk(
             let ((m_rgba, m_w, m_h, m_nat, m_fmt), resident) = if let Some(n) = &nested {
                 (
                     (
-                        Arc::default(),
+                        Default::default(),
                         n.width,
                         n.height,
                         (n.width as f32, n.height as f32),
@@ -4563,13 +4560,7 @@ fn comp_walk(
                 )
             }
             _ => {
-                let picture =
-                    if layer.puppet.is_none() && crate::puppet::previewing(layer.id).is_none() {
-                        source_at(layer, lt)
-                    } else {
-                        pixels_for(layer).map(|(bytes, w, h, n, f)| (bytes.into(), w, h, n, f))
-                    };
-                let Some((rgba, w, h, natural, format)) = picture else {
+                let Some((rgba, w, h, natural, format)) = picture_at(layer, lt) else {
                     continue;
                 };
                 (

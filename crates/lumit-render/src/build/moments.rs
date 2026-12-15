@@ -40,7 +40,7 @@ pub(super) fn picture_of(
     t: f64,
 ) -> DofInputDraw {
     DofInputDraw {
-        rgba: Arc::default(),
+        rgba: Default::default(),
         resident: None,
         tex_w: comp.width,
         tex_h: comp.height,
@@ -164,7 +164,7 @@ pub(super) fn plain_input(
     doc: &Document,
     layer: &lumit_core::model::Layer,
     ((rgba, tex_w, tex_h, natural, format), resident): (
-        super::LayerPixels,
+        super::LayerPixels<crate::draw::PicturePixels>,
         Option<crate::draw::ResidentInput>,
     ),
 ) -> DofInputDraw {
