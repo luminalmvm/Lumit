@@ -20,6 +20,7 @@ fn memory_hints(adapter: &wgpu::Adapter) -> wgpu::MemoryHints {
     const SMALL_CARD_BUDGET: u64 = 4 << 30;
     const SMALL_BLOCK: u64 = 8 << 20;
     const SHARED_BLOCK: u64 = 64 << 20;
+    const PADDED_4K_BLOCK: u64 = (4096 * 4096 * 8) + (4 << 20);
     let small = |budget: u64| budget > 0 && budget < SMALL_CARD_BUDGET;
     let (vram, ram) = lumit_budget::machine();
     let info = adapter.get_info();
@@ -39,7 +40,7 @@ fn memory_hints(adapter: &wgpu::Adapter) -> wgpu::MemoryHints {
             suballocated_device_memory_block_size: size..size,
         },
         None if discrete && info.backend == wgpu::Backend::Vulkan => wgpu::MemoryHints::Manual {
-            suballocated_device_memory_block_size: SMALL_BLOCK..(128 << 20),
+            suballocated_device_memory_block_size: SMALL_BLOCK..PADDED_4K_BLOCK,
         },
         None => wgpu::MemoryHints::Performance,
     }
