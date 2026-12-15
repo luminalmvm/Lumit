@@ -2,6 +2,19 @@ use super::{straight_to_composite, upload_roto_matte, Realiser};
 use crate::draw::{CompLayerDraw, DrawSource};
 use crate::profile::viewer::Transfer;
 
+fn fills_canvas(l: &CompLayerDraw, width: u32, height: u32) -> bool {
+    if l.three_d || l.pre.is_some() || l.rotation_deg != 0.0 {
+        return false;
+    }
+    let m = lumit_gpu::composite::place_matrix(l.position, l.anchor, l.scale, 0.0, 0.0, 0.0, 0.0);
+    let covers = |axis: usize, size: f32, extent: u32| {
+        let start = m[3][axis];
+        let end = start + m[axis][axis] * size;
+        start <= 0.0 && end.is_finite() && end >= extent as f32
+    };
+    covers(0, l.natural_size.0, width) && covers(1, l.natural_size.1, height)
+}
+
 impl Realiser<'_> {
     pub(super) fn linear_resident(
         &self,
@@ -65,29 +78,23 @@ impl Realiser<'_> {
         processed: wgpu::Texture,
     ) -> wgpu::Texture {
         let opacity = (l.opacity / 100.0).clamp(0.0, 1.0);
-        if opacity == 1.0
-            && l.mask_cov.is_none()
-            && l.matte.is_none()
-            && !l.three_d
-            && l.pre.is_none()
-            && l.natural_size == (width as f32, height as f32)
-            && l.position == l.anchor
-            && l.scale == (100.0, 100.0)
-            && l.rotation_deg == 0.0
-        {
+        let full = l.mask_cov.is_none() && l.matte.is_none() && fills_canvas(l, width, height);
+        if full && opacity == 1.0 {
             return processed;
         }
-        let coverage = self.adjustment_coverage(camera, width, height, l);
+        let coverage = (!full).then(|| self.adjustment_coverage(camera, width, height, l));
         let out = self.fx.adjust_blend(
             &self.ctx,
             below,
             &processed,
-            &coverage,
+            coverage.as_ref(),
             processed.width(),
             processed.height(),
             opacity,
         );
-        self.ctx.recycle(coverage);
+        if let Some(texture) = coverage {
+            self.ctx.recycle(texture);
+        }
         out
     }
 
