@@ -13,6 +13,17 @@ use lumit_gpu::GpuContext;
 
 use super::{LayerInput, Tex};
 
+pub(super) fn resize(ctx: &GpuContext, tex: Tex, w: u32, h: u32, spent: &mut Option<Tex>) -> Tex {
+    if tex.width() == w && tex.height() == h {
+        return tex;
+    }
+    let resized = fit_centred(ctx, tex, w, h);
+    if let Some(previous) = spent.replace(resized.clone()) {
+        ctx.recycle(previous);
+    }
+    resized
+}
+
 fn op<'a>(pk: &'a Packed, words: &'a [[f32; 4]]) -> CorrectionOp<'a> {
     CorrectionOp {
         words,

@@ -1125,12 +1125,12 @@ pub fn run_ops(
                 unroomed = Some((w, h));
                 w = w.saturating_add(across.saturating_mul(2));
                 h = h.saturating_add(down.saturating_mul(2));
-                tex = lumit_gpu::fx::fit_centred(ctx, tex, w, h);
+                tex = combine::resize(ctx, tex, w, h, &mut spent);
             }
             (None, Some(before)) => {
                 unroomed = None;
                 (w, h) = before;
-                tex = lumit_gpu::fx::fit_centred(ctx, tex, w, h);
+                tex = combine::resize(ctx, tex, w, h, &mut spent);
             }
             _ => {}
         }
@@ -1143,7 +1143,7 @@ pub fn run_ops(
         if [across, down] != [0, 0] {
             w += across * 2;
             h += down * 2;
-            tex = lumit_gpu::fx::fit_centred(ctx, tex, w, h);
+            tex = combine::resize(ctx, tex, w, h, &mut spent);
             moved = [moved[0] + across, moved[1] + down];
             spread_w += across * 2;
             spread_h += down * 2;
