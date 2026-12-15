@@ -3393,29 +3393,13 @@ impl LayerReference {
             .iter()
             .find(|m| m.id == id)
             .ok_or(BridgeError::NoSuchMask)?;
-        let mut keys = Vec::with_capacity(times.len());
-        for key in &mask.path_keys {
-            // Kept in composition time, which is what the paste names them by.
-            let time = key
-                .time
-                .checked_add(layer.start_offset.0)
-                .map_err(|_| BridgeError::InvalidKeyframes)?;
-            if times
-                .iter()
-                .any(|t| Rational::new(t.num, t.den).is_ok_and(|t| t == time))
-            {
-                keys.push(lumit_core::mask::PathKeyframe {
-                    time,
-                    ..key.clone()
-                });
-            }
-        }
-        serde_json::to_string(&keys).map_err(|_| BridgeError::InvalidKeyframes)
+        copied_path_keys(&mask.path_keys, layer.start_offset.0, &times)
     }
 
-    /// Put the shape keys [`Self::copy_mask_path_keys`] gave as `copied` onto
-    /// this layer's mask `id`: how a pasted mask path lands. `times` names
-    /// the copied keys and `to` where each lands, both composition time.
+    /// Put the shape keys [`Self::copy_mask_path_keys`] (or
+    /// [`Self::copy_shape_path_keys`]: the keys are one kind) gave as `copied`
+    /// onto this layer's mask `id`: how a pasted mask path lands. `times`
+    /// names the copied keys and `to` where each lands, both composition time.
     ///
     /// A key already on a landing time is replaced. A time `copied` does not
     /// hold is passed over, and `false` means nothing was left.
@@ -3427,46 +3411,69 @@ impl LayerReference {
         times: Vec<BridgeRational>,
         to: Vec<BridgeRational>,
     ) -> Result<bool, BridgeError> {
-        let copied: Vec<lumit_core::mask::PathKeyframe> =
-            serde_json::from_str(&copied).map_err(|_| BridgeError::InvalidKeyframes)?;
         let layer = self.item()?;
+        let offset = layer.start_offset.0;
         let mut masks = layer.masks;
         let mask = masks
             .iter_mut()
             .find(|m| m.id == id)
             .ok_or(BridgeError::NoSuchMask)?;
-        let local = |t: &BridgeRational, offset: Rational| -> Result<Rational, BridgeError> {
-            Rational::new(t.num, t.den)
-                .map_err(|_| BridgeError::InvalidKeyframes)?
-                .checked_sub(offset)
-                .map_err(|_| BridgeError::InvalidKeyframes)
-        };
-        let mut pasted = false;
-        for (time, at) in times.iter().zip(&to) {
-            let time = local(time, Rational::ZERO)?;
-            let Some(key) = copied.iter().find(|k| k.time == time) else {
-                continue;
-            };
-            let at = local(at, layer.start_offset.0)?;
-            mask.path_keys.retain(|k| k.time != at);
-            let slot = mask
-                .path_keys
-                .iter()
-                .position(|k| k.time > at)
-                .unwrap_or(mask.path_keys.len());
-            mask.path_keys.insert(
-                slot,
-                lumit_core::mask::PathKeyframe {
-                    time: at,
-                    ..key.clone()
-                },
-            );
-            pasted = true;
-        }
-        if !pasted {
+        if !land_path_keys(&mut mask.path_keys, &copied, &times, &to, offset)? {
             return Ok(false);
         }
         self.commit_masks(masks)?;
+        Ok(true)
+    }
+
+    /// The keys of shape item `id`'s Path at `times`, composition time, as
+    /// text for [`Self::paste_shape_path_keys`]: what Copy takes from a shape
+    /// layer's Path row. Taken at copy time, like a mask's.
+    #[frb(sync)]
+    pub fn copy_shape_path_keys(
+        &self,
+        id: Uuid,
+        times: Vec<BridgeRational>,
+    ) -> Result<String, BridgeError> {
+        let layer = self.item()?;
+        let lumit_core::model::LayerKind::Shape { contents } = &layer.kind else {
+            return Err(BridgeError::NotShape);
+        };
+        let item = lumit_core::shape::modifier::items(contents)
+            .into_iter()
+            .find(|i| i.id == id)
+            .ok_or(BridgeError::InvalidItem)?;
+        copied_path_keys(&item.path_keys, layer.start_offset.0, &times)
+    }
+
+    /// Put copied path keys onto this shape layer's item `id`, as
+    /// [`Self::paste_mask_path_keys`] does onto a mask: `times` names the
+    /// copied keys, `to` where each lands, both composition time. A key on a
+    /// landing time is replaced; `false` means nothing landed.
+    #[frb(sync)]
+    pub fn paste_shape_path_keys(
+        &self,
+        id: Uuid,
+        copied: String,
+        times: Vec<BridgeRational>,
+        to: Vec<BridgeRational>,
+    ) -> Result<bool, BridgeError> {
+        let layer = self.item()?;
+        let offset = layer.start_offset.0;
+        let lumit_core::model::LayerKind::Shape { contents: before } = &layer.kind else {
+            return Err(BridgeError::NotShape);
+        };
+        let mut items = before.clone();
+        let item = lumit_core::shape::modifier::item_mut(&mut items, id)
+            .ok_or(BridgeError::InvalidItem)?;
+        // A rectangle or ellipse draws from its own numbers and would keep
+        // path keys it never shows.
+        if item.primitive.is_some() {
+            return Ok(false);
+        }
+        if !land_path_keys(&mut item.path_keys, &copied, &times, &to, offset)? {
+            return Ok(false);
+        }
+        self.commit_shape_items(&layer, before, items)?;
         Ok(true)
     }
 
@@ -8020,4 +8027,69 @@ pub(crate) fn trimmed(
 #[frb(sync)]
 pub fn disarm_puppet_preview() {
     lumit_render::puppet::arm(None);
+}
+
+/// The path keys at `times` (composition time), as the text a paste reads,
+/// each kept in composition time. Mask and shape Paths share it.
+fn copied_path_keys(
+    keys: &[lumit_core::mask::PathKeyframe],
+    offset: Rational,
+    times: &[BridgeRational],
+) -> Result<String, BridgeError> {
+    let mut picked = Vec::with_capacity(times.len());
+    for key in keys {
+        let time = key
+            .time
+            .checked_add(offset)
+            .map_err(|_| BridgeError::InvalidKeyframes)?;
+        if times
+            .iter()
+            .any(|t| Rational::new(t.num, t.den).is_ok_and(|t| t == time))
+        {
+            picked.push(lumit_core::mask::PathKeyframe {
+                time,
+                ..key.clone()
+            });
+        }
+    }
+    serde_json::to_string(&picked).map_err(|_| BridgeError::InvalidKeyframes)
+}
+
+/// Land the `copied` keys named by `times` at `to` (both composition time) in
+/// `keys`, layer time by `offset`, replacing a key already on a landing time.
+/// Whether anything landed.
+fn land_path_keys(
+    keys: &mut Vec<lumit_core::mask::PathKeyframe>,
+    copied: &str,
+    times: &[BridgeRational],
+    to: &[BridgeRational],
+    offset: Rational,
+) -> Result<bool, BridgeError> {
+    let copied: Vec<lumit_core::mask::PathKeyframe> =
+        serde_json::from_str(copied).map_err(|_| BridgeError::InvalidKeyframes)?;
+    let local = |t: &BridgeRational, offset: Rational| -> Result<Rational, BridgeError> {
+        Rational::new(t.num, t.den)
+            .map_err(|_| BridgeError::InvalidKeyframes)?
+            .checked_sub(offset)
+            .map_err(|_| BridgeError::InvalidKeyframes)
+    };
+    let mut pasted = false;
+    for (time, at) in times.iter().zip(to) {
+        let time = local(time, Rational::ZERO)?;
+        let Some(key) = copied.iter().find(|k| k.time == time) else {
+            continue;
+        };
+        let at = local(at, offset)?;
+        keys.retain(|k| k.time != at);
+        let slot = keys.iter().position(|k| k.time > at).unwrap_or(keys.len());
+        keys.insert(
+            slot,
+            lumit_core::mask::PathKeyframe {
+                time: at,
+                ..key.clone()
+            },
+        );
+        pasted = true;
+    }
+    Ok(pasted)
 }
