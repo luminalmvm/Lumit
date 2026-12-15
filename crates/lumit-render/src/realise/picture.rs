@@ -78,7 +78,7 @@ impl Realiser<'_> {
             return processed;
         }
         let coverage = self.adjustment_coverage(camera, width, height, l);
-        self.fx.adjust_blend(
+        let out = self.fx.adjust_blend(
             &self.ctx,
             below,
             &processed,
@@ -86,7 +86,9 @@ impl Realiser<'_> {
             processed.width(),
             processed.height(),
             opacity,
-        )
+        );
+        self.ctx.recycle(coverage);
+        out
     }
 
     fn adjustment_coverage(
