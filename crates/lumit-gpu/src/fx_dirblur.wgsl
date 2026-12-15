@@ -123,18 +123,19 @@ struct LineSum {
     next: i32,
 }
 
-fn add_tap(sum: ptr<function, LineSum>, k: i32, nf: f32, length: f32, pos: f32, direction: f32, start: i32) {
-    let t = ((f32(k) + 0.5) / nf - 0.5) * length;
-    let coord = (pos + t * direction) - 0.5;
+fn add_tap(sum: ptr<function, LineSum>, k: f32, nf: f32, length: f32, pos: f32, direction: f32, start: i32) {
+    let t = (k / nf - 0.5) * length * direction;
+    let coord = (pos + t) - 0.5;
     let base = floor(coord);
     let f = coord - base;
-    let i = i32(base) - start;
+    let i = i32(base - f32(start));
+    let right = streak[i + 1];
     var left = (*sum).right;
     if (i != (*sum).next) {
         left = streak[i];
     }
     (*sum).next = i + 1;
-    (*sum).right = streak[i + 1];
+    (*sum).right = right;
     (*sum).value += left * (1.0 - f) + (*sum).right * f;
 }
 
@@ -189,12 +190,12 @@ fn dir_line(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_i
     let pos = f32(index) + 0.5;
     var line: LineSum;
     line.next = -1;
-    var k = 0;
-    for (; k + 1 < p.taps; k += 2) {
+    var k = 0.5;
+    for (; k + 1.0 < nf; k += 2.0) {
         add_tap(&line, k, nf, length, pos, direction, first - halo);
-        add_tap(&line, k + 1, nf, length, pos, direction, first - halo);
+        add_tap(&line, k + 1.0, nf, length, pos, direction, first - halo);
     }
-    for (; k < p.taps; k++) {
+    for (; k < nf; k += 1.0) {
         add_tap(&line, k, nf, length, pos, direction, first - halo);
     }
     textureStore(dst, xy, mix(streak[offset + halo], line.value / nf, p.mix_amt));
