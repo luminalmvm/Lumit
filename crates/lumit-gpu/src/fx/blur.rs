@@ -31,20 +31,6 @@ pub struct DirBlurOp {
     pub mix: f32,
 }
 
-#[repr(C)]
-#[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct DirBlurParams {
-    dx: f32,
-    dy: f32,
-    length: f32,
-    taps: i32,
-    edge: u32,
-    mix_amt: f32,
-    /// 1 = scale Length by the matte.
-    matte_on: f32,
-    _pad0: f32,
-}
-
 /// One resolved Vector blur. Mirrors `lumit_core::fx::cpu::VectorBlurParams`,
 /// with the Matte row's Invert beside it.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -479,42 +465,6 @@ impl FxEngine {
             self.gaussian_pass(ctx, from, src, None, to, w, h, &params(dir));
         }
         ctx.recycle(tmp);
-        out
-    }
-
-    /// Apply one directional blur (docs/08 §3.8) to a linear working
-    /// texture, returning a new texture of the same size. One pass: a
-    /// box-weighted line integral of bilinear taps along the unit direction.
-    pub fn dir_blur(
-        &self,
-        ctx: &GpuContext,
-        src: &wgpu::Texture,
-        w: u32,
-        h: u32,
-        matte: Option<&wgpu::Texture>,
-        op: &DirBlurOp,
-    ) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-dir-blur-out");
-        self.dispatch_matted(
-            ctx,
-            &self.dir_blur,
-            src,
-            src,
-            matte,
-            &out,
-            w,
-            h,
-            bytemuck::bytes_of(&DirBlurParams {
-                dx: op.dx,
-                dy: op.dy,
-                length: op.length_px,
-                taps: op.taps,
-                edge: op.edge,
-                mix_amt: op.mix,
-                matte_on: f32::from(matte.is_some()),
-                _pad0: 0.0,
-            }),
-        );
         out
     }
 

@@ -106,3 +106,42 @@ fn dir_blur(@builtin(global_invocation_id) gid: vec3<u32>) {
     let v = acc / nf;
     textureStore(dst, xy, mix(o, v, p.mix_amt));
 }
+
+var<workgroup> streak: array<vec4<f32>, 1024>;
+
+@compute @workgroup_size(256)
+fn dir_line(@builtin(workgroup_id) group: vec3<u32>, @builtin(local_invocation_index) lane: u32) {
+    let vertical = p.dx == 0.0;
+    let size = vec2<i32>(textureDimensions(src));
+    let end = select(size.x, size.y, vertical);
+    let first = i32(group.x) * 256;
+    let offset = i32(lane);
+    let index = first + offset;
+    let row = i32(group.y);
+    let halo = i32(ceil(p.length * 0.5)) + 1;
+    for (var i = offset; i < 256 + halo * 2; i += 256) {
+        let q = edge_idx(first + i - halo, end);
+        let at = vec2<i32>(max(q, 0), row);
+        let value = textureLoad(src, select(at, at.yx, vertical), 0);
+        streak[i] = select(value, vec4<f32>(0.0), q < 0);
+    }
+    workgroupBarrier();
+    if (index >= end) { return; }
+    let point = vec2<i32>(index, row);
+    let xy = select(point, point.yx, vertical);
+    let nf = f32(p.taps);
+    var length = p.length;
+    if (p.matte_on != 0.0) { length *= matte_k(xy); }
+    let direction = select(p.dx, p.dy, vertical);
+    let pos = f32(index) + 0.5;
+    var acc = vec4<f32>(0.0);
+    for (var k = 0; k < p.taps; k++) {
+        let t = ((f32(k) + 0.5) / nf - 0.5) * length;
+        let coord = (pos + t * direction) - 0.5;
+        let base = floor(coord);
+        let f = coord - base;
+        let i = i32(base) - first + halo;
+        acc += streak[i] * (1.0 - f) + streak[i + 1] * f;
+    }
+    textureStore(dst, xy, mix(streak[offset + halo], acc / nf, p.mix_amt));
+}

@@ -950,7 +950,7 @@
   "crates/lumit-gpu/src/frame_budget.rs": 17,
   "crates/lumit-gpu/src/fx/audio_spectrum.rs": 10,
   "crates/lumit-gpu/src/fx/baker.rs": 20,
-  "crates/lumit-gpu/src/fx/blur.rs": 228,
+  "crates/lumit-gpu/src/fx/blur.rs": 224,
   "crates/lumit-gpu/src/fx/colour.rs": 238,
   "crates/lumit-gpu/src/fx/common.rs": 56,
   "crates/lumit-gpu/src/fx/correction.rs": 34,

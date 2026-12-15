@@ -97,6 +97,7 @@ pub struct FxEngine {
     builtins: Vec<EffectPipeline>,
     blur: EffectPipeline,
     dir_blur: EffectPipeline,
+    dir_line: EffectPipeline,
     vector_blur: EffectPipeline,
     radial_blur: EffectPipeline,
     sharpen_unpremultiply: EffectPipeline,

@@ -553,6 +553,13 @@ impl FxEngine {
         // The blur writes every slot before it reads one.
         let blur = pipeline_zeroed(&pipeline_layout, &blur_mod, "fx-blur", "blur_pass", false);
         let dir_blur = pipeline(&dir_blur_mod, "fx-dir-blur", "dir_blur");
+        let dir_line = pipeline_zeroed(
+            &pipeline_layout,
+            &dir_blur_mod,
+            "fx-dir-line",
+            "dir_line",
+            false,
+        );
         let vector_blur = pipeline(&vector_blur_mod, "fx-vector-blur", "vector_blur");
         let radial_blur = pipeline(&radial_blur_mod, "fx-radial-blur", "radial_blur");
         let sharpen_unpremultiply = pipeline(&sharpen_mod, "fx-sharpen-un", "unpremultiply");
@@ -709,6 +716,7 @@ impl FxEngine {
             kept: Default::default(),
             blur,
             dir_blur,
+            dir_line,
             vector_blur,
             radial_blur,
             sharpen_unpremultiply,
