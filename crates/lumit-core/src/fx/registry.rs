@@ -847,6 +847,8 @@ pub struct Pressed {
 /// scanned is byte for byte the catalogue it always was.
 pub struct Catalogue {
     defs: &'static [&'static dyn EffectDef],
+    builtins_by_name:
+        std::sync::OnceLock<std::collections::HashMap<&'static str, &'static dyn EffectDef>>,
     /// The run-time half. Written once per definition at scan time and read
     /// everywhere else; a `RwLock` rather than a plain `Vec` because "scan
     /// time" is a moment in a running program, not a moment before `main`.
@@ -858,6 +860,7 @@ impl Catalogue {
     pub const fn new(defs: &'static [&'static dyn EffectDef]) -> Self {
         Self {
             defs,
+            builtins_by_name: std::sync::OnceLock::new(),
             extra: std::sync::RwLock::new(Vec::new()),
             audio: std::sync::RwLock::new(std::collections::BTreeMap::new()),
         }
@@ -892,10 +895,16 @@ impl Catalogue {
     /// not know — an unknown effect is preserved as an inert placeholder, never
     /// an error (docs/08 §5).
     pub fn get(&self, match_name: &str) -> Option<&'static dyn EffectDef> {
-        self.defs
-            .iter()
+        self.builtins_by_name
+            .get_or_init(|| {
+                let mut index = std::collections::HashMap::with_capacity(self.defs.len());
+                for &def in self.defs {
+                    index.entry(def.schema().match_name).or_insert(def);
+                }
+                index
+            })
+            .get(match_name)
             .copied()
-            .find(|d| d.schema().match_name == match_name)
             .or_else(|| {
                 self.extra
                     .read()
