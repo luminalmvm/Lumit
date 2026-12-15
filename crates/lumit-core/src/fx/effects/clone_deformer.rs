@@ -345,6 +345,46 @@ pub fn cover(
     offset: [f32; 2],
     opacity: f32,
 ) {
+    let mut row = vec![0.0f32; w as usize];
+    scan_outline(w, h, contours, k, offset, |y, sub, spans| {
+        for &[start, end] in spans {
+            let last = (end.ceil() as usize).min(w as usize);
+            for (px, cell) in row
+                .iter_mut()
+                .enumerate()
+                .take(last)
+                .skip(start.floor() as usize)
+            {
+                let l = start.max(px as f32);
+                let r = end.min(px as f32 + 1.0);
+                if r > l {
+                    *cell += (r - l) / SUBS as f32;
+                }
+            }
+        }
+        if sub + 1 == SUBS {
+            let base = (y * w) as usize;
+            for (px, c) in row.iter_mut().enumerate() {
+                let c = std::mem::take(c).clamp(0.0, 1.0) * opacity;
+                if c > 0.0 {
+                    let to = &mut into[base + px];
+                    *to += c * (1.0 - *to);
+                }
+            }
+        }
+    })
+}
+
+const SUBS: usize = 4;
+
+pub fn scan_outline(
+    w: u32,
+    h: u32,
+    contours: &[Vec<[f32; 2]>],
+    k: f32,
+    offset: [f32; 2],
+    mut visit: impl FnMut(u32, usize, &[[f32; 2]]),
+) {
     let edges: Vec<[[f32; 2]; 2]> = contours
         .iter()
         .filter(|c| c.len() >= 3)
@@ -371,12 +411,11 @@ pub fn cover(
         (lo_y.floor().max(0.0) as u32).min(h),
         (hi_y.ceil().max(0.0) as u32).min(h),
     );
-    const SUBS: usize = 4;
-    let mut row = vec![0.0f32; w as usize];
+    let mut spans = Vec::new();
     let mut xs: Vec<(f32, i32)> = Vec::new();
     for y in y0..y1 {
-        let mut touched = false;
         for sub in 0..SUBS {
+            spans.clear();
             let sy = y as f32 + (sub as f32 + 0.5) / SUBS as f32;
             xs.clear();
             for [a, b] in &edges {
@@ -387,10 +426,7 @@ pub fn cover(
                 let x = a[0] + (sy - a[1]) / (b[1] - a[1]) * (b[0] - a[0]);
                 xs.push((x, if b[1] > a[1] { 1 } else { -1 }));
             }
-            if xs.len() < 2 {
-                continue;
-            }
-            touched = true;
+
             xs.sort_by(|a, b| a.0.total_cmp(&b.0));
             let mut winding = 0;
             for pair in xs.windows(2) {
@@ -402,31 +438,9 @@ pub fn cover(
                 if end <= start {
                     continue;
                 }
-                let last = (end.ceil() as usize).min(w as usize);
-                for (px, cell) in row
-                    .iter_mut()
-                    .enumerate()
-                    .take(last)
-                    .skip(start.floor() as usize)
-                {
-                    let l = start.max(px as f32);
-                    let r = end.min(px as f32 + 1.0);
-                    if r > l {
-                        *cell += (r - l) / SUBS as f32;
-                    }
-                }
+                spans.push([start, end]);
             }
-        }
-        if !touched {
-            continue;
-        }
-        let base = (y * w) as usize;
-        for (px, c) in row.iter_mut().enumerate() {
-            let c = std::mem::take(c).clamp(0.0, 1.0) * opacity;
-            if c > 0.0 {
-                let to = &mut into[base + px];
-                *to += c * (1.0 - *to);
-            }
+            visit(y, sub, &spans);
         }
     }
 }

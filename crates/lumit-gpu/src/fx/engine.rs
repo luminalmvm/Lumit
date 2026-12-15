@@ -462,6 +462,10 @@ impl FxEngine {
         );
         let chan_blur_mod = module(include_str!("../fx_chanblur.wgsl"), "fx-channel-blur");
         let drop_shadow_mod = module(include_str!("../fx_dropshadow.wgsl"), "fx-drop-shadow");
+        let clone_mod = module(
+            include_str!("../fx_clone_deformer.wgsl"),
+            "fx-clone-deformer",
+        );
         let set_matte_mod = module(include_str!("../fx_setmatte.wgsl"), "fx-set-matte");
         let set_channels_mod = module(include_str!("../fx_setchannels.wgsl"), "fx-set-channels");
         let linear_wipe_mod = module(include_str!("../fx_linearwipe.wgsl"), "fx-linear-wipe");
@@ -787,6 +791,7 @@ impl FxEngine {
             broadcast_safe,
             channel_blur,
             drop_shadow,
+            clone_deformer: pipeline(&clone_mod, "fx-clone-deformer", "clone_deformer"),
             set_matte,
             set_channels,
             linear_wipe,

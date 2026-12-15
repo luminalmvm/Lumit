@@ -131,21 +131,6 @@ pub fn upload_flow_field(
 /// motion at full confidence rather than refused. Charged to the frame, as a
 /// work texture is: a frame of Denoise uploads one for every neighbour.
 pub fn upload_flow_texels(ctx: &GpuContext, texels: &[f32], w: u32, h: u32) -> wgpu::Texture {
-    ctx.charge_vram(crate::texture_bytes(wgpu::TextureFormat::Rgba32Float, w, h));
-    let tex = ctx.device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("fx-flow-field"),
-        size: wgpu::Extent3d {
-            width: w,
-            height: h,
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: wgpu::TextureFormat::Rgba32Float,
-        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-        view_formats: &[],
-    });
     let n = (w * h) as usize * 4;
     let padded;
     let texels = if texels.len() >= n {
@@ -161,6 +146,31 @@ pub fn upload_flow_texels(ctx: &GpuContext, texels: &[f32], w: u32, h: u32) -> w
             .collect::<Vec<f32>>();
         &padded
     };
+    upload_table(ctx, texels, w, h, "fx-flow-field")
+}
+
+pub(super) fn upload_table(
+    ctx: &GpuContext,
+    texels: &[f32],
+    w: u32,
+    h: u32,
+    label: &str,
+) -> wgpu::Texture {
+    ctx.charge_vram(crate::texture_bytes(wgpu::TextureFormat::Rgba32Float, w, h));
+    let tex = ctx.device.create_texture(&wgpu::TextureDescriptor {
+        label: Some(label),
+        size: wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Rgba32Float,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+    });
     ctx.queue.write_texture(
         wgpu::TexelCopyTextureInfo {
             texture: &tex,

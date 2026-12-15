@@ -14,6 +14,7 @@ pub mod audio_spectrum;
 mod bake_aside;
 mod baker;
 pub mod blur;
+mod clone_deformer;
 pub mod colour;
 pub mod common;
 pub mod correction;
@@ -282,6 +283,7 @@ pub struct FxEngine {
     /// and the only one for which the matte *is* the output rather than a
     /// modifier of it.
     set_matte: EffectPipeline,
+    clone_deformer: EffectPipeline,
     set_channels: EffectPipeline,
     linear_wipe: EffectPipeline,
     crop: EffectPipeline,
