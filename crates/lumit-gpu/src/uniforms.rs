@@ -37,7 +37,9 @@ impl Arena {
         let buffer = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("frame uniforms"),
             size: SLAB_BYTES as u64,
-            usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
+            usage: wgpu::BufferUsages::UNIFORM
+                | wgpu::BufferUsages::VERTEX
+                | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         Self {
@@ -50,6 +52,14 @@ impl Arena {
 
 impl GpuContext {
     pub(crate) fn uniform_bytes(&self, label: &'static str, bytes: &[u8]) -> Uniform {
+        self.frame_bytes(label, bytes, wgpu::BufferUsages::UNIFORM)
+    }
+
+    pub(crate) fn vertex_bytes(&self, label: &'static str, bytes: &[u8]) -> Uniform {
+        self.frame_bytes(label, bytes, wgpu::BufferUsages::VERTEX)
+    }
+
+    fn frame_bytes(&self, label: &'static str, bytes: &[u8], usage: wgpu::BufferUsages) -> Uniform {
         let batched = self.frame_depth.get() > 0;
         if batched && !bytes.is_empty() && bytes.len() <= SLAB_BYTES {
             let mut active = self.frame_uniforms.borrow_mut();
@@ -84,7 +94,7 @@ impl GpuContext {
                 .create_buffer_init(&wgpu::util::BufferInitDescriptor {
                     label: Some(label),
                     contents: bytes,
-                    usage: wgpu::BufferUsages::UNIFORM,
+                    usage,
                 }),
             offset: 0,
             size: None,

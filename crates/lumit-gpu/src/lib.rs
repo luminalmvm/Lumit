@@ -1538,6 +1538,7 @@ struct LinearisePair {
 }
 
 pub struct ColourEngine {
+    spans: wgpu::RenderPipeline,
     /// The linearise pair — plain and with a colour artefact bound — built per
     /// **working format** on first use and kept.
     ///
@@ -2188,6 +2189,7 @@ impl ColourEngine {
             ..Default::default()
         });
         Self {
+            spans: upload::spans::pipeline(&ctx.device),
             linearise: Default::default(),
             display,
             #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
@@ -2425,60 +2427,7 @@ impl ColourEngine {
         width: u32,
         height: u32,
     ) -> wgpu::Texture {
-        let full = ctx
-            .device
-            .features()
-            .contains(wgpu::Features::FLOAT32_FILTERABLE);
-        let format = if full {
-            wgpu::TextureFormat::Rgba32Float
-        } else {
-            WORKING_FORMAT
-        };
-        let narrowed;
-        let (data, bytes_per_row) = if full {
-            (rgba, width * 16)
-        } else {
-            narrowed = rgba
-                .chunks_exact(4)
-                .flat_map(|b| {
-                    let v = <[u8; 4]>::try_from(b).map_or(0.0, f32::from_le_bytes);
-                    half::f16::from_f32(v).to_le_bytes()
-                })
-                .collect::<Vec<u8>>();
-            (narrowed.as_slice(), width * 8)
-        };
-        let texture = ctx.make_texture(&wgpu::TextureDescriptor {
-            label: Some("frame-linear-float"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING
-                | wgpu::TextureUsages::COPY_DST
-                | wgpu::TextureUsages::COPY_SRC
-                | wgpu::TextureUsages::RENDER_ATTACHMENT,
-            view_formats: &[],
-        });
-        ctx.queue.write_texture(
-            texture.as_image_copy(),
-            data,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(bytes_per_row),
-                rows_per_image: Some(height),
-            },
-            wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-        );
-        texture
+        upload::float_frame(ctx, rgba, width, height)
     }
 
     #[allow(clippy::too_many_arguments)]
