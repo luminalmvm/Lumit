@@ -471,6 +471,7 @@ pub struct NestedKeys<'a> {
     probes: &'a dyn SourceProbes,
     quality: Quality,
     stores_pictures: bool,
+    has_footage: std::cell::OnceCell<bool>,
     group: std::cell::Cell<u64>,
     uses: std::cell::RefCell<std::collections::HashMap<u128, usize>>,
     names: std::cell::RefCell<std::collections::HashMap<(Uuid, u64), Option<u128>>>,
@@ -478,6 +479,17 @@ pub struct NestedKeys<'a> {
 
 impl<'a> NestedKeys<'a> {
     const OWN_MOMENT: u64 = 0;
+
+    fn can_name(&self) -> bool {
+        !self.quality.draft && !crate::nearest::active() && !crate::build::outlines_only()
+    }
+
+    fn original(&self, doc: &std::sync::Arc<Document>, nested: &Composition) -> bool {
+        std::sync::Arc::ptr_eq(doc, self.document)
+            && doc
+                .comp(nested.id)
+                .is_some_and(|own| std::ptr::eq(own, nested))
+    }
 
     pub(crate) fn take_uses(&self) -> std::collections::HashMap<u128, usize> {
         self.plans.0.borrow_mut().clear();
@@ -498,6 +510,7 @@ impl<'a> NestedKeys<'a> {
             probes,
             quality,
             stores_pictures,
+            has_footage: Default::default(),
             group: Default::default(),
             uses: Default::default(),
             names: Default::default(),
@@ -538,10 +551,18 @@ impl NestedKeyer for NestedKeys<'_> {
         inputs: Option<&lumit_core::model::EffectInstance>,
         (group, frame, gain): (u64, f64, f32),
     ) -> Option<u128> {
-        let content = self.nested_key_with(doc, nested, lt, inputs)?;
         if self.stores_pictures && group != Self::OWN_MOMENT {
-            return Some(content);
+            return self.nested_key_with(doc, nested, lt, inputs);
         }
+        let local = !self.stores_pictures
+            && inputs.is_none()
+            && self.can_name()
+            && self.original(doc, nested)
+            && !*self.has_footage.get_or_init(|| {
+                doc.items
+                    .iter()
+                    .any(|item| matches!(item, lumit_core::model::ProjectItem::Footage(_)))
+            });
         let mut h = blake3::Hasher::new();
         h.update(b"sibling/");
         h.update(&group.to_le_bytes());
@@ -549,7 +570,9 @@ impl NestedKeyer for NestedKeys<'_> {
         h.update(&lt.to_le_bytes());
         h.update(&frame.to_le_bytes());
         h.update(&gain.to_le_bytes());
-        h.update(&content.to_le_bytes());
+        if !local {
+            h.update(&self.nested_key_with(doc, nested, lt, inputs)?.to_le_bytes());
+        }
         let mut bytes = [0; 16];
         bytes.copy_from_slice(&h.finalize().as_bytes()[..16]);
         let key = u128::from_le_bytes(bytes);
@@ -567,7 +590,7 @@ impl NestedKeyer for NestedKeys<'_> {
         nested: &Composition,
         lt: f64,
     ) -> Option<u128> {
-        if self.quality.draft || crate::nearest::active() || crate::build::outlines_only() {
+        if !self.can_name() {
             return None;
         }
         // Named the way this thread shows models, as the frame around it is.
@@ -578,11 +601,7 @@ impl NestedKeyer for NestedKeys<'_> {
                 colour => folded(b"colour/", key, &colour.to_le_bytes()),
             }))
         };
-        if !std::sync::Arc::ptr_eq(doc, self.document)
-            || !doc
-                .comp(nested.id)
-                .is_some_and(|own| std::ptr::eq(own, nested))
-        {
+        if !self.original(doc, nested) {
             return compute();
         }
         let address = (nested.id, lt.to_bits());
