@@ -454,6 +454,53 @@ pub struct NestedFlow {
     pub params: lumit_core::retime::FlowParams,
 }
 
+use std::sync::Arc;
+
+type MakePixels = Box<dyn FnOnce() -> Arc<Vec<u8>> + Send + Sync>;
+
+pub struct PicturePixels(PictureData);
+
+enum PictureData {
+    Ready(Arc<Vec<u8>>),
+    Generated(u128, std::sync::LazyLock<Arc<Vec<u8>>, MakePixels>),
+}
+
+impl PicturePixels {
+    pub(crate) fn generated(key: u128, make: MakePixels) -> Self {
+        Self(PictureData::Generated(key, std::sync::LazyLock::new(make)))
+    }
+
+    pub(crate) fn name(&self) -> Option<u128> {
+        match &self.0 {
+            PictureData::Ready(_) => None,
+            PictureData::Generated(key, _) => Some(*key),
+        }
+    }
+
+    pub(crate) fn into_bytes(self) -> Arc<Vec<u8>> {
+        match self.0 {
+            PictureData::Ready(bytes) => bytes,
+            PictureData::Generated(_, bytes) => Arc::clone(&bytes),
+        }
+    }
+}
+
+impl From<Arc<Vec<u8>>> for PicturePixels {
+    fn from(bytes: Arc<Vec<u8>>) -> Self {
+        Self(PictureData::Ready(bytes))
+    }
+}
+
+impl std::ops::Deref for PicturePixels {
+    type Target = Arc<Vec<u8>>;
+    fn deref(&self) -> &Self::Target {
+        match &self.0 {
+            PictureData::Ready(bytes) => bytes,
+            PictureData::Generated(_, bytes) => bytes,
+        }
+    }
+}
+
 pub enum DrawSource {
     Resident {
         texture: wgpu::Texture,
@@ -466,7 +513,7 @@ pub enum DrawSource {
         /// The picture itself. A decoded layer with nothing stamped into it
         /// shares the decode's own allocation rather than copying it, which is
         /// why this is a handle.
-        rgba: std::sync::Arc<Vec<u8>>,
+        rgba: PicturePixels,
         tex_w: u32,
         tex_h: u32,
         /// How wide `rgba`'s samples are. `Srgb8` is uploaded and then

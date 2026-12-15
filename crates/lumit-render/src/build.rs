@@ -49,13 +49,8 @@ pub(crate) mod shading;
 /// One layer's own picture: the bytes, the decoded size, the native source
 /// size, and how wide the bytes' samples are. Everything but a float footage
 /// source is `Srgb8`, which is what it has always been.
-pub type LayerPixels = (
-    Arc<Vec<u8>>,
-    u32,
-    u32,
-    (f32, f32),
-    lumit_media::decode::PixelFormat,
-);
+pub type LayerPixels<T = Arc<Vec<u8>>> =
+    (T, u32, u32, (f32, f32), lumit_media::decode::PixelFormat);
 
 pub type PixelsByLayer<'a> = HashMap<Uuid, &'a CompLayerPixels>;
 
@@ -1567,7 +1562,9 @@ fn comp_walk(
     // what a puppet's mesh is built over, which is why the time is a parameter
     // rather than this frame's (docs/impl/puppet.md §1.1: the mesh is taken at
     // the block's reference time).
-    let solo_at = |layer: &lumit_core::model::Layer, lt: f64| -> Option<LayerPixels> {
+    let source_at = |layer: &lumit_core::model::Layer,
+                     lt: f64|
+     -> Option<LayerPixels<crate::draw::PicturePixels>> {
         let context = Arc::new(ExpressionContext {
             document: expr_doc.clone(),
             layer: Some(layer.id),
@@ -1605,7 +1602,8 @@ fn comp_walk(
                     let rgba = lp.source.host()?;
                     Some((
                         crate::overlap::source(layer, lp, lt)
-                            .unwrap_or_else(|| decoded::shutter_average(layer, lp, rgba, lt)),
+                            .unwrap_or_else(|| decoded::shutter_average(layer, lp, rgba, lt))
+                            .into(),
                         lp.width,
                         lp.height,
                         (lp.natural_w as f32, lp.natural_h as f32),
@@ -1665,7 +1663,8 @@ fn comp_walk(
                         th,
                         if masked_solid { &layer.masks } else { &[] },
                         lt,
-                    ),
+                    )
+                    .into(),
                     tw,
                     th,
                     (sd.width as f32, sd.height as f32),
@@ -1705,75 +1704,21 @@ fn comp_walk(
                 .map_or(lumit_media::decode::PixelFormat::Srgb8, |lp| lp.format),
             _ => lumit_media::decode::PixelFormat::Srgb8,
         };
-        raw.map(|(mut rgba, w, h, natural)| {
-            if outlines_only() {
-                if let Some(outline) = outline_like(&rgba, w, h) {
-                    rgba = Arc::new(outline);
-                }
-            }
-            // Nothing to stamp in is the ordinary layer, and it keeps the
-            // bytes it arrived with: both stages return on an empty list
-            // anyway, and asking for them by name is what lets a decoded frame
-            // travel to the draw shared rather than copied. Eight-bit pixels
-            // under masks none of which acts here are kept too, since full
-            // coverage leaves every alpha as it was. A float alpha times one
-            // is not always itself, so float keeps the plain test.
-            let gated = match format {
-                lumit_media::decode::PixelFormat::Srgb8 => {
-                    layer.masks.iter().any(|m| m.does_something_at(lt))
-                }
-                lumit_media::decode::PixelFormat::LinearF32 => !layer.masks.is_empty(),
-            };
-            if !masked_solid && (!layer.paint.is_empty() || gated) {
-                let (masks, paint) = kept_raster::moved_art(layer, origin_of(layer.id, lt));
-                let rgba = Arc::make_mut(&mut rgba);
-                // Paint first, masks second: a stroke is part of the layer's
-                // picture, and a mask gates the picture (docs/06 render
-                // order). Painting after the mask would let a brush draw
-                // outside the shape the mask cut.
-                //
-                // Both stages come in a width to match the plate, so a float
-                // layer stays float through either of them.
-                let strokes = match format {
-                    lumit_media::decode::PixelFormat::LinearF32 => {
-                        lumit_core::paint::apply_strokes_f32
-                    }
-                    lumit_media::decode::PixelFormat::Srgb8 => lumit_core::paint::apply_strokes,
-                };
-                strokes(
-                    rgba,
-                    w,
-                    h,
-                    f64::from(natural.0),
-                    f64::from(natural.1),
-                    &paint,
-                    // The layer's own clock, as a mask's keys are read on:
-                    // a stroke keyed to draw itself on travels with the layer.
-                    lt,
-                );
-                // A mask only ever touches alpha, so both widths keep their
-                // colour exactly as it arrived — a masked OpenEXR is still an
-                // OpenEXR.
-                let gate = match format {
-                    lumit_media::decode::PixelFormat::LinearF32 => {
-                        lumit_core::mask::apply_masks_f32
-                    }
-                    lumit_media::decode::PixelFormat::Srgb8 => lumit_core::mask::apply_masks,
-                };
-                gate(
-                    rgba,
-                    w,
-                    h,
-                    f64::from(natural.0),
-                    f64::from(natural.1),
-                    &masks,
-                    lt,
-                );
-            }
-            (rgba, w, h, natural, format)
+        raw.map(|raw| {
+            kept_raster::prepare(
+                raw,
+                format,
+                layer,
+                lt,
+                origin_of(layer.id, lt),
+                masked_solid,
+            )
         })
     };
-
+    let solo_at = |layer: &lumit_core::model::Layer, lt: f64| -> Option<LayerPixels> {
+        let (rgba, w, h, natural, format) = source_at(layer, lt)?;
+        Some((rgba.into_bytes(), w, h, natural, format))
+    };
     let pixels_for = |layer: &lumit_core::model::Layer| -> Option<LayerPixels> {
         // The layer's own clock, the same one its transform, its masks and its
         // paint are read at — a keyframed shape modifier travels with
@@ -3836,7 +3781,7 @@ fn comp_walk(
                             let (tw, th) = if plain { (8, 8) } else { (sd.width, sd.height) };
                             return Some((
                                 DrawSource::Pixels {
-                                    rgba: Arc::new(px_tile(&solid_rgba(sd.colour), tw, th)),
+                                    rgba: Arc::new(px_tile(&solid_rgba(sd.colour), tw, th)).into(),
                                     tex_w: tw,
                                     tex_h: th,
                                     format: lumit_media::decode::PixelFormat::Srgb8,
@@ -4647,7 +4592,13 @@ fn comp_walk(
                 )
             }
             _ => {
-                let Some((rgba, w, h, natural, format)) = pixels_for(layer) else {
+                let picture =
+                    if layer.puppet.is_none() && crate::puppet::previewing(layer.id).is_none() {
+                        source_at(layer, lt)
+                    } else {
+                        pixels_for(layer).map(|(bytes, w, h, n, f)| (bytes.into(), w, h, n, f))
+                    };
+                let Some((rgba, w, h, natural, format)) = picture else {
                     continue;
                 };
                 (
@@ -5870,7 +5821,7 @@ impl GraphLower<'_> {
                 let (rgba, tex_w, tex_h, natural, format) = (self.pixels_for)(&layer)?;
                 (
                     DrawSource::Pixels {
-                        rgba,
+                        rgba: rgba.into(),
                         tex_w,
                         tex_h,
                         format,

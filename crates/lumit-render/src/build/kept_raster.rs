@@ -25,7 +25,7 @@ use crate::placement::world_placement;
 use super::raster_scale::Seen;
 use super::SHAPE_RASTER_PIXELS;
 
-pub(super) type LayerRaster = (Arc<Vec<u8>>, u32, u32, (f32, f32));
+pub(super) type LayerRaster = (crate::draw::PicturePixels, u32, u32, (f32, f32));
 
 pub(crate) const RASTER_BYTES: usize = (256 << 20) - crate::gpufx::word::WORD_BYTES;
 
@@ -238,7 +238,7 @@ pub(super) fn text(
             let drawn = draw(&words, spine, offset, words.zoom, words.grow);
             kept_of(drawn, words.grow)
         });
-        let raster = (Arc::clone(&r.rgba), r.w, r.h, r.natural);
+        let raster = (Arc::clone(&r.rgba).into(), r.w, r.h, r.natural);
         return ((raster, Some(name)), r.origin);
     };
     // **A fade between keyed words**: each word laid out and drawn on its
@@ -280,7 +280,7 @@ pub(super) fn text(
         let natural = (a_natural.0.max(b_natural.0), a_natural.1.max(b_natural.1));
         kept_of((mixed, natural), grows[0])
     });
-    let raster = (Arc::clone(&r.rgba), r.w, r.h, r.natural);
+    let raster = (Arc::clone(&r.rgba).into(), r.w, r.h, r.natural);
     let miss = (apart.round() - apart) as f32 * w;
     ((raster, Some(name)), (r.origin.0 + miss, r.origin.1))
 }
@@ -444,34 +444,35 @@ pub(super) fn shape(
     let h = (natural_h * k).round().max(1.0) as u32;
     let display = comp.blending == lumit_core::model::blending::CompBlending::Display;
     let project = doc.colour_mixing;
-    let make = || {
-        lumit_core::shape::rasterise_contents_in(
-            &contents,
-            w,
-            h,
-            (x0, y0, x1, y1),
-            lt,
-            (display, project),
-        )
-    };
-    // Art that came back unfrozen draws differently at each time, so its
-    // name carries the time.
     let at = (matches!(contents, Cow::Borrowed(_)) && still_moves(&contents)).then_some(lt);
     let name = shape_name(&contents, (w, h), [x0, y0, x1, y1], at, (display, project));
-    let rgba = match name {
-        Some(name) => {
-            let r = kept(name, || KeptRaster {
-                rgba: Arc::new(make()),
+    let natural = (natural_w as f32, natural_h as f32);
+    let contents = contents.into_owned();
+    let make = move || {
+        let raster = || KeptRaster {
+            rgba: Arc::new(lumit_core::shape::rasterise_contents_in(
+                &contents,
                 w,
                 h,
-                natural: (natural_w as f32, natural_h as f32),
-                origin: (0.0, 0.0),
-            });
-            Arc::clone(&r.rgba)
+                (x0, y0, x1, y1),
+                lt,
+                (display, project),
+            )),
+            w,
+            h,
+            natural,
+            origin: (0.0, 0.0),
+        };
+        match name {
+            Some(key) => Arc::clone(&kept(key, raster).rgba),
+            None => raster().rgba,
         }
-        None => Arc::new(make()),
     };
-    Some(((rgba, w, h, (natural_w as f32, natural_h as f32)), name))
+    let rgba = match name {
+        Some(key) => crate::draw::PicturePixels::generated(key, Box::new(make)),
+        None => make().into(),
+    };
+    Some(((rgba, w, h, natural), name))
 }
 
 /// A layer's masks and paint, moved into a raster that starts `at` up and left
@@ -513,6 +514,44 @@ pub(super) fn lifted(mut placed: MbSample, at: Option<(f32, f32)>) -> MbSample {
         placed.anchor = (placed.anchor.0 + dx, placed.anchor.1 + dy);
     }
     placed
+}
+
+pub(super) fn prepare(
+    (mut rgba, w, h, natural): LayerRaster,
+    format: lumit_media::decode::PixelFormat,
+    layer: &Layer,
+    lt: f64,
+    origin: Option<(f32, f32)>,
+    masked_solid: bool,
+) -> super::LayerPixels<crate::draw::PicturePixels> {
+    use lumit_media::decode::PixelFormat;
+    if super::outlines_only() {
+        if let Some(outline) = super::outline_like(&rgba, w, h) {
+            rgba = Arc::new(outline).into();
+        }
+    }
+    let gated = match format {
+        PixelFormat::Srgb8 => layer.masks.iter().any(|m| m.does_something_at(lt)),
+        PixelFormat::LinearF32 => !layer.masks.is_empty(),
+    };
+    if !masked_solid && (!layer.paint.is_empty() || gated) {
+        let (masks, paint) = moved_art(layer, origin);
+        let mut bytes = rgba.into_bytes();
+        let data = Arc::make_mut(&mut bytes);
+        let (nw, nh) = (f64::from(natural.0), f64::from(natural.1));
+        let strokes = match format {
+            PixelFormat::LinearF32 => lumit_core::paint::apply_strokes_f32,
+            PixelFormat::Srgb8 => lumit_core::paint::apply_strokes,
+        };
+        strokes(data, w, h, nw, nh, &paint, lt);
+        let gate = match format {
+            PixelFormat::LinearF32 => lumit_core::mask::apply_masks_f32,
+            PixelFormat::Srgb8 => lumit_core::mask::apply_masks,
+        };
+        gate(data, w, h, nw, nh, &masks, lt);
+        rgba = bytes.into();
+    }
+    (rgba, w, h, natural, format)
 }
 
 #[cfg(test)]

@@ -413,7 +413,15 @@ impl Realiser<'_> {
                 // linearise pass was asking it for anyway, so the picture
                 // is the same one and the working-format copy is never
                 // made.
-                self.raw_picture(rgba, *tex_w, *tex_h)
+                self.kept_source(
+                    rgba,
+                    *tex_w,
+                    *tex_h,
+                    *format,
+                    colour_space,
+                    true,
+                    |bytes, w, h| self.engine.upload_srgb8(&self.ctx, bytes, w, h),
+                )
             }
             DrawSource::Pixels {
                 rgba,

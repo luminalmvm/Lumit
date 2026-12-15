@@ -19,7 +19,7 @@ pub(super) fn picture(
 ) -> crate::overlap::Picture {
     let source = match &lp.source {
         DecodedSource::Host(rgba) => DrawSource::Pixels {
-            rgba: Arc::clone(rgba),
+            rgba: Arc::clone(rgba).into(),
             tex_w: lp.width,
             tex_h: lp.height,
             format: lp.format,

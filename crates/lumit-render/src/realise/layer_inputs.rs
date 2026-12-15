@@ -193,7 +193,7 @@ impl Realiser<'_> {
             let upload =
                 |rgba: &[u8], w, h| self.upload_source(rgba, w, h, d.format, &d.colour_space);
             self.kept_source(
-                &d.rgba,
+                &std::sync::Arc::clone(&d.rgba).into(),
                 d.tex_w,
                 d.tex_h,
                 d.format,
@@ -309,7 +309,7 @@ impl Realiser<'_> {
             let upload =
                 |rgba: &[u8], w, h| self.upload_source(rgba, w, h, m.format, &m.colour_space);
             self.kept_source(
-                &m.rgba,
+                &std::sync::Arc::clone(&m.rgba).into(),
                 m.tex_w,
                 m.tex_h,
                 m.format,

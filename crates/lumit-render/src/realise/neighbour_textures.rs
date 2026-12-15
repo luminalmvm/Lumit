@@ -24,7 +24,7 @@ use std::sync::{Arc, Weak};
 use lumit_core::fx::temporal::FlowWant;
 
 type TextureSamples = Vec<(i32, wgpu::Texture)>;
-use crate::draw::{CompLayerDraw, DrawSource};
+use crate::draw::{CompLayerDraw, DrawSource, PicturePixels};
 use crate::gpufx::{AuxData, AuxKind, AuxSlot};
 
 impl AuxSlot<'_> {
@@ -58,7 +58,7 @@ pub(super) fn one_at_a_time(l: &CompLayerDraw) -> bool {
 impl super::Realiser<'_> {
     pub(super) fn raw_picture(&self, rgba: &Arc<Vec<u8>>, w: u32, h: u32) -> wgpu::Texture {
         self.kept_source(
-            rgba,
+            &Arc::clone(rgba).into(),
             w,
             h,
             lumit_media::decode::PixelFormat::Srgb8,
@@ -189,7 +189,7 @@ impl super::Realiser<'_> {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn kept_source(
         &self,
-        pixels: &Arc<Vec<u8>>,
+        pixels: &PicturePixels,
         w: u32,
         h: u32,
         format: lumit_media::decode::PixelFormat,
@@ -270,6 +270,7 @@ struct Kept {
     /// frame the cache has let go; while the handle lives, no other frame can
     /// be at its address, so the address is the frame's name.
     pixels: Weak<Vec<u8>>,
+    name: Option<u128>,
     read: Read,
     picture: wgpu::Texture,
     _held: lumit_budget::Reservation,
@@ -333,7 +334,7 @@ impl NeighbourTextures {
         self.frame += 1;
         let frame = self.frame;
         self.kept
-            .retain(|k| k.used + 1 >= frame && k.pixels.strong_count() > 0);
+            .retain(|k| k.used + 1 >= frame && (k.name.is_some() || k.pixels.strong_count() > 0));
         self.resident.retain(|k| k.used + 1 >= frame);
     }
 
@@ -401,7 +402,10 @@ impl NeighbourTextures {
             .iter()
             .map(|(offset, pixels, w, h)| {
                 let read = (*w, *h, format, colour_space.clone(), false);
-                (*offset, self.picture(ctx, config, pixels, read, &upload))
+                (
+                    *offset,
+                    self.picture(ctx, config, &Arc::clone(pixels).into(), read, &upload),
+                )
             })
             .collect()
     }
@@ -413,15 +417,16 @@ impl NeighbourTextures {
         &mut self,
         ctx: &lumit_gpu::GpuContext,
         config: Option<&Arc<crate::colour::Loaded>>,
-        pixels: &Arc<Vec<u8>>,
+        pixels: &PicturePixels,
         read: Read,
         upload: &impl Fn(&[u8], u32, u32) -> wgpu::Texture,
     ) -> wgpu::Texture {
         self.sync_config(ctx, config);
-        let found = self
-            .kept
-            .iter_mut()
-            .find(|k| std::ptr::eq(k.pixels.as_ptr(), Arc::as_ptr(pixels)) && k.read == read);
+        let found = self.kept.iter_mut().find(|k| {
+            k.read == read
+                && k.name == pixels.name()
+                && (k.name.is_some() || std::ptr::eq(k.pixels.as_ptr(), Arc::as_ptr(pixels)))
+        });
         if let Some(k) = found {
             k.used = self.frame;
             return k.picture.clone();
@@ -429,7 +434,8 @@ impl NeighbourTextures {
         let (w, h) = (read.0, read.1);
         let picture = upload(pixels, w, h);
         // A frame nobody holds any more will never be asked for again.
-        self.kept.retain(|k| k.pixels.strong_count() > 0);
+        self.kept
+            .retain(|k| k.name.is_some() || k.pixels.strong_count() > 0);
         // Nothing new is kept under pressure, as the effect cache files nothing.
         let bytes = lumit_gpu::texture_bytes(picture.format(), w, h);
         let held = match ctx.vram_pressure().should_trim() {
@@ -439,6 +445,7 @@ impl NeighbourTextures {
         if let Some(held) = held {
             self.kept.push(Kept {
                 pixels: Arc::downgrade(pixels),
+                name: pixels.name(),
                 read,
                 picture: picture.clone(),
                 _held: held,
