@@ -1520,7 +1520,7 @@
   "crates/lumit-render/src/projection.rs": 26,
   "crates/lumit-render/src/proxy.rs": 70,
   "crates/lumit-render/src/puppet.rs": 49,
-  "crates/lumit-render/src/realise.rs": 563,
+  "crates/lumit-render/src/realise.rs": 559,
   "crates/lumit-render/src/realise/bounds.rs": 15,
   "crates/lumit-render/src/realise/dof.rs": 37,
   "crates/lumit-render/src/realise/frame.rs": 44,

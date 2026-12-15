@@ -383,7 +383,7 @@ pub(crate) fn folded(tag: &[u8], key: u128, extra: &[u8]) -> u128 {
 /// a graphics template the document its values make. The name is made from
 /// it, so two copies with two values are two names.
 pub trait NestedKeyer {
-    fn next_group(&self, _parent: &Composition, _rebuild: bool) -> Option<u64> {
+    fn next_group(&self, _parent: &Composition, _own_moment: bool) -> Option<u64> {
         Some(0)
     }
 
@@ -445,12 +445,10 @@ pub struct NestedKeys<'a> {
 }
 
 impl<'a> NestedKeys<'a> {
-    pub(crate) fn repeated(&self) -> std::collections::HashSet<u128> {
-        self.uses
-            .borrow()
-            .iter()
-            .filter_map(|(&k, &n)| (n > 1).then_some(k))
-            .collect()
+    const OWN_MOMENT: u64 = 0;
+
+    pub(crate) fn take_uses(&self) -> std::collections::HashMap<u128, usize> {
+        self.uses.take()
     }
 
     pub(crate) fn new(
@@ -474,9 +472,12 @@ impl<'a> NestedKeys<'a> {
 }
 
 impl NestedKeyer for NestedKeys<'_> {
-    fn next_group(&self, parent: &Composition, rebuild: bool) -> Option<u64> {
-        if self.stores_pictures || rebuild {
-            return Some(0);
+    fn next_group(&self, parent: &Composition, own_moment: bool) -> Option<u64> {
+        if own_moment {
+            return Some(Self::OWN_MOMENT);
+        }
+        if self.stores_pictures {
+            return Some(1);
         }
         let mut sources = std::collections::HashSet::new();
         if !parent.layers.iter().any(|layer| match &layer.kind {
@@ -500,7 +501,7 @@ impl NestedKeyer for NestedKeys<'_> {
         (group, frame, gain): (u64, f64, f32),
     ) -> Option<u128> {
         let content = self.nested_key_with(doc, nested, lt, inputs)?;
-        if self.stores_pictures {
+        if self.stores_pictures && group != Self::OWN_MOMENT {
             return Some(content);
         }
         let mut h = blake3::Hasher::new();

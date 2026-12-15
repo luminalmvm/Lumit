@@ -572,16 +572,15 @@ impl Realiser<'_> {
         background: [f64; 4],
         layers: &[CompLayerDraw],
     ) -> wgpu::Texture {
-        let Some(key) = key.filter(|k| self.fx_cache.borrow().needs_nested(*k)) else {
+        let Some(key) = key.and_then(|k| {
+            self.fx_cache
+                .borrow()
+                .picture_key(k, self.render_scale, self.samples)
+        }) else {
             let made = self.realise(camera, width, height, background, layers);
-            // Unnamed, so made again every time it is asked for (a rebuild at
-            // another moment, as Time loop's next lap): what it made on the way
-            // is let go now, or a comp with many such Precomps holds every one
-            // of their working pictures until the whole frame is submitted.
             self.ctx.flush();
             return made;
         };
-        let key = crate::fxops::nested_texture_key(key, self.render_scale, self.samples);
         // A measured walk (docs/13 §7.1) wants a number on every row inside
         // the Precomp too, so it realises the nested comp whether or not the
         // picture is held — and still files what it made.
@@ -589,7 +588,7 @@ impl Realiser<'_> {
             .profiler
             .is_some_and(crate::profile::FrameProfiler::timing)
         {
-            if let Some(held) = self.fx_cache.borrow_mut().nested(key) {
+            if let Some(held) = self.fx_cache.borrow_mut().picture(key) {
                 return held;
             }
         }

@@ -270,6 +270,7 @@ pub(super) fn own_moments_pictures(
             Walk {
                 clone,
                 rebuild: true,
+                own_moment: true,
                 ..Walk::PLAIN
             },
             Some(&mut probe),

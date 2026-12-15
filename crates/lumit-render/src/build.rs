@@ -1474,6 +1474,7 @@ fn comp_walk(
         clone: clone_number,
         values: &[],
         rebuild: with.rebuild,
+        own_moment: with.own_moment,
         seen_through: Some(seen),
         magnified: with.magnified,
     };
@@ -1483,7 +1484,7 @@ fn comp_walk(
     // A rebuild at another moment names one thing only: a Precomp layer's
     // frame that comes out as that frame itself would ([`rebuilt_as_itself`]).
     // Nothing else in it is named, which is how every rebuild used to be.
-    let group = keys.and_then(|k| k.next_group(comp, with.rebuild));
+    let group = keys.and_then(|k| k.next_group(comp, with.own_moment));
     let rebuild_keys = keys;
     let keys = keys.filter(|_| !with.rebuild);
     // A comp shown at two times in the frame has pixels for each of them.
@@ -1921,7 +1922,7 @@ fn comp_walk(
                 .map_or_else(Vec::new, |graph| graph_values(src, graph, slt));
             let named = rebuild_keys.filter(|k| {
                 !with.rebuild
-                    || (!k.stores_pictures()
+                    || ((with.own_moment || !k.stores_pictures())
                         && rebuilt_as_itself(doc, nested, slt, frame_slt, pixels_by_layer, 0))
             });
             let draws = comp_walk(
@@ -3141,7 +3142,7 @@ fn comp_walk(
                             (t_comp, frame_t),
                             frame_pixels,
                             &visited_path,
-                            (clone_number, keys.filter(|k| !k.stores_pictures())),
+                            (clone_number, keys),
                             (owner, e),
                         );
                     }

@@ -1,14 +1,20 @@
 use super::{intermediate_bytes, FxCache, Tex};
 
 pub(super) struct InFrame {
-    repeated: std::collections::HashSet<u128>,
+    uses: std::collections::HashMap<u128, usize>,
     held: std::collections::HashMap<u128, (Tex, lumit_budget::Reservation)>,
 }
 
+#[derive(Clone, Copy)]
+pub(crate) enum PictureKey {
+    WithinFrame(u128),
+    Stored(u128),
+}
+
 impl FxCache {
-    pub(crate) fn share_nested(&mut self, repeated: std::collections::HashSet<u128>) {
-        self.in_frame = Some(InFrame {
-            repeated,
+    pub(crate) fn share_nested(&mut self, uses: std::collections::HashMap<u128, usize>) {
+        self.in_frame = (!uses.is_empty()).then_some(InFrame {
+            uses,
             held: Default::default(),
         });
     }
@@ -17,15 +23,42 @@ impl FxCache {
         self.in_frame = None;
     }
 
-    pub(crate) fn needs_nested(&self, key: u128) -> bool {
-        self.in_frame
+    pub(crate) fn picture_key(&self, key: u128, scale: f32, samples: u32) -> Option<PictureKey> {
+        let texture = || super::nested_texture_key(key, scale, samples);
+        match self
+            .in_frame
             .as_ref()
-            .is_none_or(|frame| frame.repeated.contains(&key))
+            .and_then(|frame| frame.uses.get(&key))
+        {
+            Some(0 | 1) => None,
+            Some(_) => Some(PictureKey::WithinFrame(texture())),
+            None => Some(PictureKey::Stored(texture())),
+        }
     }
 
-    pub(crate) fn finish_picture(&mut self, ctx: &lumit_gpu::GpuContext, key: u128, tex: &Tex) {
+    pub(crate) fn picture(&mut self, key: PictureKey) -> Option<Tex> {
+        match key {
+            PictureKey::WithinFrame(k) => self
+                .in_frame
+                .as_ref()?
+                .held
+                .get(&k)
+                .map(|(tex, _)| tex.clone()),
+            PictureKey::Stored(k) => self.nested(k),
+        }
+    }
+
+    pub(crate) fn finish_picture(
+        &mut self,
+        ctx: &lumit_gpu::GpuContext,
+        key: PictureKey,
+        tex: &Tex,
+    ) {
+        let key = match key {
+            PictureKey::WithinFrame(k) => k,
+            PictureKey::Stored(k) => return self.put_nested(k, tex.clone()),
+        };
         let Some(frame) = &mut self.in_frame else {
-            self.put_nested(key, tex.clone());
             return;
         };
         if ctx.vram_pressure().should_trim() {
@@ -39,9 +72,6 @@ impl FxCache {
     }
 
     pub fn nested(&mut self, key: u128) -> Option<Tex> {
-        if let Some(frame) = &self.in_frame {
-            return frame.held.get(&key).map(|(tex, _)| tex.clone());
-        }
         let held = self
             .pins
             .get(&key)
