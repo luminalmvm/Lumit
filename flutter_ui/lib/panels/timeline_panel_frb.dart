@@ -2543,11 +2543,13 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     );
   }
 
-  List<GraphChannel> _channelsNow() {
+  List<GraphChannel> _channelsNow({bool stillPaths = false}) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     if ((_graph ? _selectedGroupRetime(ui) : null) case final group?) return [group];
     return graphChannels(
-        layers: ui.model.layers, selected: _selectedProperties);
+        layers: ui.model.layers,
+        selected: _selectedProperties,
+        stillPaths: stillPaths);
   }
 
   /// The key selection the current view acts on: the graph's own, or the lane
@@ -2612,11 +2614,13 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
   /// The interpolation buttons, the tangent modes and the Ease popover have
   /// always resolved it this way ([_selectionChannels]); Copy and Paste
   /// now do too, which is why they behave the way the rest of the strip does.
-  List<GraphChannel> _commandChannels(LumitUiState ui) {
+  List<GraphChannel> _commandChannels(LumitUiState ui,
+      {bool stillPaths = false}) {
     if ((_graph ? _selectedGroupRetime(ui) : null) case final group?) return [group];
     final paths = _selectionPaths();
-    if (paths.isEmpty) return _channelsNow();
-    return graphChannels(layers: ui.model.layers, selected: paths);
+    if (paths.isEmpty) return _channelsNow(stillPaths: stillPaths);
+    return graphChannels(
+        layers: ui.model.layers, selected: paths, stillPaths: stillPaths);
   }
 
   /// The project the block tools group their writes into one undo step against.
@@ -3500,8 +3504,9 @@ class _TimelinePanelFrbState extends State<TimelinePanelFrb>
     if (!mounted) return false;
     final ui = Provider.of<LumitUiState>(context, listen: false);
     // The same channels Copy took them from, resolved the same way — so a
-    // copy and the paste that follows it are looking at one list.
-    final channels = _commandChannels(ui);
+    // copy and the paste that follows it are looking at one list. A Path
+    // with no keys yet still takes pasted path keys.
+    final channels = _commandChannels(ui, stillPaths: true);
     final (fpsNum, fpsDen) = ui.model.fpsExact;
     if (channels.isEmpty) {
       final picked = ui.selectedLayerIds;

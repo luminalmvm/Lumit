@@ -26,23 +26,27 @@ class GraphClipChannel {
   final List<BridgeKeyframe> keys;
   final double? staticValue;
 
-  /// A mask path's shapes as they were at the copy, kept by the engine as
+  /// A mask's or a shape's Path as it was at the copy, kept by the engine as
   /// text.
   final String? shapes;
   const GraphClipChannel(this.source, this.keys,
       {this.staticValue, this.shapes});
 }
 
-/// [channel]'s [keys] for the clipboard. A mask path's shapes are taken now,
-/// so an edit to the mask after the copy does not change what pastes.
+/// [channel]'s [keys] for the clipboard. A mask's or a shape's Path is taken
+/// now, so an edit to it after the copy does not change what pastes.
 GraphClipChannel _clipOf(GraphChannel channel, List<BridgeKeyframe> keys) {
   String? shapes;
-  if (channel.isMaskPath) {
-    try {
-      shapes = channel.entry.layer.copyMaskPathKeys(
-          id: channel.mask!.id, times: [for (final k in keys) k.time]);
-    } catch (_) {
+  final times = [for (final k in keys) k.time];
+  try {
+    if (channel.isMaskPath) {
+      shapes =
+          channel.entry.layer.copyMaskPathKeys(id: channel.mask!.id, times: times);
+    } else if (channel.isShapePath && keys.isNotEmpty) {
+      shapes = channel.entry.layer
+          .copyShapePathKeys(id: channel.shape!.id, times: times);
     }
+  } catch (_) {
   }
   return GraphClipChannel(channel, keys, shapes: shapes);
 }
@@ -577,12 +581,14 @@ void _matchOnLayer(
       final id = swaps['${source.mask!.id}'];
       final mask = entry.info.masks.where((m) => '${m.id}' == id).firstOrNull;
       if (mask != null) {
-        paste.putPath(target.layer, swap(source.path), mask.id, mask.pathKeys, i);
+        paste.putPath(target.layer, swap(source.path), mask.id, mask.pathKeys, i,
+            shape: false);
       }
       continue;
     }
     final id = swap(source.id);
-    final channel = graphChannels(layers: [entry], selected: [swap(source.path)])
+    final channel = graphChannels(
+            layers: [entry], selected: [swap(source.path)], stillPaths: true)
         .where((c) => c.id == id)
         .firstOrNull;
     if (channel == null) continue;
@@ -616,8 +622,10 @@ class _Paste {
 
   final _edits = <GraphChannel, BridgeScalar>{};
 
+  /// Paths to paste: the layer, the row's path, the mask's or shape item's
+  /// id, the keys it had, the clip, and whether it is a shape item.
   final _paths =
-      <(LayerReference, String, UuidValue, List<BridgeKeyframe>, int)>[];
+      <(LayerReference, String, UuidValue, List<BridgeKeyframe>, int, bool)>[];
 
   final _landed = <PastedKey>[];
 
@@ -647,12 +655,18 @@ class _Paste {
   /// Clip [i] onto [channel]. A [fresh] channel is on an effect this paste
   /// added, whose copied curve the pasted keys replace rather than join.
   void put(GraphChannel channel, int i, {bool fresh = false}) {
-    // A shape is not a number, so it only goes onto another shape.
+    // A shape is not a number, so it only goes onto another shape: a mask's
+    // or a shape layer's Path, either way, since their keys are one kind.
     final clip = clips?[i];
     if (channel.isPath || (clip?.source.isPath ?? false)) {
-      if (channel.isMaskPath && clip != null && clip.source.isMaskPath) {
-        putPath(channel.entry.layer, channel.path, channel.mask!.id,
-            channel.keys, i);
+      if (channel.isPath && clip != null && clip.source.isPath) {
+        putPath(
+            channel.entry.layer,
+            channel.path,
+            channel.isMaskPath ? channel.mask!.id : channel.shape!.id,
+            channel.keys,
+            i,
+            shape: channel.isShapePath);
       }
       return;
     }
@@ -690,9 +704,10 @@ class _Paste {
         {for (final (frame, _) in sources[i]) frame + shift});
   }
 
-  void putPath(LayerReference layer, String path, UuidValue mask,
-          List<BridgeKeyframe> keys, int i) =>
-      _paths.add((layer, path, mask, keys, i));
+  void putPath(LayerReference layer, String path, UuidValue id,
+          List<BridgeKeyframe> keys, int i,
+          {required bool shape}) =>
+      _paths.add((layer, path, id, keys, i, shape));
 
   void _land(
       String path, String id, List<BridgeKeyframe> keys, Set<double> frames) {
@@ -713,18 +728,19 @@ class _Paste {
     asOneUndoStep(project, () {
       before?.call();
       if (_edits.isNotEmpty) commitChannelEdits(_edits);
-      for (final (layer, path, mask, had, i) in _paths) {
+      for (final (layer, path, id, had, i, shape) in _paths) {
         final clip = clips![i];
         final shapes = clip.shapes;
         if (shapes == null) continue;
         final at = [for (final (f, _) in sources[i]) f + shift];
+        final times = [for (final k in clip.keys) k.time];
+        final to = [for (final f in at) timeOfSubframe(f, fpsNum, fpsDen)];
         try {
-          if (!layer.pasteMaskPathKeys(
-            id: mask,
-            copied: shapes,
-            times: [for (final k in clip.keys) k.time],
-            to: [for (final f in at) timeOfSubframe(f, fpsNum, fpsDen)],
-          )) {
+          if (!(shape
+              ? layer.pasteShapePathKeys(
+                  id: id, copied: shapes, times: times, to: to)
+              : layer.pasteMaskPathKeys(
+                  id: id, copied: shapes, times: times, to: to))) {
             continue;
           }
         } catch (_) {

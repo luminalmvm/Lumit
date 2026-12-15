@@ -275,9 +275,14 @@ class GraphChannel {
 /// A transform row yields one channel per axis (Position → x and y, the AE
 /// red/green pair); a float effect parameter yields one, and so does the
 /// Volume row, off the same `volumeDb` the rubber band draws.
+///
+/// A mask's or shape's Path with no keys yet draws nothing, so it is left
+/// out — unless [stillPaths], which a paste asks for: keys can land on a
+/// still Path, and that starts it animating.
 List<GraphChannel> graphChannels({
   required List<BridgeLayerEntry> layers,
   required List<String> selected,
+  bool stillPaths = false,
 }) {
   final out = <GraphChannel>[];
   for (final path in selected) {
@@ -602,7 +607,12 @@ List<GraphChannel> graphChannels({
       }
       for (final item in entry.info.shapeContents.items) {
         if (item.id.toString() != owner) continue;
-        if (value == ShapeValue.path && item.pathKeys.isEmpty) break;
+        // A rectangle or ellipse is drawn from its own numbers, never a Path.
+        if (value == ShapeValue.path &&
+            item.pathKeys.isEmpty &&
+            (!stillPaths || item.primitive != null)) {
+          break;
+        }
         if (isColourValue(value)) {
           for (final (channel, letter) in const ['R', 'G', 'B'].indexed) {
             out.add(GraphChannel(
@@ -660,7 +670,9 @@ List<GraphChannel> graphChannels({
         if (value == null) break;
         // The shape's channel carries its keys as the counted-up interpolation
         // parameter; a still shape has none and draws nothing.
-        if (value == MaskValue.path && mask.pathKeys.isEmpty) break;
+        if (value == MaskValue.path && mask.pathKeys.isEmpty && !stillPaths) {
+          break;
+        }
         out.add(GraphChannel(
           path: path,
           id: path,
