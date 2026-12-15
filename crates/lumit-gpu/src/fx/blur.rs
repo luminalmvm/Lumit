@@ -327,8 +327,8 @@ impl FxEngine {
         matte: Option<&wgpu::Texture>,
         op: &BlurOp,
     ) -> wgpu::Texture {
-        let tmp = work_texture(ctx, w, h, "fx-blur-tmp");
-        let out = work_texture(ctx, w, h, "fx-blur-out");
+        let tmp = super::source_bounded_output(ctx, src, w, h, "fx-blur-tmp");
+        let out = super::source_bounded_output(ctx, src, w, h, "fx-blur-out");
         let sigma = (op.radius_px * 0.5).max(1e-3);
         // The Matte scales the radius per pixel — see fx_blur.wgsl.
         // Both passes carry it, because each reads its DESTINATION pixel's
@@ -449,8 +449,8 @@ impl FxEngine {
             }
             return out;
         }
-        let tmp = work_texture(ctx, w, h, "fx-blur-tmp");
-        let out = work_texture(ctx, w, h, "fx-blur-out");
+        let tmp = super::source_bounded_output(ctx, src, w, h, "fx-blur-tmp");
+        let out = super::source_bounded_output(ctx, src, w, h, "fx-blur-out");
         let params = |dir: [f32; 2]| BlurParams {
             dir,
             radius: cap,
@@ -829,8 +829,8 @@ impl FxEngine {
         // A grid as fine as the picture is the picture: the tent and the
         // scale-up would copy it there and back, texel for texel.
         if g.step <= 1.0 {
-            let tmp = work_texture(ctx, w, h, "fx-glow-tmp");
-            let halo = work_texture(ctx, w, h, "fx-glow-halo");
+            let tmp = super::source_bounded_output(ctx, bright, w, h, "fx-glow-tmp");
+            let halo = super::source_bounded_output(ctx, bright, w, h, "fx-glow-halo");
             self.gaussian_pass(ctx, bright, bright, None, &tmp, w, h, &blur([1.0, 0.0]));
             self.gaussian_pass(ctx, &tmp, &tmp, None, &halo, w, h, &blur([0.0, 1.0]));
             ctx.recycle(tmp);
