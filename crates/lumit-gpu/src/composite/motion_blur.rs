@@ -239,7 +239,7 @@ impl Compositor {
         // The composite's kept attachment when the shapes agree: every
         // placement clears it before drawing.
         let temp_msaa = (aa_samples > 1).then(|| {
-            ctx.scratch.attachments.get(
+            ctx.scratch.get(
                 ctx,
                 &super::attachments::target("mb-temp-msaa", tw, th, aa_samples, ctx.working()),
             )
@@ -430,7 +430,7 @@ impl Compositor {
         drop(encoder);
         drop((uniforms, ubuf, rbuf));
         if let Some(msaa) = temp_msaa {
-            ctx.scratch.attachments.put(ctx, msaa);
+            ctx.scratch.put(ctx, msaa);
         }
         self.keep_mb_scratch(ctx, [accum_a, accum_b, temp]);
         target

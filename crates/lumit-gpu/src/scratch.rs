@@ -5,44 +5,68 @@ use std::sync::Mutex;
 
 #[derive(Default)]
 pub(super) struct ScratchTextures {
-    work: Mutex<VecDeque<StoredTexture>>,
-    pub(super) attachments: crate::composite::attachments::Attachments,
+    kept: Mutex<VecDeque<StoredTexture>>,
 }
 
-struct StoredTexture {
-    texture: wgpu::Texture,
-    reservation: Reservation,
+pub(crate) struct StoredTexture {
+    pub(crate) texture: wgpu::Texture,
+    pub(crate) reservation: Reservation,
 }
 
 impl ScratchTextures {
     pub(super) fn available(&self) -> u64 {
-        let work = self.work.lock().map_or(0, |kept| {
-            kept.iter().map(|t| t.reservation.bytes()).sum::<u64>()
-        });
-        work.saturating_add(self.attachments.available())
+        self.kept
+            .lock()
+            .map_or(0, |kept| kept.iter().map(|t| t.reservation.bytes()).sum())
     }
 
     pub(super) fn clear(&self) {
-        self.attachments.clear();
         let held = self
-            .work
+            .kept
             .lock()
             .ok()
             .map(|mut held| std::mem::take(&mut *held));
         drop(held);
     }
 
-    fn take(&self, w: u32, h: u32, format: wgpu::TextureFormat) -> Option<StoredTexture> {
-        let mut held = self.work.lock().ok()?;
-        let index = held.iter().position(|entry| {
-            let t = &entry.texture;
-            t.width() == w && t.height() == h && t.format() == format
-        })?;
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(crate) fn contains(&self, matches: impl Fn(&wgpu::Texture) -> bool) -> bool {
+        self.kept
+            .lock()
+            .is_ok_and(|kept| kept.iter().any(|entry| matches(&entry.texture)))
+    }
+
+    pub(crate) fn take(&self, matches: impl Fn(&wgpu::Texture) -> bool) -> Option<StoredTexture> {
+        let mut held = self.kept.lock().ok()?;
+        let index = held.iter().position(|entry| matches(&entry.texture))?;
         held.remove(index)
+    }
+
+    pub(crate) fn store(&self, incoming: impl IntoIterator<Item = StoredTexture>, allowance: u64) {
+        let Ok(mut kept) = self.kept.lock() else {
+            return;
+        };
+        for entry in incoming {
+            kept.push_front(entry);
+        }
+        let mut used = kept.iter().map(|t| t.reservation.bytes()).sum::<u64>();
+        let mut expired = Vec::new();
+        while used > allowance {
+            let Some(entry) = kept.pop_back() else { break };
+            used -= entry.reservation.bytes();
+            expired.push(entry);
+        }
+        drop(kept);
+        drop(expired);
     }
 }
 
 impl GpuContext {
+    pub(crate) fn scratch_allowance(&self) -> u64 {
+        let budget = self.ledger().budget(Tier::Vram);
+        budget / 8 + budget / 32
+    }
+
     pub fn recycle(&self, tex: wgpu::Texture) {
         if self.frame_depth.get() == 0
             || tex.usage() != WORK_USAGE
@@ -94,7 +118,9 @@ impl GpuContext {
         let StoredTexture {
             texture,
             reservation,
-        } = self.scratch.take(w, h, format)?;
+        } = self.scratch.take(|t| {
+            t.usage() == WORK_USAGE && t.width() == w && t.height() == h && t.format() == format
+        })?;
         self.hold_vram(reservation);
         Some(texture)
     }
@@ -107,9 +133,9 @@ impl GpuContext {
         let Some(charge) = charge.as_mut() else {
             return;
         };
-        let allowance = self.ledger().budget(Tier::Vram) / 32;
+        let allowance = self.scratch_allowance();
         let pool = self.pool.take();
-        let mut incoming = VecDeque::new();
+        let mut incoming = Vec::new();
         let mut used = 0;
         for texture in pool.into_iter().rev() {
             let bytes = texture_bytes(texture.format(), texture.width(), texture.height());
@@ -119,23 +145,12 @@ impl GpuContext {
             let Some(reservation) = charge.split_off(bytes) else {
                 break;
             };
-            incoming.push_back(StoredTexture {
+            incoming.push(StoredTexture {
                 texture,
                 reservation,
             });
             used += bytes;
         }
-        let mut expired = Vec::new();
-        if let Ok(mut held) = self.scratch.work.lock() {
-            used += held.iter().map(|x| x.reservation.bytes()).sum::<u64>();
-            incoming.append(&mut held);
-            std::mem::swap(&mut incoming, &mut held);
-            while used > allowance {
-                let Some(entry) = held.pop_back() else { break };
-                used -= entry.reservation.bytes();
-                expired.push(entry);
-            }
-        }
-        drop(expired);
+        self.scratch.store(incoming.into_iter().rev(), allowance);
     }
 }

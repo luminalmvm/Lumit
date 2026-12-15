@@ -229,9 +229,9 @@ impl MeshPreparation {
         }
         let (colour, depth) = targets(w, h, ctx.cut_sample_count(samples).max(1));
         if let Some(desc) = colour {
-            ctx.scratch.attachments.warm(ctx, &desc);
+            ctx.scratch.warm(ctx, &desc);
         }
-        ctx.scratch.attachments.warm(ctx, &depth);
+        ctx.scratch.warm(ctx, &depth);
     }
 
     pub fn upload(&self, ctx: &GpuContext, scene: &Arc<ModelScene>) {
@@ -448,7 +448,7 @@ impl MeshFx {
         let colour = texture("mesh-colour", COLOUR, 1, read);
         let depth = texture("mesh-inv-w", INV_W, 1, read);
         let (msaa, z) = targets(tw, th, samples);
-        let pool = &ctx.scratch.attachments;
+        let pool = &ctx.scratch;
         let msaa = msaa.map(|desc| pool.get(ctx, &desc));
         let z = pool.get(ctx, &z);
 

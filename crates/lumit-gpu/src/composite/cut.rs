@@ -414,7 +414,7 @@ impl Compositor {
         }
         .max(1);
         let msaa = (samples > 1).then(|| {
-            ctx.scratch.attachments.get(
+            ctx.scratch.get(
                 ctx,
                 &super::attachments::target("comp-frame-msaa", tw, th, samples, ctx.working()),
             )
@@ -644,7 +644,7 @@ impl Compositor {
             i = end;
         }
         let cut_depth = (draws.len() > layers.len()).then(|| {
-            let depth = ctx.scratch.attachments.get(
+            let depth = ctx.scratch.get(
                 ctx,
                 &super::attachments::target("comp-cut-depth", tw, th, samples, CUT_DEPTH),
             );
@@ -841,10 +841,10 @@ impl Compositor {
             ctx.recycle(texture);
         }
         if let Some(msaa) = msaa {
-            ctx.scratch.attachments.put(ctx, msaa);
+            ctx.scratch.put(ctx, msaa);
         }
         if let Some((_, _, _, depth)) = cut_depth {
-            ctx.scratch.attachments.put(ctx, depth);
+            ctx.scratch.put(ctx, depth);
         }
         target
     }
