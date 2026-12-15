@@ -383,8 +383,8 @@ pub(crate) fn folded(tag: &[u8], key: u128, extra: &[u8]) -> u128 {
 /// a graphics template the document its values make. The name is made from
 /// it, so two copies with two values are two names.
 pub trait NestedKeyer {
-    fn next_group(&self) -> u64 {
-        0
+    fn next_group(&self, _parent: &Composition) -> Option<u64> {
+        Some(0)
     }
 
     fn draw_key(
@@ -474,10 +474,21 @@ impl<'a> NestedKeys<'a> {
 }
 
 impl NestedKeyer for NestedKeys<'_> {
-    fn next_group(&self) -> u64 {
+    fn next_group(&self, parent: &Composition) -> Option<u64> {
+        if self.stores_pictures {
+            return Some(0);
+        }
+        let mut sources = std::collections::HashSet::new();
+        if !parent.layers.iter().any(|layer| match &layer.kind {
+            lumit_core::model::LayerKind::Precomp { comp } => !sources.insert(*comp),
+            lumit_core::model::LayerKind::Sequence { .. } => true,
+            _ => false,
+        }) {
+            return None;
+        }
         let group = self.group.get();
         self.group.set(group + 1);
-        group
+        Some(group)
     }
 
     fn draw_key(

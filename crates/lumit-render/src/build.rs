@@ -1489,7 +1489,7 @@ fn comp_walk(
     // A rebuild at another moment names one thing only: a Precomp layer's
     // frame that comes out as that frame itself would ([`rebuilt_as_itself`]).
     // Nothing else in it is named, which is how every rebuild used to be.
-    let group = keys.map_or(0, |k| k.next_group());
+    let group = keys.and_then(|k| k.next_group(comp));
     let rebuild_keys = keys;
     let keys = keys.filter(|_| !with.rebuild);
     // A comp shown at two times in the frame has pixels for each of them.
@@ -3872,7 +3872,7 @@ fn comp_walk(
                             draws: nested_draws,
                             camera: Some(crate::track::camera_pose(doc, nested, st)),
                             key: keys
-                                .and_then(|k| k.draw_key(doc, nested, st, None, (group, st, 1.0))),
+                                .and_then(|k| k.draw_key(doc, nested, st, None, (group?, st, 1.0))),
                             paint: Vec::new(),
                             paint_time: lt,
                             flow: None,
@@ -4330,7 +4330,7 @@ fn comp_walk(
                             let inputs = layer.graph_inputs.as_ref().filter(|i| {
                                 lumit_core::fx::effects::template::comp_of(i).is_none()
                             });
-                            k.draw_key(doc, nested, st, inputs, (group, frame_st, gain))
+                            k.draw_key(doc, nested, st, inputs, (group?, frame_st, gain))
                         }),
                         // Paint on a Precomp: stamped into the nested
                         // picture by the realiser, because a comp has no
