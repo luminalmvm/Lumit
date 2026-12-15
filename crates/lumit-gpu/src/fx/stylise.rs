@@ -726,7 +726,7 @@ impl FxEngine {
         matte: Option<&wgpu::Texture>,
         op: &TransformOp,
     ) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-transform-out");
+        let out = super::source_bounded_output(ctx, src, w, h, "fx-transform-out");
         self.dispatch_matted(
             ctx,
             &self.transform,

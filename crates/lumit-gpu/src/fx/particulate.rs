@@ -245,7 +245,7 @@ impl FxEngine {
     /// original off draws over in place of its layer's picture. Cleared
     /// explicitly, as a pooled working texture holds whatever it last held.
     pub fn particulate_clear(&self, ctx: &GpuContext, w: u32, h: u32) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-particulate-clear");
+        let out = super::overwrite_texture(ctx, w, h, "fx-particulate-clear");
         let view = out.create_view(&Default::default());
         let mut enc = ctx.encoder("fx-particulate-clear");
         drop(draw_pass(
@@ -308,7 +308,7 @@ impl FxEngine {
         let blend = &self.particulate.blend;
         let add = op.blend == BLEND_ADD;
         let layer = if add {
-            let layer = work_texture(ctx, w, h, "fx-particulate-layer");
+            let layer = super::overwrite_texture(ctx, w, h, "fx-particulate-layer");
             let layer_view = layer.create_view(&Default::default());
             let mut rp = draw_pass(
                 &mut enc,

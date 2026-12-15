@@ -533,7 +533,7 @@ impl FxEngine {
         matte: Option<&wgpu::Texture>,
         op: &RadialBlurOp,
     ) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-radial-blur-out");
+        let out = super::source_bounded_output(ctx, src, w, h, "fx-radial-blur-out");
         self.dispatch_matted(
             ctx,
             &self.radial_blur,
@@ -707,7 +707,7 @@ impl FxEngine {
         matte: Option<&wgpu::Texture>,
         op: &SharpenSimpleOp,
     ) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-sharpen-simple-out");
+        let out = super::source_bounded_output(ctx, src, w, h, "fx-sharpen-simple-out");
         self.dispatch_matted(
             ctx,
             &self.sharpen_simple,
@@ -752,8 +752,8 @@ impl FxEngine {
         if op.intensity == 0.0 || op.mix == 0.0 {
             return src.clone();
         }
-        let bright = work_texture(ctx, w, h, "fx-glow-bright");
-        let out = work_texture(ctx, w, h, "fx-glow-out");
+        let bright = super::source_bounded_output(ctx, src, w, h, "fx-glow-bright");
+        let out = super::source_bounded_output(ctx, src, w, h, "fx-glow-out");
         let params = GlowParams {
             tint: op.tint,
             threshold: op.threshold,

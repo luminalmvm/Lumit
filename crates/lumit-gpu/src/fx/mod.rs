@@ -709,7 +709,7 @@ pub fn fit_at(
     if tex.width() == nw && tex.height() == nh && at == [0, 0] {
         return tex;
     }
-    let out = work_texture(ctx, nw, nh, "fx-fit-centred");
+    let out = overwrite_texture(ctx, nw, nh, "fx-fit-centred");
     let span = |at: i32, old: u32, n: u32| {
         let src = at.min(0).unsigned_abs();
         let dst = at.max(0) as u32;
@@ -721,7 +721,7 @@ pub fn fit_at(
     let src_origin = wgpu::Origin3d { x: sx, y: sy, z: 0 };
     let dst_origin = wgpu::Origin3d { x: dx, y: dy, z: 0 };
     let mut enc = ctx.encoder("fx-fit-centred");
-    {
+    if cw != nw || ch != nh {
         // Clear first and explicitly: the copy below writes only the overlap,
         // and a margin that was never written is a margin whose contents are
         // the driver's business, not ours.

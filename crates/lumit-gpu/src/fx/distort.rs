@@ -453,7 +453,7 @@ impl FxEngine {
         matte: Option<&wgpu::Texture>,
         op: &WaveWarpOp,
     ) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-wave-warp-out");
+        let out = source_bounded_output(ctx, src, w, h, "fx-wave-warp-out");
         self.dispatch_matted(
             ctx,
             &self.wave_warp,
@@ -603,7 +603,7 @@ impl FxEngine {
         mix: f32,
         edge: u32,
     ) -> wgpu::Texture {
-        let out = work_texture(ctx, w, h, "fx-polar-out");
+        let out = source_bounded_output(ctx, src, w, h, "fx-polar-out");
         self.dispatch(
             ctx,
             &self.polar_coordinates,
