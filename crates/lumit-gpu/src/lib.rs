@@ -7,6 +7,7 @@ mod gpu_trace;
 mod image_views;
 mod scratch;
 mod uniforms;
+mod upload;
 
 use crate::pipeline_cache::DevicePipelines as _;
 use thiserror::Error;
@@ -2469,46 +2470,6 @@ impl ColourEngine {
             wgpu::TexelCopyBufferLayout {
                 offset: 0,
                 bytes_per_row: Some(bytes_per_row),
-                rows_per_image: Some(height),
-            },
-            wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-        );
-        texture
-    }
-
-    pub fn upload_srgb8(
-        &self,
-        ctx: &GpuContext,
-        rgba: &[u8],
-        width: u32,
-        height: u32,
-    ) -> wgpu::Texture {
-        let texture = ctx.make_texture(&wgpu::TextureDescriptor {
-            label: Some("frame-srgb8"),
-            size: wgpu::Extent3d {
-                width,
-                height,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: SRGB_FORMAT,
-            usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
-            // So an OCIO input transform can read the raw code values instead
-            // of letting the hardware decode them as sRGB first (5.2).
-            view_formats: &[wgpu::TextureFormat::Rgba8Unorm],
-        });
-        ctx.queue.write_texture(
-            texture.as_image_copy(),
-            rgba,
-            wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(width * 4),
                 rows_per_image: Some(height),
             },
             wgpu::Extent3d {
