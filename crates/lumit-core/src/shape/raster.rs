@@ -90,6 +90,7 @@ impl ShapeItem {
         to_box: &Affine,
         s: (f64, f64),
         (display, project): (bool, u32),
+        table: &std::cell::OnceCell<Colours>,
     ) -> Option<Ramp> {
         if self.gradient == 0 {
             return None;
@@ -111,7 +112,7 @@ impl ShapeItem {
             display,
             blend: crate::oklab::chosen(self.gradient_mixing, project),
         };
-        Some(source.ramp(t, to_box, s.0, s.1))
+        Some(source.ramp(t, to_box, s.0, s.1, table))
     }
 
     /// [`Self::ramp_at`] for the outline: `None` for the flat stroke colour.
@@ -121,6 +122,7 @@ impl ShapeItem {
         to_box: &Affine,
         s: (f64, f64),
         (display, project): (bool, u32),
+        table: &std::cell::OnceCell<Colours>,
     ) -> Option<Ramp> {
         let g = self.stroke_gradient.as_ref().filter(|g| g.kind != 0)?;
         let source = RampSource {
@@ -139,7 +141,7 @@ impl ShapeItem {
             display,
             blend: crate::oklab::chosen(g.mixing, project),
         };
-        Some(source.ramp(t, to_box, s.0, s.1))
+        Some(source.ramp(t, to_box, s.0, s.1, table))
     }
 
     /// The dash pattern at `t` in layer pixels, evened out — empty when the
@@ -482,20 +484,8 @@ pub(super) struct RampSource<'a> {
 }
 
 impl RampSource<'_> {
-    /// The ramp at `t`, placed by `to_box` and scaled into the buffer's
-    /// pixels.
-    pub(super) fn ramp(&self, t: f64, to_box: &Affine, sx: f64, sy: f64) -> Ramp {
+    fn colours(&self, t: f64) -> Colours {
         let (from, to) = (self.from, self.to);
-        let place = |p: [&Property; 2]| {
-            let (x, y) = to_box.apply((p[0].value_at(t), p[1].value_at(t)));
-            (x * sx, y * sy)
-        };
-        let (start, end) = (place(self.start), place(self.end));
-        let axis = (end.0 - start.0, end.1 - start.1);
-        // One epsilon on the squared length, so the linear and the radial
-        // reading degenerate at exactly the same point — the Gradient effect's
-        // rule, and for the same reason.
-        let len2 = (axis.0 * axis.0 + axis.1 * axis.1).max(1e-6);
         // Each end's opacity goes into its colour's alpha, so the table fades
         // as it mixes.
         let faded = |p: &Property| (p.value_at(t).clamp(0.0, 100.0) / 100.0) as f32;
@@ -549,6 +539,30 @@ impl RampSource<'_> {
                 crate::pixels::solid_rgba(mix)
             };
         }
+        lut
+    }
+
+    /// The ramp at `t`, placed by `to_box` and scaled into the buffer's
+    /// pixels.
+    pub(super) fn ramp(
+        &self,
+        t: f64,
+        to_box: &Affine,
+        sx: f64,
+        sy: f64,
+        table: &std::cell::OnceCell<Colours>,
+    ) -> Ramp {
+        let place = |p: [&Property; 2]| {
+            let (x, y) = to_box.apply((p[0].value_at(t), p[1].value_at(t)));
+            (x * sx, y * sy)
+        };
+        let (start, end) = (place(self.start), place(self.end));
+        let axis = (end.0 - start.0, end.1 - start.1);
+        // One epsilon on the squared length, so the linear and the radial
+        // reading degenerate at exactly the same point — the Gradient effect's
+        // rule, and for the same reason.
+        let len2 = (axis.0 * axis.0 + axis.1 * axis.1).max(1e-6);
+        let lut = *table.get_or_init(|| self.colours(t));
         let shape = match self.kind {
             RADIAL => RampShape::Radial,
             ANGLE => RampShape::Angle,
@@ -596,7 +610,7 @@ pub(super) struct Ramp {
     /// The direction of the end point from the start, radians, where an
     /// angle ramp begins.
     turn: f64,
-    lut: [[u8; 4]; RAMP_STEPS],
+    lut: Colours,
 }
 
 /// How a pixel finds its place on a ramp.
@@ -626,6 +640,7 @@ fn encoded(v: f32) -> f32 {
 /// How many colours a gradient is worked out at. One per 8-bit level, so the
 /// table cannot be the thing you can see.
 const RAMP_STEPS: usize = 256;
+type Colours = [[u8; 4]; RAMP_STEPS];
 
 impl Ramp {
     /// Whether the ramp runs along the outline's line rather than across the

@@ -657,6 +657,7 @@ pub fn rasterise_contents_in(
 
     let contents = morph::resolved(contents, t);
     let items = modifier::lowered(&contents);
+    let mut strokes = crate::paint::StrokeBuffer::default();
     for run in runs(&items) {
         // A combined run is drawn once, with the paint and the modifiers of the
         // **first** item in it; the ones after it lend their path and
@@ -672,6 +673,8 @@ pub fn rasterise_contents_in(
             continue;
         };
 
+        let fill_table = std::cell::OnceCell::new();
+        let stroke_table = std::cell::OnceCell::new();
         // The copies the repeater asks for, drawn **last first** so the
         // original ends up on top of the copies made from it — which is what
         // After Effects draws, and the only order in which turning the count up
@@ -720,7 +723,7 @@ pub fn rasterise_contents_in(
                         .collect();
                     &joined
                 };
-                let ramp = item.ramp_at(t, &to_box, (sx, sy), (display, project));
+                let ramp = item.ramp_at(t, &to_box, (sx, sy), (display, project), &fill_table);
                 let [r, g, b, a] = crate::pixels::solid_rgba(fill);
                 let solid = ([r, g, b], f32::from(a) / 255.0);
                 crate::mask::scan::paint::<4>(
@@ -742,7 +745,8 @@ pub fn rasterise_contents_in(
             if let (Some(stroke), true) =
                 (item.stroke_shown().map(|c| colour::at(c, t)), width > 0.0)
             {
-                let outline_ramp = item.stroke_ramp_at(t, &to_box, (sx, sy), (display, project));
+                let outline_ramp =
+                    item.stroke_ramp_at(t, &to_box, (sx, sy), (display, project), &stroke_table);
                 // A gradient outline marks where it covers in white, and the
                 // ramp colours what it marked.
                 let stroke = match outline_ramp {
@@ -794,9 +798,7 @@ pub fn rasterise_contents_in(
                     .collect();
                 let natural = (max_x - min_x, max_y - min_y);
                 match outline_ramp {
-                    None => crate::paint::apply_strokes(
-                        &mut rgba, w, h, natural.0, natural.1, &brushes, 0.0,
-                    ),
+                    None => strokes.paint(&mut rgba, (w, h), natural, &brushes, 0.0),
                     Some(outline_ramp) => {
                         // Along the line is measured on the lines before the
                         // dashes cut them, so the colours run on across a gap.

@@ -373,34 +373,61 @@ pub fn apply_strokes(
     strokes: &[PaintStroke],
     t: f64,
 ) {
-    if strokes.is_empty() || w == 0 || h == 0 {
-        return;
-    }
-    // The one length check every stroke rides on: a raster that does not match
-    // its stated size paints nothing, calmly, rather than slicing past the end
-    // (docs/14: engine crates do not panic). Everything below may then index
-    // by row arithmetic without further guards.
-    if rgba.len() != (w as usize) * (h as usize) * 4 {
-        return;
-    }
-    let sx = f64::from(w) / natural_w.max(1.0);
-    let sy = f64::from(h) / natural_h.max(1.0);
-    // Only taken when something actually clones: a copy of the layer is not
-    // cheap, and most strokes are not clones.
-    let source = strokes
-        .iter()
-        .any(|s| s.mode == PaintMode::Clone)
-        .then(|| rgba.to_vec());
+    StrokeBuffer::default().paint(rgba, (w, h), (natural_w, natural_h), strokes, t);
+}
 
-    // One coverage buffer for the whole pass: allocating a full raster per
-    // stroke was most of a paint frame's memory traffic. Each stroke clears
-    // and writes only its own bounds rectangle.
-    let mut coverage = vec![0u8; (w as usize) * (h as usize)];
-    for stroke in strokes {
-        let Some(rect) = fill_coverage(&mut coverage, stroke, w, h, sx, sy, t) else {
-            continue;
-        };
-        composite(rgba, source.as_deref(), w, sx, sy, stroke, &coverage, rect);
+#[derive(Default)]
+pub(crate) struct StrokeBuffer {
+    coverage: Vec<u8>,
+}
+
+impl StrokeBuffer {
+    pub(crate) fn paint(
+        &mut self,
+        rgba: &mut [u8],
+        (w, h): (u32, u32),
+        (natural_w, natural_h): (f64, f64),
+        strokes: &[PaintStroke],
+        t: f64,
+    ) {
+        if strokes.is_empty() || w == 0 || h == 0 {
+            return;
+        }
+        // The one length check every stroke rides on: a raster that does not match
+        // its stated size paints nothing, calmly, rather than slicing past the end
+        // (docs/14: engine crates do not panic). Everything below may then index
+        // by row arithmetic without further guards.
+        if rgba.len() != (w as usize) * (h as usize) * 4 {
+            return;
+        }
+        let sx = f64::from(w) / natural_w.max(1.0);
+        let sy = f64::from(h) / natural_h.max(1.0);
+        // Only taken when something actually clones: a copy of the layer is not
+        // cheap, and most strokes are not clones.
+        let source = strokes
+            .iter()
+            .any(|s| s.mode == PaintMode::Clone)
+            .then(|| rgba.to_vec());
+
+        // One coverage buffer for the whole pass: allocating a full raster per
+        // stroke was most of a paint frame's memory traffic. Each stroke clears
+        // and writes only its own bounds rectangle.
+        self.coverage.resize((w as usize) * (h as usize), 0);
+        for stroke in strokes {
+            let Some(rect) = fill_coverage(&mut self.coverage, stroke, w, h, sx, sy, t) else {
+                continue;
+            };
+            composite(
+                rgba,
+                source.as_deref(),
+                w,
+                sx,
+                sy,
+                stroke,
+                &self.coverage,
+                rect,
+            );
+        }
     }
 }
 
@@ -727,37 +754,43 @@ fn composite(
         let row = (y as usize) * (w as usize);
         let px_row = &mut rgba[(row + x0 as usize) * 4..(row + x1 as usize + 1) * 4];
         let cov_row = &coverage[row + x0 as usize..=row + x1 as usize];
-        for ((x, px), &cov) in (x0..=x1).zip(px_row.chunks_exact_mut(4)).zip(cov_row) {
-            let c = f32::from(cov) / 255.0;
-            if c <= 0.0 {
+        for (block, (chunk, values)) in px_row.chunks_mut(256).zip(cov_row.chunks(64)).enumerate() {
+            if values.len() == 64 && values == [0; 64] {
                 continue;
             }
-            match stroke.mode {
-                PaintMode::Paint => {
-                    let a = c * opacity * colour_alpha;
-                    let rgb = marked(px, [colour[0], colour[1], colour[2]]);
-                    over(px, rgb, a);
+            let start = x0 + (block * 64) as u32;
+            for ((x, px), &cov) in (start..).zip(chunk.chunks_exact_mut(4)).zip(values) {
+                let c = f32::from(cov) / 255.0;
+                if c <= 0.0 {
+                    continue;
                 }
-                PaintMode::Erase => {
-                    // No colour to blend: an erase takes alpha away, which is
-                    // what makes it reversible by lowering its opacity later.
-                    let keep = 1.0 - c * opacity;
-                    px[3] = (f32::from(px[3]) * keep).round().clamp(0.0, 255.0) as u8;
-                }
-                PaintMode::Clone => {
-                    let Some(source) = source else { continue };
-                    let ox = f64::from(x) + stroke.clone_offset.0 * sx;
-                    let oy = f64::from(y) + stroke.clone_offset.1 * sy;
-                    // Off the layer there is nothing to copy; a clone that ran
-                    // off the edge used to wrap, which reads as a bug.
-                    if ox < 0.0 || oy < 0.0 || ox >= f64::from(w) || oy >= h as f64 {
-                        continue;
+                match stroke.mode {
+                    PaintMode::Paint => {
+                        let a = c * opacity * colour_alpha;
+                        let rgb = marked(px, [colour[0], colour[1], colour[2]]);
+                        over(px, rgb, a);
                     }
-                    let j = (oy as usize) * (w as usize) + (ox as usize);
-                    let src = &source[j * 4..j * 4 + 4];
-                    let a = c * opacity * (f32::from(src[3]) / 255.0);
-                    let rgb = marked(px, [src[0], src[1], src[2]]);
-                    over(px, rgb, a);
+                    PaintMode::Erase => {
+                        // No colour to blend: an erase takes alpha away, which is
+                        // what makes it reversible by lowering its opacity later.
+                        let keep = 1.0 - c * opacity;
+                        px[3] = (f32::from(px[3]) * keep).round().clamp(0.0, 255.0) as u8;
+                    }
+                    PaintMode::Clone => {
+                        let Some(source) = source else { continue };
+                        let ox = f64::from(x) + stroke.clone_offset.0 * sx;
+                        let oy = f64::from(y) + stroke.clone_offset.1 * sy;
+                        // Off the layer there is nothing to copy; a clone that ran
+                        // off the edge used to wrap, which reads as a bug.
+                        if ox < 0.0 || oy < 0.0 || ox >= f64::from(w) || oy >= h as f64 {
+                            continue;
+                        }
+                        let j = (oy as usize) * (w as usize) + (ox as usize);
+                        let src = &source[j * 4..j * 4 + 4];
+                        let a = c * opacity * (f32::from(src[3]) / 255.0);
+                        let rgb = marked(px, [src[0], src[1], src[2]]);
+                        over(px, rgb, a);
+                    }
                 }
             }
         }
