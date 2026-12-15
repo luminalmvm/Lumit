@@ -51,6 +51,8 @@ use crate::instance::{ParamSnapshot, Settled};
 use crate::ipc::broker::{Broker, BrokerConfig};
 use crate::schema::schema_of;
 
+mod cache;
+
 /// The frame size the shared-memory ring is built for when a bundle's broker is
 /// spawned at scan time.
 ///
@@ -312,13 +314,75 @@ pub fn scan_reporting(
         (Some(file), Hosting::Broker) => Some((KnownEmpty::load(file), false)),
         _ => None,
     };
-    for (index, binary) in binaries.iter().enumerate() {
-        bundle(binary, index, binaries.len());
-        match options.hosting {
-            Hosting::Broker => {
-                scan_through_broker(binary, options, register, &mut outcome, &mut known);
+    if options.hosting == Hosting::InProcess {
+        for (index, binary) in binaries.iter().enumerate() {
+            bundle(binary, index, binaries.len());
+            scan_in_process(binary, options, register, &mut outcome);
+        }
+    } else {
+        let mut cache = file
+            .as_deref()
+            .and_then(|file| cache::Cache::open(file, &binaries));
+        let mut pending = Vec::new();
+        let mut scans = Vec::with_capacity(binaries.len());
+        for binary in &binaries {
+            let scan = if known.as_ref().is_some_and(|(list, _)| list.holds(binary)) {
+                Scan::Empty
+            } else if let Some(broker) = cache.as_ref().and_then(|cache| cache.restore(binary)) {
+                Scan::Cached(Box::new(broker))
+            } else {
+                let (tx, rx) = std::sync::mpsc::sync_channel(1);
+                pending.push((stamp(binary), binary.clone(), tx));
+                Scan::Pending(rx)
+            };
+            scans.push(scan);
+        }
+        pending.sort_by_key(|(stamp, _, _)| std::cmp::Reverse(stamp.map(|(size, _)| size)));
+        let pool = (pending.len() > 1)
+            .then(|| rayon::ThreadPoolBuilder::new().num_threads(4).build().ok())
+            .flatten();
+        for (before, path, tx) in pending {
+            let load = move || {
+                let result = Broker::probe(BrokerConfig::new(path, SCAN_FRAME));
+                let _ = tx.send(result.map(|broker| (broker, before)));
+            };
+            if let Some(pool) = &pool {
+                pool.spawn_fifo(load);
+            } else {
+                load();
             }
-            Hosting::InProcess => scan_in_process(binary, options, register, &mut outcome),
+        }
+        for (index, (binary, scan)) in binaries.iter().zip(scans).enumerate() {
+            bundle(binary, index, binaries.len());
+            let broker = match scan {
+                Scan::Empty => {
+                    outcome.skipped.push(skip_line(
+                        binary,
+                        "it holds no effect this host can drive (as at the last scan)",
+                    ));
+                    continue;
+                }
+                Scan::Cached(broker) => *broker,
+                Scan::Pending(rx) => match rx
+                    .recv()
+                    .unwrap_or(Err(crate::ipc::broker::BrokerError::NoHandshake))
+                {
+                    Ok((broker, before)) => {
+                        if let Some(cache) = &mut cache {
+                            cache.record(binary, &broker, before);
+                        }
+                        broker
+                    }
+                    Err(error) => {
+                        outcome.skipped.push(skip_line(binary, &error.to_string()));
+                        continue;
+                    }
+                },
+            };
+            scan_through_broker(binary, broker, options, register, &mut outcome, &mut known);
+        }
+        if let Some(cache) = cache {
+            cache.save();
         }
     }
     if let (Some(file), Some((list, true))) = (&file, &known) {
@@ -412,34 +476,23 @@ fn stamp(binary: &std::path::Path) -> Option<(u64, u128)> {
     Some((meta.len(), written))
 }
 
+type Described = Result<(Broker, Option<(u64, u128)>), crate::ipc::broker::BrokerError>;
+
+enum Scan {
+    Empty,
+    Cached(Box<Broker>),
+    Pending(std::sync::mpsc::Receiver<Described>),
+}
+
 fn scan_through_broker(
     binary: &std::path::Path,
+    broker: Broker,
     options: &ScanOptions,
     register: &mut dyn FnMut(&'static dyn EffectDef) -> bool,
     outcome: &mut ScanOutcome,
     known: &mut Option<(KnownEmpty, bool)>,
 ) {
-    if known.as_ref().is_some_and(|(list, _)| list.holds(binary)) {
-        outcome.skipped.push(skip_line(
-            binary,
-            "it holds no effect this host can drive (as at the last scan)",
-        ));
-        return;
-    }
-    let mut broker = match Broker::spawn(BrokerConfig::new(binary, SCAN_FRAME)) {
-        Ok(broker) => broker,
-        Err(error) => {
-            outcome.skipped.push(skip_line(binary, &error.to_string()));
-            return;
-        }
-    };
-    let descriptors: Vec<PluginDescriptor> = match broker.describe() {
-        Ok(described) => described.to_vec(),
-        Err(error) => {
-            outcome.skipped.push(skip_line(binary, &error.to_string()));
-            return;
-        }
-    };
+    let descriptors = broker.shared_descriptors();
     for refused in broker.refused() {
         outcome.skipped.push(skip_line(binary, refused));
     }
@@ -464,9 +517,6 @@ fn scan_through_broker(
     // A definition holds it now, so it lives for the session. Otherwise it
     // ends here, as a rescan's broker for a bundle it knows does.
     if Arc::strong_count(&shared) > 1 {
-        // Parked until a plugin of the bundle is applied or rendered: the
-        // description is all the catalogue needs (see `Broker::park`).
-        shared.broker.lock().park();
         if let Ok(mut brokers) = BROKERS.lock() {
             brokers.push((binary.to_path_buf(), shared));
         }

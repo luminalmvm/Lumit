@@ -93,8 +93,6 @@ Future<void> _start(List<String> args) async {
   // The browser hands its graphics card over as a promise, so it is asked for
   // here, before a project needs it.
   if (kIsWeb && !await prepareGraphics()) throw l10n.webNoGraphicsCard;
-  await ExpressionsMetadata.load();
-  await ExpressionTextEditingController.initSyntaxHighlighting();
   unawaited(Wave.load());
   final state = LumitState();
   warnBeforeLeaving(() => state.unsavedNeedsAsking);
@@ -120,15 +118,23 @@ Future<void> _start(List<String> args) async {
   // A double-clicked theme is in use before anything is drawn.
   await openPresetOrTheme(state, ui, args);
   // Up once the settings are read, so it speaks the person's language.
-  _splash = await BootSplash.open(
-      version: versionFromBootLine(lumitVersion()) ?? '',
-      step: l10n.bootLoadingExtensions,
-      theme: ui.workspace.themedSplash ? ui.workspace.theme : null,
-      still: ui.workspace.animationLevel != AnimationLevel.all,
-      pro: ui.profiles.current.account?.pro ?? false);
+  Future<void> showSplash() async {
+    _splash = await BootSplash.open(
+        version: versionFromBootLine(lumitVersion()) ?? '',
+        step: l10n.bootLoadingExtensions,
+        theme: ui.workspace.themedSplash ? ui.workspace.theme : null,
+        still: ui.workspace.animationLevel != AnimationLevel.all,
+        pro: ui.profiles.current.account?.pro ?? false);
+  }
+
   // Every plugin is in before anything opens, so a project never draws one as
   // missing because the scan had not reached it yet.
-  await _scanPlugins();
+  await Future.wait([
+    showSplash(),
+    _scanPlugins(),
+    ExpressionsMetadata.load(),
+    ExpressionTextEditingController.initSyntaxHighlighting(),
+  ]);
   _splash?.say(l10n.bootStartingUp, fraction: 1);
   // A document on the command line opens over the empty project. On failure
   // openProject posts its notice and the empty project stands — the same
