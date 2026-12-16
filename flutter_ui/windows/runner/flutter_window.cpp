@@ -3,6 +3,7 @@
 #include <flutter/method_channel.h>
 #include <flutter/standard_method_codec.h>
 #include <flutter_windows.h>
+#include <commctrl.h>
 #include <shlobj.h>
 #include <wrl/client.h>
 
@@ -20,6 +21,24 @@
 #include "notify.h"
 #include "resource.h"
 #include "utils.h"
+
+namespace {
+
+// Alt with a letter is a shortcut in Lumit, which Flutter has already
+// handled. The view still hands the key to Windows, which looks for a menu
+// with that letter underlined, finds none and beeps. The search is taken
+// here, in the view the key reaches; Alt+Space still opens the window's own
+// menu.
+LRESULT CALLBACK QuietAltLetters(HWND hwnd, UINT message, WPARAM wparam,
+                                 LPARAM lparam, UINT_PTR, DWORD_PTR) {
+  if (message == WM_SYSCOMMAND && (wparam & 0xFFF0) == SC_KEYMENU &&
+      lparam != 0 && lparam != VK_SPACE) {
+    return 0;
+  }
+  return ::DefSubclassProc(hwnd, message, wparam, lparam);
+}
+
+}  // namespace
 
 namespace {
 
@@ -652,6 +671,8 @@ bool FlutterWindow::OnCreate() {
       });
 
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
+  ::SetWindowSubclass(flutter_controller_->view()->GetNativeWindow(),
+                      QuietAltLetters, 1, 0);
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     // With the splash up, the window shows when the splash goes.
