@@ -327,10 +327,10 @@ pub(crate) fn observe_scrub(
             g.at = j;
             g.slow = 0;
         } else if g.slow >= 2 {
-            let previous = |j: usize| b.cost[j].is_some_and(|c| c <= avg * 1.10);
-            if i == top {
-                g.at = (0..i).find(|&j| previous(j)).unwrap_or(i);
-            } else if b.cost[fits].is_none_or(|c| avg > c * 1.10) {
+            let finer = (0..i).find(|&j| b.cost[j].is_some_and(|c| c <= avg * 1.10));
+            if let Some(j) = finer {
+                g.at = j;
+            } else if fits > i && b.cost[fits].is_none_or(|c| avg > c * 1.20) {
                 g.at = fits;
             }
             g.slow = 0;
