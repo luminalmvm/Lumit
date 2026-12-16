@@ -316,38 +316,16 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
     let (cw, ch) = (comp.width, comp.height);
     let s = scale.clamp(0.05, 1.0);
     let frame_bytes = ((cw as f32 * s) as usize).max(1) * ((ch as f32 * s) as usize).max(1) * 4;
-    // A budget that cannot hold one frame is a budget the fill cannot use: the
-    // frame would evict itself the moment it landed.
-    if budget < frame_bytes {
+    let ram = state.renderer.ram_preview();
+    if ram && state.renderer.demotions_saturated() {
+        return;
+    }
+    let card = if ram { 0 } else { budget };
+    if !ram && budget < frame_bytes {
         state.fill_exhausted = true;
         return;
     }
-    // **The fill does not stop at the card.** It used to keep a window around
-    // the playhead, as many frames as the card's budget holds, and stop there
-    // — which meant playback looping a work area longer than the window
-    // re-rendered its far side every pass, while the worker sat idle. Now the
-    // walk carries on: a frame rendered once the card is full pushes the
-    // card's stalest frame out, and an eviction is a read-back into the RAM
-    // tier (and on to disk). The eviction decision stays with the LRU, which
-    // drops the stalest and cheapest first. What the walk leaves behind is the
-    // card full and the rest of the work area held below it, so a loop that
-    // fits in VRAM plus RAM plays warm from end to end. The reach is bounded
-    // by both budgets, so the walk never cycles frames through disk.
-    //
-    // A frame held below is **climbed only while the card has room**. Once it
-    // is full, promoting one would push another down — and the next turn
-    // would promote that one, for ever. A frame in memory is warm enough; it
-    // goes up when playback asks for it.
-    // **The walk spends only the room there is.** Each frame it passes costs a
-    // frame of room, except one already held in memory, whose bytes are
-    // already out of the free figure. The room is the card's budget plus the
-    // memory tier's *free* bytes, not its whole budget: the tier holds every
-    // other comp's and every other scale's frames too, and counting those
-    // bytes as room sent the walk past what the tier could keep, so frames it
-    // made were evicted before playback asked for them and the next turn made
-    // them again. The fill never ran out, and an idle editor kept the graphics
-    // card busy.
-    let mut room = (budget + crate::framecache::account::free()) / frame_bytes;
+    let mut room = card.saturating_add(crate::framecache::account::free()) / frame_bytes;
     // Frames the disk holds are asked for as the walk passes them, and the walk
     // carries on. A load is a message to another thread, thus queueing several
     // costs nothing here — and by the time the fill comes round again they have
@@ -374,7 +352,9 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
         // it under, so a frame already held anywhere is skipped without a render.
         if let Some(key) = frame_name(state, &document, revision, comp_ref.id, frame, quality) {
             if state.renderer.has_frame_texture(key, bgra) {
-                room -= 1;
+                if !ram {
+                    room -= 1;
+                }
                 continue;
             }
             // **Held below: climb it, do not make it again.** The fill has no
@@ -386,6 +366,9 @@ pub(super) fn idle_fill(state: &mut WorkerState, stream: &mut WorkerResponseStre
             // is the difference between reading a session's cache back and
             // rendering the whole of it a second time.
             let in_memory = crate::framecache::contains(key);
+            if ram && (in_memory || state.renderer.copying_frame(key, bgra)) {
+                continue;
+            }
             if in_memory || state.disk.contains(key) {
                 if !in_memory {
                     room -= 1;

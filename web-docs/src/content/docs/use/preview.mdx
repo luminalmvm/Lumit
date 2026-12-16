@@ -89,8 +89,10 @@ With several views in the Viewer, one view plays. See
 
 ## The cache
 
-The cache has three tiers: VRAM, RAM and disk. You can alter the memory allocated to each of 
-these individually under **Edit ▸ Settings ▸ Preview and cache**.
+On a desktop with a dedicated graphics card, Lumit keeps finished frames in RAM
+and sends upcoming frames to a small playback buffer on the graphics card.
+[Disk caching](/engine/cache/#disk) lets you reuse frames after closing the project.
+You can set each cache limit under **Edit ▸ Settings ▸ Preview and cache**.
 
 The graphics memory setting is a ceiling. On a dedicated graphics card, Lumit can
 pause background caching and release older pictures when free memory runs low.

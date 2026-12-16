@@ -223,7 +223,7 @@
   "crates/lumit-bridge/src/api/worker_thread/cut/tests.rs": 31,
   "crates/lumit-bridge/src/api/worker_thread/dropper.rs": 34,
   "crates/lumit-bridge/src/api/worker_thread/frame_watch.rs": 24,
-  "crates/lumit-bridge/src/api/worker_thread/idle.rs": 204,
+  "crates/lumit-bridge/src/api/worker_thread/idle.rs": 177,
   "crates/lumit-bridge/src/api/worker_thread/item.rs": 50,
   "crates/lumit-bridge/src/api/worker_thread/lifecycle.rs": 188,
   "crates/lumit-bridge/src/api/worker_thread/over_budget.rs": 20,

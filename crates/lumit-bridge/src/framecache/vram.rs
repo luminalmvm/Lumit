@@ -105,9 +105,14 @@ impl CardCache {
         } else {
             budget / 4
         };
-        if self.applied == Some((frames, intermediates)) {
+        let ram = !cfg!(target_arch = "wasm32")
+            && !renderer.unified_memory()
+            && request > 0
+            && super::stats().1 > 0;
+        if self.applied == Some((frames, intermediates)) && renderer.ram_preview() == ram {
             return false;
         }
+        renderer.set_preview_slots(ram.then_some(crate::playback::PREFETCH_AHEAD as usize + 1));
         renderer.set_effect_cache_budget(intermediates);
         renderer.set_frame_texture_budget(frames);
         self.applied = Some((frames, intermediates));

@@ -562,6 +562,15 @@ fn project_with_solid_sized(
 /// below ends with thirty frames in neither.
 #[test]
 fn the_fill_keeps_going_into_memory_once_the_card_is_full() {
+    exercise_fill(None);
+}
+
+#[test]
+fn the_fill_saves_the_whole_range_in_ram_before_the_viewer_window_moves() {
+    exercise_fill(Some(crate::playback::PREFETCH_AHEAD as usize + 1));
+}
+
+fn exercise_fill(slots: Option<usize>) {
     // "Held in memory" is a claim about the process-wide cache, and a test
     // clearing it two threads over made frame 7 vanish between the fill
     // and the assertion.
@@ -590,6 +599,7 @@ fn the_fill_keeps_going_into_memory_once_the_card_is_full() {
     let Some(mut state) = worker_state(project) else {
         return;
     };
+    state.renderer.set_preview_slots(slots);
     // Room for twenty 64x32 frames, and a little slack.
     let frame_bytes = 64 * 32 * 4;
     state
@@ -648,11 +658,13 @@ fn the_fill_keeps_going_into_memory_once_the_card_is_full() {
     );
     let mut on_card = 0;
     let mut missing = Vec::new();
+    let mut saved = 0;
     for frame in 0..50u64 {
         let key = state
             .renderer
             .frame_key(&document, comp, frame, quality)
             .expect("a solid is nameable");
+        saved += usize::from(crate::framecache::contains(key));
         // Either byte order counts as held. What this asserts is that the
         // fill kept the frame, not which order the platform's zero-copy
         // path asked for it in - and the shown frame is stored by whichever
@@ -680,9 +692,14 @@ fn the_fill_keeps_going_into_memory_once_the_card_is_full() {
         "held on the card or in memory: missing {missing:?}, with {refused}              read-back(s) refused by the card and {dropped} eviction(s) let go              before a read-back"
     );
     assert!(
-        on_card <= 20,
+        on_card <= slots.unwrap_or(20),
         "the card's window is still the card's budget, got {on_card}"
     );
+
+    if slots.is_some() {
+        assert_eq!(dropped, 0);
+        assert!(saved as u64 + refused >= 50, "only {saved} frames in RAM");
+    }
 
     // **A full card climbs nothing from disk either.** Move the frames the
     // card pushed out down to disk and out of memory, then run the fill

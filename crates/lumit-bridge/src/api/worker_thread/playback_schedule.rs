@@ -269,9 +269,12 @@ pub(super) fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerRespons
 
                 if let Some(start) = playback.loops_to.filter(|_| preview_cache) {
                     let left = playback.last.saturating_sub(frame);
-                    let reach = start
-                        .saturating_add(DISK_PRE_ASK.saturating_sub(left))
-                        .min(frame);
+                    let ahead = if state.renderer.ram_preview() {
+                        crate::playback::PREFETCH_AHEAD
+                    } else {
+                        DISK_PRE_ASK
+                    };
+                    let reach = start.saturating_add(ahead.saturating_sub(left)).min(frame);
                     let from = playback.turn_lined_to.map_or(start, |done| done + 1);
                     for early in from..reach {
                         let view = state.view_id.load(std::sync::atomic::Ordering::Relaxed);
