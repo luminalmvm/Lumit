@@ -133,7 +133,7 @@ extension _CutLandings on _CutTimelinePanelFrbState {
         .fold<int>(0, (n, b) => max(n, b.fresh + 1));
     final newAudio = boxes.where((b) => b.track == null && b.sound)
         .fold<int>(0, (n, b) => max(n, b.fresh + 1));
-    final rowHeight = min(_trackHeight * _heightScale,
+    final rowHeight = min(_trackHeight * _heightScale(_tracks.getRange(pane.first, pane.end)),
         pane.viewport / max(1, split ? (pane.audio ? newAudio : newVideo) : newVideo + newAudio));
     final children = <Widget>[];
     for (final (i, box) in boxes.indexed) {

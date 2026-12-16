@@ -724,19 +724,21 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _queueRefresh();
   }
 
-  double get _heightScale => _tracks.isEmpty || _trackHeight == 0
-      ? 1
-      : _tracks.map(_heightOf).reduce(max) / _trackHeight;
+  double _heightScale(Iterable<CutTrack> tracks) =>
+      tracks.isEmpty || _trackHeight == 0
+          ? 1
+          : tracks.map(_heightOf).reduce(max) / _trackHeight;
 
-  void _zoomTracks(double scale) {
+  void _zoomTracks(Iterable<CutTrack> tracks, double scale) {
     final heights = _heightsHere;
-    if (heights == null || _tracks.isEmpty) return;
+    if (heights == null || tracks.isEmpty) return;
     final delta = _trackHeight *
-        (scale.clamp(cutTrackMinScale, cutTrackMaxScale) - _heightScale);
+        (scale.clamp(cutTrackMinScale, cutTrackMaxScale) - _heightScale(tracks));
+    if (delta == 0) return;
     _settle.stop();
     _settling = null;
     setState(() {
-      for (final t in _tracks) {
+      for (final t in tracks) {
         heights[t.id] = (_heightOf(t) + delta).clamp(
             _trackHeight * cutTrackMinScale, _trackHeight * cutTrackMaxScale);
       }
@@ -1993,10 +1995,13 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     c.jumpTo((c.offset + by).clamp(0.0, c.position.maxScrollExtent));
   }
 
-  void _wheel(PointerScrollEvent event, double contentX, TimelineAxis axis) {
+  void _wheel(PointerScrollEvent event, double contentX, TimelineAxis axis,
+      CutTrackPane pane) {
     final keymap = Provider.of<LumitUiState>(context, listen: false).keymap;
     if (_heightWheel) {
-      _zoomTracks(_heightScale * exp(-wheelDelta(event).clamp(-240.0, 240.0) / 560));
+      final tracks = _tracks.getRange(pane.first, pane.end);
+      final factor = exp(-wheelDelta(event).clamp(-240.0, 240.0) / 560);
+      _zoomTracks(tracks, _heightScale(tracks) * factor);
       return;
     }
     if (keymap.wheelHeld(BridgeWheelAction.zoomTime)) {
@@ -2014,7 +2019,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   }
 
   void _timelineWheel(PointerSignalEvent event, TimelineAxis axis,
-      {bool outline = false}) {
+      CutTrackPane pane, {bool outline = false}) {
     if (event is! PointerScrollEvent) return;
     final keymap = _ui!.keymap;
     if (!_heightWheel &&
@@ -2027,7 +2032,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       final x = outline && _hLane.hasClients
           ? _hLane.offset + _hLane.position.viewportDimension / 2
           : resolved.localPosition.dx;
-      _wheel(resolved, x, axis);
+      _wheel(resolved, x, axis, pane);
     });
   }
 
@@ -4206,8 +4211,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
             LumitTooltip(
               message: l10n.cutTrackHeightWheel,
               child: HouseSlider(key: const ValueKey('ctl-track-height'),
-                width: 62, showValue: false, value: _heightScale,
-                min: cutTrackMinScale, max: cutTrackMaxScale, onChanged: _zoomTracks),
+                width: 62, showValue: false, value: _heightScale(_tracks),
+                min: cutTrackMinScale, max: cutTrackMaxScale,
+                onChanged: (value) => _zoomTracks(_tracks, value)),
             ),
             const SizedBox(width: outlineGap),
             if (!kIsWeb) _micStatus(t),
@@ -4346,7 +4352,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
               constraints: BoxConstraints(minHeight: pane.height),
               child: Listener(
                 behavior: HitTestBehavior.translucent,
-                onPointerSignal: (e) => _timelineWheel(e, _laneAxis, outline: true),
+                onPointerSignal: (e) => _timelineWheel(e, _laneAxis, pane, outline: true),
                 onPointerDown: (e) {
                   if (e.buttons != kSecondaryMouseButton ||
                       e.pointer == cutMixMenuPointer) {
@@ -5147,7 +5153,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                       child: ConstrainedBox(
                         constraints: BoxConstraints(minHeight: pane.height),
                         child: Listener(
-                          onPointerSignal: (event) => _timelineWheel(event, axis),
+                          onPointerSignal: (event) => _timelineWheel(event, axis, pane),
                           child: Stack(
                             children: [
                               Positioned.fill(
