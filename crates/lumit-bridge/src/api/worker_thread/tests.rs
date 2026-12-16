@@ -215,8 +215,7 @@ fn two_views_of_one_comp_never_trade_frames() {
 /// **The idle measure lets the document go before it renders** (docs/14
 /// §"no locks across GPU").
 ///
-/// The measured composite waits for the card at every layer and every
-/// effect, and the project's read guard used to stay alive across all of
+/// The project’s read guard used to stay alive across all of
 /// it — the snapshot was bound *over* the guard, which shadows a binding
 /// rather than ending it. A value drag's mouse-up commits on Dart's own
 /// thread and wants the write half; it queued behind the measure, and with

@@ -30,24 +30,6 @@ pub(super) fn measure_pending(state: &mut WorkerState) {
 /// The document the idle measure renders against — **and the only place that
 /// measure touches the project lock**, so the guard is gone by the time the
 /// card is asked for anything (docs/14 §"no locks across GPU").
-///
-/// # In plain terms
-///
-/// Measuring a frame is the slowest thing the engine does: it gives up
-/// batching and waits for the graphics card at every layer and every effect
-/// (`lumit_render::profile`), which on a heavy composition is seconds. The
-/// project's document sits behind a read/write lock, and this used to hold the
-/// *read* half across the whole of that — the snapshot was bound over the
-/// guard, which shadows it rather than ending it, so the guard lived to the end
-/// of the function.
-///
-/// That is what froze the application. Letting go of a value drag commits on
-/// Dart's own thread and wants the *write* half; it queued behind the measure,
-/// and a Rust `RwLock` with a writer waiting turns every later reader away too
-/// — so every `#[frb(sync)]` question the interface asks while it rebuilds
-/// queued behind that. One idle measure, and nothing moved until the fenced
-/// composite finished. Taking the snapshot and getting out is what
-/// [`idle_fill`] and [`republish_after_bake`] either side of this already do.
 #[frb(ignore)]
 pub(super) fn measure_document(
     project: &crate::api::project::ProjectReference,

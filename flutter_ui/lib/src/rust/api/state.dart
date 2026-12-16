@@ -171,9 +171,7 @@ class BridgeEffectTiming {
 /// render-time column and the Effect controls panel's readouts (docs/13 §7.1).
 ///
 /// Published only while the frontend has asked to be measuring
-/// (`set_render_profiling`), because measuring is not free: it fences the
-/// graphics card at each node so a millisecond means the work rather than the
-/// paperwork.
+/// (`set_render_profiling`).
 class BridgeFrameProfile {
   final int frame;
 
