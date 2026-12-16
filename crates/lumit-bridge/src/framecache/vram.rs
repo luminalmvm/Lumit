@@ -90,8 +90,7 @@ impl CardCache {
         };
         #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
         let budget = {
-            let active =
-                playing || (self.pressure.reserve != 0 && since_request < Pressure::SETTLE);
+            let active = playing || since_request < Pressure::SETTLE;
             self.pressure.limit(renderer, request, active)
         };
         #[cfg(not(all(feature = "desktop-vulkan", any(windows, target_os = "linux"))))]
