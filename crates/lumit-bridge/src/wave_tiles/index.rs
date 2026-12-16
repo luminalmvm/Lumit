@@ -225,12 +225,14 @@ pub(crate) fn cached_run(
     sound: &SoundSource,
     page: u32,
     pages: u32,
+    multiwave: bool,
     background: bool,
 ) -> (u32, Vec<u8>) {
-    let mut peaks = PeakFile::new(sound, 1);
+    let bands = if multiwave { 3 } else { 1 };
+    let mut peaks = PeakFile::new(sound, bands);
     let mut bytes = Vec::new();
     let mut count = 0;
-    for offset in 0..pages.min(256) {
+    for offset in 0..pages.min(if background { 256 } else { 256 / bands as u32 }) {
         let at = u64::from(page) + u64::from(offset);
         if background {
             if peaks.payload_size(at).is_none() {
@@ -240,24 +242,34 @@ pub(crate) fn cached_run(
             let Some(packed) = peaks.packed(at) else {
                 break;
             };
-            bytes.extend_from_slice(&u32::from(packed.channels).to_le_bytes());
+            let planes = usize::from(packed.channels) * bands;
+            bytes.extend_from_slice(&(planes as u32).to_le_bytes());
             bytes.extend_from_slice(&packed.scale.to_le_bytes());
-            for c in 0..usize::from(packed.channels) {
-                for cell in &packed.cells {
+            for plane in 0..planes {
+                let c = plane / bands;
+                for cell in packed.cells.iter().skip(plane % bands).step_by(bands) {
                     for v in [cell[c], cell[3 + c], cell[6 + c]] {
                         bytes.extend_from_slice(&v.to_le_bytes());
                     }
                 }
-                bytes.resize(bytes.len() + (PAGE / BLOCK - packed.cells.len()) * 6, 0);
+                bytes.resize(
+                    bytes.len() + (PAGE / BLOCK - packed.cells.len() / bands) * 6,
+                    0,
+                );
             }
             let scale = f64::from(packed.scale) / 32767.0;
-            let mut totals = Vec::with_capacity(usize::from(packed.channels) * 24);
-            for c in 0..usize::from(packed.channels) {
+            let mut totals = Vec::with_capacity(planes * 24);
+            for plane in 0..planes {
+                let c = plane / bands;
                 let mut whole = (i16::MAX, i16::MIN, 0_i64);
                 for start in (0..PAGE / BLOCK).step_by(32) {
                     let mut group = (i16::MAX, i16::MIN, 0_i64);
                     for i in start..start + 32 {
-                        let cell = packed.cells.get(i).copied().unwrap_or_default();
+                        let cell = packed
+                            .cells
+                            .get(i * bands + plane % bands)
+                            .copied()
+                            .unwrap_or_default();
                         group.0 = group.0.min(cell[c]);
                         group.1 = group.1.max(cell[3 + c]);
                         group.2 += i64::from(cell[6 + c]).pow(2);

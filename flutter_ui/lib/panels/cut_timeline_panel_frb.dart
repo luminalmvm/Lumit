@@ -1700,7 +1700,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final mediaRevision = context.read<LumitState>().itemsRevision;
     // A pick, focus change or toolbar rebuild does not move source samples.
     // Async strip discovery explicitly reopens this window when it has data.
-    final window = (_tracks, mediaRevision, ui.model.heldRevision, viewLeft,
+    final multiwave = ui.workspace.interface.multiwaveWaveforms;
+    final window = (_tracks, mediaRevision, multiwave, ui.model.heldRevision, viewLeft,
         viewRight, axis.perFrame, fps, windows.first, windows.last, _drag.value);
     if (_lastPictureWindow == window) return;
     _lastPictureWindow = window;
@@ -1744,13 +1745,14 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
               b,
               secondsPerPixel,
               revision: mediaRevision,
+              multiwave: multiwave,
               bounds: (offset, offset + end - start));
           continue;
         }
         _sourceWaves.want(
             track.id,
             track.id,
-            (comp.internalid, track.id, ui.model.heldRevision, offset),
+            (comp.internalid, track.id, ui.model.heldRevision, offset, multiwave),
             (t) => t,
             a,
             b,
@@ -1763,7 +1765,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                         startSeconds: offset + lo,
                         endSeconds: offset + hi,
                         buckets: n,
-                        multiwave: false)));
+                        multiwave: multiwave)));
         continue;
       }
       if (!track.sound && track.allSolid) continue;
@@ -1817,7 +1819,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
               (a - left) * secondsPerPixel + slip,
               (b - left) * secondsPerPixel + slip,
               secondsPerPixel,
-              revision: mediaRevision);
+              revision: mediaRevision, multiwave: multiwave);
           continue;
         }
         _sourceWaves.want(
@@ -1828,6 +1830,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
               source: clip.source,
               id: id,
               map: clip.retime,
+              multiwave: multiwave,
               duration: duration,
               trim: clip.sourceIn,
               angle: clip.angle,
@@ -1847,7 +1850,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                     startSeconds: origin + lo,
                     endSeconds: origin + hi,
                     buckets: n,
-                    multiwave: false,
+                    multiwave: multiwave,
                     stereo: true)));
       }
     }
@@ -5208,6 +5211,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                     overClip: _overClip,
                                     strips: _strips,
                                     sourceWaves: _sourceWaves,
+                                    waveformStyle: WaveformStyle.fromSettings(
+                                        ui.workspace.interface),
                                     busWave: track.bus
                                         ? _mix.lane(track.entry.layer.internallayerId).columns
                                         : null,

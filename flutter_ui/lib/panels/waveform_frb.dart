@@ -50,7 +50,7 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/layer/clip_peaks.dart';
 
-import '../state/settings.dart' show WaveformScale;
+import '../state/settings.dart' show InterfaceSettings, WaveformScale;
 import '../theme/theme.dart';
 import 'waveform_reveal.dart';
 
@@ -253,6 +253,14 @@ class WaveformStyle {
   /// reaches into; the square root and decibels lift the quiet end. The sign
   /// rides through, so a centred wave still swings both ways.
   final WaveformScale scale;
+
+  factory WaveformStyle.fromSettings(InterfaceSettings settings,
+          {bool? multiwave}) =>
+      WaveformStyle(
+        multiwave: multiwave ?? settings.multiwaveWaveforms,
+        fromBottom: settings.waveformsFromBottom,
+        scale: settings.waveformScale,
+      );
 
   const WaveformStyle({
     this.multiwave = true,

@@ -188,13 +188,20 @@ impl TimelineSource {
         first: u32,
         last: u32,
         streams: Vec<u32>,
+        multiwave: bool,
     ) -> (BridgeAnalysisStatus, Option<WaveformSource>) {
         #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
         {
             let source = self.data.clone();
             let result = request(Lane::Sound, source.epoch, false, move |_| {
                 let sound = source.sound(&streams)?;
-                let range = crate::wave_tiles::SourceRange::open(&sound, first, last, source.epoch);
+                let range = crate::wave_tiles::SourceRange::open(
+                    &sound,
+                    first,
+                    last,
+                    multiwave,
+                    source.epoch,
+                );
                 source.check()?;
                 Ok(range.map(|data| WaveformSource { data }))
             })
@@ -206,7 +213,7 @@ impl TimelineSource {
         }
         #[cfg(not(all(feature = "media", not(target_arch = "wasm32"))))]
         {
-            let _ = (first, last, streams);
+            let _ = (first, last, streams, multiwave);
             (BridgeAnalysisStatus::Offline, None)
         }
     }
@@ -216,6 +223,7 @@ impl TimelineSource {
         page: u32,
         pages: u32,
         streams: Vec<u32>,
+        multiwave: bool,
         background: bool,
     ) -> (BridgeAnalysisStatus, u32, Vec<u8>) {
         #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
@@ -223,7 +231,13 @@ impl TimelineSource {
             let data = self.data.clone();
             let result = request(Lane::Sound, data.epoch, background, move |_| {
                 let sound = data.sound(&streams)?;
-                let run = crate::wave_tiles::cached_run(&sound, page, pages.min(256), background);
+                let run = crate::wave_tiles::cached_run(
+                    &sound,
+                    page,
+                    pages.min(256),
+                    multiwave,
+                    background,
+                );
                 data.check()?;
                 Ok(run)
             })
@@ -235,7 +249,7 @@ impl TimelineSource {
         }
         #[cfg(not(all(feature = "media", not(target_arch = "wasm32"))))]
         {
-            let _ = (page, pages, streams, background);
+            let _ = (page, pages, streams, multiwave, background);
             (BridgeAnalysisStatus::Offline, 0, Vec::new())
         }
     }
@@ -245,6 +259,7 @@ impl TimelineSource {
         page: u32,
         samples: bool,
         streams: Vec<u32>,
+        multiwave: bool,
         background: bool,
     ) -> (BridgeAnalysisStatus, Option<BridgeAudioPeaks>, bool) {
         #[cfg(all(feature = "media", not(target_arch = "wasm32")))]
@@ -266,7 +281,7 @@ impl TimelineSource {
                         range: start..start + span,
                         buckets: 2048,
                         stereo: true,
-                        multiwave: false,
+                        multiwave,
                     },
                     |t| t,
                     data.epoch,
@@ -291,7 +306,7 @@ impl TimelineSource {
         }
         #[cfg(not(all(feature = "media", not(target_arch = "wasm32"))))]
         {
-            let _ = (page, samples, streams, background);
+            let _ = (page, samples, streams, multiwave, background);
             (BridgeAnalysisStatus::Offline, None, false)
         }
     }

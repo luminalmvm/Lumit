@@ -458,6 +458,7 @@ abstract class BridgeLibApi extends BaseApi {
           required int page,
           required int pages,
           required List<int> streams,
+          required bool multiwave,
           required bool background});
 
   Future<(BridgeAnalysisStatus, (double, int)?)>
@@ -476,7 +477,8 @@ abstract class BridgeLibApi extends BaseApi {
           {required TimelineSource that,
           required int first,
           required int last,
-          required List<int> streams});
+          required List<int> streams,
+          required bool multiwave});
 
   void crateApiFootageAnalysisTimelineSourceRetire(
       {required TimelineSource that});
@@ -487,6 +489,7 @@ abstract class BridgeLibApi extends BaseApi {
           required int page,
           required bool samples,
           required List<int> streams,
+          required bool multiwave,
           required bool background});
 
   Float32List crateApiFootageWaveformSourceColumns(
@@ -7076,6 +7079,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
           required int page,
           required int pages,
           required List<int> streams,
+          required bool multiwave,
           required bool background}) {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
@@ -7085,6 +7089,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_encode_u_32(page, serializer);
         sse_encode_u_32(pages, serializer);
         sse_encode_list_prim_u_32_loose(streams, serializer);
+        sse_encode_bool(multiwave, serializer);
         sse_encode_bool(background, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
             funcId: 76, port: port_);
@@ -7096,7 +7101,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       ),
       constMeta:
           kCrateApiFootageAnalysisTimelineSourceCachedWaveformRunConstMeta,
-      argValues: [that, page, pages, streams, background],
+      argValues: [that, page, pages, streams, multiwave, background],
       apiImpl: this,
     ));
   }
@@ -7105,7 +7110,14 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       get kCrateApiFootageAnalysisTimelineSourceCachedWaveformRunConstMeta =>
           const TaskConstMeta(
             debugName: "TimelineSource_cached_waveform_run",
-            argNames: ["that", "page", "pages", "streams", "background"],
+            argNames: [
+              "that",
+              "page",
+              "pages",
+              "streams",
+              "multiwave",
+              "background"
+            ],
           );
 
   @override
@@ -7180,7 +7192,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
           {required TimelineSource that,
           required int first,
           required int last,
-          required List<int> streams}) {
+          required List<int> streams,
+          required bool multiwave}) {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
         final serializer = SseSerializer(generalizedFrbRustBinding);
@@ -7189,6 +7202,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_encode_u_32(first, serializer);
         sse_encode_u_32(last, serializer);
         sse_encode_list_prim_u_32_loose(streams, serializer);
+        sse_encode_bool(multiwave, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
             funcId: 79, port: port_);
       },
@@ -7199,7 +7213,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       ),
       constMeta:
           kCrateApiFootageAnalysisTimelineSourceOpenWaveformSourceConstMeta,
-      argValues: [that, first, last, streams],
+      argValues: [that, first, last, streams, multiwave],
       apiImpl: this,
     ));
   }
@@ -7208,7 +7222,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       get kCrateApiFootageAnalysisTimelineSourceOpenWaveformSourceConstMeta =>
           const TaskConstMeta(
             debugName: "TimelineSource_open_waveform_source",
-            argNames: ["that", "first", "last", "streams"],
+            argNames: ["that", "first", "last", "streams", "multiwave"],
           );
 
   @override
@@ -7244,6 +7258,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
           required int page,
           required bool samples,
           required List<int> streams,
+          required bool multiwave,
           required bool background}) {
     return handler.executeNormal(NormalTask(
       callFfi: (port_) {
@@ -7253,6 +7268,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         sse_encode_u_32(page, serializer);
         sse_encode_bool(samples, serializer);
         sse_encode_list_prim_u_32_loose(streams, serializer);
+        sse_encode_bool(multiwave, serializer);
         sse_encode_bool(background, serializer);
         pdeCallFfi(generalizedFrbRustBinding, serializer,
             funcId: 81, port: port_);
@@ -7263,7 +7279,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         decodeErrorData: null,
       ),
       constMeta: kCrateApiFootageAnalysisTimelineSourceWaveformPageConstMeta,
-      argValues: [that, page, samples, streams, background],
+      argValues: [that, page, samples, streams, multiwave, background],
       apiImpl: this,
     ));
   }
@@ -7272,7 +7288,14 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       get kCrateApiFootageAnalysisTimelineSourceWaveformPageConstMeta =>
           const TaskConstMeta(
             debugName: "TimelineSource_waveform_page",
-            argNames: ["that", "page", "samples", "streams", "background"],
+            argNames: [
+              "that",
+              "page",
+              "samples",
+              "streams",
+              "multiwave",
+              "background"
+            ],
           );
 
   @override
@@ -81756,6 +81779,7 @@ class TimelineSourceImpl extends RustOpaque implements TimelineSource {
           {required int page,
           required int pages,
           required List<int> streams,
+          required bool multiwave,
           required bool background}) =>
       BridgeLib.instance.api
           .crateApiFootageAnalysisTimelineSourceCachedWaveformRun(
@@ -81763,6 +81787,7 @@ class TimelineSourceImpl extends RustOpaque implements TimelineSource {
               page: page,
               pages: pages,
               streams: streams,
+              multiwave: multiwave,
               background: background);
 
   Future<(BridgeAnalysisStatus, (double, int)?)> colorStripInfo() =>
@@ -81779,10 +81804,15 @@ class TimelineSourceImpl extends RustOpaque implements TimelineSource {
   Future<(BridgeAnalysisStatus, WaveformSource?)> openWaveformSource(
           {required int first,
           required int last,
-          required List<int> streams}) =>
+          required List<int> streams,
+          required bool multiwave}) =>
       BridgeLib.instance.api
           .crateApiFootageAnalysisTimelineSourceOpenWaveformSource(
-              that: this, first: first, last: last, streams: streams);
+              that: this,
+              first: first,
+              last: last,
+              streams: streams,
+              multiwave: multiwave);
 
   void retire() =>
       BridgeLib.instance.api.crateApiFootageAnalysisTimelineSourceRetire(
@@ -81793,12 +81823,14 @@ class TimelineSourceImpl extends RustOpaque implements TimelineSource {
           {required int page,
           required bool samples,
           required List<int> streams,
+          required bool multiwave,
           required bool background}) =>
       BridgeLib.instance.api.crateApiFootageAnalysisTimelineSourceWaveformPage(
           that: this,
           page: page,
           samples: samples,
           streams: streams,
+          multiwave: multiwave,
           background: background);
 }
 

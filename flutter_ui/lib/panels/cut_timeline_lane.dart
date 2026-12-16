@@ -34,6 +34,7 @@ import 'timeline_extras_frb.dart'
 import 'audio_timeline_clips_frb.dart'
     show audioClipGainY, audioClipHeader, clipGainWords, clipHolds;
 import 'source_waveform.dart';
+import 'waveform_frb.dart' show WaveformStyle;
 import 'cut_color_strip.dart';
 
 const double cutClipInset = 2;
@@ -85,6 +86,7 @@ class CutTrackPainter extends CustomPainter {
   final ValueListenable<String?> overClip;
   final CutColorStrips strips;
   final SourceWaveViews sourceWaves;
+  final WaveformStyle waveformStyle;
   final ValueListenable<SourceWaveQuery?>? busWave;
 
   /// The clips on picture tracks that play something with no picture, by
@@ -138,6 +140,7 @@ class CutTrackPainter extends CustomPainter {
     required this.overClip,
     required this.strips,
     required this.sourceWaves,
+    required this.waveformStyle,
     this.busWave,
     required this.soundOnPicture,
     required this.compGlyph,
@@ -979,13 +982,15 @@ class CutTrackPainter extends CustomPainter {
     canvas.clipRect(Rect.fromLTRB(box.left + 1, area.top, box.right - 1, area.bottom));
     sourceWaves.paint(canvas, id, area, max(box.left, viewport),
         min(box.right, right), 1 / (axis.perFrame * fps), slip, gainDb,
-        look.wave(label), columnsOf: busWave?.value);
+        look.wave(label), style: waveformStyle, colours: look.m.t.waveform,
+        columnsOf: busWave?.value);
     canvas.restore();
   }
 
   @override
   bool shouldRepaint(CutTrackPainter old) =>
       old.track != track || old.busWave != busWave ||
+      old.waveformStyle != waveformStyle ||
       old.spectral != spectral ||
       old.transitionNames != transitionNames ||
       !setEquals(old.openClips, openClips) ||

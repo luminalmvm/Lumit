@@ -11,8 +11,10 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 const CELLS: usize = PAGE / BLOCK;
 const GROUP: usize = 32;
 const CELL_BYTES: usize = 18;
-const SLOT: usize = 128 + CELLS * CELL_BYTES;
-const MAX_SHARD: usize = SLOT * SHARD_PAGES as usize;
+const GROUPS: usize = CELLS / GROUP + 1;
+const fn slot_size(bands: usize) -> usize {
+    128 + CELLS * bands * CELL_BYTES
+}
 
 enum Storage {
     Owned(Vec<u8>),
@@ -23,7 +25,7 @@ enum Storage {
     },
 }
 impl Storage {
-    fn open(path: &Path, _complete_before: bool) -> Option<Self> {
+    fn open(path: &Path, _complete_before: bool, limit: usize) -> Option<Self> {
         #[cfg(windows)]
         if _complete_before {
             use std::os::windows::fs::OpenOptionsExt;
@@ -33,7 +35,7 @@ impl Storage {
                 .open(path)
             {
                 let len = guard.metadata().ok()?.len();
-                if len == 0 || len > MAX_SHARD as u64 {
+                if len == 0 || len > limit as u64 {
                     return None;
                 }
                 // SAFETY: the retained guard prevents modification or truncation
@@ -47,14 +49,12 @@ impl Storage {
         }
         let file = std::fs::File::open(path).ok()?;
         let size = usize::try_from(file.metadata().ok()?.len()).ok()?;
-        if size == 0 || size > MAX_SHARD {
+        if size == 0 || size > limit {
             return None;
         }
         let mut bytes = Vec::with_capacity(size);
-        file.take(MAX_SHARD as u64 + 1)
-            .read_to_end(&mut bytes)
-            .ok()?;
-        (bytes.len() <= MAX_SHARD).then_some(Self::Owned(bytes))
+        file.take(limit as u64 + 1).read_to_end(&mut bytes).ok()?;
+        (bytes.len() <= limit).then_some(Self::Owned(bytes))
     }
     fn bytes(&self) -> &[u8] {
         match self {
@@ -99,12 +99,13 @@ struct Header {
 struct Page {
     offset: usize,
     cells: usize,
+    bands: usize,
     channels: usize,
     scale: f64,
     terminal: bool,
 }
 impl Page {
-    fn parse(slot: &[u8], slot_start: usize, verify: bool) -> Option<Self> {
+    fn parse(slot: &[u8], slot_start: usize, bands: usize, verify: bool) -> Option<Self> {
         let size = u32::from_le_bytes(slot.get(..4)?.try_into().ok()?) as usize;
         let payload = slot.get(36..36usize.checked_add(size)?)?;
         if verify && blake3::hash(payload).as_bytes() != slot.get(4..36)? {
@@ -119,7 +120,7 @@ impl Page {
         let start = cursor.position() as usize;
         if !(1..=2).contains(&h.channels)
             || !(1..=PAGE as u32).contains(&h.frames)
-            || cells != (h.frames as usize).div_ceil(BLOCK)
+            || cells != (h.frames as usize).div_ceil(BLOCK) * bands
             || !h.scale.is_finite()
             || h.scale <= 0.
             || start + cells * CELL_BYTES != payload.len()
@@ -128,7 +129,8 @@ impl Page {
         }
         Some(Self {
             offset: slot_start + 36 + start,
-            cells,
+            cells: cells / bands,
+            bands,
             channels: h.channels.into(),
             scale: f64::from(h.scale) / 32767.,
             terminal: h.frames < PAGE as u32,
@@ -143,7 +145,8 @@ impl Page {
                 squares: 0,
             };
         }
-        let pos = self.offset + index * CELL_BYTES + c * 2;
+        let pos =
+            self.offset + (index * self.bands + c % self.bands) * CELL_BYTES + (c / self.bands) * 2;
         let get = |o| i16::from_le_bytes([bytes[pos + o], bytes[pos + o + 1]]);
         Stats {
             low: get(0),
@@ -160,11 +163,11 @@ struct Shard {
     groups: Vec<Groups>,
 }
 
-fn read_groups(path: &Path, key: &blake3::Hash) -> Option<Vec<Groups>> {
+fn read_groups(path: &Path, key: &blake3::Hash, bands: usize) -> Option<Vec<Groups>> {
     let mut bytes = Vec::new();
     std::fs::File::open(path)
         .ok()?
-        .take(256 * 1024)
+        .take(256 * 1024 * bands as u64)
         .read_to_end(&mut bytes)
         .ok()?;
     let payload = bytes.get(64..)?;
@@ -174,13 +177,13 @@ fn read_groups(path: &Path, key: &blake3::Hash) -> Option<Vec<Groups>> {
     }
     let groups: Vec<Groups> = bincode::options()
         .with_fixint_encoding()
-        .with_limit(256 * 1024)
+        .with_limit(256 * 1024 * bands as u64)
         .deserialize(payload)
         .ok()?;
     (groups.len() <= SHARD_PAGES as usize
         && groups
             .iter()
-            .all(|g| g.len() == CELLS / GROUP + 1 || g.is_empty()))
+            .all(|g| g.len() == GROUPS * bands || g.is_empty()))
     .then_some(groups)
 }
 
@@ -202,19 +205,21 @@ fn save_groups(path: &Path, key: &blake3::Hash, groups: &[Groups]) -> std::io::R
 }
 
 impl Shard {
-    fn open(path: &Path, epoch: Generation) -> Option<Self> {
+    fn open(path: &Path, epoch: Generation, bands: usize) -> Option<Self> {
+        let slot_bytes = slot_size(bands);
         let sidecar = path.with_extension("ranges1");
-        let storage = Storage::open(path, sidecar.is_file())?;
+        let storage = Storage::open(path, sidecar.is_file(), slot_bytes * SHARD_PAGES as usize)?;
         let bytes = storage.bytes();
         let key = blake3::hash(bytes);
-        let saved = read_groups(&sidecar, &key);
+        let saved = read_groups(&sidecar, &key, bands);
         let pages: Vec<_> = bytes
-            .chunks(SLOT)
+            .chunks(slot_bytes)
             .enumerate()
             .map(|(i, slot)| {
                 Page::parse(
                     slot,
-                    i * SLOT,
+                    i * slot_bytes,
+                    bands,
                     saved
                         .as_ref()
                         .and_then(|g| g.get(i))
@@ -237,17 +242,20 @@ impl Shard {
                 .iter()
                 .map(|p| {
                     let Some(p) = p else { return Vec::new() };
-                    let mut groups = vec![[Stats::default(); 2]; CELLS / GROUP + 1];
-                    for i in 0..CELLS {
-                        for (c, stats) in groups[i / GROUP].iter_mut().enumerate().take(p.channels)
-                        {
-                            stats.add(p.cell(bytes, i, c), 1);
+                    let mut groups = vec![[Stats::default(); 2]; GROUPS * bands];
+                    for (band, rows) in groups.chunks_exact_mut(GROUPS).enumerate() {
+                        for i in 0..CELLS {
+                            for (c, stats) in
+                                rows[i / GROUP].iter_mut().enumerate().take(p.channels)
+                            {
+                                stats.add(p.cell(bytes, i, c * bands + band), 1);
+                            }
                         }
-                    }
-                    for i in 0..CELLS / GROUP {
-                        let part = groups[i];
-                        for c in 0..p.channels {
-                            groups[CELLS / GROUP][c].add(part[c], 1);
+                        let (parts, total) = rows.split_at_mut(GROUPS - 1);
+                        for part in parts {
+                            for c in 0..p.channels {
+                                total[0][c].add(part[c], 1);
+                            }
                         }
                     }
                     groups
@@ -283,12 +291,14 @@ impl SourceRange {
         sound: &SoundSource,
         first: u32,
         last: u32,
+        multiwave: bool,
         epoch: Generation,
     ) -> Option<Self> {
         if last < first || last - first > 65536 {
             return None;
         }
-        let mut peaks = PeakFile::new(sound, 1);
+        let bands = if multiwave { 3 } else { 1 };
+        let mut peaks = PeakFile::new(sound, bands);
         peaks.payload_size(u64::from(last))?;
         peaks.payload_size(u64::from(first))?;
         let base = peaks.base.get()?.as_ref()?;
@@ -300,7 +310,7 @@ impl SourceRange {
         static OPENING: [Mutex<()>; 16] = [const { Mutex::new(()) }; 16];
         let load = |id: u32| {
             let _guard = OPENING[id as usize % OPENING.len()].lock().ok()?;
-            let path = base.with_extension(format!("1-{id}.peaks"));
+            let path = base.with_extension(format!("{bands}-{id}.peaks"));
             let start = id * SHARD_PAGES as u32;
             let a = first.saturating_sub(start) as usize;
             let b = (last - start).min(SHARD_PAGES as u32 - 1) as usize;
@@ -318,7 +328,7 @@ impl SourceRange {
             let shard = if let Some(hit) = hit {
                 hit
             } else {
-                let loaded = Arc::new(Shard::open(&path, epoch)?);
+                let loaded = Arc::new(Shard::open(&path, epoch, bands)?);
                 if !covers(&loaded) {
                     return None;
                 }
@@ -366,24 +376,24 @@ impl SourceRange {
             let mut at = pair[0].min(pair[1]).floor() as u64;
             let end = ((pair[0].max(pair[1]) - 1e-8).ceil() as u64).max(at + 1);
             let weight = (end - at) as f64;
-            let mut low = [f64::INFINITY; 2];
-            let mut high = [f64::NEG_INFINITY; 2];
-            let mut energy = [0.; 2];
-            let mut channels = 0;
+            let mut low = [f64::INFINITY; 6];
+            let mut high = [f64::NEG_INFINITY; 6];
+            let mut energy = [0.; 6];
+            let mut planes = 0;
             while at < end {
                 let page = (at / PAGE as u64).checked_sub(u64::from(self.first))?;
                 let shard = self.shards.get(usize::try_from(page / SHARD_PAGES).ok()?)?;
                 let j = (page % SHARD_PAGES) as usize;
                 let p = shard.pages.get(j)?.as_ref()?;
-                if channels != 0 && channels != p.channels {
+                if planes != 0 && planes != p.channels * p.bands {
                     return None;
                 }
-                channels = p.channels;
+                planes = p.channels * p.bands;
                 let groups = &shard.groups[j];
                 let local = (at % PAGE as u64) as usize;
                 let stop = local + ((end - at).min((PAGE - local) as u64) as usize);
                 let mut i = local;
-                let mut sums = [Stats::default(); 2];
+                let mut sums = [Stats::default(); 6];
                 while i < stop {
                     let (step, group) = if i == 0 && stop == PAGE {
                         (PAGE, Some(CELLS / GROUP))
@@ -392,23 +402,26 @@ impl SourceRange {
                     } else {
                         ((stop - i).min(BLOCK - i % BLOCK), None)
                     };
-                    for c in 0..channels {
+                    for c in 0..planes {
                         if let Some(g) = group {
-                            sums[c].add(groups[g][c], BLOCK as i64);
+                            sums[c].add(
+                                groups[(c % p.bands) * GROUPS + g][c / p.bands],
+                                BLOCK as i64,
+                            );
                         } else {
                             sums[c].add(p.cell(shard.storage.bytes(), i / BLOCK, c), step as i64);
                         }
                     }
                     i += step;
                 }
-                for c in 0..channels {
+                for c in 0..planes {
                     low[c] = low[c].min(f64::from(sums[c].low) * p.scale);
                     high[c] = high[c].max(f64::from(sums[c].high) * p.scale);
                     energy[c] += sums[c].squares as f64 * p.scale * p.scale;
                 }
                 at += (stop - local) as u64;
             }
-            for c in 0..channels {
+            for c in 0..planes {
                 out.extend([
                     low[c] as f32,
                     high[c] as f32,
@@ -453,12 +466,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("1-0.peaks");
         let mut bytes = slot(35, PAGE);
-        bytes.resize(SLOT, 0);
+        bytes.resize(slot_size(1), 0);
         bytes.extend(slot(13, 13));
         std::fs::write(&path, &bytes).unwrap();
         let source = || SourceRange {
             first: 0,
-            shards: vec![Arc::new(Shard::open(&path, Generation::now()).unwrap())],
+            shards: vec![Arc::new(Shard::open(&path, Generation::now(), 1).unwrap())],
         };
         let first = source();
         let points = [

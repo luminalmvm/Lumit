@@ -17,6 +17,7 @@ abstract class TimelineSource implements RustOpaqueInterface {
       {required int page,
       required int pages,
       required List<int> streams,
+      required bool multiwave,
       required bool background});
 
   Future<(BridgeAnalysisStatus, (double, int)?)> colorStripInfo();
@@ -25,7 +26,10 @@ abstract class TimelineSource implements RustOpaqueInterface {
       {required int page, required int pages, required bool background});
 
   Future<(BridgeAnalysisStatus, WaveformSource?)> openWaveformSource(
-      {required int first, required int last, required List<int> streams});
+      {required int first,
+      required int last,
+      required List<int> streams,
+      required bool multiwave});
 
   void retire();
 
@@ -33,6 +37,7 @@ abstract class TimelineSource implements RustOpaqueInterface {
       {required int page,
       required bool samples,
       required List<int> streams,
+      required bool multiwave,
       required bool background});
 }
 

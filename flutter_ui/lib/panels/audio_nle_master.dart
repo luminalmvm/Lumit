@@ -42,11 +42,8 @@ class _AudioNleMaster {
     keys.dispose();
   }
 
-  WaveformStyle get style => WaveformStyle(
-        multiwave: false,
-        scale: ui.workspace.interface.waveformScale,
-        fromBottom: ui.workspace.interface.waveformsFromBottom,
-      );
+  WaveformStyle get style =>
+      WaveformStyle.fromSettings(ui.workspace.interface, multiwave: false);
 
   void _menu(CompositionReference comp, Offset at) => track.showMenu(
         panel.context,
@@ -117,6 +114,7 @@ class _AudioNleMaster {
           end: axis.xOf(axis.frames),
           step: step,
           colour: t.waveform.rest,
+          colours: t.waveform,
           full: t.error,
           style: style,
           gainDb: 0,

@@ -49,7 +49,10 @@ class _WaveDrawing {
       final values = query(count == width
           ? edges
           : Float64List.sublistView(edges, start, start + count + 1));
-      if (values.length != count * 3 && values.length != count * 6) return null;
+      if (values.length % (count * 3) != 0 ||
+          !_validPlanes(values.length ~/ (count * 3))) {
+        return null;
+      }
       if (count == width) return values;
       final stride = values.length ~/ count;
       columns ??= Float32List(width * stride);
@@ -70,5 +73,44 @@ class _WaveDrawing {
     for (final part in bands) {
       part.clear();
     }
+  }
+}
+
+class _WavePath {
+  _WavePath(this.ink);
+
+  final Color ink;
+  final _outer = Path(), _inner = Path();
+  final _high = [<Offset>[], <Offset>[]], _low = [<Offset>[], <Offset>[]];
+  final _core = [<Offset>[], <Offset>[]], _base = [<Offset>[], <Offset>[]];
+
+  void add(int c, double x, double high, double low, double core, double base) {
+    _high[c].add(Offset(x, high));
+    _low[c].add(Offset(x, low));
+    _core[c].add(Offset(x, core));
+    _base[c].add(Offset(x, base));
+  }
+
+  void close(int c) {
+    if (_high[c].isEmpty) return;
+    _outer.addPolygon([..._high[c], ..._low[c].reversed], true);
+    _inner.addPolygon([..._core[c], ..._base[c].reversed], true);
+    _high[c].clear();
+    _low[c].clear();
+    _core[c].clear();
+    _base[c].clear();
+  }
+
+  void paint(Canvas canvas) {
+    close(0);
+    close(1);
+    canvas.drawPath(_outer, Paint()..color = ink.withValues(alpha: ink.a * .58));
+    canvas.drawPath(_inner, Paint()..color = ink);
+    canvas.drawPath(
+        _outer,
+        Paint()
+          ..color = ink
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = .7);
   }
 }

@@ -1,6 +1,7 @@
 import 'dart:io';
 import 'package:lumit_flutter/src/rust/api/footage/analysis.dart';
 import 'dart:typed_data';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -37,28 +38,56 @@ void main() {
     final (original, key, handle) = await media.timelineSource();
     expect(original, BridgeAnalysisStatus.ready);
     final signal = await handle!.waveformPage(
-        page: 0, samples: false, streams: const [], background: false);
+        page: 0, samples: false, streams: const [], multiwave: false, background: false);
     expect(signal.$1, BridgeAnalysisStatus.ready);
     expect(signal.$2!.values.any((x) => x.abs() > .1), isTrue);
+    final (_, frequency, _) = await handle.waveformPage(
+        page: 0, samples: false, streams: const [], multiwave: true, background: false);
+    expect(frequency!.bands, 3);
+    final planes = frequency.channels * frequency.bands;
+    final (_, count, bytes) = await handle.cachedWaveformRun(
+        page: 0, pages: 1, streams: const [], multiwave: true, background: false);
+    expect(count, 1);
+    expect(ByteData.sublistView(bytes).getUint32(0, Endian.little), planes);
+    final (_, index) = await handle.openWaveformSource(
+        first: 0, last: 0, streams: const [], multiwave: true);
+    for (final cells in [1, 32, frequency.buckets]) {
+      final columns = index!.columns(
+          samples: Float64List.fromList([0, cells * 64.0]));
+      expect(columns.length, 3 * planes);
+      for (var c = 0; c < planes; c++) {
+        var low = double.infinity, high = double.negativeInfinity, energy = 0.0;
+        for (var i = 0; i < cells; i++) {
+          final at = (c * frequency.buckets + i) * 3;
+          low = math.min(low, frequency.values[at]);
+          high = math.max(high, frequency.values[at + 1]);
+          final rms = frequency.values[at + 2];
+          energy += rms * rms;
+        }
+        expect(columns[c * 3], closeTo(low, .0001));
+        expect(columns[c * 3 + 1], closeTo(high, .0001));
+        expect(columns[c * 3 + 2], closeTo(math.sqrt(energy / cells), .0001));
+      }
+    }
     final data = tone.readAsBytesSync();
     data.fillRange(44, data.length, 0);
     final modified = tone.lastModifiedSync();
     tone.writeAsBytesSync(data, flush: true);
     tone.setLastModifiedSync(modified.add(const Duration(seconds: 3)));
     final late = await handle.waveformPage(
-        page: 0, samples: false, streams: const [], background: false);
+        page: 0, samples: false, streams: const [], multiwave: false, background: false);
     expect(late.$1, BridgeAnalysisStatus.retired);
     expect(late.$2, isNull);
     final (updated, version, next) = await media.timelineSource();
     expect(updated, BridgeAnalysisStatus.ready);
     expect(version, isNot(key));
     final quiet = await next!.waveformPage(
-        page: 0, samples: false, streams: const [], background: false);
+        page: 0, samples: false, streams: const [], multiwave: false, background: false);
     expect(quiet.$1, BridgeAnalysisStatus.ready);
     expect(quiet.$2!.values.every((x) => x == 0), isTrue);
     next.retire();
     final stopped = await next.cachedWaveformRun(
-        page: 0, pages: 1, streams: const [], background: true);
+        page: 0, pages: 1, streams: const [], multiwave: false, background: true);
     expect(stopped.$1, BridgeAnalysisStatus.retired);
   });
 

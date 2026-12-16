@@ -7,6 +7,7 @@ import '../src/rust/api/footage.dart';
 import '../src/rust/api/layer.dart';
 import '../src/rust/api/project_item.dart';
 import 'graph_maths.dart';
+import '../theme/theme.dart' show WaveformColours;
 import 'source_waveform.dart';
 import 'timeline_assets.dart';
 import 'waveform_frb.dart';
@@ -38,6 +39,7 @@ class TimelineSourceWaves {
     double end,
     double step, {
     required int revision,
+    required bool multiwave,
     required (double, double) bounds,
     Object? mapping,
     Iterable<double> turns = const [],
@@ -47,7 +49,7 @@ class TimelineSourceWaves {
       views.forget(id);
       return;
     }
-    final key = (asset.version, streams.join(','));
+    final key = (asset.version, streams.join(','), multiwave);
     views.want(
       id,
       row,
@@ -60,20 +62,22 @@ class TimelineSourceWaves {
         final response = await asset.source.waveformPage(
             page: page,
             samples: samples,
+            multiwave: multiwave,
             streams: streams,
             background: background);
         asset.accept(response.$1);
         return response;
       },
+      bands: multiwave ? 3 : 1,
       open: (first, last) async {
         final (status, index) = await asset.source
-            .openWaveformSource(first: first, last: last, streams: streams);
+            .openWaveformSource(first: first, last: last, streams: streams, multiwave: multiwave);
         if (!asset.accept(status) || index == null) return null;
         return (samples) => index.columns(samples: samples);
       },
       restore: (page, pages, background) async {
         final (status, count, bytes) = await asset.source.cachedWaveformRun(
-            page: page, pages: pages, streams: streams, background: background);
+            page: page, pages: pages, streams: streams, multiwave: multiwave, background: background);
         asset.accept(status);
         return (count, bytes);
       },
@@ -98,6 +102,7 @@ class TimelineSourceWaves {
     double end,
     double step, {
     required int revision,
+    required bool multiwave,
   }) {
     if (step <= 0 || end <= start) return;
     final clock = assets.clocks.visible(clip, start, end, (end - start) / step);
@@ -117,6 +122,7 @@ class TimelineSourceWaves {
       end,
       step,
       revision: revision,
+      multiwave: multiwave,
       bounds: clock.sourceBounds,
       mapping: clip.retimed ? clock.identity : rationalSeconds(clip.sourceIn),
       turns: clock.turns,
@@ -148,6 +154,7 @@ class SourceWavePainter extends CustomPainter {
     required this.end,
     required this.step,
     required this.colour,
+    required this.colours,
     required this.style,
     required this.gainDb,
     this.shift = 0,
@@ -166,6 +173,7 @@ class SourceWavePainter extends CustomPainter {
   final double contentLeft, start, end, step, gainDb, shift;
   final double? height;
   final Color colour;
+  final WaveformColours colours;
   final Color? full;
   final WaveformStyle style;
   final ValueListenable<SourceWaveQuery?>? columns;
@@ -195,6 +203,7 @@ class SourceWavePainter extends CustomPainter {
       gainDb,
       colour,
       style: style,
+      colours: colours,
       full: full,
       columnsOf: columns?.value,
       destinationLeft: pinned ? left : 0,
@@ -219,6 +228,7 @@ class SourceWavePainter extends CustomPainter {
         shift,
         height,
         colour,
+        colours,
         style,
         full,
         columns,
@@ -237,6 +247,7 @@ class SourceWavePainter extends CustomPainter {
         old.shift,
         old.height,
         old.colour,
+        old.colours,
         old.style,
         old.full,
         old.columns,

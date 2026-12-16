@@ -101,9 +101,13 @@ visible range so adjacent columns stay distinct near the end of a long edit.
   64 samples. Close views can read individual samples. A group of 32 cells
   supplies extrema and squared energy only when the query includes the whole group.
 - `cached_waveform_run` can skip existing pages during background indexing.
-  For display, each page starts with a channel count (`u32`) and scale (`f32`),
-  then channel-major min, max and RMS triples (`i16`), padded to a full page.
-  Group and channel totals follow as min, max and squared energy triples (`f64`).
+  Request the same `multiwave` setting for every page, cached run and
+  `open_waveform_source` query. Plain uses one plane per channel. Frequency
+  uses three per channel in low, mid, high order. Display runs read at most
+  256 plain or 85 frequency pages. Each page starts with its plane count
+  (`u32`) and scale (`f32`), then plane-major min, max and RMS triples (`i16`),
+  padded to a full page. Group and plane totals follow as min, max and
+  squared energy triples (`f64`).
   Values are little-endian. Verify the page digest before using cached totals.
 - `audio_mix_peaks` reads the prepared mix for the current edit. Zero peaks
   mean silence. An empty result means the mix is pending or the bus has gone.

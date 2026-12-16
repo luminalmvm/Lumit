@@ -3768,6 +3768,7 @@ fn wire__crate__api__footage__analysis__TimelineSource_cached_waveform_run_impl(
             let api_page = <u32>::sse_decode(&mut deserializer);
             let api_pages = <u32>::sse_decode(&mut deserializer);
             let api_streams = <Vec<u32>>::sse_decode(&mut deserializer);
+            let api_multiwave = <bool>::sse_decode(&mut deserializer);
             let api_background = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
@@ -3796,6 +3797,7 @@ fn wire__crate__api__footage__analysis__TimelineSource_cached_waveform_run_impl(
                                 api_page,
                                 api_pages,
                                 api_streams,
+                                api_multiwave,
                                 api_background,
                             )
                             .await,
@@ -3962,6 +3964,7 @@ fn wire__crate__api__footage__analysis__TimelineSource_open_waveform_source_impl
             let api_first = <u32>::sse_decode(&mut deserializer);
             let api_last = <u32>::sse_decode(&mut deserializer);
             let api_streams = <Vec<u32>>::sse_decode(&mut deserializer);
+            let api_multiwave = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
                 transform_result_sse::<_, ()>(
@@ -3989,6 +3992,7 @@ fn wire__crate__api__footage__analysis__TimelineSource_open_waveform_source_impl
                                 api_first,
                                 api_last,
                                 api_streams,
+                                api_multiwave,
                             )
                             .await,
                         )?;
@@ -4076,6 +4080,7 @@ fn wire__crate__api__footage__analysis__TimelineSource_waveform_page_impl(
             let api_page = <u32>::sse_decode(&mut deserializer);
             let api_samples = <bool>::sse_decode(&mut deserializer);
             let api_streams = <Vec<u32>>::sse_decode(&mut deserializer);
+            let api_multiwave = <bool>::sse_decode(&mut deserializer);
             let api_background = <bool>::sse_decode(&mut deserializer);
             deserializer.end();
             move |context| async move {
@@ -4104,6 +4109,7 @@ fn wire__crate__api__footage__analysis__TimelineSource_waveform_page_impl(
                                 api_page,
                                 api_samples,
                                 api_streams,
+                                api_multiwave,
                                 api_background,
                             )
                             .await,

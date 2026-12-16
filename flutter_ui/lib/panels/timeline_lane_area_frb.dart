@@ -1294,7 +1294,7 @@ class LayerArea extends StatelessWidget {
                     step: secondsPerPixel,
                     shift: (inFrame - entry.info.inFrame.toInt()) / fps +
                         rationalSeconds(span.startOffset) - startOffset,
-                    colour: t.waveform.rest, style: waveformStyle,
+                    colour: t.waveform.rest, colours: t.waveform, style: waveformStyle,
                     full: t.error,
                     gainDb: entry.info.audioGainDb, height: t.density.laneRow * 2,
                   ),

@@ -343,11 +343,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   WaveformStyle get _waveformStyle {
     final interface =
         Provider.of<LumitUiState>(context, listen: false).workspace.interface;
-    return WaveformStyle(
-      multiwave: interface.multiwaveWaveforms,
-      fromBottom: interface.waveformsFromBottom,
-      scale: interface.waveformScale,
-    );
+    return WaveformStyle.fromSettings(interface);
   }
 
   final _waveReads = WaveformReads();
@@ -438,7 +434,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
           _sourceWaves.footage(
               id, 'compositing-layers', source, entry.info.waveformStreams ?? const [],
               (time) => start - startOffset + time, lo - start, hi - start,
-              secondsPerPixel, revision: mediaRevision,
+              secondsPerPixel, revision: mediaRevision, multiwave: false,
               bounds: (start - startOffset, end - startOffset));
         }
         _waveReads.forget(id);

@@ -250,6 +250,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
   @override
   void didUpdateWidget(covariant SequenceViewFrb oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.style.needsBands != widget.style.needsBands) _queueWaves();
     if(oldWidget.sourceWaves != widget.sourceWaves) {
       oldWidget.sourceWaves?.assets.removeListener(_queueWaves);
       widget.sourceWaves?.assets.addListener(_queueWaves);
@@ -312,7 +313,8 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
       _peaks.remove(id);
       widget.sourceWaves!.clip(id, _waveRow, widget.entry.layer, clip,
           (from - left) * secondsPerPixel, (to - left) * secondsPerPixel,
-          secondsPerPixel, revision: widget.mediaRevision);
+          secondsPerPixel, revision: widget.mediaRevision,
+          multiwave: widget.style.needsBands);
       return;
     }
     // Clip-local placed seconds start at the clip's own place_start, which is
@@ -699,7 +701,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                           step: widget.axis.perFrame <= 0 || widget.fps <= 0
                               ? 0 : 1 / (widget.axis.perFrame * widget.fps),
                           shift: originSeconds - rationalSeconds(clip.placeStart),
-                          colour: look.wave(label), style: widget.style,
+                          colour: look.wave(label), colours: t.waveform, style: widget.style,
                           full: t.error,
                           gainDb: clip.gainDb + widget.entry.info.audioGainDb,
                         )),

@@ -8,10 +8,13 @@ import 'package:flutter/foundation.dart'
     show ValueNotifier, Listenable, listEquals;
 import '../src/rust/api/layer.dart';
 import '../src/rust/api/footage/analysis.dart';
+import '../theme/theme.dart' show WaveformColours;
 import 'waveform_reveal.dart';
 import 'waveform_frb.dart' show WaveformStyle, waveformAmplitude;
 
 part 'source_wave_drawing.dart';
+
+bool _validPlanes(int n) => n == 1 || n == 2 || n == 3 || n == 6;
 
 const _rate = 48000;
 const _block = 64;
@@ -23,7 +26,7 @@ typedef SourceWaveRead = Future<SourceWavePage> Function(
 
 typedef SourceWaveQuery = Float32List Function(Float64List samples);
 typedef SourceWaveOpen = Future<SourceWaveQuery?> Function(int first, int last);
-typedef _Extent = ({Object source, int first, int last});
+typedef _Extent = ({Object source, int first, int last, int bands});
 
 typedef SourceWaveRestore = Future<(int, Uint8List)> Function(
     int page, int pages, bool background);
@@ -37,8 +40,9 @@ Future<SourceWavePage> mappedWavePage(int page, bool samples, double duration,
   final data = await read(start, stop, n);
   if (data.buckets == 0) return (BridgeAnalysisStatus.pending, null, false);
   if (data.buckets == _cells) return (BridgeAnalysisStatus.ready, data, true);
-  final values = Float32List(_cells * data.channels * 3);
-  for (var c = 0; c < data.channels; c++) {
+  final planes = data.channels * data.bands;
+  final values = Float32List(_cells * planes * 3);
+  for (var c = 0; c < planes; c++) {
     final at = c * data.buckets * 3;
     values.setRange(
         c * _cells * 3, (c * _cells + data.buckets) * 3, data.values, at);
@@ -49,7 +53,7 @@ Future<SourceWavePage> mappedWavePage(int page, bool samples, double duration,
         durationSeconds: duration,
         startSeconds: start,
         endSeconds: start + _cells * step,
-        bands: 1,
+        bands: data.bands,
         buckets: _cells,
         values: values,
         channels: data.channels),
@@ -95,12 +99,12 @@ class SourceWaveStore {
                 extent.last >= k.last);
             _indexes[extent] = result;
             var pages =
-                _indexes.keys.fold(0, (n, k) => n + k.last - k.first + 1);
+                _indexes.keys.fold(0, (n, k) => n + (k.last - k.first + 1) * k.bands);
             while (
                 _indexes.length > 1 && (_indexes.length > 8 || pages > 8192)) {
               final first = _indexes.keys.first;
               _indexes.remove(first);
-              pages -= first.last - first.first + 1;
+              pages -= (first.last - first.first + 1) * first.bands;
             }
           }
           return result;
@@ -119,15 +123,15 @@ class SourceWaveStore {
     if (_pages.containsKey(key)) return;
     _pages[key] = page;
     _bytes += page.bytes;
-    _loaded[key.$1] = ((_loaded[key.$1]?.$1 ?? 0) + 1, page.channels);
+    _loaded[key.$1] = ((_loaded[key.$1]?.$1 ?? 0) + 1, page.planes);
     while (_bytes > _budget && _pages.length > 1) {
       final first = _pages.keys.first;
       _bytes -= _pages.remove(first)!.bytes;
-      final (count, channels) = _loaded[first.$1]!;
+      final (count, planes) = _loaded[first.$1]!;
       if (count == 1) {
         _loaded.remove(first.$1);
       } else {
-        _loaded[first.$1] = (count - 1, channels);
+        _loaded[first.$1] = (count - 1, planes);
       }
     }
   }
@@ -143,7 +147,8 @@ class SourceWaveStore {
             peaks.buckets != _cells ||
             peaks.channels < 1 ||
             peaks.channels > 2 ||
-            peaks.values.length != peaks.channels * _cells * 3) {
+            (peaks.bands != 1 && peaks.bands != 3) ||
+            peaks.values.length != peaks.channels * peaks.bands * _cells * 3) {
           return (BridgeAnalysisStatus.failed, false);
         }
         _insert(key, _Page(peaks));
@@ -158,17 +163,17 @@ class SourceWaveStore {
 class _Page {
   late final Int16List values;
   late final Float64List groups, whole;
-  final int channels;
+  final int planes;
   final double scale;
   int get bytes =>
       values.lengthInBytes + groups.lengthInBytes + whole.lengthInBytes;
   _Page(BridgeAudioPeaks peaks)
-      : channels = peaks.channels,
+      : planes = peaks.channels * peaks.bands,
         scale = _scale(peaks.values) {
     values = Int16List(peaks.values.length);
-    groups = Float64List(channels * (_cells ~/ _group) * 3);
-    whole = Float64List(channels * 3);
-    for (var c = 0; c < channels; c++) {
+    groups = Float64List(planes * (_cells ~/ _group) * 3);
+    whole = Float64List(planes * 3);
+    for (var c = 0; c < planes; c++) {
       final total = _Range();
       for (var g = 0; g < _cells ~/ _group; g++) {
         final group = _Range();
@@ -187,12 +192,12 @@ class _Page {
     }
   }
 
-  _Page.cached(Uint8List bytes, int offset, this.channels, this.scale) {
-    final groupsAt = offset + channels * _cells * 6;
-    final wholeAt = groupsAt + channels * (_cells ~/ _group) * 24;
+  _Page.cached(Uint8List bytes, int offset, this.planes, this.scale) {
+    final groupsAt = offset + planes * _cells * 6;
+    final wholeAt = groupsAt + planes * (_cells ~/ _group) * 24;
     values = Int16List.sublistView(bytes, offset, groupsAt);
     groups = Float64List.sublistView(bytes, groupsAt, wholeAt);
-    whole = Float64List.sublistView(bytes, wholeAt, wholeAt + channels * 24);
+    whole = Float64List.sublistView(bytes, wholeAt, wholeAt + planes * 24);
   }
 
   static double _scale(Float32List values) {
@@ -209,7 +214,7 @@ class _Page {
   }
 
   void range(_Range out, int channel, int a, int b) {
-    final c = math.min(channel, channels - 1);
+    final c = math.min(channel, planes - 1);
     if (a == 0 && b == _cells) {
       out.merge(whole, c * 3, _cells);
       return;
@@ -282,7 +287,7 @@ class SourceWaveViews {
       _rows.putIfAbsent(row, () => ValueNotifier(0));
   final _retry = <Object, Timer>{};
   final _warm = <Object, (int, int, SourceWaveRead)>{};
-  final _restore = <Object, SourceWaveRestore>{};
+  final _restore = <Object, (SourceWaveRestore, int)>{};
   bool _restoring = false;
   final _missing = <_Key>{};
   bool _requestsChanged = false;
@@ -324,11 +329,12 @@ class SourceWaveViews {
       double start, double end, double secondsPerPixel, SourceWaveRead read,
       {Iterable<double> turns = const [],
       Object? mapping,
+      int bands = 1,
       SourceWaveRestore? restore,
       SourceWaveOpen? open,
       (double, double)? sourceBounds,
       (double, double)? warm}) {
-    if (restore != null) _restore[source] = restore;
+    if (restore != null) _restore[source] = (restore, 256 ~/ bands);
     if (warm != null && !_warm.containsKey(source)) {
       final (a, b) = warm;
       final lo = (math.min(a, b) * _rate / (_cells * _block))
@@ -378,7 +384,7 @@ class SourceWaveViews {
                   .ceil() -
               1;
       if (hi >= lo && hi >= 0) {
-        extent = (source: source, first: math.max(0, lo), last: hi);
+        extent = (source: source, first: math.max(0, lo), last: hi, bands: bands);
       }
     }
     final query = extent == null
@@ -494,9 +500,9 @@ class SourceWaveViews {
         final header = ByteData.sublistView(bytes);
         var offset = 0;
         for (var i = 0; i < count; i++) {
-          final channels = header.getUint32(offset, Endian.little);
-          if (channels != 1 && channels != 2) throw const FormatException();
-          final page = _Page.cached(bytes, offset + 8, channels,
+          final planes = header.getUint32(offset, Endian.little);
+          if (!_validPlanes(planes)) throw const FormatException();
+          final page = _Page.cached(bytes, offset + 8, planes,
               header.getFloat32(offset + 4, Endian.little) / 32767);
           final at = (source, first + i, false);
           store._insert(at, page);
@@ -585,7 +591,7 @@ class SourceWaveViews {
         final key = (source, i, false);
         if (restore != null && !_missing.contains(key)) {
           _warm[source] = (i, last, read);
-          _restoreRun(key, math.min(256, last - i + 1), true, restore);
+          _restoreRun(key, math.min(256, last - i + 1), true, restore.$1);
           return;
         }
         _warm[source] = (i + 1, last, read);
@@ -601,11 +607,11 @@ class SourceWaveViews {
           !store._has(key) &&
           !_missing.remove(key)) {
         var count = 1;
-        while (count < 256 &&
+        while (count < restore.$2 &&
             _queue.containsKey((key.$1, key.$2 + count, false))) {
           count++;
         }
-        _restoreRun(key, count, false, restore);
+        _restoreRun(key, count, false, restore.$1);
         return;
       }
       final (fetch, background) = _queue.remove(key)!;
@@ -668,7 +674,8 @@ class SourceWaveViews {
     double slip,
     double gainDb,
     Color ink, {
-    WaveformStyle? style,
+    WaveformStyle style = const WaveformStyle(),
+    WaveformColours? colours,
     Color? full,
     SourceWaveQuery? columnsOf,
     double destinationLeft = 0,
@@ -707,6 +714,7 @@ class SourceWaveViews {
       gainDb,
       ink,
       query,
+      colours,
       style,
       full
     );
@@ -727,10 +735,14 @@ class SourceWaveViews {
     final edges = drawing.edges;
     final columns = drawing.columns;
     final now = _clock.elapsedMicroseconds / 1000;
-    final gain = math.pow(10, gainDb / (style == null ? 80 : 20)).toDouble();
-    final channels = columns != null
+    final gain = math.pow(10, gainDb / 20).toDouble();
+    final planes = columns != null
         ? columns.length ~/ (3 * width)
         : store._loaded[source]?.$2 ?? 1;
+    final bands = planes > 2 ? 3 : 1;
+    final channels = planes ~/ bands;
+    final separate = box.height >= 36;
+    final h = separate ? box.height / channels : box.height;
     for (final part in drawing.bands) {
       final growing = animate &&
           columns == null &&
@@ -745,24 +757,14 @@ class SourceWaveViews {
       final end = math.min(width, part.end + 2);
       final recorder = PictureRecorder();
       canvas = Canvas(recorder);
-      final outlines = [<Offset>[], <Offset>[]],
-          bottoms = [<Offset>[], <Offset>[]];
-      final cores = [<Offset>[], <Offset>[]], bases = [<Offset>[], <Offset>[]];
-      final outer = Path(), inner = Path();
-      final overload = full == null ? null : Path();
+      final paths = List.generate(bands, (b) => _WavePath(
+          bands == 1 || colours == null ? ink : switch (b) {
+            0 => colours.low,
+            1 => colours.mid,
+            _ => colours.high,
+          }));
+      final overload = full == null || bands > 1 ? null : Path();
 
-      void close(int c) {
-        if (outlines[c].isEmpty) return;
-        outer.addPolygon([...outlines[c], ...bottoms[c].reversed], true);
-        inner.addPolygon([...cores[c], ...bases[c].reversed], true);
-        outlines[c].clear();
-        bottoms[c].clear();
-        cores[c].clear();
-        bases[c].clear();
-      }
-
-      double display(double value) =>
-          value.sign * math.sqrt(math.sqrt(value.abs()));
       for (var x = start; x < end; x++) {
         final l = left + x, r = math.min(right, l + 1);
         final a = edges[x], b = edges[x + 1];
@@ -777,8 +779,6 @@ class SourceWaveViews {
         final next = raw != null && crosses
             ? store._pages[(source, rawPage + 1, true)]
             : null;
-        final separate = box.height >= 36;
-        final h = separate ? box.height / channels : box.height;
         final arrival = growing ? _arrived[(source, pageIndex, false)] : null;
         var growth = front?.growthAt((l + r) * .5) ?? 1.0;
         if (arrival != null) {
@@ -788,7 +788,7 @@ class SourceWaveViews {
           final t = phase.clamp(0.0, 1.0);
           growth = t * t * (3 - 2 * t);
         }
-        for (var c = 0; c < channels; c++) {
+        for (var c = 0; c < planes; c++) {
           final e = _Range();
           if (raw != null && (!crosses || next != null)) {
             raw.range(e, c, from.floor() % _cells,
@@ -797,34 +797,27 @@ class SourceWaveViews {
           } else if (columns == null) {
             _interval(source, c, from, to, e);
           } else {
-            final i = (x * channels + c) * 3;
+            final i = (x * planes + c) * 3;
             final rms = columns[i + 2];
             if (rms.isFinite) e.add(columns[i], columns[i + 1], rms * rms, 1);
           }
+          final channel = c ~/ bands;
+          final path = paths[c % bands];
           if (e.count == 0) {
-            close(c);
+            path.close(channel);
             continue;
           }
-          final top = box.top + (separate ? c * h : 0);
-          double y(double val) => style == null
-              ? top + h * (.86 + growth * (-.36 - .47 * display(val) * gain))
-              : top +
-                  h *
-                      (style.fromBottom
-                          ? 1 -
-                              growth *
-                                  .94 *
-                                  waveformAmplitude(
-                                      (val.abs() * gain).clamp(0, 1),
-                                      style.scale)
-                          : .5 -
-                              growth *
-                                  .47 *
-                                  waveformAmplitude(
-                                      (val * gain).clamp(-1, 1), style.scale));
+          final top = box.top + (separate ? channel * h : 0);
+          final rectified = style.fromBottom;
+          double y(double val) {
+            final level = waveformAmplitude(
+                (val * gain).clamp(-1, 1), style.scale);
+            return top + h * (rectified
+                ? 1 - growth * .94 * level.abs()
+                : .5 - growth * .47 * level);
+          }
           final rms = math.sqrt(e.squares / e.count);
           final mid = ((l - origin) + (r - origin)) * .5;
-          final rectified = style?.fromBottom ?? false;
           final peak =
               y(rectified ? math.max(e.low.abs(), e.high.abs()) : e.high);
           final floor = y(rectified ? 0 : e.low);
@@ -833,16 +826,10 @@ class SourceWaveViews {
             overload.moveTo(mid, peak);
             overload.lineTo(mid, floor);
           }
-          outlines[c].add(Offset(mid, peak));
-          bottoms[c].add(Offset(mid, floor));
-          cores[c]
-              .add(Offset(mid, y(rectified ? rms : rms.clamp(e.low, e.high))));
-          bases[c]
-              .add(Offset(mid, y(rectified ? 0 : (-rms).clamp(e.low, e.high))));
+          path.add(channel, mid, peak, floor,
+              y(rectified ? rms : rms.clamp(e.low, e.high)),
+              y(rectified ? 0 : (-rms).clamp(e.low, e.high)));
         }
-      }
-      for (var c = 0; c < 2; c++) {
-        close(c);
       }
       canvas.save();
       canvas.clipRect(
@@ -853,15 +840,9 @@ class SourceWaveViews {
                 left - origin + part.end, box.bottom + 1),
             doAntiAlias: false);
       }
-      canvas.drawPath(
-          outer, Paint()..color = ink.withValues(alpha: ink.a * .58));
-      canvas.drawPath(inner, Paint()..color = ink);
-      canvas.drawPath(
-          outer,
-          Paint()
-            ..color = ink
-            ..style = PaintingStyle.stroke
-            ..strokeWidth = .7);
+      for (final path in paths.reversed) {
+        path.paint(canvas);
+      }
       if (full != null && overload != null) {
         canvas.drawPath(
             overload,
