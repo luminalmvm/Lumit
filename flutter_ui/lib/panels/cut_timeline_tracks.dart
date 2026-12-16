@@ -787,10 +787,13 @@ int cutClampShift({
 
 enum CutBadge { properties, fx, panCrop }
 
+double cutPictureHeader(double height) =>
+    height >= clipStripHeight * 2 ? clipStripHeight : height;
+
 Rect? cutClipChevron(Rect box, {bool sound = false}) {
   if (box.width < clipChevronMinWidth || box.height < clipStripHeight) return null;
   final band = !sound
-      ? clipStripHeight
+      ? cutPictureHeader(box.height)
       : box.height >= audioClipHeader * 2 ? audioClipHeader : box.height;
   return Rect.fromLTWH(box.left + clipEdgeWidth + 1, box.top,
       timelineDisclosureSize, band);
