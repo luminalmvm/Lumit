@@ -4848,25 +4848,9 @@ impl GpuEffect for Grid {
             .schedule()
             .and_then(|s| s.projection)
             .map(|proj| proj.rescaled(G::px_scale_of(p)));
-        let stream = inst.stream(projection.unwrap_or_default());
-        let points = draw_points_of(&stream);
-        fx.points_draw(
-            ctx,
-            tex,
-            w,
-            h,
-            None,
-            &lumit_gpu::fx::points_draw::PointsDrawOp {
-                points: &points,
-                feather: style.feather,
-                mix: style.mix,
-                projection: projection.map(|proj| proj.m),
-                field: lumit_gpu::fx::points_draw::FieldTest::None,
-                seed: inst.seed,
-                mode: 0,
-                sprite: None,
-            },
-        )
+        draw_host_stream(fx, ctx, tex, w, h, style, projection, inst.seed, |camera| {
+            inst.stream(camera)
+        })
     }
 }
 
@@ -4896,26 +4880,10 @@ impl GpuEffect for PointsAlongPath {
             .schedule()
             .and_then(|s| s.projection)
             .map(|proj| proj.rescaled(px_scale));
-        let path = lumit_core::fx::points::scale_path(&path_of(aux), px_scale);
-        let stream = inst.stream(&path, projection.unwrap_or_default());
-        let points = draw_points_of(&stream);
-        fx.points_draw(
-            ctx,
-            tex,
-            w,
-            h,
-            None,
-            &lumit_gpu::fx::points_draw::PointsDrawOp {
-                points: &points,
-                feather: style.feather,
-                mix: style.mix,
-                projection: projection.map(|proj| proj.m),
-                field: lumit_gpu::fx::points_draw::FieldTest::None,
-                seed: 0,
-                mode: 0,
-                sprite: None,
-            },
-        )
+        draw_host_stream(fx, ctx, tex, w, h, style, projection, 0, |camera| {
+            let path = lumit_core::fx::points::scale_path(&path_of(aux), px_scale);
+            inst.stream(&path, camera)
+        })
     }
 }
 
@@ -4944,26 +4912,9 @@ impl GpuEffect for TrackPoints {
             .schedule()
             .and_then(|s| s.projection)
             .map(|proj| proj.rescaled(T::px_scale_of(p)));
-        // Which analysis is this instance's, which the bag cannot say.
-        let stream = T::stream(p, aux.op().0, projection.unwrap_or_default());
-        let points = draw_points_of(&stream);
-        fx.points_draw(
-            ctx,
-            tex,
-            w,
-            h,
-            None,
-            &lumit_gpu::fx::points_draw::PointsDrawOp {
-                points: &points,
-                feather: style.feather,
-                mix: style.mix,
-                projection: projection.map(|proj| proj.m),
-                field: lumit_gpu::fx::points_draw::FieldTest::None,
-                seed: 0,
-                mode: 0,
-                sprite: None,
-            },
-        )
+        draw_host_stream(fx, ctx, tex, w, h, style, projection, 0, |camera| {
+            T::stream(p, aux.op().0, camera)
+        })
     }
 }
 
@@ -4988,8 +4939,10 @@ impl GpuEffect for PointsModifier {
         use lumit_core::fx::params::ParamId;
         let px_scale = p.float(ParamId::new("derived.px_scale"), 1.0);
         let mix = (p.float(ParamId::new("mix"), 100.0) / 100.0).clamp(0.0, 1.0);
-        let stream = self.modified(fx, ctx, tex, w, h, p, aux, px_scale);
-        let Some(stream) = stream.filter(|_| mix > 0.0) else {
+        if mix <= 0.0 {
+            return tex.clone();
+        }
+        let Some(stream) = self.modified(fx, ctx, tex, w, h, p, aux, px_scale) else {
             return tex.clone();
         };
         let points = draw_points_of(&stream);
@@ -5865,11 +5818,19 @@ fn draw_host_stream(
     tex: &Tex,
     w: u32,
     h: u32,
-    stream: &lumit_core::fx::points::PointsStream,
     style: lumit_core::fx::points::DrawStyle,
     projection: Option<lumit_core::fx::points::Projection>,
+    seed: u32,
+    generate: impl FnOnce(lumit_core::fx::points::Projection) -> lumit_core::fx::points::PointsStream,
 ) -> Tex {
-    let points = draw_points_of(stream);
+    if style.mix <= 0.0 {
+        return tex.clone();
+    }
+    let stream = generate(projection.unwrap_or_default());
+    if stream.is_empty() {
+        return tex.clone();
+    }
+    let points = draw_points_of(&stream);
     fx.points_draw(
         ctx,
         tex,
@@ -5882,7 +5843,7 @@ fn draw_host_stream(
             mix: style.mix,
             projection: projection.map(|proj| proj.m),
             field: lumit_gpu::fx::points_draw::FieldTest::None,
-            seed: 0,
+            seed,
             mode: 0,
             sprite: None,
         },
@@ -5910,8 +5871,17 @@ impl GpuEffect for MathPoints {
             .schedule()
             .and_then(|s| s.projection)
             .map(|proj| proj.rescaled(M::px_scale_of(p)));
-        let stream = inst.stream(projection.unwrap_or_default());
-        draw_host_stream(fx, ctx, tex, w, h, &stream, inst.draw_style(), projection)
+        draw_host_stream(
+            fx,
+            ctx,
+            tex,
+            w,
+            h,
+            inst.draw_style(),
+            projection,
+            0,
+            |camera| inst.stream(camera),
+        )
     }
 }
 
@@ -5937,9 +5907,20 @@ impl GpuEffect for ContourPoints {
             .schedule()
             .and_then(|s| s.projection)
             .map(|proj| proj.rescaled(px_scale));
-        let path = lumit_core::fx::points::scale_path(&path_of(aux), px_scale);
-        let stream = inst.stream(&path, projection.unwrap_or_default());
-        draw_host_stream(fx, ctx, tex, w, h, &stream, inst.draw_style(), projection)
+        draw_host_stream(
+            fx,
+            ctx,
+            tex,
+            w,
+            h,
+            inst.draw_style(),
+            projection,
+            0,
+            |camera| {
+                let path = lumit_core::fx::points::scale_path(&path_of(aux), px_scale);
+                inst.stream(&path, camera)
+            },
+        )
     }
 }
 
@@ -5965,9 +5946,20 @@ impl GpuEffect for IntersectionPoints {
             .schedule()
             .and_then(|s| s.projection)
             .map(|proj| proj.rescaled(px_scale));
-        let path = lumit_core::fx::points::scale_path(&path_of(aux), px_scale);
-        let stream = inst.stream(&path, projection.unwrap_or_default());
-        draw_host_stream(fx, ctx, tex, w, h, &stream, inst.draw_style(), projection)
+        draw_host_stream(
+            fx,
+            ctx,
+            tex,
+            w,
+            h,
+            inst.draw_style(),
+            projection,
+            0,
+            |camera| {
+                let path = lumit_core::fx::points::scale_path(&path_of(aux), px_scale);
+                inst.stream(&path, camera)
+            },
+        )
     }
 }
 
