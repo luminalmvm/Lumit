@@ -717,13 +717,13 @@ class CutTrackPainter extends CustomPainter {
       if (compact) {
         final ring = picked ? face.m.timeline.barRing : quiet ? face.m.edge : 0.0;
         canvas.drawRect(
-            Rect.fromLTRB(visible.left, above.bottom - clipEdgeWidth - ring,
+            Rect.fromLTRB(visible.left, above.bottom - face.m.edge - ring,
                 visible.right, above.bottom),
             Paint()..color = quiet ? label.withValues(alpha: .45) : label);
       }
       _opacityLine(canvas, clip, box);
     }
-    final from = _glyph(canvas, clip, box, sound: sound, overStrip: compact && !sound,
+    final from = _glyph(canvas, clip, box, sound: sound,
         ink: ink, from: clipEdgeWidth + 4, band: header);
     if (!compact) {
       final chips = _chips(canvas, clip, box,
@@ -887,11 +887,10 @@ class CutTrackPainter extends CustomPainter {
   /// then starts.
   double _glyph(Canvas canvas, BridgeClip clip, Rect box,
       {required Color ink, required double from, required bool sound,
-      required bool overStrip, double? band}) {
+      double? band}) {
     if (cutClipChevron(box, sound: sound) case final rect? when handles) {
       paintTimelineChevron(canvas, rect.center,
-          openClips.contains('c:${clip.id}'), overStrip ? look.m.ink : ink,
-          outline: overStrip ? look.m.sunk : null);
+          openClips.contains('c:${clip.id}'), ink);
       from = rect.right - box.left + 3;
     }
     if (clipHolds(clip)) {
