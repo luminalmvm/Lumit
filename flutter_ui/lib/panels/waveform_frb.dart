@@ -247,6 +247,7 @@ class WaveformStyle {
   /// *either* way, so the whole row's height carries signal rather than half
   /// of it mirroring the other half.
   final bool fromBottom;
+  final bool combined;
 
   /// How the height follows the level. A mix sits well below full scale for
   /// most of its length, so a linear wave spends the box on room nothing
@@ -259,12 +260,14 @@ class WaveformStyle {
       WaveformStyle(
         multiwave: multiwave ?? settings.multiwaveWaveforms,
         fromBottom: settings.waveformsFromBottom,
+        combined: settings.combineWaveformChannels,
         scale: settings.waveformScale,
       );
 
   const WaveformStyle({
     this.multiwave = true,
     this.fromBottom = false,
+    this.combined = false,
     this.scale = WaveformScale.linear,
   });
 
@@ -278,10 +281,13 @@ class WaveformStyle {
       other is WaveformStyle &&
       other.multiwave == multiwave &&
       other.fromBottom == fromBottom &&
+      other.combined == combined &&
       other.scale == scale;
 
   @override
-  int get hashCode => Object.hash(multiwave, fromBottom, scale);
+  int get hashCode => Object.hash(multiwave, fromBottom, combined, scale);
+
+  int rows(int channels) => channels == 2 && !combined ? 2 : 1;
 }
 
 /// The waveform of one span of audio, drawn a pixel column at a time.
@@ -416,7 +422,7 @@ class WaveformPainter extends CustomPainter {
     final held = peaks;
     if (held == null) return;
     if (centre case final rule? when !style.fromBottom) {
-      final rows=held.channels==2?2:1;
+      final rows = style.rows(held.channels);
       for(var channel=0;channel<rows;channel++){
         final y=(((channel+1)*size.height-(height??size.height)/2)/rows).floorToDouble()+0.5;
         canvas.drawLine(Offset(math.max(0.0,left),y),Offset(math.min(size.width,right),y),Paint()..color=rule);
@@ -450,8 +456,8 @@ class WaveformPainter extends CustomPainter {
     var drawing = _strokesOf[held];
     if (drawing == null || drawing.key != key) {
       final strokes = <_WaveStroke>[];
-      final rows = held.channels == 2 ? 2 : 1;
-      if (held.values.length < rows * held.bands * held.buckets * 3) return;
+      final rows = style.rows(held.channels);
+      if (held.channels < 1 || held.values.length < held.channels * held.bands * held.buckets * 3) return;
       for (var c = 0; c < rows; c++) {
         _buildStrokes(held, from, to, size.height, c, rows, strokes);
       }
@@ -548,16 +554,19 @@ class WaveformPainter extends CustomPainter {
         final end = (originSeconds + math.min(to, x + width) * secondsPerPixel - held.startSeconds) * buckets / span;
         final first = begin.floor().clamp(0, buckets - 1);
         final last = end.ceil().clamp(first + 1, buckets);
-        var base = 3 * (offset + first);
-        var rawLo = held.values[base];
-        var rawHi = held.values[base + 1];
+        var rawLo = double.infinity, rawHi = double.negativeInfinity;
         var squares = 0.0;
-        for (var i = first; i < last; i++, base += 3) {
-          rawLo = math.min(rawLo, held.values[base]);
-          rawHi = math.max(rawHi, held.values[base + 1]);
-          final rms = held.values[base + 2];
-          squares += rms * rms;
+        final count = style.combined ? held.channels : 1;
+        for (var c = 0; c < count; c++) {
+          var base = 3 * (offset + c * held.bands * buckets + first);
+          for (var i = first; i < last; i++, base += 3) {
+            rawLo = math.min(rawLo, held.values[base]);
+            rawHi = math.max(rawHi, held.values[base + 1]);
+            final rms = held.values[base + 2];
+            squares += rms * rms;
+          }
         }
+        squares /= count;
         rawLo *= gain;
         rawHi *= gain;
         final lo = waveformAmplitude(rawLo.clamp(-1.0, 1.0), curved);
@@ -611,13 +620,13 @@ class WaveformPainter extends CustomPainter {
 
   /// Past one sample per pixel: the samples joined by a line, each a dot
   /// once they are more than four pixels apart. Placed and gained as the
-  /// summary is, two channels left over right.
+  /// summary is, with both channels sharing a baseline when combined.
   void _paintSamples(Canvas canvas, Size size, BridgeAudioSamples samples) {
     final n = samples.frames;
     final step = (samples.endSeconds - samples.startSeconds) / n;
     if (n == 0 || !(step > 0)) return;
-    final rows = samples.channels == 2 ? 2 : 1;
-    if (samples.values.length < n * rows) return;
+    final rows = style.rows(samples.channels);
+    if (samples.channels < 1 || samples.values.length < n * samples.channels) return;
     final x0 = math.max(0.0, left);
     final x1 = math.min(size.width, right);
     if (!(x1 > x0)) return;
@@ -644,8 +653,8 @@ class WaveformPainter extends CustomPainter {
       ..strokeWidth = 3
       ..strokeCap = StrokeCap.round;
     final fullColour = full;
-    for (var c = 0; c < rows; c++) {
-      final top = row * (c + 1) - tall;
+    for (var c = 0; c < samples.channels; c++) {
+      final top = row * (c % rows + 1) - tall;
       final baseline = style.fromBottom ? top + tall - inset : top + tall / 2;
       final reach =
           math.max(0.5, style.fromBottom ? tall - inset * 2 : tall / 2 - inset);

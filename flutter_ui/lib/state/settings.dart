@@ -491,6 +491,7 @@ class InterfaceSettings {
   /// whole row's height on the half that carries the information. Applies to
   /// the single wave and the stack alike.
   bool waveformsFromBottom;
+  bool combineWaveformChannels;
 
   WaveformScale waveformScale;
 
@@ -676,6 +677,7 @@ class InterfaceSettings {
     this.multiwaveWaveforms = false,
     this.reduceTransparency = false,
     this.waveformsFromBottom = false,
+    this.combineWaveformChannels = false,
     this.waveformScale = WaveformScale.squareRoot,
     this.showToneMap = false,
     this.viewerGuidesLocked = false,
@@ -752,6 +754,7 @@ class InterfaceSettings {
         'multiwave_waveforms': multiwaveWaveforms,
         'reduce_transparency': reduceTransparency,
         'waveforms_from_bottom': waveformsFromBottom,
+        'combine_waveform_channels': combineWaveformChannels,
         'waveform_scale': waveformScale.name,
         'show_tone_map': showToneMap,
         'viewer_guides_locked': viewerGuidesLocked,
@@ -871,6 +874,7 @@ class InterfaceSettings {
         // Absent means off: centred is what a settings file written before
         // this field existed was already drawing.
         waveformsFromBottom: j['waveforms_from_bottom'] as bool? ?? false,
+        combineWaveformChannels: j['combine_waveform_channels'] as bool? ?? false,
         waveformScale: WaveformScale.values.firstWhere(
             (s) => s.name == j['waveform_scale'],
             orElse: () => WaveformScale.squareRoot),

@@ -1322,6 +1322,7 @@ class LayerArea extends StatelessWidget {
                   style: WaveformStyle(
                     multiwave: mode == LaneMode.stack,
                     fromBottom: waveformStyle.fromBottom,
+                    combined: waveformStyle.combined,
                     scale: waveformStyle.scale,
                   ),
                   gainDb: entry.info.audioGainDb,

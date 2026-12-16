@@ -62,6 +62,7 @@ final Map<String, Object?> shippedSettings = () {
     'settings-wire-style': i.wireStyle,
     'settings-multiwave': i.multiwaveWaveforms,
     'settings-waveform-from-bottom': i.waveformsFromBottom,
+    'settings-waveform-channels': i.combineWaveformChannels,
     'settings-waveform-scale': i.waveformScale,
     'settings-retime-speed-lens': i.retimeOpensToSpeed,
     'settings-retime-in-seconds': i.retimeInSeconds,

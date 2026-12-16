@@ -17116,6 +17116,18 @@
   "@settingsScrubOnDrag": {
     "description": "Settings window, Audio: a switch. On, dragging the playhead along a timeline ruler plays the sound under it, as dragging with Ctrl held always does."
   },
+  "settingsWaveformChannels": "Channels",
+  "@settingsWaveformChannels": {
+    "description": "How to display stereo channels in a waveform."
+  },
+  "waveformSeparate": "Separate",
+  "@waveformSeparate": {
+    "description": "Draw left and right channels in separate rows when space allows."
+  },
+  "waveformCombined": "Combined",
+  "@waveformCombined": {
+    "description": "Draw one waveform showing peaks from both channels."
+  },
   "settingsWaveformScale": "Scale",
   "@settingsWaveformScale": {
     "description": "Settings window, Appearance, Waveforms: the name of the row choosing how a waveform's height follows the level of the sound."

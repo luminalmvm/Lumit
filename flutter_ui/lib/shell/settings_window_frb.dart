@@ -2058,6 +2058,21 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           ),
           _row(
             t,
+            l10n.settingsWaveformChannels,
+            _dropdown<bool>(
+              key: 'settings-waveform-channels',
+              value: settings.combineWaveformChannels,
+              options: const [false, true],
+              label: (combined) =>
+                  combined ? l10n.waveformCombined : l10n.waveformSeparate,
+              onChanged: (combined) => setState(() {
+                settings.combineWaveformChannels = combined;
+                ui.workspace.settingsChanged();
+              }),
+            ),
+          ),
+          _row(
+            t,
             l10n.settingsAnchor,
             _dropdown<bool>(
               key: 'settings-waveform-from-bottom',

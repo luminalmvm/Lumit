@@ -741,8 +741,8 @@ class SourceWaveViews {
         : store._loaded[source]?.$2 ?? 1;
     final bands = planes > 2 ? 3 : 1;
     final channels = planes ~/ bands;
-    final separate = box.height >= 36;
-    final h = separate ? box.height / channels : box.height;
+    final rows = box.height >= 36 ? style.rows(channels) : 1;
+    final h = box.height / rows;
     for (final part in drawing.bands) {
       final growing = animate &&
           columns == null &&
@@ -788,26 +788,28 @@ class SourceWaveViews {
           final t = phase.clamp(0.0, 1.0);
           growth = t * t * (3 - 2 * t);
         }
-        for (var c = 0; c < planes; c++) {
+        for (var plane = 0; plane < rows * bands; plane++) {
           final e = _Range();
-          if (raw != null && (!crosses || next != null)) {
-            raw.range(e, c, from.floor() % _cells,
-                crosses ? _cells : (stop - 1) % _cells + 1);
-            if (next != null) next.range(e, c, 0, (stop - 1) % _cells + 1);
-          } else if (columns == null) {
-            _interval(source, c, from, to, e);
-          } else {
-            final i = (x * planes + c) * 3;
-            final rms = columns[i + 2];
-            if (rms.isFinite) e.add(columns[i], columns[i + 1], rms * rms, 1);
+          for (var c = plane; c < planes; c += rows * bands) {
+            if (raw != null && (!crosses || next != null)) {
+              raw.range(e, c, from.floor() % _cells,
+                  crosses ? _cells : (stop - 1) % _cells + 1);
+              if (next != null) next.range(e, c, 0, (stop - 1) % _cells + 1);
+            } else if (columns == null) {
+              _interval(source, c, from, to, e);
+            } else {
+              final i = (x * planes + c) * 3;
+              final rms = columns[i + 2];
+              if (rms.isFinite) e.add(columns[i], columns[i + 1], rms * rms, 1);
+            }
           }
-          final channel = c ~/ bands;
-          final path = paths[c % bands];
+          final channel = plane ~/ bands;
+          final path = paths[plane % bands];
           if (e.count == 0) {
             path.close(channel);
             continue;
           }
-          final top = box.top + (separate ? channel * h : 0);
+          final top = box.top + channel * h;
           final rectified = style.fromBottom;
           double y(double val) {
             final level = waveformAmplitude(

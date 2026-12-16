@@ -234,6 +234,7 @@ void main() {
           'settings-icon-set',
           'settings-icons-folder',
           'settings-multiwave',
+          'settings-waveform-channels',
           'settings-waveform-from-bottom',
         ],
         'timeline': [
