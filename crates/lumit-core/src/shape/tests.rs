@@ -1040,3 +1040,149 @@ fn expanding_a_repeater_keeps_the_picture() {
         .collect();
     assert_eq!(names, ["Rectangle", "Rectangle 2", "Rectangle 3"]);
 }
+
+/// An open line from (20, 20.5) to (80, 20.5), or with `corner` a right
+/// angle down to (80, 60.5), outlined 12 wide with `cap` and `join`.
+fn outlined_with(cap: u32, join: u32, roundness: f64, corner: bool) -> Vec<u8> {
+    let at = |x: f64, y: f64| Vertex {
+        pos: (x, y),
+        tan_in: (0.0, 0.0),
+        tan_out: (0.0, 0.0),
+    };
+    let mut vertices = vec![at(20.0, 20.5), at(80.0, 20.5)];
+    if corner {
+        vertices.push(at(80.0, 60.5));
+    }
+    let mut it = item(BezierPath {
+        vertices,
+        closed: false,
+    });
+    it.fill = None;
+    it.stroke = Some(colour::still(LinearColour([0.0, 1.0, 0.0, 1.0])));
+    it.stroke_width = Property::fixed(12.0);
+    it.stroke_ends = Some(Box::new(StrokeEnds {
+        cap,
+        join,
+        cap_roundness: Property::fixed(roundness),
+    }));
+    rasterise_contents(&entries(vec![it]), 100, 80, 0.0, 0.0, 100.0, 80.0, 0.0)
+}
+
+#[test]
+fn a_butt_end_stops_at_the_last_point_and_a_square_one_goes_half_the_width_past_it() {
+    let butt = outlined_with(1, 0, 0.0, false);
+    assert!(alpha_at(&butt, 100, 21, 20) > 200, "drawn up to the end");
+    assert_eq!(alpha_at(&butt, 100, 18, 20), 0, "and not past it");
+    assert!(alpha_at(&butt, 100, 21, 15) > 200, "its corner is square");
+
+    let square = outlined_with(2, 0, 0.0, false);
+    assert!(
+        alpha_at(&square, 100, 15, 20) > 200,
+        "half the width past the end"
+    );
+    assert!(alpha_at(&square, 100, 15, 15) > 200, "with a square corner");
+    assert_eq!(alpha_at(&square, 100, 12, 20), 0, "and no further");
+
+    let round = outlined_with(2, 0, 100.0, false);
+    assert!(
+        alpha_at(&round, 100, 15, 20) > 200,
+        "a fully rounded square end still reaches"
+    );
+    assert_eq!(alpha_at(&round, 100, 15, 15), 0, "but its corner is gone");
+}
+
+#[test]
+fn a_rounded_butt_end_rounds_inside_the_line() {
+    let rounded = outlined_with(1, 0, 100.0, false);
+    assert_eq!(alpha_at(&rounded, 100, 18, 20), 0, "still stops at the end");
+    assert_eq!(
+        alpha_at(&rounded, 100, 20, 15),
+        0,
+        "its corner rounded away"
+    );
+    assert!(
+        alpha_at(&rounded, 100, 21, 20) > 200,
+        "the middle reaches the end"
+    );
+}
+
+#[test]
+fn a_mitre_fills_the_corner_and_a_bevel_cuts_it() {
+    // The corner at (80, 20.5) turns down; its outside is up and right.
+    let mitre = outlined_with(1, 1, 0.0, true);
+    assert!(alpha_at(&mitre, 100, 85, 15) > 200, "the mitre's tip");
+    let bevel = outlined_with(1, 2, 0.0, true);
+    assert_eq!(alpha_at(&bevel, 100, 85, 15), 0, "cut off");
+    assert!(alpha_at(&bevel, 100, 82, 18) > 200, "the bevel itself");
+    let round = outlined_with(1, 0, 0.0, true);
+    assert_eq!(
+        alpha_at(&round, 100, 85, 15),
+        0,
+        "a round corner stops short of the tip"
+    );
+    assert!(alpha_at(&round, 100, 83, 17) > 200, "but fills the arc");
+}
+
+#[test]
+fn round_ends_and_corners_are_the_brush_they_always_were() {
+    let at = |x: f64| Vertex {
+        pos: (x, 20.5),
+        tan_in: (0.0, 0.0),
+        tan_out: (0.0, 0.0),
+    };
+    let mut it = item(BezierPath {
+        vertices: vec![at(20.0), at(80.0)],
+        closed: false,
+    });
+    it.fill = None;
+    it.stroke = Some(colour::still(LinearColour([0.0, 1.0, 0.0, 1.0])));
+    it.stroke_width = Property::fixed(12.0);
+    let plain = rasterise_contents(
+        &entries(vec![it.clone()]),
+        100,
+        40,
+        0.0,
+        0.0,
+        100.0,
+        40.0,
+        0.0,
+    );
+    it.stroke_ends = Some(Box::new(StrokeEnds {
+        cap: 0,
+        join: 0,
+        cap_roundness: Property::fixed(50.0),
+    }));
+    let chosen = rasterise_contents(&entries(vec![it]), 100, 40, 0.0, 0.0, 100.0, 40.0, 0.0);
+    assert_eq!(plain, chosen);
+}
+
+#[test]
+fn round_stroke_ends_are_absent_from_the_file() {
+    let it = item(square(0.0, 0.0, 10.0));
+    let json = serde_json::to_string(&it).expect("writes");
+    assert!(!json.contains("stroke_ends"));
+    let mut chosen = it;
+    chosen.stroke_ends = Some(Box::new(StrokeEnds {
+        cap: 2,
+        join: 1,
+        cap_roundness: Property::fixed(25.0),
+    }));
+    let json = serde_json::to_string(&chosen).expect("writes");
+    let back: ShapeItem = serde_json::from_str(&json).expect("reads");
+    assert_eq!(back.stroke_ends, chosen.stroke_ends);
+}
+
+#[test]
+fn a_mitre_widens_the_box() {
+    let mut it = item(square(0.0, 0.0, 10.0));
+    it.stroke = Some(colour::still(LinearColour([0.0, 1.0, 0.0, 1.0])));
+    it.stroke_width = Property::fixed(4.0);
+    let plain = it.bounds(&[], 0.0).expect("a box");
+    it.stroke_ends = Some(Box::new(StrokeEnds {
+        cap: 0,
+        join: 1,
+        cap_roundness: Property::zero(),
+    }));
+    let mitred = it.bounds(&[], 0.0).expect("a box");
+    assert!(mitred.0 < plain.0 && mitred.2 > plain.2);
+}

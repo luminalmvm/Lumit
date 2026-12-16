@@ -389,6 +389,10 @@ enum ShapeValue {
   strokeColour,
   strokeGradientColour,
   strokeWidth,
+
+  /// How round a Butt or Square end's corners are, per cent. Shown under
+  /// Line cap, with the outline's other rows, rather than in the list's order.
+  capRoundness,
   opacity,
 }
 
@@ -436,6 +440,7 @@ bool isPaintValue(ShapeValue value) => switch (value) {
       ShapeValue.strokeColour ||
       ShapeValue.strokeGradientColour ||
       ShapeValue.strokeWidth ||
+      ShapeValue.capRoundness ||
       ShapeValue.opacity =>
         true,
       _ => false,
@@ -763,6 +768,13 @@ enum ShapePaint {
   deformMode,
 
   taperScope,
+
+  /// The outline's ends: round, butt or square. Under Stroke width, as in
+  /// After Effects.
+  lineCap,
+
+  /// How the outline turns at a corner: round, mitre or bevel.
+  lineJoin,
 }
 
 final class FoldShapePaintRow extends LayerFoldRow {
@@ -785,6 +797,8 @@ String shapePaintLabel(ShapePaint which) => switch (which) {
         l10n.fxColourMixing,
       ShapePaint.deformMode => l10n.shapeDeform,
       ShapePaint.taperScope => l10n.shapeTaperScope,
+      ShapePaint.lineCap => l10n.shapeLineCap,
+      ShapePaint.lineJoin => l10n.shapeLineJoin,
     };
 
 /// One of a shape item's numbers, or one of a modifier entry's, on a row of
@@ -1465,7 +1479,8 @@ double? shapeValueDefault(ShapeValue value) => switch (fillTwin(value) ?? value)
       ShapeValue.deformSeed ||
       ShapeValue.morphMix ||
       ShapeValue.morphOffset ||
-      ShapeValue.taperEase =>
+      ShapeValue.taperEase ||
+      ShapeValue.capRoundness =>
         0,
       ShapeValue.taperStartLength || ShapeValue.taperEndLength => 50,
       ShapeValue.repeatCopies => 3,
@@ -1825,6 +1840,7 @@ String shapeValueLabel(ShapeValue value, {int stop = 0}) => switch (value) {
       ShapeValue.taperStartLength => l10n.shapeTaperStartLength,
       ShapeValue.taperEndLength => l10n.shapeTaperEndLength,
       ShapeValue.taperEase => l10n.shapeTaperEase,
+      ShapeValue.capRoundness => l10n.shapeCapRoundness,
       ShapeValue.repeatCopies => l10n.shapeRepeatCopies,
       ShapeValue.repeatOffset => l10n.shapeRepeatOffset,
       ShapeValue.repeatAnchorX => l10n.shapeRepeatAnchorX,
@@ -1983,6 +1999,7 @@ BridgeScalar shapeScalarOf(BridgeShapeItem item, ShapeValue value,
       ShapeValue.taperStartLength => item.taper?.startLength ?? _none,
       ShapeValue.taperEndLength => item.taper?.endLength ?? _none,
       ShapeValue.taperEase => item.taper?.ease ?? _none,
+      ShapeValue.capRoundness => item.strokeEnds?.capRoundness ?? _none,
       // A colour's row reads as its red, the channel a lane shows the keys
       // of; `stop` names the others.
       ShapeValue.fillColour => switch (item.fill) {
@@ -2029,6 +2046,8 @@ BridgeShapeItem shapeItemWith(
   int stop = 0,
   BridgeShapeTaper? taper,
   int? taperScope,
+  int? lineCap,
+  int? lineJoin,
   bool removeTaper = false,
   bool removeFill = false,
   bool removeStroke = false,
@@ -2040,6 +2059,7 @@ BridgeShapeItem shapeItemWith(
       value == which ? to! : was;
   final tapered = item.taper;
   final made = item.primitive;
+  final ends = item.strokeEnds;
   return BridgeShapeItem(
     id: item.id,
     name: name ?? item.name,
@@ -2153,6 +2173,18 @@ BridgeShapeItem shapeItemWith(
                     ease: at(ShapeValue.taperEase, tapered.ease),
                     scope: taperScope ?? tapered.scope,
                   )),
+    // Round ends and corners are no ends at all until one is chosen; the
+    // engine forgets a choice put back to round with no roundness.
+    strokeEnds: lineCap == null &&
+            lineJoin == null &&
+            value != ShapeValue.capRoundness
+        ? ends
+        : BridgeStrokeEnds(
+            cap: lineCap ?? ends?.cap ?? 0,
+            join: lineJoin ?? ends?.join ?? 0,
+            capRoundness:
+                at(ShapeValue.capRoundness, ends?.capRoundness ?? _none),
+          ),
     primitive: made == null
         ? null
         : BridgeShapePrimitive(
@@ -3481,6 +3513,17 @@ List<LayerFoldRow> layerFoldRows({
                 }
               }
               rows.add(FoldShapeValueRow(item, ShapeValue.strokeWidth,
+                  depth: depth + 1));
+              // The ends and the corners, under the width as in After
+              // Effects. A round end has no corners to round, so Cap
+              // roundness shows under a Butt or Square one only.
+              rows.add(FoldShapePaintRow(item, ShapePaint.lineCap,
+                  depth: depth + 1));
+              if ((item.strokeEnds?.cap ?? 0) != 0) {
+                rows.add(FoldShapeValueRow(item, ShapeValue.capRoundness,
+                    depth: depth + 1));
+              }
+              rows.add(FoldShapePaintRow(item, ShapePaint.lineJoin,
                   depth: depth + 1));
             }
             rows.add(

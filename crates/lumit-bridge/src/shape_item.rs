@@ -4,7 +4,9 @@
 use lumit_core::time::Rational;
 
 use crate::api::effect::{BridgeKeyframe, BridgeRational, BridgeScalar, BridgeSideInterp};
-use crate::api::layer::{clamped_property, BridgeShapeItem, BridgeShapeTaper, BridgeVertex};
+use crate::api::layer::{
+    clamped_property, BridgeShapeItem, BridgeShapeTaper, BridgeStrokeEnds, BridgeVertex,
+};
 use crate::api::shape::{BridgeGradientStop, BridgeStrokeGradient};
 use crate::api::BridgeError;
 use crate::mask_shape::same_shape;
@@ -84,6 +86,11 @@ impl BridgeShapeItem {
                 end_length: BridgeScalar::read_at(&w.end_length, offset),
                 ease: BridgeScalar::read_at(&w.ease, offset),
                 scope: w.scope,
+            }),
+            stroke_ends: item.stroke_ends.as_deref().map(|e| BridgeStrokeEnds {
+                cap: e.cap,
+                join: e.join,
+                cap_roundness: BridgeScalar::read_at(&e.cap_roundness, offset),
             }),
             primitive: item
                 .primitive
@@ -200,6 +207,19 @@ impl BridgeShapeItem {
                     ease: clamped_property(&w.ease, offset, 0.0, 100.0)?,
                     scope: if w.scope <= 1 { w.scope } else { 0 },
                 }),
+                None => None,
+            },
+            // Three readings each; round ends and round corners with no
+            // roundness set are no choice at all, and leave nothing behind.
+            stroke_ends: match &self.stroke_ends {
+                Some(e) => {
+                    let ends = lumit_core::shape::StrokeEnds {
+                        cap: if e.cap <= 2 { e.cap } else { 0 },
+                        join: if e.join <= 2 { e.join } else { 0 },
+                        cap_roundness: clamped_property(&e.cap_roundness, offset, 0.0, 100.0)?,
+                    };
+                    (!ends.is_unchosen()).then(|| Box::new(ends))
+                }
                 None => None,
             },
             extra: serde_json::Map::new(),

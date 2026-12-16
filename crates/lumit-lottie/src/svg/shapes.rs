@@ -310,7 +310,13 @@ impl Svg<'_> {
         );
         let alpha = self.times(scope, layer, &ch[3], &opacity);
         self.opacity_attr("stroke-opacity", &alpha, tag, animations);
-        tag.push_str(" stroke-linejoin=\"round\" stroke-linecap=\"round\"");
+        let (cap, join) = item
+            .stroke_ends
+            .as_deref()
+            .map_or(("round", "round"), |e| e.svg());
+        tag.push_str(&format!(
+            " stroke-linejoin=\"{join}\" stroke-linecap=\"{cap}\""
+        ));
         if !item.dashes.is_empty() {
             let mut props: Vec<&Property> = item.dashes.iter().collect();
             if props.len() % 2 == 1 {

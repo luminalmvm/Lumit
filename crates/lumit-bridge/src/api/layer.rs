@@ -261,6 +261,8 @@ pub struct BridgeShapeItem {
     pub path_keys: Vec<BridgeKeyframe>,
     /// **Stroke taper**, or `None` for the full width all the way.
     pub taper: Option<BridgeShapeTaper>,
+    /// **The outline's ends and corners**, or `None` for round at both.
+    pub stroke_ends: Option<BridgeStrokeEnds>,
     /// **A parametric shape**, or `None` for a drawn path. While it is set
     /// the path is made from it, and `vertices` is that path at the head of
     /// the layer.
@@ -279,6 +281,17 @@ pub struct BridgeShapeTaper {
     pub end_length: BridgeScalar,
     pub ease: BridgeScalar,
     pub scope: u32,
+}
+
+/// An outline's ends and corners: `cap` 0 round, 1 butt, 2 square; `join`
+/// 0 round, 1 miter, 2 bevel; `cap_roundness` how round a butt or square
+/// end's corners are, per cent.
+#[frb(non_opaque)]
+#[derive(Debug, Clone, PartialEq)]
+pub struct BridgeStrokeEnds {
+    pub cap: u32,
+    pub join: u32,
+    pub cap_roundness: BridgeScalar,
 }
 
 /// A shape's twist: `angle`, `rotation` and `axis` in degrees, the centre in

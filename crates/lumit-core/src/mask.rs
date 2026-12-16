@@ -566,8 +566,6 @@ pub fn rasterise_paths(
     sy: f64,
     nonzero: bool,
 ) -> Vec<u8> {
-    let mut coverage = vec![0u8; (w * h) as usize];
-
     const SEGS: usize = 24;
     let mut contours: Vec<Vec<(f64, f64)>> = Vec::with_capacity(paths.len());
     for path in paths {
@@ -601,6 +599,15 @@ pub fn rasterise_paths(
         }
         contours.push(points);
     }
+    fill_contours(&contours, w, h, nonzero)
+}
+
+/// The 0..255 coverage of closed polygons already in raster pixels, the
+/// scanline [`rasterise_paths`] fills its flattened paths with. `nonzero`
+/// fills where the polygons wind round at all, so polygons wound the same way
+/// round are unioned; otherwise every crossing flips inside and out.
+pub fn fill_contours(contours: &[Vec<(f64, f64)>], w: u32, h: u32, nonzero: bool) -> Vec<u8> {
+    let mut coverage = vec![0u8; (w * h) as usize];
     if contours.is_empty() {
         return coverage;
     }

@@ -2926,6 +2926,7 @@ fn shape_item(name: &str, x: f64, y: f64, side: f64) -> crate::api::layer::Bridg
         stroke_hidden: false,
         path_keys: Vec::new(),
         taper: None,
+        stroke_ends: None,
         primitive: None,
     }
 }

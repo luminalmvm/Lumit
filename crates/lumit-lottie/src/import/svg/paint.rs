@@ -245,8 +245,27 @@ pub(super) fn paint_stroke(
             .collect();
         item.dash_offset = Property::fixed(f64::from(s.dashoffset()) * scale);
     }
-    if s.linejoin() != usvg::LineJoin::Round {
-        cx.approximated(place, "Line join");
+    let cap = match s.linecap() {
+        usvg::LineCap::Butt => 1,
+        usvg::LineCap::Round => 2,
+        usvg::LineCap::Square => 3,
+    };
+    let join = match s.linejoin() {
+        usvg::LineJoin::Miter | usvg::LineJoin::MiterClip => 1,
+        usvg::LineJoin::Round => 2,
+        usvg::LineJoin::Bevel => 3,
+    };
+    item.stroke_ends = lumit_core::shape::StrokeEnds::from_lottie(cap, join).map(Box::new);
+    // Lumit mitres to SVG's default limit, and cuts a mitre flat rather than
+    // clipping it.
+    let mitred = matches!(
+        s.linejoin(),
+        usvg::LineJoin::Miter | usvg::LineJoin::MiterClip
+    );
+    if mitred
+        && (s.linejoin() == usvg::LineJoin::MiterClip || (s.miterlimit().get() - 4.0).abs() > 1e-3)
+    {
+        cx.approximated(place, "Miter limit");
     }
     true
 }

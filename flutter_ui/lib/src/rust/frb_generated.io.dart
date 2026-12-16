@@ -661,6 +661,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeStroke dco_decode_box_autoadd_bridge_stroke(dynamic raw);
 
   @protected
+  BridgeStrokeEnds dco_decode_box_autoadd_bridge_stroke_ends(dynamic raw);
+
+  @protected
   BridgeStrokeGradient dco_decode_box_autoadd_bridge_stroke_gradient(
       dynamic raw);
 
@@ -2083,6 +2086,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeStroke dco_decode_bridge_stroke(dynamic raw);
 
   @protected
+  BridgeStrokeEnds dco_decode_bridge_stroke_ends(dynamic raw);
+
+  @protected
   BridgeStrokeGradient dco_decode_bridge_stroke_gradient(dynamic raw);
 
   @protected
@@ -3216,6 +3222,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       dynamic raw);
 
   @protected
+  BridgeStrokeEnds? dco_decode_opt_box_autoadd_bridge_stroke_ends(dynamic raw);
+
+  @protected
   BridgeStrokeGradient? dco_decode_opt_box_autoadd_bridge_stroke_gradient(
       dynamic raw);
 
@@ -3987,6 +3996,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeStroke sse_decode_box_autoadd_bridge_stroke(
+      SseDeserializer deserializer);
+
+  @protected
+  BridgeStrokeEnds sse_decode_box_autoadd_bridge_stroke_ends(
       SseDeserializer deserializer);
 
   @protected
@@ -5643,6 +5656,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   BridgeStroke sse_decode_bridge_stroke(SseDeserializer deserializer);
 
   @protected
+  BridgeStrokeEnds sse_decode_bridge_stroke_ends(SseDeserializer deserializer);
+
+  @protected
   BridgeStrokeGradient sse_decode_bridge_stroke_gradient(
       SseDeserializer deserializer);
 
@@ -7001,6 +7017,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeStrokeEnds? sse_decode_opt_box_autoadd_bridge_stroke_ends(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeStrokeGradient? sse_decode_opt_box_autoadd_bridge_stroke_gradient(
       SseDeserializer deserializer);
 
@@ -7794,6 +7814,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_box_autoadd_bridge_stroke(
       BridgeStroke self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_box_autoadd_bridge_stroke_ends(
+      BridgeStrokeEnds self, SseSerializer serializer);
 
   @protected
   void sse_encode_box_autoadd_bridge_stroke_gradient(
@@ -9629,6 +9653,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   void sse_encode_bridge_stroke(BridgeStroke self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_stroke_ends(
+      BridgeStrokeEnds self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_stroke_gradient(
       BridgeStrokeGradient self, SseSerializer serializer);
 
@@ -11020,6 +11048,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_opt_box_autoadd_bridge_streams_arrival(
       BridgeStreamsArrival? self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_stroke_ends(
+      BridgeStrokeEnds? self, SseSerializer serializer);
 
   @protected
   void sse_encode_opt_box_autoadd_bridge_stroke_gradient(
