@@ -88,7 +88,9 @@ pub(super) fn run(state: &mut WorkerState, stream: &mut WorkerResponseStream) ->
     let Some(mut s) = state.sharpen.take() else {
         return false;
     };
-    s.scrub = false;
+    if s.scrub && !dragged() && s.steps.len() > 1 {
+        s.steps.remove(0);
+    }
     if s.steps.is_empty() || s.stage.is_some_and(|at| !still_staged(state, at)) {
         return false;
     }
@@ -100,7 +102,11 @@ pub(super) fn run(state: &mut WorkerState, stream: &mut WorkerResponseStream) ->
     let shown = state.refusals.shown;
     let yields = state.renderer.frames_yielded();
     let before = super::over_budget::mark(state);
-    watched(state, stream, s.frame, false, |state, stream| {
+    let measure = s.stage.is_none() && !s.reduced && s.steps.is_empty() && !dragged();
+    if measure {
+        state.pending_measure = None;
+    }
+    watched(state, stream, s.frame, measure, |state, stream| {
         publish_frame(
             state,
             s.comp.id,
@@ -115,11 +121,13 @@ pub(super) fn run(state: &mut WorkerState, stream: &mut WorkerResponseStream) ->
     let stopped = state.refusals.shown == shown && lumit_render::cancel::requested();
     let yielded = state.renderer.frames_yielded() != yields;
     if stopped || yielded {
+        s.scrub = false;
         s.steps.insert(0, step);
     }
     if let Some(by) = super::over_budget::smaller(state, before).filter(|_| !s.reduced) {
         s.steps = vec![(scale / by as f32, document, false, Duration::ZERO)];
         s.reduced = true;
+        s.scrub = false;
     } else {
         let (revision, can_undo) = revision(state);
         super::over_budget::tell(state, stream, before, revision, s.comp.id, can_undo);
@@ -150,7 +158,7 @@ pub(super) fn take<T>(
     taken
 }
 
-fn dragged() -> bool {
+pub(super) fn dragged() -> bool {
     crate::preview_size::PLAYHEAD_DRAGGED.load(std::sync::atomic::Ordering::Relaxed)
 }
 
@@ -201,20 +209,24 @@ pub(super) fn still_size(
     req: &super::RenderCompRequest,
     document: &Arc<lumit_core::model::Document>,
     cacheable: bool,
+    draft: bool,
 ) -> (u32, bool) {
     let now = Instant::now();
     let (comp, view, scale) = (req.comp.id, req.view, req.scale);
     BEGAN.set(Some((now, state.refusals.shown)));
-    let (scrubbing, recent) = crate::preview_size::still_asked(comp, view, scale, req.frame, now);
+    let (_, recent) = crate::preview_size::still_asked(comp, view, scale, req.frame, now);
     let quality = super::still_quality(scale);
-    if recent
+    state.pending_measure = None;
+    let moving = dragged() && !draft;
+    let measure = !moving && (!recent || state.renderer.batched_frame_timings());
+    if !measure
         && crate::profiling::wanted()
         && crate::preview_size::measured_later(comp, view, scale)
     {
         state.pending_measure = Some((comp, req.frame, quality));
     }
     let limit = crate::realtime::drag_limit();
-    let divisor = if scrubbing && cacheable && !crate::realtime::full_res_drags() {
+    let divisor = if moving && !crate::realtime::full_res_drags() {
         crate::preview_size::scrub_divisor(comp, view, scale, limit, now)
     } else {
         1
@@ -228,10 +240,10 @@ pub(super) fn still_size(
                 state.renderer.has_frame_texture(key, bgra) || crate::framecache::contains(key)
             })
     };
-    if divisor > 1 && held(state) {
-        return (1, !recent);
+    if divisor > 1 && cacheable && held(state) {
+        return (1, measure);
     }
-    (divisor, !recent && divisor == 1)
+    (divisor, measure)
 }
 
 #[frb(ignore)]
@@ -265,7 +277,7 @@ pub(super) fn after_still(
         );
     }
     if let Some(s) = state.sharpen.as_mut() {
-        s.scrub = dragged();
+        s.scrub = divisor > 1 || dragged();
     }
 }
 
@@ -299,6 +311,9 @@ pub(super) fn after_yield(
 
 #[frb(ignore)]
 pub(super) fn measure(state: &mut WorkerState) {
+    if dragged() || state.sharpen.is_some() {
+        return;
+    }
     let Some((comp, _, quality)) = state.pending_measure else {
         return;
     };

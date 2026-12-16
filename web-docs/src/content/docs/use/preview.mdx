@@ -187,8 +187,9 @@ or not, the picture is drawn at the Viewer's own resolution. **Edit ▸ Settings
 and cache ▸ Full resolution while dragging** renders a drag at the Viewer's own resolution.
 
 With a graphics card that has its own memory, a drag of the playhead is drawn smaller
-while full size cannot keep a picture every 25 milliseconds. It is drawn at the Viewer's
-own resolution a tenth of a second after it stops, and at once on release. A step, a click
+when full size cannot keep up. Lumit checks whether a smaller picture actually saves
+time, even with the preview cache off. Pause to let the picture sharpen, or release the
+playhead to request the Viewer's own resolution immediately. A step, a click
 and a typed time are always drawn at the Viewer's own resolution. A drag of the playhead
 may show the [nearest frame](/panels/viewer/#notices) of footage until the exact one is
 read.

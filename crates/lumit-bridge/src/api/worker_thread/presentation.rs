@@ -273,6 +273,12 @@ pub(super) fn send_shared(
         }
     };
 
+    frame_trace::mark(
+        "shown_size",
+        frame,
+        u64::from(shared.width),
+        u64::from(shared.height),
+    );
     _ = stream.add(WorkerResponse::RenderedSharedTexture(
         BridgeSharedFrameInfo {
             handle: shared.handle,

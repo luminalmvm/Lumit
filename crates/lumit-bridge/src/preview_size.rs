@@ -320,11 +320,19 @@ pub(crate) fn observe_scrub(
         let Some(g) = b.gesture.as_mut().filter(|g| g.at == i) else {
             return;
         };
-        g.slow = if fits > i { g.slow + 1 } else { 0 };
+        let avg = b.cost[i].map_or(cost, |c| 0.5 * (c + cost));
+        b.cost[i] = Some(avg);
+        g.slow = if cost > BUDGET { g.slow + 1 } else { 0 };
         if let Some(j) = up {
             g.at = j;
+            g.slow = 0;
         } else if g.slow >= 2 {
-            g.at = fits;
+            let previous = |j: usize| b.cost[j].is_some_and(|c| c <= avg * 1.10);
+            if i == top {
+                g.at = (0..i).find(|&j| previous(j)).unwrap_or(i);
+            } else if b.cost[fits].is_none_or(|c| avg > c * 1.10) {
+                g.at = fits;
+            }
             g.slow = 0;
         }
     });

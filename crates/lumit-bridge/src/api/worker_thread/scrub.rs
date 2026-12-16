@@ -40,8 +40,12 @@ pub(super) fn ready(
     req: &RenderCompRequest,
     document: &Document,
     divisor: u32,
+    cacheable: bool,
 ) -> bool {
-    if state.playback.is_some() || cfg!(target_arch = "wasm32") {
+    if state.playback.is_some()
+        || cfg!(target_arch = "wasm32")
+        || (!cacheable && !super::sharpen::dragged())
+    {
         return true;
     }
     let mut watch = vec![state.epochs.lane(req.view).token()];
@@ -53,20 +57,23 @@ pub(super) fn ready(
     let comp = req.comp.id;
     let wants = wanted(state, document, comp, req.frame, quality);
     let (steps, scrubbing) = steps(req, comp, &wants);
+    if wants.is_empty() {
+        return true;
+    }
     let missing = missing(state, &wants);
     let queued = ask(state, &wants, &steps);
     let dear = scrubbing && dear(comp, req.view, req.scale / divisor as f32);
     if !scrubbing || (missing.is_empty() && !dear) || !queued {
         return true;
     }
-    if divisor == 1 && in_a_tier(state, document, comp, req.frame, quality) {
+    if cacheable && divisor == 1 && in_a_tier(state, document, comp, req.frame, quality) {
         return true;
     }
     let mut have = missing.is_empty();
     if !have && since < PACE {
         match arrive(state, &missing, &watch, Instant::now() + (PACE - since)) {
             Some(true) => have = true,
-            Some(false) => return stopped(state, req, document),
+            Some(false) => return stopped(state, req, document, cacheable),
             None => {}
         }
     }
@@ -77,10 +84,10 @@ pub(super) fn ready(
         stand_in(state, stream, comp, req.frame, quality, document);
     }
     if dear {
-        return stopped(state, req, document);
+        return stopped(state, req, document, cacheable);
     }
     match arrive(state, &missing, &watch, Instant::now() + LONGEST) {
-        Some(false) => stopped(state, req, document),
+        Some(false) => stopped(state, req, document, cacheable),
         _ => true,
     }
 }
@@ -314,7 +321,12 @@ fn arrive(
     }
 }
 
-fn stopped(state: &mut WorkerState, req: &RenderCompRequest, document: &Document) -> bool {
+fn stopped(
+    state: &mut WorkerState,
+    req: &RenderCompRequest,
+    document: &Document,
+    cacheable: bool,
+) -> bool {
     super::sharpen::after_coarse(
         state,
         &req.comp,
@@ -323,7 +335,7 @@ fn stopped(state: &mut WorkerState, req: &RenderCompRequest, document: &Document
         1,
         document.clone(),
         document.clone(),
-        true,
+        cacheable,
     );
     false
 }

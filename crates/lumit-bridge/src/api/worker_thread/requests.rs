@@ -358,19 +358,20 @@ pub(super) fn render_comp(
     // A committed document: cacheable, and a held frame serves the scrub.
     // Not a 3D viewport's draft, which is never banked, so it never pushes
     // the Viewer's own frames out.
-    let cacheable = crate::framecache::preview_enabled() && !view.is_some_and(|v| v.draft);
+    let draft = view.is_some_and(|v| v.draft);
+    let cacheable = crate::framecache::preview_enabled() && !draft;
     let before = over_budget::mark(state);
     let yields = state.renderer.frames_yielded();
     if state.sharpen.as_ref().is_some_and(|s| s.view() == req.view) {
         state.sharpen = None;
     }
-    let (divisor, measure) = sharpen::still_size(state, &req, &document, cacheable);
+    let (divisor, measure) = sharpen::still_size(state, &req, &document, cacheable, draft);
     let shown_doc = if divisor > 1 {
         sharpen::drafted(&document)
     } else {
         document.clone()
     };
-    if !cacheable || scrub::ready(state, stream, &req, &shown_doc, divisor) {
+    if draft || scrub::ready(state, stream, &req, &shown_doc, divisor, cacheable) {
         watched(state, stream, req.frame, measure, |state, stream| {
             publish_frame(
                 state,
