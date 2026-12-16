@@ -863,6 +863,7 @@ struct WorkerEpochs {
 #[derive(Default)]
 struct PictureLane {
     epoch: lumit_eval::epoch::Epoch,
+    settled: lumit_eval::epoch::Epoch,
     motion: Option<(MotionView, u64)>,
 }
 
@@ -886,7 +887,7 @@ impl WorkerEpochs {
             .clone()
     }
 
-    fn supersede(&self, view: u32, request: &WorkerRequest) {
+    fn supersede(&self, view: u32, request: &WorkerRequest, dragging: bool) {
         let mut lanes = self.lanes.lock().unwrap_or_else(|e| e.into_inner());
         let lane = lanes.entry(view).or_default();
         let motion = match request {
@@ -907,6 +908,9 @@ impl WorkerEpochs {
         // of the current frame still invalidate the picture immediately.
         let moving = matches!((lane.motion, motion), (Some((old_view, old_frame)), Some((view, frame)))
             if old_view == view && old_frame != frame);
+        if matches!(request, WorkerRequest::RenderComp(_)) && !dragging {
+            lane.settled.bump();
+        }
         if !moving {
             lane.epoch.bump();
         }
@@ -927,7 +931,7 @@ impl WorkerSender {
         // A worker can take the new request as soon as send wakes it. Retire
         // the old picture first, so this send cannot cancel its own render.
         if let DrainClass::PictureNewestWins(lane) = classify_request(&request) {
-            self.epochs.supersede(lane, &request);
+            self.epochs.supersede(lane, &request, sharpen::dragged());
         }
         if let WorkerRequest::RenderComp(req) = &request {
             frame_trace::queued(req.comp.id, req.view, req.frame);

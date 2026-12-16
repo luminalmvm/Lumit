@@ -1,5 +1,29 @@
 use super::*;
 
+impl WorkerEpochs {
+    #[frb(ignore)]
+    pub(super) fn begin_picture(
+        &self,
+        view: u32,
+        active: u32,
+        dragging: bool,
+    ) -> crate::lanes::Turn {
+        let (mut watch, mut at_once) = (Vec::new(), Vec::new());
+        {
+            let mut lanes = self.lanes.lock().unwrap_or_else(|e| e.into_inner());
+            let lane = lanes.entry(view).or_default();
+            watch.push(lane.epoch.token());
+            if dragging {
+                at_once.push(lane.settled.token());
+            }
+            if view == active {
+                watch.push(lanes.entry(PREVIEW_LANE).or_default().epoch.token());
+            }
+        }
+        crate::lanes::Lanes::begin(&self.stops, view, watch, at_once)
+    }
+}
+
 /// Take everything queued, throw away what has been superseded, and serve the
 /// rest.
 #[frb(ignore)]
@@ -54,13 +78,9 @@ pub(super) fn handle_requests(
                     Ok(())
                 }
                 WorkerRequest::RenderComp(req) => {
-                    let mut watch = vec![state.epochs.lane(req.view).token()];
-                    if req.view == state.active_view() {
-                        watch.push(state.epochs.lane(PREVIEW_LANE).token());
-                    }
                     let epochs = state.epochs.clone();
                     let turn =
-                        crate::lanes::Lanes::begin(&epochs.stops, req.view, watch, Vec::new());
+                        epochs.begin_picture(req.view, state.active_view(), sharpen::dragged());
                     let out = render_comp(req, state, stream);
                     crate::lanes::Lanes::end(&epochs.stops, turn);
                     out

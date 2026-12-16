@@ -18,6 +18,17 @@ fn a_dequeued_seek_survives_its_own_send() {
         }
     });
     let comp = CompositionReference::new(Uuid::nil(), Uuid::nil());
+    let seek = |view, frame| {
+        super::WorkerRequest::RenderComp(super::RenderCompRequest {
+            comp: comp.clone(),
+            frame,
+            view,
+            active: true,
+            prefix: None,
+            scale: 1.0,
+            mode: BridgePlaybackMode::EveryFrame,
+        })
+    };
     for (frame, cancels) in [
         (0, true),
         (7, false),
@@ -25,21 +36,18 @@ fn a_dequeued_seek_survives_its_own_send() {
         (202, false),
         (202, true),
     ] {
-        sender
-            .send(super::WorkerRequest::RenderComp(super::RenderCompRequest {
-                comp: comp.clone(),
-                frame,
-                view: 1,
-                active: true,
-                prefix: None,
-                scale: 1.0,
-                mode: BridgePlaybackMode::EveryFrame,
-            }))
-            .unwrap();
+        sender.send(seek(1, frame)).unwrap();
         assert_eq!(last.cancelled(), cancels);
         last = tokens.recv().unwrap();
         assert!(!last.cancelled(), "seek {frame} cancelled itself");
     }
+    let turn = sender.epochs.begin_picture(1, 1, true);
+    sender.epochs.supersede(1, &seek(1, 203), true);
+    sender.epochs.supersede(2, &seek(2, 204), false);
+    assert!(!lumit_render::cancel::requested());
+    sender.epochs.supersede(1, &seek(1, 205), false);
+    assert!(lumit_render::cancel::requested());
+    crate::lanes::Lanes::end(&sender.epochs.stops, turn);
     drop(sender);
     worker.join().unwrap();
 }

@@ -307,7 +307,9 @@ fn arrive(
         if missing.iter().all(|m| held(state, m.0, m.1, m.2)) {
             return Some(true);
         }
-        if watch.iter().any(lumit_eval::epoch::EpochToken::cancelled) {
+        if lumit_render::cancel::requested()
+            || watch.iter().any(lumit_eval::epoch::EpochToken::cancelled)
+        {
             return Some(false);
         }
         let now = Instant::now();
