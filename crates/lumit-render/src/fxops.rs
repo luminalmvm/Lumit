@@ -774,7 +774,7 @@ pub fn run_ops(
     points_schedules: &[lumit_core::fx::points::PointsSchedule],
     side: &Side<'_>,
     graphs: &[&dyn Fn(Tex, u32, u32) -> Tex],
-    mut timings: Option<&mut Vec<f32>>,
+    mut timings: Option<&mut crate::profile::clock::LayerClock<'_>>,
     cache: Option<(&std::cell::RefCell<FxCache>, u128)>,
 ) -> Tex {
     let mut tex = tex;
@@ -1092,7 +1092,7 @@ pub fn run_ops(
             // `roto_i`, `graph_i` and `plane_i` were advanced above with the other per-op
             // slot reads, so nothing more is owed here.
             if let Some(into) = timings.as_mut() {
-                into.push(0.0);
+                into.held();
             }
             // What a held op spread or grew into is in its picture; later ops are that far in.
             let [across, down] =
@@ -1266,12 +1266,7 @@ pub fn run_ops(
         // Rebound only when an op grows the raster, so that the dissolve
         // below reads a matte the same size as the picture it is dissolving.
         let mut grown_matte: Option<Tex> = None;
-        // Only a *profiled* render reads a clock here, and it reads it either
-        // side of a fence — see crate::profile on why an unfenced span would
-        // time the paperwork rather than the work. One reading per op, whether
-        // or not it draws, so the timings stay 1:1 with the resolve's own id
-        // list (`resolve_stack_temporal_named`).
-        let started = timings.as_ref().map(|_| web_time::Instant::now());
+        let started = timings.as_ref().map(|t| t.begin_effect(ctx));
         let gpu_span = ctx.trace_span(schema.match_name);
         // The parameters come out of the stack's arena and the kernel out of
         // the GPU table, looked up by the effect's own name. An op with no
@@ -1644,14 +1639,9 @@ pub fn run_ops(
 
         drop(gpu_span);
         if let (Some(started), Some(into)) = (started, timings.as_mut()) {
-            // Same reason as the per-layer fence in `realise`: a frame's
-            // commands are batched, and timing a queue that has not been
-            // handed over would measure nothing. A measured frame gives the
-            // batching up, effect by effect.
-            ctx.flush();
-            ctx.device.poll(wgpu::Maintain::Wait);
-            into.push(started.elapsed().as_secs_f32() * 1000.0);
-        } else if ctx.unified_memory || ctx.vram_pressure() == lumit_budget::Pressure::Full {
+            into.end_effect(ctx, started);
+        }
+        if ctx.unified_memory || ctx.vram_pressure() == lumit_budget::Pressure::Full {
             // **Submission lifetime** (issue #132 finding 15). Handing a
             // texture back to the frame's pool is an engine-side promise; the
             // driver only stops holding what a recorded command still refers to
@@ -1661,8 +1651,7 @@ pub fn run_ops(
             // already full is the difference between finishing and not.
             //
             // So a frame at the ceiling gives its batching up, effect by
-            // effect — the same trade a measured frame makes above, and the
-            // same one the lens flare makes between its own batches. It costs
+            // effect — the same trade the lens flare makes between its own batches. It costs
             // round trips, which is a cost paid in time; it bounds what the
             // driver holds, which is the thing that has run out. **The picture
             // is identical either way**: submission order is the recording

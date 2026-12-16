@@ -21,7 +21,8 @@ pub(super) fn measure_pending(state: &mut WorkerState) {
         return;
     };
     let _stop = lumit_render::cancel::Scope::new(state.epochs.any.token());
-    if measure_frame(&mut state.renderer, &document, comp, frame, quality) {
+    let view = state.view_id();
+    if measure_frame(&mut state.renderer, &document, comp, frame, quality, view) {
         state.pending_measure.get_or_insert((comp, frame, quality));
     }
 }
@@ -63,11 +64,9 @@ fn measure_frame(
     comp: Uuid,
     frame: u64,
     quality: lumit_render::plan::Quality,
+    view: u32,
 ) -> bool {
-    renderer.measure_frames(true);
-    // The result is the numbers, which the profile sink has already carried
-    // off; the texture is dropped. A fault here is a fault the scrub will
-    // report in its own right.
+    renderer.measure_view(Some(view));
     let made = renderer.render_prepared_named(
         document,
         comp,

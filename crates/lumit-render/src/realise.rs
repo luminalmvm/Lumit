@@ -245,58 +245,14 @@ impl Realiser<'_> {
         }
     }
 
-    /// Start one layer's measurement: the clock, and the list its effect stack
-    /// writes a millisecond into per op. Both `None` unless this render is
-    /// being measured, which is what keeps an ordinary frame free of them.
-    #[allow(clippy::type_complexity)]
-    fn layer_clock(&self) -> (Option<web_time::Instant>, Option<Vec<f32>>) {
-        match self.profiler {
-            Some(p) if p.timing() => (Some(web_time::Instant::now()), Some(Vec::new())),
-            _ => (None, None),
-        }
+    fn layer_clock(&self) -> Option<crate::profile::clock::LayerClock<'_>> {
+        self.profiler.and_then(|p| p.start_layer(&self.ctx))
     }
 
-    /// Close one layer's measurement and hand it to the profiler: the fence
-    /// (see `crate::profile` on why the clock cannot be read without one), the
-    /// per-effect list paired back up with the ids the draw carries, and the
-    /// layer counted towards the progress bar.
-    fn layer_done(
-        &self,
-        l: &CompLayerDraw,
-        started: Option<web_time::Instant>,
-        fx_ms: Option<Vec<f32>>,
-    ) {
-        let Some(p) = self.profiler else {
-            return;
-        };
-        let ms = match started {
-            Some(started) => {
-                // Hand this layer's work over before waiting on it. Batching
-                // holds a frame's commands back to the end, and a fence over an
-                // empty queue would time nothing — so a *measured* frame gives
-                // up the batching, layer by layer, which is the cost the
-                // stopwatch already declares (docs/13 §7.1: measuring
-                // waits for the card at each layer, which is why it is opt-in
-                // and never runs during playback).
-                self.ctx.flush();
-                self.ctx.device.poll(wgpu::Maintain::Wait);
-                started.elapsed().as_secs_f32() * 1000.0
-            }
-            // Progress is being reported but nothing is being measured: the
-            // layer still counts towards the bar, it just has no number.
-            None => 0.0,
-        };
-        let effects = fx_ms
-            .map(|ms| {
-                l.fx_ids
-                    .iter()
-                    .copied()
-                    .zip(ms)
-                    .map(|(effect, ms)| crate::profile::EffectTiming { effect, ms })
-                    .collect()
-            })
-            .unwrap_or_default();
-        p.layer_done(l.layer, ms, effects);
+    fn layer_done(&self, l: &CompLayerDraw, clock: Option<crate::profile::clock::LayerClock<'_>>) {
+        if let Some(p) = self.profiler {
+            p.end_layer(&self.ctx, l, clock);
+        }
     }
 
     /// Read a layer's lenses (a kept lens's text, or a `lens_file` path) into
@@ -581,16 +537,8 @@ impl Realiser<'_> {
             self.ctx.flush();
             return made;
         };
-        // A measured walk (docs/13 §7.1) wants a number on every row inside
-        // the Precomp too, so it realises the nested comp whether or not the
-        // picture is held — and still files what it made.
-        if !self
-            .profiler
-            .is_some_and(crate::profile::FrameProfiler::timing)
-        {
-            if let Some(held) = self.fx_cache.borrow_mut().picture(key) {
-                return held;
-            }
+        if let Some(held) = self.fx_cache.borrow_mut().picture(key) {
+            return held;
         }
         let marks = self.nested_marks();
         let made = self.realise(camera, width, height, background, layers);
@@ -1136,6 +1084,9 @@ impl Realiser<'_> {
         } else {
             self.transparent(1, 1)
         };
+        if let Some(p) = self.profiler {
+            p.resolve(&self.ctx);
+        }
         self.ctx.end_frame();
         if !self.ctx.in_frame() {
             self.compositor.drop_unreserved();
@@ -1261,7 +1212,7 @@ impl Realiser<'_> {
             // has been composited (and timed as its own layers), and what
             // follows — the held or accumulated below-stack, this stack, the
             // coverage and the blend — is what this row is spending.
-            let (started, mut fx_ms) = self.layer_clock();
+            let mut clock = self.layer_clock();
             let fx_input = if let Some(ab) = &l.accumulation_below {
                 self.accumulate_below(width, height, background, ab, &below)
             } else if let Some(tb) = &l.temporal_below {
@@ -1321,7 +1272,7 @@ impl Realiser<'_> {
                     ..crate::fxops::Side::NONE
                 },
                 &graphs,
-                fx_ms.as_mut(),
+                clock.as_mut(),
                 Self::adjust_input(below_key, l).map(|key| (self.fx_cache, key)),
             );
             // An adjustment layer's stack cannot grow the raster: what
@@ -1368,7 +1319,7 @@ impl Realiser<'_> {
                 )
             };
             acc = Some(self.blend_adjustment(camera, (width, height), l, &below, processed));
-            self.layer_done(l, started, fx_ms);
+            self.layer_done(l, clock);
             // Handed to the card now, and the card kept close behind. Recorded
             // as one batch, every adjustment layer's pictures stay alive until
             // the frame is submitted, so a stack of them outgrows the card
@@ -1591,7 +1542,7 @@ impl Realiser<'_> {
             // that follows is one pass over the whole segment rather than a
             // per-layer act, so it lands in the frame total instead
             // (crate::profile).
-            let (started, mut fx_ms) = self.layer_clock();
+            let mut clock = self.layer_clock();
             let entered = seen
                 .as_ref()
                 .filter(|_| scene::draws_in_scene(l))
@@ -1608,7 +1559,7 @@ impl Realiser<'_> {
                         each[i].0.and_then(|k| sets.get(k))
                     });
                     let shadows = (casters.flatten(), maps.as_ref(), environment);
-                    self.layer_picture(l, camera, (width, height), shadows, &mut fx_ms)
+                    self.layer_picture(l, camera, (width, height), shadows, &mut clock)
                 }
             };
             drop(entered);
@@ -1627,12 +1578,7 @@ impl Realiser<'_> {
             if shadowed {
                 // Timed now and finished once it is lit, below, so its row
                 // still shows the whole of its cost.
-                let so_far = started.map(|started| {
-                    self.ctx.flush();
-                    self.ctx.device.poll(wgpu::Maintain::Wait);
-                    started.elapsed()
-                });
-                waiting.push((so_far, fx_ms));
+                waiting.push(clock.map(|c| c.pause(&self.ctx)));
             } else {
                 let blurred;
                 (tex, grow, blurred) = self.lit(
@@ -1649,7 +1595,7 @@ impl Realiser<'_> {
                     sharp.resize(linear_textures.len() + 1, None);
                     sharp[linear_textures.len()] = blurred;
                 }
-                self.layer_done(l, started, fx_ms);
+                self.layer_done(l, clock);
             }
             grown.push(grow);
             linear_textures.push(tex);
@@ -1675,25 +1621,23 @@ impl Realiser<'_> {
                 .zip(waiting)
                 .zip(&grown)
                 .zip(&scene_depths)
-                .map(
-                    |(((((tex, l), (set, own)), (so_far, fx_ms)), grow), depth)| {
-                        let started = so_far.and_then(|d| web_time::Instant::now().checked_sub(d));
-                        let casters = set.and_then(|k| sets.get(k));
-                        let size = (width, height);
-                        let lit = self.lit(
-                            l,
-                            tex,
-                            eye,
-                            camera,
-                            (casters, own, maps.as_ref(), environment),
-                            *grow,
-                            size,
-                            depth.as_ref(),
-                        );
-                        self.layer_done(l, started, fx_ms);
-                        lit
-                    },
-                )
+                .map(|(((((tex, l), (set, own)), paused), grow), depth)| {
+                    let clock = paused.map(|c| c.resume(&self.ctx));
+                    let casters = set.and_then(|k| sets.get(k));
+                    let size = (width, height);
+                    let lit = self.lit(
+                        l,
+                        tex,
+                        eye,
+                        camera,
+                        (casters, own, maps.as_ref(), environment),
+                        *grow,
+                        size,
+                        depth.as_ref(),
+                    );
+                    self.layer_done(l, clock);
+                    lit
+                })
                 .collect();
             let keep_sharp = scene_depth.is_some() || below.is_some();
             linear_textures = Vec::with_capacity(lit.len());

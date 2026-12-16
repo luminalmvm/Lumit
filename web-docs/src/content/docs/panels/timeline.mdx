@@ -426,7 +426,10 @@ The hourglass on the Timeline's bottom bar turns render-time measuring on and of
 does **View ▸ Measure render times**. It starts on.
 Each layer's row shows how long that layer took on the last measured frame in
 milliseconds, each effect's heading shows its own, and the column heading carries the whole
-frame's. A Precomp layer's number includes everything inside it.
+frame's. A Precomp layer's number includes everything inside it. On graphics cards that
+support GPU timestamps, the picture can appear before the numbers. They estimate the
+time spent preparing and drawing each layer, so overlapping work can make the sum
+different from the time you waited.
 
 Point at the column heading and its tooltip splits the frame's time into plan, decode,
 build, composite and present. Playback is not measured, and nor is a frame drawn during a

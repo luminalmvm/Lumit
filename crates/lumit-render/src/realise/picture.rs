@@ -384,7 +384,7 @@ impl Realiser<'_> {
             Option<&lumit_gpu::mesh::shadow::ShadowMaps>,
             Option<&lumit_gpu::fx::environment::EnvironmentLight>,
         ),
-        fx_ms: &mut Option<Vec<f32>>,
+        fx_ms: &mut Option<crate::profile::clock::LayerClock<'_>>,
     ) -> (wgpu::Texture, (f32, f32), Option<wgpu::Texture>) {
         let mut model_depth = None;
         let mut prepared = None;

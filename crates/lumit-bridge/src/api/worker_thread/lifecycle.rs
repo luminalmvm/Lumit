@@ -94,16 +94,12 @@ fn build_viewer_renderer(
         },
     )));
     let profile_stream = stream.clone();
-    let profile_view = std::sync::Arc::clone(view);
     renderer.set_profile_sink(Some(std::sync::Arc::new(
         move |p: lumit_render::profile::FrameProfile| {
             // One line per switching on, never per frame — see
             // `profiling::announce_first`.
             crate::profiling::announce_first(p.frame, p.layers.len(), p.total_ms);
-            _ = profile_stream.add(WorkerResponse::FrameProfile(profile_of(
-                &p,
-                profile_view.load(std::sync::atomic::Ordering::Relaxed),
-            )));
+            _ = profile_stream.add(WorkerResponse::FrameProfile(profile_of(&p, p.view)));
         },
     )));
     Some(renderer)
@@ -484,6 +480,7 @@ fn one_turn(
     }
     // An export that ended behind other windows lets Windows save power again.
     crate::turns::follow_power();
+    let reading_profile = state.renderer.poll_frame_profile();
     sync_caches(state);
     #[cfg(target_arch = "wasm32")]
     web::finish(state, stream);
@@ -509,7 +506,7 @@ fn one_turn(
     } else {
         // Idle work of any kind means come back soon; with none left, wait
         // long enough that an idle editor costs nothing.
-        let wait = if state.caches_idle() {
+        let wait = if !reading_profile && state.caches_idle() {
             std::time::Duration::from_millis(200)
         } else {
             std::time::Duration::from_millis(2)

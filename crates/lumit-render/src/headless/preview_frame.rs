@@ -89,12 +89,6 @@ impl HeadlessRenderer {
         let t = frame as f64 / fps;
 
         let watcher = self.profiler_for(comp_id, frame);
-        // The nested-frame store: what the builder names each Precomp
-        // by, and what the planner asks before decoding into one. Both use
-        // the one keyer, so the name the plan found held is the name the
-        // realiser asks for. A measured frame realises every Precomp so its
-        // inner rows get numbers (see `Realiser::realise_nested`), so it must
-        // not skip their decodes either.
         let probes = ProbeView {
             doc,
             probes: &self.probes,
@@ -139,11 +133,7 @@ impl HeadlessRenderer {
                 parts.fx_cache.borrow_mut().unpin_nested();
                 parts.flow.borrow_mut().next_frame();
             }
-            let held: Option<crate::plan::HeldNested<'_>> = (stores_pictures
-                && !watcher
-                    .as_ref()
-                    .is_some_and(crate::profile::FrameProfiler::timing))
-            .then_some(&held);
+            let held: Option<crate::plan::HeldNested<'_>> = stores_pictures.then_some(&held);
             crate::plan::plan_comp_frame_held(doc, comp, t, quality, &probes, held)
         };
         let jobs = if crate::nearest::active() {
@@ -329,6 +319,7 @@ impl HeadlessRenderer {
                 comp.background.0.map(f64::from)
             };
             if let Some(w) = &watcher {
+                w.prepare_clock(&self.gpu, &draws);
                 w.compositing(draws.len() as u32);
             }
             // The region of interest: composite only the window the
@@ -422,12 +413,35 @@ impl HeadlessRenderer {
         // A frame that faulted is not published as a measurement: half a walk's
         // numbers would read as a comp that got cheaper.
         if out.is_ok() {
-            if let (Some(profile), Some(sink)) =
-                (watcher.and_then(|w| w.finish()), self.profile.as_ref())
+            if let Some(profile) =
+                watcher.and_then(|w| w.finish(&self.gpu, self.measuring.unwrap_or_default()))
             {
-                sink(profile);
+                self.pending_profile = Some(profile);
             }
         }
         out.map(|shown| (shown, cw, ch))
+    }
+
+    pub fn measure_view(&mut self, view: Option<u32>) {
+        self.measuring = view;
+    }
+
+    pub fn batched_frame_timings(&self) -> bool {
+        crate::profile::clock::supported(&self.gpu)
+    }
+
+    pub fn poll_frame_profile(&mut self) -> bool {
+        let Some(pending) = &mut self.pending_profile else {
+            return false;
+        };
+        let Some(ok) = pending.poll(&self.gpu) else {
+            return true;
+        };
+        if let (true, Some(ready), Some(sink)) =
+            (ok, self.pending_profile.take(), self.profile.as_ref())
+        {
+            sink(ready.finish());
+        }
+        false
     }
 }

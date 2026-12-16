@@ -218,17 +218,13 @@ pub struct HeadlessRenderer {
     /// renderer that reports nothing, which is what playback wants: a frame due
     /// in 16 ms has no use for a progress bar and no time to describe itself.
     progress: Option<crate::profile::ProgressSink>,
-    /// Where a finished frame's per-layer and per-effect timings go, when they
-    /// have been asked for ([`Self::measure_frames`]). Separate from `progress`
-    /// because measuring costs real time (it fences the graphics card at each
-    /// node) while reporting progress does not — so the Timeline's render-time
-    /// column turns this on, and turning it off costs nothing to have had.
+    pending_profile: Option<crate::profile::clock::Pending>,
     profile: Option<crate::profile::ProfileSink>,
     /// Whether the *next* frame is watched, and whether it is measured. Set per
     /// render by the owner, because the same renderer serves both a scrub (a
     /// frame worth describing) and playback (a frame that must not be slowed).
     watching: bool,
-    measuring: bool,
+    measuring: Option<u32>,
     /// The Viewer's own exposure and tone map — a way of *looking* at
     /// the composite, never part of it.
     ///
@@ -716,8 +712,9 @@ impl HeadlessRenderer {
             cut_frames: std::collections::HashSet::new(),
             progress: None,
             profile: None,
+            pending_profile: None,
             watching: false,
-            measuring: false,
+            measuring: None,
             view: lumit_gpu::DisplayParams::NEUTRAL,
             colour: crate::colour::ColourState::default(),
             colour_view: None,
@@ -738,6 +735,7 @@ impl HeadlessRenderer {
     }
 
     pub fn set_profile_sink(&mut self, sink: Option<crate::profile::ProfileSink>) {
+        self.pending_profile = None;
         self.profile = sink;
     }
 
@@ -748,12 +746,8 @@ impl HeadlessRenderer {
         self.watching = watching;
     }
 
-    /// Should the frames from here on be measured? This one is not free: a
-    /// measured frame fences the graphics card at every node (see
-    /// `crate::profile`), so it is on only while something is showing the
-    /// numbers, and never during playback.
     pub fn measure_frames(&mut self, measuring: bool) {
-        self.measuring = measuring;
+        self.measuring = measuring.then_some(0);
     }
 
     /// Whether the renders from here on may add to the per-effect cache. On
@@ -803,7 +797,7 @@ impl HeadlessRenderer {
     /// composites the frame again for its numbers when the editor is idle.
     #[must_use]
     pub fn measuring(&self) -> bool {
-        self.measuring && self.profile.is_some()
+        self.measuring.is_some() && self.profile.is_some()
     }
 
     /// The recorder for one frame, or `None` when this frame is neither
@@ -811,7 +805,7 @@ impl HeadlessRenderer {
     /// before the profiler existed.
     fn profiler_for(&self, comp: Uuid, frame: u64) -> Option<crate::profile::FrameProfiler> {
         let watching = self.watching && self.progress.is_some();
-        let measuring = self.measuring && self.profile.is_some();
+        let measuring = self.measuring.is_some() && self.profile.is_some();
         (watching || measuring).then(|| {
             crate::profile::FrameProfiler::new(
                 comp,
@@ -1253,26 +1247,22 @@ impl HeadlessRenderer {
         // using the same `scaled_size` rounding the composite target used, so
         // the two can never disagree.
         let (sw, sh) = scaled_size(cw, ch, scale);
-        if (sw, sh) == (shown.width(), shown.height()) {
-            return parts
-                .colour
-                .readback8(&self.gpu, &shown)
-                .map(|rgba| (rgba, sw, sh))
-                .map_err(|e| format!("headless preview: {e}"));
-        }
-        // Neutral, and it must stay so: `shown` is already display-encoded, and
-        // the Viewer's view was applied on the way there. Passing it again here
-        // would expose the picture twice.
-        let reduced = parts.colour.display_scaled(
-            &self.gpu,
-            &shown,
-            sw,
-            sh,
-            lumit_gpu::DisplayParams::NEUTRAL,
-        );
-        parts
-            .colour
-            .readback8(&self.gpu, &reduced)
+        let reduced;
+        let image = if (sw, sh) == (shown.width(), shown.height()) {
+            &shown
+        } else {
+            reduced = parts.colour.display_scaled(
+                &self.gpu,
+                &shown,
+                sw,
+                sh,
+                lumit_gpu::DisplayParams::NEUTRAL,
+            );
+            &reduced
+        };
+        let pixels = parts.colour.readback8(&self.gpu, image);
+        self.poll_frame_profile();
+        pixels
             .map(|rgba| (rgba, sw, sh))
             .map_err(|e| format!("headless preview: {e}"))
     }
@@ -1568,7 +1558,7 @@ impl HeadlessRenderer {
         // A held frame is served whether or not this frame is being measured.
         // A cache hit has nothing to say about what the layers cost,
         // but refusing it meant a frame the bar showed green was composited
-        // again — and fenced at every layer — on arrival. The owner of the
+        // again on arrival. The owner of the
         // tiers measures such a frame afterwards, in an idle moment, rather
         // than making the user wait for the numbers.
         if let Some(held) = key.and_then(|key| self.prepared_from_cache(key)) {
