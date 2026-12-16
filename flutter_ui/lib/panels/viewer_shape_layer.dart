@@ -38,6 +38,7 @@ import 'package:uuid/uuid.dart';
 import '../l10n/strings.dart';
 import '../widgets/controls.dart';
 import 'layer_fold_frb.dart' show shapeItemWith, stillColour;
+import 'shape_entries.dart' show ShapeEntries;
 import 'shape_target.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
 import 'viewer_gizmo.dart';
@@ -82,6 +83,9 @@ class ViewerShapeLayer extends StatefulWidget {
 
   final void Function(TapUpDetails)? onPictureMenu;
 
+  /// The Viewer this draws in, so a carry asked of another one is not taken.
+  final int? viewId;
+
   const ViewerShapeLayer({
     super.key,
     required this.active,
@@ -95,6 +99,7 @@ class ViewerShapeLayer extends StatefulWidget {
     required this.accent,
     required this.onChanged,
     this.onPictureMenu,
+    this.viewId,
   });
 
   @override
@@ -125,10 +130,24 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
 
   bool get _isPen => widget.tool == ToolMode.pen;
 
+  /// Whether this layer takes the pointer: when active, and also while it
+  /// carries on a path whose Path row is picked, which the gizmo handed it.
+  bool get _live => widget.active || _carrying != null;
+
+  /// The gizmo's click on an end of the picked open path ([LumitUiState.penCarry]).
+  void _onCarryAsked() {
+    final ask = widget.uiState.penCarry.value;
+    if (ask == null || ask.view != widget.viewId) return;
+    widget.uiState.penCarry.value = null;
+    if (!mounted || !_isPen || !_draft.isEmpty) return;
+    _startCarrying(ask.at);
+  }
+
   @override
   void initState() {
     super.initState();
     widget.uiState.penKeys.add(_onKey);
+    widget.uiState.penCarry.addListener(_onCarryAsked);
     _escapeRelease = EscapeLadder.register(EscapeRung.gesture, _escape);
   }
 
@@ -139,7 +158,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   /// menu and dialogue, because a half-drawn path is the innermost thing on
   /// screen while it is being drawn.
   bool _escape() {
-    if (!widget.active || !_isPen || _draft.isEmpty) return false;
+    if (!_live || !_isPen || _draft.isEmpty) return false;
     _finishOpen();
     return true;
   }
@@ -149,9 +168,11 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   @override
   void didUpdateWidget(ViewerShapeLayer old) {
     super.didUpdateWidget(old);
-    final penGone = old.active &&
+    // A carried path stays live with its Path row picked, where the layer
+    // is not active.
+    final penGone = (old.active || _carrying != null) &&
         old.tool == ToolMode.pen &&
-        (!widget.active || widget.tool != ToolMode.pen);
+        (!_live || widget.tool != ToolMode.pen);
     if (!penGone || _draft.vertices.length < 2) {
       if (penGone) _clearDraft();
       return;
@@ -244,6 +265,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
   @override
   void dispose() {
     widget.uiState.penKeys.remove(_onKey);
+    widget.uiState.penCarry.removeListener(_onCarryAsked);
     _escapeRelease?.call();
     _escapeRelease = null;
     super.dispose();
@@ -379,7 +401,7 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.active) return const SizedBox.shrink();
+    if (!_live) return const SizedBox.shrink();
     final t = ThemeScope.of(context).theme;
     // A carried path is already on the picture, so its draft is outline only.
     final art = _drawsArt && _carrying == null;
@@ -568,19 +590,58 @@ class _ViewerShapeLayerState extends State<ViewerShapeLayer> {
     if (box == null) return false;
     final only = pathBeingEdited(widget.uiState.selectedProperties.value);
     final hit = pathPointAt([box], at, only: only);
-    if (hit == null) return false;
-    final path = pathsOf(box).firstWhere((p) => p.id == hit.pathId);
-    final last = path.vertices.length - 1;
-    if (path.closed || (hit.index != 0 && hit.index != last)) return false;
+    final ({UuidValue id, bool shape, int index, List<BridgeVertex> vertices})
+        end;
+    if (hit != null) {
+      final path = pathsOf(box, only: only).firstWhere((p) => p.id == hit.pathId);
+      final last = path.vertices.length - 1;
+      if (path.closed || (hit.index != 0 && hit.index != last)) return false;
+      end = (
+        id: path.id,
+        shape: hit.shape,
+        index: hit.index,
+        vertices: path.vertices
+      );
+    } else {
+      final found = only == null ? _hiddenOpenEnd(box, at) : null;
+      if (found == null) return false;
+      end = found;
+    }
+    final last = end.vertices.length - 1;
     final points =
-        _shifted(path.vertices, hit.shape ? -box.artOrigin : Offset.zero);
-    final turned = hit.index == 0 && last > 0;
+        _shifted(end.vertices, end.shape ? -box.artOrigin : Offset.zero);
+    final turned = end.index == 0 && last > 0;
     setState(() {
       _carrying =
-          (id: path.id, shape: hit.shape, turned: turned, had: points.length);
+          (id: end.id, shape: end.shape, turned: turned, had: points.length);
       _draft = PathDraft(vertices: turned ? _turned(points) : points);
     });
     return true;
+  }
+
+  /// Either end of an open piece of [box]'s art near [at]. With no Path row
+  /// picked a shape layer offers none of its art's points, so a click on the
+  /// end of an open path used to start a new path on top of it.
+  ({UuidValue id, bool shape, int index, List<BridgeVertex> vertices})?
+      _hiddenOpenEnd(LayerBox box, Offset at) {
+    ({UuidValue id, bool shape, int index, List<BridgeVertex> vertices})? best;
+    var bestDistance = gizmoAnchorSlop / 2;
+    for (final item in box.shapeContents.items) {
+      if (item.closed || item.vertices.isEmpty) continue;
+      final last = item.vertices.length - 1;
+      for (final i in {0, last}) {
+        final v = item.vertices[i];
+        if (!box.map.inFront(v.x - box.artOrigin.dx, v.y - box.artOrigin.dy)) {
+          continue;
+        }
+        final d = (box.shapePoint(v.x, v.y) - at).distance;
+        if (d <= bestDistance) {
+          bestDistance = d;
+          best = (id: item.id, shape: true, index: i, vertices: item.vertices);
+        }
+      }
+    }
+    return best;
   }
 
   void _finishHandleDrag() {

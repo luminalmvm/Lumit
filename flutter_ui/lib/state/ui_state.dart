@@ -5162,6 +5162,12 @@ class LumitUiState extends ChangeNotifier {
   /// `Ctrl+Z` takes back a point and does not also undo the document.
   final penKeys = <bool Function(KeyEvent event)>[];
 
+  /// A click of the Pen, in the Viewer [view], on either end of the open path
+  /// whose Path row is picked: that Viewer's drawing layer carries the path
+  /// on from there. The gizmo hears the click, because with a Path row picked
+  /// the drawing layer stands aside.
+  final penCarry = ValueNotifier<({int? view, Offset at})?>(null);
+
   /// The view drawn at half its scale while it moves, because a picture
   /// asked during this move came slower than [_slowPicture], and how long
   /// each picture asked during the move took from the ask to the engine
