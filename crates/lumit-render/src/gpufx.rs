@@ -488,7 +488,7 @@ static GPU_EFFECTS: &[&dyn GpuEffect] = &[
     &IntersectionPoints,
     &TrackPoints,
     &TextToPoints,
-    &LabelPoints,
+    &word::LabelPoints,
     &type_fill::TypeFill,
     &PointsModifier("vary_points"),
     &PointsModifier("pick_points"),
@@ -5620,87 +5620,6 @@ fn label_document(
         }
     }
     d
-}
-
-/// Label points: a piece of text beside every point of a wired stream.
-///
-/// `LabelPoints::labels` says which wording goes where. Each different
-/// wording is drawn once by the text engine, the labels are laid over each
-/// other in one picture the size of the box round them all, and that picture
-/// is stamped over the frame by the shared points draw.
-struct LabelPoints;
-impl GpuEffect for LabelPoints {
-    fn match_name(&self) -> &'static str {
-        "label_points"
-    }
-    fn run(
-        &self,
-        fx: &FxEngine,
-        ctx: &GpuContext,
-        tex: &Tex,
-        w: u32,
-        h: u32,
-        p: Params<'_>,
-        aux: AuxSlot<'_>,
-    ) -> Tex {
-        use lumit_core::fx::effects::label_points::LabelPoints as L;
-        let inst = L::read(p);
-        let px_scale = L::px_scale_of(p);
-        let mix = (inst.mix / 100.0).clamp(0.0, 1.0);
-        let sched = aux.schedule();
-        let (Some(stream), Some(doc), true) = (
-            sched.and_then(|c| c.input.first()),
-            sched.and_then(|c| c.label.as_deref()),
-            mix > 0.0,
-        ) else {
-            return tex.clone();
-        };
-        use lumit_core::fx::effects::label_drawing::{composite, LabelDrawing, Placed};
-        let labels = inst.labels(stream, inst.template(&doc.text), px_scale, L::time_of(p));
-        // Each label has its own size and turn. A wording is laid
-        // out once per half octave of size, at or just above the sizes it is
-        // drawn at, and every label is resampled from that drawing, so sizes
-        // run smoothly, labels sit between pixels and turn, and nothing is
-        // ever blown up.
-        let octave = |scale: f32| -> Option<i32> {
-            (scale > 1e-3).then(|| ((scale.log2() * 2.0).ceil() as i32).clamp(-12, 8))
-        };
-        let octave_size = |k: i32| 2f32.powf(k as f32 / 2.0);
-        let mut drawn: std::collections::HashMap<(&str, i32), std::sync::Arc<LabelDrawing>> =
-            std::collections::HashMap::new();
-        for label in &labels {
-            let Some(k) = octave(label.scale) else {
-                continue;
-            };
-            drawn.entry((label.text.as_str(), k)).or_insert_with(|| {
-                word::drawing(doc, px_scale * octave_size(k), 1.0, &label.text, false)
-            });
-        }
-        let anchor = [inst.anchor_along(), inst.anchor_down()];
-        let placed: Vec<Placed<'_>> = labels
-            .iter()
-            .filter_map(|label| {
-                let k = octave(label.scale)?;
-                let d = drawn.get(&(label.text.as_str(), k))?;
-                Placed::new(d, label, octave_size(k), anchor)
-            })
-            .collect();
-        let (mut x0, mut y0, mut x1, mut y1) = (i64::from(w), i64::from(h), 0i64, 0i64);
-        for l in &placed {
-            x0 = x0.min(l.bounds[0]);
-            y0 = y0.min(l.bounds[1]);
-            x1 = x1.max(l.bounds[2]);
-            y1 = y1.max(l.bounds[3]);
-        }
-        let (x0, y0) = (x0.max(0), y0.max(0));
-        let (x1, y1) = (x1.min(i64::from(w)), y1.min(i64::from(h)));
-        if x1 <= x0 || y1 <= y0 {
-            return tex.clone();
-        }
-        let (bw, bh) = (x1 - x0, y1 - y0);
-        let px = composite(&placed, [x0, y0], [bw, bh]);
-        stamp_box(fx, ctx, tex, w, h, &px, [x0, y0, x1, y1], mix)
-    }
 }
 
 /// `px` (scene-linear, premultiplied, `box` sized: left, top, right, bottom)

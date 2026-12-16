@@ -1,7 +1,7 @@
 use super::{common, overwrite_texture, FxEngine};
 use crate::GpuContext;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct Region {
     pub threshold: f32,
     pub invert: bool,
@@ -79,6 +79,7 @@ impl FxEngine {
         ctx: &GpuContext,
         source: &wgpu::Texture,
         region: Region,
+        [w, h]: [u32; 2],
         mut records: Vec<[f32; 4]>,
     ) -> Option<wgpu::Texture> {
         let max_side = ctx.device.limits().max_texture_dimension_2d;
@@ -95,7 +96,6 @@ impl FxEngine {
             rows,
             "fx-word-sheet",
         );
-        let (w, h) = (source.width(), source.height());
         let out = overwrite_texture(ctx, w, h, "fx-draw-words");
         self.dispatch(
             ctx,

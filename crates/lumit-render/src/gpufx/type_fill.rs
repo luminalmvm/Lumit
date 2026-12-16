@@ -150,8 +150,8 @@ impl GpuEffect for TypeFill {
             return tex.clone();
         }
         let bounds = [0, 0, i64::from(w), i64::from(h)];
-        if let Some(sprite) = sheet(&placed, h)
-            .and_then(|table| fx.draw_words(ctx, region.unwrap_or(tex), options, table))
+        if let Some(sprite) = word::sheet(&placed, bounds, word::Layout::TypeFill)
+            .and_then(|table| fx.draw_words(ctx, region.unwrap_or(tex), options, [w, h], table))
         {
             let out = stamp_sprite(fx, ctx, tex, [w, h], &sprite, bounds, mix);
             ctx.recycle(sprite);
@@ -176,49 +176,4 @@ impl GpuEffect for TypeFill {
         }
         stamp_box(fx, ctx, tex, w, h, &px, bounds, mix)
     }
-}
-
-fn sheet(placed: &[Placed<'_>], h: u32) -> Option<Vec<[f32; 4]>> {
-    const LIMIT: usize = 4 * 1024 * 1024;
-    let count = h.div_ceil(16) as usize;
-    let mut records = vec![[0.0; 4]; count];
-    let mut offsets = std::collections::HashMap::new();
-    let mut rows = vec![Vec::new(); count];
-    let mut indices = 0;
-    for label in placed {
-        let [left, top, right, bottom] = label.bounds;
-        let lo = top.max(0) as usize / 16;
-        let hi = (bottom.clamp(0, i64::from(h)) as usize).div_ceil(16);
-        if left >= right || top >= bottom || lo >= hi {
-            continue;
-        }
-        let d = label.drawing;
-        let start = match offsets.entry(std::ptr::from_ref(d)) {
-            std::collections::hash_map::Entry::Occupied(e) => *e.get(),
-            std::collections::hash_map::Entry::Vacant(e) => {
-                if records.len() + d.px.len() > LIMIT {
-                    return None;
-                }
-                let at = records.len();
-                records.extend_from_slice(&d.px);
-                e.insert(at);
-                at
-            }
-        };
-        indices += hi - lo;
-        if records.len() + indices + 3 > LIMIT {
-            return None;
-        }
-        for row in &mut rows[lo..hi] {
-            row.push(records.len());
-        }
-        records.push(label.bounds.map(|n| n as f32));
-        records.push([label.at[0], label.at[1], label.shrink[0], label.shrink[1]]);
-        records.push([d.width as f32, d.height as f32, start as f32, 0.0]);
-    }
-    for (i, row) in rows.into_iter().enumerate() {
-        records[i] = [records.len() as f32, row.len() as f32, 0.0, 0.0];
-        records.extend(row.into_iter().map(|r| [r as f32, 0.0, 0.0, 0.0]));
-    }
-    Some(records)
 }
