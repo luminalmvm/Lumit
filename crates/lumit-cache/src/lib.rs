@@ -19,6 +19,7 @@
 
 pub mod disk;
 pub mod index;
+pub mod preview;
 
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};

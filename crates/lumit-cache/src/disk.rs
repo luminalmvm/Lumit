@@ -181,19 +181,22 @@ impl DiskCache {
         if fs::create_dir_all(dir).is_err() {
             return;
         }
-        let Some(buf) = self.blocks.encode(width, height, bgra, bytes) else {
+        let Some((header, buf)) = self.blocks.encode(width, height, bgra, bytes) else {
             return;
         };
         let tmp = path.with_extension("kfr.tmp");
         let write = fs::File::create(&tmp)
-            .and_then(|mut f| f.write_all(buf))
+            .and_then(|mut f| {
+                f.write_all(&header)?;
+                f.write_all(buf)
+            })
             .and_then(|()| fs::rename(&tmp, &path));
         match write {
             Ok(()) => {
                 self.index.put(
                     hash,
                     crate::index::IndexEntry {
-                        bytes: buf.len() as u64,
+                        bytes: (header.len() + buf.len()) as u64,
                         cost_ms: cost_ms.max(1),
                         scale_q,
                         last_used: crate::index::now_secs(),
@@ -365,6 +368,36 @@ mod tests {
         assert_eq!(miss, Some(codec::Miss::Unavailable));
         c.finish_read(43, miss);
         assert_eq!(c.load(43).unwrap().bytes, rgba);
+    }
+
+    #[test]
+    fn packed_preview_survives_reopen_and_rejects_bad_offsets() {
+        let dir = tempfile::tempdir().unwrap();
+        let base = u32::from_le_bytes([127, 2, 129, 4]);
+        let mut bytes: Vec<u8> = [4u32, 5, 3, base, 0, base, 0]
+            .into_iter()
+            .flat_map(u32::to_le_bytes)
+            .collect();
+        bytes.push(crate::preview::VERSION);
+        let mut c = DiskCache::open(dir.path().to_path_buf(), u64::MAX);
+        let mut saved = parked(45, 65, 1, &bytes, 8);
+        saved.bgra = true;
+        c.store(saved);
+        c.flush_index();
+        drop(c);
+        let mut reopened = DiskCache::open(dir.path().to_path_buf(), u64::MAX);
+        let native = reopened
+            .blocks
+            .read_preview(dir.path(), 45, true, true)
+            .unwrap();
+        assert_eq!(native.bytes, bytes);
+        assert_eq!(reopened.load(45).unwrap().bytes, [3, 2, 1, 4].repeat(65));
+        let path = super::path_for(dir.path(), 45);
+        let mut damaged = std::fs::read(&path).unwrap();
+        damaged[28..32].copy_from_slice(&u32::MAX.to_le_bytes());
+        std::fs::write(path, damaged).unwrap();
+        assert!(reopened.load(45).is_none());
+        assert!(!reopened.contains(45));
     }
 
     #[test]
