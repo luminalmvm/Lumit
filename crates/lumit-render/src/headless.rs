@@ -186,9 +186,7 @@ pub struct HeadlessRenderer {
     /// committed and its pixels must not be filed under a name the document does
     /// not describe.
     frame_textures: lumit_cache::ByteLru<FrameTextureKey, FrameTexture>,
-    /// Read-backs of evicted frames still in flight — the VRAM→RAM rung of the
-    /// demotion ladder (docs/06 §5.3). Bounded by
-    /// [`MAX_DEMOTIONS_IN_FLIGHT`]; drained by [`Self::poll_demotions`].
+    preview_slots: Option<usize>,
     demotions: Vec<Demotion>,
     /// Read-backs the card refused (see [`Self::poll_demotions`]): the frames
     /// that left VRAM and reached no lower tier. A count, because a test that
@@ -261,8 +259,6 @@ pub struct HeadlessRenderer {
     /// the backdrop above it is a way of looking, which the export renderer
     /// is never given.
     ground: Option<crate::realise::ViewGround>,
-    /// The read-back buffer an export's last frame gave back, for its next
-    /// ([`Self::finish_preview`]). Never set on the Viewer's renderer.
     spare_readback: Option<lumit_gpu::SpareReadback>,
     /// The Viewer's region of interest as comp fractions, or `None`
     /// for the whole frame. Preview-only: the export renderer is never given
@@ -571,7 +567,9 @@ impl DemotedFrame {
 
 /// One cached display texture. Costed by its pixel footprint — display
 /// textures are 4 bytes per pixel in either channel order.
+#[derive(Clone)]
 struct FrameTexture {
+    staged: bool,
     texture: std::sync::Arc<wgpu::Texture>,
     provenance: FrameProvenance,
     /// True when this frame is known to be held below as well — because it
@@ -710,6 +708,7 @@ impl HeadlessRenderer {
                 lru.account_against(ledger, lumit_budget::Tier::Vram);
                 lru
             },
+            preview_slots: None,
             demotions: Vec::new(),
             demotions_failed: 0,
             demotions_dropped: 0,
@@ -1576,15 +1575,8 @@ impl HeadlessRenderer {
         // again — and fenced at every layer — on arrival. The owner of the
         // tiers measures such a frame afterwards, in an idle moment, rather
         // than making the user wait for the numbers.
-        if let Some(key) = key {
-            if let Some(held) = self.frame_textures.get(&key) {
-                self.frame_texture_hits += 1;
-                return Ok(PreparedFrame {
-                    texture: held.texture.clone(),
-                    reach: self.reach_by_frame.get(&key.0).copied(),
-                    cut: self.cut_frames.contains(&key.0),
-                });
-            }
+        if let Some(held) = key.and_then(|key| self.prepared_from_cache(key)) {
+            return Ok(held);
         }
         let started = web_time::Instant::now();
         // A flare that fell back to the previous lens during this composite
@@ -1622,6 +1614,7 @@ impl HeadlessRenderer {
             self.keep_frame_texture(
                 key,
                 FrameTexture {
+                    staged: false,
                     texture: texture.clone(),
                     provenance: FrameProvenance {
                         comp: comp_id,
@@ -1720,19 +1713,6 @@ impl HeadlessRenderer {
     #[must_use]
     pub fn frame_texture_version(&self) -> u64 {
         self.frame_texture_version
-    }
-
-    pub fn clear_frame_textures(&mut self) {
-        self.frame_textures.clear();
-        // The per-effect intermediates go with the frames: a user
-        // who asked for an empty cache meant all of it.
-        if let Some(parts) = self.parts.as_ref() {
-            parts.fx_cache.borrow_mut().clear();
-        }
-        // Give the memory on the card back as well: the pool exists to make
-        // promotions cheap, and after a clear there is nothing to promote.
-        self.upload_pool.clear();
-        self.frame_texture_version += 1;
     }
 
     /// `(used_bytes, budget_bytes, entries)` of the VRAM final-frame cache.

@@ -7,6 +7,7 @@ impl HeadlessRenderer {
     }
 
     pub fn shed_vram(&mut self, bytes: u64) -> u64 {
+        self.spare_readback = None;
         let want = usize::try_from(bytes).unwrap_or(usize::MAX);
         let gone = self.frame_textures.shed(want);
         if gone > 0 {
@@ -35,7 +36,9 @@ impl HeadlessRenderer {
 
     #[must_use]
     pub fn frame_texture_fits(&self, bytes: usize) -> bool {
-        self.frame_textures.takes_without_evicting(bytes)
+        self.preview_slots
+            .is_none_or(|slots| self.frame_textures.len() < slots)
+            && self.frame_textures.takes_without_evicting(bytes)
     }
 
     pub fn given_way(&self) -> u64 {

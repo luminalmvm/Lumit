@@ -21,26 +21,78 @@ impl HeadlessRenderer {
         crate::diskio::spawn(Arc::clone(self.gpu.ledger()))
     }
 
+    pub fn clear_frame_textures(&mut self) {
+        self.frame_textures.clear();
+        if let Some(parts) = self.parts.as_ref() {
+            parts.fx_cache.borrow_mut().clear();
+        }
+        self.demotions.clear();
+        self.spare_readback = None;
+        self.upload_pool.clear();
+        self.frame_texture_version += 1;
+    }
+
+    pub fn set_preview_slots(&mut self, slots: Option<usize>) {
+        self.preview_slots = slots.map(|n| n.max(1));
+        self.trim_preview_window(0);
+    }
+
+    pub fn ram_preview(&self) -> bool {
+        self.preview_slots.is_some()
+    }
+
+    fn trim_preview_window(&mut self, incoming: usize) {
+        let Some(slots) = self.preview_slots else {
+            return;
+        };
+        while self.frame_textures.len() + incoming > slots {
+            if !self.frame_textures.evict_one_where(|frame| !frame.staged)
+                && self.frame_textures.shed(1) == 0
+            {
+                break;
+            }
+            self.frame_texture_version += 1;
+        }
+        self.start_demotions();
+    }
+
+    pub fn copying_frame(&self, key: u128, bgra: bool) -> bool {
+        self.demotions
+            .iter()
+            .any(|d| d.key == key && d.bgra == bgra)
+    }
+
+    fn copy_to_ram(&mut self, key: FrameTextureKey, frame: &FrameTexture, backup: bool) -> bool {
+        if frame.from_lower_tier || self.copying_frame(key.0, key.1) {
+            return true;
+        }
+        if self.demotions_saturated() {
+            return false;
+        }
+        let Some(parts) = self.parts.as_ref() else {
+            return false;
+        };
+        let transfer = Transfer::start();
+        let texture = self.transfer_source(&frame.texture);
+        let pending =
+            parts
+                .colour
+                .start_readback8_into(&self.gpu, &texture, self.spare_readback.take());
+        self.demotions.push(Demotion {
+            transfer,
+            key: key.0,
+            bgra: key.1,
+            cost_ms: frame.cost_ms,
+            provenance: frame.provenance,
+            pending,
+            backup,
+        });
+        true
+    }
+
     pub(super) fn start_demotions(&mut self) {
-        for ((key, bgra), evicted, cost_ms) in self.frame_textures.take_evicted() {
-            let read_back = !evicted.from_lower_tier
-                && self.demotions.len() < MAX_DEMOTIONS_IN_FLIGHT
-                && self.parts.is_some();
-            if read_back {
-                if let Some(parts) = self.parts.as_ref() {
-                    self.demotions.push(Demotion {
-                        transfer: Transfer::start(),
-                        key,
-                        bgra,
-                        cost_ms,
-                        provenance: evicted.provenance,
-                        pending: parts
-                            .colour
-                            .start_readback8(&self.gpu, &self.transfer_source(&evicted.texture)),
-                        backup: false,
-                    });
-                }
-            } else {
+        for (key, evicted, _) in self.frame_textures.take_evicted() {
+            if !self.copy_to_ram(key, &evicted, false) {
                 self.demotions_dropped += 1;
             }
             if self.upload_pool.len() < MAX_POOLED_TEXTURES
@@ -55,31 +107,15 @@ impl HeadlessRenderer {
     }
 
     pub fn start_backup(&mut self, parked: &dyn Fn(u128) -> bool) -> bool {
-        if self.demotions.len() >= MAX_DEMOTIONS_IN_FLIGHT {
+        if self.demotions_saturated() {
             return false;
         }
-        let Some(parts) = self.parts.as_ref() else {
-            return false;
-        };
-        let Some((key, bgra, held)) = self.frame_textures.keys().find_map(|&(key, bgra)| {
-            let held = self.frame_textures.peek(&(key, bgra))?;
-            (!held.from_lower_tier && !parked(key) && !self.demotions.iter().any(|d| d.key == key))
-                .then_some((key, bgra, held))
-        }) else {
-            return false;
-        };
-        self.demotions.push(Demotion {
-            transfer: Transfer::start(),
-            key,
-            bgra,
-            cost_ms: held.cost_ms,
-            provenance: held.provenance,
-            pending: parts
-                .colour
-                .start_readback8(&self.gpu, &self.transfer_source(&held.texture)),
-            backup: true,
+        let found = self.frame_textures.keys().find_map(|&key| {
+            let frame = self.frame_textures.peek(&key)?;
+            (!frame.from_lower_tier && !parked(key.0) && !self.copying_frame(key.0, key.1))
+                .then(|| (key, frame.clone()))
         });
-        true
+        found.is_some_and(|(key, frame)| self.copy_to_ram(key, &frame, true))
     }
 
     fn take_pooled(
@@ -115,6 +151,9 @@ impl HeadlessRenderer {
                     let frame = demotion.provenance.frame;
                     poll.record("cache_copy", 0, frame);
                     demotion.transfer.record(reason, rgba.len() as u64, frame);
+                    if self.spare_readback.is_none() && !self.gpu.vram_pressure().should_trim() {
+                        self.spare_readback = demotion.pending.into_spare(&self.gpu);
+                    }
                     if demotion.backup {
                         if let Some(held) =
                             self.frame_textures.peek_mut(&(demotion.key, demotion.bgra))
@@ -164,8 +203,9 @@ impl HeadlessRenderer {
         self.frame_textures.set_budget(bytes);
         if shrinking {
             self.upload_pool.clear();
-            for (_, frame, _) in self.frame_textures.take_evicted() {
-                if !frame.from_lower_tier {
+            self.spare_readback = None;
+            for (key, frame, _) in self.frame_textures.take_evicted() {
+                if !frame.from_lower_tier && !self.copying_frame(key.0, key.1) {
                     self.demotions_dropped += 1;
                 }
             }
@@ -174,19 +214,42 @@ impl HeadlessRenderer {
     }
 
     pub(super) fn keep_frame_texture(&mut self, key: (u128, bool), frame: FrameTexture) {
-        let cost = frame.cost_ms;
+        let cost = if self.ram_preview() {
+            self.copy_to_ram(key, &frame, true);
+            if !self.frame_textures.contains_key(&key) {
+                self.trim_preview_window(1);
+            }
+            1
+        } else {
+            frame.cost_ms
+        };
         if self.frame_textures.insert_with_cost(key, frame, cost) {
             self.frame_texture_version += 1;
-            self.start_demotions();
         }
+        self.start_demotions();
+    }
+
+    pub(super) fn prepared_from_cache(&mut self, key: FrameTextureKey) -> Option<PreparedFrame> {
+        self.frame_textures.peek_mut(&key)?.staged = false;
+        let held = self.frame_textures.get(&key)?;
+        self.frame_texture_hits += 1;
+        Some(PreparedFrame {
+            texture: held.texture.clone(),
+            reach: self.reach_by_frame.get(&key.0).copied(),
+            cut: self.cut_frames.contains(&key.0),
+        })
     }
 
     pub fn stage_frame_texture(&mut self, frame: Promotion<'_>) -> bool {
         FrameTexture::storage_size(frame.width, frame.height) <= self.frame_textures.budget_bytes()
-            && self.upload_frame_texture(frame).is_some()
+            && self.upload_preview(frame, true).is_some()
     }
 
     pub fn upload_frame_texture(&mut self, frame: Promotion<'_>) -> Option<PreparedFrame> {
+        self.upload_preview(frame, false)
+    }
+
+    fn upload_preview(&mut self, frame: Promotion<'_>, staged: bool) -> Option<PreparedFrame> {
         let upload = Transfer::start();
         let format = lumit_gpu::ColourEngine::display8_format(frame.bgra);
         let pooled = self.take_pooled(frame.width, frame.height, format);
@@ -220,6 +283,7 @@ impl HeadlessRenderer {
         self.keep_frame_texture(
             (frame.key, frame.bgra),
             FrameTexture {
+                staged,
                 texture: texture.clone(),
                 provenance: frame.provenance,
                 from_lower_tier: true,

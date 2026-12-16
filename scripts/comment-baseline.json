@@ -1469,7 +1469,7 @@
   "crates/lumit-render/src/grade_lut.rs": 46,
   "crates/lumit-render/src/grid_lines.rs": 2,
   "crates/lumit-render/src/haze.rs": 37,
-  "crates/lumit-render/src/headless.rs": 1462,
+  "crates/lumit-render/src/headless.rs": 1453,
   "crates/lumit-render/src/headless/budget.rs": 36,
   "crates/lumit-render/src/headless/crop.rs": 11,
   "crates/lumit-render/src/headless/export_reads.rs": 13,
