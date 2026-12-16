@@ -2404,6 +2404,48 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         (_penOnPath && keys.isAltPressed);
   }
 
+  /// Alt+V held with the Selection tool: the press is for path points and
+  /// nothing else. A drag sweeps the selected layers' mask and shape points,
+  /// replacing the points picked, whatever lies under it: a layer's body, its
+  /// box's handles or the frame around the points already picked. A click
+  /// picks the one point under it, or lets every point go.
+  bool get _pointSweepChord {
+    final keys = HardwareKeyboard.instance;
+    return _selectionTool &&
+        keys.isAltPressed &&
+        !keys.isControlPressed &&
+        !keys.isMetaPressed &&
+        !keys.isShiftPressed &&
+        keys.logicalKeysPressed.contains(LogicalKeyboardKey.keyV);
+  }
+
+  /// Whether the marquee in flight is an Alt+V sweep, which gathers points
+  /// only and never touches the layer selection.
+  bool _sweepingPoints = false;
+
+  /// The shape item of a selected layer with the most points inside [rect],
+  /// with the keys of those points, or null when the sweep caught none.
+  ({UuidValue layer, UuidValue item, Set<String> keys})? _sweptShapePath(
+      Rect rect) {
+    ({UuidValue layer, UuidValue item, Set<String> keys})? best;
+    for (final box in _editablePointBoxes) {
+      for (final item in box.shapeContents.items) {
+        final keys = <String>{
+          for (var i = 0; i < item.vertices.length; i++)
+            if (box.map.inFront(item.vertices[i].x - box.artOrigin.dx,
+                    item.vertices[i].y - box.artOrigin.dy) &&
+                rect.contains(box.shapePoint(
+                    item.vertices[i].x, item.vertices[i].y)))
+              shapePointKey(box.id, item.id, i),
+        };
+        if (keys.isNotEmpty && keys.length > (best?.keys.length ?? 0)) {
+          best = (layer: box.id, item: item.id, keys: keys);
+        }
+      }
+    }
+    return best;
+  }
+
   /// The Pen with a Path row picked: a click on the path adds a point to it,
   /// and Alt on a point pulls out or folds its handles, where without a picked
   /// path the Pen draws a new one.
@@ -2903,6 +2945,26 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     if (_pick3d(details.localPosition) != null) return;
     if (_turnBox != null) setState(() => _turnBox = null);
     final shift = HardwareKeyboard.instance.isShiftPressed;
+    if (widget.showControls && _pointSweepChord) {
+      final point = pathPointAt(_editablePointBoxes, details.localPosition,
+          only: _pathBeingEdited);
+      var keys = {if (point != null) point.key};
+      if (point == null) {
+        final swept = _sweptShapePath(Rect.fromCircle(
+            center: details.localPosition, radius: gizmoAnchorSlop / 2));
+        if (swept != null) {
+          widget.uiState.selectPropertyRequest.value =
+              '${swept.layer}/contents/${swept.item}/path';
+          keys = {swept.keys.first};
+        }
+      }
+      setState(() {
+        _points
+          ..clear()
+          ..addAll(keys);
+      });
+      return;
+    }
     if (widget.showControls &&
         (_vertexTool || _convertChord || _penOnPath) &&
         _vertexToolTap(details.localPosition)) {
@@ -3814,6 +3876,15 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     _acting = null;
     _handle = null;
 
+    if (widget.showControls && _pointSweepChord) {
+      setState(() {
+        _sweepingPoints = true;
+        _additive = false;
+        _drag = _GizmoDrag.marquee;
+      });
+      return;
+    }
+
     final frame =
         widget.showControls && _selectionTool ? _pointsFrame : null;
     if (frame != null) {
@@ -4153,6 +4224,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       _handlesRide = false;
       _riders = const {};
       _onScreen = false;
+      _sweepingPoints = false;
     });
   }
 
@@ -4601,8 +4673,15 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
           landed = true;
           // A keyed shape edit shows itself in the Timeline: the row
           // the new key belongs to is the one the author now wants to see.
-          for (final item in contents.items) {
-            if (item.pathKeys.isEmpty || _staging) continue;
+          // Only an item the drag rebuilt: the others are the same entries,
+          // and a keyed one among them got no new key.
+          for (var i = 0; i < contents.length; i++) {
+            if (identical(contents[i], box.shapeContents[i])) continue;
+            final item = switch (contents[i].kind) {
+              BridgeShapeEntryKind_Item(field0: final item) => item,
+              _ => null,
+            };
+            if (item == null || item.pathKeys.isEmpty || _staging) continue;
             widget.uiState.requestSelectProperty(
               '${box.id}/contents/${item.id}/${ShapeValue.path.name}',
             );
@@ -4889,6 +4968,29 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     // A stray click that happened to be read as a tiny drag should not clear a
     // selection the user just made another way.
     if (rect.width < 3 && rect.height < 3) return;
+
+    if (_sweepingPoints) {
+      var caught =
+          pathPointsInRect(_editablePointBoxes, rect, only: _pathBeingEdited);
+      // A shape layer offers its art's points only while a Path row is
+      // picked. With none picked, or none of the picked Path's points caught,
+      // the sweep picks the Path of the shape it caught most points of, so
+      // they show and can be worked on.
+      if (caught.isEmpty) {
+        final swept = _sweptShapePath(rect);
+        if (swept != null) {
+          widget.uiState.selectPropertyRequest.value =
+              '${swept.layer}/contents/${swept.item}/path';
+          caught = swept.keys;
+        }
+      }
+      setState(() {
+        _points
+          ..clear()
+          ..addAll(caught);
+      });
+      return;
+    }
 
     // A sweep over a selected layer's mask points gathers **points**:
     // with a path on screen that is what a rubber band means, and the layers
