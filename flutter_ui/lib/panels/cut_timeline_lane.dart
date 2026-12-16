@@ -714,6 +714,13 @@ class CutTrackPainter extends CustomPainter {
       final painted = strips.paint(canvas, track.entry.layer, clip, above, visible,
           axis.perFrame * fps, slip: cutSourceShift(clip, held) / fps);
       compact = !fullHeader && (painted || clip.solid == null && !clip.sourceIsAdjustment && !clip.sourceIsComp);
+      if (compact) {
+        final ring = picked ? face.m.timeline.barRing : quiet ? face.m.edge : 0.0;
+        canvas.drawRect(
+            Rect.fromLTRB(visible.left, above.bottom - clipEdgeWidth - ring,
+                visible.right, above.bottom),
+            Paint()..color = quiet ? label.withValues(alpha: .45) : label);
+      }
       _opacityLine(canvas, clip, box);
     }
     final from = _glyph(canvas, clip, box, sound: sound, overStrip: compact && !sound,
@@ -881,7 +888,6 @@ class CutTrackPainter extends CustomPainter {
   double _glyph(Canvas canvas, BridgeClip clip, Rect box,
       {required Color ink, required double from, required bool sound,
       required bool overStrip, double? band}) {
-    if (overStrip && overClip.value != clip.id.toString()) return from;
     if (cutClipChevron(box, sound: sound) case final rect? when handles) {
       paintTimelineChevron(canvas, rect.center,
           openClips.contains('c:${clip.id}'), overStrip ? look.m.ink : ink,
