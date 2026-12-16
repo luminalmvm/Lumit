@@ -2168,7 +2168,6 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     final state = Provider.of<LumitState>(context, listen: false);
     final comp = await state.newComposition(context, footage: footage);
     if (comp == null || !mounted) return;
-    Provider.of<LumitUiState>(context, listen: false).setSelectedComp(comp);
     _documentChanged();
   }
 

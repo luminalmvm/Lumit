@@ -1495,8 +1495,8 @@ class LumitState extends ChangeNotifier {
   /// Every route to a new comp — the menu bar, the command palette, the Project
   /// panel's button, and footage dropped on that button — comes through here, so
   /// there is one answer to what "New composition" does. `footage` is what was
-  /// dropped: the dialog opens on the media's own size, rate and length, and each
-  /// item lands in the finished comp as a layer.
+  /// dropped. The dialog uses the media's size, rate and length. Start in Cut
+  /// places the footage as clips on the new composition's tracks.
   ///
   /// Null when the project is closed or the dialog was cancelled.
   Future<CompositionReference?> newComposition(
@@ -1518,15 +1518,13 @@ class LumitState extends ChangeNotifier {
       remembered: compSettingsFromJson(ui.workspace.lastCompSettings),
     );
     if (comp == null) return null;
-    if (footage.isEmpty) {
-      _compsCache = null;
-      refreshCompositionKinds();
-      _rememberCompSettings(ui, comp);
-      final timeline = compositionKinds[comp.internalid.toString()]?.timeline ?? false;
-      final preset = timeline ? WorkspacePreset.cut : WorkspacePreset.edit;
-      if (ui.workspace.activePreset != preset) ui.workspace.applyWorkspacePreset(preset);
-      ui.setSelectedComp(comp);
-    }
+    _compsCache = null;
+    refreshCompositionKinds();
+    _rememberCompSettings(ui, comp);
+    final timeline = compositionKinds[comp.internalid.toString()]?.timeline ?? false;
+    final preset = timeline ? WorkspacePreset.cut : WorkspacePreset.edit;
+    if (ui.workspace.activePreset != preset) ui.workspace.applyWorkspacePreset(preset);
+    ui.setSelectedComp(comp);
     notifyDocumentChanged();
     return comp;
   }

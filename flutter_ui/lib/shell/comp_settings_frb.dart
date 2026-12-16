@@ -37,6 +37,8 @@ import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:provider/provider.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/api/cut.dart' show BridgeCutResult;
+import 'package:lumit_flutter/src/rust/api/cut/selection.dart' show BridgeSelectionEdit;
 import 'package:lumit_flutter/src/rust/api/streams.dart'
     show BridgeStreamsArrival;
 import 'package:lumit_flutter/src/rust/lib.dart';
@@ -303,7 +305,7 @@ Future<CompositionReference?> showNewCompositionFrb({
     id: 'new-comp',
     builder: (close) => _CompSettingsBody(
       title: nodeGraph ? l10n.newNodeGraph : l10n.newComposition,
-      startInCut: nodeGraph || footage.isNotEmpty ? null : startInCut,
+      startInCut: nodeGraph ? null : startInCut,
       confirm: l10n.create,
       initial: BridgeCompSettings(
         name: name,
@@ -337,8 +339,32 @@ Future<CompositionReference?> showNewCompositionFrb({
           if (start case final s? when s.num != 0) {
             comp.setStartTimecode(start: s);
           }
+          final layers = <ItemReference>[];
+          final clips = <FootageReference>[];
+          for (final item in footage) {
+            if (withTracks && !item.isModel()) {
+              clips.add(item);
+            } else {
+              layers.add(ItemReference.footage(item));
+            }
+          }
+          if (clips.isNotEmpty) {
+            final edit = comp.editSelection(action: BridgeSelectionEdit.place(
+              footage: clips,
+              target: comp.getLayers().first,
+              atFrame: 0,
+              across: false,
+              soundOnly: false,
+              linked: true,
+              arrival: arrival ?? BridgeStreamsArrival.first,
+            ));
+            if (edit.result != BridgeCutResult.done && context.mounted) {
+              context.read<LumitUiState>().reportCut(edit.result);
+            }
+          }
+          if (layers.isEmpty) return;
           placed = comp.placeItems(
-            items: [for (final item in footage) ItemReference.footage(item)],
+            items: layers,
             placement: BridgeLayerPlacement(
               asSequence: asSequence,
               arrival: arrival,
