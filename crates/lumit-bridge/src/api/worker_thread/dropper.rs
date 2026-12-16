@@ -36,7 +36,8 @@ pub(crate) fn cut_patch(
     v: f64,
     window: u32,
 ) -> Option<Patch> {
-    if width == 0 || height == 0 || rgba.len() < (width as usize * height as usize * 4) {
+    let picture = lumit_cache::preview::Picture::from_bytes(rgba, width, height)?;
+    if width == 0 || height == 0 {
         return None;
     }
     let grid = window.clamp(1, MAX_WINDOW) | 1;
@@ -51,8 +52,8 @@ pub(crate) fn cut_patch(
         for dx in 0..i64::from(grid) {
             let px = (cx - half + dx).clamp(0, w - 1);
             let py = (cy - half + dy).clamp(0, h - 1);
-            let i = ((py * w + px) * 4) as usize;
-            out.extend_from_slice(&rgba[i..i + 4]);
+            let i = (py * w + px) as usize;
+            out.extend_from_slice(&picture.pixel(i)?);
         }
     }
     Some(Patch {

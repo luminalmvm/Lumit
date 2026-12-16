@@ -8,6 +8,7 @@ impl HeadlessRenderer {
 
     pub fn shed_vram(&mut self, bytes: u64) -> u64 {
         self.spare_readback = None;
+        self.release_preview_buffers();
         let want = usize::try_from(bytes).unwrap_or(usize::MAX);
         let gone = self.frame_textures.shed(want);
         if gone > 0 {

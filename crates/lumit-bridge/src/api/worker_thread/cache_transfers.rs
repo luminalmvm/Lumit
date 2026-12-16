@@ -30,7 +30,7 @@ pub(super) fn drain_demotions(state: &mut WorkerState) {
         state.unparked.pop_front();
     }
     for mut demoted in state.renderer.poll_demotions() {
-        let bytes = std::sync::Arc::new(std::mem::take(&mut demoted.rgba));
+        let bytes = std::sync::Arc::new(std::mem::take(&mut demoted.bytes));
         let waiting = Unparked {
             key: demoted.key,
             width: demoted.width,

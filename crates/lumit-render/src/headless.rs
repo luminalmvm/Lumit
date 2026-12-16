@@ -59,6 +59,7 @@ mod export_reads;
 mod faults;
 #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
 mod prepare_pipelines;
+mod preview_codec;
 mod reuse;
 mod routes;
 mod shed;
@@ -187,6 +188,7 @@ pub struct HeadlessRenderer {
     /// not describe.
     frame_textures: lumit_cache::ByteLru<FrameTextureKey, FrameTexture>,
     preview_slots: Option<usize>,
+    preview_codec: Option<preview_codec::Codec>,
     demotions: Vec<Demotion>,
     /// Read-backs the card refused (see [`Self::poll_demotions`]): the frames
     /// that left VRAM and reached no lower tier. A count, because a test that
@@ -513,7 +515,7 @@ struct Demotion {
     bgra: bool,
     cost_ms: u32,
     provenance: FrameProvenance,
-    pending: lumit_gpu::PendingReadback,
+    pending: preview_codec::Readback,
     /// True when the frame is still on the card and this is a *copy* for the
     /// tiers below, not a frame on its way out ([`HeadlessRenderer::start_backup`]).
     /// The frame is then marked as held below when the copy lands, so a later
@@ -527,13 +529,7 @@ pub struct DemotedFrame {
     pub key: u128,
     pub width: u32,
     pub height: u32,
-    /// Display-encoded bytes in the channel order they were composited in — see
-    /// [`Self::bgra`].
-    pub rgba: Vec<u8>,
-    /// True when `rgba` is really BGRA (the Windows/macOS zero-copy order). The
-    /// bytes are kept in the order they came down so the trip back up needs no
-    /// swizzle; anything that wants one canonical order (the disk tier's file
-    /// format) converts on its own thread.
+    pub bytes: Vec<u8>,
     pub bgra: bool,
     pub cost_ms: u32,
     pub provenance: FrameProvenance,
@@ -544,7 +540,6 @@ pub struct Promotion<'a> {
     pub bgra: bool,
     pub width: u32,
     pub height: u32,
-    /// Display-encoded bytes, exactly `width * height * 4` of them.
     pub bytes: &'a [u8],
     pub cost_ms: u32,
     pub provenance: FrameProvenance,
@@ -558,7 +553,7 @@ impl DemotedFrame {
             bgra: self.bgra,
             width: self.width,
             height: self.height,
-            bytes: &self.rgba,
+            bytes: &self.bytes,
             cost_ms: self.cost_ms,
             provenance: self.provenance,
         }
@@ -679,6 +674,7 @@ impl HeadlessRenderer {
         crate::model::account_against(&ledger);
         crate::voice::account_against(&ledger);
         Self {
+            preview_codec: preview_codec::Codec::new(&gpu),
             gpu,
             parts: Some(parts),
             exact_playback_render: false,
@@ -4018,7 +4014,7 @@ pub(crate) mod tests {
         assert_eq!(demoted.len(), 1, "the evicted frame came back down");
         assert_eq!(demoted[0].key, first, "under the name it was held by");
         assert_eq!((demoted[0].width, demoted[0].height), (8, 8));
-        assert_eq!(demoted[0].rgba.len(), 8 * 8 * 4, "a whole frame of bytes");
+        assert_eq!(demoted[0].bytes.len(), 8 * 8 * 4, "a whole frame of bytes");
 
         let back = r
             .upload_frame_texture(demoted[0].promotion())
@@ -4028,7 +4024,7 @@ pub(crate) mod tests {
 
         assert!(
             r.upload_frame_texture(Promotion {
-                bytes: &demoted[0].rgba[..16],
+                bytes: &demoted[0].bytes[..16],
                 ..demoted[0].promotion()
             })
             .is_none(),

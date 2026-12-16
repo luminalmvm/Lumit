@@ -126,14 +126,14 @@ impl Cache {
     /// Fetch a cached frame, stamping it most-recently-used. Counts one hit or
     /// one miss. The returned bytes are cloned (the caller owns them; the cache
     /// keeps its copy).
-    fn get(&mut self, key: &FrameKey) -> Option<(u32, u32, Vec<u8>)> {
+    fn get(&mut self, key: &FrameKey) -> Option<(u32, u32, Arc<Vec<u8>>)> {
         self.clock += 1;
         let clock = self.clock;
         match self.map.get_mut(key) {
             Some(entry) => {
                 entry.last_used = clock;
                 self.hits += 1;
-                Some((entry.width, entry.height, entry.bytes.as_ref().clone()))
+                Some((entry.width, entry.height, entry.bytes.clone()))
             }
             None => {
                 self.misses += 1;
@@ -267,7 +267,12 @@ fn with_cache<R>(f: impl FnOnce(&mut Cache) -> R) -> R {
 /// names the content, so a superseded render for the same key simply overwrites
 /// with identical pixels.
 pub(crate) fn get(key: FrameKey) -> Option<(u32, u32, Vec<u8>)> {
-    with_cache(|c| c.get(&key))
+    let (w, h, bytes) = with_cache(|c| c.get(&key))?;
+    Some((
+        w,
+        h,
+        lumit_cache::preview::Picture::from_bytes(&bytes, w, h)?.unpack()?,
+    ))
 }
 
 pub(crate) fn put_rendered(
@@ -418,32 +423,16 @@ pub(crate) fn best_frame(
     frame: u64,
     still_current: impl Fn(FrameKey, lumit_render::plan::Quality) -> bool,
 ) -> Option<(u32, u32, Vec<u8>)> {
-    with_cache(|c| {
-        let key = *c
-            .map
-            .iter()
-            .filter(|(k, e)| {
-                e.provenance.comp == comp
-                    && e.provenance.frame == frame
-                    && still_current(**k, e.provenance.quality)
-            })
-            .max_by_key(|(_, e)| e.provenance.scale_q)
-            .map(|(k, _)| k)?;
-        let entry = c.map.get_mut(&key)?;
-        c.clock += 1;
-        entry.last_used = c.clock;
-        let mut bytes = entry.bytes.as_ref().clone();
-        if entry.bgra {
-            // The Scopes bin R, G and B by name, so BGRA bytes would read as a
-            // channel-swapped picture. Paid on this consumer's own copy (it is
-            // throttled to a few traces a second) rather than on every frame
-            // coming down the ladder.
-            for px in bytes.chunks_exact_mut(4) {
-                px.swap(0, 2);
-            }
+    let (bytes, w, h, bgra) = with_best_frame(comp, frame, still_current, |bytes, w, h, bgra| {
+        (bytes.clone(), w, h, bgra)
+    })?;
+    let mut pixels = lumit_cache::preview::Picture::from_bytes(&bytes, w, h)?.unpack()?;
+    if bgra {
+        for pixel in pixels.chunks_exact_mut(4) {
+            pixel.swap(0, 2);
         }
-        Some((entry.width, entry.height, bytes))
-    })
+    }
+    Some((w, h, pixels))
 }
 
 /// Read from the finest held picture of `comp` at `frame` **without copying
@@ -469,7 +458,7 @@ pub(crate) fn with_best_frame<R>(
     comp: uuid::Uuid,
     frame: u64,
     still_current: impl Fn(FrameKey, lumit_render::plan::Quality) -> bool,
-    read: impl FnOnce(&[u8], u32, u32, bool) -> R,
+    read: impl FnOnce(&Arc<Vec<u8>>, u32, u32, bool) -> R,
 ) -> Option<R> {
     with_cache(|c| {
         let key = *c
@@ -879,8 +868,8 @@ mod tests {
         // 1 is what frame 5 shows now; 2 is what it showed before the retime,
         // and it is the finer of the two — so it wins on scale alone.
         with_cache(|c| {
-            c.put(1, entry(64, at(comp, 5, 250)));
-            c.put(2, entry(256, at(comp, 5, 1000)));
+            c.put(1, sized(4, 4, 64, at(comp, 5, 250)));
+            c.put(2, sized(8, 8, 256, at(comp, 5, 1000)));
         });
         let current = |key: FrameKey, _q: lumit_render::plan::Quality| key == 1;
 

@@ -46,14 +46,20 @@ memory, Lumit can keep a larger set of finished pictures directly in the graphic
 
 ### RAM
 
-Lumit can load a finished frame from memory without rendering it again. As you play,
-Lumit sends upcoming frames to the graphics card in advance. If the computer runs
+On supported dedicated Vulkan graphics cards, Lumit compresses finished previews
+before saving them in RAM. Each frame is independent, so you can jump straight to
+it. Compression is lossless and preserves every colour and alpha value in the
+preview. How many frames fit depends on the picture as well as the resolution.
+
+As you play, Lumit sends upcoming frames to the graphics card and unpacks them
+ahead of time. If the computer runs
 short of memory, Lumit gives back the least recently used half of the RAM cache.
 Closing Lumit clears the RAM and graphics caches.
 
 ### Disk
 
-Lumit saves preview frames to disk in the background. When you reopen the project,
+Lumit saves preview frames to disk in the background. It can reuse the compressed
+picture from RAM and further compress repeated data on disk. When you reopen the project,
 it can load matching frames from disk even after the memory caches have cleared.
 
 The disk budget is shared by every project cached in the same folder. Opening a project

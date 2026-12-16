@@ -40,7 +40,15 @@ impl Readers {
                             continue;
                         }
                         let read = crate::profile::viewer::Transfer::start();
-                        let result = blocks.read(&job.root, job.hash, job.bgra);
+                        let result = blocks.read_preview(
+                            &job.root,
+                            job.hash,
+                            job.bgra,
+                            cfg!(all(
+                                feature = "desktop-vulkan",
+                                any(windows, target_os = "linux")
+                            )),
+                        );
                         if let Ok(frame) = &result {
                             read.record("disk_read", frame.bytes.len() as u64, 0);
                         }

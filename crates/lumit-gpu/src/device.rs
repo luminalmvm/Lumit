@@ -5,7 +5,8 @@ pub(crate) fn descriptor(adapter: &wgpu::Adapter) -> wgpu::DeviceDescriptor<'sta
     let features = wgpu::Features::TEXTURE_ADAPTER_SPECIFIC_FORMAT_FEATURES
         | wgpu::Features::FLOAT32_FILTERABLE;
     #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
-    let features = features | wgpu::Features::PIPELINE_CACHE;
+    let features =
+        features | wgpu::Features::PIPELINE_CACHE | wgpu::Features::MAPPABLE_PRIMARY_BUFFERS;
     #[cfg(all(feature = "gpu-trace", not(target_arch = "wasm32")))]
     let features = features | crate::gpu_trace::native::features();
     wgpu::DeviceDescriptor {

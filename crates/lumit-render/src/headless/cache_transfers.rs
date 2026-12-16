@@ -22,6 +22,7 @@ impl HeadlessRenderer {
     }
 
     pub fn clear_frame_textures(&mut self) {
+        self.release_preview_buffers();
         self.frame_textures.clear();
         if let Some(parts) = self.parts.as_ref() {
             parts.fx_cache.borrow_mut().clear();
@@ -32,7 +33,16 @@ impl HeadlessRenderer {
         self.frame_texture_version += 1;
     }
 
+    pub(super) fn release_preview_buffers(&mut self) {
+        if let Some(codec) = self.preview_codec.as_mut() {
+            codec.release();
+        }
+    }
+
     pub fn set_preview_slots(&mut self, slots: Option<usize>) {
+        if slots.is_none() {
+            self.release_preview_buffers();
+        }
         self.preview_slots = slots.map(|n| n.max(1));
         self.trim_preview_window(0);
     }
@@ -74,10 +84,21 @@ impl HeadlessRenderer {
         };
         let transfer = Transfer::start();
         let texture = self.transfer_source(&frame.texture);
-        let pending =
-            parts
-                .colour
-                .start_readback8_into(&self.gpu, &texture, self.spare_readback.take());
+        let packed = if self.ram_preview() {
+            self.preview_codec
+                .as_mut()
+                .and_then(|codec| codec.start(&self.gpu, &texture))
+        } else {
+            None
+        };
+        let pending = match packed {
+            Some(p) => preview_codec::Readback::Packed(p),
+            None => preview_codec::Readback::Raw(parts.colour.start_readback8_into(
+                &self.gpu,
+                &texture,
+                self.spare_readback.take(),
+            )),
+        };
         self.demotions.push(Demotion {
             transfer,
             key: key.0,
@@ -142,7 +163,7 @@ impl HeadlessRenderer {
             let poll = Transfer::start();
             match demotion.pending.poll(&self.gpu) {
                 None => still_running.push(demotion),
-                Some(Ok(rgba)) => {
+                Some(Ok(bytes)) => {
                     let reason = if demotion.backup {
                         "cache_backup"
                     } else {
@@ -150,10 +171,8 @@ impl HeadlessRenderer {
                     };
                     let frame = demotion.provenance.frame;
                     poll.record("cache_copy", 0, frame);
-                    demotion.transfer.record(reason, rgba.len() as u64, frame);
-                    if self.spare_readback.is_none() && !self.gpu.vram_pressure().should_trim() {
-                        self.spare_readback = demotion.pending.into_spare(&self.gpu);
-                    }
+                    demotion.transfer.record(reason, bytes.len() as u64, frame);
+                    demotion.pending.recycle(self);
                     if demotion.backup {
                         if let Some(held) =
                             self.frame_textures.peek_mut(&(demotion.key, demotion.bgra))
@@ -165,7 +184,7 @@ impl HeadlessRenderer {
                         key: demotion.key,
                         width,
                         height,
-                        rgba,
+                        bytes,
                         bgra: demotion.bgra,
                         cost_ms: demotion.cost_ms,
                         provenance: demotion.provenance,
@@ -254,27 +273,53 @@ impl HeadlessRenderer {
         let format = lumit_gpu::ColourEngine::display8_format(frame.bgra);
         let pooled = self.take_pooled(frame.width, frame.height, format);
         let parts = self.parts.as_ref()?;
-        let texture = match pooled {
-            Some(free)
-                if parts.colour.write_display8(
+        let packed = lumit_cache::preview::stream(frame.bytes).is_some();
+        let texture = if packed {
+            let codec = self.preview_codec.as_mut()?;
+            let display = pooled.unwrap_or_else(|| {
+                std::sync::Arc::new(self.gpu.device.create_texture(&wgpu::TextureDescriptor {
+                    label: Some("preview-decoded"),
+                    size: wgpu::Extent3d {
+                        width: frame.width,
+                        height: frame.height,
+                        depth_or_array_layers: 1,
+                    },
+                    mip_level_count: 1,
+                    sample_count: 1,
+                    dimension: wgpu::TextureDimension::D2,
+                    format,
+                    usage: wgpu::TextureUsages::TEXTURE_BINDING
+                        | wgpu::TextureUsages::COPY_SRC
+                        | wgpu::TextureUsages::COPY_DST,
+                    view_formats: &[],
+                }))
+            });
+            codec.decode(&self.gpu, frame.bytes, &display)?;
+            display
+        } else {
+            let texture = match pooled {
+                Some(free)
+                    if parts.colour.write_display8(
+                        &self.gpu,
+                        &free,
+                        frame.bytes,
+                        frame.width,
+                        frame.height,
+                    ) =>
+                {
+                    free
+                }
+                _ => std::sync::Arc::new(parts.colour.upload_display8(
                     &self.gpu,
-                    &free,
                     frame.bytes,
                     frame.width,
                     frame.height,
-                ) =>
-            {
-                free
-            }
-            _ => std::sync::Arc::new(parts.colour.upload_display8(
-                &self.gpu,
-                frame.bytes,
-                frame.width,
-                frame.height,
-                frame.bgra,
-            )?),
+                    frame.bgra,
+                )?),
+            };
+            self.gpu.submit([]);
+            texture
         };
-        self.gpu.submit([]);
         upload.record(
             "upload_ram",
             frame.bytes.len() as u64,
