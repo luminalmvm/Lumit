@@ -7,22 +7,22 @@ import '../theme/theme.dart';
 import '../widgets/controls.dart';
 
 void paintTimelineChevron(
-    Canvas canvas, Offset centre, bool open, Color colour) {
+    Canvas canvas, Offset centre, bool open, Color colour, {Color? outline}) {
   canvas.save();
   canvas.translate(centre.dx, centre.dy);
   if (open) canvas.rotate(pi / 2);
-  canvas.drawPath(
-    Path()
-      ..moveTo(-1.5, -3)
-      ..lineTo(1.5, 0)
-      ..lineTo(-1.5, 3),
-    Paint()
-      ..color = colour
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round,
-  );
+  final path = Path()
+    ..moveTo(-1.5, -3)
+    ..lineTo(1.5, 0)
+    ..lineTo(-1.5, 3);
+  final stroke = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round
+    ..strokeJoin = StrokeJoin.round;
+  if (outline != null) {
+    canvas.drawPath(path, stroke..color = outline..strokeWidth = 3.5);
+  }
+  canvas.drawPath(path, stroke..color = colour..strokeWidth = 1.5);
   canvas.restore();
 }
 

@@ -709,18 +709,14 @@ class CutTrackPainter extends CustomPainter {
       final end = hScroll.hasClients
           ? view + hScroll.position.viewportDimension : above.right;
       final fullHeader = cutPictureHeader(above.height) < above.height;
-      final toggle = !fullHeader && handles ? cutClipChevron(box) : null;
-      final left = toggle == null
-          ? above.left
-          : toggle.right + (toggle.left - box.left);
-      final visible = Rect.fromLTRB(max(view, left),
+      final visible = Rect.fromLTRB(max(view, above.left),
           above.top + (fullHeader ? strip : 0), min(end, above.right), above.bottom);
       final painted = strips.paint(canvas, track.entry.layer, clip, above, visible,
           axis.perFrame * fps, slip: cutSourceShift(clip, held) / fps);
       compact = !fullHeader && (painted || clip.solid == null && !clip.sourceIsAdjustment && !clip.sourceIsComp);
       _opacityLine(canvas, clip, box);
     }
-    final from = _glyph(canvas, clip, box, sound: sound,
+    final from = _glyph(canvas, clip, box, sound: sound, overStrip: compact && !sound,
         ink: ink, from: clipEdgeWidth + 4, band: header);
     if (!compact) {
       final chips = _chips(canvas, clip, box,
@@ -728,7 +724,7 @@ class CutTrackPainter extends CustomPainter {
       _name(canvas, shownClipStripName(clip), box,
           ink: ink, gainDb: clip.gainDb, band: header, room: chips, from: from);
     }
-    _badges(canvas, clip, badges, ink);
+    _badges(canvas, clip, badges);
     canvas.restore();
 
     face.marks(canvas, box, label,
@@ -779,7 +775,7 @@ class CutTrackPainter extends CustomPainter {
           ..color = look.guide);
   }
 
-  void _badges(Canvas canvas, BridgeClip clip, List<(CutBadge, Rect)> badges, Color ink) {
+  void _badges(Canvas canvas, BridgeClip clip, List<(CutBadge, Rect)> badges) {
     for (final (kind, at) in badges) {
       if (kind != CutBadge.properties) {
         canvas.drawRRect(
@@ -788,8 +784,7 @@ class CutTrackPainter extends CustomPainter {
       }
       switch (kind) {
         case CutBadge.properties:
-          paintTimelineChevron(canvas, at.center,
-              openClips.contains('c:${clip.id}'), ink);
+          continue;
         case CutBadge.fx:
           final lit = clip.hasAppliedEffects && clip.fx;
           final text = nameOf('fx', lit ? look.m.ink : look.m.t.textDisabled);
@@ -885,9 +880,12 @@ class CutTrackPainter extends CustomPainter {
   /// then starts.
   double _glyph(Canvas canvas, BridgeClip clip, Rect box,
       {required Color ink, required double from, required bool sound,
-      double? band}) {
+      required bool overStrip, double? band}) {
+    if (overStrip && overClip.value != clip.id.toString()) return from;
     if (cutClipChevron(box, sound: sound) case final rect? when handles) {
-      _badges(canvas, clip, [(CutBadge.properties, rect)], ink);
+      paintTimelineChevron(canvas, rect.center,
+          openClips.contains('c:${clip.id}'), overStrip ? look.m.ink : ink,
+          outline: overStrip ? look.m.sunk : null);
       from = rect.right - box.left + 3;
     }
     if (clipHolds(clip)) {
