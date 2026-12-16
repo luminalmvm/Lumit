@@ -140,7 +140,7 @@ impl Realiser<'_> {
         source: wgpu::Texture,
         make: impl FnOnce(wgpu::Texture, Option<&Picture<'_>>) -> wgpu::Texture,
     ) -> wgpu::Texture {
-        let Some((flow, key)) = self.flow.zip(key).filter(|_| self.profiler.is_none()) else {
+        let Some((flow, key)) = self.flow.zip(key) else {
             return make(source, None);
         };
         let picture = |key| Picture {

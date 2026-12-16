@@ -73,11 +73,7 @@ impl Realiser<'_> {
                 output.textures.push(None);
                 continue;
             };
-            let key = self
-                .profiler
-                .is_none()
-                .then(|| reusable_matte(matte))
-                .flatten()
+            let key = reusable_matte(matte)
                 .map(|name| (name, matte.position.0.to_bits(), matte.position.1.to_bits()));
             if let Some((index, _)) = key
                 .and_then(|key| made.get(&key))

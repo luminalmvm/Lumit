@@ -59,12 +59,7 @@ impl super::Realiser<'_> {
     pub(super) fn prepare_sources(&self, layers: &[CompLayerDraw]) {
         use rayon::prelude::*;
 
-        if layers.len() < 2
-            || self
-                .profiler
-                .is_some_and(crate::profile::FrameProfiler::timing)
-            || crate::cancel::requested()
-        {
+        if layers.len() < 2 || crate::cancel::requested() {
             return;
         }
         let Some(flow) = self.flow.and_then(|f| f.try_borrow().ok()) else {

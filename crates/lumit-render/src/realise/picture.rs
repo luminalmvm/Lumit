@@ -342,9 +342,6 @@ impl Realiser<'_> {
             || !matches!(l.mattes.first(), None | Some(LayerInputDraw::Absent))
             || !paint.is_empty()
             || !l.flow_below.is_empty()
-            || self
-                .profiler
-                .is_some_and(crate::profile::FrameProfiler::timing)
         {
             return None;
         }
