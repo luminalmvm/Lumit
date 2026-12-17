@@ -90,51 +90,23 @@ SelectMode _selectModeFromKeyboard() {
 }
 
 
-/// A badge waiting on something: its word breathes slowly while [on], as the
-/// file can take a while and nothing else on the row moves. Still with motion
-/// turned down.
-class _Breathing extends StatefulWidget {
+class _ConversionBadge extends StatelessWidget {
   final bool on;
   final Widget child;
 
-  const _Breathing({required this.on, required this.child});
+  const _ConversionBadge({required this.on, required this.child});
 
   @override
-  State<_Breathing> createState() => _BreathingState();
-}
-
-class _BreathingState extends State<_Breathing>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _beat = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1100),
-  );
-  late final Animation<double> _opacity = _beat
-      .drive(CurveTween(curve: Curves.easeInOut))
-      .drive(Tween<double>(begin: 1, end: 0.5));
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final moves =
-        widget.on && ThemeScope.of(context).motion.level == AnimationLevel.all;
-    if (moves && !_beat.isAnimating) {
-      _beat.repeat(reverse: true);
-    } else if (!moves && _beat.isAnimating) {
-      _beat.value = 0;
-    }
+  Widget build(BuildContext context) {
+    if (!on || !loops(context)) return child;
+    final accent = ThemeScope.of(context).theme.accent;
+    return Stack(children: [
+      child,
+      Positioned(left: 0, right: 0, bottom: 0, height: 1,
+        child: Shimmer(base: accent.withValues(alpha: 0), highlight: accent,
+          child: ColoredBox(color: accent))),
+    ]);
   }
-
-  @override
-  void dispose() {
-    _beat.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => RepaintBoundary(
-        child: FadeTransition(opacity: _opacity, child: widget.child),
-      );
 }
 
 /// How wide [text] is on one line. Kept once measured, since rows ask on
@@ -933,7 +905,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
                       onTap: key.startsWith('stopped-')
                           ? widget.onConvertAgain
                           : widget.onStopBlender,
-                      child: _Breathing(
+                      child: _ConversionBadge(
                         on: key.startsWith('converting-'),
                         child: HouseBadge(
                           label: label,

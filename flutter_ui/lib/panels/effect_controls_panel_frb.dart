@@ -899,6 +899,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
               }
               final reveal = ThemeScope.of(context).motion.reveal;
               return AnimatedSwitcher(
+                transitionBuilder: revealSwap,
                 duration: reveal.duration,
                 reverseDuration: Duration.zero,
                 switchInCurve: reveal.curve,

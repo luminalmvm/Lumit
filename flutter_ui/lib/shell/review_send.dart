@@ -545,6 +545,7 @@ class _ReviewSendFaceState extends State<ReviewSendFace> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           AnimatedSwitcher(
+            transitionBuilder: revealSwap,
             duration: ThemeScope.of(context).motion.swap.duration,
             reverseDuration: Duration.zero,
             child: Text(
@@ -638,7 +639,7 @@ class _ReviewSendFaceState extends State<ReviewSendFace> {
               child: reviewLinkWell(t, review.url,
                   centred: true,
                   standIn: _copied ? l10n.reviewCopiedToClipboard : null,
-                  fade: scope.motion.swap.duration),
+                  swapDuration: scope.motion.swap.duration),
             ),
           ),
           const SizedBox(height: 18),
@@ -660,18 +661,19 @@ class _ReviewSendFaceState extends State<ReviewSendFace> {
 }
 
 /// A link's address, in mono, in a well of its own. [standIn] takes the
-/// address's place for a moment, fading over [fade].
+/// address's place for a moment, revealed over [swapDuration].
 Widget reviewLinkWell(LumitTheme t, String url,
         {bool centred = false,
         String? standIn,
-        Duration fade = Duration.zero}) =>
+        Duration swapDuration = Duration.zero}) =>
     Container(
       height: 26,
       alignment: centred ? Alignment.center : Alignment.centerLeft,
       padding: const EdgeInsets.symmetric(horizontal: 10),
       decoration: t.m.wellFace(),
       child: AnimatedSwitcher(
-        duration: fade,
+        transitionBuilder: revealSwap,
+        duration: swapDuration,
         reverseDuration: Duration.zero,
         child: standIn == null
             ? Text(

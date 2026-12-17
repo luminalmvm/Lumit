@@ -74,15 +74,12 @@ class _ViewLookTagState extends State<ViewLookTag> {
     return IgnorePointer(
       child: GlassChip(
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-          child: AnimatedOpacity(
+          child: AnimatedDefaultTextStyle(
             key: const ValueKey('viewer-look-tag'),
             duration: _changed ? Duration.zero : scope.motion.hoverOut.duration,
             curve: scope.motion.hoverOut.curve,
-            opacity: _changed ? 1 : 0.7,
-            child: Text(
-              widget.look,
-              style: t.caption.copyWith(color: t.textPrimary),
-            ),
+            style: t.caption.copyWith(color: _changed ? t.textPrimary : t.textSecondary),
+            child: Text(widget.look),
           ),
       ),
     );

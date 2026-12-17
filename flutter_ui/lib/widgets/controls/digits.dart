@@ -175,41 +175,29 @@ class _DigitsPainter extends CustomPainter {
       final way = moving.up ? 1.0 : -1.0;
       final box = Rect.fromLTWH(at * slot, 0, slot, size.height);
       final was = moving.was;
-      if (was != null && t < 0.6) {
-        final out = Curves.easeIn.transform(t / 0.6);
+      final arrived = spec.curve.transform(t).clamp(0.0, 1.0);
+      final travel = box.height + rise * em;
+      canvas.save();
+      canvas.clipRect(box);
+      if (was != null) {
         _draw(canvas, state._glyph(was), box,
-            dy: -way * rise * em * out,
-            scale: 1 - (1 - scale) * out,
-            alpha: 1 - out);
+            dy: -way * travel * arrived,
+            scale: 1 - (1 - scale) * arrived);
       }
-      final arrived = spec.curve.transform(t);
       _draw(canvas, state._glyph(text.codeUnitAt(at)), box,
-          dy: way * rise * em * (1 - arrived),
-          scale: scale + (1 - scale) * arrived,
-          alpha: 0.4 + 0.6 * Curves.easeOut.transform((t / 0.4).clamp(0, 1)));
+          dy: way * travel * (1 - arrived),
+          scale: scale + (1 - scale) * arrived);
+      canvas.restore();
     }
   }
 
   void _draw(Canvas canvas, TextPainter glyph, Rect box,
-      {required double dy, required double scale, required double alpha}) {
+      {required double dy, required double scale}) {
     final centre = box.center + Offset(0, dy);
     canvas.save();
     canvas.translate(centre.dx, centre.dy);
     canvas.scale(scale);
-    final faded = alpha < 0.995;
-    if (faded) {
-      canvas.saveLayer(
-        Rect.fromCenter(
-            center: Offset.zero,
-            width: glyph.width + 2,
-            height: glyph.height + 2),
-        Paint()
-          ..color = const Color(0x00000000)
-              .withValues(alpha: alpha.clamp(0.0, 1.0)),
-      );
-    }
     glyph.paint(canvas, Offset(-glyph.width / 2, -glyph.height / 2));
-    if (faded) canvas.restore();
     canvas.restore();
   }
 

@@ -734,7 +734,7 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
             height: fxKeyStripRulerHeight * open,
             child: ClipRect(
               child: Opacity(
-                opacity: open,
+                opacity: 0.9 + 0.1 * open,
                 child: OverflowBox(
                   alignment: Alignment.topCenter,
                   maxHeight: fxKeyStripRulerHeight,
@@ -819,7 +819,7 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
           width: width + inset,
           child: IgnorePointer(
             child: Opacity(
-              opacity: open,
+              opacity: 0.9 + 0.1 * open,
               child: DecoratedBox(
                 decoration: BoxDecoration(
                   color: t.surface0,
@@ -835,7 +835,7 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
             SizedBox(
               height: rulerHeight,
               child: Opacity(
-                opacity: open,
+                opacity: 0.9 + 0.1 * open,
                 child: Align(
                   alignment: Alignment.centerRight,
                   child: SizedBox(
@@ -861,7 +861,7 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
           width: width,
           child: IgnorePointer(
             child: Opacity(
-              opacity: open,
+              opacity: 0.9 + 0.1 * open,
               child: ClipRect(
                 child: _FxPlayhead(
                   playhead: ui.playheadFrame,

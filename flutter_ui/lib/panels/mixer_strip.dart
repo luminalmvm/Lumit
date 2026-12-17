@@ -495,9 +495,8 @@ class _MixerStripState extends State<MixerStrip> {
     );
   }
 
-  Widget _dim(Widget child) => AnimatedOpacity(
+  Widget _dim(Widget child) => Opacity(
         opacity: widget.silenced ? 0.45 : 1,
-        duration: ThemeScope.of(context).motion.mark.duration,
         child: child,
       );
 

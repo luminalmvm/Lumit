@@ -230,16 +230,12 @@ Widget _sortHeading(LumitTheme t, ProjectColumn column, ProjectColumn? sort,
         child: sort != column
             // A faint rule under the pointer, as a dialogue's tabs take: the
             // word comes built from the columns, so it cannot be lit itself.
-            ? DecoratedBox(
-                position: DecorationPosition.foreground,
-                decoration: BoxDecoration(
-                  border: Border(
-                    bottom: BorderSide(
-                        color: t.textMuted.withValues(alpha: lit)),
-                  ),
-                ),
-                child: word,
-              )
+            ? Stack(fit: StackFit.passthrough, children: [
+                word,
+                Positioned(left: 0, right: 0, bottom: 0, height: 1,
+                  child: EdgeReveal(progress: lit, edge: Alignment.centerLeft,
+                    child: ColoredBox(color: t.textMuted))),
+              ])
             : Stack(
                 clipBehavior: Clip.none,
                 fit: StackFit.passthrough,
