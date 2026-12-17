@@ -1,0 +1,83 @@
+import 'dart:math';
+
+import '../src/rust/api/cut/selection.dart';
+import 'comp_model.dart';
+
+int afterRemovals(int frame, Iterable<(int, int)> intervals) {
+  final sorted = intervals.toList()..sort((a, b) => a.$1.compareTo(b.$1));
+  var through = 0;
+  var removed = 0;
+  for (final (start, end) in sorted) {
+    if (start >= frame) break;
+    removed += max(0, min(frame, end) - max(start, through));
+    through = max(through, end);
+  }
+  return frame - removed;
+}
+
+int rippleFrame(int frame, int edge, int delta) =>
+    frame >= edge ? frame + delta : min(frame, edge + delta);
+
+int Function()? followRipple(
+    BridgeSelectionEdit action, CompModel model, int frame) {
+  Iterable<String> targets(Iterable<Object> clips, bool linked) {
+    final ids = clips.map((id) => id.toString());
+    return linked ? model.placements.links.expand(ids) : ids;
+  }
+
+  switch (action) {
+    case BridgeSelectionEdit_Delete(ripple: true, :final clips, :final linked):
+      final next = afterRemovals(frame, [
+        for (final id in targets(clips, linked))
+          if (model.placements[id]?.clip case final c?)
+            (c.startFrame, c.endFrame),
+      ]);
+      return () => next;
+    case BridgeSelectionEdit_Trim(
+        ripple: true,
+        :final clip,
+        :final startFrame,
+        :final endFrame
+      ):
+      final old = model.placements[clip.toString()]?.clip;
+      if (old == null || frame < old.startFrame) return null;
+      final next = rippleFrame(frame, old.endFrame, endFrame - old.endFrame);
+      return () => max(old.startFrame, next + old.startFrame - startFrame);
+    case BridgeSelectionEdit_Move(
+          copy: false,
+          :final clips,
+          :final linked,
+          :final how,
+          :final byFrames
+        )
+        when how.ripple:
+      int? first;
+      for (final id in targets(clips, linked)) {
+        final start = model.placements[id]?.clip.startFrame;
+        if (start != null && (first == null || start < first)) first = start;
+      }
+      if (first == null) return null;
+      final next = rippleFrame(frame, first, byFrames);
+      return () => next;
+    case BridgeSelectionEdit_Stretch(ripple: true, :final clips):
+      final spans = [
+        for (final id in clips)
+          if (model.placements[id.toString()]?.clip case final c?) c,
+      ]..sort((a, b) => b.startFrame.compareTo(a.startFrame));
+      for (final old in spans) {
+        if (frame < old.startFrame) continue;
+        return () {
+          final c = model.placements[old.id.toString()]?.clip;
+          if (c == null) return frame;
+          if (frame >= old.endFrame) return frame + c.endFrame - old.endFrame;
+          return c.startFrame +
+              (frame - old.startFrame) *
+                  (c.endFrame - c.startFrame) ~/
+                  (old.endFrame - old.startFrame);
+        };
+      }
+      return null;
+    default:
+      return null;
+  }
+}

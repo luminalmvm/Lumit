@@ -184,7 +184,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
               : [for (final track in tracks) track.entry.layer],
           ripple: ripple,
         ));
-    if (result == BridgeCutResult.done) ui.seekAfterEdit(from);
+    if (result == BridgeCutResult.done && ripple) ui.followEdit(from);
     _afterCut(result);
   }
 
@@ -415,7 +415,13 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     }
     if (paste.result == BridgeCutResult.nothing) return false;
     _afterCut(paste.result);
-    if (paste.result == BridgeCutResult.done) ui.seekAfterEdit(paste.endFrame);
+    if (paste.result == BridgeCutResult.done) {
+      if (ripple) {
+        ui.followEdit(rippleFrame(ui.playheadFrame.value, frame, paste.endFrame - frame));
+      } else {
+        ui.seekAfterEdit(paste.endFrame);
+      }
+    }
     return true;
   }
 

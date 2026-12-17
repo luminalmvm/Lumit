@@ -40,6 +40,7 @@ import 'package:lumit_flutter/panels/viewer_texture_controller.dart';
 import 'package:lumit_flutter/shell/about_window_frb.dart';
 import 'usage_data.dart';
 import 'timeline_selection.dart';
+import 'ripple_playhead.dart';
 import 'audio_plugin_editors.dart';
 import 'package:lumit_flutter/shell/live_endpoint_frb.dart';
 import 'package:lumit_flutter/shell/pop_out.dart'
@@ -4537,9 +4538,16 @@ class LumitUiState extends ChangeNotifier {
     return true;
   }
 
+  void followEdit(int frame) {
+    if (frame == playheadFrame.value) return;
+    final last = model.durationFrames - 1;
+    seekAfterEdit(frame.clamp(0, last < 0 ? 0 : last));
+  }
+
   bool commitClipEdit(BridgeSelectionEdit action, {int? revision}) {
     final comp = selectedComp;
     if (comp == null) return false;
+    final followHead = followRipple(action, model, playheadFrame.value);
     final response = comp.editSelection(action: action, revision: revision ?? model.heldRevision);
     final changed = _selectionResult(response);
     if (response.artwork case final copy?) {
@@ -4551,6 +4559,7 @@ class LumitUiState extends ChangeNotifier {
     final paths = selectedProperties.value;
     if (changed) _app.notifyDocumentChanged();
     model.refresh();
+    if (changed && followHead != null && selectedComp == comp) followEdit(followHead());
     if (response.copies.isNotEmpty && selectedComp == comp &&
         response.revision == model.heldRevision) {
       final follow = TimelineReplacements(response.copies, model.placements, playheadFrame.value);

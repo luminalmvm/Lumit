@@ -945,6 +945,12 @@ freeze** is on. In the Audio timeline the same row holds a sound clip.
 
 ## What a ripple moves
 
+The playhead follows the edit. Ripple delete an earlier clip and the playhead
+stays on the same frame of the later shot. Ripple trim the beginning of that
+shot and the playhead follows the change in its length. If the frame under the
+playhead is removed, it lands at the join. Undo and redo restore the corresponding
+playhead position.
+
 Right-click a layer header and turn off **Include in ripple** to keep music cues or
 graphics at their programme times while cutting other layers. Region ripple cut
 leaves that layer out of both the cut and the clipboard. You can still mix it,

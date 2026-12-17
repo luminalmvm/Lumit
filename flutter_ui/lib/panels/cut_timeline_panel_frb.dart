@@ -77,6 +77,7 @@ import '../state/settings.dart';
 import '../state/microphone.dart';
 import '../state/timecode.dart';
 import '../state/timeline_columns.dart';
+import '../state/ripple_playhead.dart';
 import '../state/tools.dart';
 import '../theme/motion.dart';
 import '../theme/theme.dart';
@@ -1222,7 +1223,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       if (copy) cutClipsCopiedIn = project;
       if (remove) {
         ui.cutTimeSelection.value = null;
-        if (ripple) ui.seekAfterEdit(range.start);
+        if (ripple) ui.followEdit(afterRemovals(ui.playheadFrame.value, [(range.start, range.end)]));
       }
     }
     if (remove) {
@@ -3444,10 +3445,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       final result = await scan.apply();
       if (!mounted) return;
       if (result == BridgeCutResult.done && ui.selectedComp == comp) {
-        final removed = spans.fold<int>(0, (total, s) =>
-            total + (frame - s.startFrame).clamp(0, s.endFrame - s.startFrame).toInt());
         ui.cutTimeSelection.value = null;
-        ui.seekAfterEdit(frame - removed);
+        ui.followEdit(afterRemovals(frame, spans.map((s) => (s.startFrame, s.endFrame))));
       }
       _afterCut(result);
     } catch (_) {
@@ -3489,8 +3488,20 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
             close,
             'ctl-menu-close-gap',
             l10n.cutCloseGap,
-            () => _afterCut(_cut(() =>
-                comp.cutCloseGap(layer: track.entry.layer, atFrame: frame))),
+            () {
+              final result = _cut(() => comp.cutCloseGap(layer: track.entry.layer, atFrame: frame));
+              if (result == BridgeCutResult.done) {
+                var start = 0;
+                for (final clip in track.clips) {
+                  if (clip.startFrame > frame) {
+                    ui.followEdit(afterRemovals(ui.playheadFrame.value, [(start, clip.startFrame)]));
+                    break;
+                  }
+                  start = max(start, clip.endFrame);
+                }
+              }
+              _afterCut(result);
+            },
             enabled: isGap),
         const MenuDivider(),
         if (!widget.audio) ...cutInsertRows(context, ui, comp,
