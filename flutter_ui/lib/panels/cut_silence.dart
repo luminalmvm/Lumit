@@ -137,7 +137,9 @@ class _SilenceDialogState extends State<_SilenceDialog> {
     Widget field(String label, double value, double low, double high,
         ValueChanged<double> change,
         {bool db = false}) {
-      void set(double next) {
+      final step = db ? 0.1 : 0.01;
+      void set(num input) {
+        final next = ((input / step).round() * step).clamp(low, high);
         if (next == value) return;
         setState(() {
           change(next);
@@ -156,7 +158,7 @@ class _SilenceDialogState extends State<_SilenceDialog> {
                           value: value,
                           min: low,
                           max: high,
-                          step: db ? 1 : 0.01,
+                          step: step,
                           showValue: false,
                           width: width.maxWidth,
                           onChanged: set,
@@ -168,9 +170,12 @@ class _SilenceDialogState extends State<_SilenceDialog> {
                   value: value,
                   min: low,
                   max: high,
-                  decimals: db ? 0 : 2,
+                  speed: step,
+                  decimals: db ? 1 : 2,
                   suffix: db ? l10n.unitSymbolDb : l10n.unitSymbolSeconds,
-                  onChanged: (v) => set(v.toDouble().clamp(low, high)),
+                  stageLive: false,
+                  onChangeLive: set,
+                  onChanged: set,
                 )),
           ]),
           labelColumn: 140,
