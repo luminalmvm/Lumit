@@ -107,24 +107,24 @@ impl Edit<'_> {
                 lanes.extend(look.map(|look| ((sound, lane), look, None)));
             }
         }
-        let Some(&((lead_sound, lead_lane), ..)) = lanes.first() else {
+        if lanes.is_empty() {
             return Err(BridgeCutResult::Nothing.into());
-        };
+        }
         let of_kind = |sound: bool| -> Vec<usize> {
             let kind = |r: &usize| self.rows[*r].audio_only == sound;
             (0..self.rows.len()).filter(kind).collect()
         };
         let (pictures, sounds) = (of_kind(false), of_kind(true));
-        // The target is for the top-most picture clip, or the top-most sound
-        // clip when no picture was copied: its place among rows of that kind.
         let target = match target {
             Some(layer) => {
                 let r = self.row_of(layer.id()).ok_or(BridgeError::NotSequence)?;
-                if self.rows[r].audio_only != lead_sound {
-                    return Err(BridgeCutResult::WrongLayer.into());
-                }
-                let rows = if lead_sound { &sounds } else { &pictures };
-                rows.iter().position(|o| *o == r)
+                let sound = self.rows[r].audio_only;
+                let lane = lanes
+                    .iter()
+                    .find_map(|((kind, lane), ..)| (*kind == sound).then_some(*lane))
+                    .ok_or(BridgeCutResult::WrongLayer)?;
+                let rows = if sound { &sounds } else { &pictures };
+                rows.iter().position(|o| *o == r).map(|to| (sound, lane, to))
             }
             None => None,
         };
@@ -134,7 +134,7 @@ impl Edit<'_> {
             *landing = match target {
                 // As a move chooses rows: the lanes of the lead clip's kind
                 // cross as many layers as it does, and the rest keep theirs.
-                Some(to) if *sound == lead_sound => rows.get(*lane - lead_lane + to).copied(),
+                Some((kind, lead, to)) if *sound == kind => rows.get(*lane - lead + to).copied(),
                 Some(_) => rows.get(*lane).copied(),
                 // As a placed clip chooses them: a sound lane takes the first
                 // sound layer with room, below the one the lane above took,
