@@ -67,7 +67,7 @@ import 'timeline_extras_frb.dart'
         showMenuAt;
 import 'timeline_key_block_frb.dart' show LaneKeysPainter;
 import 'timeline_key_lane_frb.dart' show KeyLane, keyMenuRows, keyMenuWidth;
-import 'timeline_metrics_frb.dart' show keyShapeOf, laneKeyHalf, ClipKeyRange;
+import 'timeline_metrics_frb.dart' show keyShapeOf, laneKeyHalf;
 
 const double fxKeyStripMinWidth = 120;
 const double fxKeyStripDefaultWidth = 220;
@@ -148,8 +148,7 @@ class FxKeyStripScope extends InheritedWidget {
     final frames = <double>{
       for (final lane in _host._lanes.values)
         for (final key in rowKeysOf(lane.scalars))
-          if (_host.widget.range?.visible(laneKeyFrame(key, fps)) != false)
-            laneKeyFrame(key, fps) + shift,
+          laneKeyFrame(key, fps) + shift,
     };
     return [
       for (final target in targets)
@@ -284,10 +283,7 @@ class FxKeyStripHost extends StatefulWidget {
   final Panel panel;
   final Widget child;
 
-  final ClipKeyRange? range;
-
   const FxKeyStripHost({
-    this.range,
     super.key,
     required this.spanStart,
     required this.spanFrames,
@@ -386,16 +382,6 @@ class _FxKeyStripHostState extends State<FxKeyStripHost>
         ..add(id);
     }
     _publish();
-  }
-
-  @override
-  void didUpdateWidget(FxKeyStripHost oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.range?.revealed != widget.range?.revealed ||
-        oldWidget.spanStart != widget.spanStart ||
-        oldWidget.spanFrames != widget.spanFrames) {
-      _deselectAll();
-    }
   }
 
   void _deselectAll() {
@@ -1257,7 +1243,6 @@ class _FxKeyLaneState extends State<FxKeyLane> {
     int? best;
     var span = 6.0 + 1e-9;
     for (var i = 0; i < keys.length; i++) {
-      if (scope._host.widget.range?.visible(laneKeyFrame(keys[i], scope.fps)) == false) continue;
       final d =
           (scope.axis.xOf(laneKeyFrame(keys[i], scope.fps) + scope.shift) - dx)
               .abs();
@@ -1318,7 +1303,6 @@ class _FxKeyLaneState extends State<FxKeyLane> {
                 onPointerCancel: (_) => _down = null,
                 child: KeyLane(
                 rowId: widget.rowKey,
-                range: scope._host.widget.range,
                 keys: keys,
                 axis: scope.axis,
                 fps: scope.fps,
@@ -1360,18 +1344,11 @@ class FxKeySummaryLane extends StatelessWidget {
       return const SizedBox.shrink();
     }
     final t = ThemeScope.of(context).theme;
-    final range = scope._host.widget.range;
-    final frames = [for (final k in keys) laneKeyFrame(k, scope.fps) + scope.shift];
-    final outside = {
-      if (range != null)
-        for (final (i, frame) in frames.indexed)
-          if (!range.inside(frame - scope.shift)) i,
-    };
     return CustomPaint(
       painter: LaneKeysPainter(
-        frames: frames,
-        outside: outside,
-        hidden: range?.revealed == true ? const {} : outside,
+        frames: [
+          for (final k in keys) laneKeyFrame(k, scope.fps) + scope.shift,
+        ],
         selected: const {},
         axis: scope.axis,
         colour: t.animated,

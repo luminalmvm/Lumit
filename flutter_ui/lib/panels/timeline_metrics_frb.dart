@@ -224,17 +224,6 @@ double zoomNudged(double zoom,
     (inward ? zoom * zoomKeyStep : zoom / zoomKeyStep)
         .clamp(1.0, maxZoom < 1 ? 1.0 : maxZoom);
 
-class ClipKeyRange {
-  final BridgeClip clip;
-  final bool revealed;
-
-  const ClipKeyRange(this.clip, this.revealed);
-
-  bool inside(num frame) =>
-      frame >= clip.startFrame - 1e-7 && frame < clip.endFrame - 1e-7;
-  bool visible(num frame) => revealed || inside(frame);
-}
-
 /// One layer as **both halves of the table see it**: the rows it shows, the
 /// room an open Sequence view wants, and the height those come to.
 ///
@@ -247,24 +236,6 @@ class ClipKeyRange {
 /// other, and nothing would say so. Decided once here, the halves can differ in
 /// what they draw but not in what a layer *is*.
 class LayerRow {
-  final Map<String, BridgeClip> placements;
-  final UuidValue? outsideKeys;
-
-  ClipKeyRange? rangeOf(LayerFoldRow row) {
-    if (placements.isEmpty) return null;
-    final clip = artwork[row]?.placement.clip ?? presentation[row]?.clip ??
-        placements[pathOf(row).split('/').first];
-    return clip == null ? null : ClipKeyRange(clip, outsideKeys == clip.id);
-  }
-
-  Iterable<double> visibleFrames(LayerFoldRow row, double fps) sync* {
-    final range = rangeOf(row);
-    for (final key in keysOf(row)) {
-      final frame = laneKeyFrame(key, fps);
-      if (range == null || range.visible(frame)) yield frame;
-    }
-  }
-
   final BridgeLayerEntry entry;
 
   /// The layer's id as a string, which is the key everything else is filed
@@ -302,7 +273,7 @@ class LayerRow {
     if (lane == null) return row;
     for (final part in lane) {
       final clip = presentation[part]?.clip;
-      if (clip != null && ClipKeyRange(clip, false).inside(frame)) return part;
+      if (clip != null && frame >= clip.startFrame && frame < clip.endFrame) return part;
     }
     return null;
   }
@@ -326,17 +297,6 @@ class LayerRow {
     if (binding == null) return foldRowPath(id, row);
     return binding.placement.propertyPath(
         foldRowPath(binding.layer.internallayerId.toString(), row));
-  }
-
-  List<BridgeKeyframe> summaryOf(FoldGroupRow row, double fps) {
-    final keys = keysOnProgramme(row, keysOfRows(row.inside));
-    if (keys.isEmpty) return keys;
-    final range = rangeOf(row);
-    if (range == null) return keys;
-    return [
-      for (final key in keys)
-        if (range.visible(laneKeyFrame(key, fps))) key,
-    ];
   }
 
   List<BridgeKeyframe> keysOf(LayerFoldRow row) =>
@@ -417,8 +377,6 @@ class LayerRow {
     required this.foldRows,
     this.artwork = const {},
     this.presentation = const {},
-    this.placements = const {},
-    this.outsideKeys,
     this.openClips = const {},
     this.shared = const {},
     required this.rowHeight,
@@ -520,7 +478,6 @@ bool hasTimelineClips(BridgeLayerEntry entry) => entry.info.clips.isNotEmpty;
 /// wider filters. [compWidth]/[compHeight] ride along for the widest of them,
 /// which is the only one that needs to know where an unmoved layer sits.
 List<LayerRow> layerRows({
-  UuidValue? outsideKeys,
   required List<BridgeLayerEntry> layers,
   required Set<String> open,
   required double rowHeight,
@@ -636,10 +593,6 @@ List<LayerRow> layerRows({
       foldRows: list.rows,
       artwork: list.artwork,
       presentation: list.presentation,
-      placements: clips.isEmpty ? const {} : {
-        for (final clip in clips) clipFoldPrefix(clip.id): clip,
-      },
-      outsideKeys: outsideKeys,
       openClips: list.openClips,
       shared: list.shared,
       // Only for a shut layer: an open one shows the real thing.

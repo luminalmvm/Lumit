@@ -8,8 +8,6 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/effect/dynamic_side.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import '../l10n/strings.dart';
-import 'package:provider/provider.dart';
-import '../state/ui_state.dart';
 import '../state/staged_edit.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -102,10 +100,7 @@ class KeyLane extends StatefulWidget {
   final List<List<String>> Function()? staggerUnits;
   final VoidCallback onChanged;
 
-  final ClipKeyRange? range;
-
   const KeyLane({
-    this.range,
     super.key,
     this.entry,
     this.row,
@@ -154,67 +149,6 @@ class _KeyLaneState extends State<KeyLane> {
   /// x-sorted except while a stretch carries a subset; a drag in flight owns
   /// the pointer, so nothing resolves against the moved marks anyway.
   List<double> _xs = const [];
-  List<int>? _indices;
-
-  void _toggleOutside() {
-    final range = widget.range;
-    if (range == null) return;
-    final ui = context.read<LumitUiState>();
-    final clip = range.clip;
-    if (ui.model.placement(clip.id.toString()) == null) return;
-    ui.selectTimelineClips({clip.id.toString()}, primary: clip.id.toString());
-    ui.outsideKeys.value = range.revealed ? null : clip.id;
-  }
-
-  @override
-  void didUpdateWidget(KeyLane oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final range = widget.range;
-    if (range == null || range.revealed || oldWidget.range?.clip.id != range.clip.id ||
-        oldWidget.rowId != widget.rowId || widget.keys.isEmpty ||
-        oldWidget.range?.clip.startFrame != range.clip.startFrame ||
-        oldWidget.range?.clip.endFrame != range.clip.endFrame ||
-        identical(oldWidget.keys, widget.keys)) {
-      return;
-    }
-    final old = oldWidget.keys;
-    Set<Object>? previous;
-    for (final (i, key) in widget.keys.indexed) {
-      if (range.inside(laneKeyFrame(key, widget.fps)) ||
-          i < old.length && key.time == old[i].time) {
-        continue;
-      }
-      previous ??= {for (final k in old) k.time};
-      if (previous.contains(key.time)) continue;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted || widget.range?.clip.id != range.clip.id) return;
-        final ui = context.read<LumitUiState>();
-        if (ui.cutClip.value?.clip == range.clip.id) ui.outsideKeys.value = range.clip.id;
-      });
-      break;
-    }
-  }
-
-  Widget _edge(double frame, bool before, LumitTheme t) {
-    final revealed = widget.range!.revealed;
-    return Positioned(
-      key: ValueKey(('clip-edge', widget.rowId, before)),
-      left: widget.axis.xOf(frame + widget.barShift) - (before ? 0 : 14),
-      top: 0, bottom: 0, width: 14,
-      child: LumitTooltip(
-        message: revealed ? l10n.hideOutsideClipKeys : l10n.showOutsideClipKeys,
-        child: MouseRegion(cursor: SystemMouseCursors.click, child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: _toggleOutside,
-          child: Center(child: RotatedBox(
-            quarterTurns: before != revealed ? 2 : 0,
-            child: Text('›', style: t.body.copyWith(
-                color: revealed ? t.textPrimary : t.animated, fontSize: 16)),
-          )),
-        )),
-      ),
-    );
-  }
 
   /// The dense strip's hovered key, feeding the painter directly
   /// ([LaneKeysPainter.hoverOf]) so a hover crossing thousands of marks
@@ -339,18 +273,10 @@ class _KeyLaneState extends State<KeyLane> {
         best = i;
       }
     }
-    return best == null ? null : _indices?[best] ?? best;
+    return best;
   }
 
   void _beginKeyDrag(int i) {
-    if (widget.range case final range?) {
-      final ui = context.read<LumitUiState>();
-      final clip = range.clip;
-      if (ui.cutClip.value?.clip != clip.id) {
-        final placement = ui.model.placement(clip.id.toString());
-        if (placement != null) ui.selectTimelineClip(placement.entry.layer, clip.id);
-      }
-    }
     final keyboard = HardwareKeyboard.instance;
     // Read at the gesture's **start**, because the modifier decides what the
     // gesture means when it begins.
@@ -530,31 +456,7 @@ class _KeyLaneState extends State<KeyLane> {
     // same question twice and leave the indicator depending on which of the
     // two calls ran last.
     final frames = [for (var i = 0; i < widget.keys.length; i++) _frameOf(i)];
-    final range = widget.range;
-    final outside = <int>{};
-    final hidden = <int>{};
-    var before = false;
-    var after = false;
-    if (range != null) {
-      for (final (i, frame) in frames.indexed) {
-        final time = frame - widget.barShift;
-        if (range.inside(time)) continue;
-        outside.add(i);
-        if (time < range.clip.startFrame) {
-          before = true;
-        } else {
-          after = true;
-        }
-        if (!range.revealed && _dragging != i &&
-            !range.inside(laneKeyFrame(widget.keys[i], widget.fps))) {
-          hidden.add(i);
-        }
-      }
-    }
-    _indices = hidden.isEmpty ? null : [
-      for (var i = 0; i < frames.length; i++) if (!hidden.contains(i)) i,
-    ];
-    _xs = [for (final (i, f) in frames.indexed) if (!hidden.contains(i)) widget.axis.xOf(f)];
+    _xs = [for (final f in frames) widget.axis.xOf(f)];
     final caught = _caught;
     final dragging = _dragging;
     final dense = widget.keys.length > keyLaneSlotBudget;
@@ -578,10 +480,6 @@ class _KeyLaneState extends State<KeyLane> {
           child: CustomPaint(
             painter: LaneKeysPainter(
               frames: frames,
-              hidden: hidden,
-              outside: outside,
-              edges: range == null ? null : (
-                range.clip.startFrame + widget.barShift, range.clip.endFrame + widget.barShift),
               selected: {
                 for (var i = 0; i < widget.keys.length; i++)
                   if (widget.selectedKeys.contains('${widget.rowId}#$i')) i,
@@ -604,8 +502,6 @@ class _KeyLaneState extends State<KeyLane> {
             ),
           ),
         ),
-        if (before) _edge(range!.clip.startFrame.toDouble(), true, t),
-        if (after) _edge(range!.clip.endFrame.toDouble(), false, t),
         if (caught != null)
           Positioned(
             key: const ValueKey<String>('tl-lane-snap-caught'),
@@ -661,7 +557,7 @@ class _KeyLaneState extends State<KeyLane> {
           )
         else
           for (var i = 0; i < widget.keys.length; i++)
-            if (!hidden.contains(i)) Positioned(
+            Positioned(
               key: ValueKey<String>('tl-key-slot-${widget.rowId}#$i'),
               left: widget.axis.xOf(frames[i]) - 6,
               top: 0,

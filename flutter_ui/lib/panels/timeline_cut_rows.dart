@@ -203,7 +203,6 @@ class TimelineProperties {
 
   void revealPickedClips(RevealFilter? filter, {String? action}) {
     final ids = _pickedClipIds;
-    if (filter == null) _ui.outsideKeys.value = null;
     final comp = _ui.selectedComp;
     final primary = _ui.cutClip.value;
     if (primary != null) holdHeader?.call('${primary.layer.internallayerId}', null, reveal: true);
@@ -403,9 +402,6 @@ class TimelineProperties {
     }
     final picked = _ui.timelineClipIds.value.contains(id.toString())
         ? _byLayer(_pickedClipIds.map((id) => 'c:$id'))[layer] : null;
-    if (!opening && (picked ?? {path}).contains('c:${_ui.outsideKeys.value}')) {
-      _ui.outsideKeys.value = null;
-    }
     _panel._setClipsOpen(picked ?? {path}, opening);
     _inspect(_disclosed);
   }
@@ -500,7 +496,6 @@ class TimelineProperties {
         rowHeight: height,
         hasAudio: _ui.model.media.audioLayers,
       audioOnly: _ui.model.media.audioOnly,
-        outsideKeys: _ui.outsideKeys.value,
         cutClips: clips,
       clipArtwork: _panel._clipBindingFor,
         cutClipReveal: clipReveal,
@@ -562,10 +557,11 @@ class TimelineProperties {
           if (track.mayHaveClipKeys)
             for (final clip in track.clips)
               for (final local in track.clipKeyFrames(clip, fps))
-                SnapTarget(
-                  local + (track.sound ? clip.startFrame : clip.startExact),
-                  SnapKind.keyframe, layerId: track.id, clipId: clip.id.toString(),
-                ),
+                if (local >= 0 && local <= clip.endFrame - clip.startFrame)
+                  SnapTarget(
+                    local + (track.sound ? clip.startFrame : clip.startExact),
+                    SnapKind.keyframe, layerId: track.id, clipId: clip.id.toString(),
+                  ),
         ],
       };
     }
@@ -574,9 +570,9 @@ class TimelineProperties {
       for (final frame in masterFrames) SnapTarget(frame, SnapKind.keyframe),
       for (final r in _rows.values)
         for (final row in r.laneRows)
-          for (final frame in r.visibleFrames(row, fps))
-            SnapTarget(frame, SnapKind.keyframe,
-                layerId: r.id, clipId: r.rangeOf(row)?.clip.id.toString()),
+          for (final k in r.keysOf(row))
+            SnapTarget(laneKeyFrame(k, fps), SnapKind.keyframe,
+                layerId: r.id, clipId: r.artwork[row]?.target.clip.toString()),
     };
     if (!identical(_keyBase, timeline) || !setEquals(_lastKeys, keys)) {
       _keyBase = timeline;
@@ -644,7 +640,6 @@ class TimelineProperties {
         if (artwork?.info.switches.locked == true) continue;
         final path = layer.pathOf(row);
         final keys = layer.keysOf(row);
-        final range = layer.rangeOf(row);
         final top = _propertyTops[layer.id]![index];
         final height = rowHeight(layer.id, row);
         if (box != null &&
@@ -654,7 +649,6 @@ class TimelineProperties {
         for (final (i, key) in keys.indexed) {
           if (selected != null && !selected.contains('$path#$i')) continue;
           final frame = laneKeyFrame(key, _ui.model.fps);
-          if (range?.visible(frame) == false) continue;
           if (box != null &&
               (axis!.xOf(frame) < box.left || axis.xOf(frame) > box.right)) {
             continue;
@@ -790,11 +784,6 @@ class TimelineProperties {
     final path = layer.pathOf(row);
     final artwork = layer.artwork[row]?.placement;
     final (n, d) = _ui.model.fpsExact;
-    if (row is FoldGroupRow) {
-      final keys = layer.summaryOf(row, _ui.model.heldFps);
-      if (keys.isEmpty) return const SizedBox.shrink();
-      return KeySummary(keys: keys, fps: _ui.model.heldFps, shift: 0, axis: axis);
-    }
     if (row is FoldSendRow && artwork == null) {
       final comp = _ui.selectedComp;
       final lane = AutomationLane(
@@ -836,7 +825,6 @@ class TimelineProperties {
         entry: artwork?.entry ?? layer.entry,
         row: row,
         rowId: path,
-        range: layer.rangeOf(row),
         keys: layer.keysOf(row),
         axis: axis,
         fps: _ui.model.fps,
