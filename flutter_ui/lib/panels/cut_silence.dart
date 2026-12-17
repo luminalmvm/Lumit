@@ -8,20 +8,24 @@ import '../src/rust/api/composition.dart';
 import '../src/rust/api/cut/silence.dart';
 import '../src/rust/api/cut/transcript.dart';
 import '../src/rust/api/layer.dart';
+import '../state/settings.dart' show SilenceOptions;
 import '../widgets/controls.dart';
 import '../widgets/escape_ladder.dart';
 
 typedef SilencePreview = ({Set<String> clips, List<BridgeFrameSpan> spans});
 
-Future<SilenceScan?> showSilenceDialog(
+typedef SilenceCut = ({SilenceScan scan, SilenceOptions options});
+
+Future<SilenceCut?> showSilenceDialog(
     BuildContext context,
     CompositionReference comp,
     List<BridgeClip> audio,
     double fps,
+    SilenceOptions options,
     ValueChanged<SilencePreview> preview,
     ValueChanged<VoidCallback> onOpen) {
   final ids = {for (final c in audio) c.id.toString()};
-  return showLumitModal<SilenceScan>(
+  return showLumitModal<SilenceCut>(
     context: context,
     modeless: true,
     builder: (close) {
@@ -29,6 +33,7 @@ Future<SilenceScan?> showSilenceDialog(
       return _SilenceDialog(
         open: () => comp.scanSilence(clips: [for (final c in audio) c.id]),
         fps: fps,
+        options: options,
         preview: (spans) => preview((clips: ids, spans: spans)),
         close: close,
       );
@@ -40,11 +45,13 @@ class _SilenceDialog extends StatefulWidget {
   final Future<SilenceScan> Function() open;
   final double fps;
   final ValueChanged<List<BridgeFrameSpan>> preview;
-  final ValueChanged<SilenceScan?> close;
+  final SilenceOptions options;
+  final ValueChanged<SilenceCut?> close;
 
   const _SilenceDialog(
       {required this.open,
       required this.fps,
+      required this.options,
       required this.preview,
       required this.close});
 
@@ -61,10 +68,10 @@ class _SilenceDialogState extends State<_SilenceDialog> {
   int _revision = 0;
   int _count = 0;
   int _removed = 0;
-  double _threshold = -40;
-  double _minimum = 0.4;
-  double _before = 0.08;
-  double _after = 0.12;
+  late double _threshold = widget.options.threshold;
+  late double _minimum = widget.options.minimum;
+  late double _before = widget.options.before;
+  late double _after = widget.options.after;
 
   @override
   void initState() {
@@ -213,7 +220,11 @@ class _SilenceDialogState extends State<_SilenceDialog> {
             label: l10n.cutSilenceApply,
             onPressed: _count == 0 || _busy || _failed
                 ? null
-                : () => widget.close(_scan)),
+                : () => widget.close((
+                      scan: _scan!,
+                      options: (threshold: _threshold, minimum: _minimum,
+                          before: _before, after: _after),
+                    ))),
       ]),
     ]);
   }

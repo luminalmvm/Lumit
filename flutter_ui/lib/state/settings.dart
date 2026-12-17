@@ -431,6 +431,7 @@ class InterfaceSettings {
   /// Mouse drags in the Cut timeline the way Vegas has them: Ctrl drags a
   /// copy or stretches an edge, Alt slips, Ctrl+Alt slides, and Shift holds
 
+  SilenceOptions cutSilence;
   double cutHeadWidth;
   double? cutVideoFraction;
 
@@ -665,6 +666,7 @@ class InterfaceSettings {
     this.retimeRampInSeconds = false,
     this.retimeRampEase = 'linear',
     this.cutFreezeKeepsSound = false,
+    this.cutSilence = defaultSilenceOptions,
     this.cutHeadWidth = 180,
     this.cutVideoFraction,
     this.quantiseSound = true,
@@ -742,6 +744,13 @@ class InterfaceSettings {
         'retime_ramp_in_seconds': retimeRampInSeconds,
         'retime_ramp_ease': retimeRampEase,
         'cut_freeze_keeps_sound': cutFreezeKeepsSound,
+        if (cutSilence != defaultSilenceOptions)
+          'cut_silence': {
+            'threshold_db': cutSilence.threshold,
+            'minimum': cutSilence.minimum,
+            'before': cutSilence.before,
+            'after': cutSilence.after,
+          },
         'cut_head_width': cutHeadWidth,
         if (cutVideoFraction != null) 'cut_video_fraction': cutVideoFraction,
         'quantise_sound': quantiseSound,
@@ -843,6 +852,7 @@ class InterfaceSettings {
         retimeRampInSeconds: j['retime_ramp_in_seconds'] as bool? ?? false,
         retimeRampEase: j['retime_ramp_ease'] as String? ?? 'linear',
         cutFreezeKeepsSound: j['cut_freeze_keeps_sound'] as bool? ?? false,
+        cutSilence: _silenceOptions(j['cut_silence']),
         cutHeadWidth: (j['cut_head_width'] as num?)?.toDouble() ?? 180,
         cutVideoFraction: (j['cut_video_fraction'] as num?)?.toDouble().clamp(0, 1),
         quantiseSound: j['quantise_sound'] as bool? ?? true,
@@ -959,4 +969,21 @@ class InterfaceSettings {
         labelCase: LabelCase.values.asNameMap()[j['label_case']] ??
             LabelCase.sentence,
       );
+}
+
+typedef SilenceOptions = ({double threshold, double minimum, double before, double after});
+const SilenceOptions defaultSilenceOptions = (threshold: -40, minimum: .4, before: .08, after: .12);
+
+SilenceOptions _silenceOptions(Object? value) {
+  if (value is! Map) return defaultSilenceOptions;
+  double read(String key, double low, double high, double fallback) {
+    final n = value[key];
+    return n is num && n.isFinite ? n.toDouble().clamp(low, high) : fallback;
+  }
+  return (
+    threshold: read('threshold_db', -80, -1, defaultSilenceOptions.threshold),
+    minimum: read('minimum', .01, 5, defaultSilenceOptions.minimum),
+    before: read('before', 0, 1, defaultSilenceOptions.before),
+    after: read('after', 0, 1, defaultSilenceOptions.after),
+  );
 }

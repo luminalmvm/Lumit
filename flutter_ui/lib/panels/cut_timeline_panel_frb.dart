@@ -3477,7 +3477,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       if (!model.holds(comp, revision)) _closeSilence?.call();
     }
     model.addListener(checkSource);
-    final scan = await showSilenceDialog(context, comp, audio, model.fps,
+    final cut = await showSilenceDialog(context, comp, audio, model.fps, _settings.cutSilence,
         (preview) {
       if (mounted && _closeSilence != null) _silence.value = preview;
     }, (cancel) {
@@ -3492,13 +3492,17 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     if (!mounted) return;
     final spans = _silence.value?.spans;
     _silence.value = null;
-    if (scan == null || spans == null || spans.isEmpty ||
+    if (cut == null || spans == null || spans.isEmpty ||
         !model.holds(comp, revision)) {
       return;
     }
     final frame = ui.playheadFrame.value;
     try {
-      final result = await scan.apply();
+      final result = await cut.scan.apply();
+      if (result == BridgeCutResult.done && ui.workspace.interface.cutSilence != cut.options) {
+        ui.workspace.interface.cutSilence = cut.options;
+        ui.workspace.settingsChanged();
+      }
       if (!mounted) return;
       if (result == BridgeCutResult.done && ui.selectedComp == comp) {
         ui.cutTimeSelection.value = null;
