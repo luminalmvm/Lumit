@@ -119,7 +119,6 @@ fn the_default_gives_the_timeline_l_and_leaves_the_shuttle_elsewhere() {
         "O",
         ",",
         ".",
-        "Mod+X",
         "B",
         "N",
         "Mod+K",
@@ -303,23 +302,25 @@ fn cut_cursor_migration_keeps_custom_chords_and_recognizes_the_old_vegas_preset(
 }
 
 #[test]
-fn region_ripple_cut_is_independent_of_global_cut_and_survives_rebinding() {
+fn region_edits_follow_the_selection_bindings_after_upgrade() {
     let mut km = default_keymap();
-    let action: ActionId = "cut.region.ripple_cut".into();
-    assert_eq!(km.lookup(KeyContext::Cut, &chord("Mod+X")), Some(&action));
-    km.rebind_action(KeyContext::Cut, &action, chord("Alt+F8"));
-    let km = with_new_defaults(km);
+    km.bind(
+        KeyContext::Cut,
+        chord("Mod+X"),
+        "cut.region.ripple_cut".into(),
+    );
+    km.bind(KeyContext::Cut, chord("Alt+F8"), "cut.extract".into());
+    let mut km = with_new_defaults(km);
     assert_eq!(
         km.lookup(KeyContext::Cut, &chord("Mod+X")),
         Some(&"edit.cut".into())
     );
-    assert_eq!(km.lookup(KeyContext::Cut, &chord("Alt+F8")), Some(&action));
-    let mut km = km;
-    km.unbind_action(KeyContext::Cut, &action);
-    assert_eq!(
-        with_new_defaults(km).binding_for(KeyContext::Cut, &action),
-        None
-    );
+    let ripple: ActionId = "cut.delete.ripple".into();
+    assert_eq!(km.lookup(KeyContext::Cut, &chord("Alt+F8")), Some(&ripple));
+    km.rebind_action(KeyContext::Cut, &ripple, chord("Mod+X"));
+    let km = with_new_defaults(km);
+    assert_eq!(km.lookup(KeyContext::Cut, &chord("Mod+X")), Some(&ripple));
+    assert!(km.lookup(KeyContext::Cut, &chord("Alt+F8")).is_none());
 }
 
 #[test]

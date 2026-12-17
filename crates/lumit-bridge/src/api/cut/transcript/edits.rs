@@ -64,17 +64,12 @@ impl Edit<'_> {
     pub(in crate::api::cut) fn held_spans(
         &self,
         spans: &[(Rational, Rational)],
-        ripple: bool,
+        include: impl Fn(&Row) -> bool,
     ) -> Cut<Vec<Held>> {
         let mut held: Vec<Held> = Vec::new();
         let mut at = Rational::ZERO;
         for (excerpt, (start, end)) in spans.iter().enumerate() {
-            for (r, row) in self
-                .rows
-                .iter()
-                .enumerate()
-                .filter(|(_, row)| !row.locked && (!ripple || row.ripples()))
-            {
+            for (r, row) in self.rows.iter().enumerate().filter(|(_, row)| include(row)) {
                 let lane = self.rows[..r]
                     .iter()
                     .filter(|o| o.audio_only == row.audio_only)
@@ -130,7 +125,7 @@ impl Edit<'_> {
         if still || spans.is_empty() || spans.iter().any(|(a, b)| *a < to && to < *b) {
             return Err(BridgeCutResult::Nothing.into());
         }
-        let held = self.held_spans(&spans, true)?;
+        let held = self.held_spans(&spans, Row::ripples)?;
         let mut at = to;
         if !copy {
             self.take_spans(&spans, true)?;

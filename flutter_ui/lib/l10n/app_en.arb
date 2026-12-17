@@ -7811,13 +7811,9 @@
   "@keyTurnQuantiseToFramesOnOrOff": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut."
   },
-  "keyLiftTheWorkArea": "Lift the work area",
-  "@keyLiftTheWorkArea": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut. An editing term: delete the clips inside the work area and leave the gap."
-  },
-  "keyExtractTheWorkArea": "Extract the work area",
-  "@keyExtractTheWorkArea": {
-    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. A Cut timeline shortcut. An editing term: delete the clips inside the work area and close the gap."
+  "keyLiftSelection": "Lift selection",
+  "@keyLiftSelection": {
+    "description": "Settings → Keymap: what a shortcut does, in the table’s left column. NLE timeline shortcut to remove the selected time or clips and leave a gap even with auto ripple on."
   },
   "keyMatchFrame": "Match frame",
   "@keyMatchFrame": {

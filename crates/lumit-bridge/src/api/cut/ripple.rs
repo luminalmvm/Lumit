@@ -1,12 +1,26 @@
 use super::*;
 
 impl Edit<'_> {
-    pub(super) fn ripple(&mut self, at: Rational, delta: Rational) -> Cut {
-        for row in self.rows.iter_mut().filter(|r| r.ripples()) {
+    pub(super) fn ripple_sequences(
+        &mut self,
+        at: Rational,
+        delta: Rational,
+        audio_only: bool,
+    ) -> Cut {
+        for row in self
+            .rows
+            .iter_mut()
+            .filter(|r| r.ripples() && (!audio_only || r.audio_only))
+        {
             row.clips = sequence::shift_from(&row.clips, at, delta)
                 .ok_or(BridgeCutResult::Overlap)?
                 .into();
         }
+        Ok(())
+    }
+
+    pub(super) fn ripple(&mut self, at: Rational, delta: Rational) -> Cut {
+        self.ripple_sequences(at, delta, false)?;
         for layer in &mut self.comp.layers {
             let sequence = matches!(layer.kind, LayerKind::Sequence { .. });
             if sequence

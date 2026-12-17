@@ -710,28 +710,48 @@ impl CompositionReference {
         })
     }
 
-    /// Cut the selected time to the clipboard and close it across unlocked tracks.
     #[frb(sync)]
-    pub fn cut_ripple_region(
+    pub fn cut_edit_region(
         &self,
         start_frame: i64,
         end_frame: i64,
+        audio_only: bool,
+        copy: bool,
+        remove: bool,
+        ripple: bool,
     ) -> Result<BridgeCutResult, BridgeError> {
         cut(self, |mut edit| {
             let start = edit.time(start_frame.max(0))?;
             let end = edit.time(end_frame)?;
-            if end <= start {
+            if end <= start || !(copy || remove) {
                 return Err(BridgeCutResult::Nothing.into());
             }
             let length = end.checked_sub(start)?;
-            let held = edit.held_spans(&[(start, end)], true)?;
-            let rows = (0..edit.rows.len())
-                .filter(|&r| edit.rows[r].ripples())
-                .collect::<Vec<_>>();
-            edit.take_span(start, end, &rows, true)?;
-            edit.commit()?;
-            let mut copied = COPIED.lock().map_err(|_| BridgeError::WriteFailed)?;
-            *copied = Some((self.project_id(), held, Some(length)));
+            let include = |row: &Row| {
+                (!audio_only || row.audio_only) && !row.locked && (!ripple || row.ripples())
+            };
+            let held = copy
+                .then(|| edit.held_spans(&[(start, end)], include))
+                .transpose()?;
+            if remove {
+                let rows = (0..edit.rows.len())
+                    .filter(|&r| include(&edit.rows[r]))
+                    .collect::<Vec<_>>();
+                if rows.is_empty() {
+                    return Err(BridgeCutResult::Nothing.into());
+                }
+                let gone = edit.take_span(start, end, &rows, ripple && !audio_only)?;
+                if ripple && audio_only {
+                    edit.ripple_sequences(end, start.checked_sub(end)?, true)?;
+                } else if !ripple && gone == 0 {
+                    return Err(BridgeCutResult::Nothing.into());
+                }
+                edit.commit()?;
+            }
+            if let Some(held) = held {
+                let mut copied = COPIED.lock().map_err(|_| BridgeError::WriteFailed)?;
+                *copied = Some((self.project_id(), held, Some(length)));
+            }
             Ok(())
         })
     }

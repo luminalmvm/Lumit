@@ -652,9 +652,7 @@ void main() {
     p.uiState.scrubTo(1);
     p.uiState.cutTimeSelection.value =
         (comp: comp.internalid, start: a, end: b);
-    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-    await tester.sendKeyEvent(LogicalKeyboardKey.keyX);
-    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    expect(p.uiState.cutClaim!(), isTrue);
     expect(p.uiState.playheadFrame.value, a);
     expect(layer.getClips().last.endFrame, end - (b - a));
     project.undo();

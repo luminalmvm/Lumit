@@ -4516,7 +4516,8 @@ fn region_clipboard_preserves_trailing_space_and_restores_the_playhead() {
     let before = row_frames(&row);
     let (start, end) = (len / 2, 2 * len + 10);
     assert_eq!(
-        comp.cut_ripple_region(start, end).unwrap(),
+        comp.cut_edit_region(start, end, false, true, true, true)
+            .unwrap(),
         BridgeCutResult::Done
     );
     assert_eq!(row_frames(&row), [(0, start)]);

@@ -51,7 +51,7 @@ flutter_rust_bridge::frb_generated_boilerplate!(
     default_rust_auto_opaque = RustAutoOpaqueMoi,
 );
 pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_VERSION: &str = "2.12.0";
-pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = -1119763943;
+pub(crate) const FLUTTER_RUST_BRIDGE_CODEGEN_CONTENT_HASH: i32 = 1457948546;
 
 // Section: executor
 
@@ -8231,6 +8231,51 @@ fn wire__crate__api__composition__composition_reference_cut_duplicate_impl(
         },
     )
 }
+fn wire__crate__api__composition__composition_reference_cut_edit_region_impl(
+    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
+    rust_vec_len_: i32,
+    data_len_: i32,
+) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
+    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
+        flutter_rust_bridge::for_generated::TaskInfo {
+            debug_name: "composition_reference_cut_edit_region",
+            port: None,
+            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
+        },
+        move || {
+            let message = unsafe {
+                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
+                    ptr_,
+                    rust_vec_len_,
+                    data_len_,
+                )
+            };
+            let mut deserializer =
+                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
+            let api_that =
+                <crate::api::composition::CompositionReference>::sse_decode(&mut deserializer);
+            let api_start_frame = <i64>::sse_decode(&mut deserializer);
+            let api_end_frame = <i64>::sse_decode(&mut deserializer);
+            let api_audio_only = <bool>::sse_decode(&mut deserializer);
+            let api_copy = <bool>::sse_decode(&mut deserializer);
+            let api_remove = <bool>::sse_decode(&mut deserializer);
+            let api_ripple = <bool>::sse_decode(&mut deserializer);
+            deserializer.end();
+            transform_result_sse::<_, BridgeError>((move || {
+                let output_ok = crate::api::composition::CompositionReference::cut_edit_region(
+                    &api_that,
+                    api_start_frame,
+                    api_end_frame,
+                    api_audio_only,
+                    api_copy,
+                    api_remove,
+                    api_ripple,
+                )?;
+                Ok(output_ok)
+            })())
+        },
+    )
+}
 fn wire__crate__api__composition__composition_reference_cut_fit_to_fill_impl(
     ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
     rust_vec_len_: i32,
@@ -9468,43 +9513,6 @@ fn wire__crate__api__composition__composition_reference_cut_ripple_paste_impl(
                     &api_that,
                     api_at_frame,
                     api_target,
-                )?;
-                Ok(output_ok)
-            })())
-        },
-    )
-}
-fn wire__crate__api__composition__composition_reference_cut_ripple_region_impl(
-    ptr_: flutter_rust_bridge::for_generated::PlatformGeneralizedUint8ListPtr,
-    rust_vec_len_: i32,
-    data_len_: i32,
-) -> flutter_rust_bridge::for_generated::WireSyncRust2DartSse {
-    FLUTTER_RUST_BRIDGE_HANDLER.wrap_sync::<flutter_rust_bridge::for_generated::SseCodec, _>(
-        flutter_rust_bridge::for_generated::TaskInfo {
-            debug_name: "composition_reference_cut_ripple_region",
-            port: None,
-            mode: flutter_rust_bridge::for_generated::FfiCallMode::Sync,
-        },
-        move || {
-            let message = unsafe {
-                flutter_rust_bridge::for_generated::Dart2RustMessageSse::from_wire(
-                    ptr_,
-                    rust_vec_len_,
-                    data_len_,
-                )
-            };
-            let mut deserializer =
-                flutter_rust_bridge::for_generated::SseDeserializer::new(message);
-            let api_that =
-                <crate::api::composition::CompositionReference>::sse_decode(&mut deserializer);
-            let api_start_frame = <i64>::sse_decode(&mut deserializer);
-            let api_end_frame = <i64>::sse_decode(&mut deserializer);
-            deserializer.end();
-            transform_result_sse::<_, BridgeError>((move || {
-                let output_ok = crate::api::composition::CompositionReference::cut_ripple_region(
-                    &api_that,
-                    api_start_frame,
-                    api_end_frame,
                 )?;
                 Ok(output_ok)
             })())
@@ -61251,37 +61259,37 @@ fn pde_ffi_dispatcher_sync_impl(
 200 => wire__crate__api__composition__composition_reference_cut_delete_take_impl(ptr, rust_vec_len, data_len),
 201 => wire__crate__api__composition__composition_reference_cut_detach_audio_impl(ptr, rust_vec_len, data_len),
 202 => wire__crate__api__composition__composition_reference_cut_duplicate_impl(ptr, rust_vec_len, data_len),
-203 => wire__crate__api__composition__composition_reference_cut_fit_to_fill_impl(ptr, rust_vec_len, data_len),
-204 => wire__crate__api__composition__composition_reference_cut_flatten_impl(ptr, rust_vec_len, data_len),
-205 => wire__crate__api__composition__composition_reference_cut_fold_selection_impl(ptr, rust_vec_len, data_len),
-206 => wire__crate__api__composition__composition_reference_cut_freeze_impl(ptr, rust_vec_len, data_len),
-207 => wire__crate__api__composition__composition_reference_cut_hear_angle_impl(ptr, rust_vec_len, data_len),
-208 => wire__crate__api__composition__composition_reference_cut_insert_adjustment_impl(ptr, rust_vec_len, data_len),
-209 => wire__crate__api__composition__composition_reference_cut_insert_solid_impl(ptr, rust_vec_len, data_len),
-210 => wire__crate__api__composition__composition_reference_cut_insert_template_impl(ptr, rust_vec_len, data_len),
-211 => wire__crate__api__composition__composition_reference_cut_join_impl(ptr, rust_vec_len, data_len),
-212 => wire__crate__api__composition__composition_reference_cut_match_frame_impl(ptr, rust_vec_len, data_len),
-213 => wire__crate__api__composition__composition_reference_cut_merge_audio_streams_impl(ptr, rust_vec_len, data_len),
-214 => wire__crate__api__composition__composition_reference_cut_move_impl(ptr, rust_vec_len, data_len),
-215 => wire__crate__api__composition__composition_reference_cut_move_across_composition_impl(ptr, rust_vec_len, data_len),
-216 => wire__crate__api__composition__composition_reference_cut_move_to_new_sound_layer_impl(ptr, rust_vec_len, data_len),
-217 => wire__crate__api__composition__composition_reference_cut_nested_frame_impl(ptr, rust_vec_len, data_len),
-218 => wire__crate__api__composition__composition_reference_cut_next_take_impl(ptr, rust_vec_len, data_len),
-219 => wire__crate__api__composition__composition_reference_cut_overwrite_angle_impl(ptr, rust_vec_len, data_len),
-220 => wire__crate__api__composition__composition_reference_cut_paint_angle_impl(ptr, rust_vec_len, data_len),
-221 => wire__crate__api__composition__composition_reference_cut_paste_impl(ptr, rust_vec_len, data_len),
-222 => wire__crate__api__composition__composition_reference_cut_paste_attributes_impl(ptr, rust_vec_len, data_len),
-223 => wire__crate__api__composition__composition_reference_cut_place_impl(ptr, rust_vec_len, data_len),
-224 => wire__crate__api__composition__composition_reference_cut_place_comp_impl(ptr, rust_vec_len, data_len),
-225 => wire__crate__api__composition__composition_reference_cut_place_multicam_impl(ptr, rust_vec_len, data_len),
-226 => wire__crate__api__composition__composition_reference_cut_place_recording_impl(ptr, rust_vec_len, data_len),
-227 => wire__crate__api__composition__composition_reference_cut_place_rows_impl(ptr, rust_vec_len, data_len),
-228 => wire__crate__api__composition__composition_reference_cut_place_solid_impl(ptr, rust_vec_len, data_len),
-229 => wire__crate__api__composition__composition_reference_cut_place_words_impl(ptr, rust_vec_len, data_len),
-230 => wire__crate__api__composition__composition_reference_cut_razor_impl(ptr, rust_vec_len, data_len),
-231 => wire__crate__api__composition__composition_reference_cut_remove_span_impl(ptr, rust_vec_len, data_len),
-232 => wire__crate__api__composition__composition_reference_cut_ripple_paste_impl(ptr, rust_vec_len, data_len),
-233 => wire__crate__api__composition__composition_reference_cut_ripple_region_impl(ptr, rust_vec_len, data_len),
+203 => wire__crate__api__composition__composition_reference_cut_edit_region_impl(ptr, rust_vec_len, data_len),
+204 => wire__crate__api__composition__composition_reference_cut_fit_to_fill_impl(ptr, rust_vec_len, data_len),
+205 => wire__crate__api__composition__composition_reference_cut_flatten_impl(ptr, rust_vec_len, data_len),
+206 => wire__crate__api__composition__composition_reference_cut_fold_selection_impl(ptr, rust_vec_len, data_len),
+207 => wire__crate__api__composition__composition_reference_cut_freeze_impl(ptr, rust_vec_len, data_len),
+208 => wire__crate__api__composition__composition_reference_cut_hear_angle_impl(ptr, rust_vec_len, data_len),
+209 => wire__crate__api__composition__composition_reference_cut_insert_adjustment_impl(ptr, rust_vec_len, data_len),
+210 => wire__crate__api__composition__composition_reference_cut_insert_solid_impl(ptr, rust_vec_len, data_len),
+211 => wire__crate__api__composition__composition_reference_cut_insert_template_impl(ptr, rust_vec_len, data_len),
+212 => wire__crate__api__composition__composition_reference_cut_join_impl(ptr, rust_vec_len, data_len),
+213 => wire__crate__api__composition__composition_reference_cut_match_frame_impl(ptr, rust_vec_len, data_len),
+214 => wire__crate__api__composition__composition_reference_cut_merge_audio_streams_impl(ptr, rust_vec_len, data_len),
+215 => wire__crate__api__composition__composition_reference_cut_move_impl(ptr, rust_vec_len, data_len),
+216 => wire__crate__api__composition__composition_reference_cut_move_across_composition_impl(ptr, rust_vec_len, data_len),
+217 => wire__crate__api__composition__composition_reference_cut_move_to_new_sound_layer_impl(ptr, rust_vec_len, data_len),
+218 => wire__crate__api__composition__composition_reference_cut_nested_frame_impl(ptr, rust_vec_len, data_len),
+219 => wire__crate__api__composition__composition_reference_cut_next_take_impl(ptr, rust_vec_len, data_len),
+220 => wire__crate__api__composition__composition_reference_cut_overwrite_angle_impl(ptr, rust_vec_len, data_len),
+221 => wire__crate__api__composition__composition_reference_cut_paint_angle_impl(ptr, rust_vec_len, data_len),
+222 => wire__crate__api__composition__composition_reference_cut_paste_impl(ptr, rust_vec_len, data_len),
+223 => wire__crate__api__composition__composition_reference_cut_paste_attributes_impl(ptr, rust_vec_len, data_len),
+224 => wire__crate__api__composition__composition_reference_cut_place_impl(ptr, rust_vec_len, data_len),
+225 => wire__crate__api__composition__composition_reference_cut_place_comp_impl(ptr, rust_vec_len, data_len),
+226 => wire__crate__api__composition__composition_reference_cut_place_multicam_impl(ptr, rust_vec_len, data_len),
+227 => wire__crate__api__composition__composition_reference_cut_place_recording_impl(ptr, rust_vec_len, data_len),
+228 => wire__crate__api__composition__composition_reference_cut_place_rows_impl(ptr, rust_vec_len, data_len),
+229 => wire__crate__api__composition__composition_reference_cut_place_solid_impl(ptr, rust_vec_len, data_len),
+230 => wire__crate__api__composition__composition_reference_cut_place_words_impl(ptr, rust_vec_len, data_len),
+231 => wire__crate__api__composition__composition_reference_cut_razor_impl(ptr, rust_vec_len, data_len),
+232 => wire__crate__api__composition__composition_reference_cut_remove_span_impl(ptr, rust_vec_len, data_len),
+233 => wire__crate__api__composition__composition_reference_cut_ripple_paste_impl(ptr, rust_vec_len, data_len),
 234 => wire__crate__api__composition__composition_reference_cut_roll_impl(ptr, rust_vec_len, data_len),
 235 => wire__crate__api__composition__composition_reference_cut_set_link_impl(ptr, rust_vec_len, data_len),
 236 => wire__crate__api__composition__composition_reference_cut_set_take_impl(ptr, rust_vec_len, data_len),

@@ -559,7 +559,7 @@ impl CompositionReference {
             let spans = times_of(edit.comp.frame_rate, &spans)?;
             // A Footage layer's words are copied as the clip it would become.
             // Nothing is committed, so it stays a Footage layer.
-            let held = edit.held_spans(&spans, false)?;
+            let held = edit.held_spans(&spans, |row| !row.locked)?;
             let mut copied = COPIED.lock().map_err(|_| BridgeError::WriteFailed)?;
             *copied = Some((edit.of.project_id(), held, None));
             Ok(())

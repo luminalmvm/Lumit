@@ -1246,6 +1246,23 @@ class CompositionReference {
               linked: linked,
               how: how);
 
+  BridgeCutResult cutEditRegion(
+          {required int startFrame,
+          required int endFrame,
+          required bool audioOnly,
+          required bool copy,
+          required bool remove,
+          required bool ripple}) =>
+      BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceCutEditRegion(
+              that: this,
+              startFrame: startFrame,
+              endFrame: endFrame,
+              audioOnly: audioOnly,
+              copy: copy,
+              remove: remove,
+              ripple: ripple);
+
   /// **Fit to fill**: put the source from `source_in` to `source_out` over
   /// the destination span at whatever speed fills it, as Overwrite would, on
   /// `target` as [`Self::cut_place`] takes it. Defaults to the work area when the caller provides no span.
@@ -1667,13 +1684,6 @@ class CompositionReference {
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceCutRipplePaste(
               that: this, atFrame: atFrame, target: target);
-
-  /// Cut the selected time to the clipboard and close it across unlocked tracks.
-  BridgeCutResult cutRippleRegion(
-          {required int startFrame, required int endFrame}) =>
-      BridgeLib.instance.api
-          .crateApiCompositionCompositionReferenceCutRippleRegion(
-              that: this, startFrame: startFrame, endFrame: endFrame);
 
   /// Roll an edit point to `to_frame`: the clip on one side trims as the
   /// clip on the other extends, and nothing else moves.

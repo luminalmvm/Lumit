@@ -345,7 +345,6 @@ pub fn default_keymap() -> Keymap {
         row(Cut, "V", "cut.tool.select"),
         row(Cut, "C", "cut.playhead.cursor"),
         row(Cut, "Mod+Shift+V", "cut.paste.ripple"),
-        row(Cut, "Mod+X", "cut.region.ripple_cut"),
         row(Cut, "B", "cut.tool.ripple"),
         row(Cut, "N", "cut.tool.roll"),
         row(Cut, "Y", "cut.tool.slip"),
@@ -384,7 +383,7 @@ pub fn default_keymap() -> Keymap {
         row(Cut, "Mod+G", "cut.group"),
         row(Cut, "Mod+Shift+G", "cut.ungroup"),
         row(Cut, ";", "cut.lift"),
-        row(Cut, "'", "cut.extract"),
+        row(Cut, "'", "cut.delete.ripple"),
         row(Cut, "F", "cut.match.frame"),
         // Ctrl+D duplicates in every workspace; the default transition sits
         // one modifier along.
@@ -553,6 +552,21 @@ const RETIRED: &[(KeyContext, &str, &str)] =
 #[must_use]
 pub fn with_new_defaults(stored: Keymap) -> Keymap {
     let mut out = stored;
+    let retired =
+        |action: &ActionId| matches!(action.0.as_str(), "cut.extract" | "cut.region.ripple_cut");
+    let muted = out
+        .unbound
+        .iter()
+        .any(|(c, a)| *c == KeyContext::Cut && a.0 == "cut.delete.ripple");
+    if !muted {
+        for binding in &mut out.bindings {
+            if binding.context == KeyContext::Cut && binding.action.0 == "cut.extract" {
+                binding.action = "cut.delete.ripple".into();
+            }
+        }
+    }
+    out.bindings.retain(|b| !retired(&b.action));
+    out.unbound.retain(|(_, a)| !retired(a));
     // A default that has since moved, as the file still has it. Left in, it
     // sits ahead of the new default for the same key and wins the press.
     // Only a file that has never heard of Duplicate: one that holds it, bound
@@ -646,7 +660,7 @@ pub fn with_new_defaults(stored: Keymap) -> Keymap {
         if !known {
             if matches!(
                 binding.action.0.as_str(),
-                "cut.playhead.cursor" | "cut.paste.ripple" | "cut.region.ripple_cut"
+                "cut.playhead.cursor" | "cut.paste.ripple"
             ) && out
                 .bindings
                 .iter()

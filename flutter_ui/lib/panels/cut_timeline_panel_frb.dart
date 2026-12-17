@@ -53,7 +53,7 @@ import '../icons/lumit_icons.dart';
 import '../l10n/engine_labels.dart';
 import '../l10n/strings.dart';
 import '../shell/menu_bar_frb.dart'
-    show cutSelectionFrb, exportFrb, insertEmptyLayer, newLayerRow;
+    show exportFrb, insertEmptyLayer, newLayerRow;
 import 'cut_buses.dart';
 import 'cut_insert.dart';
 import 'artwork_target.dart';
@@ -123,7 +123,7 @@ import 'waveform_reveal.dart';
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
 import 'graph_maths.dart'
     show envelopeStretchedOnto, keysOf, rationalSeconds;
-import 'layer_fold_frb.dart' show asOneUndoStep, clipFoldPrefix,
+import 'layer_fold_frb.dart' show clipFoldPrefix,
     retimePath, timeOfSubframe, laneKeyFrame;
 import 'normalise_commands.dart';
 import 'placeholder.dart';
@@ -957,18 +957,6 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         _scrubKey = event.physicalKey;
         _laneSnap.begin(ui.playheadFrame.value.toDouble());
         _scrubAtCursor(ui);
-      case 'cut.region.ripple_cut':
-        if (comp != null && ui.activeCutTimeSelection != null) {
-          if (widget.audio) {
-            _removeTimeSelection(ui, comp, ripple: true);
-          } else {
-            _rippleCutRegion(ui, comp);
-          }
-        } else if (ui.keymap.actionFor(BridgeKeyContext.global, event) == 'edit.cut') {
-          return cutSelectionFrb(context.read<LumitState>(), ui);
-        } else {
-          return false;
-        }
       case 'cut.paste.ripple':
         if (widget.audio) return false;
         if (comp != null) {
@@ -1051,16 +1039,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         _group(join: true);
       case 'cut.ungroup':
         _group(join: false);
-      case 'cut.delete.ripple':
-        if (ui.activeCutTimeSelection == null) {
-          _deleteSelected(ripple: true);
-        } else {
-          _removeTimeSelection(ui, comp, ripple: true);
-        }
-      case 'cut.lift':
-        _removeTimeSelection(ui, comp, ripple: false);
-      case 'cut.extract':
-        _removeTimeSelection(ui, comp, ripple: true);
+      case 'cut.delete.ripple' || 'cut.lift':
+        _removeSelection(ui, ripple: action == 'cut.delete.ripple');
       case 'cut.match.frame':
         _matchFrame(ui, comp);
       case 'cut.transition.default':
@@ -1222,45 +1202,34 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
 
   String? _lastTrack;
 
-  void _rippleCutRegion(LumitUiState ui, CompositionReference comp) {
+  bool _editRegion(LumitUiState ui, {required bool ripple,
+      bool copy = false, bool remove = true}) {
     final range = ui.activeCutTimeSelection;
-    if (range == null) return;
-    if (widget.audio) return;
+    final comp = ui.selectedComp;
+    if (range == null || comp == null) return false;
     final project = context.read<LumitState>().project;
-    var result = BridgeCutResult.nothing;
-    asOneUndoStep(project, () {
-      result = _cut(() =>
-          comp.cutRippleRegion(startFrame: range.start, endFrame: range.end));
-    }, name: 'Ripple cut region');
+    final result = _cut(() => comp.cutEditRegion(
+        startFrame: range.start, endFrame: range.end, audioOnly: widget.audio,
+        copy: copy, remove: remove, ripple: ripple));
     if (result == BridgeCutResult.done) {
-      cutClipsCopiedIn = project;
-      ui.cutTimeSelection.value = null;
-      ui.seekAfterEdit(range.start);
+      if (copy) cutClipsCopiedIn = project;
+      if (remove) {
+        ui.cutTimeSelection.value = null;
+        if (ripple) ui.seekAfterEdit(range.start);
+      }
     }
-    _afterCut(result);
+    if (remove) {
+      _afterCut(result);
+    } else {
+      ui.reportCut(result);
+    }
+    return true;
   }
 
-  /// Lift or extract the selected time on the picked clips' tracks, or on
-  /// all unlocked tracks if no clips are picked.
-  void _removeTimeSelection(LumitUiState ui, CompositionReference? comp,
-      {required bool ripple}) {
-    final range = ui.activeCutTimeSelection;
-    if (comp == null || range == null) return;
-    final tracks = _candidateTracks().where((track) => !track.bus);
-    if (widget.audio && tracks.isEmpty) return;
-    var result = BridgeCutResult.nothing;
-    asOneUndoStep(Provider.of<LumitState>(context, listen: false).project, () {
-      result = _cut(() => comp.cutRemoveSpan(
-            startFrame: range.start,
-            endFrame: range.end,
-            layers: _selected.isEmpty && !widget.audio
-                ? const []
-                : [for (final track in tracks) track.entry.layer],
-            ripple: ripple,
-          ));
-    }, name: ripple ? 'Extract time selection' : 'Lift time selection');
-    if (ripple && result == BridgeCutResult.done) ui.seekAfterEdit(range.start);
-    _afterCut(result);
+  bool _removeSelection(LumitUiState ui, {required bool ripple}) {
+    if (_editRegion(ui, ripple: ripple)) return true;
+    if (_selected.isEmpty) return !_headPicked;
+    return _deleteSelected(ripple: ripple);
   }
 
   /// Mod+D: a transition of one second on the edit point nearest the
@@ -1469,12 +1438,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     if (!_keysAreOurs) return _pass(_heldDelete);
     if (_focusedRows case final editor?) { editor.delete(); return true; }
     final ui = _ui;
-    if (!_headPicked && ui != null && ui.activeCutTimeSelection != null) {
-      _removeTimeSelection(ui, ui.selectedComp, ripple: _autoRipple);
-      return true;
-    }
-    if (_selected.isEmpty) return !_headPicked;
-    return _deleteSelected(ripple: _autoRipple);
+    return ui != null && _removeSelection(ui, ripple: _autoRipple);
   }
 
   /// Copy: the picked clips, and their links while Linked is on, are held
@@ -1484,7 +1448,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     if (_focusedRows case final editor?) { editor.copy(); return true; }
     final ui = _ui;
     final comp = ui?.selectedComp;
-    if (!_keysAreOurs || ui == null || comp == null || _selected.isEmpty) {
+    if (ui != null && _editRegion(ui, ripple: false, copy: true, remove: false)) return true;
+    if (ui == null || comp == null || _selected.isEmpty) {
       return false;
     }
     return _copyPicked(ui, comp);
@@ -1495,6 +1460,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     // Passed on before the copy, so another panel's answer deletes no clips.
     if (!_keysAreOurs) return _pass(_heldCut);
     if (_focusedRows case final editor?) { editor.cut(); return true; }
+    final ui = _ui;
+    if (ui != null && _editRegion(ui, ripple: true, copy: true)) return true;
     if (!_copyClaim()) return false;
     _deleteSelected(ripple: false);
     return true;
@@ -2984,10 +2951,10 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
 
     return [
       _row((_) => close(), 'ctl-region-select', l10n.cutSelectRegion, select),
-      if (!widget.audio) _row((_) => close(), 'ctl-region-ripple-cut', l10n.cutRippleRegion, () {
+      _row((_) => close(), 'ctl-region-ripple-cut', l10n.cutRippleRegion, () {
         ui.cutTimeSelection.value = (comp: comp.internalid, start: start, end: end);
-        _rippleCutRegion(ui, comp);
-      }, action: 'cut.region.ripple_cut'),
+        _editRegion(ui, ripple: true, copy: true);
+      }, action: 'edit.cut'),
       _row((_) => close(), 'ctl-region-clips', l10n.selectClipsInRegion, () {
         setState(() => _selected = {
           for (final track in _tracks)
@@ -3017,14 +2984,14 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final splits = _tracks.any((track) => track.clips.any(
         (c) => c.startFrame.toInt() < at && at < c.endFrame.toInt()));
     return [
-      if (!widget.audio) _row((_) => close(), 'ctl-ruler-ripple-cut', l10n.cutRippleRegion,
-          () => _rippleCutRegion(ui, comp), action: 'cut.region.ripple_cut', enabled: hasRange),
+      _row((_) => close(), 'ctl-ruler-ripple-cut', l10n.cutRippleRegion,
+          () => _editRegion(ui, ripple: true, copy: true), action: 'edit.cut', enabled: hasRange),
       _row((_) => close(), 'ctl-ruler-lift', l10n.cutLiftSelection,
-          () => _removeTimeSelection(ui, comp, ripple: false),
+          () => _editRegion(ui, ripple: false),
           action: 'cut.lift', enabled: hasRange),
       _row((_) => close(), 'ctl-ruler-extract', l10n.cutExtractSelection,
-          () => _removeTimeSelection(ui, comp, ripple: true),
-          action: 'cut.extract', enabled: hasRange),
+          () => _editRegion(ui, ripple: true),
+          action: 'cut.delete.ripple', enabled: hasRange),
       const MenuDivider(),
       _row((_) => close(), 'ctl-ruler-split-all', l10n.cutSplitAllTracks,
           () => _addEdit(ui, comp, all: true),

@@ -513,6 +513,49 @@ void main() {
       await scrub.up();
     });
 
+    testWidgets('a time selection takes priority over a picked clip without losing the clipboard',
+        (tester) async {
+      final p = await mount(tester);
+      final ui = p.uiState;
+      final comp = ui.selectedComp!;
+      final nested = p.state.project!.newComposition(name: 'Insert');
+      final target = comp.addSequenceLayer();
+      comp.cutPlaceComp(target: target, comp: nested, atFrame: 0);
+      ui.model.refresh();
+      ui.workspace.applyWorkspacePreset(WorkspacePreset.cut);
+      ui.activePane.value = Panel.cutTimeline.pane();
+      await tester.pumpAndSettle();
+      final clip = target.getClips().single;
+      ui.selectTimelineClip(target, clip.id);
+      ui.cutTimeSelection.value = (comp: comp.internalid, start: 10, end: 30);
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyC);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(target.getClips().single.id, clip.id);
+      ui.cutTimeSelection.value = (comp: comp.internalid, start: 60, end: 70);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.delete);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+      await tester.pumpAndSettle();
+      expect(target.getClips().last.endFrame, clip.endFrame - 10);
+      expect(ui.activeCutTimeSelection, isNull);
+      final paste = comp.cutRipplePaste(atFrame: 0, target: target);
+      expect(paste.endFrame, 20);
+      ui.model.refresh();
+      ui.cutTimeSelection.value = (comp: comp.internalid, start: 80, end: 110);
+      await tester.pumpAndSettle();
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyX);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pumpAndSettle();
+      expect(ui.activeCutTimeSelection, isNull);
+      expect(target.getClips().map((c) => (c.startFrame, c.endFrame)),
+          unorderedEquals([(0, 20), (20, 80), (80, clip.endFrame - 20)]));
+      expect(comp.cutRipplePaste(atFrame: 0, target: target).endFrame, 30);
+    });
+
     testWidgets('scrubbing to a clip highlights just its track edge', (tester) async {
       final p = await mount(tester);
       final comp = p.uiState.selectedComp!;

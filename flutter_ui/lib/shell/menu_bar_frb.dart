@@ -1702,9 +1702,12 @@ List<MenuSection> lumitMenus(
                 action: 'edit.paste'),
             MenuEntry(
                 l10n.delete,
-                layers.isEmpty
+                layers.isEmpty && !_timeSelected(ui)
                     ? null
-                    : () => deleteLayersFrb(app, ui, layers),
+                    : () {
+                        if (ui.deleteClaim?.call() ?? false) return;
+                        if (layers.isNotEmpty) deleteLayersFrb(app, ui, layers);
+                      },
                 action: 'edit.delete.selection'),
             MenuEntry.divider(),
             // The Grade panel's clipboard, so its chords are taught here too.
@@ -3278,7 +3281,12 @@ bool duplicateSelectionFrb(LumitState app, LumitUiState ui) {
 /// stack, or a layer. Keyframes are not counted: the panel holding them claims
 /// the chord, and a menu row that ungreyed on a selection the menu cannot see
 /// would be guessing.
+bool _timeSelected(LumitUiState ui) =>
+    (ui.activePanel == Panel.cutTimeline || ui.activePanel == Panel.audioTimeline) &&
+    ui.activeCutTimeSelection != null;
+
 bool _somethingSelected(LumitUiState ui) =>
+    _timeSelected(ui) ||
     ui.selectedEffects.value.isNotEmpty ||
     ui.selectedLayer.value != null ||
     pickedMasks(ui).isNotEmpty;
