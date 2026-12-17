@@ -184,8 +184,9 @@ class CutEditMotion {
   final _cuts = <(Object, int), (double, double)>{};
   final _closing = <Object, int>{};
   final _trailing = <Object, int>{};
+  final _keptPrefix = <Object, int>{};
   final _until = <Object, (num, num)>{};
-  final _fadeFrom = <Object, double>{};
+  final _revealFrom = <Object, double>{};
   int _history = 0;
   void syncHistory(int value) => _history = value;
   final _rows = <String>{};
@@ -234,15 +235,15 @@ class CutEditMotion {
     _serial = serial;
     _spec = spec;
     _crossings.clear();
-    final fades = <Object, double>{
+    final reveals = <Object, double>{
       if (carry)
         for (final clips in _removed.values)
-          for (final c in clips) c.id: opacity(c, leaving: true),
+          for (final c in clips) c.id: reveal(c, leaving: true),
       if (carry)
-        for (final id in _entering) id: 1 - (1 - (_fadeFrom[id] ?? 0)) * remaining,
+        for (final id in _entering) id: 1 - (1 - (_revealFrom[id] ?? 0)) * remaining,
     };
-    _fadeFrom.clear();
-    _fadeFrom.addAll(fades);
+    _revealFrom.clear();
+    _revealFrom.addAll(reveals);
     _removed.clear();
     _changed.clear();
     _origins.clear();
@@ -255,6 +256,7 @@ class CutEditMotion {
     _parents.clear();
     _closing.clear();
     _trailing.clear();
+    _keptPrefix.clear();
     _until.clear();
     _rows.clear();
     if (spec.isStill || to <= from) {
@@ -474,7 +476,6 @@ class CutEditMotion {
       }
       if (replacing && !row.hasOverlaps) {
         (num, num)? front;
-        var goneIndex = hi - 1;
         for (var i = last - 1; i >= first; i--) {
           final c = row.clips[i];
           final origin = _origins[c.id];
@@ -493,16 +494,57 @@ class CutEditMotion {
           final start = length == null ? c.startFrame : c.endFrame - length;
           if (origin.$1 < start) {
             front = (origin.$1, start);
-          } else if (origin.$1 > start) {
-            while (goneIndex >= lo && old.clips[goneIndex].endFrame > start) {
-              final gone = old.clips[goneIndex--];
-              if (gone.startFrame < origin.$1) _until[gone.id] = (origin.$1, start);
-            }
           }
         }
       }
-      if (matched.isNotEmpty) {
-        _removed[row.id]?.removeWhere((c) => matched.contains(c.id));
+      final removed = _removed[row.id];
+      if (removed == null) continue;
+      if (matched.isNotEmpty) removed.removeWhere((c) => matched.contains(c.id));
+      if (!replacing || row.hasOverlaps || old.hasOverlaps) continue;
+      for (final gone in removed) {
+        final (a, b) = row.window(gone.startFrame, gone.startFrame + 1);
+        if (a == b) continue;
+        final head = row.clips[a];
+        if (head.startFrame == gone.startFrame && head.endFrame < gone.endFrame &&
+            head.source == gone.source && head.sourceIn == gone.sourceIn) {
+          _keptPrefix[gone.id] = head.endFrame - gone.startFrame;
+        }
+      }
+      var next = 0;
+      for (var i = first; i < last && next < removed.length; i++) {
+        final clip = row.clips[i];
+        final origin = _origins[clip.id];
+        if (origin == null || origin.$1 <= clip.startFrame) continue;
+        while (next < removed.length && removed[next].startFrame < origin.$1) {
+          final gone = removed[next++];
+          if (gone.endFrame > clip.startFrame) {
+            _until[gone.id] = (origin.$1, clip.startFrame);
+          }
+        }
+      }
+      for (var i = 0; i < removed.length;) {
+        final begin = i++;
+        if (_until.containsKey(removed[begin].id)) continue;
+        while (i < removed.length && removed[i - 1].endFrame == removed[i].startFrame &&
+            !_until.containsKey(removed[i].id)) {
+          i++;
+        }
+        final head = removed[begin], tail = removed[i - 1];
+        final start = head.startFrame + keptPrefix(head);
+        var end = tail.endFrame;
+        final (a, b) = row.window(end - 1, end);
+        if (a < b) {
+          final rest = row.clips[a];
+          if (rest.endFrame == end && rest.startFrame > tail.startFrame &&
+              rest.source == tail.source && rest.sourceOut == tail.sourceOut) {
+            end = rest.startFrame;
+          }
+        }
+        if (end <= start || i - begin == 1 && start == head.startFrame && end == tail.endFrame) continue;
+        final edge = (end.clamp(from, to), start.clamp(from, to));
+        for (var j = begin; j < i; j++) {
+          _until[removed[j].id] = edge;
+        }
       }
     }
     if (_crossings.isNotEmpty) {
@@ -546,15 +588,30 @@ class CutEditMotion {
     return (frame, _progress(_cuts[(clip.id, frame)]!));
   }
 
-  double opacity(BridgeClip clip, {bool leaving = false}) {
+  double reveal(BridgeClip clip, {bool leaving = false}) {
     if (!clock.isAnimating) return leaving ? 0 : 1;
-    if (leaving) return (_fadeFrom[clip.id] ?? 1) * _remaining;
+    if (leaving) return (_revealFrom[clip.id] ?? 1) * _remaining;
     if (!_entering.contains(clip.id)) return 1;
-    return 1 - (1 - (_fadeFrom[clip.id] ?? 0)) * _remaining;
+    return 1 - (1 - (_revealFrom[clip.id] ?? 0)) * _remaining;
   }
 
+  int keptPrefix(BridgeClip clip) => _keptPrefix[clip.id] ?? 0;
+
+  double hiddenEnd(BridgeClip clip, double perFrame, double left, double width,
+      double viewStart, double viewEnd, {bool leaving = false}) {
+    if (_until.containsKey(clip.id)) return endCrop(clip) * perFrame;
+    final shown = reveal(clip, leaving: leaving);
+    if (shown >= 1) return 0;
+    final from = (viewStart - left).clamp(0.0, width);
+    final to = (viewEnd - left).clamp(from, width);
+    return width - (from + (to - from) * shown);
+  }
+
+  bool partlyShown(BridgeClip clip) => clock.isAnimating &&
+      (_until.containsKey(clip.id) ? endCrop(clip) > 0 : reveal(clip) < 1);
+
   bool transientJoin(BridgeClip left, BridgeClip right) =>
-      clock.isAnimating && (endCrop(left) > 0 || endCrop(right) > 0 ||
+      clock.isAnimating && (partlyShown(left) || partlyShown(right) ||
           right.startFrame >= left.endFrame && span(right).$1 < span(left).$2);
 
   double endCrop(BridgeClip clip) {

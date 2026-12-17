@@ -302,10 +302,11 @@ class CutTrackPainter extends CustomPainter {
       if (moving) {
         for (final gone in motion!.removed(track.id)) {
           final (x, w) = cutPlacedBox(axis, gone, sound: track.sound);
-          _clipBox(canvas, gone, Rect.fromLTWH(x, cutClipInset, w,
+          final prefix = motion!.keptPrefix(gone) * axis.perFrame;
+          if (prefix >= w) continue;
+          _clipBox(canvas, gone, Rect.fromLTWH(x + prefix, cutClipInset, w - prefix,
               size.height - cutClipInset * 2), null, null, sound: _isSound(track, gone),
-              opacity: motion!.opacity(gone, leaving: true),
-              endCrop: motion!.endCrop(gone) * axis.perFrame);
+              leaving: true, crop: prefix);
         }
       }
       final spans = <(num, num)?>[
@@ -368,9 +369,8 @@ class CutTrackPainter extends CustomPainter {
           canvas.drawRect(box, Paint()..color = look.m.sunk);
         }
         _clipBox(canvas, clip, box, held, mark, sound: sound,
-            opacity: moving ? motion!.opacity(clip) : 1,
             crop: moving ? motion!.leadingCrop(clip) * axis.perFrame : 0,
-            endCrop: moving ? motion!.endCrop(clip) * axis.perFrame : 0);
+            animate: moving);
         if (moving) {
           final closing = motion!.closing(clip);
           if (closing != null) {
@@ -553,7 +553,7 @@ class CutTrackPainter extends CustomPainter {
     for (var i = lo; i < hi; i++) {
       final clip = track.clips[i];
       final span = spans[i - lo];
-      if (span == null) continue;
+      if (span == null || held == null && motion?.partlyShown(clip) == true) continue;
       final id = clip.id.toString();
       final mine = held != null && held.clips.contains(id);
       final lit = mark != null && mark.clips.contains(id);
@@ -771,22 +771,23 @@ class CutTrackPainter extends CustomPainter {
 
   void _clipBox(Canvas canvas, BridgeClip clip, Rect box, CutDrag? held,
       CutHover? mark,
-      {required bool sound, CutTrack? owner, double opacity = 1, double crop = 0, double endCrop = 0}) {
-    if (opacity <= 0 || endCrop >= box.width) return;
-    if (opacity < 1) {
-      final bounds = box.intersect(canvas.getLocalClipBounds());
-      if (bounds.isEmpty) return;
-      canvas.saveLayer(bounds, Paint()..color = look.m.sunk.withValues(alpha: opacity));
+      {required bool sound, CutTrack? owner, bool leaving = false, double crop = 0, bool animate = false}) {
+    var endCrop = 0.0;
+    if (leaving || animate) {
+      final view = hScroll.hasClients ? hScroll.offset : box.left;
+      final end = hScroll.hasClients ? view + hScroll.position.viewportDimension : box.right;
+      endCrop = motion!.hiddenEnd(clip, axis.perFrame, box.left, box.width,
+          view, end, leaving: leaving);
+      if (endCrop >= box.width) return;
     }
     if (crop > 0 || endCrop > 0) {
       canvas.save();
       canvas.clipRect(Rect.fromLTRB(box.left, box.top, box.right - endCrop, box.bottom));
       box = Rect.fromLTRB(box.left - crop, box.top, box.right, box.bottom);
     }
-    _clipBody(canvas, clip, box, held, mark, sound: sound);
+    _clipBody(canvas, clip, box, held, mark, sound: sound, crop: crop);
     _clipKeys(canvas, owner ?? track, clip, box, sound: sound);
     if (crop > 0 || endCrop > 0) canvas.restore();
-    if (opacity < 1) canvas.restore();
   }
 
   void _clipKeys(Canvas canvas, CutTrack owner, BridgeClip clip, Rect box,
@@ -804,7 +805,7 @@ class CutTrackPainter extends CustomPainter {
 
   void _clipBody(Canvas canvas, BridgeClip clip, Rect box, CutDrag? held,
       CutHover? mark,
-      {required bool sound}) {
+      {required bool sound, required double crop}) {
     final id = clip.id.toString();
     // The clip's own colour where it has one, else its angle's, else its
     // track's.
@@ -884,12 +885,13 @@ class CutTrackPainter extends CustomPainter {
       }
       _opacityLine(canvas, clip, box);
     }
-    final from = _glyph(canvas, clip, box, sound: sound,
+    final caption = crop > 0 ? Rect.fromLTRB(box.left + crop, box.top, box.right, box.bottom) : box;
+    final from = _glyph(canvas, clip, caption, sound: sound,
         ink: ink, from: clipEdgeWidth + 4, band: header);
     if (!compact) {
-      final chips = _chips(canvas, clip, box,
+      final chips = _chips(canvas, clip, caption,
           from: from, band: header, badges: badges);
-      _name(canvas, shownClipStripName(clip), box,
+      _name(canvas, shownClipStripName(clip), caption,
           ink: ink, gainDb: clip.gainDb, band: header, room: chips, from: from);
     }
     _badges(canvas, clip, badges);

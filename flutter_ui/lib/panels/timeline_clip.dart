@@ -94,7 +94,7 @@ class ClipLook {
       m.barStrip(label, selected: selected, muted: muted, strength: strength);
 
   BarMarksPainter outline(Color label,
-          {required bool selected, required bool muted, bool? trimEnd}) =>
+          {required bool selected, required bool muted, bool? trimEnd, double? amount}) =>
       BarMarksPainter(
         m,
         label,
@@ -102,6 +102,7 @@ class ClipLook {
         selected: selected,
         muted: muted,
         trimEnd: trimEnd,
+        amount: amount,
       );
 
   Widget frame({
@@ -112,15 +113,21 @@ class ClipLook {
     bool? trimEnd,
     required Widget child,
   }) =>
-      CustomPaint(
-        key: key,
-        foregroundPainter: outline(label,
-            selected: selected, muted: muted, trimEnd: trimEnd),
+      TweenAnimationBuilder<double>(
+        tween: Tween(end: selected ? 1.0 : 0.0),
+        duration: _duration,
+        curve: Curves.easeOut,
         child: AnimatedContainer(
           duration: _duration,
           decoration: decoration(label, selected: selected, muted: muted),
           clipBehavior: Clip.antiAlias,
           child: child,
+        ),
+        builder: (_, amount, body) => CustomPaint(
+          key: key,
+          foregroundPainter: outline(label, selected: selected,
+              muted: muted, trimEnd: trimEnd, amount: amount),
+          child: body,
         ),
       );
 
@@ -155,15 +162,8 @@ class ClipLook {
   }) {
     canvas.save();
     canvas.translate(box.left, box.top);
-    final fading = amount != null && amount < 1 && !muted;
-    outline(label, selected: selected && !fading, muted: muted, trimEnd: trimEnd)
+    outline(label, selected: selected, muted: muted, trimEnd: trimEnd, amount: amount)
         .paint(canvas, box.size);
-    if (fading && amount > 0) {
-      final colour = m.barRing(selected: true);
-      paintBarRing(canvas, RRect.fromRectAndRadius(Offset.zero & box.size,
-          Radius.circular(_on.radius ?? m.timeline.barRadius)), colour.withValues(alpha: colour.a * amount),
-          m.timeline.barRing);
-    }
     canvas.restore();
   }
 
@@ -205,6 +205,7 @@ class BarMarksPainter extends CustomPainter {
   final double edgeWidth;
   final Color? ring;
   final double ringWidth;
+  final double shown;
   final bool? trimEnd;
   final Color? trimColour;
 
@@ -215,14 +216,17 @@ class BarMarksPainter extends CustomPainter {
     required bool selected,
     required bool muted,
     this.trimEnd,
-  })  : radius = radius ?? m.timeline.barRadius,
+    double? amount,
+  })  : shown = muted ? 1 : amount ?? 1,
+        radius = radius ?? m.timeline.barRadius,
         trimColour = trimEnd == null ? null : Color.lerp(label, m.ink, clipEdgeHoverLift),
         edgeWidth = m.timeline.barEdge,
         edge = selected || m.timeline.barEdge == 0
             ? null
             : label.withValues(alpha: muted ? 0.45 : 0.85),
-        ringWidth = selected ? m.timeline.barRing : m.edge,
-        ring = selected || muted ? m.barRing(selected: selected) : null;
+        ringWidth = selected || !muted && (amount ?? 0) > 0 ? m.timeline.barRing : m.edge,
+        ring = selected || muted || (amount ?? 0) > 0
+            ? m.barRing(selected: selected || !muted) : null;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -232,7 +236,12 @@ class BarMarksPainter extends CustomPainter {
       paintBarEdge(canvas, shape, colour, edgeWidth);
     }
     if (ring case final colour?) {
+      if (shown < 1) {
+        canvas.save();
+        canvas.clipRect(Rect.fromLTWH(0, 0, size.width * shown, size.height));
+      }
       paintBarRing(canvas, shape, colour, ringWidth);
+      if (shown < 1) canvas.restore();
     }
     if (trimEnd case final trailing?) {
       paintBarEdge(canvas, shape, trimColour!, clipEdgeWidth + 1, trailing: trailing);
@@ -246,6 +255,7 @@ class BarMarksPainter extends CustomPainter {
       old.edgeWidth != edgeWidth ||
       old.ring != ring ||
       old.ringWidth != ringWidth ||
+      old.shown != shown ||
       old.trimEnd != trimEnd ||
       (trimEnd != null && old.trimColour != trimColour);
 }

@@ -677,10 +677,17 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     final drag = _drag;
     final moving = drag != null && drag.clip.id == clip.id;
     final shift = moving ? _draggedFrames(drag.dx) : 0;
-    final (left, extent) = _place(clip);
-    final crop = leaving ? 0.0 : _edits.leadingCrop(clip) * widget.axis.perFrame;
+    final (x, length) = _place(clip);
+    final prefix = leaving ? (_edits.keptPrefix(clip) * widget.axis.perFrame).clamp(0.0, length) : 0.0;
+    final left = x + prefix, extent = length - prefix;
+    final crop = leaving ? prefix : _edits.leadingCrop(clip) * widget.axis.perFrame;
     final width = extent + crop;
-    final endCrop = _edits.endCrop(clip) * widget.axis.perFrame;
+    final scroll = widget.hScroll;
+    final laid = scroll != null && scroll.hasClients && scroll.position.hasContentDimensions;
+    final start = laid ? scroll.offset : 0.0;
+    final endCrop = _edits.hiddenEnd(clip, widget.axis.perFrame, left, extent,
+        start, start + (laid ? scroll.position.viewportDimension : widget.axis.width),
+        leaving: leaving);
     // The clip's own placed clock at its left edge. Sliding the whole clip
     // moves box and content together, so this does not change and the wave
     // rides along; dragging the *start* edge moves the box over content that
@@ -700,8 +707,8 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     final ink = look.ink(label, muted);
     final name = shownClipStripName(clip);
     final header = sound ? audioClipHeader : t.density.laneRow - _clipInset * 2;
-    final showLink = clip.link != null && showClipLink(width, header);
-    final withProperties = width >= clipChevronMinWidth &&
+    final showLink = clip.link != null && showClipLink(extent, header);
+    final withProperties = extent >= clipChevronMinWidth &&
         !widget.razor && widget.onClipProperties != null;
 
     final canDrag = !switches.locked && !widget.razor;
@@ -712,9 +719,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
       width: width,
       top: _clipInset,
       bottom: _clipInset,
-      child: IgnorePointer(ignoring: leaving, child: Opacity(
-        opacity: _edits.opacity(clip, leaving: leaving),
-        child: ClipRect(
+      child: IgnorePointer(ignoring: leaving, child: ClipRect(
           clipBehavior: crop + endCrop > 0 ? Clip.hardEdge : Clip.none,
           clipper: crop + endCrop > 0 ? _ClipCrop(crop, endCrop) : null,
         child: GestureDetector(
@@ -785,9 +790,9 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                     ),
                   ),
                 ),
-                if (width >= 25)
+                if (extent >= 25)
                   Positioned(
-                    left: 0, right: 0, top: 0, height: header,
+                    left: crop, right: 0, top: 0, height: header,
                     child: ColoredBox(
                       color: look.header(label, selected: picked, muted: muted),
                       child: Padding(
@@ -806,14 +811,14 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                     ),
                   ),
                 if (withProperties)
-                  Positioned(left: inset, top: 0,
+                  Positioned(left: inset + crop, top: 0,
                       child: timelineLayerTwirl(t, 'seq-${clip.id}',
                           widget.propertiesOpen?.call(clip.id) ?? false,
                           () => widget.onClipProperties!(clip.id), height: header)),
               ],
             ),
         ),
-      )))),
+      ))),
     );
   }
 
