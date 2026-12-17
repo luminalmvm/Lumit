@@ -4527,6 +4527,11 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                     child: LazyBlocks(
                       raised: _raisedIn(pane),
                       key: ValueKey(pane.audio ? 'ctl-audio-outline-blocks' : 'ctl-outline-blocks'),
+                      owner: comp,
+                      rowAt: (local) {
+                        final row = _tracks[pane.first + local];
+                        return (row.id, t.labelColour(row.entry.info.label));
+                      },
                       controller: controller,
                       heights: heights.sublist(pane.first, pane.end),
                       viewport: pane.viewport,
@@ -5344,6 +5349,11 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                 child: LazyBlocks(
                                 raised: _raisedIn(pane),
                                 key: ValueKey(pane.audio ? 'ctl-audio-lane-blocks' : 'ctl-lane-blocks'),
+                                owner: comp,
+                                rowAt: (local) {
+                                  final row = _tracks[pane.first + local];
+                                  return (row.id, t.labelColour(row.entry.info.label));
+                                },
                                 controller: controller,
                                 heights: heights.sublist(pane.first, pane.end),
                                 viewport: pane.viewport,
