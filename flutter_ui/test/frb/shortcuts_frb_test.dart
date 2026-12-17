@@ -505,8 +505,14 @@ void main() {
       expect(region.durationFrames, range.end - range.start);
       expect(comp.getWorkArea(), work);
 
+      final frame = p.uiState.playheadFrame.value;
       await tester.tapAt(from + const Offset(140, 0));
       expect(p.uiState.activeCutTimeSelection, isNull);
+      expect(p.uiState.playheadFrame.value, frame);
+      final ticks = tester.getRect(find.byKey(const ValueKey('tl-ruler')));
+      await tester.tapAt(ticks.topLeft + Offset(185, ticks.height / 4));
+      await tester.pumpAndSettle();
+      expect(p.uiState.playheadFrame.value, greaterThan(range.end));
       await mark();
       final point = markersOf(comp).last;
       expect(comp.frameAtTime(time: point.time), p.uiState.playheadFrame.value);

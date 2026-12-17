@@ -2611,11 +2611,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       final alone = held.isolated ? {id} : _withMates(id);
       if (!setEquals(_selected, alone)) _changePick(() => _selected = alone, isolated: held.isolated);
     }
-    // A track click seeks directly to the frame under the pointer.
-    if (!held.moved && held.tool == CutTool.select) {
-      if (held.marquee) ui.cutTimeSelection.value = null;
-      final last = max(0, ui.model.durationFrames - 1);
-      ui.scrubTo(_laneAxis.frameAt(held.from.dx).clamp(0, last));
+    if (!held.moved && held.tool == CutTool.select && held.marquee) {
+      ui.cutTimeSelection.value = null;
     }
     if (held.marquee && !held.moved && _selected.isNotEmpty) {
       _changePick(() => _selected = {});
