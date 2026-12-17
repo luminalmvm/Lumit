@@ -284,6 +284,16 @@ class CutTrackPainter extends CustomPainter {
                   ? motion!.span(track.clips[i])
                   : cutDraggedSpan(track.clips[i], held, locked: rippleHeld),
       ];
+      bool touches(int i) {
+        if (i < lo || i + 1 >= hi) return false;
+        final a = spans[i - lo], b = spans[i + 1 - lo];
+        if (a == null || b == null || a.$2 != b.$1) return false;
+        final left = track.clips[i], right = track.clips[i + 1];
+        if (!_isSound(track, right)) return true;
+        final gap = (right.startExact - right.startFrame) - (left.endExact - left.endFrame);
+        return (gap * axis.perFrame).abs() < .5;
+      }
+
       // Copies being laid: the originals stay where they were.
       if (held != null && held.copy && held.grab == BarGrab.move) {
         for (var i = lo; i < hi; i++) {
@@ -324,7 +334,8 @@ class CutTrackPainter extends CustomPainter {
         if (overwrite && held.clips.contains(clip.id.toString())) {
           canvas.drawRect(box, Paint()..color = look.m.sunk);
         }
-        _clipBox(canvas, clip, box, held, mark, sound: sound);
+        _clipBox(canvas, clip, box, held, mark, sound: sound,
+            join: (left: touches(i - 1), right: touches(i)));
       }
       // Where two clips overlap the overlap is the transition, a dissolve
       // on a picture track and a crossfade on a sound track: the join,
@@ -340,21 +351,18 @@ class CutTrackPainter extends CustomPainter {
       for (var i = lo; i < hi - 1; i++) {
         final (_, end) = spans[i - lo] ?? (0, 0);
         final (next, _) = spans[i - lo + 1] ?? (0, 0);
-        if (next == end && spans[i - lo] != null && spans[i - lo + 1] != null) {
+        if (touches(i)) {
           final incoming = track.clips[i + 1];
           final sound = _isSound(track, incoming);
           final fraction = sound ? incoming.startExact - incoming.startFrame : 0;
-          final gap = sound ? fraction - (track.clips[i].endExact - track.clips[i].endFrame) : 0;
-          if (gap.abs() * axis.perFrame < .5 &&
-              (end - spans[i - lo]!.$1) * axis.perFrame >= 5 &&
+          if ((end - spans[i - lo]!.$1) * axis.perFrame >= 5 &&
               (spans[i - lo + 1]!.$2 - next) * axis.perFrame >= 5) {
             final x = axis.xOf(next + fraction);
             final flash = moving ? motion!.seam(incoming) : 0.0;
-            final ground = look.m.timeline.ground;
             canvas.drawRect(
                 Rect.fromLTWH(x - clipCutWidth / 2, cutClipInset,
                     clipCutWidth, size.height - cutClipInset * 2),
-                Paint()..color = flash == 0 ? ground : Color.lerp(ground, look.m.ink, .8 * flash)!);
+                Paint()..color = clipCutInk(look.m, flash));
           }
         }
         if (next >= end || moving && track.clips[i + 1].startFrame >= track.clips[i].endFrame) continue;
@@ -692,8 +700,8 @@ class CutTrackPainter extends CustomPainter {
 
   void _clipBox(Canvas canvas, BridgeClip clip, Rect box, CutDrag? held,
       CutHover? mark,
-      {required bool sound, CutTrack? owner}) {
-    _clipBody(canvas, clip, box, held, mark, sound: sound);
+      {required bool sound, CutTrack? owner, ClipJoin join = (left: false, right: false)}) {
+    _clipBody(canvas, clip, box, held, mark, sound: sound, join: join);
     _clipKeys(canvas, owner ?? track, clip, box, sound: sound);
   }
 
@@ -712,7 +720,7 @@ class CutTrackPainter extends CustomPainter {
 
   void _clipBody(Canvas canvas, BridgeClip clip, Rect box, CutDrag? held,
       CutHover? mark,
-      {required bool sound}) {
+      {required bool sound, required ClipJoin join}) {
     final id = clip.id.toString();
     // The clip's own colour where it has one, else its angle's, else its
     // track's.
@@ -742,7 +750,7 @@ class CutTrackPainter extends CustomPainter {
     final strip = sound
         ? _soundHeader(box)
         : cutPictureHeader(box.height);
-    final shape = face.fill(canvas, box, label, selected: picked, muted: quiet);
+    final shape = face.fill(canvas, box, label, selected: picked, muted: quiet, join: join);
     canvas.save();
     canvas.clipRRect(shape);
     if (strip > 0) {
@@ -803,6 +811,7 @@ class CutTrackPainter extends CustomPainter {
     canvas.restore();
 
     face.marks(canvas, box, label,
+        join: join,
         selected: picked,
         muted: quiet,
         trimEnd: mark != null && mark.fade == null && mark.clips.contains(id)

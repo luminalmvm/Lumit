@@ -14,7 +14,17 @@ const double clipChevronMinWidth = 42;
 bool showClipLink(double width, double height) =>
     width >= 104 && height >= linkedClipMarkWidth;
 
-const double clipCutWidth = 1.5;
+const double clipCutWidth = 1;
+Color clipCutInk(Materials m, [double flash = 0]) => m.inkAt(.36 + .5 * flash);
+
+typedef ClipJoin = ({bool left, bool right});
+const _free = (left: false, right: false);
+
+BorderRadius _corners(BorderRadius radius, ClipJoin join) => radius.copyWith(
+    topLeft: join.left ? Radius.zero : null,
+    bottomLeft: join.left ? Radius.zero : null,
+    topRight: join.right ? Radius.zero : null,
+    bottomRight: join.right ? Radius.zero : null);
 
 class TimelineLabels {
   TimelineLabels({this.lines = 1});
@@ -83,19 +93,25 @@ class ClipLook {
     Color label, {
     required bool selected,
     required bool muted,
-  }) =>
-      m.barFace(label, _style(selected, muted),
-          selected: selected, muted: muted, strength: strength);
+    ClipJoin join = _free,
+  }) {
+    final face = m.barFace(label, _style(selected, muted),
+        selected: selected, muted: muted, strength: strength);
+    if (join == _free || face.borderRadius == null) return face;
+    return face.copyWith(borderRadius:
+        _corners(face.borderRadius!.resolve(TextDirection.ltr), join));
+  }
 
   Color header(Color label, {required bool selected, required bool muted}) =>
       m.barStrip(label, selected: selected, muted: muted, strength: strength);
 
   BarMarksPainter outline(Color label,
-          {required bool selected, required bool muted, bool? trimEnd}) =>
+          {required bool selected, required bool muted, bool? trimEnd, ClipJoin join = _free}) =>
       BarMarksPainter(
         m,
         label,
         radius: _style(selected, muted).radius,
+        join: join,
         selected: selected,
         muted: muted,
         trimEnd: trimEnd,
@@ -106,15 +122,16 @@ class ClipLook {
     required Color label,
     required bool selected,
     required bool muted,
+    ClipJoin join = _free,
     bool? trimEnd,
     required Widget child,
   }) =>
       CustomPaint(
         key: key,
         foregroundPainter: outline(label,
-            selected: selected, muted: muted, trimEnd: trimEnd),
+            selected: selected, muted: muted, trimEnd: trimEnd, join: join),
         child: Container(
-          decoration: decoration(label, selected: selected, muted: muted),
+          decoration: decoration(label, selected: selected, muted: muted, join: join),
           clipBehavior: Clip.antiAlias,
           child: child,
         ),
@@ -126,8 +143,9 @@ class ClipLook {
     Color label, {
     bool selected = false,
     bool muted = false,
+    ClipJoin join = _free,
   }) {
-    final face = decoration(label, selected: selected, muted: muted);
+    final face = decoration(label, selected: selected, muted: muted, join: join);
     final painter = face.createBoxPainter();
     painter.paint(canvas, box.topLeft, ImageConfiguration(size: box.size));
     painter.dispose();
@@ -142,11 +160,12 @@ class ClipLook {
     Color label, {
     bool selected = false,
     bool muted = false,
+    ClipJoin join = _free,
     bool? trimEnd,
   }) {
     canvas.save();
     canvas.translate(box.left, box.top);
-    outline(label, selected: selected, muted: muted, trimEnd: trimEnd)
+    outline(label, selected: selected, muted: muted, trimEnd: trimEnd, join: join)
         .paint(canvas, box.size);
     canvas.restore();
   }
@@ -185,6 +204,7 @@ class TrackEdge extends StatelessWidget {
 
 class BarMarksPainter extends CustomPainter {
   final double radius;
+  final ClipJoin join;
   final Color? edge;
   final double edgeWidth;
   final Color? ring;
@@ -199,6 +219,7 @@ class BarMarksPainter extends CustomPainter {
     required bool selected,
     required bool muted,
     this.trimEnd,
+    this.join = _free,
   })  : radius = radius ?? m.timeline.barRadius,
         trimColour = trimEnd == null ? null : Color.lerp(label, m.ink, clipEdgeHoverLift),
         edgeWidth = m.timeline.barEdge,
@@ -211,7 +232,7 @@ class BarMarksPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty || (edge == null && trimEnd == null && ring == null)) return;
-    final shape = RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(radius));
+    final shape = _corners(BorderRadius.circular(radius), join).toRRect(Offset.zero & size);
     if (edge case final colour?) {
       paintBarEdge(canvas, shape, colour, edgeWidth);
     }
@@ -225,7 +246,7 @@ class BarMarksPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(BarMarksPainter old) =>
-      old.radius != radius ||
+      old.join != join || old.radius != radius ||
       old.edge != edge ||
       old.edgeWidth != edgeWidth ||
       old.ring != ring ||

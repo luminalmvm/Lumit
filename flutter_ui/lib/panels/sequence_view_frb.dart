@@ -371,6 +371,14 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
         sound: widget.entry.info.kind == BridgeLayerKind.audio);
     final ordered = [..._clips]
       ..sort((a, b) => a.startFrame.compareTo(b.startFrame));
+    final cuts = <Object>{};
+    final ends = <Object>{};
+    for (var i = 1; i < ordered.length; i++) {
+      if (_drawnSpan(ordered[i - 1]).$2 == _drawnSpan(ordered[i]).$1) {
+        ends.add(ordered[i - 1].id);
+        cuts.add(ordered[i].id);
+      }
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -409,7 +417,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                 for (final c in _clips)
                   if (_clipGhost(t, c) case final ghost?) ghost,
                 for (final c in _clips)
-                  _clip(t, look, c),
+                  _clip(t, look, c, (left: cuts.contains(c.id), right: ends.contains(c.id))),
                 // Where two clips overlap, the join is a crossfade, and the
                 // overlap wears the board's opposed-fades pair, with
                 // a handle at either end — dragging one adjusts the fade by
@@ -488,7 +496,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
           width: clipCutWidth,
           top: _clipInset,
           bottom: _clipInset,
-          child: IgnorePointer(child: ColoredBox(color: t.m.timeline.ground)),
+          child: IgnorePointer(child: ColoredBox(color: clipCutInk(t.m))),
         ));
       }
       if (outEnd <= inStart) continue;
@@ -635,7 +643,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     return (left, width);
   }
 
-  Widget _clip(LumitTheme t, ClipLook look, BridgeClip clip) {
+  Widget _clip(LumitTheme t, ClipLook look, BridgeClip clip, ClipJoin join) {
     final drag = _drag;
     final moving = drag != null && drag.clip.id == clip.id;
     final shift = moving ? _draggedFrames(drag.dx) : 0;
@@ -693,6 +701,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
               selected: picked,
               muted: muted,
               trimEnd: trimEnd,
+              join: join,
               child: child,
             ),
             child: Stack(
