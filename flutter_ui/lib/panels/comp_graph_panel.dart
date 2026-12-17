@@ -365,9 +365,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
   Offset? _panFrom;
   Offset? _pressAt;
   bool _claimed = false;
-  Offset? _marqueeFrom;
-  Offset? _marqueeTo;
-  bool _marqueeAdds = false;
+  final _marquee = MarqueeDrag<UuidValue>();
   bool _searching = false;
   bool _menuPress = false;
   Size _viewport = Size.zero;
@@ -485,6 +483,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
 
   @override
   void dispose() {
+    _marquee.dispose();
     _unbind();
     _preview.cancel();
     _canvasFocus.dispose();
@@ -2203,15 +2202,8 @@ class _CompGraphPanelState extends State<CompGraphPanel>
       _menuPress = event.buttons == kSecondaryMouseButton;
       return;
     }
-    final keys = HardwareKeyboard.instance;
-    final additive =
-        keys.isShiftPressed || keys.isControlPressed || keys.isMetaPressed;
-    setState(() {
-      if (!additive) _pick(const []);
-      _marqueeFrom = event.localPosition;
-      _marqueeTo = null;
-      _marqueeAdds = additive;
-    });
+    _marquee.begin(event.localPosition, _selection.values,
+        (ids) => setState(() => _pick(ids)));
   }
 
   /// A double-click on a box with an inside: a Read of a composition and a
@@ -2284,8 +2276,11 @@ class _CompGraphPanelState extends State<CompGraphPanel>
       return;
     }
     if (tieMove(at, _wiresOf(layout))) return;
-    if (_marqueeFrom != null) {
-      setState(() => _marqueeTo = event.localPosition);
+    if (_marquee.active) {
+      _marquee.update(event.localPosition, (rect) => [
+        for (final key in layout.touching(rect, _toCanvas))
+          if (_byKey[key]?.id case final id?) id,
+      ]);
       return;
     }
     if (_panFrom case final from?) {
@@ -2398,23 +2393,9 @@ class _CompGraphPanelState extends State<CompGraphPanel>
       return;
     }
 
-    if (_marqueeFrom case final from?) {
-      final to = _marqueeTo;
-      final adds = _marqueeAdds;
-      setState(() {
-        _marqueeFrom = null;
-        _marqueeTo = null;
-        if (to == null) return;
-        // Wholly inside, the house rule for every rubber band here.
-        final band = Rect.fromPoints(_toCanvas(from), _toCanvas(to));
-        final caught = [
-          for (final box in layout.boxes)
-            if (band.contains(box.rect.topLeft) &&
-                band.contains(box.rect.bottomRight))
-              if (_byKey[box.key]?.id case final id?) id,
-        ];
-        _pick([if (adds) ..._selection.values, ...caught]);
-      });
+    if (_marquee.active) {
+      if (!_marquee.moved && !_marquee.adding) setState(() => _pick(const []));
+      _marquee.end();
       return;
     }
     setState(() => _panFrom = null);
@@ -2696,6 +2677,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
           onPointerDown: (e) => _down(e, layout),
           onPointerMove: (e) => _move(e, layout),
           onPointerUp: (e) => _up(e, layout),
+              onPointerCancel: (_) => _marquee.cancel(),
           onPointerHover: (e) {
             final at = _toCanvas(e.localPosition);
             tieHover(at, _wiresOf(layout));
@@ -2810,12 +2792,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
                       ),
                     ),
                   ),
-                  if (_marqueeFrom != null && _marqueeTo != null)
-                    Positioned.fromRect(
-                      key: const ValueKey('comp-graph-marquee'),
-                      rect: Rect.fromPoints(_marqueeFrom!, _marqueeTo!),
-                      child: const MarqueeBox(),
-                    ),
+                  MarqueeOverlay(box: _marquee.box, boxKey: const ValueKey('comp-graph-marquee')),
                 ],
               ),
             ),

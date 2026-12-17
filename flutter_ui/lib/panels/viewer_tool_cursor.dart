@@ -173,17 +173,6 @@ void paintTwoPassStroke(
   }
 }
 
-void paintMarquee(Canvas canvas, Rect rect, Color accent) {
-  canvas.drawRect(rect, Paint()..color = accent.withValues(alpha: 0.12));
-  canvas.drawRect(
-    rect,
-    Paint()
-      ..color = accent
-      ..strokeWidth = 1
-      ..style = PaintingStyle.stroke,
-  );
-}
-
 void paintAnchorMark(Canvas canvas, Offset at, Color colour,
     {double reach = 8}) {
   final paint = Paint()

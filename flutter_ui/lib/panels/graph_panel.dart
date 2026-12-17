@@ -568,6 +568,13 @@ class GraphLayout {
 
   GraphLayout(this.boxes) : byKey = {for (final b in boxes) b.key: b};
 
+  Iterable<String> touching(Rect rect, Offset Function(Offset) toCanvas) sync* {
+    final band = Rect.fromPoints(toCanvas(rect.topLeft), toCanvas(rect.bottomRight));
+    for (final box in boxes) {
+      if (band.overlaps(box.rect)) yield box.key;
+    }
+  }
+
   GraphSocket? socketAt(Offset at) {
     for (final box in boxes) {
       // A folded box's ends stand for every wire on it, so they take none.
@@ -1211,12 +1218,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   /// to say.
   bool _claimed = false;
 
-  /// The rubber band in flight, in the canvas widget's own pixels (so it is
-  /// drawn without the pan/zoom transform and turned into canvas units only
-  /// when it is released), and whether it adds to the standing pick.
-  Offset? _marqueeFrom;
-  Offset? _marqueeTo;
-  bool _marqueeAdds = false;
+  final _marquee = MarqueeDrag<BridgeNodeRef>();
 
   /// Whether the search console is up, so a second ask cannot stack another.
   bool _searching = false;
@@ -1454,6 +1456,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
 
   @override
   void dispose() {
+    _marquee.dispose();
     _unbind();
     // A held tick would fire into a panel that is gone.
     _driverPreview.cancel();
@@ -3369,15 +3372,8 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       _menuPress = event.buttons == kSecondaryMouseButton;
       return;
     }
-    final keys = HardwareKeyboard.instance;
-    final additive =
-        keys.isShiftPressed || keys.isControlPressed || keys.isMetaPressed;
-    setState(() {
-      if (!additive) _pick(const []);
-      _marqueeFrom = event.localPosition;
-      _marqueeTo = null;
-      _marqueeAdds = additive;
-    });
+    _marquee.begin(event.localPosition, _selection.values,
+        (ids) => setState(() => _pick(ids)));
   }
 
   Widget? _shaderThumb(String key) {
@@ -3465,8 +3461,11 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       return;
     }
     if (tieMove(at, _wiresOf(layout))) return;
-    if (_marqueeFrom != null) {
-      setState(() => _marqueeTo = event.localPosition);
+    if (_marquee.active) {
+      _marquee.update(event.localPosition, (rect) => [
+        for (final key in layout.touching(rect, _toCanvas))
+          if (_refOf(key) case final id?) id,
+      ]);
       return;
     }
     if (_panFrom case final from?) {
@@ -3588,25 +3587,9 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       return;
     }
 
-    if (_marqueeFrom case final from?) {
-      final to = _marqueeTo;
-      final adds = _marqueeAdds;
-      setState(() {
-        _marqueeFrom = null;
-        _marqueeTo = null;
-        if (to == null) return;
-        // **Wholly inside**, the house rule for every rubber band here
-        // (docs/07 §4.5): a box the band clipped a corner off was not what the
-        // gesture pointed at.
-        final band = Rect.fromPoints(_toCanvas(from), _toCanvas(to));
-        final caught = [
-          for (final box in layout.boxes)
-            if (band.contains(box.rect.topLeft) &&
-                band.contains(box.rect.bottomRight))
-              if (_refOf(box.key) case final ref?) ref,
-        ];
-        _pick([if (adds) ..._selection.values, ...caught]);
-      });
+    if (_marquee.active) {
+      if (!_marquee.moved && !_marquee.adding) setState(() => _pick(const []));
+      _marquee.end();
       return;
     }
     setState(() => _panFrom = null);
@@ -3913,6 +3896,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
               onPointerDown: (e) => _down(e, layout),
               onPointerMove: (e) => _move(e, layout),
               onPointerUp: (e) => _up(e, layout),
+              onPointerCancel: (_) => _marquee.cancel(),
               onPointerHover: (e) {
                 final at = _toCanvas(e.localPosition);
                 tieHover(at, _wiresOf(layout));
@@ -4047,12 +4031,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
                     // band is drawn where the pointer is, not where the canvas
                     // is. The face is the application's one selection box
                     // ([MarqueeBox]).
-                    if (_marqueeFrom != null && _marqueeTo != null)
-                      Positioned.fromRect(
-                        key: const ValueKey('graph-marquee'),
-                        rect: Rect.fromPoints(_marqueeFrom!, _marqueeTo!),
-                        child: const MarqueeBox(),
-                      ),
+                    MarqueeOverlay(box: _marquee.box, boxKey: const ValueKey('graph-marquee')),
                   ],
                 ),
               ))),

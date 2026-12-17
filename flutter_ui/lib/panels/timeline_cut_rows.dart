@@ -738,13 +738,12 @@ class TimelineProperties {
                               _ui.model.refresh();
                             }
                           },
-                          onSelect: (rect, additive) =>
-                              _panel._onLaneKeysSelected({
-                            if (additive) ...selected,
-                            for (final k
-                                in _places(layer, box: rect, axis: axis))
+                          selected: () => _panel._laneKeys.value,
+                          hits: (rect) => {
+                            for (final k in _places(layer, box: rect, axis: axis))
                               '${k.rowId}#${k.index}',
-                          }),
+                          },
+                          onSelect: _panel._onLaneKeysSelected,
                         )),
                         if (places.length > 1)
                           Positioned.fill(

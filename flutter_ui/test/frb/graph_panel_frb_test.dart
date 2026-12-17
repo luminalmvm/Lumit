@@ -662,11 +662,7 @@ void main() {
       expect(p.uiState.selectedEffects.value, [ids[0]]);
     });
 
-    /// **A box swept on empty canvas** — the application's own rubber band,
-    /// caught wholly inside as it is everywhere else. The chain lies in one
-    /// row, so a band that takes the two effects between Source and Layer out
-    /// proves both halves of that rule at once.
-    testWidgets('a marquee on empty canvas takes the boxes wholly inside it',
+    testWidgets('a marquee selects overlapping nodes during the drag',
         (tester) async {
       final p = withTwoEffects();
       await mount(tester, p);
@@ -677,9 +673,16 @@ void main() {
       final band = first.expandToInclude(second).inflate(8);
       // The corner it starts from is the gap between Source and the first
       // effect: empty canvas, which is what makes this a band and not a drag.
-      await tester.dragFrom(band.topLeft, band.bottomRight - band.topLeft);
+      final drag = await tester.startGesture(band.topLeft);
+      await drag.moveTo(second.center);
       await tester.pump();
-
+      expect(p.uiState.selectedEffects.value, ids);
+      await drag.moveTo(first.center);
+      await tester.pump();
+      expect(p.uiState.selectedEffects.value, [ids.first]);
+      await drag.moveTo(second.center);
+      await drag.up();
+      await tester.pumpAndSettle();
       expect(p.uiState.selectedEffects.value, ids);
       expect(find.byKey(const ValueKey('graph-marquee')), findsNothing,
           reason: 'the band goes when it is let go of');

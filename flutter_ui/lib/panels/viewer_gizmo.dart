@@ -29,6 +29,7 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' show PointMode;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -67,7 +68,8 @@ import 'viewer_menus.dart';
 import 'viewer_overlays.dart' show ViewerOverlayPainter;
 import 'viewer_shapes.dart' show bezierPath, stillHalfFeather;
 import 'viewer_snap.dart' show snapViewerDrag, viewerSnapTargets;
-import 'viewer_tool_cursor.dart' show paintAnchorMark, paintMarquee;
+import '../widgets/marquee.dart';
+import 'viewer_tool_cursor.dart' show paintAnchorMark;
 import 'viewer_type.dart' show viewerTypeEditRequest;
 import 'graph_maths.dart' show maxInfluence, minTangentReach, rationalSeconds;
 import 'keyframe_controls_frb.dart' show scalarWithValueAt;
@@ -514,11 +516,30 @@ class LayerBox {
         p.dy <= bounds.height;
   }
 
-  /// Whether the whole box lies within [rect] — the marquee's rule. Every
-  /// corner must be inside, so a layer half-caught by the rubber band is not
-  /// selected (After Effects' own behaviour, and the one that makes a sloppy
-  /// sweep predictable).
-  bool insideRect(Rect rect) => wholeInFront && corners.every(rect.contains);
+  bool overlapsRect(Rect rect) {
+    final polygon = outline;
+    if (polygon.length < 3 ||
+        polygon.every((p) => p.dx < rect.left) ||
+        polygon.every((p) => p.dx > rect.right) ||
+        polygon.every((p) => p.dy < rect.top) ||
+        polygon.every((p) => p.dy > rect.bottom)) {
+      return false;
+    }
+    final center = rect.center;
+    var previous = polygon.last;
+    for (final vertex in polygon) {
+      final edge = vertex - previous;
+      previous = vertex;
+      final radius = (edge.dy.abs() * rect.width + edge.dx.abs() * rect.height) / 2;
+      double project(Offset p) =>
+          edge.dx * (p.dy - center.dy) - edge.dy * (p.dx - center.dx);
+      if (polygon.every((p) => project(p) > radius) ||
+          polygon.every((p) => project(p) < -radius)) {
+        return false;
+      }
+    }
+    return true;
+  }
 
   Offset handleAt(GizmoHandle handle) {
     if (handle == GizmoHandle.anchor) return anchorScreen;
@@ -1921,9 +1942,9 @@ String? modelPartAt(LayerBox box, Offset point) {
   return (eye, d, away, m[2][3]);
 }
 
-List<LayerBox> layersInsideRect(List<LayerBox> boxes, Rect rect) => [
+List<LayerBox> layersOverlappingRect(List<LayerBox> boxes, Rect rect) => [
       for (final box in boxes)
-        if (box.insideRect(rect)) box
+        if (box.overlapsRect(rect)) box
     ];
 
 /// The scale percentages a handle drag implies.
@@ -2431,6 +2452,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
 
   @override
   void dispose() {
+    _marquee.dispose();
     _rest?.cancel();
     widget.menus.openPicture = null;
     sayInHand(this, const []);
@@ -2672,7 +2694,6 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
                           : move?.delta ?? Offset.zero),
               ]
             : const [],
-        marquee: _drag == _GizmoDrag.marquee ? _marqueeRect() : null,
         moved: move?.delta ?? Offset.zero,
         // What the move has caught, across the picture. The accent, as a
         // guide is: §3.2 lets a guide be the one saturated mark over the
@@ -2719,6 +2740,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
         onExit: (_) => _setHover(null),
         child: Listener(
           onPointerDown: (event) => _downAt = event.localPosition,
+          onPointerCancel: (_) => _marquee.cancel(),
           child: GestureDetector(
             behavior: HitTestBehavior.opaque,
             onTapUp: _onTapUp,
@@ -2727,7 +2749,10 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
             onPanUpdate: _onPanUpdate,
             onPanEnd: (_) => _onPanEnd(),
             onPanCancel: _onPanCancel,
-            child: painter,
+            child: Stack(fit: StackFit.expand, children: [
+              painter,
+              MarqueeOverlay(box: _marquee.box),
+            ]),
           ),
         ),
       ),
@@ -2795,12 +2820,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     return null;
   }
 
-  Rect _marqueeRect() => Rect.fromPoints(_origin, _pointer);
-
-  /// Whether the marquee in flight adds to the selection: Shift or Ctrl held
-  /// as it started, the rule every other selection box keeps
-  /// ([MarqueeSelect.onSelect]).
-  bool _additive = false;
+  final _marquee = MarqueeDrag<Object>();
+  Iterable<Object> Function(Rect)? _marqueeHits;
 
   // --- Snapping (docs/07 §2.2 item 6) ---------------------------------------
   //
@@ -4087,14 +4108,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     if (hit == null || hit.id == _pathBeingEdited?.$1) {
       // The layer whose path is being edited sweeps its points rather than
       // moving.
-      // Empty picture: rubber-band. The selection is left alone until the band
-      // is let go — partly so the boxes stay on screen while it is drawn, and
-      // partly because a sweep over a *selected* layer's mask points gathers
-      // points, which it could not do if the press had already dropped
-      // the layer they belong to.
-      final keys = HardwareKeyboard.instance;
-      _additive =
-          keys.isShiftPressed || keys.isControlPressed || keys.isMetaPressed;
+      _beginMarquee();
       setState(() => _drag = _GizmoDrag.marquee);
       return;
     }
@@ -4124,13 +4138,17 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   bool _axisLocked = false;
 
   void _onPanUpdate(DragUpdateDetails details) {
+    if (_drag == _GizmoDrag.marquee) {
+      if (_marqueeHits case final hits?) _marquee.update(details.localPosition, hits);
+      return;
+    }
     setState(() {
       _pointer = details.localPosition;
       _delta += details.delta;
       _axisLocked = HardwareKeyboard.instance.isShiftPressed;
     });
     if (_drag == _GizmoDrag.axis3d) _live3d();
-    if (_drag == _GizmoDrag.marquee || _drag == _GizmoDrag.none) return;
+    if (_drag == _GizmoDrag.none) return;
     _tick.tick(Provider.of<LumitState>(context, listen: false).project, () {
       _staging = true;
       try {
@@ -4180,7 +4198,7 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
       case _GizmoDrag.motionKey:
         _commitMotionKey();
       case _GizmoDrag.marquee:
-        if (release) _commitMarquee();
+        if (release) _marquee.end();
       case _GizmoDrag.axis3d:
         _commit3d();
       case _GizmoDrag.none:
@@ -4189,6 +4207,8 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
   }
 
   void _onPanCancel() {
+    _marquee.cancel();
+    _marqueeHits = null;
     _tick.cancel();
     _echo.clear();
     if (widget.uiState.gizmoTransforms.value.isNotEmpty) {
@@ -4882,44 +4902,47 @@ class _ViewerGizmoLayerState extends State<ViewerGizmoLayer> {
     }
   }
 
-  void _commitMarquee() {
-    final rect = _marqueeRect();
-    // A stray click that happened to be read as a tiny drag should not clear a
-    // selection the user just made another way.
-    if (rect.width < 3 && rect.height < 3) return;
-
-    // A sweep over a selected layer's mask points gathers **points**:
-    // with a path on screen that is what a rubber band means, and the layers
-    // are already selected anyway. With none caught it is the layer sweep it
-    // has always been.
-    if (widget.showControls) {
-      final caughtPoints =
-          pathPointsInRect(_editablePointBoxes, rect, only: _pathBeingEdited);
-      if (caughtPoints.isNotEmpty) {
-        setState(() {
-          if (!_additive) _points.clear();
-          _points.addAll(caughtPoints);
-        });
-        return;
+  void _beginMarquee() {
+    final ui = widget.uiState;
+    final layers = ui.selectedLayers.value;
+    final original = <Object>{...layers, ..._points};
+    final target = ui.selectedEffectTarget;
+    final effects = ui.selectedEffects.value;
+    final group = ui.selectedGroupHeader.value;
+    final clips = ui.timelineClipIds.value;
+    final primary = ui.cutClip.value;
+    final boxes = widget.boxes;
+    final editable = _editablePointBoxes;
+    final path = _pathBeingEdited;
+    final showPoints = widget.showControls;
+    _marqueeHits = (rect) {
+      if (rect.width < 3 && rect.height < 3) return original;
+      if (showPoints) {
+        final points = pathPointsInRect(editable, rect, only: path);
+        if (points.isNotEmpty || path != null) return <Object>[...layers, ...points];
       }
+      final caught = layersOverlappingRect(boxes, rect);
+      if (caught.isNotEmpty && caught.every((box) => box.isClip)) return layers;
+      return [for (final box in caught) if (!box.isClip) box.layer];
+    };
+    void apply(Set<Object> ids) {
+      final next = ids.whereType<LayerReference>().toList();
+      if (!listEquals(next, ui.selectedLayers.value)) {
+        ui.setSelection(next);
+        if (listEquals(next, layers)) {
+          if (clips.isNotEmpty) {
+            ui.selectTimelineClips(clips, primary: primary?.clip.toString(), selectLayer: false);
+          }
+          if (target != null) {
+            ui.setEffectSelection(target.layer, effects, clip: target.clip);
+          }
+          ui.selectedGroupHeader.value = group;
+        }
+      }
+      setState(() => _points..clear()..addAll(ids.whereType<String>()));
     }
-    if (!_additive) setState(_points.clear);
-    // While a path is being edited, an empty sweep only lets its points go.
-    if (_pathBeingEdited != null) return;
-    final caught = layersInsideRect(widget.boxes, rect);
-    final layers = <LayerReference>[
-      if (_additive)
-        for (final box in _selected)
-          if (!box.isClip) box.layer,
-      for (final box in caught)
-        if (!box.isClip &&
-            (!_additive || !widget.uiState.selectedLayerIds.contains(box.id)))
-          box.layer,
-    ];
-    if (layers.isEmpty && (_additive || caught.any((box) => box.isClip))) {
-      return;
-    }
-    widget.uiState.setSelection(layers);
+    _marquee.begin(_origin, original, apply);
+    _marquee.update(_pointer, _marqueeHits!);
   }
 }
 
@@ -5023,7 +5046,6 @@ class _GizmoPainter extends CustomPainter {
 
   /// Where to mark an anchor point, in screen space.
   final List<Offset> anchors;
-  final Rect? marquee;
   final Offset moved;
 
   /// The lines a move in flight has caught, on screen, one an axis; null
@@ -5067,7 +5089,6 @@ class _GizmoPainter extends CustomPainter {
     required this.hover,
     required this.handlesFor,
     required this.anchors,
-    required this.marquee,
     required this.moved,
     required this.snapX,
     required this.snapY,
@@ -5221,8 +5242,6 @@ class _GizmoPainter extends CustomPainter {
     paintGizmoReadout(canvas, pointer, readout,
         style: readoutStyle, m: plate);
 
-    final band = marquee;
-    if (band != null) paintMarquee(canvas, band, accent);
   }
 
   /// A layer's motion path (docs/07 §2.4): the sampled line, a dot per frame

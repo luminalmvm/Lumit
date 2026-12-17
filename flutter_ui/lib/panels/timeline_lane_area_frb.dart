@@ -779,20 +779,9 @@ class LayerArea extends StatelessWidget {
                               child: MarqueeSelect(
                                 key: const ValueKey('tl-lane-marquee'),
                                 box: marquee,
-                                // **Additive with `Shift` or `Ctrl`** held when
-                                // the drag began: the box adds to what was
-                                // already in hand rather than replacing it,
-                                // which is how a selection is built up out of
-                                // rows that are not next to each other. The
-                                // graph's box has always done this; the lanes
-                                // were replace-only.
-                                onSelect: (rect, additive) => onKeysSelected(
-                                    additive
-                                        ? {
-                                            ...selectedKeys.value,
-                                            ..._keysIn(rect)
-                                          }
-                                        : _keysIn(rect)),
+                                selected: () => selectedKeys.value,
+                                hits: _keysIn,
+                                onSelect: onKeysSelected,
                                 // A click that caught nothing is a click on empty
                                 // lane space, which is the deselect gesture: the
                                 // bars and the key handles above take their own

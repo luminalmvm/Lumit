@@ -1457,7 +1457,6 @@ class ViewerStage extends StatelessWidget {
               arming: uiState.armingRegion,
               fitted: fitted,
               region: uiState.regionOfInterest,
-              accent: t.accent,
               onRegion: uiState.setRegionOfInterest,
             ),
             // Over the layer controls, and inert unless the Zoom tool is
@@ -1467,7 +1466,6 @@ class ViewerStage extends StatelessWidget {
               active: uiState.tools.tool.group == ToolGroup.zoom,
               onZoomAt: onZoomAt,
               onZoomBox: onZoomBox,
-              accent: t.accent,
               mark: t.textPrimary,
               outline: t.surface0,
             ),

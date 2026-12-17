@@ -964,11 +964,8 @@ void main() {
     });
 
     testWidgets(
-        'a drag from empty space marquees, and takes what is wholly'
-        ' inside it', (tester) async {
+        'a drag from empty space selects overlapping layers live', (tester) async {
       final p = withLayer();
-      // A small solid, so the marquee can enclose it without enclosing the
-      // comp-sized adjustment layer above it.
       final solid = p.comp.addSolidLayer();
       solid.setTransform(
           prop: BridgeTransformProp.scaleX, value: BridgeScalar.static_(10));
@@ -984,6 +981,10 @@ void main() {
       await tester.pump();
       await gesture.moveTo(stage.center);
       await tester.pump();
+      expect(p.uiState.selectedLayers.value, contains(solid));
+      await gesture.moveTo(stage.topLeft + const Offset(10, 10));
+      await tester.pump();
+      expect(p.uiState.selectedLayers.value, isNot(contains(solid)));
       await gesture.moveTo(stage.bottomRight - const Offset(2, 2));
       await tester.pump();
       await gesture.up();

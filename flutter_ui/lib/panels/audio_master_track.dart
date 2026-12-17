@@ -145,10 +145,7 @@ class MasterTrack {
             selected: _laneSelection(selected, lane.id),
             onSelectKey: (index, additive) =>
                 onSelectKey('${lane.id}#$index', additive),
-            onMarquee: (caught, additive) => picked.value = {
-              if (additive) ...picked.value,
-              for (final i in caught) '${lane.id}#$i',
-            },
+            marqueeSelection: picked,
             onChanged: onChanged,
           ),
         ),

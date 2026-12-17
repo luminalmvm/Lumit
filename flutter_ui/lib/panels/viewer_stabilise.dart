@@ -241,13 +241,10 @@ class _ViewerStabiliseLayerState extends State<ViewerStabiliseLayer> {
     });
   }
 
-  void _marquee(Rect box, bool adding) {
-    setState(() {
-      if (!adding) _picked.clear();
-      for (final p in _drawn) {
-        if (box.contains(_at(p))) _picked.add(p.track);
-      }
-    });
+  Iterable<int> _pointsIn(Rect box) sync* {
+    for (final p in _drawn) {
+      if (box.contains(_at(p))) yield p.track;
+    }
   }
 
   /// Drop the picked points, and the engine drops those moving with them, as
@@ -316,7 +313,9 @@ class _ViewerStabiliseLayerState extends State<ViewerStabiliseLayer> {
               onSecondaryTapUp: _menu,
               child: MarqueeSelect(
                 key: const ValueKey('viewer-stabilise-marquee'),
-                onSelect: _marquee,
+                selected: () => _picked,
+                hits: _pointsIn,
+                onSelect: (ids) => setState(() => _picked..clear()..addAll(ids)),
                 onClear: () => setState(_picked.clear),
                 onTapAt: _tapAt,
               ),

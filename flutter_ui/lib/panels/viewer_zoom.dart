@@ -17,6 +17,7 @@
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 
+import '../widgets/marquee.dart';
 import 'viewer_tool_cursor.dart';
 
 /// The magnification a Viewer can be taken to. Below the floor the picture is
@@ -99,8 +100,6 @@ class ViewerZoomLayer extends StatefulWidget {
 
   final void Function(Rect box, {required bool out}) onZoomBox;
 
-  final Color accent;
-
   final Color mark;
   final Color outline;
 
@@ -109,7 +108,6 @@ class ViewerZoomLayer extends StatefulWidget {
     required this.active,
     required this.onZoomAt,
     required this.onZoomBox,
-    required this.accent,
     required this.mark,
     required this.outline,
   });
@@ -217,11 +215,7 @@ class _ViewerZoomLayerState extends State<ViewerZoomLayer> {
             _to = null;
           }),
           child: Stack(children: [
-            Positioned.fill(
-              child: CustomPaint(
-                painter: _ZoomBoxPainter(box: _box, accent: widget.accent),
-              ),
-            ),
+            Positioned.fill(child: MarqueeFace(_box)),
             MagnifierPointer(
               at: _pointer,
               out: _alt,
@@ -233,24 +227,4 @@ class _ViewerZoomLayerState extends State<ViewerZoomLayer> {
       ),
     );
   }
-}
-
-/// The rectangle being dragged — the same mark the selection marquee draws, so
-/// "I am sweeping an area" reads the same whichever tool is in hand.
-class _ZoomBoxPainter extends CustomPainter {
-  final Rect? box;
-  final Color accent;
-
-  const _ZoomBoxPainter({required this.box, required this.accent});
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = box;
-    if (rect == null) return;
-    paintMarquee(canvas, rect, accent);
-  }
-
-  @override
-  bool shouldRepaint(_ZoomBoxPainter old) =>
-      old.box != box || old.accent != accent;
 }

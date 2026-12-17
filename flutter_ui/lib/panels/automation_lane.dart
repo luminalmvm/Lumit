@@ -422,7 +422,7 @@ class AutomationLaneArea extends StatelessWidget {
   /// A box dragged on the lane's ground: the indices of the keys it caught,
   /// and whether it adds to the standing selection. Empty on a plain click.
   /// For a lane outside the panel's own marquee.
-  final void Function(Set<int> caught, bool additive)? onMarquee;
+  final ValueNotifier<Set<String>>? marqueeSelection;
 
   const AutomationLaneArea({
     super.key,
@@ -440,7 +440,7 @@ class AutomationLaneArea extends StatelessWidget {
     required this.onChanged,
     required this.pass,
     required this.comp,
-    this.onMarquee,
+    this.marqueeSelection,
   });
 
   Set<int> _keysIn(Rect rect) => {
@@ -455,12 +455,14 @@ class AutomationLaneArea extends StatelessWidget {
     final t = ThemeScope.of(context).theme;
     final stack = Stack(
       children: [
-        if (onMarquee case final marquee?)
+        if (marqueeSelection case final marquee?)
           Positioned.fill(
             child: MarqueeSelect(
               key: ValueKey<String>('atl-lane-marquee-${lane.id}'),
-              onSelect: (rect, additive) => marquee(_keysIn(rect), additive),
-              onClear: () => marquee(const {}, false),
+              selected: () => marquee.value,
+              hits: (rect) => [for (final i in _keysIn(rect)) '${lane.id}#$i'],
+              onSelect: (ids) => marquee.value = ids,
+              onClear: () => marquee.value = {},
             ),
           ),
         RepaintBoundary(

@@ -27,7 +27,7 @@ import 'package:lumit_flutter/src/rust/api/layer.dart';
 
 import '../l10n/strings.dart';
 import '../widgets/controls.dart';
-import '../widgets/marquee.dart' show MarqueeBox;
+import '../widgets/marquee.dart' show MarqueeDrag, MarqueeOverlay;
 import 'graph_key_fields.dart';
 import '../src/rust/api/cut/selection.dart';
 import 'clip_curve_clock.dart';
@@ -152,7 +152,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
   /// curve at that x, which is a generous target and the one gesture that
   /// obviously means "take hold of this". Everywhere else in the strip is
   /// empty space, so it is free to select across.
-  Rect? _box;
+  final _marquee = MarqueeDrag<String>();
   final Set<String> _selected = {};
 
   static const double _lineGrab = 10;
@@ -167,6 +167,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
 
   @override
   void dispose() {
+    _marquee.dispose();
     _preview.cancel();
     super.dispose();
   }
@@ -326,15 +327,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                     color: t.m.accentLine)),
               ),
             if (dragged != null) _readout(dragged, draggedKeys!, height),
-            if (_box case final box?)
-              Positioned(
-                key: const ValueKey('seq-envelope-box'),
-                left: box.left,
-                top: box.top,
-                width: box.width,
-                height: box.height,
-                child: const MarqueeBox(),
-              ),
+            MarqueeOverlay(box: _marquee.box, boxKey: const ValueKey('seq-envelope-box')),
             // Last, so it is on top, and keyed, so it keeps its element
             // however the children above it come and go.
             // The line itself: click to plant a point, drag one to re-speed.
@@ -384,15 +377,14 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                               _pointAt(e.localPosition, height) != null)) {
                         _startDrag(e.localPosition, height);
                       } else if (!widget.onClip) {
-                        setState(() => _box =
-                            Rect.fromPoints(e.localPosition, e.localPosition));
+                        _marquee.begin(e.localPosition, _selected,
+                            (ids) => setState(() => _selected..clear()..addAll(ids)));
                       }
                     },
                     onPointerMove: (e) => setState(() {
-                      final from = _downAt;
-                      if (_box != null && from != null) {
+                      if (_marquee.active) {
                         _moving = true;
-                        _box = Rect.fromPoints(from, e.localPosition);
+                        _marquee.update(e.localPosition, (box) => _pointsIn(box, height));
                         return;
                       }
                       final held = _drag;
@@ -458,12 +450,8 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                         return;
                       }
                       setState(() => _frozen = null);
-                      final box = _box;
-                      if (box != null) {
-                        setState(() {
-                          _box = null;
-                          if (_moving) _catch(box, height);
-                        });
+                      if (_marquee.active) {
+                        _marquee.end();
                       } else if (!_moving) {
                         setState(() => _drag = null);
                         _tap(_downAt ?? e.localPosition, height);
@@ -478,7 +466,7 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
                       _drag = null;
                       _moving = false;
                       _frozen = null;
-                      _box = null;
+                      _marquee.cancel();
                       _secondary = false;
                     }),
                   ),
@@ -639,16 +627,13 @@ class SpeedEnvelopeState extends State<SpeedEnvelope> {
     return false;
   }
 
-  /// Take every point inside [box] into the selection. `Shift` adds to what
-  /// was already there; a plain box replaces it, and an empty one clears.
-  void _catch(Rect box, double height) {
-    if (!HardwareKeyboard.instance.isShiftPressed) _selected.clear();
+  Iterable<String> _pointsIn(Rect box, double height) sync* {
     for (final clip in _window(box.left, box.right)) {
       final keys = _keysOf(clip);
       final speeds = envelopeSpeeds(keys);
       for (var i = 0; i < keys.length; i++) {
         final at = Offset(_xOfKey(clip, keys[i]), _y(speeds[i], height));
-        if (box.contains(at)) _selected.add('${clip.id}#$i');
+        if (box.contains(at)) yield '${clip.id}#$i';
       }
     }
   }

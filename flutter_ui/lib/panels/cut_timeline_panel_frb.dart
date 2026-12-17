@@ -85,7 +85,7 @@ import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
 import '../widgets/drag_escape.dart';
 import '../widgets/escape_ladder.dart';
-import '../widgets/marquee.dart' show MarqueeOverlay;
+import '../widgets/marquee.dart' show MarqueeDrag, MarqueeOverlay, marqueeAdds;
 import '../widgets/name_direction.dart';
 import '../widgets/smooth_zoom.dart';
 import '../widgets/time_readout.dart';
@@ -393,7 +393,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
 
   ({CutTrack track, BridgeClip clip, double travelled, double height})?
       _gainHeld;
-  final ValueNotifier<Rect?> _marquee = ValueNotifier<Rect?>(null);
+  final _marquee = MarqueeDrag<String>();
   final DragEscape _escape = DragEscape();
 
   /// The strip's Snap. Ctrl held suspends it for the length of a gesture.
@@ -2139,8 +2139,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         hit != null &&
         hit.grab != BarGrab.move &&
         (tool == CutTool.select || tool == CutTool.ripple);
-    final additive =
-        !stretch && (keys.isShiftPressed || keys.isControlPressed);
+    final additive = !stretch && marqueeAdds;
     final isolated = keys.isAltPressed && !additive;
     if (hit != null && tool != CutTool.razor) {
       final id = hit.clip.id.toString();
@@ -2188,14 +2187,15 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       final primary = _lastPressed;
       final individual = !ui.linkedForEdit;
       final range = ui.cutTimeSelection.value;
-      _restoreBox = () {
+      _marquee.begin(at, original, (ids) => _changePick(() => _selected = ids),
+          additive: additive, restore: () {
+        _clearDrag();
         _lastPressed = primary;
         ui.cutTimeSelection.value = range;
         if (!setEquals(original, _selected)) {
           _changePick(() => _selected = original, isolated: individual);
         }
-      };
-      _boxBase = additive ? original : const {};
+      });
     }
     _lastPressed = hit?.clip.id.toString();
     if (track != null) _lastTrack = track.id;
@@ -2231,7 +2231,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       _heldTool =
           (key: held.key, tool: held.tool, before: held.before, used: true);
     }
-    _escape.begin(_abandonDrag);
+    if (!_marquee.active) _escape.begin(_clearDrag);
   }
 
   /// Whether [clip] is drawn as sound, so its line is gain rather than
@@ -2333,24 +2333,14 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   /// Nothing in flight: what Escape, the release and a cancel all leave.
   /// The edge or handle lit under the pointer stays lit through the drag
   /// and goes out here.
-  Set<String> _boxBase = const {};
-  VoidCallback? _restoreBox;
-
-  void _abandonDrag() {
-    _restoreBox?.call();
-    _clearDrag();
-  }
-
   void _clearDrag() {
-    _restoreBox = null;
-    _boxBase = const {};
+    _marquee.end();
     _press = null;
     clipPreview.finish();
     _drag.value = null;
     _landing.value = const [];
     _caught.value = null;
     _hint.value = null;
-    _marquee.value = null;
     _hover.value = null;
     _overRange.value = false;
     _overGain.value = false;
@@ -2501,7 +2491,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       return;
     }
     final held = _press;
-    if (held == null || !_escape.running) return;
+    if (held == null || (!_escape.running && !_marquee.active)) return;
     final at = _pointOnLanes(event.position) ?? event.localPosition;
     // A trackpad or Magic Mouse click drifts a few pixels. The razor still
     // cuts where it was pressed. A real drag cuts nothing.
@@ -2532,10 +2522,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       }
       _rangePreview.value = (start: min(a, b), end: max(a, b));
     } else if (held.marquee) {
-      final box = Rect.fromPoints(held.from, at);
-      if (_marquee.value == null) _ui?.cutTimeSelection.value = null;
-      _marquee.value = box;
-      _selectIn(box);
+      if (!_marquee.moved) _ui?.cutTimeSelection.value = null;
+      _marquee.update(at, _clipsIn);
     } else if (held.clip != null) {
       _showDrag(_press!);
     }
@@ -2551,7 +2539,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final ranging = _ranging;
     final resizing = _resize != null;
     final range = _rangePreview.value;
-    final commit = _escape.end();
+    final commit = _marquee.active || _escape.end();
     clipPreview.finish(commit: commit);
     _clearDrag();
     if (!commit) return;
@@ -2623,7 +2611,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _gainHeld = null;
     _gainLive.value = null;
     _escape.end();
-    _abandonDrag();
+    _marquee.cancel();
+    _clearDrag();
   }
 
   /// Shift and a click with Vegas's mouse: every clip from the one last
@@ -2658,8 +2647,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   /// Shift, so further Shift-clicks all run from it.
   String? _rangeAnchor;
 
-  void _selectIn(Rect box) {
-    final hits = <String>{..._boxBase};
+  Set<String> _clipsIn(Rect box) {
+    final hits = <String>{};
     if (_tracks.isNotEmpty && box.bottom >= 0 && box.top < _tops.last) {
       final axis = _laneAxis;
       final first = cutTrackAt(_tracks, max(0.0, box.top), _tops) ?? 0;
@@ -2670,7 +2659,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         hits.addAll(_withAllMates(cutClipsBetween(track, axis, box.left, box.right)));
       }
     }
-    if (!setEquals(hits, _selected)) _changePick(() => _selected = hits);
+    return hits;
   }
 
   Object? _boundsKey;
@@ -5283,7 +5272,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                   ),
                                 ),
                               ),
-                              MarqueeOverlay(box: _marquee, offset: Offset(0, pane.shift)),
+                              MarqueeOverlay(box: _marquee.box, offset: Offset(0, pane.shift)),
                               TimelineTimeSelection(axis: axis, ui: ui, preview: _rangePreview),
                               Positioned.fill(child: IgnorePointer(
                                 child: ValueListenableBuilder<List<CutLanding>>(

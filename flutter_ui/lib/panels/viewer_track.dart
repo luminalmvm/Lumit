@@ -210,13 +210,10 @@ class _ViewerTrackLayerState extends State<ViewerTrackLayer> {
     });
   }
 
-  void _marquee(Rect box, bool adding) {
-    setState(() {
-      if (!adding) _picked.clear();
-      for (final p in _points) {
-        if (box.contains(_at(p))) _picked.add(p.track);
-      }
-    });
+  Iterable<int> _pointsIn(Rect box) sync* {
+    for (final p in _points) {
+      if (box.contains(_at(p))) yield p.track;
+    }
   }
 
   Offset _affordanceAt(Size size) {
@@ -326,7 +323,9 @@ class _ViewerTrackLayerState extends State<ViewerTrackLayer> {
                 onSecondaryTapUp: _menu,
                 child: MarqueeSelect(
                   key: const ValueKey('viewer-track-marquee'),
-                  onSelect: _marquee,
+                  selected: () => _picked,
+                  hits: _pointsIn,
+                  onSelect: (ids) => setState(() => _picked..clear()..addAll(ids)),
                   onClear: () => setState(_picked.clear),
                   onTapAt: _tapAt,
                 ),

@@ -1255,11 +1255,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     widget.onSelectionChanged();
   }
 
-  /// [additive] is read by the marquee at the drag's *start* —
-  /// the modifier decides the gesture when it begins, not when it ends.
-  void _applyMarquee(
-      Rect rect, (double, double) range, double height, bool additive) {
-    if (!additive) widget.selectedKeys.clear();
+  Iterable<String> _keysIn(Rect rect, (double, double) range, double height) sync* {
     for (final channel in _channels) {
       final keys = channel.keys;
       final first = keyIndexAt(keys, _secondsOfX(rect.left));
@@ -1280,10 +1276,9 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                     x,
                     _keyY(channel, i, range, height,
                         isOut: false, preview: preview)));
-        if (hit) widget.selectedKeys.add('${channel.id}#$i');
+        if (hit) yield '${channel.id}#$i';
       }
     }
-    widget.onSelectionChanged();
   }
 
   void _tapPane(Offset local, (double, double) range, double height) {
@@ -3082,8 +3077,12 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                   onSecondaryTapDown: (d) => _showPaneMenu(d, range, height),
                   child: MarqueeSelect(
                     key: const ValueKey('graph-marquee'),
-                    onSelect: (rect, additive) =>
-                        _applyMarquee(rect, range, height, additive),
+                    selected: () => widget.selectedKeys,
+                    hits: (rect) => _keysIn(rect, range, height),
+                    onSelect: (ids) {
+                      widget.selectedKeys..clear()..addAll(ids);
+                      widget.onSelectionChanged();
+                    },
                     onTapAt: (local) => _tapPane(local, range, height),
                     onClear: () {},
                     claim: (local) => _claimCentre(local, range, height),
