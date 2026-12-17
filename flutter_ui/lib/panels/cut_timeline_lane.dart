@@ -54,7 +54,7 @@ typedef CutGlyph = ({ui.Picture picture, Size size, Color? tint});
 /// on, the same edge of the clips linked to it, so it is plain both will
 /// move. Over a fade handle [fade] says which end's, the start's when true,
 /// and the handle is marked rather than the edge.
-typedef CutHover = ({Set<String> clips, BarGrab grab, bool? fade});
+typedef CutHover = ({Set<String> clips, BarGrab grab, bool? fade, String? cut});
 
 class CutTrackPainter extends CustomPainter {
   final CutTrack track;
@@ -127,12 +127,14 @@ class CutTrackPainter extends CustomPainter {
 
   final List<double> tops;
   final ClipSelectionMotion? selectionMotion;
+  final String? selectedCut;
   final CutEditMotion? motion;
   final CutRowMotion? disclosure;
 
   CutTrackPainter({
     this.tops = const [],
     this.selectionMotion,
+    this.selectedCut,
     this.motion,
     this.disclosure,
     required this.track,
@@ -403,7 +405,22 @@ class CutTrackPainter extends CustomPainter {
           if ((end - spans[i - lo]!.$1) * axis.perFrame >= 5 &&
               (spans[i - lo + 1]!.$2 - next) * axis.perFrame >= 5) {
             final x = axis.xOf(next + fraction);
-            _cutLine(canvas, x, size.height, moving ? motion!.seam(incoming) : 1);
+            final id = incoming.id.toString();
+            if (selectedCut == id || mark?.cut == id) {
+              final active = selectedCut == id;
+              final ink = active ? look.m.t.accent : look.m.inkAt(.8);
+              final line = Paint()..color = ink..strokeWidth = active ? 2 : 1;
+              final center = size.height / 2;
+              canvas.drawLine(Offset(x, cutClipInset), Offset(x, size.height - cutClipInset), line);
+              for (final side in [-1, 1]) {
+                final tip = Offset(x + 5 * side, center);
+                for (final dy in [-3.0, 3.0]) {
+                  canvas.drawLine(tip, Offset(x + 2 * side, center + dy), line);
+                }
+              }
+            } else {
+              _cutLine(canvas, x, size.height, moving ? motion!.seam(incoming) : 1);
+            }
           }
         }
         if (next >= end || moving && track.clips[i + 1].startFrame >= track.clips[i].endFrame) continue;
@@ -869,7 +886,7 @@ class CutTrackPainter extends CustomPainter {
     face.marks(canvas, box, label,
         amount: amount, selected: picked,
         muted: quiet,
-        trimEnd: mark != null && mark.fade == null && mark.clips.contains(id)
+        trimEnd: mark != null && mark.cut == null && mark.fade == null && mark.clips.contains(id)
             ? mark.grab != BarGrab.trimIn : null);
     if (dropOn.value == id) {
       paintBarRing(canvas, shape, look.m.drop, 2);
@@ -1129,7 +1146,7 @@ class CutTrackPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(CutTrackPainter old) =>
-      old.track != track || old.busWave != busWave ||
+      old.selectedCut != selectedCut || old.track != track || old.busWave != busWave ||
       old.waveformStyle != waveformStyle ||
       old.spectral != spectral ||
       old.transitionNames != transitionNames ||

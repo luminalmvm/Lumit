@@ -347,6 +347,25 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   /// The picked clips by id. The panel's own: nothing about a picked clip is
   /// in the document. Delete takes them while this panel holds the keys.
   Set<String> _selected = {};
+  (BridgeClip, BridgeClip)? _cutSelection;
+
+  (BridgeClip, BridgeClip)? _cutAt(CutTrack? track,
+      ({BridgeClip clip, BarGrab grab})? hit, double x) {
+    if (track == null || track.entry.info.switches.locked ||
+        hit == null || hit.grab == BarGrab.move) {
+      return null;
+    }
+    final left = hit.grab == BarGrab.trimOut ? hit.clip : _clipBefore(track, hit.clip);
+    final right = hit.grab == BarGrab.trimIn ? hit.clip : cutClipAfter(track, hit.clip);
+    if (left == null || right == null || left.id == right.id ||
+        left.endFrame != right.startFrame ||
+        track.sound && (left.endExact - right.startExact).abs() > 1e-6) {
+      return null;
+    }
+    final edge = track.sound ? right.startExact : right.startFrame;
+    if ((_laneAxis.xOf(edge) - x).abs() > 2.5) return null;
+    return (left, right);
+  }
 
   /// The gesture in flight, the drag the painters read off it, what the
   /// drag has snapped to, the readout beside the pointer, the edges under
@@ -618,6 +637,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         ui.timelineClipIds.value.where(_trackOfClip.containsKey).toSet();
     if (setEquals(_selected, visible)) return;
     super.setState(() {
+      _cutSelection = null;
       _selected = visible;
       _lastPressed = ui.cutClip.value?.clip.toString();
     });
@@ -685,6 +705,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   /// Another layer picked anywhere lets the clips go: Effect controls is
   /// then showing that layer, and a clip still lit here would say otherwise.
   void _onLayerPicked() {
+    if (mounted && _cutSelection != null && _press == null) setState(() => _cutSelection = null);
     final ui = _ui;
     final overlap = ui?.cutOverlap.value;
     if (overlap != null &&
@@ -883,6 +904,10 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
 
   /// Escape with clips picked lets them go, and nothing else.
   bool _escapeClaim() {
+    if (mounted && _cutSelection != null) {
+      setState(() => _cutSelection = null);
+      return true;
+    }
     if (_focusedRows case final editor?) {
       if (editor.inGraph) return false;
       editor.leaveProperties();
@@ -1221,6 +1246,15 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   }
 
   bool _removeSelection(LumitUiState ui, {required bool ripple}) {
+    if (_cutSelection case final pair?) {
+      final comp = ui.selectedComp;
+      if (comp != null) {
+        final result = _cut(() => comp.cutJoin(
+            clips: [pair.$1.id, pair.$2.id], linked: _linked));
+        _afterCut(result);
+      }
+      return true;
+    }
     if (_editRegion(ui, ripple: ripple)) return true;
     if (_selected.isEmpty) return !_headPicked;
     return _deleteSelected(ripple: ripple);
@@ -1513,6 +1547,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         for (final (first, last) in _panes(_laneHeight).map(_visibleRows))
           ...previous.getRange(first, last),
     ];
+    if (revision != _tracksRevision || comp != _tracksComp) _cutSelection = null;
     _tracksRevision = revision;
     _audioGeneration = model.media.generation;
     _tracksComp = comp;
@@ -2044,6 +2079,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _edits.finish();
     if (event.buttons == kMiddleMouseButton) return;
     _propertyRows?.leaveProperties();
+    if (_cutSelection != null) setState(() => _cutSelection = null);
     if (_press != null) return;
     _endCursorScrub();
     if (VolumeBandState.claimed == event.pointer) return;
@@ -2086,6 +2122,14 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     // does. The edge is still trimmed from anywhere below the handle.
     final fade = _fadeAt(ui, track, index, at, tool);
     if (fade != null) hit = (clip: fade.clip, grab: fade.grab);
+    final pair = fade == null && tool == CutTool.select && !keys.isControlPressed &&
+        !keys.isAltPressed && !keys.isShiftPressed ? _cutAt(track, hit, at.dx) : null;
+    if (pair != null) {
+      tool = CutTool.roll;
+      hit = (clip: pair.$1, grab: BarGrab.trimOut);
+      _changePick(() => _selected = {});
+      setState(() => _cutSelection = pair);
+    }
     // A clip's own buttons, with Select, after its fade handles, which share
     // the clip's top corners with them.
     if (fade == null &&
@@ -2148,7 +2192,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         (tool == CutTool.select || tool == CutTool.ripple);
     final additive = !stretch && marqueeAdds;
     final isolated = keys.isAltPressed && !additive;
-    if (hit != null && tool != CutTool.razor) {
+    if (pair == null && hit != null && tool != CutTool.razor) {
       final id = hit.clip.id.toString();
       // A press picks the clip and, while Linked is on, the clips linked to
       // it. Shift extends the selection and Ctrl toggles it. A plain
@@ -2458,6 +2502,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final under = track == null ? null : cutClipGrabAt(track, _laneAxis, at.dx);
     final fade = _press == null ? _fadeAt(ui, track, row, at, tool) : null;
     final canPick = _press == null && tool == CutTool.select;
+    final pair = canPick && fade == null && !HardwareKeyboard.instance.isControlPressed &&
+        !HardwareKeyboard.instance.isShiftPressed ? _cutAt(track, under, at.dx) : null;
     _overRange.value = canPick && under == null &&
         !HardwareKeyboard.instance.isControlPressed && _edgeAt(ui, at.dx) != null;
     _overGain.value = canPick && under != null &&
@@ -2471,20 +2517,23 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       if (fade != null) {
         next = (
           clips: _withMates(fade.clip.id.toString()),
+          cut: null,
           grab: fade.grab,
           fade: fade.into,
         );
       } else if (under != null && under.grab != BarGrab.move &&
           (tool == CutTool.select || tool == CutTool.ripple || tool == CutTool.roll)) {
         next = (
-          clips: _withMates(under.clip.id.toString()),
+          clips: pair == null ? _withMates(under.clip.id.toString()) : {
+            ..._withMates(pair.$1.id.toString()), ..._withMates(pair.$2.id.toString())},
+          cut: pair?.$2.id.toString(),
           grab: under.grab,
           fade: null,
         );
       }
     }
     final was = _hover.value;
-    if (was?.grab == next?.grab &&
+    if (was?.cut == next?.cut && was?.grab == next?.grab &&
         was?.fade == next?.fade &&
         setEquals(was?.clips, next?.clips)) {
       return;
@@ -2578,6 +2627,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
             isolated: held.isolated);
       return;
     }
+    if (_cutSelection != null) return;
     if (!held.moved &&
         held.track != null &&
         _lastPressed != null &&
@@ -5331,6 +5381,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                     currentSelection: () => _selected,
                                     drag: _drag,
                                     hover: _hover,
+                                    selectedCut: _cutSelection?.$2.id.toString(),
                                     overClip: _overClip,
                                     strips: _strips,
                                     sourceWaves: _sourceWaves,
