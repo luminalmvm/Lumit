@@ -21,6 +21,7 @@ import '../state/effect_target.dart' show ClipEffects;
 import '../state/copies.dart' show shownClipLabel, shownClipStripName;
 import 'clip_fades.dart' show clipFadeGain;
 import 'copy_ends.dart';
+import 'cut_silence.dart';
 import 'cut_timeline_tracks.dart';
 import 'timeline_bar_frb.dart' show BarGrab, SummaryInk, paintSummaryFrames;
 import 'timeline_disclosure.dart' show paintTimelineChevron;
@@ -55,6 +56,7 @@ typedef CutHover = ({Set<String> clips, BarGrab grab, bool? fade});
 
 class CutTrackPainter extends CustomPainter {
   final CutTrack track;
+  final ValueListenable<SilencePreview?>? silence;
   final bool spectral;
   final Set<String> openClips;
   final List<double> layerKeyFrames;
@@ -123,6 +125,7 @@ class CutTrackPainter extends CustomPainter {
 
   CutTrackPainter({
     required this.track,
+    this.silence,
     this.spectral = false,
     this.openClips = const {},
     required this.layerKeyFrames,
@@ -168,6 +171,9 @@ class CutTrackPainter extends CustomPainter {
           hScroll.position.viewportDimension, size.height));
     }
     _paintLane(canvas, size);
+    if (silence?.value case final preview?) {
+      _paintSilence(canvas, size, preview);
+    }
     if (dropOn.value == track.id) {
       final left = hScroll.hasClients ? hScroll.offset : 0.0;
       final width = hScroll.hasClients ? hScroll.position.viewportDimension : size.width;
@@ -175,6 +181,41 @@ class CutTrackPainter extends CustomPainter {
           Paint()..color = look.m.drop..style = PaintingStyle.stroke);
     }
     canvas.restore();
+  }
+
+  void _paintSilence(Canvas canvas, Size size, SilencePreview preview) {
+    final view = hScroll.hasClients ? hScroll.offset : 0.0;
+    final width = hScroll.hasClients ? hScroll.position.viewportDimension : size.width;
+    final from = axis.frameAtExact(view).floor();
+    final to = axis.frameAtExact(view + width).ceil();
+    final (first, last) = track.window(from, to);
+    final colour = look.m.t.error;
+    final fill = Paint()..color = colour.withValues(alpha: 0.36);
+    final edge = Paint()..color = colour..strokeWidth = 1.5;
+    final spans = preview.spans;
+    for (var i = first; i < last; i++) {
+      final clip = track.clips[i];
+      if (!preview.clips.contains(clip.id.toString())) continue;
+      final start = max(from, clip.startFrame);
+      final end = min(to, clip.endFrame);
+      var lo = 0, hi = spans.length;
+      while (lo < hi) {
+        final mid = (lo + hi) ~/ 2;
+        if (spans[mid].endFrame <= start) {
+          lo = mid + 1;
+        } else {
+          hi = mid;
+        }
+      }
+      for (var j = lo; j < spans.length && spans[j].startFrame < end; j++) {
+        final s = spans[j];
+        final box = Rect.fromLTRB(axis.xOf(max(clip.startFrame, s.startFrame)),
+            cutClipInset, axis.xOf(min(clip.endFrame, s.endFrame)), size.height - cutClipInset);
+        canvas.drawRect(box, fill);
+        canvas.drawLine(box.topLeft, box.bottomLeft, edge);
+        canvas.drawLine(box.topRight, box.bottomRight, edge);
+      }
+    }
   }
 
   void _paintLane(Canvas canvas, Size size) {

@@ -104,6 +104,7 @@ import 'clip_fade_popover.dart' show fadeShapeLabel, showClipFadePopover;
 import 'clip_fades.dart';
 import 'cut_timeline_lane.dart';
 import 'timeline_panel_frb.dart' show TimelineEditorState, TimelineProperties;
+import 'cut_silence.dart';
 import 'cut_timeline_tracks.dart';
 import 'cut_track_panes.dart';
 import 'cut_pan_crop.dart' show showCutPanCrop;
@@ -394,6 +395,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   ({CutTrack track, BridgeClip clip, double travelled, double height})?
       _gainHeld;
   final _marquee = MarqueeDrag<String>();
+  final _silence = ValueNotifier<SilencePreview?>(null);
   final DragEscape _escape = DragEscape();
 
   /// The strip's Snap. Ctrl held suspends it for the length of a gesture.
@@ -557,6 +559,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _overGain.dispose();
     _overRange.dispose();
     _overBadge.dispose();
+    _silence.dispose();
     _marquee.dispose();
     _pictures.dispose();
     for (final signal in _rowFeedback.values) {
@@ -3389,11 +3392,47 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       await _fadeMenu(ui, comp, track, clip, into, global);
       return;
     }
+    final id = clip.id.toString();
+    final audio = [
+      for (final pick in _trackOfClip.expand(_selected.contains(id) ? _selected : {id}))
+        if (_trackOfClip[pick] case final at?)
+          if (_tracks[at].sound)
+            if (_tracks[at].clip(pick) case final sound?) sound,
+    ];
     await openCutClipMenu(ui, comp, track, clip, frame, global,
         extra: (close) => [
+          if (audio.isNotEmpty)
+            _row(close, 'ctl-ripple-silence', l10n.cutRippleSilence,
+                () => _cutSilence(ui, comp, audio)),
           _row(close, 'ctl-mark-selected', l10n.cutMarkSelectedClips, () => _selectedSpan(ui, comp, zoom: false)),
           _row(close, 'ctl-zoom-selected', l10n.cutZoomSelectedClips, () => _selectedSpan(ui, comp, zoom: true)),
         ]);
+  }
+
+  Future<void> _cutSilence(LumitUiState ui, CompositionReference comp,
+      List<BridgeClip> audio) async {
+    final scan = await showSilenceDialog(context, comp, audio, ui.model.fps,
+        (preview) {
+      if (mounted) _silence.value = preview;
+    });
+    if (!mounted) return;
+    final spans = _silence.value?.spans;
+    _silence.value = null;
+    if (scan == null || spans == null || spans.isEmpty) return;
+    final frame = ui.playheadFrame.value;
+    try {
+      final result = await scan.apply();
+      if (!mounted) return;
+      if (result == BridgeCutResult.done && ui.selectedComp == comp) {
+        final removed = spans.fold<int>(0, (total, s) =>
+            total + (frame - s.startFrame).clamp(0, s.endFrame - s.startFrame).toInt());
+        ui.cutTimeSelection.value = null;
+        ui.seekAfterEdit(frame - removed);
+      }
+      _afterCut(result);
+    } catch (_) {
+      if (mounted) _afterCut(BridgeCutResult.stale);
+    }
   }
 
   void _selectedSpan(LumitUiState ui, CompositionReference comp, {required bool zoom}) {
@@ -5220,6 +5259,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                     overClip: _overClip,
                                     strips: _strips,
                                     sourceWaves: _sourceWaves,
+                                    silence: track.sound ? _silence : null,
                                     waveformStyle: WaveformStyle.fromSettings(
                                         ui.workspace.interface),
                                     busWave: track.bus
@@ -5238,6 +5278,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                       repaint,
                                       _rowFeedback.putIfAbsent(_tracks[i].id, () => ValueNotifier(0)),
                                       _sourceWaves.animationFor(_tracks[i].id),
+                                      if (track.sound) _silence,
                                       if (track.bus)
                                         _mix.lane(track.entry.layer.internallayerId).columns,
                                     ]),

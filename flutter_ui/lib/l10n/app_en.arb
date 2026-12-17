@@ -14263,6 +14263,46 @@
   "@cutSelectRegion": {
     "description": "NLE timeline region marker menu command that makes the saved region the active time selection."
   },
+  "cutRippleSilence": "Ripple cut silence",
+  "@cutRippleSilence": {
+    "description": "NLE clip menu command and dialogue title for removing quiet passages."
+  },
+  "cutSilenceDuration": "Minimum silence",
+  "@cutSilenceDuration": {
+    "description": "Shortest quiet stretch to remove."
+  },
+  "cutSilenceBefore": "Keep before sound",
+  "@cutSilenceBefore": {
+    "description": "Time preserved before sound starts again."
+  },
+  "cutSilenceAfter": "Keep after sound",
+  "@cutSilenceAfter": {
+    "description": "Time preserved after sound ends."
+  },
+  "cutSilenceNone": "No silence found",
+  "@cutSilenceNone": {
+    "description": "No quiet passages match the current settings."
+  },
+  "cutSilenceReadError": "Could not read the selected audio.",
+  "@cutSilenceReadError": {
+    "description": "The source audio could not be analysed."
+  },
+  "cutSilenceSummary": "{count, plural, =1{1 cut} other{{count} cuts}} · {duration} s",
+  "@cutSilenceSummary": {
+    "description": "Number of cuts and total seconds to remove.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "duration": {
+        "type": "String"
+      }
+    }
+  },
+  "cutSilenceApply": "Ripple cut",
+  "@cutSilenceApply": {
+    "description": "Apply the previewed cuts and close the gaps."
+  },
   "cutRippleRegion": "Ripple cut region",
   "@cutRippleRegion": {
     "description": "NLE timeline ruler and region marker menu command that removes the selected span and closes the gap. Also shown in the keymap."

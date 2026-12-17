@@ -578,6 +578,24 @@ the Audio timeline and Audio layers in the Timeline follow it.
 
 <Shot file="use-cutting-clip-menu.webp" caption="A picture clip's right-click menu." />
 
+## Ripple cut silence
+
+Select audio clips and right-click **Ripple cut silence**. You can also right-click
+the linked picture. The red bands over the waveforms show what will go. Drag the
+dialogue aside to see underneath it.
+
+- **Threshold** sets how quiet the sound must be. Raise it to include louder room
+  noise. The scan uses the source audio with clip gain, before effects, and checks
+  both channels. Where selected recordings overlap, all must be quiet.
+- **Minimum silence** sets the shortest pause to consider.
+- **Keep before sound** and **Keep after sound** leave room around words. The
+  remaining cut is rounded to whole frames.
+
+The footer shows the number of cuts and the time removed. **Ripple cut** takes
+out the marked intervals on the selected audio and its linked or grouped clips,
+then moves later clips on those tracks to close the gaps. Other tracks stay put.
+Cancel to leave the edit alone, or undo the whole operation in one step.
+
 ## Fades and dissolves
 
 Two picture clips that overlap on a track **dissolve** across the overlap. Two sound clips
