@@ -11,6 +11,7 @@ class CutRowMotion {
 
   final AnimationController clock;
   Map<String, CutRowSize> _target = {};
+  final _arriving = <String>{};
   final _from = <String, CutRowSize>{};
   Map<String, double> _shift = {}, _landing = {};
   (int, int)? _preview;
@@ -110,9 +111,14 @@ class CutRowMotion {
         _from[entry.key] = entry.value;
       }
     }
+    _arriving.clear();
+    if (animate && current.isNotEmpty) {
+      _arriving.addAll(next.keys.where((id) => !current.containsKey(id)));
+    }
     _target = next;
     if (!animate ||
-        _from.isEmpty &&
+        _arriving.isEmpty &&
+            _from.isEmpty &&
             _shift.isEmpty &&
             _angles.isEmpty &&
             _oldWidth == width) {
@@ -144,6 +150,9 @@ class CutRowMotion {
 
   Widget place(String id, Widget child, {Color? surface}) {
     final dy = offset(id);
+    if (_arriving.contains(id) && clock.isAnimating) {
+      child = Transform.scale(scaleY: 1 - _left, child: child);
+    }
     return Transform.translate(
       offset: Offset(0, dy),
       child: surface == null

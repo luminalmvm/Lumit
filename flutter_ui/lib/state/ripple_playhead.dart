@@ -3,6 +3,32 @@ import 'dart:math';
 import '../src/rust/api/cut/selection.dart';
 import 'comp_model.dart';
 
+class TimelineSplice {
+  final List<(int, int)> _edges = [];
+
+  TimelineSplice(Iterable<(int, int)> spans) {
+    var removed = 0;
+    for (final (start, end) in spans) {
+      final edge = start - removed;
+      removed += end - start;
+      _edges.add((edge, removed));
+    }
+  }
+
+  int original(int frame) {
+    var lo = 0, hi = _edges.length;
+    while (lo < hi) {
+      final mid = (lo + hi) ~/ 2;
+      if (_edges[mid].$1 <= frame) {
+        lo = mid + 1;
+      } else {
+        hi = mid;
+      }
+    }
+    return frame + (lo == 0 ? 0 : _edges[lo - 1].$2);
+  }
+}
+
 int afterRemovals(int frame, Iterable<(int, int)> intervals) {
   final sorted = intervals.toList()..sort((a, b) => a.$1.compareTo(b.$1));
   var through = 0;

@@ -1,8 +1,48 @@
 import 'package:flutter/widgets.dart';
 
 import '../src/rust/api/layer.dart';
+import '../src/rust/api/cut/selection.dart';
 import '../theme/motion.dart';
+import '../state/ripple_playhead.dart';
 import 'cut_timeline_tracks.dart';
+
+class ClipSelectionMotion extends ValueNotifier<int> {
+  ClipSelectionMotion(TickerProvider vsync)
+      : _clock = AnimationController(vsync: vsync, value: 1),
+        super(0) {
+    _clock.addListener(notifyListeners);
+    _clock.addStatusListener((status) {
+      if (status == AnimationStatus.completed) _old = const {};
+    });
+  }
+
+  final AnimationController _clock;
+  Set<String> _old = const {};
+
+  void change(Set<String> old, MotionSpec spec) {
+    if (spec.isStill) {
+      _clock.value = 1;
+      notifyListeners();
+      return;
+    }
+    _old = old;
+    _clock.duration = spec.duration;
+    _clock.forward(from: 0);
+  }
+
+  double amount(String id, bool picked) {
+    final end = picked ? 1.0 : 0.0;
+    if (!_clock.isAnimating || _old.contains(id) == picked) return end;
+    final t = Curves.easeOut.transform(_clock.value);
+    return picked ? t : 1 - t;
+  }
+
+  @override
+  void dispose() {
+    _clock.dispose();
+    super.dispose();
+  }
+}
 
 class CutEditMotion {
   CutEditMotion(TickerProvider vsync)
@@ -10,16 +50,35 @@ class CutEditMotion {
 
   final AnimationController clock;
   final _origins = <Object, (num, num)>{};
+  final _crossings = <Object, (int, int, BridgeClip)>{};
+  Iterable<(int, int, BridgeClip)> get crossings => _crossings.values;
+  bool travels(BridgeClip clip) => _crossings.containsKey(clip.id);
+  final _removed = <String, List<BridgeClip>>{};
+  final _changed = <Object, BridgeClip>{};
   final _entering = <Object>{};
   final _parents = <Object, BridgeClip>{};
   final _cuts = <(Object, int), (double, double)>{};
   final _closing = <Object, int>{};
   final _restored = <Object>{};
   int _history = 0;
+  void syncHistory(int value) => _history = value;
   final _rows = <String>{};
   MotionSpec _spec = MotionSpec.still;
   (int, int)? _head;
   int _serial = 0;
+
+  double get progress => 1 - _remaining;
+  Iterable<BridgeClip> removed(String row) =>
+      affects(row) ? _removed[row] ?? const [] : const [];
+  BridgeClip? prior(BridgeClip clip) =>
+      clock.isAnimating ? _changed[clip.id] : null;
+  double slip(BridgeClip clip) {
+    final old = prior(clip);
+    if (old == null || clip.retimed || old.retimed) return 0;
+    return (old.sourceIn.num / old.sourceIn.den -
+            clip.sourceIn.num / clip.sourceIn.den) *
+        _remaining;
+  }
 
   double get _remaining => 1 - _spec.curve.transform(clock.value);
   bool affects(String row) => clock.isAnimating && _rows.contains(row);
@@ -28,8 +87,17 @@ class CutEditMotion {
     if (clock.isAnimating) clock.value = 1;
   }
 
-  void update(MotionSpec spec, Iterable<CutTrack> before, List<CutTrack> after,
-      int from, int to, double width, (int, int, int) seek, int history) {
+  void update(
+      MotionSpec spec,
+      Iterable<CutTrack> before,
+      List<CutTrack> after,
+      int from,
+      int to,
+      double width,
+      (int, int, int) seek,
+      int history,
+      (BridgeSelectionEdit?, Map<Object, Object>, TimelineSplice?, bool) edit) {
+    final (action, originals, splice, folding) = edit;
     final restoring = history != _history;
     _history = history;
     final (serial, start, end) = seek;
@@ -39,6 +107,9 @@ class CutEditMotion {
     _head = _serial != serial ? (head(start).round(), end) : null;
     _serial = serial;
     _spec = spec;
+    _crossings.clear();
+    _removed.clear();
+    _changed.clear();
     _origins.clear();
     _entering.clear();
     final interrupted = {
@@ -55,7 +126,20 @@ class CutEditMotion {
       return;
     }
     final rows = {for (final row in before) row.id: row};
-    for (final row in after) {
+    final places = <Object, (int, BridgeClip)>{};
+    if (restoring || action is BridgeSelectionEdit_Move) {
+      for (final (i, row) in after.indexed) {
+        final old = rows[row.id];
+        if (old == null || identical(old.clips, row.clips)) continue;
+        final (first, last) = old.window(from, to);
+        if (last - first > width) continue;
+        for (var j = first; j < last; j++) {
+          final clip = old.clips[j];
+          places[clip.id] = (i, clip);
+        }
+      }
+    }
+    for (final (index, row) in after.indexed) {
       final old = rows[row.id];
       if (old == null || identical(old.clips, row.clips)) continue;
       final (lo, hi) = old.window(from, to);
@@ -64,9 +148,68 @@ class CutEditMotion {
       final visible = {
         for (var i = lo; i < hi; i++) old.clips[i].id: old.clips[i],
       };
+      if (action is BridgeSelectionEdit_Delete || restoring || folding) {
+        final kept = {for (var i = first; i < last; i++) row.clips[i].id};
+        for (final gone in visible.values) {
+          if (kept.contains(gone.id)) continue;
+          final (start, end) = row.window(gone.startFrame, gone.startFrame + 1);
+          if (restoring &&
+              row.clips.getRange(start, end).any((c) =>
+                  c.source == gone.source &&
+                      c.placeStart == gone.placeStart &&
+                      c.sourceIn == gone.sourceIn ||
+                  c.source == gone.source &&
+                      c.endFrame == gone.endFrame &&
+                      c.sourceOut == gone.sourceOut)) {
+            continue;
+          }
+          (_removed[row.id] ??= []).add(gone);
+          _rows.add(row.id);
+        }
+      }
       for (var i = first; i < last; i++) {
         final clip = row.clips[i];
+        final origin = places[clip.id] ?? places[originals[clip.id]];
+        if (origin != null &&
+            origin.$1 != index &&
+            row.below == after[origin.$1].below) {
+          final (source, original) = origin;
+          _crossings[clip.id] = (source, index, clip);
+          _origins[clip.id] = (original.startFrame, original.endFrame);
+          _rows.add(row.id);
+          continue;
+        }
         var was = visible[clip.id];
+        if (was == null && folding && clip.sourceIsComp) {
+          final middle = (clip.startFrame + clip.endFrame) / 2;
+          _origins[clip.id] = (middle, middle);
+          _rows.add(row.id);
+          continue;
+        }
+        if (was == null && splice != null && !restoring) {
+          final original = splice.original(clip.startFrame);
+          _origins[clip.id] =
+              (original, original + clip.endFrame - clip.startFrame);
+          _rows.add(row.id);
+          continue;
+        }
+        if (was != null &&
+            (was.sourceIn != clip.sourceIn ||
+                was.link != clip.link ||
+                was.fadeIn != clip.fadeIn ||
+                was.fadeOut != clip.fadeOut ||
+                was.label != clip.label)) {
+          _changed[clip.id] = was;
+          _rows.add(row.id);
+        }
+        if (was == null && action is BridgeSelectionEdit_Move && action.copy) {
+          final original = visible[originals[clip.id]];
+          if (original != null) {
+            _origins[clip.id] = (original.startFrame, original.endFrame);
+            _rows.add(row.id);
+            continue;
+          }
+        }
         if (restoring && was == null) {
           final (begin, end) = old.window(clip.startFrame, clip.startFrame + 1);
           for (var j = begin; j < end; j++) {
@@ -125,8 +268,7 @@ class CutEditMotion {
         } else if (was.startFrame != clip.startFrame ||
             was.endFrame != clip.endFrame ||
             previous?.containsKey(clip.id) == true) {
-          if (restoring &&
-              was.startFrame == clip.startFrame &&
+          if (was.startFrame == clip.startFrame &&
               was.endFrame < clip.endFrame) {
             final boundary = was.endFrame;
             final (begin, end) = old.window(boundary, boundary + 1);
@@ -168,6 +310,12 @@ class CutEditMotion {
           continue;
         }
         _rows.add(row.id);
+      }
+    }
+    if (_crossings.isNotEmpty) {
+      for (final row in before) {
+        _rows.add(row.id);
+        _removed[row.id]?.removeWhere(travels);
       }
     }
     if (_rows.isEmpty) {

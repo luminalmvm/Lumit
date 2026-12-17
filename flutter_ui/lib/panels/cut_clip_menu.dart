@@ -331,6 +331,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     cutPicked = ({});
     Provider.of<LumitState>(context, listen: false).notifyDocumentChanged();
     _afterWrite();
+    ui.noteFold();
   }
 
   /// The clip's footage made into a composition the clip then plays, and

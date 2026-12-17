@@ -367,7 +367,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   final ValueNotifier<CutHover?> _hover = ValueNotifier<CutHover?>(null);
 
   final ValueNotifier<String?> _overClip = ValueNotifier<String?>(null);
-  final _rowFeedback = <String, ValueNotifier<int>>{};
+  final _rowFeedback = <String, ClipSelectionMotion>{};
   Set<String> _feedbackRows = const {};
 
   /// Redraw both ends of a pointer move, including linked edges on other
@@ -647,8 +647,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
             if (_trackOfClip[id] case final at?) at,
       };
       for (final row in rows) {
-        final signal = _rowFeedback[_tracks[row].id];
-        if (signal != null) signal.value++;
+        _rowFeedback[_tracks[row].id]?.change(previous,
+            _marquee.active || _ui!.playing.value ? MotionSpec.still :
+                _motion?.hoverIn ?? MotionSpec.still);
       }
     }
     _publishPick(isolated: isolated);
@@ -1212,6 +1213,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     }
     if (remove) {
       _afterCut(result);
+      if (ripple && result == BridgeCutResult.done) ui.noteSplice([(range.start, range.end)]);
     } else {
       ui.reportCut(result);
     }
@@ -1535,7 +1537,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _edits.update(animate ? _motion!.makeWay : MotionSpec.still, visible, _tracks,
         animate ? _laneAxis.frameAtExact(left).floor() : 0,
         animate ? _laneAxis.frameAtExact(left + _laneViewport).ceil() : 0, _laneViewport, _ui!.editSeek,
-        context.read<LumitState>().historyMoved.value);
+        context.read<LumitState>().historyMoved.value, _ui!.timelineEdit);
     _moveRows = CutMoveRows(_tracks, allTracks: _tracks.length == all.length ? null : all);
     final of = _trackOfClip = CutTrackIndex(model.placements, _tracks);
     _soundOnPicture = model.placements.soundOnPicture(model.media.audioOnly);
@@ -3450,6 +3452,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         ui.followEdit(afterRemovals(frame, spans.map((s) => (s.startFrame, s.endFrame))));
       }
       _afterCut(result);
+      if (result == BridgeCutResult.done && ui.selectedComp == comp) {
+        ui.noteSplice(spans.map((s) => (s.startFrame, s.endFrame)));
+      }
     } catch (_) {
       if (mounted) _afterCut(BridgeCutResult.stale);
     }
@@ -5300,7 +5305,10 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                   final height = _heightOf(track);
                                   final spectral = _spectralTracks.contains(track.id) &&
                                       height >= audioClipHeader * 2 + cutClipInset * 2;
+                                  final feedback = _rowFeedback.putIfAbsent(track.id, () => ClipSelectionMotion(this));
                                   final painter = CutTrackPainter(
+                                    tops: _tops,
+                                    selectionMotion: feedback,
                                     motion: _edits,
                                     disclosure: _layout,
                                     look: look,
@@ -5326,7 +5334,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                     overClip: _overClip,
                                     strips: _strips,
                                     sourceWaves: _sourceWaves,
-                                    silence: track.sound ? _silence : null,
+                                    silence: _silence,
                                     waveformStyle: WaveformStyle.fromSettings(
                                         ui.workspace.interface),
                                     busWave: track.bus
@@ -5345,9 +5353,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                       repaint,
                                       if (_edits.affects(track.id)) _edits.clock,
                                       if (_layout.clock.isAnimating) _layout.clock,
-                                      _rowFeedback.putIfAbsent(_tracks[i].id, () => ValueNotifier(0)),
+                                      feedback,
                                       _sourceWaves.animationFor(_tracks[i].id),
-                                      if (track.sound) _silence,
+                                      _silence,
                                       if (track.bus)
                                         _mix.lane(track.entry.layer.internallayerId).columns,
                                     ]),

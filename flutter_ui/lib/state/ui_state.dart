@@ -4538,6 +4538,27 @@ class LumitUiState extends ChangeNotifier {
     return true;
   }
 
+  ({int revision, BridgeSelectionEdit action, Map<Object, Object> originals})? _lastEdit;
+
+  (int?, TimelineSplice)? _splice;
+  int? _foldRevision;
+
+  void noteSplice(Iterable<(int, int)> spans) {
+    _splice = (model.heldRevision, TimelineSplice(spans));
+  }
+
+  void noteFold() => _foldRevision = model.heldRevision;
+
+  (BridgeSelectionEdit?, Map<Object, Object>, TimelineSplice?, bool) get timelineEdit {
+    final revision = model.heldRevision;
+    final edit = _lastEdit;
+    if (edit != null && edit.revision == revision) {
+      return (edit.action, edit.originals, null, false);
+    }
+    return (null, const <Object, Object>{}, _splice?.$1 == revision ? _splice?.$2 : null,
+        revision != null && _foldRevision == revision);
+  }
+
   (int, int, int) editSeek = (0, 0, 0);
 
   void _seekWithEdit(int frame) {
@@ -4564,7 +4585,14 @@ class LumitUiState extends ChangeNotifier {
     final primary = cutClip.value?.clip.toString();
     final scope = _timelineSelection.scope;
     final paths = selectedProperties.value;
-    if (changed) _app.notifyDocumentChanged();
+    if (changed) {
+      _lastEdit = response.revision == null ? null : (
+        revision: response.revision!,
+        action: action,
+        originals: {for (final copy in response.copies) copy.copy: copy.source},
+      );
+      _app.notifyDocumentChanged();
+    }
     model.refresh();
     if (changed && followHead != null && selectedComp == comp) followEdit(followHead());
     if (response.copies.isNotEmpty && selectedComp == comp &&

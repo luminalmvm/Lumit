@@ -64,8 +64,10 @@ class ClipLook {
   final double strength;
   final PartStyle _rest, _on, _quiet;
 
+  final Duration _duration;
   ClipLook(BuildContext context, this.m, {bool sound = false})
-      : strength = sound ? 0.7 : 1,
+      : _duration = ThemeScope.of(context).motion.hoverIn.duration,
+        strength = sound ? 0.7 : 1,
         _rest = m.barPart(context),
         _on = m.barPart(context, selected: true),
         _quiet = m.barPart(context, muted: true);
@@ -114,7 +116,8 @@ class ClipLook {
         key: key,
         foregroundPainter: outline(label,
             selected: selected, muted: muted, trimEnd: trimEnd),
-        child: Container(
+        child: AnimatedContainer(
+          duration: _duration,
           decoration: decoration(label, selected: selected, muted: muted),
           clipBehavior: Clip.antiAlias,
           child: child,
@@ -127,8 +130,12 @@ class ClipLook {
     Color label, {
     bool selected = false,
     bool muted = false,
+    double? amount,
   }) {
-    final face = decoration(label, selected: selected, muted: muted);
+    final face = amount == null || amount == 0 || amount == 1
+        ? decoration(label, selected: amount == null ? selected : amount == 1, muted: muted)
+        : BoxDecoration.lerp(decoration(label, selected: false, muted: muted),
+            decoration(label, selected: true, muted: muted), amount)!;
     final painter = face.createBoxPainter();
     painter.paint(canvas, box.topLeft, ImageConfiguration(size: box.size));
     painter.dispose();
@@ -144,11 +151,19 @@ class ClipLook {
     bool selected = false,
     bool muted = false,
     bool? trimEnd,
+    double? amount,
   }) {
     canvas.save();
     canvas.translate(box.left, box.top);
-    outline(label, selected: selected, muted: muted, trimEnd: trimEnd)
+    final fading = amount != null && amount < 1 && !muted;
+    outline(label, selected: selected && !fading, muted: muted, trimEnd: trimEnd)
         .paint(canvas, box.size);
+    if (fading && amount > 0) {
+      final colour = m.barRing(selected: true);
+      paintBarRing(canvas, RRect.fromRectAndRadius(Offset.zero & box.size,
+          Radius.circular(_on.radius ?? m.timeline.barRadius)), colour.withValues(alpha: colour.a * amount),
+          m.timeline.barRing);
+    }
     canvas.restore();
   }
 
