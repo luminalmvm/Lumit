@@ -202,7 +202,7 @@ class CutTrackPainter extends CustomPainter {
     final spans = preview.spans;
     for (var i = first; i < last; i++) {
       final clip = track.clips[i];
-      if (!preview.clips.contains(clip.id.toString())) continue;
+      if (track.holdsRipple(null) && !preview.clips.contains(clip.id.toString())) continue;
       final start = max(from, clip.startFrame);
       final end = min(to, clip.endFrame);
       var lo = 0, hi = spans.length;

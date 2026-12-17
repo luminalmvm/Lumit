@@ -282,7 +282,7 @@ impl<'a> Edit<'a> {
         }
         if ripple {
             for (start, end) in sequence::spoken::merged(spans).into_iter().rev() {
-                self.ripple(end, start.checked_sub(end)?)?;
+                self.splice_around(&[], end, start.checked_sub(end)?, end)?;
             }
         }
         Ok(())
@@ -446,9 +446,11 @@ impl<'a> Edit<'a> {
         let was = self.rows[r].clips[c].clone();
         let by_start = self.time(start_frame)?.checked_sub(was.place_start)?;
         let by_end = self.time(end_frame)?.checked_sub(was.place_end())?;
+        let mut primary = Vec::new();
         for id in self.chosen(&[clip], linked)? {
             let (r, c) = self.find(id)?;
             self.rows[r].exclude_from_ripple = false;
+            primary.push(r);
             let row = &self.rows[r];
             let old = &row.clips[c];
             let next = retrimmed(old, by_start, by_end, ripple).ok_or(BridgeCutResult::Limit)?;
@@ -472,7 +474,17 @@ impl<'a> Edit<'a> {
             self.rows[r].clips[c] = next;
         }
         if ripple {
-            self.ripple(was.place_end(), by_end.checked_sub(by_start)?)?;
+            let edge = if by_end == Rational::ZERO {
+                was.place_start.checked_add(by_start.max(Rational::ZERO))?
+            } else {
+                was.place_end()
+            };
+            self.splice_around(
+                &primary,
+                edge,
+                by_end.checked_sub(by_start)?,
+                was.place_end(),
+            )?;
         }
         Ok(())
     }
@@ -569,7 +581,7 @@ impl<'a> Edit<'a> {
         let end = starts.filter(|s| *s > at).min();
         let end = end.ok_or(BridgeCutResult::Nothing)?;
         self.rows[r].exclude_from_ripple = false;
-        self.ripple(end, start.checked_sub(end)?)?;
+        self.splice_around(&[], end, start.checked_sub(end)?, end)?;
         self.commit()
     }
 

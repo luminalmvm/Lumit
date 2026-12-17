@@ -179,7 +179,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     final result = _cut(() => comp.cutRemoveSpan(
           startFrame: from,
           endFrame: start ? at : edge!,
-          layers: cutPicked.isEmpty
+          layers: ripple || cutPicked.isEmpty
               ? const []
               : [for (final track in tracks) track.entry.layer],
           ripple: ripple,

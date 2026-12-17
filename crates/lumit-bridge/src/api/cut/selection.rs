@@ -578,16 +578,19 @@ impl Edit<'_> {
                     let (r, i) = selected.locate(id)?;
                     let before = self.rows[r].clips[i].clone();
                     let after = before.stretched(start, end).ok_or(BridgeCutResult::Limit)?;
+                    let mut primary = vec![r];
                     self.place_stretch((r, i), after.clone(), ripple)?;
                     for peer in peers {
                         let (r, i) = selected.locate(peer)?;
                         let mut mate = self.rows[r].clips[i].clone();
                         mate.follow_timing(&before, &after)
                             .ok_or(BridgeCutResult::Limit)?;
+                        primary.push(r);
                         self.place_stretch((r, i), mate, ripple)?;
                     }
                     if ripple {
-                        self.ripple(before.place_end(), end.checked_sub(before.place_end())?)?;
+                        let edge = before.place_end();
+                        self.splice_around(&primary, edge, end.checked_sub(edge)?, edge)?;
                     }
                 }
             }

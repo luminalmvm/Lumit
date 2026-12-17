@@ -322,7 +322,7 @@ void main() {
     return (ui: p.uiState, top: layers.first, bottom: layers.last, wav: wav);
   }
 
-  test('silence cuts use the preview once and leave unrelated audio intact', () async {
+  test('silence cuts follow the preview across included layers and undo together', () async {
     final session = freshProject();
     final project = session.state.project!;
     final comp = project.newComposition(name: 'Dialogue');
@@ -338,6 +338,9 @@ void main() {
     final dialogue = tracks.first;
     final original = dialogue.getClips().single;
     final other = tracks.last.getClips().single;
+    final excluded = tracks.last.duplicate();
+    excluded.setSwitch(switch_: BridgeLayerSwitch.excludeFromRipple, on_: true);
+    final protected = excluded.getClips().single;
     final scan = await comp.scanSilence(clips: [original.id]);
     expect(await scan.advance(), 1);
     expect(await scan.preview(thresholdDb: -40, minimum: original.endFrame,
@@ -351,9 +354,15 @@ void main() {
     expect(pieces.first.endFrame, cut.startFrame);
     expect(pieces.last.startFrame, cut.startFrame);
     expect(pieces.last.endFrame, original.endFrame - cut.endFrame + cut.startFrame);
-    expect(tracks.last.getClips().single.id, other.id);
+    final musicPieces = tracks.last.getClips();
+    expect(musicPieces, hasLength(2));
+    expect(musicPieces.last.startFrame, cut.startFrame);
+    expect(musicPieces.last.endFrame, pieces.last.endFrame);
+    expect(excluded.getClips().single.id, protected.id);
+    expect(excluded.getClips().single.endFrame, protected.endFrame);
     expect(await scan.apply(), BridgeCutResult.stale);
     project.undo();
+    expect(tracks.last.getClips().single.id, other.id);
     expect(dialogue.getClips().single.id, original.id);
     expect(dialogue.getClips().single.endFrame, original.endFrame);
   });

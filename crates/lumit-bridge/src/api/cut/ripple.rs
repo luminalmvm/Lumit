@@ -21,6 +21,43 @@ impl Edit<'_> {
 
     pub(super) fn ripple(&mut self, at: Rational, delta: Rational) -> Cut {
         self.ripple_sequences(at, delta, false)?;
+        self.carry_layers(at, delta)
+    }
+
+    pub(super) fn splice_around(
+        &mut self,
+        primary: &[usize],
+        at: Rational,
+        delta: Rational,
+        primary_edge: Rational,
+    ) -> Cut {
+        if delta == Rational::ZERO {
+            return Ok(());
+        }
+        let other: Vec<_> = (0..self.rows.len())
+            .filter(|r| self.rows[*r].ripples() && !primary.contains(r))
+            .collect();
+        if delta.is_negative() {
+            self.take_span(at.checked_add(delta)?, at, &other, false)?;
+        } else {
+            self.razor(&other, at, false)?;
+        }
+        for (r, row) in self.rows.iter_mut().enumerate() {
+            if row.ripples() {
+                let edge = if primary.contains(&r) {
+                    primary_edge
+                } else {
+                    at
+                };
+                row.clips = sequence::shift_from(&row.clips, edge, delta)
+                    .ok_or(BridgeCutResult::Overlap)?
+                    .into();
+            }
+        }
+        self.carry_layers(at, delta)
+    }
+
+    pub(super) fn carry_layers(&mut self, at: Rational, delta: Rational) -> Cut {
         for layer in &mut self.comp.layers {
             let sequence = matches!(layer.kind, LayerKind::Sequence { .. });
             if sequence
