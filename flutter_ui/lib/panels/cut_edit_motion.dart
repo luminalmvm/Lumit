@@ -462,6 +462,10 @@ class CutEditMotion {
     return 1 - (1 - (_fadeFrom[clip.id] ?? 0)) * _remaining;
   }
 
+  bool transientJoin(BridgeClip left, BridgeClip right) =>
+      clock.isAnimating && (endCrop(left) > 0 || endCrop(right) > 0 ||
+          right.startFrame >= left.endFrame && span(right).$1 < span(left).$2);
+
   double endCrop(BridgeClip clip) {
     final edge = _until[clip.id];
     if (edge == null || !clock.isAnimating) return 0;

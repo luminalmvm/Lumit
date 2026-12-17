@@ -523,6 +523,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     for (var i = 0; i + 1 < ordered.length; i++) {
       final outgoing = ordered[i];
       final incoming = ordered[i + 1];
+      if (_drag == null && _edits.transientJoin(outgoing, incoming)) continue;
       final (_, outEnd) = _drawnSpan(outgoing);
       final (inStart, _) = _drawnSpan(incoming);
       if (outEnd == inStart && _place(outgoing).$2 >= 5 && _place(incoming).$2 >= 5) {

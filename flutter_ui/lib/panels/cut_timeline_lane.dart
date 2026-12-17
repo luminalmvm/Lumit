@@ -393,6 +393,7 @@ class CutTrackPainter extends CustomPainter {
       for (var i = lo; i < hi - 1; i++) {
         final (_, end) = spans[i - lo] ?? (0, 0);
         final (next, _) = spans[i - lo + 1] ?? (0, 0);
+        if (moving && motion!.transientJoin(track.clips[i], track.clips[i + 1])) continue;
         if (touches(i)) {
           final incoming = track.clips[i + 1];
           final sound = _isSound(track, incoming);
@@ -418,7 +419,7 @@ class CutTrackPainter extends CustomPainter {
             }
           }
         }
-        if (next >= end || moving && track.clips[i + 1].startFrame >= track.clips[i].endFrame) continue;
+        if (next >= end) continue;
         // A dragged clip dropped over a neighbour overwrites it unless Auto
         // crossfade is on, so there is no transition to draw.
         if (held != null &&
