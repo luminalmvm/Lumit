@@ -815,8 +815,7 @@ class LayerArea extends StatelessWidget {
                             // long precomp costs what is on screen.
                             LazyBlocks(
                               owner: comp,
-                              slideRows: true,
-                              rowAt: (i) => (rows[i].id, t.labelColour(rows[i].entry.info.label)),
+                              rowAt: (i) => rows[i].id,
                               // Named so a budget test can read the layer's
                               // own paint count: a playhead-only change must
                               // leave it alone.

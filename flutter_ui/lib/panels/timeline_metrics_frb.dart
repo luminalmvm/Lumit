@@ -803,7 +803,6 @@ class LazyBlocks extends StatefulWidget {
     required this.builder,
     this.rowAt,
     this.owner,
-    this.slideRows = false,
     this.raised,
     this.bottomExtent,
     this.leadingInset = 0,
@@ -823,8 +822,7 @@ class LazyBlocks extends StatefulWidget {
   final double? bottomExtent;
   final double leadingInset;
   final Object? owner;
-  final bool slideRows;
-  final (String, Color) Function(int)? rowAt;
+  final String Function(int)? rowAt;
 
   final Widget Function(BuildContext context, int index) builder;
 
@@ -841,8 +839,7 @@ class LazyBlocks extends StatefulWidget {
 
 class _LazyBlocksState extends State<LazyBlocks> with SingleTickerProviderStateMixin {
   late final _change = AnimationController(vsync: this, value: 1);
-  final _visible = <String, (double, double, Color)>{};
-  final _departing = <String, (double, double, Color)>{};
+  final _visible = <String, double>{};
   final _travel = <String, double>{};
   final _entering = <String>{};
   Curve _curve = Curves.linear;
@@ -851,7 +848,6 @@ class _LazyBlocksState extends State<LazyBlocks> with SingleTickerProviderStateM
     final rowAt = widget.rowAt;
     if (rowAt == null || widget.owner != old.owner) {
       _visible.clear();
-      _departing.clear();
       _travel.clear();
       _entering.clear();
       return;
@@ -859,25 +855,23 @@ class _LazyBlocksState extends State<LazyBlocks> with SingleTickerProviderStateM
     if (old.heights.length == widget.heights.length) return;
     _travel.clear();
     _entering.clear();
-    _departing.clear();
     final spec = ThemeScope.of(context).motion.makeWay;
     if (spec.isStill || widget.raised?.value != null) return;
     final (first, last) = _window;
     var y = widget.leadingInset;
-    _departing.addAll(_visible);
-    for (var i = 0; i < widget.heights.length; i++) {
-      final id = rowAt(i).$1;
-      final was = _departing.remove(id);
-      if (widget.slideRows && i >= first && i < last) {
+    for (var i = 0; i < last; i++) {
+      if (i >= first) {
+        final id = rowAt(i);
+        final was = _visible[id];
         if (was != null) {
-          if (was.$1 != y) _travel[id] = was.$1 - y;
+          if (was != y) _travel[id] = was - y;
         } else if (widget.heights.length > old.heights.length) {
           _entering.add(id);
         }
       }
       y += widget.heights[i];
     }
-    if (_travel.isEmpty && _entering.isEmpty && _departing.isEmpty) return;
+    if (_travel.isEmpty && _entering.isEmpty) return;
     _curve = spec.curve;
     _change.duration = spec.duration;
     _change.forward(from: 0);
@@ -1102,9 +1096,9 @@ class _LazyBlocksState extends State<LazyBlocks> with SingleTickerProviderStateM
     var y = above + widget.leadingInset;
     if (rowAt != null) {
       for (var i = first; i < last; i++) {
-        final (id, tint) = rowAt(i);
+        final id = rowAt(i);
         ids.add(id);
-        _visible[id] = (y, widget.heights[i], tint);
+        _visible[id] = y;
         y += widget.heights[i];
       }
     }
@@ -1117,12 +1111,11 @@ class _LazyBlocksState extends State<LazyBlocks> with SingleTickerProviderStateM
       children: [
         if (above > 0) SizedBox(height: above),
         for (final (i, block) in blocks.indexed)
-          if (widget.slideRows && rowAt != null)
-            Transform(
+          if (rowAt != null)
+            Transform.translate(
               key: ValueKey(first + i),
-              transform: Matrix4.translationValues(0, (_travel[ids[i]] ?? 0) * left, 0)
-                ..scaleByDouble(1, _entering.contains(ids[i]) ? 1 - left : 1, 1, 1),
-              child: block,
+              offset: Offset(0, (_travel[ids[i]] ?? 0) * left),
+              child: Opacity(opacity: _entering.contains(ids[i]) ? 1 - left : 1, child: block),
             )
           else
             block,
@@ -1135,22 +1128,7 @@ class _LazyBlocksState extends State<LazyBlocks> with SingleTickerProviderStateM
     return RepaintBoundary(
       child: AnimatedBuilder(
         animation: _change,
-        child: widget.slideRows ? null : column(0),
-        builder: (_, child) {
-          final left = 1 - _curve.transform(_change.value);
-          return Stack(clipBehavior: Clip.none, children: [
-            if (left > 0)
-              for (final (top, height, color) in _departing.values)
-                Positioned(
-                  left: 0, right: 0,
-                  top: top - widget.leadingInset + height * (1 - left) / 2,
-                  height: height * left,
-                  child: IgnorePointer(child: ColoredBox(
-                    color: color.withValues(alpha: .28 * left))),
-                ),
-            child ?? column(left),
-          ]);
-        },
+        builder: (_, __) => column(1 - _curve.transform(_change.value)),
       ),
     );
   }

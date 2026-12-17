@@ -151,7 +151,7 @@ class CutRowMotion {
   Widget place(String id, Widget child, {Color? surface}) {
     final dy = offset(id);
     if (_arriving.contains(id) && clock.isAnimating) {
-      child = Transform.scale(scaleY: 1 - _left, child: child);
+      child = Opacity(opacity: 1 - _left, child: child);
     }
     return Transform.translate(
       offset: Offset(0, dy),

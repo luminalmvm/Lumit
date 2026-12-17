@@ -1110,11 +1110,9 @@ class Outline extends StatelessWidget {
       for (var i = 0; i < stack.length; i++)
         stack[i].layer.internallayerId.toString(): i + 1,
     };
-    final theme = ThemeScope.of(context).theme;
     return LazyBlocks(
       owner: comp,
-      slideRows: true,
-      rowAt: (i) => (rows[i].id, theme.labelColour(rows[i].entry.info.label)),
+      rowAt: (i) => rows[i].id,
       // Named for the same reason the lane half's band is: a zoom is
       // the lanes' business, so a budget test needs to be able to read this
       // half's paint count and find it unmoved.
