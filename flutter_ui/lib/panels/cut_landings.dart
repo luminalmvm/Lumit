@@ -159,10 +159,20 @@ extension _CutLandings on _CutTimelinePanelFrbState {
       final colour = box.sound ? timelineAudioTint(t, row == null ? 0 : _tracks[row].entry.info.label) : t.m.drop;
       final label = row != null ? box.label
           : box.sound ? l10n.cutNewAudioDestination : l10n.cutNewVideoDestination;
-      children.add(Positioned(
-        key: ValueKey(i == 0 ? 'ctl-landing' : 'ctl-landing-$i'),
-        left: x, top: top + 1, height: max(2.0, height - 2),
-        width: max(2.0, box.length * axis.perFrame),
+      final spec = _motion?.hoverIn ?? MotionSpec.still;
+      final source = _drag.value?.destination?.from;
+      final start = source != null && source >= pane.first && source < pane.end
+          ? _tops[source] + pane.shift : top;
+      children.add(TweenAnimationBuilder<double>(
+        tween: Tween(begin: spec.isStill ? top : start, end: top),
+        duration: spec.duration,
+        curve: spec.curve,
+        builder: (_, y, child) => Positioned(
+          key: ValueKey(i == 0 ? 'ctl-landing' : 'ctl-landing-$i'),
+          left: x, top: y + 1, height: max(2.0, height - 2),
+          width: max(2.0, box.length * axis.perFrame),
+          child: child!,
+        ),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 6),
           alignment: Alignment.centerLeft,

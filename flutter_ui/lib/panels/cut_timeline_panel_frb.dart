@@ -289,6 +289,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   late final CutEditMotion _edits;
   bool _previewed = false;
   late final CutRowMotion _layout;
+  late final CutDragMotion _flight;
 
   final ValueNotifier<String?> _edge = ValueNotifier<String?>(null);
 
@@ -491,6 +492,13 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       ..addListener(_onZoomTick);
     _edits = CutEditMotion(this);
     _layout = CutRowMotion(this);
+    _flight = CutDragMotion(this, (start, end) {
+      for (final i in {start, end}) {
+        if (i < 0 || i >= _tracks.length) continue;
+        final signal = _rowFeedback[_tracks[i].id];
+        if (signal != null) signal.value++;
+      }
+    });
     _layout.clock.addStatusListener((status) {
       if (status == AnimationStatus.completed) _queueRefresh();
     });
@@ -560,6 +568,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _releaseKeys();
     _edits.clock.dispose();
     _layout.clock.dispose();
+    _flight.clock.dispose();
     _strips.dispose();
     if (widget.audio) _master.dispose();
     _mix.dispose();
@@ -1546,6 +1555,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final animate = !_previewed && !_ui!.playing.value && revision != _tracksRevision &&
         previous.isNotEmpty && _tops.length == previous.length + 1 && _laneViewport > 0 &&
         _laneHeight > 0 && _laneAxis.perFrame > 0 && _motion?.makeWay.isStill == false;
+    if (!_previewed && (revision != _tracksRevision || comp != _tracksComp)) {
+      _flight.stop();
+    }
     _previewed = false;
     final visible = [
       if (animate)
@@ -2082,6 +2094,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   /// arena from one.
   void _down(PointerDownEvent event, LumitUiState ui, {bool? handle}) {
     _edits.finish();
+    _flight.stop();
     if (event.buttons == kMiddleMouseButton) return;
     _propertyRows?.leaveProperties();
     if (_cutSelection != null) setState(() => _cutSelection = null);
@@ -2389,7 +2402,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   /// Nothing in flight: what Escape, the release and a cancel all leave.
   /// The edge or handle lit under the pointer stays lit through the drag
   /// and goes out here.
-  void _clearDrag() {
+  void _clearDrag({bool commit = false}) {
+    _flight.release(commit);
     _marquee.end();
     _press = null;
     clipPreview.finish();
@@ -2458,6 +2472,10 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final drag = _dragOf(held);
     final was = _drag.value;
     if (was == null || !_sameDrag(was, drag)) {
+      if (drag.destination != null || was?.destination != null || _flight.held != null) {
+        _flight.move(drag, _bounds.rows, _moveRows, _trackOfClip,
+            _ui!.playing.value ? MotionSpec.still : _motion?.hoverIn ?? MotionSpec.still);
+      }
       _drag.value = drag;
       _landing.value = _newLayerClips(drag);
       if (held.fade == null) _queueRefresh();
@@ -2604,7 +2622,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _previewed = commit && _drag.value != null;
     clipPreview.finish(commit: commit);
     if (_ui!.model.heldRevision == _tracksRevision) _previewed = false;
-    _clearDrag();
+    _clearDrag(commit: commit && _previewed);
     if (!commit) return;
     if (ranging && !held.moved) {
       if (!resizing) {
@@ -5326,6 +5344,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
               ),
               Expanded(
                 child: _trackPanes(t, 'lanes', (pane) {
+                    final overlay = CutFlightOverlay(pane, _flight, _edits, _drag);
                     final controller = pane.audio ? _audioLane : _vLane;
                     return SingleChildScrollView(
                       controller: controller, reverse: pane.fromBottom,
@@ -5369,6 +5388,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                     tops: _tops,
                                     selectionMotion: feedback,
                                     motion: _edits,
+                                    flight: _flight,
+                                    overlay: overlay,
                                     disclosure: _layout,
                                     look: look,
                                     soundLook: soundLook,
@@ -5450,6 +5471,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                   ),
                                 ),
                               ),
+                              Positioned.fill(child: IgnorePointer(
+                                child: RepaintBoundary(child: CustomPaint(painter: overlay)),
+                              )),
                               MarqueeOverlay(box: _marquee.box, offset: Offset(0, pane.shift)),
                               TimelineTimeSelection(axis: axis, ui: ui, preview: _rangePreview),
                               Positioned.fill(child: IgnorePointer(

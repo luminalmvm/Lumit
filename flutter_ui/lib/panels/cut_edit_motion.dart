@@ -77,6 +77,97 @@ class ClipSelectionMotion extends ValueNotifier<int> {
   }
 }
 
+class CutDragMotion {
+  CutDragMotion(TickerProvider vsync, void Function(int, int) repaint)
+      : clock = AnimationController(vsync: vsync, value: 1) {
+    clock.addStatusListener((status) {
+      if (status != AnimationStatus.completed) return;
+      for (final row in _paths.keys) {
+        repaint(row, _paths[row]!.$2);
+      }
+      if (_released) _clear();
+    });
+  }
+
+  final AnimationController clock;
+  final _paths = <int, (double, int)>{};
+  final _clips = <String, (int, BridgeClip)>{};
+  Curve _curve = Curves.linear;
+  CutDrag? _held;
+  bool _returning = false;
+  bool _released = false;
+  double get progress => _curve.transform(clock.value);
+  CutDrag? get held => clock.isAnimating ? _held : null;
+  bool carries(BridgeClip clip) => held != null && _clips.containsKey(clip.id.toString());
+  Iterable<(int, BridgeClip)> get clips => _clips.values;
+  double position(int row) {
+    final path = _paths[row];
+    if (path == null) return row.toDouble();
+    return path.$1 + (path.$2 - path.$1) * progress;
+  }
+
+  double get horizontal => _returning ? 1 - progress : 1;
+
+  void move(CutDrag drag, Set<int> rows, CutMoveRows moveRows, CutTrackIndex index, MotionSpec spec) {
+    final target = drag.destination;
+    if (_held?.destination == target && !_returning) {
+      if (_held != null) _held = drag;
+      return;
+    }
+    if (spec.isStill || target != null && target.track == null) {
+      stop();
+      return;
+    }
+    final tracks = moveRows.tracks;
+    final next = <int, (double, int)>{};
+    for (final row in rows) {
+      final to = target == null ? row : moveRows.moved(target, row);
+      final from = position(row);
+      if (to != null && from != to) next[row] = (from, to);
+    }
+    _clear();
+    if (next.isEmpty) return;
+    _paths.addAll(next);
+    for (final id in drag.clips) {
+      final row = index[id];
+      if (row == null || !next.containsKey(row)) continue;
+      if (tracks[row].clip(id) case final clip?) _clips[id] = (row, clip);
+    }
+    _held = drag;
+    _curve = spec.curve;
+    clock.duration = spec.duration;
+    clock.forward(from: 0);
+  }
+
+  void release(bool commit) {
+    final drag = _held;
+    if (drag == null || _released) return;
+    _released = true;
+    if (drag.copy || commit && !clock.isAnimating) {
+      stop();
+    } else if (!commit) {
+      for (final row in _paths.keys.toList()) {
+        _paths[row] = (position(row), row);
+      }
+      _returning = true;
+      clock.forward(from: 0);
+    }
+  }
+
+  void stop() {
+    clock.stop();
+    _clear();
+  }
+
+  void _clear() {
+    _held = null;
+    _returning = false;
+    _released = false;
+    _paths.clear();
+    _clips.clear();
+  }
+}
+
 class CutEditMotion {
   CutEditMotion(TickerProvider vsync)
       : clock = AnimationController(vsync: vsync, value: 1);
