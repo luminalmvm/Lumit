@@ -21,16 +21,18 @@ class TimelineTimeSelection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
-    return AnimatedBuilder(
+    final spec = ThemeScope.of(context).motion.makeWay;
+    return Positioned.fill(child: IgnorePointer(child: AnimatedBuilder(
       animation: Listenable.merge([preview, ui.cutTimeSelection]),
       builder: (context, _) {
         final selection = ui.activeCutTimeSelection;
         final start = preview.value?.start ?? selection?.start;
         final end = preview.value?.end ?? selection?.end;
-        if (start == null || end == null || start >= end) {
-          return const SizedBox.shrink();
-        }
-        return Positioned(
+        return AnimatedSwitcher(
+          duration: spec.duration,
+          reverseDuration: spec.exit.duration,
+          child: start == null || end == null || start >= end
+              ? null : Stack(children: [Positioned(
           left: axis.xOf(start),
           width: axis.xOf(end) - axis.xOf(start),
           top: 0,
@@ -43,9 +45,9 @@ class TimelineTimeSelection extends StatelessWidget {
               ),
             ),
           ),
-        );
+        )]));
       },
-    );
+    )));
   }
 }
 

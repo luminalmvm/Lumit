@@ -145,7 +145,15 @@ class KeyLane extends StatefulWidget {
 /// widgets, whose keys the tests drive by name.
 const int keyLaneSlotBudget = 64;
 
-class _KeyLaneState extends State<KeyLane> {
+class _KeyLaneState extends State<KeyLane> with SingleTickerProviderStateMixin {
+  late final _motion = AnimationController(vsync: this, value: 1);
+  List<double> _lastFrames = const [];
+  List<double> _before = const [];
+  Set<int> _lastSelection = const {};
+  Set<int> _beforeSelection = const {};
+  String? _lastRow;
+  bool _direct = false;
+
   int? _dragging;
   final _keySnap = PlayheadSnap();
   List<SnapTarget>? _gestureTargets;
@@ -246,6 +254,7 @@ class _KeyLaneState extends State<KeyLane> {
   void dispose() {
     _stopScroll();
     _escape.dispose();
+    _motion.dispose();
     _hoverIx.dispose();
     _tick.cancel();
     super.dispose();
@@ -466,6 +475,25 @@ class _KeyLaneState extends State<KeyLane> {
     final caught = _caught;
     final dragging = _dragging;
     final dense = widget.keys.length > keyLaneSlotBudget;
+    final selected = {
+      for (var i = 0; i < widget.keys.length; i++)
+        if (widget.selectedKeys.contains('${widget.rowId}#$i')) i,
+    };
+    final direct = dense || dragging != null || widget.stretch.value != null || widget.barShift != 0;
+    final spec = ThemeScope.of(context).motion.makeWay;
+    final animate = !direct && !_direct && !spec.isStill && _lastRow == widget.rowId;
+    if (!animate) {
+      if (_motion.isAnimating) _motion.value = 1;
+    } else if (!listEquals(frames, _lastFrames) || !setEquals(selected, _lastSelection)) {
+      _before = _lastFrames;
+      _beforeSelection = _lastSelection;
+      _motion.duration = spec.duration;
+      _motion.forward(from: 0);
+    }
+    _lastRow = widget.rowId;
+    _lastFrames = dense ? const [] : frames;
+    _lastSelection = selected;
+    _direct = direct;
     final band = widget.band;
     final height = t.density.laneRow / (band?.count ?? 1);
     final top = (band?.slot ?? 0) * height;
@@ -507,10 +535,10 @@ class _KeyLaneState extends State<KeyLane> {
                 tint: tint,
               ),
               half: height < 12 ? height * 0.39 : laneKeyHalf,
-              selected: {
-                for (var i = 0; i < widget.keys.length; i++)
-                  if (widget.selectedKeys.contains('${widget.rowId}#$i')) i,
-              },
+              selected: selected,
+              motion: _motion.isAnimating ? _motion : null,
+              before: _before,
+              beforeSelection: _beforeSelection,
               axis: widget.axis,
               colour: t.animated,
               chosen: t.textPrimary,

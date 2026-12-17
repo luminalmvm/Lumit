@@ -179,7 +179,9 @@ void main() {
         (tester) async {
       final p = withComp();
       final below = p.comp.addSolidLayer();
-      final seq = p.comp.addSequenceLayer();
+      final footage = p.state.project!.importFootage(path: 'clips/shot.mov');
+      p.comp.addFootageLayer(footage: footage, asSequence: false);
+      final seq = p.comp.getLayers().first..convertToSequenced();
       final above = p.comp.addSolidLayer();
       p.uiState.model.refresh();
       await mount(tester, p);

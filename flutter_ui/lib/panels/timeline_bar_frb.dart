@@ -497,9 +497,16 @@ class _BarState extends State<Bar> {
     widget.dragPreview.addListener(_followSelectionDrag);
   }
 
+  bool _animateSpan = false;
+
   @override
   void didUpdateWidget(Bar old) {
     super.didUpdateWidget(old);
+    _animateSpan = old.entry.layer == widget.entry.layer &&
+        widget.axis.width == old.axis.width && widget.axis.frames == old.axis.frames &&
+        widget.dragPreview.value == null && _grab == null && _followShift == 0 &&
+        (old.entry.info.inFrame != widget.entry.info.inFrame ||
+         old.entry.info.outFrame != widget.entry.info.outFrame);
     if (old.dragPreview != widget.dragPreview) {
       old.dragPreview.removeListener(_followSelectionDrag);
       widget.dragPreview.addListener(_followSelectionDrag);
@@ -722,7 +729,10 @@ class _BarState extends State<Bar> {
                 ),
               ),
             ),
-          if (hasBar) Positioned(
+          if (hasBar) AnimatedPositioned(
+            duration: _animateSpan && _grab == null && widget.dragPreview.value == null
+                ? ThemeScope.of(context).motion.makeWay.duration : Duration.zero,
+            curve: ThemeScope.of(context).motion.makeWay.curve,
             key: ValueKey<String>(
                 'tl-bar-body-${widget.entry.layer.internallayerId}'),
             left: left,
@@ -930,7 +940,8 @@ class _BarState extends State<Bar> {
                           _escape.end();
                           _abandon();
                         },
-                  child: Container(
+                  child: AnimatedContainer(
+                    duration: ThemeScope.of(context).motion.hoverIn.duration,
                     key: ValueKey<String>(
                         'tl-bar-fill-${widget.entry.layer.internallayerId}'),
                     decoration: t.m.barBox(

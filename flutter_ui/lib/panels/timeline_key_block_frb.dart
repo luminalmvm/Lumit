@@ -694,7 +694,14 @@ class LaneKeysPainter extends CustomPainter {
 
   final ({double start, double end, Color tint})? ownership;
 
-  const LaneKeysPainter({
+  final Animation<double>? motion;
+  final List<double> before;
+  final Set<int> beforeSelection;
+
+  LaneKeysPainter({
+    this.motion,
+    this.before = const [],
+    this.beforeSelection = const {},
     this.ownership,
     required this.frames,
     required this.selected,
@@ -707,7 +714,7 @@ class LaneKeysPainter extends CustomPainter {
     this.hovered,
     this.hoverOf,
     this.rings = const [],
-  }) : super(repaint: hoverOf);
+  }) : super(repaint: motion == null ? hoverOf : Listenable.merge([motion, hoverOf]));
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -745,12 +752,25 @@ class LaneKeysPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = corner * 2
       ..strokeJoin = StrokeJoin.round;
+    final phase = motion == null ? 1.0 : Curves.easeOutCubic.transform(motion!.value);
+    final moving = phase < 1 && before.length == frames.length;
+    final resizing = phase < 1 && !moving;
+    if (resizing) {
+      for (final old in before) {
+        if (frames.contains(old)) continue;
+        final x = axis.xOf(old);
+        final arm = half * (1 - phase);
+        canvas.drawPath(keyMarkPath((KeyShape.diamond, KeyShape.diamond), x, mid, arm), plain);
+      }
+    }
+    double position(int i) => axis.xOf(moving
+        ? before[i] + (frames[i] - before[i]) * phase : frames[i]);
     var lastX = double.negativeInfinity;
     var lastShape = (KeyShape.diamond, KeyShape.diamond);
     for (var i = 0; i < frames.length; i++) {
-      final x = axis.xOf(frames[i]);
+      final x = position(i);
       if (x < clip.left - reach || x > clip.right + reach) continue;
-      final state = selected.contains(i)
+      var state = selected.contains(i)
           ? caught
           : i == hovered
               ? under
@@ -770,7 +790,12 @@ class LaneKeysPainter extends CustomPainter {
       }
       // One path, one call: two anti-aliased halves meeting on the centre line
       // left a seam down the middle of every mark (§5).
-      final mark = keyMarkPath((into, out), x, mid, half - corner * 1.4142);
+      if (moving && beforeSelection.contains(i) != selected.contains(i)) {
+        state = Paint()..color = Color.lerp(beforeSelection.contains(i) ? chosen : colour,
+            state.color, phase)!;
+      }
+      final scale = resizing && !before.contains(frames[i]) ? phase : 1.0;
+      final mark = keyMarkPath((into, out), x, mid, (half - corner * 1.4142) * scale);
       canvas.drawPath(mark, state);
       if (corner > 0) {
         canvas.drawPath(mark, round..color = state.color);
@@ -782,7 +807,7 @@ class LaneKeysPainter extends CustomPainter {
       ..strokeWidth = 1.5;
     for (final (index, colour, inside) in rings) {
       if (index < 0 || index >= frames.length) continue;
-      final x = axis.xOf(frames[index]);
+      final x = position(index);
       final far = half + 3 + 3.0 * inside;
       if (x < clip.left - far || x > clip.right + far) continue;
       ring.color = colour;
@@ -800,6 +825,7 @@ class LaneKeysPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(LaneKeysPainter old) =>
+      motion != old.motion || before != old.before ||
       ownership != old.ownership ||
       !listEquals(old.frames, frames) ||
       !setEquals(old.selected, selected) ||

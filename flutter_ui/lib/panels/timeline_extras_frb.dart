@@ -2788,6 +2788,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
             // edge could not be picked up at all.
             for (final marker in markers)
               Positioned(
+                key: ValueKey(marker.id),
                 // Centred on the frame, so the flag's point sits *on* the
                 // playhead rather than beside it — the point is what says
                 // where, and a shape hung off to one side reads as marking the
@@ -3277,7 +3278,14 @@ class _MarkerFlagState extends State<MarkerFlag> {
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
-      child: label.isEmpty ? flag : _labelled(t, flag),
+      child: TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0.0, end: _hovered ? 1.12 : 1.0),
+        duration: ThemeScope.of(context).motion.hoverIn.duration,
+        curve: Curves.easeOutCubic,
+        builder: (_, scale, child) => Transform.scale(
+          scale: scale, alignment: Alignment.bottomCenter, child: child),
+        child: label.isEmpty ? flag : _labelled(t, flag),
+      ),
     );
   }
 
