@@ -561,8 +561,12 @@ the Audio timeline and Audio layers in the Timeline follow it.
   start** and **Ripple trim end**, the same edits as `Alt`+`Q`, `Alt`+`W`, `Q` and `W`.
 - While dragging a trim, a highlighted grip marks the exact edit point the edge has
   snapped to.
-- When two clips play consecutive frames of the same source, **Join** on either
-  clip’s menu removes the cut. Each piece has its own outline until you join them.
+- With **Select**, drag the centre of a cut to roll both edges together. Drag a
+  little to either side to trim just that clip. The opposing arrows mark the roll.
+- Click the cut and press **Delete** to rejoin consecutive pieces of the same
+  source. **Join** on the clip menu does the same. Both sides must have matching
+  settings and effects, with no fade or retime at the cut. If they cannot be
+  joined, both clips stay put. Press **Esc** to clear the cut selection.
 - Right-click a gap for **Paste**, **Close gap**, **Insert title**, **Insert rectangle**, **Insert solid**,
   **Select layer**, **Select all** and **Add marker here**.
 - Right-click the ground under the last track for **Paste**, the insert rows, **Select all**
@@ -573,8 +577,9 @@ the Audio timeline and Audio layers in the Timeline follow it.
   **Lift time selection** and **Extract time selection** on the ruler menu do
   the same, and **Split all tracks**, `Ctrl`+`Shift`+`K`, cuts every track at the playhead.
 - `Ctrl`+`C` copies the selected clips, `Ctrl`+`X` cuts them, and `Ctrl`+`V` pastes at the
-  playhead, onto the selected track when there is one. The playhead moves to the end of what
-  was pasted.
+  playhead. For a linked pair, select either the video or audio destination.
+  The other part returns to its original track. The playhead moves to the end of
+  what was pasted.
 - `Ctrl`+`D`, or **Duplicate** on a clip's menu, places a copy of the selected clips straight
   after them, or at the end of their tracks where something is in the way.
 
@@ -583,7 +588,7 @@ the Audio timeline and Audio layers in the Timeline follow it.
 ## Ripple cut silence
 
 Select audio clips and right-click **Ripple cut silence**. You can also right-click
-the linked picture. The red bands over the waveforms show what will go. Drag the
+the linked picture. The red bands across participating clips show what will go. Drag the
 dialogue aside and zoom, pan or scrub the timeline to inspect the cuts. Press
 `Esc` to cancel. Editing the composition or switching to another one closes the preview.
 
@@ -598,8 +603,8 @@ Drag a number to adjust the preview in steps of 0.01 seconds or 0.1 dB.
 Hold `Ctrl` or `Alt` for finer pointer control, or `Shift` for larger changes.
 
 The footer shows the number of cuts and the time removed. **Ripple cut** takes
-out the marked intervals on the selected audio and its linked or grouped clips,
-then moves later clips on those tracks to close the gaps. Other tracks stay put.
+out the marked intervals across participating tracks and closes the gaps.
+Turn off **Include in ripple** on a music track before scanning to keep a song continuous.
 Cancel to leave the edit alone, or undo the whole operation in one step.
 
 ## Fades and dissolves
@@ -959,6 +964,10 @@ Undo draws it back up and joins the two halves. Inserting a
 new clip gives it a short entrance. Dragging an edge previews the ripple directly.
 The Viewer goes straight to the resulting frame when you release.
 
+Deleting a clip contracts it as the gap closes. A slip moves the media within
+the clip. Keyframe changes and expanded clips in the Compositing timeline
+use the same animation preference. Direct drags follow the pointer.
+
 Opening or closing properties moves the layer headers and their lanes together.
 Drag a header vertically to preview the new order before you let go. To change
 height smoothly, hold Shift and scroll over the video or audio rows.
@@ -970,8 +979,11 @@ trim a clip or explicitly ripple an edit on that layer. **Lock** protects the
 layer from direct edits as well.
 
 
-A ripple moves the clips after the edit on every unlocked Sequence layer, and the other
-layers that start after it. A clip that straddles the point stays where it is.
+Ripple delete, ripple trims and **Close gap** remove the same interval from
+participating clip tracks. A clip spanning the interval is split and the two
+remaining pieces meet at the cut. Extending an edge with a ripple trim opens
+space on the other participating tracks. Standalone composition layers move
+when they start after the edit. A standalone layer spanning it stays intact.
 
 A ripple that would move a clip onto one that stays is **refused**, and a notice says
 so. Lock the track holding that clip, or clear the space.
