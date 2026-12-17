@@ -15,7 +15,7 @@ import '../state/timeline_selection.dart' show ClipSelectionScope;
 import 'dart:async';
 import 'dart:math';
 
-import 'package:flutter/foundation.dart' show kIsWeb, mapEquals, setEquals;
+import 'package:flutter/foundation.dart' show kIsWeb, mapEquals, setEquals, ValueListenable;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/scheduler.dart';
@@ -108,6 +108,7 @@ import 'timeline_panel_frb.dart' show TimelineEditorState, TimelineProperties;
 import 'cut_silence.dart';
 import 'cut_timeline_tracks.dart';
 import 'cut_edit_motion.dart';
+import 'cut_row_motion.dart';
 import 'cut_track_panes.dart';
 import 'cut_pan_crop.dart' show showCutPanCrop;
 import 'cut_track_mix.dart';
@@ -287,8 +288,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
 
   late final CutEditMotion _edits;
   bool _previewed = false;
-  late final AnimationController _settle;
-  ({String track, double from})? _settling;
+  late final CutRowMotion _layout;
 
   final ValueNotifier<String?> _edge = ValueNotifier<String?>(null);
 
@@ -468,10 +468,10 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _zoomMotion = SmoothZoom(vsync: this, initial: 1, min: 1, max: 64)
       ..addListener(_onZoomTick);
     _edits = CutEditMotion(this);
-    _settle = AnimationController(vsync: this)
-      ..addListener(() {
-        if (mounted) setState(() {});
-      });
+    _layout = CutRowMotion(this);
+    _layout.clock.addStatusListener((status) {
+      if (status == AnimationStatus.completed) _queueRefresh();
+    });
     _blendNames = blendModeNames();
     _vOutline.addListener(() => _followScroll(_vOutline, _vLane));
     _vLane.addListener(() => _followScroll(_vLane, _vOutline));
@@ -537,7 +537,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _ui?.playing.removeListener(_syncWaveMotion);
     _releaseKeys();
     _edits.clock.dispose();
-    _settle.dispose();
+    _layout.clock.dispose();
     _strips.dispose();
     if (widget.audio) _master.dispose();
     _mix.dispose();
@@ -741,7 +741,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   double _heightScale(Iterable<CutTrack> tracks) =>
       tracks.isEmpty || _trackHeight == 0
           ? 1
-          : tracks.map(_heightOf).reduce(max) / _trackHeight;
+          : tracks.map(_targetHeight).reduce(max) / _trackHeight;
 
   void _zoomTracks(Iterable<CutTrack> tracks, double scale) {
     final heights = _heightsHere;
@@ -749,11 +749,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final delta = _trackHeight *
         (scale.clamp(cutTrackMinScale, cutTrackMaxScale) - _heightScale(tracks));
     if (delta == 0) return;
-    _settle.stop();
-    _settling = null;
     setState(() {
       for (final t in tracks) {
-        heights[t.id] = (_heightOf(t) + delta).clamp(
+        heights[t.id] = (_targetHeight(t) + delta).clamp(
             _trackHeight * cutTrackMinScale, _trackHeight * cutTrackMaxScale);
       }
     });
@@ -786,14 +784,10 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
 
   /// A track's height as it stands: where it was dragged to, the usual
   /// height otherwise, and on its way back while it settles.
-  double _heightOf(CutTrack track) {
+  double _heightOf(CutTrack track) => _layout.size(track.id).bar;
+
+  double _targetHeight(CutTrack track) {
     final usual = _usualOf(track);
-    final settling = _settling;
-    if (settling != null && settling.track == track.id) {
-      final curve = _motion?.makeWay.curve ?? Curves.linear;
-      return settling.from +
-          (usual - settling.from) * curve.transform(_settle.value);
-    }
     return (_heightsHere?[track.id] ?? usual).clamp(
         _trackHeight * cutTrackMinScale, _trackHeight * cutTrackMaxScale);
   }
@@ -821,8 +815,6 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final from = _sizeFrom;
     if (from == null) return;
     final usual = _trackHeight;
-    _settle.stop();
-    _settling = null;
     setState(() {
       _heightsHere?[track.id] = (from.size + at - from.at)
           .clamp(usual * cutTrackMinScale, usual * cutTrackMaxScale);
@@ -834,22 +826,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _heightsHere?.remove(track.id);
     _ui!.rememberSession();
     if (from == _usualOf(track)) return;
-    // Every track below moves with it, so it eases in without the landing's
-    // overshoot, which wobbled them all.
-    final settle = _motion?.makeWay ?? MotionSpec.still;
-    if (settle.isStill) {
-      setState(() {});
-      _queueRefresh();
-      return;
-    }
-    _settling = (track: track.id, from: from);
-    _settle
-      ..duration = settle.duration
-      ..forward(from: 0).whenCompleteOrCancel(() {
-        if (!mounted) return;
-        setState(() => _settling = null);
-        _queueRefresh();
-      });
+    setState(() {});
+    _queueRefresh();
   }
 
   void _bindTools(LumitUiState ui) {
@@ -3919,6 +3897,25 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     );
   }
 
+  List<double> _layoutRows() {
+    var video = 0.0, audio = 0.0;
+    final heights = <double>[];
+    for (final (i, track) in _tracks.indexed) {
+      final height = _heightOf(track);
+      heights.add(height + _layout.size(track.id).details);
+      if (i < _pictureCount) {
+        video += height;
+      } else {
+        audio += height;
+      }
+    }
+    _trackHeights = (video: video, audio: audio);
+    _tops = cutTrackTops(heights);
+    _restoreFoldHeader();
+
+    return heights;
+  }
+
   @override
   Widget buildTracks(BuildContext context, LumitUiState ui,
       CompositionReference comp, TimelineProperties rows) {
@@ -3949,20 +3946,14 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     rows.update(_tracks.where((r) => r.kind != CutTrackKind.layerSound).map((r) => r.entry),
         t.density.laneRow);
     _pictureCount = _anyOrder ? 0 : cutPictureCount(_tracks);
-    var video = 0.0, audio = 0.0;
-    final heights = <double>[];
-    for (final (i, track) in _tracks.indexed) {
-      final height = _heightOf(track);
-      heights.add(height + rows.propertyHeight(track.id));
-      if (i < _pictureCount) {
-        video += height;
-      } else {
-        audio += height;
-      }
-    }
-    _trackHeights = (video: video, audio: audio);
-    _tops = cutTrackTops(heights);
-    _restoreFoldHeader();
+    _layout.update(comp, _sizing || ui.playing.value ? MotionSpec.still : scope.motion.makeWay, {
+      for (final track in _tracks)
+        track.id: (bar: _targetHeight(track), details: rows.propertyHeight(track.id)),
+    }, rows.openClipPaths,
+        rows.expanded && _settings.cutHeadWidth == cutTimelineOutlineWidth
+            ? _propertyOutlineWidth : _settings.cutHeadWidth, _pictureCount,
+        _reorderFrom == null || _reorderTo.value == null || _reorderFrom == _reorderTo.value
+            ? null : (_reorderFrom!, _reorderTo.value!));
 
     final markers = markersOf(comp);
     final inputs = (_tracks, markers, fps, ui.playheadFrame);
@@ -4066,10 +4057,12 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                       data is SolidDragData ||
                       data is TemplateDragData),
               child: LayoutBuilder(
-                builder: (context, box) {
+                builder: (context, box) => AnimatedBuilder(
+                  animation: _layout.clock,
+                  builder: (context, _) {
+                  final heights = _layoutRows();
                   final outlineWidth = min(
-                    rows.expanded && _settings.cutHeadWidth == cutTimelineOutlineWidth
-                        ? _propertyOutlineWidth : _settings.cutHeadWidth,
+                    _layout.width,
                     // Room for the colour bar and three switches at the least.
                     max(100.0, box.maxWidth - scrollGutterWidth - _laneFloor),
                   );
@@ -4123,7 +4116,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                       ],
                     ),
                   );
-                },
+                  },
+                ),
               ),
             ),
           )),
@@ -4472,6 +4466,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                 child: Stack(children: [
                   Padding(padding: EdgeInsets.only(top: pane.leading),
                     child: LazyBlocks(
+                      raised: _raisedIn(pane),
                       key: ValueKey(pane.audio ? 'ctl-audio-outline-blocks' : 'ctl-outline-blocks'),
                       controller: controller,
                       heights: heights.sublist(pane.first, pane.end),
@@ -4483,12 +4478,15 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                         final track = _tracks[i];
                         final properties = _propertyRows!.properties(track.id);
                         final head = _trackHead(t, ui, comp, track, _heightOf(track));
-                        if (properties.isEmpty) return head;
-                        return Column(children: [
+                        return _layout.place(track.id, Column(children: [
                           head,
-                          SingleChildScrollView(scrollDirection: Axis.horizontal, child: SizedBox(
+                          CutFoldBody(
+                            key: ValueKey(track.id),
+                            height: _layout.size(track.id).details,
+                            child: properties.isEmpty ? null : SingleChildScrollView(scrollDirection: Axis.horizontal, child: SizedBox(
                             width: max(_propertyOutlineWidth, _outlineWidth),
                             child: Column(
+                              mainAxisSize: MainAxisSize.min,
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 for (final row in properties)
@@ -4499,8 +4497,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                   ),
                               ],
                             ),
-                          )),
-                        ]);
+                          ))),
+                        ]), surface: t.m.panel);
                       },
                     ),
                   ),
@@ -4583,7 +4581,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   void _restoreFoldHeader() {
     final anchor = _foldAnchor;
     if (anchor == null) return;
-    _foldAnchor = null;
+    if (!_layout.clock.isAnimating) _foldAnchor = null;
     final index = _tracks.indexWhere((track) => track.id == anchor.layer);
     if (index < 0) return;
     bool contains(CutTrackPane p) => p.first <= index && index < p.end;
@@ -4685,8 +4683,14 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         },
       );
 
+  ValueListenable<int?>? _raisedIn(CutTrackPane pane) {
+    final from = _reorderFrom;
+    if (from == null || from < pane.first || from >= pane.end) return null;
+    return AlwaysStoppedAnimation<int?>(from - pane.first);
+  }
+
   void _reorderStart(CutTrack track) {
-    _reorderFrom = _tracks.indexOf(track);
+    setState(() => _reorderFrom = _tracks.indexOf(track));
     _reorderTravel = 0;
     _reorderTo.value = _reorderFrom;
   }
@@ -4704,7 +4708,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final to = _tracks[over];
     final fits = to.kind != CutTrackKind.layerSound &&
         (_anyOrder || cutSameSide(_tracks[from], to));
-    if (fits) _reorderTo.value = over;
+    if (fits && _reorderTo.value != over) setState(() => _reorderTo.value = over);
   }
 
   /// Let the header go: the layer takes the place in the stack of the one it
@@ -4712,10 +4716,16 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   void _reorderEnd() {
     final from = _reorderFrom;
     final to = _reorderTo.value;
-    _reorderFrom = null;
-    _reorderTo.value = null;
+    _cancelReorder();
     if (from == null || to == null || from == to) return;
     _moveTrack(from, to);
+  }
+
+  void _cancelReorder() {
+    setState(() {
+      _reorderFrom = null;
+      _reorderTo.value = null;
+    });
   }
 
   void _moveTrack(int from, int to) {
@@ -4891,7 +4901,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
           onVerticalDragEnd: track.kind == CutTrackKind.layerSound
               ? null
               : (_) => _reorderEnd(),
-          onVerticalDragCancel: () => _reorderTo.value = null,
+          onVerticalDragCancel: _cancelReorder,
           child: Listener(
             behavior: HitTestBehavior.opaque,
             // The track itself: its clips are let go, so Effect controls
@@ -5273,6 +5283,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                 ),
                               Padding(padding: EdgeInsets.only(top: pane.leading),
                                 child: LazyBlocks(
+                                raised: _raisedIn(pane),
                                 key: ValueKey(pane.audio ? 'ctl-audio-lane-blocks' : 'ctl-lane-blocks'),
                                 controller: controller,
                                 heights: heights.sublist(pane.first, pane.end),
@@ -5290,6 +5301,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                       height >= audioClipHeader * 2 + cutClipInset * 2;
                                   final painter = CutTrackPainter(
                                     motion: _edits,
+                                    disclosure: _layout,
                                     look: look,
                                     soundLook: soundLook,
                                     chip: chip,
@@ -5331,6 +5343,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                     repaint: Listenable.merge([
                                       repaint,
                                       if (_edits.affects(track.id)) _edits.clock,
+                                      if (_layout.clock.isAnimating) _layout.clock,
                                       _rowFeedback.putIfAbsent(_tracks[i].id, () => ValueNotifier(0)),
                                       _sourceWaves.animationFor(_tracks[i].id),
                                       if (track.sound) _silence,
@@ -5338,7 +5351,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                         _mix.lane(track.entry.layer.internallayerId).columns,
                                     ]),
                                   );
-                                  return SizedBox(
+                                  return _layout.place(track.id, SizedBox(
                                     height: heights[i],
                                     child: Align(
                                       alignment: Alignment.topLeft,
@@ -5354,7 +5367,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                         ),
                                       ),
                                     ),
-                                  );
+                                  ), surface: m.timeline.ground);
                                 },
                               )),
                               Positioned.fill(
@@ -5508,6 +5521,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                 Padding(
                                   padding: EdgeInsets.only(top: pane.leading),
                                   child: LazyBlocks(
+                                    raised: _raisedIn(pane),
                                     controller: controller,
                                     heights: heights.sublist(pane.first, pane.end),
                                     viewport: pane.viewport,
@@ -5517,11 +5531,11 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                       final i = pane.first + local;
                                       final row = _tracks[i];
                                       if (row.kind != CutTrackKind.plain) return SizedBox(height: heights[i]);
-                                      return SizedBox(
+                                      return _layout.place(row.id, SizedBox(
                                         height: heights[i], width: axis.width,
                                         child: Align(alignment: Alignment.topLeft, child: SizedBox(width: axis.width, height: _heightOf(row),
                                           child: _layerBar(ui, comp, row, axis, fps, razor))),
-                                      );
+                                      ));
                                     },
                                   ),
                                 ),
@@ -5539,7 +5553,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                         'ctl-speed-${_tracks[i].id}'),
                                     left: 0,
                                     width: axis.width,
-                                    top: _tops[i] + pane.shift + 3,
+                                    top: _tops[i] + pane.shift + _layout.offset(_tracks[i].id) + 3,
                                     height: max(0, _heightOf(_tracks[i]) - 6),
                                     // Its own layer, so a readout or a box
                                     // moving over the lanes repaints none of
@@ -5566,7 +5580,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                             'ctl-${kind.name}-${_tracks[i].id}'),
                                         left: 0,
                                         width: axis.width,
-                                        top: _tops[i] + pane.shift + cutFadeHandleHeight,
+                                        top: _tops[i] + pane.shift + _layout.offset(_tracks[i].id) + cutFadeHandleHeight,
                                         height: _heightOf(_tracks[i]) -
                                             cutFadeHandleHeight -
                                             2,
@@ -5588,19 +5602,24 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                           ),
                                         ),
                                       ),
-                              if (_propertyRows!.expanded)
+                              if (_propertyRows!.expanded || _layout.clock.isAnimating)
                                 Padding(padding: EdgeInsets.only(top: pane.leading), child: LazyBlocks(
+                                  raised: _raisedIn(pane),
                                   controller: controller, heights: heights.sublist(pane.first, pane.end),
                                   viewport: pane.viewport,
                                   bottomExtent: pane.fromBottom ? pane.extent : null,
                                   leadingInset: pane.leading,
                                   builder: (context, local) {
                                     final track = _tracks[pane.first + local];
-                                    return Column(children: [
+                                    return _layout.place(track.id, Column(children: [
                                       SizedBox(height: _heightOf(track)),
-                                      if (_propertyRows!.properties(track.id).isNotEmpty)
-                                        _propertyRows!.lanes(track.id, axis, _snap, _snapTargets),
-                                    ]);
+                                      CutFoldBody(
+                                        key: ValueKey(track.id),
+                                        height: _layout.size(track.id).details,
+                                        child: _propertyRows!.properties(track.id).isEmpty ? null :
+                                            _propertyRows!.lanes(track.id, axis, _snap, _snapTargets),
+                                      ),
+                                    ]));
                                   },
                                 )),
                             ],

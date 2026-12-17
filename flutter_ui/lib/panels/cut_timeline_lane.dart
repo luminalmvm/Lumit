@@ -24,6 +24,7 @@ import 'copy_ends.dart';
 import 'cut_silence.dart';
 import 'cut_timeline_tracks.dart';
 import 'cut_edit_motion.dart';
+import 'cut_row_motion.dart';
 import 'timeline_bar_frb.dart' show BarGrab, SummaryInk, paintSummaryFrames;
 import 'timeline_disclosure.dart' show paintTimelineChevron;
 import 'graph_painters.dart' show HandleDotPainter;
@@ -125,9 +126,11 @@ class CutTrackPainter extends CustomPainter {
   double get radius => look.m.timeline.barRadius;
 
   final CutEditMotion? motion;
+  final CutRowMotion? disclosure;
 
   CutTrackPainter({
     this.motion,
+    this.disclosure,
     required this.track,
     this.silence,
     this.spectral = false,
@@ -950,7 +953,7 @@ class CutTrackPainter extends CustomPainter {
       double? band}) {
     if (cutClipChevron(box, sound: sound) case final rect? when handles) {
       paintTimelineChevron(canvas, rect.center,
-          openClips.contains('c:${clip.id}'), ink);
+          openClips.contains('c:${clip.id}'), ink, progress: disclosure?.angle('c:${clip.id}'));
       from = rect.right - box.left + 3;
     }
     if (clipHolds(clip)) {

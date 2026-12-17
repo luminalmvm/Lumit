@@ -7,10 +7,10 @@ import '../theme/theme.dart';
 import '../widgets/controls.dart';
 
 void paintTimelineChevron(
-    Canvas canvas, Offset centre, bool open, Color colour) {
+    Canvas canvas, Offset centre, bool open, Color colour, {double? progress}) {
   canvas.save();
   canvas.translate(centre.dx, centre.dy);
-  if (open) canvas.rotate(pi / 2);
+  canvas.rotate((progress ?? (open ? 1 : 0)) * pi / 2);
   canvas.drawPath(
     Path()
       ..moveTo(-1.5, -3)
