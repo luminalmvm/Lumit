@@ -489,13 +489,19 @@ With the **Select** tool active:
 | `Alt`+drag a clip | Slips it. |
 | `Ctrl`+`Alt`+drag a clip | Slides it. |
 | `Shift` held | Suspends snapping. |
-| Drag on empty track space | Draws a time selection and puts the playhead at its start. `Ctrl` held draws a selection box. |
+| Left-drag on empty track space | Draws a selection box around clips. Hold `Shift` to add to the selection. |
+| Right-drag across tracks | Selects time and puts the playhead at the start. A right-click opens the menu. |
 | `Shift`+click a clip | Selects every clip from the last one clicked, across the tracks between. |
 
+Clips light up as soon as the box touches them. Drag back to leave a clip
+out, or press `Esc` before releasing to restore your original selection.
 A click on the tracks also moves the playhead there.
 
 With the Vegas preset the wheel zooms with no key held and scrolls the tracks with `Ctrl`.
 
+Drag either grip at the bottom of the ruler to adjust the time selection.
+You can also drag its edges in empty track space. Hold `Shift` to suspend
+snapping or press `Esc` during the drag to restore the previous range.
 Playback uses the time selection as its range. Click empty track space to clear it.
 Export opens with the time selection as its custom range when one is active.
 Its keys are under [The Vegas shortcuts](#the-vegas-shortcuts).

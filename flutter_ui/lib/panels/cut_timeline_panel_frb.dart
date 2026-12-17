@@ -85,7 +85,7 @@ import '../widgets/controls.dart';
 import '../widgets/edge_fade.dart';
 import '../widgets/drag_escape.dart';
 import '../widgets/escape_ladder.dart';
-import '../widgets/marquee.dart' show MarqueeBox;
+import '../widgets/marquee.dart' show MarqueeOverlay;
 import '../widgets/name_direction.dart';
 import '../widgets/smooth_zoom.dart';
 import '../widgets/time_readout.dart';
@@ -386,6 +386,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   final ValueNotifier<({String clip, double db})?> _gainLive =
       ValueNotifier(null);
 
+  final _overRange = ValueNotifier(false);
   final ValueNotifier<bool> _overGain = ValueNotifier(false);
 
   final ValueNotifier<bool> _overBadge = ValueNotifier(false);
@@ -554,6 +555,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _overClip.dispose();
     _gainLive.dispose();
     _overGain.dispose();
+    _overRange.dispose();
     _overBadge.dispose();
     _marquee.dispose();
     _pictures.dispose();
@@ -2032,7 +2034,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   /// The pointer went down on the lanes. A raw listener, never a drag
   /// recogniser: the lanes sit inside two scroll views, which would win the
   /// arena from one.
-  void _down(PointerDownEvent event, LumitUiState ui) {
+  void _down(PointerDownEvent event, LumitUiState ui, {bool? handle}) {
     if (event.buttons == kMiddleMouseButton) return;
     _propertyRows?.leaveProperties();
     if (_press != null) return;
@@ -2045,18 +2047,33 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final index = cutTrackAt(_tracks, at.dy, _tops);
     final track = index == null ? null : _tracks[index];
     var hit = track == null ? null : cutClipGrabAt(track, _laneAxis, at.dx);
-    if (event.buttons == kSecondaryMouseButton) {
-      if (track != null) {
-        _menu(ui, track, hit?.clip, at, event.position);
-      } else {
-        _insertMenu(ui, event.position, frame: _laneAxis.frameAt(at.dx));
-      }
-      return;
-    }
-    if (event.buttons != kPrimaryMouseButton) return;
+    final secondary = event.buttons == kSecondaryMouseButton;
+    if (!secondary && event.buttons != kPrimaryMouseButton) return;
     final keys = HardwareKeyboard.instance;
     var tool = _toolOf(ui);
     _toggleOnUp = null;
+    final edge = secondary ? null : handle ?? (tool == CutTool.select && hit == null &&
+            !keys.isControlPressed ? _edgeAt(ui, at.dx) : null);
+    if (secondary || edge != null) {
+      final range = ui.activeCutTimeSelection;
+      final start = _laneAxis.frameAtExact(at.dx);
+      if (edge != null && range != null) {
+        final moving = edge ? range.start : range.end;
+        _resize = (left: edge, offset: _laneAxis.xOf(moving) - at.dx);
+        _rangeStart = edge ? range.end : range.start;
+        _laneSnap.begin(moving.toDouble());
+      } else {
+        _rangeStart = start.round().clamp(0, ui.model.durationFrames);
+        _laneSnap.begin(start);
+      }
+      _press = (
+        from: at, at: at, moved: false, track: index, clip: hit?.clip,
+        grab: BarGrab.move, fade: null, marquee: true, additive: false,
+        isolated: false, tool: CutTool.select, stretch: false,
+      );
+      _escape.begin(_clearDrag);
+      return;
+    }
     // A fade handle, with Select: it takes its corner from the edge, the
     // body and the empty ground outside, as the Audio timeline's handle
     // does. The edge is still trimmed from anywhere below the handle.
@@ -2166,6 +2183,20 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         grab != BarGrab.move) {
       tool = CutTool.ripple;
     }
+    if (hit == null && tool != CutTool.razor) {
+      final original = _selected;
+      final primary = _lastPressed;
+      final individual = !ui.linkedForEdit;
+      final range = ui.cutTimeSelection.value;
+      _restoreBox = () {
+        _lastPressed = primary;
+        ui.cutTimeSelection.value = range;
+        if (!setEquals(original, _selected)) {
+          _changePick(() => _selected = original, isolated: individual);
+        }
+      };
+      _boxBase = additive ? original : const {};
+    }
     _lastPressed = hit?.clip.id.toString();
     if (track != null) _lastTrack = track.id;
     // With Select, Ctrl copies the clip, Alt slips it, and both slide it.
@@ -2180,14 +2211,6 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       CutTool.slip || CutTool.slide => grab == BarGrab.move,
       _ => true,
     };
-    if (hit == null &&
-        tool == CutTool.select &&
-        !keys.isControlPressed &&
-        !keys.isShiftPressed) {
-      final start = _laneAxis.frameAtExact(at.dx);
-      _rangeStart = start.round().clamp(0, ui.model.durationFrames);
-      _laneSnap.begin(start);
-    }
     _press = (
       from: at,
       at: at,
@@ -2208,7 +2231,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       _heldTool =
           (key: held.key, tool: held.tool, before: held.before, used: true);
     }
-    _escape.begin(_clearDrag);
+    _escape.begin(_abandonDrag);
   }
 
   /// Whether [clip] is drawn as sound, so its line is gain rather than
@@ -2310,7 +2333,17 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   /// Nothing in flight: what Escape, the release and a cancel all leave.
   /// The edge or handle lit under the pointer stays lit through the drag
   /// and goes out here.
+  Set<String> _boxBase = const {};
+  VoidCallback? _restoreBox;
+
+  void _abandonDrag() {
+    _restoreBox?.call();
+    _clearDrag();
+  }
+
   void _clearDrag() {
+    _restoreBox = null;
+    _boxBase = const {};
     _press = null;
     clipPreview.finish();
     _drag.value = null;
@@ -2319,21 +2352,31 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _hint.value = null;
     _marquee.value = null;
     _hover.value = null;
+    _overRange.value = false;
     _overGain.value = false;
     _overBadge.value = false;
     if (_ranging) {
       _rangeStart = null;
+      _resize = null;
       _rangePreview.value = null;
       _playheadCaught.value = null;
     }
   }
 
-  /// A drag on empty track space with Vegas's mouse draws a time selection
-  /// rather than a box. Ctrl held keeps the box.
   int? _rangeStart;
+  ({bool left, double offset})? _resize;
   bool get _ranging => _rangeStart != null;
 
+  bool? _edgeAt(LumitUiState ui, double x) {
+    final range = ui.activeCutTimeSelection;
+    if (range == null) return null;
+    final left = (x - _laneAxis.xOf(range.start)).abs();
+    final right = (x - _laneAxis.xOf(range.end)).abs();
+    return min(left, right) <= 5 ? left <= right : null;
+  }
+
   MouseCursor _laneCursor(bool razor) {
+    if (_resize != null || _overRange.value) return SystemMouseCursors.resizeLeftRight;
     if (razor) return SystemMouseCursors.none;
     final held = _press;
     if (_drag.value != null && held != null && held.clip != null) {
@@ -2418,6 +2461,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final under = track == null ? null : cutClipGrabAt(track, _laneAxis, at.dx);
     final fade = _press == null ? _fadeAt(ui, track, row, at, tool) : null;
     final canPick = _press == null && tool == CutTool.select;
+    _overRange.value = canPick && under == null &&
+        !HardwareKeyboard.instance.isControlPressed && _edgeAt(ui, at.dx) != null;
     _overGain.value = canPick && under != null &&
         _onGainLine(track!, row!, under.clip, at);
     _overBadge.value = canPick && under != null && fade == null &&
@@ -2480,10 +2525,17 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     if (held.marquee && _ranging) {
       final end = max(0, _ui?.model.durationFrames ?? 0);
       final a = _rangeStart!.clamp(0, end);
-      final b = _latchedFrameAt(at.dx, end, includePlayhead: true);
+      final resize = _resize;
+      var b = _latchedFrameAt(at.dx + (resize?.offset ?? 0), end, includePlayhead: true);
+      if (resize != null) {
+        b = resize.left ? min(b, a - 1) : max(b, a + 1);
+      }
       _rangePreview.value = (start: min(a, b), end: max(a, b));
     } else if (held.marquee) {
-      _marquee.value = Rect.fromPoints(held.from, at);
+      final box = Rect.fromPoints(held.from, at);
+      if (_marquee.value == null) _ui?.cutTimeSelection.value = null;
+      _marquee.value = box;
+      _selectIn(box);
     } else if (held.clip != null) {
       _showDrag(_press!);
     }
@@ -2497,17 +2549,28 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final held = _press;
     if (held == null) return;
     final ranging = _ranging;
+    final resizing = _resize != null;
     final range = _rangePreview.value;
     final commit = _escape.end();
     clipPreview.finish(commit: commit);
     _clearDrag();
     if (!commit) return;
-    if (ranging && held.moved) {
+    if (ranging && !held.moved) {
+      if (!resizing) {
+        if (held.track case final index?) {
+          _menu(ui, _tracks[index], held.clip, held.from, event.position);
+        } else {
+          _insertMenu(ui, event.position, frame: _laneAxis.frameAt(held.from.dx));
+        }
+      }
+      return;
+    }
+    if (ranging) {
       final comp = ui.selectedComp;
       if (comp != null && range != null && range.end > range.start) {
         ui.cutTimeSelection.value =
             (comp: comp.internalid, start: range.start, end: range.end);
-        ui.scrubTo(range.start);
+        if (!resizing) ui.scrubTo(range.start);
       }
       return;
     }
@@ -2550,17 +2613,12 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     }
     // A track click seeks directly to the frame under the pointer.
     if (!held.moved && held.tool == CutTool.select) {
-      if (ranging) ui.cutTimeSelection.value = null;
+      if (held.marquee) ui.cutTimeSelection.value = null;
       final last = max(0, ui.model.durationFrames - 1);
       ui.scrubTo(_laneAxis.frameAt(held.from.dx).clamp(0, last));
     }
-    if (held.marquee) {
-      if (!held.moved) {
-        if (_selected.isNotEmpty) setState(() => _selected = {});
-        return;
-      }
-      _selectIn(Rect.fromPoints(held.from, held.at), held.additive);
-      return;
+    if (held.marquee && !held.moved && _selected.isNotEmpty) {
+      _changePick(() => _selected = {});
     }
   }
 
@@ -2568,7 +2626,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _gainHeld = null;
     _gainLive.value = null;
     _escape.end();
-    _clearDrag();
+    _abandonDrag();
   }
 
   /// Shift and a click with Vegas's mouse: every clip from the one last
@@ -2603,21 +2661,19 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   /// Shift, so further Shift-clicks all run from it.
   String? _rangeAnchor;
 
-  void _selectIn(Rect box, bool additive) {
-    final axis = _laneAxis;
-    final from = axis.frameAtExact(box.left).floor();
-    final to = axis.frameAtExact(box.right).ceil();
-    if (_tracks.isEmpty || box.top >= _tops[_tracks.length]) {
-      setState(() => _selected = additive ? _selected : {});
-      return;
+  void _selectIn(Rect box) {
+    final hits = <String>{..._boxBase};
+    if (_tracks.isNotEmpty && box.bottom >= 0 && box.top < _tops.last) {
+      final axis = _laneAxis;
+      final first = cutTrackAt(_tracks, max(0.0, box.top), _tops) ?? 0;
+      final last = cutTrackAt(_tracks, box.bottom, _tops) ?? _tracks.length - 1;
+      for (var i = first; i <= last; i++) {
+        final track = _tracks[i];
+        if (box.top > _tops[i] + _heightOf(track)) continue;
+        hits.addAll(_withAllMates(cutClipsBetween(track, axis, box.left, box.right)));
+      }
     }
-    final first = cutTrackAt(_tracks, max(0.0, box.top), _tops) ?? 0;
-    final last = cutTrackAt(_tracks, box.bottom, _tops) ?? _tracks.length - 1;
-    final hits = _withAllMates([
-      for (var i = first; i <= last && i < _tracks.length; i++)
-        ...cutClipsBetween(_tracks[i], from, to),
-    ]);
-    setState(() => _selected = additive ? {..._selected, ...hits} : hits);
+    if (!setEquals(hits, _selected)) _changePick(() => _selected = hits);
   }
 
   Object? _boundsKey;
@@ -5230,13 +5286,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                   ),
                                 ),
                               ),
-                              ValueListenableBuilder<Rect?>(
-                                valueListenable: _marquee,
-                                builder: (context, rect, _) => rect == null
-                                    ? const SizedBox.shrink()
-                                    : Positioned.fromRect(
-                                        rect: rect.shift(Offset(0, pane.shift)), child: const MarqueeBox()),
-                              ),
+                              MarqueeOverlay(box: _marquee, offset: Offset(0, pane.shift)),
                               TimelineTimeSelection(axis: axis, ui: ui, preview: _rangePreview),
                               Positioned.fill(child: IgnorePointer(
                                 child: ValueListenableBuilder<List<CutLanding>>(
@@ -5350,12 +5400,13 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                               Positioned.fill(
                                 child: ListenableBuilder(
                                   listenable: Listenable.merge(
-                                      [_hover, _overGain, _overBadge, _drag]),
+                                      [_hover, _overGain, _overBadge, _overRange, _drag]),
                                   builder: (context, child) => MouseRegion(
                                     cursor: _laneCursor(razor),
                                     onHover: (e) =>
                                         _hoverAt(e.localPosition - Offset(0, pane.shift), ui),
                                     onExit: (_) {
+                                      _overRange.value = false;
                                       _hover.value = null;
                                       _overClip.value = null;
                                     },
@@ -5504,6 +5555,11 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
             ),
           ),
           PlayheadOverlay(playhead: ui.playheadFrame, xOf: axis.xOf),
+          TimelineRangeHandles(
+            axis: axis, ui: ui, preview: _rangePreview,
+            onDown: (event, left) => _down(event, ui, handle: left),
+            onMove: _move, onUp: (event) => _up(event, ui), onCancel: _cancel,
+          ),
         ],
       ),
     );

@@ -31,14 +31,10 @@ class MarqueeBox extends StatelessWidget {
     return IgnorePointer(
       child: Container(
         decoration: BoxDecoration(
-          // **What is selected is one colour, and it is not the accent**
-          // (docs/impl/timeline-interaction.md P4): the box that says what is
-          // about to be selected draws in the same `text_primary` the selection
-          // it makes will, over the drawings' 12% wash. The accent's list is
-          // closed — the playhead, one filled button, the active tab's tick —
-          // and a box in it read as a second playhead being dragged out.
-          color: t.textPrimary.withValues(alpha: marqueeWashAlpha),
-          border: Border.all(color: t.textPrimary, width: 1),
+          color: Color.lerp(t.selectionFill, t.m.ink, 0.35)!
+              .withValues(alpha: marqueeWashAlpha * 2),
+          border: Border.all(color: t.m.barRing(selected: true), width: t.m.edge),
+          borderRadius: BorderRadius.circular(t.m.rSm),
         ),
       ),
     );
@@ -48,18 +44,34 @@ class MarqueeBox extends StatelessWidget {
 class MarqueeOverlay extends StatelessWidget {
   final ValueListenable<Rect?> box;
 
-  const MarqueeOverlay({super.key, required this.box});
+  final Offset offset;
+  const MarqueeOverlay({super.key, required this.box, this.offset = Offset.zero});
+
+  @override
+  Widget build(BuildContext context) => Positioned.fill(
+    child: ValueListenableBuilder<Rect?>(
+      valueListenable: box,
+      builder: (context, rect, _) => _MarqueeFace(rect?.shift(offset)),
+    ),
+  );
+}
+
+class _MarqueeFace extends StatelessWidget {
+  final Rect? rect;
+  const _MarqueeFace(this.rect);
 
   @override
   Widget build(BuildContext context) {
-    return Positioned.fill(
-      child: ValueListenableBuilder<Rect?>(
-        valueListenable: box,
-        builder: (context, rect, _) => rect == null
-            ? const SizedBox.shrink()
-            : Stack(children: [
-                Positioned.fromRect(rect: rect, child: const MarqueeBox()),
-              ]),
+    final fade = ThemeScope.of(context).motion.hoverOut;
+    return IgnorePointer(
+      child: AnimatedSwitcher(
+        duration: Duration.zero,
+        reverseDuration: fade.duration,
+        switchOutCurve: FlippedCurve(fade.curve),
+        child: rect == null ? null : Stack(
+          fit: StackFit.expand,
+          children: [Positioned.fromRect(rect: rect!, child: const MarqueeBox())],
+        ),
       ),
     );
   }
@@ -210,11 +222,9 @@ class _MarqueeSelectState extends State<MarqueeSelect> {
             ),
           ),
         ),
-        if (widget.box == null && _from != null && _to != null)
-          Positioned.fromRect(
-            rect: Rect.fromPoints(_from!, _to!),
-            child: const MarqueeBox(),
-          ),
+        if (widget.box == null)
+          Positioned.fill(child: _MarqueeFace(_from != null && _to != null
+              ? Rect.fromPoints(_from!, _to!) : null)),
       ],
     );
   }

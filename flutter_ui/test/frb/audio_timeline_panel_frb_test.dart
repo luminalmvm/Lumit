@@ -386,6 +386,24 @@ void main() {
     Object timing(BridgeClip c) => (c.id, c.link, c.componentLink, c.source, c.sourceIn,
         c.sourceOut, c.startFrame, c.endFrame, c.retime, c.retimed);
     final original = timing(picture.getClips().single);
+    final body = clipBox(tester, sound, start).center;
+    final region = await tester.startGesture(body,
+        kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+    await region.moveBy(const Offset(-35, 0));
+    await region.up();
+    await tester.pumpAndSettle();
+    final selected = ui.activeCutTimeSelection!;
+    expect(timing(sound.getClips().single), timing(start));
+    expect(ui.cutClaim!(), isTrue);
+    await settleFrb(tester);
+    expect(timing(picture.getClips().single), original);
+    expect(sound.getClips().last.endFrame, start.endFrame - (selected.end - selected.start));
+    project.undo();
+    ui.model.refresh();
+    await settleFrb(tester);
+    expect(timing(sound.getClips().single), timing(start));
+    await tester.tapAt(body);
+    await settleFrb(tester);
     Future<void> ramp({bool blocked = false}) async {
       final path = retimePath('c:${start.id}');
       final channel = graphChannels(layers: ui.model.layers, selected: [path],
@@ -616,29 +634,33 @@ void main() {
     await mouse.moveTo(lane.topLeft + const Offset(190, 10));
     expect(p.uiState.playheadFrame.value, released);
     p.uiState.scrubTo(0);
+    await mouse.removePointer();
+    final drag = await tester.createGesture(
+        kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+    await drag.addPointer(location: near(right, 4));
     final anchor = near(right, 4);
-    await mouse.down(anchor);
-    await mouse.moveTo(near(left, 4));
+    await drag.down(anchor);
+    await drag.moveTo(near(left, 4));
     await tester.pump();
     expect(find.byKey(const ValueKey('tl-latched-marker')), findsNothing);
-    await mouse.moveTo(near(left, -4));
+    await drag.moveTo(near(left, -4));
     await tester.pump();
     expect(find.byKey(const ValueKey('tl-latched-marker')), findsOneWidget);
-    await mouse.up();
+    await drag.up();
     expect(p.uiState.activeCutTimeSelection,
         (comp: comp.internalid, start: left, end: axis.frameAt(anchor.dx - lane.left)));
     await tester.pump();
     expect(find.byKey(const ValueKey('tl-latched-marker')), findsNothing);
     final head = axis.frameAt(115);
     p.uiState.scrubTo(head);
-    await mouse.down(near(left, 4));
-    await mouse.moveTo(near(head, 4));
-    await mouse.up();
+    await drag.down(near(left, 4));
+    await drag.moveTo(near(head, 4));
+    await drag.up();
     expect(p.uiState.activeCutTimeSelection?.end, head);
-    await mouse.down(anchor);
+    await drag.down(anchor);
     await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
-    await mouse.moveTo(near(left, -4));
-    await mouse.up();
+    await drag.moveTo(near(left, -4));
+    await drag.up();
     expect(p.uiState.activeCutTimeSelection?.start, lessThan(left));
     await tester.sendEventToBinding(PointerScrollEvent(
         position: lane.topLeft + const Offset(50, 10),
@@ -669,7 +691,7 @@ void main() {
     expect(layer.getClips().map((c) => (c.startFrame, c.endFrame)),
         unorderedEquals([(0, a), (a, b), (b, end)]));
     expect(p.uiState.playheadFrame.value, b);
-    await mouse.removePointer();
+    await drag.removePointer();
     await settleFrb(tester);
   });
 
@@ -831,13 +853,31 @@ void main() {
     final clip = p.top.getClips().single;
     final box =
         clipBox(tester, p.top, clip);
-    final cancelled = await tester.startGesture(Offset(box.right + 40, box.center.dy));
+    final ground = Offset(box.right + 40, box.center.dy);
+    final original = p.ui.timelineClipIds.value;
+    final boxDrag = await tester.startGesture(ground, kind: PointerDeviceKind.mouse);
+    await boxDrag.moveBy(const Offset(-52, 4));
+    await tester.pump();
+    expect(p.ui.timelineClipIds.value, contains(clip.id.toString()));
+    await boxDrag.moveBy(const Offset(40, 0));
+    await tester.pump();
+    expect(p.ui.timelineClipIds.value, isEmpty);
+    await boxDrag.moveBy(const Offset(-40, 0));
+    await tester.pump();
+    expect(p.ui.timelineClipIds.value, contains(clip.id.toString()));
+    await boxDrag.cancel();
+    await tester.pumpAndSettle();
+    expect(p.ui.timelineClipIds.value, original);
+    final cancelled = await tester.startGesture(ground,
+        kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
     await cancelled.moveBy(const Offset(80, 0));
     await cancelled.cancel();
     await tester.pump();
     expect(p.ui.activeCutTimeSelection, isNull);
-    await tester.dragFrom(
-        Offset(box.right + 40, box.center.dy), const Offset(80, 20));
+    final time = await tester.startGesture(ground,
+        kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+    await time.moveBy(const Offset(80, 20));
+    await time.up();
     await tester.pump();
     final range = p.ui.activeCutTimeSelection;
     expect(range, isNotNull);

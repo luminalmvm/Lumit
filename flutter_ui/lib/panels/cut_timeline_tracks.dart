@@ -469,15 +469,17 @@ double cutFadeWidth(BridgeClip clip, TimelineAxis axis, double width, double fps
 }
 
 /// The ids of every clip whose box the marquee [left]..[right] crosses on
-/// [track], in comp frames.
-Set<String> cutClipsBetween(CutTrack track, int from, int to) {
-  final (lo, hi) = track.window(from, to);
-  return {
-    for (var i = lo; i < hi; i++)
-      if (track.clips[i].endFrame.toInt() >= from &&
-          track.clips[i].startFrame.toInt() <= to)
-        track.clips[i].id.toString(),
-  };
+/// [track], in timeline pixels.
+Set<String> cutClipsBetween(CutTrack track, TimelineAxis axis, double left, double right) {
+  final (lo, hi) = track.window(
+      axis.frameAtExact(left - 2).floor(), axis.frameAtExact(right).ceil());
+  final hits = <String>{};
+  for (var i = lo; i < hi; i++) {
+    final clip = track.clips[i];
+    final (x, width) = cutPlacedBox(axis, clip, sound: track.sound);
+    if (x + width >= left && x <= right) hits.add(clip.id.toString());
+  }
+  return hits;
 }
 
 /// A clip gesture in flight, as the painters read it: which tool, which clips

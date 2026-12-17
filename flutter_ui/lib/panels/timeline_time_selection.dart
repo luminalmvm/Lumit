@@ -48,3 +48,86 @@ class TimelineTimeSelection extends StatelessWidget {
     );
   }
 }
+
+class TimelineRangeHandles extends StatelessWidget {
+  const TimelineRangeHandles({
+    super.key,
+    required this.axis,
+    required this.ui,
+    required this.preview,
+    required this.onDown,
+    required this.onMove,
+    required this.onUp,
+    required this.onCancel,
+  });
+
+  final TimelineAxis axis;
+  final LumitUiState ui;
+  final ValueListenable<({int start, int end})?> preview;
+  final void Function(PointerDownEvent, bool) onDown;
+  final PointerMoveEventListener onMove;
+  final PointerUpEventListener onUp;
+  final VoidCallback onCancel;
+
+  @override
+  Widget build(BuildContext context) {
+    final t = ThemeScope.of(context).theme;
+    return Positioned(
+      top: t.density.ruler - 12,
+      left: 0,
+      right: 0,
+      height: 12,
+      child: AnimatedBuilder(
+        animation: Listenable.merge([preview, ui.cutTimeSelection]),
+        builder: (context, _) {
+          final selection = ui.activeCutTimeSelection;
+          final start = preview.value?.start ?? selection?.start;
+          final end = preview.value?.end ?? selection?.end;
+          if (start == null || end == null || start >= end) {
+            return const SizedBox.shrink();
+          }
+          final a = axis.xOf(start);
+          final b = axis.xOf(end);
+          final inside = ((b - a) / 2).clamp(0.0, 6.0);
+          return Stack(children: [
+            Positioned(
+              left: a, width: b - a, bottom: 0, height: 2,
+              child: IgnorePointer(child: ColoredBox(color: t.m.inkAt(0.5))),
+            ),
+            for (final left in [true, false])
+              Positioned(
+                key: ValueKey(left ? 'ctl-region-start' : 'ctl-region-end'),
+                left: left ? a - 6 : b - inside,
+                width: 6 + inside,
+                top: 0,
+                bottom: 0,
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.resizeLeftRight,
+                  child: Listener(
+                    behavior: HitTestBehavior.opaque,
+                    onPointerDown: (event) => onDown(event, left),
+                    onPointerMove: onMove,
+                    onPointerUp: onUp,
+                    onPointerCancel: (_) => onCancel(),
+                    child: Align(
+                      alignment: Alignment.bottomLeft,
+                      child: Padding(
+                        padding: EdgeInsets.only(left: left ? 4 : (inside - 2).clamp(0.0, 4.0)),
+                        child: Container(
+                          width: 4, height: 9,
+                          decoration: BoxDecoration(
+                            color: t.m.ink,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ]);
+        },
+      ),
+    );
+  }
+}

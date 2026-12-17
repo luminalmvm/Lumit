@@ -440,7 +440,7 @@ void main() {
 
     /// `M` still reveals Masks in the Timeline, which is why the plain marker
     /// key is `Shift+M`.
-    testWidgets('Cut selects time by default and the marker key saves it',
+    testWidgets('Cut selects clips on the left and adjusts time on the right before saving a marker',
         (tester) async {
       final p = await mount(tester);
       final comp = p.uiState.selectedComp!;
@@ -460,9 +460,37 @@ void main() {
       final from = lane.topLeft + const Offset(45, 28);
       await tester.dragFrom(from, const Offset(95, 0));
       await tester.pumpAndSettle();
+      expect(p.uiState.activeCutTimeSelection, isNull);
+      final right = await tester.startGesture(from,
+          kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+      await right.moveBy(const Offset(95, 0));
+      await right.up();
+      await tester.pumpAndSettle();
       final range = p.uiState.activeCutTimeSelection;
       expect(range, isNotNull);
       expect(p.uiState.playheadFrame.value, range!.start);
+
+      final leftGrip = find.byKey(const ValueKey('ctl-region-start'));
+      final rightGrip = find.byKey(const ValueKey('ctl-region-end'));
+      await tester.drag(leftGrip, const Offset(21, 0));
+      await tester.pumpAndSettle();
+      final resized = p.uiState.activeCutTimeSelection!;
+      expect(resized.start, greaterThan(range.start));
+      expect(resized.end, range.end);
+      await tester.drag(rightGrip, const Offset(26, 0));
+      await tester.pumpAndSettle();
+      expect(p.uiState.activeCutTimeSelection!.start, resized.start);
+      expect(p.uiState.activeCutTimeSelection!.end, greaterThan(range.end));
+      final cancel = await tester.startGesture(tester.getCenter(leftGrip));
+      final before = p.uiState.activeCutTimeSelection;
+      await cancel.moveBy(const Offset(20, 0));
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await cancel.up();
+      await tester.pumpAndSettle();
+      expect(p.uiState.activeCutTimeSelection, before);
+      p.uiState.cutTimeSelection.value = range;
+      await tester.pumpAndSettle();
 
       Future<void> mark() async {
         await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
