@@ -430,6 +430,7 @@ class TimelineTrimSnapMark extends StatelessWidget {
 }
 
 class _BarState extends State<Bar> {
+  final _flags = TimelineMarkerMotion();
   /// Spots a double-click without putting a recogniser in the razor’s way.
   final DoubleTap _barTaps = DoubleTap();
 
@@ -1097,8 +1098,11 @@ class _BarState extends State<Bar> {
           // pointer ahead of it — a flag is a much smaller target than a bar,
           // and a right-click meant for one must not open the bar's menu.
           // They travel with a move, because they are part of the layer.
+          ..._flags.exits(context, widget.entry.layer.internallayerId, widget.axis,
+              info.markers.map((m) => (m.marker, m.frame.toInt())), shift: shift),
           for (final m in info.markers)
             Positioned(
+              key: ValueKey(m.marker.id),
               left: widget.axis.xOf(m.frame.toInt() + shift) -
                   MarkerFlag.width / 2,
               bottom: 0,

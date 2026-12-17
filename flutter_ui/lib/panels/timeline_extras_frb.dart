@@ -1919,7 +1919,60 @@ class TimelineRuler extends StatefulWidget {
   State<TimelineRuler> createState() => _TimelineRulerState();
 }
 
+class TimelineMarkerMotion {
+  Object? _owner;
+  Map<Object, (BridgeMarker, int)> _last = {};
+  final _leaving = <Object, (BridgeMarker, int)>{};
+
+  Iterable<Widget> exits(BuildContext context, Object owner, TimelineAxis axis,
+      Iterable<(BridgeMarker, int)> markers, {double bottom = 0, int shift = 0}) {
+    final scope = ThemeScope.of(context);
+    final motion = scope.motion.hoverIn.exit;
+    if (owner != _owner || motion.isStill) {
+      _owner = owner;
+      _last.clear();
+      _leaving.clear();
+    }
+    if (motion.isStill) return const [];
+    final now = {for (final entry in markers) if (!entry.$1.isBeat) entry.$1.id: entry};
+    _last.removeWhere((id, _) => now.containsKey(id));
+    _leaving.removeWhere((id, _) => now.containsKey(id));
+    _leaving.addAll(_last);
+    _last = now;
+    final t = scope.theme;
+    return [
+      for (final (marker, frame) in _leaving.values)
+        Positioned(
+          key: ValueKey(('exit', marker.id)),
+          left: axis.xOf(frame + shift) - MarkerFlag.width / 2,
+          bottom: bottom,
+          child: IgnorePointer(
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(begin: 1, end: 0),
+              duration: motion.duration,
+              curve: motion.curve,
+              onEnd: () => _leaving.remove(marker.id),
+              builder: (_, scale, child) => scale == 0 ? const SizedBox.shrink() :
+                  Transform.scale(scale: scale, alignment: Alignment.bottomLeft,
+                      origin: const Offset(MarkerFlag.width / 2, 0), child: child),
+              child: Stack(clipBehavior: Clip.none, children: [
+                if (bottom > 0 && (marker.durationFrames ?? 0) > 0)
+                  Positioned(left: MarkerFlag.width / 2, bottom: 0,
+                    width: axis.perFrame * marker.durationFrames!,
+                    height: MarkerFlag.spanHeight,
+                    child: ColoredBox(color: markerColour(t, marker).withValues(alpha: .5))),
+                MarkerFlag(label: marker.label, fill: markerColour(t, marker),
+                    text: markerLabelStyle(t), departing: true),
+              ]),
+            ),
+          ),
+        ),
+    ];
+  }
+}
+
 class _TimelineRulerState extends State<TimelineRuler> {
+  final _flags = TimelineMarkerMotion();
   /// The frame a work-area edge has been dragged to, and which edge it is.
   ///
   /// Held here so the handle follows the pointer at once: committing a drag
@@ -2689,6 +2742,8 @@ class _TimelineRulerState extends State<TimelineRuler> {
             // the pointer finds; the bar is scenery, not a target, so it takes
             // no gestures of its own. The flag moves the region and the handle
             // at its far end, below, is what resizes it.
+            ..._flags.exits(context, comp, axis,
+                markers.where((m) => !m.isBeat).map((m) => (m, _markerFrame(m))), bottom: t.density.cacheBar),
             for (final marker in markers)
               if (_markerSpan(marker) > 0)
                 Positioned(
@@ -3237,7 +3292,10 @@ class MarkerFlag extends StatefulWidget {
   /// the cache bar with the flag so the two share one floor.
   static const double spanHeight = 3;
 
+  final bool departing;
+
   const MarkerFlag({
+    this.departing = false,
     super.key,
     required this.label,
     required this.fill,
@@ -3275,16 +3333,19 @@ class _MarkerFlagState extends State<MarkerFlag> {
         ),
       ),
     );
+    final content = label.isEmpty ? flag : _labelled(t, flag);
+    if (widget.departing) return content;
+    final motion = ThemeScope.of(context).motion.hoverIn;
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
-      child: TweenAnimationBuilder<double>(
+      child: motion.isStill ? content : TweenAnimationBuilder<double>(
         tween: Tween(begin: 0.0, end: _hovered ? 1.12 : 1.0),
-        duration: ThemeScope.of(context).motion.hoverIn.duration,
-        curve: Curves.easeOutCubic,
+        duration: motion.duration,
+        curve: motion.curve,
         builder: (_, scale, child) => Transform.scale(
           scale: scale, alignment: Alignment.bottomCenter, child: child),
-        child: label.isEmpty ? flag : _labelled(t, flag),
+        child: content,
       ),
     );
   }
