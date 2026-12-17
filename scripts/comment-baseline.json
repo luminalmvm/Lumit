@@ -2233,7 +2233,7 @@
   "flutter_ui/test/frb/graph_panel_frb_test.dart": 100,
   "flutter_ui/test/frb/history_frb_test.dart": 8,
   "flutter_ui/test/frb/keyframe_controls_frb_test.dart": 26,
-  "flutter_ui/test/frb/keymap_frb_test.dart": 42,
+  "flutter_ui/test/frb/keymap_frb_test.dart": 34,
   "flutter_ui/test/frb/keymap_keyboard_frb_test.dart": 1,
   "flutter_ui/test/frb/layer_styles_frb_test.dart": 11,
   "flutter_ui/test/frb/menu_bar_frb_test.dart": 102,

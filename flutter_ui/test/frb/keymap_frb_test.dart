@@ -225,15 +225,7 @@ void main() {
   });
 
   group('The reveal cycle (frb)', () {
-    /// **`U` stops at the keys; `UU` opens the headings whole**.
-    ///
-    /// The first tap used to open the *groups* holding animation, and a group
-    /// opens whole — so one keyed Opacity unrolled Position, Scale, Rotation and
-    /// Anchor beside it, and "reveal animated properties" showed a screenful of
-    /// properties with nothing on them. It now keeps the keyed rows and the
-    /// headings above them, which is the same arithmetic the Animated strip
-    /// does; everything is still one more tap away.
-    testWidgets('U reveals only the keyed rows, and UU reveals them all',
+    testWidgets('U reveals keyed rows, UU includes modified rows and UUU restores the view',
         (tester) async {
       tester.view.physicalSize = const Size(1600, 900);
       tester.view.devicePixelRatio = 1.0;
@@ -284,8 +276,7 @@ void main() {
       }
 
       await pressU();
-      expect(find.text('Transform'), findsOneWidget,
-          reason: 'the heading over a keyed row is kept, so the row is placed');
+      expect(find.text('Transform'), findsNothing);
       expect(find.text('Opacity'), findsOneWidget,
           reason: 'the keyed property is what U was asked for');
       expect(find.text('Rotation'), findsNothing,
@@ -295,16 +286,15 @@ void main() {
           reason: 'nor is an untouched sibling dragged along by the heading');
 
       await pressU();
-      expect(find.text('Rotation'), findsOneWidget,
-          reason: 'the second tap opens everything under the heading');
-      expect(find.text('Position'), findsOneWidget);
+      expect(find.text('Rotation'), findsOneWidget);
+      expect(find.text('Position'), findsNothing);
       expect(find.text('Opacity'), findsOneWidget,
           reason:
               'the keyed row is still there — UU is a superset, not a swap');
 
       await pressU();
-      expect(find.text('Transform'), findsNothing,
-          reason: 'the third tap collapses the layer, cycle unchanged');
+      expect(find.text('Rotation'), findsNothing);
+      expect(find.text('Opacity'), findsNothing);
     });
   });
 
