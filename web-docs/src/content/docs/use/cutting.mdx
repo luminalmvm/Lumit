@@ -964,14 +964,14 @@ playhead position.
 With full animations enabled, the NLE and Audio timelines show clips moving into
 place together with the playhead. A split draws the cut from top to bottom.
 Undo draws it back up and joins the two halves. Inserting a
-new clip gives it a short entrance. Dragging an edge previews the ripple directly.
+new clip fades it in at its full size. Dragging an edge previews the ripple directly.
 The Viewer goes straight to the resulting frame when you release.
 
-Deleting a clip contracts it as the gap closes. A slip moves the media within
+Deleting a clip fades it out. A ripple slides the remaining clips together, and
+undo reveals the removed material as the gap opens. A slip moves the media within
 the clip. Keyframe changes and expanded clips in the Compositing timeline
 use the same animation preference. Fade handles appear as you hover or select a
-clip. Removing a marker shrinks its flag. Removing a track briefly shows its
-colour as the rows close up. Direct drags follow the pointer.
+clip. Removing a marker shrinks its flag. When you remove a track, the rows close up. Direct drags follow the pointer.
 
 Opening or closing properties moves the layer headers and their lanes together.
 Drag a header vertically to preview the new order before you let go. To change

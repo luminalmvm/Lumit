@@ -676,7 +676,10 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     final drag = _drag;
     final moving = drag != null && drag.clip.id == clip.id;
     final shift = moving ? _draggedFrames(drag.dx) : 0;
-    final (left, width) = _place(clip);
+    final (left, extent) = _place(clip);
+    final crop = leaving ? 0.0 : _edits.leadingCrop(clip) * widget.axis.perFrame;
+    final width = extent + crop;
+    final endCrop = _edits.endCrop(clip) * widget.axis.perFrame;
     // The clip's own placed clock at its left edge. Sliding the whole clip
     // moves box and content together, so this does not change and the wave
     // rides along; dragging the *start* edge moves the box over content that
@@ -704,14 +707,15 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     final inset = barTrimWidth(width);
     return Positioned(
       key: ValueKey<String>('seq-clip-${clip.id}'),
-      left: left,
+      left: left - crop,
       width: width,
-      top: _clipInset + _edits.inset(clip),
-      bottom: _clipInset + _edits.inset(clip),
-      child: IgnorePointer(ignoring: leaving, child: Transform.scale(
-        scaleY: leaving ? 1 - _edits.progress : 1,
-        scaleX: !leaving && _edits.clock.isAnimating ? _edits.reveal(clip) : 1,
-        alignment: Alignment.centerLeft,
+      top: _clipInset,
+      bottom: _clipInset,
+      child: IgnorePointer(ignoring: leaving, child: Opacity(
+        opacity: _edits.opacity(clip, leaving: leaving),
+        child: ClipRect(
+          clipBehavior: crop + endCrop > 0 ? Clip.hardEdge : Clip.none,
+          clipper: crop + endCrop > 0 ? _ClipCrop(crop, endCrop) : null,
         child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onSecondaryTapDown: (d) =>
@@ -808,7 +812,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
               ],
             ),
         ),
-      ))),
+      )))),
     );
   }
 
@@ -1084,6 +1088,17 @@ class _InlineDrag {
           linked: linked,
           ripple: false,
           overlap: false);
+}
+
+class _ClipCrop extends CustomClipper<Rect> {
+  const _ClipCrop(this.left, this.right);
+  final double left, right;
+
+  @override
+  Rect getClip(Size size) => Rect.fromLTRB(left, 0, math.max(left, size.width - right), size.height);
+
+  @override
+  bool shouldReclip(_ClipCrop oldClipper) => left != oldClipper.left || right != oldClipper.right;
 }
 
 class _InlineFace extends StatefulWidget {

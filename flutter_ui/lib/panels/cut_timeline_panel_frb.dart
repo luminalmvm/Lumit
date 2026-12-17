@@ -1241,7 +1241,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     }
     if (remove) {
       _afterCut(result);
-      if (ripple && result == BridgeCutResult.done) ui.noteSplice([(range.start, range.end)]);
+      if (result == BridgeCutResult.done) {
+        ui.noteSplice(ripple ? [(range.start, range.end)] : const []);
+      }
     } else {
       ui.reportCut(result);
     }

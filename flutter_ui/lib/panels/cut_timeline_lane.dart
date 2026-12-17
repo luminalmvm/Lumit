@@ -304,12 +304,10 @@ class CutTrackPainter extends CustomPainter {
       if (moving) {
         for (final gone in motion!.removed(track.id)) {
           final (x, w) = cutPlacedBox(axis, gone, sound: track.sound);
-          canvas.save();
-          canvas.translate(0, size.height * motion!.progress / 2);
-          canvas.scale(1, 1 - motion!.progress);
           _clipBox(canvas, gone, Rect.fromLTWH(x, cutClipInset, w,
-              size.height - cutClipInset * 2), null, null, sound: _isSound(track, gone));
-          canvas.restore();
+              size.height - cutClipInset * 2), null, null, sound: _isSound(track, gone),
+              opacity: motion!.opacity(gone, leaving: true),
+              endCrop: motion!.endCrop(gone) * axis.perFrame);
         }
       }
       final spans = <(num, num)?>[
@@ -365,18 +363,15 @@ class CutTrackPainter extends CustomPainter {
         final sound = _isSound(track, clip);
         final (left, width) = cutPreviewBox(axis, clip, span, held, sound: sound);
         if (left > viewLeft + viewWidth || left + width < viewLeft) continue;
-        final inset = cutClipInset + (moving ? motion!.inset(clip) : 0);
+        const inset = cutClipInset;
         final box = Rect.fromLTWH(left, inset, width, size.height - inset * 2);
         if (overwrite && held.clips.contains(clip.id.toString())) {
           canvas.drawRect(box, Paint()..color = look.m.sunk);
         }
-        final reveal = moving ? motion!.reveal(clip) : 1.0;
-        if (reveal < 1) {
-          canvas.save();
-          canvas.clipRect(Rect.fromLTWH(left, inset, width * reveal, box.height));
-        }
-        _clipBox(canvas, clip, box, held, mark, sound: sound);
-        if (reveal < 1) canvas.restore();
+        _clipBox(canvas, clip, box, held, mark, sound: sound,
+            opacity: moving ? motion!.opacity(clip) : 1,
+            crop: moving ? motion!.leadingCrop(clip) * axis.perFrame : 0,
+            endCrop: moving ? motion!.endCrop(clip) * axis.perFrame : 0);
         if (moving) {
           final closing = motion!.closing(clip);
           if (closing != null) {
@@ -776,9 +771,22 @@ class CutTrackPainter extends CustomPainter {
 
   void _clipBox(Canvas canvas, BridgeClip clip, Rect box, CutDrag? held,
       CutHover? mark,
-      {required bool sound, CutTrack? owner}) {
+      {required bool sound, CutTrack? owner, double opacity = 1, double crop = 0, double endCrop = 0}) {
+    if (opacity <= 0 || endCrop >= box.width) return;
+    if (opacity < 1) {
+      final bounds = box.intersect(canvas.getLocalClipBounds());
+      if (bounds.isEmpty) return;
+      canvas.saveLayer(bounds, Paint()..color = look.m.sunk.withValues(alpha: opacity));
+    }
+    if (crop > 0 || endCrop > 0) {
+      canvas.save();
+      canvas.clipRect(Rect.fromLTRB(box.left, box.top, box.right - endCrop, box.bottom));
+      box = Rect.fromLTRB(box.left - crop, box.top, box.right, box.bottom);
+    }
     _clipBody(canvas, clip, box, held, mark, sound: sound);
     _clipKeys(canvas, owner ?? track, clip, box, sound: sound);
+    if (crop > 0 || endCrop > 0) canvas.restore();
+    if (opacity < 1) canvas.restore();
   }
 
   void _clipKeys(Canvas canvas, CutTrack owner, BridgeClip clip, Rect box,

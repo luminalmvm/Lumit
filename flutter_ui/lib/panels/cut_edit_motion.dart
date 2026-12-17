@@ -92,7 +92,9 @@ class CutEditMotion {
   final _parents = <Object, BridgeClip>{};
   final _cuts = <(Object, int), (double, double)>{};
   final _closing = <Object, int>{};
-  final _restored = <Object>{};
+  final _trailing = <Object, int>{};
+  final _until = <Object, (num, num)>{};
+  final _fadeFrom = <Object, double>{};
   int _history = 0;
   void syncHistory(int value) => _history = value;
   final _rows = <String>{};
@@ -141,6 +143,15 @@ class CutEditMotion {
     _serial = serial;
     _spec = spec;
     _crossings.clear();
+    final fades = <Object, double>{
+      if (carry)
+        for (final clips in _removed.values)
+          for (final c in clips) c.id: opacity(c, leaving: true),
+      if (carry)
+        for (final id in _entering) id: 1 - (1 - (_fadeFrom[id] ?? 0)) * remaining,
+    };
+    _fadeFrom.clear();
+    _fadeFrom.addAll(fades);
     _removed.clear();
     _changed.clear();
     _origins.clear();
@@ -152,7 +163,8 @@ class CutEditMotion {
     _cuts.clear();
     _parents.clear();
     _closing.clear();
-    _restored.clear();
+    _trailing.clear();
+    _until.clear();
     _rows.clear();
     if (spec.isStill || to <= from) {
       finish();
@@ -181,25 +193,30 @@ class CutEditMotion {
       final visible = {
         for (var i = lo; i < hi; i++) old.clips[i].id: old.clips[i],
       };
-      if (action is BridgeSelectionEdit_Delete || restoring || folding) {
-        final kept = {for (var i = first; i < last; i++) row.clips[i].id};
-        for (final gone in visible.values) {
+      final replacing = action is BridgeSelectionEdit_Delete || splice != null ||
+          restoring || folding;
+      final kept = {if (replacing) for (var i = first; i < last; i++) row.clips[i].id};
+      final ends = <(Object, Object), BridgeClip?>{};
+      if (replacing) {
+        for (var j = lo; j < hi; j++) {
+          final gone = old.clips[j];
           if (kept.contains(gone.id)) continue;
+          final key = (gone.source, gone.sourceOut);
           final (start, end) = row.window(gone.startFrame, gone.startFrame + 1);
-          if (restoring &&
+          if (j > 0 && old.clips[j - 1].endFrame == gone.startFrame &&
+              old.clips[j - 1].sourceOut == gone.sourceIn &&
               row.clips.getRange(start, end).any((c) =>
-                  c.source == gone.source &&
-                      c.placeStart == gone.placeStart &&
-                      c.sourceIn == gone.sourceIn ||
-                  c.source == gone.source &&
-                      c.endFrame == gone.endFrame &&
-                      c.sourceOut == gone.sourceOut)) {
+              c.source == gone.source &&
+              c.startFrame < gone.startFrame &&
+              c.endFrame == gone.endFrame && c.sourceOut == gone.sourceOut)) {
             continue;
           }
+          ends[key] = ends.containsKey(key) ? null : gone;
           (_removed[row.id] ??= []).add(gone);
           _rows.add(row.id);
         }
       }
+      final matched = <Object>{};
       for (var i = first; i < last; i++) {
         final clip = row.clips[i];
         final origin = places[clip.id] ?? places[originals[clip.id]];
@@ -213,18 +230,45 @@ class CutEditMotion {
           continue;
         }
         var was = visible[clip.id];
-        if (was == null && folding && clip.sourceIsComp) {
-          final middle = (clip.startFrame + clip.endFrame) / 2;
-          _origins[clip.id] = (middle, middle);
+        if (replacing && was == null) {
+          final tail = ends[(clip.source, clip.sourceOut)];
+          if (tail != null && tail.sourceIn != clip.sourceIn &&
+              tail.endFrame - tail.startFrame < clip.endFrame - clip.startFrame &&
+              tail.endFrame <= clip.endFrame && restoring &&
+              !matched.contains(tail.id)) {
+            was = tail;
+            matched.add(tail.id);
+          }
+        }
+        if (replacing && was != null && was.sourceOut == clip.sourceOut &&
+            was.sourceIn != clip.sourceIn &&
+            was.endFrame - was.startFrame < clip.endFrame - clip.startFrame) {
+          final prior = previous?[was.id];
+          final start = was.startFrame;
+          final end = was.endFrame;
+          _origins[clip.id] = (
+            prior == null ? start : start + (prior.$1 - start) * remaining,
+            prior == null ? end : end + (prior.$2 - end) * remaining,
+          );
+          _trailing[clip.id] = end - start;
           _rows.add(row.id);
           continue;
         }
         if (was == null && splice != null && !restoring) {
           final original = splice.original(clip.startFrame);
-          _origins[clip.id] =
-              (original, original + clip.endFrame - clip.startFrame);
+          _origins[clip.id] = (original, original + clip.endFrame - clip.startFrame);
           _rows.add(row.id);
           continue;
+        }
+        if (replacing && was == null && restoring) {
+          final tail = ends[(clip.source, clip.sourceOut)];
+          final length = clip.endFrame - clip.startFrame;
+          if (tail != null && tail.endFrame > clip.endFrame &&
+              tail.endFrame - tail.startFrame > length) {
+            _origins[clip.id] = (tail.endFrame - length, tail.endFrame);
+            _rows.add(row.id);
+            continue;
+          }
         }
         if (was != null &&
             (was.sourceIn != clip.sourceIn ||
@@ -253,6 +297,7 @@ class CutEditMotion {
                 (candidate.sourceIn == clip.sourceIn ||
                     candidate.sourceOut == clip.sourceOut)) {
               was = candidate;
+              matched.add(candidate.id);
               break;
             }
           }
@@ -265,6 +310,8 @@ class CutEditMotion {
             if (candidate.source == clip.source &&
                 candidate.startFrame <= clip.startFrame &&
                 candidate.endFrame >= clip.endFrame &&
+                (candidate.sourceIn == clip.sourceIn || candidate.sourceOut == clip.sourceOut ||
+                    !restoring) &&
                 (candidate.startFrame < clip.startFrame ||
                     candidate.sourceIn != clip.sourceIn ||
                     candidate.sourceOut != clip.sourceOut)) {
@@ -286,17 +333,7 @@ class CutEditMotion {
               }
             }
           } else {
-            final next = i + 1 < last ? row.clips[i + 1] : null;
-            final right = visible[next?.id];
-            if (next != null &&
-                next.startFrame == clip.endFrame &&
-                right != null &&
-                right.startFrame >= clip.startFrame &&
-                right.startFrame < clip.endFrame) {
-              _origins[clip.id] = (clip.startFrame, right.startFrame);
-            } else {
-              (restoring ? _restored : _entering).add(clip.id);
-            }
+            _entering.add(clip.id);
           }
         } else if (was.startFrame != clip.startFrame ||
             was.endFrame != clip.endFrame ||
@@ -344,6 +381,38 @@ class CutEditMotion {
         }
         _rows.add(row.id);
       }
+      if (replacing && !row.hasOverlaps) {
+        (num, num)? front;
+        var goneIndex = hi - 1;
+        for (var i = last - 1; i >= first; i--) {
+          final c = row.clips[i];
+          final origin = _origins[c.id];
+          if (front != null && _entering.contains(c.id) && c.endFrame > front.$1) {
+            _until[c.id] = front;
+          }
+          if (origin == null) continue;
+          if (origin.$1 == c.startFrame && origin.$2 < c.endFrame &&
+              !_trailing.containsKey(c.id)) {
+            _until[c.id] = front != null && front.$1 == origin.$2
+                ? front : (origin.$2, c.endFrame);
+            _origins.remove(c.id);
+            continue;
+          }
+          final length = _trailing[c.id];
+          final start = length == null ? c.startFrame : c.endFrame - length;
+          if (origin.$1 < start) {
+            front = (origin.$1, start);
+          } else if (origin.$1 > start) {
+            while (goneIndex >= lo && old.clips[goneIndex].endFrame > start) {
+              final gone = old.clips[goneIndex--];
+              if (gone.startFrame < origin.$1) _until[gone.id] = (origin.$1, start);
+            }
+          }
+        }
+      }
+      if (matched.isNotEmpty) {
+        _removed[row.id]?.removeWhere((c) => matched.contains(c.id));
+      }
     }
     if (_crossings.isNotEmpty) {
       for (final row in before) {
@@ -386,11 +455,30 @@ class CutEditMotion {
     return (frame, _progress(_cuts[(clip.id, frame)]!));
   }
 
-  double reveal(BridgeClip clip) =>
-      _restored.contains(clip.id) ? 1 - _remaining : 1;
+  double opacity(BridgeClip clip, {bool leaving = false}) {
+    if (!clock.isAnimating) return leaving ? 0 : 1;
+    if (leaving) return (_fadeFrom[clip.id] ?? 1) * _remaining;
+    if (!_entering.contains(clip.id)) return 1;
+    return 1 - (1 - (_fadeFrom[clip.id] ?? 0)) * _remaining;
+  }
 
-  double inset(BridgeClip clip) =>
-      clock.isAnimating && _entering.contains(clip.id) ? 3 * _remaining : 0;
+  double endCrop(BridgeClip clip) {
+    final edge = _until[clip.id];
+    if (edge == null || !clock.isAnimating) return 0;
+    final limit = edge.$2 + (edge.$1 - edge.$2) * _remaining;
+    return (clip.endFrame - limit).clamp(0, clip.endFrame - clip.startFrame).toDouble();
+  }
+
+  double leadingCrop(BridgeClip clip) {
+    final length = _trailing[clip.id];
+    if (length == null || !clock.isAnimating) return 0;
+    final origin = _origins[clip.id]!;
+    if (origin.$1 > clip.startFrame) {
+      return (origin.$1 - clip.startFrame) * _remaining;
+    }
+    final end = span(clip).$2;
+    return (clip.endFrame - end).clamp(0, clip.endFrame - clip.startFrame - length).toDouble();
+  }
 
   (num, num) span(BridgeClip clip) {
     final old = _origins[clip.id];
@@ -398,6 +486,12 @@ class CutEditMotion {
     final b = clip.endFrame;
     if (old == null) return (a, b);
     final remaining = _remaining;
-    return (a + (old.$1 - a) * remaining, b + (old.$2 - b) * remaining);
+    final end = b + (old.$2 - b) * remaining;
+    final length = _trailing[clip.id];
+    if (length != null && a >= old.$1) {
+      final left = (end - length).clamp(old.$1, a);
+      return (left, end);
+    }
+    return (a + (old.$1 - a) * remaining, end);
   }
 }
