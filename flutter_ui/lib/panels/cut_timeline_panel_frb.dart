@@ -1534,7 +1534,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final left = _hLane.hasClients ? _hLane.offset : 0.0;
     _edits.update(animate ? _motion!.makeWay : MotionSpec.still, visible, _tracks,
         animate ? _laneAxis.frameAtExact(left).floor() : 0,
-        animate ? _laneAxis.frameAtExact(left + _laneViewport).ceil() : 0, _laneViewport, _ui!.editSeek);
+        animate ? _laneAxis.frameAtExact(left + _laneViewport).ceil() : 0, _laneViewport, _ui!.editSeek,
+        context.read<LumitState>().historyMoved.value);
     _moveRows = CutMoveRows(_tracks, allTracks: _tracks.length == all.length ? null : all);
     final of = _trackOfClip = CutTrackIndex(model.placements, _tracks);
     _soundOnPicture = model.placements.soundOnPicture(model.media.audioOnly);

@@ -680,8 +680,13 @@ class SourceWaveViews {
     SourceWaveQuery? columnsOf,
     double destinationLeft = 0,
     double reveal = 1,
+    (String, double)? splitFrom,
   }) {
-    final v = _views[id];
+    var v = _views[id];
+    if (v == null && splitFrom != null) {
+      v = _views[splitFrom.$1];
+      slip += splitFrom.$2;
+    }
     if ((v == null && columnsOf == null) || right <= left || box.height <= 1) {
       return;
     }

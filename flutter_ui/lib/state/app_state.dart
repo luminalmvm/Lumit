@@ -111,7 +111,7 @@ class LumitState extends ChangeNotifier {
   VoidCallback? closeOpenStep;
 
   final _history = ValueNotifier(0);
-  Listenable get historyMoved => _history;
+  ValueListenable<int> get historyMoved => _history;
 
   void undo() => _moveHistory((project) => project.undo());
 

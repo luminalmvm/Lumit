@@ -15,7 +15,7 @@ bool showClipLink(double width, double height) =>
     width >= 104 && height >= linkedClipMarkWidth;
 
 const double clipCutWidth = 1;
-Color clipCutInk(Materials m, [double flash = 0]) => m.inkAt(.36 + .5 * flash);
+Color clipCutInk(Materials m) => m.inkAt(.36);
 
 typedef ClipJoin = ({bool left, bool right});
 const _free = (left: false, right: false);
@@ -233,7 +233,7 @@ class BarMarksPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty || (edge == null && trimEnd == null && ring == null)) return;
     final shape = _corners(BorderRadius.circular(radius), join).toRRect(Offset.zero & size);
-    if (edge case final colour?) {
+    if (edge case final colour? when !join.left) {
       paintBarEdge(canvas, shape, colour, edgeWidth);
     }
     if (ring case final colour?) {

@@ -11,7 +11,11 @@ class CutEditMotion {
   final AnimationController clock;
   final _origins = <Object, (num, num)>{};
   final _entering = <Object>{};
-  final _seams = <Object>{};
+  final _parents = <Object, BridgeClip>{};
+  final _cuts = <(Object, int), (double, double)>{};
+  final _closing = <Object, int>{};
+  final _restored = <Object>{};
+  int _history = 0;
   final _rows = <String>{};
   MotionSpec _spec = MotionSpec.still;
   (int, int)? _head;
@@ -25,7 +29,9 @@ class CutEditMotion {
   }
 
   void update(MotionSpec spec, Iterable<CutTrack> before, List<CutTrack> after,
-      int from, int to, double width, (int, int, int) seek) {
+      int from, int to, double width, (int, int, int) seek, int history) {
+    final restoring = history != _history;
+    _history = history;
     final (serial, start, end) = seek;
     final carry = clock.isAnimating && !spec.isStill;
     final previous = carry ? Map.of(_origins) : null;
@@ -35,7 +41,14 @@ class CutEditMotion {
     _spec = spec;
     _origins.clear();
     _entering.clear();
-    _seams.clear();
+    final interrupted = {
+      if (carry && restoring)
+        for (final entry in _cuts.entries) entry.key: _progress(entry.value),
+    };
+    _cuts.clear();
+    _parents.clear();
+    _closing.clear();
+    _restored.clear();
     _rows.clear();
     if (spec.isStill || to <= from) {
       finish();
@@ -53,7 +66,21 @@ class CutEditMotion {
       };
       for (var i = first; i < last; i++) {
         final clip = row.clips[i];
-        final was = visible[clip.id];
+        var was = visible[clip.id];
+        if (restoring && was == null) {
+          final (begin, end) = old.window(clip.startFrame, clip.startFrame + 1);
+          for (var j = begin; j < end; j++) {
+            final candidate = old.clips[j];
+            if (candidate.source == clip.source &&
+                candidate.startFrame == clip.startFrame &&
+                candidate.endFrame < clip.endFrame &&
+                (candidate.sourceIn == clip.sourceIn ||
+                    candidate.sourceOut == clip.sourceOut)) {
+              was = candidate;
+              break;
+            }
+          }
+        }
         if (was == null) {
           final (begin, end) = old.window(clip.startFrame, clip.startFrame + 1);
           BridgeClip? parent;
@@ -62,7 +89,8 @@ class CutEditMotion {
             if (candidate.source == clip.source &&
                 candidate.startFrame <= clip.startFrame &&
                 candidate.endFrame >= clip.endFrame &&
-                (candidate.sourceIn != clip.sourceIn ||
+                (candidate.startFrame < clip.startFrame ||
+                    candidate.sourceIn != clip.sourceIn ||
                     candidate.sourceOut != clip.sourceOut)) {
               parent = candidate;
               break;
@@ -75,7 +103,11 @@ class CutEditMotion {
             if (travel > 0) {
               _origins[clip.id] = (clip.startFrame + travel, parent.endFrame);
             } else {
-              _seams.add(clip.id);
+              _parents[clip.id] = parent;
+              if (parent.startFrame < clip.startFrame) {
+                final key = (parent.id, clip.startFrame);
+                _cuts[key] = (interrupted[key] ?? 0, 1);
+              }
             }
           } else {
             final next = i + 1 < last ? row.clips[i + 1] : null;
@@ -87,18 +119,38 @@ class CutEditMotion {
                 right.startFrame < clip.endFrame) {
               _origins[clip.id] = (clip.startFrame, right.startFrame);
             } else {
-              _entering.add(clip.id);
+              (restoring ? _restored : _entering).add(clip.id);
             }
           }
         } else if (was.startFrame != clip.startFrame ||
             was.endFrame != clip.endFrame ||
             previous?.containsKey(clip.id) == true) {
+          if (restoring &&
+              was.startFrame == clip.startFrame &&
+              was.endFrame < clip.endFrame) {
+            final boundary = was.endFrame;
+            final (begin, end) = old.window(boundary, boundary + 1);
+            final joined = old.clips.getRange(begin, end).any((right) =>
+                right.startFrame == boundary &&
+                right.endFrame == clip.endFrame &&
+                right.source == clip.source &&
+                right.sourceOut == clip.sourceOut);
+            if (joined) {
+              final key = (clip.id, boundary);
+              _cuts[key] = (interrupted[key] ?? 1, 0);
+              _closing[clip.id] = boundary;
+              _parents[clip.id] = was;
+              _rows.add(row.id);
+              continue;
+            }
+          }
           final split = i + 1 < last &&
               row.clips[i + 1].startFrame == clip.endFrame &&
               !visible.containsKey(row.clips[i + 1].id) &&
               was.endFrame > clip.endFrame;
-          final prior = previous?[clip.id];
-          final left = was.startFrame == clip.startFrame &&
+          final prior = previous?[was.id];
+          final left = was.endFrame > clip.endFrame &&
+                  was.startFrame == clip.startFrame &&
                   was.sourceIn != clip.sourceIn &&
                   was.sourceOut == clip.sourceOut
               ? was.endFrame - (clip.endFrame - clip.startFrame)
@@ -134,7 +186,27 @@ class CutEditMotion {
     return frame;
   }
 
-  double seam(BridgeClip clip) => _seams.contains(clip.id) ? _remaining : 0;
+  double _progress((double, double) cut) =>
+      cut.$1 + (cut.$2 - cut.$1) * Curves.easeInOut.transform(clock.value);
+
+  BridgeClip? splitParent(BridgeClip clip) =>
+      clock.isAnimating ? _parents[clip.id] : null;
+
+  double seam(BridgeClip clip) {
+    final parent = splitParent(clip);
+    if (parent == null || parent.startFrame == clip.startFrame) return 1;
+    final cut = _cuts[(parent.id, clip.startFrame)];
+    return cut == null ? 1 : _progress(cut);
+  }
+
+  (int, double)? closing(BridgeClip clip) {
+    final frame = _closing[clip.id];
+    if (frame == null) return null;
+    return (frame, _progress(_cuts[(clip.id, frame)]!));
+  }
+
+  double reveal(BridgeClip clip) =>
+      _restored.contains(clip.id) ? 1 - _remaining : 1;
 
   double inset(BridgeClip clip) =>
       clock.isAnimating && _entering.contains(clip.id) ? 3 * _remaining : 0;

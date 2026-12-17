@@ -334,8 +334,20 @@ class CutTrackPainter extends CustomPainter {
         if (overwrite && held.clips.contains(clip.id.toString())) {
           canvas.drawRect(box, Paint()..color = look.m.sunk);
         }
+        final reveal = moving ? motion!.reveal(clip) : 1.0;
+        if (reveal < 1) {
+          canvas.save();
+          canvas.clipRect(Rect.fromLTWH(left, inset, width * reveal, box.height));
+        }
         _clipBox(canvas, clip, box, held, mark, sound: sound,
             join: (left: touches(i - 1), right: touches(i)));
+        if (reveal < 1) canvas.restore();
+        if (moving) {
+          final closing = motion!.closing(clip);
+          if (closing != null) {
+            _cutLine(canvas, axis.xOf(closing.$1), size.height, closing.$2);
+          }
+        }
       }
       // Where two clips overlap the overlap is the transition, a dissolve
       // on a picture track and a crossfade on a sound track: the join,
@@ -358,11 +370,7 @@ class CutTrackPainter extends CustomPainter {
           if ((end - spans[i - lo]!.$1) * axis.perFrame >= 5 &&
               (spans[i - lo + 1]!.$2 - next) * axis.perFrame >= 5) {
             final x = axis.xOf(next + fraction);
-            final flash = moving ? motion!.seam(incoming) : 0.0;
-            canvas.drawRect(
-                Rect.fromLTWH(x - clipCutWidth / 2, cutClipInset,
-                    clipCutWidth, size.height - cutClipInset * 2),
-                Paint()..color = clipCutInk(look.m, flash));
+            _cutLine(canvas, x, size.height, moving ? motion!.seam(incoming) : 1);
           }
         }
         if (next >= end || moving && track.clips[i + 1].startFrame >= track.clips[i].endFrame) continue;
@@ -697,6 +705,14 @@ class CutTrackPainter extends CustomPainter {
   /// timeline's own, or none on a row too short to hold both.
   double _soundHeader(Rect box) =>
       box.height >= audioClipHeader * 2 ? audioClipHeader : 0;
+
+  void _cutLine(Canvas canvas, double x, double height, double progress) {
+    if (progress <= 0) return;
+    canvas.drawRect(
+        Rect.fromLTWH(x - clipCutWidth / 2, cutClipInset, clipCutWidth,
+            (height - cutClipInset * 2) * progress),
+        Paint()..color = clipCutInk(look.m));
+  }
 
   void _clipBox(Canvas canvas, BridgeClip clip, Rect box, CutDrag? held,
       CutHover? mark,
@@ -1048,12 +1064,15 @@ class CutTrackPainter extends CustomPainter {
     final db = live != null && live.clip == clip.id.toString()
         ? live.db
         : clip.gainDb;
+    final parent = motion?.splitParent(clip);
     _drawWave(canvas, clip.id.toString(), box, label,
+        splitFrom: parent == null ? null :
+            (parent.id.toString(), (clip.startFrame - parent.startFrame) / fps),
         slip: cutSourceShift(clip, held) / fps, header: header, gainDb: db + track.entry.info.audioGainDb);
   }
 
   void _drawWave(Canvas canvas, String id, Rect box, Color label,
-      {double slip = 0, bool header = true, double gainDb = 0}) {
+      {double slip = 0, bool header = true, double gainDb = 0, (String, double)? splitFrom}) {
     if (axis.perFrame <= 0 || fps <= 0 || box.width <= 2) return;
     final area = Rect.fromLTRB(box.left, box.top + (header ? _soundHeader(box) : 1),
         box.right, box.bottom - 1);
@@ -1062,7 +1081,7 @@ class CutTrackPainter extends CustomPainter {
     sourceWaves.paint(canvas, id, area, max(box.left, viewport),
         min(box.right, right), 1 / (axis.perFrame * fps), slip, gainDb,
         look.wave(label), style: waveformStyle, colours: look.m.t.waveform,
-        columnsOf: busWave?.value);
+        columnsOf: busWave?.value, splitFrom: splitFrom);
   }
 
   @override
