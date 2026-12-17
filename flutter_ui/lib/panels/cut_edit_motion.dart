@@ -16,6 +16,38 @@ class ClipSelectionMotion extends ValueNotifier<int> {
     });
   }
 
+  AnimationController? _handles;
+  Set<String> _previousOver = const {};
+  Set<String> _over = const {};
+
+  void hover(TickerProvider vsync, Set<String> ids, MotionSpec spec) {
+    if (_over.length == ids.length && _over.containsAll(ids)) {
+      notifyListeners();
+      return;
+    }
+    _previousOver = _over;
+    _over = ids;
+    if (spec.isStill) {
+      _handles?.value = 1;
+      notifyListeners();
+      return;
+    }
+    final clock = _handles ??= AnimationController(vsync: vsync)..addListener(notifyListeners);
+    clock.duration = spec.duration;
+    _hoverCurve = spec.curve;
+    clock.forward(from: 0);
+  }
+
+  Curve _hoverCurve = Curves.linear;
+
+  double handle(String id, bool picked) {
+    final over = _over.contains(id);
+    final t = _hoverCurve.transform(_handles?.value ?? 1);
+    final hot = over == _previousOver.contains(id) ? (over ? 1.0 : 0.0) : over ? t : 1 - t;
+    final selected = amount(id, picked);
+    return hot > selected ? hot : selected;
+  }
+
   final AnimationController _clock;
   Set<String> _old = const {};
 
@@ -39,6 +71,7 @@ class ClipSelectionMotion extends ValueNotifier<int> {
 
   @override
   void dispose() {
+    _handles?.dispose();
     _clock.dispose();
     super.dispose();
   }

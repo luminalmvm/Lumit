@@ -402,7 +402,10 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     };
     for (final row in {..._feedbackRows, ...rows}) {
       final signal = _rowFeedback[row];
-      if (signal != null) signal.value++;
+      signal?.hover(this, {
+        for (final id in [_overClip.value, ...?_hover.value?.clips].nonNulls)
+          if (_trackOfClip[id] case final at? when _tracks[at].id == row) id,
+      }, _ui?.playing.value == true ? MotionSpec.still : _motion?.hoverIn ?? MotionSpec.still);
     }
     _feedbackRows = rows;
   }

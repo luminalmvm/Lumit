@@ -554,7 +554,7 @@ class CutTrackPainter extends CustomPainter {
     }
     final picked = currentSelection();
     final over = overClip.value;
-    final corners = <(double, bool)>[];
+    final corners = <(double, bool, double)>[];
     for (var i = lo; i < hi; i++) {
       final clip = track.clips[i];
       final span = spans[i - lo];
@@ -563,7 +563,9 @@ class CutTrackPainter extends CustomPainter {
       final mine = held != null && held.clips.contains(id);
       final lit = mark != null && mark.clips.contains(id);
       final active = lit || mine || over == id || picked.contains(id);
-      if (!active && !track.hasFades) continue;
+      final reveal = mine ? 1.0 : selectionMotion?.handle(id, picked.contains(id)) ??
+          (active ? 1.0 : 0.0);
+      if (reveal == 0 && !track.hasFades && !active) continue;
       final (left, width) = cutPreviewBox(axis, clip, span, held,
           sound: _isSound(track, clip));
       final right = left + width;
@@ -592,15 +594,15 @@ class CutTrackPainter extends CustomPainter {
         _paintFade(canvas, size.height, clip, right - out, right, rising: false);
       }
       if (!handles || width < cutFadeHandleMinWidth) continue;
-      if ((active || into > 0) && (before == null || before < span.$1)) {
-        corners.add((left + into, lit && mark.fade == true));
+      if ((reveal > 0 || into > 0) && (before == null || before < span.$1)) {
+        corners.add((left + into, lit && mark.fade == true, into > 0 ? 1.0 : reveal));
       }
-      if ((active || out > 0) && (after == null || after > span.$2)) {
-        corners.add((right - out, lit && mark.fade == false));
+      if ((reveal > 0 || out > 0) && (after == null || after > span.$2)) {
+        corners.add((right - out, lit && mark.fade == false, out > 0 ? 1.0 : reveal));
       }
     }
-    for (final (x, lit) in corners) {
-      _handle(canvas, x, lit: lit);
+    for (final (x, lit, reveal) in corners) {
+      _handle(canvas, x, lit: lit, reveal: reveal);
     }
   }
 
@@ -639,10 +641,12 @@ class CutTrackPainter extends CustomPainter {
     );
   }
 
-  void _handle(Canvas canvas, double x, {required bool lit}) {
+  void _handle(Canvas canvas, double x, {required bool lit, required double reveal}) {
     final side = lit ? 9.0 : 7.0;
     canvas.save();
-    canvas.translate(x - side / 2, 5.5 - side / 2);
+    canvas.translate(x, 5.5);
+    canvas.scale(reveal);
+    canvas.translate(-side / 2, -side / 2);
     HandleDotPainter(
       colour: look.m.ink,
       fill: lit ? look.m.ink : look.m.sunk,
