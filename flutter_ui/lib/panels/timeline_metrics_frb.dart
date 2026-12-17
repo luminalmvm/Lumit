@@ -527,9 +527,17 @@ List<LayerRow> layerRows({
       list.append(visible, filter, entry.info.name, action: named?.action);
     }
     final layerOpen = filter == null ? open.contains(id) : list.rows.isNotEmpty;
-    final together = clips.length > 1 && clips.every((clip) =>
-        cutClipReveal[clipFoldPrefix(clip.id)]?.filter == RevealFilter.keyframed);
-    for (final placement in clips) {
+    final multiple = clips.length > 1 && !identical(reveal, everyLayerKeyframed);
+    final manual = multiple && clips.every((clip) =>
+        !cutClipReveal.containsKey(clipFoldPrefix(clip.id)));
+    final together = multiple && clips.every((clip) {
+      final query = cutClipReveal[clipFoldPrefix(clip.id)];
+      return query != null && query.action != 'reveal.effects' && query.action != 'reveal.masks';
+    });
+    if (manual) {
+      list.common([for (final clip in clips) (entry: entry, clip: clip)], open.contains, heading: true);
+    }
+    for (final placement in manual ? const <BridgeClip>[] : clips) {
       final prefix = clipFoldPrefix(placement.id);
       final animated = identical(reveal, everyLayerKeyframed);
       final binding = clipArtwork?.call(entry, placement);
@@ -571,6 +579,9 @@ List<LayerRow> layerRows({
       list.append(placementRows.sublist(1), query?.filter, heading.label,
           action: query?.action, clip: placement, indented: showHeading);
       if (together) list.share(start, placement);
+    }
+    if (together && list.openClips.isNotEmpty) {
+      list.openClips.addAll(clips.map((clip) => clipFoldPrefix(clip.id)));
     }
     final isOpen = layerOpen || list.rows.isNotEmpty;
     out.add(LayerRow(

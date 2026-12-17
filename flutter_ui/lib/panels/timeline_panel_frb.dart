@@ -651,12 +651,13 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         }
       });
 
-  void _setCutClipOpen(String path, bool opening) => setState(() {
-        opening ? _open.add(path) : _open.remove(path);
-        if (_animatedOnly) {
-          opening ? _revealShut.remove(path) : _revealShut.add(path);
+  void _setClipsOpen(Set<String> paths, bool opening) => setState(() {
+        for (final path in paths) {
+          opening ? _open.add(path) : _open.remove(path);
+          if (_animatedOnly) {
+            opening ? _revealShut.remove(path) : _revealShut.add(path);
+          }
         }
-        if (!opening) _dropSelectionUnder(path);
       });
 
   void _toggleTimelinePath(String path) {
@@ -1650,16 +1651,17 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// that row, so a value edit there moves those keys and no others.
   void _selectOnEdit(String path) {
     if (!_graph && _keysPickedOn(path).isNotEmpty) {
-      _laneKeySelection.removeWhere((id) => !id.startsWith('$path#'));
+      final members = _sharedPaths[path] ?? [path];
+      _laneKeySelection.removeWhere((id) => !members.any((part) => id.startsWith('$part#')));
       _publishLaneKeys();
-      if (_selectedProperties.any((p) => p != path)) {
+      if (_selectedProperties.any((p) => !members.contains(p))) {
         _selectedProperties.clear();
       }
     }
     if (_selectedProperties.contains(path)) return;
     _selectedProperties
       ..clear()
-      ..add(path);
+      ..addAll(_sharedPaths[path] ?? [path]);
     _graphKeySelection.clear();
     _highlighted = layerIdOfPath(path) ?? _highlighted;
     _publishPropertySelection();

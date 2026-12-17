@@ -12,6 +12,16 @@ class TimelineProperty {
   const TimelineProperty(this.depth, {this.clip, this.group, this.hint, this.repeated = false});
 }
 
+LayerRow commonClipProperties(List<({BridgeLayerEntry entry, BridgeClip clip})> clips,
+    bool Function(String) isOpen, double rowHeight) {
+  final list = _TimelinePropertyList()..common(clips, isOpen);
+  final entry = clips.first.entry;
+  return LayerRow(entry: entry, id: entry.layer.internallayerId.toString(),
+      open: true, layerPropertiesOpen: false, foldRows: list.rows,
+      presentation: list.presentation, openClips: list.openClips, shared: list.shared,
+      rowHeight: rowHeight, sequenceExtra: null);
+}
+
 class _TimelinePropertyList {
   final List<LayerFoldRow> rows;
   final Map<LayerFoldRow, TimelineProperty> presentation;
@@ -45,7 +55,7 @@ class _TimelinePropertyList {
         FoldRetimeRow() => FoldRetimeRow,
         _ => null,
       };
-      if (key != null && laneKeysOf(row).isNotEmpty) {
+      if (key != null) {
         final first = _first.putIfAbsent((source != null, key), () => row);
         if (presentation[first]?.clip?.id != clip.id) {
           (shared[first] ??= [first]).add(row);
@@ -53,6 +63,57 @@ class _TimelinePropertyList {
         }
       }
       rows.add(row);
+    }
+  }
+
+  void common(List<({BridgeLayerEntry entry, BridgeClip clip})> clips,
+      bool Function(String) isOpen, {bool heading = false}) {
+    final lead = clips.first;
+    final path = clipFoldPrefix(lead.clip.id);
+    for (final p in clips) {
+      openClips.add(clipFoldPrefix(p.clip.id));
+    }
+    if (heading) {
+      rows.add(FoldGroupRow(path: path, label: l10n.effectsSelectedClips(clips.length),
+          effectTarget: (layer: lead.entry.layer, clip: lead.clip.id),
+          open: true, depth: 1, named: true));
+    }
+    final groups = <LayerFoldRow, FoldGroupRow>{};
+    final candidates = _TimelinePropertyList();
+    for (final p in clips) {
+      final start = candidates.rows.length;
+      FoldGroupRow? parent;
+      for (final row in clipFoldRows(clip: p.clip, open: everyFoldPath, programmeLayer: p.entry)) {
+        if (row is FoldGroupRow && row.depth == 2) parent = row;
+        if (parent == null || row is! FoldTransformRow && row is! FoldEffectParamRow) continue;
+        if (row is FoldEffectParamRow && (row.value is BridgeEffectValue_MaskPath ||
+            row.value is BridgeEffectValue_Clip || row.value is BridgeEffectValue_Layer ||
+            row.value is BridgeEffectValue_Gradient)) {
+          continue;
+        }
+        candidates.rows.add(row);
+        groups[row] = parent;
+        candidates.presentation[row] = TimelineProperty(heading ? 3 : 2, clip: p.clip);
+      }
+      candidates.share(start, p.clip);
+    }
+    FoldGroupRow? last;
+    for (final row in candidates.rows) {
+      final members = candidates.shared[row];
+      if (members == null || members.length != clips.length) continue;
+      final group = groups[row]!;
+      final section = '${group.path}/selection';
+      if (last != group) {
+        rows.add(FoldGroupRow(path: section, label: group.label, named: group.named,
+            open: isOpen(section), depth: heading ? 2 : 1));
+        last = group;
+      }
+      if (!isOpen(section)) continue;
+      rows.add(row);
+      shared[row] = members;
+      for (final part in members) {
+        presentation[part] = candidates.presentation[part]!;
+      }
     }
   }
 

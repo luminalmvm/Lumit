@@ -12,7 +12,7 @@ import '../icons/icons.dart';
 import '../icons/lumit_icon.dart' as glyph;
 import '../icons/lumit_icons.dart';
 import '../l10n/strings.dart';
-import '../shell/menu_bar_frb.dart' show MenuEntry, effectMenuEntries;
+import '../shell/menu_bar_frb.dart' show MenuEntry, effectMenuEntries, addEffectsToTargets;
 import '../state/clipboard.dart' show ClipboardKind;
 import '../state/tools.dart' show ToolMode;
 import '../state/comp_time.dart';
@@ -71,6 +71,7 @@ import 'text_animator_rows_frb.dart'
         showAnimatorMoreMenu;
 import 'timeline_shape_rows_frb.dart';
 import 'clip_artwork_binding.dart';
+import 'clip_property_edit.dart';
 import 'source_rows_frb.dart' show clipSourceControl;
 import 'shape_entries.dart';
 import 'template_place.dart' show openTemplate;
@@ -153,7 +154,15 @@ Widget timelineAddEffect(LumitTheme t, LayerReference layer, {UuidValue? clip}) 
     final ui = button.read<LumitUiState>();
     final app = button.read<LumitState>();
     showAddEffectMenu(button, (name) {
-      if (ui.addEffect(layer, name, clip: clip)) {
+      final members = clip == null || !ui.timelineClipIds.value.contains(clip.toString())
+          ? const <UuidValue>[] : [
+              for (final id in ui.timelineClipIds.value)
+                if (ui.model.placement(id) case final p? when p.entry.layer == layer) p.clip.id,
+            ];
+      if (members.length > 1) {
+        addEffectsToTargets(app, ui,
+            [for (final member in members) (layer: layer, clip: member)], name);
+      } else if (ui.addEffect(layer, name, clip: clip)) {
         app.notifyDocumentChanged();
         ui.model.refresh();
       }
@@ -1690,7 +1699,21 @@ class _TimelineParamRowState extends State<_TimelineParamRow> {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     final artwork = widget.artwork;
     void write(UuidValue effect, Map<String, BridgeEffectValue> values) {
-      if (artwork == null) {
+      final batch = ClipPropertyEdit.of(context);
+      if (batch != null && row.clip != null && artwork == null) {
+        asOneUndoStep(context.read<LumitState>().project, () {
+          for (final member in batch.members) {
+            if (member.row case final FoldEffectParamRow peer) {
+              final next = peer.clip == row.clip ? values :
+                  batch.effect(widget.comp, member.clip, row, peer, values);
+              if (next.isNotEmpty) {
+                _editor.writeAll(member.layer, peer.info.id, next,
+                    clip: peer.clip, onCompClock: peer.onCompClock);
+              }
+            }
+          }
+        });
+      } else if (artwork == null) {
         _editor.writeAll(widget.layer, effect, values,
             clip: row.clip, onCompClock: row.onCompClock);
       } else {

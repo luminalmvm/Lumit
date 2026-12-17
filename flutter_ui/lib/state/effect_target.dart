@@ -16,10 +16,19 @@ List<({BridgeLayerEntry entry, BridgeClip clip})> selectedEffectClips(
   ];
 }
 
+bool editsSeveralClips(LumitUiState ui) {
+  final ids = ui.timelineClipIds.value;
+  if (ids.length < 2) return false;
+  final primary = ui.cutClip.value;
+  if (primary == null) return true;
+  final link = ui.model.placement(primary.clip.toString())?.clip.link;
+  return link == null || ids.any((id) => ui.model.placement(id)?.clip.link != link);
+}
+
 List<EffectTarget> selectedEffectTargets(
     LumitUiState ui, Iterable<LayerReference> layers) {
   final primary = ui.cutClip.value;
-  if (primary != null) return [primary];
+  if (primary != null && !editsSeveralClips(ui)) return [primary];
   if (ui.timelineClipIds.value.isEmpty) {
     return [for (final layer in layers) (layer: layer, clip: null)];
   }

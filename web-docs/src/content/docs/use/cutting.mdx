@@ -125,8 +125,17 @@ Select several clips on one track and press `U` to see matching animated propert
 on one row. For example, if two shots animate the same blur, both sets of keys
 appear under their respective shots. Click the property name to select both sets,
 then drag between the first and last selected keys to move them together.
-One undo restores both. The value field edits the clip under the playhead.
-Move the playhead onto a participating clip to edit its value.
+One undo restores both.
+
+Open any selected clip's chevron to see one set of common controls for that
+track. Use **Add effect** there to apply an effect to those clips. Close any
+selected chevron to collapse the set. Select just one shot for its own controls.
+
+The value field shows the shot under the playhead. Changing a shared value
+edits the participating clips together. For example, change a blur key 12 frames
+into one shot and the other shots take that value 12 frames from their own starts.
+Shorter shots that end before that point keep their animation. In a gap, move
+the playhead onto a selected shot to edit an animated value.
 
 The reveal updates as you add or remove keyframes. Shortcuts follow the selection.
 For example, `P` shows a selected clip's Position. Select the track header and press

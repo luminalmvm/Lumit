@@ -101,7 +101,9 @@ import 'layer_fold_frb.dart'
         transformPath;
 import '../widgets/share_marks.dart';
 import 'timeline_extras_frb.dart' show DoubleTap, showMenuAt;
-import 'timeline_metrics_frb.dart' show dimmedIf;
+import 'timeline_metrics_frb.dart' show dimmedIf, commonClipProperties;
+import 'timeline_outline_frb.dart' show timelinePropertyRow;
+import '../state/timeline_columns.dart' show ValueColumn, renderGroupWidth;
 import 'transform_rows_frb.dart';
 import '../state/clipboard.dart';
 import '../state/effect_target.dart';
@@ -529,6 +531,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     if (identical(ui, _boundUi)) return;
     _unbindDriven();
     _boundUi = ui;
+    ui.timelineClipIds.addListener(_readClipSelection);
+    _readClipSelection();
     ui.selectedLayer.addListener(_readDriven);
     ui.model.addListener(_readDriven);
     ui.revealEffect.addListener(_onReveal);
@@ -570,7 +574,15 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
   bool _editsLayers(LumitUiState ui) =>
       ui.activePanel == Panel.effectControls && !ui.model.isNodeGraph;
 
+  void _readClipSelection() {
+    final ui = _boundUi!;
+    ui.model.showControls(this, editsSeveralClips(ui)
+        ? {for (final p in selectedEffectClips(ui)) p.clip.id} : const {});
+  }
+
   void _unbindDriven() {
+    _boundUi?.timelineClipIds.removeListener(_readClipSelection);
+    _boundUi?.model.showControls(this, const {});
     _boundUi?.selectedLayer.removeListener(_readDriven);
     _boundUi?.model.removeListener(_readDriven);
     _boundUi?.revealEffect.removeListener(_onReveal);
@@ -866,7 +878,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
             listenable: Listenable.merge([ui.cutClip, ui.timelineClipIds]),
             builder: (context, _) {
               final pick = ui.cutClip.value;
-              if (pick == null && ui.timelineClipIds.value.isNotEmpty) {
+              if (editsSeveralClips(ui) || pick == null && ui.timelineClipIds.value.isNotEmpty) {
                 return _selectedClipsBody(ui, comp);
               }
               final onClip =
@@ -917,20 +929,44 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       final placements = selectedEffectClips(ui);
       final targets = [for (final p in placements) (layer: p.entry.layer, clip: p.clip.id)];
       final copies = _clipCopies(ui, placements);
+      final layers = {for (final p in placements) p.clip.id: p.entry.layer};
+      final height = ThemeScope.of(context).theme.density.laneRow;
+      final controls = <Widget>[];
+      for (final kind in [BridgeLayerKind.sequence, BridgeLayerKind.audio]) {
+        final group = placements.where((p) => p.entry.info.kind == kind &&
+            !p.entry.info.switches.locked).toList();
+        if (group.length < 2 || group.any((p) => !p.clip.controlsLoaded)) continue;
+        final owner = commonClipProperties(group, _isOpen, height);
+        for (final row in owner.drawnRows) {
+          controls.add(timelinePropertyRow(owner: owner, row: row, comp: comp,
+              clipLayers: layers, onPointerDown: (_) {},
+              valueColumn: const ValueColumn(renderGroupWidth, 2),
+              timingsColumn: const ValueColumn(0, 0), baseIndent: 0,
+              others: const [], selected: const [], colours: const {},
+              onSelectProperty: (_) {}, onEditProperty: (_) {}, keysPickedOn: (_) => const {},
+              playheadFrame: ui.playheadFrame.value, onSeek: ui.scrubTo,
+              onToggle: _toggle, onFoldPaths: null, onChanged: () {
+                context.read<LumitState>().notifyDocumentChanged();
+                ui.model.refresh();
+              }));
+        }
+      }
       final (num, den) = ui.model.fpsExact;
       final start = ui.model.startFrame;
       void add(String name) => addEffectsToTargets(context.read<LumitState>(), ui, targets, name);
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
         _Header(layerName: l10n.effectsSelectedClips(placements.length), onAdd: add,
             onMenu: (at) => _showStackMenu(context, at, effects: const [], onAdd: add)),
-        Expanded(child: ListView.builder(itemCount: placements.length + (copies.isEmpty ? 0 : 1),
+        Expanded(child: ListView.builder(itemCount: controls.length + placements.length + (copies.isEmpty ? 0 : 1),
             itemBuilder: (context, index) {
+              if (index < controls.length) return controls[index];
+              index -= controls.length;
               if (copies.isNotEmpty && index == 0) {
                 return _copyCard(context, ui, comp, copies, ui.model.refresh);
               }
               final p = placements[index - (copies.isEmpty ? 0 : 1)];
               final at = timecodeOfRate(p.clip.startFrame.toInt() + start, num, den);
-              return MenuRow(onPressed: () => ui.selectTimelineClip(p.entry.layer, p.clip.id),
+              return MenuRow(onPressed: () => ui.selectTimelineClips({p.clip.id.toString()}),
                   child: Text('${shownClipName(p.clip)} · ${p.entry.info.name} · $at',
                       maxLines: 1, overflow: TextOverflow.ellipsis));
             })),

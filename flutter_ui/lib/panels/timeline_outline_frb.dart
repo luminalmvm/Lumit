@@ -19,6 +19,7 @@ import '../theme/theme.dart';
 import '../widgets/controls.dart';
 import 'graph_editor_frb.dart';
 import 'graph_maths.dart';
+import 'clip_property_edit.dart';
 import 'layer_fold_frb.dart';
 import 'timeline_timings.dart';
 import 'timeline_metrics_frb.dart';
@@ -900,6 +901,7 @@ class _LayerBlockState extends State<LayerBlock> {
 
 Widget timelinePropertyRow({
   required LayerRow owner,
+  Map<UuidValue, LayerReference>? clipLayers,
   required LayerFoldRow row,
   required CompositionReference comp,
   required ValueChanged<PointerDownEvent> onPointerDown,
@@ -937,7 +939,7 @@ Widget timelinePropertyRow({
       child: FoldRow(
         key: ValueKey<String>('tl-keys-prop-$path'),
         comp: artwork?.source ?? comp,
-        layer: artwork?.layer ?? owner.entry.layer,
+        layer: artwork?.layer ?? clipLayers?[owner.presentation[row]?.clip?.id] ?? owner.entry.layer,
         artwork: artwork,
         row: row,
         presentation: owner.presentation[row],
@@ -978,6 +980,13 @@ Widget timelinePropertyRow({
   if (!owner.shared.containsKey(row)) return controls(row, playheadFrame);
   return Builder(builder: (context) {
     final ui = context.read<LumitUiState>();
+    final parts = owner.shared[row]!;
+    final batch = <ClipProperty>[
+      for (final part in parts)
+        if (owner.presentation[part]?.clip case final clip?)
+          (layer: clipLayers?[clip.id] ?? owner.entry.layer, clip: clip, row: part),
+    ];
+    final keyed = parts.any((part) => owner.keysOf(part).isNotEmpty);
     LayerFoldRow? last;
     Widget? current;
     return ValueListenableBuilder<int>(
@@ -986,7 +995,11 @@ Widget timelinePropertyRow({
         final active = owner.atFrame(row, frame);
         if (current == null || last != active) {
           last = active;
-          current = controls(active ?? row, frame, outside: active == null);
+          final child = controls(active ?? row, frame, outside: active == null && keyed);
+          current = batch.length != parts.length || owner.artwork.containsKey(row)
+              ? child
+              : ClipPropertyEdit(members: batch, active: owner.presentation[active ?? row]!.clip!,
+                  playhead: ui.playheadFrame, child: child);
         }
         return current!;
       },

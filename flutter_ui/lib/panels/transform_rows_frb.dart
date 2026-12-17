@@ -52,7 +52,8 @@ import 'fx_key_strip.dart';
 import 'fx_section.dart';
 import 'keyframe_controls_frb.dart';
 import 'clip_artwork_binding.dart';
-import 'layer_fold_frb.dart' show PlacementTransform, transformGroupPath;
+import 'clip_property_edit.dart';
+import 'layer_fold_frb.dart' show PlacementTransform, transformGroupPath, FoldTransformRow, asOneUndoStep;
 import 'light_rows_frb.dart';
 import 'param_row_menu.dart';
 import 'timeline_extras_frb.dart' show showMenuAt;
@@ -767,16 +768,46 @@ class _TransformRowFrbState extends State<TransformRowFrb> {
 
   void _setTransforms({required List<BridgeTransformProp> props,
       required List<BridgeScalar> values}) {
-    _edit((layer) => layer.setTransforms(
-        props: props, values: values, clip: widget.placement?.id));
+    final batch = ClipPropertyEdit.of(context);
+    if (batch == null || widget.placement == null) {
+      _edit((layer) => layer.setTransforms(
+          props: props, values: values, clip: widget.placement?.id));
+      return;
+    }
+    asOneUndoStep(context.read<LumitState>().project, () {
+      for (final member in batch.members) {
+        if (member.row is! FoldTransformRow) continue;
+        final other = (member.row as FoldTransformRow).transform;
+        final next = <BridgeScalar>[];
+        for (final (i, prop) in props.indexed) {
+          final value = member.clip.id == widget.placement!.id ? values[i] :
+              batch.scalar(widget.comp, member.clip, read(widget.transform, prop),
+                  values[i], read(other, prop));
+          if (value == null) break;
+          next.add(value);
+        }
+        if (next.length == props.length) {
+          member.layer.setTransforms(props: props, values: next, clip: member.clip.id);
+        }
+      }
+    });
   }
 
   void _setTransform({required BridgeTransformProp prop, required BridgeScalar value}) =>
       _setTransforms(props: [prop], values: [value]);
 
-  void _setAxisMode({required BridgeTransformPair pair, required BridgeAxisMode mode}) =>
-      _edit((layer) => layer.setAxisMode(
-          pair: pair, mode: mode, clip: widget.placement?.id));
+  void _setAxisMode({required BridgeTransformPair pair, required BridgeAxisMode mode}) {
+    final batch = ClipPropertyEdit.of(context);
+    if (batch == null || widget.placement == null) {
+      _edit((layer) => layer.setAxisMode(pair: pair, mode: mode, clip: widget.placement?.id));
+      return;
+    }
+    asOneUndoStep(context.read<LumitState>().project, () {
+      for (final member in batch.members) {
+        member.layer.setAxisMode(pair: pair, mode: mode, clip: member.clip.id);
+      }
+    });
+  }
 
   void _setAfterEffectsOrder({required bool on_}) =>
       _edit((layer) => layer.setAfterEffectsOrder(on_: on_));

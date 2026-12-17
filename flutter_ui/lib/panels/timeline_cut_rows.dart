@@ -100,17 +100,15 @@ class TimelineProperties {
     _panel._laneKeySelection.removeWhere(stale);
     _panel._graphKeySelection.removeWhere(stale);
     _panel._publishLaneKeys();
-    if (ids.isEmpty || _disclosed.isEmpty) return;
-    final primary = _ui.cutClip.value?.clip.toString();
+    if (_disclosed.isEmpty) return;
     final selected = _byLayer(ids.map((id) => 'c:$id'));
     var changed = false;
     for (final entry in _byLayer(_disclosed).entries) {
-      final picked = selected[entry.key];
-      if (picked == null) continue;
       final previous = entry.value;
+      final next = selected[entry.key] ?? const <String>{};
+      if (next.isEmpty && previous.length == 1) continue;
       final reveal = _clipReveals[previous.first];
-      final focus = picked.contains('c:$primary') ? 'c:$primary' : picked.first;
-      final next = reveal == null ? {focus} : picked;
+      final manual = previous.any(_panel._open.contains);
       if (setEquals(previous, next)) continue;
       if (!changed) holdHeader?.call(entry.key, null);
       changed = true;
@@ -118,9 +116,8 @@ class TimelineProperties {
         _forgetRoot(path);
       }
       for (final path in next.difference(previous)) {
-        if (reveal == null) {
-          _panel._open.add(path);
-        } else if (reveal.filter != RevealFilter.picked || reveal.action != null) {
+        if (manual) _panel._open.add(path);
+        if (reveal != null && (reveal.filter != RevealFilter.picked || reveal.action != null)) {
           _clipReveals[path] = _ClipReveal(reveal.filter, action: reveal.action);
         }
       }
@@ -376,7 +373,9 @@ class TimelineProperties {
     for (final old in _byLayer(_disclosed)[layer] ?? const <String>{}) {
       _forgetRoot(old);
     }
-    _panel._setCutClipOpen(path, opening);
+    final picked = _ui.timelineClipIds.value.contains(id.toString())
+        ? _byLayer(_pickedClipIds.map((id) => 'c:$id'))[layer] : null;
+    _panel._setClipsOpen(picked ?? {path}, opening);
     _inspect(_disclosed);
   }
 

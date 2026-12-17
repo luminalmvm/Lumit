@@ -10,6 +10,7 @@ import 'package:lumit_flutter/panels/cut_timeline_lane.dart';
 import 'package:lumit_flutter/panels/cut_timeline_tracks.dart';
 import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
+import 'package:lumit_flutter/panels/effect_param_row_frb.dart' show EffectParamRowFrb;
 import 'package:lumit_flutter/panels/graph_editor_frb.dart';
 import 'package:lumit_flutter/panels/retime_commands.dart' show enableClipRetime, reverseClips, retimeClips;
 import 'package:lumit_flutter/panels/timeline_key_lane_frb.dart';
@@ -106,6 +107,10 @@ void main() {
   for (final cut in [true, false]) {
     testWidgets('shared clip keys keep their own clocks and undo together in ${cut ? "Cut" : "Edit"}',
         (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(1600, 900);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
       final session = freshProject();
       final ui = session.uiState, project = session.state.project!;
       final comp = project.newComposition(name: 'Programme');
@@ -186,6 +191,61 @@ void main() {
       expect(project.historyEntries().length, before + 1);
       project.undo();
       expect(times(), [12, 12]);
+      ui.model.refresh();
+      await tester.pumpAndSettle();
+      final effect = tester.widget<EffectParamRowFrb>(find.descendant(
+          of: control(0), matching: find.byType(EffectParamRowFrb)));
+      effect.onWrite(effect.effectId, effect.param.id, BridgeEffectValue.float(BridgeScalar.keyframed([
+        BridgeKeyframe(time: comp.timeOfFrame(frame: 12), value: 42,
+            interpIn: const BridgeSideInterp.linear(), interpOut: const BridgeSideInterp.linear()),
+      ])));
+      await tester.pumpAndSettle();
+      List<double> radii() => [
+        for (final c in clips.take(2))
+          ((layer.getClipEffects(clip: c.id, onCompClock: false)
+              .single.getInfo().values.firstWhere((v) => v.value is BridgeEffectValue_Float)
+              .value as BridgeEffectValue_Float).field0 as BridgeScalar_Keyframed).field0.single.value,
+      ];
+      expect(radii(), [42, 42]);
+      expect(times(), [12, 12]);
+      project.undo();
+      expect(radii(), [30, 30]);
+      ui.model.refresh();
+      await tester.pumpAndSettle();
+      Future<void> toggle(BridgeClip clip) async {
+        if (cut) return tapClipChevron(tester, layer, clip);
+        await tester.tap(find.byKey(ValueKey('tl-twirl-seq-${clip.id}')));
+        await tester.pumpAndSettle();
+      }
+      await toggle(clips[1]);
+      expect(lane(0), findsNothing);
+      expect(lane(1), findsNothing);
+      await toggle(clips.first);
+      expect(find.byKey(ValueKey('tl-add-effect-c:${clips.first.id}')), findsOneWidget);
+      await toggle(clips[1]);
+      expect(find.byKey(ValueKey('tl-add-effect-c:${clips.first.id}')), findsNothing);
+      expect(ui.timelineClipIds.value, {for (final c in clips.take(2)) c.id.toString()});
+      await tester.pumpWidget(const SizedBox.shrink());
+      ui.selectTimelineClips({for (final c in clips.take(2)) c.id.toString()},
+          primary: clips[1].id.toString());
+      await tester.pumpWidget(hostPanel(size: const Size(800, 600),
+          state: session.state, uiState: ui,
+          child: const Align(child: SizedBox(width: 350, child: EffectControlsPanelFrb()))));
+      await tester.pumpAndSettle();
+      final field = find.byKey(const ValueKey('tl-tf-positionX'));
+      expect(field, findsOneWidget);
+      List<BridgeScalar> positions() => [
+        for (final c in layer.getClips()) c.placementTransform!.transform.positionX,
+      ];
+      final initial = positions();
+      await tester.drag(field, const Offset(45, 0), kind: PointerDeviceKind.mouse);
+      await tester.pumpAndSettle();
+      final moved = positions();
+      expect(moved.first, isNot(initial.first));
+      expect(moved[1], moved.first);
+      expect(moved.last, initial.last);
+      project.undo();
+      expect(positions(), initial);
       await tester.pumpWidget(const SizedBox.shrink());
     });
   }
