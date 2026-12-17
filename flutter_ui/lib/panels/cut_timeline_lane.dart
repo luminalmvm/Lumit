@@ -337,6 +337,18 @@ class CutTrackPainter extends CustomPainter {
       for (var i = lo; i < hi - 1; i++) {
         final (_, end) = spans[i - lo] ?? (0, 0);
         final (next, _) = spans[i - lo + 1] ?? (0, 0);
+        if (next == end && spans[i - lo] != null && spans[i - lo + 1] != null) {
+          final incoming = track.clips[i + 1];
+          final sound = _isSound(track, incoming);
+          final fraction = sound ? incoming.startExact - incoming.startFrame : 0;
+          final gap = sound ? fraction - (track.clips[i].endExact - track.clips[i].endFrame) : 0;
+          if (gap.abs() * axis.perFrame < .5 &&
+              (end - spans[i - lo]!.$1) * axis.perFrame >= 5 &&
+              (spans[i - lo + 1]!.$2 - next) * axis.perFrame >= 5) {
+            paintClipCut(canvas, axis.xOf(next + fraction), cutClipInset, size.height - cutClipInset,
+                look.m.timeline.ground, look.m.ink, flash: moving ? motion!.seam(incoming) : 0);
+          }
+        }
         if (next >= end || moving && track.clips[i + 1].startFrame >= track.clips[i].endFrame) continue;
         // A dragged clip dropped over a neighbour overwrites it unless Auto
         // crossfade is on, so there is no transition to draw.

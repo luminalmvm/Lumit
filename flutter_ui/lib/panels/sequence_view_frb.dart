@@ -482,6 +482,13 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
       final incoming = ordered[i + 1];
       final (_, outEnd) = _drawnSpan(outgoing);
       final (inStart, _) = _drawnSpan(incoming);
+      if (outEnd == inStart && _place(outgoing).$2 >= 5 && _place(incoming).$2 >= 5) {
+        out.add(Positioned(
+          left: _xOf(inStart) - 1, width: 2, top: _clipInset, bottom: _clipInset,
+          child: IgnorePointer(child: CustomPaint(
+              painter: _CutPainter(t.m.timeline.ground, t.m.ink))),
+        ));
+      }
       if (outEnd <= inStart) continue;
       final left = _xOf(inStart);
       final width = (_xOf(outEnd) - left).clamp(1.0, double.infinity);
@@ -1184,4 +1191,16 @@ class _GraphDividerState extends State<_GraphDivider> {
       ),
     );
   }
+}
+
+class _CutPainter extends CustomPainter {
+  const _CutPainter(this.ground, this.ink);
+  final Color ground, ink;
+
+  @override
+  void paint(Canvas canvas, Size size) =>
+      paintClipCut(canvas, size.width * .5, 0, size.height, ground, ink);
+
+  @override
+  bool shouldRepaint(_CutPainter old) => old.ground != ground || old.ink != ink;
 }
