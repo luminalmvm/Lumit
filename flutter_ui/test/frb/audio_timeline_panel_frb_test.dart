@@ -708,18 +708,19 @@ void main() {
         isNotEmpty);
     final end = layer.getClips().single.endFrame;
     final a = end ~/ 4, b = end ~/ 2;
-    p.uiState.scrubTo(1);
+    p.uiState.scrubTo(b + 1);
     p.uiState.cutTimeSelection.value =
         (comp: comp.internalid, start: a, end: b);
     expect(p.uiState.cutClaim!(), isTrue);
-    expect(p.uiState.playheadFrame.value, a);
+    expect(p.uiState.playheadFrame.value, a + 1);
     expect(layer.getClips().last.endFrame, end - (b - a));
     project.undo();
     await settleFrb(tester);
-    expect(p.uiState.playheadFrame.value, 1);
+    expect(p.uiState.playheadFrame.value, b + 1);
     project.redo();
     await settleFrb(tester);
-    expect(p.uiState.playheadFrame.value, a);
+    expect(p.uiState.playheadFrame.value, a + 1);
+    p.uiState.scrubTo(a);
     await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
     await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
     await tester.sendKeyEvent(LogicalKeyboardKey.keyV);
