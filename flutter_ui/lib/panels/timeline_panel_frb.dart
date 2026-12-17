@@ -1585,7 +1585,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       ui.clearEffectSelection();
       return;
     }
-    final openOwner = !_editorial ? null : _properties.ownerOf(layerId);
+    final openOwner = _properties.ownerOf(layerId);
     final owner = openOwner == null ? null : ui.model.byId(UuidValue.fromString(openOwner), placement: true);
     final clip = owner == null ? ui.cutClip.value
         : (layer: owner.layer, clip: UuidValue.fromString(layerId.substring(2)));
@@ -4124,13 +4124,17 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     final scope = _graphScope == GraphScope.selected &&
             picked.isEmpty &&
             !_retiming &&
-            ui.selectedLayerIds.isNotEmpty
+            (ui.selectedLayerIds.isNotEmpty || ui.timelineClipIds.value.isNotEmpty)
         ? GraphScope.layer
         : _graphScope;
     _graphLayerFallback = scope != _graphScope;
     if (scope == GraphScope.selected) return picked;
+    final selectedClips = ui.timelineClipIds.value;
     final layers = {
       ...ui.selectedLayerIds.map((id) => '$id'),
+      for (final id in selectedClips)
+        if (ui.model.placement(id) case final placed?)
+          placed.entry.layer.internallayerId.toString(),
       for (final path in _selectedProperties)
         if (layerIdOfPath(path) case final id?) id,
     };
@@ -4138,10 +4142,9 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     for (final entry in ui.model.layers) {
       final id = entry.layer.internallayerId.toString();
       if (scope == GraphScope.layer && !layers.contains(id)) continue;
-      final clipPick = ui.cutClip.value;
       final clips = [
         for (final clip in entry.cutInfo?.clips ?? entry.info.clips)
-          if (scope == GraphScope.comp || clipPick?.clip == clip.id) clip,
+          if (scope == GraphScope.comp || selectedClips.contains(clip.id.toString())) clip,
       ];
       final rows = [
         ...layerFoldRows(entry: entry, open: everyFoldPath, hasAudio: ui.model.media.hasAudio(entry)),
@@ -4304,6 +4307,10 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   UuidValue? _shownComp;
 
   void _rememberView(UuidValue? comp) {
+    if (_editorial) {
+      _properties.rememberWindow(comp);
+      return;
+    }
     final position = positionOf(_hLane);
     if (comp == null || position == null) return;
     final extent = position.maxScrollExtent;
@@ -4324,6 +4331,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// here, which they are not by `dispose`.
   @override
   void deactivate() {
+    _properties.rememberKeys();
     _rememberShownView();
     super.deactivate();
   }
@@ -4352,6 +4360,18 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     }
     _rememberView(was);
     if (now == null) return;
+    if (_editorial && !_graph) {
+      final window = ui.cutWindows[now];
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _shownComp != now || _graph) return;
+        if (window != null) _properties.showCutWindow?.call(window.$1, window.$2);
+        final primary = ui.cutClip.value;
+        if (primary != null && _properties.clipOpen(primary.clip)) {
+          _properties.showCutLayer?.call(primary.layer.internallayerId);
+        }
+      });
+      return;
+    }
     final view = ui.compViews[now.toString()];
     if (view == null) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {

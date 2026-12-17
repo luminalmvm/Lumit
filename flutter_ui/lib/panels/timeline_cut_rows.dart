@@ -62,18 +62,32 @@ class TimelineProperties {
   void Function(double, double)? showCutWindow;
   ValueChanged<UuidValue>? showCutLayer;
 
-  void transferWindow(TimelineMode next) {
-    final graph = next == TimelineMode.graph;
-    final scroll = graph ? cutScroll : _panel._hLane;
-    if (scroll == null) return;
+  ({double start, double end})? _window() {
+    final scroll = inGraph ? _panel._hLane : cutScroll;
+    if (scroll == null) return null;
     final position = positionOf(scroll);
-    if (position == null || !position.hasContentDimensions) return;
-    final window = navigatorWindow(
+    if (position == null || !position.hasContentDimensions || position.viewportDimension <= 0) {
+      return null;
+    }
+    return navigatorWindow(
         offset: position.pixels,
         viewport: position.viewportDimension,
         content: position.viewportDimension + position.maxScrollExtent,
         frames: _ui.model.durationFrames,
-        pad: graph ? TimelineAxis.pad : _panel._axisPad);
+        pad: inGraph ? _panel._axisPad : TimelineAxis.pad);
+  }
+
+  void rememberWindow(UuidValue? id) {
+    final window = _window();
+    if (id != null && window != null) {
+      _ui.cutWindows[id] = (window.start, window.end - window.start);
+    }
+  }
+
+  void transferWindow(TimelineMode next) {
+    final graph = next == TimelineMode.graph;
+    final window = _window();
+    if (window == null) return;
     final comp = _ui.selectedComp;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!_panel.mounted || _panel._mode != next || _ui.selectedComp != comp) {
@@ -106,7 +120,7 @@ class TimelineProperties {
     for (final entry in _byLayer(_disclosed).entries) {
       final previous = entry.value;
       final next = selected[entry.key] ?? const <String>{};
-      if (next.isEmpty && previous.length == 1) continue;
+      if (next.isEmpty && ids.isEmpty && previous.length == 1) continue;
       final reveal = _clipReveals[previous.first];
       final manual = previous.any(_panel._open.contains);
       if (setEquals(previous, next)) continue;
@@ -150,7 +164,17 @@ class TimelineProperties {
   List<BridgeLayerEntry>? _clipLayers;
   Set<String> _clipPaths = {};
   Map<String, List<BridgeClip>> _openedClips = {};
-  final _clipReveals = <String, _ClipReveal>{};
+  late final _clipReveals = {
+    for (final path in _ui.keyedClips)
+      path: _ClipReveal(RevealFilter.keyframed),
+  };
+
+  void rememberKeys() {
+    _ui.keyedClips
+      ..clear()
+      ..addAll(_clipReveals.keys.where(
+          (path) => _clipReveals[path]?.filter == RevealFilter.keyframed));
+  }
 
   Map<String, ClipRevealRows> get clipReveal => {
         for (final item in _clipReveals.entries) item.key: item.value.rows,
@@ -370,6 +394,9 @@ class TimelineProperties {
     final path = clipFoldPrefix(id);
     holdHeader?.call(layer, null);
     final opening = !clipOpen(id);
+    if (opening && entry != null) {
+      _ui.selectTimelineClip(entry.layer, id);
+    }
     for (final old in _byLayer(_disclosed)[layer] ?? const <String>{}) {
       _forgetRoot(old);
     }

@@ -329,18 +329,18 @@ void main() {
     final otherId = otherClip.id.toString();
     expect(timeline.placement(otherId)!.clip.controlsLoaded, isFalse);
     await tapClipChevron(tester, otherLayer, otherClip);
-    expect(ui.cutClip.value?.clip, last.id);
+    expect(ui.cutClip.value?.clip, otherClip.id);
     final beforeSwitch = timeline.placement(otherId)!.clip;
     expect(beforeSwitch.controlsLoaded, isTrue);
     expect(beforeSwitch.effects.single.values.map((v) => (v.id, v.value)),
         otherLayer.getClips().single.effects.single.values.map((v) => (v.id, v.value)));
     await tapClipChevron(tester, otherLayer, otherClip);
     await selectBody(otherLayer, otherClip);
-    expect(keyed(clipRack), findsOneWidget);
+    expect(keyed(clipRack), findsNothing);
     expect(keyed('tl-add-effect-c:${otherClip.id}'), findsNothing);
     await selectBody(layer, last);
     await tapClipChevron(tester, layer, first);
-    expect(ui.cutClip.value?.clip, last.id);
+    expect(ui.cutClip.value?.clip, first.id);
     expect(keyed('tl-add-effect-c:${first.id}'), findsOneWidget);
     expect(keyed(clipRack), findsNothing);
     await selectBody(layer, first);

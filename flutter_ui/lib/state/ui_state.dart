@@ -5176,6 +5176,8 @@ class LumitUiState extends ChangeNotifier {
   final ValueNotifier<int> presetsChanged = ValueNotifier(0);
 
   final Set<String> sequenceOpen = {};
+  final keyedClips = <String>{};
+  final cutWindows = <UuidValue, (double, double)>{};
 
   /// Height of each Sequence layer's speed envelope. Absent or zero is hidden.
   final Map<String, double> sequenceGraph = {};
@@ -6475,6 +6477,8 @@ class LumitUiState extends ChangeNotifier {
       // After the unfronting, not before it: letting go of a comp writes down
       // where it was, and that note belongs to the project just closed.
       compViews.clear();
+      cutWindows.clear();
+      keyedClips.clear();
       folds.clear();
 
       final path = project?.path();

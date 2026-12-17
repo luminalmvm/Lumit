@@ -930,6 +930,11 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       final targets = [for (final p in placements) (layer: p.entry.layer, clip: p.clip.id)];
       final copies = _clipCopies(ui, placements);
       final layers = {for (final p in placements) p.clip.id: p.entry.layer};
+      final audio = placements.where((p) => p.entry.info.kind == BridgeLayerKind.audio).length;
+      final picture = placements.length - audio;
+      final title = audio == 0 || picture == 0
+          ? l10n.effectsSelectedClips(placements.length)
+          : '$picture ${l10n.fxPicture} · $audio ${l10n.fxAudio}';
       final height = ThemeScope.of(context).theme.density.laneRow;
       final controls = <Widget>[];
       for (final kind in [BridgeLayerKind.sequence, BridgeLayerKind.audio]) {
@@ -955,7 +960,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
       final start = ui.model.startFrame;
       void add(String name) => addEffectsToTargets(context.read<LumitState>(), ui, targets, name);
       return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-        _Header(layerName: l10n.effectsSelectedClips(placements.length), onAdd: add,
+        _Header(layerName: title, onAdd: add,
             onMenu: (at) => _showStackMenu(context, at, effects: const [], onAdd: add)),
         Expanded(child: ListView.builder(itemCount: controls.length + placements.length + (copies.isEmpty ? 0 : 1),
             itemBuilder: (context, index) {
