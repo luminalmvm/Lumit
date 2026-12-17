@@ -37,6 +37,11 @@ impl Edit<'_> {
         if !ripple && gone == 0 {
             return Err(BridgeCutResult::Nothing.into());
         }
+        self.fade_cuts(rows, &edges);
+        Ok(())
+    }
+
+    pub(in crate::api::cut) fn fade_cuts(&mut self, rows: Vec<usize>, edges: &[Rational]) {
         // Only on sound rows: on a picture row a fade fades the picture.
         let click = anti_click();
         for r in rows {
@@ -53,7 +58,6 @@ impl Edit<'_> {
                 }
             }
         }
-        Ok(())
     }
 
     /// What every unlocked row holds under `spans`, as copied clips laid one

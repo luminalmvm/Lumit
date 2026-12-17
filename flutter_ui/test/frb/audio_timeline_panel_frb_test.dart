@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'dart:ui' show PictureRecorder, ImageByteFormat;
 
 import 'package:flutter/foundation.dart';
@@ -320,6 +321,42 @@ void main() {
     await settleFrb(tester, minRounds: 8);
     return (ui: p.uiState, top: layers.first, bottom: layers.last, wav: wav);
   }
+
+  test('silence cuts use the preview once and leave unrelated audio intact', () async {
+    final session = freshProject();
+    final project = session.state.project!;
+    final comp = project.newComposition(name: 'Dialogue');
+    final file = File(toneWavFile());
+    final samples = file.readAsBytesSync();
+    samples.fillRange(44 + 1600, 44 + 6400, 0);
+    file.writeAsBytesSync(samples);
+    final voice = project.importFootage(path: file.path);
+    final music = project.importFootage(path: toneWavFile());
+    comp.addFootageLayer(footage: music, asSequence: true);
+    comp.addFootageLayer(footage: voice, asSequence: true);
+    final tracks = comp.getLayers();
+    final dialogue = tracks.first;
+    final original = dialogue.getClips().single;
+    final other = tracks.last.getClips().single;
+    final scan = await comp.scanSilence(clips: [original.id]);
+    expect(await scan.advance(), 1);
+    expect(await scan.preview(thresholdDb: -40, minimum: original.endFrame,
+        before: 0, after: 0), isEmpty);
+    final cut = (await scan.preview(thresholdDb: -40, minimum: 2,
+        before: 1, after: 1)).single;
+    expect(dialogue.getClips().single.id, original.id);
+    expect(await scan.apply(), BridgeCutResult.done);
+    final pieces = dialogue.getClips();
+    expect(pieces, hasLength(2));
+    expect(pieces.first.endFrame, cut.startFrame);
+    expect(pieces.last.startFrame, cut.startFrame);
+    expect(pieces.last.endFrame, original.endFrame - cut.endFrame + cut.startFrame);
+    expect(tracks.last.getClips().single.id, other.id);
+    expect(await scan.apply(), BridgeCutResult.stale);
+    project.undo();
+    expect(dialogue.getClips().single.id, original.id);
+    expect(dialogue.getClips().single.endFrame, original.endFrame);
+  });
 
   testWidgets('a source and its marks stay beside the programme across workspaces', (tester) async {
     final session = freshProject();

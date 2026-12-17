@@ -47,6 +47,7 @@ pub mod recording;
 mod ripple;
 mod rows;
 pub mod selection;
+pub mod silence;
 mod solids;
 mod streams;
 mod takes;

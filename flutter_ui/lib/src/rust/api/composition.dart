@@ -22,6 +22,7 @@ import 'cut/place/graphics/native.dart';
 import 'cut/place/timeline.dart';
 import 'cut/recording.dart';
 import 'cut/selection.dart';
+import 'cut/silence.dart';
 import 'cut/transcript.dart';
 import 'effect.dart';
 import 'effect/dynamic_side.dart';
@@ -3465,6 +3466,10 @@ class CompositionReference {
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceSaveTemplate(
               that: this, name: name, group: group, packFonts: packFonts);
+
+  Future<SilenceScan> scanSilence({required List<UuidValue> clips}) =>
+      BridgeLib.instance.api.crateApiCompositionCompositionReferenceScanSilence(
+          that: this, clips: clips);
 
   /// Set this composition's background colour — one op, one undo step. A
   /// document edit that reaches the export, unlike the Viewer's preview-only
