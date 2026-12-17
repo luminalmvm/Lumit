@@ -1329,7 +1329,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// Shift+click range runs along. Rebuilt by every build.
   List<String> _visiblePropertyPaths = const [];
 
-  Map<String, int> _visibleKeyCounts = const {};
+  Map<String, ({int count, bool Function(int) visible})> _visibleKeyIndices = const {};
   final _sharedPaths = <String, List<String>>{};
 
   void _indexSharedLanes(List<LayerRow> rows) {
@@ -1345,12 +1345,27 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     // *name* can take its keys with it without walking the model again from a
     // callback that has no rows to hand. Read off the same rows the lanes draw
     // from, so the two cannot disagree about how many keys a row has.
-    _visibleKeyCounts = {
+    final fps = _ui!.model.heldFps;
+    ({int count, bool Function(int) visible}) indices(LayerRow layer, LayerFoldRow row) {
+      final keys = layer.keysOf(row);
+      final range = layer.rangeOf(row);
+      return (count: keys.length, visible: (int i) => i >= 0 && i < keys.length &&
+          (range == null || range.visible(laneKeyFrame(keys[i], fps))));
+    }
+    _visibleKeyIndices = {
       for (final layer in rows)
         for (final row in layer.laneRows)
           if (row is! FoldWaveformRow)
-            layer.pathOf(row): layer.keysOf(row).length,
+            layer.pathOf(row): indices(layer, row),
     };
+    if (!_graph && _laneKeySelection.isNotEmpty) {
+      _laneKeySelection.removeWhere((key) {
+        final split = key.lastIndexOf('#');
+        if (split < 0 || !key.startsWith('c:')) return false;
+        final indices = _visibleKeyIndices[key.substring(0, split)];
+        return indices != null && !indices.visible(int.tryParse(key.substring(split + 1)) ?? -1);
+      });
+    }
     _sharedPaths.clear();
     for (final layer in rows) {
       for (final parts in layer.shared.values) {
@@ -1369,7 +1384,9 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// a selection made from a name and one made from a box are the same thing.
   Set<String> _keysOfProperty(String path) => {
         for (final part in _sharedPaths[path] ?? [path])
-          for (var i = 0; i < (_visibleKeyCounts[part] ?? 0); i++) '$part#$i',
+          if (_visibleKeyIndices[part] case final indices?)
+            for (var i = 0; i < indices.count; i++)
+              if (indices.visible(i)) '$part#$i',
       };
 
   /// Select [path] by click: plain replaces, Ctrl toggles, Shift extends from
@@ -2375,6 +2392,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     if (_editorial) {
       _ui!.cutCurveRequest.addListener(_onSelectPropertyRequested);
     }
+    _ui!.outsideKeys.addListener(_foldExtrasReady);
     _ui!.timelineClipIds.addListener(_properties.followClip);
     if (_ui!.selectPropertyRequest.value != null || _editorial && _ui!.cutCurveRequest.value != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _onSelectPropertyRequested());
@@ -3861,6 +3879,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     _ui?.selectedProperties.removeListener(_followArtworkProperty);
     _ui?.timelineClipIds.removeListener(_followArtworkClip);
     _ui?.cutCurveRequest.removeListener(_onSelectPropertyRequested);
+    _ui?.outsideKeys.removeListener(_foldExtrasReady);
     _ui?.timelineClipIds.removeListener(_properties.followClip);
     if (_ui?.deleteClaim == _claimDelete) _ui!.deleteClaim = _priorDeleteClaim;
     if (_ui?.copyClaim == _claimCopy) _ui!.copyClaim = _priorCopyClaim;
@@ -4781,6 +4800,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     _properties.refreshArtworkReveals();
     final rows = layerRows(
         layers: layers,
+        outsideKeys: ui.outsideKeys.value,
         cutClips: _properties.openedClips,
         clipArtwork: _clipBindingFor,
         cutClipReveal: _properties.clipReveal,

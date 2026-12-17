@@ -690,7 +690,14 @@ class LaneKeysPainter extends CustomPainter {
   /// drawn as a ring round the key's mark. Empty outside a shared project.
   final List<(int, Color, int)> rings;
 
+  final Set<int> hidden;
+  final Set<int> outside;
+  final (num, num)? edges;
+
   const LaneKeysPainter({
+    this.hidden = const {},
+    this.outside = const {},
+    this.edges,
     required this.frames,
     required this.selected,
     required this.axis,
@@ -724,9 +731,27 @@ class LaneKeysPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = corner * 2
       ..strokeJoin = StrokeJoin.round;
+    final ghost = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.3
+      ..color = colour.withValues(alpha: 0.65);
+    if (edges case final span? when outside.length > hidden.length) {
+      final line = Paint()..color = colour.withValues(alpha: 0.35);
+      void trace(double start, double end) {
+        final a = axis.xOf(start).clamp(clip.left, clip.right);
+        final b = axis.xOf(end).clamp(clip.left, clip.right);
+        for (var x = a; x < b; x += 6) {
+          canvas.drawLine(Offset(x, mid), Offset((x + 3).clamp(a, b), mid), line);
+        }
+      }
+      final times = outside.where((i) => !hidden.contains(i)).map((i) => frames[i]);
+      trace(times.reduce((a, b) => a < b ? a : b), span.$1.toDouble());
+      trace(span.$2.toDouble(), times.reduce((a, b) => a > b ? a : b));
+    }
     var lastX = double.negativeInfinity;
     var lastShape = (KeyShape.diamond, KeyShape.diamond);
     for (var i = 0; i < frames.length; i++) {
+      if (hidden.contains(i)) continue;
       final x = axis.xOf(frames[i]);
       if (x < clip.left - reach || x > clip.right + reach) continue;
       final state = selected.contains(i)
@@ -750,6 +775,11 @@ class LaneKeysPainter extends CustomPainter {
       // One path, one call: two anti-aliased halves meeting on the centre line
       // left a seam down the middle of every mark (§5).
       final mark = keyMarkPath((into, out), x, mid, half - corner * 1.4142);
+      if (outside.contains(i)) {
+        canvas.drawPath(mark, ghost..color = state.color.withValues(
+            alpha: identical(state, plain) ? 0.65 : 1));
+        continue;
+      }
       canvas.drawPath(mark, state);
       if (corner > 0) {
         canvas.drawPath(mark, round..color = state.color);
@@ -760,7 +790,7 @@ class LaneKeysPainter extends CustomPainter {
       ..style = PaintingStyle.stroke
       ..strokeWidth = 1.5;
     for (final (index, colour, inside) in rings) {
-      if (index < 0 || index >= frames.length) continue;
+      if (index < 0 || index >= frames.length || hidden.contains(index)) continue;
       final x = axis.xOf(frames[index]);
       final far = half + 3 + 3.0 * inside;
       if (x < clip.left - far || x > clip.right + far) continue;
@@ -779,6 +809,7 @@ class LaneKeysPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(LaneKeysPainter old) =>
+      edges != old.edges || !setEquals(hidden, old.hidden) || !setEquals(outside, old.outside) ||
       !listEquals(old.frames, frames) ||
       !setEquals(old.selected, selected) ||
       old.colour != colour ||

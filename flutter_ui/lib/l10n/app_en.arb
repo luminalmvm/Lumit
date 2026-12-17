@@ -2239,6 +2239,14 @@
   "@effectControlsNoLayer": {
     "description": "Empty-state line in the Effect controls panel when no layer is selected."
   },
+  "showOutsideClipKeys": "Show keyframes outside this clip",
+  "@showOutsideClipKeys": {
+    "description": "Tooltip on a property lane with animation beyond either end of the clip."
+  },
+  "hideOutsideClipKeys": "Hide keyframes outside this clip",
+  "@hideOutsideClipKeys": {
+    "description": "Tooltip for returning to the visible part of a clip's animation."
+  },
   "tipShowKeyStrip": "Show keyframes",
   "@tipShowKeyStrip": {
     "description": "Tooltip on the Effect controls header button that shows the keyframe strip beside the parameter rows."

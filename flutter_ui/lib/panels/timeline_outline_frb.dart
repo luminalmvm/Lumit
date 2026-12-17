@@ -927,13 +927,15 @@ Widget timelinePropertyRow({
     final local = artwork?.placement.layerPath(path) ?? path;
     String programme(String key) =>
         artwork?.placement.propertyPath(key) ?? key;
-    return Listener(
+    return Builder(builder: (context) => Listener(
       onPointerDown: (event) {
         onPointerDown(event);
-        if (event.buttons == kPrimaryMouseButton && artwork != null &&
-            !artwork.ui.timelineClipIds.value.contains(artwork.target.clip.toString())) {
-          artwork.ui.selectTimelineClip(
-              artwork.target.layer, artwork.target.clip);
+        final clip = artwork?.placement.clip ?? owner.rangeOf(row)?.clip;
+        if (event.buttons == kPrimaryMouseButton && clip != null) {
+          final ui = artwork?.ui ?? context.read<LumitUiState>();
+          if (!ui.timelineClipIds.value.contains(clip.id.toString())) {
+            ui.selectTimelineClip(owner.entry.layer, clip.id);
+          }
         }
       },
       child: FoldRow(
@@ -974,7 +976,7 @@ Widget timelinePropertyRow({
         locked: outside || owner.entry.info.switches.locked ||
             artwork?.info.switches.locked == true,
       ),
-    );
+    ));
   }
 
   if (!owner.shared.containsKey(row)) return controls(row, playheadFrame);

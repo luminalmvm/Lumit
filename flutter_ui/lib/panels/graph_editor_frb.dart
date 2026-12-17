@@ -51,7 +51,9 @@ import 'timeline_extras_frb.dart';
 import 'timeline_key_lane_frb.dart'
     show channelKeyMenuRows, dynamicEaseMenuRows, keyMenuWidth;
 import 'timeline_snap.dart';
+import 'dart:ui' show ClipOp;
 import 'graph_channels.dart';
+import 'timeline_metrics_frb.dart' show ClipKeyRange;
 import 'graph_samples.dart';
 import 'graph_clipboard.dart';
 import 'graph_edits.dart';
@@ -3566,6 +3568,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
     for (final channel in _channels) {
       final keys = channel.keys;
       final preview = _shownKeys(channel);
+      final clip = channel.artwork?.target.clip ?? channel.clip;
       for (final i in _keyIndices(channel)) {
         final id = '${channel.id}#$i';
         final chosen = widget.selectedKeys.contains(id);
@@ -3699,6 +3702,7 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                     child: CustomPaint(
                       painter: KeyGlyphPainter(
                         key_: keys[i],
+                        outside: clip != null && !ClipKeyRange(clip, true).inside(keyFrame(preview[i], widget.fps)),
                         // Selected is `text_primary` — the one colour
                         // selection speaks in. Not the accent: its jobs are
                         // the playhead, the one filled button and the active
@@ -3927,7 +3931,17 @@ class _GraphPainter extends CustomPainter {
     final left = math.max(bounds.left, viewportLeft - viewportWidth);
     final right = math.min(bounds.right, viewportLeft + 2 * viewportWidth);
     if (right <= left) return;
-    if (channels.isNotEmpty) _paintGrid(canvas, size);
+    if (channels.isNotEmpty) {
+      _paintGrid(canvas, size);
+      final clip = channels.first.artwork?.target.clip ?? channels.first.clip;
+      if (clip != null && channels.every((c) => (c.artwork?.target.clip ?? c.clip)?.id == clip.id)) {
+        final shade = Paint()..color = grid.withValues(alpha: 0.16);
+        final start = axis.xOf(clip.startFrame.toDouble()).clamp(left, right);
+        final end = axis.xOf(clip.endFrame.toDouble()).clamp(left, right);
+        canvas.drawRect(Rect.fromLTRB(left, 0, start, size.height), shade);
+        canvas.drawRect(Rect.fromLTRB(end, 0, right, size.height), shade);
+      }
+    }
     _paintGuides(canvas, size);
     final f = fps <= 0 ? 1.0 : fps;
     const step = 2.5;
@@ -3954,10 +3968,24 @@ class _GraphPainter extends CustomPainter {
 
       final read = samples.curve(channel, keys, chLens, envelope: envelope);
       if (read == null) continue;
+      final clip = channel.artwork?.target.clip ?? channel.clip;
+      final startX = clip == null ? left : axis.xOf(clip.startFrame.toDouble());
+      final endX = clip == null ? right : axis.xOf(clip.endFrame.toDouble());
       if (!channel.needsSamples && !channel.followsRetime && keys.length < 2) {
         final value = keys.isEmpty ? channel.staticValue : keys.first.value;
         final y = _yOf(chLens == GraphLens.value ? value : 0, range, size);
-        _flat(canvas, y, size, paint, dashed[c]);
+        if (clip == null || dashed[c]) {
+          _flat(canvas, y, size, paint, dashed[c]);
+        } else {
+          canvas.save();
+          canvas.clipRect(Rect.fromLTRB(startX, 0, endX, size.height));
+          _flat(canvas, y, size, paint, false);
+          canvas.restore();
+          canvas.save();
+          canvas.clipRect(Rect.fromLTRB(startX, 0, endX, size.height), clipOp: ClipOp.difference);
+          _flat(canvas, y, size, paint, true);
+          canvas.restore();
+        }
         continue;
       }
       final path = Path();
@@ -3970,7 +3998,7 @@ class _GraphPainter extends CustomPainter {
       for (var x = from; x <= to; x += step) {
         final seconds = axis.frameAtExact(x) / f;
         final point = Offset(x, _yOf(read(seconds), range, size));
-        if (first || (dashed[c] && (x / 6).floor().isOdd)) {
+        if (first || ((dashed[c] || x < startX || x >= endX) && (x / 6).floor().isOdd)) {
           path.moveTo(x, point.dy);
           first = false;
         } else {

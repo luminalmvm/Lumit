@@ -12,7 +12,9 @@ class KeyGlyphPainter extends CustomPainter {
   final BridgeKeyframe key_;
   final Color colour;
   final bool speedDot;
+  final bool outside;
   const KeyGlyphPainter({
+    this.outside = false,
     required this.key_,
     required this.colour,
     required this.speedDot,
@@ -21,6 +23,7 @@ class KeyGlyphPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final paint = Paint()..color = colour;
+    if (outside) paint.style = PaintingStyle.stroke;
     final half = size.width / 2;
     // An automatic side is an eased side: it has a tangent, so its key is a
     // circle like any other eased one.
@@ -52,6 +55,7 @@ class KeyGlyphPainter extends CustomPainter {
   @override
   bool shouldRepaint(KeyGlyphPainter old) =>
       old.colour != colour ||
+      old.outside != outside ||
       old.speedDot != speedDot ||
       old.key_.interpIn != key_.interpIn ||
       old.key_.interpOut != key_.interpOut;

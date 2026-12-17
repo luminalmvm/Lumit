@@ -91,6 +91,8 @@ import 'fx_section.dart';
 import 'layer_fold_frb.dart'
     show
         asOneUndoStep,
+        effectValueKeys,
+        laneKeyFrame,
         clipFoldPrefix,
         effectPath,
         groupFoldPrefix,
@@ -101,7 +103,7 @@ import 'layer_fold_frb.dart'
         transformPath;
 import '../widgets/share_marks.dart';
 import 'timeline_extras_frb.dart' show DoubleTap, showMenuAt;
-import 'timeline_metrics_frb.dart' show dimmedIf, commonClipProperties;
+import 'timeline_metrics_frb.dart' show dimmedIf, commonClipProperties, ClipKeyRange;
 import 'timeline_outline_frb.dart' show timelinePropertyRow;
 import '../state/timeline_columns.dart' show ValueColumn, renderGroupWidth;
 import 'transform_rows_frb.dart';
@@ -1095,16 +1097,27 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
   ) {
     final ui = Provider.of<LumitUiState>(context, listen: false);
     return ListenableBuilder(
-      listenable: ui.model,
+      listenable: Listenable.merge([ui.model, ui.outsideKeys]),
       builder: (context, _) {
         final entry = ui.model.byId(layer.internallayerId, placement: true);
         final clip = entry?.info.clips.where((c) => c.id == clipId).firstOrNull;
         if (entry == null || clip == null) return const SizedBox.shrink();
         final stack = _clipRead.read((entry: entry, clip: clip));
         final applied = stack.where((fx) => clip.isAppliedEffect(fx.id)).toList();
-        final first = clip.startFrame.toInt();
-        final length = clip.endFrame.toInt() - first;
-        final span = (first, length < 1 ? 1 : length);
+        final range = ClipKeyRange(clip, ui.outsideKeys.value == clip.id);
+        var first = clip.startFrame.toInt();
+        var end = clip.endFrame.toInt();
+        if (range.revealed) {
+          for (final effect in stack) {
+            for (final param in effect.values) {
+              for (final key in effectValueKeys(param.value)) {
+                final frame = laneKeyFrame(key, ui.model.heldFps);
+                if (frame < first) first = frame.floor() - 1;
+                if (frame >= end) end = frame.ceil() + 1;
+              }
+            }
+          }
+        }
         void changed() {
           Provider.of<LumitState>(context, listen: false)
               .notifyDocumentChanged();
@@ -1158,8 +1171,10 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
               // The keyframe strip spans the clip, and the keys cross on the
               // comp's clock, so its lanes need no offset.
               child: FxKeyStripHost(
-                spanStart: span.$1,
-                spanFrames: span.$2,
+                key: ValueKey(clip.id),
+                range: range,
+                spanStart: first,
+                spanFrames: end > first ? end - first : 1,
                 child: DragTarget<EffectDragData>(
                 onAcceptWithDetails: (details) async {
                   await details.data.landOn(layer,

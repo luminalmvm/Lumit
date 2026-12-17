@@ -3345,6 +3345,11 @@ class LumitUiState extends ChangeNotifier {
       final focused = cutClip.value?.clip;
       model.showControls(_timelineSelection, {if (focused != null) focused});
     });
+    timelineClipIds.addListener(() {
+      if (!timelineClipIds.value.contains(outsideKeys.value?.toString())) {
+        outsideKeys.value = null;
+      }
+    });
     cutClip.addListener(_followEffectSubject);
     selectedLayers.addListener(_noteClickOrder);
     this.workspace.presetApplied.addListener(_onPresetApplied);
@@ -3946,6 +3951,7 @@ class LumitUiState extends ChangeNotifier {
     alignRequest.dispose();
     viewerCameraRequest.dispose();
     panelSearchRequest.dispose();
+    outsideKeys.dispose();
     selectAllRequest.dispose();
     super.dispose();
   }
@@ -3971,6 +3977,8 @@ class LumitUiState extends ChangeNotifier {
 
   /// What is twirled open or shut in the Timeline and Effect Controls. Saved
   /// like [compViews], so a project reopens folded as it was.
+  final outsideKeys = ValueNotifier<UuidValue?>(null);
+
   final PanelFolds folds = PanelFolds();
 
   /// Write down part of where the user is in a comp. Fields left null keep

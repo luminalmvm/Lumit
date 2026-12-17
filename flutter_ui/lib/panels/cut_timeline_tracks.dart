@@ -99,7 +99,7 @@ class CutTrack {
           if (clip.retimed) ...?keysOfScalar(clip.retime!),
           for (final effect in clip.effects)
             for (final param in effect.values) ...effectValueKeys(param.value),
-        ], fps));
+        ], fps).where((frame) => frame >= 0 && frame < clip.endFrame - clip.startFrame).toList());
   }
 
   static final _main = Expando<CutTrack>();

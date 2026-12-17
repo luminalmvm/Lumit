@@ -183,7 +183,7 @@ List<SnapTarget> timelineSnapTargets({
           for (final row in layer.groupFoldRows)
             (
               rowId: layer.pathOf(row),
-              frames: layer.keysOf(row).map((k) => laneKeyFrame(k, fps)),
+              frames: layer.visibleFrames(row, fps),
             ),
         for (final layer in rows)
           for (final row in layer.laneRows)
@@ -193,7 +193,7 @@ List<SnapTarget> timelineSnapTargets({
               // has thousands of keys on each of seven lanes, and a list of
               // them per lane is a rebuild's worth of allocation handed to a
               // set that keeps one target a frame anyway.
-              frames: layer.keysOf(row).map((k) => laneKeyFrame(k, fps)),
+              frames: layer.visibleFrames(row, fps),
             ),
       ],
       playheadFrame: playhead.value,
@@ -440,7 +440,7 @@ class LayerArea extends StatelessWidget {
     this.snapInto,
   });
 
-  Iterable<(LayerRow, LayerFoldRow, double)> get _propertyRows sync* {
+  Iterable<(LayerRow, LayerFoldRow, double)> _propertyRows({double? frame}) sync* {
     var y = 0.0;
     for (final layer in rows) {
       var top = y + layer.rowHeight;
@@ -451,7 +451,11 @@ class LayerArea extends StatelessWidget {
       if (layer.bodyDrawn) {
         top = y + layer.propertiesTop;
         for (final row in layer.drawnRows) {
-          for (final part in layer.members(row)) {
+          if (frame == null) {
+            for (final part in layer.members(row)) {
+              yield (layer, part, top);
+            }
+          } else if (layer.atFrame(row, frame) case final part?) {
             yield (layer, part, top);
           }
           top += layer.rowHeight;
@@ -463,12 +467,15 @@ class LayerArea extends StatelessWidget {
 
   Set<String> _keysIn(Rect rect) {
     final caught = <String>{};
-    for (final (layer, row, top) in _propertyRows) {
+    for (final (layer, row, top) in _propertyRows()) {
       if (top > rect.bottom) break;
       if (top + layer.rowHeight < rect.top) continue;
       final keys = layer.keysOf(row);
+      final range = layer.rangeOf(row);
       for (var i = 0; i < keys.length; i++) {
-        final x = axis.xOf(laneKeyFrame(keys[i], fps));
+        final frame = laneKeyFrame(keys[i], fps);
+        if (range?.visible(frame) == false) continue;
+        final x = axis.xOf(frame);
         if (x >= rect.left && x <= rect.right) {
           caught.add('${layer.pathOf(row)}#$i');
         }
@@ -478,14 +485,9 @@ class LayerArea extends StatelessWidget {
   }
 
   ({LayerRow layer, LayerFoldRow row, String rowId})? _rowAt(double y, double x) {
-    for (final (layer, row, top) in _propertyRows) {
+    for (final (layer, row, top) in _propertyRows(frame: axis.frameAtExact(x))) {
       if (y < top) break;
       if (y < top + layer.rowHeight) {
-        final clip = layer.presentation[row]?.clip;
-        if (clip != null) {
-          final frame = axis.frameAtExact(x);
-          if (frame < clip.startFrame || frame >= clip.endFrame) continue;
-        }
         if (layer.keysOf(row).isEmpty) return null;
         return (layer: layer, row: row, rowId: layer.pathOf(row));
       }
@@ -611,7 +613,7 @@ class LayerArea extends StatelessWidget {
 
   List<SelectedKey> _keyPlaces(bool Function(String id) held) {
     final out = <SelectedKey>[];
-    for (final (layer, row, top) in _propertyRows) {
+    for (final (layer, row, top) in _propertyRows()) {
       final rowId = layer.pathOf(row);
       final keys = layer.keysOf(row);
       final artwork = layer.artwork[row]?.placement;
@@ -1395,13 +1397,13 @@ class LayerArea extends StatelessWidget {
     // A shut heading draws the keys of what it holds,
     // as a shut layer's bar does.
     if (row is FoldGroupRow) {
-      final keys = keysOfRows(row.inside);
+      final keys = owner?.summaryOf(row, fps) ?? keysOfRows(row.inside);
       if (keys.isEmpty) return null;
       return ValueListenableBuilder<BarDragPreview?>(
         valueListenable: dragPreview,
         builder: (context, preview, _) => KeySummary(
           key: ValueKey<String>('tl-key-summary-$rowId'),
-          keys: owner?.keysOnProgramme(row, keys) ?? keys,
+          keys: keys,
           fps: fps,
           shift: keyShiftOf(preview, id),
           axis: axis,
@@ -1447,6 +1449,7 @@ class LayerArea extends StatelessWidget {
         entry: artwork?.entry ?? entry,
         row: row,
         rowId: rowId,
+        range: owner?.rangeOf(row),
         keys: rowKeys,
         axis: axis,
         fps: fps,
