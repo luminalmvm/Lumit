@@ -107,6 +107,7 @@ import 'cut_timeline_lane.dart';
 import 'timeline_panel_frb.dart' show TimelineEditorState, TimelineProperties;
 import 'cut_silence.dart';
 import 'cut_timeline_tracks.dart';
+import 'cut_edit_motion.dart';
 import 'cut_track_panes.dart';
 import 'cut_pan_crop.dart' show showCutPanCrop;
 import 'cut_track_mix.dart';
@@ -284,6 +285,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   int _pictureCount = 0;
   ({double video, double audio}) _trackHeights = (video: 0, audio: 0);
 
+  late final CutEditMotion _edits;
+  bool _previewed = false;
   late final AnimationController _settle;
   ({String track, double from})? _settling;
 
@@ -464,6 +467,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _escapeRelease = EscapeLadder.register(EscapeRung.selection, _escapeClaim);
     _zoomMotion = SmoothZoom(vsync: this, initial: 1, min: 1, max: 64)
       ..addListener(_onZoomTick);
+    _edits = CutEditMotion(this);
     _settle = AnimationController(vsync: this)
       ..addListener(() {
         if (mounted) setState(() {});
@@ -509,6 +513,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
 
   void _syncWaveMotion() {
     final playing = _ui?.playing.value ?? false;
+    if (playing) _edits.finish();
     _sourceWaves.paused = playing;
     _sourceWaves.animate = _waveMotion && !playing;
     _strips.animate = _waveMotion && !playing;
@@ -531,6 +536,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _ui?.playheadFrame.removeListener(_onPlayheadChanged);
     _ui?.playing.removeListener(_syncWaveMotion);
     _releaseKeys();
+    _edits.clock.dispose();
     _settle.dispose();
     _strips.dispose();
     if (widget.audio) _master.dispose();
@@ -1518,6 +1524,15 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       });
     }
     final previous = comp == _tracksComp ? _tracks : const <CutTrack>[];
+    final animate = !_previewed && !_ui!.playing.value && revision != _tracksRevision &&
+        previous.isNotEmpty && _tops.length == previous.length + 1 && _laneViewport > 0 &&
+        _laneHeight > 0 && _laneAxis.perFrame > 0 && _motion?.makeWay.isStill == false;
+    _previewed = false;
+    final visible = [
+      if (animate)
+        for (final (first, last) in _panes(_laneHeight).map(_visibleRows))
+          ...previous.getRange(first, last),
+    ];
     _tracksRevision = revision;
     _audioGeneration = model.media.generation;
     _tracksComp = comp;
@@ -1538,6 +1553,10 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     if (widget.audio) {
       _mix.keep({null, for (final track in all) if (track.bus) track.entry.layer.internallayerId});
     }
+    final left = _hLane.hasClients ? _hLane.offset : 0.0;
+    _edits.update(animate ? _motion!.makeWay : MotionSpec.still, visible, _tracks,
+        animate ? _laneAxis.frameAtExact(left).floor() : 0,
+        animate ? _laneAxis.frameAtExact(left + _laneViewport).ceil() : 0, _laneViewport, _ui!.editSeek);
     _moveRows = CutMoveRows(_tracks, allTracks: _tracks.length == all.length ? null : all);
     final of = _trackOfClip = CutTrackIndex(model.placements, _tracks);
     _soundOnPicture = model.placements.soundOnPicture(model.media.audioOnly);
@@ -2041,6 +2060,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   /// recogniser: the lanes sit inside two scroll views, which would win the
   /// arena from one.
   void _down(PointerDownEvent event, LumitUiState ui, {bool? handle}) {
+    _edits.finish();
     if (event.buttons == kMiddleMouseButton) return;
     _propertyRows?.leaveProperties();
     if (_press != null) return;
@@ -2546,7 +2566,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final resizing = _resize != null;
     final range = _rangePreview.value;
     final commit = _marquee.active || _escape.end();
+    _previewed = commit && _drag.value != null;
     clipPreview.finish(commit: commit);
+    if (_ui!.model.heldRevision == _tracksRevision) _previewed = false;
     _clearDrag();
     if (!commit) return;
     if (ranging && !held.moved) {
@@ -5267,6 +5289,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                   final spectral = _spectralTracks.contains(track.id) &&
                                       height >= audioClipHeader * 2 + cutClipInset * 2;
                                   final painter = CutTrackPainter(
+                                    motion: _edits,
                                     look: look,
                                     soundLook: soundLook,
                                     chip: chip,
@@ -5307,6 +5330,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                     blendNames: blendNames,
                                     repaint: Listenable.merge([
                                       repaint,
+                                      if (_edits.affects(track.id)) _edits.clock,
                                       _rowFeedback.putIfAbsent(_tracks[i].id, () => ValueNotifier(0)),
                                       _sourceWaves.animationFor(_tracks[i].id),
                                       if (track.sound) _silence,
@@ -5612,7 +5636,27 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
               ),
             ),
           ),
-          PlayheadOverlay(playhead: ui.playheadFrame, xOf: axis.xOf),
+          AnimatedBuilder(
+            animation: Listenable.merge([_edits.clock, _drag]),
+            builder: (context, _) => PlayheadOverlay(playhead: ui.playheadFrame, xOf: (frame) {
+              final drag = _drag.value;
+              if (drag == null) return axis.xOf(_edits.head(frame));
+              final edge = drag.rippleFrom;
+              if (edge == null || drag.copy) return axis.xOf(frame);
+              final clip = _press?.clip;
+              if (_press?.stretch == true && clip != null &&
+                  frame >= clip.startFrame && frame < clip.endFrame) {
+                final length = clip.endFrame - clip.startFrame;
+                return axis.xOf(clip.startFrame + (frame - clip.startFrame) *
+                    (length + cutRippleOf(drag)) / length);
+              }
+              if (drag.grab == BarGrab.trimIn && clip != null) {
+                if (frame < clip.startFrame) return axis.xOf(frame);
+                return axis.xOf(max(clip.startFrame, frame - drag.shift));
+              }
+              return axis.xOf(rippleFrame(frame, edge, cutRippleOf(drag)));
+            }),
+          ),
           TimelineRangeHandles(
             axis: axis, ui: ui, preview: _rangePreview,
             onDown: (event, left) => _down(event, ui, handle: left),

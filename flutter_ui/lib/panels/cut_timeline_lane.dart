@@ -23,6 +23,7 @@ import 'clip_fades.dart' show clipFadeGain;
 import 'copy_ends.dart';
 import 'cut_silence.dart';
 import 'cut_timeline_tracks.dart';
+import 'cut_edit_motion.dart';
 import 'timeline_bar_frb.dart' show BarGrab, SummaryInk, paintSummaryFrames;
 import 'timeline_disclosure.dart' show paintTimelineChevron;
 import 'graph_painters.dart' show HandleDotPainter;
@@ -123,7 +124,10 @@ class CutTrackPainter extends CustomPainter {
       timelineAudioTint(look.m.t, track.entry.info.label);
   double get radius => look.m.timeline.barRadius;
 
+  final CutEditMotion? motion;
+
   CutTrackPainter({
+    this.motion,
     required this.track,
     this.silence,
     this.spectral = false,
@@ -268,11 +272,14 @@ class CutTrackPainter extends CustomPainter {
       // Each visible clip's span with the drag in it, read again by the
       // joins and the fades below; null for a clip crossing to another
       // track, which has left this one.
-      final spans = <(int, int)?>[
+      final moving = held == null && motion?.affects(track.id) == true;
+      final spans = <(num, num)?>[
         for (var i = lo; i < hi; i++)
           crossing && held!.clips.contains(track.clips[i].id.toString())
               ? null
-              : cutDraggedSpan(track.clips[i], held, locked: rippleHeld),
+              : moving
+                  ? motion!.span(track.clips[i])
+                  : cutDraggedSpan(track.clips[i], held, locked: rippleHeld),
       ];
       // Copies being laid: the originals stay where they were.
       if (held != null && held.copy && held.grab == BarGrab.move) {
@@ -309,8 +316,8 @@ class CutTrackPainter extends CustomPainter {
         final sound = _isSound(track, clip);
         final (left, width) = cutPreviewBox(axis, clip, span, held, sound: sound);
         if (left > viewLeft + viewWidth || left + width < viewLeft) continue;
-        final box = Rect.fromLTWH(
-            left, cutClipInset, width, size.height - cutClipInset * 2);
+        final inset = cutClipInset + (moving ? motion!.inset(clip) : 0);
+        final box = Rect.fromLTWH(left, inset, width, size.height - inset * 2);
         if (overwrite && held.clips.contains(clip.id.toString())) {
           canvas.drawRect(box, Paint()..color = look.m.sunk);
         }
@@ -330,7 +337,7 @@ class CutTrackPainter extends CustomPainter {
       for (var i = lo; i < hi - 1; i++) {
         final (_, end) = spans[i - lo] ?? (0, 0);
         final (next, _) = spans[i - lo + 1] ?? (0, 0);
-        if (next >= end) continue;
+        if (next >= end || moving && track.clips[i + 1].startFrame >= track.clips[i].endFrame) continue;
         // A dragged clip dropped over a neighbour overwrites it unless Auto
         // crossfade is on, so there is no transition to draw.
         if (held != null &&
@@ -453,7 +460,7 @@ class CutTrackPainter extends CustomPainter {
   /// and a fade handle's travel into its ramp. Then the handles, one at each
   /// end nothing meets, standing on the ramp's inner end.
   void _fades(Canvas canvas, Size size, int lo, int hi,
-      List<(int, int)?> spans, CutDrag? held, CutHover? mark) {
+      List<(num, num)?> spans, CutDrag? held, CutHover? mark) {
     if (fps <= 0) return;
     if (held == null && !track.hasFades &&
         (!handles || track.longestClip * axis.perFrame < cutFadeHandleMinWidth)) {

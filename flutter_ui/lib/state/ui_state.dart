@@ -2031,7 +2031,7 @@ class LumitUiState extends ChangeNotifier {
   void seekAfterEdit(int frame) {
     final comp = selectedComp;
     final before = playheadFrame.value;
-    scrubTo(frame);
+    _seekWithEdit(frame);
     if (comp != null && before != playheadFrame.value) {
       _app.project?.rememberEditPlayhead(
           comp: comp.internalid, before: before, after: playheadFrame.value);
@@ -4470,7 +4470,7 @@ class LumitUiState extends ChangeNotifier {
     final restored = _app.project?.takeHistoryPlayhead();
     if (restored != null) {
       if (restored.$1 == selectedComp?.internalid) {
-        scrubTo(restored.$2);
+        _seekWithEdit(restored.$2);
       } else {
         rememberCompView(restored.$1.toString(), frame: restored.$2);
       }
@@ -4536,6 +4536,13 @@ class LumitUiState extends ChangeNotifier {
       }
     }
     return true;
+  }
+
+  (int, int, int) editSeek = (0, 0, 0);
+
+  void _seekWithEdit(int frame) {
+    editSeek = (editSeek.$1 + 1, playheadFrame.value, frame);
+    scrubTo(frame);
   }
 
   void followEdit(int frame) {

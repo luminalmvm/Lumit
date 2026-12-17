@@ -540,7 +540,7 @@ int cutSourceShift(BridgeClip clip, CutDrag? drag) {
   return 0;
 }
 
-(double, double) cutPreviewBox(TimelineAxis axis, BridgeClip clip, (int, int) span, CutDrag? held,
+(double, double) cutPreviewBox(TimelineAxis axis, BridgeClip clip, (num, num) span, CutDrag? held,
     {required bool sound}) {
   if (!sound) return cutClipBox(axis, span.$1, span.$2);
   var start = span.$1 + (clip.startExact - clip.startFrame.toInt());
