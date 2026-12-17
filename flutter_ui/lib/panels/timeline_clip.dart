@@ -14,19 +14,7 @@ const double clipChevronMinWidth = 42;
 bool showClipLink(double width, double height) =>
     width >= 104 && height >= linkedClipMarkWidth;
 
-void paintClipCut(Canvas canvas, double x, double top, double bottom, Color ground,
-    Color ink, {double flash = 0}) {
-  if (bottom - top < 8) return;
-  final paint = Paint()..color = ground..strokeWidth = 1.5;
-  canvas.drawLine(Offset(x, top), Offset(x, bottom), paint);
-  paint
-    ..strokeWidth = 1.25
-    ..strokeCap = StrokeCap.round
-    ..color = ink.withValues(alpha: .52 + .38 * flash);
-  final reach = (bottom - top) * (.15 + .35 * flash);
-  canvas.drawLine(Offset(x, top + 1), Offset(x, top + reach), paint);
-  canvas.drawLine(Offset(x, bottom - 1), Offset(x, bottom - reach), paint);
-}
+const double clipCutWidth = 1.5;
 
 class TimelineLabels {
   TimelineLabels({this.lines = 1});

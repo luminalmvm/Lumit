@@ -348,8 +348,13 @@ class CutTrackPainter extends CustomPainter {
           if (gap.abs() * axis.perFrame < .5 &&
               (end - spans[i - lo]!.$1) * axis.perFrame >= 5 &&
               (spans[i - lo + 1]!.$2 - next) * axis.perFrame >= 5) {
-            paintClipCut(canvas, axis.xOf(next + fraction), cutClipInset, size.height - cutClipInset,
-                look.m.timeline.ground, look.m.ink, flash: moving ? motion!.seam(incoming) : 0);
+            final x = axis.xOf(next + fraction);
+            final flash = moving ? motion!.seam(incoming) : 0.0;
+            final ground = look.m.timeline.ground;
+            canvas.drawRect(
+                Rect.fromLTWH(x - clipCutWidth / 2, cutClipInset,
+                    clipCutWidth, size.height - cutClipInset * 2),
+                Paint()..color = flash == 0 ? ground : Color.lerp(ground, look.m.ink, .8 * flash)!);
           }
         }
         if (next >= end || moving && track.clips[i + 1].startFrame >= track.clips[i].endFrame) continue;
