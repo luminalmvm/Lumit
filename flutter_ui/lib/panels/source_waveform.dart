@@ -685,7 +685,21 @@ class SourceWaveViews {
     if ((v == null && columnsOf == null) || right <= left || box.height <= 1) {
       return;
     }
-    final width = (right - left).ceil();
+    final pixels = (right - left).ceil();
+    final edge = spp * _rate >= _block ? math.min(4, pixels ~/ 2) : 0;
+    final head = left == box.left ? edge : 0;
+    final tail = right == box.right ? edge : 0;
+    final width = pixels + 3 * (head + tail);
+    double position(int x) {
+      if (x == width) return right;
+      if (x < head * 4) return left + x * .25;
+      if (x > width - tail * 4) {
+        final start = left + pixels - tail;
+        return right - (width - x) * (right - start) / (tail * 4);
+      }
+      return left + x - 3 * head;
+    }
+
     double sample(double x) {
       final time = (x - box.left) * spp + slip;
       return math.max(0.0, (v?.time(time) ?? time) * _rate);
@@ -727,7 +741,7 @@ class SourceWaveViews {
       drawing?.dispose();
       final edges = Float64List(width + 1);
       for (var x = 0; x <= width; x++) {
-        edges[x] = sample(math.min(right, left + x));
+        edges[x] = sample(position(x));
       }
       drawing = _pictures[id] = _WaveDrawing(
           geometry, edges, query, v?.spans.any((span) => span.$3) ?? false);
@@ -766,7 +780,7 @@ class SourceWaveViews {
       final overload = full == null || bands > 1 ? null : Path();
 
       for (var x = start; x < end; x++) {
-        final l = left + x, r = math.min(right, l + 1);
+        final l = position(x), r = position(x + 1);
         final a = edges[x], b = edges[x + 1];
         final from = math.min(a, b), to = math.max(a, b);
         final pageIndex = (from / (_cells * _block)).floor();
@@ -838,8 +852,8 @@ class SourceWaveViews {
           Rect.fromLTRB(left - origin, box.top, right - origin, box.bottom));
       if (start != part.start || end != part.end) {
         canvas.clipRect(
-            Rect.fromLTRB(left - origin + part.start, box.top - 1,
-                left - origin + part.end, box.bottom + 1),
+            Rect.fromLTRB(position(part.start) - origin, box.top - 1,
+                position(part.end) - origin, box.bottom + 1),
             doAntiAlias: false);
       }
       for (final path in paths.reversed) {

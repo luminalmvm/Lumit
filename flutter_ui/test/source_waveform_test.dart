@@ -322,8 +322,8 @@ void main() {
 
     Float32List signal(Float64List samples) {
       requests.add(samples);
-      final values = Float32List(width * 3);
-      for (var x = 0; x < width; x++) {
+      final values = Float32List((samples.length - 1) * 3);
+      for (var x = 0; x < samples.length - 1; x++) {
         final peak = samples[x] < 801 * 48000 && samples[x + 1] > 800 * 48000
             ? 1.0
             : .0001;
@@ -380,6 +380,37 @@ void main() {
     await tester.pump();
     expect(listEquals(await paint(0, 1024), full), isTrue);
     waves.dispose();
+  });
+
+  testWidgets('a quiet lead-in stays visible at the clip edge', (tester) async {
+    final views = SourceWaveViews(SourceWaveStore(), tester)..animate = false;
+    addTearDown(views.dispose);
+    for (final scale in [39.0, 95.0, 225.0, 975.0]) {
+      final recorder = PictureRecorder();
+      final box = Rect.fromLTWH(0, 0, scale, 50);
+      views.paint(Canvas(recorder), 'clip', box, 0, scale, 1 / scale, 0, 0,
+          const Color(0xffffffff), columnsOf: (edges) {
+        final data = Float32List((edges.length - 1) * 3);
+        for (var i = 0; i + 1 < edges.length; i++) {
+          if (edges[i + 1] <= 1344) continue;
+          data[i * 3] = -.9;
+          data[i * 3 + 1] = .9;
+          data[i * 3 + 2] = .75;
+        }
+        return data;
+      });
+      final picture = recorder.endRecording();
+      final first = await tester.runAsync(() async {
+        final image = await picture.toImage(scale.toInt(), 50);
+        final data = await image.toByteData(format: ImageByteFormat.rawRgba);
+        image.dispose();
+        final row = scale.toInt() * 10;
+        return List.generate(scale.toInt(), (i) => data!.getUint8((row + i) * 4 + 3))
+            .indexWhere((alpha) => alpha >= 128);
+      });
+      picture.dispose();
+      expect(first, (scale * .028).floor());
+    }
   });
 
   testWidgets('sample zoom resolves a single peak after restoring a waveform',

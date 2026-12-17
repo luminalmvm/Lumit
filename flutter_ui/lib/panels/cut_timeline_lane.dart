@@ -1030,15 +1030,10 @@ class CutTrackPainter extends CustomPainter {
         box.right, box.bottom - 1);
     final viewport = hScroll.hasClients ? hScroll.offset : 0.0;
     final right = hScroll.hasClients ? viewport + hScroll.position.viewportDimension : box.right;
-    // Keep source samples under the one-pixel clip border in the overview.
-    // At fit zoom that pixel can hold many seconds of audio.
-    canvas.save();
-    canvas.clipRect(Rect.fromLTRB(box.left + 1, area.top, box.right - 1, area.bottom));
     sourceWaves.paint(canvas, id, area, max(box.left, viewport),
         min(box.right, right), 1 / (axis.perFrame * fps), slip, gainDb,
         look.wave(label), style: waveformStyle, colours: look.m.t.waveform,
         columnsOf: busWave?.value);
-    canvas.restore();
   }
 
   @override
