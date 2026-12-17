@@ -339,8 +339,7 @@ class CutTrackPainter extends CustomPainter {
           canvas.save();
           canvas.clipRect(Rect.fromLTWH(left, inset, width * reveal, box.height));
         }
-        _clipBox(canvas, clip, box, held, mark, sound: sound,
-            join: (left: touches(i - 1), right: touches(i)));
+        _clipBox(canvas, clip, box, held, mark, sound: sound);
         if (reveal < 1) canvas.restore();
         if (moving) {
           final closing = motion!.closing(clip);
@@ -716,8 +715,8 @@ class CutTrackPainter extends CustomPainter {
 
   void _clipBox(Canvas canvas, BridgeClip clip, Rect box, CutDrag? held,
       CutHover? mark,
-      {required bool sound, CutTrack? owner, ClipJoin join = (left: false, right: false)}) {
-    _clipBody(canvas, clip, box, held, mark, sound: sound, join: join);
+      {required bool sound, CutTrack? owner}) {
+    _clipBody(canvas, clip, box, held, mark, sound: sound);
     _clipKeys(canvas, owner ?? track, clip, box, sound: sound);
   }
 
@@ -736,7 +735,7 @@ class CutTrackPainter extends CustomPainter {
 
   void _clipBody(Canvas canvas, BridgeClip clip, Rect box, CutDrag? held,
       CutHover? mark,
-      {required bool sound, required ClipJoin join}) {
+      {required bool sound}) {
     final id = clip.id.toString();
     // The clip's own colour where it has one, else its angle's, else its
     // track's.
@@ -766,7 +765,7 @@ class CutTrackPainter extends CustomPainter {
     final strip = sound
         ? _soundHeader(box)
         : cutPictureHeader(box.height);
-    final shape = face.fill(canvas, box, label, selected: picked, muted: quiet, join: join);
+    final shape = face.fill(canvas, box, label, selected: picked, muted: quiet);
     canvas.save();
     canvas.clipRRect(shape);
     if (strip > 0) {
@@ -827,7 +826,6 @@ class CutTrackPainter extends CustomPainter {
     canvas.restore();
 
     face.marks(canvas, box, label,
-        join: join,
         selected: picked,
         muted: quiet,
         trimEnd: mark != null && mark.fade == null && mark.clips.contains(id)
