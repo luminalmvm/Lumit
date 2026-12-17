@@ -396,6 +396,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       _gainHeld;
   final _marquee = MarqueeDrag<String>();
   final _silence = ValueNotifier<SilencePreview?>(null);
+  VoidCallback? _closeSilence;
   final DragEscape _escape = DragEscape();
 
   /// The strip's Snap. Ctrl held suspends it for the length of a gesture.
@@ -559,6 +560,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _overGain.dispose();
     _overRange.dispose();
     _overBadge.dispose();
+    if (_closeSilence case final close?) scheduleMicrotask(close);
     _silence.dispose();
     _marquee.dispose();
     _pictures.dispose();
@@ -3403,7 +3405,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         extra: (close) => [
           if (audio.isNotEmpty)
             _row(close, 'ctl-ripple-silence', l10n.cutRippleSilence,
-                () => _cutSilence(ui, comp, audio)),
+                () => _cutSilence(ui, comp, audio), enabled: _closeSilence == null),
           _row(close, 'ctl-mark-selected', l10n.cutMarkSelectedClips, () => _selectedSpan(ui, comp, zoom: false)),
           _row(close, 'ctl-zoom-selected', l10n.cutZoomSelectedClips, () => _selectedSpan(ui, comp, zoom: true)),
         ]);
@@ -3411,14 +3413,32 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
 
   Future<void> _cutSilence(LumitUiState ui, CompositionReference comp,
       List<BridgeClip> audio) async {
-    final scan = await showSilenceDialog(context, comp, audio, ui.model.fps,
+    final model = ui.model;
+    final revision = model.revision;
+    if (revision == null || _closeSilence != null) return;
+    void checkSource() {
+      if (!model.holds(comp, revision)) _closeSilence?.call();
+    }
+    model.addListener(checkSource);
+    final scan = await showSilenceDialog(context, comp, audio, model.fps,
         (preview) {
-      if (mounted) _silence.value = preview;
+      if (mounted && _closeSilence != null) _silence.value = preview;
+    }, (cancel) {
+      if (mounted && model.holds(comp, revision)) {
+        _closeSilence = cancel;
+      } else {
+        scheduleMicrotask(cancel);
+      }
     });
+    model.removeListener(checkSource);
+    _closeSilence = null;
     if (!mounted) return;
     final spans = _silence.value?.spans;
     _silence.value = null;
-    if (scan == null || spans == null || spans.isEmpty) return;
+    if (scan == null || spans == null || spans.isEmpty ||
+        !model.holds(comp, revision)) {
+      return;
+    }
     final frame = ui.playheadFrame.value;
     try {
       final result = await scan.apply();

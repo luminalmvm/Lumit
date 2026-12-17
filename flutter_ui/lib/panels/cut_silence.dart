@@ -9,6 +9,7 @@ import '../src/rust/api/cut/silence.dart';
 import '../src/rust/api/cut/transcript.dart';
 import '../src/rust/api/layer.dart';
 import '../widgets/controls.dart';
+import '../widgets/escape_ladder.dart';
 
 typedef SilencePreview = ({Set<String> clips, List<BridgeFrameSpan> spans});
 
@@ -17,17 +18,21 @@ Future<SilenceScan?> showSilenceDialog(
     CompositionReference comp,
     List<BridgeClip> audio,
     double fps,
-    ValueChanged<SilencePreview> preview) {
+    ValueChanged<SilencePreview> preview,
+    ValueChanged<VoidCallback> onOpen) {
   final ids = {for (final c in audio) c.id.toString()};
   return showLumitModal<SilenceScan>(
     context: context,
-    dimBackground: false,
-    builder: (close) => _SilenceDialog(
-      open: () => comp.scanSilence(clips: [for (final c in audio) c.id]),
-      fps: fps,
-      preview: (spans) => preview((clips: ids, spans: spans)),
-      close: close,
-    ),
+    modeless: true,
+    builder: (close) {
+      onOpen(() => close(null));
+      return _SilenceDialog(
+        open: () => comp.scanSilence(clips: [for (final c in audio) c.id]),
+        fps: fps,
+        preview: (spans) => preview((clips: ids, spans: spans)),
+        close: close,
+      );
+    },
   );
 }
 
@@ -48,6 +53,7 @@ class _SilenceDialog extends StatefulWidget {
 }
 
 class _SilenceDialogState extends State<_SilenceDialog> {
+  late final VoidCallback _releaseEscape;
   SilenceScan? _scan;
   double _progress = 0;
   bool _failed = false;
@@ -63,7 +69,17 @@ class _SilenceDialogState extends State<_SilenceDialog> {
   @override
   void initState() {
     super.initState();
+    _releaseEscape = EscapeLadder.register(EscapeRung.dialog, () {
+      widget.close(null);
+      return true;
+    });
     _analyse();
+  }
+
+  @override
+  void dispose() {
+    _releaseEscape();
+    super.dispose();
   }
 
   Future<void> _analyse() async {
