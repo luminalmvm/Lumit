@@ -4500,8 +4500,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
               // Lit like the lower edges, so the five pixels read as live.
               child: Align(
                 alignment: Alignment.centerRight,
-                child: Container(
-                    width: 2, color: t.m.drop.withValues(alpha: lit)),
+                child: EdgeReveal(progress: lit,
+                    child: Container(width: 2, color: t.m.drop)),
               ),
             ),
           ),
@@ -4911,8 +4911,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
               onDoubleTap: () => _resetTrack(track),
               child: ValueListenableBuilder<String?>(
                 valueListenable: _edge,
-                builder: (context, over, _) => AnimatedOpacity(
-                  opacity: over == track.id ? 1 : 0,
+                builder: (context, over, _) => MotionVisibility(
+                  visible: over == track.id,
+                  edge: Alignment.centerLeft,
                   duration: (over == track.id
                           ? _motion?.hoverIn
                           : _motion?.hoverOut)

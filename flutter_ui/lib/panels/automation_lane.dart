@@ -559,8 +559,8 @@ class RowResizeEdge extends StatelessWidget {
             onPointerMove: (event) => onResize(event.delta.dy),
             child: Align(
               alignment: Alignment.bottomCenter,
-              child:
-                  Container(height: 2, color: t.m.drop.withValues(alpha: lit)),
+              child: EdgeReveal(progress: lit, edge: Alignment.centerLeft,
+                  child: Container(height: 2, color: t.m.drop)),
             ),
           ),
         ),

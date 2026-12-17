@@ -7,7 +7,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:uuid/uuid.dart';
 import '../state/timeline_media.dart';
-import '../widgets/controls.dart' show ThemeScope;
+import '../widgets/controls.dart' show EdgeReveal, ThemeScope;
 import '../l10n/strings.dart';
 import '../state/timeline_columns.dart';
 import '../widgets/zoom_anchored_scroll.dart';
@@ -1115,7 +1115,7 @@ class _LazyBlocksState extends State<LazyBlocks> with SingleTickerProviderStateM
             Transform.translate(
               key: ValueKey(first + i),
               offset: Offset(0, (_travel[ids[i]] ?? 0) * left),
-              child: Opacity(opacity: _entering.contains(ids[i]) ? 1 - left : 1, child: block),
+              child: EdgeReveal(progress: _entering.contains(ids[i]) ? 1 - left : 1, child: block),
             )
           else
             block,

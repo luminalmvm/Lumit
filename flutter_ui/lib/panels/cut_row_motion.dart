@@ -2,6 +2,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
 
 import '../theme/motion.dart';
+import '../widgets/controls/reveal.dart';
 
 typedef CutRowSize = ({double bar, double details});
 
@@ -151,7 +152,9 @@ class CutRowMotion {
   Widget place(String id, Widget child, {Color? surface}) {
     final dy = offset(id);
     if (_arriving.contains(id) && clock.isAnimating) {
-      child = Opacity(opacity: 1 - _left, child: child);
+      child = EdgeReveal(progress: 1 - _left,
+          edge: _target.keys.take(_split).contains(id) ? Alignment.bottomCenter : Alignment.topCenter,
+          child: child);
     }
     return Transform.translate(
       offset: Offset(0, dy),
