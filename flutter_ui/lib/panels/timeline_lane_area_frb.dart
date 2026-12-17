@@ -440,19 +440,22 @@ class LayerArea extends StatelessWidget {
     this.snapInto,
   });
 
-  Iterable<(LayerRow, LayerFoldRow, double)> get _propertyRows sync* {
+  Iterable<(LayerRow, LayerFoldRow, double, double)> get _propertyRows sync* {
     var y = 0.0;
     for (final layer in rows) {
       var top = y + layer.rowHeight;
       for (final row in layer.drawnGroupRows) {
-        yield (layer, row, top);
+        yield (layer, row, top, layer.rowHeight);
         top += layer.rowHeight;
       }
       if (layer.bodyDrawn) {
         top = y + layer.propertiesTop;
         for (final row in layer.drawnRows) {
+          final layout = layer.bands(row, fps, axis.perFrame);
           for (final part in layer.members(row)) {
-            yield (layer, part, top);
+            final band = layout[part];
+            final height = layer.rowHeight / (band?.count ?? 1);
+            yield (layer, part, top + (band?.slot ?? 0) * height, height);
           }
           top += layer.rowHeight;
         }
@@ -463,9 +466,8 @@ class LayerArea extends StatelessWidget {
 
   Set<String> _keysIn(Rect rect) {
     final caught = <String>{};
-    for (final (layer, row, top) in _propertyRows) {
-      if (top > rect.bottom) break;
-      if (top + layer.rowHeight < rect.top) continue;
+    for (final (layer, row, top, height) in _propertyRows) {
+      if (top > rect.bottom || top + height < rect.top) continue;
       final keys = layer.keysOf(row);
       for (var i = 0; i < keys.length; i++) {
         final x = axis.xOf(laneKeyFrame(keys[i], fps));
@@ -478,14 +480,9 @@ class LayerArea extends StatelessWidget {
   }
 
   ({LayerRow layer, LayerFoldRow row, String rowId})? _rowAt(double y, double x) {
-    for (final (layer, row, top) in _propertyRows) {
-      if (y < top) break;
-      if (y < top + layer.rowHeight) {
-        final clip = layer.presentation[row]?.clip;
-        if (clip != null) {
-          final frame = axis.frameAtExact(x);
-          if (frame < clip.startFrame || frame >= clip.endFrame) continue;
-        }
+    for (final (layer, row, top, height) in _propertyRows) {
+      if (y >= top && y < top + height) {
+        if (!layer.covers(row, axis.frameAtExact(x), fps)) continue;
         if (layer.keysOf(row).isEmpty) return null;
         return (layer: layer, row: row, rowId: layer.pathOf(row));
       }
@@ -611,7 +608,7 @@ class LayerArea extends StatelessWidget {
 
   List<SelectedKey> _keyPlaces(bool Function(String id) held) {
     final out = <SelectedKey>[];
-    for (final (layer, row, top) in _propertyRows) {
+    for (final (layer, row, top, height) in _propertyRows) {
       final rowId = layer.pathOf(row);
       final keys = layer.keysOf(row);
       final artwork = layer.artwork[row]?.placement;
@@ -625,7 +622,7 @@ class LayerArea extends StatelessWidget {
           index: i,
           frame: laneKeyFrame(keys[i], fps),
           top: top,
-          height: layer.rowHeight,
+          height: height,
         ));
       }
     }
@@ -1061,8 +1058,8 @@ class LayerArea extends StatelessWidget {
                                                   in rows[i].drawnRows)
                                                 SizedBox(
                                                   height: t.density.laneRow,
-                                                  child: rows[i].lane(row, (part) => _lane(
-                                                      t, rows[i].entry, part, snap, owner: rows[i])),
+                                                  child: rows[i].lane(row, fps, axis.perFrame, (part, band) => _lane(
+                                                      t, rows[i].entry, part, snap, owner: rows[i], band: band)),
                                                 ),
                                             ],
                                           ),
@@ -1234,7 +1231,7 @@ class LayerArea extends StatelessWidget {
       );
 
   Widget? _lane(LumitTheme t, BridgeLayerEntry entry, LayerFoldRow row,
-      List<SnapTarget> snapTargets, {LayerRow? owner}) {
+      List<SnapTarget> snapTargets, {LayerRow? owner, ClipLane? band}) {
     final id = entry.layer.internallayerId.toString();
     final artwork = owner?.artwork[row]?.placement;
     final rowId = owner?.pathOf(row) ?? foldRowPath(id, row);
@@ -1447,6 +1444,7 @@ class LayerArea extends StatelessWidget {
         entry: artwork?.entry ?? entry,
         row: row,
         rowId: rowId,
+        band: band,
         keys: rowKeys,
         axis: axis,
         fps: fps,

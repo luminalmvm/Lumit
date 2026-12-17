@@ -8,6 +8,9 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/effect/dynamic_side.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart' show ProjectReference;
 import '../l10n/strings.dart';
+import '../state/copies.dart';
+import 'package:lumit_flutter/src/rust/api/layer.dart' show BridgeLayerKind;
+import '../state/timecode.dart';
 import '../state/staged_edit.dart';
 import '../theme/theme.dart';
 import '../widgets/controls.dart';
@@ -100,7 +103,10 @@ class KeyLane extends StatefulWidget {
   final List<List<String>> Function()? staggerUnits;
   final VoidCallback onChanged;
 
+  final ClipLane? band;
+
   const KeyLane({
+    this.band,
     super.key,
     this.entry,
     this.row,
@@ -460,6 +466,19 @@ class _KeyLaneState extends State<KeyLane> {
     final caught = _caught;
     final dragging = _dragging;
     final dense = widget.keys.length > keyLaneSlotBudget;
+    final band = widget.band;
+    final height = t.density.laneRow / (band?.count ?? 1);
+    final top = (band?.slot ?? 0) * height;
+    final tint = band == null ? null : switch (shownClipLabel(band.clip)) {
+      final label? => t.labelColour(label),
+      null => widget.entry?.info.kind == BridgeLayerKind.audio
+          ? timelineAudioTint(t, band.label) : t.labelColour(band.label),
+    };
+    Widget hint(Widget child) => band == null ? child : LumitTooltip(
+      message: '${shownClipName(band.clip)} · ${timecodeOfRate(band.clip.startFrame.toInt(), widget.fpsNum, widget.fpsDen)}',
+      maxWidth: 320,
+      child: child,
+    );
     // **Every child of this Stack carries a key**, and the keys stay the same
     // whether or not a snap has been caught.
     //
@@ -477,9 +496,17 @@ class _KeyLaneState extends State<KeyLane> {
       children: [
         Positioned.fill(
           key: const ValueKey<String>('tl-lane-diamonds'),
+          top: top,
+          bottom: t.density.laneRow - top - height,
           child: CustomPaint(
             painter: LaneKeysPainter(
               frames: frames,
+              ownership: band == null || tint == null ? null : (
+                start: band.clip.startFrame.toDouble() + widget.barShift,
+                end: band.clip.endFrame.toDouble() + widget.barShift,
+                tint: tint,
+              ),
+              half: height < 12 ? height * 0.39 : laneKeyHalf,
               selected: {
                 for (var i = 0; i < widget.keys.length; i++)
                   if (widget.selectedKeys.contains('${widget.rowId}#$i')) i,
@@ -487,7 +514,7 @@ class _KeyLaneState extends State<KeyLane> {
               axis: widget.axis,
               colour: t.animated,
               chosen: t.textPrimary,
-              corner: t.m.keyCorner,
+              corner: t.m.keyCorner.clamp(0.0, height * 0.14),
               hovered: dense ? null : _hovered,
               hoverOf: dense ? _hoverIx : null,
               // The same size and the same shapes in both modes: a key says
@@ -523,7 +550,9 @@ class _KeyLaneState extends State<KeyLane> {
           // them.
           Positioned.fill(
             key: ValueKey<String>('tl-key-strip-${widget.rowId}'),
-            child: MouseRegion(
+            top: top,
+            bottom: t.density.laneRow - top - height,
+            child: hint(MouseRegion(
               hitTestBehavior: HitTestBehavior.deferToChild,
               cursor: SystemMouseCursors.resizeLeftRight,
               onHover: (d) => _hoverIx.value = _nearestKey(d.localPosition.dx),
@@ -553,17 +582,17 @@ class _KeyLaneState extends State<KeyLane> {
                 },
                 child: _KeyStripHit(xs: _xs),
               ),
-            ),
+            )),
           )
         else
           for (var i = 0; i < widget.keys.length; i++)
             Positioned(
               key: ValueKey<String>('tl-key-slot-${widget.rowId}#$i'),
               left: widget.axis.xOf(frames[i]) - 6,
-              top: 0,
+              top: top,
               width: 12,
-              height: t.density.laneRow,
-              child: MouseRegion(
+              height: height,
+              child: hint(MouseRegion(
                 cursor: SystemMouseCursors.resizeLeftRight,
                 // The grab slot is the hover target too: what brightens is
                 // exactly what a press would take (P5).
@@ -603,7 +632,7 @@ class _KeyLaneState extends State<KeyLane> {
                     _abandon();
                   },
                 ),
-              ),
+              )),
             ),
         // The live readout, while the pointer is down: what frame the key has
         // reached and what it holds there (§4.2). Last in the stack so it is

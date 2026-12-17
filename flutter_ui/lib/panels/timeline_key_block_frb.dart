@@ -245,8 +245,9 @@ class _KeyBlockOverlayState extends State<KeyBlockOverlay> {
         final last = fanned?.reduce(max) ?? frameOf(block.last);
         final left = widget.axis.xOf(first);
         final right = widget.axis.xOf(last);
-        final boxTop = top + _blockBoxInset;
-        final boxBottom = bottom - _blockBoxInset;
+        final inset = min(_blockBoxInset, (bottom - top) / 5);
+        final boxTop = top + inset;
+        final boxBottom = bottom - inset;
         final caught = _caught;
         return Stack(
           children: [
@@ -600,14 +601,15 @@ class _KeyBlockMoveGrabState extends State<KeyBlockMoveGrab> {
       if (p.top < top) top = p.top;
       if (p.top + p.height > bottom) bottom = p.top + p.height;
     }
+    final inset = min(_blockBoxInset, (bottom - top) / 5);
     return Stack(
       children: [
         Positioned(
           key: const ValueKey('tl-block-move'),
           left: left,
-          top: top + _blockBoxInset,
+          top: top + inset,
           width: right - left,
-          height: bottom - top - _blockBoxInset * 2,
+          height: bottom - top - inset * 2,
           child: MouseRegion(
             cursor: SystemMouseCursors.grab,
             hitTestBehavior: HitTestBehavior.translucent,
@@ -622,7 +624,7 @@ class _KeyBlockMoveGrabState extends State<KeyBlockMoveGrab> {
                 final units =
                     staggerKeysHeld() ? widget.staggerUnits?.call() : null;
                 _units = units != null && units.length > 1 ? units : null;
-                final y = top + _blockBoxInset + d.localPosition.dy;
+                final y = top + inset + d.localPosition.dy;
                 _heldRow = widget.places
                     .where((p) => y >= p.top && y < p.top + p.height)
                     .firstOrNull
@@ -690,7 +692,10 @@ class LaneKeysPainter extends CustomPainter {
   /// drawn as a ring round the key's mark. Empty outside a shared project.
   final List<(int, Color, int)> rings;
 
+  final ({double start, double end, Color tint})? ownership;
+
   const LaneKeysPainter({
+    this.ownership,
     required this.frames,
     required this.selected,
     required this.axis,
@@ -716,6 +721,22 @@ class LaneKeysPainter extends CustomPainter {
     final reach = half * 2;
     // One Paint per state, not one per key: an imported camera lane carries
     // thousands of marks, and the allocation per mark was most of the record.
+    if (ownership case final owner? when frames.isNotEmpty) {
+      final start = axis.xOf(owner.start);
+      final end = axis.xOf(owner.end);
+      final ink = owner.tint;
+      final active = selected.isNotEmpty || (hoverOf?.value ?? this.hovered) != null;
+      final paint = Paint()..color = ink.withValues(alpha: active ? 0.2 : 0.09);
+      canvas.drawRect(Rect.fromLTRB(start, 0, end, size.height), paint);
+      final line = Color.lerp(ink, chosen, active ? 0.48 : 0.18)!;
+      paint.color = line.withValues(alpha: active ? 0.85 : 0.52);
+      final left = axis.xOf(frames.reduce(min));
+      final right = axis.xOf(frames.reduce(max));
+      canvas.drawLine(Offset(min(left, end), mid), Offset(max(right, start), mid), paint);
+      for (final edge in [start, end]) {
+        canvas.drawLine(Offset(edge, 1), Offset(edge, size.height - 1), paint);
+      }
+    }
     final plain = Paint()..color = colour;
     final caught = Paint()..color = chosen;
     final under = Paint()..color = Color.lerp(colour, chosen, 0.5)!;
@@ -779,6 +800,7 @@ class LaneKeysPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(LaneKeysPainter old) =>
+      ownership != old.ownership ||
       !listEquals(old.frames, frames) ||
       !setEquals(old.selected, selected) ||
       old.colour != colour ||

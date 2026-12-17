@@ -1,4 +1,4 @@
-import 'dart:math' show max;
+import 'dart:math' show max, min;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
@@ -224,6 +224,8 @@ double zoomNudged(double zoom,
     (inward ? zoom * zoomKeyStep : zoom / zoomKeyStep)
         .clamp(1.0, maxZoom < 1 ? 1.0 : maxZoom);
 
+typedef ClipLane = ({BridgeClip clip, int label, int slot, int count});
+
 /// One layer as **both halves of the table see it**: the rows it shows, the
 /// room an open Sequence view wants, and the height those come to.
 ///
@@ -258,6 +260,11 @@ class LayerRow {
   final Map<LayerFoldRow, ClipArtworkBinding> artwork;
   final Map<LayerFoldRow, TimelineProperty> presentation;
   final Set<String> openClips;
+  final Map<String, BridgeClip> placements;
+
+  BridgeClip? clipOf(LayerFoldRow row) => placements.isEmpty ? null :
+      artwork[row]?.placement.clip ?? presentation[row]?.clip ??
+      placements[pathOf(row).split('/').first];
 
   List<LayerFoldRow> get drawnRows => open ? foldRows : const [];
 
@@ -278,12 +285,91 @@ class LayerRow {
     return null;
   }
 
-  Widget? lane(LayerFoldRow row, Widget? Function(LayerFoldRow) build) {
+  bool covers(LayerFoldRow part, double frame, double fps) {
+    final clip = clipOf(part);
+    if (clip == null) return true;
+    if (frame >= clip.startFrame && frame < clip.endFrame) return true;
+    final keys = keysOf(part);
+    if (keys.isEmpty) return false;
+    return frame < clip.startFrame
+        ? frame >= laneKeyFrame(keys.first, fps)
+        : frame <= laneKeyFrame(keys.last, fps);
+  }
+
+  LayerFoldRow? atLane(LayerFoldRow row, double frame, double fraction,
+      double fps, double perFrame) {
+    final layout = bands(row, fps, perFrame);
+    for (final part in members(row)) {
+      final band = layout[part];
+      if (band != null && (fraction * band.count).floor() != band.slot) continue;
+      if (covers(part, frame, fps)) return part;
+    }
+    return null;
+  }
+
+  ClipLane? _owner(LayerFoldRow part, int slot, int count) {
+    final clip = clipOf(part);
+    return clip == null ? null : (clip: clip, label: entry.info.label, slot: slot, count: count);
+  }
+
+  Map<LayerFoldRow, ClipLane?> bands(LayerFoldRow row, double fps, double perFrame) {
     final parts = shared[row];
-    if (parts == null) return build(row);
+    if (parts == null) return const {};
+    final intervals = <({LayerFoldRow part, double first, double last})>[];
+    for (final part in parts) {
+      final keys = keysOf(part);
+      if (keys.isEmpty) continue;
+      final clip = clipOf(part);
+      final first = laneKeyFrame(keys.first, fps);
+      final last = laneKeyFrame(keys.last, fps) + 12 / max(0.000001, perFrame);
+      intervals.add((part: part, first: min(first, clip?.startFrame.toDouble() ?? first),
+          last: max(last, clip?.endFrame.toDouble() ?? last)));
+    }
+    intervals.sort((a, b) {
+      final order = a.first.compareTo(b.first);
+      if (order != 0) return order;
+      return (clipOf(a.part)?.startFrame ?? 0).compareTo(clipOf(b.part)?.startFrame ?? 0);
+    });
+    final slots = <LayerFoldRow, int>{};
+    final counts = <LayerFoldRow, int>{};
+    final ends = <double>[];
+    var start = 0;
+    void finish(int end) {
+      for (var i = start; i < end; i++) {
+        counts[intervals[i].part] = ends.length;
+      }
+      start = end;
+      ends.clear();
+    }
+    var until = double.negativeInfinity;
+    for (final (i, span) in intervals.indexed) {
+      if (span.first >= until) finish(i);
+      final end = span.last;
+      until = max(until, end);
+      final free = ends.indexWhere((x) => x <= span.first);
+      slots[span.part] = free < 0 ? ends.length : free;
+      if (free < 0) {
+        ends.add(end);
+      } else {
+        ends[free] = end;
+      }
+    }
+    finish(intervals.length);
+    return {
+      for (final part in parts)
+        part: _owner(part, slots[part] ?? 0, counts[part] ?? 1),
+    };
+  }
+
+  Widget? lane(LayerFoldRow row, double fps, double perFrame,
+      Widget? Function(LayerFoldRow, ClipLane?) build) {
+    final parts = shared[row];
+    if (parts == null) return build(row, _owner(row, 0, 1));
+    final layout = bands(row, fps, perFrame);
     return Stack(fit: StackFit.expand, children: [
       for (final part in parts)
-        KeyedSubtree(key: ValueKey(pathOf(part)), child: build(part) ?? const SizedBox.shrink()),
+        KeyedSubtree(key: ValueKey(pathOf(part)), child:
+            build(part, layout[part]) ?? const SizedBox.shrink()),
     ]);
   }
 
@@ -378,6 +464,7 @@ class LayerRow {
     this.artwork = const {},
     this.presentation = const {},
     this.openClips = const {},
+    this.placements = const {},
     this.shared = const {},
     required this.rowHeight,
     this.summaryKeys = const [],
@@ -593,6 +680,9 @@ List<LayerRow> layerRows({
       foldRows: list.rows,
       artwork: list.artwork,
       presentation: list.presentation,
+      placements: clips.isEmpty ? const {} : {
+        for (final clip in clips) clipFoldPrefix(clip.id): clip,
+      },
       openClips: list.openClips,
       shared: list.shared,
       // Only for a shut layer: an open one shows the real thing.

@@ -225,6 +225,53 @@ void main() {
       await toggle(clips[1]);
       expect(find.byKey(ValueKey('tl-add-effect-c:${clips.first.id}')), findsNothing);
       expect(ui.timelineClipIds.value, {for (final c in clips.take(2)) c.id.toString()});
+      layer.cutClipAt(frame: 6);
+      ui.model.refresh();
+      final halves = layer.getClips().take(2).toList();
+      ui.selectTimelineClips({for (final half in halves) half.id.toString()},
+          primary: halves.last.id.toString());
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyU);
+      await tester.pumpAndSettle();
+      Finder diamond(BridgeClip half) {
+        final effectId = half.effects.single.id;
+        return find.byKey(ValueKey('tl-key-c:${half.id}/effects/$effectId/${paths.first.split('/').last}#0'));
+      }
+      final upper = tester.getCenter(diamond(halves.first));
+      final lower = tester.getCenter(diamond(halves.last));
+      expect(upper.dx, closeTo(lower.dx, 0.01));
+      expect(upper.dy, lessThan(lower.dy));
+      for (final half in halves) {
+        final pt = tester.getCenter(diamond(half));
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+        await tester.tapAt(pt - Offset(axis.perFrame * 3, 0));
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+        await tester.pumpAndSettle();
+        for (final h in halves) {
+          final keys = ((layer.getClipEffects(clip: h.id, onCompClock: false)
+              .single.getInfo().values.firstWhere((v) => v.value is BridgeEffectValue_Float)
+              .value as BridgeEffectValue_Float).field0 as BridgeScalar_Keyframed).field0;
+          expect(keys.length, h.id == half.id ? 2 : 1);
+        }
+        project.undo();
+        ui.model.refresh();
+        await tester.pumpAndSettle();
+      }
+      for (final half in halves) {
+        await tester.tap(diamond(half));
+        await tester.pumpAndSettle();
+        expect(ui.deleteClaim!(), isTrue);
+        await tester.pumpAndSettle();
+        for (final other in halves) {
+          expect(diamond(other), other.id == half.id ? findsNothing : findsOneWidget);
+        }
+        project.undo();
+        ui.model.refresh();
+        await tester.pumpAndSettle();
+      }
+      project.undo();
+      ui.model.refresh();
       await tester.pumpWidget(const SizedBox.shrink());
       ui.selectTimelineClips({for (final c in clips.take(2)) c.id.toString()},
           primary: clips[1].id.toString());

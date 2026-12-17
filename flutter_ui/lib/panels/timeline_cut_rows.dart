@@ -635,13 +635,15 @@ class TimelineProperties {
       {Set<String>? selected, Rect? box, TimelineAxis? axis}) sync* {
     if (layer.entry.info.switches.locked) return;
     for (final (index, lane) in layer.drawnRows.indexed) {
+      final layout = axis == null ? null : layer.bands(lane, _ui.model.heldFps, axis.perFrame);
       for (final row in layer.members(lane)) {
         final artwork = layer.artwork[row]?.placement;
         if (artwork?.info.switches.locked == true) continue;
         final path = layer.pathOf(row);
         final keys = layer.keysOf(row);
-        final top = _propertyTops[layer.id]![index];
-        final height = rowHeight(layer.id, row);
+        final band = layout?[row];
+        final height = rowHeight(layer.id, row) / (band?.count ?? 1);
+        final top = _propertyTops[layer.id]![index] + (band?.slot ?? 0) * height;
         if (box != null &&
             (top > box.bottom || top + height < box.top)) {
           continue;
@@ -690,7 +692,7 @@ class TimelineProperties {
                     builder: (_, selected, __) {
                       final places = selected.length < 2
                           ? const <SelectedKey>[]
-                          : _places(layer, selected: selected).toList();
+                          : _places(layer, selected: selected, axis: axis).toList();
                       return Stack(children: [
                         Positioned.fill(
                             child: MarqueeSelect(
@@ -707,7 +709,13 @@ class TimelineProperties {
                             }
                             final index = tops.indexWhere((top) => top > at.dy) - 1;
                             if (index < 0) return;
-                            final row = layer.atFrame(rows[index], axis.frameAtExact(at.dx));
+                            final row = layer.atLane(
+                              rows[index],
+                              axis.frameAtExact(at.dx),
+                              (at.dy - tops[index]) / (tops[index + 1] - tops[index]),
+                              _ui.model.heldFps,
+                              axis.perFrame,
+                            );
                             if (row == null) return;
                             final artwork = layer.artwork[row]?.placement;
                         if (layer.keysOf(row).isEmpty ||
@@ -753,9 +761,9 @@ class TimelineProperties {
                                 SizedBox(
                                   height: tops[i + 1] - tops[i],
                                   width: axis.width,
-                                  child: layer.lane(row, (part) => IgnorePointer(
+                                  child: layer.lane(row, _ui.model.heldFps, axis.perFrame, (part, band) => IgnorePointer(
                                     ignoring: layer.artwork[part]?.info.switches.locked == true,
-                                    child: _lane(layer, part, axis, magnet, targets, selected),
+                                    child: _lane(layer, part, axis, magnet, targets, selected, band),
                                   )),
                                 ),
                               ]),
@@ -780,7 +788,7 @@ class TimelineProperties {
   }
 
   Widget _lane(LayerRow layer, LayerFoldRow row, TimelineAxis axis, bool magnet,
-      List<SnapTarget> targets, Set<String> selected) {
+      List<SnapTarget> targets, Set<String> selected, ClipLane? band) {
     final path = layer.pathOf(row);
     final artwork = layer.artwork[row]?.placement;
     final (n, d) = _ui.model.fpsExact;
@@ -825,6 +833,7 @@ class TimelineProperties {
         entry: artwork?.entry ?? layer.entry,
         row: row,
         rowId: path,
+        band: band,
         keys: layer.keysOf(row),
         axis: axis,
         fps: _ui.model.fps,
