@@ -186,7 +186,7 @@ List<SnapTarget> timelineSnapTargets({
               frames: layer.keysOf(row).map((k) => laneKeyFrame(k, fps)),
             ),
         for (final layer in rows)
-          for (final row in layer.foldRows)
+          for (final row in layer.laneRows)
             (
               rowId: layer.pathOf(row),
               // Read as the gatherer walks them: a twirled-open baked camera
@@ -451,7 +451,9 @@ class LayerArea extends StatelessWidget {
       if (layer.bodyDrawn) {
         top = y + layer.propertiesTop;
         for (final row in layer.drawnRows) {
-          yield (layer, row, top);
+          for (final part in layer.members(row)) {
+            yield (layer, part, top);
+          }
           top += layer.rowHeight;
         }
       }
@@ -475,10 +477,15 @@ class LayerArea extends StatelessWidget {
     return caught;
   }
 
-  ({LayerRow layer, LayerFoldRow row, String rowId})? _rowAt(double y) {
+  ({LayerRow layer, LayerFoldRow row, String rowId})? _rowAt(double y, double x) {
     for (final (layer, row, top) in _propertyRows) {
       if (y < top) break;
       if (y < top + layer.rowHeight) {
+        final clip = layer.presentation[row]?.clip;
+        if (clip != null) {
+          final frame = axis.frameAtExact(x);
+          if (frame < clip.startFrame || frame >= clip.endFrame) continue;
+        }
         if (layer.keysOf(row).isEmpty) return null;
         return (layer: layer, row: row, rowId: layer.pathOf(row));
       }
@@ -498,7 +505,7 @@ class LayerArea extends StatelessWidget {
       onDeselectAll();
       return;
     }
-    final at = _rowAt(local.dy);
+    final at = _rowAt(local.dy, local.dx);
     if (at == null) return;
     final frame = magnet
         ? axis.frameAt(local.dx).toDouble()
@@ -1054,8 +1061,8 @@ class LayerArea extends StatelessWidget {
                                                   in rows[i].drawnRows)
                                                 SizedBox(
                                                   height: t.density.laneRow,
-                                                  child: _lane(t, rows[i].entry,
-                                                      row, snap, owner: rows[i]),
+                                                  child: rows[i].lane(row, (part) => _lane(
+                                                      t, rows[i].entry, part, snap, owner: rows[i])),
                                                 ),
                                             ],
                                           ),

@@ -103,6 +103,92 @@ void main() {
     ui.setSelectedComp(child);
     expect(ui.hasTimelineParent, isFalse);
   });
+  for (final cut in [true, false]) {
+    testWidgets('shared clip keys keep their own clocks and undo together in ${cut ? "Cut" : "Edit"}',
+        (tester) async {
+      final session = freshProject();
+      final ui = session.uiState, project = session.state.project!;
+      final comp = project.newComposition(name: 'Programme');
+      final file = File('../web/src/assets/projects/stack.mp4').absolute;
+      comp.addFootageLayer(footage: project.importFootage(path: file.path), asSequence: true);
+      final layer = comp.getLayers().single;
+      layer.cutClipAt(frame: 80);
+      layer.cutClipAt(frame: 40);
+      final clips = layer.getClips();
+      final paths = <String>[];
+      for (final clip in clips.take(2)) {
+        layer.addClipEffect(clip: clip.id, name: 'blur');
+        final fx = layer.getClipEffects(clip: clip.id, onCompClock: false).single;
+        final param = fx.getInfo().values.firstWhere((v) => v.value is BridgeEffectValue_Float);
+        paths.add('c:${clip.id}/effects/${fx.id()}/${param.id}');
+        fx.setValue(id: param.id, value: BridgeEffectValue.float(BridgeScalar.keyframed([
+          BridgeKeyframe(time: comp.timeOfFrame(frame: 12), value: 30,
+              interpIn: const BridgeSideInterp.linear(), interpOut: const BridgeSideInterp.linear()),
+        ])));
+        layer.setEffects(effects: [fx], clip: clip.id);
+      }
+      ui.setSelectedComp(comp);
+      ui.workspace.applyWorkspacePreset(cut ? WorkspacePreset.cut : WorkspacePreset.edit);
+      ui.activePane.value = (cut ? Panel.cutTimeline : Panel.timeline).pane();
+      ui.model.refresh();
+      ui.selectTimelineClip(layer, clips.first.id);
+      await tester.pumpWidget(hostPanel(size: const Size(1600, 900),
+          state: session.state, uiState: ui,
+          child: cut ? const CutTimelinePanelFrb() : const TimelinePanelFrb()));
+      await tester.pumpAndSettle();
+      final nav = tester.widget<TimelineNavigator>(find.byType(TimelineNavigator).first);
+      nav.onWindow(0, 120, pan: false);
+      nav.onWindowEnd?.call();
+      ui.playheadFrame.value = 12;
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyU);
+      await tester.pumpAndSettle();
+      Finder lane(int i) => find.byKey(ValueKey('tl-keys-${paths[i]}'));
+      expect(lane(0), findsOneWidget);
+      ui.selectTimelineClip(layer, clips[2].id);
+      await tester.pumpAndSettle();
+      expect(lane(0), findsNothing);
+      ui.selectTimelineClip(layer, clips[1].id);
+      await tester.pumpAndSettle();
+      expect(lane(1), findsOneWidget);
+      ui.selectTimelineClips({for (final c in clips.take(2)) c.id.toString()});
+      await tester.pumpAndSettle();
+      expect(tester.getRect(lane(0)), tester.getRect(lane(1)));
+      Finder control(int i) => find.byKey(ValueKey('tl-keys-prop-${paths[i]}'));
+      expect(control(0), findsOneWidget);
+      ui.playheadFrame.value = 52;
+      await tester.pumpAndSettle();
+      expect(control(1), findsOneWidget);
+      expect(control(0), findsNothing);
+      ui.playheadFrame.value = 12;
+      await tester.pumpAndSettle();
+      final before = project.historyEntries().length;
+      final label = find.descendant(of: find.byKey(ValueKey('tl-keys-prop-${paths[0]}')),
+          matching: find.text('Radius'));
+      await tester.tap(label);
+      await tester.pumpAndSettle();
+      expect(tester.widget<KeyLane>(lane(1)).selectedKeys, {for (final p in paths) '$p#0'});
+      final axis = tester.widget<KeyLane>(lane(1)).axis;
+      final bounds = tester.getRect(lane(1));
+      final drag = await tester.startGesture(Offset(bounds.left + axis.xOf(32), bounds.center.dy),
+          kind: PointerDeviceKind.mouse);
+      await drag.moveBy(Offset(axis.perFrame * 6, 0));
+      await tester.pump();
+      await drag.up();
+      await drag.removePointer();
+      await tester.pumpAndSettle();
+      List<int> times() => [
+        for (final c in clips.take(2))
+          comp.frameAtTime(time: ((layer.getClipEffects(clip: c.id, onCompClock: false)
+              .single.getInfo().values.firstWhere((v) => v.value is BridgeEffectValue_Float)
+              .value as BridgeEffectValue_Float).field0 as BridgeScalar_Keyframed).field0.single.time),
+      ];
+      expect(times(), [18, 18]);
+      expect(project.historyEntries().length, before + 1);
+      project.undo();
+      expect(times(), [12, 12]);
+      await tester.pumpWidget(const SizedBox.shrink());
+    });
+  }
   testWidgets('the expanded Cut layer adds effects to the heading that was clicked',
       (tester) async {
     const size = Size(1600, 900);
@@ -196,8 +282,9 @@ void main() {
     await tapClipChevron(tester, layer, first);
     expect(ui.cutClip.value?.clip, last.id);
     expect(keyed('tl-add-effect-c:${first.id}'), findsOneWidget);
-    expect(keyed(clipRack), findsOneWidget);
-    await tapClipChevron(tester, layer, first);
+    expect(keyed(clipRack), findsNothing);
+    await selectBody(layer, first);
+    await selectBody(layer, last);
     expect(keyed('tl-add-effect-c:${first.id}'), findsNothing);
     await addBlur(clipRack);
     final clipBlur = layer.getClips().last.effects.single;

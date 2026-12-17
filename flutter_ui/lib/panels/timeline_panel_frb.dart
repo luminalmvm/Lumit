@@ -1329,6 +1329,37 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   List<String> _visiblePropertyPaths = const [];
 
   Map<String, int> _visibleKeyCounts = const {};
+  final _sharedPaths = <String, List<String>>{};
+
+  void _indexSharedLanes(List<LayerRow> rows) {
+    // Headings are in the list too: an effect's heading is a row that can be
+    // picked (and copied), so a Shift+click has to be able to run over one.
+    // Waveforms are not a row anything selects.
+    _visiblePropertyPaths = [
+      for (final layer in rows)
+        for (final row in layer.drawnRows)
+          if (row is! FoldWaveformRow) layer.pathOf(row),
+    ];
+    // How many diamonds each of those rows draws, so a click on a property's
+    // *name* can take its keys with it without walking the model again from a
+    // callback that has no rows to hand. Read off the same rows the lanes draw
+    // from, so the two cannot disagree about how many keys a row has.
+    _visibleKeyCounts = {
+      for (final layer in rows)
+        for (final row in layer.laneRows)
+          if (row is! FoldWaveformRow)
+            layer.pathOf(row): layer.keysOf(row).length,
+    };
+    _sharedPaths.clear();
+    for (final layer in rows) {
+      for (final parts in layer.shared.values) {
+        final paths = parts.map(layer.pathOf).toList();
+        for (final path in paths) {
+          _sharedPaths[path] = paths;
+        }
+      }
+    }
+  }
 
   /// Every lane key id belonging to [path] — `path#0`, `path#1`, and so on.
   ///
@@ -1336,7 +1367,8 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// the same numbering the marquee, the lanes and the block tools all use, so
   /// a selection made from a name and one made from a box are the same thing.
   Set<String> _keysOfProperty(String path) => {
-        for (var i = 0; i < (_visibleKeyCounts[path] ?? 0); i++) '$path#$i',
+        for (final part in _sharedPaths[path] ?? [path])
+          for (var i = 0; i < (_visibleKeyCounts[part] ?? 0); i++) '$part#$i',
       };
 
   /// Select [path] by click: plain replaces, Ctrl toggles, Shift extends from
@@ -1363,14 +1395,17 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     final keys = HardwareKeyboard.instance;
     if (keys.isControlPressed || keys.isMetaPressed) {
       if (_selectedProperties.remove(path)) {
+        final siblings = _sharedPaths[path];
+        if (siblings != null) _selectedProperties.removeWhere(siblings.contains);
         _laneKeySelection.removeAll(_keysOfProperty(path));
       } else {
         _selectedProperties.add(path);
         _laneKeySelection.addAll(_keysOfProperty(path));
       }
     } else if (keys.isShiftPressed && _selectedProperties.isNotEmpty) {
-      final a = _visiblePropertyPaths.indexOf(_selectedProperties.last);
-      final b = _visiblePropertyPaths.indexOf(path);
+      int index(String key) => _visiblePropertyPaths.indexOf(_sharedPaths[key]?.first ?? key);
+      final a = index(_selectedProperties.last);
+      final b = index(path);
       if (a < 0 || b < 0) {
         if (!_selectedProperties.contains(path)) {
           _selectedProperties.add(path);
@@ -1391,6 +1426,12 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       _laneKeySelection
         ..clear()
         ..addAll(_keysOfProperty(path));
+    }
+    if (_sharedPaths.isNotEmpty) {
+      final expanded = <String>{
+        for (final selected in _selectedProperties) ...?_sharedPaths[selected],
+      }..removeAll(_selectedProperties);
+      _selectedProperties.addAll(expanded);
     }
     _graphKeySelection.clear();
     _highlighted = layerIdOfPath(path) ?? _highlighted;
@@ -1471,11 +1512,11 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   }
 
   void _followArtworkClip() {
-    final picked = _ui?.cutClip.value?.clip.toString();
+    final picked = _ui!.timelineClipIds.value;
     final count = _selectedProperties.length;
     _selectedProperties.removeWhere((path) {
       final id = artworkClipIdOf(path);
-      return id != null && id != picked;
+      return id != null && !picked.contains(id);
     });
     if (_selectedProperties.length == count) return;
     _graphKeySelection.clear();
@@ -2325,14 +2366,14 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     _ui!.foldAllRequest.addListener(_onFoldAllRequested);
     _ui!.selectPropertyRequest.addListener(_onSelectPropertyRequested);
     _ui!.selectedProperties.addListener(_followArtworkProperty);
-    _ui!.cutClip.addListener(_followArtworkClip);
+    _ui!.timelineClipIds.addListener(_followArtworkClip);
     if (_ui!.selectedProperties.value.any((path) => artworkClipIdOf(path) != null)) {
       _selectedProperties.addAll(_ui!.selectedProperties.value);
     }
     if (_editorial) {
       _ui!.cutCurveRequest.addListener(_onSelectPropertyRequested);
     }
-    if (!_editorial) _ui!.cutClip.addListener(_properties.followClip);
+    _ui!.timelineClipIds.addListener(_properties.followClip);
     if (_ui!.selectPropertyRequest.value != null || _editorial && _ui!.cutCurveRequest.value != null) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _onSelectPropertyRequested());
     }
@@ -3816,9 +3857,9 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     _ui?.foldAllRequest.removeListener(_onFoldAllRequested);
     _ui?.selectPropertyRequest.removeListener(_onSelectPropertyRequested);
     _ui?.selectedProperties.removeListener(_followArtworkProperty);
-    _ui?.cutClip.removeListener(_followArtworkClip);
+    _ui?.timelineClipIds.removeListener(_followArtworkClip);
     _ui?.cutCurveRequest.removeListener(_onSelectPropertyRequested);
-    _ui?.cutClip.removeListener(_properties.followClip);
+    _ui?.timelineClipIds.removeListener(_properties.followClip);
     if (_ui?.deleteClaim == _claimDelete) _ui!.deleteClaim = _priorDeleteClaim;
     if (_ui?.copyClaim == _claimCopy) _ui!.copyClaim = _priorCopyClaim;
     if (_ui?.pasteClaim == _claimPaste) _ui!.pasteClaim = _priorPasteClaim;
@@ -4759,24 +4800,8 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     // range runs along — and the graph channels the selection resolves to,
     // each with its stroke colour for the outline's labels to match.
     //
-    // Headings are in the list too: an effect's heading is a row that can be
-    // picked (and copied), so a Shift+click has to be able to run over one.
-    // Waveforms are not a row anything selects.
-    _visiblePropertyPaths = [
-      for (final layer in rows)
-        for (final row in layer.drawnRows)
-          if (row is! FoldWaveformRow) layer.pathOf(row),
-    ];
-    // How many diamonds each of those rows draws, so a click on a property's
-    // *name* can take its keys with it without walking the model again from a
-    // callback that has no rows to hand. Read off the same rows the lanes draw
-    // from, so the two cannot disagree about how many keys a row has.
-    _visibleKeyCounts = {
-      for (final layer in rows)
-        for (final row in layer.drawnRows)
-          if (row is! FoldWaveformRow)
-            layer.pathOf(row): layer.keysOf(row).length,
-    };
+    _properties._shownClips = {for (final layer in rows) ...layer.openClips};
+    _indexSharedLanes(rows);
     final channels = _channelsFor(ui, _selectedProperties);
     _publishKeyEase(ui, channels);
     final work = _workPreview.value ?? ui.model.heldWorkArea;

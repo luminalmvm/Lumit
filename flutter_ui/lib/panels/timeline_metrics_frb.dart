@@ -7,7 +7,6 @@ import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:uuid/uuid.dart';
 import '../state/timeline_media.dart';
-import '../state/copies.dart' show shownClipName;
 import '../l10n/strings.dart';
 import '../state/timeline_columns.dart';
 import '../widgets/zoom_anchored_scroll.dart';
@@ -262,7 +261,34 @@ class LayerRow {
 
   List<LayerFoldRow> get drawnRows => open ? foldRows : const [];
 
+  final Map<LayerFoldRow, List<LayerFoldRow>> shared;
+
+  Iterable<LayerFoldRow> members(LayerFoldRow row) => shared[row] ?? [row];
+
+  Iterable<LayerFoldRow> get laneRows =>
+      shared.isEmpty ? drawnRows : drawnRows.expand(members);
+
+  LayerFoldRow? atFrame(LayerFoldRow row, num frame) {
+    final lane = shared[row];
+    if (lane == null) return row;
+    for (final part in lane) {
+      final clip = presentation[part]?.clip;
+      if (clip != null && frame >= clip.startFrame && frame < clip.endFrame) return part;
+    }
+    return null;
+  }
+
+  Widget? lane(LayerFoldRow row, Widget? Function(LayerFoldRow) build) {
+    final parts = shared[row];
+    if (parts == null) return build(row);
+    return Stack(fit: StackFit.expand, children: [
+      for (final part in parts)
+        KeyedSubtree(key: ValueKey(pathOf(part)), child: build(part) ?? const SizedBox.shrink()),
+    ]);
+  }
+
   bool ownsPath(String path) => isUnderPath(id, path) ||
+      path.startsWith('c:') && openClips.contains(path.split('/').first) ||
       path.startsWith('c:') && artwork.values.any(
           (binding) => isUnderPath(binding.placement.propertyRoot, path));
 
@@ -352,6 +378,7 @@ class LayerRow {
     this.artwork = const {},
     this.presentation = const {},
     this.openClips = const {},
+    this.shared = const {},
     required this.rowHeight,
     this.summaryKeys = const [],
     required this.sequenceExtra,
@@ -500,12 +527,8 @@ List<LayerRow> layerRows({
       list.append(visible, filter, entry.info.name, action: named?.action);
     }
     final layerOpen = filter == null ? open.contains(id) : list.rows.isNotEmpty;
-    final counts = clips.length > 1 ? <String, int>{} : const <String, int>{};
-    if (clips.length > 1) {
-      for (final clip in clips) {
-        counts.update(shownClipName(clip), (n) => n + 1, ifAbsent: () => 1);
-      }
-    }
+    final together = clips.length > 1 && clips.every((clip) =>
+        cutClipReveal[clipFoldPrefix(clip.id)]?.filter == RevealFilter.keyframed);
     for (final placement in clips) {
       final prefix = clipFoldPrefix(placement.id);
       final animated = identical(reveal, everyLayerKeyframed);
@@ -527,10 +550,10 @@ List<LayerRow> layerRows({
               keepHeader: query.artwork != null);
       if (placementRows.isEmpty) continue;
       final heading = placementRows.first as FoldGroupRow;
-      final showHeading = query == null || clips.length > 1 || layerOpen;
+      final start = list.rows.length;
+      final showHeading = !together && (query == null || clips.length > 1 || layerOpen);
       if (showHeading) {
-        list.heading(heading, placement,
-            clips.length > 1 && counts[shownClipName(placement)]! > 1);
+        list.heading(heading, placement, clips.length > 1);
       }
       if (!heading.open) continue;
       list.openClips.add(prefix);
@@ -547,6 +570,7 @@ List<LayerRow> layerRows({
       }
       list.append(placementRows.sublist(1), query?.filter, heading.label,
           action: query?.action, clip: placement, indented: showHeading);
+      if (together) list.share(start, placement);
     }
     final isOpen = layerOpen || list.rows.isNotEmpty;
     out.add(LayerRow(
@@ -559,6 +583,7 @@ List<LayerRow> layerRows({
       artwork: list.artwork,
       presentation: list.presentation,
       openClips: list.openClips,
+      shared: list.shared,
       // Only for a shut layer: an open one shows the real thing.
       summaryKeys: isOpen
           ? const []

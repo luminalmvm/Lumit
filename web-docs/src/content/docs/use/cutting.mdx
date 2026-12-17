@@ -103,10 +103,11 @@ Open the chevron beside a track name to see its controls. On a video track,
 **Transform** moves, scales or rotates the entire track. Open a clip's chevron for
 that shot's controls. For a narrow clip, choose **Properties** from its context menu.
 
-Track properties come first, followed by each open clip under its own name. Clips
-with the same name show their start timecodes. Changing the selection leaves the
-other clips open. **Add effect** beside a name applies the effect to that track
-or clip. Use the arrow beside an effect to open its parameters.
+Each track has one area for clip properties. Once it's open, select another clip
+on that track to switch the controls to that clip. Panning and zooming leave the
+controls in place. The track's own properties stay open independently.
+**Add effect** beside a name applies the effect to that track or clip.
+Use the arrow beside an effect to open its parameters.
 
 Use the stopwatch to
 animate a property, the diamond to add or remove a key at the playhead, and the arrows
@@ -118,9 +119,14 @@ in the [graph editor](/use/graph-editor/). Ctrl-click more names to see their cu
 together. Switch to **Layers** to return to the same expanded track.
 
 Press `U` to see the selected clips' keyed properties, or press it twice quickly to
-see all changed properties. Each property has one row. When several clips are open,
-the rows stay grouped by clip. Hover over a property to see where it belongs.
-Press `U` again after half a second to restore the previous rows.
+see all changed properties. Press `U` again after half a second to restore the previous rows.
+
+Select several clips on one track and press `U` to see matching animated properties
+on one row. For example, if two shots animate the same blur, both sets of keys
+appear under their respective shots. Click the property name to select both sets,
+then drag between the first and last selected keys to move them together.
+One undo restores both. The value field edits the clip under the playhead.
+Move the playhead onto a participating clip to edit its value.
 
 The reveal updates as you add or remove keyframes. Shortcuts follow the selection.
 For example, `P` shows a selected clip's Position. Select the track header and press

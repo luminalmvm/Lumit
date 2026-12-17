@@ -18,10 +18,43 @@ class _TimelinePropertyList {
   final Map<LayerFoldRow, ClipArtworkBinding> artwork;
   final Set<String> openClips;
 
-  _TimelinePropertyList() : rows = [], presentation = {}, artwork = {}, openClips = {};
+  _TimelinePropertyList() : rows = [], presentation = {}, artwork = {}, openClips = {}, shared = {}, _first = {};
 
   const _TimelinePropertyList.empty()
-      : rows = const [], presentation = const {}, artwork = const {}, openClips = const {};
+      : rows = const [], presentation = const {}, artwork = const {}, openClips = const {}, shared = const {}, _first = const {};
+
+  final Map<LayerFoldRow, List<LayerFoldRow>> shared;
+  final Map<Object, LayerFoldRow> _first;
+
+  void share(int start, BridgeClip clip) {
+    final added = rows.sublist(start);
+    rows.length = start;
+    for (final row in added) {
+      final source = artwork[row];
+      final key = switch (row) {
+        FoldEffectParamRow(:final info, :final param) =>
+          (info.name, info.customName, info.nodeGraphComp,
+            (source?.info.effects ?? clip.effects)
+                .takeWhile((e) => e.id != info.id)
+                .where((e) => e.name == info.name && e.customName == info.customName).length,
+            param.id, param.kind, param.unit),
+        FoldTransformRow(:final group) =>
+          (FoldTransformRow, group.axes.map((a) => a.prop.name).join('/')),
+        FoldAnimatorValueRow(:final index, :final selector, :final value) =>
+          (FoldAnimatorValueRow, index, selector, value),
+        FoldRetimeRow() => FoldRetimeRow,
+        _ => null,
+      };
+      if (key != null && laneKeysOf(row).isNotEmpty) {
+        final first = _first.putIfAbsent((source != null, key), () => row);
+        if (presentation[first]?.clip?.id != clip.id) {
+          (shared[first] ??= [first]).add(row);
+          continue;
+        }
+      }
+      rows.add(row);
+    }
+  }
 
   void heading(FoldGroupRow row, BridgeClip clip, bool repeated) {
     rows.add(row);

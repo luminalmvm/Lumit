@@ -919,59 +919,79 @@ Widget timelinePropertyRow({
   required void Function(List<String>, bool)? onFoldPaths,
   required VoidCallback onChanged,
 }) {
-  final artwork = owner.artwork[row];
-  final path = owner.pathOf(row);
-  final local = artwork?.placement.layerPath(path) ?? path;
-  String programme(String key) =>
-      artwork?.placement.propertyPath(key) ?? key;
-  return Listener(
-    onPointerDown: (event) {
-      onPointerDown(event);
-      if (event.buttons == kPrimaryMouseButton && artwork != null &&
-          artwork.ui.cutClip.value != artwork.target) {
-        artwork.ui.selectTimelineClip(
-            artwork.target.layer, artwork.target.clip);
-      }
-    },
-    child: FoldRow(
-      key: ValueKey<String>('tl-keys-prop-$path'),
-      comp: artwork?.source ?? comp,
-      layer: artwork?.layer ?? owner.entry.layer,
-      artwork: artwork,
-      row: row,
-      presentation: owner.presentation[row],
-      layerLabel: owner.entry.info.label,
-      sound: owner.entry.info.kind == BridgeLayerKind.audio,
-      valueColumn: valueColumn,
-      timingsColumn: timingsColumn,
-      baseIndent: baseIndent,
-      eyeX: eyeX,
-      path: local,
-      others: others,
-      selectedProperties: artwork?.placement.toLayerPaths(selected) ??
-          selected,
-      graphColours: artwork == null
-          ? colours
-          : {
-              for (final entry in colours.entries)
-                if (isUnderPath(
-                    artwork.placement.propertyRoot, entry.key))
-                  artwork.placement.layerPath(entry.key):
-                      entry.value,
-            },
-      onSelectProperty: (key) => onSelectProperty(programme(key)),
-      onEditProperty: (key) => onEditProperty(programme(key)),
-      keysPickedOn: (key) => keysPickedOn(programme(key)),
-      playheadFrame: playheadFrame,
-      onSeek: artwork?.seek ?? onSeek,
-      onToggle: (key) => onToggle(programme(key)),
-      onFoldPaths: onFoldPaths == null ? null : (keys, open) =>
-          onFoldPaths(keys.map(programme).toList(), open),
-      onChanged: onChanged,
-      locked: owner.entry.info.switches.locked ||
-          artwork?.info.switches.locked == true,
-    ),
-  );
+  Widget controls(LayerFoldRow row, int playheadFrame, {bool outside = false}) {
+    final artwork = owner.artwork[row];
+    final path = owner.pathOf(row);
+    final local = artwork?.placement.layerPath(path) ?? path;
+    String programme(String key) =>
+        artwork?.placement.propertyPath(key) ?? key;
+    return Listener(
+      onPointerDown: (event) {
+        onPointerDown(event);
+        if (event.buttons == kPrimaryMouseButton && artwork != null &&
+            !artwork.ui.timelineClipIds.value.contains(artwork.target.clip.toString())) {
+          artwork.ui.selectTimelineClip(
+              artwork.target.layer, artwork.target.clip);
+        }
+      },
+      child: FoldRow(
+        key: ValueKey<String>('tl-keys-prop-$path'),
+        comp: artwork?.source ?? comp,
+        layer: artwork?.layer ?? owner.entry.layer,
+        artwork: artwork,
+        row: row,
+        presentation: owner.presentation[row],
+        layerLabel: owner.entry.info.label,
+        sound: owner.entry.info.kind == BridgeLayerKind.audio,
+        valueColumn: valueColumn,
+        timingsColumn: timingsColumn,
+        baseIndent: baseIndent,
+        eyeX: eyeX,
+        path: local,
+        others: others,
+        selectedProperties: artwork?.placement.toLayerPaths(selected) ??
+            selected,
+        graphColours: artwork == null
+            ? colours
+            : {
+                for (final entry in colours.entries)
+                  if (isUnderPath(
+                      artwork.placement.propertyRoot, entry.key))
+                    artwork.placement.layerPath(entry.key):
+                        entry.value,
+              },
+        onSelectProperty: (key) => onSelectProperty(programme(key)),
+        onEditProperty: (key) => onEditProperty(programme(key)),
+        keysPickedOn: (key) => keysPickedOn(programme(key)),
+        playheadFrame: playheadFrame,
+        onSeek: artwork?.seek ?? onSeek,
+        onToggle: (key) => onToggle(programme(key)),
+        onFoldPaths: onFoldPaths == null ? null : (keys, open) =>
+            onFoldPaths(keys.map(programme).toList(), open),
+        onChanged: onChanged,
+        locked: outside || owner.entry.info.switches.locked ||
+            artwork?.info.switches.locked == true,
+      ),
+    );
+  }
+
+  if (!owner.shared.containsKey(row)) return controls(row, playheadFrame);
+  return Builder(builder: (context) {
+    final ui = context.read<LumitUiState>();
+    LayerFoldRow? last;
+    Widget? current;
+    return ValueListenableBuilder<int>(
+      valueListenable: ui.playheadFrame,
+      builder: (_, frame, __) {
+        final active = owner.atFrame(row, frame);
+        if (current == null || last != active) {
+          last = active;
+          current = controls(active ?? row, frame, outside: active == null);
+        }
+        return current!;
+      },
+    );
+  });
 }
 
 class Outline extends StatelessWidget {

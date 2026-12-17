@@ -90,17 +90,63 @@ class TimelineProperties {
   }
 
   void followClip() {
-    final pick = _ui.cutClip.value;
-    final prefix = pick == null ? null : clipFoldPrefix(pick.clip);
+    final ids = _ui.timelineClipIds.value;
     bool stale(String path) =>
-        path.startsWith('c:') &&
-        (prefix == null || !path.startsWith('$prefix/'));
+        path.startsWith('c:') && !ids.contains(path.split('/').first.substring(2));
     if (_panel._selectedProperties.any(stale)) {
       _panel._selectedProperties.removeWhere(stale);
       _panel._publishPropertySelection();
     }
     _panel._laneKeySelection.removeWhere(stale);
     _panel._graphKeySelection.removeWhere(stale);
+    _panel._publishLaneKeys();
+    if (ids.isEmpty || _disclosed.isEmpty) return;
+    final primary = _ui.cutClip.value?.clip.toString();
+    final selected = _byLayer(ids.map((id) => 'c:$id'));
+    var changed = false;
+    for (final entry in _byLayer(_disclosed).entries) {
+      final picked = selected[entry.key];
+      if (picked == null) continue;
+      final previous = entry.value;
+      final reveal = _clipReveals[previous.first];
+      final focus = picked.contains('c:$primary') ? 'c:$primary' : picked.first;
+      final next = reveal == null ? {focus} : picked;
+      if (setEquals(previous, next)) continue;
+      if (!changed) holdHeader?.call(entry.key, null);
+      changed = true;
+      for (final path in previous.difference(next)) {
+        _forgetRoot(path);
+      }
+      for (final path in next.difference(previous)) {
+        if (reveal == null) {
+          _panel._open.add(path);
+        } else if (reveal.filter != RevealFilter.picked || reveal.action != null) {
+          _clipReveals[path] = _ClipReveal(reveal.filter, action: reveal.action);
+        }
+      }
+    }
+    if (changed) {
+      _artworkRevealRevision = null;
+      _panel._foldExtrasReady();
+    }
+  }
+
+  Map<String, Set<String>> _byLayer(Iterable<String> paths) {
+    final result = <String, Set<String>>{};
+    for (final path in paths) {
+      final match = _ui.model.placement(path.substring(2));
+      if (match != null) {
+        (result[match.entry.layer.internallayerId.toString()] ??= {}).add(path);
+      }
+    }
+    return result;
+  }
+
+  void _forgetRoot(String path) {
+    _panel._open.remove(path);
+    _clipReveals.remove(path);
+    _panel._revealShut.removeWhere((p) => p == path || isUnderPath(path, p));
+    _panel._dropSelectionUnder(path);
   }
 
   void Function(String layer, String? path, {bool reveal})? holdHeader;
@@ -116,10 +162,8 @@ class TimelineProperties {
   bool hasReveal(String path) => _clipReveals.containsKey(path);
 
   Set<String> get _pickedClipIds => {
-    for (final entry in _ui.model.heldLayers)
-      if (hasTimelineClips(entry))
-        for (final clip in entry.info.clips)
-          if (_ui.timelineClipIds.value.contains(clip.id.toString())) clip.id.toString(),
+    for (final id in _ui.timelineClipIds.value)
+      if (_ui.model.placement(id) case final match? when hasTimelineClips(match.entry)) id,
   };
 
   bool get hasPickedClips => _pickedClipIds.isNotEmpty;
@@ -145,6 +189,13 @@ class TimelineProperties {
       final size = comp.getSize();
       _panel._revealCompWidth = size.width.toDouble();
       _panel._revealCompHeight = size.height.toDouble();
+    }
+    final targets = _byLayer(ids.map((id) => 'c:$id'));
+    for (final entry in _byLayer(_disclosed).entries) {
+      if (!targets.containsKey(entry.key)) continue;
+      for (final path in entry.value) {
+        if (!ids.contains(path.substring(2))) _forgetRoot(path);
+      }
     }
     for (final id in ids) {
       final path = 'c:$id';
@@ -302,9 +353,7 @@ class TimelineProperties {
 
   Set<String> _shownClips = const {};
   Set<String> get openClipPaths => _shownClips;
-  bool clipOpen(UuidValue id) => _shownClips.contains(clipFoldPrefix(id)) ||
-      !_panel._editorial &&
-          (_panel._isOpen(clipFoldPrefix(id)) || hasReveal(clipFoldPrefix(id)));
+  bool clipOpen(UuidValue id) => _shownClips.contains(clipFoldPrefix(id));
 
   String path(String id, LayerFoldRow row) => _rows[id]!.pathOf(row);
 
@@ -324,8 +373,9 @@ class TimelineProperties {
     final path = clipFoldPrefix(id);
     holdHeader?.call(layer, null);
     final opening = !clipOpen(id);
-    _clipReveals.remove(path);
-    _panel._revealShut.removeWhere((p) => p == path || isUnderPath(path, p));
+    for (final old in _byLayer(_disclosed)[layer] ?? const <String>{}) {
+      _forgetRoot(old);
+    }
     _panel._setCutClipOpen(path, opening);
     _inspect(_disclosed);
   }
@@ -456,11 +506,7 @@ class TimelineProperties {
       for (final layer in _rows.values) ...layer.openClips,
     };
     if (!setEquals(shown, _shownClips)) _shownClips = shown;
-    _panel._visibleKeyCounts = {
-      for (final r in rows)
-        for (final prop in r.drawnRows) r.pathOf(prop): r.keysOf(prop).length,
-    };
-    _panel._visiblePropertyPaths = _panel._visibleKeyCounts.keys.toList();
+    _panel._indexSharedLanes(rows);
     _panel
         ._publishRowSelection(_panel._colourOfChannels(_panel._channelsNow()));
     _panel._publishLaneKeys();
@@ -497,7 +543,7 @@ class TimelineProperties {
       ..._closedKeys,
       for (final frame in masterFrames) SnapTarget(frame, SnapKind.keyframe),
       for (final r in _rows.values)
-        for (final row in r.drawnRows)
+        for (final row in r.laneRows)
           for (final k in r.keysOf(row))
             SnapTarget(laneKeyFrame(k, fps), SnapKind.keyframe,
                 layerId: r.id, clipId: r.artwork[row]?.target.clip.toString()),
@@ -562,33 +608,35 @@ class TimelineProperties {
   Iterable<SelectedKey> _places(LayerRow layer,
       {Set<String>? selected, Rect? box, TimelineAxis? axis}) sync* {
     if (layer.entry.info.switches.locked) return;
-    for (final (index, row) in layer.drawnRows.indexed) {
-      final artwork = layer.artwork[row]?.placement;
-      if (artwork?.info.switches.locked == true) continue;
-      final path = layer.pathOf(row);
-      final keys = layer.keysOf(row);
-      final top = _propertyTops[layer.id]![index];
-      final height = rowHeight(layer.id, row);
-      if (box != null &&
-          (top > box.bottom || top + height < box.top)) {
-        continue;
-      }
-      for (final (i, key) in keys.indexed) {
-        if (selected != null && !selected.contains('$path#$i')) continue;
-        final frame = laneKeyFrame(key, _ui.model.fps);
+    for (final (index, lane) in layer.drawnRows.indexed) {
+      for (final row in layer.members(lane)) {
+        final artwork = layer.artwork[row]?.placement;
+        if (artwork?.info.switches.locked == true) continue;
+        final path = layer.pathOf(row);
+        final keys = layer.keysOf(row);
+        final top = _propertyTops[layer.id]![index];
+        final height = rowHeight(layer.id, row);
         if (box != null &&
-            (axis!.xOf(frame) < box.left || axis.xOf(frame) > box.right)) {
+            (top > box.bottom || top + height < box.top)) {
           continue;
         }
-        yield SelectedKey(
-            entry: layer.entry,
-            artwork: artwork,
-            row: row,
-            rowId: path,
-            index: i,
-            frame: frame,
-            top: top,
-            height: height);
+        for (final (i, key) in keys.indexed) {
+          if (selected != null && !selected.contains('$path#$i')) continue;
+          final frame = laneKeyFrame(key, _ui.model.fps);
+          if (box != null &&
+              (axis!.xOf(frame) < box.left || axis.xOf(frame) > box.right)) {
+            continue;
+          }
+          yield SelectedKey(
+              entry: layer.entry,
+              artwork: artwork,
+              row: row,
+              rowId: path,
+              index: i,
+              frame: frame,
+              top: top,
+              height: height);
+        }
       }
     }
   }
@@ -633,7 +681,8 @@ class TimelineProperties {
                             }
                             final index = tops.indexWhere((top) => top > at.dy) - 1;
                             if (index < 0) return;
-                            final row = rows[index];
+                            final row = layer.atFrame(rows[index], axis.frameAtExact(at.dx));
+                            if (row == null) return;
                             final artwork = layer.artwork[row]?.placement;
                         if (layer.keysOf(row).isEmpty ||
                             artwork?.info.switches.locked == true) {
@@ -678,10 +727,10 @@ class TimelineProperties {
                                 SizedBox(
                                   height: tops[i + 1] - tops[i],
                                   width: axis.width,
-                                  child: IgnorePointer(
-                                    ignoring: layer.artwork[row]?.info.switches.locked == true,
-                                    child: _lane(layer, row, axis, magnet, targets, selected),
-                                  ),
+                                  child: layer.lane(row, (part) => IgnorePointer(
+                                    ignoring: layer.artwork[part]?.info.switches.locked == true,
+                                    child: _lane(layer, part, axis, magnet, targets, selected),
+                                  )),
                                 ),
                               ]),
                         if (places.length > 1)
