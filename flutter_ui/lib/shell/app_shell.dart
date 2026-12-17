@@ -148,7 +148,7 @@ class LumitAppNew extends StatelessWidget {
                   MediaQuery.devicePixelRatioOf(context) *
                       effectiveUiScale(uiState.workspace.interface.uiScale)),
               // The system's own "reduce motion" setting brings Lumit down to
-              // Minimal, which keeps the short fades that say what happened.
+              // Minimal, which keeps the short cues that say what happened.
               // Only Lumit's own None stills everything.
               animationLevel: MediaQuery.disableAnimationsOf(context) &&
                       uiState.workspace.animationLevel == AnimationLevel.all
@@ -156,7 +156,7 @@ class LumitAppNew extends StatelessWidget {
                   : uiState.workspace.animationLevel,
               showTooltips: uiState.workspace.interface.showTooltips,
               wireStyle: uiState.workspace.interface.wireStyle,
-              child: LookFade(
+              child: LookChange(
                   workspace: uiState.workspace,
                   child: _RoomPicture(
                   child: ColoredBox(
@@ -298,14 +298,14 @@ class _BootGateState extends State<BootGate> {
   }
 
   /// How many times the window has changed hands: welcome to shell. The first
-  /// is simply there, and the shell fades up in its place (docs/15 §8).
+  /// is simply there, and the shell opens in its place (docs/15 §8).
   int _handovers = 0;
 
   @override
   Widget build(BuildContext context) {
     // Keyed by the handover, so each window mounts afresh and plays in once.
     // The one before it is gone at once: only what arrives is animated.
-    return Entrance.fade(
+    return Entrance(
       key: ValueKey<int>(_handovers),
       spec: _handovers == 0
           ? MotionSpec.still

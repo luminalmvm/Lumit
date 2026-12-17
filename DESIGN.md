@@ -44,6 +44,29 @@ motion and its own row heights. One widget serves both.
   them, fix the layout.
 - British English, sentence case, calm. No exclamation marks or emoji.
 
+## Motion
+
+Motion shows what changed, where it came from and what stayed in place.
+Give each action one leading movement. Keep contrast changes secondary.
+Only the wash behind a surface can fade on its own. A disabled control, a
+muted channel and a hover tint communicate state in place.
+
+- Reveal new content from its edge with `EdgeReveal`. Withdraw it through
+  the same edge. Use `revealSwap` for replacements, `MotionVisibility`
+  for controls in a fixed space and `Entrance` for a new surface.
+- Time runs horizontally. Reveal a new clip from its start. Draw a cut
+  downwards. A ripple moves the edit edge, the following material and the
+  playhead together. Undo follows the edit back. Keep the artwork at its
+  original size throughout.
+- Rows open vertically from the edge they share with their neighbours.
+  Move existing items to their new positions. Reserve a pop for a small
+  mark such as a keyframe or glyph.
+- Follow the pointer immediately. Keep hit targets, focus and editing state
+  live during transitions. A new gesture takes precedence over settling.
+- Use the theme's timing and movement. Keep Minimal brief, None immediate
+  and continuous activity indicators still at both levels. Check both styles
+  at the beginning, during motion and at rest.
+
 ## Components
 
 Look here before making a control. If one is close but can't do something, give it that

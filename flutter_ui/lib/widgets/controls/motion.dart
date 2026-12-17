@@ -20,10 +20,11 @@ import '../../icons/icon_style.dart';
 import '../../icons/lumit_icon.dart';
 import '../../theme/motion.dart';
 import 'base.dart';
+import 'reveal.dart';
 
 export '../../icons/glyph_pairs.dart' show glyphFor;
 
-/// Plays [child] in once, when it is first put on screen: a fade, and with it
+/// Plays [child] in once, when it is first put on screen: an edge reveal, with
 /// a short travel from [rise] and a growth from [scale] where those are given.
 ///
 /// In plain terms, this is how a menu, a dialogue or a tooltip arrives. It
@@ -31,7 +32,7 @@ export '../../icons/glyph_pairs.dart' show glyphFor;
 /// widget away, which is immediate: what the user dismissed is gone when they
 /// dismissed it, and nothing waits on an animation to finish.
 ///
-/// **The child answers the pointer from its first frame.** The fade and the
+/// **The child answers the pointer from its first frame.** The reveal and the
 /// transform are paint only, so a menu can be clicked while it is still
 /// arriving.
 ///
@@ -50,10 +51,10 @@ class Entrance extends StatefulWidget {
 
   final Alignment alignment;
 
-  /// Whether the child only fades. Fixed by the call site rather than worked
+  /// Whether this is the dimming behind a surface. Fixed by the call site rather than worked
   /// out from [rise] and [scale], which change with the animation level: the
   /// tree built here must not change shape under a child that is on screen.
-  final bool fadeOnly;
+  final bool scrim;
 
   final double blur;
 
@@ -78,15 +79,15 @@ class Entrance extends StatefulWidget {
     this.alignment = Alignment.center,
     this.leads = false,
     required this.child,
-  })  : fadeOnly = false,
+  })  : scrim = false,
         blur = 0,
         follows = false;
 
-  const Entrance.fade({super.key, required this.spec, required this.child})
+  const Entrance.scrim({super.key, required this.spec, required this.child})
       : rise = 0,
         scale = 1,
         alignment = Alignment.center,
-        fadeOnly = true,
+        scrim = true,
         blur = 0,
         follows = false,
         leads = false;
@@ -107,7 +108,7 @@ class Entrance extends StatefulWidget {
     required this.child,
   })  : scale = 1,
         alignment = Alignment.center,
-        fadeOnly = false,
+        scrim = false,
         follows = true,
         leads = false;
 
@@ -165,14 +166,20 @@ class _EntranceState extends State<Entrance>
             ? _controller ?? kAlwaysCompleteAnimation
             : kAlwaysCompleteAnimation,
         child: FadeTransition(
-          opacity: _fade,
-          child: widget.fadeOnly
+          opacity: widget.scrim ? _fade : _fade.drive(Tween(begin: 0.9, end: 1.0)),
+          child: widget.scrim
               ? widget.child
               : AnimatedBuilder(
                   animation: _travel,
                   child: widget.child,
                   builder: (context, child) {
                     final left = 1 - _travel.value;
+                    child = EdgeReveal(
+                      progress: widget.scale == 1 && widget.rise == 0
+                          ? _travel.value : (_travel.value * 2).clamp(0.0, 1.0),
+                      edge: widget.alignment.y > 0 ? Alignment.bottomCenter : Alignment.topCenter,
+                      child: child!,
+                    );
                     if (widget.follows) {
                       final sigma = widget.blur * left;
                       return ImageFiltered(
@@ -199,6 +206,7 @@ class _EntranceState extends State<Entrance>
                         ..translateByDouble(0, widget.rise * left, 0, 1)
                         ..scaleByDouble(scale, scale, 1, 1),
                       alignment: widget.alignment,
+                      transformHitTests: false,
                       child: child,
                     );
                   },
@@ -471,7 +479,7 @@ class _HoverMarkState extends State<HoverMark> with TickerProviderStateMixin {
 ///
 /// In plain terms: the rows under a heading used to be there the instant the
 /// triangle was pressed. They now arrive the way a settings page does, a
-/// short rise and a fade. Only on being opened while on screen: a panel full
+/// short rise and reveal. Only on being opened while on screen: a panel full
 /// of open sections that comes forward is simply there, as it always was.
 /// Shutting is immediate, as every leaving is.
 class OpenReveal extends StatefulWidget {
@@ -716,23 +724,20 @@ class _GhostState extends State<_Ghost> with SingleTickerProviderStateMixin {
   @override
   Widget build(BuildContext context) => Positioned.fill(
         child: IgnorePointer(
-          child: FadeTransition(
-            opacity: ReverseAnimation(_gone),
-            child: Stack(
-              children: [
-                if (widget.scrim case final scrim?)
-                  Positioned.fill(child: ColoredBox(color: scrim)),
-                Positioned.fromRect(
-                  rect: widget.rect,
-                  child: ScaleTransition(
-                    scale: Tween<double>(begin: 1, end: widget.scale)
-                        .animate(_gone),
-                    alignment: widget.alignment,
-                    child: RawImage(image: widget.image, fit: BoxFit.fill),
-                  ),
-                ),
-              ],
-            ),
+          child: Stack(
+            children: [
+              if (widget.scrim case final scrim?)
+                Positioned.fill(child: FadeTransition(
+                  opacity: ReverseAnimation(_gone), child: ColoredBox(color: scrim))),
+              Positioned.fromRect(
+                rect: widget.rect,
+                child: revealSwap(ScaleTransition(
+                  scale: Tween<double>(begin: 1, end: widget.scale).animate(_gone),
+                  alignment: widget.alignment,
+                  child: RawImage(image: widget.image, fit: BoxFit.fill),
+                ), ReverseAnimation(_gone)),
+              ),
+            ],
           ),
         ),
       );
@@ -919,7 +924,6 @@ class _GlyphSwapState extends State<GlyphSwap>
   AnimationController? _run;
   CurvedAnimation? _arrive;
   Widget? _was;
-  double _small = 1;
   GlyphMorph? _morph;
   String? _from;
   Color? _fromColour;
@@ -973,12 +977,11 @@ class _GlyphSwapState extends State<GlyphSwap>
       }
     }
     _morph = null;
-    if (motion.swap.isStill) {
+    if (motion.swap.isStill || !motion.carries) {
       _was = null;
       return;
     }
     _was = old.child;
-    _small = motion.popScale < 1 ? 0.6 : 1;
     final run = _controller();
     _arrive ??= CurvedAnimation(parent: run, curve: Curves.easeOut);
     run
@@ -1010,28 +1013,16 @@ class _GlyphSwapState extends State<GlyphSwap>
     final arrive = _arrive;
     final was = _was;
     if (arrive == null || was == null) return widget.child;
-    return Stack(
-      alignment: Alignment.center,
-      children: [
-        FadeTransition(
-          opacity: arrive,
-          child: ScaleTransition(
-            scale: Tween<double>(begin: _small, end: 1).animate(arrive),
-            child: widget.child,
-          ),
-        ),
-        Positioned.fill(
-          child: Center(
-            child: FadeTransition(
-              opacity: ReverseAnimation(arrive),
-              child: ScaleTransition(
-                scale: Tween<double>(begin: 1, end: _small).animate(arrive),
-                child: was,
-              ),
-            ),
-          ),
-        ),
-      ],
+    return AnimatedBuilder(
+      animation: arrive,
+      child: widget.child,
+      builder: (_, child) => Stack(alignment: Alignment.center, children: [
+        Transform.scale(scale: (2 * arrive.value - 1).clamp(0.0, 1.0), child: child),
+        if (arrive.value < 0.5)
+          Positioned.fill(child: IgnorePointer(child: Center(
+            child: Transform.scale(scale: 1 - 2 * arrive.value, child: was),
+          ))),
+      ]),
     );
   }
 }

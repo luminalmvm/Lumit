@@ -3359,10 +3359,10 @@ class _DropPreview extends StatelessWidget {
           final scope = ThemeScope.of(context);
           final zone = scope.motion.dropZone;
           return IgnorePointer(
-            // Fades in on the pane the pointer has reached, then glides
+            // Opens on the pane the pointer has reached, then glides
             // between that pane's five places as the pointer moves over it,
             // so the eye follows one region rather than a series of cuts
-            // (docs/15 §8). At *Minimal* it fades in and then cuts from place
+            // (docs/15 §8). At *Minimal* it opens and then cuts from place
             // to place, since nothing travels there; at *None* both are
             // immediate.
             child: Entrance(

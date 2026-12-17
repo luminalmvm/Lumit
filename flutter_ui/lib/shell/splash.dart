@@ -109,17 +109,21 @@ class _OpeningOverlayState extends State<OpeningOverlay>
   Widget build(BuildContext context) {
     final t = ThemeScope.of(context).theme;
     // Nothing underneath is clickable while the document it belongs to is being
-    // replaced, and the scrim is what says so. The card fades up rather than
+    // replaced, and the scrim is what says so. The card rises rather than
     // cutting in, and the scrim takes every click meant for the shell from the
     // first frame either way. Absorbing is lifted only for the card's own
     // Cancel.
     return AbsorbPointer(
       absorbing: widget.onCancel == null,
-      child: Entrance.fade(
-        spec: ThemeScope.of(context).motion.swap,
-        child: ColoredBox(
-          color: t.scrim,
-          child: Center(
+      child: Stack(fit: StackFit.expand, children: [
+        Entrance.scrim(
+          spec: ThemeScope.of(context).motion.scrim,
+          child: ColoredBox(color: t.scrim),
+        ),
+        Center(
+          child: Entrance(
+            spec: ThemeScope.of(context).motion.swap,
+            rise: ThemeScope.of(context).motion.revealRise,
             child: Container(
               width: 260,
               padding: const EdgeInsets.all(20),
@@ -173,7 +177,7 @@ class _OpeningOverlayState extends State<OpeningOverlay>
             ),
           ),
         ),
-      ),
+      ]),
     );
   }
 }

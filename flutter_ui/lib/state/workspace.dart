@@ -770,7 +770,7 @@ class Workspace extends ChangeNotifier {
 
   /// Called just before the look changes as a whole: a style or shape
   /// picked, a style's fonts arriving, the window turning see-through. The
-  /// shell fades from the look as it was (shell/look_fade.dart).
+  /// shell draws back the look as it was (shell/look_fade.dart).
   VoidCallback? beforeLookChange;
 
   void setCustomStyle(String name) {

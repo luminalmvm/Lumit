@@ -134,7 +134,7 @@ Future<void> showFxConsoleFrb({
   // 100% — so it is converted here, exactly as a popup's is.
   final at = anchor == null ? null : overlayLocal(context, anchor);
   entry = OverlayEntry(
-    // It fades up where the pointer is and takes the keyboard from its first
+    // It opens where the pointer is and takes the keyboard from its first
     // frame. Closing it is immediate (docs/15 §8).
     builder: (context) => Entrance(
       spec: ThemeScope.of(context).motion.popup,
