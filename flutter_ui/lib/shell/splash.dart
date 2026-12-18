@@ -87,7 +87,17 @@ class _OpeningOverlayState extends State<OpeningOverlay>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (widget.fraction == null && ThemeScope.of(context).motion.carries) {
+    _syncSweep();
+  }
+
+  @override
+  void didUpdateWidget(covariant OpeningOverlay oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.fraction != widget.fraction) _syncSweep();
+  }
+
+  void _syncSweep() {
+    if (widget.fraction == null && loops(context)) {
       final sweep = _sweep ??= AnimationController(
         vsync: this,
         duration: const Duration(milliseconds: 900),

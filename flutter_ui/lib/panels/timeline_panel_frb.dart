@@ -1981,9 +1981,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
             return;
           }
           final to = (at - row.rowHeight * 2).clamp(0.0, view.maxScrollExtent);
-          _vOutline.animateTo(to,
-              duration: const Duration(milliseconds: 180),
-              curve: Curves.easeOut);
+          _revealOutline(to);
           return;
         }
         at += row.rowHeight;
@@ -1993,6 +1991,15 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   }
 
   List<LayerRow> _shownRows = const [];
+
+  void _revealOutline(double to) {
+    final spec = ThemeScope.of(context).motion.makeWay;
+    if (spec.isStill) {
+      _vOutline.jumpTo(to);
+    } else {
+      _vOutline.animateTo(to, duration: spec.duration, curve: spec.curve);
+    }
+  }
 
   void _scrollToLayer(String id) {
     if (!_vOutline.hasClients) return;
@@ -2005,12 +2012,10 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         final to = top < view.pixels
             ? top - row.rowHeight
             : top + row.rowHeight > bottom
-                ? top + row.rowHeight * 2 - view.viewportDimension
-                : null;
+            ? top + row.rowHeight * 2 - view.viewportDimension
+            : null;
         if (to == null) return;
-        _vOutline.animateTo(to.clamp(0.0, view.maxScrollExtent),
-            duration: const Duration(milliseconds: 180),
-            curve: Curves.easeOut);
+        _revealOutline(to.clamp(0.0, view.maxScrollExtent));
         return;
       }
       y += row.height;

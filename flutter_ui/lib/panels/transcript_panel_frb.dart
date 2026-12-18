@@ -521,15 +521,14 @@ class _TranscriptPanelFrbState extends State<TranscriptPanelFrb> {
     // not scroll on every word.
     if (shown > view * 0.2 && shown < view * 0.5) return;
     final to = (y - view / 3).clamp(0.0, _scroll.position.maxScrollExtent);
-    final motion = ThemeScope.of(context).motion;
+    final motion = ThemeScope.of(context).motion.makeWay;
     _following++;
     if (motion.isStill || !_playing) {
       _scroll.jumpTo(to);
       _following--;
     } else {
       _scroll
-          .animateTo(to,
-              duration: const Duration(milliseconds: 180), curve: Curves.easeOut)
+          .animateTo(to, duration: motion.duration, curve: motion.curve)
           .whenComplete(() => _following--);
     }
   }

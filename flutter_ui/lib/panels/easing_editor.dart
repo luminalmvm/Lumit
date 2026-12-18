@@ -297,9 +297,22 @@ class _EasingEditorState extends State<EasingEditor>
     _preview();
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    if (!loops(context)) _play.stop();
+  }
+
   void _preview() {
-    if (ThemeScope.of(context).animationLevel == AnimationLevel.none) return;
-    _over ? _play.repeat() : _play.forward();
+    if (ThemeScope.of(context).motion.isStill ||
+        (MediaQuery.maybeDisableAnimationsOf(context) ?? false)) {
+      return;
+    }
+    if (_over && loops(context)) {
+      _play.repeat();
+    } else {
+      _play.forward();
+    }
   }
 
   void _point(bool over) {

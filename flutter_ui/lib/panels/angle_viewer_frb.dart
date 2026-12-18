@@ -84,11 +84,8 @@ class _AngleStageFrbState extends State<AngleStageFrb>
   /// stage is made of.
   bool _wasFollowing = false;
 
-  /// The outline of the angle just cut to, fading back over 180 ms.
-  late final AnimationController _flash = AnimationController(
-      vsync: this, duration: const Duration(milliseconds: 180));
-  late final Animation<double> _fade =
-      CurvedAnimation(parent: _flash, curve: Curves.easeOut);
+  late final _flash = AnimationController(vsync: this);
+  late final _fade = CurvedAnimation(parent: _flash, curve: Curves.linear);
   final ValueNotifier<UuidValue?> _flashed = ValueNotifier(null);
 
   /// The cell under the pointer, where it is, and whether Alt is held, which
@@ -143,6 +140,7 @@ class _AngleStageFrbState extends State<AngleStageFrb>
     HardwareKeyboard.instance.removeHandler(_onKey);
     _unbind();
     _changes?.cancel();
+    _fade.dispose();
     _flash.dispose();
     _flashed.dispose();
     _hover.dispose();
@@ -221,6 +219,9 @@ class _AngleStageFrbState extends State<AngleStageFrb>
         ThemeScope.of(context).motion.isStill) {
       return;
     }
+    final step = ThemeScope.of(context).motion.mark;
+    _flash.duration = step.duration;
+    _fade.curve = step.curve;
     _flashed.value = angle;
     _flash.forward(from: 0);
   }
