@@ -319,18 +319,6 @@ pub(crate) fn save_frame(
     Ok((width, height))
 }
 
-/// Build the footage/audio inputs and a GPU export context for `comp` through
-/// the headless seam, so the export driver can hand them to the exact
-/// egui exporter (`lumit_render::export::start`). `None` when the machine has no GPU
-/// adapter or the comp is unknown. Reuses the same renderer instance the Viewer
-/// path uses, so probes are shared and warm.
-pub(crate) fn with_export_inputs(
-    doc: &std::sync::Arc<lumit_core::model::Document>,
-    comp: Uuid,
-) -> Option<lumit_render::headless::ExportInputs> {
-    with_ready(|renderer| renderer.export_inputs(doc, comp)).flatten()
-}
-
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 mod tests {

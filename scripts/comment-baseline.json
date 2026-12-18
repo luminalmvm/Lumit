@@ -314,7 +314,7 @@
   "crates/lumit-bridge/src/remote/sender.rs": 43,
   "crates/lumit-bridge/src/remote/tests.rs": 16,
   "crates/lumit-bridge/src/remote/worker.rs": 38,
-  "crates/lumit-bridge/src/render.rs": 111,
+  "crates/lumit-bridge/src/render.rs": 106,
   "crates/lumit-bridge/src/scratch.rs": 53,
   "crates/lumit-bridge/src/script.rs": 54,
   "crates/lumit-bridge/src/shape_item.rs": 48,
