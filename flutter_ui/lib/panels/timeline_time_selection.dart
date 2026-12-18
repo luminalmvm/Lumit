@@ -3,7 +3,7 @@ import 'package:flutter/widgets.dart';
 
 import '../state/ui_state.dart';
 import '../widgets/controls.dart' show ThemeScope;
-import '../widgets/marquee.dart' show marqueeWashAlpha, retractSelection;
+import '../widgets/marquee.dart' show marqueeWashAlpha;
 import 'timeline_extras_frb.dart';
 
 class TimelineTimeSelection extends StatelessWidget {
@@ -30,11 +30,10 @@ class TimelineTimeSelection extends StatelessWidget {
         final end = preview.value?.end ?? selection?.end;
         return AnimatedSwitcher(
           duration: Duration.zero,
-          transitionBuilder: retractSelection,
           switchOutCurve: FlippedCurve(spec.exit.curve),
           reverseDuration: spec.exit.duration,
           child: start == null || end == null || start >= end
-              ? null : Positioned(
+              ? null : Stack(children: [Positioned(
           left: axis.xOf(start),
           width: axis.xOf(end) - axis.xOf(start),
           top: 0,
@@ -47,7 +46,7 @@ class TimelineTimeSelection extends StatelessWidget {
               ),
             ),
           ),
-        ));
+        )]));
       },
     )));
   }

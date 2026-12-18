@@ -122,26 +122,6 @@ class MarqueeOverlay extends StatelessWidget {
       );
 }
 
-Widget retractSelection(Widget child, Animation<double> animation) {
-  final box = child as Positioned;
-  return AnimatedBuilder(
-    animation: animation,
-    child: box.child,
-    builder: (_, face) {
-      final shown = animation.value.clamp(0.0, 1.0);
-      return Positioned(
-        key: box.key,
-        left: box.left,
-        top: box.top,
-        bottom: box.bottom,
-        width: box.width! * shown,
-        height: box.height,
-        child: face!,
-      );
-    },
-  );
-}
-
 class MarqueeFace extends StatelessWidget {
   final Rect? rect;
   final Key? boxKey;
@@ -149,15 +129,21 @@ class MarqueeFace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final spec = ThemeScope.of(context).motion.hoverOut;
+    final fade = ThemeScope.of(context).motion.hoverOut;
     return IgnorePointer(
       child: AnimatedSwitcher(
         duration: Duration.zero,
-        reverseDuration: spec.duration,
-        switchOutCurve: FlippedCurve(spec.curve),
-        transitionBuilder: retractSelection,
-        child: rect == null ? null : Positioned.fromRect(
-            key: boxKey, rect: rect!, child: const MarqueeBox()),
+        reverseDuration: fade.duration,
+        switchOutCurve: FlippedCurve(fade.curve),
+        child: rect == null
+            ? null
+            : Stack(
+                fit: StackFit.expand,
+                children: [
+                  Positioned.fromRect(
+                      key: boxKey, rect: rect!, child: const MarqueeBox())
+                ],
+              ),
       ),
     );
   }
