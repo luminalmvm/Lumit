@@ -393,6 +393,7 @@ impl LayerReference {
         let (w, h) = crate::api::denoise::seed_size(doc, composition, row);
         let mut instance = fx::builtins::instantiate_for_raster(name, f64::from(w), f64::from(h))
             .ok_or(BridgeError::UnknownEffectName)?;
+        Self::check_stack_additions(row, &[], std::slice::from_ref(&instance))?;
         fx::builtins::point_self_layer_params_at(&mut instance, layer);
         fx::builtins::spread_on_art(&mut instance, &row.kind);
         self.seed_extract_channels(&mut instance);

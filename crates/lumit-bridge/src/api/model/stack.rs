@@ -7,6 +7,25 @@ use std::sync::Arc;
 
 impl LayerReference {
     #[frb(ignore)]
+    pub(crate) fn check_stack_additions(
+        layer: &lumit_core::model::Layer,
+        before: &[EffectInstance],
+        effects: &[EffectInstance],
+    ) -> Result<(), BridgeError> {
+        if (layer.audio_only || layer.is_bus())
+            && effects.iter().any(|fx| {
+                !lumit_core::fx::builtins::is_audio_effect(&fx.effect.match_name)
+                    && !before
+                        .iter()
+                        .any(|old| old.id == fx.id && old.effect == fx.effect)
+            })
+        {
+            return Err(BridgeError::NotAStackEffect);
+        }
+        Ok(())
+    }
+
+    #[frb(ignore)]
     pub(crate) fn stack_op(
         &self,
         doc: &Arc<Document>,
@@ -44,6 +63,7 @@ impl LayerReference {
         let before = sequence.map_or(&layer.effects, |(clips, index)| &clips[index].effects);
         let mut list = before.clone();
         edit(&mut list)?;
+        Self::check_stack_additions(layer, before, &list)?;
         if sequence.is_some() {
             use lumit_core::sequence::effect_stack::is_intrinsic;
             if let Some(built_in) = before.iter().find(|fx| is_intrinsic(fx)) {

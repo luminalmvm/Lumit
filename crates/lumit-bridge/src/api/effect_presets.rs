@@ -261,6 +261,12 @@ impl LayerReference {
             lumit_core::preset::instantiated(&preset)
         };
 
+        Self::check_stack_additions(
+            &layer,
+            &[],
+            wired.as_ref().map_or(&fresh, |group| &group.effects),
+        )?;
+
         // One amount moves everything, so the lists keep their timing together.
         let first = [
             lumit_core::preset::first_key_time(&fresh),
