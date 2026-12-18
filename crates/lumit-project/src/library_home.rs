@@ -16,6 +16,10 @@ use crate::dirs;
 /// profile's. Read for every library path, so held only to clone.
 static LIBRARY_HOME: RwLock<Option<PathBuf>> = RwLock::new(None);
 
+pub fn delivery_dir() -> Option<PathBuf> {
+    Some(dirs::project_dirs()?.data_local_dir().join("delivery"))
+}
+
 pub fn set_library_home(home: Option<PathBuf>) {
     *LIBRARY_HOME.write().unwrap_or_else(PoisonError::into_inner) = home;
 }

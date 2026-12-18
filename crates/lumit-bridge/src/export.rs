@@ -694,6 +694,7 @@ pub(crate) fn export_cancel() -> String {
 /// comp's name included, which is why it is stored rather than looked up.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct QueueRow {
+    pub held: bool,
     pub id: u32,
     pub group: Option<u32>,
     pub group_name: String,
@@ -914,7 +915,7 @@ fn captions_out(captions: BridgeCaptionsOut) -> CaptionsOut {
 }
 
 mod child;
-mod driving;
+pub(crate) mod driving;
 
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]

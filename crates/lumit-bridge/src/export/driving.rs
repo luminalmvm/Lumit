@@ -5,6 +5,14 @@ use std::path::PathBuf;
 use std::sync::{Mutex, OnceLock};
 use uuid::Uuid;
 
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) mod history;
+
+fn changed() {
+    #[cfg(not(target_arch = "wasm32"))]
+    history::changed();
+}
+
 enum State {
     Idle,
     Running {
@@ -60,6 +68,7 @@ struct Item {
 /// Where an item is in its life. Progress is not held here: the in-flight
 /// item's frame count is [`State::Running`], one place rather than two that
 /// could disagree.
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(super) enum ItemState {
     Waiting,
     Running,
@@ -317,6 +326,7 @@ fn add(
     let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
     let id = guard.next_id;
     guard.next_id += 1;
+    changed();
     guard.queue.push(Item {
         id,
         comp_name,
@@ -363,6 +373,7 @@ pub(super) fn queue_list() -> Vec<super::QueueRow> {
         .queue
         .iter()
         .map(|item| super::QueueRow {
+            held: item.paused,
             id: item.id,
             group: item.group,
             group_name: item
@@ -453,6 +464,7 @@ pub(super) fn queue_cancel(id: u32) {
         stop_current(&mut guard);
         return;
     }
+    changed();
     // A waiting item has nothing to stop and nothing to report, so it
     // simply leaves the list rather than sitting there as a failure.
     guard
@@ -468,6 +480,7 @@ pub(super) fn queue_pause(id: u32, paused: bool) {
     if !matches!(item.state, ItemState::Waiting | ItemState::Running) {
         return;
     }
+    changed();
     item.paused = paused;
     if guard.current == Some(id) {
         if let Some(handle) = &guard.handle {
@@ -509,6 +522,7 @@ pub(super) fn queue_move(id: u32, index: usize) -> Result<(), String> {
     // bottom of the list means.
     let to = index.min(guard.queue.len() - 1);
     let item = guard.queue.remove(from);
+    changed();
     guard.queue.insert(to, item);
     Ok(())
 }
@@ -520,6 +534,32 @@ pub(super) fn queue_spec(id: u32) -> Option<BridgeExportSpec> {
         .iter()
         .find(|item| item.id == id)
         .map(|item| item.spec.clone())
+}
+
+pub(crate) fn update_snapshot(
+    id: u32,
+    comp: Uuid,
+    doc: std::sync::Arc<lumit_core::model::Document>,
+) -> bool {
+    let Some(source) = doc.comp(comp) else {
+        return false;
+    };
+    let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
+    let Some(item) = guard.queue.iter_mut().find(|item| item.id == id) else {
+        return false;
+    };
+    if item.comp != comp
+        || !matches!(item.source, Source::Document(_))
+        || !matches!(item.state, ItemState::Waiting)
+        || item.group.is_some()
+        || !item.version.is_empty()
+    {
+        return false;
+    }
+    item.comp_name.clone_from(&source.name);
+    item.source = Source::Document(doc);
+    changed();
+    true
 }
 
 pub(super) fn queue_update(id: u32, spec: &BridgeExportSpec, out_path: &str) -> Result<(), String> {
@@ -537,6 +577,7 @@ pub(super) fn queue_update(id: u32, spec: &BridgeExportSpec, out_path: &str) -> 
     if matches!(item.source, Source::Job { .. }) {
         return Err(GONE.to_owned());
     }
+    changed();
     item.spec = spec.clone();
     item.out_path = with_format_extension(out_path, &spec.codec);
     Ok(())
@@ -556,6 +597,7 @@ pub(super) fn queue_remove(id: u32) {
             landed_jobs.push(*job);
         }
     }
+    changed();
     queue.retain(|item| item.id != id);
 }
 
@@ -600,6 +642,7 @@ fn pump(run: &mut Run) {
         let item = &run.queue[index];
         let (comp, spec, out_path, id) =
             (item.comp, item.spec.clone(), item.out_path.clone(), item.id);
+        changed();
         let launched = match &item.source {
             Source::Document(doc) => versioned(doc, &item.version)
                 .and_then(|doc| launch(run, &doc, comp, &spec, &out_path)),
@@ -673,6 +716,7 @@ pub(super) fn queue_again(id: u32) -> Option<u32> {
         version: was.version.clone(),
         group: was.group,
     };
+    changed();
     guard.queue.insert(at + 1, again);
     Some(new)
 }
@@ -783,6 +827,7 @@ fn drain(run: &mut Run) {
         // The queued item this handle belonged to takes the same outcome:
         // the row in the queue window and the progress line in the status
         // strip are two readings of one export, never two answers.
+        changed();
         if let Some(id) = run.current.take() {
             if let Some(item) = run.queue.iter_mut().find(|item| item.id == id) {
                 item.paused = false;
