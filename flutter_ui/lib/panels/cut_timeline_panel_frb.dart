@@ -2850,14 +2850,11 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       final dx = delta.dx.abs();
       final dy = delta.dy.abs();
       _verticalMove ??= dy > dx;
-      if (dx > 12 || dy < _clickSlop) {
+      if (dx > 18 || HardwareKeyboard.instance.isShiftPressed) {
         _verticalMove = false;
-      } else if (dx <= _clickSlop && dy > dx) {
-        _verticalMove = true;
       }
     }
-    final holdTime = plainMove && _verticalMove == true &&
-        !HardwareKeyboard.instance.isShiftPressed;
+    final holdTime = plainMove && _verticalMove == true;
     // A slip moves frames inside the box, so nothing on the axis is a place
     // for it to land.
     final snapped = snappedDelta(
