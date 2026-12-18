@@ -564,7 +564,27 @@ impl ShapeItem {
             0.0
         };
         let half = half + margin;
-        let (x0, y0, x1, y1) = (x0 - half, y0 - half, x1 + half, y1 + half);
+        // Ends and corners that are not round are measured on the outline
+        // itself where that is exact: no dashes, whose ends fall anywhere
+        // along the line, and nothing but copies after the art, which move
+        // it whole. Otherwise a Butt end kept half the width past the last
+        // point, an empty band at each end of the box.
+        let tight = self.stroke_shown().is_some()
+            && self.dashes.is_empty()
+            && mods
+                .iter()
+                .all(|m| matches!(m.kind, modifier::ModifierKind::Repeat(_)))
+            && self.stroke_ends.as_deref().is_some_and(|e| !e.is_round());
+        let tight = tight
+            .then(|| {
+                let ends = self.stroke_ends.as_deref()?;
+                ends::reach_box(&path, ends, self.stroke_width.value_at(t).max(0.0) / 2.0)
+            })
+            .flatten();
+        let (x0, y0, x1, y1) = match tight {
+            Some((l, t, r, b)) => (x0.min(l), y0.min(t), x1.max(r), y1.max(b)),
+            None => (x0 - half, y0 - half, x1 + half, y1 + half),
+        };
 
         // Every copy's box, unioned. One copy and the identity, every shape
         // nobody has repeated, hands back exactly the box above.

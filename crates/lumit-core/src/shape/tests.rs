@@ -1172,17 +1172,64 @@ fn round_stroke_ends_are_absent_from_the_file() {
     assert_eq!(back.stroke_ends, chosen.stroke_ends);
 }
 
-#[test]
-fn a_mitre_widens_the_box() {
-    let mut it = item(square(0.0, 0.0, 10.0));
+/// An open line through `points`, outlined 40 px wide with `cap` and `join`.
+fn line_with(points: &[(f64, f64)], cap: u32, join: u32) -> ShapeItem {
+    let mut it = item(BezierPath {
+        vertices: points
+            .iter()
+            .map(|&pos| Vertex {
+                pos,
+                tan_in: (0.0, 0.0),
+                tan_out: (0.0, 0.0),
+            })
+            .collect(),
+        closed: false,
+    });
+    it.fill = None;
     it.stroke = Some(colour::still(LinearColour([0.0, 1.0, 0.0, 1.0])));
-    it.stroke_width = Property::fixed(4.0);
-    let plain = it.bounds(&[], 0.0).expect("a box");
+    it.stroke_width = Property::fixed(40.0);
     it.stroke_ends = Some(Box::new(StrokeEnds {
-        cap: 0,
-        join: 1,
+        cap,
+        join,
         cap_roundness: Property::zero(),
     }));
-    let mitred = it.bounds(&[], 0.0).expect("a box");
-    assert!(mitred.0 < plain.0 && mitred.2 > plain.2);
+    it
+}
+
+#[test]
+fn a_mitre_widens_the_box() {
+    let spike = [(0.0, 0.0), (100.0, 30.0), (0.0, 60.0)];
+    let round = line_with(&spike, 0, 0).bounds(&[], 0.0).expect("a box");
+    let mitred = line_with(&spike, 0, 1).bounds(&[], 0.0).expect("a box");
+    assert!((round.2 - 120.0).abs() < 1e-9);
+    assert!(
+        mitred.2 > round.2 + 40.0,
+        "the tip reaches past the corner's disc"
+    );
+    let bevel = line_with(&spike, 0, 2).bounds(&[], 0.0).expect("a box");
+    assert!(
+        bevel.2 < round.2,
+        "a bevel cuts the corner short of the disc"
+    );
+}
+
+#[test]
+fn a_butt_end_takes_no_room_past_the_last_point() {
+    let line = [(0.0, 0.0), (100.0, 0.0)];
+    let close = |a: (f64, f64, f64, f64), b: (f64, f64, f64, f64)| {
+        (a.0 - b.0).abs() < 1e-9
+            && (a.1 - b.1).abs() < 1e-9
+            && (a.2 - b.2).abs() < 1e-9
+            && (a.3 - b.3).abs() < 1e-9
+    };
+    let butt = line_with(&line, 1, 0).bounds(&[], 0.0).expect("a box");
+    assert!(close(butt, (0.0, -20.0, 100.0, 20.0)), "{butt:?}");
+    let square = line_with(&line, 2, 0).bounds(&[], 0.0).expect("a box");
+    assert!(close(square, (-20.0, -20.0, 120.0, 20.0)), "{square:?}");
+    // A dash can end anywhere along the line, so a dashed outline keeps the
+    // generous box.
+    let mut dashed = line_with(&line, 1, 0);
+    dashed.dashes = vec![Property::fixed(10.0)];
+    let dashed = dashed.bounds(&[], 0.0).expect("a box");
+    assert!(close(dashed, (-20.0, -20.0, 120.0, 20.0)), "{dashed:?}");
 }

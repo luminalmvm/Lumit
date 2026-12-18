@@ -57,6 +57,144 @@ pub(super) fn coverage(
     crate::mask::fill_contours(&on_raster, w, h, true)
 }
 
+/// The box an outline of half width `h` with `ends` fills round `path`, in
+/// layer pixels (left, top, right, bottom), or `None` where half the width all
+/// round is the answer: round ends and corners, no width, or a segment of no
+/// length.
+///
+/// A Butt end stops at the last point, a Square end goes half the width on, a
+/// Mitre corner reaches its tip up to [`MITER_LIMIT`] and is cut as a Bevel
+/// past it, and a Round corner or end is a disc. Curves are walked at sixteen
+/// points, offset both ways. The Viewer's `_strokeReach`
+/// (`flutter_ui/lib/state/layer_bounds.dart`) is this, step for step, so the
+/// box drawn is the box the picture was drawn into.
+pub(super) fn reach_box(
+    path: &crate::mask::BezierPath,
+    ends: &StrokeEnds,
+    h: f64,
+) -> Option<(f64, f64, f64, f64)> {
+    if ends.is_round() || !(h > 0.0) {
+        return None;
+    }
+    let vs = &path.vertices;
+    if vs.is_empty() {
+        return None;
+    }
+    let closed = path.closed && vs.len() > 1;
+    let mut b = (
+        f64::INFINITY,
+        f64::INFINITY,
+        f64::NEG_INFINITY,
+        f64::NEG_INFINITY,
+    );
+    let mut add_point = |x: f64, y: f64| {
+        b = (b.0.min(x), b.1.min(y), b.2.max(x), b.3.max(y));
+    };
+    let count = if closed { vs.len() } else { vs.len() - 1 };
+    let mut starts: Vec<Point> = Vec::with_capacity(count);
+    let mut arrivals: Vec<Point> = Vec::with_capacity(count);
+    let mut discs: Vec<Point> = Vec::new();
+    for i in 0..count {
+        let a = &vs[i];
+        let z = &vs[(i + 1) % vs.len()];
+        let p0 = a.pos;
+        let c1 = (a.pos.0 + a.tan_out.0, a.pos.1 + a.tan_out.1);
+        let c2 = (z.pos.0 + z.tan_in.0, z.pos.1 + z.tan_in.1);
+        let p1 = z.pos;
+        let curved = a.tan_out != (0.0, 0.0) || z.tan_in != (0.0, 0.0);
+        let steps = if curved { 16 } else { 1 };
+        for k in 0..=steps {
+            let s = f64::from(k) / f64::from(steps);
+            let u = 1.0 - s;
+            let x = u * u * u * p0.0
+                + 3.0 * u * u * s * c1.0
+                + 3.0 * u * s * s * c2.0
+                + s * s * s * p1.0;
+            let y = u * u * u * p0.1
+                + 3.0 * u * u * s * c1.1
+                + 3.0 * u * s * s * c2.1
+                + s * s * s * p1.1;
+            let mut d = (
+                3.0 * u * u * (c1.0 - p0.0)
+                    + 6.0 * u * s * (c2.0 - c1.0)
+                    + 3.0 * s * s * (p1.0 - c2.0),
+                3.0 * u * u * (c1.1 - p0.1)
+                    + 6.0 * u * s * (c2.1 - c1.1)
+                    + 3.0 * s * s * (p1.1 - c2.1),
+            );
+            if d.0 * d.0 + d.1 * d.1 < 1e-18 {
+                d = (p1.0 - p0.0, p1.1 - p0.1);
+            }
+            let length = (d.0 * d.0 + d.1 * d.1).sqrt();
+            if length <= 1e-9 {
+                discs.push((x, y));
+                continue;
+            }
+            let (ux, uy) = (d.0 / length, d.1 / length);
+            add_point(x - uy * h, y + ux * h);
+            add_point(x + uy * h, y - ux * h);
+            if k == 0 {
+                starts.push((ux, uy));
+            }
+            if k == steps {
+                arrivals.push((ux, uy));
+            }
+        }
+    }
+    if starts.len() != count || arrivals.len() != count {
+        return None;
+    }
+    let corners = if closed { 0..vs.len() } else { 1..vs.len() - 1 };
+    for i in corners {
+        let d0 = arrivals[(i + count - 1) % count];
+        let d1 = starts[i % count];
+        let p = vs[i].pos;
+        match ends.join {
+            1 => {
+                let cross = d0.0 * d1.1 - d0.1 * d1.0;
+                let side = if cross > 0.0 { -1.0 } else { 1.0 };
+                let n0 = (-d0.1 * side, d0.0 * side);
+                let n1 = (-d1.1 * side, d1.0 * side);
+                let bisector = (n0.0 + n1.0, n0.1 + n1.1);
+                let length = (bisector.0 * bisector.0 + bisector.1 * bisector.1).sqrt();
+                let cos_half = length / 2.0;
+                if length > 1e-12 && cos_half > 1.0 / MITER_LIMIT {
+                    add_point(
+                        p.0 + bisector.0 / length * h / cos_half,
+                        p.1 + bisector.1 / length * h / cos_half,
+                    );
+                }
+            }
+            2 => {}
+            _ => discs.push(p),
+        }
+    }
+    if !closed {
+        let s = starts.first().copied().unwrap_or((0.0, 0.0));
+        let e = arrivals.last().copied().unwrap_or((0.0, 0.0));
+        let first = vs[0].pos;
+        let last = vs[vs.len() - 1].pos;
+        for (p, d) in [(first, (-s.0, -s.1)), (last, e)] {
+            match ends.cap {
+                1 => {}
+                2 => {
+                    add_point(p.0 + d.0 * h - d.1 * h, p.1 + d.1 * h + d.0 * h);
+                    add_point(p.0 + d.0 * h + d.1 * h, p.1 + d.1 * h - d.0 * h);
+                }
+                _ => discs.push(p),
+            }
+        }
+        if vs.len() == 1 {
+            discs.push(first);
+        }
+    }
+    for (x, y) in discs {
+        add_point(x - h, y - h);
+        add_point(x + h, y + h);
+    }
+    b.0.is_finite().then_some(b)
+}
+
 /// One line's pieces, pushed onto `out`, in layer pixels.
 fn outline(
     points: &[Point],
