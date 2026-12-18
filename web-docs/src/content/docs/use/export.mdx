@@ -53,8 +53,12 @@ until you close Lumit.
 | **Audio** | Whether sound is written, its sample rate, sample width, channel layout and bit rate, and its [loudness and stems](#loudness-and-stems). |
 | **Metadata** | Title, author, copyright, comment and created, plus any field of your own. |
 
-The frame rate starts as the composition's own; the span starts as the work area where one
-is set and the whole composition where it is not.
+The frame rate starts as the composition’s own. **Entire edit** runs from zero
+through the last picture or sound, including any gaps. It is the default with
+automatic duration. Choose the whole composition to include a fixed ending,
+**Work area** to use the composition’s working range, or **Custom** to enter
+frame numbers. A time selection on the NLE timeline opens as **Selected region**.
+Changing the export span leaves the composition and its work area untouched.
 
 The footer states what pressing the button would produce: frames, length, size, rate, and
 an estimate of the file where its bit rate is known. When a setting is one the format

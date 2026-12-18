@@ -12,18 +12,21 @@
 // * **A refusal arrives as a catchable error**, not as a crash across the FFI
 //   boundary (docs/17, "The four binding rules").
 
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/src/rust/api/export.dart';
 
 import 'frb_test_support.dart';
+import 'test_signal.dart';
 
 /// A spec stating only the fields that existed before this work — so every
 /// added field is left to its generated default. The call itself is half the
 /// assertion: it does not compile if one of them became required.
 BridgeExportSpec plainSpec({
   String codec = 'h264',
+  int end = -1,
   int audioRate = 0,
   int audioDepth = 0,
   int audioChannels = 0,
@@ -38,8 +41,8 @@ BridgeExportSpec plainSpec({
       bitrateAuto: true,
       constantBitrate: false,
       fps: 0,
-      rangeStartFrame: -1,
-      rangeEndFrame: -1,
+      rangeStartFrame: end > 0 ? 0 : -1,
+      rangeEndFrame: end,
       includeAudio: true,
       audioBitRate: 320000,
       audioRate: audioRate,
@@ -65,7 +68,46 @@ BridgeExportSpec plainSpec({
     );
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
   setUpAll(initEngineForTests);
+  setUpAll(initTestSignals);
+  tearDownAll(removeTestSignals);
+
+  test('exporting the entire edit keeps audio beyond a fixed boundary', () async {
+    final session = freshProject();
+    final project = session.state.project!;
+    final comp = project.newTimeline(name: 'Whole edit');
+    comp.setAutomaticDuration(automatic: false);
+    final input = toneWavFile();
+    comp.addFootageLayer(footage: project.importFootage(path: input), asSequence: false);
+    final end = comp.durationInfo().$2;
+    expect(end, 30);
+    expect(comp.durationFrames(), 1);
+    final file = File('$input.out.wav');
+    comp.startExport(path: file.path, spec: plainSpec(
+        codec: 'wav', audioRate: 48000, audioDepth: 16, end: end));
+    for (var i = 0; i < 400; i++) {
+      await Future<void>.delayed(const Duration(milliseconds: 25));
+      final state = exportPoll();
+      if (state is BridgeExportState_Failed) fail(state.error);
+      if (state is BridgeExportState_Done) {
+        final bytes = await file.readAsBytes();
+        final header = ByteData.sublistView(bytes);
+        var offset = 12;
+        while (String.fromCharCodes(bytes, offset, offset + 4) != 'data') {
+          final size = header.getUint32(offset + 4, Endian.little);
+          offset += 8 + size + (size.isOdd ? 1 : 0);
+        }
+        final stride = header.getUint16(32, Endian.little);
+        expect(header.getUint32(offset + 4, Endian.little), 24000 * stride);
+        expect(bytes.skip(bytes.length - 4000).any((b) => b > 1), isTrue);
+        expect(comp.durationFrames(), 1);
+        return;
+      }
+    }
+    exportCancel();
+    fail('The audio export did not finish');
+  });
 
   group('Export seam (frb)', () {
     test('reordering an item the queue does not hold is a catchable refusal',

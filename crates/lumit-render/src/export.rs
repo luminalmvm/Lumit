@@ -467,8 +467,13 @@ pub fn frame_span(comp: &lumit_core::model::Composition, spec: &ExportSpec) -> (
     let comp_frames = (comp.duration.0.to_f64() * fps).round().max(1.0) as usize;
     match spec.range {
         Some((a, b)) => {
-            let s = a.min(comp_frames.saturating_sub(1));
-            let e = b.clamp(s + 1, comp_frames);
+            let limit = if b > comp_frames {
+                comp_frames.max(comp.content_frames() as usize)
+            } else {
+                comp_frames
+            };
+            let s = a.min(limit.saturating_sub(1));
+            let e = b.clamp(s + 1, limit);
             (s, e)
         }
         None => match comp.work_area {

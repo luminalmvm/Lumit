@@ -209,7 +209,7 @@ enum ExportSection { composition, time, picture, colour, audio, metadata }
 /// in Audio finds it where they left it.
 final Set<ExportSection> exportOpenSections = {};
 
-enum _Span { workArea, wholeComp, custom }
+enum _Span { workArea, wholeComp, edit, region, custom }
 
 /// The other computer last chosen to export on in this run of Lumit, which
 /// Export on another computer… opens on.
@@ -546,6 +546,10 @@ class _ExportDialogState extends State<_ExportDialog> {
   String _compName = '';
   double _compFps = 60;
   int _compFrames = 1;
+  bool _automatic = false;
+  int _editFrames = 0;
+  int get _limit => _editFrames > _compFrames ? _editFrames : _compFrames;
+  (int, int)? _region;
   int _compWidth = 1920;
   int _compHeight = 1080;
   int _workStart = 0;
@@ -569,24 +573,31 @@ class _ExportDialogState extends State<_ExportDialog> {
       _compStart =
           widget.comp.frameAtTime(time: widget.comp.getStartTimecode());
       _hasCaptions = widget.comp.hasCaptions();
-      final area = widget.cut ? null : widget.comp.getWorkArea();
+      final (automatic, frames) = widget.comp.durationInfo();
+      _automatic = automatic;
+      _editFrames = frames;
+      final area = widget.comp.getWorkArea();
+      _workStart = 0;
+      _workEnd = _compFrames;
       if (area != null) {
-        _hasWorkArea = true;
-        _workStart = (area.inPoint.num / area.inPoint.den * _compFps).round();
-        _workEnd = (area.outPoint.num / area.outPoint.den * _compFps)
-            .round()
-            .clamp(_workStart + 1, _compFrames);
-      } else {
-        _workStart = 0;
-        _workEnd = _compFrames;
-        _span = _Span.wholeComp;
+        final first = widget.comp.nearestFrameAtTime(time: area.inPoint);
+        final last = widget.comp.nearestFrameAtTime(time: area.outPoint);
+        if (first < _compFrames && last > first && last > 0) {
+          _workStart = first.clamp(0, _compFrames - 1);
+          _workEnd = last.clamp(_workStart + 1, _compFrames);
+          _hasWorkArea = true;
+        }
       }
+      _span = automatic && frames > 0
+          ? _Span.edit
+          : _hasWorkArea && !widget.cut ? _Span.workArea : _Span.wholeComp;
       _rangeStart = _workStart;
       _rangeEnd = _workEnd;
       if (widget.selection case final range? when widget.queued == null) {
-        _rangeStart = range.start;
-        _rangeEnd = range.end;
-        _span = _Span.custom;
+        if (range.start >= 0 && range.start < _limit && range.end > range.start) {
+          _region = (range.start, range.end.clamp(range.start + 1, _limit));
+          _span = _Span.region;
+        }
       }
       _compTarget = widget.comp.loudnessTarget();
       _hasBus = widget.comp
@@ -696,6 +707,8 @@ class _ExportDialogState extends State<_ExportDialog> {
         _span = _hasWorkArea ? _Span.workArea : _Span.wholeComp;
       } else if (_hasWorkArea && start == _workStart && end == _workEnd) {
         _span = _Span.workArea;
+      } else if (start == 0 && end == _editFrames && (_automatic || end != _compFrames)) {
+        _span = _Span.edit;
       } else if (start == 0 && end == _compFrames) {
         _span = _Span.wholeComp;
       } else {
@@ -748,6 +761,8 @@ class _ExportDialogState extends State<_ExportDialog> {
   (int, int) get _range => switch (_span) {
         _Span.workArea => (_workStart, _workEnd),
         _Span.wholeComp => (0, _compFrames),
+        _Span.edit => (0, _editFrames),
+        _Span.region => _region!,
         _Span.custom => (_rangeStart, _rangeEnd),
       };
 
@@ -1036,6 +1051,8 @@ class _ExportDialogState extends State<_ExportDialog> {
             _Span.workArea =>
               l10n.exportSpanWorkArea('$_workStart', '${_workEnd - 1}'),
             _Span.wholeComp => l10n.exportSpanWholeComp,
+            _Span.edit => l10n.exportSpanEdit,
+            _Span.region => l10n.exportSpanRegion,
             _Span.custom => l10n.custom,
           },
           if (_span != _Span.workArea) '$start–${end - 1}',
@@ -1507,14 +1524,18 @@ class _ExportDialogState extends State<_ExportDialog> {
               id: 'export-span',
               value: _span,
               options: [
+                if (_editFrames > 0 && (_automatic || _editFrames != _compFrames)) _Span.edit,
+                if (_region != null) _Span.region,
                 if (_hasWorkArea) _Span.workArea,
-                _Span.wholeComp,
+                if (!_automatic || _editFrames == 0 || _span == _Span.wholeComp) _Span.wholeComp,
                 _Span.custom,
               ],
               label: (span) => switch (span) {
                 _Span.workArea =>
                   l10n.exportSpanWorkArea('$_workStart', '${_workEnd - 1}'),
                 _Span.wholeComp => l10n.exportSpanWholeComp,
+                _Span.edit => l10n.exportSpanEdit,
+                _Span.region => l10n.exportSpanRegion,
                 _Span.custom => l10n.custom,
               },
               onChanged: (span) => _edit(() {
@@ -1624,7 +1645,7 @@ class _ExportDialogState extends State<_ExportDialog> {
                   key: const ValueKey('export-range-start'),
                   value: _rangeStart,
                   min: 0,
-                  max: _compFrames - 1,
+                  max: _limit - 1,
                   fill: t.surface0,
                   onChanged: (v) => _edit(() {
                     _rangeStart = v.toInt();
@@ -1643,10 +1664,10 @@ class _ExportDialogState extends State<_ExportDialog> {
                   key: const ValueKey('export-range-end'),
                   value: _rangeEnd - 1,
                   min: 0,
-                  max: _compFrames - 1,
+                  max: _limit - 1,
                   fill: t.surface0,
                   onChanged: (v) => _edit(() {
-                    _rangeEnd = (v.toInt() + 1).clamp(1, _compFrames);
+                    _rangeEnd = (v.toInt() + 1).clamp(1, _limit);
                     if (_rangeStart >= _rangeEnd) _rangeStart = _rangeEnd - 1;
                   }),
                 ),

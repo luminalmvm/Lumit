@@ -117,7 +117,10 @@ pub(super) fn desk(
         jobs.to_vec(),
         &|job| Some(pool.source(&job.sound, rate)),
         rate,
-        comp.duration.0.to_f64(),
+        comp.duration
+            .0
+            .to_f64()
+            .max(frame_span(comp, spec).1 as f64 / comp.frame_rate.fps()),
         &mut RackBakes::default(),
         None,
         true,
