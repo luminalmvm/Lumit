@@ -517,8 +517,9 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
 
       context.visitChildElements(visit);
       if (found case final card?) {
+        final step = ThemeScope.of(context).motion.makeWay;
         Scrollable.ensureVisible(card,
-            alignment: 0.1, duration: const Duration(milliseconds: 160));
+            alignment: 0.1, duration: step.duration, curve: step.curve);
       }
     });
   }
@@ -3788,11 +3789,13 @@ class _ParamGroupSection extends StatelessWidget {
               ],
             ),
           ),
-          if (open)
-            Column(
+          OpenReveal(
+            open: open,
+            child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: rows,
             ),
+          ),
         ],
       );
 }

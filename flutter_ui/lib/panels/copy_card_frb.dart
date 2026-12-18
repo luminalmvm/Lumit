@@ -645,20 +645,31 @@ class _CopyCardFrbState extends State<CopyCardFrb> {
     for (final entry in groups.entries) {
       final path = _groupPath(entry.key);
       final open = needle.isNotEmpty || widget.isGroupOpen(path, false);
-      rows.add(Column(
-        key: ValueKey<String>(path),
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          fxGroupHeaderRow(
-            context,
-            label: entry.key,
-            open: open,
-            onToggle: () => widget.onToggleGroup(path, false),
-          ),
-          if (open)
-            for (final c in entry.value) ..._controlRows(context, draw, c),
-        ],
-      ));
+      rows.add(
+        Column(
+          key: ValueKey<String>(path),
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            fxGroupHeaderRow(
+              context,
+              label: entry.key,
+              open: open,
+              onToggle: () => widget.onToggleGroup(path, false),
+            ),
+            OpenReveal(
+              open: open,
+              child: Builder(
+                builder: (_) => Column(
+                  children: [
+                    for (final c in entry.value)
+                      ..._controlRows(context, draw, c),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
     }
     final intro = params[copyPlayIntro];
     final outro = params[copyPlayOutro];

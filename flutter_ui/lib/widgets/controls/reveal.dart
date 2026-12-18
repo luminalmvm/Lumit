@@ -98,10 +98,14 @@ class MotionVisibility extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => TweenAnimationBuilder<double>(
-      tween: Tween(end: visible ? 1.0 : 0.0),
-      duration: duration,
-      curve: curve,
-      child: child,
-      builder: (_, progress, body) =>
-          EdgeReveal(progress: progress, edge: edge, child: body!));
+    tween: Tween(end: visible ? 1.0 : 0.0),
+    duration: duration,
+    curve: curve,
+    child: IgnorePointer(
+      ignoring: !visible,
+      child: ExcludeSemantics(excluding: !visible, child: child),
+    ),
+    builder: (_, progress, body) =>
+        EdgeReveal(progress: progress, edge: edge, child: body!),
+  );
 }

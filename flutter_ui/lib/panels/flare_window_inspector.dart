@@ -111,7 +111,10 @@ extension _Inspector on _FlareWindowState {
             ),
           ),
         ),
-        if (open) ...rows,
+        OpenReveal(
+          open: open,
+          child: Column(children: rows),
+        ),
         const SizedBox(height: 4),
       ],
     );

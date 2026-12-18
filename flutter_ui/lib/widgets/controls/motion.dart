@@ -261,9 +261,12 @@ class _HoverFillState extends State<HoverFill> {
       if (_over) WidgetState.hovered,
       if (widget.selected) WidgetState.selected,
     });
+    final step = widget.selected || _over
+        ? scope.motion.mark
+        : scope.motion.rowTrail;
     final fill = AnimatedContainer(
-      duration: _over ? Duration.zero : scope.motion.rowTrail.duration,
-      curve: scope.motion.rowTrail.curve,
+      duration: step.duration,
+      curve: step.curve,
       decoration: box.copyWith(
         borderRadius: widget.radius ??
             (inset > 0 ? BorderRadius.circular(m.rSm) : null),
@@ -475,13 +478,6 @@ class _HoverMarkState extends State<HoverMark> with TickerProviderStateMixin {
   }
 }
 
-/// What a twirl opens, coming up into place as it is opened.
-///
-/// In plain terms: the rows under a heading used to be there the instant the
-/// triangle was pressed. They now arrive the way a settings page does, a
-/// short rise and reveal. Only on being opened while on screen: a panel full
-/// of open sections that comes forward is simply there, as it always was.
-/// Shutting is immediate, as every leaving is.
 class OpenReveal extends StatefulWidget {
   final bool open;
   final Widget child;
@@ -493,23 +489,50 @@ class OpenReveal extends StatefulWidget {
 }
 
 class _OpenRevealState extends State<OpenReveal> {
-  int _opened = 0;
+  Widget? _outgoing;
 
   @override
-  void didUpdateWidget(OpenReveal old) {
-    super.didUpdateWidget(old);
-    if (widget.open && !old.open) _opened++;
+  void didUpdateWidget(OpenReveal oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.open) {
+      _outgoing = null;
+    } else if (oldWidget.open) {
+      _outgoing = oldWidget.child;
+    }
+  }
+
+  void _finishClose() {
+    if (!widget.open && _outgoing != null) {
+      setState(() => _outgoing = null);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
-    if (!widget.open) return const SizedBox.shrink();
-    final motion = ThemeScope.of(context).motion;
-    return Entrance(
-      key: ValueKey<int>(_opened),
-      spec: _opened == 0 ? MotionSpec.still : motion.reveal,
-      rise: motion.revealRise,
-      child: widget.child,
+    final spec = ThemeScope.of(context).motion.reveal;
+    if (spec.isStill) _outgoing = null;
+    return TweenAnimationBuilder<double>(
+      tween: Tween(end: widget.open ? 1.0 : 0.0),
+      duration: spec.duration,
+      curve: spec.curve,
+      onEnd: spec.isStill || widget.open ? null : _finishClose,
+      child: widget.open ? widget.child : _outgoing,
+      builder: (_, amount, body) => amount == 0
+          ? const SizedBox.shrink()
+          : IgnorePointer(
+              ignoring: !widget.open,
+              child: ExcludeFocus(
+                excluding: !widget.open,
+                child: ClipRect(
+                  child: Align(
+                    alignment: Alignment.topCenter,
+                    heightFactor: amount,
+                    widthFactor: 1,
+                    child: body,
+                  ),
+                ),
+              ),
+            ),
     );
   }
 }

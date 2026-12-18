@@ -225,15 +225,21 @@ extension _Check on _VectorWindowState {
               ),
             ),
           ),
-          if (open)
-            Padding(
-              padding:
-                  const EdgeInsetsDirectional.fromSTEB(_placeInset, 0, 0, 4),
+          OpenReveal(
+            open: open,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(
+                _placeInset,
+                0,
+                0,
+                4,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [for (final issue in line.issues) _place(t, issue)],
               ),
             ),
+          ),
         ],
       ),
     );

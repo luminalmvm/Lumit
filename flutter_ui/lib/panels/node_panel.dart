@@ -1488,7 +1488,18 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
           ],
         ),
       ));
-      if (open) rows.addAll(rowsFor(run));
+      rows.add(
+        OpenReveal(
+          key: ValueKey((path, run.first.id)),
+          open: open,
+          child: Builder(
+            builder: (_) => Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: rowsFor(run),
+            ),
+          ),
+        ),
+      );
     }
     if (_statusCard(ui, picked, layer, playhead) case final card?) {
       rows.add(card);

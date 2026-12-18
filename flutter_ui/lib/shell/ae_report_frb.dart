@@ -294,10 +294,15 @@ class _ReportBodyState extends State<_ReportBody> {
               ),
             ),
           ),
-          if (open)
-            Padding(
-              padding:
-                  const EdgeInsetsDirectional.fromSTEB(_placeInset, 0, 0, 6),
+          OpenReveal(
+            open: open,
+            child: Padding(
+              padding: const EdgeInsetsDirectional.fromSTEB(
+                _placeInset,
+                0,
+                0,
+                6,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -305,6 +310,7 @@ class _ReportBodyState extends State<_ReportBody> {
                 ],
               ),
             ),
+          ),
         ],
       ),
     );
