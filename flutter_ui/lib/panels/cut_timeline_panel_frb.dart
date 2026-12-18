@@ -1118,6 +1118,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   final _laneSnap = PlayheadSnap();
   final _razorSnap = RazorSnap();
   final _clipDragSnap = TimelineDragSnap();
+  bool? _verticalMove;
 
   int _latchedFrameAt(double x, int lastFrame, {bool includePlayhead = false}) {
     final axis = _laneAxis;
@@ -2408,6 +2409,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   /// The edge or handle lit under the pointer stays lit through the drag
   /// and goes out here.
   void _clearDrag({bool commit = false}) {
+    _verticalMove = null;
+    _clipDragSnap.reset();
     _flight.release(commit);
     _marquee.end();
     _press = null;
@@ -2807,7 +2810,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     }
     // Exclude the dragged clips by identity so the stationary side of a
     // shared edit point remains a snap target.
-    final rawFrames = axis.framesOfPx(held.at.dx - held.from.dx);
+    final delta = held.at - held.from;
+    final rawFrames = axis.framesOfPx(delta.dx);
     // A fade handle moves the ramp's inner end, held inside the clip, and
     // no box at all.
     if (held.fade case final into?) {
@@ -2841,10 +2845,23 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         overlap: false,
       );
     }
+    final plainMove = move && tool == CutTool.select;
+    if (plainMove) {
+      final dx = delta.dx.abs();
+      final dy = delta.dy.abs();
+      _verticalMove ??= dy > dx;
+      if (dx > 12 || dy < _clickSlop) {
+        _verticalMove = false;
+      } else if (dx <= _clickSlop && dy > dx) {
+        _verticalMove = true;
+      }
+    }
+    final holdTime = plainMove && _verticalMove == true &&
+        !HardwareKeyboard.instance.isShiftPressed;
     // A slip moves frames inside the box, so nothing on the axis is a place
     // for it to land.
     final snapped = snappedDelta(
-      rawFrames: rawFrames,
+      rawFrames: holdTime ? 0 : rawFrames,
       perFrame: axis.perFrame,
       sources: switch (held.grab) {
         BarGrab.move => [from.toDouble(), to.toDouble()],
@@ -2852,7 +2869,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         BarGrab.trimOut => [to.toDouble()],
       },
       targets: _snapTargets,
-      magnet: _magnet && tool != CutTool.slip,
+      magnet: !holdTime && _magnet && tool != CutTool.slip,
       movingClipIds: clips,
       drag: _clipDragSnap,
     );
@@ -2874,9 +2891,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     // Frames on, a clip that sat between two frames lands on one.
     var whole = shift;
     var sub = 0.0;
-    final plainMove = move && tool == CutTool.select;
     var freeAudio = false;
-    if (plainMove && track != null && track.sound && _soundAlone(clips)) {
+    if (plainMove && !holdTime && track != null && track.sound && _soundAlone(clips)) {
       freeAudio = !_quantise;
       if (freeAudio && snapped.caught == null) {
         whole = rawFrames.floor();

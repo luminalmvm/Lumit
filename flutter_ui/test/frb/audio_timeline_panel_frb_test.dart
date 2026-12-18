@@ -1004,7 +1004,13 @@ void main() {
     final from = onBody(tester, p.top, clip);
     final gesture = await tester.startGesture(from);
     await tester.pump();
-    await gesture.moveBy(Offset(box.width * .6, target.center.dy - from.dy));
+    await gesture.moveBy(Offset(9, target.center.dy - from.dy));
+    await tester.pump();
+    final vertical = painterOf(tester, p.top).drag.value!;
+    expect(vertical.destination, isNotNull);
+    expect(vertical.shift, 0);
+    expect(vertical.sub, 0);
+    await gesture.moveBy(Offset(box.width * .6 - 9, 0));
     await tester.pump();
     await gesture.up();
     await settleFrb(tester, minRounds: 4);
