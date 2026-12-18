@@ -1,3 +1,5 @@
+import 'dart:math';
+
 import 'package:flutter/widgets.dart';
 
 import '../src/rust/api/layer.dart';
@@ -543,8 +545,11 @@ class CutEditMotion {
       }
       final removed = _removed[row.id];
       if (removed == null) continue;
-      removed.removeWhere((c) => matched.contains(c.id) ||
-          fragments[c.id] == (c.startFrame, c.endFrame));
+      removed.removeWhere((c) {
+        final span = fragments[c.id];
+        return matched.contains(c.id) || span != null &&
+            span.$1 <= max(from, c.startFrame) && span.$2 >= min(to, c.endFrame);
+      });
       if (!replacing || row.hasOverlaps || old.hasOverlaps) continue;
       for (final gone in removed) {
         final (a, b) = row.window(gone.startFrame, gone.startFrame + 1);

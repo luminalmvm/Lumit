@@ -161,7 +161,7 @@ extension _CutLandings on _CutTimelinePanelFrbState {
       final label = row != null ? box.label
           : box.sound ? l10n.cutNewAudioDestination : l10n.cutNewVideoDestination;
       final spec = _motion?.hoverIn ?? MotionSpec.still;
-      final line = height < 6;
+      final line = height < (t.small.fontSize ?? 12) * (t.small.height ?? 1.3) + 4;
       children.add(Positioned(
         key: ValueKey(i == 0 ? 'ctl-landing' : 'ctl-landing-$i'),
         left: x,
