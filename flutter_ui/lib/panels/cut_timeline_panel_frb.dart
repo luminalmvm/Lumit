@@ -89,6 +89,7 @@ import '../widgets/escape_ladder.dart';
 import '../widgets/marquee.dart' show MarqueeDrag, MarqueeOverlay, marqueeAdds;
 import '../widgets/name_direction.dart';
 import '../widgets/smooth_zoom.dart';
+import 'timeline_extent.dart';
 import '../widgets/time_readout.dart';
 import '../widgets/zoom_anchored_scroll.dart';
 import 'audio_routes_frb.dart'
@@ -277,6 +278,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   ({String layer, String? path, double y, double height, bool reveal})? _foldAnchor;
   double _pictureFoldLeading = 0;
   int _laneFrames = 1;
+  late final TimelineExtent _extent;
 
   /// The height a track has until it is dragged to another, each track's
   /// own, and where each one's top stands with the foot of the last on the
@@ -490,6 +492,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _escapeRelease = EscapeLadder.register(EscapeRung.selection, _escapeClaim);
     _zoomMotion = SmoothZoom(vsync: this, initial: 1, min: 1, max: 64)
       ..addListener(_onZoomTick);
+    _extent = TimelineExtent(_hLane, _zoomMotion, () {
+      if (mounted) setState(() {});
+    });
     _edits = CutEditMotion(this);
     _edits.clock.addStatusListener((status) {
       if (status == AnimationStatus.completed) _queueRefresh();
@@ -1098,18 +1103,18 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
             fly: false);
       case 'timeline.zoom.fit':
         final was = _viewBeforeFit;
-        if (_zoom > 1 || _zoomMotion.target > 1) {
+        if (was == null || (_zoomMotion.target - _extent.fitZoom).abs() > 0.001) {
           final left = _hLane.hasClients ? _hLane.offset : 0.0;
           _viewBeforeFit = (
-            zoom: _zoom > 1 ? _zoom : _zoomMotion.target,
+            zoom: _zoomMotion.target / _laneFrames,
             leftFrame: _laneAxis.frameAtExact(left),
           );
-          _setZoom(1, fly: false);
-        } else if (was != null) {
+          _fitOutput();
+        } else {
           _viewBeforeFit = null;
           _zoomAnchorFrame = was.leftFrame;
           _zoomAnchorViewportX = 0;
-          _zoomMotion.goTo(was.zoom, motion: MotionSpec.still);
+          _zoomMotion.goTo(was.zoom * _laneFrames, motion: MotionSpec.still);
         }
       case 'edit.point.prev' || 'edit.point.next':
         _toEditPoint(ui, before: action.endsWith('prev'));
@@ -1165,7 +1170,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         ui.activePanel != _host || lumitModalOpen) {
       return;
     }
-    final frame = _latchedFrameAt(x, max(0, ui.model.durationFrames - 1));
+    final frame = _latchedFrameAt(x, max(0, _laneFrames - 1));
     if (frame != ui.playheadFrame.value) ui.scrubTo(frame);
   }
 
@@ -1418,7 +1423,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   /// clips, so no track is walked and nothing crosses the bridge.
   void _toEditPoint(LumitUiState ui, {required bool before}) {
     final at = ui.playheadFrame.value;
-    final last = ui.model.durationFrames;
+    final last = _laneFrames;
     int? to;
     for (final track in _candidateTracks()) {
       final frame = cutEditPointNear(track, at, before: before);
@@ -1752,7 +1757,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       if(widget.audio)null,
       for(final track in visibleTracks) if(track.bus)track.entry.layer.internallayerId,
     },start:axis.frameAtExact(viewLeft)/fps,end:axis.frameAtExact(viewRight)/fps,
-      pixels:_laneViewport,duration:axis.frames/fps);
+      pixels:_laneViewport,duration:ui.model.heldDurationFrames/fps);
     for (final track in visibleTracks) {
       if(track.bus){
         clipsInView.add(track.id);
@@ -1957,6 +1962,11 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _queueRefresh();
   }
 
+  void _fitOutput() {
+    _navigateTo(0, _extent.fitSpan, pan: false);
+    _zoomDragEnd();
+  }
+
   void _navigateTo(double start, double span, {required bool pan}) {
     if (_laneFrames <= 0 || span <= 0) return;
     if (pan) {
@@ -2140,7 +2150,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         _rangeStart = edge ? range.end : range.start;
         _laneSnap.begin(moving.toDouble());
       } else {
-        _rangeStart = start.round().clamp(0, ui.model.durationFrames);
+        _rangeStart = start.round().clamp(0, _laneFrames);
         _laneSnap.begin(start);
       }
       _press = (
@@ -2608,7 +2618,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     );
     if (!moved) return;
     if (held.marquee && _ranging) {
-      final end = max(0, _ui?.model.durationFrames ?? 0);
+      final end = _laneFrames;
       final a = _rangeStart!.clamp(0, end);
       final resize = _resize;
       var b = _latchedFrameAt(at.dx + (resize?.offset ?? 0), end, includePlayhead: true);
@@ -4030,7 +4040,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final scope = ThemeScope.of(context);
     final t = scope.theme;
     _motion = scope.motion;
-    final frames = ui.model.durationFrames;
+    final durationFrames = ui.model.durationFrames;
     final fps = ui.model.fps;
     _bindTools(ui);
     if (_tracksComp != comp) {
@@ -4172,7 +4182,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                           scrollGutterWidth -
                           t.m.timeline.trayInset)
                       .clamp(1.0, 1e6);
-                  _laneFrames = frames;
+                  final frames = _extent.layout(comp.internalid, durationFrames,
+                      fps, laneViewport, TimelineAxis.pad, ui.playheadFrame.value);
+                  rows.cutFrames = _laneFrames = frames;
                   _zoomMotion.max = _maxZoom;
                   _pullZoomBackToCeiling();
                   _laneViewport = laneViewport;
@@ -4183,6 +4195,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                     hScroll: _hLane,
                     playhead: ui.playheadFrame,
                     onWindow: _navigateTo,
+                    onFit: _fitOutput,
                     onWindowEnd: _zoomDragEnd,
                   );
                   return ScrollConfiguration(
@@ -4206,7 +4219,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                               comp,
                               top: navigator,
                               axis: TimelineAxis(
-                                  frames: frames, width: laneViewport * _zoom),
+                                  frames: frames, outputFrames: durationFrames, width: laneViewport * _zoom),
                               heights: heights,
                               frames: frames,
                               fps: fps,
@@ -4331,7 +4344,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   /// overflow mark, the tool in hand and the razor being the last to go.
   Widget _strip(LumitTheme t, LumitUiState ui) {
     final (fpsNum, fpsDen) = ui.model.fpsExact;
-    final lastFrame = ui.model.durationFrames - 1;
+    const lastFrame = 0x7fffffff;
     final clockFace = t.mono.copyWith(fontSize: 11, color: t.textPrimary);
     final cell = t.density.timelineChromeControl ?? t.density.timelineChromeRow;
     Widget button(_StripRow row, {bool seam = false}) {
@@ -4398,7 +4411,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                     widthChars: timecodeChars(fpsNum, fpsDen),
                     style: clockFace,
                     parse: (text) => framesOfTimecode(text, fpsNum, fpsDen),
-                    onCommit: ui.scrubTo,
+                    onCommit: (frame) => _extent.seek(frame, ui.scrubTo),
                     minFrame: 0,
                     maxFrame: lastFrame,
                     tooltip: l10n.tipPlayheadTime,
@@ -5233,6 +5246,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
             zoom: _zoomMotion.target,
             maxZoom: _maxZoom,
             hScroll: _hLane,
+            onFit: _fitOutput,
             onZoom: _setZoom,
             onZoomLive: (z) => _setZoom(z, fly: false),
             onZoomDragStart: _zoomDragStart,

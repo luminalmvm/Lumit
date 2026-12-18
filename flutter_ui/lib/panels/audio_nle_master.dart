@@ -111,7 +111,7 @@ class _AudioNleMaster {
           scroll: panel._hLane,
           contentLeft: 0,
           start: axis.xOf(0),
-          end: axis.xOf(axis.frames),
+          end: axis.xOf(axis.outputFrames),
           step: step,
           colour: t.waveform.rest,
           colours: t.waveform,

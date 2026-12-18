@@ -59,6 +59,7 @@ class TimelineProperties {
   }
 
   ScrollController? cutScroll;
+  int cutFrames = 1;
   void Function(double, double)? showCutWindow;
   ValueChanged<UuidValue>? showCutLayer;
 
@@ -73,7 +74,7 @@ class TimelineProperties {
         offset: position.pixels,
         viewport: position.viewportDimension,
         content: position.viewportDimension + position.maxScrollExtent,
-        frames: _ui.model.durationFrames,
+        frames: inGraph ? _panel._laneFrames : cutFrames,
         pad: inGraph ? _panel._axisPad : TimelineAxis.pad);
   }
 

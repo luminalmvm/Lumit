@@ -132,7 +132,7 @@ class Toolbar extends StatelessWidget {
                       },
                       onCommit: onSeek,
                       minFrame: 0,
-                      maxFrame: lastFrame,
+                      maxFrame: 0x7fffffff,
                       tooltip: l10n.tipPlayheadTime,
                       // A **well**, because the clock can be typed into:
                       // the recess is what says so, and a time you can read is a
@@ -157,7 +157,7 @@ class Toolbar extends StatelessWidget {
                       },
                       onCommit: onSeek,
                       minFrame: 0,
-                      maxFrame: lastFrame,
+                      maxFrame: 0x7fffffff,
                       tooltip: l10n.tipFrameNumber,
                       editFormat: (f) => '${f + start}',
                     )),

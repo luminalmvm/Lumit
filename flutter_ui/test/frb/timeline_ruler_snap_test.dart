@@ -6,6 +6,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart';
 import 'package:lumit_flutter/panels/timeline_snap.dart';
+import 'package:lumit_flutter/panels/timeline_navigator.dart';
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
@@ -67,7 +68,7 @@ void main() {
             TimelineAxis.pad *
                 2 *
                 (scale == null ? 1 : effectiveUiScale(scale))) /
-        (p.comp as CompositionReference).durationFrames();
+        tester.widget<TimelineRuler>(find.byType(TimelineRuler)).axis.frames;
 
     void markerAt(dynamic p, int frame, {String label = 'Beat'}) {
       final comp = p.comp as CompositionReference;
@@ -545,7 +546,10 @@ void main() {
 
       await tester.sendKeyEvent(LogicalKeyboardKey.backslash);
       await tester.pumpAndSettle();
-      expect(tester.getRect(ruler).width, closeTo(fitted, 0.5),
+      final axis = tester.widget<TimelineRuler>(find.byType(TimelineRuler)).axis;
+      final viewport = tester.widget<TimelineNavigator>(find.byType(TimelineNavigator).first)
+          .hScroll.position.viewportDimension;
+      expect(axis.perFrame * p.comp.durationFrames() * 1.06, closeTo(viewport, 0.5),
           reason: '\\ goes back to the whole composition');
 
       await tester.sendKeyEvent(LogicalKeyboardKey.backslash);

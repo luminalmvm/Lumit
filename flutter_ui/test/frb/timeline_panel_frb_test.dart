@@ -70,16 +70,16 @@ void main() {
       p.uiState.model.refresh();
       await mount(tester, p);
 
-      double laneWidth() =>
-          tester.widget<TimelineRuler>(find.byType(TimelineRuler)).axis.width;
+      double pixelsPerFrame() =>
+          tester.widget<TimelineRuler>(find.byType(TimelineRuler)).axis.perFrame;
 
       final box = tester.getRect(find.byKey(const ValueKey('tl-navigator')));
       await tester.dragFrom(
-        Offset(box.right - TimelineNavigator.handleGrab / 2, box.center.dy),
-        Offset(-box.width * 2 / 3, 0),
+        Offset(box.center.dx - TimelineNavigator.handleGrab / 2, box.center.dy),
+        Offset(-box.width / 6, 0),
       );
       await tester.pumpAndSettle();
-      final zoomed = laneWidth();
+      final zoomed = pixelsPerFrame();
 
       final gesture = await tester.startGesture(
           Offset(box.left + box.width / 6, box.center.dy),
@@ -95,7 +95,7 @@ void main() {
       await gesture.up();
       await tester.pumpAndSettle();
 
-      expect(laneWidth(), closeTo(zoomed, 0.01),
+      expect(pixelsPerFrame(), closeTo(zoomed, 0.01),
           reason: 'a pan is not a zoom, however many moves it is made of');
     });
 
@@ -173,7 +173,7 @@ void main() {
           matching: find.byType(EditableText),
         );
 
-    testWidgets('typing a timecode moves the playhead, clamped to the comp',
+    testWidgets('typing a timecode past the output keeps the composition length',
         (tester) async {
       final p = withComp();
       p.uiState.playheadFrame.value = 0;
@@ -195,8 +195,8 @@ void main() {
       await tester.enterText(fieldIn('tl-timecode'), '99:00:00:00');
       await tester.testTextInput.receiveAction(TextInputAction.done);
       await tester.pumpAndSettle();
-      expect(p.uiState.playheadFrame.value, last,
-          reason: 'past the end of the comp is the end of the comp');
+      expect(p.uiState.playheadFrame.value, 99 * 3600 * fpsNum ~/ fpsDen);
+      expect(p.comp.durationFrames(), last + 1);
     });
 
     testWidgets('the mode tabs read Layers and Graph, and switch',
@@ -1056,7 +1056,7 @@ void main() {
       final beforeIn = p.comp.frameAtTime(time: before.inPoint);
 
       final bar =
-          find.byKey(ValueKey<String>('tl-bar-${layer.internallayerId}'));
+          find.byKey(ValueKey<String>('tl-bar-body-${layer.internallayerId}'));
       final rect = tester.getRect(bar);
       await tester.dragFrom(
         Offset(rect.left + rect.width * 0.5, rect.center.dy),
@@ -1087,7 +1087,7 @@ void main() {
 
       Future<void> dragBar(LayerReference layer, List<Offset> moves) async {
         final bar =
-            find.byKey(ValueKey<String>('tl-bar-${layer.internallayerId}'));
+            find.byKey(ValueKey<String>('tl-bar-body-${layer.internallayerId}'));
         final rect = tester.getRect(bar);
         final g = await tester
             .startGesture(Offset(rect.left + rect.width * 0.5, rect.center.dy));
@@ -1303,7 +1303,7 @@ void main() {
       // frames' own span is what one frame is worth in pixels.
       final perFrame =
           (tester.getRect(find.byKey(laneKey)).width - TimelineAxis.pad * 2) /
-              p.comp.durationFrames();
+              tester.widget<TimelineRuler>(find.byType(TimelineRuler)).axis.frames;
 
       await tester.drag(handle, Offset(perFrame * 10.5, 0));
       await tester.pumpAndSettle();
@@ -1374,7 +1374,7 @@ void main() {
           'tl-key-${layer.internallayerId}/transform/opacity#0'));
       final perFrame =
           (tester.getRect(find.byKey(laneKey)).width - TimelineAxis.pad * 2) /
-              p.comp.durationFrames();
+              tester.widget<TimelineRuler>(find.byType(TimelineRuler)).axis.frames;
 
       const nudge = 3.0;
 
@@ -2202,7 +2202,7 @@ void main() {
       expect(layer.getSwitches().locked, isTrue);
 
       final before = p.comp.frameAtTime(time: layer.getSpan().inPoint);
-      final bar = find.byKey(ValueKey<String>('tl-bar-$id'));
+      final bar = find.byKey(ValueKey<String>('tl-bar-body-$id'));
       final rect = tester.getRect(bar);
       await tester.dragFrom(
         Offset(rect.left + rect.width * 0.5, rect.center.dy),
@@ -2344,7 +2344,7 @@ void main() {
 
       expect(p.uiState.selectedLayer.value, isNull);
       await tester
-          .tap(find.byKey(ValueKey<String>('tl-bar-${top.internallayerId}')));
+          .tap(find.byKey(ValueKey<String>('tl-bar-body-${top.internallayerId}')));
       await tester.pump();
       expect(
           p.uiState.selectedLayer.value?.internallayerId, top.internallayerId);
@@ -2665,7 +2665,7 @@ void main() {
 
     double perFrameOf(dynamic p, WidgetTester tester, Key laneKey) =>
         (tester.getRect(find.byKey(laneKey)).width - TimelineAxis.pad * 2) /
-        (p.comp as CompositionReference).durationFrames();
+        tester.widget<TimelineRuler>(find.byType(TimelineRuler)).axis.frames;
 
     testWidgets('dragging a handle stretches the block proportionally',
         (tester) async {

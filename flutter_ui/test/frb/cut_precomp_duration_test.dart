@@ -33,6 +33,7 @@ import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:lumit_flutter/src/rust/api/state.dart';
 
 import 'frb_test_support.dart';
+import 'test_signal.dart';
 
 class _StripCanvas extends TestRecordingCanvas {
   @override
@@ -62,6 +63,74 @@ Future<void> tapClipChevron(WidgetTester tester, LayerReference layer, BridgeCli
 
 void main() {
   setUpAll(initEngineForTests);
+  setUpAll(initTestSignals);
+  tearDownAll(removeTestSignals);
+  test('automatic output keeps a later audio ending after the picture is trimmed', () {
+    final session = freshProject();
+    final project = session.state.project!;
+    final comp = project.newTimeline(name: 'Mix');
+    final sound = project.importFootage(path: toneWavFile());
+    final empty = comp.getLayers().toSet();
+    comp.addFootageLayer(footage: sound, asSequence: false);
+    final audio = comp.getLayers().singleWhere((l) => !empty.contains(l));
+    final first = comp.timeOfFrame(frame: 200);
+    final last = comp.timeOfFrame(frame: 220);
+    audio.setSpan(span: BridgeSpan(inPoint: first, outPoint: last, startOffset: first));
+    final picture = comp.addSolidLayer();
+    final zero = comp.timeOfFrame(frame: 0);
+    picture.setSpan(span: BridgeSpan(inPoint: zero,
+        outPoint: comp.timeOfFrame(frame: 80), startOffset: zero));
+    expect(comp.durationFrames(), 220);
+    audio.setSpan(span: BridgeSpan(inPoint: zero,
+        outPoint: comp.timeOfFrame(frame: 20), startOffset: zero));
+    expect(comp.durationFrames(), 80);
+    project.undo();
+    expect(comp.durationFrames(), 220);
+  });
+  test('automatic output follows edits without changing a nested placement', () async {
+    final dir = await Directory.systemTemp.createTemp('lumit-output-');
+    final path = '${dir.path}/length.lum';
+    var project = LumitBridgeState.newProject();
+    try {
+      final child = project.newComposition(name: 'Child');
+      final fixed = child.durationFrames();
+      final solid = child.addSolidLayer();
+      final zero = child.timeOfFrame(frame: 0);
+      solid.setSpan(span: BridgeSpan(inPoint: zero,
+          outPoint: child.timeOfFrame(frame: 48), startOffset: zero));
+      expect(child.durationInfo(), (false, 48));
+      expect(child.durationFrames(), fixed);
+      final parent = project.newTimeline(name: 'Parent');
+      expect(parent.durationInfo(), (true, 0));
+      final row = parent.getLayers().first;
+      expect(parent.cutPlaceComp(comp: child, target: row, atFrame: 90), BridgeCutResult.done);
+      final placed = 90 + fixed;
+      expect(parent.durationFrames(), placed);
+      child.setAutomaticDuration(automatic: true);
+      expect(child.durationFrames(), 48);
+      expect(parent.durationFrames(), placed);
+      project.undo();
+      expect(child.durationFrames(), fixed);
+      project.redo();
+      expect(child.durationFrames(), 48);
+      expect(parent.cutDelete(clips: [row.getClips().single.id], ripple: false,
+          linked: false), BridgeCutResult.done);
+      expect(parent.durationInfo(), (true, 0));
+      expect(parent.durationFrames(), 1);
+      project.undo();
+      expect(parent.durationFrames(), placed);
+      await project.save(path: path);
+      project.close();
+      final opened = await LumitBridgeState.openProject(path: path);
+      project = (opened as BridgeOpened_Opened).project;
+      final saved = compositions(project.getItems()).firstWhere((c) => c.getSettings().name == 'Parent');
+      expect(saved.durationInfo(), (true, placed));
+      expect(saved.durationFrames(), placed);
+    } finally {
+      project.close();
+      await dir.delete(recursive: true);
+    }
+  });
   testWidgets('a nested timeline returns to its placement through workspace changes', (tester) async {
     final p = freshProject();
     final project = p.state.project!;
@@ -105,6 +174,38 @@ void main() {
     expect(ui.hasTimelineParent, isFalse);
   });
   for (final cut in [true, false]) {
+    testWidgets('panning after the edit preserves time and output in ${cut ? "Cut" : "Edit"}',
+        (tester) async {
+      final session = freshProject();
+      final ui = session.uiState, project = session.state.project!;
+      final comp = project.newTimeline(name: 'Output');
+      final solid = comp.addSolidLayer();
+      final zero = comp.timeOfFrame(frame: 0);
+      solid.setSpan(span: BridgeSpan(inPoint: zero,
+          outPoint: comp.timeOfFrame(frame: 120), startOffset: zero));
+      ui.setSelectedComp(comp);
+      ui.workspace.applyWorkspacePreset(cut ? WorkspacePreset.cut : WorkspacePreset.edit);
+      ui.activePane.value = (cut ? Panel.cutTimeline : Panel.timeline).pane();
+      ui.model.refresh();
+      await tester.pumpWidget(hostPanel(state: session.state, uiState: ui,
+          child: cut ? const CutTimelinePanelFrb() : const TimelinePanelFrb()));
+      await tester.pumpAndSettle();
+      TimelineNavigator nav() => tester.widget<TimelineNavigator>(find.byType(TimelineNavigator).first);
+      final scroll = nav().hScroll;
+      final frames = nav().frames;
+      final edge = scroll.position.maxScrollExtent;
+      expect(edge, greaterThan(0));
+      scroll.jumpTo(edge);
+      await tester.pumpAndSettle();
+      expect(nav().frames, greaterThan(frames));
+      expect(scroll.offset, closeTo(edge, 0.1));
+      expect(scroll.position.maxScrollExtent, greaterThan(edge));
+      ui.scrubTo(210);
+      await tester.pumpAndSettle();
+      expect(ui.playheadFrame.value, 210);
+      expect(comp.durationFrames(), 120);
+      expect(comp.durationInfo(), (true, 120));
+    });
     testWidgets('shared clip keys keep their own clocks and undo together in ${cut ? "Cut" : "Edit"}',
         (tester) async {
       tester.view.devicePixelRatio = 1;

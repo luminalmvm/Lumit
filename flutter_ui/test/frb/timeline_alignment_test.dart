@@ -307,6 +307,8 @@ void main() {
       // handle in.
       const pad = TimelineAxis.pad;
       final span = ruler.width - pad * 2;
+      final extent = tester.widget<TimelineRuler>(find.byType(TimelineRuler).first).axis.frames;
+      expect(extent, greaterThan(frames));
       expect(playhead().center.dx, closeTo(ruler.left + pad, 1.0),
           reason: 'frame zero stands a padding in from the edge of the ruler');
       expect(playhead().left, greaterThan(ruler.left),
@@ -315,8 +317,8 @@ void main() {
       p.uiState.playheadFrame.value = frames ~/ 2;
       await tester.pump();
       expect(playhead().center.dx,
-          closeTo(ruler.left + pad + span * (frames ~/ 2) / frames, 1.0),
-          reason: 'half way along the comp is half way along the axis');
+          closeTo(ruler.left + pad + span * (frames ~/ 2) / extent, 1.0),
+          reason: 'the playhead uses the full scrollable axis');
 
       final marker = playhead();
       expect(marker.top, lessThan(ruler.bottom),
@@ -423,8 +425,10 @@ void main() {
           reason: 'the lane row and the ruler are the same width');
       expect(bar.left, closeTo(row.left + TimelineAxis.pad, 0.5),
           reason: 'the lanes carry the same padding the ruler has');
-      expect(bar.right, closeTo(row.right - TimelineAxis.pad, 0.5),
-          reason: 'and the far end is padded too');
+      final axis = tester.widget<TimelineRuler>(find.byType(TimelineRuler).first).axis;
+      expect(bar.right, closeTo(row.left + axis.xOf(p.comp.durationFrames()), 0.5),
+          reason: 'the bar ends at the composition boundary');
+      expect(row.left + axis.xOf(axis.frames), closeTo(row.right - TimelineAxis.pad, 0.5));
 
       final handle =
           tester.getRect(find.byKey(const ValueKey('tl-work-start')));

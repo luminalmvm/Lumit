@@ -53,7 +53,7 @@ class MixLanes {
     }
     _visible = visible;
     _view = (start: start, end: end, pixels: pixels, duration: duration);
-    if (comp == null || visible.isEmpty) {
+    if (comp == null || visible.isEmpty || start >= duration || end <= 0) {
       _epoch++;
       _timer?.cancel();
       _request = null;

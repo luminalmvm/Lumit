@@ -123,6 +123,7 @@ import 'shape_entries.dart';
 import 'template_place.dart' show placeTemplateInTimeline;
 import '../widgets/share_marks.dart';
 import '../widgets/smooth_zoom.dart';
+import 'timeline_extent.dart';
 import '../widgets/zoom_anchored_scroll.dart';
 import 'waveform_frb.dart';
 import 'timeline_source_wave.dart';
@@ -377,16 +378,17 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     final ui = _ui;
     if (ui == null) return;
     _sourceWaves.motion(context, playing: ui.playing.value);
-    final frames = ui.model.heldDurationFrames;
+    final frames = _laneFrames;
     final fps = ui.model.heldFps;
     final width = _laneViewport * _zoom;
     if (frames <= 0 || fps <= 0 || width <= 0 || _laneViewport <= 0) return;
     final maxOffset = max(0.0, width - _laneViewport);
     final offset =
         (positionOf(_hLane)?.pixels ?? 0.0).clamp(0.0, maxOffset);
-    final secondsPerPixel = frames / fps / width;
-    final viewStart = offset * secondsPerPixel;
-    final viewEnd = (offset + _laneViewport) * secondsPerPixel;
+    final axis = TimelineAxis(frames: frames, width: width, inset: _axisPad);
+    final secondsPerPixel = 1 / (axis.perFrame * fps);
+    final viewStart = axis.frameAtExact(offset) / fps;
+    final viewEnd = axis.frameAtExact(offset + _laneViewport) / fps;
 
     final visible = <String>{};
     final mediaRevision = context.read<LumitState>().itemsRevision;
@@ -2194,6 +2196,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// build so the zoom can work out the pixels a frame is worth at any
   /// magnification without reading the axis it is itself rebuilding.
   int _laneFrames = 1;
+  late final TimelineExtent _extent;
 
   /// How a zoom flies under the shell's shape and motion setting, read in
   /// build where the theme scope is in reach — the same arrangement the
@@ -2291,6 +2294,9 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     animatorsMovedNote.addListener(_onAnimatorsMoved);
     _zoomMotion = SmoothZoom(vsync: this, initial: 1, min: 1, max: 64)
       ..addListener(_onZoomTick);
+    _extent = TimelineExtent(_hLane, _zoomMotion, () {
+      if (mounted) setState(() {});
+    });
     _vOutline.addListener(() => _followScroll(_vOutline, _vLane));
     _vLane.addListener(() => _followScroll(_vLane, _vOutline));
     // Scrolling sideways moves which stretch of audio the waveform lanes show,
@@ -3484,12 +3490,12 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       // A toggle, the way After Effects' own `\` is: away from the whole comp
       // and back to it, keeping the magnification it left.
       final was = _zoomBeforeFit;
-      if (_zoomMotion.target > 1) {
-        _zoomBeforeFit = _zoomMotion.target;
-        _setZoom(1, fly: false);
+      if (was == null || (_zoomMotion.target - _extent.fitZoom).abs() > 0.001) {
+        _zoomBeforeFit = _zoomMotion.target / _laneFrames;
+        _fitOutput();
       } else {
         _zoomBeforeFit = null;
-        _setZoom((was ?? 1).clamp(1.0, _maxZoom), fly: false);
+        _setZoom((was * _laneFrames).clamp(1.0, _maxZoom), fly: false);
       }
       return true;
     }
@@ -3992,6 +3998,11 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   /// moves it is made of. A zoom that is not changing does not notify, so
   /// there is no tick to carry the anchor into layout, and the offset is
   /// jumped straight to the frame instead.
+  void _fitOutput() {
+    _navigateTo(0, _extent.fitSpan, pan: false);
+    _zoomDragEnd();
+  }
+
   void _navigateTo(double start, double span, {required bool pan}) {
     if (_laneFrames <= 0 || span <= 0) return;
     if (pan) {
@@ -4316,6 +4327,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     final extent = position.maxScrollExtent;
     _ui?.rememberCompView(
       comp.toString(),
+      extent: _laneFrames,
       zoom: _zoomMotion.target,
       // A fraction of the scrollable range rather than a pixel offset: the
       // panel may be a different width when the user comes back, and it is
@@ -4380,7 +4392,10 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       rows?.jumpTo(view.scrollY.clamp(0.0, rows.maxScrollExtent));
       // Not "the zoom before a fit": that belonged to the comp just left.
       _zoomBeforeFit = null;
-      _setZoom(view.zoom.clamp(1.0, _maxZoom), fly: false);
+      final previous = view.extent > 0 ? view.extent : max(1, ui.model.durationFrames);
+      final inset = 2 * _axisPad / max(1.0, _laneViewport);
+      final restored = inset + (view.zoom - inset) * _laneFrames / previous;
+      _setZoom(restored.clamp(1.0, _maxZoom), fly: false);
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted || _shownComp != now) return;
         final position = positionOf(_hLane);
@@ -4436,7 +4451,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     final box = _laneContent.currentContext?.findRenderObject();
     if (box is! RenderBox || !box.hasSize) return null;
     final fps = ui.model.fps;
-    final frames = max(1, _laneFrames);
+    final frames = max(1, ui.model.durationFrames);
     final still = (5 * fps).round();
     final run = !HardwareKeyboard.instance.isShiftPressed &&
         data is FootageDragData &&
@@ -4726,7 +4741,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       for (final group in _groupOrder)
         if (drawn(group)) group
     ];
-    final frames = ui.model.durationFrames;
+    final durationFrames = ui.model.durationFrames;
     final (fpsNum, fpsDen) = ui.model.fpsExact;
     final needle = _search.trim().toLowerCase();
     // Every layer, not the filtered list: a bar hidden by the search box still
@@ -4998,6 +5013,9 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                           scrollGutterWidth -
                           t.m.timeline.trayInset)
                       .clamp(1.0, 1e6);
+                  final frames = _extent.layout(comp.internalid, durationFrames,
+                      ui.model.fps, laneViewport, _axisPad, ui.playheadFrame.value,
+                      saved: ui.compViews[comp.internalid.toString()]?.extent ?? 0);
                   _laneFrames = frames;
                   // A different comp is a different ceiling; a zoom already
                   // past the new one is pulled back to it rather than left
@@ -5052,6 +5070,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                                 hScroll: _hLane,
                                 playhead: ui.playheadFrame,
                                 onWindow: _navigateTo,
+                                onFit: _fitOutput,
                                 onWindowEnd: _zoomDragEnd,
                               );
 
@@ -5105,6 +5124,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                                     // lanes scroll under the bottom bar's scrollbar.
                                     final axis = TimelineAxis(
                                         frames: frames,
+                                        outputFrames: durationFrames,
                                         width: laneViewport * _zoom,
                                         inset: _axisPad);
                                     final half = _graph
@@ -5254,7 +5274,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
                                 card: () => Toolbar(
                                 model: ui.model,
                                 playhead: ui.playheadFrame,
-                                onSeek: ui.scrubTo,
+                                onSeek: (frame) => _extent.seek(frame, ui.scrubTo),
                                 mode: _mode,
                                 onMode: _setMode,
                                 onSearch: (v) => setState(() => _search = v),
@@ -5848,6 +5868,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
             hScroll: _hLane,
             magnet: _magnet,
             onToggleMagnet: () => setState(() => _magnet = !_magnet),
+            onFit: _fitOutput,
             onZoom: _setZoom,
             onZoomLive: (z) => _setZoom(z, fly: false),
             onZoomDragStart: _zoomDragStart,
@@ -6065,6 +6086,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
             hScroll: _hLane,
             playhead: ui.playheadFrame,
             onWindow: _navigateTo,
+            onFit: _fitOutput,
             onWindowEnd: _zoomDragEnd,
             height: 10,
             bars: [
@@ -6089,6 +6111,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
           hScroll: _hLane,
           magnet: _magnet,
           onToggleMagnet: () => setState(() => _magnet = !_magnet),
+          onFit: _fitOutput,
           onZoom: _setZoom,
           onZoomLive: (z) => _setZoom(z, fly: false),
           onZoomDragStart: _zoomDragStart,

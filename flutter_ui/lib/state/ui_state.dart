@@ -1187,6 +1187,12 @@ class LumitUiState extends ChangeNotifier {
     final set = isCutEditing ? null : comp.getWorkArea();
     final selection = activeCutTimeSelection;
     final last = comp.durationFrames() - 1;
+    if (last < 0) return;
+    if (playheadFrame.value > last) {
+      final start = range?.start ?? selection?.start ??
+          (set == null ? 0 : comp.frameAtTime(time: set.inPoint));
+      playheadFrame.value = shuttle < 0 ? last : (start <= last ? start : 0);
+    }
     _loop = playbackLoop(
       workStart: range?.start ?? selection?.start ??
           (set == null ? null : comp.frameAtTime(time: set.inPoint)),
@@ -2056,9 +2062,7 @@ class LumitUiState extends ChangeNotifier {
   void stepFrame(int delta) {
     final comp = selectedComp;
     if (comp == null) return;
-    final last = comp.durationFrames() - 1;
-    playheadFrame.value =
-        (playheadFrame.value + delta).clamp(0, last < 0 ? 0 : last);
+    playheadFrame.value = (playheadFrame.value + delta).clamp(0, 0x7fffffff);
   }
 
   /// The locale the interface is currently drawn in — the saved choice, or the
@@ -3977,10 +3981,11 @@ class LumitUiState extends ChangeNotifier {
   /// Write down part of where the user is in a comp. Fields left null keep
   /// whatever was already recorded, so neither owner can wipe the other's half.
   void rememberCompView(String id,
-      {int? frame, double? zoom, double? scroll, double? scrollY}) {
+      {int? frame, int? extent, double? zoom, double? scroll, double? scrollY}) {
     final was = compViews[id] ?? newCompView;
     compViews[id] = (
       frame: frame ?? was.frame,
+      extent: extent ?? was.extent,
       zoom: zoom ?? was.zoom,
       scroll: scroll ?? was.scroll,
       scrollY: scrollY ?? was.scrollY,
@@ -4073,9 +4078,7 @@ class LumitUiState extends ChangeNotifier {
         selectTimelineClips(visit.ids, primary: visit.primary?.clip.toString(), scope: visit.scope);
       }
       final want = atFrame ?? compViews[arriving.toString()]?.frame ?? 0;
-      // A comp shortened since it was last left must not open past its end.
-      final last = model.durationFrames - 1;
-      playheadFrame.value = last <= 0 ? 0 : want.clamp(0, last);
+      playheadFrame.value = want.clamp(0, 0x7fffffff);
       _audioPrimed = false;
       _primeFirstAudio();
     }
@@ -4568,8 +4571,7 @@ class LumitUiState extends ChangeNotifier {
 
   void followEdit(int frame) {
     if (frame == playheadFrame.value) return;
-    final last = model.durationFrames - 1;
-    seekAfterEdit(frame.clamp(0, last < 0 ? 0 : last));
+    seekAfterEdit(frame.clamp(0, 0x7fffffff));
   }
 
   bool commitClipEdit(BridgeSelectionEdit action, {int? revision}) {
@@ -6374,6 +6376,7 @@ class LumitUiState extends ChangeNotifier {
     if (front != null) {
       compRecords[front] = (
         frame: playheadFrame.value,
+        extent: compRecords[front]?.extent ?? 0,
         zoom: compRecords[front]?.zoom ?? newCompView.zoom,
         scroll: compRecords[front]?.scroll ?? newCompView.scroll,
         scrollY: compRecords[front]?.scrollY ?? newCompView.scrollY,

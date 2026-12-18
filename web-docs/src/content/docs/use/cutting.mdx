@@ -16,7 +16,19 @@ NLE timeline in any workspace.
 <Shot file="cut-workspace.png" caption="The Cut workspace: the Transcript panel, the source view beside the composition, and the NLE timeline with the Mixer at its right." eager/>
 
 After importing footage into a project without a composition, choose **New composition**
-in the Viewer. The duration readout updates as you enter the length and frame rate.
+in the Viewer. **Start in Cut with video and audio tracks** selects **Automatic**
+duration by default. Change it in **Composition settings** at any time.
+
+Automatic duration follows the last picture or sound, including gaps before it.
+Trim or remove the last clip and the end moves back. Empty tracks, markers and
+keyframes beyond a clip leave the end alone. To keep a precise length, including
+an intentional pause at the end, clear **Automatic** and enter a duration.
+Existing projects keep their saved duration until you enable **Automatic**.
+
+Pan or zoom past the end in the NLE, Audio or Compositing timeline to place
+material later. Browsing empty time leaves playback, caching and export alone.
+Changing a nested composition’s duration preserves the length of clips already
+placed in its parent.
 
 The NLE timeline shows the open composition. Each track is a layer of that composition, and
 the same composition opens in the [Compositing timeline](/panels/timeline/) and the
@@ -507,7 +519,7 @@ Drag either grip at the bottom of the ruler to adjust the time selection.
 You can also drag its edges in empty track space. Hold `Shift` to suspend
 snapping or press `Esc` during the drag to restore the previous range.
 Playback uses the time selection as its range. Click empty track space to clear it.
-Export opens with the time selection as its custom range when one is active.
+Export opens with **Selected region** when a time selection is active.
 Its keys are under [The Vegas shortcuts](#the-vegas-shortcuts).
 
 Choosing **Vegas** when Lumit first opens loads the Vegas shortcut preset and turns on

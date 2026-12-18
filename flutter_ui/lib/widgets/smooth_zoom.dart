@@ -95,6 +95,18 @@ class SmoothZoom extends ChangeNotifier {
   Curve _curve = Curves.linear;
   Duration? _lastNudge;
 
+  void resetScale() {
+    _controller.stop();
+    _from = _value = _target = 1;
+  }
+
+  void rescale(double ratio, double inset) {
+    double scale(double v) => inset + (v - inset) * ratio;
+    _value = scale(_value);
+    _target = scale(_target);
+    _from = scale(_from);
+  }
+
   double get value => _value;
 
   /// Where the flight in progress is heading — what a readout showing "the

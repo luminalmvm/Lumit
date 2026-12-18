@@ -658,7 +658,7 @@ class CutTrackPainter extends CustomPainter {
     // A bus carries sound for the whole comp, whatever its in and out.
     final bus = track.bus;
     var start = bus ? 0 : info.inFrame.toInt();
-    var end = bus ? axis.frames : info.outFrame.toInt();
+    var end = bus ? axis.outputFrames : info.outFrame.toInt();
     final ripple = locked || bus ? 0 : cutRippleOf(held);
     if (ripple != 0 && start >= held!.rippleFrom!) {
       start += ripple;
@@ -1167,7 +1167,7 @@ class CutTrackPainter extends CustomPainter {
       old.keyInk != keyInk ||
       old.index != index ||
       drag.value != null && old.tracks != tracks ||
-      old.axis.frames != axis.frames ||
+      old.axis.frames != axis.frames || old.axis.outputFrames != axis.outputFrames ||
       old.axis.width != axis.width ||
       old.fps != fps ||
       !setEquals(old.selected, selected) ||

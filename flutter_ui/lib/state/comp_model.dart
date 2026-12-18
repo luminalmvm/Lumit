@@ -45,7 +45,10 @@ class CompModel extends ChangeNotifier {
     final duration = heldDurationFrames;
     if (_model != null && _workArea != null) {
       final (start, end) = _workArea!;
-      return (start: start, end: end, whole: start <= 0 && end >= duration);
+      if (start < duration && end > start && end > 0) {
+        return (start: start.clamp(0, duration - 1), end: end.clamp(1, duration),
+            whole: start <= 0 && end >= duration);
+      }
     }
     return (start: 0, end: duration < 1 ? 1 : duration, whole: true);
   }

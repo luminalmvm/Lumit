@@ -1750,7 +1750,8 @@ class _TimelineCacheBarState extends State<TimelineCacheBar> {
     final t = ThemeScope.of(context).theme;
     // Listened to, so a tab brought back to the front catches up.
     TickerMode.valuesOf(context);
-    final frames = widget.axis.frames;
+    final axis = widget.axis;
+    final frames = axis is TimelineAxis ? axis.outputFrames : axis.frames;
     final scale = Provider.of<LumitUiState>(context, listen: false).viewerScale;
     if (_readFrames != frames || _readScale != scale) {
       _runs = frames <= 0
@@ -1794,11 +1795,13 @@ class TimelineAxis implements CacheBarAxis {
   final double width;
 
   final double inset;
+  final int outputFrames;
   const TimelineAxis({
     required this.frames,
     required this.width,
     this.inset = pad,
-  });
+    int? outputFrames,
+  }) : outputFrames = outputFrames ?? frames;
 
   /// The few pixels either side of the frames (docs/15 §12A.1). Without them a
   /// handle on the first or last frame is half outside the area that draws it,
@@ -2178,7 +2181,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
   }
 
   int _roomAfter(BridgeMarker marker) =>
-      widget.axis.frames - frameAtTime(widget.comp, marker.time);
+      widget.axis.outputFrames - frameAtTime(widget.comp, marker.time);
 
   /// The press now on the ruler, and the last press that landed on a flag or a
   /// region's handle, by pointer number. A flag is opaque, but that only hides
@@ -2438,7 +2441,7 @@ class _TimelineRulerState extends State<TimelineRuler> {
         ? (start: frame.clamp(0, work.end - 1), end: work.end, whole: false)
         : (
             start: work.start,
-            end: frame.clamp(work.start + 1, widget.axis.frames),
+            end: frame.clamp(work.start + 1, max(work.start + 1, widget.axis.outputFrames)),
             whole: false
           );
   }

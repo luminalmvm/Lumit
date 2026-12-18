@@ -47,9 +47,9 @@ enum LayerStaggerOrder { topDown, bottomUp, clicked, random }
 ///
 /// A record for the same reason [ViewerLook] is: a few numbers with no
 /// behaviour, compared by value.
-typedef CompView = ({int frame, double zoom, double scroll, double scrollY});
+typedef CompView = ({int frame, int extent, double zoom, double scroll, double scrollY});
 
-const CompView newCompView = (frame: 0, zoom: 1.0, scroll: 0.0, scrollY: 0.0);
+const CompView newCompView = (frame: 0, extent: 0, zoom: 1.0, scroll: 0.0, scrollY: 0.0);
 
 /// Which of the Viewer's marks are drawn over one composition: the proportional
 /// grid, the title/action safe rectangles, the rulers along the picture's
@@ -229,6 +229,7 @@ class SavedSession {
               'zoom': e.value.zoom,
               'scroll': e.value.scroll,
               'scroll_y': e.value.scrollY,
+              if (e.value.extent > 0) 'extent': e.value.extent,
             },
         },
       };
@@ -405,6 +406,7 @@ Map<String, CompView> _compViewsFromJson(Object? raw) {
     if (!zoom.isFinite || !scroll.isFinite || !scrollY.isFinite) continue;
     out[k] = (
       frame: max(0, (v['frame'] as num).toInt()),
+      extent: v['extent'] is num ? (v['extent'] as num).toInt().clamp(0, 0x7fffffff) : 0,
       zoom: zoom < 1.0 ? 1.0 : zoom,
       scroll: scroll.clamp(0.0, 1.0),
       scrollY: max(0.0, scrollY),
