@@ -12,6 +12,7 @@ import 'package:lumit_flutter/panels/cut_timeline_panel_frb.dart';
 import 'package:lumit_flutter/panels/effect_controls_panel_frb.dart';
 import 'package:lumit_flutter/panels/effect_param_row_frb.dart' show EffectParamRowFrb;
 import 'package:lumit_flutter/panels/graph_editor_frb.dart';
+import 'package:lumit_flutter/panels/layer_fold_frb.dart' show PlacementTransform;
 import 'package:lumit_flutter/panels/retime_commands.dart' show enableClipRetime, reverseClips, retimeClips;
 import 'package:lumit_flutter/panels/timeline_key_lane_frb.dart';
 import 'package:lumit_flutter/panels/timeline_metrics_frb.dart' show LazyBlocks;
@@ -468,6 +469,29 @@ void main() {
       expect(moved.first, isNot(initial.first));
       expect(moved[1], moved.first);
       expect(moved.last, initial.last);
+      project.undo();
+      expect(positions(), initial);
+      ui.model.refresh();
+      await tester.pumpAndSettle();
+      final channels = currentGraphChannels(ui, [
+        for (final c in clips.take(2)) c.transformPath(BridgeTransformProp.positionX),
+      ]);
+      expect(channels.where((c) => c.prop == BridgeTransformProp.positionX), hasLength(2));
+      expect(commitChannelEdits({
+        for (final c in channels.where((c) => c.prop == BridgeTransformProp.positionX))
+          c: BridgeScalar.keyframed([
+            BridgeKeyframe(time: comp.timeOfFrame(frame: c.clip!.startFrame + 12),
+                value: 123, interpIn: const BridgeSideInterp.linear(),
+                interpOut: const BridgeSideInterp.linear()),
+          ]),
+      }), isTrue);
+      final keyed = positions();
+      for (final (i, value) in keyed.take(2).indexed) {
+        final key = (value as BridgeScalar_Keyframed).field0.single;
+        expect(key.value, 123);
+        expect(comp.frameAtTime(time: key.time), clips[i].startFrame + 12);
+      }
+      expect(keyed.last, initial.last);
       project.undo();
       expect(positions(), initial);
       await tester.pumpWidget(const SizedBox.shrink());

@@ -324,6 +324,7 @@ extension _GraphMenus on GraphEditorFrbState {
       };
     }
     if (channel.prop case final prop?) {
+      if (channel.clip != null) return placementDefault(channel.clip, prop);
       final size = widget.comp.getSettings();
       return transformDefault(
           prop, size.width.toDouble(), size.height.toDouble());

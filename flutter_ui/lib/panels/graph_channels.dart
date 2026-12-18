@@ -71,7 +71,11 @@ class RowValueDrag {
 
   bool matches(GraphChannel channel) {
     if (channel.entry.layer.internallayerId.toString() != layer) return false;
-    if (prop != null) return channel.prop?.name == prop;
+    if (prop != null) return channel.clip == null && channel.prop?.name == prop;
+    if (channel.clip case final placement? when channel.prop != null) {
+      return (placement.transformEffect ?? placement.id).toString() == effectId &&
+          placement.parameterOf(channel.prop!) == paramId;
+    }
     if (effectId != null) {
       return channel.effect?.id.toString() == effectId &&
           channel.param?.id == paramId;
@@ -190,6 +194,9 @@ class GraphChannel {
   /// number of a point. Null for a channel that is neither a transform
   /// property nor an effect parameter.
   BridgeExpressionRow? get expressionRow => switch ((prop, effect, param)) {
+        (final prop?, _, _) when clip != null => BridgeExpressionRow.effect(
+            effect: clip!.transformEffect ?? clip!.id,
+            param: clip!.parameterOf(prop)!),
         (final prop?, _, _) => BridgeExpressionRow.transform(prop),
         (null, final effect?, final param?) =>
           BridgeExpressionRow.effect(effect: effect.id, param: param.id),
@@ -475,36 +482,49 @@ List<GraphChannel> graphChannels({
       continue;
     }
 
-    if (path.startsWith('${transformPath(layerId)}/')) {
+    final content = placement?.placementTransform;
+    final transformPrefix = placement == null
+        ? transformPath(layerId)
+        : effectPath(layerId, (placement.transformEffect ?? placement.id).toString());
+    if ((placement == null || content != null) && path.startsWith('$transformPrefix/')) {
+      final transform = content?.transform ?? entry.info.transform;
+      final owner = placement == null
+          ? entry.info.name
+          : l10n.effectsClipOwner(shownClipName(placement));
       final lead = path.substring(path.lastIndexOf('/') + 1);
-      for (final group in transformGroups(
-        threeD: entry.info.switches.threeD,
-        modes: entry.info.axisModes,
-        kind: entry.info.kind,
-        twoNode: entry.info.camera?.twoNode ?? false,
-        light: entry.info.light,
-        material: entry.info.material,
-      )) {
-        if (group.axes.first.prop.name != lead) continue;
+      final groups = placement == null
+          ? transformGroups(
+              threeD: entry.info.switches.threeD,
+              modes: entry.info.axisModes,
+              kind: entry.info.kind,
+              twoNode: entry.info.camera?.twoNode ?? false,
+              light: entry.info.light,
+              material: entry.info.material,
+            )
+          : transformGroups(threeD: false, modes: content!.modes, kind: placement.pictureKind);
+      for (final group in groups) {
+        final first = group.axes.first.prop;
+        if ((placement == null ? first.name : placement.parameterOf(first)) != lead) continue;
         // A linked pair is one curve, as it is one box on the row. The lead
         // is drawn and edited; the partner follows every write at the ratio
         // the pair holds ([withLinkedPartners]).
         final axes = group.isLinked ? group.axes.sublist(0, 1) : group.axes;
         final rowKeys = rowKeysOf([
           for (final axis in group.axes)
-            asKeyed(read(entry.info.transform, axis.prop))
+            asKeyed(read(transform, axis.prop))
         ]);
         for (final axis in axes) {
           out.add(GraphChannel(
             scope: scope,
             path: path,
-            id: '$path@${axis.prop.name}',
+            id: placement?.transformPath(axis.prop) ?? '$path@${axis.prop.name}',
             label: axes.length == 1
-                ? '${entry.info.name} · ${group.label}'
-                : '${entry.info.name} · ${group.label} ${axisLetter(group.axes.indexOf(axis))}',
+                ? '$owner · ${group.label}'
+                : '$owner · ${group.label} ${axisLetter(group.axes.indexOf(axis))}',
             colourIndex: out.length,
-            scalar: read(entry.info.transform, axis.prop),
+            scalar: read(transform, axis.prop),
             entry: entry,
+            clip: placement,
             prop: axis.prop,
             linkedPartner: group.isLinked ? group.axes[1].prop : null,
             rowKeys: rowKeys,
@@ -581,39 +601,6 @@ List<GraphChannel> graphChannels({
         // The rows an instance derives are rows like any other: a Custom
         // controls slider is keyed and eased as a declared one is.
         final rows = instanceParameters(fx);
-        final content = placement?.placementTransform;
-        if (content != null && fx.id == placement?.transformEffect) {
-          final group = transformGroups(threeD: false, modes: content.modes,
-              kind: BridgeLayerKind.solid).where((group) =>
-                  placement!.parameterOf(group.axes.first.prop) == paramId).firstOrNull;
-          if (group != null) {
-            final transform = content.transform;
-            final keys = rowKeysOf(group.axes.map((axis) => asKeyed(read(transform, axis.prop))));
-            for (final (index, axis) in group.axes.indexed) {
-              if (group.isLinked && index > 0) break;
-              final name = placement!.parameterOf(axis.prop);
-              final param = rows.where((row) => row.id == name).firstOrNull;
-              if (param == null) continue;
-              out.add(GraphChannel(
-                scope: scope,
-                path: path,
-                id: '$head/$effectId/$name',
-                label: '$owner · ${param.label}',
-                colourIndex: out.length,
-                scalar: read(transform, axis.prop),
-                entry: entry,
-                clip: placement,
-                effect: fx,
-                param: param,
-                linkedParam: group.isLinked
-                    ? rows.where((row) => row.id == placement!.parameterOf(group.axes[1].prop)).firstOrNull
-                    : null,
-                rowKeys: keys,
-              ));
-            }
-            continue;
-          }
-        }
         // A chained pair is one curve, as a layer's linked Scale is. Either
         // half's row resolves to the x half, which is drawn and edited, and
         // the y half follows every write ([withLinkedPartners]).

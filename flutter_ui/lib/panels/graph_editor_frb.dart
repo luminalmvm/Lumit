@@ -47,6 +47,7 @@ import 'graph_maths.dart';
 import '../state/comp_time.dart' show holdSample, timeOfFrame;
 import 'key_block.dart';
 import 'layer_fold_frb.dart';
+import 'transform_rows_frb.dart' show placementDefault;
 import 'timeline_extras_frb.dart';
 import 'timeline_key_lane_frb.dart'
     show channelKeyMenuRows, dynamicEaseMenuRows, keyMenuWidth;

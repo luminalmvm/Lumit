@@ -71,7 +71,8 @@ Map<GraphChannel, BridgeScalar> withLinkedPartners(
     }
     final partner = channel.linkedPartner;
     if (partner == null) return;
-    final was = read(channel.entry.info.transform, partner);
+    final transform = channel.clip?.placementTransform?.transform ?? channel.entry.info.transform;
+    final was = read(transform, partner);
     if (asKeyed(channel.scalar) is BridgeScalar_Expression ||
         asKeyed(was) is BridgeScalar_Expression ||
         next is BridgeScalar_Expression) {
@@ -85,6 +86,7 @@ Map<GraphChannel, BridgeScalar> withLinkedPartners(
       colourIndex: channel.colourIndex,
       scalar: was,
       entry: channel.entry,
+      clip: channel.clip,
       prop: partner,
     )] = linkedPartnerScalar(asKeyed(channel.scalar), asKeyed(was), next);
   });
@@ -219,7 +221,7 @@ void _commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     ArtworkEditTarget? target}) {
   UuidValue member(UuidValue id) =>
       target == null ? id : target.member(artworkLayer!, id);
-  final transforms = <String,
+  final transforms = <(String, UuidValue?),
       (LayerReference, List<BridgeTransformProp>, List<BridgeScalar>)>{};
   final effects =
       <String, (LayerReference, Map<String, Map<String, BridgeScalar>>)>{};
@@ -235,7 +237,7 @@ void _commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
     final writer = artworkLayer ?? changes.bind(channel.entry.layer);
     final layerId = writer.internallayerId.toString();
     if (channel.prop != null) {
-      final slot = transforms[layerId] ??= (writer, [], []);
+      final slot = transforms[(layerId, channel.clip?.id)] ??= (writer, [], []);
       slot.$2.add(channel.prop!);
       slot.$3.add(next);
     } else if (channel.retime) {
@@ -299,8 +301,8 @@ void _commitChannelEdits(Map<GraphChannel, BridgeScalar> edits,
   for (final (layer, mask) in masks.values) {
     layer.setMask(mask: mask, at: null);
   }
-  for (final (layer, props, values) in transforms.values) {
-    layer.setTransforms(props: props, values: values);
+  for (final MapEntry(key: (_, clip), value: (layer, props, values)) in transforms.entries) {
+    layer.setTransforms(props: props, values: values, clip: clip);
   }
   void writeStack(LayerReference layer, List<BridgeEffectInstance> staged,
       Map<String, Map<String, BridgeScalar>> pending) {
@@ -368,7 +370,7 @@ void previewChannelEdits({
 
 (UuidValue, BridgeTransform)? liveTransformOf(
     Map<GraphChannel, BridgeScalar> edits) {
-  if (edits.isEmpty || edits.keys.first.prop == null) return null;
+  if (edits.isEmpty || edits.keys.first.prop == null || edits.keys.any((c) => c.clip != null)) return null;
   final all = withLinkedPartners(edits);
   final entry = all.keys.first.entry;
   final id = entry.layer.internallayerId;
