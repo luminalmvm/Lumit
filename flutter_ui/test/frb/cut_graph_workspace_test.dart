@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:flutter/services.dart';
@@ -24,7 +25,9 @@ import 'package:lumit_flutter/panels/viewer_type.dart';
 import 'package:lumit_flutter/src/rust/api/cut.dart';
 import 'package:lumit_flutter/src/rust/api/cut/selection.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
+import 'package:lumit_flutter/src/rust/api/comp_graph.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/src/rust/lib.dart' show F64Array4;
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics.dart';
 import 'package:lumit_flutter/src/rust/api/cut/place/graphics/native.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -52,7 +55,7 @@ import 'package:lumit_flutter/state/dock.dart';
 import 'package:lumit_flutter/state/text_documents.dart';
 import 'package:lumit_flutter/state/tools.dart';
 import 'package:lumit_flutter/state/workspace.dart' show noViewerOverlays;
-import 'package:lumit_flutter/widgets/controls.dart' show DragValueField;
+import 'package:lumit_flutter/widgets/controls.dart' show BareLazyDropdown, DragValueField;
 import 'package:uuid/uuid.dart';
 
 import 'frb_test_support.dart';
@@ -176,6 +179,40 @@ void main() {
     expect(ui.playheadFrame.value, 32);
     expect(ui.cutClip.value?.clip, second.clip);
     expect(project.historyEntries().length, history);
+
+    final wiring = graph.getNodeGraph().wiring;
+    final plate = BridgeInputNode(
+        id: UuidValue.fromString(const Uuid().v4()),
+        input: BridgeGraphInput(
+            id: 'plate',
+            label: 'Plate',
+            kind: BridgeInputKind.picture,
+            default_: F64Array4(Float64List(4)),
+            min: 0,
+            max: 1,
+            unit: BridgeUnit.raw));
+    graph.setNodeGraph(
+        instances: graph.getNodeGraphInstances(),
+        wiring: BridgeCompWiring(
+            reads: wiring.reads,
+            inputs: [...wiring.inputs, plate],
+            output: wiring.output,
+            edges: wiring.edges,
+            layout: wiring.layout,
+            exposed: wiring.exposed,
+            groups: wiring.groups));
+    ui.model.refresh();
+    await show(const EffectControlsPanelFrb());
+    BridgeEffectInstanceInfo applied() => second.layer.getClips()
+        .firstWhere((c) => c.id == second.clip).effects.single;
+    final picker = find.byKey(ValueKey('fx-layer-${applied().id}-plate'));
+    final choice = tester.widget<BareLazyDropdown<UuidValue?>>(find.descendant(
+        of: picker, matching: find.byType(BareLazyDropdown<UuidValue?>)));
+    expect(choice.options().any((o) => o.$1 == backdrop.clip), isTrue);
+    choice.onChanged(backdrop.clip);
+    await tester.pump();
+    expect(applied().values.firstWhere((v) => v.id == 'plate').value,
+        BridgeEffectValue.layer(backdrop.clip));
     await tester.pumpWidget(const SizedBox.shrink());
     panel.dispose();
   });

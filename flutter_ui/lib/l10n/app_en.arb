@@ -17974,6 +17974,8 @@
   "@exportRefreshRefused": {"description": "The waiting export has changed or its source is unavailable."},
   "exportCompareSample": "Compare encoded sample",
   "@exportCompareSample": {"description": "Export a short temporary video and compare the frame near the playhead with the composition."},
+  "nodeExposeInput": "Expose as input",
+  "@nodeExposeInput": {"description": "Connect this socket to a new external input of the graph."},
   "exportQueueTitle": "Export queue",
   "@exportQueueTitle": {
     "description": "Export queue window: the window’s title."

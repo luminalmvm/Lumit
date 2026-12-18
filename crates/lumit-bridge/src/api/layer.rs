@@ -6012,12 +6012,11 @@ impl LayerReference {
                 read.push(BridgeEffectInstance::new(fx, offset));
             }
         }
-        read.extend(
-            clips[index]
-                .effects
-                .iter()
-                .map(|e| BridgeEffectInstance::new(e.clone(), offset)),
-        );
+        let doc = self.document()?;
+        read.extend(clips[index].effects.iter().map(|e| {
+            let effect = crate::api::effect::with_live_inputs(e, &doc);
+            BridgeEffectInstance::new(effect.into_owned(), offset)
+        }));
         Ok(read)
     }
 

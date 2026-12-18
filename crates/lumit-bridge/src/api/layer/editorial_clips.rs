@@ -176,11 +176,17 @@ pub(super) fn bridge_clip<'a>(
             .effects
             .iter()
             .map(|e| {
+                let full = controls || clip_transform::is_intrinsic(e);
+                let instance = if full {
+                    crate::api::effect::with_live_inputs(e, doc)
+                } else {
+                    std::borrow::Cow::Borrowed(e)
+                };
                 crate::api::effect::read::instance(
-                    e,
+                    &instance,
                     lumit_core::time::Rational::ZERO,
                     false,
-                    controls || clip_transform::is_intrinsic(e),
+                    full,
                 )
             })
             .collect(),

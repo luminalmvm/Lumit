@@ -214,11 +214,15 @@ Future<void> showGraphSocketMenu(
   BuildContext context,
   Offset at, {
   VoidCallback? onDisconnect,
+  VoidCallback? onExpose,
   bool? expanded,
   VoidCallback? onExpand,
 }) =>
     _show(context, at, [
-      [_Row('disconnect', l10n.graphDisconnect, onDisconnect)],
+      [
+        if(onExpose!=null) _Row('expose',l10n.nodeExposeInput,onExpose),
+        _Row('disconnect', l10n.graphDisconnect, onDisconnect),
+      ],
       [
         _Row(
             'expand',

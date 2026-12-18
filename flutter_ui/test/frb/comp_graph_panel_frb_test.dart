@@ -394,6 +394,27 @@ void main() {
       expect(card(blur), findsOneWidget, reason: 'and the box is drawn again');
     });
 
+    testWidgets('exposing a control wires its input and undoes together', (tester) async {
+      final p = withGraph();
+      final blur = seedFx(p.graph, 'blur', const Offset(380, 40));
+      p.uiState.model.refresh();
+      await mount(tester, p);
+      await tester.tap(find.byKey(ValueKey<String>('graph-twirl-node:$blur')));
+      await tester.pump();
+      await tester.tapAt(tester.getCenter(socket(blur, 'radius')),
+          kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(l10n.nodeExposeInput));
+      await tester.pumpAndSettle();
+      final wiring = p.graph.getNodeGraph().wiring;
+      expect(wiring.edges.single.from, wiring.inputs.single.id);
+      expect(wiring.edges.single.to, blur);
+      expect(wiring.edges.single.toPort, 'radius');
+      p.state.project!.undo();
+      expect(p.graph.getNodeGraph().wiring.inputs, isEmpty);
+      expect(p.graph.getNodeGraph().wiring.edges, isEmpty);
+    });
+
     testWidgets('the twirl and the tick each commit', (tester) async {
       final p = withGraph();
       final blur = seedFx(p.graph, 'blur', const Offset(60, 40));

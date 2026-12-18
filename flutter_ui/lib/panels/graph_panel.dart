@@ -39,7 +39,7 @@ import 'package:flutter/rendering.dart'
     show BoxHitTestEntry, BoxHitTestResult, RenderStack;
 import 'package:flutter/services.dart'
     show HardwareKeyboard, KeyDownEvent, KeyEvent, LogicalKeyboardKey;
-import 'package:flutter/rendering.dart' show RenderOffstage;
+import '../widgets/panel_visibility.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -500,20 +500,6 @@ Offset graphClearSpot(Offset at, Iterable<Rect> taken) {
     spot += const Offset(step, step);
   }
   return spot;
-}
-
-/// Whether [context] is drawn. The dock keeps a pane behind another tab
-/// alive but offstage, and such a canvas must not answer for the one in
-/// front.
-bool graphOnStage(BuildContext context) {
-  RenderObject? node = context.findRenderObject();
-  if (node == null || !node.attached) return false;
-  while (node != null) {
-    if (node is RenderOffstage && node.offstage) return false;
-    final parent = node.parent;
-    node = parent is RenderObject ? parent : null;
-  }
-  return true;
 }
 
 /// The view that fits [rects] in [viewport] with a little air round them,
@@ -1435,7 +1421,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   /// lands here too and finds the box already picked.
   void _onGraphNodeAsked() {
     final node = _ui?.graphNode.value;
-    if (!mounted || _showsCompGraph || !graphOnStage(context)) return;
+    if (!mounted || _showsCompGraph || !panelOnStage(context)) return;
     if (node == null) {
       if (_selection.isNotEmpty) setState(() => _pick(const []));
       return;
@@ -1447,7 +1433,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
 
   void _onBoxMenuAsked() {
     final ask = _ui?.graphBoxMenuAsk.value;
-    if (!mounted || ask == null || _showsCompGraph || !graphOnStage(context)) {
+    if (!mounted || ask == null || _showsCompGraph || !panelOnStage(context)) {
       return;
     }
     final node = _byKey[ask.key];

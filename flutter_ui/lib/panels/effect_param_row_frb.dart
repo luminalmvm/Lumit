@@ -2312,11 +2312,23 @@ class EffectParamRowFrb extends StatelessWidget {
   /// container with FFmpeg while drawing a row.
   Widget _layerPicker(BuildContext context, UuidValue id, UuidValue? current) {
     final sound = param.id == 'audio';
+    final owner = ownerLayers
+        .where((e) => e.layer.internallayerId == ownerLayerId)
+        .firstOrNull;
+    final graphPicture = param.id != 'matte' &&
+        owner != null &&
+        (owner.info.effects.any((e) => e.id == id && e.name == 'node_graph') ||
+            owner.info.clips.any((clip) =>
+                clip.effects.any((e) => e.id == id && e.name == 'node_graph')));
     final media = context.read<LumitUiState>().model.media;
     return SizedBox(
       width: riders.isEmpty ? effectCellWidth + 40 : null,
       child: LayerPicker(
         key: ValueKey<String>('fx-layer-$id-${param.id}'),
+        clips: graphPicture
+            ? (l) =>
+                l.layer.internallayerId != ownerLayerId && media.hasPicture(l)
+            : null,
         layers: ownerLayers,
         value: current,
         empty: l10n.none,

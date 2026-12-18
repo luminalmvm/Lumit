@@ -74,6 +74,7 @@ import 'effect_param_row_frb.dart'
 import 'flare_window.dart';
 import 'lens_window.dart';
 import 'graph_cut_fade.dart';
+import '../widgets/panel_visibility.dart';
 import 'graph_groups.dart';
 import 'graph_panel.dart';
 import 'graph_ties.dart';
@@ -500,7 +501,7 @@ class _CompGraphPanelState extends State<CompGraphPanel>
   /// Whether this canvas is the one the Node panel talks to: the Graph
   /// panel's, drawn. The Timeline's keeps its own pick, as it always has,
   /// and one the dock keeps alive behind a tab leaves it to the one in front.
-  bool get _answersAsks => widget.host == Panel.graph && graphOnStage(context);
+  bool get _answersAsks => widget.host == Panel.graph && panelOnStage(context);
 
   /// A pick asked for from outside, by the Node panel's index: the box
   /// becomes the pick here, where the pick lives. An ask for no box is the
@@ -1045,9 +1046,10 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     GraphSocket? wire,
     UuidValue? after, {
     BridgeCompEdge? insertOn,
+    bool explicit = false,
   }) {
     final edges = [..._graph!.wiring.edges];
-    if (!_autoWire) return edges;
+    if (!_autoWire && !explicit) return edges;
     if (wire != null) {
       final held = _byKey[wire.node]?.id;
       if (held == null) return edges;
@@ -1168,7 +1170,11 @@ class _CompGraphPanelState extends State<CompGraphPanel>
 
   /// A value or picture handed in from outside. Its id is what names the row
   /// the graph draws outside itself, so it has to be unique here.
-  void _addInput(BridgeInputKind kind, Offset at, {GraphSocket? wire}) {
+  void _addInput(BridgeInputKind kind, Offset at,
+      {GraphSocket? wire,
+      BridgeParamInfo? control,
+      List<double>? seed,
+      bool expose = false}) {
     final graph = _graph;
     if (graph == null) return;
     final made = _newId;
@@ -1198,26 +1204,36 @@ class _CompGraphPanelState extends State<CompGraphPanel>
           id: made,
           input: BridgeGraphInput(
             id: id,
-            label: compInputKindWord(kind),
+            label: control == null
+                ? compInputKindWord(kind)
+                : engineLabel(control.label),
             kind: kind,
-            default_: F64Array4(Float64List.fromList(
-                kind == BridgeInputKind.colour
+            default_: F64Array4(Float64List.fromList(seed ??
+                (kind == BridgeInputKind.colour
                     ? [1, 1, 1, 1]
-                    : [0, 0, 0, 0])),
-            min: 0,
-            max: switch (kind) {
-              BridgeInputKind.angle => 360,
-              BridgeInputKind.colour => 1,
-              _ => 100,
+                    : [0, 0, 0, 0]))),
+            min: switch (control?.kind) {
+              BridgeParamKind_Slider(:final min) => min,
+              _ => kind == BridgeInputKind.angle ? -360 : 0,
             },
-            unit: switch (kind) {
-              BridgeInputKind.angle => BridgeUnit.degrees,
-              _ => BridgeUnit.raw,
+            max: switch (control?.kind) {
+              BridgeParamKind_Slider(:final max) => max,
+              _ => switch (kind) {
+                  BridgeInputKind.angle => 360,
+                  BridgeInputKind.colour => 1,
+                  _ => 100,
+                }
             },
+            unit: control?.unit ??
+                switch (kind) {
+                  BridgeInputKind.angle => BridgeUnit.degrees,
+                  _ => BridgeUnit.raw,
+                },
           ),
         ),
       ],
-      edges: _wiredIn(made, const [], [port], wire, null),
+      edges: _wiredIn(made, const [], [port], wire, null,
+          explicit: expose || control != null),
       pending: {key: made},
     ));
     setState(() => _pick([made]));
@@ -1869,6 +1885,47 @@ class _CompGraphPanelState extends State<CompGraphPanel>
     }
   }
 
+  VoidCallback? _exposeControl(GraphSocket socket) {
+    final key = socket.node;
+    final id = socket.port.id;
+    final value =
+        _infos[key]?.values.where((v) => v.id == id).firstOrNull?.value;
+    final control = _params[key]?.open.where((p) => p.id == id).firstOrNull;
+    final layout = _layout();
+    final box = layout.byKey[key];
+    if (box == null) return null;
+    final at = graphClearSpot(
+      box.rect.topLeft - const Offset(graphNodeOpenWidth + 60, 0),
+      layout.boxes.map((b) => b.rect),
+    );
+    if (_fitsInput(BridgeInputKind.picture, socket)) {
+      return () =>
+          _addInput(BridgeInputKind.picture, at, wire: socket, expose: true);
+    }
+    if (control == null) return null;
+    final kind = control.unit == BridgeUnit.degrees
+        ? BridgeInputKind.angle
+        : BridgeInputKind.number;
+    if (value
+        case BridgeEffectValue_Float(field0: BridgeScalar_Static(:final field0))
+        when _fitsInput(kind, socket)) {
+      return () => _addInput(kind, at,
+          wire: socket, control: control, seed: [field0, 0, 0, 0]);
+    }
+    if (value case BridgeEffectValue_Colour(:final field0)
+        when _fitsInput(BridgeInputKind.colour, socket)) {
+      final values = [field0.r, field0.g, field0.b, field0.a]
+          .whereType<BridgeScalar_Static>()
+          .map((s) => s.field0)
+          .toList();
+      if (values.length == 4) {
+        return () => _addInput(BridgeInputKind.colour, at,
+            wire: socket, control: control, seed: values);
+      }
+    }
+    return null;
+  }
+
   void _socketMenu(GraphSocket socket, Offset at) {
     final graph = _graph;
     final node = _byKey[socket.node];
@@ -1890,6 +1947,8 @@ class _CompGraphPanelState extends State<CompGraphPanel>
       context,
       at,
       onDisconnect: disconnect,
+      onExpose:
+          socket.isInput && disconnect == null ? _exposeControl(socket) : null,
       expanded: fx
           ? graph.wiring.exposed.any((e) => compNodeKey(e) == socket.node)
           : null,
