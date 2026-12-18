@@ -90,6 +90,9 @@ impl LayerReference {
         let audio = before.iter().filter(sounds).ne(list.iter().filter(sounds));
         let op = if let Some((clips, index)) = sequence {
             let mut next = clips[index].clone();
+            if let Some(graph) = &mut next.graph {
+                graph.prune_to(&list);
+            }
             next.effects = list;
             if projection.is_some() {
                 let ops = self.clip_ops(vec![next], layer.start_offset)?;

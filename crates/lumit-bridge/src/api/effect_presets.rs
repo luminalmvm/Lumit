@@ -215,6 +215,9 @@ impl LayerReference {
     /// double-count its offset. One commit, so one undo.
     #[frb(sync)]
     pub fn paste_effects(&self, text: String, at_frame: i64) -> Result<(), BridgeError> {
+        if let Some(clip) = self.graph_clip {
+            return self.load_preset(text, Some(clip));
+        }
         use lumit_core::model::{EffectInstance, LayerKind};
         use lumit_core::ops::Op;
 

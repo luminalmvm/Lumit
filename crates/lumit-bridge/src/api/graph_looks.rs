@@ -49,7 +49,7 @@ impl LayerReference {
     /// How this layer's graph draws its boxes.
     #[frb(sync)]
     pub fn get_graph_looks(&self) -> Result<BridgeNodeLooks, BridgeError> {
-        let looks = self.item()?.graph.looks;
+        let looks = self.graph_subject()?.graph.looks;
         Ok(BridgeNodeLooks {
             colours: looks
                 .colours
@@ -96,18 +96,14 @@ impl LayerReference {
         &self,
         change: impl FnOnce(&mut BoxLooks<lumit_core::graph::NodeRef>),
     ) -> Result<(), BridgeError> {
-        let mut graph = self.item()?.graph;
+        let mut graph = self.graph_subject()?.graph;
         let before = graph.looks.clone();
         change(&mut graph.looks);
         // Nothing to undo when nothing changed.
         if graph.looks == before {
             return Ok(());
         }
-        self.commit(Op::SetLayerGraph {
-            comp: self.comp_id,
-            layer: self.layer_id,
-            graph: Box::new(graph),
-        })
+        self.commit_graph(graph, None)
     }
 }
 

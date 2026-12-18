@@ -25,6 +25,7 @@ pub mod editorial_clips;
 pub mod property_edit;
 pub mod puppet;
 pub(crate) mod read;
+mod stack_graph;
 pub mod timing;
 use crate::editorial_placement::sources::{Source, Sources};
 use editorial_clips::bridge_clip;
@@ -2450,6 +2451,7 @@ pub struct LayerReference {
     #[frb(name = "internallayerId")]
     pub layer_id: Uuid,
     pub edit: Option<property_edit::PropertyEdit>,
+    pub graph_clip: Option<Uuid>,
 }
 
 impl LayerReference {
@@ -2460,6 +2462,7 @@ impl LayerReference {
             comp_id,
             layer_id,
             edit: None,
+            graph_clip: None,
         }
     }
 
@@ -2667,7 +2670,11 @@ impl LayerReference {
     /// rig copied off one layer works on the next.
     #[frb(sync)]
     pub fn copy_effects(&self, effects: Vec<Uuid>) -> Result<String, BridgeError> {
-        let layer = self.leaving()?;
+        let layer = if self.graph_clip.is_some() {
+            self.graph_subject()?
+        } else {
+            self.leaving()?
+        };
         let graph = layer.graph;
         let stack = crate::api::grade_shots::stack_holding(layer.effects, layer.kind, &effects);
         let full = stack.clone();
@@ -5561,7 +5568,7 @@ impl LayerReference {
     /// user writes to it or presses Sync, never behind anybody's back.
     #[frb(sync)]
     pub fn get_effects(&self) -> Result<Vec<BridgeEffectInstance>, BridgeError> {
-        let layer = self.item()?;
+        let layer = self.graph_subject()?;
         let doc = self.document()?;
 
         Ok(layer
@@ -5700,6 +5707,9 @@ impl LayerReference {
     /// with no layout entry). One op either way, so one undo step either way.
     #[frb(sync)]
     pub fn add_effect(&self, name: String) -> Result<(), BridgeError> {
+        if let Some(clip) = self.graph_clip {
+            return self.add_clip_effect(clip, name);
+        }
         self.edit_layer(BridgeLayerEdit::Effect { name })
             .map(|_| ())
     }
@@ -5916,7 +5926,7 @@ impl LayerReference {
         // there is nothing to ask the lookup about, and clearing the style
         // list is `remove_effect`'s job rather than a silent consequence of a
         // stale panel.
-        let home = match (staged.first(), clip) {
+        let home = match (staged.first(), clip.or(self.graph_clip)) {
             (Some(first), _) => self.instance_home(first)?,
             (None, Some(clip)) => InstanceHome::Clip(clip),
             (None, None) => InstanceHome::Effects,
@@ -6121,231 +6131,6 @@ impl LayerReference {
             styles.push(instance);
             Ok(())
         })
-    }
-
-    /// This layer's whole driver graph in one crossing
-    /// (docs/impl/node-graph.md §5) — every box the canvas draws with its
-    /// sockets, plus the wiring the user edits.
-    ///
-    /// **One call, not one per node.** Fetched when the selection or the
-    /// document changes and held in Dart; asking per node per rebuild is
-    /// exactly the traffic the budget test forbids. The boxes are
-    /// derived from the effect stack each time, so there is nothing stale to
-    /// invalidate and nothing here to write back — see
-    /// [`crate::api::graph::BridgeLayerGraph`].
-    #[frb(sync)]
-    pub fn get_graph(&self) -> Result<crate::api::graph::BridgeLayerGraph, BridgeError> {
-        Ok(crate::api::graph::read_layer_graph(&self.item()?))
-    }
-
-    /// This layer's driver nodes as **staged copies**, exactly as
-    /// [`Self::get_effects`] hands out the stack's.
-    ///
-    /// A driver's parameters ride the ordinary property path from here:
-    /// `BridgeEffectInstance::get_value` / `set_value` stage a change and
-    /// [`Self::set_graph`] is the commit, so keyframing, the stopwatch and
-    /// every existing property control work on a driver row unchanged.
-    #[frb(sync)]
-    pub fn get_graph_drivers(&self) -> Result<Vec<BridgeEffectInstance>, BridgeError> {
-        let layer = self.item()?;
-        Ok(layer
-            .graph
-            .nodes
-            .iter()
-            .map(|d| BridgeEffectInstance::new(d.clone(), layer.start_offset.0))
-            .collect())
-    }
-
-    /// A new driver of the built-in named `name`, **uncommitted**.
-    ///
-    /// The mirror of [`Self::add_effect`] for the other kind of box, split in
-    /// two because adding a driver is rarely the whole gesture: the panel drops
-    /// the node, auto-wires it, places it, and commits all of that as one
-    /// [`Self::set_graph`] — one op, one undo step (docs/impl/node-graph.md §3).
-    /// An unknown name is refused; nothing is written either way.
-    #[frb(sync)]
-    pub fn new_driver(&self, name: String) -> Result<BridgeEffectInstance, BridgeError> {
-        let layer = self.item()?;
-        let comp = self.composition()?;
-        let mut instance = lumit_core::fx::builtins::instantiate_for_raster(
-            &name,
-            f64::from(comp.width),
-            f64::from(comp.height),
-        )
-        .ok_or(BridgeError::UnknownEffectName)?;
-        // A `self_default` layer reference starts pointed at the layer the node
-        // is landing on — Audio level's Audio, on a footage layer, is
-        // the sound of the thing you are wiring.
-        lumit_core::fx::builtins::point_self_layer_params_at(&mut instance, self.layer_id);
-        Ok(BridgeEffectInstance::new(instance, layer.start_offset.0))
-    }
-
-    /// Commit a whole graph: the staged driver nodes and the edited wiring, as
-    /// one [`lumit_core::ops::Op::SetLayerGraph`].
-    ///
-    /// The whole-graph shape is deliberate and mirrors `SetLayerEffects`. Add a
-    /// driver, remove one, connect, disconnect, drag a box, toggle exposure —
-    /// each is one write and therefore one undo step, and a delete takes its
-    /// wires with it inside the same commit rather than leaving a dangling one
-    /// behind.
-    ///
-    /// Unlike [`Self::set_effects`] the node list may differ from the
-    /// document's: this *is* the structural op for drivers, there being no
-    /// per-node one to defer to.
-    ///
-    /// A graph that breaks one of the model's rules is **refused**, not
-    /// degraded — a wire to a missing node or port, a type mismatch, a second
-    /// wire on one socket, or a loop among the drivers. Each arrives as
-    /// `OpError::InvalidGraph` carrying the engine's own calm sentence, and a
-    /// refused write leaves the document exactly as it was.
-    #[frb(sync)]
-    pub fn set_graph(
-        &self,
-        drivers: Vec<BridgeEffectInstance>,
-        wiring: crate::api::graph::BridgeGraphWiring,
-    ) -> Result<(), BridgeError> {
-        let nodes: Vec<EffectInstance> = drivers
-            .iter()
-            .map(BridgeEffectInstance::get_effects)
-            .collect();
-        let mut graph = crate::api::graph::wiring_into(wiring, nodes);
-        graph.keep_canvas(self.item()?.graph);
-
-        let proj = self.project()?;
-        let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
-        proj.store
-            .commit(lumit_core::ops::Op::SetLayerGraph {
-                comp: self.comp_id,
-                layer: self.layer_id,
-                graph: Box::new(graph),
-            })
-            .map_err(BridgeError::OpError)?;
-        Ok(())
-    }
-
-    /// The notes on this layer's graph canvas.
-    #[frb(sync)]
-    pub fn get_graph_notes(&self) -> Result<Vec<crate::api::graph::BridgeGraphNote>, BridgeError> {
-        Ok(self
-            .item()?
-            .graph
-            .notes
-            .iter()
-            .map(crate::api::graph::BridgeGraphNote::read)
-            .collect())
-    }
-
-    /// Replace the notes on this layer's graph canvas, as one undo step. A
-    /// note is added, moved, reworded and deleted this way.
-    #[frb(sync)]
-    pub fn set_graph_notes(
-        &self,
-        notes: Vec<crate::api::graph::BridgeGraphNote>,
-    ) -> Result<(), BridgeError> {
-        let mut graph = self.item()?.graph;
-        graph.notes = notes
-            .into_iter()
-            .map(crate::api::graph::BridgeGraphNote::core)
-            .collect();
-        let proj = self.project()?;
-        let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
-        proj.store
-            .commit(lumit_core::ops::Op::SetLayerGraph {
-                comp: self.comp_id,
-                layer: self.layer_id,
-                graph: Box::new(graph),
-            })
-            .map_err(BridgeError::OpError)?;
-        Ok(())
-    }
-
-    /// The JSON text of a **node group** gathered from `nodes` — the
-    /// mirror of `save_preset` for the graph canvas.
-    ///
-    /// The engine hands back the text and Dart chooses where it goes, exactly
-    /// as an effect preset does: the engine never opens a file dialogue. What
-    /// is saved is the drivers and the stack's effects among `nodes`, the
-    /// wires with both ends inside the set, and where they sat relative to one
-    /// another; a wire leaving the set is not saved, because it names
-    /// something the group does not carry.
-    #[frb(sync)]
-    pub fn save_node_group(
-        &self,
-        name: String,
-        colour: u32,
-        nodes: Vec<crate::api::graph::BridgeNodeRef>,
-    ) -> Result<String, BridgeError> {
-        let layer = self.item()?;
-        let members: Vec<lumit_core::graph::NodeRef> =
-            nodes.into_iter().map(|n| n.core()).collect();
-        let preset = lumit_core::preset::group_from_graph(
-            &layer.graph,
-            &layer.effects,
-            &name,
-            colour,
-            &members,
-        );
-        lumit_core::preset::group_to_json(&preset).map_err(|_| BridgeError::InvalidEffect)
-    }
-
-    /// Insert a saved node group at canvas point `(x, y)` — **one commit**, so
-    /// one undo step however many boxes and wires it carries.
-    ///
-    /// Every instance id is minted here, so dropping one group twice never
-    /// makes two boxes share an instance. Unlike `new_driver` this is not
-    /// staged: dropping a saved rig *is* the whole gesture, there being nothing
-    /// left to decide once the spot is chosen.
-    ///
-    /// The effects a group carries join the end of this layer's stack, as an
-    /// effect preset's do.
-    #[frb(sync)]
-    pub fn insert_node_group(&self, text: String, x: f64, y: f64) -> Result<(), BridgeError> {
-        let preset =
-            lumit_core::preset::group_from_json(&text).map_err(|_| BridgeError::InvalidEffect)?;
-        let mut added = lumit_core::preset::group_instantiated(&preset, [x, y]);
-
-        let layer = self.item()?;
-        let mut graph = layer.graph.clone();
-        graph.nodes.extend(added.nodes);
-        graph.edges.extend(added.edges);
-        graph.layout.extend(added.layout);
-        graph.ties.extend(added.ties);
-        graph.groups.push(added.group);
-        graph.groups.extend(added.inner);
-        self.migrate_in(
-            &mut added.effects,
-            &lumit_core::fx::builtins::wired_in(&graph),
-        )?;
-        let none_added = added.effects.is_empty();
-        let mut effects = layer.effects.clone();
-        effects.extend(added.effects);
-        graph.prune_rows(&effects);
-        let graph = lumit_core::ops::Op::SetLayerGraph {
-            comp: self.comp_id,
-            layer: self.layer_id,
-            graph: Box::new(graph),
-        };
-        // The stack first, so the wires have their boxes by the time the
-        // graph is checked.
-        let op = if none_added {
-            graph
-        } else {
-            lumit_core::ops::Op::Batch {
-                ops: vec![
-                    lumit_core::fx::effects::particulate::rows::set_effects(
-                        self.comp_id,
-                        &layer,
-                        effects,
-                    ),
-                    graph,
-                ],
-            }
-        };
-
-        let proj = self.project()?;
-        let proj = proj.write().map_err(|_| BridgeError::WriteFailed)?;
-        proj.store.commit(op).map_err(BridgeError::OpError)?;
-        Ok(())
     }
 
     /// Which of this layer's property groups the reveal shortcuts should open
