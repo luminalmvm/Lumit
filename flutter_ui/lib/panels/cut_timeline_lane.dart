@@ -318,10 +318,8 @@ class CutTrackPainter extends CustomPainter {
                   ? motion!.span(track.clips[i])
                   : cutDraggedSpan(track.clips[i], held, locked: rippleHeld),
       ];
-      bool touches(int i) {
-        if (i < lo || i + 1 >= hi) return false;
-        final a = spans[i - lo], b = spans[i + 1 - lo];
-        if (a == null || b == null || a.$2 != b.$1) return false;
+      bool touches(int i, num end, num next) {
+        if (end != next) return false;
         final left = track.clips[i], right = track.clips[i + 1];
         if (!_isSound(track, right)) return true;
         final gap = (right.startExact - right.startFrame) - (left.endExact - left.endFrame);
@@ -356,6 +354,7 @@ class CutTrackPainter extends CustomPainter {
           for (var i = lo; i < hi; i++)
             if (held.clips.contains(track.clips[i].id.toString())) i,
       ];
+      final corners = <(double, bool, double)>[];
       for (final i in order) {
         final clip = track.clips[i];
         final span = spans[i - lo];
@@ -368,7 +367,10 @@ class CutTrackPainter extends CustomPainter {
         if (overwrite && held.clips.contains(clip.id.toString())) {
           canvas.drawRect(box, Paint()..color = look.m.sunk);
         }
-        _clipBox(canvas, clip, box, held, mark, sound: sound,
+        final fades = _fades(clip, box, held, mark, span,
+            i > lo ? spans[i - lo - 1]?.$2 : null,
+            i + 1 < hi ? spans[i - lo + 1]?.$1 : null, corners);
+        _clipBox(canvas, clip, box, held, mark, sound: sound, fades: fades,
             crop: moving ? motion!.leadingCrop(clip) * axis.perFrame : 0,
             animate: moving);
         if (moving) {
@@ -390,15 +392,17 @@ class CutTrackPainter extends CustomPainter {
       final top = cutClipInset + 3;
       final foot = size.height - cutClipInset - 3;
       for (var i = lo; i < hi - 1; i++) {
-        final (_, end) = spans[i - lo] ?? (0, 0);
-        final (next, _) = spans[i - lo + 1] ?? (0, 0);
+        final outgoing = spans[i - lo], incomingSpan = spans[i - lo + 1];
+        if (outgoing == null || incomingSpan == null) continue;
+        final (_, end) = outgoing;
+        final (next, _) = incomingSpan;
         if (moving && motion!.transientJoin(track.clips[i], track.clips[i + 1])) continue;
-        if (touches(i)) {
+        if (touches(i, end, next)) {
           final incoming = track.clips[i + 1];
           final sound = _isSound(track, incoming);
           final fraction = sound ? incoming.startExact - incoming.startFrame : 0;
-          if ((end - spans[i - lo]!.$1) * axis.perFrame >= 5 &&
-              (spans[i - lo + 1]!.$2 - next) * axis.perFrame >= 5) {
+          if ((end - outgoing.$1) * axis.perFrame >= 5 &&
+              (incomingSpan.$2 - next) * axis.perFrame >= 5) {
             final x = axis.xOf(next + fraction);
             final id = incoming.id.toString();
             if (selectedCut == id || mark?.cut == id) {
@@ -476,7 +480,9 @@ class CutTrackPainter extends CustomPainter {
         canvas.drawPath(falling, paint);
         canvas.drawPath(rising, paint);
       }
-      _fades(canvas, size, lo, hi, spans, held, mark);
+      for (final (x, lit, reveal) in corners) {
+        _handle(canvas, x, lit: lit, reveal: reveal);
+      }
     }
     if (incoming == null || held == null) return;
     final other = tracks[incoming];
@@ -539,75 +545,58 @@ class CutTrackPainter extends CustomPainter {
   /// Over the visible clips alone, with the drag carried into their spans,
   /// and a fade handle's travel into its ramp. Then the handles, one at each
   /// end outside an overlap, standing on the ramp's inner end.
-  void _fades(Canvas canvas, Size size, int lo, int hi,
-      List<(num, num)?> spans, CutDrag? held, CutHover? mark) {
-    if (fps <= 0) return;
-    if (held == null && !track.hasFades &&
-        (!handles || track.longestClip * axis.perFrame < cutFadeHandleMinWidth)) {
-      return;
+  (double, double) _fades(BridgeClip clip, Rect box, CutDrag? held, CutHover? mark,
+      (num, num) span, num? before, num? after, List<(double, bool, double)> corners) {
+    if (fps <= 0 || held == null && (motion?.partlyShown(clip) == true ||
+        !track.hasFades && (!handles || box.width < cutFadeHandleMinWidth))) {
+      return (0, 0);
     }
     final picked = currentSelection();
     final over = overClip.value;
-    final corners = <(double, bool, double)>[];
-    for (var i = lo; i < hi; i++) {
-      final clip = track.clips[i];
-      final span = spans[i - lo];
-      if (span == null || held == null && motion?.partlyShown(clip) == true) continue;
-      final id = clip.id.toString();
-      final mine = held != null && held.clips.contains(id);
-      final lit = mark != null && mark.clips.contains(id);
-      final active = lit || mine || over == id || picked.contains(id);
-      final reveal = mine ? 1.0 : selectionMotion?.handle(id, picked.contains(id)) ??
-          (active ? 1.0 : 0.0);
-      if (reveal == 0 && !track.hasFades && !active) continue;
-      final (left, width) = cutPreviewBox(axis, clip, span, held,
-          sound: _isSound(track, clip));
-      final right = left + width;
-      // The neighbours either side, by their dragged spans: the one before
-      // overlaps the start when it ends after it, the one after overlaps
-      // the end when it starts before it.
-      final before = i > lo ? spans[i - lo - 1]?.$2 : null;
-      final after = i + 1 < hi ? spans[i - lo + 1]?.$1 : null;
-      final overBefore = before != null && before > span.$1;
-      final overAfter = after != null && after < span.$2;
-      double fadeWidth(bool into) {
-        final target = cutFadeWidth(clip, axis, width, fps, into: into,
-            shift: mine && held.fade == into ? held.shift : 0);
-        final old = held == null ? motion?.prior(clip) : null;
-        if (old == null) return target;
-        final start = cutFadeWidth(old, axis, width, fps, into: into);
-        return start + (target - start) * motion!.progress;
+    final width = box.width;
+    final id = clip.id.toString();
+    final mine = held != null && held.clips.contains(id);
+    final lit = mark != null && mark.clips.contains(id);
+    final active = lit || mine || over == id || picked.contains(id);
+    final reveal = mine ? 1.0 : selectionMotion?.handle(id, picked.contains(id)) ??
+        (active ? 1.0 : 0.0);
+    if (reveal == 0 && !track.hasFades && !active) return (0, 0);
+    final overBefore = before != null && before > span.$1;
+    final overAfter = after != null && after < span.$2;
+    double fadeWidth(bool into) {
+      final target = cutFadeWidth(clip, axis, width, fps, into: into,
+          shift: mine && held.fade == into ? held.shift : 0);
+      final old = held == null ? motion?.prior(clip) : null;
+      if (old == null) return target;
+      final start = cutFadeWidth(old, axis, width, fps, into: into);
+      return start + (target - start) * motion!.progress;
+    }
+    final into = overBefore ? 0.0 : fadeWidth(true);
+    final out = overAfter ? 0.0 : fadeWidth(false);
+    if (handles && width >= cutFadeHandleMinWidth) {
+      if (!overBefore && (reveal > 0 || into > 0)) {
+        corners.add((box.left + cutFadeOffset(into, before == span.$1),
+            lit && mark.fade == true, into > 0 ? 1.0 : reveal));
       }
-      final into = fadeWidth(true);
-      if (!overBefore && into > 0) {
-        _paintFade(canvas, size.height, clip, left, left + into, rising: true);
-      }
-      final out = fadeWidth(false);
-      if (!overAfter && out > 0) {
-        _paintFade(canvas, size.height, clip, right - out, right, rising: false);
-      }
-      if (!handles || width < cutFadeHandleMinWidth) continue;
-      if ((reveal > 0 || into > 0) && !overBefore) {
-        corners.add((left + cutFadeOffset(into, before == span.$1), lit && mark.fade == true, into > 0 ? 1.0 : reveal));
-      }
-      if ((reveal > 0 || out > 0) && !overAfter) {
-        corners.add((right - cutFadeOffset(out, after == span.$2), lit && mark.fade == false, out > 0 ? 1.0 : reveal));
+      if (!overAfter && (reveal > 0 || out > 0)) {
+        corners.add((box.right - cutFadeOffset(out, after == span.$2),
+            lit && mark.fade == false, out > 0 ? 1.0 : reveal));
       }
     }
-    for (final (x, lit, reveal) in corners) {
-      _handle(canvas, x, lit: lit, reveal: reveal);
-    }
+    return (into, out);
   }
 
-  void _paintFade(Canvas canvas, double height, BridgeClip clip,
-      double left, double right, {required bool rising}) {
-    if (right <= left) return;
-    final bottom = max(cutClipInset, height - cutClipInset);
+  void _paintFade(Canvas canvas, Rect box, BridgeClip clip,
+      double length, {required bool rising, required bool sound}) {
+    if (length <= 0) return;
+    final left = rising ? box.left : box.right - length;
+    final right = rising ? box.left + length : box.right;
+    final bottom = box.bottom;
     final live = gain.value;
     final db = live != null && live.clip == clip.id.toString() ? live.db : clip.gainDb;
-    final top = _isSound(track, clip)
-        ? min(bottom, audioClipGainY(db, height))
-        : cutClipInset;
+    final top = sound
+        ? min(bottom, box.top - cutClipInset + audioClipGainY(db, box.height + 2 * cutClipInset))
+        : box.top;
     final shape = (rising ? clip.fadeIn : clip.fadeOut).shape;
     final curve = Path()..moveTo(left, rising ? bottom : top);
     const steps = 24;
@@ -769,7 +758,8 @@ class CutTrackPainter extends CustomPainter {
 
   void _clipBox(Canvas canvas, BridgeClip clip, Rect box, CutDrag? held,
       CutHover? mark,
-      {required bool sound, CutTrack? owner, bool leaving = false, double crop = 0, bool animate = false}) {
+      {required bool sound, CutTrack? owner, bool leaving = false, double crop = 0,
+      bool animate = false, (double, double)? fades}) {
     var endCrop = 0.0;
     if (leaving || animate) {
       final view = hScroll.hasClients ? hScroll.offset : box.left;
@@ -783,7 +773,11 @@ class CutTrackPainter extends CustomPainter {
       canvas.clipRect(Rect.fromLTRB(box.left, box.top, box.right - endCrop, box.bottom));
       box = Rect.fromLTRB(box.left - crop, box.top, box.right, box.bottom);
     }
-    _clipBody(canvas, clip, box, held, mark, sound: sound, crop: crop);
+    fades ??= fps <= 0 ? (0.0, 0.0) : (
+      cutFadeWidth(clip, axis, box.width, fps, into: true),
+      cutFadeWidth(clip, axis, box.width, fps, into: false),
+    );
+    _clipBody(canvas, clip, box, held, mark, sound: sound, crop: crop, fades: fades);
     _clipKeys(canvas, owner ?? track, clip, box, sound: sound);
     if (crop > 0 || endCrop > 0) canvas.restore();
   }
@@ -813,7 +807,7 @@ class CutTrackPainter extends CustomPainter {
 
   void _clipBody(Canvas canvas, BridgeClip clip, Rect box, CutDrag? held,
       CutHover? mark,
-      {required bool sound, required double crop}) {
+      {required bool sound, required double crop, required (double, double) fades}) {
     final id = clip.id.toString();
     // The clip's own colour where it has one, else its angle's, else its
     // track's.
@@ -906,6 +900,8 @@ class CutTrackPainter extends CustomPainter {
           ink: ink, gainDb: clip.gainDb, band: header, room: chips, from: from);
     }
     _badges(canvas, clip, badges);
+    _paintFade(canvas, box, clip, fades.$1, rising: true, sound: sound);
+    _paintFade(canvas, box, clip, fades.$2, rising: false, sound: sound);
     canvas.restore();
 
     face.marks(canvas, box, label,

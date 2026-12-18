@@ -1733,7 +1733,7 @@
   "flutter_ui/lib/panels/cut_kinds.dart": 6,
   "flutter_ui/lib/panels/cut_multicam.dart": 13,
   "flutter_ui/lib/panels/cut_pan_crop.dart": 32,
-  "flutter_ui/lib/panels/cut_timeline_lane.dart": 113,
+  "flutter_ui/lib/panels/cut_timeline_lane.dart": 110,
   "flutter_ui/lib/panels/cut_timeline_panel_frb.dart": 377,
   "flutter_ui/lib/panels/cut_timeline_tracks.dart": 139,
   "flutter_ui/lib/panels/cut_track_mix.dart": 24,
