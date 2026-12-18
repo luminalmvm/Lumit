@@ -377,6 +377,20 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   _Press? _press;
   final _layerPreview = ValueNotifier<BarDragPreview?>(null);
   final ValueNotifier<CutDrag?> _drag = ValueNotifier<CutDrag?>(null);
+  late final _placementMotion = Listenable.merge([_edits.clock, _drag]);
+
+  double _propertyShift(CutTrack track, BridgeClip clip) {
+    final drag = _drag.value;
+    if (drag == null) {
+      if (!_edits.affects(track.id)) return 0;
+      return (_edits.span(clip).$1 - clip.startFrame).toDouble();
+    }
+    if (drag.copy && drag.clips.contains(clip.id.toString())) return 0;
+    final span = cutDraggedSpan(clip, drag, locked: track.holdsRipple(drag));
+    final sub = track.sound && drag.grab == BarGrab.move &&
+        drag.clips.contains(clip.id.toString()) ? drag.sub : 0.0;
+    return span.$1 - clip.startFrame + sub;
+  }
   final ValueNotifier<SnapTarget?> _caught = ValueNotifier<SnapTarget?>(null);
   final ValueNotifier<SnapTarget?> _playheadCaught = ValueNotifier(null);
 
@@ -961,7 +975,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
             focused.findAncestorWidgetOfExactType<EditableText>() != null)) {
       return false;
     }
-    if (_focusedRows != null) return false;
+    final action = ui.keymap.actionFor(BridgeKeyContext.cut, event);
+    if (_focusedRows != null && action != 'cut.playhead.cursor') return false;
     // Enter names the track in hand, as it names a row in the layer Timeline.
     if (event is KeyDownEvent &&
         _renaming == null &&
@@ -979,7 +994,6 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         return true;
       }
     }
-    final action = ui.keymap.actionFor(BridgeKeyContext.cut, event);
     if (action == null) return false;
     // A held key repeats a nudge, a zoom and a step to the next edit point;
     // everything else of this panel's is pressed once however long it is
@@ -5747,7 +5761,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                                         key: ValueKey(track.id),
                                         height: _layout.size(track.id).details,
                                         child: _propertyRows!.properties(track.id).isEmpty ? null :
-                                            _propertyRows!.lanes(track.id, axis, _snap, _snapTargets),
+                                            _propertyRows!.lanes(track.id, axis, _snap, _snapTargets,
+                                                _placementMotion, (clip) => _propertyShift(track, clip)),
                                       ),
                                     ]));
                                   },
@@ -5786,7 +5801,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
             ),
           ),
           AnimatedBuilder(
-            animation: Listenable.merge([_edits.clock, _drag]),
+            animation: _placementMotion,
             builder: (context, _) => PlayheadOverlay(playhead: ui.playheadFrame, xOf: (frame) {
               final drag = _drag.value;
               if (drag == null) return axis.xOf(_edits.head(frame));

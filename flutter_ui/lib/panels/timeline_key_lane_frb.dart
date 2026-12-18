@@ -152,6 +152,7 @@ class _KeyLaneState extends State<KeyLane> with SingleTickerProviderStateMixin {
   Set<int> _lastSelection = const {};
   Set<int> _beforeSelection = const {};
   String? _lastRow;
+  int? _lastClipStart;
   bool _direct = false;
 
   int? _dragging;
@@ -481,7 +482,10 @@ class _KeyLaneState extends State<KeyLane> with SingleTickerProviderStateMixin {
     };
     final direct = dense || dragging != null || widget.stretch.value != null || widget.barShift != 0;
     final spec = ThemeScope.of(context).motion.makeWay;
-    final animate = !direct && !_direct && !spec.isStill && _lastRow == widget.rowId;
+    final start = widget.band?.clip.startFrame;
+    final animate = !direct && !_direct && !spec.isStill &&
+        _lastRow == widget.rowId && _lastClipStart == start;
+    _lastClipStart = start;
     if (!animate) {
       if (_motion.isAnimating) _motion.value = 1;
     } else if (!listEquals(frames, _lastFrames) || !setEquals(selected, _lastSelection)) {

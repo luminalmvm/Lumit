@@ -3395,6 +3395,10 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
           event,
         );
 
+    if (_editorial && !_graph && _properties.ownsKeys &&
+        ui.keymap.actionFor(BridgeKeyContext.cut, event) == 'cut.playhead.cursor') {
+      return false;
+    }
     if (action == 'graph.toggle') {
       _setMode(_graph ? TimelineMode.layers : TimelineMode.graph);
       return true;

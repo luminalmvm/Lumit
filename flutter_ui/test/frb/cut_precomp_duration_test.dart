@@ -19,7 +19,7 @@ import 'package:lumit_flutter/panels/timeline_navigator.dart';
 import 'package:lumit_flutter/panels/timeline_extras_frb.dart' show CompTabsFrb;
 import 'package:lumit_flutter/panels/timeline_panel_frb.dart'
     show TimelinePanelFrb;
-import 'package:lumit_flutter/theme/theme.dart' show ThemeShape;
+import 'package:lumit_flutter/theme/theme.dart' show AnimationLevel, ThemeShape;
 import 'package:lumit_flutter/src/rust/api.dart' show BridgeError;
 import 'package:lumit_flutter/src/rust/api/cut.dart';
 import 'package:lumit_flutter/src/rust/api/cut/selection.dart';
@@ -239,6 +239,7 @@ void main() {
       ui.model.refresh();
       ui.selectTimelineClip(layer, clips.first.id);
       await tester.pumpWidget(hostPanel(size: const Size(1600, 900),
+          animationLevel: AnimationLevel.all,
           state: session.state, uiState: ui,
           child: cut ? const CutTimelinePanelFrb() : const TimelinePanelFrb()));
       await tester.pumpAndSettle();
@@ -250,6 +251,44 @@ void main() {
       await tester.pumpAndSettle();
       Finder lane(int i) => find.byKey(ValueKey('tl-keys-${paths[i]}'));
       expect(lane(0), findsOneWidget);
+      if (cut) {
+        final row = tester.getRect(lane(0));
+        final scale = tester.widget<KeyLane>(lane(0)).axis;
+        final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+        Offset at(int frame) => Offset(row.left + scale.xOf(frame), row.center.dy);
+        await mouse.addPointer(location: at(20));
+        await mouse.down(at(20));
+        await mouse.up();
+        await tester.pumpAndSettle();
+        await mouse.moveTo(at(23));
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.keyC);
+        await mouse.moveTo(at(29));
+        await tester.pump();
+        expect(ui.playheadFrame.value, 29);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.keyC);
+        final laneBox = tester.getRect(find.byKey(ValueKey('ctl-lane-${layer.internallayerId}')));
+        final start = Offset(at(19).dx, laneBox.center.dy);
+        await mouse.down(start);
+        await mouse.moveBy(Offset(scale.perFrame * 8, 0));
+        await tester.pump();
+        expect(tester.getRect(lane(0)).left - row.left, closeTo(scale.perFrame * 8, 0.1));
+        await mouse.cancel();
+        await mouse.removePointer();
+        ui.playheadFrame.value = 12;
+        await tester.pumpAndSettle();
+        expect(tester.getRect(lane(0)).left, closeTo(row.left, 0.1));
+        final clipLane = find.byKey(ValueKey('ctl-lane-${layer.internallayerId}'));
+        final motion = (tester.widget<CustomPaint>(clipLane).painter! as CutTrackPainter)
+            .selectionMotion!;
+        await tester.tapAt(Offset(at(60).dx, laneBox.center.dy));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 35));
+        final entering = motion.amount(clips[1].id.toString(), true);
+        final leaving = motion.amount(clips[0].id.toString(), false);
+        expect(entering, inExclusiveRange(0, 1));
+        expect(leaving, closeTo(1 - entering, 0.001));
+        await tester.pumpAndSettle();
+      }
       ui.selectTimelineClip(layer, clips[2].id);
       await tester.pumpAndSettle();
       expect(lane(0), findsNothing);

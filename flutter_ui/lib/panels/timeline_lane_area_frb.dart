@@ -58,6 +58,10 @@ class SelectedKey {
   final double top;
   final double height;
 
+  SelectedKey shifted(double delta) => delta == 0 ? this : SelectedKey(
+      entry: entry, artwork: artwork, row: row, rowId: rowId,
+      index: index, frame: frame + delta, top: top, height: height);
+
   const SelectedKey({
     required this.entry,
     this.artwork,

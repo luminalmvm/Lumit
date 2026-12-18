@@ -675,11 +675,23 @@ class TimelineProperties {
   }
 
   Widget lanes(
-      String id, TimelineAxis axis, bool magnet, List<SnapTarget> targets) {
+      String id, TimelineAxis axis, bool magnet, List<SnapTarget> targets,
+      Listenable motion, double Function(BridgeClip) shift) {
     final layer = _rows[id]!;
     final rows = layer.drawnRows;
     final tops = _propertyTops[id]!;
     final (n, d) = _ui.model.fpsExact;
+    Widget follow(ClipLane? band, Widget child) {
+      if (band == null) return child;
+      return AnimatedBuilder(
+        animation: motion,
+        child: child,
+        builder: (_, lane) => Transform.translate(
+          offset: Offset(shift(band.clip) * axis.perFrame, 0),
+          child: lane,
+        ),
+      );
+    }
     return SizedBox(
         height: tops.last,
         width: axis.width,
@@ -694,6 +706,17 @@ class TimelineProperties {
                       final places = selected.length < 2
                           ? const <SelectedKey>[]
                           : _places(layer, selected: selected, axis: axis).toList();
+                      Widget block(Widget Function(List<SelectedKey>) build) {
+                        if (layer.placements.isEmpty) return build(places);
+                        return AnimatedBuilder(animation: motion, builder: (_, __) {
+                          return build([
+                            for (final key in places)
+                              if (layer.clipOf(key.row) case final clip?)
+                                key.shifted(shift(clip))
+                              else key,
+                          ]);
+                        });
+                      }
                       return Stack(children: [
                         Positioned.fill(
                             child: MarqueeSelect(
@@ -748,12 +771,12 @@ class TimelineProperties {
                         )),
                         if (places.length > 1)
                           Positioned.fill(
-                              child: KeyBlockMoveGrab(
+                              child: block((places) => KeyBlockMoveGrab(
                                   places: places,
                                   axis: axis,
                                   stretch: _panel._keyStretch,
                                   magnet: magnet,
-                                  onMove: (move) => _moveKeys(move, magnet))),
+                                  onMove: (move) => _moveKeys(move, magnet)))),
                         Column(
                             key: const ValueKey('tl-property-lanes'),
                             children: [
@@ -763,13 +786,13 @@ class TimelineProperties {
                                   width: axis.width,
                                   child: layer.lane(row, _ui.model.heldFps, axis.perFrame, (part, band) => IgnorePointer(
                                     ignoring: layer.artwork[part]?.info.switches.locked == true,
-                                    child: _lane(layer, part, axis, magnet, targets, selected, band),
+                                    child: follow(band, _lane(layer, part, axis, magnet, targets, selected, band)),
                                   )),
                                 ),
                               ]),
                         if (places.length > 1)
                           Positioned.fill(
-                              child: KeyBlockOverlay(
+                              child: block((places) => KeyBlockOverlay(
                                 scope: _ui.propertyScope,
                                   places: places,
                                   axis: axis,
@@ -782,7 +805,7 @@ class TimelineProperties {
                                   onEase: _panel._openEasePopover,
                                   onChanged: _ui.model.refresh,
                                   onSelectKey: _pickKey,
-                                  onKeyMenu: _panel._laneKeyMenu)),
+                                  onKeyMenu: _panel._laneKeyMenu))),
                       ]);
                     }))));
   }
