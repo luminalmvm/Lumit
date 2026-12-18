@@ -25,6 +25,7 @@ mod deliver;
 pub mod format;
 mod frame;
 mod held;
+pub mod preview;
 mod options;
 pub mod outputs;
 mod sound_only;

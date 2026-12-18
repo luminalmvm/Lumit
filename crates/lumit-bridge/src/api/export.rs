@@ -13,6 +13,7 @@
 //! then, docs/06 §7.1), `export_queue_list` reads the whole list and turns it
 //! over, and `export_queue_cancel`/`export_queue_remove` take one out.
 
+pub mod preview;
 use flutter_rust_bridge::frb;
 use serde_json::Value;
 

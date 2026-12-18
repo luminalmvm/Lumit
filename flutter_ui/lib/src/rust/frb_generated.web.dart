@@ -44,6 +44,7 @@ import 'api/effect/samples.dart';
 import 'api/effect_colour_pairs.dart';
 import 'api/effect_presets.dart';
 import 'api/export.dart';
+import 'api/export/preview.dart';
 import 'api/expressions.dart';
 import 'api/extensions.dart';
 import 'api/flare.dart';
@@ -1540,6 +1541,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   BridgeExportLoudness dco_decode_bridge_export_loudness(dynamic raw);
+
+  @protected
+  BridgeExportMonitor dco_decode_bridge_export_monitor(dynamic raw);
 
   @protected
   BridgeExportNews dco_decode_bridge_export_news(dynamic raw);
@@ -3155,6 +3159,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeRemovedRun> dco_decode_list_bridge_removed_run(dynamic raw);
+
+  @protected
+  List<BridgeRenderedFrame> dco_decode_list_bridge_rendered_frame(dynamic raw);
 
   @protected
   List<BridgeRotoPrompt> dco_decode_list_bridge_roto_prompt(dynamic raw);
@@ -5627,6 +5634,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       SseDeserializer deserializer);
 
   @protected
+  BridgeExportMonitor sse_decode_bridge_export_monitor(
+      SseDeserializer deserializer);
+
+  @protected
   BridgeExportNews sse_decode_bridge_export_news(SseDeserializer deserializer);
 
   @protected
@@ -7539,6 +7550,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   List<BridgeRemovedRun> sse_decode_list_bridge_removed_run(
+      SseDeserializer deserializer);
+
+  @protected
+  List<BridgeRenderedFrame> sse_decode_list_bridge_rendered_frame(
       SseDeserializer deserializer);
 
   @protected
@@ -10205,6 +10220,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
       BridgeExportLoudness self, SseSerializer serializer);
 
   @protected
+  void sse_encode_bridge_export_monitor(
+      BridgeExportMonitor self, SseSerializer serializer);
+
+  @protected
   void sse_encode_bridge_export_news(
       BridgeExportNews self, SseSerializer serializer);
 
@@ -12284,6 +12303,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   @protected
   void sse_encode_list_bridge_removed_run(
       List<BridgeRemovedRun> self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_list_bridge_rendered_frame(
+      List<BridgeRenderedFrame> self, SseSerializer serializer);
 
   @protected
   void sse_encode_list_bridge_roto_prompt(

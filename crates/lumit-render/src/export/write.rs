@@ -97,6 +97,7 @@ pub(super) fn frames(
     };
     let (out_fps, total) = (span.out_fps, span.total);
     let (depth, quality) = (first.spec.depth, first.spec.render.quality);
+    let size = first.sink.size();
     let rate = first.spec.audio_rate;
     #[cfg(all(feature = "desktop-vulkan", any(windows, target_os = "linux")))]
     let encoder_pool = match outs {
@@ -124,6 +125,9 @@ pub(super) fn frames(
             .name("lumit-export-writer".into())
             .spawn_scoped(s, move || -> Result<(), String> {
                 for (frame_n, packed) in queued.iter().enumerate() {
+                    if let Some(Picture::Bytes(bytes)) = packed.first() {
+                        super::preview::packed(frame_n, size, bytes, 4 * depth.bytes_per_channel());
+                    }
                     for ((sink, subtitles, _), rgba) in writers.iter_mut().zip(packed) {
                         match rgba {
                             Picture::Bytes(bytes) => sink.write_rgba(&bytes)?,

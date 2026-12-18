@@ -182,6 +182,8 @@ fn launch(
     spec: &BridgeExportSpec,
     out_path: &str,
 ) -> Result<(), String> {
+    crate::api::export::preview::cancel_encoded_preview();
+    lumit_render::export::preview::reset();
     let (cw, ch) = doc
         .comp(comp)
         .map(|c| (c.width, c.height))
