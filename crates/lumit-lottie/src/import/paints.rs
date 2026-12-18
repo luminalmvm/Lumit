@@ -65,6 +65,9 @@ pub(super) fn paint(
         let scale = chain.scale();
         base.stroke_width = cx.one(here, "Stroke width", node.get("w"), 2.0)?;
         affine(&mut base.stroke_width, scale, 0.0);
+        let code = |key: &str| num(node.get(key)).map_or(2, |v| v as u32);
+        base.stroke_ends =
+            lumit_core::shape::StrokeEnds::from_lottie(code("lc"), code("lj")).map(Box::new);
         for dash in read::list(node, "d") {
             let mut length = cx.one(here, "Dashes", dash.get("v"), 0.0)?;
             affine(&mut length, scale, 0.0);

@@ -47627,6 +47627,8 @@ impl SseDecode for crate::api::layer::BridgeShapeItem {
         let mut var_strokeHidden = <bool>::sse_decode(deserializer);
         let mut var_pathKeys = <Vec<crate::api::effect::BridgeKeyframe>>::sse_decode(deserializer);
         let mut var_taper = <Option<crate::api::layer::BridgeShapeTaper>>::sse_decode(deserializer);
+        let mut var_strokeEnds =
+            <Option<crate::api::layer::BridgeStrokeEnds>>::sse_decode(deserializer);
         let mut var_primitive =
             <Option<crate::api::shape::BridgeShapePrimitive>>::sse_decode(deserializer);
         return crate::api::layer::BridgeShapeItem {
@@ -47659,6 +47661,7 @@ impl SseDecode for crate::api::layer::BridgeShapeItem {
             stroke_hidden: var_strokeHidden,
             path_keys: var_pathKeys,
             taper: var_taper,
+            stroke_ends: var_strokeEnds,
             primitive: var_primitive,
         };
     }
@@ -48938,6 +48941,20 @@ impl SseDecode for crate::api::layer::BridgeStroke {
             blend: var_blend,
             clone_offset_x: var_cloneOffsetX,
             clone_offset_y: var_cloneOffsetY,
+        };
+    }
+}
+
+impl SseDecode for crate::api::layer::BridgeStrokeEnds {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        let mut var_cap = <u32>::sse_decode(deserializer);
+        let mut var_join = <u32>::sse_decode(deserializer);
+        let mut var_capRoundness = <crate::api::effect::BridgeScalar>::sse_decode(deserializer);
+        return crate::api::layer::BridgeStrokeEnds {
+            cap: var_cap,
+            join: var_join,
+            cap_roundness: var_capRoundness,
         };
     }
 }
@@ -54136,6 +54153,19 @@ impl SseDecode for Option<crate::api::streams::BridgeStreamsArrival> {
     fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
         if (<bool>::sse_decode(deserializer)) {
             return Some(<crate::api::streams::BridgeStreamsArrival>::sse_decode(
+                deserializer,
+            ));
+        } else {
+            return None;
+        }
+    }
+}
+
+impl SseDecode for Option<crate::api::layer::BridgeStrokeEnds> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_decode(deserializer: &mut flutter_rust_bridge::for_generated::SseDeserializer) -> Self {
+        if (<bool>::sse_decode(deserializer)) {
+            return Some(<crate::api::layer::BridgeStrokeEnds>::sse_decode(
                 deserializer,
             ));
         } else {
@@ -66354,6 +66384,7 @@ impl flutter_rust_bridge::IntoDart for crate::api::layer::BridgeShapeItem {
             self.stroke_hidden.into_into_dart().into_dart(),
             self.path_keys.into_into_dart().into_dart(),
             self.taper.into_into_dart().into_dart(),
+            self.stroke_ends.into_into_dart().into_dart(),
             self.primitive.into_into_dart().into_dart(),
         ]
         .into_dart()
@@ -67851,6 +67882,28 @@ impl flutter_rust_bridge::IntoIntoDart<crate::api::layer::BridgeStroke>
     for crate::api::layer::BridgeStroke
 {
     fn into_into_dart(self) -> crate::api::layer::BridgeStroke {
+        self
+    }
+}
+// Codec=Dco (DartCObject based), see doc to use other codecs
+impl flutter_rust_bridge::IntoDart for crate::api::layer::BridgeStrokeEnds {
+    fn into_dart(self) -> flutter_rust_bridge::for_generated::DartAbi {
+        [
+            self.cap.into_into_dart().into_dart(),
+            self.join.into_into_dart().into_dart(),
+            self.cap_roundness.into_into_dart().into_dart(),
+        ]
+        .into_dart()
+    }
+}
+impl flutter_rust_bridge::for_generated::IntoDartExceptPrimitive
+    for crate::api::layer::BridgeStrokeEnds
+{
+}
+impl flutter_rust_bridge::IntoIntoDart<crate::api::layer::BridgeStrokeEnds>
+    for crate::api::layer::BridgeStrokeEnds
+{
+    fn into_into_dart(self) -> crate::api::layer::BridgeStrokeEnds {
         self
     }
 }
@@ -75899,6 +75952,7 @@ impl SseEncode for crate::api::layer::BridgeShapeItem {
         <bool>::sse_encode(self.stroke_hidden, serializer);
         <Vec<crate::api::effect::BridgeKeyframe>>::sse_encode(self.path_keys, serializer);
         <Option<crate::api::layer::BridgeShapeTaper>>::sse_encode(self.taper, serializer);
+        <Option<crate::api::layer::BridgeStrokeEnds>>::sse_encode(self.stroke_ends, serializer);
         <Option<crate::api::shape::BridgeShapePrimitive>>::sse_encode(self.primitive, serializer);
     }
 }
@@ -76812,6 +76866,15 @@ impl SseEncode for crate::api::layer::BridgeStroke {
         <u32>::sse_encode(self.blend, serializer);
         <f64>::sse_encode(self.clone_offset_x, serializer);
         <f64>::sse_encode(self.clone_offset_y, serializer);
+    }
+}
+
+impl SseEncode for crate::api::layer::BridgeStrokeEnds {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <u32>::sse_encode(self.cap, serializer);
+        <u32>::sse_encode(self.join, serializer);
+        <crate::api::effect::BridgeScalar>::sse_encode(self.cap_roundness, serializer);
     }
 }
 
@@ -80793,6 +80856,16 @@ impl SseEncode for Option<crate::api::streams::BridgeStreamsArrival> {
         <bool>::sse_encode(self.is_some(), serializer);
         if let Some(value) = self {
             <crate::api::streams::BridgeStreamsArrival>::sse_encode(value, serializer);
+        }
+    }
+}
+
+impl SseEncode for Option<crate::api::layer::BridgeStrokeEnds> {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    fn sse_encode(self, serializer: &mut flutter_rust_bridge::for_generated::SseSerializer) {
+        <bool>::sse_encode(self.is_some(), serializer);
+        if let Some(value) = self {
+            <crate::api::layer::BridgeStrokeEnds>::sse_encode(value, serializer);
         }
     }
 }

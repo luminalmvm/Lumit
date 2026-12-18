@@ -240,12 +240,30 @@ Rect? shapeContentsRect(List<BridgeShapeEntry> contents, {double t = 0}) {
           break;
       }
     }
-    final half =
-        (item.stroke != null && !item.strokeHidden
-                ? evaluateScalar(item.strokeWidth, t) / 2 : 0.0) +
-            margin;
-    final (ix0, iy0, ix1, iy1) =
-        (box.$1 - half, box.$2 - half, box.$3 + half, box.$4 + half);
+    final stroked = item.stroke != null && !item.strokeHidden;
+    final width = stroked ? evaluateScalar(item.strokeWidth, t) / 2 : 0.0;
+    // How far the outline reaches past the path on each side. Round ends
+    // and corners reach half the width all round; other ends and corners
+    // are measured on the outline itself ([_strokeReach]) where that is
+    // exact, as the engine's `ShapeItem::bounds` does: no dashes, and
+    // nothing but copies after the art.
+    final tight = stroked &&
+        item.dashes.isEmpty &&
+        mods.every((m) => m.kind is BridgeShapeModifierKind_Repeat);
+    final reach = tight ? _strokeReach(item, own, width) : null;
+    // Elsewhere a square end's corner or a mitre's tip can reach past half
+    // the width anywhere: the engine's `StrokeEnds::reach`.
+    final ends = stroked ? item.strokeEnds : null;
+    final far = width *
+        math.max(ends?.cap == 2 ? math.sqrt2 : 1.0,
+            ends?.join == 1 ? 4.0 : 1.0);
+    final (rl, rt, rr, rb) = reach ?? (far, far, far, far);
+    final (ix0, iy0, ix1, iy1) = (
+      box.$1 - rl - margin,
+      box.$2 - rt - margin,
+      box.$3 + rr + margin,
+      box.$4 + rb + margin
+    );
     // Every copy's box, unioned. One copy and the identity, every shape
     // nobody has repeated, is exactly the box above.
     for (final m in shapeCopyTransforms(mods, t)) {
@@ -266,6 +284,154 @@ Rect? shapeContentsRect(List<BridgeShapeEntry> contents, {double t = 0}) {
   }
   if (minX == null || minY == null || maxX == null || maxY == null) return null;
   return Rect.fromLTRB(minX, minY, maxX, maxY);
+}
+
+/// How far a stroke of half width [h] reaches past [own], the box of the
+/// item's points, on each side (left, top, right, bottom), when its ends or
+/// corners are not round; null when they are, where half the width all round
+/// is exact.
+///
+/// A Butt end stops at the path's last point, so it reaches only across the
+/// line; a Square end goes on half the width; a Mitre corner reaches its tip
+/// up to the engine's limit (`MITER_LIMIT`, 4 half widths), past which it
+/// is cut as a Bevel. Curves are walked at sixteen points each, their outline
+/// offset both ways. Without this the box kept half the width beyond a Butt
+/// end, an empty band at each end of the line. The engine's
+/// `shape::ends::reach_box` is this, step for step: the box drawn has to be
+/// the box the picture was drawn into.
+(double, double, double, double)? _strokeReach(
+  BridgeShapeItem item,
+  (double, double, double, double) own,
+  double h,
+) {
+  final ends = item.strokeEnds;
+  if (ends == null || (ends.cap == 0 && ends.join == 0) || h <= 0) {
+    return null;
+  }
+  final vs = item.vertices;
+  if (vs.isEmpty) return null;
+  final closed = item.closed && vs.length > 1;
+  var (l, t, r, b) = (double.infinity, double.infinity,
+      double.negativeInfinity, double.negativeInfinity);
+  void add(double x, double y) {
+    l = math.min(l, x);
+    t = math.min(t, y);
+    r = math.max(r, x);
+    b = math.max(b, y);
+  }
+
+  void disc(double x, double y) {
+    add(x - h, y - h);
+    add(x + h, y + h);
+  }
+
+  (double, double) unit(double x, double y) {
+    final length = math.sqrt(x * x + y * y);
+    return length > 1e-9 ? (x / length, y / length) : (0.0, 0.0);
+  }
+
+  final count = closed ? vs.length : vs.length - 1;
+  // Each segment's direction where it leaves its first point and where it
+  // reaches its last, for the corners and the ends.
+  final starts = <(double, double)>[];
+  final arrivals = <(double, double)>[];
+  for (var i = 0; i < count; i++) {
+    final a = vs[i];
+    final z = vs[(i + 1) % vs.length];
+    final (p0x, p0y) = (a.x, a.y);
+    final (c1x, c1y) = (a.x + a.tanOutX, a.y + a.tanOutY);
+    final (c2x, c2y) = (z.x + z.tanInX, z.y + z.tanInY);
+    final (p1x, p1y) = (z.x, z.y);
+    final curved = a.tanOutX != 0 ||
+        a.tanOutY != 0 ||
+        z.tanInX != 0 ||
+        z.tanInY != 0;
+    final steps = curved ? 16 : 1;
+    for (var k = 0; k <= steps; k++) {
+      final s = k / steps;
+      final u = 1 - s;
+      final x = u * u * u * p0x +
+          3 * u * u * s * c1x +
+          3 * u * s * s * c2x +
+          s * s * s * p1x;
+      final y = u * u * u * p0y +
+          3 * u * u * s * c1y +
+          3 * u * s * s * c2y +
+          s * s * s * p1y;
+      var (dx, dy) = (
+        3 * u * u * (c1x - p0x) +
+            6 * u * s * (c2x - c1x) +
+            3 * s * s * (p1x - c2x),
+        3 * u * u * (c1y - p0y) +
+            6 * u * s * (c2y - c1y) +
+            3 * s * s * (p1y - c2y),
+      );
+      if (dx * dx + dy * dy < 1e-18) (dx, dy) = (p1x - p0x, p1y - p0y);
+      final (ux, uy) = unit(dx, dy);
+      if (ux == 0 && uy == 0) {
+        disc(x, y);
+        continue;
+      }
+      add(x - uy * h, y + ux * h);
+      add(x + uy * h, y - ux * h);
+      if (k == 0) starts.add((ux, uy));
+      if (k == steps) arrivals.add((ux, uy));
+    }
+  }
+  if (starts.length != count || arrivals.length != count) {
+    // A segment of no length anywhere: half the width all round is safe.
+    return null;
+  }
+  // Corners: every point a path turns at, all of them on a closed path.
+  for (var i = closed ? 0 : 1; i < (closed ? vs.length : vs.length - 1); i++) {
+    final (d0x, d0y) = arrivals[(i - 1 + count) % count];
+    final (d1x, d1y) = starts[i % count];
+    final (px, py) = (vs[i].x, vs[i].y);
+    switch (ends.join) {
+      case 1:
+        final cross = d0x * d1y - d0y * d1x;
+        final side = cross > 0 ? -1.0 : 1.0;
+        final (n0x, n0y) = (-d0y * side, d0x * side);
+        final (n1x, n1y) = (-d1y * side, d1x * side);
+        final (bx, by) = (n0x + n1x, n0y + n1y);
+        final length = math.sqrt(bx * bx + by * by);
+        final cosHalf = length / 2;
+        if (length > 1e-12 && cosHalf > 1 / 4) {
+          add(px + bx / length * h / cosHalf, py + by / length * h / cosHalf);
+        }
+      case 2:
+        break;
+      default:
+        disc(px, py);
+    }
+  }
+  // Ends of an open path.
+  if (!closed) {
+    final (sx, sy) = starts.isEmpty ? (0.0, 0.0) : starts.first;
+    final (ex, ey) = arrivals.isEmpty ? (0.0, 0.0) : arrivals.last;
+    for (final (px, py, dx, dy) in [
+      (vs.first.x, vs.first.y, -sx, -sy),
+      (vs.last.x, vs.last.y, ex, ey),
+    ]) {
+      switch (ends.cap) {
+        case 1:
+          break;
+        case 2:
+          add(px + dx * h - dy * h, py + dy * h + dx * h);
+          add(px + dx * h + dy * h, py + dy * h - dx * h);
+        default:
+          disc(px, py);
+      }
+    }
+    if (vs.length == 1) disc(vs.first.x, vs.first.y);
+  }
+  if (!l.isFinite) return null;
+  return (
+    math.max(0.0, own.$1 - l),
+    math.max(0.0, own.$2 - t),
+    math.max(0.0, r - own.$3),
+    math.max(0.0, b - own.$4),
+  );
 }
 
 Iterable<(double, double)> _controlPoints(BridgeShapeItem item) => [

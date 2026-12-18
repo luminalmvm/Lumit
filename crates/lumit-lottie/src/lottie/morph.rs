@@ -290,6 +290,11 @@ pub(crate) fn left_out(found: &Found<'_>, report: &mut Report, at: &Place) {
     {
         say("Stroke taper");
     }
+    if items.iter().any(|i| {
+        i.stroke_shown().is_some() && i.stroke_ends.as_deref().is_some_and(|e| e.rounds_corners())
+    }) {
+        say("Cap roundness");
+    }
     if items.iter().skip(1).any(|i| i.combine == 3) {
         say("Intersect");
     }
@@ -438,8 +443,13 @@ pub(super) fn group(
         st.insert("c".into(), colour(true));
         st.insert("o".into(), alpha(true));
         st.insert("w".into(), c.write(&width, Class::Px, false, &[]));
-        st.insert("lc".into(), Value::from(2));
-        st.insert("lj".into(), Value::from(2));
+        // A morph draws with the first item's ends and corners.
+        let (cap, join) = items
+            .first()
+            .and_then(|i| i.stroke_ends.as_deref())
+            .map_or((2, 2), |e| e.lottie());
+        st.insert("lc".into(), Value::from(cap));
+        st.insert("lj".into(), Value::from(join));
         st.insert("ml".into(), Value::from(4));
         shapes.push(Value::Object(st));
     }

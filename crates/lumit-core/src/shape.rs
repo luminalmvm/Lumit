@@ -209,6 +209,13 @@ pub struct ShapeItem {
     /// the full width all the way along.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub taper: Option<Taper>,
+    /// **The outline's ends and corners**: what an open line ends in, how
+    /// round a cut end's corners are and how its corners turn. `None` is round
+    /// at both, which every outline was before these could be chosen, and is
+    /// absent from the file. Boxed, so an item that keeps the round ones
+    /// carries no more than a pointer's worth for them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stroke_ends: Option<Box<StrokeEnds>>,
     /// **A parametric shape**: the rectangle, ellipse, polygon or star this
     /// item's path is made from at every frame, so its size and corners key.
     /// `None` is a drawn path. While it is set, [`path`](Self::path) holds the
@@ -256,6 +263,118 @@ pub struct Taper {
 
 fn half() -> Property {
     Property::fixed(50.0)
+}
+
+/// An outline's ends and corners, After Effects' **Line Cap** and **Line
+/// Join** with one more number.
+///
+/// `cap` 0 is a round end, 1 a butt end cut square at the last point, 2 a
+/// square end reaching half the width past it. `join` 0 rounds a corner, 1
+/// mitres it to a point (bevelled past [`MITER_LIMIT`], as SVG does) and 2
+/// bevels it. `cap_roundness` rounds a butt or square end's two corners, per
+/// cent of half the width: 100 on a square end is the round end, and on a
+/// butt end a round end that stops at the last point.
+///
+/// Choices rather than `Property`s, for [`ShapeItem::gradient`]'s reason;
+/// the roundness is a number and keys.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct StrokeEnds {
+    #[serde(default, skip_serializing_if = "is_flat")]
+    pub cap: u32,
+    #[serde(default, skip_serializing_if = "is_flat")]
+    pub join: u32,
+    #[serde(
+        default = "Property::zero",
+        with = "crate::mask::still_or_keyed",
+        skip_serializing_if = "crate::paint::is_static_zero"
+    )]
+    pub cap_roundness: Property,
+}
+
+/// How far a mitred corner may reach, in half widths, before it is bevelled
+/// instead: SVG's default `stroke-miterlimit`.
+pub const MITER_LIMIT: f64 = 4.0;
+
+impl StrokeEnds {
+    /// Round ends and round corners: what the round brush draws, so the
+    /// outline is drawn by it and nothing here is asked.
+    pub fn is_round(&self) -> bool {
+        self.cap == 0 && self.join == 0
+    }
+
+    /// Round, with no roundness set either: no choice at all, which an item
+    /// keeps as `None` rather than as this.
+    pub fn is_unchosen(&self) -> bool {
+        self.is_round() && crate::paint::is_static_zero(&self.cap_roundness)
+    }
+
+    /// How far past the line the outline can reach, in half widths: a mitre
+    /// as far as its limit, a square end's corner the diagonal of a square.
+    /// After Effects' and Lottie's numbers for these: 1 butt, 2 round, 3
+    /// square; 1 miter, 2 round, 3 bevel.
+    pub fn lottie(&self) -> (u32, u32) {
+        let cap = match self.cap {
+            1 => 1,
+            2 => 3,
+            _ => 2,
+        };
+        let join = match self.join {
+            1 => 1,
+            2 => 3,
+            _ => 2,
+        };
+        (cap, join)
+    }
+
+    /// The ends and corners Lottie's (or After Effects') `cap` and `join`
+    /// name, or `None` for round at both.
+    pub fn from_lottie(cap: u32, join: u32) -> Option<Self> {
+        let ends = Self {
+            cap: match cap {
+                1 => 1,
+                3 => 2,
+                _ => 0,
+            },
+            join: match join {
+                1 => 1,
+                3 => 2,
+                _ => 0,
+            },
+            cap_roundness: Property::zero(),
+        };
+        (!ends.is_round()).then_some(ends)
+    }
+
+    /// SVG's `stroke-linecap` and `stroke-linejoin`.
+    pub fn svg(&self) -> (&'static str, &'static str) {
+        let cap = match self.cap {
+            1 => "butt",
+            2 => "square",
+            _ => "round",
+        };
+        let join = match self.join {
+            1 => "miter",
+            2 => "bevel",
+            _ => "round",
+        };
+        (cap, join)
+    }
+
+    /// Whether a Butt or Square end's corners are rounded at all, which
+    /// neither Lottie nor SVG can say.
+    pub fn rounds_corners(&self) -> bool {
+        self.cap != 0 && !crate::paint::is_static_zero(&self.cap_roundness)
+    }
+
+    pub fn reach(&self) -> f64 {
+        let cap = if self.cap == 2 {
+            std::f64::consts::SQRT_2
+        } else {
+            1.0
+        };
+        let join = if self.join == 1 { MITER_LIMIT } else { 1.0 };
+        cap.max(join)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -324,6 +443,7 @@ impl ShapeItem {
             path_keys: Vec::new(),
             combine: 0,
             taper: None,
+            stroke_ends: None,
             primitive: None,
             hidden: false,
             fill_hidden: false,
@@ -435,13 +555,36 @@ impl ShapeItem {
         // Inflating **before** the copies are placed is what makes a scaled
         // copy's outline fit too: the copy's transform grows the margin with
         // the art.
+        // A mitred corner or a square end reaches further than half the
+        // width, and the box has to hold that too.
         let half = if self.stroke_shown().is_some() {
-            self.stroke_width.value_at(t).max(0.0) / 2.0
+            let reach = self.stroke_ends.as_deref().map_or(1.0, StrokeEnds::reach);
+            self.stroke_width.value_at(t).max(0.0) / 2.0 * reach
         } else {
             0.0
         };
         let half = half + margin;
-        let (x0, y0, x1, y1) = (x0 - half, y0 - half, x1 + half, y1 + half);
+        // Ends and corners that are not round are measured on the outline
+        // itself where that is exact: no dashes, whose ends fall anywhere
+        // along the line, and nothing but copies after the art, which move
+        // it whole. Otherwise a Butt end kept half the width past the last
+        // point, an empty band at each end of the box.
+        let tight = self.stroke_shown().is_some()
+            && self.dashes.is_empty()
+            && mods
+                .iter()
+                .all(|m| matches!(m.kind, modifier::ModifierKind::Repeat(_)))
+            && self.stroke_ends.as_deref().is_some_and(|e| !e.is_round());
+        let tight = tight
+            .then(|| {
+                let ends = self.stroke_ends.as_deref()?;
+                ends::reach_box(&path, ends, self.stroke_width.value_at(t).max(0.0) / 2.0)
+            })
+            .flatten();
+        let (x0, y0, x1, y1) = match tight {
+            Some((l, t, r, b)) => (x0.min(l), y0.min(t), x1.max(r), y1.max(b)),
+            None => (x0 - half, y0 - half, x1 + half, y1 + half),
+        };
 
         // Every copy's box, unioned. One copy and the identity, every shape
         // nobody has repeated, hands back exactly the box above.
@@ -815,6 +958,51 @@ pub fn rasterise_contents_in(
                 // and its dashes grow with it, or a copy at half size would be a
                 // shape with an outline twice as heavy.
                 let pieces = art.stroked(&placed, copy.scale(), t);
+                // Ends or corners other than round are an outline of their
+                // own, filled; round ones stay the brush below, unchanged.
+                if let Some(chosen) = item.stroke_ends.as_deref().filter(|e| !e.is_round()) {
+                    let coverage = ends::coverage(
+                        &pieces,
+                        chosen,
+                        width * copy.scale(),
+                        chosen.cap_roundness.value_at(t),
+                        (w, h),
+                        (sx, sy),
+                    );
+                    match outline_ramp {
+                        None => {
+                            let colour = crate::pixels::solid_rgba(stroke);
+                            let alpha = f32::from(colour[3]) / 255.0;
+                            for (px, c) in rgba.chunks_exact_mut(4).zip(coverage) {
+                                if c != 0 {
+                                    over(
+                                        px,
+                                        [colour[0], colour[1], colour[2]],
+                                        (f32::from(c) / 255.0) * opacity * alpha,
+                                    );
+                                }
+                            }
+                        }
+                        Some(outline_ramp) => {
+                            let lines = if outline_ramp.along() {
+                                art.lines(&placed)
+                            } else {
+                                Vec::new()
+                            };
+                            let reach = width * copy.scale() * sx.max(sy) / 2.0 * chosen.reach();
+                            gradient::paint_marked(
+                                &mut rgba,
+                                (w, h),
+                                &coverage,
+                                opacity,
+                                &outline_ramp,
+                                &lines,
+                                (sx, sy, reach),
+                            );
+                        }
+                    }
+                    continue;
+                }
                 let brushes: Vec<crate::paint::PaintStroke> = pieces
                     .into_iter()
                     .filter(|(p, _)| p.len() >= 2)
@@ -880,6 +1068,7 @@ pub fn rasterise_contents_in(
 
 mod bend;
 pub mod colour;
+mod ends;
 pub mod expand;
 pub mod geometry;
 pub mod gradient;

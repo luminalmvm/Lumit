@@ -37982,6 +37982,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeStrokeEnds dco_decode_box_autoadd_bridge_stroke_ends(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return dco_decode_bridge_stroke_ends(raw);
+  }
+
+  @protected
   BridgeStrokeGradient dco_decode_box_autoadd_bridge_stroke_gradient(
       dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -43675,8 +43681,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   BridgeShapeItem dco_decode_bridge_shape_item(dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
     final arr = raw as List<dynamic>;
-    if (arr.length != 30)
-      throw Exception('unexpected arr length: expect 30 but see ${arr.length}');
+    if (arr.length != 31)
+      throw Exception('unexpected arr length: expect 31 but see ${arr.length}');
     return BridgeShapeItem(
       id: dco_decode_Uuid(arr[0]),
       name: dco_decode_String(arr[1]),
@@ -43707,7 +43713,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       strokeHidden: dco_decode_bool(arr[26]),
       pathKeys: dco_decode_list_bridge_keyframe(arr[27]),
       taper: dco_decode_opt_box_autoadd_bridge_shape_taper(arr[28]),
-      primitive: dco_decode_opt_box_autoadd_bridge_shape_primitive(arr[29]),
+      strokeEnds: dco_decode_opt_box_autoadd_bridge_stroke_ends(arr[29]),
+      primitive: dco_decode_opt_box_autoadd_bridge_shape_primitive(arr[30]),
     );
   }
 
@@ -44662,6 +44669,19 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       blend: dco_decode_u_32(arr[11]),
       cloneOffsetX: dco_decode_f_64(arr[12]),
       cloneOffsetY: dco_decode_f_64(arr[13]),
+    );
+  }
+
+  @protected
+  BridgeStrokeEnds dco_decode_bridge_stroke_ends(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    final arr = raw as List<dynamic>;
+    if (arr.length != 3)
+      throw Exception('unexpected arr length: expect 3 but see ${arr.length}');
+    return BridgeStrokeEnds(
+      cap: dco_decode_u_32(arr[0]),
+      join: dco_decode_u_32(arr[1]),
+      capRoundness: dco_decode_bridge_scalar(arr[2]),
     );
   }
 
@@ -47627,6 +47647,12 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeStrokeEnds? dco_decode_opt_box_autoadd_bridge_stroke_ends(dynamic raw) {
+    // Codec=Dco (DartCObject based), see doc to use other codecs
+    return raw == null ? null : dco_decode_box_autoadd_bridge_stroke_ends(raw);
+  }
+
+  @protected
   BridgeStrokeGradient? dco_decode_opt_box_autoadd_bridge_stroke_gradient(
       dynamic raw) {
     // Codec=Dco (DartCObject based), see doc to use other codecs
@@ -49126,6 +49152,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     return (sse_decode_bridge_stroke(deserializer));
+  }
+
+  @protected
+  BridgeStrokeEnds sse_decode_box_autoadd_bridge_stroke_ends(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    return (sse_decode_bridge_stroke_ends(deserializer));
   }
 
   @protected
@@ -55206,6 +55239,8 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     var var_strokeHidden = sse_decode_bool(deserializer);
     var var_pathKeys = sse_decode_list_bridge_keyframe(deserializer);
     var var_taper = sse_decode_opt_box_autoadd_bridge_shape_taper(deserializer);
+    var var_strokeEnds =
+        sse_decode_opt_box_autoadd_bridge_stroke_ends(deserializer);
     var var_primitive =
         sse_decode_opt_box_autoadd_bridge_shape_primitive(deserializer);
     return BridgeShapeItem(
@@ -55238,6 +55273,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         strokeHidden: var_strokeHidden,
         pathKeys: var_pathKeys,
         taper: var_taper,
+        strokeEnds: var_strokeEnds,
         primitive: var_primitive);
   }
 
@@ -56282,6 +56318,16 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
         blend: var_blend,
         cloneOffsetX: var_cloneOffsetX,
         cloneOffsetY: var_cloneOffsetY);
+  }
+
+  @protected
+  BridgeStrokeEnds sse_decode_bridge_stroke_ends(SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    var var_cap = sse_decode_u_32(deserializer);
+    var var_join = sse_decode_u_32(deserializer);
+    var var_capRoundness = sse_decode_bridge_scalar(deserializer);
+    return BridgeStrokeEnds(
+        cap: var_cap, join: var_join, capRoundness: var_capRoundness);
   }
 
   @protected
@@ -60887,6 +60933,18 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
   }
 
   @protected
+  BridgeStrokeEnds? sse_decode_opt_box_autoadd_bridge_stroke_ends(
+      SseDeserializer deserializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    if (sse_decode_bool(deserializer)) {
+      return (sse_decode_box_autoadd_bridge_stroke_ends(deserializer));
+    } else {
+      return null;
+    }
+  }
+
+  @protected
   BridgeStrokeGradient? sse_decode_opt_box_autoadd_bridge_stroke_gradient(
       SseDeserializer deserializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
@@ -62619,6 +62677,13 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
       BridgeStroke self, SseSerializer serializer) {
     // Codec=Sse (Serialization based), see doc to use other codecs
     sse_encode_bridge_stroke(self, serializer);
+  }
+
+  @protected
+  void sse_encode_box_autoadd_bridge_stroke_ends(
+      BridgeStrokeEnds self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_bridge_stroke_ends(self, serializer);
   }
 
   @protected
@@ -67281,6 +67346,7 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_bool(self.strokeHidden, serializer);
     sse_encode_list_bridge_keyframe(self.pathKeys, serializer);
     sse_encode_opt_box_autoadd_bridge_shape_taper(self.taper, serializer);
+    sse_encode_opt_box_autoadd_bridge_stroke_ends(self.strokeEnds, serializer);
     sse_encode_opt_box_autoadd_bridge_shape_primitive(
         self.primitive, serializer);
   }
@@ -68045,6 +68111,15 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_u_32(self.blend, serializer);
     sse_encode_f_64(self.cloneOffsetX, serializer);
     sse_encode_f_64(self.cloneOffsetY, serializer);
+  }
+
+  @protected
+  void sse_encode_bridge_stroke_ends(
+      BridgeStrokeEnds self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+    sse_encode_u_32(self.cap, serializer);
+    sse_encode_u_32(self.join, serializer);
+    sse_encode_bridge_scalar(self.capRoundness, serializer);
   }
 
   @protected
@@ -71728,6 +71803,17 @@ class BridgeLibApiImpl extends BridgeLibApiImplPlatform
     sse_encode_bool(self != null, serializer);
     if (self != null) {
       sse_encode_box_autoadd_bridge_streams_arrival(self, serializer);
+    }
+  }
+
+  @protected
+  void sse_encode_opt_box_autoadd_bridge_stroke_ends(
+      BridgeStrokeEnds? self, SseSerializer serializer) {
+    // Codec=Sse (Serialization based), see doc to use other codecs
+
+    sse_encode_bool(self != null, serializer);
+    if (self != null) {
+      sse_encode_box_autoadd_bridge_stroke_ends(self, serializer);
     }
   }
 

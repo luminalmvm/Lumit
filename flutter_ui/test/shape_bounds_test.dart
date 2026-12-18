@@ -6,7 +6,7 @@
 // the picture was drawn into, so both follow the same rule: the **control
 // points** bound the curve, because a cubic never leaves its own control hull.
 
-import 'dart:ui' show Size;
+import 'dart:ui' show Rect, Size;
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
@@ -25,6 +25,8 @@ void main() {
     List<BridgeVertex> vertices, {
     double strokeWidth = 0,
     bool stroked = false,
+    bool closed = true,
+    BridgeStrokeEnds? strokeEnds,
   }) =>
       BridgeShapeEntry(
           depth: 0,
@@ -32,7 +34,7 @@ void main() {
         id: UuidValue.fromString(const Uuid().v4()),
         name: 'Rectangle',
         vertices: vertices,
-        closed: true,
+        closed: closed,
         fill: const BridgeColour(
             r: BridgeScalar.static_(1),
             g: BridgeScalar.static_(1),
@@ -67,6 +69,7 @@ void main() {
         strokeHidden: false,
         pathKeys: const [],
         taper: null,
+        strokeEnds: strokeEnds,
       )));
 
   BridgeShapeEntry repeater(double copies, double stepX, {bool own = false}) =>
@@ -148,5 +151,41 @@ void main() {
                   shapeItemWith(kind.field0, strokeHidden: true)))
         ]),
         const Size(10, 10));
+  });
+
+  group('a stroke\'s ends and corners', () {
+    BridgeStrokeEnds ends(int cap, int join) => BridgeStrokeEnds(
+        cap: cap, join: join, capRoundness: const BridgeScalar.static_(0));
+    Rect? line(BridgeStrokeEnds? strokeEnds) => shapeContentsRect([
+          item([corner(0, 0), corner(100, 0)],
+              stroked: true,
+              strokeWidth: 40,
+              closed: false,
+              strokeEnds: strokeEnds),
+        ]);
+
+    test('round ends reach half the width past the last points', () {
+      expect(line(null), const Rect.fromLTRB(-20, -20, 120, 20));
+    });
+
+    test('a Butt end stops at the last point', () {
+      expect(line(ends(1, 0)), const Rect.fromLTRB(0, -20, 100, 20));
+    });
+
+    test('a Square end goes on half the width', () {
+      expect(line(ends(2, 0)), const Rect.fromLTRB(-20, -20, 120, 20));
+    });
+
+    test('a Mitre corner reaches its tip, a Bevel does not', () {
+      Rect? square(int join) => shapeContentsRect([
+            item([corner(0, 0), corner(100, 0), corner(100, 100), corner(0, 100)],
+                stroked: true, strokeWidth: 40, strokeEnds: ends(1, join)),
+          ]);
+      expect(square(1), const Rect.fromLTRB(-20, -20, 120, 120));
+      final bevel = square(2)!;
+      expect(bevel.left, closeTo(-20, 1e-9));
+      expect(bevel.right, closeTo(120, 1e-9),
+          reason: 'the sides still reach half the width');
+    });
   });
 }

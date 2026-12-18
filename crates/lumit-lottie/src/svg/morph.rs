@@ -177,7 +177,11 @@ impl Svg<'_> {
                 &[tolerance::PIXELS],
                 &px,
             );
-            tag.push_str(" stroke-linejoin=\"round\" stroke-linecap=\"round\"");
+            let (cap, join) = items
+                .first()
+                .and_then(|i| i.stroke_ends.as_deref())
+                .map_or(("round", "round"), |e| e.svg());
+            tag.push_str(&format!(" stroke-linejoin=\"{join}\" stroke-linecap=\"{cap}\""));
         }
     }
 

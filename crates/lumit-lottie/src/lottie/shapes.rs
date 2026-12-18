@@ -548,6 +548,19 @@ fn stroke_item(
             vec![arg("label", "Taper")],
         );
     }
+    if item
+        .stroke_ends
+        .as_deref()
+        .is_some_and(|e| e.rounds_corners())
+    {
+        report.left_out(
+            at,
+            "cap_roundness",
+            "Cap roundness is left out".into(),
+            vec![arg("label", "Cap roundness")],
+        );
+    }
+    let (cap, join) = item.stroke_ends.as_deref().map_or((2, 2), |e| e.lottie());
     let mut st = Map::new();
     st.insert("ty".into(), Value::from("st"));
     st.insert("c".into(), c.colour([&colour[0], &colour[1], &colour[2]]));
@@ -559,8 +572,8 @@ fn stroke_item(
         "w".into(),
         c.prop(&[&item.stroke_width], Class::Px, tolerance::PIXELS),
     );
-    st.insert("lc".into(), Value::from(2));
-    st.insert("lj".into(), Value::from(2));
+    st.insert("lc".into(), Value::from(cap));
+    st.insert("lj".into(), Value::from(join));
     st.insert("ml".into(), Value::from(4));
     if !item.dashes.is_empty() {
         let mut pattern: Vec<&Property> = item.dashes.iter().collect();
