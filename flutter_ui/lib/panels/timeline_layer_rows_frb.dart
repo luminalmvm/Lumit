@@ -28,6 +28,7 @@ import 'timeline_extras_frb.dart';
 import 'control_rows.dart'
     show ControlMark, effectControlRow, volumeControlRow;
 import 'effect_commands.dart';
+import '../state/effect_target.dart';
 import 'effect_controls_panel_frb.dart' show showAddEffectMenu;
 import 'effect_param_row_frb.dart';
 import 'viewer_effect_points.dart' show pickForPoint;
@@ -166,7 +167,7 @@ Widget timelineAddEffect(LumitTheme t, LayerReference layer, {UuidValue? clip}) 
         app.notifyDocumentChanged();
         ui.model.refresh();
       }
-    });
+    }, category: (layer: layer, clip: clip).audioOnly(ui) ? 'audio' : null);
   }, 'tl-add-effect-$path', onMenu: clip == null
       ? (context, at) => _effectsMenu(context, at, layer)
       : null);

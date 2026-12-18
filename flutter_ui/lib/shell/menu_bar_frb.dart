@@ -2584,14 +2584,17 @@ List<MenuSection> lumitMenus(
 /// to every selected layer as one undo step. Disabled outright with nothing
 /// selected, since there is nowhere for an effect to go.
 List<MenuEntry> _effectMenu(
-        LumitState app, LumitUiState ui, List<EffectTarget> targets) =>
-    [
+        LumitState app, LumitUiState ui, List<EffectTarget> targets) {
+  final audioOnly = targets.isNotEmpty && targets.every((t) => t.audioOnly(ui));
+  return [
       MenuEntry(
           switch (_lastEffectLabel()) {
             final label? => l10n.menuApplyEffect(label),
             null => l10n.menuApplyLastEffect,
           },
-          targets.isEmpty || EffectDragData.last == null
+          targets.isEmpty || EffectDragData.last == null ||
+                  (audioOnly && !_effectGroups().values.expand((g) => g)
+                      .any((e) => e.name == EffectDragData.last && e.category == 'audio'))
               ? null
               : () => addEffectsToTargets(app, ui, targets, EffectDragData.last!),
           action: 'effect.apply.last'),
@@ -2609,8 +2612,10 @@ List<MenuEntry> _effectMenu(
           action: 'effect.listen', checked: () => removedOnlyOn(ui)),
       MenuEntry.divider(),
       for (final group in _effectGroups().entries)
+        if (!audioOnly || group.value.any((e) => e.category == 'audio'))
         MenuEntry.submenu(engineLabel(group.key), [
           for (final effect in group.value)
+            if (!audioOnly || effect.category == 'audio')
             MenuEntry(
               engineLabel(effect.label),
               targets.isEmpty
@@ -2619,6 +2624,7 @@ List<MenuEntry> _effectMenu(
             ),
         ]),
     ];
+}
 
 /// Freeze frame on the selection, greyed when nothing picked has a frame at
 /// the playhead to hold.
@@ -2696,12 +2702,13 @@ void addEffectToLayers(LumitState app, LumitUiState ui,
 
 void addEffectsToTargets(LumitState app, LumitUiState ui,
     Iterable<EffectTarget> targets, String name) {
+  var changed = false;
   asOneUndoStep(app.project, () {
     for (final target in targets) {
-      ui.addEffect(target.layer, name, clip: target.clip);
+      if (ui.addEffect(target.layer, name, clip: target.clip)) changed = true;
     }
   });
-  app.notifyDocumentChanged();
+  if (changed) app.notifyDocumentChanged();
 }
 
 String? _lastEffectLabel() {

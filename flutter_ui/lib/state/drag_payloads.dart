@@ -90,6 +90,8 @@ class EffectDragData {
 
   final String? presetPath;
   final bool audio;
+  bool get supportsAudio => audio || presetPath != null;
+
   const EffectDragData(this.name, this.label, {this.audio = false})
       : presetPath = null;
   const EffectDragData.preset(String path, this.label)

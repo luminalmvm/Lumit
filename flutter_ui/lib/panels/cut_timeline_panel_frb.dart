@@ -3946,6 +3946,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     if (index == null || index < pane.first || index >= pane.end) return null;
     final track = _tracks[index];
     if (track.entry.info.switches.locked ||
+        (track.below && !data.supportsAudio) ||
         at.dy >= _tops[index] + _heightOf(track)) {
       return null;
     }

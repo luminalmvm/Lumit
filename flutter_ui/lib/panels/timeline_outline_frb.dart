@@ -812,6 +812,7 @@ class LayerBlock extends StatefulWidget {
     required this.builder,
     this.onlyLit = false,
     this.onEffectDropped,
+    this.audioOnly = false,
     this.ownsPath,
   });
 
@@ -824,6 +825,7 @@ class LayerBlock extends StatefulWidget {
   /// the name `addEffect` takes. Both halves of the table take the drop, so
   /// the row and its bar are the same target.
   final ValueChanged<EffectDragData>? onEffectDropped;
+  final bool audioOnly;
 
   /// Watch the lit state alone, not the whole slice — what the lane half
   /// wants: a bar draws a layer's span and whether the layer is chosen, and a
@@ -886,6 +888,7 @@ class _LayerBlockState extends State<LayerBlock> {
     final dropped = widget.onEffectDropped;
     if (dropped == null) return block;
     return DragTarget<EffectDragData>(
+      onWillAcceptWithDetails: (d) => !widget.audioOnly || d.data.supportsAudio,
       onAcceptWithDetails: (details) => dropped(details.data),
       // Always there, lit or not: a box that came and went with the drag
       // would rebuild the row under the pointer from nothing.
@@ -1136,6 +1139,8 @@ class Outline extends StatelessWidget {
           selection: selection,
           layerId: rows[i].id,
           ownsPath: rows[i].ownsPath,
+          audioOnly: rows[i].entry.info.kind == BridgeLayerKind.audio ||
+              rows[i].entry.info.kind == BridgeLayerKind.bus,
           onEffectDropped: (data) =>
               data.landOn(rows[i].entry.layer,
                   atFrame: Provider.of<LumitUiState>(context, listen: false)

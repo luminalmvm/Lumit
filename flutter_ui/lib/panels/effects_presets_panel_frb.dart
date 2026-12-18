@@ -380,8 +380,8 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
                               _EffectRow(
                                 key: ValueKey<String>('fx-item-${effect.name}'),
                                 effect: effect,
-                                onApply: () => _apply(ui, effect.name),
-                                canApply: () => _canApply(ui),
+                                onApply: () => _apply(ui, effect),
+                                canApply: () => _canApply(ui, effect),
                                 favourite:
                                     ui.workspace.isFavouriteEffect(effect.name),
                                 onToggleFavourite: () => _star(ui, effect.name),
@@ -414,16 +414,19 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
         ),
       );
 
-  bool _canApply(LumitUiState ui) =>
-      ui.cutClip.value != null || ui.selectedLayers.value.isNotEmpty;
+  bool _canApply(LumitUiState ui, [BridgeEffectInfo? effect]) =>
+      selectedEffectTargets(ui, ui.selectedLayers.value).any((target) =>
+          effect == null || effect.category == 'audio' || !target.audioOnly(ui));
 
   /// Onto the clip picked in the Cut timeline when there is one, else every
   /// selected layer. With nothing selected it does nothing.
-  Future<void> _apply(LumitUiState ui, String name) =>
-      _land(ui, EffectDragData(name, name));
+  Future<void> _apply(LumitUiState ui, BridgeEffectInfo effect) =>
+      _land(ui, EffectDragData(effect.name, effect.label, audio: effect.category == 'audio'));
 
   Future<void> _land(LumitUiState ui, EffectDragData data) async {
-    final targets = selectedEffectTargets(ui, ui.selectedLayers.value);
+    final targets = selectedEffectTargets(ui, ui.selectedLayers.value)
+        .where((target) => data.supportsAudio || !target.audioOnly(ui))
+        .toList();
     if (targets.isEmpty) return;
     final app = Provider.of<LumitState>(context, listen: false);
     final project = targets.length > 1 ? app.project : null;
@@ -836,8 +839,8 @@ class _EffectsPresetsPanelFrbState extends State<EffectsPresetsPanelFrb>
           _EffectRow(
             key: ValueKey<String>('fav-item-${effect.name}'),
             effect: effect,
-            onApply: () => _apply(ui, effect.name),
-            canApply: () => _canApply(ui),
+            onApply: () => _apply(ui, effect),
+            canApply: () => _canApply(ui, effect),
             favourite: true,
             onToggleFavourite: () => _star(ui, effect.name),
             onCatalogueChanged: () => setState(() {}),

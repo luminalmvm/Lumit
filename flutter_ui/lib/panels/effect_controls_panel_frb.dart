@@ -270,7 +270,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
-                      children: _addEffectRows(done, onAdd),
+                      children: _addEffectRows(done, onAdd,
+                          category: target?.audioOnly(ui) == true ? 'audio' : null),
                     ),
                   ),
                   child: Padding(
@@ -1162,6 +1163,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                 spanStart: span.$1,
                 spanFrames: span.$2,
                 child: DragTarget<EffectDragData>(
+                onWillAcceptWithDetails: (d) => d.data.supportsAudio ||
+                    !target.audioOnly(ui),
                 onAcceptWithDetails: (details) async {
                   await details.data.landOn(layer,
                       clip: clipId, atFrame: ui.playheadFrame.value);
@@ -1694,6 +1697,8 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
                 ? 1
                 : info.outFrame - info.inFrame,
           child: DragTarget<EffectDragData>(
+            onWillAcceptWithDetails: (d) => d.data.supportsAudio ||
+                !(layer: layer, clip: null).audioOnly(ui),
             onAcceptWithDetails: (details) async {
               await details.data.landOn(layer, atFrame: ui.playheadFrame.value);
               ui.model.refresh();
@@ -2656,6 +2661,11 @@ class _EmptyStack extends StatelessWidget {
 /// half of them.
 Future<void> showAddEffectMenu(BuildContext context, ValueChanged<String> onAdd,
     {String? category}) async {
+  final ui = context.read<LumitUiState?>();
+  if (category == null && ui != null) {
+    final targets = selectedEffectTargets(ui, ui.selectedLayers.value);
+    if (targets.isNotEmpty && targets.every((t) => t.audioOnly(ui))) category = 'audio';
+  }
   final box = context.findRenderObject();
   if (box is! RenderBox) return;
   // Dropped from the button's left edge so a wide menu opens back across the

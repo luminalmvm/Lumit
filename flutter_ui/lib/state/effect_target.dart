@@ -44,6 +44,11 @@ extension ClipEffects on BridgeClip {
 }
 
 extension EffectTargetStack on EffectTarget {
+  bool audioOnly(LumitUiState ui) {
+    final kind = ui.model.byId(layer.internallayerId, placement: clip != null)?.info.kind;
+    return kind == BridgeLayerKind.audio || kind == BridgeLayerKind.bus;
+  }
+
   String get path => clip == null ? '${layer.internallayerId}' : 'c:$clip';
 
   void paste(String text, int frame) {

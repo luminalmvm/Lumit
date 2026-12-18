@@ -901,6 +901,8 @@ class LayerArea extends StatelessWidget {
                                           // selection moves: picking a key row
                                           // must not redraw the bar above it.
                                           onlyLit: true,
+                                          audioOnly: rows[i].entry.info.kind == BridgeLayerKind.audio ||
+                                              rows[i].entry.info.kind == BridgeLayerKind.bus,
                                           onEffectDropped: (data) => data
                                               .landOn(rows[i].entry.layer,
                                                   atFrame: Provider.of<LumitUiState>(
