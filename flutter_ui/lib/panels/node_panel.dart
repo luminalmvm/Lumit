@@ -26,6 +26,7 @@
 // five facts its declaration carries as a form, a Read box its item, and the
 // Output box nothing at all.
 
+import '../state/effect_target.dart';
 import 'dart:typed_data' show Float64List;
 
 import 'package:flutter/foundation.dart' show mapEquals;
@@ -212,6 +213,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
     _unbind();
     _ui = ui;
     ui.selectedLayer.addListener(_reload);
+    ui.cutClip.addListener(_reload);
     ui.graphNode.addListener(_reload);
     ui.compGraphNode.addListener(_reload);
     ui.model.addListener(_reload);
@@ -223,6 +225,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
 
   void _unbind() {
     _ui?.selectedLayer.removeListener(_reload);
+    _ui?.cutClip.removeListener(_reload);
     _ui?.graphNode.removeListener(_reload);
     _ui?.compGraphNode.removeListener(_reload);
     _ui?.model.removeListener(_reload);
@@ -257,9 +260,9 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
       _reloadGraphBox(ui, comp);
       return;
     }
-    final layer = _ui?.selectedLayer.value;
-    if (layer?.internallayerId != _lastLayer) {
-      _lastLayer = layer?.internallayerId;
+    final layer = _ui?.graphLayer;
+    if ((layer?.graphClip ?? layer?.internallayerId) != _lastLayer) {
+      _lastLayer = layer?.graphClip ?? layer?.internallayerId;
       _lastNode = null;
     }
     final node = _ui?.graphNode.value ?? _lastNode;
@@ -301,7 +304,7 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
     var colours = const <String, int>{};
     if (layer != null) {
       try {
-        name = layer.getInfo().name;
+        name = _ui!.graphSourceName(layer);
         // Every box, the Source and the Layer out with the rest, so a layer
         // with no effects still lists what its graph has.
         if (picked == null || _holdIndex) {
@@ -718,7 +721,12 @@ class _NodePanelFrbState extends State<NodePanelFrb> {
     if (picked.info.name == 'node_graph' && param == 'open') {
       final project = Provider.of<LumitState>(context, listen: false).project;
       final inner = graphCompById(project, picked.info.nodeGraphComp);
-      if (inner != null) ui.setSelectedComp(inner);
+      if (inner == null) return;
+      if (layer == null) {
+        ui.setSelectedComp(inner);
+      } else {
+        ui.editAppliedGraph(layer, inner);
+      }
       return;
     }
     if (picked.graph) {

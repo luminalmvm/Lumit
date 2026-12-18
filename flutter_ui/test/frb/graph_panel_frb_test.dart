@@ -25,6 +25,7 @@ import 'package:lumit_flutter/panels/text_animator_rows_frb.dart';
 import 'package:lumit_flutter/src/rust/api/assets.dart';
 import 'package:lumit_flutter/state/text_documents.dart';
 import 'package:lumit_flutter/state/dock.dart';
+import 'package:lumit_flutter/state/effect_target.dart';
 import 'package:lumit_flutter/state/drag_payloads.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
 import 'package:lumit_flutter/src/rust/api/graph.dart';
@@ -159,6 +160,65 @@ void main() {
       await tester.pump();
       expect(p.layer.getGraph().wiring.exposed, isEmpty,
           reason: 'one gesture, one undo step');
+    });
+
+    testWidgets('a clip driver stays with both halves and never reaches a neighbour',
+        (tester) async {
+      final p = freshProject();
+      final project = p.state.project!;
+      final comp = project.newComposition(name: 'Scene');
+      final path = File('../web/src/assets/projects/stack.mp4').absolute.path;
+      comp.addFootageLayer(footage: project.importFootage(path: path));
+      final row = comp.getLayers().single;
+      row.cutClipAt(frame: 80);
+      final clip = row.getClips().first.id;
+      row.addClipEffect(clip: clip, name: 'blur');
+      final ui = p.uiState;
+      ui.setSelectedComp(comp);
+      ui.model.refresh();
+      ui.selectTimelineClip(row, clip);
+      final target = ui.graphLayer!;
+      expect(target.graphClip, clip);
+      final blur = target.getGraph().nodes.firstWhere((n) => n.matchName == 'blur');
+      target.setGraph(drivers: [], wiring: BridgeGraphWiring(
+          edges: [], layout: [], groups: [], exposed: [blur.node], outUnwired: false));
+      final driver = seedDriver(target, 'wiggle', const Offset(30, 300));
+      await mount(tester, p);
+      final from = tester.getCenter(socket('driver:$driver', 'value'));
+      await tester.dragFrom(from, tester.getCenter(socket(effectKey(target), 'radius')) - from);
+      await tester.pump();
+      expect(target.getGraph().wiring.edges, hasLength(1));
+      expect(row.getGraphDrivers(), isEmpty);
+      row.cutClipAt(frame: 40);
+      ui.model.refresh();
+      await tester.pump();
+      final parts = row.getClips();
+      final sources = <UuidValue>{};
+      for (final part in parts.take(2)) {
+        ui.selectTimelineClip(row, part.id);
+        await tester.pump();
+        final half = ui.graphLayer!;
+        final id = half.getGraphDrivers().single.id();
+        sources.add(id);
+        expect(half.getGraph().wiring.edges.single.from,
+            BridgeOutputRef.driver(node: id, port: 'value'));
+        expect(socket(effectKey(half), 'radius'), findsOneWidget);
+      }
+      expect(sources, hasLength(2));
+      ui.selectTimelineClip(row, parts.last.id);
+      await tester.pump();
+      expect(ui.graphLayer!.getGraphDrivers(), isEmpty);
+      expect(row.getEffects(), isEmpty);
+      project.undo();
+      ui.model.refresh();
+      expect(target.getGraphDrivers().single.id(), driver);
+      final promoted = target.promoteNodeGroup(
+        name: 'Glow',
+        nodes: [blur.node, BridgeNodeRef.driver(driver)],
+      );
+      expect(promoted.getNodeGraph().wiring.edges, hasLength(3));
+      expect(promoted.getNodeGraphInstances(), hasLength(2));
+      expect(target.getGraphDrivers().single.id(), driver);
     });
 
     testWidgets('dragging a driver output onto a parameter wires it, once',

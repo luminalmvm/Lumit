@@ -17964,6 +17964,10 @@
   "@exportAddToQueue": {
     "description": "Export dialog: button that puts the export on the queue without starting it."
   },
+  "graphCopyToProject": "Copy to new node graph",
+  "@graphCopyToProject": {"description": "Copy selected effects and drivers into an independent graph composition in Project."},
+  "graphCopyRefused": "These boxes cannot be copied to a node graph together.",
+  "@graphCopyRefused": {"description": "The selected boxes have no picture effect or use unsupported sockets."},
   "exportQueueTitle": "Export queue",
   "@exportQueueTitle": {
     "description": "Export queue window: the window’s title."

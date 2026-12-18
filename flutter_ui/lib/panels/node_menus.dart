@@ -115,6 +115,7 @@ Future<void> showGraphBoxMenu(
   VoidCallback? onDuplicate,
   VoidCallback? onGroup,
   VoidCallback? onSaveGroup,
+  VoidCallback? onPromote,
   bool canSaveGroup = true,
   VoidCallback? onUngroup,
   bool canUngroup = true,
@@ -146,6 +147,7 @@ Future<void> showGraphBoxMenu(
   final arrange = [
     _Row('group', l10n.graphGroup, onGroup,
         action: 'layer.group', enabled: open),
+    if (onPromote != null) _Row('promote', l10n.graphCopyToProject, onPromote),
     _Row('save-group', l10n.graphSaveGroup, onSaveGroup,
         enabled: canSaveGroup && open),
     _Row('ungroup', l10n.graphUngroup, onUngroup,

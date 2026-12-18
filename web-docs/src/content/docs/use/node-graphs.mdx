@@ -22,7 +22,10 @@ counted apart from the compositions.
 A composition is a layer stack or a node graph, never both. A node graph refuses every
 layer command, and a composition made with layers never becomes one.
 
-To work over an existing edit, right-click a picture clip in Cut and choose **Add node
+For a driver, an effect chain or a group on one clip, select the clip and open
+[Node graph](/use/nodes/). This keeps the wiring in the clip itself.
+
+To apply a separate graph with picture inputs over an existing edit, right-click a picture clip in Cut and choose **Add node
 graph to clip**. Its Input receives the clip’s picture. The Viewer shows the programme
 and the playhead stays on its timeline. **Open graph** brings the graph panel into the current workspace. **Return to edit** brings back the same placement. You can also drag the graph from Project onto a picture layer to give its output a separate place in the edit.
 To build an edit around an existing graph instead, choose **Nest in new composition** in the Project panel.

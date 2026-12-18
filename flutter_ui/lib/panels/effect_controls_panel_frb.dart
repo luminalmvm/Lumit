@@ -375,11 +375,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     final ui = context.read<LumitUiState>();
     final graph = graphCompById(context.read<LumitState>().project, effect.nodeGraphComp);
     if (graph == null) return;
-    if (clip == null) {
-      ui.setSelectedComp(graph);
-    } else {
-      ui.editClipGraph(layer, clip, graph);
-    }
+    ui.editAppliedGraph(layer.forGraph(clip), graph);
   }
 
   /// The name of the graph a **Node graph** instance applies, which its card
@@ -536,6 +532,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     ui.timelineClipIds.addListener(_readClipSelection);
     _readClipSelection();
     ui.selectedLayer.addListener(_readDriven);
+    ui.cutClip.addListener(_readDriven);
     ui.model.addListener(_readDriven);
     ui.revealEffect.addListener(_onReveal);
     ui.panelSearchRequest.addListener(_onSearchRequested);
@@ -586,6 +583,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
     _boundUi?.timelineClipIds.removeListener(_readClipSelection);
     _boundUi?.model.showControls(this, const {});
     _boundUi?.selectedLayer.removeListener(_readDriven);
+    _boundUi?.cutClip.removeListener(_readDriven);
     _boundUi?.model.removeListener(_readDriven);
     _boundUi?.revealEffect.removeListener(_onReveal);
     _boundUi?.panelSearchRequest.removeListener(_onSearchRequested);
@@ -676,7 +674,7 @@ class _EffectControlsPanelFrbState extends State<EffectControlsPanelFrb> {
   /// port's type, which is what the parameter is now following.
   void _readDriven() {
     if (!mounted) return;
-    final picked = _boundUi?.selectedLayer.value;
+    final picked = _boundUi?.graphLayer;
     final layer = picked ?? _lastLayer;
     BridgeLayerGraph? graph;
     try {

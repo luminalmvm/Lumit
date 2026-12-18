@@ -28,6 +28,7 @@
 // no colour crosses the bridge — the engine sends the type, the frontend maps
 // it to the token.
 
+import '../state/effect_target.dart';
 import 'dart:io' show File;
 import 'dart:math' as math;
 import 'dart:typed_data' show Float32List;
@@ -1139,7 +1140,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
   /// of the three is marked in all of them, and a driver by a name of its
   /// own. Null for the two ends of the graph.
   String? _boxName(LayerReference layer, String key) {
-    final owner = layer.internallayerId.toString();
+    final owner = layer.graphTarget.path;
     final colon = key.indexOf(':');
     if (colon < 0) return null;
     final id = key.substring(colon + 1);
@@ -1274,6 +1275,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       ..roster.addListener(_onRoster);
     _sharing = _share!.active;
     ui.selectedLayer.addListener(_reload);
+    ui.cutClip.addListener(_reload);
     ui.model.addListener(_reload);
     // Entering (or leaving) a Custom shader's inner graph swaps this panel's
     // whole face, from either surface the double-click lives on.
@@ -1400,6 +1402,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     _exhibitDown?.call();
     _exhibitDown = null;
     _ui?.selectedLayer.removeListener(_reload);
+    _ui?.cutClip.removeListener(_reload);
     _ui?.model.removeListener(_reload);
     _ui?.shaderGraphEntry.removeListener(_onShaderEntry);
     _ui?.clipGraph.removeListener(_onShaderEntry);
@@ -1467,8 +1470,8 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
 
   void _reload() {
     if (!mounted) return;
-    final layer = _ui?.selectedLayer.value;
-    if (layer?.internallayerId != _layer?.internallayerId) {
+    final layer = _ui?.graphLayer;
+    if (layer != _layer) {
       _frameNext = true;
       _viewMoved = false;
     }
@@ -1485,7 +1488,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
         notes = layer.getGraphNotes();
         ties = layer.getGraphTies();
         looks = layer.getGraphLooks();
-        name = layer.getInfo().name;
+        name = _ui!.graphSourceName(layer);
         final ports = {for (final n in graph.nodes) graphNodeKey(n.node): n.inputs};
         // The rows a box draws, by the Effect controls panel's rules.
         void read(BridgeNodeRef node, BridgeEffectInstance instance) {
@@ -1743,7 +1746,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     if (info.name == 'node_graph' && param == 'open') {
       final project = Provider.of<LumitState>(context, listen: false).project;
       final inner = graphCompById(project, info.nodeGraphComp);
-      if (inner != null) ui.setSelectedComp(inner);
+      if (inner != null) ui.editAppliedGraph(layer, inner);
       return;
     }
     if (driver) return;
@@ -2418,6 +2421,16 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
       onDuplicate: effects.isEmpty ? null : _duplicatePicked,
       onGroup: groupPicked,
       onSaveGroup: () => saveGroup(),
+      onPromote: effects.isEmpty ? null : () {
+        final app = context.read<LumitState>();
+        try {
+          final copy = _layer!.promoteNodeGroup(
+            nodes: _selection.values.toList(), name: '');
+          ui.setSelectedComp(copy);
+        } catch (_) {
+          app.postNotice(l10n.graphCopyRefused, error: true);
+        }
+      },
       canSaveGroup: canSaveGroup,
       onUngroup: ungroupPicked,
       canUngroup: groups.any((g) => g.members.any(picked.contains)),
@@ -2476,7 +2489,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     final ui = _ui;
     final layer = _layer;
     if (!mounted || ui == null || layer == null) return;
-    if (ui.selectedEffectsLayer?.internallayerId == layer.internallayerId) {
+    if (ui.selectedEffectTarget == layer.graphTarget) {
       _selection
         ..clear()
         ..addEntries([
@@ -3416,7 +3429,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
     final comp = graphCompById(
         Provider.of<LumitState>(context, listen: false).project, bound);
     if (comp == null) return false;
-    _ui?.setSelectedComp(comp);
+    _ui?.editAppliedGraph(layer, comp);
     return true;
   }
 

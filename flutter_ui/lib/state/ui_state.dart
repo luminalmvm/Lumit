@@ -2669,10 +2669,11 @@ class LumitUiState extends ChangeNotifier {
   /// Source box carries no effect id and so cannot ride that selection at all;
   /// the Graph panel's own pick is what names it.
   (LayerReference, UuidValue?)? get viewerPrefixPoint {
-    final layer = selectedEffectsLayer;
+    final target = selectedEffectTarget;
+    final layer = target?.layer.forGraph(target.clip);
     final picked = selectedEffects.value;
     if (layer != null && picked.length == 1) return (layer, picked.single);
-    final onSource = selectedLayer.value;
+    final onSource = graphLayer;
     if (graphNode.value is BridgeNodeRef_Source && onSource != null) {
       return (onSource, null);
     }
@@ -2686,7 +2687,7 @@ class LumitUiState extends ChangeNotifier {
   /// Derived from the canvas's own pick, so it costs no call: the box says
   /// whether it makes a picture when it publishes itself.
   BridgeGraphPoint? get viewerGraphPoint {
-    final comp = _selectedComp;
+    final comp = nodeSubject;
     final box = compGraphNode.value;
     if (comp == null || box == null || !box.picture) return null;
     return BridgeGraphPoint(comp: comp.internalid, node: box.id);
@@ -2712,7 +2713,7 @@ class LumitUiState extends ChangeNotifier {
     }
     final point = viewerPrefixPoint;
     if (point == null) return null;
-    return '${point.$1.internallayerId}/${point.$2 ?? 'source'}';
+    return '${point.$1.graphClip ?? point.$1.internallayerId}/${point.$2 ?? 'source'}';
   }
 
   /// Where the Viewer is cutting the stack, or null for the picture as the
@@ -2783,7 +2784,7 @@ class LumitUiState extends ChangeNotifier {
       clearEffectSelection();
       return;
     }
-    selectedEffectTarget = (layer: layer, clip: clip);
+    selectedEffectTarget = (layer: layer.forGraph(null), clip: clip ?? layer.graphClip);
     selectedEffects.value = List.unmodifiable(effects);
     _publishPickedEffects();
     _followSelectionWithChip();
@@ -2853,6 +2854,7 @@ class LumitUiState extends ChangeNotifier {
   /// identifies a placement on [layer].
   bool addEffect(LayerReference layer, String name,
       {UuidValue? clip}) {
+    clip ??= layer.graphClip;
     final before = {
       for (final fx
           in model.byId(layer.internallayerId)?.info.effects ?? const [])
@@ -2954,6 +2956,17 @@ class LumitUiState extends ChangeNotifier {
   /// selection on every rebind.
   void _dropVanishedFromSelection() {
     final pick = cutClip.value;
+    if (pick == null && model.heldRevision != null && clipGraph.value != null) {
+      final owner = selectedLayer.value;
+      final info = owner == null ? null : model.byId(owner.internallayerId)?.info;
+      if (info == null || !info.effects.any((e) => e.nodeGraphComp == clipGraph.value?.internalid)) {
+        clipGraph.value = null;
+        compGraphNode.value = null;
+      } else {
+        _nodeOffset = info.span.startOffset;
+        _hostRate = model.fpsExact;
+      }
+    }
     if (pick != null && model.heldRevision != null) {
       final placed = model.placement(pick.clip.toString());
       if (placed == null || placed.entry.layer != pick.layer) {
@@ -4706,7 +4719,11 @@ class LumitUiState extends ChangeNotifier {
   PaneId? _graphReturnPane;
   Panel? _graphReturnInspector;
 
-  void editClipGraph(LayerReference layer, UuidValue clip, CompositionReference graph) {
+  void editClipGraph(LayerReference layer, UuidValue clip, CompositionReference graph) =>
+      editAppliedGraph(layer.forGraph(clip), graph);
+
+  void editAppliedGraph(LayerReference reference, CompositionReference graph) {
+    final (:layer, :clip) = reference.graphTarget;
     if (clipGraph.value == null) {
       _graphReturnPane = activePanel == Panel.graph ? null : activePane.value;
       final inspector = panesIn(split)
@@ -4716,7 +4733,11 @@ class LumitUiState extends ChangeNotifier {
           ? null
           : groupOf(split, inspector)?.activePane.panel ?? inspector.panel;
     }
-    selectTimelineClip(layer, clip);
+    if (clip == null) {
+      setSelection([layer]);
+    } else if (cutClip.value != (layer: layer, clip: clip)) {
+      selectTimelineClip(layer, clip);
+    }
     _focusClipGraph(layer, graph);
     if (!panelVisible(split, Panel.graph)) {
       _addedGraphTo = split;

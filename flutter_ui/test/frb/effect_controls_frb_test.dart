@@ -1611,8 +1611,10 @@ fn shade(uv: vec2<f32>) -> vec4<f32> {
       await tester.tap(find.byKey(ValueKey<String>('fx-action-$id-open')));
       await tester.pumpAndSettle();
 
-      expect(p.uiState.selectedComp?.internalid, graph.internalid,
-          reason: 'the row fronted the bound graph');
+      expect(p.uiState.selectedComp?.internalid, p.layer.internalcompId);
+      expect(p.uiState.nodeSubject?.internalid, graph.internalid);
+      p.uiState.leaveClipGraph();
+      expect(p.uiState.nodeSubject?.internalid, p.layer.internalcompId);
     });
 
   }, skip: !engineAvailable);

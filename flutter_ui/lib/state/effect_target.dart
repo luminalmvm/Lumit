@@ -3,6 +3,7 @@ import 'package:uuid/uuid.dart';
 import '../src/rust/api/effect.dart';
 import '../src/rust/api/composition.dart';
 import '../src/rust/api/layer.dart';
+import 'copies.dart' show shownClipName;
 import 'ui_state.dart';
 
 typedef EffectTarget = ({LayerReference layer, UuidValue? clip});
@@ -36,6 +37,35 @@ List<EffectTarget> selectedEffectTargets(
     for (final p in selectedEffectClips(ui))
       (layer: p.entry.layer, clip: p.clip.id),
   ];
+}
+
+extension GraphSelection on LumitUiState {
+  String graphSourceName(LayerReference layer) {
+    final id = layer.graphClip;
+    final clip = id == null ? null : model.placement(id.toString())?.clip;
+    return clip == null ? layer.getInfo().name : shownClipName(clip);
+  }
+
+  LayerReference? get graphLayer {
+    final pick = cutClip.value;
+    if (pick == null) return timelineClipIds.value.isEmpty ? selectedLayer.value : null;
+    final entry = model.placement(pick.clip.toString());
+    if (entry == null || entry.entry.layer != pick.layer) return null;
+    if (model.byId(pick.layer.internallayerId)?.info.clips.isEmpty ?? true) return pick.layer;
+    return pick.layer.forGraph(pick.clip);
+  }
+}
+
+extension StackGraphReference on LayerReference {
+  LayerReference forGraph(UuidValue? id) => graphClip == id ? this : LayerReference(
+    internalprojectId: internalprojectId,
+    internalcompId: internalcompId,
+    internallayerId: internallayerId,
+    edit: edit,
+    graphClip: id,
+  );
+
+  EffectTarget get graphTarget => (layer: forGraph(null), clip: graphClip);
 }
 
 extension ClipEffects on BridgeClip {
