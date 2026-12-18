@@ -1559,11 +1559,19 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       _flight.stop();
     }
     _previewed = false;
-    final visible = [
-      if (animate)
-        for (final (first, last) in _panes(_laneHeight).map(_visibleRows))
-          ...previous.getRange(first, last),
-    ];
+    final visible = <CutTrack>[];
+    final origins = <String, (double, double)>{};
+    if (animate) {
+      for (final pane in _panes(_laneHeight)) {
+        final (first, last) = _visibleRows(pane);
+        for (var i = first; i < last; i++) {
+          final row = previous[i];
+          visible.add(row);
+          origins[row.id] = (_tops[i] - (pane.fromBottom ? _tops[pane.end] : pane.origin)
+              + _layout.offset(row.id), _heightOf(row));
+        }
+      }
+    }
     if (revision != _tracksRevision || comp != _tracksComp) _cutSelection = null;
     _tracksRevision = revision;
     _audioGeneration = model.media.generation;
@@ -1589,7 +1597,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _edits.update(animate ? _motion!.makeWay : MotionSpec.still, visible, _tracks,
         animate ? _laneAxis.frameAtExact(left).floor() : 0,
         animate ? _laneAxis.frameAtExact(left + _laneViewport).ceil() : 0, _laneViewport, _ui!.editSeek,
-        context.read<LumitState>().historyMoved.value, _ui!.timelineEdit);
+        context.read<LumitState>().historyMoved.value, _ui!.timelineEdit, origins: origins);
     _moveRows = CutMoveRows(_tracks, allTracks: _tracks.length == all.length ? null : all);
     final of = _trackOfClip = CutTrackIndex(model.placements, _tracks);
     _soundOnPicture = model.placements.soundOnPicture(model.media.audioOnly);

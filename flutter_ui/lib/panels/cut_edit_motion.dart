@@ -174,8 +174,8 @@ class CutEditMotion {
 
   final AnimationController clock;
   final _origins = <Object, (num, num)>{};
-  final _crossings = <Object, (int, int, BridgeClip)>{};
-  Iterable<(int, int, BridgeClip)> get crossings => _crossings.values;
+  final _crossings = <Object, ((double, double), int, BridgeClip)>{};
+  Iterable<((double, double), int, BridgeClip)> get crossings => _crossings.values;
   bool travels(BridgeClip clip) => _crossings.containsKey(clip.id);
   final _removed = <String, List<BridgeClip>>{};
   final _changed = <Object, BridgeClip>{};
@@ -223,7 +223,8 @@ class CutEditMotion {
       double width,
       (int, int, int) seek,
       int history,
-      (BridgeSelectionEdit?, Map<Object, Object>, TimelineSplice?, bool) edit) {
+      (BridgeSelectionEdit?, Map<Object, Object>, TimelineSplice?, bool) edit,
+      {Map<String, (double, double)> origins = const {}}) {
     final (action, originals, splice, folding) = edit;
     final restoring = history != _history;
     _history = history;
@@ -257,6 +258,11 @@ class CutEditMotion {
     _closing.clear();
     _trailing.clear();
     _keptPrefix.clear();
+    final edges = {
+      if (carry && restoring)
+        for (final e in _until.entries)
+          e.key: e.value.$2 + (e.value.$1 - e.value.$2) * remaining,
+    };
     _until.clear();
     _rows.clear();
     if (spec.isStill || to <= from) {
@@ -264,25 +270,46 @@ class CutEditMotion {
       return;
     }
     final rows = {for (final row in before) row.id: row};
-    final places = <Object, (int, BridgeClip)>{};
-    if (restoring || action is BridgeSelectionEdit_Move) {
-      for (final (i, row) in after.indexed) {
-        final old = rows[row.id];
-        if (old == null || identical(old.clips, row.clips)) continue;
+    final places = <Object, (CutTrack, BridgeClip)>{};
+    if (origins.isNotEmpty && (restoring || action is BridgeSelectionEdit_Move)) {
+      final current = {for (final row in after) row.id: row};
+      for (final old in rows.values) {
+        if (identical(old.clips, current[old.id]?.clips)) continue;
         final (first, last) = old.window(from, to);
         if (last - first > width) continue;
         for (var j = first; j < last; j++) {
           final clip = old.clips[j];
-          places[clip.id] = (i, clip);
+          places[clip.id] = (old, clip);
         }
       }
     }
+    bool transfer(BridgeClip clip, CutTrack row, int index) {
+      final origin = places[clip.id] ?? places[originals[clip.id]];
+      if (origin == null || origin.$1.id == row.id || row.below != origin.$1.below) return false;
+      final (source, original) = origin;
+      final geometry = origins[source.id];
+      if (geometry == null) return false;
+      _crossings[clip.id] = (geometry, index, clip);
+      _origins[clip.id] = (original.startFrame, original.endFrame);
+      _rows.add(row.id);
+      return true;
+    }
+
     for (final (index, row) in after.indexed) {
       final old = rows[row.id];
-      if (old == null || identical(old.clips, row.clips)) continue;
-      final (lo, hi) = old.window(from, to);
+      if (identical(old?.clips, row.clips)) continue;
       final (first, last) = row.window(from, to);
-      if (last - first > width || hi - lo > width) continue;
+      if (last - first > width) continue;
+      if (old == null) {
+        if (places.isNotEmpty) {
+          for (var i = first; i < last; i++) {
+            transfer(row.clips[i], row, index);
+          }
+        }
+        continue;
+      }
+      final (lo, hi) = old.window(from, to);
+      if (hi - lo > width) continue;
       final visible = {
         for (var i = lo; i < hi; i++) old.clips[i].id: old.clips[i],
       };
@@ -310,18 +337,10 @@ class CutEditMotion {
         }
       }
       final matched = <Object>{};
+      final fragments = <Object, (int, int)>{};
       for (var i = first; i < last; i++) {
         final clip = row.clips[i];
-        final origin = places[clip.id] ?? places[originals[clip.id]];
-        if (origin != null &&
-            origin.$1 != index &&
-            row.below == after[origin.$1].below) {
-          final (source, original) = origin;
-          _crossings[clip.id] = (source, index, clip);
-          _origins[clip.id] = (original.startFrame, original.endFrame);
-          _rows.add(row.id);
-          continue;
-        }
+        if (transfer(clip, row, index)) continue;
         var was = visible[clip.id];
         if (replacing && was == null) {
           final tail = ends[(clip.source, clip.sourceOut)];
@@ -420,6 +439,10 @@ class CutEditMotion {
               _origins[clip.id] = (clip.startFrame + travel, parent.endFrame);
             } else {
               _parents[clip.id] = parent;
+              final covered = fragments[parent.id];
+              if (covered == null || covered.$2 == clip.startFrame) {
+                fragments[parent.id] = (covered?.$1 ?? clip.startFrame, clip.endFrame);
+              }
               if (parent.startFrame < clip.startFrame) {
                 final key = (parent.id, clip.startFrame);
                 _cuts[key] = (interrupted[key] ?? 0, 1);
@@ -497,9 +520,31 @@ class CutEditMotion {
           }
         }
       }
+      if (restoring && !row.hasOverlaps && !old.hasOverlaps) {
+        for (var i = first; i < last;) {
+          final begin = i++;
+          final head = row.clips[begin];
+          final edge = _until[head.id];
+          if (edge != null && edge.$2 != head.endFrame ||
+              edge == null && !_entering.contains(head.id)) {
+            continue;
+          }
+          while (i < last && row.clips[i - 1].endFrame == row.clips[i].startFrame &&
+              _entering.contains(row.clips[i].id) && !_until.containsKey(row.clips[i].id)) {
+            i++;
+          }
+          if (i == begin + 1) continue;
+          final sweep = ((edge?.$1 ?? head.startFrame).clamp(from, to),
+              row.clips[i - 1].endFrame.clamp(from, to));
+          for (var j = begin; j < i; j++) {
+            _until[row.clips[j].id] = sweep;
+          }
+        }
+      }
       final removed = _removed[row.id];
       if (removed == null) continue;
-      if (matched.isNotEmpty) removed.removeWhere((c) => matched.contains(c.id));
+      removed.removeWhere((c) => matched.contains(c.id) ||
+          fragments[c.id] == (c.startFrame, c.endFrame));
       if (!replacing || row.hasOverlaps || old.hasOverlaps) continue;
       for (final gone in removed) {
         final (a, b) = row.window(gone.startFrame, gone.startFrame + 1);
@@ -546,6 +591,10 @@ class CutEditMotion {
           _until[removed[j].id] = edge;
         }
       }
+    }
+    for (final entry in edges.entries) {
+      final edge = _until[entry.key];
+      if (edge != null) _until[entry.key] = (entry.value, edge.$2);
     }
     if (_crossings.isNotEmpty) {
       for (final row in before) {

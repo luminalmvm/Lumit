@@ -133,8 +133,12 @@ extension _CutLandings on _CutTimelinePanelFrbState {
         .fold<int>(0, (n, b) => max(n, b.fresh + 1));
     final newAudio = boxes.where((b) => b.track == null && b.sound)
         .fold<int>(0, (n, b) => max(n, b.fresh + 1));
-    final rowHeight = min(_trackHeight * _heightScale(_tracks.getRange(pane.first, pane.end)),
-        pane.viewport / max(1, split ? (pane.audio ? newAudio : newVideo) : newVideo + newAudio));
+    final emptyDivider = min(newVideo * _trackHeight,
+        pane.viewport * newVideo / max(1, newVideo + newAudio));
+    final videoEdge = _tracks.isEmpty ? emptyDivider : max(scroll, pane.shift);
+    final audioEdge = _tracks.isEmpty ? emptyDivider : min(scroll + pane.viewport, _tops.last + pane.shift);
+    final videoRoom = (videoEdge - scroll).clamp(0.0, pane.viewport);
+    final audioRoom = (scroll + pane.viewport - audioEdge).clamp(0.0, pane.viewport);
     final children = <Widget>[];
     for (final (i, box) in boxes.indexed) {
       final row = box.track;
@@ -145,35 +149,32 @@ extension _CutLandings on _CutTimelinePanelFrbState {
         height = _heightOf(_tracks[row]);
       } else {
         if (split && pane.audio != box.sound) continue;
-        height = rowHeight;
-        if (box.sound) {
-          final first = max(_tops.last + pane.shift, scroll + (split ? 0 : newVideo * height));
-          top = min(first, scroll + pane.viewport - newAudio * height) +
-              (newAudio - box.fresh - 1) * height;
-        } else {
-          top = max(scroll, pane.shift - newVideo * height) +
-              (newVideo - box.fresh - 1) * height;
-        }
+        final room = box.sound ? audioRoom : videoRoom;
+        final count = box.sound ? newAudio : newVideo;
+        height = min(_trackHeight, room / max(1, count));
+        top = box.sound
+            ? max(scroll, audioEdge) + (count - box.fresh - 1) * height
+            : min(scroll + pane.viewport, videoEdge) - (box.fresh + 1) * height;
       }
       final x = axis.xOf(box.frame);
       final colour = box.sound ? timelineAudioTint(t, row == null ? 0 : _tracks[row].entry.info.label) : t.m.drop;
       final label = row != null ? box.label
           : box.sound ? l10n.cutNewAudioDestination : l10n.cutNewVideoDestination;
       final spec = _motion?.hoverIn ?? MotionSpec.still;
-      final source = _drag.value?.destination?.from;
-      final start = source != null && source >= pane.first && source < pane.end
-          ? _tops[source] + pane.shift : top;
-      children.add(TweenAnimationBuilder<double>(
-        tween: Tween(begin: spec.isStill ? top : start, end: top),
-        duration: spec.duration,
-        curve: spec.curve,
-        builder: (_, y, child) => Positioned(
-          key: ValueKey(i == 0 ? 'ctl-landing' : 'ctl-landing-$i'),
-          left: x, top: y + 1, height: max(2.0, height - 2),
-          width: max(2.0, box.length * axis.perFrame),
-          child: child!,
-        ),
-        child: Container(
+      final line = height < 6;
+      children.add(Positioned(
+        key: ValueKey(i == 0 ? 'ctl-landing' : 'ctl-landing-$i'),
+        left: x,
+        top: line ? top.clamp(scroll, max(scroll, scroll + pane.viewport - 2)) : top + 1,
+        height: line ? 2 : height - 2,
+        width: max(2.0, box.length * axis.perFrame),
+        child: TweenAnimationBuilder<double>(
+          tween: Tween(begin: row != null || spec.isStill ? 1.0 : 0.0, end: 1.0),
+          duration: spec.duration,
+          curve: spec.curve,
+          builder: (_, progress, child) => EdgeReveal(progress: progress,
+              edge: box.sound ? Alignment.topCenter : Alignment.bottomCenter, child: child!),
+        child: line ? ColoredBox(color: colour) : Container(
           padding: const EdgeInsets.symmetric(horizontal: 6),
           alignment: Alignment.centerLeft,
           decoration: BoxDecoration(
@@ -183,7 +184,7 @@ extension _CutLandings on _CutTimelinePanelFrbState {
           ),
           child: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis,
               style: t.small.copyWith(color: t.textPrimary)),
-        ),
+        )),
       ));
     }
     return Stack(children: children);

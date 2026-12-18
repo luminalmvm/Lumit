@@ -1208,14 +1208,16 @@ class CutFlightOverlay extends CustomPainter {
       canvas.clipRect(Rect.fromLTWH(lane.hScroll.offset, 0,
           lane.hScroll.position.viewportDimension, size.height));
     }
-    void draw(int owner, BridgeClip clip, int a, int b, double t) {
+    void draw(int owner, BridgeClip clip, int a, int b, double t, {(double, double)? origin}) {
       if (a < pane.first || a >= pane.end || b < pane.first || b >= pane.end ||
           owner >= tracks.length || b >= tracks.length || a >= tracks.length) {
         return;
       }
       final paint = rows[owner] ?? rows[b] ?? lane;
-      final top = tops[a] + (tops[b] - tops[a]) * t + pane.shift;
-      final h = layout.size(tracks[a].id).bar;
+      final start = origin == null ? tops[a] :
+          origin.$1 + (pane.fromBottom ? tops[pane.end] : pane.origin);
+      final top = start + (tops[b] - start) * t + pane.shift;
+      final h = origin?.$2 ?? layout.size(tracks[a].id).bar;
       final height = h + (layout.size(tracks[b].id).bar - h) * t;
       final sound = paint._isSound(tracks[owner], clip);
       final shift = held == null ? 0.0 :
@@ -1236,7 +1238,7 @@ class CutFlightOverlay extends CustomPainter {
       }
     } else if (drag.value == null) {
       for (final (from, to, clip) in edits.crossings) {
-        draw(to, clip, from, to, edits.progress);
+        draw(to, clip, to, to, edits.progress, origin: from);
       }
     }
     canvas.restore();
