@@ -35,13 +35,20 @@ class TimelineProperties {
     _panel._foldPaths([id, audioPath(id), sendsPath(id)], true);
   }
   bool _onProperty = false;
-  bool get ownsKeys => _panel._graph || _onProperty;
+  bool get editingProperties => _panel._graph ||
+      (expanded && (_onProperty || _panel._laneKeySelection.isNotEmpty));
   bool get expanded => _rows.isNotEmpty;
   bool get magnet => _panel._magnet;
   set magnet(bool value) => _panel._magnet = value;
   LumitUiState get _ui => _panel._ui!;
 
-  void leaveProperties() => _onProperty = false;
+  void leaveProperties() {
+    _onProperty = false;
+    if (_panel._laneKeySelection.isNotEmpty) {
+      _panel._laneKeySelection.clear();
+      _panel._publishLaneKeys();
+    }
+  }
   bool get inGraph => _panel._graph;
   void setMode(TimelineMode mode) => _panel._setMode(mode);
   void copy() => _panel._copySelectedKeys();

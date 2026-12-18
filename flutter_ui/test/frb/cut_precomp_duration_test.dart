@@ -260,6 +260,12 @@ void main() {
         await mouse.down(at(20));
         await mouse.up();
         await tester.pumpAndSettle();
+        final snapping = tester.widget<KeyLane>(lane(0)).magnet;
+        for (final expected in [!snapping, snapping]) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.keyS);
+          await tester.pumpAndSettle();
+          expect(tester.widget<KeyLane>(lane(0)).magnet, expected);
+        }
         await mouse.moveTo(at(23));
         await tester.sendKeyDownEvent(LogicalKeyboardKey.keyC);
         await mouse.moveTo(at(29));
@@ -312,6 +318,22 @@ void main() {
       await tester.tap(label);
       await tester.pumpAndSettle();
       expect(tester.widget<KeyLane>(lane(1)).selectedKeys, {for (final p in paths) '$p#0'});
+      List<int> times() => [
+        for (final c in clips.take(2))
+          comp.frameAtTime(time: ((layer.getClipEffects(clip: c.id, onCompClock: false)
+              .single.getInfo().values.firstWhere((v) => v.value is BridgeEffectValue_Float)
+              .value as BridgeEffectValue_Float).field0 as BridgeScalar_Keyframed).field0.single.time),
+      ];
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await tester.pumpAndSettle();
+      expect(times(), [13, 13]);
+      expect(layer.getClips().map((c) => c.startFrame), [0, 40, 80]);
+      project.undo();
+      ui.model.refresh();
+      await tester.pumpAndSettle();
+      expect(times(), [12, 12]);
       final axis = tester.widget<KeyLane>(lane(1)).axis;
       final bounds = tester.getRect(lane(1));
       final drag = await tester.startGesture(Offset(bounds.left + axis.xOf(32), bounds.center.dy),
@@ -321,12 +343,6 @@ void main() {
       await drag.up();
       await drag.removePointer();
       await tester.pumpAndSettle();
-      List<int> times() => [
-        for (final c in clips.take(2))
-          comp.frameAtTime(time: ((layer.getClipEffects(clip: c.id, onCompClock: false)
-              .single.getInfo().values.firstWhere((v) => v.value is BridgeEffectValue_Float)
-              .value as BridgeEffectValue_Float).field0 as BridgeScalar_Keyframed).field0.single.time),
-      ];
       expect(times(), [18, 18]);
       expect(project.historyEntries().length, before + 1);
       project.undo();

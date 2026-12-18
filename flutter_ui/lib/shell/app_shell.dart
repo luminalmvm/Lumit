@@ -827,14 +827,17 @@ class _LumitAppViewState extends State<LumitAppView> {
     final project = state.project;
     final comp = ui.selectedComp;
 
-    // Which action this chord means is the engine's answer, not a ladder of key
-    // comparisons here. Asked in the *focused panel's* context, because
-    // a binding scoped to one panel has to beat the app-wide one while that
-    // panel is active — the engine falls back to Global itself, so one call
-    // answers both. (This handler runs wherever focus is; the active panel is
-    // what the dock last fronted, which is what a user would call "where I am".)
-    var action = _cameraLook(ui, event) ??
-        ui.keymap.actionFor(_contextOf(ui, ui.activePanel), event);
+    final timeline = ui.timelineShortcuts[ui.activePanel]?.call(event);
+    if (timeline != null && timeline.handled) {
+      if (event is KeyDownEvent && timeline.action != null) {
+        ui.usage.count('command', timeline.action!);
+      }
+      return KeyEventResult.handled;
+    }
+    var action = timeline != null
+        ? timeline.action
+        : _cameraLook(ui, event) ??
+            ui.keymap.actionFor(_contextOf(ui, ui.activePanel), event);
     if (action == null) {
       // The Tools context is a context no panel *is* (docs/07 §15 scopes it to
       // the toolbar, not to a pane), so it is asked for separately and only
@@ -916,13 +919,6 @@ class _LumitAppViewState extends State<LumitAppView> {
             'keyframe.next' ||
             'edit.point.prev' ||
             'edit.point.next':
-        // The Cut timeline walks its own tracks' edit points on its own key
-        // handler, on the picked clips' tracks rather than the selected
-        // layers; the chord is taken here so nothing else answers it.
-        if (ui.activePanel == Panel.cutTimeline &&
-            action.startsWith('edit.point')) {
-          break;
-        }
         final ids = ui.selectedLayerIds;
         final before = action.endsWith('prev');
         final at = ui.playheadFrame.value;
@@ -1460,11 +1456,6 @@ class _LumitAppViewState extends State<LumitAppView> {
         if (ui.sourceView case final view?) ui.replaceSource(view);
       case 'cut.fit.fill':
         if (ui.sourceView case final view?) ui.fitSource(view);
-      // The rest of the Cut context's keys act on the Cut timeline's own
-      // clips, which the panel answers for on its own key handler; the
-      // chord is taken here so nothing else answers it.
-      case final id when id.startsWith('cut.'):
-        handled = ui.activePanel == Panel.cutTimeline;
       // The Captions panel answers its own keys; taken here so nothing else
       // does. The previous and next caption work wherever focus is.
       case 'captions.split' || 'captions.merge' || 'captions.add':

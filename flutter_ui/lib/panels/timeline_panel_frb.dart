@@ -2313,6 +2313,7 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     // is kept, not looked up again: `dispose` runs after the element is
     // deactivated, where an ancestor lookup is no longer safe.
     _ui = Provider.of<LumitUiState>(context, listen: false);
+    _ui!.timelineShortcuts[_host] = _shortcut;
     _revealHeldSequence();
     // Folds and picks follow the animators through undo and redo too.
     watchAnimatorOrder(_ui!);
@@ -3351,67 +3352,101 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     }
   }
 
-  /// The Timeline's keyboard commands: `Shift+F3` toggles the graph, the F9
-  /// family sets easing, `Ctrl+Shift+D` cuts the selection at the playhead,
-  /// `F` re-frames the graph, `Ctrl+C`/`Ctrl+V` copy and
-  /// paste keyframes, Delete removes the graph's selected keys. Registered on
-  /// the hardware keyboard (panels do not hold focus); a focused text field
-  /// keeps its keys.
+  void nudgeClips(int frames, int tracks) {}
+
+  bool handleTrackAction(LumitUiState ui, String action, KeyEvent event) => false;
+  bool releaseTrackKey(KeyUpEvent event, LumitUiState ui) => false;
+
+  KeyEvent? _lastKey;
+  ({String? action, bool handled}) _result = (action: null, handled: false);
+
+  ({String? action, bool handled}) _shortcut(KeyEvent event) {
+    if (identical(_lastKey, event)) return _result;
+    final action = _resolveShortcut(event);
+    final handled = action != null && !_onNodeGraph &&
+        _handleAction(_ui!, action, event);
+    _lastKey = event;
+    return _result = (action: action, handled: handled);
+  }
+
+  String? _resolveShortcut(KeyEvent event) {
+    final map = _ui!.keymap;
+    if (_editorial && !_graph) {
+      final track = map.actionFor(BridgeKeyContext.cut, event);
+      if (track != null) return track;
+    }
+    final action = map.actionFor(
+            _graph ? BridgeKeyContext.graph : BridgeKeyContext.timeline, event) ??
+        map.actionFor(
+            _graph ? BridgeKeyContext.timeline : BridgeKeyContext.graph, event);
+    if (_editorial && !_graph && action != null && action.startsWith('layer.') &&
+        action != 'layer.rename') {
+      return null;
+    }
+    if (action == null && _selectedKeyCount > 0) {
+      final edit = map.actionFor(BridgeKeyContext.cut, event);
+      if (edit != null && edit.startsWith('cut.nudge.')) return edit;
+    }
+    return action;
+  }
+
+  bool _nudgeSelection(LumitUiState ui, String action) {
+    final (frames, tracks) = switch (action) {
+      'cut.nudge.left' => (-1, 0),
+      'cut.nudge.right' => (1, 0),
+      'cut.nudge.left.many' => (-5, 0),
+      'cut.nudge.right.many' => (5, 0),
+      'cut.nudge.up' => (0, -1),
+      'cut.nudge.down' => (0, 1),
+      _ => (0, 0),
+    };
+    if (_editorial && !_properties.editingProperties) {
+      nudgeClips(frames, tracks);
+    } else if (frames != 0 && _selectedKeyCount > 0) {
+      if (_editorial && !_graph) {
+        _properties._moveKeys(KeyStretch.shift(
+            keys: _laneKeySelection, by: frames.toDouble()), false);
+      } else {
+        final channels = _selectionChannels(ui);
+        final (n, d) = ui.model.fpsExact;
+        asOneUndoStep(_project, () => moveSelectedKeys(
+            channels: channels,
+            selectedKeys: _actionKeySelection(channels),
+            fps: ui.model.fps,
+            fpsNum: n, fpsDen: d,
+            preserveOrder: true,
+            frameOf: (_, frame) => frame + frames));
+        ui.model.refresh();
+      }
+    }
+    return true;
+  }
+
   bool _onKey(KeyEvent event) {
-    if (event is! KeyDownEvent || !mounted) return false;
-    // A dialogue is up: its keys are its own. These commands are
-    // registered on the hardware keyboard rather than on focus, so without
-    // this the Pre-compose dialogue's `Enter` also renamed the layer behind it.
-    if (lumitModalOpen) return false;
-    final focused = FocusManager.instance.primaryFocus?.context;
-    if (focused != null &&
+    final ui = _ui;
+    if (!mounted || ui == null) return false;
+    if (event is KeyUpEvent) return releaseTrackKey(event, ui);
+    if (lumitModalOpen || ui.model.isNodeGraph ||
+        (ui.activePanel ?? Panel.timeline) != _host) {
+      return false;
+    }
+    final focus = FocusManager.instance.primaryFocus;
+    final focused = focus?.context;
+    if (focus is ControlFocusNode || focused != null &&
         (focused.widget is EditableText ||
             focused.findAncestorWidgetOfExactType<EditableText>() != null)) {
       return false;
     }
-    // What this chord means in the Timeline — or in the graph editor while it
-    // is open, which has bindings of its own. The engine answers;
-    // nothing here compares keys at all. Copy and paste were the last two
-    // comparisons, and they are bound actions now like everything else.
-    final ui = Provider.of<LumitUiState>(context, listen: false);
-    // Over a node graph this panel draws the canvas, which has keys of its own.
-    if (ui.model.isNodeGraph || (_editorial && ui.activePanel != _host) ||
-        (!_editorial &&
-            (ui.activePanel == Panel.cutTimeline || ui.activePanel == Panel.audioTimeline))) {
-      return false;
-    }
-    // This panel is one surface with two views, so a chord bound in either
-    // context works in both — the view's own context first, the other as the
-    // fallback. It used to fall back one way only (graph → timeline), which is
-    // why the F9 family did nothing in lane view: easing is bound in the graph
-    // context (docs/07 §15) while keyframes are selectable in both, so F9 over
-    // the lanes looked up no action at all.
-    final action = ui.keymap.actionFor(
-          _graph ? BridgeKeyContext.graph : BridgeKeyContext.timeline,
-          event,
-        ) ??
-        ui.keymap.actionFor(
-          _graph ? BridgeKeyContext.timeline : BridgeKeyContext.graph,
-          event,
-        );
+    return _shortcut(event).handled;
+  }
 
-    if (_editorial && !_graph && _properties.ownsKeys &&
-        ui.keymap.actionFor(BridgeKeyContext.cut, event) == 'cut.playhead.cursor') {
-      return false;
-    }
+  bool _handleAction(LumitUiState ui, String action, KeyEvent event) {
+    if (action.startsWith('cut.nudge.')) return _nudgeSelection(ui, action);
+    if (_editorial && !_graph && handleTrackAction(ui, action, event)) return true;
+    if (event is! KeyDownEvent) return false;
     if (action == 'graph.toggle') {
       _setMode(_graph ? TimelineMode.layers : TimelineMode.graph);
       return true;
-    }
-    if (_editorial && !_properties.ownsKeys &&
-        !(action?.startsWith('reveal.') ?? false) && !(action?.startsWith('timeline.expand.') ?? false) &&
-        !(action?.startsWith('timeline.collapse.') ?? false)) {
-      return false;
-    }
-    if (_editorial &&
-        (action?.startsWith('reveal.') ?? false) &&
-        ui.keymap.actionFor(BridgeKeyContext.cut, event) != null) {
-      return false;
     }
     if (action == 'reveal.animated') {
       return _revealTap();
@@ -3468,15 +3503,16 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
         action == 'layer.move.out' ||
         action == 'layer.trim.in' ||
         action == 'layer.trim.out') {
-      return _moveOrTrimSelection(ui, action!);
+      return _moveOrTrimSelection(ui, action);
     }
     // The single-property reveals (docs/07 §4.3). `layer.retime.enable` is the
     // shell's command, not this panel's — it lands here only to *show* the row
     // the shell has just switched on, which is view state and so ours.
-    if (action != null &&
-        (action.startsWith('reveal.') || action == 'layer.retime.enable')) {
-      return _reveal(ui, action);
+    if (action == 'layer.retime.enable') {
+      _reveal(ui, action);
+      return false;
     }
+    if (action.startsWith('reveal.')) return _reveal(ui, action);
     // The zoom keys (docs/07 §4.6): `=` in, `-` out, `\` between the whole
     // composition and wherever the zoom was before. They hold the **playhead**
     // still, because a key press has no pointer to zoom about — the same
@@ -3855,6 +3891,9 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     _share.keys(const {});
     laneModes.removeListener(_onLaneMode);
     HardwareKeyboard.instance.removeHandler(_onKey);
+    if (_ui?.timelineShortcuts[_host] == _shortcut) {
+      _ui!.timelineShortcuts.remove(_host);
+    }
     _ui?.workspace.presetApplied.removeListener(_onPresetApplied);
     _ui?.model.removeListener(_followRetime);
     _ui?.selectedLayers.removeListener(_followRetime);

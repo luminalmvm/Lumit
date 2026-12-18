@@ -5857,6 +5857,8 @@ class LumitUiState extends ChangeNotifier {
   bool _cameraFlying = false;
   bool flyKeysArmed = false;
 
+  final timelineShortcuts = <Panel, ({String? action, bool handled}) Function(KeyEvent)>{};
+
   /// The Pen's claim on the keys while a path is under way, one per Viewer.
   /// The shell asks them first, and a key one takes goes no further, so
   /// `Ctrl+Z` takes back a point and does not also undo the document.

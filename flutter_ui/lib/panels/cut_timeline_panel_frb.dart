@@ -225,7 +225,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   TimelineProperties? _propertyRows;
   @override
   TimelineProperties? get cutRows => _propertyRows;
-  TimelineProperties? get _focusedRows => _propertyRows?.ownsKeys == true ? _propertyRows : null;
+  TimelineProperties? get _propertyTarget => _propertyRows?.editingProperties == true ? _propertyRows : null;
 
   ValueNotifier<bool>? get _linkSwitch => widget.audio ? _ui?.audioLinked : _ui?.cutLinked;
 
@@ -553,7 +553,6 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     // the Timeline.
     _ui!.playheadFrame.addListener(_onPlayheadChanged);
     _claimKeys();
-    HardwareKeyboard.instance.addHandler(_onKey);
   }
 
   @override
@@ -574,7 +573,6 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
 
   @override
   void dispose() {
-    HardwareKeyboard.instance.removeHandler(_onKey);
     _escapeRelease?.call();
     _escape.dispose();
     _boundTools?.removeListener(_onToolChanged);
@@ -947,7 +945,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       setState(() => _cutSelection = null);
       return true;
     }
-    if (_focusedRows case final editor?) {
+    if (_propertyTarget case final editor?) {
       if (editor.inGraph) return false;
       editor.leaveProperties();
       return true;
@@ -957,31 +955,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     return true;
   }
 
-  /// The Cut context's keys: the tools, the trims to the playhead, the cut
-  /// at the playhead, the nudges, the selection and the view. On the
-  /// hardware keyboard, because a panel holds no focus, and answered only
-  /// while this is the focused panel; the shell marks the chord handled and
-  /// does nothing else with it. A key coming up is read whichever panel has
-  /// the keys, so a held tool key always gives its tool back.
-  bool _onKey(KeyEvent event) {
-    if (!mounted) return false;
-    final ui = _ui;
-    if (ui == null) return false;
-    if (event is KeyUpEvent) return _onKeyUp(event, ui);
-    if (lumitModalOpen || ui.activePanel != _host) return false;
-    final focused = FocusManager.instance.primaryFocus?.context;
-    if (focused != null &&
-        (focused.widget is EditableText ||
-            focused.findAncestorWidgetOfExactType<EditableText>() != null)) {
-      return false;
-    }
-    final action = ui.keymap.actionFor(BridgeKeyContext.cut, event);
-    if (_focusedRows != null && action != 'cut.playhead.cursor') return false;
-    // Enter names the track in hand, as it names a row in the layer Timeline.
-    if (event is KeyDownEvent &&
-        _renaming == null &&
-        ui.keymap.actionFor(BridgeKeyContext.timeline, event) ==
-            'layer.rename' &&
+  @override
+  bool handleTrackAction(LumitUiState ui, String action, KeyEvent event) {
+    if (action == 'layer.rename' && event is KeyDownEvent && _renaming == null &&
         ui.selectedLayers.value.length == 1) {
       final picked = ui.selectedLayers.value.single.internallayerId;
       for (final track in _tracks) {
@@ -994,18 +970,11 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         return true;
       }
     }
-    if (action == null) return false;
-    // A held key repeats a nudge, a zoom and a step to the next edit point;
-    // everything else of this panel's is pressed once however long it is
-    // held. A transport key bound here is the shell's to answer, repeats
-    // and all.
     if (event is KeyRepeatEvent &&
-        !action.startsWith('playback.') &&
-        !action.startsWith('cut.nudge.') &&
         action != 'timeline.zoom.in' &&
         action != 'timeline.zoom.out' &&
         !action.startsWith('edit.point.')) {
-      return true;
+      return action.startsWith('cut.');
     }
     final comp = ui.selectedComp;
     switch (action) {
@@ -1047,18 +1016,6 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         _addEdit(ui, comp, all: false);
       case 'cut.add.edit.all':
         _addEdit(ui, comp, all: true);
-      case 'cut.nudge.left':
-        _nudge(comp, frames: -1);
-      case 'cut.nudge.right':
-        _nudge(comp, frames: 1);
-      case 'cut.nudge.left.many':
-        _nudge(comp, frames: -5);
-      case 'cut.nudge.right.many':
-        _nudge(comp, frames: 5);
-      case 'cut.nudge.up':
-        _nudge(comp, tracks: -1);
-      case 'cut.nudge.down':
-        _nudge(comp, tracks: 1);
       case 'cut.select.at.playhead':
         _selectAtPlayhead(ui);
       case 'cut.snap.toggle':
@@ -1193,7 +1150,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     if (frame != ui.playheadFrame.value) ui.scrubTo(frame);
   }
 
-  bool _onKeyUp(KeyUpEvent event, LumitUiState ui) {
+  @override
+  bool releaseTrackKey(KeyUpEvent event, LumitUiState ui) {
     if (event.physicalKey == _scrubKey) {
       _endCursorScrub();
       return true;
@@ -1396,7 +1354,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   /// down one track of their kind. The grabbed clip is the top-most picked
   /// for a move up and the bottom-most for a move down, so the engine
   /// carries the rest of its kind across as many tracks as it goes.
-  void _nudge(CompositionReference? comp, {int frames = 0, int tracks = 0}) {
+  @override
+  void nudgeClips(int frames, int tracks) {
+    final comp = _ui?.selectedComp;
     if (comp == null) return;
     final ids = pickedClipIds();
     if (ids.isEmpty) return;
@@ -1505,7 +1465,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   /// Delete into one that removes its whole track.
   bool _deleteClaim() {
     if (!_keysAreOurs) return _pass(_heldDelete);
-    if (_focusedRows case final editor?) { editor.delete(); return true; }
+    if (_propertyTarget case final editor?) { editor.delete(); return true; }
     final ui = _ui;
     return ui != null && _removeSelection(ui, ripple: _autoRipple);
   }
@@ -1514,7 +1474,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   /// by the engine for a paste. Says whether it took any.
   bool _copyClaim() {
     if (!_keysAreOurs) return _pass(_heldCopy);
-    if (_focusedRows case final editor?) { editor.copy(); return true; }
+    if (_propertyTarget case final editor?) { editor.copy(); return true; }
     final ui = _ui;
     final comp = ui?.selectedComp;
     if (ui != null && _editRegion(ui, ripple: false, copy: true, remove: false)) return true;
@@ -1528,7 +1488,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   bool _cutClaim() {
     // Passed on before the copy, so another panel's answer deletes no clips.
     if (!_keysAreOurs) return _pass(_heldCut);
-    if (_focusedRows case final editor?) { editor.cut(); return true; }
+    if (_propertyTarget case final editor?) { editor.cut(); return true; }
     final ui = _ui;
     if (ui != null && _editRegion(ui, ripple: true, copy: true)) return true;
     if (!_copyClaim()) return false;
@@ -1541,7 +1501,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   /// the chord to the layer clipboard.
   bool _pasteClaim() {
     if (!_keysAreOurs) return _pass(_heldPaste);
-    if (_focusedRows case final editor?) { editor.paste(); return true; }
+    if (_propertyTarget case final editor?) { editor.paste(); return true; }
     final ui = _ui;
     final comp = ui?.selectedComp;
     if (!_keysAreOurs || ui == null || comp == null) return false;
