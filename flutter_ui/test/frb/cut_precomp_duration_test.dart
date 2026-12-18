@@ -251,6 +251,26 @@ void main() {
       await tester.pumpAndSettle();
       Finder lane(int i) => find.byKey(ValueKey('tl-keys-${paths[i]}'));
       expect(lane(0), findsOneWidget);
+      await tester.tap(find.byKey(ValueKey('tl-key-${paths.first}#0')));
+      await tester.pumpAndSettle();
+      expect(ui.copyClaim!(), isTrue);
+      ui.playheadFrame.value = 26;
+      await tester.pump();
+      layer.setTransforms(clip: clips.first.id,
+          props: const [BridgeTransformProp.positionX],
+          values: const [BridgeScalar.static_(123)]);
+      expect(ui.pasteClaim!(), isTrue);
+      await tester.pumpAndSettle();
+      final pasted = layer.getClipEffects(clip: clips.first.id, onCompClock: false)
+          .singleWhere((fx) => fx.id() != clips.first.id)
+          .getInfo().values.firstWhere((v) => v.value is BridgeEffectValue_Float);
+      final keys = (pasted.value as BridgeEffectValue_Float).field0 as BridgeScalar_Keyframed;
+      expect(keys.field0.map((k) => comp.frameAtTime(time: k.time)), [12, 26]);
+      project.undo();
+      project.undo();
+      ui.model.refresh();
+      ui.playheadFrame.value = 12;
+      await tester.pumpAndSettle();
       if (cut) {
         final row = tester.getRect(lane(0));
         final scale = tester.widget<KeyLane>(lane(0)).axis;
@@ -312,7 +332,8 @@ void main() {
       expect(control(0), findsNothing);
       ui.playheadFrame.value = 12;
       await tester.pumpAndSettle();
-      final before = project.historyEntries().length;
+      int undoDepth() => project.historyEntries().where((entry) => !entry.undone).length;
+      final before = undoDepth();
       final label = find.descendant(of: find.byKey(ValueKey('tl-keys-prop-${paths[0]}')),
           matching: find.text('Radius'));
       await tester.tap(label);
@@ -344,7 +365,7 @@ void main() {
       await drag.removePointer();
       await tester.pumpAndSettle();
       expect(times(), [18, 18]);
-      expect(project.historyEntries().length, before + 1);
+      expect(undoDepth(), before + 1);
       project.undo();
       expect(times(), [12, 12]);
       ui.model.refresh();

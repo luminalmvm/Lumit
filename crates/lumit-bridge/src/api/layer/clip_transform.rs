@@ -203,17 +203,19 @@ fn for_edit(
 impl LayerReference {
     #[frb(ignore)]
     pub(crate) fn clip_picture_size(&self, clip: Uuid) -> Result<(f64, f64), BridgeError> {
-        use lumit_core::sequence::ClipSource;
-        let proj = self.project()?;
-        let state = proj.read().map_err(|_| BridgeError::ReadFailed)?;
-        let doc = state.store.snapshot();
-        let file = state.path.clone();
-        drop(state);
+        let doc = self.document()?;
         let comp = doc.comp(self.comp_id).ok_or(BridgeError::InvalidComp)?;
         let own = (f64::from(comp.width), f64::from(comp.height));
         Ok(match self.clip_in(&doc, clip)?.source {
             ClipSource::Footage(item) => match doc.item(item) {
                 Some(lumit_core::model::ProjectItem::Footage(f)) => {
+                    let project =
+                        crate::api::project::ProjectReference::new(self.project_id).state()?;
+                    let file = project
+                        .read()
+                        .map_err(|_| BridgeError::ReadFailed)?
+                        .path
+                        .clone();
                     let (_, w, h) = Source::footage(file.as_deref(), f).span_and_size(comp);
                     (w, h)
                 }
