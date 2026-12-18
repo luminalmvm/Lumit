@@ -2992,6 +2992,67 @@ mod tests {
         assert_eq!(json(&store.snapshot()), before, "one undo puts it all back");
     }
 
+    /// **A comp made another size stays put where it is used.** Its layers
+    /// move by the crop's corner inside it, and every layer placing it moves
+    /// its anchor by the same corner, so the picture in the outer comp does
+    /// not budge. A comp made smaller about its centre sat off-centre by
+    /// half the change in size.
+    #[test]
+    fn cropping_a_comp_keeps_it_in_place_where_it_is_used() {
+        let store = DocumentStore::new(Document::new());
+        let mut inner = test_comp();
+        inner.id = Uuid::now_v7();
+        let inner_id = inner.id;
+        let mut outer = test_comp();
+        outer.id = Uuid::now_v7();
+        let outer_id = outer.id;
+        let mut placed = test_layer(Uuid::now_v7());
+        placed.kind = crate::model::LayerKind::Precomp { comp: inner_id };
+        placed.transform.anchor_x = crate::anim::Property::fixed(960.0);
+        placed.transform.anchor_y = crate::anim::Property::fixed(540.0);
+        placed.switches.locked = true;
+        let placed_id = placed.id;
+        let mut other = test_layer(Uuid::now_v7());
+        other.transform.anchor_x = crate::anim::Property::fixed(960.0);
+        let other_id = other.id;
+        outer.layers = vec![placed, other];
+        for (index, comp) in [inner, outer].into_iter().enumerate() {
+            store
+                .commit(Op::AddItem {
+                    index,
+                    item: Box::new(ProjectItem::Composition(comp.into())),
+                })
+                .unwrap();
+        }
+        let before = json(&store.snapshot());
+
+        store
+            .commit(Op::CropCompToRegion {
+                comp: inner_id,
+                x: 200.0,
+                y: 100.0,
+                width: 1520,
+                height: 880,
+            })
+            .unwrap();
+
+        let doc = store.snapshot();
+        let outer = doc.comp(outer_id).unwrap();
+        let layer = |id: Uuid| outer.layers.iter().find(|l| l.id == id).cloned().unwrap();
+        let placed = layer(placed_id);
+        assert_eq!(placed.transform.anchor_x.value_at(0.0), 760.0);
+        assert_eq!(placed.transform.anchor_y.value_at(0.0), 440.0);
+        assert!(placed.switches.locked, "the lock goes back on");
+        assert_eq!(
+            layer(other_id).transform.anchor_x.value_at(0.0),
+            960.0,
+            "a layer that does not place the comp is left alone"
+        );
+
+        store.undo().unwrap();
+        assert_eq!(json(&store.snapshot()), before, "one undo puts it all back");
+    }
+
     fn doc_with_node_graph() -> (DocumentStore, Uuid, crate::comp_graph::CompGraph) {
         let seed = crate::comp_graph::CompGraph::new_with_output();
         let mut comp = test_comp();

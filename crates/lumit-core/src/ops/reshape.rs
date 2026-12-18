@@ -135,6 +135,38 @@ pub(super) fn crop_comp_to_region(
             ops.extend(through_lock(comp, l, moves));
         }
     }
+    // Every layer that places this comp moves its anchor by the same corner,
+    // so the picture stays where it was in the comps around it too. Without
+    // this a comp made smaller about its centre sat off-centre wherever it
+    // was used, by half the change in size.
+    for parent in doc.items.iter().filter_map(|item| match item {
+        crate::model::ProjectItem::Composition(c) => Some(&**c),
+        _ => None,
+    }) {
+        for l in &parent.layers {
+            if !matches!(&l.kind, crate::model::LayerKind::Precomp { comp: placed } if *placed == comp)
+            {
+                continue;
+            }
+            let moves: Vec<Op> = [
+                (TransformProp::AnchorX, &l.transform.anchor_x, x),
+                (TransformProp::AnchorY, &l.transform.anchor_y, y),
+            ]
+            .into_iter()
+            .filter_map(|(prop, property, delta)| {
+                shifted(&property.animation, -delta).map(|animation| Op::SetTransformProperty {
+                    comp: parent.id,
+                    layer: l.id,
+                    prop,
+                    animation,
+                })
+            })
+            .collect();
+            if !moves.is_empty() {
+                ops.extend(through_lock(parent.id, l, moves));
+            }
+        }
+    }
     Ok(Op::Batch { ops })
 }
 
