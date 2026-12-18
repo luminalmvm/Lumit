@@ -110,7 +110,7 @@ double panelMinWidth(Panel panel) => switch (panel) {
       Panel.debug => 180,
       // A page lays itself out, and a timer or a sign-in form needs this much.
       Panel.exportSettings => 400,
-      Panel.exportQueue => 420,
+      Panel.exportQueue => 260,
       Panel.extension => 240,
     };
 

@@ -888,20 +888,20 @@ DockSplit presetLayout(WorkspacePreset preset) => switch (preset) {
       // a little wider than elsewhere, so its Duration column has room on a
       // 1920 screen.
       WorkspacePreset.export => DockSplit(
-          DockAxis.horizontal,
+          DockAxis.vertical,
           [
-            DockPane(Panel.exportSettings),
             DockSplit(
-              DockAxis.vertical,
+              DockAxis.horizontal,
               [
+                DockPane(Panel.exportSettings),
                 DockPane(Panel.viewer),
-                DockPane(Panel.cutTimeline),
                 DockPane(Panel.exportQueue),
               ],
-              [0.52, 0.30, 0.18],
+              [0.30, 0.48, 0.22],
             ),
+            DockPane(Panel.cutTimeline),
           ],
-          [0.31, 0.69],
+          [0.68, 0.32],
         ),
       WorkspacePreset.cut => DockSplit(
           DockAxis.vertical,
