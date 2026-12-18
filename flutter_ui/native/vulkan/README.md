@@ -6,6 +6,13 @@ and presentation. The shell uses the normal Flutter platform runner for input,
 plugins and window management. It presents to a Win32 surface or a GTK child
 surface on X11 or Wayland.
 
+Each Flutter surface creates its drawing and resource contexts with one
+thread-safe Vulkan memory allocator. A snapshot made on the raster thread
+can be freed by the IO thread through the resource context. Both contexts
+must use the same allocator even when they already share a device and queue.
+After the final IO drain, the cleanup queue drops its context reference
+before the surface abandons the contexts.
+
 The viewer borrows the final display texture, including frames served from
 the GPU cache. Flutter releases it after drawing. A scope or cache backup
 that reads the same image during that lease samples a private snapshot so
@@ -92,7 +99,8 @@ ANGLE's Vulkan backend. WebView2 owns presentation of the browser window.
   H.264 High and HEVC Main encode support. It exports both codecs, checks
   every frame used the GPU handoff, and decodes each file to verify its pixels.
 - The CMake project under `tests` presents Flutter frames to a real window,
-  resizes it and checks for continued presentation. Configure it with a JIT
+  creates and releases GPU snapshots during resize, and checks for continued
+  presentation and clean shutdown. Configure it with a JIT
   `FLUTTER_EMBEDDER_DIR`, `FLUTTER_ICU_DATA`, and `FLUTTER_TEST_ASSETS`
   containing the compiled kernel for `tests/animate.dart`. Run `ctest -V`.
   Linux can run this on X11 and Wayland separately.

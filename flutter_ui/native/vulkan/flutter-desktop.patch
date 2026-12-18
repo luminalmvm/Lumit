@@ -123,11 +123,41 @@ index 41230173..b4b84983 100644
  #ifdef SHELL_ENABLE_GL
    EmbedderExternalTextureGL::ExternalTextureCallback gl_callback_;
  #endif
+diff --git a/engine/src/flutter/flutter_vma/flutter_skia_vma.cc b/engine/src/flutter/flutter_vma/flutter_skia_vma.cc
+index c6437fa0..78845345 100644
+--- a/engine/src/flutter/flutter_vma/flutter_skia_vma.cc
++++ b/engine/src/flutter/flutter_vma/flutter_skia_vma.cc
+@@ -62,7 +62,9 @@ sk_sp<skgpu::VulkanMemoryAllocator> FlutterSkiaVulkanMemoryAllocator::Make(
+   allocator_info.pVulkanFunctions = &proc_table;
+ 
+   VmaAllocator allocator;
+-  vmaCreateAllocator(&allocator_info, &allocator);
++  if (vmaCreateAllocator(&allocator_info, &allocator) != VK_SUCCESS) {
++    return nullptr;
++  }
+ 
+   return sk_sp<FlutterSkiaVulkanMemoryAllocator>(
+       new FlutterSkiaVulkanMemoryAllocator(vk, allocator,
+diff --git a/engine/src/flutter/shell/common/shell_io_manager.cc b/engine/src/flutter/shell/common/shell_io_manager.cc
+index cd22d723..86952465 100644
+--- a/engine/src/flutter/shell/common/shell_io_manager.cc
++++ b/engine/src/flutter/shell/common/shell_io_manager.cc
+@@ -70,6 +70,10 @@ ShellIOManager::~ShellIOManager() {
+   // underlying OpenGL context may be going away.
+   is_gpu_disabled_sync_switch_->Execute(
+       fml::SyncSwitch::Handlers().SetIfFalse([&] { unref_queue_->Drain(); }));
++  if (resource_context_ &&
++      resource_context_->backend() == GrBackendApi::kVulkan) {
++    unref_queue_->UpdateResourceContext(nullptr);
++  }
+ }
+ 
+ void ShellIOManager::NotifyResourceContextAvailable(
 diff --git a/engine/src/flutter/shell/platform/embedder/embedder_surface_vulkan.cc b/engine/src/flutter/shell/platform/embedder/embedder_surface_vulkan.cc
-index 07f26436..e6c12f27 100644
+index 07f26436..094a0ac4 100644
 --- a/engine/src/flutter/shell/platform/embedder/embedder_surface_vulkan.cc
 +++ b/engine/src/flutter/shell/platform/embedder/embedder_surface_vulkan.cc
-@@ -19,25 +19,18 @@
+@@ -19,25 +19,15 @@
  namespace flutter {
  
  EmbedderSurfaceVulkan::EmbedderSurfaceVulkan(
@@ -154,17 +184,25 @@ index 07f26436..e6c12f27 100644
 -              vulkan::VulkanHandle<VkDevice>{device},
 -              queue_family_index,
 -              vulkan::VulkanHandle<VkQueue>{queue}),
-+      physical_(physical_device),
-+      device_(device),
 +      queue_(queue),
-+      family_(queue_family_index),
        vulkan_dispatch_table_(vulkan_dispatch_table),
        external_view_embedder_(std::move(external_view_embedder)) {
    // Make sure all required members of the dispatch table are checked.
-@@ -64,6 +57,16 @@ EmbedderSurfaceVulkan::EmbedderSurfaceVulkan(
+@@ -64,18 +54,57 @@ EmbedderSurfaceVulkan::EmbedderSurfaceVulkan(
      return;
    }
  
+-  main_context_ = CreateGrContext(instance, version, instance_extension_count,
+-                                  instance_extensions, device_extension_count,
+-                                  device_extensions, ContextType::kRender);
+-  // TODO(96954): Add a second (optional) queue+family index to the Embedder API
+-  //              to allow embedders to specify a dedicated transfer queue for
+-  //              use by the resource context. Queue families with graphics
+-  //              capability can always be used for memory transferring, but it
+-  //              would be advantageous to use a dedicated transter queue here.
+-  resource_context_ = CreateGrContext(
+-      instance, version, instance_extension_count, instance_extensions,
+-      device_extension_count, device_extensions, ContextType::kResource);
 +  auto resolver = CreateSkiaGetProc(vk_);
 +  if (!resolver) return;
 +  queue_access_ =
@@ -175,17 +213,57 @@ index 07f26436..e6c12f27 100644
 +                               resolver("vkQueueWaitIdle", instance, device)),
 +                           reinterpret_cast<PFN_vkQueuePresentKHR>(resolver(
 +                               "vkQueuePresentKHR", instance, device)));
-   main_context_ = CreateGrContext(instance, version, instance_extension_count,
-                                   instance_extensions, device_extension_count,
-                                   device_extensions, ContextType::kRender);
-@@ -86,12 +89,14 @@ EmbedderSurfaceVulkan::~EmbedderSurfaceVulkan() {
+ 
++  VkPhysicalDeviceFeatures features;
++  vk_->GetPhysicalDeviceFeatures(physical_device, &features);
++
++  skgpu::VulkanExtensions extensions;
++
++  skgpu::VulkanBackendContext backend_context = {};
++  backend_context.fInstance = instance;
++  backend_context.fPhysicalDevice = physical_device;
++  backend_context.fDevice = device;
++  backend_context.fQueue = queue_;
++  backend_context.fGraphicsQueueIndex = queue_family_index;
++  backend_context.fMaxAPIVersion = version;
++  backend_context.fDeviceFeatures = &features;
++  backend_context.fVkExtensions = &extensions;
++  backend_context.fGetProc = [resolver](const char* name, VkInstance instance,
++                                        VkDevice device) -> PFN_vkVoidFunction {
++    if (strcmp(name, "vkQueueSubmit") == 0)
++      return reinterpret_cast<PFN_vkVoidFunction>(&lumit::UiQueue::Submit);
++    if (strcmp(name, "vkQueueWaitIdle") == 0)
++      return reinterpret_cast<PFN_vkVoidFunction>(&lumit::UiQueue::Wait);
++    return resolver(name, instance, device);
++  };
++
++  backend_context.fMemoryAllocator =
++      FlutterSkiaVulkanMemoryAllocator::Make(version, instance, physical_device,
++                                             device, vk_, true);
++  if (!backend_context.fMemoryAllocator) return;
++
++  extensions.init(backend_context.fGetProc, backend_context.fInstance,
++                  backend_context.fPhysicalDevice, instance_extension_count,
++                  instance_extensions, device_extension_count,
++                  device_extensions);
++
++  auto create = [&](ContextType type) {
++    auto options = MakeDefaultContextOptions(type, GrBackendApi::kVulkan);
++    options.fReduceOpsTaskSplitting = GrContextOptions::Enable::kNo;
++    return GrDirectContexts::MakeVulkan(backend_context, options);
++  };
++  main_context_ = create(ContextType::kRender);
++  resource_context_ = create(ContextType::kResource);
+   valid_ = main_context_ && resource_context_;
+ }
+ 
+@@ -86,12 +115,13 @@ EmbedderSurfaceVulkan::~EmbedderSurfaceVulkan() {
    if (resource_context_) {
      resource_context_->releaseResourcesAndAbandonContext();
    }
 +  // The host owns the logical device. Its video and compute queues can
 +  // continue working while the UI drains its own submissions.
 +  if (queue_access_) lumit::UiQueue::Wait(queue_);
-+
  }
  
  // |GPUSurfaceVulkanDelegate|
@@ -196,7 +274,7 @@ index 07f26436..e6c12f27 100644
  
  // |GPUSurfaceVulkanDelegate|
  FlutterVulkanImage EmbedderSurfaceVulkan::AcquireImage(const DlISize& size) {
-@@ -104,9 +109,7 @@ bool EmbedderSurfaceVulkan::PresentImage(VkImage image, VkFormat format) {
+@@ -104,9 +134,7 @@ bool EmbedderSurfaceVulkan::PresentImage(VkImage image, VkFormat format) {
  }
  
  // |EmbedderSurface|
@@ -207,10 +285,11 @@ index 07f26436..e6c12f27 100644
  
  // |EmbedderSurface|
  std::unique_ptr<Surface> EmbedderSurfaceVulkan::CreateGPUSurface() {
-@@ -121,19 +124,11 @@ sk_sp<GrDirectContext> EmbedderSurfaceVulkan::CreateResourceContext() const {
+@@ -120,57 +148,4 @@ sk_sp<GrDirectContext> EmbedderSurfaceVulkan::CreateResourceContext() const {
+   return resource_context_;
  }
  
- sk_sp<GrDirectContext> EmbedderSurfaceVulkan::CreateGrContext(
+-sk_sp<GrDirectContext> EmbedderSurfaceVulkan::CreateGrContext(
 -    VkInstance instance,
 -    uint32_t version,
 -    size_t instance_extension_count,
@@ -218,56 +297,54 @@ index 07f26436..e6c12f27 100644
 -    size_t device_extension_count,
 -    const char** device_extensions,
 -    ContextType context_type) const {
-+    VkInstance instance, uint32_t version, size_t instance_extension_count,
-+    const char** instance_extensions, size_t device_extension_count,
-+    const char** device_extensions, ContextType context_type) const {
-   VkPhysicalDeviceFeatures features;
+-  VkPhysicalDeviceFeatures features;
 -  if (!device_.GetPhysicalDeviceFeatures(&features)) {
 -    FML_LOG(ERROR) << "Failed to get physical device features.";
 -
 -    return nullptr;
 -  }
-+  vk_->GetPhysicalDeviceFeatures(physical_, &features);
- 
-   auto get_proc = CreateSkiaGetProc(vk_);
-   if (get_proc == nullptr) {
-@@ -145,20 +140,27 @@ sk_sp<GrDirectContext> EmbedderSurfaceVulkan::CreateGrContext(
- 
-   skgpu::VulkanBackendContext backend_context = {};
-   backend_context.fInstance = instance;
+-
+-  auto get_proc = CreateSkiaGetProc(vk_);
+-  if (get_proc == nullptr) {
+-    FML_LOG(ERROR) << "Failed to create Vulkan getProc for Skia.";
+-    return nullptr;
+-  }
+-
+-  skgpu::VulkanExtensions extensions;
+-
+-  skgpu::VulkanBackendContext backend_context = {};
+-  backend_context.fInstance = instance;
 -  backend_context.fPhysicalDevice = device_.GetPhysicalDeviceHandle();
 -  backend_context.fDevice = device_.GetHandle();
 -  backend_context.fQueue = device_.GetQueueHandle();
 -  backend_context.fGraphicsQueueIndex = device_.GetGraphicsQueueIndex();
-+  backend_context.fPhysicalDevice = physical_;
-+  backend_context.fDevice = device_;
-+  backend_context.fQueue = queue_;
-+  backend_context.fGraphicsQueueIndex = family_;
-   backend_context.fMaxAPIVersion = version;
-   backend_context.fDeviceFeatures = &features;
-   backend_context.fVkExtensions = &extensions;
+-  backend_context.fMaxAPIVersion = version;
+-  backend_context.fDeviceFeatures = &features;
+-  backend_context.fVkExtensions = &extensions;
 -  backend_context.fGetProc = get_proc;
-+  backend_context.fGetProc = [get_proc](const char* name, VkInstance instance,
-+                                        VkDevice device) -> PFN_vkVoidFunction {
-+    if (strcmp(name, "vkQueueSubmit") == 0)
-+      return reinterpret_cast<PFN_vkVoidFunction>(&lumit::UiQueue::Submit);
-+    if (strcmp(name, "vkQueueWaitIdle") == 0)
-+      return reinterpret_cast<PFN_vkVoidFunction>(&lumit::UiQueue::Wait);
-+    return get_proc(name, instance, device);
-+  };
- 
-   uint32_t vulkan_api_version = version;
-   sk_sp<skgpu::VulkanMemoryAllocator> allocator =
-       flutter::FlutterSkiaVulkanMemoryAllocator::Make(
+-
+-  uint32_t vulkan_api_version = version;
+-  sk_sp<skgpu::VulkanMemoryAllocator> allocator =
+-      flutter::FlutterSkiaVulkanMemoryAllocator::Make(
 -          vulkan_api_version, instance, device_.GetPhysicalDeviceHandle(),
 -          device_.GetHandle(), vk_, true);
-+          vulkan_api_version, instance, physical_,
-+          device_, vk_, true);
- 
-   backend_context.fMemoryAllocator = allocator;
- 
+-
+-  backend_context.fMemoryAllocator = allocator;
+-
+-  extensions.init(backend_context.fGetProc, backend_context.fInstance,
+-                  backend_context.fPhysicalDevice, instance_extension_count,
+-                  instance_extensions, device_extension_count,
+-                  device_extensions);
+-
+-  GrContextOptions options =
+-      MakeDefaultContextOptions(context_type, GrBackendApi::kVulkan);
+-  options.fReduceOpsTaskSplitting = GrContextOptions::Enable::kNo;
+-  return GrDirectContexts::MakeVulkan(backend_context, options);
+-}
+-
+ }  // namespace flutter
 diff --git a/engine/src/flutter/shell/platform/embedder/embedder_surface_vulkan.h b/engine/src/flutter/shell/platform/embedder/embedder_surface_vulkan.h
-index 0d52ee01..57973310 100644
+index 0d52ee01..4f6cb283 100644
 --- a/engine/src/flutter/shell/platform/embedder/embedder_surface_vulkan.h
 +++ b/engine/src/flutter/shell/platform/embedder/embedder_surface_vulkan.h
 @@ -12,6 +12,7 @@
@@ -299,31 +376,35 @@ index 0d52ee01..57973310 100644
        const VulkanDispatchTable& vulkan_dispatch_table,
        std::shared_ptr<EmbedderExternalViewEmbedder> external_view_embedder);
  
-@@ -55,9 +50,13 @@ class EmbedderSurfaceVulkan final : public EmbedderSurface,
+@@ -55,9 +50,10 @@ class EmbedderSurfaceVulkan final : public EmbedderSurface,
   private:
    bool valid_ = false;
    fml::RefPtr<vulkan::VulkanProcTable> vk_;
 -  vulkan::VulkanDevice device_;
-+  VkPhysicalDevice physical_;
-+  VkDevice device_;
 +  VkQueue queue_;
-+  uint32_t family_;
    VulkanDispatchTable vulkan_dispatch_table_;
    std::shared_ptr<EmbedderExternalViewEmbedder> external_view_embedder_;
 +  lumit::UiQueue::Lease queue_access_;
    sk_sp<GrDirectContext> main_context_;
    sk_sp<GrDirectContext> resource_context_;
  
-@@ -70,8 +69,7 @@ class EmbedderSurfaceVulkan final : public EmbedderSurface,
+@@ -70,16 +66,6 @@ class EmbedderSurfaceVulkan final : public EmbedderSurface,
    // |EmbedderSurface|
    sk_sp<GrDirectContext> CreateResourceContext() const override;
  
 -  sk_sp<GrDirectContext> CreateGrContext(VkInstance instance,
 -                                         uint32_t version,
-+  sk_sp<GrDirectContext> CreateGrContext(VkInstance instance, uint32_t version,
-                                          size_t instance_extension_count,
-                                          const char** instance_extensions,
-                                          size_t device_extension_count,
+-                                         size_t instance_extension_count,
+-                                         const char** instance_extensions,
+-                                         size_t device_extension_count,
+-                                         const char** device_extensions,
+-                                         ContextType context_type) const;
+-
+-  void* GetInstanceProcAddress(VkInstance instance, const char* proc_name);
+-
+   FML_DISALLOW_COPY_AND_ASSIGN(EmbedderSurfaceVulkan);
+ };
+ 
 diff --git a/engine/src/flutter/shell/platform/linux/BUILD.gn b/engine/src/flutter/shell/platform/linux/BUILD.gn
 index 66797b32..7f33e4a4 100644
 --- a/engine/src/flutter/shell/platform/linux/BUILD.gn
