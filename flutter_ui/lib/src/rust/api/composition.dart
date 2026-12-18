@@ -4162,6 +4162,10 @@ class CompositionReference {
         that: this,
       );
 
+  bool updateExportSnapshot({required int id}) => BridgeLib.instance.api
+      .crateApiCompositionCompositionReferenceUpdateExportSnapshot(
+          that: this, id: id);
+
   /// Write this comp to `path` as `settings` ask, with any pictures set to
   /// go beside it, and remember both for the next time. Answers the files
   /// written.

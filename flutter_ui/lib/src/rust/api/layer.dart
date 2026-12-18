@@ -2965,12 +2965,14 @@ class LayerReference {
   final UuidValue internalcompId;
   final UuidValue internallayerId;
   final PropertyEdit? edit;
+  final UuidValue? graphClip;
 
   const LayerReference({
     required this.internalprojectId,
     required this.internalcompId,
     required this.internallayerId,
     this.edit,
+    this.graphClip,
   });
 
   /// Put a footage item down on this Sequence layer as a clip starting at
@@ -4516,6 +4518,11 @@ class LayerReference {
       BridgeLib.instance.api.crateApiLayerLayerReferenceProjectFromCamera(
           that: this, selected: selected, frame: frame);
 
+  CompositionReference promoteNodeGroup(
+          {required List<BridgeNodeRef> nodes, required String name}) =>
+      BridgeLib.instance.api.crateApiLayerLayerReferencePromoteNodeGroup(
+          that: this, nodes: nodes, name: name);
+
   /// The wireframe this layer is showing, or `None` when no frame carrying a
   /// mesh on it has been built — an unpinned layer with no tool armed on it,
   /// or one with nothing opaque to cut a mesh from.
@@ -5528,7 +5535,8 @@ class LayerReference {
       internalprojectId.hashCode ^
       internalcompId.hashCode ^
       internallayerId.hashCode ^
-      edit.hashCode;
+      edit.hashCode ^
+      graphClip.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -5538,5 +5546,6 @@ class LayerReference {
           internalprojectId == other.internalprojectId &&
           internalcompId == other.internalcompId &&
           internallayerId == other.internallayerId &&
-          edit == other.edit;
+          edit == other.edit &&
+          graphClip == other.graphClip;
 }

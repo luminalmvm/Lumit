@@ -102,6 +102,12 @@ BridgeExportState exportPoll() =>
 /// pretending to be a finished one.
 void exportCancel() => BridgeLib.instance.api.crateApiExportExportCancel();
 
+Future<bool> exportQueueRestore() =>
+    BridgeLib.instance.api.crateApiExportExportQueueRestore();
+
+Future<bool> exportQueueFlush() =>
+    BridgeLib.instance.api.crateApiExportExportQueueFlush();
+
 /// Every item in the queue, oldest first.
 ///
 /// Asking is also what turns the queue over: the next item starts when the one
@@ -437,6 +443,7 @@ class BridgeExportPresetEntry {
 /// was snapshotted then (docs/06 §7.1), and so was the comp's name. Editing the
 /// composition afterwards changes nothing about a queued export.
 class BridgeExportQueueItem {
+  final bool held;
   final int id;
 
   /// The run of a graphics template's rows this item was queued with, and
@@ -474,6 +481,7 @@ class BridgeExportQueueItem {
   final List<String> also;
 
   const BridgeExportQueueItem({
+    this.held = false,
     required this.id,
     this.group,
     required this.groupName,
@@ -493,6 +501,7 @@ class BridgeExportQueueItem {
 
   @override
   int get hashCode =>
+      held.hashCode ^
       id.hashCode ^
       group.hashCode ^
       groupName.hashCode ^
@@ -514,6 +523,7 @@ class BridgeExportQueueItem {
       identical(this, other) ||
       other is BridgeExportQueueItem &&
           runtimeType == other.runtimeType &&
+          held == other.held &&
           id == other.id &&
           group == other.group &&
           groupName == other.groupName &&
