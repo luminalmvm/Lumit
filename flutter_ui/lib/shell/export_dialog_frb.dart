@@ -84,7 +84,6 @@ import '../widgets/controls.dart';
 import '../widgets/middle_ellipsis.dart';
 import 'dialog_frame.dart';
 import 'export_queue_frb.dart';
-import 'export_sample.dart';
 import 'settings_window_frb.dart';
 import 'status_line_frb.dart';
 
@@ -895,6 +894,13 @@ class _ExportDialogState extends State<_ExportDialog> {
   @override
   void dispose() {
     _refreshTimer?.cancel();
+    final host = widget.host;
+    if (host != null && _preview != null) {
+      final source = host.exportSource;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (identical(_preview, source.value)) source.value = null;
+      });
+    }
     widget.host?.cutTimeSelection.removeListener(_followRegion);
     widget.host?.model.removeListener(_scheduleRefresh);
     _waitTimer?.cancel();
@@ -1066,10 +1072,9 @@ class _ExportDialogState extends State<_ExportDialog> {
   /// for the chosen format, whatever it refuses, the crop it resolves and the
   /// bitrate it will run at. Doing it here rather than in `build` is what keeps
   /// the rebuild path free of bridge calls.
-  int _revision = 0;
+  ExportSource? _preview;
 
   void _edit(VoidCallback change) {
-    _revision++;
     setState(() {
       change();
       _recompute();
@@ -1092,6 +1097,28 @@ class _ExportDialogState extends State<_ExportDialog> {
     // be delivered is a question about this project's colour config.
     _check = widget.comp.exportSpecCheck(spec: spec);
     _recomputeAlso();
+    final ui = widget.host;
+    if (ui == null || kIsWeb) return;
+    final source = _preview = ExportSource(widget.comp, (at, playback) {
+      if (!mounted ||
+          _on.isNotEmpty ||
+          _format.type != ExportOutputType.video ||
+          _check.isNotEmpty) {
+        return null;
+      }
+      final (first, last) = _range;
+      if (at < first || at >= last) return null;
+      final frames = (16 * _compFps / _rate).floor().clamp(1, 16);
+      return _settings(
+          sample: playback
+              ? (at, (at + frames).clamp(at + 1, last))
+              : (_rate == _compFps ? (at - 2).clamp(first, at) : at, at + 1));
+    });
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && identical(_preview, source)) {
+        ui.exportSource.value = source;
+      }
+    });
   }
 
   @override
@@ -1128,26 +1155,8 @@ class _ExportDialogState extends State<_ExportDialog> {
                   ),
                 _essentials(t),
                 if (widget.host case final ui?)
-                  Padding(padding: exportBodyPadding, child: _rangeChoices(t, ui)),
-                if (!kIsWeb && widget.host != null && _on.isEmpty &&
-                    _format.type == ExportOutputType.video)
                   Padding(
-                    padding: exportBodyPadding,
-                    child: ExportSample(
-                      revision: _revision,
-                      comp: widget.comp,
-                      extension: _format.extension,
-                      enabled: _canQueue,
-                      sample: () {
-                        final (first, last) = _range;
-                        final at = widget.host!.playheadFrame.value.clamp(first, last - 1);
-                        final start = (at - (_compFps / 2).floor()).clamp(first, at);
-                        final end = (at + (_compFps / 2).ceil()).clamp(at + 1, last);
-                        return (_settings(sample: (start, end)), at,
-                            ((at - start) * _rate / _compFps).floor());
-                      },
-                    ),
-                  ),
+                      padding: exportBodyPadding, child: _rangeChoices(t, ui)),
                 _compositionGroup(t),
                 _timeGroup(t),
                 _pictureGroup(t),
@@ -1346,8 +1355,21 @@ class _ExportDialogState extends State<_ExportDialog> {
               t,
               l10n.exportFormat,
               Row(children: [
-                for (final type in ExportOutputType.values)
-                  if (_formats.any((f) => f.type == type)) _typeChip(t, type),
+                if (widget.host != null)
+                  Expanded(
+                    child: dialogDropdown<ExportOutputType>(
+                      t,
+                      id: 'export-output-type',
+                      value: _format.type,
+                      options: _formats.map((f) => f.type).toSet().toList(),
+                      label: _typeName,
+                      onChanged: (type) => _setFormat(
+                          _formats.firstWhere((f) => f.type == type)),
+                    ),
+                  )
+                else
+                  for (final type in ExportOutputType.values)
+                    if (_formats.any((f) => f.type == type)) _typeChip(t, type),
                 const SizedBox(width: 6),
                 Expanded(
                   child: dialogDropdown<_Format>(
@@ -1411,10 +1433,9 @@ class _ExportDialogState extends State<_ExportDialog> {
             _row(
               t,
               l10n.exportWhenDone,
-              Row(children: [
+              Wrap(spacing: 16, runSpacing: 6, children: [
                 _tick(t, 'export-make-a-noise', l10n.exportMakeANoise,
                     _makeANoise, (on) => _edit(() => _makeANoise = on)),
-                const SizedBox(width: 16),
                 _tick(t, 'export-open-folder', l10n.exportOpenFolder,
                     _openFolder, (on) => _edit(() => _openFolder = on)),
               ]),
@@ -2287,7 +2308,7 @@ class _ExportDialogState extends State<_ExportDialog> {
         _row(
           t,
           l10n.exportAudioRowLabel,
-          Row(children: [
+          Wrap(spacing: 6, runSpacing: 6, children: [
             SizedBox(
               width: exportAudioSourceWidth,
               height: dialogControlHeight,
@@ -2300,7 +2321,6 @@ class _ExportDialogState extends State<_ExportDialog> {
                     _caps.audio ? (on) => _edit(() => _audio = on) : null,
               ),
             ),
-            const SizedBox(width: 6),
             // The three sound settings. The rate resamples at the source
             // rather than after the mix; the width means something only for
             // the uncompressed forms, so AAC offers sixteen alone rather than
@@ -2322,7 +2342,6 @@ class _ExportDialogState extends State<_ExportDialog> {
                 ),
               ),
             ),
-            const SizedBox(width: 6),
             SizedBox(
               width: exportAudioDepthWidth,
               height: dialogControlHeight,
@@ -2340,7 +2359,6 @@ class _ExportDialogState extends State<_ExportDialog> {
                 ),
               ),
             ),
-            const SizedBox(width: 6),
             SizedBox(
               width: exportAudioLayoutWidth,
               height: dialogControlHeight,
@@ -2358,7 +2376,6 @@ class _ExportDialogState extends State<_ExportDialog> {
                 ),
               ),
             ),
-            const Spacer(),
             SizedBox(
               width: exportAudioBitRateWidth,
               height: dialogControlHeight,
@@ -2909,6 +2926,12 @@ class _ExportDialogState extends State<_ExportDialog> {
   /// One of the output types, as the drawing's chip: the chosen one outlined
   /// and bright, the rest bare and quiet — no accent, which §3.1 keeps for the
   /// filled action in the footer.
+  String _typeName(ExportOutputType type) => switch (type) {
+        ExportOutputType.video => l10n.exportTypeVideo,
+        ExportOutputType.imageSequence => l10n.exportTypeImageSequence,
+        ExportOutputType.audioOnly => l10n.exportTypeAudioOnly,
+      };
+
   Widget _typeChip(LumitTheme t, ExportOutputType type) {
     final on = _format.type == type;
     return HoverMark(
@@ -2925,11 +2948,7 @@ class _ExportDialogState extends State<_ExportDialog> {
                 color: on ? t.hairlineStrong : const Color(0x00000000)),
           ),
           child: Text(
-            t.kickerCase(switch (type) {
-              ExportOutputType.video => l10n.exportTypeVideo,
-              ExportOutputType.imageSequence => l10n.exportTypeImageSequence,
-              ExportOutputType.audioOnly => l10n.exportTypeAudioOnly,
-            }),
+            t.kickerCase(_typeName(type)),
             style: on
                 ? t.kickerOn
                 : t.kicker.copyWith(

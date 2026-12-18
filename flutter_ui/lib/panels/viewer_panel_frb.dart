@@ -78,6 +78,7 @@ import '../widgets/colour_picker.dart';
 import 'viewer_bar.dart';
 import 'viewer_camera.dart' show altNavigates;
 import 'viewer_compare.dart';
+import 'viewer_export.dart';
 import 'viewer_view_cube.dart' show ViewLookTag;
 import 'viewer_deck.dart';
 import 'viewer_menus.dart';
@@ -908,7 +909,7 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
               from: size.width == 0 ? 1 : fitted.width / size.width,
             );
 
-        return DragTarget<Object>(
+        final live = DragTarget<Object>(
           onWillAcceptWithDetails: (details) =>
               details.data is FootageDragData ||
               details.data is CompDragData ||
@@ -1011,6 +1012,8 @@ class _ViewerPanelFrbState extends State<ViewerViewSurface>
           ),
         )),
         );
+        if (!panelVisible(ui.split, Panel.exportSettings)) return live;
+        return ExportViewer(ui: ui, comp: comp, fitted: fitted, child: live);
       },
     );
 

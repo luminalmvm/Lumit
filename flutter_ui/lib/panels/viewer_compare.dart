@@ -187,7 +187,7 @@ class ViewerCompare extends StatelessWidget {
 /// it. Drawn in the accent, which §3.2 allows for a tool laid over the image.
 /// The wipe against a snapshot wears the same one.
 Widget viewerCompareSeam(BuildContext context, LumitTheme t, double width,
-        double x, ValueChanged<double> onDivider) =>
+        double x, ValueChanged<double> onDivider, {bool menu = true}) =>
     MouseRegion(
       cursor: SystemMouseCursors.resizeLeftRight,
       child: GestureDetector(
@@ -198,7 +198,7 @@ Widget viewerCompareSeam(BuildContext context, LumitTheme t, double width,
           onDivider(((x + d.delta.dx) / width).clamp(0.0, 1.0));
         },
         onDoubleTap: () => onDivider(0.5),
-        onSecondaryTapUp: (d) {
+        onSecondaryTapUp: !menu ? null : (d) {
           final ui = context.read<LumitUiState>();
           showMenuAt<void>(
             context: context,

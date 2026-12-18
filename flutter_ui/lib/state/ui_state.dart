@@ -7,7 +7,7 @@
 // and turning its methods into extensions would change how they dispatch.
 
 import 'dart:async';
-import '../src/rust/api/export.dart' show exportQueueFlush;
+import '../src/rust/api/export.dart' show exportQueueFlush, BridgeExportSpec;
 import 'dart:convert';
 import 'dart:ui' show AppExitResponse;
 
@@ -220,6 +220,7 @@ typedef OnlineKept = ({
 });
 
 class LumitUiState extends ChangeNotifier {
+  final exportSource = ValueNotifier<ExportSource?>(null);
   final Workspace workspace;
   final microphone = MicrophoneRecording();
 
@@ -3911,6 +3912,7 @@ class LumitUiState extends ChangeNotifier {
     audioLinked.dispose();
     _grade?.dispose();
     cutOverlap.dispose();
+    exportSource.dispose();
     cutTimeSelection.dispose();
     presetsChanged.dispose();
     captionSelection.dispose();
@@ -6766,4 +6768,10 @@ class LumitUiState extends ChangeNotifier {
       notifyListeners();
     }
   }
+}
+
+class ExportSource {
+  final CompositionReference comp;
+  final BridgeExportSpec? Function(int, bool) sample;
+  ExportSource(this.comp, this.sample);
 }

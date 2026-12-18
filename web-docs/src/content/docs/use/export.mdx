@@ -11,8 +11,6 @@ import Shot from "../../../components/Shot.astro";
 queue does the writing. A composition written as shapes and keys rather than pixels is
 [Lottie and SVG](/use/lottie-and-svg/).
 
-## Export a composition
-
 ## Export workspace
 
 Switch to **Export** to keep the picture, timeline and queue beside the settings.
@@ -23,10 +21,18 @@ adjust it. **Mark selected clips** covers the earliest selected start to the lat
 selected end, including any gaps. **Select region range** picks a named region.
 Check the span before you queue the file. The composition length stays the same.
 
-For local video, **Compare encoded sample** writes a short temporary sample around the playhead
-inside the range. Switch between **Source** and **Output** to compare the composition
-with a decoded frame of that sample. The sample uses the primary output settings.
-A longer file can compress differently. The Viewer continues to show the edit.
+For local video, park the playhead inside the export range. The Viewer keeps the
+original on the left and shows the decoded result of the primary output settings
+on the right. Drag the divider to compare details. Double-click to centre it.
+During playback the Viewer compares matching frames as they become available.
+If the encoder falls behind, the original stays visible. Pause to inspect the
+current frame in more detail. Changing a setting refreshes the comparison.
+A short sample can compress differently from a long file.
+
+While a picture export runs, the Viewer monitors frames going to the encoder.
+This leaves the edit's playhead in place.
+
+## Export a composition
 
 <Shot file="export.png" caption="The export dialogue." eager/>
 
