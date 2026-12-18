@@ -7,6 +7,7 @@
 // and turning its methods into extensions would change how they dispatch.
 
 import 'dart:async';
+import '../src/rust/api/export.dart' show exportQueueFlush;
 import 'dart:convert';
 import 'dart:ui' show AppExitResponse;
 
@@ -3474,6 +3475,7 @@ class LumitUiState extends ChangeNotifier {
         stopBlenders();
         // The floating windows go with Lumit and stay in the arrangement,
         // so they open where they were next time rather than being put back.
+        if (!kIsWeb) await exportQueueFlush();
         windowsQuitting = true;
         rememberSession();
         this.workspace.save();

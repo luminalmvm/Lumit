@@ -1,5 +1,6 @@
 
 import 'dart:async';
+import 'src/rust/api/export.dart' show exportQueueRestore;
 
 import 'package:flutter/foundation.dart' show kDebugMode, kIsWeb;
 import 'package:flutter/material.dart';
@@ -129,6 +130,9 @@ Future<void> _start(List<String> args) async {
         pro: ui.profiles.current.account?.pro ?? false)
         .then((splash) => _splash = splash);
   });
+  if (!kIsWeb && probeProjectPath.isEmpty) {
+    unawaited(exportQueueRestore());
+  }
   await _scanPlugins();
   splashTimer.cancel();
   await showing;

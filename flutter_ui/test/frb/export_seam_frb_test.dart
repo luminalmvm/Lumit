@@ -73,6 +73,25 @@ void main() {
   setUpAll(initTestSignals);
   tearDownAll(removeTestSignals);
 
+  test('refreshing a queued edit cannot substitute a different composition', () {
+    final session = freshProject();
+    final project = session.state.project!;
+    final comp = project.newComposition(name: 'Deliver');
+    final other = project.newComposition(name: 'Other');
+    comp.addSolidLayer();
+    final id = comp.queueExport(spec: plainSpec(end: 5), path: 'example.mp4', start: false);
+    addTearDown(() => exportQueueRemove(id: id));
+    exportQueuePause(id: id, paused: true);
+    expect(other.updateExportSnapshot(id: id), isFalse);
+    comp.addSolidLayer();
+    expect(comp.updateExportSnapshot(id: id), isTrue);
+    final job = exportQueueList().singleWhere((item) => item.id == id);
+    expect(job.comp, comp.internalid);
+    expect(job.held, isTrue);
+    expect(job.rangeEndFrame, 5);
+    expect(job.state, isA<BridgeExportQueueState_Waiting>());
+  });
+
   test('exporting the entire edit keeps audio beyond a fixed boundary', () async {
     final session = freshProject();
     final project = session.state.project!;
