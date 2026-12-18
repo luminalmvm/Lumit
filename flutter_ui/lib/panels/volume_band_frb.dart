@@ -34,7 +34,7 @@
 import 'timeline_snap.dart';
 import 'package:flutter/foundation.dart'
     show ValueListenable, listEquals, setEquals;
-import 'package:flutter/gestures.dart' show kDoubleTapSlop, kDoubleTapTimeout;
+import 'package:flutter/gestures.dart' show DragStartBehavior, kDoubleTapSlop, kDoubleTapTimeout;
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
@@ -987,6 +987,7 @@ class VolumeBandState extends State<VolumeBand> {
         // Claimed here, so the lane's own right-click under the band only
         // hears presses away from the line.
         onSecondaryTapDown: (d) => _menu(d.localPosition, d.globalPosition),
+        dragStartBehavior: DragStartBehavior.down,
         onPanStart: (d) => _startDrag(d.localPosition),
         onPanUpdate: (d) => _moveDrag(d.delta),
         onPanEnd: (_) => _commitDrag(),
