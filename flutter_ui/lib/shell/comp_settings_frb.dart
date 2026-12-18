@@ -148,6 +148,7 @@ Future<bool> showCompSettingsFrb({
     comp.setSettings(settings: settings);
   }
 
+  final automaticDuration = comp.durationInfo().$1;
   final applied = await showLumitModal<bool>(
     context: context,
     id: 'comp-settings',
@@ -160,8 +161,9 @@ Future<bool> showCompSettingsFrb({
       initialStart: comp.getStartTimecode(),
       onStart: (s) => start = s,
       project: project,
+      automatic: automaticDuration,
       onLive: write,
-      onConfirm: (settings, likeAfterEffects, display, _) {
+      onConfirm: (settings, likeAfterEffects, display, _, automatic) {
         // **The playhead keeps its moment, not its number.** A frame count
         // means nothing without the rate it was counted at, so the time under
         // the playhead is read *before* the rate is written and the nearest
@@ -177,6 +179,9 @@ Future<bool> showCompSettingsFrb({
         final at =
             mine ? comp.timeOfFrame(frame: ui.playheadFrame.value) : null;
         asOneUndoStep(project, () {
+          if (automaticDuration != automatic) {
+            comp.setAutomaticDuration(automatic: automatic);
+          }
           write(settings, likeAfterEffects, display);
           if (start case final s?) comp.setStartTimecode(start: s);
         });
@@ -323,7 +328,7 @@ Future<CompositionReference?> showNewCompositionFrb({
       onStart: (s) => start = s,
       lightsLikeAfterEffects: nodeGraph ? null : false,
       blendsInDisplay: nodeGraph ? null : false,
-      onConfirm: (settings, likeAfterEffects, display, withTracks) {
+      onConfirm: (settings, likeAfterEffects, display, withTracks, automatic) {
         late CompositionReference comp;
         asOneUndoStep(project, () {
           comp = withTracks
@@ -332,6 +337,10 @@ Future<CompositionReference?> showNewCompositionFrb({
               ? project.newNodeGraph(name: settings.name, settings: settings)
               : project.newComposition(
                   name: settings.name, settings: settings);
+          if (withTracks != automatic) {
+            comp.setAutomaticDuration(automatic: automatic);
+            if (!automatic) comp.setSettings(settings: settings);
+          }
           if (likeAfterEffects ?? false) {
             comp.setLightingLikeAfterEffects(on_: true);
           }
@@ -404,7 +413,8 @@ class _CompSettingsBody extends StatefulWidget {
   final String confirm;
   final BridgeCompSettings initial;
   final bool? startInCut;
-  final void Function(BridgeCompSettings, bool?, bool?, bool) onConfirm;
+  final bool? automatic;
+  final void Function(BridgeCompSettings, bool?, bool?, bool, bool) onConfirm;
   final VoidCallback onCancel;
 
   /// The comp's Start timecode, and where the one typed goes before
@@ -428,6 +438,7 @@ class _CompSettingsBody extends StatefulWidget {
     required this.onConfirm,
     required this.onCancel,
     this.startInCut,
+    this.automatic,
     this.lightsLikeAfterEffects,
     this.blendsInDisplay,
     this.initialStart,
@@ -453,6 +464,8 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
   late int _limit;
   late bool? _likeAfterEffects = widget.lightsLikeAfterEffects;
   late bool? _display = widget.blendsInDisplay;
+  bool? _durationChoice;
+  bool get _automatic => _durationChoice ?? widget.automatic ?? _startInCut ?? false;
   late bool? _startInCut = widget.startInCut;
 
   /// Keep the shape when one side is edited. On by default, because resizing a
@@ -572,7 +585,7 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
               widget.initialStart ??
               const BridgeRational(num: 0, den: 1));
     }
-    widget.onConfirm(settings, _likeAfterEffects, _display, _startInCut ?? false);
+    widget.onConfirm(settings, _likeAfterEffects, _display, _startInCut ?? false, _automatic);
   }
 
   void _setSize({int? width, int? height}) {
@@ -854,6 +867,22 @@ class _CompSettingsBodyState extends State<_CompSettingsBody> {
       );
 
   Widget _durationRow(LumitTheme t) {
+    if (widget.automatic == null && _startInCut == null) return _fixedDurationRow(t);
+    return Row(children: [
+      HouseCheckbox(
+        key: const ValueKey('comp-automatic-duration'),
+        value: _automatic,
+        label: l10n.compAutomaticDuration,
+        onChanged: (v) => setState(() => _durationChoice = v),
+      ),
+      if (!_automatic) ...[
+        const SizedBox(width: 8),
+        Expanded(child: _fixedDurationRow(t)),
+      ],
+    ]);
+  }
+
+  Widget _fixedDurationRow(LumitTheme t) {
     return Row(
       children: [
         SizedBox(

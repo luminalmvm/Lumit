@@ -51,6 +51,38 @@ void main() {
   group('the dialogue against the engine', () {
     setUpAll(initEngineForTests);
 
+    testWidgets('automatic duration and typed length undo as one setting', (tester) async {
+      final p = freshProject();
+      final project = p.state.project!;
+      final comp = project.newTimeline(name: 'Output');
+      comp.addSolidLayer();
+      expect(comp.durationFrames(), 300);
+      await tester.pumpWidget(hostPanel(
+        child: Builder(builder: (context) => GestureDetector(
+          key: const ValueKey('open'),
+          behavior: HitTestBehavior.opaque,
+          onTap: () => showCompSettingsFrb(context: context, comp: comp),
+          child: const SizedBox(width: 200, height: 40),
+        )),
+        state: p.state,
+        uiState: p.uiState,
+      ));
+      await tester.tap(find.byKey(const ValueKey('open')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('comp-automatic-duration')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const ValueKey('comp-duration')), '00:00:10:00');
+      await tester.tap(find.byKey(const ValueKey('comp-apply')));
+      await tester.pumpAndSettle();
+      expect(comp.durationInfo(), (false, 300));
+      expect(comp.durationFrames(), 600);
+      project.undo();
+      expect(comp.durationInfo(), (true, 300));
+      expect(comp.durationFrames(), 300);
+      project.redo();
+      expect(comp.durationFrames(), 600);
+    });
+
     /// **The regression this dialogue exists to fix.** Change only the rate and
     /// press Save: the comp must keep its length and its layers their timing.
     /// The old dialogue wrote yesterday's frame *count* back at the new rate,

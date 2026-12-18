@@ -9660,6 +9660,12 @@
   "@cutNewAudioDestination": {
     "description": "Drop preview when releasing makes an audio track below the sound."
   },
+  "compAutomaticDuration": "Automatic",
+  "@compAutomaticDuration": {"description": "Follow the end of the last timed content in composition settings."},
+  "exportSpanEdit": "Entire edit",
+  "@exportSpanEdit": {"description": "Export from zero to the last occupied frame."},
+  "exportSpanRegion": "Selected region",
+  "@exportSpanRegion": {"description": "Export the selected time range."},
   "compStartInCut": "Start in Cut with video and audio tracks",
   "@compStartInCut": {
     "description": "Choice in New composition to create a Video track and an Audio track and open the composition in Cut."
