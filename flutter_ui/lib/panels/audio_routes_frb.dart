@@ -6,6 +6,7 @@
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/panels/timeline_capabilities.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/mixer.dart';
 import 'package:lumit_flutter/src/rust/api/routes.dart';
@@ -170,7 +171,7 @@ List<Widget> audioLayerRows({
       );
 
   final isBus = info.kind == BridgeLayerKind.bus;
-  final canDetach = !isBus && switches.audible && hasPicture;
+  final canDetach = hasPicture && info.carriesPictureSound;
   final rename = MenuRow(
     key: const ValueKey<String>('audio-menu-rename'),
     enabled: canRename,

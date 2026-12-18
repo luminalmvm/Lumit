@@ -901,7 +901,7 @@ void main() {
         'Camera',
         'Adjustment',
         'Null',
-        'Sequence'
+        'Insert video track'
       ]) {
         await openMore(tester);
         await tester.tap(find.byKey(const ValueKey('tl-add-layer')));
@@ -2441,9 +2441,10 @@ void main() {
         (tester) async {
       final p = withComp();
       final silent = p.comp.addSolidLayer();
-      final audible =
-          p.state.project!.importFootage(path: _wavFile('tone.wav'));
-      p.comp.addFootageLayer(footage: audible, asSequence: false);
+      final path = _wavFile('tone.wav');
+      final audible = p.state.project!.importFootage(path: '$path.offline.mov');
+      p.comp.addFootageLayer(footage: audible);
+      audible.relink(path: path);
       await mount(tester, p);
 
       final footageLayer = p.comp.getLayers().first;
@@ -2538,9 +2539,10 @@ void main() {
     testWidgets('a retimed layer\'s waveform stretches with the map',
         (tester) async {
       final p = withComp();
-      final audible = p.state.project!
-          .importFootage(path: _wavFile('ramp.wav', halfSilent: true));
-      p.comp.addFootageLayer(footage: audible, asSequence: false);
+      final path = _wavFile('ramp.wav', halfSilent: true);
+      final audible = p.state.project!.importFootage(path: '$path.offline.mov');
+      p.comp.addFootageLayer(footage: audible);
+      audible.relink(path: path);
       await mount(tester, p);
       final layer = p.comp.getLayers().first;
       await settleFrb(tester, minRounds: 8);

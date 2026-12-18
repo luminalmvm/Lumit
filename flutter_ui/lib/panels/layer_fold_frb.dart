@@ -32,6 +32,7 @@ import 'package:lumit_flutter/src/rust/api/composition.dart';
 import 'package:lumit_flutter/src/rust/api/project.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/panels/timeline_capabilities.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/retime.dart';
 import 'package:lumit_flutter/src/rust/api/routes.dart';
@@ -3888,8 +3889,7 @@ List<LayerFoldRow> layerFoldRows({
 
   if (artworkContents) return rows;
 
-  final holdsClips = entry.cutInfo != null || info.kind == BridgeLayerKind.sequence ||
-      info.kind == BridgeLayerKind.audio && info.clips.isNotEmpty;
+  final holdsClips = entry.cutInfo != null || info.ownsClipLane;
   if (info.effects.isNotEmpty || !inlineEffects && !audioOnly && holdsClips) {
     final effectDepth = inlineEffects ? 1 : 2;
     List<LayerFoldRow> paramRows(

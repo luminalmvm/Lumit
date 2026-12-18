@@ -240,7 +240,6 @@ void main() {
         'timeline': [
           'settings-retime-speed-lens',
           'settings-retime-in-seconds',
-          'settings-video-as-sequence',
           'settings-paste-at-original-time',
           'settings-playhead-stays',
           'settings-new-keyframes',
@@ -1038,7 +1037,7 @@ void main() {
       await open(tester, picker: () async => target, before: (state, comp) {
         subject = comp;
         final footage = state.project!.importFootage(path: 'C:/c/shot.mov');
-        comp.addFootageLayer(footage: footage, asSequence: false);
+        comp.addFootageLayer(footage: footage);
         final layer = comp.getLayers().last;
         layer.setFlowEnabled(on_: true);
         layer.setFlowParams(

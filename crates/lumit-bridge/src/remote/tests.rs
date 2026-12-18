@@ -191,7 +191,7 @@ fn rig(takes: bool) -> Rig {
         let placed = project
             .import_footage(file.to_string_lossy().into_owned())
             .unwrap();
-        comp.add_footage_layer(&placed, false, None, None).unwrap();
+        comp.add_footage_layer(&placed, None, None).unwrap();
     }
     let (sender, worker): (Slot, Slot) = (Arc::default(), Arc::default());
     let s = computer(&dir.path().join("sender"), "S", "W", true);

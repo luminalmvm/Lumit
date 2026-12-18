@@ -216,11 +216,7 @@ pub enum BridgeError {
     NotSequence,
     /// A grade solver found nothing in the picture to read.
     NothingToRead,
-    /// Only a Footage layer converts to a Sequence layer.
     NotFootage,
-    /// The layer carries a Retime, and a retimed clip is silent (docs/09 §7),
-    /// so cutting it into clips would take its sound away.
-    RetimedLayer,
     /// The adjustment switch was asked of a layer with no picture to
     /// set aside — a Camera, a Light, a Null or an Audio layer. Every layer
     /// that shows something in the Viewer takes it; the cell is not drawn on
@@ -229,10 +225,6 @@ pub enum BridgeError {
     /// A Sequence layer's retiming belongs to its clips, not to the layer,
     /// so it has no Retime channel to switch on.
     NotRetimeable,
-    /// Converting back to a plain Footage layer needs one clip, and this row
-    /// has several — which of them the layer would become is the user's
-    /// decision, not the command's.
-    ManyClips,
     /// No clip sits under the playhead.
     NoClipThere,
     /// A mask path with fewer than two vertices — not a shape.
@@ -372,10 +364,6 @@ impl fmt::Display for BridgeError {
             BridgeError::NotFootage => {
                 write!(f, "Only footage layers convert to sequenced")
             }
-            BridgeError::RetimedLayer => write!(
-                f,
-                "A retimed layer cannot be cut into clips - a retimed clip is silent"
-            ),
             BridgeError::NotConvertible => {
                 write!(
                     f,
@@ -385,10 +373,6 @@ impl fmt::Display for BridgeError {
             BridgeError::NotRetimeable => write!(
                 f,
                 "A sequence layer retimes its clips, not the whole layer — open it and use its speed graph"
-            ),
-            BridgeError::ManyClips => write!(
-                f,
-                "This layer holds several clips — delete all but the one to keep first"
             ),
             BridgeError::NoClipThere => write!(f, "No clip under the playhead"),
             BridgeError::EmptyPath => write!(f, "A mask needs at least two points"),

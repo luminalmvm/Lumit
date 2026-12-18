@@ -224,7 +224,7 @@ fn a_linked_sound_fades_across_the_pictures_overlap() {
     };
     comp.add_audio_layer(&footage, None).expect("placed");
     let below = comp.get_layers().expect("layers").remove(0);
-    below.convert_to_sequenced().expect("a row of clips");
+    super::materialize(&below).expect("a row of clips");
     let sound = row_clips(&below)[0].id;
     let done = comp.cut_trim(sound, 0, length, false, false, false, None);
     assert_eq!(done.expect("trimmed"), BridgeCutResult::Done);

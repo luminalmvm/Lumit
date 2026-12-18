@@ -680,18 +680,6 @@ class CompositionReference {
   /// A video marked with In and Out on the source side brings only that
   /// stretch, its In on the composition's start.
   ///
-  /// `as_sequence` is Settings ▸ Interface ▸ Editing ▸ *Video arrives as a
-  /// Sequence layer*, forwarded by the frontend. On, media that
-  /// **runs** — a video stream longer than a single frame — arrives as a
-  /// one-clip Sequence layer, ready to be cut on its own row; a still image
-  /// never does, because there is nothing in one frame to cut. Off, and for
-  /// stills either way, this is the plain Footage layer it always was.
-  ///
-  /// It is one call rather than "add, then convert" so the choice is one
-  /// undo step and one funnel: every route into a comp — a drop, a
-  /// double-click, a menu — comes through here and cannot disagree with the
-  /// others about what a video import becomes.
-  ///
   /// `arrival` is the setting beside it, *Several audio streams arrive as*:
   /// what a file with more than one audio stream becomes. Left out, it is
   /// the first stream on the one layer, as a file with one stream arrives.
@@ -700,16 +688,11 @@ class CompositionReference {
   /// step.
   void addFootageLayer(
           {required FootageReference footage,
-          required bool asSequence,
           int? row,
           BridgeStreamsArrival? arrival}) =>
       BridgeLib.instance.api
           .crateApiCompositionCompositionReferenceAddFootageLayer(
-              that: this,
-              footage: footage,
-              asSequence: asSequence,
-              row: row,
-              arrival: arrival);
+              that: this, footage: footage, row: row, arrival: arrival);
 
   /// Append the built-in effect named `name` to a group header's stack — the
   /// group arm of `LayerReference::add_effect`, and the same road every
@@ -2990,9 +2973,7 @@ class CompositionReference {
   /// A clip goes in whole, its place kept, **after its crossfade is baked
   /// into its stored fade seconds**: the mixer finds a join only by scanning
   /// a layer's own clip list, and each clip stands alone on its layer from
-  /// here on. A plain Audio layer is split as the one clip
-  /// [`LayerReference::convert_to_sequenced`] would make; a retimed one
-  /// moves whole, because a retimed clip is silent (docs/09 §7).
+  /// here on.
   ///
   /// The row's rack is **copied on to each clip layer** with fresh
   /// instance ids, and the row's own Precomp layer is left with none. A
@@ -3943,10 +3924,6 @@ class CompositionReference {
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceShots(
         that: this,
       );
-
-  void showAsTimeline({required bool timeline}) => BridgeLib.instance.api
-      .crateApiCompositionCompositionReferenceShowAsTimeline(
-          that: this, timeline: timeline);
 
   /// Show row `row` of this template's data in the Viewer without changing
   /// the project: on the copy `host` when one is given, else on the

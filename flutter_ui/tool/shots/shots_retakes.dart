@@ -85,7 +85,6 @@ Future<void> _stageTitles() async {
   for (final file in ['Music.wav', 'Gameplay.mp4', 'Title card.mp4']) {
     comp.addFootageLayer(
       footage: project.importFootage(path: '$fixtures/$file'),
-      asSequence: false,
     );
   }
   project.importFootage(path: '$fixtures/Logo.png');
@@ -165,16 +164,14 @@ Future<void> _blendKeysAndWaveform() async {
   final logoItem = project.importFootage(path: '$fixtures/Logo.png');
   comp.addFootageLayer(
     footage: project.importFootage(path: '$fixtures/Music.wav'),
-    asSequence: false,
   );
   comp.addSolidLayer();
   for (final file in ['Gameplay.mp4', 'Title card.mp4']) {
     comp.addFootageLayer(
       footage: project.importFootage(path: '$fixtures/$file'),
-      asSequence: false,
     );
   }
-  comp.addFootageLayer(footage: logoItem, asSequence: false);
+  comp.addFootageLayer(footage: logoItem);
   final title = comp.addTextLayer();
   title.setText(
     document: const BridgeTextDocument(style: plainTextStyle, paragraph: plainParagraphStyle, animators: [], pathOffset: BridgeScalar.static_(0), 
@@ -315,12 +312,10 @@ Future<void> _speedRamp() async {
 
   final card = project.importFootage(path: '$fixtures/Title card.mp4');
   comp.addFootageLayer(
-      footage: project.importFootage(path: '$fixtures/Music.wav'),
-      asSequence: false);
-  comp.addFootageLayer(footage: card, asSequence: false);
+      footage: project.importFootage(path: '$fixtures/Music.wav'));
+  comp.addFootageLayer(footage: card);
   comp.addFootageLayer(
-      footage: project.importFootage(path: '$fixtures/Gameplay.mp4'),
-      asSequence: true);
+      footage: project.importFootage(path: '$fixtures/Gameplay.mp4'));
   final title = comp.addTextLayer();
   title.setText(
     document: const BridgeTextDocument(style: plainTextStyle, paragraph: plainParagraphStyle, animators: [], pathOffset: BridgeScalar.static_(0), 

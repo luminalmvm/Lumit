@@ -1454,7 +1454,7 @@ fn detaching_audio_leaves_the_comp_sounding_exactly_as_it_did() {
         .expect("imported");
     let inner = add_comp(&project, "Music");
     inner
-        .add_footage_layer(&footage, false, None, None)
+        .add_footage_layer(&footage, None, None)
         .expect("the sound is placed");
     if !inner.get_layers().expect("layers")[0]
         .has_audio()
@@ -1518,7 +1518,7 @@ fn detaching_audio_leaves_the_comp_sounding_exactly_as_it_did() {
     // the mix it promises to leave alone. The solo is on another sound, since
     // a soloed picture leaves every sound playing.
     outer
-        .add_footage_layer(&footage, false, None, None)
+        .add_footage_layer(&footage, None, None)
         .expect("another sound");
     let other = outer
         .get_layers()
@@ -2130,23 +2130,26 @@ fn duplicating_a_layer_gives_it_fresh_ids() {
 
 // --- Sequence layers, the razor, and the cache readout --------------------
 
-/// Converting gives the layer one clip covering its whole span, and it is one
-/// undo step even though the kind change is a remove-then-add pair.
+fn materialize(row: &crate::api::layer::LayerReference) -> Result<(), BridgeError> {
+    let clip = row.get_clips()?.remove(0);
+    row.commit_clips(row.clips_and_index(clip.id)?.0)
+}
+
 #[test]
-fn a_footage_layer_converts_to_a_sequence_layer_in_one_step() -> Result<(), BridgeError> {
+fn first_clip_edit_preserves_the_projected_id() -> Result<(), BridgeError> {
     use crate::api::layer::BridgeLayerKind;
 
     let project = LumitBridgeState::new_project(None)?;
     let comp = project.new_composition("Scene".into(), None)?;
     let footage = project.import_footage("C:/clips/shot.mov".into())?;
-    comp.add_footage_layer(&footage, false, None, None)?;
+    comp.add_footage_layer(&footage, None, None)?;
     let layer = comp.get_layers()?.remove(0);
 
     assert_eq!(layer.get_kind()?, BridgeLayerKind::Footage);
     let visible = layer.get_clips()?;
     assert_eq!(visible.len(), 1);
 
-    layer.convert_to_sequenced()?;
+    materialize(&layer)?;
     let converted = comp.get_layers()?.remove(0);
     assert_eq!(converted.get_kind()?, BridgeLayerKind::Sequence);
     assert_eq!(
@@ -2180,10 +2183,10 @@ fn the_razor_cuts_and_deletes_without_moving_the_other_clips() {
     let footage = project
         .import_footage("C:/clips/shot.mov".into())
         .expect("imported");
-    comp.add_footage_layer(&footage, false, None, None)
+    comp.add_footage_layer(&footage, None, None)
         .expect("placed");
     let layer = comp.get_layers().expect("layers").remove(0);
-    layer.convert_to_sequenced().expect("converted");
+    materialize(&layer).expect("converted");
     let layer = comp.get_layers().expect("layers").remove(0);
 
     let before = layer.get_clips().expect("clips");
@@ -2290,7 +2293,7 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
     comp.add_audio_layer(&footage, None)
         .expect("one to make a row");
     let row = comp.get_layers().expect("layers").remove(0);
-    row.convert_to_sequenced().expect("a row of clips");
+    materialize(&row).expect("a row of clips");
     let row = comp.get_layers().expect("layers").remove(0);
     row.rename("Music".into()).expect("named");
     let first = row.get_clips().expect("clips").remove(0);
@@ -2300,7 +2303,8 @@ fn precompose_sound_mix_nests_a_comp_per_row_and_clears_the_mark() {
     // order and the layers have to be put back into it.
     row.slide_clip(first.id, first.end_frame, true, 0)
         .expect("slid past the second");
-    row.add_effect("blur".into()).expect("a rack on the row");
+    row.add_effect("audio_compressor".into())
+        .expect("a rack on the row");
 
     // What the two rows held before the pack, off the document itself.
     let snapshot = || {
@@ -2499,7 +2503,7 @@ fn the_packed_mix_plays_the_same_samples() {
     comp.add_audio_layer(&footage, None)
         .expect("one to make a row");
     let row = comp.get_layers().expect("layers").remove(0);
-    row.convert_to_sequenced().expect("a row of clips");
+    materialize(&row).expect("a row of clips");
     let row = comp.get_layers().expect("layers").remove(0);
     let first = row.get_clips().expect("clips").remove(0);
     row.add_clip(&footage, (first.start_frame + first.end_frame) / 2, true)
@@ -4058,10 +4062,10 @@ fn sequenced_layer() -> (ProjectReference, CompositionReference, LayerReference)
     let footage = project
         .import_footage("C:/clips/shot.mov".into())
         .expect("imported");
-    comp.add_footage_layer(&footage, false, None, None)
+    comp.add_footage_layer(&footage, None, None)
         .expect("placed");
     let layer = comp.get_layers().expect("layers").remove(0);
-    layer.convert_to_sequenced().expect("sequenced");
+    materialize(&layer).expect("sequenced");
     let layer = comp.get_layers().expect("layers").remove(0);
     (project, comp, layer)
 }
@@ -4082,7 +4086,7 @@ fn audio_row() -> (
         .expect("imported");
     comp.add_audio_layer(&footage, None).expect("placed");
     let layer = comp.get_layers().expect("layers").remove(0);
-    layer.convert_to_sequenced().expect("a row of clips");
+    materialize(&layer).expect("a row of clips");
     let layer = comp.get_layers().expect("layers").remove(0);
     (project, comp, layer, footage)
 }
@@ -4135,7 +4139,7 @@ fn conversion_places_the_clip_at_the_layers_in_point() {
         .expect("trimmed and slid");
     let before = layer.get_info().expect("info");
 
-    layer.convert_to_sequenced().expect("sequenced");
+    materialize(&layer).expect("sequenced");
     let sequenced = comp.get_layers().expect("layers").remove(0);
     let after = sequenced.get_info().expect("info");
     assert_eq!(
@@ -4192,7 +4196,7 @@ fn offset_audio_row() -> (ProjectReference, CompositionReference, LayerReference
             start_offset: crate::api::effect::BridgeRational { num: 1, den: 2 },
         })
         .expect("trimmed and slid");
-    layer.convert_to_sequenced().expect("a row of clips");
+    materialize(&layer).expect("a row of clips");
     let layer = comp.get_layers().expect("layers").remove(0);
     (project, comp, layer)
 }
@@ -4620,7 +4624,7 @@ fn a_move_follows_the_timelines_switches() {
     };
     comp.add_audio_layer(&footage, None).expect("placed");
     let below = comp.get_layers().expect("layers").remove(0);
-    below.convert_to_sequenced().expect("a row of clips");
+    materialize(&below).expect("a row of clips");
     let sound = row_clips(&below)[0].clone();
     let done = comp.cut_move(vec![], sound.id, 0, None, false, nudge);
     assert_eq!(done.expect("moved"), BridgeCutResult::Done);
@@ -4655,7 +4659,7 @@ fn a_cut_through_a_group_leaves_two_groups() {
     };
     comp.add_audio_layer(&footage, None).expect("placed");
     let below = comp.get_layers().expect("layers").remove(0);
-    below.convert_to_sequenced().expect("a row of clips");
+    materialize(&below).expect("a row of clips");
     let sound = row_clips(&below)[0].id;
     let done = comp.cut_trim(sound, 0, length, false, false, false, None);
     assert_eq!(done.expect("trimmed"), BridgeCutResult::Done);
@@ -4692,7 +4696,7 @@ fn a_paste_links_the_copies_to_each_other_and_answers_where_they_end() {
     };
     comp.add_audio_layer(&footage, None).expect("placed");
     let below = comp.get_layers().expect("layers").remove(0);
-    below.convert_to_sequenced().expect("a row of clips");
+    materialize(&below).expect("a row of clips");
     let sound = row_clips(&below)[0].id;
     let done = comp.cut_trim(sound, 0, length, false, false, false, None);
     assert_eq!(done.expect("trimmed"), BridgeCutResult::Done);
@@ -4875,37 +4879,6 @@ fn a_clips_gain_round_trips_and_undoes() {
     );
 }
 
-/// A Sequence layer converts back to plain footage — the way out of the
-/// clip-editing surface, which has to exist because the way in is offered to
-/// anyone.
-#[test]
-fn a_sequence_layer_converts_back_to_footage() {
-    let (_project, comp, layer) = sequenced_layer();
-    let clip = layer.get_clips().expect("clips").remove(0);
-    clip_edit_tests::speed(&comp, clip.id, 250.0);
-
-    layer.convert_from_sequenced().expect("converted back");
-    let back = comp.get_layers().expect("layers").remove(0);
-    assert_eq!(back.get_kind().expect("kind"), BridgeLayerKind::Footage);
-    // The clip spanned the whole layer, so its map is the layer's map: clip
-    // time and layer time were the same clock, and they are the same kind of
-    // map, so nothing had to be converted.
-    assert!(
-        back.get_retime_property().expect("read").is_some(),
-        "the ramp came with it"
-    );
-
-    // A row of several clips refuses rather than silently losing all but one.
-    let (_p2, _c2, many) = sequenced_layer();
-    let whole = many.get_info().expect("info");
-    many.cut_clip_at((whole.in_frame + whole.out_frame) / 2)
-        .expect("cut");
-    assert!(matches!(
-        many.convert_from_sequenced(),
-        Err(BridgeError::ManyClips)
-    ));
-}
-
 /// **A layer's cuts and ramps copy onto another layer**, which is what makes a
 /// depth pass follow the footage it belongs to.
 #[test]
@@ -4931,13 +4904,9 @@ fn a_sequence_shape_copies_onto_another_layer() {
     // Converted rather than auto-wrapped: this path's media does not exist,
     // so the wrap rule correctly declines it (a file it cannot read is not
     // known to run).
-    comp.add_footage_layer(&other_footage, false, None, None)
+    comp.add_footage_layer(&other_footage, None, None)
         .expect("placed");
-    comp.get_layers()
-        .expect("layers")
-        .remove(0)
-        .convert_to_sequenced()
-        .expect("sequenced");
+    materialize(&comp.get_layers().expect("layers").remove(0)).expect("sequenced");
     let other = comp.get_layers().expect("layers").remove(0);
     assert_eq!(other.get_clips().expect("clips").len(), 1, "one whole clip");
     let source_before = other.get_source_item().expect("item");
@@ -4974,7 +4943,7 @@ fn footage_layer() -> (ProjectReference, CompositionReference, LayerReference) {
     let footage = project
         .import_footage("C:/clips/shot.mov".into())
         .expect("imported");
-    comp.add_footage_layer(&footage, false, None, None)
+    comp.add_footage_layer(&footage, None, None)
         .expect("placed");
     let layer = comp.get_layers().expect("layers").remove(0);
     (project, comp, layer)
@@ -5128,7 +5097,7 @@ fn a_placed_layer_is_the_same_whether_the_probe_was_warm_or_not() {
 
     // Cold: whatever the import queued may still be in flight, so this
     // placement is the one that has to stand on the synchronous fallback.
-    comp.add_footage_layer(&footage, false, None, None)
+    comp.add_footage_layer(&footage, None, None)
         .expect("placed cold");
     let cold = comp.get_layers().expect("layers")[0]
         .get_info()
@@ -5137,7 +5106,7 @@ fn a_placed_layer_is_the_same_whether_the_probe_was_warm_or_not() {
     // Warm: the answer is certainly held now, so this placement is a look-up.
     let probed = crate::probe::ensure_probed(&clip).expect("the fixture probes");
     assert!(probed.video.is_some(), "the fixture has a picture");
-    comp.add_footage_layer(&footage, false, None, None)
+    comp.add_footage_layer(&footage, None, None)
         .expect("placed warm");
     let warm = comp.get_layers().expect("layers")[0]
         .get_info()
@@ -5211,7 +5180,7 @@ fn a_layer_named_as_the_beat_source_is_heard_through_a_solo() {
     let footage = project
         .import_footage(clicks.to_string_lossy().into_owned())
         .expect("imported");
-    comp.add_footage_layer(&footage, false, None, None)
+    comp.add_footage_layer(&footage, None, None)
         .expect("placed");
     let music_row = comp.get_layers().expect("layers").remove(0);
     if !music_row.has_audio().expect("asked") {
@@ -5250,8 +5219,7 @@ fn a_layer_named_as_the_beat_source_is_heard_through_a_solo() {
     let hush = project
         .import_footage(hush.to_string_lossy().into_owned())
         .expect("imported");
-    comp.add_footage_layer(&hush, false, None, None)
-        .expect("placed");
+    comp.add_footage_layer(&hush, None, None).expect("placed");
     let silent_row = comp
         .get_layers()
         .expect("layers")
@@ -6480,7 +6448,7 @@ fn a_tracked_layer() -> (
     let footage = project
         .import_footage("C:/clips/tracked.mov".into())
         .expect("imported");
-    comp.add_footage_layer(&footage, false, None, None)
+    comp.add_footage_layer(&footage, None, None)
         .expect("placed");
     let layer = comp.get_layers().expect("layers").remove(0);
     layer
@@ -7710,7 +7678,7 @@ fn a_planar_tracked_layer() -> (
     let footage = project
         .import_footage("C:/clips/planar.mov".into())
         .expect("imported");
-    comp.add_footage_layer(&footage, false, None, None)
+    comp.add_footage_layer(&footage, None, None)
         .expect("placed");
     comp.add_solid_layer(None).expect("a layer to pin");
     let layers = comp.get_layers().expect("layers");
@@ -9884,7 +9852,7 @@ fn a_recording_arrives_with_its_streams_as_the_setting_says() {
         clips.remove(0)
     };
 
-    comp.add_footage_layer(&footage, false, None, Some(BridgeStreamsArrival::Mixed))
+    comp.add_footage_layer(&footage, None, Some(BridgeStreamsArrival::Mixed))
         .expect("placed mixed");
     let rows = comp.get_layers().expect("layers");
     assert_eq!(rows.len(), 2);
@@ -9930,7 +9898,7 @@ fn a_recording_arrives_with_its_streams_as_the_setting_says() {
     assert!(apart(&mix_of(&project, &comp), &before) < 1e-5);
     project.undo().expect("undone");
 
-    comp.add_footage_layer(&footage, false, None, Some(BridgeStreamsArrival::Split))
+    comp.add_footage_layer(&footage, None, Some(BridgeStreamsArrival::Split))
         .expect("placed apart");
     let rows = comp.get_layers().expect("layers");
     assert_eq!(rows.len(), 3);
@@ -9946,7 +9914,7 @@ fn a_recording_arrives_with_its_streams_as_the_setting_says() {
     project.undo().expect("undone");
     assert!(comp.get_layers().expect("layers").is_empty());
 
-    comp.add_footage_layer(&footage, true, None, Some(BridgeStreamsArrival::Split))
+    comp.add_footage_layer(&footage, None, Some(BridgeStreamsArrival::Split))
         .expect("placed apart, as clips");
     let rows = comp.get_layers().expect("layers");
     assert_eq!(rows.len(), 3);

@@ -97,7 +97,6 @@ class _Calls extends BaseHandler {
     'layer_reference_slide_clip',
     'layer_reference_move_clip',
     'layer_reference_trim_clip',
-    'layer_reference_convert_to_sequenced',
   };
 
   int get writes => _writes.fold(0, (sum, name) => sum + (byName[name] ?? 0));
@@ -168,9 +167,9 @@ void main() {
     final p = freshProject();
     final wav = p.state.project!.importFootage(path: toneWavFile());
     final inner = p.state.project!.newComposition(name: 'Music');
-    inner.addFootageLayer(footage: wav, asSequence: false);
+    inner.addFootageLayer(footage: wav);
     final scene = p.state.project!.newComposition(name: 'Scene');
-    scene.addFootageLayer(footage: wav, asSequence: false);
+    scene.addFootageLayer(footage: wav);
     final music = scene.getLayers().single.internallayerId.toString();
     final picture = scene.addPrecompLayer(comp: inner);
     final nested = scene.getLayers().singleWhere((layer) =>
@@ -246,7 +245,6 @@ void main() {
 
     final music = p.comp.getLayers().firstWhere(
         (layer) => layer.internallayerId.toString() == p.music);
-    music.convertToSequenced();
     p.ui.model.refresh();
     await settleFrb(tester, minRounds: 3);
     final clip = music.getClips().single;
@@ -256,7 +254,7 @@ void main() {
     expect(p.ui.cutClip.value?.clip, clip.id);
   });
 
-  /// A **short** comp with two converted tracks, one above the other.
+  /// A **short** comp with two audio tracks, one above the other.
   ///
   /// One second at the default rate, so half a second of tone covers half the
   /// lanes and a clip is wide enough to take hold of, read the header of, and
@@ -295,12 +293,9 @@ void main() {
         motionBlurLimit: defaults.motionBlurLimit,
       ),
     );
-    scene.addFootageLayer(footage: wav, asSequence: false);
-    scene.addFootageLayer(footage: wav, asSequence: false);
+    scene.addFootageLayer(footage: wav);
+    scene.addFootageLayer(footage: wav);
     final layers = scene.getLayers();
-    for (final layer in layers) {
-      layer.convertToSequenced();
-    }
     p.uiState.setSelectedComp(scene);
     p.uiState.model.refresh();
 
@@ -334,8 +329,8 @@ void main() {
     file.writeAsBytesSync(samples);
     final voice = project.importFootage(path: file.path);
     final music = project.importFootage(path: toneWavFile());
-    comp.addFootageLayer(footage: music, asSequence: true);
-    comp.addFootageLayer(footage: voice, asSequence: true);
+    comp.addFootageLayer(footage: music);
+    comp.addFootageLayer(footage: voice);
     final tracks = comp.getLayers();
     final dialogue = tracks.first;
     final original = dialogue.getClips().single;
@@ -403,8 +398,7 @@ void main() {
       artwork: const BridgeArtwork.rectangle(name: 'Frame'),
       span: const BridgeArtworkSpan(startFrame: 0, endFrame: 20),
     );
-    angles.addFootageLayer(footage: audio, asSequence: false);
-    angles.getLayers().firstWhere((r) => r.getKind() == BridgeLayerKind.audio).convertToSequenced();
+    angles.addFootageLayer(footage: audio);
     angles.setMulticam(on_: true);
     final scene = project.newComposition(name: 'Programme');
     expect(scene.cutPlaceComp(comp: angles, atFrame: 0), BridgeCutResult.done);
@@ -564,7 +558,7 @@ void main() {
     final project = p.state.project!;
     final audio = project.importFootage(path: toneWavFile());
     final comp = project.newComposition(name: 'Programme');
-    comp.addFootageLayer(footage: audio, asSequence: false);
+    comp.addFootageLayer(footage: audio);
     final native = comp.getLayers().single;
     final placed = native.getClips().single;
     expect(placed.source, audio.internalid);
@@ -575,7 +569,9 @@ void main() {
     project.undo();
     expect(native.getClips().single.id, placed.id);
     expect(native.getClips().single.gainDb, 0);
-    expect(comp.getModel().layers.single.cutInfo, isNotNull);
+    final row = comp.getModel().layers.single;
+    expect(row.cutInfo, isNull);
+    expect(row.info.clips.single.id, placed.id);
     native.cutClipAt(frame: 3);
     final parts = native.getClips();
     expect(parts, hasLength(2));
@@ -615,7 +611,7 @@ void main() {
     final project = p.state.project!;
     final audio = project.importFootage(path: toneWavFile());
     final scene = project.newComposition(name: 'Audio');
-    scene.addFootageLayer(footage: audio, asSequence: false);
+    scene.addFootageLayer(footage: audio);
     final row = scene.getLayers().single;
     final id = row.internallayerId.toString();
     final clip = row.getClips().single.id.toString();
@@ -637,9 +633,8 @@ void main() {
     final p = freshProject(), project = p.state.project!;
     final comp = project.newComposition(name: 'Region');
     final footage = project.importFootage(path: toneWavFile());
-    comp.addFootageLayer(footage: footage, asSequence: false);
+    comp.addFootageLayer(footage: footage);
     final layer = comp.getLayers().single;
-    layer.convertToSequenced();
     for (final frame in [5, 10, 15]) {
       expect(comp.cutRazor(layers: [layer], atFrame: frame, linked: true),
           BridgeCutResult.done);
@@ -686,9 +681,8 @@ void main() {
     final p = freshProject(), project = p.state.project!;
     final comp = project.newComposition(name: 'Cut controls');
     final footage = project.importFootage(path: toneWavFile());
-    comp.addFootageLayer(footage: footage, asSequence: false);
+    comp.addFootageLayer(footage: footage);
     final layer = comp.getLayers().single;
-    layer.convertToSequenced();
     p.uiState.setSelectedComp(comp);
     p.uiState.activePane.value = Panel.cutTimeline.pane();
     await tester.pumpWidget(hostPanel(
@@ -878,7 +872,7 @@ void main() {
     expect(
         find.byKey(ValueKey<String>('tl-volume-band-${p.top.internallayerId}')),
         findsNothing,
-        reason: 'a converted track has no band on its lane either');
+        reason: 'an audio track has no band on its lane either');
     p.top.setClipFade(
       clip: clip.id,
       fadeIn:

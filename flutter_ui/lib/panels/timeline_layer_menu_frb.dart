@@ -8,6 +8,7 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 import 'package:lumit_flutter/main.dart';
 import 'package:lumit_flutter/src/rust/api/composition.dart';
+import 'package:lumit_flutter/panels/timeline_capabilities.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/streams.dart';
@@ -32,7 +33,7 @@ import 'audio_streams_menu_frb.dart';
 import 'control_rows.dart' show layerControlRow;
 import 'cut_kinds.dart' show transitionMenu;
 import 'layer_fold_frb.dart' show asOneUndoStep, hasFlow;
-import 'retime_commands.dart' show reverseRow;
+import 'retime_commands.dart' show canRetime, reverseRow;
 import 'sequence_view_frb.dart';
 import 'stagger_panel_frb.dart' show showStaggerPanel;
 import 'timeline_extras_frb.dart' show showLabelPicker;
@@ -191,28 +192,28 @@ List<MenuEntry> layerMenuEntries(
           l10n.menuAudio,
           audioRows(app, ui, entry,
               createCaptions: (l) => unawaited(createCaptionsFrb(context, l)))),
-    if (kind != BridgeLayerKind.sequence)
+    if (!info.ownsClipLane)
       MenuEntry.submenu(l10n.retime, [
-        MenuEntry(
+        if (canRetime(entry)) MenuEntry(
             info.retime == null
                 ? l10n.menuEnableRetime
                 : l10n.menuDisableRetime,
             editing(() {
-              for (final e in unlocked) {
+              for (final e in unlocked.where(canRetime)) {
                 app.toggleRetime(e.layer);
               }
             }),
             action: 'layer.retime.enable'),
         MenuEntry(l10n.menuStretch,
             editing(() => _stretch(context, app, ui, entry, unlocked))),
-        MenuEntry(
+        if (canRetime(entry)) MenuEntry(
             l10n.retimeFreeze,
             editing(() {
               final frame = ui.playheadFrame.value;
               final held = ui.workspace.interface.retimeHoldSeconds;
               final hold = (held * ui.model.fps).round();
               asOneUndoStep(app.project, () {
-                for (final e in unlocked) {
+                for (final e in unlocked.where(canRetime)) {
                   try {
                     e.layer.freezeAtPlayhead(
                         frame: frame, holdFrames: hold < 1 ? 1 : hold);
@@ -233,14 +234,7 @@ List<MenuEntry> layerMenuEntries(
     // Not inside a node graph, whose rows the engine cannot name.
     if (ui.templateControls.offers(comp))
       MenuEntry.submenu(l10n.controlsAdd, _controlRows(ui, entry, entries)),
-    if (kind == BridgeLayerKind.footage)
-      MenuEntry(
-          l10n.menuConvertToSequenceLayer,
-          editing(() => _convert(app, unlocked, toSequence: true))),
-    if (kind == BridgeLayerKind.sequence) ...[
-      MenuEntry(
-          l10n.menuConvertToFootageLayer,
-          editing(() => _convert(app, unlocked, toSequence: false))),
+    if (info.ownsClipLane && info.clips.isNotEmpty) ...[
       MenuEntry(l10n.copySequenceShape, () {
         try {
           sequenceShapeClipboard = layer.copySequenceShape();
@@ -254,7 +248,7 @@ List<MenuEntry> layerMenuEntries(
                   final shape = sequenceShapeClipboard!;
                   asOneUndoStep(app.project, () {
                     for (final e in unlocked) {
-                      if (e.info.kind != BridgeLayerKind.sequence) continue;
+                      if (!e.info.ownsClipLane || e.info.clips.isEmpty) continue;
                       try {
                         e.layer.pasteSequenceShape(text: shape);
                       } catch (_) {}
@@ -515,7 +509,7 @@ List<MenuEntry> audioRows(
           inverted: true),
       MenuEntry.divider(),
     ],
-    if (entry.info.kind != BridgeLayerKind.audio)
+    if (entry.info.carriesPictureSound)
       MenuEntry(
         l10n.menuDetachAudio,
         locked
@@ -523,8 +517,7 @@ List<MenuEntry> audioRows(
             : () async {
                 var refused = false;
                 for (final e in entries) {
-                  if (e.info.switches.locked ||
-                      e.info.kind == BridgeLayerKind.audio) {
+                  if (e.info.switches.locked || !e.info.carriesPictureSound) {
                     continue;
                   }
                   try {
@@ -718,27 +711,6 @@ List<MenuEntry> _parentRows(LumitState app, LumitUiState ui,
   ];
 }
 
-/// In and out of the clip-editing surface. A row of several clips refuses to
-/// come back out, and says nothing: which clip it would become is not the
-/// command's decision.
-void _convert(LumitState app, List<BridgeLayerEntry> unlocked,
-    {required bool toSequence}) {
-  asOneUndoStep(app.project, () {
-    for (final e in unlocked) {
-      try {
-        if (toSequence && e.info.kind == BridgeLayerKind.footage) {
-          e.layer.convertToSequenced();
-        } else if (!toSequence && e.info.kind == BridgeLayerKind.sequence) {
-          e.layer.convertFromSequenced();
-        }
-      } catch (_) {}
-    }
-  });
-  app.notifyDocumentChanged();
-}
-
-/// Stretch…: the dialogue reads the clicked layer's length, and every picked
-/// layer is stretched by the same speed, which is the number it asked in.
 Future<void> _stretch(BuildContext context, LumitState app, LumitUiState ui,
     BridgeLayerEntry entry, List<BridgeLayerEntry> unlocked) async {
   final percent = await showStretchDialogFrb(

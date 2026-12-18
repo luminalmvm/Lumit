@@ -2158,7 +2158,7 @@ void main() {
         (tester) async {
       final p = withLayer();
       final gone = p.state.project!.importFootage(path: 'C:/nowhere/gone.mp4');
-      p.comp.addFootageLayer(footage: gone, asSequence: false);
+      p.comp.addFootageLayer(footage: gone);
       await mount(tester, p);
       final badge = find.byKey(const ValueKey('viewer-missing'));
       await settleFrb(tester, until: () => badge.evaluate().isNotEmpty);
@@ -2345,7 +2345,7 @@ void main() {
       for (var i = 0; i < 30; i++) {
         final gone =
             p.state.project!.importFootage(path: 'C:/nowhere/gone$i.mp4');
-        p.comp.addFootageLayer(footage: gone, asSequence: false);
+        p.comp.addFootageLayer(footage: gone);
       }
       p.state.project!.save(path: other);
       await settleFrb(tester, until: () => File(other).existsSync());

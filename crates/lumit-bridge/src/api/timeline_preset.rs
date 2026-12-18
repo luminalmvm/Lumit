@@ -10,7 +10,6 @@ use uuid::Uuid;
 #[frb(non_opaque)]
 pub struct BridgeCompositionKind {
     pub id: Uuid,
-    pub timeline: bool,
     pub node_graph: bool,
     pub multicam: bool,
 }
@@ -40,22 +39,10 @@ impl ProjectReference {
             .project_compositions()
             .map(|c| BridgeCompositionKind {
                 id: c.id,
-                timeline: c.is_timeline(),
                 node_graph: c.graph.is_some(),
                 multicam: c.is_multicam(),
             })
             .collect())
-    }
-
-    #[frb(sync)]
-    pub fn next_timeline_name(&self) -> Result<String, BridgeError> {
-        let state = self.state()?;
-        let doc = state
-            .read()
-            .map_err(|_| BridgeError::ReadFailed)?
-            .store
-            .snapshot();
-        Ok(next_name(&doc))
     }
 
     #[frb(sync)]
@@ -84,7 +71,6 @@ impl ProjectReference {
             })
             .ok_or(BridgeError::InvalidComp)?;
         let comp = std::sync::Arc::make_mut(comp);
-        comp.set_timeline(true);
         comp.follow_content();
         for audio in [false, true] {
             let mut layer = crate::edits::base_layer(
@@ -111,16 +97,6 @@ impl ProjectReference {
             .commit(Op::Batch { ops })
             .map_err(BridgeError::OpError)?;
         Ok(CompositionReference::new(self.id, id))
-    }
-}
-
-impl CompositionReference {
-    #[frb(sync)]
-    pub fn show_as_timeline(&self, timeline: bool) -> Result<(), BridgeError> {
-        self.commit(Op::SetCompTimeline {
-            comp: self.id(),
-            timeline,
-        })
     }
 }
 

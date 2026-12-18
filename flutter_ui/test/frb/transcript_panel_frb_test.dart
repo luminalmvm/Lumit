@@ -23,7 +23,7 @@ void main() {
       final project = p.state.project!;
       final comp = project.newComposition(name: 'Talk');
       final footage = project.importFootage(path: _toneWavFile());
-      comp.addFootageLayer(footage: footage, asSequence: true);
+      comp.addFootageLayer(footage: footage);
       BridgeRational tenths(int n) => BridgeRational(num: n, den: 10);
       const said = ['one', 'two', 'three', 'four', 'five'];
       footage.setTranscript(

@@ -481,7 +481,7 @@ class _MixerPanelFrbState extends State<MixerPanelFrb> {
           {bool chords = true}) =>
       [
         for (final (action, label) in [
-          ('layer.new.audio', l10n.insertAudioLayer),
+          ('layer.new.audio', l10n.cutInsertAudioTrack),
           ('layer.new.bus', l10n.insertBus),
         ])
           MenuRow(

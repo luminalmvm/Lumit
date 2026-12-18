@@ -47,7 +47,6 @@ void main() {
       transformInEffectControls: true,
       retimeOpensToSpeed: true,
       retimeInSeconds: true,
-      videoAsSequenceLayer: true,
       streamsArrival: StreamsArrival.split,
       cutTracksAnyOrder: true,
       playheadStaysOnStop: true,
@@ -117,7 +116,6 @@ void main() {
     expect(back.transformInEffectControls, isTrue);
     expect(back.retimeOpensToSpeed, isTrue);
     expect(back.retimeInSeconds, isTrue);
-    expect(back.videoAsSequenceLayer, isTrue);
     expect(back.streamsArrival, StreamsArrival.split);
     expect(back.cutTracksAnyOrder, isTrue);
     expect(back.playheadStaysOnStop, isTrue);
@@ -181,7 +179,7 @@ void main() {
     expect(back.newKeyframes, NewKeyframes.hold);
     // Every field is one of the above: a new one added without a line here is
     // a setting nothing checks survives the file.
-    expect(all.toJson().keys.length, 71);
+    expect(all.toJson().keys.length, 70);
   });
 
   // The whole first-run rule in two lines: no file means ask, a file means
@@ -215,7 +213,7 @@ void main() {
 
     final first = Workspace()..load();
     expect(first.firstRunDone, isFalse);
-    first.setEditingStyle(speedGraph: true, sequenceLayers: true);
+    first.setEditingStyle(speedGraph: true);
 
     final second = Workspace()..load();
     expect(second.firstRunDone, isTrue);

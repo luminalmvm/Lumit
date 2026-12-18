@@ -105,7 +105,7 @@ fn replacing_a_picture_and_its_sound_is_one_edit_or_none() -> Result<(), Box<dyn
     let scene = project.new_composition("Programme".into(), None)?;
     let picture = scene.add_solid_layer(None)?;
     let wav = project.import_footage(path.to_string_lossy().into_owned())?;
-    scene.add_footage_layer(&wav, false, None, None)?;
+    scene.add_footage_layer(&wav, None, None)?;
     let sound = scene
         .get_layers()?
         .into_iter()
@@ -138,7 +138,7 @@ fn replacing_a_picture_and_its_sound_is_one_edit_or_none() -> Result<(), Box<dyn
     assert!(replace(initial).is_err());
     assert_eq!(scene.document_revision()?, initial);
     assert_eq!(sources()?, original);
-    other.add_footage_layer(&wav, false, None, None)?;
+    other.add_footage_layer(&wav, None, None)?;
     let ready = scene.document_revision()?;
     assert!(offered()?);
     assert!(replace(initial).is_err());

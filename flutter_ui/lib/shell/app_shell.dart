@@ -34,7 +34,7 @@ import 'package:lumit_flutter/shell/export_queue_frb.dart'
 import 'package:lumit_flutter/shell/fx_console_frb.dart'
     show lastKnownPointerPosition;
 import 'package:lumit_flutter/shell/library_window.dart' show showLibrary;
-import 'package:lumit_flutter/panels/retime_commands.dart' show holdHere,
+import 'package:lumit_flutter/panels/retime_commands.dart' show holdHere, retimeTargets,
     retimeClips, toggleClipRetime;
 import 'package:lumit_flutter/panels/template_place.dart'
     show installTemplateFiles;
@@ -1044,7 +1044,7 @@ class _LumitAppViewState extends State<LumitAppView> {
         if (retimeClipsPicked.isNotEmpty) {
           toggleClipRetime(context, retimeClipsPicked,
               retimeClipsPicked.any((item) => !item.clip.retimed));
-        } else if (layer == null) {
+        } else if (layer == null || !retimeTargets(ui).any((e) => e.layer == layer && !e.info.switches.locked)) {
           handled = false;
         } else {
           state.toggleRetime(layer);

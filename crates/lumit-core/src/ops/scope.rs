@@ -43,7 +43,6 @@ impl Op {
             Self::SetCompSettings { comp, .. }
             | Self::SetAutomaticDuration { comp, .. }
             | Self::SetCompStart { comp, .. }
-            | Self::SetCompTimeline { comp, .. }
             | Self::SetCompMulticam { comp, .. }
             | Self::SetCompTemplate { comp, .. }
             | Self::SetCompTemplateData { comp, .. }

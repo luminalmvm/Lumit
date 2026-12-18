@@ -45,7 +45,7 @@ void main() {
       final p = freshProject();
       final comp = p.state.project!.newComposition(name: 'Scene');
       final footage = p.state.project!.importFootage(path: 'C:/clips/shot.mov');
-      comp.addFootageLayer(footage: footage, asSequence: false);
+      comp.addFootageLayer(footage: footage);
       final layer = comp.getLayers().single;
       p.uiState
         ..setSelectedComp(comp)
@@ -116,7 +116,6 @@ void main() {
       final layer = p.layer;
       final ui = p.uiState;
       final project = p.state.project!;
-      layer.convertToSequenced();
       layer.cutClipAt(frame: 40);
       final first = layer.getClips().first.id;
       final last = layer.getClips().last.id;
@@ -1033,10 +1032,9 @@ void main() {
     }) withClips() {
       final p = withLayer();
       final comp = p.uiState.selectedComp!;
-      p.layer.convertToSequenced();
       p.layer.cutClipAt(frame: 40);
       final other = p.state.project!.importFootage(path: 'C:/clips/other.mov');
-      comp.addFootageLayer(footage: other, asSequence: true);
+      comp.addFootageLayer(footage: other);
       p.uiState.model.refresh();
       p.layer.addEffect(name: 'blur');
       return (

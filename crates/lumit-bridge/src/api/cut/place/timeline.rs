@@ -41,7 +41,7 @@ impl CompositionReference {
             if let Op::AddItem { item, .. } = op {
                 if let ProjectItem::Composition(timeline) = item.as_mut() {
                     let timeline = std::sync::Arc::make_mut(timeline);
-                    timeline.set_timeline(true);
+                    timeline.follow_content();
                     timeline.set_start_timecode(source.start_timecode());
                     let mut layer = crate::edits::precomp_layer(&doc, timeline, source);
                     layer.name = lumit_core::edits::layers::track_name(std::iter::empty(), false);

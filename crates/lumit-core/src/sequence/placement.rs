@@ -9,6 +9,22 @@ use crate::model::{Layer, LayerKind};
 use crate::retime::Interpolation;
 use crate::time::Rational;
 
+impl Layer {
+    pub fn single_footage(&self) -> Option<Uuid> {
+        match &self.kind {
+            LayerKind::Footage { item } => Some(*item),
+            LayerKind::Sequence { clips } => match clips.as_slice() {
+                [clip] => match clip.source {
+                    ClipSource::Footage(id) => Some(id),
+                    _ => None,
+                },
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+}
+
 impl Clip {
     pub fn new(
         source: ClipSource,

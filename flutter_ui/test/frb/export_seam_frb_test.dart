@@ -79,7 +79,7 @@ void main() {
     final comp = project.newTimeline(name: 'Whole edit');
     comp.setAutomaticDuration(automatic: false);
     final input = toneWavFile();
-    comp.addFootageLayer(footage: project.importFootage(path: input), asSequence: false);
+    comp.addFootageLayer(footage: project.importFootage(path: input));
     final end = comp.durationInfo().$2;
     expect(end, 30);
     expect(comp.durationFrames(), 1);

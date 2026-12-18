@@ -54,9 +54,7 @@ impl CompositionReference {
     /// A clip goes in whole, its place kept, **after its crossfade is baked
     /// into its stored fade seconds**: the mixer finds a join only by scanning
     /// a layer's own clip list, and each clip stands alone on its layer from
-    /// here on. A plain Audio layer is split as the one clip
-    /// [`LayerReference::convert_to_sequenced`] would make; a retimed one
-    /// moves whole, because a retimed clip is silent (docs/09 §7).
+    /// here on.
     ///
     /// The row's rack is **copied on to each clip layer** with fresh
     /// instance ids, and the row's own Precomp layer is left with none. A
@@ -80,7 +78,7 @@ impl CompositionReference {
         };
         use lumit_core::ops::AutoFolderKind;
         use lumit_core::ops::Op;
-        use lumit_core::sequence::{Clip, ClipSource};
+        use lumit_core::sequence::Clip;
         use lumit_core::time::{CompTime, Rational};
 
         /// A row's clips with every crossfade baked into the stored fade
@@ -130,36 +128,6 @@ impl CompositionReference {
                     .unwrap_or(std::cmp::Ordering::Equal)
             });
             out
-        }
-
-        /// The one clip a plain Audio layer becomes: `convert_to_sequenced`'s
-        /// arithmetic, written out here because that call commits a batch of
-        /// its own and this pack is one batch.
-        fn audio_layer_clip(row: &Layer, item: Uuid) -> Clip {
-            let span = (row.out_point.0.to_f64() - row.in_point.0.to_f64()).max(0.04);
-            let duration =
-                Rational::from_f64_on_grid(span, Rational::FLICK_DEN).unwrap_or(row.out_point.0);
-            let local = row
-                .in_point
-                .0
-                .checked_sub(row.start_offset.0)
-                .unwrap_or(Rational::ZERO);
-            let local = if local.is_negative() {
-                Rational::ZERO
-            } else {
-                local
-            };
-            let source_out = local.checked_add(duration).unwrap_or(duration);
-            let mut clip = Clip::new(
-                ClipSource::Footage(item),
-                local,
-                source_out,
-                local,
-                duration,
-            );
-            clip.interpolation = row.interpolation.clone();
-            clip.audio_streams = row.audio_streams.clone();
-            clip
         }
 
         let name = name.trim().to_string();
@@ -233,8 +201,10 @@ impl CompositionReference {
         for row in &rows {
             let split = match &row.kind {
                 LayerKind::Sequence { clips } => Some(baked(clips)),
-                LayerKind::Footage { item } if row.retime.is_none() => {
-                    Some(vec![audio_layer_clip(row, *item)])
+                LayerKind::Footage { .. } if row.retime.is_none() => {
+                    lumit_core::sequence::placement::from_layer(row)
+                        .map_err(|_| BridgeError::InvalidTime)?
+                        .map(|clip| vec![clip])
                 }
                 // Nothing to split: a retimed Audio layer, or a kind the panel
                 // never gave clips to. It moves whole instead.

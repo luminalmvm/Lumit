@@ -70,7 +70,7 @@ void main() {
       final comp = p.state.project!.newComposition(name: 'Cut');
       p.uiState.setSelectedComp(comp);
       final music = p.state.project!.importFootage(path: _clickWavFile());
-      comp.addFootageLayer(footage: music, asSequence: false);
+      comp.addFootageLayer(footage: music);
       p.uiState.model.refresh();
       final feed = AudioMeterFeed();
       feed.read = () => const [];

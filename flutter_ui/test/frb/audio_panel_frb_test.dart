@@ -75,8 +75,8 @@ void main() {
       final comp = p.state.project!.newComposition(name: 'Cut');
       p.uiState.setSelectedComp(comp);
       final tone = p.state.project!.importFootage(path: _toneWavFile());
-      comp.addFootageLayer(footage: tone, asSequence: false);
-      comp.addFootageLayer(footage: tone, asSequence: false);
+      comp.addFootageLayer(footage: tone);
+      comp.addFootageLayer(footage: tone);
       final layers = comp.getLayers();
       // Distinct names, so the offer can be told apart from the header,
       // which names the selection.
@@ -117,7 +117,7 @@ void main() {
       final comp = p.state.project!.newComposition(name: 'Cut');
       p.uiState.setSelectedComp(comp);
       final music = p.state.project!.importFootage(path: _toneWavFile());
-      comp.addFootageLayer(footage: music, asSequence: false);
+      comp.addFootageLayer(footage: music);
       p.uiState.selectedLayer.value = comp.getLayers().first;
       p.uiState.model.refresh();
       final feed = AudioMeterFeed();

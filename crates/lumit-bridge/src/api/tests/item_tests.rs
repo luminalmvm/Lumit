@@ -50,8 +50,7 @@ fn deleting_a_folder_takes_its_footage_and_layers_and_one_undo_restores_them() {
     let ItemReference::Footage(footage) = &filed else {
         panic!("seeded as footage")
     };
-    comp.add_footage_layer(footage, false, None, None)
-        .expect("placed");
+    comp.add_footage_layer(footage, None, None).expect("placed");
     assert_eq!(folder.uses().expect("counted"), 1);
 
     folder.delete().expect("deleted");
@@ -324,8 +323,7 @@ fn footage_places_into_a_composition_even_when_the_media_is_missing() {
 
     // The fixture's media has an empty absolute path and an unsaved project, so
     // it cannot resolve — the comp's own duration and size are used.
-    comp.add_footage_layer(footage, false, None, None)
-        .expect("placed");
+    comp.add_footage_layer(footage, None, None).expect("placed");
 
     let layers = comp.get_layers().expect("layers");
     assert_eq!(layers.len(), 1);

@@ -35,14 +35,14 @@ void main() {
       final project = p.state.project!;
       final comp = project.newComposition(name: 'Programme');
       final file = File('../web/src/assets/projects/stack.mp4').absolute;
-      comp.addFootageLayer(footage: project.importFootage(path: file.path), asSequence: true);
+      comp.addFootageLayer(footage: project.importFootage(path: file.path));
       final layer = comp.getLayers().single;
       layer.cutClipAt(frame: 40);
       final clips = layer.getClips();
       expect(clips, hasLength(2));
       final left = clips.first.id;
       final right = clips.last.id;
-      comp.addFootageLayer(footage:project.importFootage(path:toneWavFile()),asSequence:true);
+      comp.addFootageLayer(footage:project.importFootage(path:toneWavFile()));
       final audio = comp.getLayers().firstWhere((l)=>l.getKind()==BridgeLayerKind.audio);
       final linked = audio.getClips().single.id;
       comp.cutSetLink(clips:[right,linked],linked:true);
@@ -85,7 +85,7 @@ void main() {
       final p = freshProject();
       final comp = p.state.project!.newComposition(name: 'Scene');
       final footage = p.state.project!.importFootage(path: 'C:/clips/shot.mov');
-      comp.addFootageLayer(footage: footage, asSequence: false);
+      comp.addFootageLayer(footage: footage);
       final layer = comp.getLayers().single;
       layer.addEffect(name: 'roto_brush');
       return (layer: layer, brush: layer.getEffects().single);

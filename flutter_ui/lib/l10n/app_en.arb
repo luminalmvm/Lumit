@@ -7503,11 +7503,11 @@
   "@keyNewNullLayer": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
-  "keyNewSequenceLayer": "New Sequence layer",
+  "keyNewSequenceLayer": "New video track",
   "@keyNewSequenceLayer": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
-  "keyNewAudioLayer": "New Audio layer",
+  "keyNewAudioLayer": "New audio track",
   "@keyNewAudioLayer": {
     "description": "Settings → Keymap: what a shortcut does, in the table’s left column."
   },
@@ -8728,14 +8728,6 @@
   "@menuComposition": {
     "description": "Menu item."
   },
-  "menuConvertToFootageLayer": "Convert to footage layer",
-  "@menuConvertToFootageLayer": {
-    "description": "Menu item: turn a Sequence layer back into a plain Footage layer."
-  },
-  "menuConvertToSequenceLayer": "Convert to sequence layer",
-  "@menuConvertToSequenceLayer": {
-    "description": "Menu item: turn a Footage layer into a Sequence layer, whose clips can be cut and retimed."
-  },
   "menuCopy": "Copy",
   "@menuCopy": {
     "description": "Menu item."
@@ -9316,10 +9308,6 @@
   "@menuSeparateDimensions": {
     "description": "Menu item."
   },
-  "menuSequence": "Sequence",
-  "@menuSequence": {
-    "description": "Menu item."
-  },
   "menuSetKeyframe": "Set keyframe",
   "@menuSetKeyframe": {
     "description": "Menu item."
@@ -9670,14 +9658,10 @@
   "@compStartInCut": {
     "description": "Choice in New composition to create a Video track and an Audio track and open the composition in Cut."
   },
-  "showAsTimeline": "Show as timeline",
   "timelineReturnTo": "Return to {name}",
   "@timelineReturnTo": {
     "description": "Timeline breadcrumb for the edit containing the opened placement.",
     "placeholders": { "name": { "type": "String" } }
-  },
-  "@showAsTimeline": {
-    "description": "Project item menu toggle for the timeline name and icon."
   },
   "@menuNewComposition": {
     "description": "Composition menu: opens the settings dialogue for a new composition. The ellipsis says a dialogue follows; the Project panel's button of the same name has none."
@@ -11368,10 +11352,6 @@
   },
   "settingsShapeEasesInAPopup": "Shape eases in a popup",
   "@settingsShapeEasesInAPopup": {
-    "description": "Settings window: the name of one setting."
-  },
-  "settingsVideoArrivesAsASequence": "Video arrives as a Sequence layer",
-  "@settingsVideoArrivesAsASequence": {
     "description": "Settings window: the name of one setting."
   },
   "settingsSeveralAudioStreamsArriveAs": "Several audio streams arrive as",
@@ -14645,14 +14625,6 @@
   "@couldNotInsertSolidClip": {
     "description": "Status message when a solid clip cannot be inserted into the timeline."
   },
-  "insertAudioLayer": "Insert audio layer",
-  "@insertAudioLayer": {
-    "description": "Cut and Audio timelines, right-click on the empty ground below the rows: adds an empty layer for sound clips."
-  },
-  "insertVideoLayer": "Insert Sequence layer",
-  "@insertVideoLayer": {
-    "description": "Cut timeline, right-click on the empty ground below the rows: adds an empty Sequence layer for picture clips."
-  },
   "cutReturnToTimeline": "Return to edit",
   "@cutReturnToTimeline": {
     "description": "Leave the selected clip's graph and return to the timeline."
@@ -14722,9 +14694,9 @@
   "@cutInsertRectangle": {
     "description": "Place an editable rectangle at the Cut playhead or across the selection."
   },
-  "cutTimelineFromSource": "Create timeline from composition",
+  "cutTimelineFromSource": "Nest in new composition",
   "@cutTimelineFromSource": {
-    "description": "Make an editable timeline containing a live placement of the selected composition."
+    "description": "Create a composition containing the selected composition as a linked source."
   },
   "cutTimelineFailed": "Could not create the timeline",
   "@cutTimelineFailed": {

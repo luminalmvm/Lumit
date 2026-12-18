@@ -98,9 +98,8 @@ void main() {
     final comp = p.state.project!.newComposition(name: 'Mix');
     p.uiState.setSelectedComp(comp);
     final music = p.state.project!.importFootage(path: toneWavFile());
-    comp.addFootageLayer(footage: music, asSequence: false);
+    comp.addFootageLayer(footage: music);
     final layer = comp.getLayers().single;
-    layer.convertToSequenced();
     final clip = layer.getClips().single;
     final picture = comp.addSolidLayer();
     final bus = comp.addBusLayer();

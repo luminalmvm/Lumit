@@ -1180,17 +1180,8 @@ class Workspace extends ChangeNotifier {
   /// they came from after months of work would be absurd.
   bool firstRunDone = true;
 
-  /// Take the first-run screen's editing answer: whether the Retime graph
-  /// opens to speed, and whether video arrives as a Sequence layer. The two
-  /// move together here and separately in Settings: each card is a pair the
-  /// screen offers, not a mode the rest of the code reads. After Effects is
-  /// neither, Vegas is both (or the speed graph alone, by its tick), and
-  /// Premiere Pro or Resolve is Sequence layers alone. Marks the screen
-  /// answered, so it is asked exactly once.
-  void setEditingStyle(
-      {required bool speedGraph, required bool sequenceLayers}) {
+  void setEditingStyle({required bool speedGraph}) {
     interface.retimeOpensToSpeed = speedGraph;
-    interface.videoAsSequenceLayer = sequenceLayers;
     firstRunDone = true;
     settingsChanged();
   }

@@ -358,12 +358,6 @@ class InterfaceSettings {
   /// sub-frame precision a whole-frame clock face cannot show.
   bool retimeInSeconds;
 
-  /// Whether video footage and image sequences added to a comp arrive as a
-  /// one-clip Sequence layer rather than a Footage layer.
-  ///
-  /// Still images never do: there is nothing to cut in a single frame.
-  bool videoAsSequenceLayer;
-
   /// The Cut timeline's Ripple switch: a delete, a trim and a move carry
   /// everything after them along.
   bool cutAutoRipple;
@@ -641,7 +635,6 @@ class InterfaceSettings {
     this.transformInEffectControls = false,
     this.retimeOpensToSpeed = false,
     this.retimeInSeconds = false,
-    this.videoAsSequenceLayer = false,
     this.cutAutoRipple = false,
     this.cutAutoCrossfade = false,
     this.cutSpeedLines = false,
@@ -719,7 +712,6 @@ class InterfaceSettings {
         'transform_in_effect_controls': transformInEffectControls,
         'retime_opens_to_speed': retimeOpensToSpeed,
         'retime_in_seconds': retimeInSeconds,
-        'video_as_sequence_layer': videoAsSequenceLayer,
         'cut_auto_ripple': cutAutoRipple,
         'cut_auto_crossfade': cutAutoCrossfade,
         'cut_speed_lines': cutSpeedLines,
@@ -824,7 +816,6 @@ class InterfaceSettings {
         // Absent means off: the timecode readout is the new default, so a
         // settings file written before this field existed adopts it.
         retimeInSeconds: j['retime_in_seconds'] as bool? ?? false,
-        videoAsSequenceLayer: j['video_as_sequence_layer'] as bool? ?? false,
         cutAutoRipple: j['cut_auto_ripple'] as bool? ?? false,
         cutAutoCrossfade: j['cut_auto_crossfade'] as bool? ?? false,
         cutSpeedLines: j['cut_speed_lines'] as bool? ?? false,

@@ -976,10 +976,6 @@ pub enum Op {
         width: u32,
         height: u32,
     },
-    SetCompTimeline {
-        comp: Uuid,
-        timeline: bool,
-    },
     SetAutomaticDuration {
         comp: Uuid,
         fixed: Option<Duration>,
@@ -1125,9 +1121,7 @@ impl Op {
             Op::SetCompLighting { .. } => "Set lighting",
             Op::SetCompBlending { .. } => "Set blending",
             Op::SetSolidDef { .. } => "Edit solid",
-            Op::SetCompStart { .. }
-            | Op::SetAutomaticDuration { .. }
-            | Op::SetCompTimeline { .. } => "Composition settings",
+            Op::SetCompStart { .. } | Op::SetAutomaticDuration { .. } => "Composition settings",
             Op::SetCompMulticam { .. } => "Set multicam",
             Op::SetCompTemplate { .. } => "Edit controls",
             Op::SetCompTemplateData { .. } => "Link data",
@@ -2596,9 +2590,6 @@ fn apply_member(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
         // rollback is the one already written, so a command that reshapes a
         // whole comp adds no new way for the document to go wrong.
         Op::SetCompStart { comp, start } => comp_presentation::set_start(doc, *comp, *start),
-        Op::SetCompTimeline { comp, timeline } => {
-            comp_presentation::set_timeline(doc, *comp, *timeline)
-        }
         Op::SetCompMulticam { comp, multicam } => crate::multicam::set_mark(doc, *comp, multicam),
         Op::SetCompTemplate { comp, template } => {
             crate::template::set_template(doc, *comp, template)

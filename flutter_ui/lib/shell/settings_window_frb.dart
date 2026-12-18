@@ -2332,12 +2332,6 @@ class _SettingsWindowState extends State<_SettingsWindow> {
           _flag(t, 'settings-show-colour-mixing', l10n.settingsShowColourMixing,
               value: ui.workspace.showColourMixing,
               set: ui.workspace.setShowColourMixing),
-          _flag(t, 'settings-video-as-sequence',
-              l10n.settingsVideoArrivesAsASequence,
-              value: settings.videoAsSequenceLayer, set: (on) {
-            settings.videoAsSequenceLayer = on;
-            changed();
-          }),
           // What a recording with the game on one audio stream and the
           // microphone on another becomes when it is placed. A layer can be
           // split or merged afterwards whichever this says.

@@ -4261,67 +4261,6 @@ impl LayerReference {
         }
     }
 
-    /// Turn a Sequence layer back into a plain Footage layer.
-    ///
-    /// The way out of the clip-editing surface, and it must exist: converting
-    /// in is offered to anyone, so a user who tries it has to be able to
-    /// change their mind.
-    ///
-    /// **It keeps the first clip's source and its trim, and nothing else.**
-    /// The cuts, the gaps and the per-clip ramps have no home on a layer that
-    /// holds one uncut piece of footage, and inventing somewhere to put them
-    /// would be worse than saying plainly that they go. A row of several clips
-    /// is refused outright rather than silently losing all but one: the user
-    /// can delete the clips they do not want first, which is a decision only
-    /// they can make.
-    #[frb(sync)]
-    pub fn convert_from_sequenced(&self) -> Result<(), BridgeError> {
-        use lumit_core::model::LayerKind;
-
-        let layer = self.item()?;
-        let LayerKind::Sequence { clips } = &layer.kind else {
-            return Err(BridgeError::NotSequence);
-        };
-        let [clip] = clips.as_slice() else {
-            return Err(BridgeError::ManyClips);
-        };
-        let lumit_core::sequence::ClipSource::Footage(item) = clip.source else {
-            return Err(BridgeError::NotFootage);
-        };
-        let comp = self.composition()?;
-        let index = comp
-            .layers
-            .iter()
-            .position(|l| l.id == self.layer_id)
-            .ok_or(BridgeError::InvalidLayer)?;
-
-        let mut converted = layer.clone();
-        converted.kind = LayerKind::Footage { item };
-        converted.audio_streams = clip.audio_streams.clone();
-        // A clip whose sound was detached is heard from that other clip, so
-        // the layer it becomes stays as quiet as it was.
-        converted.switches.audible &= clip.audible;
-        converted.interpolation = clip.interpolation.clone();
-        // The clip's own map becomes the layer's, which is exact: the clip
-        // spans the whole layer, so clip time and layer time are the same
-        // clock (they are the same kind of map, so nothing converts).
-        converted.retime = clip.retime.clone();
-
-        self.commit(lumit_core::ops::Op::Batch {
-            ops: vec![
-                lumit_core::ops::Op::RemoveLayer {
-                    comp: self.comp_id,
-                    layer: self.layer_id,
-                },
-                lumit_core::ops::Op::AddLayer {
-                    comp: self.comp_id,
-                    index,
-                    layer: Box::new(converted),
-                },
-            ],
-        })
-    }
-
     /// The shape of this Sequence layer — where its cuts fall and how each
     /// piece is ramped — as text, for [`Self::paste_sequence_shape`].
     ///
@@ -4435,46 +4374,6 @@ impl LayerReference {
         let (mut clips, index, _) = self.clip_under(frame)?;
         clips.remove(index);
         self.commit_clips(clips)
-    }
-
-    /// Turn a Footage layer into a Sequence layer holding one clip of what the
-    /// layer is showing - the way into the clip-editing surface.
-    ///
-    /// Remove-then-add at the same index rather than an in-place kind change,
-    /// because a layer's kind is not something any single op edits; the batch
-    /// makes it one undo step. Only footage converts.
-    ///
-    /// **The conversion keeps the sound.** The clip is placed at the layer's
-    /// own in point with its trim the same distance into the source, so a
-    /// layer that has been trimmed or slid converts to the same seconds of the
-    /// same file at the same moment on the comp's clock and the mixer builds
-    /// the job it built before. A **retimed** layer is refused
-    /// ([`BridgeError::RetimedLayer`]): a retimed clip is silent (docs/09 §7),
-    /// so converting one would take its sound away.
-    #[frb(sync)]
-    pub fn convert_to_sequenced(&self) -> Result<(), BridgeError> {
-        let layer = self.item()?;
-        let comp = self.composition()?;
-        let index = comp
-            .layers
-            .iter()
-            .position(|l| l.id == self.layer_id)
-            .ok_or(BridgeError::InvalidLayer)?;
-        let converted = sequenced(&layer)?;
-
-        self.commit(lumit_core::ops::Op::Batch {
-            ops: vec![
-                lumit_core::ops::Op::RemoveLayer {
-                    comp: self.comp_id,
-                    layer: self.layer_id,
-                },
-                lumit_core::ops::Op::AddLayer {
-                    comp: self.comp_id,
-                    index,
-                    layer: Box::new(converted),
-                },
-            ],
-        })
     }
 
     /// The adjustment switch: set this layer's own picture aside and
@@ -5075,7 +4974,7 @@ impl LayerReference {
         multiwave: bool,
     ) -> Result<BridgeAudioPeaks, BridgeError> {
         let layer = self.item()?;
-        let lumit_core::model::LayerKind::Footage { item, .. } = layer.kind else {
+        let Some(item) = layer.single_footage() else {
             return Ok(BridgeAudioPeaks::empty());
         };
 
@@ -5185,7 +5084,7 @@ impl LayerReference {
         columns: u32,
     ) -> Result<BridgeSpectrogram, BridgeError> {
         let layer = self.item()?;
-        let lumit_core::model::LayerKind::Footage { item, .. } = layer.kind else {
+        let Some(item) = layer.single_footage() else {
             return Ok(BridgeSpectrogram::empty());
         };
 
@@ -5818,10 +5717,7 @@ impl LayerReference {
     #[cfg(feature = "media")]
     fn exr_path(&self) -> Option<std::path::PathBuf> {
         let layer = self.item().ok()?;
-        let item = match &layer.kind {
-            lumit_core::model::LayerKind::Footage { item } => *item,
-            _ => return None,
-        };
+        let item = layer.single_footage()?;
         let proj = self.project().ok()?;
         let proj = proj.read().ok()?;
         let doc = proj.store.snapshot();
@@ -6631,26 +6527,6 @@ pub struct BridgeRevealGroups {
     /// Whether anything qualified at all. The panel leaves the layer's own
     /// twirl shut when nothing did, rather than opening onto an empty list.
     pub any: bool,
-}
-
-/// A Footage layer as the Sequence layer [`LayerReference::convert_to_sequenced`]
-/// makes of it: the same id, holding one clip of what the layer is showing.
-///
-/// The clip is placed at the layer's own in point with its trim the same
-/// distance into the source, so a layer that has been trimmed or slid converts
-/// to the same seconds of the same file at the same moment on the comp's clock
-/// and the mixer builds the job it built before. A **retimed** layer is refused
-/// ([`BridgeError::RetimedLayer`]): a retimed clip is silent (docs/09 §7), so
-/// converting one would take its sound away.
-#[frb(ignore)]
-pub(crate) fn sequenced(layer: &Layer) -> Result<Layer, BridgeError> {
-    if !matches!(layer.kind, lumit_core::model::LayerKind::Footage { .. }) {
-        return Err(BridgeError::NotFootage);
-    }
-    if layer.retime.is_some() {
-        return Err(BridgeError::RetimedLayer);
-    }
-    crate::editorial_placement::layer(layer)?.ok_or(BridgeError::NotConvertible)
 }
 
 /// The row after a clip has been put down on it.

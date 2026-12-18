@@ -58,8 +58,7 @@ imported from **Settings ▸ General ▸ After Effects presets**. See
 
 Choosing **Vegas** under **Shortcuts** on the first run loads the **Vegas** preset from
 [Settings ▸ Shortcuts](/use/settings/), opens the Retime graph to speed, and turns on
-Vegas's clip drags and **Auto crossfade**. Choosing the **Cut** workspace as well makes
-video arrive as a Sequence layer.
+Vegas's clip drags and **Auto crossfade**.
 
 ## Premiere Pro or Resolve to Lumit
 
@@ -74,7 +73,7 @@ video arrive as a Sequence layer.
 | Ripple, roll, slip, slide | The same four edits, on the Cut timeline |
 
 Choosing the **Cut** workspace on the first run opens the Project panel, the Viewer with
-its source view, and the Cut timeline, and makes footage arrive on Sequence layers. See
+its source view, and the NLE timeline. See
 [Cutting](/use/cutting/).
 
 The next step is your [first composition](/start/first-composition/).

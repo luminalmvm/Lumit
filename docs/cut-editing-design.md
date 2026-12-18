@@ -40,7 +40,11 @@ Lumit already defines a workspace as an arrangement of panels. A layer's effect 
 
 ## Timeline and composition
 
-**New timeline** opens Cut with a picture track and a sound track. **New composition** opens Edit with an empty layer stack. Both create a composition. **Show as timeline** changes its presentation in Project. A main edit, alternate cut or reusable shot can use the same tools, timing and export settings in any workspace.
+**New composition** offers starter video and audio tracks and opens Cut when selected. Duration follows content by default with starter tracks and can be set independently. Project shows one composition identity. **Nest in new composition** creates a parent with a live placement.
+
+A new timed media layer owns a Sequence from the first placement, including silent video and audio alone. The layer owns compositing and routing. The clip owns its source clock, links and clip effects. Having one clip never permits collapsing those two sets of properties into one.
+
+Existing Footage layers, stills and unprobed sources can still have a direct source. Read their placement through the shared projection and commit changes through the row edit path. Opening a project, switching workspaces and changing selection must leave the document untouched. A file-level lookup may read the single source in either representation. Sampling time or replacing a source needs the actual placement, including its trim and Retime.
 
 Opening another workspace carries the current selection and time. It never implicitly wraps a shot, converts a graph into layers, or writes a second copy of the edit. The editor chooses when several elements should become one source. A timeline starting preset is cheap to change later. A second project-item type with its own time, undo and export rules would put that decision into every future feature and every project file.
 

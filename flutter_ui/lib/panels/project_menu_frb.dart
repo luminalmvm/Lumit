@@ -45,7 +45,6 @@ enum _ProjectMenuAction {
   revealInComp,
   newCompFromSelection,
   timelineFromComp,
-  showAsTimeline,
   newMulticam,
   multicam,
   openInSource,
@@ -399,8 +398,6 @@ Future<void> showProjectMenuFrb({
             if (isComp) ...[
               row(_ProjectMenuAction.open, l10n.projectOpen,
                   key: 'open', enabled: !several),
-              row(_ProjectMenuAction.showAsTimeline, l10n.showAsTimeline,
-                  key: 'show-as-timeline', enabled: !several, ticked: kind?.timeline ?? false),
               row(_ProjectMenuAction.timelineFromComp, l10n.cutTimelineFromSource,
                   key: 'timeline-from-comp', enabled: !several),
               row(_ProjectMenuAction.compSettings,
@@ -706,12 +703,6 @@ Future<void> showProjectMenuFrb({
       onLocalEdit();
     case _ProjectMenuAction.revealInComp:
       revealInComposition(ui, item);
-    case _ProjectMenuAction.showAsTimeline:
-      if (item case ItemReference_Composition(:final field0)) {
-        field0.showAsTimeline(timeline: !(kind?.timeline ?? false));
-        context.read<LumitState>().refreshCompositionKinds();
-        onLocalEdit();
-      }
     case _ProjectMenuAction.timelineFromComp:
       if (item case ItemReference_Composition(:final field0)) {
         final app = context.read<LumitState>();

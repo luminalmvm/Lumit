@@ -670,7 +670,6 @@ Widget projectPreviewCard(
   /// card's type word cannot read off the item itself. From the panel's cache,
   /// for the reason the name is.
   bool nodeGraph = false,
-  bool timeline = false,
 
   ValueChanged<Offset>? onMenu,
 
@@ -688,7 +687,6 @@ Widget projectPreviewCard(
         ),
         padding: const EdgeInsets.all(_previewPad),
         child: _previewContent(t, item, name, missing, thumb, info, nodeGraph,
-            timeline: timeline,
             tint: tint,
             icon: icon,
             uses: uses,
@@ -708,7 +706,6 @@ Widget _previewContent(
   ui.Image? image,
   BridgeMediaInfo? info,
   bool nodeGraph, {
-  required bool timeline,
   required Color tint,
   required LumitIcon icon,
   int? uses,
@@ -721,7 +718,7 @@ Widget _previewContent(
   final type = switch (item) {
     ItemReference_Footage() => l10n.projectTypeFootage,
     ItemReference_Folder() => l10n.projectTypeFolder,
-    ItemReference_Composition() => timeline ? l10n.panelTimeline : nodeGraph
+    ItemReference_Composition() => nodeGraph
         ? l10n.projectTypeNodeGraph
         : l10n.projectTypeComposition,
     ItemReference_Solid() => l10n.projectTypeSolid,

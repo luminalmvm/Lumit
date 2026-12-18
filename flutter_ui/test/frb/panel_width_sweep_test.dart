@@ -135,7 +135,7 @@ void main() {
       final layer = comp.addSolidLayer();
       layer.addEffect(name: 'blur');
       final clip = p.state.project!.importFootage(path: 'C:/clips/shot.mov');
-      comp.addFootageLayer(footage: clip, asSequence: false);
+      comp.addFootageLayer(footage: clip);
       p.uiState
         ..setSelectedComp(comp)
         ..selectedLayer.value = layer;

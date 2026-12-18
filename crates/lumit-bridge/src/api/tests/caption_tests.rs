@@ -62,7 +62,7 @@ fn captions_from_a_transcript_edit_and_write_out() {
             ],
         })
         .expect("transcribed");
-    comp.add_footage_layer(&footage, false, None, None)
+    comp.add_footage_layer(&footage, None, None)
         .expect("placed");
     let source = comp.get_layers().expect("layers").remove(0);
     assert_eq!(source.heard_items().expect("heard").len(), 1);

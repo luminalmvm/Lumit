@@ -11,20 +11,17 @@ import 'package:uuid/uuid.dart';
 
 class BridgeCompositionKind {
   final UuidValue id;
-  final bool timeline;
   final bool nodeGraph;
   final bool multicam;
 
   const BridgeCompositionKind({
     required this.id,
-    required this.timeline,
     required this.nodeGraph,
     required this.multicam,
   });
 
   @override
-  int get hashCode =>
-      id.hashCode ^ timeline.hashCode ^ nodeGraph.hashCode ^ multicam.hashCode;
+  int get hashCode => id.hashCode ^ nodeGraph.hashCode ^ multicam.hashCode;
 
   @override
   bool operator ==(Object other) =>
@@ -32,7 +29,6 @@ class BridgeCompositionKind {
       other is BridgeCompositionKind &&
           runtimeType == other.runtimeType &&
           id == other.id &&
-          timeline == other.timeline &&
           nodeGraph == other.nodeGraph &&
           multicam == other.multicam;
 }

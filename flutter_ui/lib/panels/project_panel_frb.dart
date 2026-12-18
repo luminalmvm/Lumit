@@ -1431,7 +1431,6 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
         label: _labels[id] ??= _labelOf(item),
         inherited: row.inherited,
         nodeGraph: kind?.nodeGraph ?? false,
-        timeline: kind?.timeline ?? false,
         multicam: kind?.multicam ?? false,
         model: _models[id] ??= _isModel(item),
         inUse: _used.contains(id),
@@ -1683,13 +1682,11 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
     final fallback = projectDefaultLabel(item, audio: audio);
     final kind = context.read<LumitState>().compositionKinds[id];
     final nodeGraph = kind?.nodeGraph ?? false;
-    final timeline = kind?.timeline ?? false;
     return projectPreviewCard(
       t,
       item: item,
       name: _names[id] ??= _nameOf(item),
       nodeGraph: nodeGraph,
-      timeline: timeline,
       missing: missing,
       thumb: picture,
       info: info,
@@ -1706,7 +1703,7 @@ class _ProjectPanelFrbState extends State<ProjectPanelFrb>
                 : LumitIcon.footage,
         ItemReference_Folder() => LumitIcon.folder,
         ItemReference_Composition() =>
-          timeline ? LumitIcon.sequence : nodeGraph ? LumitIcon.nodes : LumitIcon.comp,
+          nodeGraph ? LumitIcon.nodes : LumitIcon.comp,
         ItemReference_Solid() => LumitIcon.solid,
       },
       uses: uses,

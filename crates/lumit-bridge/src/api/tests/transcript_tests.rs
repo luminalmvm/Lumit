@@ -79,7 +79,7 @@ fn spoken_pair() -> Result<
         .into_iter()
         .find(|row| row.id() != picture.id())
         .ok_or(BridgeError::InvalidLayer)?;
-    audio.convert_to_sequenced()?;
+    super::materialize(&audio)?;
     let mut heard = clips(&picture);
     for clip in &mut heard {
         clip.id = Uuid::now_v7();

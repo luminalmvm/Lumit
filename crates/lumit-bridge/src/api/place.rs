@@ -31,8 +31,6 @@ pub struct BridgeLayerPlacement {
     pub arrival: Option<BridgeStreamsArrival>,
     pub light_names: Option<Vec<String>>,
     #[frb(default = false)]
-    pub as_sequence: bool,
-    #[frb(default = false)]
     pub end_to_end: bool,
     #[frb(default = false)]
     pub audio_only: bool,
@@ -71,7 +69,6 @@ impl CompositionReference {
             position,
             arrival,
             light_names,
-            as_sequence,
             end_to_end,
             audio_only,
         } = placement;
@@ -114,7 +111,6 @@ impl CompositionReference {
                         &doc,
                         comp,
                         item.id(),
-                        as_sequence,
                         audio_only,
                         arrival,
                     )?;

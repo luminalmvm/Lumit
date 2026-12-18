@@ -36,6 +36,7 @@ import 'package:lumit_flutter/src/rust/api/effect.dart'
     show BridgeKeyframe, BridgeScalar, BridgeScalar_Static;
 import 'package:lumit_flutter/src/rust/api/footage.dart';
 import 'package:lumit_flutter/src/rust/api/keymap.dart';
+import 'package:lumit_flutter/panels/timeline_capabilities.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/project_item.dart';
 import 'package:lumit_flutter/src/rust/api/solid.dart';
@@ -3293,17 +3294,6 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
       _afterWrite();
     }
 
-    void convert(void Function() to) {
-      try {
-        to();
-      } catch (_) {
-        // A locked layer refuses, and quietly.
-      }
-      _afterCut(BridgeCutResult.done);
-    }
-
-    final isFootage = info.kind == BridgeLayerKind.footage;
-    final isSequence = info.kind == BridgeLayerKind.sequence;
     final frame = ui?.playheadFrame.value ?? 0;
     final opacity = info.transform.opacity;
     final level = opacity is BridgeScalar_Static
@@ -3326,14 +3316,6 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
           _row(close, 'ctl-head-rename', l10n.rename,
               () => _startRename(track),
               action: 'layer.rename', ticked: false),
-          if (isFootage)
-            _row(close, 'ctl-head-to-sequence', l10n.menuConvertToSequenceLayer,
-                () => convert(layer.convertToSequenced),
-                ticked: false),
-          if (isSequence)
-            _row(close, 'ctl-head-to-footage', l10n.menuConvertToFootageLayer,
-                () => convert(layer.convertFromSequenced),
-                ticked: false),
           if (ui != null && comp != null)
             ..._syncAngleRows(close, ui, comp, track),
           const MenuDivider(),

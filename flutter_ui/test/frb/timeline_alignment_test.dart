@@ -14,6 +14,7 @@
 // it; a test that names `_Outline`, `_vOutline`, or "the second scroll view"
 // would only be measuring today's implementation.
 
+import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:flutter/gestures.dart';
@@ -179,9 +180,9 @@ void main() {
         (tester) async {
       final p = withComp();
       final below = p.comp.addSolidLayer();
-      final footage = p.state.project!.importFootage(path: 'clips/shot.mov');
-      p.comp.addFootageLayer(footage: footage, asSequence: false);
-      final seq = p.comp.getLayers().first..convertToSequenced();
+      final footage = p.state.project!.importFootage(path: File('../web/src/assets/projects/stack.mp4').absolute.path);
+      p.comp.addFootageLayer(footage: footage);
+      final seq = p.comp.getLayers().first;
       final above = p.comp.addSolidLayer();
       p.uiState.model.refresh();
       await mount(tester, p);

@@ -57,10 +57,9 @@ Future<void> main() async {
   final card = project.importFootage(path: '$fixtures/Title card.mp4');
 
   comp.addFootageLayer(
-      footage: project.importFootage(path: '$fixtures/Music.wav'),
-      asSequence: false);
-  comp.addFootageLayer(footage: card, asSequence: false);
-  comp.addFootageLayer(footage: gameplay, asSequence: true);
+      footage: project.importFootage(path: '$fixtures/Music.wav'));
+  comp.addFootageLayer(footage: card);
+  comp.addFootageLayer(footage: gameplay);
   final title = comp.addTextLayer();
   title.setText(
     document: const BridgeTextDocument(style: plainTextStyle, paragraph: plainParagraphStyle, animators: [], pathOffset: BridgeScalar.static_(0), 

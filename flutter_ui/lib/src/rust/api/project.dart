@@ -863,11 +863,6 @@ class ProjectReference {
         that: this,
       );
 
-  String nextTimelineName() =>
-      BridgeLib.instance.api.crateApiProjectProjectReferenceNextTimelineName(
-        that: this,
-      );
-
   /// Note that the project is being left on purpose, for the application
   /// quitting. Closing or replacing a project notes it by itself.
   void noteCleanExit() =>

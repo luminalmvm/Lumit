@@ -579,7 +579,6 @@ impl Host for Headless {
             comp,
             item,
             false,
-            false,
             BridgeStreamsArrival::First,
         )
         .map_err(|e| match e {

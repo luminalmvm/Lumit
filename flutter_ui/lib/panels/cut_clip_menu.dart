@@ -612,11 +612,6 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     try {
       streams = track.entry.layer.clipAudioStreams(clip: clip.id);
     } catch (_) {}
-    final canDetach = track.kind == CutTrackKind.picture &&
-        !clip.retimed &&
-        !clip.sourceIsComp &&
-        clip.solid == null && !clip.sourceIsAdjustment;
-
     final heardPicks = [
       for (final pick in cutPicked)
         if (cutTrackOf[pick] case final at?)
@@ -676,7 +671,7 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
                     then: afterLevel)
                 : null,
           ),
-          if (canDetach && heard && clip.audible)
+          if (track.entry.info.canDetachClip(clip))
             _cell(close, 'ctl-menu-detach-audio', l10n.cutDetachAudio,
                 () => _detachSound(comp)),
           // A file with several audio streams: which of them this clip plays,

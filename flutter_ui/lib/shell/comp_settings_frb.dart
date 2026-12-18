@@ -248,14 +248,7 @@ Future<CompositionReference?> showNewCompositionFrb({
   required ProjectReference project,
   List<FootageReference> footage = const [],
 
-  /// Settings ▸ Interface ▸ Editing ▸ *Video arrives as a Sequence layer*,
-  /// forwarded to the engine for each item placed below. Taken as an argument
-  /// rather than read from the workspace here, because this file is a dialog
-  /// and knows nothing about where settings live.
-  bool asSequence = false,
-
-  /// The setting beside it, *Several audio streams arrive as*, forwarded the
-  /// same way and for the same reason.
+  ValueChanged<bool>? onStartInCut,
   BridgeStreamsArrival? arrival,
 
   bool endToEnd = false,
@@ -375,13 +368,13 @@ Future<CompositionReference?> showNewCompositionFrb({
           placed = comp.placeItems(
             items: layers,
             placement: BridgeLayerPlacement(
-              asSequence: asSequence,
               arrival: arrival,
               endToEnd: endToEnd,
               lightNames: modelLightNames(),
             ),
           );
         });
+        onStartInCut?.call(withTracks);
         close(comp);
       },
       onCancel: () => close(null),

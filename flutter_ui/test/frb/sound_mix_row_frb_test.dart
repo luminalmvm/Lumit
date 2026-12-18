@@ -27,7 +27,7 @@ void main() {
     p.uiState.setSelectedComp(comp);
     comp.addSolidLayer();
     final wav = p.state.project!.importFootage(path: _toneWavFile());
-    comp.addFootageLayer(footage: wav, asSequence: false);
+    comp.addFootageLayer(footage: wav);
     final music = [
       for (final layer in comp.getLayers())
         if (layer.getKind() == BridgeLayerKind.audio)

@@ -1,4 +1,5 @@
 
+import 'dart:io';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
@@ -264,8 +265,14 @@ void main() {
       await tester.pump();
       expect(p.uiState.playing.value, isTrue);
 
-      await tester.drag(
-          find.byKey(const ValueKey('tl-ruler')), const Offset(120, 0));
+      final ruler = tester.getRect(find.byKey(const ValueKey('tl-ruler')));
+      final drag = await tester.startGesture(
+          ruler.topLeft + Offset(60, ruler.height / 4),
+          kind: PointerDeviceKind.mouse);
+      await tester.pump(const Duration(milliseconds: 120));
+      await drag.moveBy(const Offset(120, 0));
+      await tester.pump();
+      await drag.up();
       await tester.pumpAndSettle();
 
       expect(p.uiState.playing.value, isFalse,
@@ -285,8 +292,14 @@ void main() {
       await mount(tester, p);
 
       await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
-      await tester.drag(
-          find.byKey(const ValueKey('tl-ruler')), const Offset(120, 0));
+      final ruler = tester.getRect(find.byKey(const ValueKey('tl-ruler')));
+      final drag = await tester.startGesture(
+          ruler.topLeft + Offset(60, ruler.height / 4),
+          kind: PointerDeviceKind.mouse);
+      await tester.pump(const Duration(milliseconds: 120));
+      await drag.moveBy(const Offset(120, 0));
+      await tester.pump();
+      await drag.up();
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pumpAndSettle();
 
@@ -346,9 +359,8 @@ void main() {
     /// stack, so it is always the first — which lets a test put something
     /// underneath it first.
     Future<LayerReference> sequencedLayer(dynamic p) async {
-      final footage = p.state.project!.importFootage(path: 'C:/clips/shot.mov');
-      p.comp.addFootageLayer(footage: footage, asSequence: false);
-      p.comp.getLayers().first.convertToSequenced();
+      final footage = p.state.project!.importFootage(path: File('../web/src/assets/projects/stack.mp4').absolute.path);
+      p.comp.addFootageLayer(footage: footage);
       return p.comp.getLayers().first as LayerReference;
     }
 
@@ -438,10 +450,8 @@ void main() {
     testWidgets('the razor cuts a sequence clip at its latched marker',
         (tester) async {
       final p = withComp();
-      final footage = p.state.project!.importFootage(path: 'C:/clips/shot.mov');
-      p.comp.addFootageLayer(footage: footage, asSequence: false);
-      final layer = p.comp.getLayers().single;
-      layer.convertToSequenced();
+      final footage = p.state.project!.importFootage(path: File('../web/src/assets/projects/stack.mp4').absolute.path);
+      p.comp.addFootageLayer(footage: footage);
       final sequenced = p.comp.getLayers().single;
       expect(sequenced.getClips(), hasLength(1));
 

@@ -75,17 +75,15 @@ Future<void> main() async {
   for (final file in ['Music.wav']) {
     comp.addFootageLayer(
       footage: project.importFootage(path: '$fixtures/$file'),
-      asSequence: false,
     );
   }
   comp.addSolidLayer();
   for (final file in ['Gameplay.mp4', 'Title card.mp4']) {
     comp.addFootageLayer(
       footage: project.importFootage(path: '$fixtures/$file'),
-      asSequence: false,
     );
   }
-  comp.addFootageLayer(footage: logoItem, asSequence: false);
+  comp.addFootageLayer(footage: logoItem);
   final title = comp.addTextLayer();
   title.setText(
     document: const BridgeTextDocument(style: plainTextStyle, paragraph: plainParagraphStyle, animators: [], pathOffset: BridgeScalar.static_(0), 

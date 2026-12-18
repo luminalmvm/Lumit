@@ -357,18 +357,6 @@ impl CompositionReference {
     /// A video marked with In and Out on the source side brings only that
     /// stretch, its In on the composition's start.
     ///
-    /// `as_sequence` is Settings ▸ Interface ▸ Editing ▸ *Video arrives as a
-    /// Sequence layer*, forwarded by the frontend. On, media that
-    /// **runs** — a video stream longer than a single frame — arrives as a
-    /// one-clip Sequence layer, ready to be cut on its own row; a still image
-    /// never does, because there is nothing in one frame to cut. Off, and for
-    /// stills either way, this is the plain Footage layer it always was.
-    ///
-    /// It is one call rather than "add, then convert" so the choice is one
-    /// undo step and one funnel: every route into a comp — a drop, a
-    /// double-click, a menu — comes through here and cannot disagree with the
-    /// others about what a video import becomes.
-    ///
     /// `arrival` is the setting beside it, *Several audio streams arrive as*:
     /// what a file with more than one audio stream becomes. Left out, it is
     /// the first stream on the one layer, as a file with one stream arrives.
@@ -378,11 +366,10 @@ impl CompositionReference {
     pub fn add_footage_layer(
         &self,
         footage: &FootageReference,
-        as_sequence: bool,
         row: Option<u32>,
         arrival: Option<crate::api::streams::BridgeStreamsArrival>,
     ) -> Result<(), BridgeError> {
-        self.place_footage(footage, as_sequence, false, row, arrival)
+        self.place_footage(footage, false, row, arrival)
     }
 
     /// Add **the sound of** this footage item as its own layer: an
@@ -402,14 +389,13 @@ impl CompositionReference {
         footage: &FootageReference,
         arrival: Option<crate::api::streams::BridgeStreamsArrival>,
     ) -> Result<(), BridgeError> {
-        self.place_footage(footage, false, true, None, arrival)
+        self.place_footage(footage, true, None, arrival)
     }
 
     #[frb(ignore)]
     fn place_footage(
         &self,
         footage: &FootageReference,
-        as_sequence: bool,
         audio_only: bool,
         row: Option<u32>,
         arrival: Option<crate::api::streams::BridgeStreamsArrival>,
@@ -419,7 +405,6 @@ impl CompositionReference {
                 footage.clone(),
             )],
             crate::api::place::BridgeLayerPlacement {
-                as_sequence,
                 audio_only,
                 row,
                 arrival,
@@ -438,7 +423,6 @@ impl CompositionReference {
         doc: &'a lumit_core::model::Document,
         comp: &lumit_core::model::Composition,
         item: Uuid,
-        as_sequence: bool,
         audio_only: bool,
         arrival: crate::api::streams::BridgeStreamsArrival,
     ) -> Result<(lumit_core::model::Layer, Vec<lumit_core::model::Layer>), BridgeError> {
@@ -489,7 +473,7 @@ impl CompositionReference {
         // A stream on a row of its own is the same stretch of the file
         // as the picture, so the two are linked as a cut's are.
         let link = (!rest.is_empty()).then(Uuid::now_v7);
-        let sequenced = link.is_some() || as_sequence && !audio_only && runs;
+        let sequenced = runs || !streams.is_empty();
         let clip_of = |plays: &lumit_core::model::AudioStreams| {
             let mut clip = Clip::new(ClipSource::Footage(item), source_in, source_out, zero, out);
             clip.audio_streams = plays.clone();

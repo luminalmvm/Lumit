@@ -72,7 +72,7 @@ void main() {
     final comp = project.newTimeline(name: 'Mix');
     final sound = project.importFootage(path: toneWavFile());
     final empty = comp.getLayers().toSet();
-    comp.addFootageLayer(footage: sound, asSequence: false);
+    comp.addFootageLayer(footage: sound);
     final audio = comp.getLayers().singleWhere((l) => !empty.contains(l));
     final first = comp.timeOfFrame(frame: 200);
     final last = comp.timeOfFrame(frame: 220);
@@ -217,7 +217,7 @@ void main() {
       final ui = session.uiState, project = session.state.project!;
       final comp = project.newComposition(name: 'Programme');
       final file = File('../web/src/assets/projects/stack.mp4').absolute;
-      comp.addFootageLayer(footage: project.importFootage(path: file.path), asSequence: true);
+      comp.addFootageLayer(footage: project.importFootage(path: file.path));
       final layer = comp.getLayers().single;
       layer.cutClipAt(frame: 80);
       layer.cutClipAt(frame: 40);
@@ -508,12 +508,12 @@ void main() {
     final ui = session.uiState, project = session.state.project!;
     final comp = project.newComposition(name: 'Programme');
     final file = File('../web/src/assets/projects/stack.mp4').absolute;
-    comp.addFootageLayer(footage: project.importFootage(path: file.path), asSequence: true);
+    comp.addFootageLayer(footage: project.importFootage(path: file.path));
     final layer = comp.getLayers().single;
     final layerId = layer.internallayerId;
     layer.cutClipAt(frame: 40);
     final first = layer.getClips().first, last = layer.getClips().last;
-    comp.addFootageLayer(footage: project.importFootage(path: file.path), asSequence: true);
+    comp.addFootageLayer(footage: project.importFootage(path: file.path));
     final otherLayer = comp.getLayers().firstWhere((l) => l != layer);
     final otherClip = otherLayer.getClips().single;
     otherLayer.addClipEffect(clip: otherClip.id, name: 'blur');
@@ -688,8 +688,9 @@ void main() {
     try {
       var comp = project.newComposition(name: 'Programme');
       final file = File('../web/src/assets/projects/stack.mp4').absolute;
-      comp.addFootageLayer(
-          footage: project.importFootage(path: file.path), asSequence: false);
+      final media = project.importFootage(path: '${file.path}.offline.mov');
+      comp.addFootageLayer(footage: media);
+      media.relink(path: file.path);
       var layer = comp.getLayers().single;
       final layerId = layer.internallayerId;
       layer.setSpan(
@@ -784,8 +785,9 @@ void main() {
           project = session.state.project!;
       final comp = project.newComposition(name: 'Programme');
       final file = File('../web/src/assets/projects/stack.mp4').absolute;
-      comp.addFootageLayer(
-          footage: project.importFootage(path: file.path), asSequence: false);
+      final media = project.importFootage(path: '${file.path}.offline.mov');
+      comp.addFootageLayer(footage: media);
+      media.relink(path: file.path);
       final layer = comp.getLayers().single;
       layer.setSpan(
           span: BridgeSpan(
@@ -1494,15 +1496,8 @@ void main() {
       BridgeLayerEntry rowFor(LayerReference row) =>
           comp.getModel().layers.firstWhere((entry) => entry.layer == row);
       final stable = rowFor(original).cutInfo!.clips.single.id;
-      comp.showAsTimeline(timeline: true);
-      bool shownAsTimeline() => project!.compositionKinds().firstWhere((k) => k.id == comp.internalid).timeline;
-      expect(shownAsTimeline(), isTrue);
-      project.undo();
-      expect(shownAsTimeline(), isFalse);
-      project.redo();
       project = await reopen(project);
       comp = programmeOf(project);
-      expect(shownAsTimeline(), isTrue);
       final native =
           comp.getLayers().firstWhere((r) => r.internallayerId == nativeId);
       final fromProject =

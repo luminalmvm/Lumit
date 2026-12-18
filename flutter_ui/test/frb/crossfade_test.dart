@@ -24,8 +24,8 @@ void main() {
     final comp = p.state.project!.newComposition(name: 'Montage');
     p.uiState.setSelectedComp(comp);
     final footage = p.state.project!.importFootage(path: 'C:/clips/shot.mov');
-    comp.addFootageLayer(footage: footage, asSequence: false);
-    final layer = comp.getLayers().first..convertToSequenced();
+    comp.addFootageLayer(footage: footage);
+    final layer = comp.getLayers().first;
     layer.cutClipAt(frame: 40);
     p.uiState.model.refresh();
 

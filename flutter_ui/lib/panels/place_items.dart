@@ -26,7 +26,6 @@ List<LayerReference> placeItems(
         row: row,
         startFrame: frame ?? ui.playheadFrame.value,
         position: position,
-        asSequence: ui.workspace.interface.videoAsSequenceLayer,
         arrival: ui.streamsArrival,
         lightNames: modelLightNames(),
         endToEnd: endToEnd,

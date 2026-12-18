@@ -15,7 +15,6 @@ class BridgeLayerPlacement {
   final (double, double)? position;
   final BridgeStreamsArrival? arrival;
   final List<String>? lightNames;
-  final bool asSequence;
   final bool endToEnd;
   final bool audioOnly;
 
@@ -25,7 +24,6 @@ class BridgeLayerPlacement {
     this.position,
     this.arrival,
     this.lightNames,
-    this.asSequence = false,
     this.endToEnd = false,
     this.audioOnly = false,
   });
@@ -40,7 +38,6 @@ class BridgeLayerPlacement {
       position.hashCode ^
       arrival.hashCode ^
       lightNames.hashCode ^
-      asSequence.hashCode ^
       endToEnd.hashCode ^
       audioOnly.hashCode;
 
@@ -54,7 +51,6 @@ class BridgeLayerPlacement {
           position == other.position &&
           arrival == other.arrival &&
           lightNames == other.lightNames &&
-          asSequence == other.asSequence &&
           endToEnd == other.endToEnd &&
           audioOnly == other.audioOnly;
 }

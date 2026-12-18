@@ -45,6 +45,7 @@ import 'package:lumit_flutter/src/rust/api/cache.dart'
         diskCacheStats,
         vramCacheStats;
 import 'package:lumit_flutter/src/rust/api/effect.dart';
+import 'package:lumit_flutter/panels/timeline_capabilities.dart';
 import 'package:lumit_flutter/src/rust/api/layer.dart';
 import 'package:lumit_flutter/src/rust/api/mixer.dart' show BridgeLoudnessTarget;
 import 'package:lumit_flutter/src/rust/api/project.dart';
@@ -105,6 +106,7 @@ import '../panels/retime_commands.dart'
     show
         askToRamp,
         canFreezeAt,
+        canRetime,
         holdHere,
         retimeClips,
         retimeTargets,
@@ -1391,6 +1393,7 @@ List<MenuSection> lumitMenus(
   } catch (_) {}
   final comp = ui.selectedComp;
   final layer = ui.selectedLayer.value;
+  final timingLayer = layer == null ? null : ui.model.byId(layer.internallayerId);
   final timingClips = retimeClips(ui);
   final timingOff = timingClips.any((item) => !item.clip.retimed);
   final layers = ui.selectedLayers.value;
@@ -1883,8 +1886,8 @@ List<MenuSection> lumitMenus(
               newRow(l10n.menuAdjustment, 'layer.new.adjustment'),
               newRow(l10n.menuNull, 'layer.new.null'),
               newRow(l10n.menuCard, 'layer.new.card'),
-              newRow(l10n.menuSequence, 'layer.new.sequence'),
-              newRow(l10n.menuAudio, 'layer.new.audio'),
+              newRow(l10n.cutInsertVideoTrack, 'layer.new.sequence'),
+              newRow(l10n.cutInsertAudioTrack, 'layer.new.audio'),
               newRow(l10n.menuBus, 'layer.new.bus'),
               if (comp != null && !ui.model.isNodeGraph &&
                   ui.workspace.activePreset == WorkspacePreset.cut) ...[
@@ -1918,7 +1921,7 @@ List<MenuSection> lumitMenus(
             // in the status line, because the answer costs a probe of the media
             // and a menu cannot wait for one.
             MenuEntry.submenu(l10n.menuAudio, [
-              MenuEntry(
+              if (_canDetach(ui, layer)) MenuEntry(
                 l10n.menuDetachAudio,
                 comp != null && ui.selectedCutPlacements.isNotEmpty
                     ? () {
@@ -1926,16 +1929,14 @@ List<MenuSection> lumitMenus(
                         ui.reportCut(result);
                         if (result == BridgeCutResult.done) app.notifyDocumentChanged();
                       }
-                    : _detachable(layer)
-                    ? onLayer((l) async {
+                    : onLayer((l) async {
                         try {
                           await l.detachAudio();
                           app.notifyDocumentChanged();
                         } catch (_) {
                           app.postNotice(l10n.detachAudioNoSound);
                         }
-                      })
-                    : null,
+                      }),
               ),
               // A file with several audio streams: each onto a row of its
               // own, and back onto one. Offered on any layer and answered in
@@ -2007,11 +2008,13 @@ List<MenuSection> lumitMenus(
             // a 720 window.
             MenuEntry.submenu(l10n.retime, [
               MenuEntry(
-                  timingClips.isEmpty ? _retimeLabel(layer) : timingOff
+                  timingClips.isEmpty ? (timingLayer?.info.retime == null
+                      ? l10n.menuEnableRetime : l10n.menuDisableRetime) : timingOff
                       ? l10n.menuEnableRetime : l10n.menuDisableRetime,
                   timingClips.isNotEmpty
                       ? () => toggleClipRetime(context, timingClips, timingOff)
-                      : _retimeable(layer) ? onLayer((l) => app.toggleRetime(l)) : null,
+                      : timingLayer != null && canRetime(timingLayer) && !timingLayer.info.switches.locked
+                          ? onLayer((l) => app.toggleRetime(l)) : null,
                   action: 'layer.retime.enable'),
               MenuEntry(l10n.easingReverse, reverseRow(context, ui)),
               // The frame at the playhead held, on the picked clips or else the
@@ -2021,30 +2024,6 @@ List<MenuSection> lumitMenus(
               MenuEntry(l10n.retimeRamp, rampRow(context, ui),
                   action: 'layer.retime.ramp'),
             ]),
-            // In and out of the clip-editing surface, for anyone — the Vegas
-            // preference decides what an *import* becomes, never what a layer is
-            // allowed to be. Offered here and on a layer's right-click. Coming
-            // back out is offered whenever going in is, because a user who tries
-            // it has to be able to change their mind.
-            MenuEntry(
-                _sequenced(layer)
-                    ? l10n.menuConvertToFootageLayer
-                    : l10n.menuConvertToSequenceLayer,
-                _convertible(layer)
-                    ? onLayer((l) {
-                        try {
-                          if (_sequenced(layer)) {
-                            l.convertFromSequenced();
-                          } else {
-                            l.convertToSequenced();
-                          }
-                          app.notifyDocumentChanged();
-                        } catch (_) {
-                          // A row of several clips refuses, and says so through the
-                          // status line rather than taking the interface down.
-                        }
-                      })
-                    : null),
             flowRow(app, ui),
             threeDRow(app, ui),
             lockRow(app, ui),
@@ -2803,23 +2782,6 @@ Map<String, List<BridgeEffectInfo>> _driverGroups() =>
 
 Map<String, List<BridgeEffectInfo>>? _driverGroupsCache;
 
-/// Whether this layer is a row of clips: a Sequence layer, or an audio row,
-/// which answers Audio because audio_only is looked at before the kind is
-/// (docs/impl/audio-timeline.md §8).
-///
-/// The clip list, for that reason: on the kind alone an audio row read as
-/// unconverted, so the Layer menu offered it the conversion it had already
-/// made and the press did nothing at all.
-bool _sequenced(LayerReference? layer) {
-  if (layer == null) return false;
-  try {
-    return layer.getKind() == BridgeLayerKind.sequence ||
-        layer.getClips().isNotEmpty;
-  } catch (_) {
-    return false;
-  }
-}
-
 bool _typed(LayerReference? layer) {
   if (layer == null) return false;
   try {
@@ -2860,32 +2822,17 @@ void Function(LayerReference) _createShapes(LumitState app, LumitUiState ui,
       }
     };
 
-bool _convertible(LayerReference? layer) {
-  if (layer == null) return false;
-  try {
-    final kind = layer.getKind();
-    // An audio row is a Sequence layer that answers Audio, because audio_only
-    // is looked at before the kind is - so the clip list is what says a row has
-    // clips to put back (docs/impl/audio-timeline.md §8).
-    return kind == BridgeLayerKind.footage ||
-        kind == BridgeLayerKind.sequence ||
-        layer.getClips().isNotEmpty;
-  } catch (_) {
-    return false;
+bool _canDetach(LumitUiState ui, LayerReference? layer) {
+  final ids = ui.timelineClipIds.value;
+  if (ids.isNotEmpty) {
+    return ids.any((id) {
+      final target = ui.model.placement(id);
+      return target != null && target.entry.info.canDetachClip(target.clip);
+    });
   }
-}
-
-/// Whether this layer has a sound that could be put on a row of its own.
-/// A layer that is *already* only sound has nothing to separate it from;
-/// whether the rest of them actually make any is the engine's answer, and it
-/// costs a probe, so it is given as a refusal rather than a grey row.
-bool _detachable(LayerReference? layer) {
   if (layer == null) return false;
-  try {
-    return layer.getKind() != BridgeLayerKind.audio;
-  } catch (_) {
-    return false;
-  }
+  final info = ui.model.byId(layer.internallayerId)?.info;
+  return info != null && !info.switches.locked && info.carriesPictureSound;
 }
 
 /// The row a new layer should land on: the selected layer's, so it arrives
@@ -2994,7 +2941,7 @@ Future<void> showInsertLayerMenu(BuildContext context, LumitUiState ui,
     {required bool picture, required VoidCallback onDone}) {
   final t = ThemeScope.of(context).theme;
   final rows = [
-    ('layer.new.audio', picture ? l10n.cutInsertAudioTrack : l10n.insertAudioLayer),
+    ('layer.new.audio', l10n.cutInsertAudioTrack),
     if (!picture) ('layer.new.bus', l10n.insertBus),
     if (picture) ('layer.new.sequence', l10n.cutInsertVideoTrack),
   ];
@@ -3032,33 +2979,6 @@ Future<void> showInsertLayerMenu(BuildContext context, LumitUiState ui,
         ),
     ],
   );
-}
-
-/// Whether this layer can carry a Retime at all. A row of clips cannot: its
-/// clips each have one of their own, and an audio row is such a one even
-/// though it answers Audio (docs/impl/audio-timeline.md §8).
-bool _retimeable(LayerReference? layer) {
-  if (layer == null) return false;
-  try {
-    return layer.getKind() != BridgeLayerKind.sequence &&
-        layer.getClips().isEmpty;
-  } catch (_) {
-    return false;
-  }
-}
-
-String _retimeLabel(LayerReference? layer) {
-  if (layer == null) return l10n.menuEnableRetime;
-  try {
-    if (layer.getKind() == BridgeLayerKind.sequence) {
-      return l10n.menuEnableRetime;
-    }
-    return layer.getRetimeProperty() == null
-        ? l10n.menuEnableRetime
-        : l10n.menuDisableRetime;
-  } catch (_) {
-    return l10n.menuEnableRetime;
-  }
 }
 
 // --- The commands ---------------------------------------------------------

@@ -71,9 +71,9 @@ Future<void> main() async {
   );
   final music = project.importFootage(path: '$fixtures/Music.wav');
   final talk = project.importFootage(path: '$fixtures/Talk.mp4');
-  comp.addFootageLayer(footage: music, asSequence: false);
-  comp.addFootageLayer(footage: music, asSequence: false);
-  comp.addFootageLayer(footage: talk, asSequence: false);
+  comp.addFootageLayer(footage: music);
+  comp.addFootageLayer(footage: music);
+  comp.addFootageLayer(footage: talk);
   ui.setSelectedComp(comp);
   ui.model.refresh();
   await pause(3);
@@ -83,7 +83,6 @@ Future<void> main() async {
       .toList();
   say('${layers.length} layers');
   final track = layers.last;
-  track.convertToSequenced();
   var clips = track.getClips();
   final first = clips.single;
   final fps = ui.model.fps;

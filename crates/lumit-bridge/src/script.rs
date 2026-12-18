@@ -527,7 +527,6 @@ impl Host for AppHost<'_> {
             comp,
             item,
             false,
-            false,
             BridgeStreamsArrival::First,
         )
         .map_err(|_| failed("That footage cannot be placed."))?;

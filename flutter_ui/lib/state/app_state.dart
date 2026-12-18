@@ -1507,13 +1507,14 @@ class LumitState extends ChangeNotifier {
     final project = this.project;
     if (project == null) return null;
     final ui = Provider.of<LumitUiState>(context, listen: false);
+    var startInCut = false;
     final comp = await showNewCompositionFrb(
       context: context,
       project: project,
       footage: footage,
       endToEnd: endToEnd,
       startInCut: ui.workspace.activePreset == WorkspacePreset.cut,
-      asSequence: ui.workspace.interface.videoAsSequenceLayer,
+      onStartInCut: (value) => startInCut = value,
       arrival: ui.streamsArrival,
       remembered: compSettingsFromJson(ui.workspace.lastCompSettings),
     );
@@ -1521,8 +1522,7 @@ class LumitState extends ChangeNotifier {
     _compsCache = null;
     refreshCompositionKinds();
     _rememberCompSettings(ui, comp);
-    final timeline = compositionKinds[comp.internalid.toString()]?.timeline ?? false;
-    final preset = timeline ? WorkspacePreset.cut : WorkspacePreset.edit;
+    final preset = startInCut ? WorkspacePreset.cut : WorkspacePreset.edit;
     if (ui.workspace.activePreset != preset) ui.workspace.applyWorkspacePreset(preset);
     ui.setSelectedComp(comp);
     notifyDocumentChanged();

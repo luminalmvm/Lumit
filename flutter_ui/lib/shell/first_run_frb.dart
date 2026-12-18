@@ -76,10 +76,7 @@ Future<void> maybeShowFirstRunFrb(BuildContext context, Workspace workspace,
     return;
   }
   final vegas = answer.keys == BridgeKeymapPreset.vegas;
-  // Cut brings footage in on Sequence layers, as an editor expects, and the
-  // Vegas keys bring Vegas's speed graph with them.
-  workspace.setEditingStyle(
-      speedGraph: vegas, sequenceLayers: preset == WorkspacePreset.cut);
+  workspace.setEditingStyle(speedGraph: vegas);
   if (answer.keys != BridgeKeymapPreset.lumit) {
     await keymap?.loadPreset(answer.keys);
   }

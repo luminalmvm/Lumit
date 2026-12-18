@@ -185,7 +185,6 @@ class ProjectRowFrb extends StatefulWidget {
   /// and nothing else: a node graph opens, drags and nests as any comp does.
   /// Handed in from the panel's cache, for the reason the name is.
   final bool nodeGraph;
-  final bool timeline;
 
   /// Whether this composition is a multicam comp, which wears four squares
   /// in place of the comp glyph. Handed in from the panel's cache too.
@@ -291,7 +290,6 @@ class ProjectRowFrb extends StatefulWidget {
     required this.label,
     required this.inherited,
     this.nodeGraph = false,
-    this.timeline = false,
     this.multicam = false,
     this.model = false,
     required this.inUse,
@@ -1038,7 +1036,7 @@ class _ProjectRowFrbState extends State<ProjectRowFrb> {
       // A node graph wears the boxes-and-wires glyph, muted as a comp's is:
       // it is a comp, and what differs is what is inside it.
       ItemReference_Composition() => (
-          widget.timeline ? LumitIcon.sequence : widget.nodeGraph ? LumitIcon.nodes : LumitIcon.comp,
+          widget.nodeGraph ? LumitIcon.nodes : LumitIcon.comp,
           t.textMuted,
         ),
       ItemReference_Solid() => (LumitIcon.solid, t.labelColour(fallback)),
