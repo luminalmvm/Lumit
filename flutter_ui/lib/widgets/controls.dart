@@ -13,6 +13,7 @@ export 'controls/reveal.dart';
 export 'controls/overflow.dart';
 export 'controls/popups.dart';
 export 'controls/scrollbar.dart';
+export 'controls/selection.dart';
 export 'controls/slider.dart';
 export 'controls/text_field.dart';
 export 'controls/value_arithmetic.dart';

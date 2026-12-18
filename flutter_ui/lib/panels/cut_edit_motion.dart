@@ -5,18 +5,12 @@ import 'package:flutter/widgets.dart';
 import '../src/rust/api/layer.dart';
 import '../src/rust/api/cut/selection.dart';
 import '../theme/motion.dart';
+import '../widgets/controls/selection.dart';
 import '../state/ripple_playhead.dart';
 import 'cut_timeline_tracks.dart';
 
-class ClipSelectionMotion extends ValueNotifier<int> {
-  ClipSelectionMotion(TickerProvider vsync)
-      : _clock = AnimationController(vsync: vsync, value: 1),
-        super(0) {
-    _clock.addListener(notifyListeners);
-    _clock.addStatusListener((status) {
-      if (status == AnimationStatus.completed) _from.clear();
-    });
-  }
+class ClipSelectionMotion extends SelectionMotion<String> {
+  ClipSelectionMotion(super.vsync);
 
   AnimationController? _handles;
   Set<String> _previousOver = const {};
@@ -50,41 +44,9 @@ class ClipSelectionMotion extends ValueNotifier<int> {
     return hot > selected ? hot : selected;
   }
 
-  final AnimationController _clock;
-  final _from = <String, double>{};
-  bool get changing => _from.isNotEmpty;
-  Curve _curve = Curves.linear;
-
-  void change(Set<String> old, Set<String> changed, MotionSpec spec) {
-    if (spec.isStill) {
-      _from.clear();
-      _clock.value = 1;
-      notifyListeners();
-      return;
-    }
-    final values = <String, double>{
-      for (final id in {..._from.keys, ...changed})
-        id: amount(id, old.contains(id)),
-    };
-    _from
-      ..clear()
-      ..addAll(values);
-    _curve = spec.curve;
-    _clock.duration = spec.duration;
-    _clock.forward(from: 0);
-  }
-
-  double amount(String id, bool picked) {
-    final end = picked ? 1.0 : 0.0;
-    final start = _from[id];
-    if (start == null) return end;
-    return start + (end - start) * _curve.transform(_clock.value);
-  }
-
   @override
   void dispose() {
     _handles?.dispose();
-    _clock.dispose();
     super.dispose();
   }
 }

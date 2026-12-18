@@ -979,8 +979,7 @@ class VolumeBandState extends State<VolumeBand> {
         if (_drag == null) _hover.value = null;
       },
       child: GestureDetector(
-        key: ValueKey<String>(
-            _pan ? 'tl-pan-band-$id' : 'tl-volume-band-$id'),
+        key: ValueKey<String>(_pan ? 'tl-pan-band-$id' : 'tl-volume-band-$id'),
         behavior: HitTestBehavior.deferToChild,
         supportedDevices: dragDevices,
         onTapUp: (d) => _tap(d.localPosition),
@@ -998,38 +997,52 @@ class VolumeBandState extends State<VolumeBand> {
         },
         child: Listener(
           onPointerDown: (e) => claimed = e.pointer,
-          child: CustomPaint(
-          size: Size(widget.axis.width, widget.rowHeight),
-          painter: VolumeBandPainter(
-            points: points,
-            curve: _line(shown, points),
-            from: from,
-            to: to,
-            line: _keys.isNotEmpty ? line : widget.flat ?? line,
-            halo: t.surface0.withValues(alpha: 0.75),
-            diamond: t.animated,
-            chosen: t.textPrimary,
-            selected: widget.selected,
-            readout: held == null ? null : _readoutText(held.value),
-            snapX: held != null && held.index != null &&
-                    _snappedTime != null &&
-                    (_snappedTime! - laneKeyFrame(shown[held.index!], widget.fps)).abs() < 1e-8
-                ? points[held.index!].dx : null,
-            readoutAt: held == null
-                ? null
-                : Offset(
-                    held.index == null || _span
-                        ? _grabX
-                        : points[held.index!].dx,
-                    _y(held.value)),
-            readoutStyle:
-                t.mono.copyWith(fontSize: 9, color: t.textMuted),
-            keyed: _keys.isNotEmpty,
-            hover: _hover,
-            held: held != null,
-            grabbable: !_target.locked,
+          child: SelectionPaint<int>(
+            selected: {...widget.selected},
+            builder: (motion) => CustomPaint(
+              size: Size(widget.axis.width, widget.rowHeight),
+              painter: VolumeBandPainter(
+                motion: motion,
+                points: points,
+                curve: _line(shown, points),
+                from: from,
+                to: to,
+                line: _keys.isNotEmpty ? line : widget.flat ?? line,
+                halo: t.surface0.withValues(alpha: 0.75),
+                diamond: t.animated,
+                chosen: t.textPrimary,
+                selected: widget.selected,
+                readout: held == null ? null : _readoutText(held.value),
+                snapX:
+                    held != null &&
+                        held.index != null &&
+                        _snappedTime != null &&
+                        (_snappedTime! -
+                                    laneKeyFrame(
+                                      shown[held.index!],
+                                      widget.fps,
+                                    ))
+                                .abs() <
+                            1e-8
+                    ? points[held.index!].dx
+                    : null,
+                readoutAt: held == null
+                    ? null
+                    : Offset(
+                        held.index == null || _span
+                            ? _grabX
+                            : points[held.index!].dx,
+                        _y(held.value),
+                      ),
+                readoutStyle: t.mono.copyWith(fontSize: 9, color: t.textMuted),
+                keyed: _keys.isNotEmpty,
+                hover: _hover,
+                held: held != null,
+                grabbable: !_target.locked,
+              ),
+            ),
           ),
-        )),
+        ),
       ),
     );
   }
@@ -1037,21 +1050,22 @@ class VolumeBandState extends State<VolumeBand> {
   String _readoutText(double value) => _pan
       ? panLabel(value)
       : value <= volumeBandFloorDb
-          ? l10n.volumeNegInf
-          : '${value.toStringAsFixed(1)} ${l10n.unitSymbolDb}';
+      ? l10n.volumeNegInf
+      : '${value.toStringAsFixed(1)} ${l10n.unitSymbolDb}';
 }
 
-BridgeKeyframe _key(BridgeKeyframe k,
-        {double? value,
-        BridgeRational? time,
-        BridgeSideInterp? interpIn,
-        BridgeSideInterp? interpOut}) =>
-    BridgeKeyframe(
-      time: time ?? k.time,
-      value: value ?? k.value,
-      interpIn: interpIn ?? k.interpIn,
-      interpOut: interpOut ?? k.interpOut,
-    );
+BridgeKeyframe _key(
+  BridgeKeyframe k, {
+  double? value,
+  BridgeRational? time,
+  BridgeSideInterp? interpIn,
+  BridgeSideInterp? interpOut,
+}) => BridgeKeyframe(
+  time: time ?? k.time,
+  value: value ?? k.value,
+  interpIn: interpIn ?? k.interpIn,
+  interpOut: interpOut ?? k.interpOut,
+);
 
 // The fade curves on a plain value line, by Vegas's names. A side is flat
 // (speed 0 at a third, the easy ease) or steep (reaching the far key's value
@@ -1166,7 +1180,10 @@ class VolumeBandPainter extends CustomPainter {
 
   final ValueListenable<({int? key})?>? hover;
 
-  const VolumeBandPainter({
+  final SelectionMotion<int> motion;
+
+  VolumeBandPainter({
+    required this.motion,
     required this.points,
     required this.curve,
     this.from = 0,
@@ -1184,14 +1201,17 @@ class VolumeBandPainter extends CustomPainter {
     this.snapX,
     this.held = false,
     this.grabbable = true,
-  }) : super(repaint: hover);
+  }) : super(repaint: Listenable.merge([motion, hover]));
 
   @override
   void paint(Canvas canvas, Size size) {
     if (points.isEmpty || curve.isEmpty) return;
     if (snapX case final x?) {
-      canvas.drawLine(Offset(x, 0), Offset(x, size.height),
-          Paint()..color = (chosen ?? line).withValues(alpha: 0.55));
+      canvas.drawLine(
+        Offset(x, 0),
+        Offset(x, size.height),
+        Paint()..color = (chosen ?? line).withValues(alpha: 0.55),
+      );
     }
     final over = hover?.value;
     final width = over != null ? 2.2 : 1.6;
@@ -1206,21 +1226,22 @@ class VolumeBandPainter extends CustomPainter {
     path.lineTo(to.isFinite ? to : size.width, curve.last.dy);
     if (halo case final edge?) {
       canvas.drawPath(
-          path,
-          Paint()
-            ..color = edge
-            ..strokeWidth = width + 2
-            ..style = PaintingStyle.stroke);
+        path,
+        Paint()
+          ..color = edge
+          ..strokeWidth = width + 2
+          ..style = PaintingStyle.stroke,
+      );
     }
     canvas.drawPath(path, stroke);
 
     if (keyed) {
       final fill = Paint()..color = diamond;
-      final lit = Paint()..color = chosen ?? diamond;
       for (var i = 0; i < points.length; i++) {
         final p = points[i];
         final picked = selected.contains(i);
-        final r = over?.key == i || picked ? 5.0 : 3.5;
+        final amount = motion.amount(i, picked);
+        final r = over?.key == i ? 5.0 : 3.5 + 1.5 * amount;
         canvas.drawPath(
           Path()
             ..moveTo(p.dx, p.dy - r)
@@ -1228,7 +1249,7 @@ class VolumeBandPainter extends CustomPainter {
             ..lineTo(p.dx, p.dy + r)
             ..lineTo(p.dx - r, p.dy)
             ..close(),
-          picked ? lit : fill,
+          fill..color = Color.lerp(diamond, chosen ?? diamond, amount)!,
         );
       }
     }

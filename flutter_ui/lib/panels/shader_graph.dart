@@ -1472,6 +1472,7 @@ class _ShaderGraphPanelState extends State<ShaderGraphPanel>
                       children: [
                         for (final box in boxes)
                           Positioned(
+                            key: ValueKey(box.node.id),
                             left: box.rect.left,
                             top: box.rect.top,
                             child: _ShaderNodeCard(

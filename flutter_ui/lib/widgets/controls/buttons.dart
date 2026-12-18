@@ -7,6 +7,7 @@ import '../../theme/motion.dart';
 import '../../theme/theme.dart';
 import '../../theme/style_sheet.dart';
 import 'base.dart';
+import 'selection.dart';
 import 'motion.dart';
 
 /// Enter, numpad Enter and Space, once per press (never on key repeat) —
@@ -653,23 +654,21 @@ class _HouseCardState extends State<HouseCard> {
             scale: gives && _down ? 0.98 : 1,
             duration: scope.motion.hoverIn.duration,
             curve: scope.motion.hoverIn.curve,
-            child: AnimatedContainer(
-              duration: step.duration,
-              curve: step.curve,
-              height: widget.height,
-              padding: widget.padding,
-              alignment: widget.alignment,
-              decoration: m.raisedBox(
-                context,
-                {
+            child: SelectionFrame(
+              selected: widget.chosen,
+              radius: m.rMd,
+              child: AnimatedContainer(
+                duration: step.duration,
+                curve: step.curve,
+                height: widget.height,
+                padding: widget.padding,
+                alignment: widget.alignment,
+                decoration: m.raisedBox(context, {
                   if (_hover) WidgetState.hovered,
                   if (_down) WidgetState.pressed,
-                },
-                radius: m.rMd,
+                }, radius: m.rMd),
+                child: widget.child,
               ),
-              foregroundDecoration:
-                  m.pickRing(selected: widget.chosen, radius: m.rMd),
-              child: widget.child,
             ),
           ),
         ),

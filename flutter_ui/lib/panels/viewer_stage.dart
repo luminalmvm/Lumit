@@ -2422,38 +2422,43 @@ class _ViewerWireframeLayerState extends State<ViewerWireframeLayer> {
   }
 
   @override
-  Widget build(BuildContext context) => CustomPaint(
-        painter: ViewerWireframePainter(
-          wires: _wires,
-          fitted: widget.fitted,
-          compSize: widget.compSize,
-          selected: widget.selected,
-          ground: widget.ground,
-          axes: widget.axes,
-          layerLine: widget.layerLine,
-          selectedLine: widget.selectedLine,
-          cameraLine: widget.cameraLine,
-          lightLine: widget.lightLine,
-          groundLine: widget.groundLine,
-          frameLine: widget.frameLine,
-        ),
-      );
+  Widget build(BuildContext context) => SelectionPaint<UuidValue>(
+    selected: {...widget.selected},
+    builder: (motion) => CustomPaint(
+      painter: ViewerWireframePainter(
+        motion: motion,
+        wires: _wires,
+        fitted: widget.fitted,
+        compSize: widget.compSize,
+        selected: widget.selected,
+        ground: widget.ground,
+        axes: widget.axes,
+        layerLine: widget.layerLine,
+        selectedLine: widget.selectedLine,
+        cameraLine: widget.cameraLine,
+        lightLine: widget.lightLine,
+        groundLine: widget.groundLine,
+        frameLine: widget.frameLine,
+      ),
+    ),
+  );
 }
 
 /// Which way the world's x, y and z point as the view with [rows] sees them,
 /// three numbers each: across, down, and away from the eye. Each is a column
 /// of the view's turn, read off the rows `ViewProjections` holds.
 List<double> viewAxes(List<double> rows, Size comp) => [
-      for (var k = 0; k < 3; k++) ...() {
-        final x = rows[k] - comp.width / 2 * rows[8 + k];
-        final y = rows[4 + k] - comp.height / 2 * rows[8 + k];
-        return [
-          x,
-          y,
-          rows[8 + k].sign * math.sqrt(math.max(0.0, 1 - x * x - y * y)),
-        ];
-      }(),
-    ];
+  for (var k = 0; k < 3; k++)
+    ...() {
+      final x = rows[k] - comp.width / 2 * rows[8 + k];
+      final y = rows[4 + k] - comp.height / 2 * rows[8 + k];
+      return [
+        x,
+        y,
+        rows[8 + k].sign * math.sqrt(math.max(0.0, 1 - x * x - y * y)),
+      ];
+    }(),
+];
 
 /// How far in from the panel's bottom left corner the corner axes' middle
 /// sits, and how long their arms are, in screen pixels.
@@ -2476,7 +2481,10 @@ class ViewerWireframePainter extends CustomPainter {
   final Color groundLine;
   final Color frameLine;
 
-  const ViewerWireframePainter({
+  final SelectionMotion<UuidValue> motion;
+
+  ViewerWireframePainter({
+    required this.motion,
     required this.wires,
     required this.fitted,
     required this.compSize,
@@ -2489,7 +2497,7 @@ class ViewerWireframePainter extends CustomPainter {
     required this.lightLine,
     required this.groundLine,
     required this.frameLine,
-  });
+  }) : super(repaint: motion);
 
   double get _sx => compSize.width == 0 ? 0 : fitted.width / compSize.width;
   double get _sy => compSize.height == 0 ? 0 : fitted.height / compSize.height;
@@ -2501,8 +2509,11 @@ class ViewerWireframePainter extends CustomPainter {
   /// two ends.
   void _lines(Canvas canvas, Float64List lines, Paint paint, {int stride = 4}) {
     for (var i = 0; i + 3 < lines.length; i += stride) {
-      canvas.drawLine(_at(lines[i], lines[i + 1]),
-          _at(lines[i + 2], lines[i + 3]), paint);
+      canvas.drawLine(
+        _at(lines[i], lines[i + 1]),
+        _at(lines[i + 2], lines[i + 3]),
+        paint,
+      );
     }
   }
 
@@ -2527,13 +2538,19 @@ class ViewerWireframePainter extends CustomPainter {
       _lines(canvas, wires.frame, _stroke(frameLine));
       final a = wires.axes;
       for (var i = 0; i + 4 < a.length; i += 5) {
-        canvas.drawLine(_at(a[i], a[i + 1]), _at(a[i + 2], a[i + 3]),
-            _stroke(gizmoAxisColours[a[i + 4].round().clamp(0, 2)], 1.5));
+        canvas.drawLine(
+          _at(a[i], a[i + 1]),
+          _at(a[i + 2], a[i + 3]),
+          _stroke(gizmoAxisColours[a[i + 4].round().clamp(0, 2)], 1.5),
+        );
       }
     }
 
-    Color colour(UuidValue id, Color quiet) =>
-        selected.contains(id) ? selectedLine : quiet;
+    Color colour(UuidValue id, Color quiet) => Color.lerp(
+      quiet,
+      selectedLine,
+      motion.amount(id, selected.contains(id)),
+    )!;
     for (final layer in wires.layers) {
       _lines(canvas, layer.lines, _stroke(colour(layer.layer, layerLine)));
     }
@@ -2551,7 +2568,11 @@ class ViewerWireframePainter extends CustomPainter {
   }
 
   void _lightMark(
-      Canvas canvas, Offset at, BridgeWireLightKind kind, Paint paint) {
+    Canvas canvas,
+    Offset at,
+    BridgeWireLightKind kind,
+    Paint paint,
+  ) {
     canvas.drawCircle(at, 3.5, paint);
     if (kind != BridgeWireLightKind.point) return;
     for (var i = 0; i < 8; i++) {

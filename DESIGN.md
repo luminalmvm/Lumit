@@ -94,6 +94,7 @@ rest are in `widgets/` and `shell/`.
 | Colour and curves | `ColourSwatchButton`, `showColourPicker`, `CurveEditor` |
 | Icons | `LumitIcon(LumitIcons.name)` from `icons/lumit_icon.dart`, not the older `lumitIcon()`. Glyphs are drawn in `flutter_ui/tool/icons/glyphs.json` |
 | Drag and drop | `LiftDraggable`, `DropZone`, `DropSlot`, `MarqueeSelect` |
+| Selection | `SelectionFrame` for outlines, `SelectionPaint` for sets drawn by a painter. Keep the same key as items move. |
 | Hover and twirls | `HoverFill` for rows, `HoverMark` for single marks, `TwirlTurn`, `OpenReveal` |
 | Narrow toolbars | `FoldingRow` |
 | Time, paths, cut edges | `TimeReadout`, `MiddleEllipsis`, `EdgeFade` |

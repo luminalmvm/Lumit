@@ -371,7 +371,9 @@ class _AutomationLaneOutlineState extends State<AutomationLaneOutline> {
       child: SizedBox(
         key: ValueKey<String>('atl-lane-row-${lane.id}'),
         height: lane.height,
-        child: Container(
+        child: AnimatedContainer(
+          duration: ThemeScope.of(context).motion.mark.duration,
+          curve: ThemeScope.of(context).motion.mark.curve,
           decoration: BoxDecoration(
             color: widget.selected ? t.m.fill : null,
             borderRadius: BorderRadius.circular(t.m.timeline.rowRadius),

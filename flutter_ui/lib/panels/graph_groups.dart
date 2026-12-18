@@ -977,7 +977,9 @@ class GraphGroupWash extends StatelessWidget {
         // canvas, which is what lets a selection box start there.
         Positioned.fill(
           child: IgnorePointer(
-            child: DecoratedBox(
+            child: AnimatedContainer(
+              duration: ThemeScope.of(context).motion.mark.duration,
+              curve: ThemeScope.of(context).motion.mark.curve,
               decoration: BoxDecoration(
                 color: colour.withValues(alpha: lit ? 0.14 : 0.07),
                 border: Border.all(
@@ -1008,7 +1010,9 @@ class GraphGroupWash extends StatelessWidget {
                   builder: (context, hover) => Listener(
                     onPointerDown: (_) => onPress(),
                     behavior: HitTestBehavior.opaque,
-                    child: Container(
+                    child: AnimatedContainer(
+                      duration: ThemeScope.of(context).motion.mark.duration,
+                      curve: ThemeScope.of(context).motion.mark.curve,
                       decoration: BoxDecoration(
                         color: colour.withValues(
                             alpha: picked ? 0.42 : 0.2 + 0.12 * hover),

@@ -3692,18 +3692,23 @@ class GraphEditorFrbState extends State<GraphEditorFrb> {
                 width: _keyGrab,
                 height: _keyGrab,
                 child: Center(
-                  child: SizedBox(
-                    width: chosen ? _selectedKeyGlyph : _keyGlyph,
-                    height: chosen ? _selectedKeyGlyph : _keyGlyph,
-                    child: CustomPaint(
-                      painter: KeyGlyphPainter(
-                        key_: keys[i],
-                        // Selected is `text_primary` — the one colour
-                        // selection speaks in. Not the accent: its jobs are
-                        // the playhead, the one filled button and the active
-                        // tab tick, and nothing else.
-                        colour: chosen ? t.textPrimary : t.animated,
-                        speedDot: widget.lens != GraphLens.value,
+                  child: TweenAnimationBuilder<double>(
+                    tween: Tween(end: chosen ? 1.0 : 0.0),
+                    duration: ThemeScope.of(context).motion.mark.duration,
+                    curve: ThemeScope.of(context).motion.mark.curve,
+                    builder: (_, amount, __) => SizedBox(
+                      width: _keyGlyph + (_selectedKeyGlyph - _keyGlyph) * amount,
+                      height: _keyGlyph + (_selectedKeyGlyph - _keyGlyph) * amount,
+                      child: CustomPaint(
+                        painter: KeyGlyphPainter(
+                          key_: keys[i],
+                          // Selected is `text_primary` — the one colour
+                          // selection speaks in. Not the accent: its jobs are
+                          // the playhead, the one filled button and the active
+                          // tab tick, and nothing else.
+                          colour: Color.lerp(t.animated, t.textPrimary, amount)!,
+                          speedDot: widget.lens != GraphLens.value,
+                        ),
                       ),
                     ),
                   ),

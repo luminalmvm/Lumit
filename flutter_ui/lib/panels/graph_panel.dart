@@ -3993,6 +3993,7 @@ class _GraphPanelFrbState extends State<GraphPanelFrb>
                                     ),
                             for (final box in layout.boxes)
                               Positioned(
+                                key: ValueKey(box.key),
                                 left: box.rect.left,
                                 top: box.rect.top,
                                 width: box.rect.width,
