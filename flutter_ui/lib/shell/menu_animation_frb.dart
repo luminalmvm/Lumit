@@ -49,12 +49,8 @@ import 'menu_layer_frb.dart' show onSelection;
 ///
 /// Entirely from the read model, so building the menu costs no bridge call —
 /// which matters because the tree is rebuilt whenever the selection changes.
-List<GraphChannel> selectedChannels(LumitUiState ui) => graphChannels(
-    scope: ui.propertyScope,
-      layers: ui.model.layers,
-      selected: ui.selectedProperties.value,
-      artworkOf: ui.heldArtwork,
-    );
+List<GraphChannel> selectedChannels(LumitUiState ui) =>
+    currentGraphChannels(ui, ui.selectedProperties.value);
 
 /// The first key sitting on the playhead across the picked rows, or null.
 ///
@@ -251,7 +247,7 @@ MenuEntry setKeyframeRow(LumitState app, LumitUiState ui) {
 
 List<GraphChannel> _keyedRows(LumitUiState ui) {
   final ids = ui.selectedLayerIds;
-  return graphChannels(scope: ui.propertyScope, layers: ui.model.layers, selected: [
+  return currentGraphChannels(ui, [
     for (final entry in ui.model.layers)
       if (ids.contains(entry.layer.internallayerId))
         for (final row in layerFoldRows(
@@ -287,7 +283,7 @@ bool toggleTransformKeys(LumitState app, LumitUiState ui, String property) {
           transformGroupPath(entry.layer.internallayerId.toString(), group));
     }
   }
-  final channels = graphChannels(scope: ui.propertyScope, layers: ui.model.layers, selected: paths);
+  final channels = currentGraphChannels(ui, paths);
   if (!toggleKeysAtPlayhead(app, ui, channels)) return false;
   for (final channel in channels) {
     ui.requestRevealProperty(

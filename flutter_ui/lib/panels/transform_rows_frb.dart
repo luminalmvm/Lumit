@@ -1968,10 +1968,8 @@ void showTransformMenu(BuildContext context, Offset at, LayerReference layer,
       ];
   final groups = groupsOf(entry);
   final locked = entry.info.switches.locked;
-  final channels = graphChannels(
-    layers: ui.model.layers,
-    selected: [for (final group in groups) transformGroupPath(id, group)],
-  );
+  final channels = currentGraphChannels(
+      ui, [for (final group in groups) transformGroupPath(id, group)]);
   final copied = _copiedTransform;
   showMenuEntriesAt(context, at, [
     MenuEntry(

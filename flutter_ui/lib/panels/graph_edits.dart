@@ -692,9 +692,7 @@ bool deleteKeysFromChannels({
         ? BridgeScalar.static_(lastRemoved ?? 0)
         : BridgeScalar.keyframed(rest);
   }
-  if (edits.isEmpty) return false;
-  commitChannelEdits(edits);
-  return true;
+  return commitChannelEdits(edits);
 }
 
 /// Every selected key's frame, across every channel — what the block tools

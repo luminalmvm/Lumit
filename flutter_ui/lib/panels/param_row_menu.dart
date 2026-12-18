@@ -21,7 +21,7 @@ import '../widgets/controls.dart';
 import 'drive_chain.dart';
 import 'effect_param_row_frb.dart' show newExpressionLanguage;
 import 'expression_editor.dart' show expressionTakenOff;
-import 'graph_channels.dart' show graphChannels;
+import 'graph_channels.dart' show currentGraphChannels;
 import 'keyframe_controls_frb.dart';
 import 'property_link.dart';
 import '../state/expression_language.dart' show PropertyRef;
@@ -588,8 +588,7 @@ List<Widget> _rows(
   // expression row, which works on curves, can't reach it either.
   final path = menu.graphPath;
   final hasCurve = path != null &&
-      graphChannels(scope: ui.propertyScope, layers: ui.model.layers, selected: [path],
-          artworkOf: ui.heldArtwork).isNotEmpty;
+      currentGraphChannels(ui, [path]).isNotEmpty;
   return menuGroups([
     menu.own?.call(done) ?? const [],
     [

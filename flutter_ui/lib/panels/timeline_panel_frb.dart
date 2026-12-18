@@ -2653,10 +2653,9 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
   }
 
   List<GraphChannel> _channelsFor(LumitUiState ui, List<String> paths) {
-    return graphChannels(
-      scope: ui.propertyScope,
-      layers: ui.model.layers,
-      selected: paths,
+    return currentGraphChannels(
+      ui,
+      paths,
       artworkOf: (id) {
         for (final binding in _clipBindings.values) {
           final target = binding.$2?.placement;
@@ -2799,11 +2798,12 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     final channels = _selectionChannels(ui);
     final selection = _actionKeySelection(channels);
     if (selection.isEmpty) return false;
-    asOneUndoStep(
-        _project,
-        () => deleteKeysFromChannels(
-            channels: channels, selectedKeys: selection));
-    setState(_laneKeySelection.clear);
+    var removed = false;
+    asOneUndoStep(_project, () {
+      removed = deleteKeysFromChannels(
+          channels: channels, selectedKeys: selection);
+    });
+    if (removed) setState(_laneKeySelection.clear);
     ui.model.refresh();
     return true;
   }
@@ -3675,7 +3675,6 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
     }
     if (graphKeyClipboard.isEmpty && !ui.clipboard.isEmpty) return false;
     final app = Provider.of<LumitState>(context, listen: false);
-    final fromText = graphKeyClipboard.isEmpty;
     pasteKeysAtPlayhead(
       channels: channels,
       playheadFrame: ui.playheadFrame.value,
@@ -3685,14 +3684,16 @@ abstract class TimelineEditorState<W extends StatefulWidget> extends State<W>
       // One press, one step, however many layers the clipboard reaches.
       project: _project,
       onPasted: _selectPasted,
-    ).then((pasted) {
-      if (pasted && mounted) ui.model.refresh();
       // The system clipboard held no keyframe text, so Paste goes on as if no
       // row were picked: a picture, or a copy from another window.
-      if (!pasted && fromText && mounted) {
-        pasteSelectionFrb(app, ui, ui.selectedComp, ui.selectedLayer.value,
-            claims: false);
-      }
+      onNonKeyText: () {
+        if (mounted) {
+          pasteSelectionFrb(app, ui, ui.selectedComp, ui.selectedLayer.value,
+              claims: false);
+        }
+      },
+    ).then((pasted) {
+      if (pasted && mounted) ui.model.refresh();
     });
     return true;
   }

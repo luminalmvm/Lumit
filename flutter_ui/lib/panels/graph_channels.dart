@@ -13,6 +13,7 @@ import '../state/copies.dart' show shownClipName;
 import 'effect_param_row_frb.dart';
 import 'graph_maths.dart';
 import '../state/property_changes.dart';
+import '../state/ui_state.dart' show LumitUiState;
 import 'clip_curve_clock.dart';
 import 'artwork_edit_target.dart';
 import 'layer_fold_frb.dart';
@@ -348,6 +349,20 @@ class GraphChannel {
         BridgeScalar_Keyframed() => 0,
         BridgeScalar_Expression() => 0,
       };
+}
+
+List<GraphChannel> currentGraphChannels(
+  LumitUiState ui,
+  List<String> paths, {
+  ArtworkEditTarget? Function(String clipId)? artworkOf,
+}) {
+  final layers = ui.model.layers;
+  return graphChannels(
+    layers: layers,
+    scope: ui.propertyScope,
+    selected: paths,
+    artworkOf: artworkOf ?? ui.heldArtwork,
+  );
 }
 
 /// The channels the selected property paths resolve to, in selection order —
