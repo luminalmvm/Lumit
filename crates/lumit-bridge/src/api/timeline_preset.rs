@@ -85,6 +85,7 @@ impl ProjectReference {
             .ok_or(BridgeError::InvalidComp)?;
         let comp = std::sync::Arc::make_mut(comp);
         comp.set_timeline(true);
+        comp.follow_content();
         for audio in [false, true] {
             let mut layer = crate::edits::base_layer(
                 lumit_core::edits::layers::track_name(
@@ -119,6 +120,26 @@ impl CompositionReference {
         self.commit(Op::SetCompTimeline {
             comp: self.id(),
             timeline,
+        })
+    }
+}
+
+impl CompositionReference {
+    #[frb(sync)]
+    pub fn duration_info(&self) -> Result<(bool, i64), BridgeError> {
+        let c = self.composition()?;
+        Ok((c.automatic_duration(), c.content_frames()))
+    }
+
+    #[frb(sync)]
+    pub fn set_automatic_duration(&self, automatic: bool) -> Result<(), BridgeError> {
+        let c = self.composition()?;
+        if c.automatic_duration() == automatic {
+            return Ok(());
+        }
+        self.commit(Op::SetAutomaticDuration {
+            comp: self.id(),
+            fixed: (!automatic).then_some(c.duration),
         })
     }
 }

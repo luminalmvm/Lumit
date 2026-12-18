@@ -3956,6 +3956,9 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
   PropertyEdit dco_decode_property_edit(dynamic raw);
 
   @protected
+  (bool, int) dco_decode_record_bool_casted_primitive_i_64(dynamic raw);
+
+  @protected
   (BridgeAnalysisStatus, Uint32List, bool)
       dco_decode_record_bridge_analysis_status_list_prim_u_32_strict_bool(
           dynamic raw);
@@ -8472,6 +8475,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   PropertyEdit sse_decode_property_edit(SseDeserializer deserializer);
+
+  @protected
+  (bool, int) sse_decode_record_bool_casted_primitive_i_64(
+      SseDeserializer deserializer);
 
   @protected
   (BridgeAnalysisStatus, Uint32List, bool)
@@ -13206,6 +13213,10 @@ abstract class BridgeLibApiImplPlatform extends BaseApiImpl<BridgeLibWire> {
 
   @protected
   void sse_encode_property_edit(PropertyEdit self, SseSerializer serializer);
+
+  @protected
+  void sse_encode_record_bool_casted_primitive_i_64(
+      (bool, int) self, SseSerializer serializer);
 
   @protected
   void sse_encode_record_bridge_analysis_status_list_prim_u_32_strict_bool(

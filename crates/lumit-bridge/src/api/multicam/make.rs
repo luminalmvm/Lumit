@@ -909,23 +909,8 @@ impl ProjectReference {
         }
         clips.sort_by_key(|c| c.place_start);
         if clips != **our_clips {
-            // The row's span follows its clips and the comp grows to hold
-            // them, as every other clip edit does, in one undo step.
-            let end = lumit_core::sequence::clips_span(&clips)
-                .and_then(|(_, end)| end.checked_add(ours.start_offset.0).ok());
             let layer = crate::api::layer::LayerReference::new(self.id, comp, layer);
-            let mut ops = layer.clip_ops(clips, ours.start_offset)?;
-            if let Some(end) = end.filter(|end| *end > mc.duration.0) {
-                ops.push(Op::SetCompSettings {
-                    comp,
-                    name: mc.name.clone(),
-                    width: mc.width,
-                    height: mc.height,
-                    frame_rate: mc.frame_rate,
-                    duration: Duration(whole_frames(mc.frame_rate, end)),
-                    background: mc.background,
-                });
-            }
+            let ops = layer.clip_ops(clips, ours.start_offset)?;
             state
                 .write()
                 .map_err(|_| BridgeError::WriteFailed)?

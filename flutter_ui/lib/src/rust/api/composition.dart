@@ -2029,6 +2029,11 @@ class CompositionReference {
         that: this,
       );
 
+  (bool, int) durationInfo() => BridgeLib.instance.api
+          .crateApiCompositionCompositionReferenceDurationInfo(
+        that: this,
+      );
+
   LayerReference? editArtworkLayer(
           {required UuidValue layer, required UuidValue clip}) =>
       BridgeLib.instance.api
@@ -3470,6 +3475,10 @@ class CompositionReference {
   Future<SilenceScan> scanSilence({required List<UuidValue> clips}) =>
       BridgeLib.instance.api.crateApiCompositionCompositionReferenceScanSilence(
           that: this, clips: clips);
+
+  void setAutomaticDuration({required bool automatic}) => BridgeLib.instance.api
+      .crateApiCompositionCompositionReferenceSetAutomaticDuration(
+          that: this, automatic: automatic);
 
   /// Set this composition's background colour — one op, one undo step. A
   /// document edit that reaches the export, unlike the Viewer's preview-only

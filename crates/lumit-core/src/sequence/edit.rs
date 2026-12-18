@@ -1,7 +1,7 @@
 use super::Clip;
 use crate::model::{Composition, Layer, LayerKind};
 use crate::ops::Op;
-use crate::time::{CompTime, Duration, Rational, TimeError};
+use crate::time::{CompTime, Rational, TimeError};
 use uuid::Uuid;
 
 pub mod cues;
@@ -184,27 +184,6 @@ pub struct Plan {
 impl Plan {
     pub fn batch(self, original: &Composition) -> Result<Option<Op>, EditError> {
         let comp = self.comp.id;
-        let rate = self.comp.frame_rate;
-        let last = self
-            .rows
-            .iter()
-            .flat_map(|row| &row.clips)
-            .map(Clip::place_end)
-            .max();
-        let grown = match last.filter(|last| *last > self.comp.duration.0) {
-            Some(last) => {
-                let frame = rate.frame_at(CompTime(last));
-                let at = rate.time_of_frame(frame)?.0;
-                let end = if at < last {
-                    rate.time_of_frame(frame.checked_add(1).ok_or(TimeError::Overflow)?)?
-                        .0
-                } else {
-                    at
-                };
-                Some(end)
-            }
-            None => None,
-        };
         let mut ops = self.first;
         let mut added: Vec<(usize, Layer)> = Vec::new();
         for row in self.rows {
@@ -319,17 +298,6 @@ impl Plan {
             return Ok(None);
         }
 
-        if let Some(end) = grown {
-            ops.push(Op::SetCompSettings {
-                comp,
-                name: self.comp.name.clone(),
-                width: self.comp.width,
-                height: self.comp.height,
-                frame_rate: self.comp.frame_rate,
-                duration: Duration(end),
-                background: self.comp.background,
-            });
-        }
         Ok(Some(Op::Batch { ops }))
     }
 }

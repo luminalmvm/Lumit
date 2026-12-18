@@ -30,6 +30,10 @@ pub(super) fn trim_comp_to_work_area(doc: &Document, comp: Uuid) -> Result<Op, O
     let shift = |t: CompTime| t.sub_dur(back).map_err(|_| OpError::InvalidSpan);
 
     let mut ops = vec![
+        Op::SetAutomaticDuration {
+            comp,
+            fixed: Some(c.duration),
+        },
         Op::SetWorkArea {
             comp,
             work_area: None,

@@ -89,10 +89,9 @@ impl CompositionReference {
         drop(p);
         let comp = doc.comp(self.id).ok_or(BridgeError::InvalidComp)?;
         let index = insert_row(row, comp.layers.len());
-        let last = comp.frame_rate.frame_at(CompTime(comp.duration.0)) - 1;
         let origin = comp
             .frame_rate
-            .time_of_frame(start_frame.unwrap_or(0).min(last).max(0))
+            .time_of_frame(start_frame.unwrap_or(0).max(0))
             .map_err(|_| BridgeError::InvalidTime)?
             .0;
         let mut start = origin;
@@ -125,7 +124,11 @@ impl CompositionReference {
                                 .get(&doc, lumit_core::sequence::ClipSource::Footage(item.id()))
                                 .runs());
                     let by = if end_to_end { start } else { origin };
-                    let length = if fills && end_to_end && footage > 1 {
+                    let length = if fills
+                        && (end_to_end && footage > 1
+                            || by >= comp.duration.0
+                            || comp.automatic_duration())
+                    {
                         still
                     } else if fills {
                         comp.duration
@@ -158,6 +161,9 @@ impl CompositionReference {
                 ItemReference::Composition(item) if !audio_only => {
                     let inner = doc.comp(item.id).ok_or(BridgeError::InvalidComp)?;
                     let mut layer = crate::edits::precomp_layer(&doc, comp, inner);
+                    if comp.automatic_duration() {
+                        layer.out_point = CompTime(inner.duration.0);
+                    }
                     shift(&mut layer, Duration(origin))?;
                     let name = lumit_core::edits::layers::track_name(
                         comp.layers.iter().chain(&layers).map(|l| l.name.as_str()),
@@ -216,17 +222,6 @@ impl CompositionReference {
                     layer: Box::new(light),
                 });
             }
-        }
-        if end_to_end && start > comp.duration.0 {
-            ops.push(Op::SetCompSettings {
-                comp: self.id,
-                name: comp.name.clone(),
-                width: comp.width,
-                height: comp.height,
-                frame_rate: comp.frame_rate,
-                duration: Duration(start),
-                background: comp.background,
-            });
         }
         let op = if ops.len() == 1 {
             ops.pop().ok_or(BridgeError::InvalidLayer)?

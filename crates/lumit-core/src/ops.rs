@@ -980,6 +980,10 @@ pub enum Op {
         comp: Uuid,
         timeline: bool,
     },
+    SetAutomaticDuration {
+        comp: Uuid,
+        fixed: Option<Duration>,
+    },
 }
 
 impl Op {
@@ -1121,7 +1125,9 @@ impl Op {
             Op::SetCompLighting { .. } => "Set lighting",
             Op::SetCompBlending { .. } => "Set blending",
             Op::SetSolidDef { .. } => "Edit solid",
-            Op::SetCompStart { .. } | Op::SetCompTimeline { .. } => "Composition settings",
+            Op::SetCompStart { .. }
+            | Op::SetAutomaticDuration { .. }
+            | Op::SetCompTimeline { .. } => "Composition settings",
             Op::SetCompMulticam { .. } => "Set multicam",
             Op::SetCompTemplate { .. } => "Edit controls",
             Op::SetCompTemplateData { .. } => "Link data",
@@ -1142,6 +1148,12 @@ pub enum AutoFolderKind {
 }
 
 pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
+    let inverse = apply_member(doc, op)?;
+    comp_presentation::resolve(doc, op);
+    Ok(inverse)
+}
+
+fn apply_member(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
     op.guard(doc)?;
     // A linked camera's transform and zoom **used** to be refused here.
     // They are not any more: writing them is how a solve is corrected,
@@ -2456,13 +2468,13 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
         Op::Batch { ops } => {
             let mut inverses = Vec::with_capacity(ops.len());
             for member in ops {
-                match apply(doc, member) {
+                match apply_member(doc, member) {
                     Ok(inv) => inverses.push(inv),
                     Err(e) => {
                         // Roll back what applied; rollback of a just-applied
                         // inverse cannot fail, but stay panic-free regardless.
                         for inv in inverses.iter().rev() {
-                            let _ = apply(doc, inv);
+                            let _ = apply_member(doc, inv);
                         }
                         return Err(e);
                     }
@@ -2575,26 +2587,8 @@ pub fn apply(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
                 folder: previous,
             })
         }
-        Op::SetCompSettings {
-            comp,
-            name,
-            width,
-            height,
-            frame_rate,
-            duration,
-            background,
-        } => {
-            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
-            let inverse = Op::SetCompSettings {
-                comp: *comp,
-                name: std::mem::replace(&mut c.name, name.clone()),
-                width: std::mem::replace(&mut c.width, *width),
-                height: std::mem::replace(&mut c.height, *height),
-                frame_rate: std::mem::replace(&mut c.frame_rate, *frame_rate),
-                duration: std::mem::replace(&mut c.duration, *duration),
-                background: std::mem::replace(&mut c.background, *background),
-            };
-            Ok(inverse)
+        Op::SetCompSettings { .. } | Op::SetAutomaticDuration { .. } => {
+            comp_presentation::settings(doc, op)
         }
         // The two composition commands are *built* out of the ops that already
         // exist and applied as one batch. Nothing here mutates a

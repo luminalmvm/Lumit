@@ -97,7 +97,9 @@ impl Crossing<'_> {
             .clock
             .layer(layer)
             .ok_or(BridgeFoldIssue::OccurrenceTiming)?;
-        if out.in_point.0 < Rational::ZERO || out.out_point.0 > self.target.duration.0 {
+        if out.in_point.0 < Rational::ZERO
+            || (!self.target.automatic_duration() && out.out_point.0 > self.target.duration.0)
+        {
             return Err(BridgeFoldIssue::OccurrenceTiming);
         }
         self.route(&mut out, sounding)?;
@@ -520,7 +522,12 @@ impl CompositionReference {
                 .frame_at(CompTime(target.comp.duration.0))
                 .saturating_sub(1)
                 .max(0);
-            let frame = rate.frame_at(CompTime(at)).clamp(0, last);
+            let frame = rate.frame_at(CompTime(at)).max(0);
+            let frame = if target.comp.automatic_duration() {
+                frame
+            } else {
+                frame.min(last)
+            };
             let handle = self.project()?;
             let project = handle.write().map_err(|_| BridgeError::WriteFailed)?;
             if !project

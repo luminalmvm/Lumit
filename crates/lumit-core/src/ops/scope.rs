@@ -41,6 +41,7 @@ impl Op {
             | Self::SetProjectSwatches { .. }
             | Self::SetSolidDef { .. } => Target::Items,
             Self::SetCompSettings { comp, .. }
+            | Self::SetAutomaticDuration { comp, .. }
             | Self::SetCompStart { comp, .. }
             | Self::SetCompTimeline { comp, .. }
             | Self::SetCompMulticam { comp, .. }

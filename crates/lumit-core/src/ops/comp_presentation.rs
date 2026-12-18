@@ -1,5 +1,6 @@
 use super::{CompTime, Document, Op, OpError, Uuid};
-use crate::model::Composition;
+use crate::model::{Composition, LayerKind, ProjectItem};
+use crate::time::Duration;
 
 impl Composition {
     pub fn is_timeline(&self) -> bool {
@@ -33,4 +34,136 @@ pub(super) fn set_start(doc: &mut Document, comp: Uuid, start: CompTime) -> Resu
         comp,
         start: previous,
     })
+}
+
+impl Composition {
+    pub fn automatic_duration(&self) -> bool {
+        self.extra
+            .get("automatic_duration")
+            .and_then(|v| v.as_bool())
+            == Some(true)
+    }
+
+    pub fn content_frames(&self) -> i64 {
+        let end = self
+            .layers
+            .iter()
+            .filter(|l| {
+                !l.is_bus()
+                    && !l.adjustment
+                    && !matches!(
+                        l.kind,
+                        LayerKind::Adjustment
+                            | LayerKind::Camera { .. }
+                            | LayerKind::Light { .. }
+                            | LayerKind::Null
+                    )
+            })
+            .filter_map(|l| l.occupied_span().map(|(_, end)| end))
+            .max();
+        let Some(end) = end else { return 0 };
+        let frame = self.frame_rate.frame_at(end).max(0);
+        if self
+            .frame_rate
+            .time_of_frame(frame)
+            .is_ok_and(|at| at < end)
+        {
+            frame.saturating_add(1)
+        } else {
+            frame
+        }
+    }
+
+    pub fn follow_content(&mut self) {
+        self.extra.insert("automatic_duration".into(), true.into());
+        self.fit_content();
+    }
+
+    fn fit_content(&mut self) {
+        if let Ok(end) = self.frame_rate.time_of_frame(self.content_frames().max(1)) {
+            self.duration = Duration(end.0);
+        }
+    }
+}
+
+pub(super) fn resolve(doc: &mut Document, op: &Op) {
+    fn affected(op: &Op, ids: &mut std::collections::BTreeSet<Uuid>) {
+        match op {
+            Op::Batch { ops } => {
+                for member in ops {
+                    affected(member, ids);
+                }
+            }
+            Op::AddItem { item, .. } => {
+                if let ProjectItem::Composition(c) = item.as_ref() {
+                    ids.insert(c.id);
+                }
+            }
+            Op::SetCompSettings { comp, .. }
+            | Op::AddLayer { comp, .. }
+            | Op::RemoveLayer { comp, .. }
+            | Op::SetLayerSpan { comp, .. }
+            | Op::SetLayerKind { comp, .. }
+            | Op::SetLayerAdjustment { comp, .. }
+            | Op::SetSequenceClips { comp, .. }
+            | Op::SpliceSequence { comp, .. }
+            | Op::EditCaptions { comp, .. } => {
+                ids.insert(*comp);
+            }
+            _ => {}
+        }
+    }
+    let mut ids = std::collections::BTreeSet::new();
+    affected(op, &mut ids);
+    for id in ids {
+        if doc.comp(id).is_some_and(Composition::automatic_duration) {
+            if let Some(comp) = doc.comp_mut(id) {
+                comp.fit_content();
+            }
+        }
+    }
+}
+
+pub(super) fn settings(doc: &mut Document, op: &Op) -> Result<Op, OpError> {
+    match op {
+        Op::SetCompSettings {
+            comp,
+            name,
+            width,
+            height,
+            frame_rate,
+            duration,
+            background,
+        } => {
+            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
+            let inverse = Op::SetCompSettings {
+                comp: *comp,
+                name: std::mem::replace(&mut c.name, name.clone()),
+                width: std::mem::replace(&mut c.width, *width),
+                height: std::mem::replace(&mut c.height, *height),
+                frame_rate: std::mem::replace(&mut c.frame_rate, *frame_rate),
+                duration: std::mem::replace(&mut c.duration, *duration),
+                background: std::mem::replace(&mut c.background, *background),
+            };
+            Ok(inverse)
+        }
+        Op::SetAutomaticDuration { comp, fixed } => {
+            let c = doc.comp_mut(*comp).ok_or(OpError::UnknownComp)?;
+            let previous = (!c.automatic_duration()).then_some(c.duration);
+            if let Some(duration) = fixed {
+                if duration.0 <= crate::time::Rational::ZERO {
+                    return Err(OpError::InvalidSpan);
+                }
+                c.extra.remove("automatic_duration");
+                c.duration = *duration;
+            } else {
+                c.follow_content();
+            }
+            Ok(Op::SetAutomaticDuration {
+                comp: *comp,
+                fixed: previous,
+            })
+        }
+        _ => Err(OpError::UnknownComp),
+    }
 }

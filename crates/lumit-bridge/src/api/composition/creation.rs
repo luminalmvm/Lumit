@@ -1,5 +1,16 @@
 use super::*;
 
+fn size_new_artwork(
+    comp: &lumit_core::model::Composition,
+    layer: &mut lumit_core::model::Layer,
+) -> Result<(), BridgeError> {
+    if comp.automatic_duration() && comp.content_frames() == 0 {
+        let length = lumit_core::time::Rational::new(5, 1).map_err(|_| BridgeError::InvalidTime)?;
+        layer.out_point = lumit_core::time::CompTime(length);
+    }
+    Ok(())
+}
+
 impl CompositionReference {
     /// Add a Solid layer backed by a fresh SolidDef filed in the Solids
     /// auto-folder — one batch, one undo step, matching the egui frontend. The
@@ -9,6 +20,7 @@ impl CompositionReference {
         let comp = self.composition()?;
         let doc = self.document()?;
         let (mut layer, mut ops) = crate::edits::white_solid_layer(&doc, &comp);
+        size_new_artwork(&comp, &mut layer)?;
         crate::edits::solo_on_arrival(&mut layer, comp.layers.iter());
         let id = layer.id;
         ops.push(lumit_core::ops::Op::AddLayer {
@@ -314,6 +326,9 @@ impl CompositionReference {
         row: Option<u32>,
     ) -> Result<LayerReference, BridgeError> {
         let comp = self.composition()?;
+        if !matches!(layer.kind, lumit_core::model::LayerKind::Sequence { .. }) {
+            size_new_artwork(&comp, &mut layer)?;
+        }
         crate::edits::solo_on_arrival(&mut layer, comp.layers.iter());
         let id = layer.id;
         self.commit(lumit_core::ops::Op::AddLayer {
