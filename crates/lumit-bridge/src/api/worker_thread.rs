@@ -2264,6 +2264,11 @@ struct Playback {
     loop_from: Option<u64>,
     /// How far into the next lap the tiers have been climbed for.
     turn_lined_to: Option<u64>,
+    /// The frame last drawn again after it gave way for room on the card
+    /// ([`Self::retry`]). A second yield on the same frame stops playback as
+    /// any other fault does, so a frame the card can never make room for
+    /// cannot hold playback in place.
+    retried: Option<u64>,
     /// The mix waiting for the sound to be started, once the picture has
     /// banked enough to start with it (the pre-roll,
     /// [`Self::pre_roll_done`]). `None` once the sound has been started, or
@@ -2504,6 +2509,14 @@ impl Playback {
             frame + 1
         };
         Some(frame)
+    }
+
+    /// Make `position` the next frame to render again: the one that gave way
+    /// for room on the card.
+    fn retry(&mut self, position: u64) {
+        self.next = position;
+        self.ended = false;
+        self.retried = Some(position);
     }
 
     /// Whether the leg has frames left to render.
@@ -4104,6 +4117,7 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
                 }
                 let started = web_time::Instant::now();
                 let before = over_budget::mark(state);
+                let yields = state.renderer.frames_yielded();
                 let rendered = prepare_frame(
                     state, &document, comp_id, frame, quality, bgra,
                     // Committed document: a warm span plays from the VRAM cache
@@ -4136,6 +4150,17 @@ fn play_one_frame(state: &mut WorkerState, stream: &mut WorkerResponseStream) {
                                 crate::realtime::tier_scale(observed_tier),
                             );
                         }
+                    }
+                    // A frame that gave way for room on the card is drawn again
+                    // on the next turn, once the caches have given back what it
+                    // asked for. It stopped playback, so a heavy comp played a
+                    // few seconds and halted. The card gives way at most once a
+                    // moment, so the frame is drawn the second time.
+                    Err(_)
+                        if state.renderer.frames_yielded() != yields
+                            && playback.retried != Some(position) =>
+                    {
+                        playback.retry(position);
                     }
                     Err(err) => {
                         // A frame that will not render stops playback rather than
@@ -4437,6 +4462,7 @@ fn start_playback(req: PlayRequest, state: &mut WorkerState) -> Result<(), Bridg
         loops_to,
         loop_from,
         turn_lined_to: None,
+        retried: None,
         audio_held_for_picture: false,
         on_time_run: 0,
         audio_settles: None,
@@ -5928,6 +5954,88 @@ mod tests {
         (project, comp_id)
     }
 
+    /// **A shed keeps what it lets go of.** When the card is short, the cache
+    /// gives back many frames at once. Only four read-backs could be in
+    /// flight, so the rest were dropped: a work area filled to the end fell
+    /// back to a quarter of it as playback stopped. Now a shed reads back
+    /// every frame it lets go of, within the memory tier's spare room. Fails
+    /// without the change: twelve frames go and only four reach memory.
+    #[test]
+    fn a_shed_reads_back_every_frame_it_lets_go_of() {
+        let _cache = crate::framecache::test_guard();
+        let (project, comp) = project_with_solid_of(16);
+        {
+            let layer = {
+                let state = project.state().expect("state");
+                let state = state.read().expect("read");
+                state.store.snapshot().comp(comp).expect("comp").layers[0].id
+            };
+            let state = project.state().expect("state");
+            let state = state.write().expect("write");
+            state
+                .store
+                .commit(lumit_core::ops::Op::SetTransformProperty {
+                    comp,
+                    layer,
+                    prop: lumit_core::model::TransformProp::Rotation,
+                    animation: lumit_core::anim::Animation::Expression("time * 90".into()),
+                })
+                .expect("animated");
+        }
+        let Some(mut state) = worker_state(project) else {
+            return;
+        };
+        let frame_bytes = 64 * 32 * 4;
+        state
+            .renderer
+            .set_frame_texture_budget(frame_bytes * 20 + frame_bytes / 2);
+        let document = {
+            let document = state.project.state().expect("state");
+            let document = document.read().expect("read");
+            document.store.snapshot()
+        };
+        let quality = still_quality(1.0);
+        let bgra = super::zero_copy_wants_bgra();
+        for frame in 0..16 {
+            super::prepare_frame(&mut state, &document, comp, frame, quality, bgra, true)
+                .expect("a frame");
+        }
+        let dropped = state.renderer.demotions_dropped();
+        let gone = state.renderer.shed_vram(frame_bytes as u64 * 12);
+        assert!(
+            gone >= frame_bytes as u64 * 12,
+            "the shed gave back {gone} bytes"
+        );
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while state.renderer.demotions_in_flight() > 0 && std::time::Instant::now() < deadline {
+            super::drain_demotions(&mut state);
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        super::drain_demotions(&mut state);
+        assert_eq!(
+            state.renderer.demotions_dropped(),
+            dropped,
+            "no frame the shed let go of was dropped"
+        );
+        let mut missing = Vec::new();
+        for frame in 0..16u64 {
+            let key = state
+                .renderer
+                .frame_key(&document, comp, frame, quality)
+                .expect("a solid is nameable");
+            if !(state.renderer.has_frame_texture(key, bgra)
+                || state.renderer.has_frame_texture(key, !bgra)
+                || crate::framecache::contains(key))
+            {
+                missing.push(frame);
+            }
+        }
+        assert!(
+            missing.len() as u64 <= state.renderer.demotions_failed(),
+            "held on the card or in memory: missing {missing:?}"
+        );
+    }
+
     /// **The fill does not stop at the card.** A 50-frame work area with room
     /// for 20 frames on the card used to end with 20 held and 30 never
     /// visited, and playback looping the work area re-rendered the far side
@@ -6167,6 +6275,31 @@ mod tests {
         );
     }
 
+    /// **A frame that gave way for room on the card is drawn again.** It
+    /// stopped playback, so a heavy comp played a few seconds and halted.
+    /// Now the leg goes back one step, for that frame only, last frame of the
+    /// leg included.
+    #[test]
+    fn a_frame_that_gave_way_is_the_next_one_drawn() {
+        let mut leg = playback(BridgePlaybackMode::EveryFrame, 3);
+        assert_eq!(leg.advance(), Some(0));
+        assert_eq!(leg.advance(), Some(1));
+        leg.retry(1);
+        assert_eq!(leg.retried, Some(1));
+        assert_eq!(
+            leg.advance(),
+            Some(1),
+            "the frame that gave way comes again"
+        );
+        assert_eq!(leg.advance(), Some(2));
+        assert_eq!(leg.advance(), Some(3));
+        assert!(!leg.has_more());
+        leg.retry(3);
+        assert!(leg.has_more(), "the last frame comes again too");
+        assert_eq!(leg.advance(), Some(3));
+        assert!(!leg.has_more());
+    }
+
     fn playback(mode: BridgePlaybackMode, last: u64) -> Playback {
         Playback {
             comp: CompositionReference::new(Uuid::nil(), Uuid::nil()),
@@ -6195,6 +6328,7 @@ mod tests {
             loops_to: None,
             loop_from: None,
             turn_lined_to: None,
+            retried: None,
             audio_held_for_picture: false,
             on_time_run: 0,
             audio_settles: None,

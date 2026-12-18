@@ -14,6 +14,14 @@ pub(super) struct Demotion {
     pub(super) copying: Option<std::sync::mpsc::Receiver<Pixels>>,
 }
 
+/// How many finished read-backs may wait for the copying thread. A shed can
+/// start many more than [`super::MAX_DEMOTIONS_IN_FLIGHT`] at once, and a
+/// read-back that finds the queue full is copied on the worker instead, which
+/// at tens of frames is a pause in playback. Each place holds only a handle to
+/// memory already mapped.
+#[cfg(windows)]
+const COPY_QUEUE: usize = 128;
+
 #[derive(Default)]
 pub(super) struct Copies {
     #[cfg(windows)]
@@ -35,7 +43,7 @@ impl Copies {
         if self.worker.is_some() {
             return;
         }
-        let (send, receive) = std::sync::mpsc::sync_channel::<Job>(super::MAX_DEMOTIONS_IN_FLIGHT);
+        let (send, receive) = std::sync::mpsc::sync_channel::<Job>(COPY_QUEUE);
         if let Ok(worker) = std::thread::Builder::new()
             .name("lumit-viewer-readback".into())
             .spawn(move || {

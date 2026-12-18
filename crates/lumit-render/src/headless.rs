@@ -531,6 +531,12 @@ type FrameTextureKey = (u128, bool);
 /// is good enough.
 const MAX_DEMOTIONS_IN_FLIGHT: usize = 4;
 
+/// The most read-back a shed may start past [`MAX_DEMOTIONS_IN_FLIGHT`], and
+/// only out of what the memory tier has spare: 1 GiB is about 128 frames of
+/// 1080p, enough for the burst a shed lets go of, and it is held only until
+/// each copy reaches the memory cache.
+const SHED_READBACK_BYTES: u64 = 1 << 30;
+
 /// How many display textures are kept for re-use after they leave the VRAM
 /// cache ([`HeadlessRenderer::upload_frame_texture`]).
 ///
@@ -2121,12 +2127,29 @@ impl HeadlessRenderer {
     /// path. A frame too cheap to be worth moving is dropped, as is any beyond
     /// the in-flight ceiling.
     fn start_demotions(&mut self) {
+        self.start_demotions_within(0);
+    }
+
+    /// [`Self::start_demotions`], with `burst` bytes of read-back allowed past
+    /// the in-flight ceiling for this one call — the room a shed is given
+    /// ([`Self::shed_vram`]). A shed lets go of tens of frames at once, and at
+    /// four in flight all but four were dropped, so a cache filled to the end
+    /// of the work area fell back to a quarter of it. Each read-back is a
+    /// staging copy in ordinary memory, freed as soon as its bytes are taken,
+    /// so the card gets its room back either way.
+    pub(super) fn start_demotions_within(&mut self, burst: u64) {
+        let mut spent = 0u64;
         for ((key, bgra), evicted, cost_ms) in self.frame_textures.take_evicted() {
+            let bytes =
+                u64::from(evicted.texture.width()) * u64::from(evicted.texture.height()) * 4;
+            let room = self.demotions.len() < MAX_DEMOTIONS_IN_FLIGHT
+                || spent.saturating_add(bytes) <= burst;
             // Already downstairs, or no room in flight: both mean this frame is
             // not read back, and neither loses anything but a possible re-render.
-            let read_back = !evicted.from_lower_tier
-                && self.demotions.len() < MAX_DEMOTIONS_IN_FLIGHT
-                && self.parts.is_some();
+            let read_back = !evicted.from_lower_tier && room && self.parts.is_some();
+            if read_back && self.demotions.len() >= MAX_DEMOTIONS_IN_FLIGHT {
+                spent += bytes;
+            }
             if read_back {
                 // No engines means an earlier render faulted; there is nothing to
                 // encode with, and a lost demotion only costs a re-render.

@@ -11,7 +11,15 @@ impl HeadlessRenderer {
         let gone = self.frame_textures.shed(want);
         if gone > 0 {
             self.frame_texture_version += 1;
-            self.start_demotions();
+            // Where the card is the machine's own memory, a copy of what is
+            // being given back takes the same memory again, so a shed there
+            // keeps to the ordinary ceiling.
+            let burst = if self.unified_memory() {
+                0
+            } else {
+                super::SHED_READBACK_BYTES.min(self.ledger().spare(lumit_budget::Tier::Ram))
+            };
+            self.start_demotions_within(burst);
         }
         if gone < want {
             let held = self.ledger().held(lumit_budget::Tier::Vram);
