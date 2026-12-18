@@ -182,6 +182,9 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
     super.initState();
     _ui = Provider.of<LumitUiState>(context, listen: false);
     _edits.syncHistory(context.read<LumitState>().historyMoved.value);
+    _edits.clock.addStatusListener((status) {
+      if (status == AnimationStatus.completed) _queueWaves();
+    });
     _ui!.cutClip.addListener(_onPick);
     _ui!.timelineClipIds.addListener(_onPick);
     widget.sourceWaves?.assets.addListener(_queueWaves);
@@ -246,6 +249,9 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
       for (final clip in _clips) {
         final (left, width) = _place(clip);
         _wantPeaks(clip, left, width, visible);
+      }
+      for (final clip in _edits.removed(widget.entry.layer.internallayerId.toString())) {
+        visible.add(clip.id.toString());
       }
       widget.sourceWaves?.views.keepRow(_waveRow, visible);
     });
@@ -756,6 +762,7 @@ class _SequenceViewFrbState extends State<SequenceViewFrb>
                         key: ValueKey<String>('seq-wave-${clip.id}'),
                         child: CustomPaint(painter: SourceWavePainter(
                           views: widget.sourceWaves!.views, id: clip.id.toString(),
+                          splitFrom: _edits.waveOrigin(clip, widget.fps),
                           row: _waveRow, scroll: widget.hScroll, contentLeft: left,
                           start: 0, end: width,
                           step: widget.axis.perFrame <= 0 || widget.fps <= 0

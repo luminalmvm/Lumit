@@ -491,6 +491,9 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     _zoomMotion = SmoothZoom(vsync: this, initial: 1, min: 1, max: 64)
       ..addListener(_onZoomTick);
     _edits = CutEditMotion(this);
+    _edits.clock.addStatusListener((status) {
+      if (status == AnimationStatus.completed) _queueRefresh();
+    });
     _layout = CutRowMotion(this);
     _flight = CutDragMotion(this, (start, end) {
       for (final i in {start, end}) {
@@ -1736,7 +1739,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     // A pick, focus change or toolbar rebuild does not move source samples.
     // Async strip discovery explicitly reopens this window when it has data.
     final multiwave = ui.workspace.interface.multiwaveWaveforms;
-    final window = (_tracks, mediaRevision, multiwave, ui.model.heldRevision, viewLeft,
+    final window = (_tracks, _edits.clock.isAnimating, mediaRevision, multiwave, ui.model.heldRevision, viewLeft,
         viewRight, axis.perFrame, fps, windows.first, windows.last, _drag.value);
     if (_lastPictureWindow == window) return;
     _lastPictureWindow = window;
@@ -1887,6 +1890,11 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
                     buckets: n,
                     multiwave: multiwave,
                     stereo: true)));
+      }
+    }
+    for (final track in visibleTracks) {
+      for (final clip in _edits.removed(track.id)) {
+        clipsInView.add(clip.id.toString());
       }
     }
     _sourceWaves.keep(clipsInView);

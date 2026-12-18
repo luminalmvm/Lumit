@@ -186,6 +186,7 @@ class CutEditMotion {
   final _cuts = <(Object, int), (double, double)>{};
   final _closing = <Object, int>{};
   final _trailing = <Object, int>{};
+  final _restoredStart = <Object, int>{};
   final _keptPrefix = <Object, int>{};
   final _until = <Object, (num, num)>{};
   final _revealFrom = <Object, double>{};
@@ -259,6 +260,7 @@ class CutEditMotion {
     _parents.clear();
     _closing.clear();
     _trailing.clear();
+    _restoredStart.clear();
     _keptPrefix.clear();
     final edges = {
       if (carry && restoring)
@@ -338,12 +340,25 @@ class CutEditMotion {
           _rows.add(row.id);
         }
       }
+      final starts = {
+        if (replacing && !old.hasOverlaps && !row.hasOverlaps)
+          for (final c in visible.values) c.startFrame: c,
+      };
       final matched = <Object>{};
       final fragments = <Object, (int, int)>{};
       for (var i = first; i < last; i++) {
         final clip = row.clips[i];
         if (transfer(clip, row, index)) continue;
         var was = visible[clip.id];
+        final head = starts[clip.startFrame];
+        final sameHead = head != null && head.source == clip.source &&
+            head.sourceIn == clip.sourceIn && head.id != clip.id;
+        if (sameHead && head.endFrame != clip.endFrame) {
+          _parents[clip.id] = head;
+          if (head.endFrame > clip.endFrame) {
+            _keptPrefix[head.id] = clip.endFrame - head.startFrame;
+          }
+        }
         if (replacing && was == null) {
           final tail = ends[(clip.source, clip.sourceOut)];
           if (tail != null && tail.sourceIn != clip.sourceIn &&
@@ -365,11 +380,21 @@ class CutEditMotion {
             prior == null ? end : end + (prior.$2 - end) * remaining,
           );
           _trailing[clip.id] = end - start;
+          _parents[clip.id] = was;
+          if (sameHead && head.endFrame <= start && head.id != was.id) {
+            _restoredStart[clip.id] = head.endFrame;
+            _until[head.id] = (head.endFrame, head.endFrame);
+          }
           _rows.add(row.id);
           continue;
         }
         if (was == null && splice != null && !restoring) {
           final original = splice.original(clip.startFrame);
+          final tail = ends[(clip.source, clip.sourceOut)];
+          if (tail != null && original >= tail.startFrame &&
+              original + clip.endFrame - clip.startFrame == tail.endFrame) {
+            _parents[clip.id] = tail;
+          }
           _origins[clip.id] = (original, original + clip.endFrame - clip.startFrame);
           _rows.add(row.id);
           continue;
@@ -379,6 +404,7 @@ class CutEditMotion {
           final length = clip.endFrame - clip.startFrame;
           if (tail != null && tail.endFrame > clip.endFrame &&
               tail.endFrame - tail.startFrame > length) {
+            _parents[clip.id] = tail;
             _origins[clip.id] = (tail.endFrame - length, tail.endFrame);
             _rows.add(row.id);
             continue;
@@ -551,15 +577,6 @@ class CutEditMotion {
             span.$1 <= max(from, c.startFrame) && span.$2 >= min(to, c.endFrame);
       });
       if (!replacing || row.hasOverlaps || old.hasOverlaps) continue;
-      for (final gone in removed) {
-        final (a, b) = row.window(gone.startFrame, gone.startFrame + 1);
-        if (a == b) continue;
-        final head = row.clips[a];
-        if (head.startFrame == gone.startFrame && head.endFrame < gone.endFrame &&
-            head.source == gone.source && head.sourceIn == gone.sourceIn) {
-          _keptPrefix[gone.id] = head.endFrame - gone.startFrame;
-        }
-      }
       var next = 0;
       for (var i = first; i < last && next < removed.length; i++) {
         final clip = row.clips[i];
@@ -567,7 +584,7 @@ class CutEditMotion {
         if (origin == null || origin.$1 <= clip.startFrame) continue;
         while (next < removed.length && removed[next].startFrame < origin.$1) {
           final gone = removed[next++];
-          if (gone.endFrame > clip.startFrame) {
+          if (gone.endFrame > clip.startFrame && !_until.containsKey(gone.id)) {
             _until[gone.id] = (origin.$1, clip.startFrame);
           }
         }
@@ -583,8 +600,8 @@ class CutEditMotion {
         final start = head.startFrame + keptPrefix(head);
         var end = tail.endFrame;
         final (a, b) = row.window(end - 1, end);
-        if (a < b) {
-          final rest = row.clips[a];
+        for (var k = a; k < b; k++) {
+          final rest = row.clips[k];
           if (rest.endFrame == end && rest.startFrame > tail.startFrame &&
               rest.source == tail.source && rest.sourceOut == tail.sourceOut) {
             end = rest.startFrame;
@@ -629,6 +646,16 @@ class CutEditMotion {
   BridgeClip? splitParent(BridgeClip clip) =>
       clock.isAnimating ? _parents[clip.id] : null;
 
+  (String, double)? waveOrigin(BridgeClip clip, double fps) {
+    final parent = splitParent(clip);
+    if (parent == null || fps <= 0) return null;
+    final offset = parent.sourceIn == clip.sourceIn ? 0.0 :
+        parent.sourceOut == clip.sourceOut
+            ? parent.endExact - parent.startExact - (clip.endExact - clip.startExact)
+            : clip.startExact - parent.startExact;
+    return (parent.id.toString(), offset / fps);
+  }
+
   double seam(BridgeClip clip) {
     final parent = splitParent(clip);
     if (parent == null || parent.startFrame == clip.startFrame) return 1;
@@ -664,9 +691,14 @@ class CutEditMotion {
   bool partlyShown(BridgeClip clip) => clock.isAnimating &&
       (_until.containsKey(clip.id) ? endCrop(clip) > 0 : reveal(clip) < 1);
 
-  bool transientJoin(BridgeClip left, BridgeClip right) =>
-      clock.isAnimating && (partlyShown(left) || partlyShown(right) ||
-          right.startFrame >= left.endFrame && span(right).$1 < span(left).$2);
+  bool transientJoin(BridgeClip left, BridgeClip right) {
+    if (!clock.isAnimating) return false;
+    final hidden = _until.containsKey(right.id)
+        ? endCrop(right) >= right.endFrame - right.startFrame
+        : reveal(right) <= 0;
+    return partlyShown(left) || hidden ||
+        right.startFrame >= left.endFrame && span(right).$1 < span(left).$2;
+  }
 
   double endCrop(BridgeClip clip) {
     final edge = _until[clip.id];
@@ -679,6 +711,9 @@ class CutEditMotion {
     final length = _trailing[clip.id];
     if (length == null || !clock.isAnimating) return 0;
     final origin = _origins[clip.id]!;
+    if (_restoredStart.containsKey(clip.id)) {
+      return (span(clip).$1 - clip.startFrame + clip.endFrame - span(clip).$2).toDouble();
+    }
     if (origin.$1 > clip.startFrame) {
       return (origin.$1 - clip.startFrame) * _remaining;
     }
@@ -694,6 +729,8 @@ class CutEditMotion {
     final remaining = _remaining;
     final end = b + (old.$2 - b) * remaining;
     final length = _trailing[clip.id];
+    final fixed = _restoredStart[clip.id];
+    if (fixed != null) return (fixed + (old.$1 - fixed) * remaining, end);
     if (length != null && a >= old.$1) {
       final left = (end - length).clamp(old.$1, a);
       return (left, end);

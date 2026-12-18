@@ -157,6 +157,7 @@ class SourceWavePainter extends CustomPainter {
     required this.colours,
     required this.style,
     required this.gainDb,
+    this.splitFrom,
     this.shift = 0,
     this.height,
     this.full,
@@ -170,6 +171,7 @@ class SourceWavePainter extends CustomPainter {
   final SourceWaveViews views;
   final String id;
   final ScrollController? scroll;
+  final (String, double)? splitFrom;
   final double contentLeft, start, end, step, gainDb, shift;
   final double? height;
   final Color colour;
@@ -205,6 +207,7 @@ class SourceWavePainter extends CustomPainter {
       style: style,
       colours: colours,
       full: full,
+      splitFrom: splitFrom,
       columnsOf: columns?.value,
       destinationLeft: pinned ? left : 0,
       reveal: reveal?.value ?? 1,
@@ -219,6 +222,7 @@ class SourceWavePainter extends CustomPainter {
       (
         views,
         id,
+        splitFrom,
         scroll,
         contentLeft,
         start,
@@ -238,6 +242,7 @@ class SourceWavePainter extends CustomPainter {
       (
         old.views,
         old.id,
+        old.splitFrom,
         old.scroll,
         old.contentLeft,
         old.start,

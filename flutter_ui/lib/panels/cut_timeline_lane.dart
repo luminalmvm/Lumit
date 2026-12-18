@@ -1138,10 +1138,8 @@ class CutTrackPainter extends CustomPainter {
     final db = live != null && live.clip == clip.id.toString()
         ? live.db
         : clip.gainDb;
-    final parent = motion?.splitParent(clip);
     _drawWave(canvas, clip.id.toString(), box, label,
-        splitFrom: parent == null ? null :
-            (parent.id.toString(), (clip.startFrame - parent.startFrame) / fps),
+        splitFrom: motion?.waveOrigin(clip, fps),
         slip: cutSourceShift(clip, held) / fps + (held == null ? motion?.slip(clip) ?? 0 : 0), header: header, gainDb: db + track.entry.info.audioGainDb);
   }
 

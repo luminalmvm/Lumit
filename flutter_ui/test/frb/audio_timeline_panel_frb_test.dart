@@ -34,6 +34,8 @@ import 'package:lumit_flutter/state/tools.dart';
 import 'package:lumit_flutter/widgets/controls.dart'
     show closeLumitPopups, lumitPopupOpen;
 
+import 'package:lumit_flutter/theme/theme.dart' show AnimationLevel;
+
 import 'frb_test_support.dart';
 import 'package:lumit_flutter/panels/graph_channels.dart' show graphChannels;
 import 'package:lumit_flutter/panels/graph_edits.dart' show commitChannelEdits;
@@ -628,6 +630,54 @@ void main() {
         .any((painter) => painter.track.id == id && painter.sourceWaves.hasSound(clip));
     await settleFrb(tester, until: hasWave);
     expect(hasWave(), isTrue);
+  });
+
+  testWidgets('A region edit keeps the wave before its edge throughout the wipe',
+      (tester) async {
+    final p = freshProject(), project = p.state.project!;
+    final comp = project.newComposition(name: 'Region');
+    final footage = project.importFootage(path: toneWavFile());
+    comp.addFootageLayer(footage: footage, asSequence: false);
+    final layer = comp.getLayers().single;
+    layer.convertToSequenced();
+    for (final frame in [5, 10, 15]) {
+      expect(comp.cutRazor(layers: [layer], atFrame: frame, linked: true),
+          BridgeCutResult.done);
+    }
+    p.uiState.setSelectedComp(comp);
+    p.uiState.activePane.value = Panel.cutTimeline.pane();
+    await tester.pumpWidget(hostPanel(
+        child: const CutTimelinePanelFrb(),
+        animationLevel: AnimationLevel.all,
+        state: p.state,
+        uiState: p.uiState));
+    for (var i = 0; i < 3; i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.equal);
+      await tester.pumpAndSettle();
+    }
+    for (final ripple in [false, true]) {
+      final original = layer.getClips()[1];
+      await settleFrb(tester, until: () => painterOf(tester, layer)
+          .sourceWaves.contains(original.id.toString()));
+      expect(painterOf(tester, layer).sourceWaves.contains(original.id.toString()), isTrue);
+      p.uiState.cutTimeSelection.value =
+          (comp: comp.internalid, start: 8, end: 17);
+      await tester.pumpAndSettle();
+      expect(ripple ? p.uiState.cutClaim!() : p.uiState.deleteClaim!(), isTrue);
+      await tester.pump();
+      final painter = painterOf(tester, layer);
+      final motion = painter.motion!;
+      final kept = painter.track.clips[1];
+      expect(motion.waveOrigin(kept, painter.fps), (original.id.toString(), 0.0));
+      expect(motion.keptPrefix(original), 3);
+      expect(painter.sourceWaves.contains(original.id.toString()), isTrue);
+      await tester.pumpAndSettle();
+      expect(painter.sourceWaves.contains(original.id.toString()), isFalse);
+      p.state.undo();
+      await tester.pump();
+      expect(motion.waveOrigin(original, painter.fps), (kept.id.toString(), 0.0));
+      await tester.pumpAndSettle();
+    }
   });
 
   testWidgets(

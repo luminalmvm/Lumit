@@ -969,7 +969,9 @@ Inserting a
 new clip reveals it from its start at full size. Dragging an edge previews the ripple directly.
 The Viewer goes straight to the resulting frame when you release.
 
-Deleting a clip draws its end back towards its start. A ripple slides the remaining clips together, and
+Deleting a clip draws its end back towards its start. When a region starts inside
+a clip, the waveform to the left stays in place as the selection clears.
+A ripple slides the remaining clips together, and
 undo reveals the removed material as the gap opens. A slip moves the media within
 the clip. Keyframe changes and expanded clips in the Compositing timeline
 use the same animation preference. Fade handles appear as you hover or select a
