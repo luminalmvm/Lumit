@@ -14,6 +14,8 @@ pub(super) struct Sources<'a> {
 struct Source<'a> {
     layer: &'a Layer,
     active: OnceCell<Option<Box<Layer>>>,
+    isolated: [OnceCell<Box<Layer>>; 2],
+    clip_fx: [OnceCell<Box<Layer>>; 2],
 }
 
 impl<'a> Sources<'a> {
@@ -37,12 +39,43 @@ impl<'a> Sources<'a> {
                         Source {
                             layer,
                             active: OnceCell::new(),
+                            isolated: Default::default(),
+                            clip_fx: Default::default(),
                         },
                     )
                 })
                 .collect()
         });
-        let source = layers.get(&id)?;
+        let source = if let Some(source) = layers.get(&id) {
+            source
+        } else {
+            let (layer, clip) = self.comp.layers.iter().find_map(|layer| {
+                lumit_core::sequence::list::picture_clip(layer, id, self.time).map(|c| (layer, c))
+            })?;
+            let LayerKind::Sequence { clips } = &layer.kind else {
+                return None;
+            };
+            let lt = lumit_core::time::layer_time(self.time, layer.start_offset.0);
+            let slot = usize::from(
+                matches!(shown_at(clips,lt),Shown::Two{incoming,..} if incoming.id==id),
+            );
+            let original = layers.get(&layer.id)?.isolated[slot].get_or_init(|| {
+                let mut copy = layer.clone();
+                copy.kind = LayerKind::Sequence {
+                    clips: clips.for_picture(Shown::One { clip, gain: 1.0 }, true),
+                };
+                Box::new(copy)
+            });
+            if !mode.folds_effects() {
+                return Some(original);
+            }
+            return Some(layers.get(&layer.id)?.clip_fx[slot].get_or_init(|| {
+                Box::new(
+                    lumit_core::grade::groups::worn_at(self.doc, original, lt)
+                        .unwrap_or_else(|| (**original).clone()),
+                )
+            }));
+        };
         let base = source.layer;
         if !mode.folds_effects()
             || (!base.switches.fx

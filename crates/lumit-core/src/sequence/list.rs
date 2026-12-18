@@ -194,3 +194,16 @@ impl<'a> IntoIterator for &'a mut Clips {
         self.iter_mut()
     }
 }
+
+pub fn picture_clip(layer: &crate::model::Layer, id: uuid::Uuid, time: f64) -> Option<&Clip> {
+    let crate::model::LayerKind::Sequence { clips } = &layer.kind else {
+        return None;
+    };
+    let lt = crate::time::layer_time(time, layer.start_offset.0);
+    clips
+        .index()
+        .live(clips, lt)
+        .into_iter()
+        .flatten()
+        .find(|c| c.id == id)
+}

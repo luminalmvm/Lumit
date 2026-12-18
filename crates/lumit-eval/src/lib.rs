@@ -1305,7 +1305,8 @@ fn feed_effect_stack(
                     }
                     match lref
                         .as_ref()
-                        .and_then(|id| comp.layers.iter().find(|l| l.id == *id))
+                        .and_then(|id| comp.layers.iter().find(|l| l.id == *id ||
+                            lumit_core::sequence::list::picture_clip(l,*id,t).is_some()))
                     {
                         Some(src) => {
                             h.update(&[1]);

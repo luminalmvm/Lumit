@@ -57,7 +57,11 @@ pub(super) fn collect<'a>(
                     .map(|(i, l)| (l.id, i))
                     .collect::<HashMap<_, _>>()
             });
-            let Some(&at) = order.get(&id) else {
+            let Some(at) = order.get(&id).copied().or_else(|| {
+                comp.layers.iter().enumerate().position(|(i, l)| {
+                    lumit_core::sequence::list::picture_clip(l, id, times[i]).is_some()
+                })
+            }) else {
                 return;
             };
             let source = &comp.layers[at];
