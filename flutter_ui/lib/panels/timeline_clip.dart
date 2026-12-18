@@ -66,7 +66,7 @@ class ClipLook {
 
   final Duration _duration;
   ClipLook(BuildContext context, this.m, {bool sound = false})
-      : _duration = ThemeScope.of(context).motion.hoverIn.duration,
+      : _duration = ThemeScope.of(context).motion.mark.duration,
         strength = sound ? 0.7 : 1,
         _rest = m.barPart(context),
         _on = m.barPart(context, selected: true),
@@ -206,6 +206,8 @@ class BarMarksPainter extends CustomPainter {
   final Color? ring;
   final double ringWidth;
   final double shown;
+  final Color? baseRing;
+  final double baseWidth;
   final bool? trimEnd;
   final Color? trimColour;
 
@@ -217,31 +219,30 @@ class BarMarksPainter extends CustomPainter {
     required bool muted,
     this.trimEnd,
     double? amount,
-  })  : shown = muted ? 1 : amount ?? 1,
+  })  : shown = amount ?? (selected ? 1 : 0),
         radius = radius ?? m.timeline.barRadius,
         trimColour = trimEnd == null ? null : Color.lerp(label, m.ink, clipEdgeHoverLift),
         edgeWidth = m.timeline.barEdge,
-        edge = selected || m.timeline.barEdge == 0
-            ? null
-            : label.withValues(alpha: muted ? 0.45 : 0.85),
-        ringWidth = selected || !muted && (amount ?? 0) > 0 ? m.timeline.barRing : m.edge,
-        ring = selected || muted || (amount ?? 0) > 0
-            ? m.barRing(selected: selected || !muted) : null;
+        edge = m.timeline.barEdge == 0 ? null : label.withValues(alpha: muted ? 0.45 : 0.85),
+        baseRing = muted ? m.barRing(selected: false) : null,
+        baseWidth = m.edge,
+        ringWidth = m.timeline.barRing,
+        ring = m.barRing(selected: true);
 
   @override
   void paint(Canvas canvas, Size size) {
-    if (size.isEmpty || (edge == null && trimEnd == null && ring == null)) return;
+    if (size.isEmpty) return;
     final shape = RRect.fromRectAndRadius(Offset.zero & size, Radius.circular(radius));
-    if (edge case final colour?) {
-      paintBarEdge(canvas, shape, colour, edgeWidth);
-    }
-    if (ring case final colour?) {
-      if (shown < 1) {
-        canvas.save();
-        canvas.clipRect(Rect.fromLTWH(0, 0, size.width * shown, size.height));
+    if (shown < 1) {
+      if (edge case final colour?) {
+        paintBarEdge(canvas, shape, colour.withValues(alpha: colour.a * (1 - shown)), edgeWidth);
       }
-      paintBarRing(canvas, shape, colour, ringWidth);
-      if (shown < 1) canvas.restore();
+      if (baseRing case final colour?) {
+        paintBarRing(canvas, shape, colour.withValues(alpha: colour.a * (1 - shown)), baseWidth);
+      }
+    }
+    if (ring case final colour? when shown > 0) {
+      paintBarRing(canvas, shape, colour.withValues(alpha: colour.a * shown), ringWidth);
     }
     if (trimEnd case final trailing?) {
       paintBarEdge(canvas, shape, trimColour!, clipEdgeWidth + 1, trailing: trailing);
@@ -253,6 +254,7 @@ class BarMarksPainter extends CustomPainter {
       old.radius != radius ||
       old.edge != edge ||
       old.edgeWidth != edgeWidth ||
+      old.baseRing != baseRing || old.baseWidth != baseWidth ||
       old.ring != ring ||
       old.ringWidth != ringWidth ||
       old.shown != shown ||

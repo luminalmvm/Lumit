@@ -656,11 +656,13 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final visible =
         ui.timelineClipIds.value.where(_trackOfClip.containsKey).toSet();
     if (setEquals(_selected, visible)) return;
+    final before = _selected;
     super.setState(() {
       _cutSelection = null;
       _selected = visible;
       _lastPressed = ui.cutClip.value?.clip.toString();
     });
+    _animatePick(before);
   }
 
   /// Every change of the selection goes through a `setState`, so this is
@@ -669,7 +671,10 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   void setState(VoidCallback fn) {
     final before = _selected;
     super.setState(fn);
-    if (!identical(before, _selected)) _publishPick();
+    if (!identical(before, _selected)) {
+      _animatePick(before);
+      _publishPick();
+    }
   }
 
   // A click changes the painted selection and the panels observing cutClip.
@@ -677,22 +682,22 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
   void _changePick(VoidCallback update, {bool isolated = false}) {
     final previous = _selected;
     update();
-    if (!identical(previous, _selected)) {
-      final rows = <int>{
-        for (final id in previous)
-          if (!_selected.contains(id))
-            if (_trackOfClip[id] case final at?) at,
-        for (final id in _selected)
-          if (!previous.contains(id))
-            if (_trackOfClip[id] case final at?) at,
-      };
-      for (final row in rows) {
-        _rowFeedback[_tracks[row].id]?.change(previous,
-            _marquee.active || _ui!.playing.value ? MotionSpec.still :
-                _motion?.hoverIn ?? MotionSpec.still);
-      }
-    }
+    _animatePick(previous);
     _publishPick(isolated: isolated);
+  }
+
+  void _animatePick(Set<String> previous) {
+    if (identical(previous, _selected)) return;
+    final rows = <int, Set<String>>{};
+    for (final id in previous.followedBy(_selected)) {
+      if (previous.contains(id) == _selected.contains(id)) continue;
+      final row = _trackOfClip[id];
+      if (row != null) (rows[row] ??= {}).add(id);
+    }
+    for (final entry in rows.entries) {
+      _rowFeedback[_tracks[entry.key].id]?.change(previous, entry.value,
+          _ui!.playing.value ? MotionSpec.still : _motion?.mark ?? MotionSpec.still);
+    }
   }
 
   /// The clip Effect controls shows: the pressed clip when the selection is

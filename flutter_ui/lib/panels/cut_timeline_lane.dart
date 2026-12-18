@@ -516,8 +516,7 @@ class CutTrackPainter extends CustomPainter {
     for (var i = lo; i < hi; i++) {
       final clip = track.clips[i];
       final x = axis.xOf(clip.startFrame) - viewLeft;
-      final next = currentSelection().isNotEmpty && currentSelection().contains(clip.id.toString())
-          ? look.m.ink : _labelOf(clip);
+      final next = _thinColour(clip, _labelOf(clip));
       if (next != colour || x > right) {
         if (colour != null) {
           canvas.drawRect(Rect.fromLTRB(left, cutClipInset, min(x, right),
@@ -803,6 +802,16 @@ class CutTrackPainter extends CustomPainter {
     canvas.restore();
   }
 
+  Color _thinColour(BridgeClip clip, Color label) {
+    final picked = currentSelection();
+    if (picked.isEmpty && selectionMotion?.changing != true) return label;
+    final id = clip.id.toString();
+    final on = picked.contains(id);
+    final amount = selectionMotion?.amount(id, on) ?? (on ? 1.0 : 0.0);
+    if (amount == 0) return label;
+    return amount == 1 ? look.m.ink : Color.lerp(label, look.m.ink, amount)!;
+  }
+
   void _clipBody(Canvas canvas, BridgeClip clip, Rect box, CutDrag? held,
       CutHover? mark,
       {required bool sound, required double crop}) {
@@ -816,8 +825,7 @@ class CutTrackPainter extends CustomPainter {
     if (box.width <= clipEdgeWidth && held == null &&
         !(mark?.clips.contains(id) ?? false) && dropOn.value != id &&
         gain.value?.clip != id) {
-      final picked = currentSelection().contains(id);
-      canvas.drawRect(box, Paint()..color = picked ? look.m.ink : label);
+      canvas.drawRect(box, Paint()..color = _thinColour(clip, label));
       if (sound) {
         if (!spectral) _wave(canvas, clip, box, null, label, header: false);
       } else if (_bandOf(clip, box) case final band when band > 0) {
@@ -842,7 +850,10 @@ class CutTrackPainter extends CustomPainter {
     if (strip > 0) {
       canvas.drawRect(
         Rect.fromLTWH(box.left, box.top, box.width, strip),
-        Paint()..color = face.header(label, selected: picked, muted: quiet),
+        Paint()..color = amount == 0 || amount == 1
+            ? face.header(label, selected: amount == 1, muted: quiet)
+            : Color.lerp(face.header(label, selected: false, muted: quiet),
+                face.header(label, selected: true, muted: quiet), amount)!,
       );
     }
     paintCopyEnds(canvas, box, clip.copy,
@@ -877,7 +888,8 @@ class CutTrackPainter extends CustomPainter {
           axis.perFrame * fps, slip: cutSourceShift(clip, held) / fps + (held == null ? motion?.slip(clip) ?? 0 : 0));
       compact = !fullHeader && (painted || clip.solid == null && !clip.sourceIsAdjustment && !clip.sourceIsComp);
       if (compact) {
-        final ring = picked ? face.m.timeline.barRing : quiet ? face.m.edge : 0.0;
+        final base = quiet ? face.m.edge : 0.0;
+        final ring = base + (face.m.timeline.barRing - base) * amount;
         canvas.drawRect(
             Rect.fromLTRB(visible.left, above.bottom - face.m.edge - ring,
                 visible.right, above.bottom),

@@ -611,6 +611,7 @@ class _BarState extends State<Bar> {
     final muted = info.kind == BridgeLayerKind.audio
         ? !info.switches.audible
         : !info.switches.visible;
+    final mark = ThemeScope.of(context).motion.mark;
     final barStyle =
         t.m.barPart(context, selected: widget.selected, muted: muted);
 
@@ -678,7 +679,7 @@ class _BarState extends State<Bar> {
           // Lantern's selected row: accent_soft behind the bar, rounded as
           // the outline's row is. Not while the layer is in hand, when the
           // lifted card is that fill.
-          if (widget.selected && !LayerLift.of(context))
+          if (!LayerLift.of(context))
             Positioned(
               key: ValueKey<String>(
                   'tl-bar-rowfill-${widget.entry.layer.internallayerId}'),
@@ -687,7 +688,11 @@ class _BarState extends State<Bar> {
               top: 0,
               bottom: 0,
               child: IgnorePointer(
-                child: ColoredBox(color: t.m.fill),
+                child: AnimatedContainer(
+                  duration: mark.duration,
+                  curve: mark.curve,
+                  color: t.m.fill.withValues(alpha: widget.selected ? t.m.fill.a : 0),
+                ),
               ),
             ),
           // What the drag landed on, marked while it holds it (docs/07 §4.5) —
@@ -942,7 +947,8 @@ class _BarState extends State<Bar> {
                           _abandon();
                         },
                   child: AnimatedContainer(
-                    duration: ThemeScope.of(context).motion.hoverIn.duration,
+                    duration: mark.duration,
+                    curve: mark.curve,
                     key: ValueKey<String>(
                         'tl-bar-fill-${widget.entry.layer.internallayerId}'),
                     decoration: t.m.barBox(
@@ -1048,7 +1054,11 @@ class _BarState extends State<Bar> {
                         ),
                         Positioned.fill(
                           child: IgnorePointer(
-                            child: CustomPaint(
+                            child: TweenAnimationBuilder<double>(
+                              tween: Tween(end: widget.selected ? 1.0 : 0.0),
+                              duration: mark.duration,
+                              curve: mark.curve,
+                              builder: (_, amount, __) => CustomPaint(
                               key: ValueKey<String>(
                                   'tl-bar-edge-${widget.entry.layer.internallayerId}'),
                               painter: BarMarksPainter(
@@ -1058,7 +1068,9 @@ class _BarState extends State<Bar> {
                                     : label,
                                 radius: barStyle.radius,
                                 selected: widget.selected,
+                                amount: amount,
                                 muted: muted,
+                              ),
                               ),
                             ),
                           ),

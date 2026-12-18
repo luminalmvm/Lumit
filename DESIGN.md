@@ -48,7 +48,8 @@ motion and its own row heights. One widget serves both.
 
 Motion shows what changed, where it came from and what stayed in place.
 Give each action one leading movement. Keep contrast changes secondary.
-Selection boxes and time regions fade in place on release so their edges
+Item selection outlines fade in and out in place. Selection boxes and
+time regions fade in place on release so their edges
 never suggest a change to the selection. The wash behind a surface also
 fades independently. A disabled control, a muted channel and a hover tint
 communicate state in place.

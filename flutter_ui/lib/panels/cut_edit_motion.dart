@@ -14,7 +14,7 @@ class ClipSelectionMotion extends ValueNotifier<int> {
         super(0) {
     _clock.addListener(notifyListeners);
     _clock.addStatusListener((status) {
-      if (status == AnimationStatus.completed) _old = const {};
+      if (status == AnimationStatus.completed) _from.clear();
     });
   }
 
@@ -51,24 +51,34 @@ class ClipSelectionMotion extends ValueNotifier<int> {
   }
 
   final AnimationController _clock;
-  Set<String> _old = const {};
+  final _from = <String, double>{};
+  bool get changing => _from.isNotEmpty;
+  Curve _curve = Curves.linear;
 
-  void change(Set<String> old, MotionSpec spec) {
+  void change(Set<String> old, Set<String> changed, MotionSpec spec) {
     if (spec.isStill) {
+      _from.clear();
       _clock.value = 1;
       notifyListeners();
       return;
     }
-    _old = old;
+    final values = <String, double>{
+      for (final id in {..._from.keys, ...changed})
+        id: amount(id, old.contains(id)),
+    };
+    _from
+      ..clear()
+      ..addAll(values);
+    _curve = spec.curve;
     _clock.duration = spec.duration;
     _clock.forward(from: 0);
   }
 
   double amount(String id, bool picked) {
     final end = picked ? 1.0 : 0.0;
-    if (!_clock.isAnimating || _old.contains(id) == picked) return end;
-    final t = Curves.easeOut.transform(_clock.value);
-    return picked ? t : 1 - t;
+    final start = _from[id];
+    if (start == null) return end;
+    return start + (end - start) * _curve.transform(_clock.value);
   }
 
   @override
