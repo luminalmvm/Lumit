@@ -99,6 +99,8 @@ enum Panel {
   /// apart by the pane's instance number, which `ExtensionService` gives
   /// each extension once and keeps.
   extension,
+  exportSettings,
+  exportQueue,
 
   /// How fast the selected layer plays and the commands that change it: the
   /// Retiming workspace's right-hand column heads with it.
@@ -141,6 +143,8 @@ enum Panel {
         Panel.captions => l10n.panelCaptions,
         Panel.graphicsTemplate => l10n.panelGraphicsTemplate,
         Panel.debug => l10n.panelDebug,
+        Panel.exportSettings => l10n.exportQueueSettings,
+        Panel.exportQueue => l10n.exportQueueTitle,
         Panel.extension => l10n.panelExtension,
       };
 }
@@ -672,7 +676,8 @@ enum WorkspacePreset {
 
   /// Last, so the strip's slots and chords of the six before it stay where
   /// they were.
-  cut;
+  cut,
+  export;
 
   String get title => switch (this) {
         WorkspacePreset.edit => l10n.workspaceEdit,
@@ -681,6 +686,7 @@ enum WorkspacePreset {
         WorkspacePreset.colour => l10n.workspaceColour,
         WorkspacePreset.audio => l10n.workspaceAudio,
         WorkspacePreset.retiming => l10n.workspaceRetiming,
+        WorkspacePreset.export => l10n.exportAction,
         WorkspacePreset.cut => l10n.workspaceCut,
       };
 }
@@ -881,6 +887,22 @@ DockSplit presetLayout(WorkspacePreset preset) => switch (preset) {
       // its right for levels and faders while cutting. The Project column is
       // a little wider than elsewhere, so its Duration column has room on a
       // 1920 screen.
+      WorkspacePreset.export => DockSplit(
+          DockAxis.horizontal,
+          [
+            DockPane(Panel.exportSettings),
+            DockSplit(
+              DockAxis.vertical,
+              [
+                DockPane(Panel.viewer),
+                DockPane(Panel.cutTimeline),
+                DockPane(Panel.exportQueue),
+              ],
+              [0.52, 0.30, 0.18],
+            ),
+          ],
+          [0.31, 0.69],
+        ),
       WorkspacePreset.cut => DockSplit(
           DockAxis.vertical,
           [

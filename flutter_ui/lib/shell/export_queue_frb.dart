@@ -115,6 +115,24 @@ Future<void> showExportQueueFrb({
       ),
     );
 
+class ExportQueuePanel extends StatelessWidget {
+  const ExportQueuePanel({super.key});
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, size) {
+      final queue = _ExportQueue(
+        docked: true, list: null, move: null, onClose: () {},
+      );
+      if (size.maxWidth >= exportQueueWidth) return queue;
+      return SingleChildScrollView(
+        scrollDirection: Axis.horizontal,
+        child: SizedBox(width: exportQueueWidth, child: queue),
+      );
+    },
+  );
+}
+
 class _ExportQueue extends StatefulWidget {
   /// The read seam, injected by tests so no engine has to hold a queue.
   final List<BridgeExportQueueItem> Function()? list;
@@ -125,8 +143,11 @@ class _ExportQueue extends StatefulWidget {
   final List<BridgeComputer> Function()? computers;
   final VoidCallback onClose;
 
+  final bool docked;
+
   const _ExportQueue(
-      {required this.list,
+      {this.docked = false,
+      required this.list,
       required this.move,
       this.jobs,
       this.computers,
@@ -182,7 +203,7 @@ class _ExportQueueState extends State<_ExportQueue> {
   void initState() {
     super.initState();
     _refresh();
-    _poll = Timer.periodic(_pollInterval, (_) => _refresh());
+    _poll = Timer.periodic(_pollInterval, (_) => _refresh(poll: true));
   }
 
   @override
@@ -191,13 +212,17 @@ class _ExportQueueState extends State<_ExportQueue> {
     super.dispose();
   }
 
-  void _refresh() {
+  void _refresh({bool poll = false}) {
     if (!mounted) return;
+    final items = (widget.list ?? exportQueueList)();
+    final hadJobs = _jobs.isNotEmpty;
     try {
-      _comps = {
-        for (final (comp, _) in context.read<LumitState>().comps())
-          comp.internalid.toString(): comp,
-      };
+      if (items.isNotEmpty) {
+        _comps = {
+          for (final (comp, _) in context.read<LumitState>().comps())
+            comp.internalid.toString(): comp,
+        };
+      }
     } catch (_) {
     }
     try {
@@ -209,8 +234,9 @@ class _ExportQueueState extends State<_ExportQueue> {
       _computers = (widget.computers ?? remoteComputers)();
     } catch (_) {
     }
+    if (poll && !hadJobs && _jobs.isEmpty && items.isEmpty && _items.isEmpty) return;
     setState(() {
-      _items = (widget.list ?? exportQueueList)();
+      _items = items;
       _lines = _fold(_items);
       // A row that started exporting while it was in hand has lost the
       // gesture that would have ended the drag, so its mark is taken down
@@ -334,12 +360,13 @@ class _ExportQueueState extends State<_ExportQueue> {
     final empty = _items.isEmpty && sent.isEmpty && arriving.isEmpty;
 
     return Focus(
-        autofocus: true,
+        autofocus: !widget.docked,
         onKeyEvent: _menuKey,
         child: DialogFrame(
       width: exportQueueWidth,
+      docked: widget.docked,
       children: [
-        dialogTitleBar(
+        if (!widget.docked) dialogTitleBar(
           t,
           title: l10n.exportQueueTitle,
           onClose: widget.onClose,
@@ -362,7 +389,7 @@ class _ExportQueueState extends State<_ExportQueue> {
                 )
               : ConstrainedBox(
                   constraints:
-                      const BoxConstraints(maxHeight: exportQueueListMax),
+                      BoxConstraints(maxHeight: widget.docked ? double.infinity : exportQueueListMax),
                   child: CustomScrollView(
                     shrinkWrap: true,
                     slivers: [
@@ -439,7 +466,7 @@ class _ExportQueueState extends State<_ExportQueue> {
               onPressed: () => showExportPickFrb(context: context),
               child: Text(l10n.exportQueueAddComps),
             ),
-            HouseButton(
+            if (!widget.docked) HouseButton(
               key: const ValueKey('export-queue-dismiss'),
               padding: const EdgeInsets.symmetric(horizontal: 12),
               onPressed: widget.onClose,
@@ -901,6 +928,21 @@ class _ExportQueueState extends State<_ExportQueue> {
 
         return [
           if (running) _stopAfterRow(() => close(null)),
+          if (waiting && !job && item.group == null && comp != null)
+            row('refresh', l10n.exportRefreshEdit, () {
+              var updated = false;
+              try {
+                updated = comp.updateExportSnapshot(id: item.id);
+              } catch (_) {
+                updated = false;
+              }
+              if (!updated) {
+                context.read<LumitState>().postNotice(l10n.exportRefreshRefused, error: true);
+              }
+            }, run),
+          if (waiting && !job)
+            row('hold', item.held ? l10n.remoteGoOn : l10n.remotePause,
+                () => exportQueuePause(id: item.id, paused: !item.held), run),
           if (item.state case BridgeExportQueueState_Running(:final paused))
             row(
                 'pause',
@@ -1132,7 +1174,11 @@ class _ExportQueueState extends State<_ExportQueue> {
                 job.lands == BridgeRemoteLands.sender)) {
       return _jobStatus(t, job);
     }
-    if (item.state case BridgeExportQueueState_Running(paused: true)) {
+    if (switch (item.state) {
+      BridgeExportQueueState_Running(:final paused) => paused,
+      BridgeExportQueueState_Waiting() => item.held,
+      _ => false,
+    }) {
       return Text(l10n.remotePaused,
           key: key,
           style: dialogMono(t).copyWith(color: t.textMuted),

@@ -373,6 +373,7 @@ class _WorkspaceChoice extends StatelessWidget {
       onTap: onTap,
       child: LumitTooltip(
         message: switch (preset) {
+          WorkspacePreset.export => l10n.exportAction,
           WorkspacePreset.cut => l10n.firstRunWorkspaceCut,
           WorkspacePreset.nodes => l10n.firstRunWorkspaceNodes,
           _ => l10n.firstRunWorkspaceEdit,

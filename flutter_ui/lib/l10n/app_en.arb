@@ -17968,6 +17968,12 @@
   "@graphCopyToProject": {"description": "Copy selected effects and drivers into an independent graph composition in Project."},
   "graphCopyRefused": "These boxes cannot be copied to a node graph together.",
   "@graphCopyRefused": {"description": "The selected boxes have no picture effect or use unsupported sockets."},
+  "exportRefreshEdit": "Update from current edit",
+  "@exportRefreshEdit": {"description": "Replace the saved edit of a waiting export with the open composition, keeping settings and path."},
+  "exportRefreshRefused": "The queued edit could not be updated.",
+  "@exportRefreshRefused": {"description": "The waiting export has changed or its source is unavailable."},
+  "exportCompareSample": "Compare encoded sample",
+  "@exportCompareSample": {"description": "Export a short temporary video and compare the frame near the playhead with the composition."},
   "exportQueueTitle": "Export queue",
   "@exportQueueTitle": {
     "description": "Export queue window: the window’s title."

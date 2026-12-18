@@ -72,6 +72,7 @@ class DialogFrame extends StatelessWidget {
   /// has the size, and a frame that fixed its own would win against the
   /// corner grip (the shape settings_window_frb.dart already uses).
   final double? width;
+  final bool docked;
   final List<Widget> children;
 
   /// Whether the frame casts its drop shadow. Off for a window whose colour
@@ -85,6 +86,7 @@ class DialogFrame extends StatelessWidget {
       {super.key,
       this.width,
       required this.children,
+      this.docked = false,
       this.shadow = true,
       this.wave});
 
@@ -92,6 +94,12 @@ class DialogFrame extends StatelessWidget {
   Widget build(BuildContext context) {
     final scope = ThemeScope.of(context);
     final t = scope.theme;
+    if (docked) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [Expanded(child: children.first), ...children.skip(1)],
+      );
+    }
     final column = Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,

@@ -13,6 +13,21 @@ queue does the writing. A composition written as shapes and keys rather than pix
 
 ## Export a composition
 
+## Export workspace
+
+Switch to **Export** to keep the picture, timeline and queue beside the settings.
+You can still use the export dialogue from any workspace.
+
+Drag a range with the right mouse button on the NLE timeline. Drag either end to
+adjust it. **Mark selected clips** covers the earliest selected start to the latest
+selected end, including any gaps. **Select region range** picks a named region.
+Check the span before you queue the file. The composition length stays the same.
+
+For local video, **Compare encoded sample** writes a short temporary sample around the playhead
+inside the range. Switch between **Source** and **Output** to compare the composition
+with a decoded frame of that sample. The sample uses the primary output settings.
+A longer file can compress differently. The Viewer continues to show the edit.
+
 <Shot file="export.png" caption="The export dialogue." eager/>
 
 1. Front the composition, or select it in the Project panel.
@@ -383,7 +398,13 @@ caption files and its **Also write** files.
 <Shot file="export-queue-template-runs.webp" caption="Two runs from Export rows, the first shut and the second open."/>
 
 An item's settings are captured the moment it is queued, so working on the project 
-afterwards does not impact the export. The queue is not saved with the project.
+afterwards does not impact the export. On desktop the first open instance saves local
+jobs on this computer separately from the project. Right-click a waiting job
+and choose **Update from current edit** to replace its saved composition with your
+latest edit. Its output path, range and encoding settings stay the same. An interrupted job comes back
+paused. Resume it and start the queue to write it again from the beginning. Keep the
+original media available. Removing a job removes its saved copy of the edit, leaving
+the project and any finished files alone.
 
 A paired phone can follow the queue and start it. See [Devices](/use/profiles/#devices).
 
