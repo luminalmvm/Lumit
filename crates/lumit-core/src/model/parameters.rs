@@ -55,6 +55,7 @@ macro_rules! stored_effects {
         impl ClipData {
             pub fn $name(&$($m)? self) -> impl Iterator<Item = &$($m)? EffectInstance> {
                 self.effects.$iter()
+                    .chain(self.graph.$iter().flat_map(|g| &$($m)? g.nodes))
                     .chain(&$($m)? self.transition)
                     .chain(&$($m)? self.inputs)
                     .chain(self.grade_versions.$iter().flat_map(|g| &$($m)? g.versions)

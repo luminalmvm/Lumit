@@ -85,15 +85,34 @@ pub(crate) fn worn_for_picture(
         ),
     };
     let stacked = |clip: &Clip| clip.picture_effects(layer.switches.fx).next().is_some();
+    let visible = match picture {
+        Shown::Nothing => return None,
+        Shown::One { clip, .. } => [Some(clip), None],
+        Shown::Two {
+            outgoing, incoming, ..
+        } => [Some(outgoing), Some(incoming)],
+    };
+    let wired = |clip: &Clip| {
+        layer.switches.fx && clip.fx && clip.graph.as_ref().is_some_and(|g| !g.edges.is_empty())
+    };
     let adjustment = lead.source == ClipSource::Adjustment;
     if !adjustment
         && !shares.iter().flatten().any(|(clip, _)| stacked(clip))
         && lead.blend.is_none()
+        && !visible.iter().flatten().any(|clip| wired(clip))
     {
         return None;
     }
     let mut worn = layer.clone();
     worn.adjustment |= adjustment;
+    for clip in visible.into_iter().flatten().filter(|clip| wired(clip)) {
+        if let Some(graph) = &clip.graph {
+            let from = worn.graph.nodes.len();
+            worn.graph.nodes.extend_from_slice(&graph.nodes);
+            crate::preset::shift_keys(&mut worn.graph.nodes[from..], clip.place_start);
+            worn.graph.edges.extend_from_slice(&graph.edges);
+        }
+    }
     let mut effects = Vec::new();
     for (clip, share) in shares.into_iter().flatten() {
         if !stacked(clip) {

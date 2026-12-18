@@ -245,6 +245,8 @@ pub struct ClipData {
     /// ahead of the row's own (docs/impl/audio-timeline.md §4).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub effects: Vec<EffectInstance>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub graph: Option<Box<crate::graph::LayerGraph>>,
     /// The values this clip hands the graphics template it places: what
     /// [`crate::model::Layer::graph_inputs`] is to a Precomp layer. Keyed
     /// from the clip's own start, as its effects are. `None` is a clip that
@@ -649,6 +651,11 @@ pub enum Shown<'a> {
 
 pub fn shown_at(clips: &list::Clips, lt: f64) -> Shown<'_> {
     let [first, second] = clips.index().live(clips, lt);
+    let visible = |clip: &&Clip| !clip.graph.as_ref().is_some_and(|g| g.out_unwired);
+    let (first, second) = match (first.filter(visible), second.filter(visible)) {
+        (None, clip) => (clip, None),
+        pair => pair,
+    };
     let Some(first) = first else {
         return Shown::Nothing;
     };

@@ -338,6 +338,7 @@ impl Clip {
             .effects
             .retain(|fx| crate::fx::builtins::is_audio_effect(&fx.effect.match_name));
         sound.inputs = None;
+        sound.graph = None;
         sound.grade_versions = None;
         sound.transition = None;
         sound.blend = None;
@@ -382,6 +383,9 @@ impl Clip {
 
     pub fn shift_keys(&mut self, delta: Rational) {
         crate::preset::shift_keys(&mut self.effects, delta);
+        if let Some(graph) = &mut self.graph {
+            crate::preset::shift_keys(&mut graph.nodes, delta);
+        }
         if let Some(inputs) = &mut self.inputs {
             crate::preset::shift_keys(std::slice::from_mut(inputs), delta);
         }

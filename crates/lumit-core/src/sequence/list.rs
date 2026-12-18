@@ -88,6 +88,7 @@ impl Clips {
             if !effects {
                 clip.fx = false;
                 clip.effects.clear();
+                clip.graph = None;
             }
             clip.blend = None;
             if self

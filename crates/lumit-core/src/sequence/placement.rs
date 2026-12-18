@@ -65,6 +65,7 @@ impl Clip {
             fade_in: Fade::default(),
             fade_out: Fade::default(),
             effects: Vec::new(),
+            graph: None,
             inputs: None,
             grade_versions: None,
             fx: true,

@@ -23,7 +23,10 @@ impl Pass<'_> {
             self.link(&mut side.effect);
         }
 
-        let graph = &mut layer.graph;
+        self.stack_connections(&mut layer.graph);
+    }
+
+    pub(super) fn stack_connections(&self, graph: &mut crate::graph::LayerGraph) {
         let endpoint = |node: &mut NodeRef| match node {
             NodeRef::Driver(id) | NodeRef::Effect(id) => self.link(id),
             NodeRef::Source | NodeRef::Out => {}

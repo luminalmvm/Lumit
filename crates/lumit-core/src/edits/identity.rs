@@ -100,6 +100,9 @@ impl Pass<'_> {
         for fx in clip.stored_effects_mut() {
             self.effect(fx);
         }
+        if let Some(graph) = &mut clip.graph {
+            self.stack_connections(graph);
+        }
         self.grades(&mut clip.grade_versions);
     }
 
@@ -253,6 +256,7 @@ fn derived(layer: &Layer, copy: Uuid, ids: &mut Remap) {
 
 pub(crate) fn renew_clip(clip: &mut ClipData) -> Remap {
     if clip.effects.is_empty()
+        && clip.graph.is_none()
         && clip.inputs.is_none()
         && clip.transition.is_none()
         && clip.grade_versions.is_none()
