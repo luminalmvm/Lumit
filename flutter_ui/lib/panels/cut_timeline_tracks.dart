@@ -439,11 +439,11 @@ double cutFadeWidth(BridgeClip clip, TimelineAxis axis, double width, double fps
         {required bool into, int shift = 0}) =>
     min(width, cutFadeFrames(clip, fps, into: into, shift: shift) * axis.perFrame);
 
+double cutFadeOffset(double pixels, bool joined) =>
+    joined ? max(5.5, pixels) : pixels;
+
 /// Which fade handle a press at [x], [y] down from the track's top, takes
-/// hold of, or null. A handle stands at each end nothing meets, since an end
-/// a neighbour meets or overlaps is a dissolve and its edge already drags
-/// that; and only on a box wide enough for a corner to be told from the trim
-/// zone. Asked before [cutClipGrabAt], so the handle has the whole of its own
+/// hold of, or null. Asked before [cutClipGrabAt], so the handle has the whole of its own
 /// box, as the Audio timeline's has, and the edge is trimmed from below it.
 /// Only the clips near [x] are looked at.
 ({BridgeClip clip, bool into})? cutFadeGrabAt(
@@ -457,9 +457,17 @@ double cutFadeWidth(BridgeClip clip, TimelineAxis axis, double width, double fps
     final (left, width) = cutPlacedBox(axis, clip, sound: track.sound);
     if (width < cutFadeHandleMinWidth) continue;
     for (final into in const [true, false]) {
-      if (cutClipAcross(track, clip, endEdge: !into) != null) continue;
+      final other = cutClipAcross(track, clip, endEdge: !into);
+      if (other != null && (into
+          ? other.endFrame > clip.startFrame
+          : other.startFrame < clip.endFrame)) {
+        continue;
+      }
       final pixels = cutFadeWidth(clip, axis, width, fps, into: into);
-      final at = into ? left + pixels : left + width - pixels;
+      final offset = cutFadeOffset(pixels, other != null);
+      final inward = into ? x - left : left + width - x;
+      if (other != null && (inward <= 2.5 || (pixels < 6 && (inward > 10 || y > 9)))) continue;
+      final at = into ? left + offset : left + width - offset;
       if ((x - at).abs() <= cutFadeHandleWidth / 2) {
         return (clip: clip, into: into);
       }

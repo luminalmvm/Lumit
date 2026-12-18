@@ -2996,12 +2996,8 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final into = drag.grab == BarGrab.trimIn;
     final ripple = drag.tool == CutTool.ripple;
     if (drag.fade case final rising?) {
-      return BridgeSelectionEdit.transition(
-        clip: clip.id,
-        endEdge: !rising,
-        frames: cutFadeFrames(clip, _ui!.model.heldFps, into: rising, shift: shift),
-        linked: linked,
-      );
+      return _fadeEdit(clip, rising,
+          cutFadeFrames(clip, _ui!.model.heldFps, into: rising, shift: shift));
     }
     if (held.stretch && drag.grab != BarGrab.move) {
       return BridgeSelectionEdit.stretch(
@@ -3617,6 +3613,13 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     final current = (into ? clip.fadeIn : clip.fadeOut).shape;
     final partner = clipFadePartner(track.clips, clip, into: into);
     final dissolve = partner != null;
+    void setLength(int frames) {
+      if (dissolve) {
+        _transition(clip, endEdge: !into, frames: frames);
+      } else {
+        _editSelection(_fadeEdit(clip, into, frames));
+      }
+    }
     final kinds = dissolve && track.kind == CutTrackKind.picture;
     final incoming = into ? clip : partner;
     final picked = await showMenuAt<Object>(
@@ -3678,7 +3681,7 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
         decimals: 0,
       );
       if (typed == null || !mounted || typed.round() == now) return;
-      _transition(clip, endEdge: !into, frames: typed.round());
+      setLength(typed.round());
       return;
     }
     if (picked == 'custom') {
@@ -3696,8 +3699,18 @@ class _CutTimelinePanelFrbState extends TimelineEditorState<CutTimelinePanelFrb>
     } else if (picked is BridgeClipFadeShape) {
       _applyFade(clip, into, picked, picked);
     } else {
-      _transition(clip, endEdge: !into, frames: 0);
+      setLength(0);
     }
+  }
+
+  BridgeSelectionEdit _fadeEdit(BridgeClip clip, bool into, int frames) {
+    final id = clip.id.toString();
+    final ids = {id, if (linkedForClip(id)) ...cutMatesOf(id)};
+    return BridgeSelectionEdit.fade(
+      clips: [for (final key in ids) UuidValue.fromString(key)],
+      endEdge: !into,
+      frames: frames,
+    );
   }
 
   void _applyFade(BridgeClip clip, bool into,

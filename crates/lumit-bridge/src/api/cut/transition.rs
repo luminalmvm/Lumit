@@ -523,12 +523,8 @@ impl Edit<'_> {
             let row = &self.rows[r];
             let this = &row.clips[c];
             if row.clips.iter().any(|o| {
-                o.id != id
-                    && if end_edge {
-                        follows(this, o)
-                    } else {
-                        follows(o, this)
-                    }
+                let (left, right) = if end_edge { (this, o) } else { (o, this) };
+                o.id != id && follows(left, right) && right.place_start < left.place_end()
             }) {
                 continue;
             }

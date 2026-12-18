@@ -538,7 +538,7 @@ class CutTrackPainter extends CustomPainter {
   /// it filled. An end inside an overlap is the transition and has its X.
   /// Over the visible clips alone, with the drag carried into their spans,
   /// and a fade handle's travel into its ramp. Then the handles, one at each
-  /// end nothing meets, standing on the ramp's inner end.
+  /// end outside an overlap, standing on the ramp's inner end.
   void _fades(Canvas canvas, Size size, int lo, int hi,
       List<(num, num)?> spans, CutDrag? held, CutHover? mark) {
     if (fps <= 0) return;
@@ -565,8 +565,7 @@ class CutTrackPainter extends CustomPainter {
       final right = left + width;
       // The neighbours either side, by their dragged spans: the one before
       // overlaps the start when it ends after it, the one after overlaps
-      // the end when it starts before it; a neighbour meeting an end makes
-      // that end a dissolve's, with no fade handle.
+      // the end when it starts before it.
       final before = i > lo ? spans[i - lo - 1]?.$2 : null;
       final after = i + 1 < hi ? spans[i - lo + 1]?.$1 : null;
       final overBefore = before != null && before > span.$1;
@@ -588,11 +587,11 @@ class CutTrackPainter extends CustomPainter {
         _paintFade(canvas, size.height, clip, right - out, right, rising: false);
       }
       if (!handles || width < cutFadeHandleMinWidth) continue;
-      if ((reveal > 0 || into > 0) && (before == null || before < span.$1)) {
-        corners.add((left + into, lit && mark.fade == true, into > 0 ? 1.0 : reveal));
+      if ((reveal > 0 || into > 0) && !overBefore) {
+        corners.add((left + cutFadeOffset(into, before == span.$1), lit && mark.fade == true, into > 0 ? 1.0 : reveal));
       }
-      if ((reveal > 0 || out > 0) && (after == null || after > span.$2)) {
-        corners.add((right - out, lit && mark.fade == false, out > 0 ? 1.0 : reveal));
+      if ((reveal > 0 || out > 0) && !overAfter) {
+        corners.add((right - cutFadeOffset(out, after == span.$2), lit && mark.fade == false, out > 0 ? 1.0 : reveal));
       }
     }
     for (final (x, lit, reveal) in corners) {

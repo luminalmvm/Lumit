@@ -848,6 +848,25 @@ void main() {
     final edited = p.top.getClips().single;
     expect(edited.fadeIn.shape, const BridgeClipFadeShape.slow());
     expect(edited.fadeIn.seconds, closeTo(after.fadeIn.seconds, 0.0005));
+
+    final cut = (edited.startFrame + edited.endFrame) ~/ 2;
+    p.top.cutClipAt(frame: cut);
+    p.ui.model.refresh();
+    await tester.pumpAndSettle();
+    final edge = clipBox(tester, p.top, p.top.getClips().last).topLeft;
+    for (final side in [-1.0, 1.0]) {
+      final handle = await tester.startGesture(edge + Offset(side * 5.5, 5));
+      await handle.moveBy(Offset(side * 45, 0));
+      await tester.pump();
+      expect(painterOf(tester, p.top).drag.value?.fade, side > 0);
+      await handle.up();
+      await tester.pumpAndSettle();
+      final halves = p.top.getClips();
+      expect(halves.first.endFrame, cut);
+      expect(halves.last.startFrame, cut);
+      expect(halves.first.fadeOut.seconds, greaterThan(0));
+      expect(halves.last.fadeIn.seconds, side < 0 ? equals(0) : greaterThan(0));
+    }
   });
 
   testWidgets('a drag on the gain line writes the clip gain once',

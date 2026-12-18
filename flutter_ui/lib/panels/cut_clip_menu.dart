@@ -589,14 +589,14 @@ mixin CutClipMenu<W extends StatefulWidget> on State<W> {
     final second = _secondFrames(ui);
     final heard = track.entry.info.switches.audible;
     // A dissolve on the nearer edit point where a neighbour meets it, and a
-    // fade at each end nothing meets, each taken off again where it is there.
+    // a fade at each end outside an overlap.
     final endEdge = frame - start > end - frame;
     final across = cutClipAcross(track, clip, endEdge: endEdge) != null;
     final dissolved = across && cutEdgeOverlaps(track, clip, endEdge: endEdge);
     final before = cutClipAcross(track, clip, endEdge: false);
     final after = cutClipAfter(track, clip);
-    final fadesIn = before == null;
-    final fadesOut = cutClipAcross(track, clip, endEdge: true) == null;
+    final fadesIn = !cutEdgeOverlaps(track, clip, endEdge: false);
+    final fadesOut = !cutEdgeOverlaps(track, clip, endEdge: true);
     // A through edit, a cut with nothing changed across it: the one at the
     // nearer end where that is one, else the one at the other end.
     final atStart = before != null && cutThroughEdit(before, clip)
