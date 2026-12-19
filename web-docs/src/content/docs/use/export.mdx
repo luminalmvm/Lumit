@@ -23,15 +23,17 @@ Check the span before you queue the file. The composition length stays the same.
 
 For local video, park the playhead inside the export range. The Viewer keeps the
 original on the left and shows the decoded result of the primary output settings
-on the right. Drag the divider to compare details. Double-click to centre it.
+on the right. The sample uses the export dimensions. Zooming the Viewer changes
+the magnification. Drag the divider to compare details. Double-click to centre it.
 During playback the Viewer compares matching frames as they become available.
 If the encoder falls behind, the original stays visible. Pause to inspect the
 current frame in more detail. Changing a setting refreshes the comparison.
 A short sample can compress differently from a long file.
 
 While a picture export runs, the Viewer monitors frames going to the encoder.
-This leaves the edit's playhead in place. The queue sits to the right of the
-Viewer, with the timeline across the bottom.
+The playhead follows the export when the same composition is open and playback
+is stopped. When the export runs faster than the display, the Viewer shows the
+latest frame. The queue sits to the right of the Viewer, above the timeline.
 
 Choose **Schedule queue** for a delayed start. Set the local hour and minute
 and check the date before applying. Keep Lumit open. **Cancel schedule** leaves
@@ -48,7 +50,7 @@ the jobs waiting. Changing which jobs are waiting cancels the schedule.
    it asks.
 
 **Composition ▸ Add to export queue…** (`Ctrl+M`) opens the same dialogue. **Export** sets
-the queue running; **Add to queue** leaves the item waiting for you to start it. A queue
+that item running. **Add to queue** leaves it waiting for **Start**. A queue
 that is already running exports it in its turn.
 
 **Export** on the [Timeline](/panels/timeline/)'s top line opens it too, and so does
@@ -348,7 +350,7 @@ missing footage too, does not run.
 
 <Shot file="export-queue.png" caption="The export queue, with one composition waiting."/>
 
-Both buttons put the item in the queue, and the queue window opens on top. **Window ▸
+The Export workspace shows the queue beside the Viewer. **Window ▸
 Export queue…** (`Ctrl+Alt+0`) reopens it later.
 
 One export runs at a time and the rest wait. Each row says which composition it came
@@ -371,7 +373,9 @@ sizes. A frame the card rejects for any other reason fails the export too.
 A cancelled or failed export removes what it wrote: its file, the frames of a sequence, its
 caption files and its **Also write** files.
 
-- **Start** sets the waiting rows running, and greys while the queue is running.
+- **Start** runs the waiting rows in order. Paused rows stay put. Rows added or
+  duplicated during a run wait for the next **Start**. A duplicate keeps the
+  original job's copy of the edit and gets a free filename.
 - **Add compositions…** queues several compositions at once. See
   [Add several compositions](#add-several-compositions).
 - **Drag a waiting row** to move it up or down. A row that is running, has run, or has
@@ -427,13 +431,11 @@ in front.
 <Shot file="export-add-compositions.webp" caption="Add compositions, before a folder is chosen."/>
 
 - **+** under the list adds a row for another composition, on the preset of the row above.
-- Each row has a **Composition** and a **Preset**, and reads the **File** it writes. The ×
-  takes a row off, and the last row stays.
-- **Write to** is one folder for every file, chosen with **Browse…**. It starts as the
-  folder set in **Edit ▸ Settings ▸ Export**. While it reads *Not chosen*, neither button
-  queues.
-- A file takes its name from the filename template, or from its composition where the
-  template is empty.
+- Choose a **Composition** and a **Preset** for each row. Edit the filename in
+  **File**. The preset supplies the extension. The initial name comes from the
+  filename template or the composition. The last row stays in the list.
+- **Write to** sets one folder for every file. Choose it with **Browse…**.
+  It starts with the folder set in **Edit ▸ Settings ▸ Export**.
 - **Add to queue** queues every row, and **Export** also starts the queue.
 
 Files that are already there are asked about once for all of them. Two rows that would

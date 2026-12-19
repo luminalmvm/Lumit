@@ -163,6 +163,7 @@ class _ExportQueue extends StatefulWidget {
 class _ExportQueueState extends State<_ExportQueue> {
   List<BridgeExportQueueItem> _items = const [];
   Timer? _poll;
+  final _scroll = ScrollController();
 
   /// The open project's compositions by id, so a waiting row can open its
   /// settings. An item from a comp since deleted, or from another project,
@@ -212,6 +213,7 @@ class _ExportQueueState extends State<_ExportQueue> {
   @override
   void dispose() {
     _poll?.cancel();
+    _scroll.dispose();
     super.dispose();
   }
 
@@ -292,7 +294,7 @@ class _ExportQueueState extends State<_ExportQueue> {
     if (_openRuns.contains(line.group)) return const [];
     return [
       for (final item in line.run)
-        if (item.state is BridgeExportQueueState_Waiting) item.id,
+        if (item.state is BridgeExportQueueState_Waiting && !item.held) item.id,
     ];
   }
 
@@ -335,10 +337,8 @@ class _ExportQueueState extends State<_ExportQueue> {
   Widget build(BuildContext context) {
     final scope = ThemeScope.of(context);
     final t = scope.theme;
-    final carries = scope.motion.carries;
-    final waiting = _items
-        .where((item) => item.state is BridgeExportQueueState_Waiting)
-        .length;
+    final carries = scope.motion.carries && !widget.docked;
+    final waiting = _pending(_items).length;
     final done = _items
         .where((item) => item.state is BridgeExportQueueState_Done)
         .length;
@@ -390,7 +390,7 @@ class _ExportQueueState extends State<_ExportQueue> {
                       ? SizedBox(
                           height: exportQueueRow,
                           child: Align(
-                            alignment: AlignmentDirectional.centerStart,
+                            alignment: Alignment.center,
                             child: Text(l10n.exportQueueEmpty,
                                 key: const ValueKey('export-queue-empty'),
                                 style: t.body.copyWith(color: t.textMuted)),
@@ -402,7 +402,8 @@ class _ExportQueueState extends State<_ExportQueue> {
                                   ? double.infinity
                                   : exportQueueListMax),
                           child: CustomScrollView(
-                            shrinkWrap: true,
+                            controller: _scroll,
+                            shrinkWrap: !widget.docked,
                             slivers: [
                               if (others.isNotEmpty &&
                                   (_items.isNotEmpty || arriving.isNotEmpty))
@@ -544,7 +545,7 @@ class _ExportQueueState extends State<_ExportQueue> {
 
   static Set<int> _pending(List<BridgeExportQueueItem> items) => {
         for (final item in items)
-          if (item.state is BridgeExportQueueState_Waiting) item.id,
+          if (item.state is BridgeExportQueueState_Waiting && !item.held) item.id,
       };
 
   Future<void> _schedule() async {
@@ -703,13 +704,24 @@ class _ExportQueueState extends State<_ExportQueue> {
                 dragStartBehavior: DragStartBehavior.down,
                 onVerticalDragStart: (d) => setState(() {
                   _markedKey = entry.key;
-                  _markedFrom = d.localPosition.dy;
+                  _markedFrom = d.globalPosition.dy + _scroll.offset;
                   _markedTo = index;
                 }),
                 onVerticalDragUpdate: (d) {
                   final at = _lines.indexWhere((l) => l.key == _markedKey);
                   if (at < 0) return;
-                  final travel = d.localPosition.dy - _markedFrom;
+                  final position = _scroll.position;
+                  final viewport = position.context.storageContext.findRenderObject();
+                  if (viewport is RenderBox) {
+                    final y = viewport.globalToLocal(d.globalPosition).dy;
+                    final edge = position.viewportDimension - 12;
+                    final step = y < 12 ? y - 12 : y > edge ? y - edge : 0.0;
+                    if (step != 0) {
+                      _scroll.jumpTo((_scroll.offset + step.clamp(-12.0,12.0))
+                          .clamp(position.minScrollExtent, position.maxScrollExtent));
+                    }
+                  }
+                  final travel = d.globalPosition.dy + _scroll.offset - _markedFrom;
                   final next = (at + (travel / exportQueueRow).round())
                       .clamp(0, _lines.length - 1);
                   if (next != _markedTo) setState(() => _markedTo = next);
@@ -723,7 +735,7 @@ class _ExportQueueState extends State<_ExportQueue> {
                   }
                 },
                 onVerticalDragCancel: _endMarked,
-                child: row,
+                child: ColoredBox(color: _markedKey == entry.key ? t.m.raised : t.m.raised.withValues(alpha: 0), child: row),
               )
             : row,
       ),
@@ -838,7 +850,7 @@ class _ExportQueueState extends State<_ExportQueue> {
         run.any((item) => item.state is BridgeExportQueueState_Running);
     final waiting = [
       for (final item in run)
-        if (item.state is BridgeExportQueueState_Waiting) item.id,
+        if (item.state is BridgeExportQueueState_Waiting && !item.held) item.id,
     ];
     final done = [
       for (final item in run)
@@ -1105,18 +1117,8 @@ class _ExportQueueState extends State<_ExportQueue> {
                     : () => showExportDialogFrb(
                         context: context, comp: comp, queued: item.id),
                 run),
-          // Asks the composition as it is now, so a comp since deleted cannot.
-          // A template's row is queued again as it was, so it keeps its row.
           if (!running && !job)
-            row(
-                'duplicate',
-                l10n.menuDuplicate,
-                item.group != null
-                    ? () => _duplicateRow(item)
-                    : comp == null
-                        ? null
-                        : () => _duplicate(comp, item),
-                run),
+            row('duplicate', l10n.menuDuplicate, () => _duplicateRow(item), run),
           if (!job && (done || item.state is BridgeExportQueueState_Failed))
             row(
                 'again',
@@ -1240,33 +1242,22 @@ class _ExportQueueState extends State<_ExportQueue> {
     ));
   }
 
-  void _duplicate(CompositionReference comp, BridgeExportQueueItem item) {
-    final spec = exportQueueSpec(id: item.id);
-    if (spec == null) return;
-    comp.queueExport(
-        spec: spec,
-        path: exportFreePath(
-            path: item.path,
-            codec: item.codec,
-            captions: spec.captions,
-            also: spec.also),
-        start: false);
-  }
-
-  /// A template's row queued again as it was, so it keeps its row, written
-  /// to a file of its own beside the original.
   void _duplicateRow(BridgeExportQueueItem item) {
     final spec = exportQueueSpec(id: item.id);
-    final copy = exportQueueAgain(id: item.id);
-    if (spec == null || copy == null) return;
-    exportQueueUpdate(
-        id: copy,
-        spec: spec,
-        path: exportFreePath(
+    if (spec == null) return;
+    final path = exportFreePath(
             path: item.path,
             codec: item.codec,
             captions: spec.captions,
-            also: spec.also));
+            also: spec.also);
+    final copy = exportQueueAgain(id: item.id);
+    if (copy == null) return;
+    try {
+      exportQueueUpdate(id: copy, spec: spec, path: path);
+    } catch (_) {
+      exportQueueRemove(id: copy);
+      rethrow;
+    }
   }
 
   void _again(CompositionReference comp, BridgeExportQueueItem item) {
